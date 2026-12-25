@@ -20,8 +20,11 @@ jobs:
       - run: python tools/learn.py lint
 
   blender:
-    # Every test on each supported Blender, as a Python module, with software drivers so that Eevee can draw:
-    # Vulkan (lavapipe) for Blender 5, OpenGL (llvmpipe) for Blender 4. --strict: a case skipped for want of a tool fails the job.
+    # Every test on each supported Blender, as a Python module, with Mesa's software OpenGL (llvmpipe) so that Eevee can draw.
+    # --strict: a case skipped for want of a tool fails the job.
+    # No Vulkan driver is installed, on purpose. Blender 5 takes Vulkan when it finds one, and the runner's software Vulkan driver
+    # (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside its own compiled shader code on one Eevee render
+    # (three area lights, tests/test_lighting.py "comparable exposure"); the same render passes through OpenGL on the same machine.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -36,18 +39,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
       - run: pip install "bpy==${{ matrix.blender }}.*" pillow numpy
-      - name: Where does Eevee crash on the Vulkan driver? (diagnosis, never fails the job)
-        if: matrix.blender == '5.3'
-        continue-on-error: true
-        run: |
-          sudo apt-get install -y gdb vulkan-tools > /dev/null
-          vulkaninfo --summary 2>&1 | grep -i "deviceName\|driverInfo\|apiVersion" || true
-          echo "== Vulkan, as installed"
-          SKILLS_TEST_EEVEE=1 gdb -batch -ex run -ex bt --args python tests/test_lighting.py -k "comparable exposure" 2>&1 | grep -v "^\[New Thread\|^\[Thread\|Saved:\|EGL Error" | tail -45 || true
-          echo "== Vulkan hidden, so OpenGL"
-          VK_DRIVER_FILES=/dev/null SKILLS_TEST_EEVEE=1 python tests/test_lighting.py -k "comparable exposure" 2>&1 | grep -v "EGL Error" | tail -3 || true
       - run: python tests/run.py --strict
       - run: python tests/mutations.py          # undo each fix in a copy: its test must fail
         if: matrix.blender == '5.3'

@@ -26,17 +26,23 @@ The baseline was accepted on Linux, Blender 5.3.1, Eevee through a software Vulk
 
 | Where | Result | Numbers that moved more than 10 % |
 |---|---|---|
-| macOS, Blender 5.3.1 program, Eevee on the graphics card | 223 pass, 2 skipped (no Pillow) | none |
-| Linux, Blender 4.5.18 LTS | 217 pass, 8 skipped (Eevee had no OpenGL driver there) | none |
-| Linux, Blender 4.2.23 LTS | 216 pass, 9 skipped (the same, and one case that needs 4.4) | none |
+| macOS, Blender 5.3.1 program, Eevee on the graphics card (Metal) | all pass, 2 skipped (no Pillow) | none |
+| CI and Linux, Blender 4.5.18 LTS, Eevee through software OpenGL | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
+| CI and Linux, Blender 4.2.23 LTS, Eevee through software OpenGL | all pass, 1 skipped (needs 4.4) | the same; in CI also `flat colour: largest error`, 1 level of 255 against 0 |
+| CI, Blender 5.3.1, Eevee through software OpenGL | see the pull request's checks | |
 
-So far no number has proved brittle. The ones most likely to move, because a renderer makes them:
+Two things the first strict runs with Eevee on every version found, which no earlier run could have:
+
+- **A check was weaker on Blender 4.** `cel_check.tones` took the bands of a soft gradient for flat tones, because Blender 4's Eevee dithers less. It reported 8 % of a softly shaded ball as "in between" on 4.5 and 19 % on 5.3, around a line of 15 %. A colour with a neighbour of comparable size within 8 levels now counts as in between (52 % and 49 %), and a test that paints its own pictures holds it on every machine.
+- **A driver, not the skills, can stop a run.** Blender 5.3 on the CI runner's stock software Vulkan driver (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside the driver's compiled shader code on one Eevee render with three area lights. The same render passes through OpenGL on that machine, through another build of the same driver, and on Metal. CI therefore installs no Vulkan driver. If a file "stopped without a result (exit -11)" on your machine, try another driver before suspecting the scene.
+
+The numbers most likely to move, because a renderer makes them:
 
 | Number | Made by | Why it could move |
 |---|---|---|
-| `Eevee against Cycles: difference in tone` | both renderers | Eevee's light model changes between versions |
+| `Eevee against Cycles: difference in tone` | both renderers | Eevee's light model changed between 4 and 5: seen to move |
+| `flat colour: largest error`, `toon ball: share that is neither tone`, `soft ball: share between the tones`, `ink: widest error` | Eevee | anti-aliasing and dithering differ by version and driver: the first seen to move by one level |
 | `<setup>: brightest tone on a grey ball`, `material sheet: brightness` | Cycles at low samples | noise; a new default view transform |
-| `flat colour: largest error`, `toon ball: share that is neither tone`, `ink: widest error` | Eevee | anti-aliasing and dithering differ by driver |
 | `bake: normal map blue`, `bake: black share of the colour map` | Cycles bake | margin and sampling defaults |
 | `glTF export: file size` | the exporter add-on | changes with the add-on's version |
 
@@ -60,7 +66,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |
-| `cel_check`: outline width; share between tones | under 0.6 or over 9 pixels; over 15 % | House |
+| `cel_check`: outline width; share between tones; bands of a gradient | under 0.6 or over 9 pixels; over 15 %; a neighbour half its size within 8 levels of 255 | House |
 | `shot_check`: samples, shadow lights, sun strength | under 16 (128 for a final), more than 6, over 20 | House |
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
 | `tests/run.py`: a number has moved | more than 10 % | House |
@@ -69,7 +75,7 @@ Floors held by a test under an advisory number: smallest face kept when the uppe
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Fourteen fixes are listed; all fourteen are caught. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Fifteen fixes are listed; all fifteen are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 ## What no test here proves
 

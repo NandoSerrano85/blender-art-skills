@@ -74,6 +74,11 @@
   "better": "lower",
   "unit": ""
  },
+ "test_cel / at moves the shadow edge and soft widens it / soft ball: share between the tones": {
+  "value": 0.49405,
+  "better": null,
+  "unit": ""
+ },
  "test_cel / the outline is as wide as asked, all the way round / ink: widest error against 3 pixels asked": {
   "value": 1.0,
   "better": "lower",
@@ -250,7 +255,7 @@
   "unit": ""
  },
  "test_static / every lessons file is in order, within its limits, and each lesson has a proof that exists / open lessons": {
-  "value": 21.0,
+  "value": 20.0,
   "better": null,
   "unit": ""
  },
