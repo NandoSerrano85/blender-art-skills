@@ -58,7 +58,7 @@ Three different projects answer to the name `blender-mcp`: install by the exact 
 
 ## What the two open APIs return
 
-Read from source code in December 2026, not from a live call: Poly Haven's own API code and OpenAPI file, and three independent clients of ambientCG.
+Read from source code in December 2026: Poly Haven's own API code and OpenAPI file, and three independent clients of ambientCG. Checked against the live sites on 25 December 2026 with `fetch_textures.py`: a search (12 Poly Haven and 2 ambientCG results for "oak"), `get polyhaven oak_veneer_01` (colour, OpenGL normal, roughness, occlusion and height, with the author's name) and `get ambientcg Wood049` (a zip with colour, height, both normals, roughness and the preview). Neither API carries a version number, and either may change without notice: `python fetch_textures.py check` asks each site one small question and says what no longer matches.
 
 - Poly Haven, `https://api.polyhaven.com`. `GET /assets?type=textures` (or `hdris`, `models`) gives one object keyed by asset id, each with `name`, `categories`, `tags`, `authors`, `download_count` and, for textures, `dimensions` in millimetres.
 - `GET /files/<id>` gives `{map: {resolution: {format: {url, md5, size}}}}`. Map names keep their case: `Diffuse`, `Rough`, `Metal`, `Displacement`, `AO`, `nor_gl`, `nor_dx`, `arm`. Resolutions are `1k` to `8k` (some HDRIs go to `24k`), formats `jpg`, `png`, `exr`. An HDRI is under `hdri/<resolution>/<hdr or exr>`.

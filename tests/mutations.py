@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Undo each fix, one at a time, and see that its test notices.   python tests/mutations.py   (or: python tests/mutations.py gltf)
+
+A test that passes with the fix proves little by itself; the proof is that it fails without it. Each entry below names a fix, the line
+that carries it, what the line looked like before (or the plainest way to break it), and the one test case that must then fail. The work
+happens on a copy of the repository in a temporary folder, so nothing here is changed. Exits 1 if a broken skill still passes its test,
+or if a fix's line can no longer be found (then the entry is out of date: bring it back in step with the code).
+
+Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
+"""
+import os, shutil, subprocess, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
+                    'skills/blender-lighting-render/scripts/', 'skills/blender-modeling/scripts/', 'skills/blender-textures/scripts/')
+
+# (what the fix was, [files that carry the line], the line as fixed, the line broken, test file, a piece of the test case's name)
+FIXES = [
+    ('a texture set named after a map type (Metal032) keeps its colour map', [T + 'pbr.py'],
+     "for i in range(len(words) - 1, -1 if len(words) == 1 else 0, -1):", "for i in range(len(words)):",          # read from the front, as the first version did
+     'test_textures', 'an asset called metal, rough or bumpy'),
+    ('texture density counts the object\'s scale', [T + 'pbr.py'],
+     "bm.from_mesh(obj.data); bm.transform(obj.matrix_world.to_3x3().to_4x4()); uv", "bm.from_mesh(obj.data); uv",
+     'test_textures', 'texture density counts'),
+    ('an unwrap squashed evenly in one direction is reported', [T + 'uv_bake.py'],
+     "worst = max(r['stretch'], r['squash'])", "worst = r['stretch']",
+     'test_textures', 'squashed evenly'),
+    ('a boolean cut goes above an existing bevel', [M + 'build.py', C + 'build.py'],
+     "if first is not None and first < len(obj.modifiers) - 1:", "if False:",
+     'test_modeling', 'a cut on a rounded box'),
+    ('exported clips start at time 0', [A + 'motion.py'],
+     "export_anim_slide_to_zero=True", "export_anim_slide_to_zero=False",
+     'test_animation', 'two named clips export'),
+    ('an export leaves other characters\' clips behind', [A + 'motion.py'],
+     "export_anim_single_armature=False", "export_anim_single_armature=True",
+     'test_animation', 'exporting one character'),
+    ('a loop that eases in and out is not called rough', [A + 'motion.py'],
+     "abs(va - vb) > 2.5 * max(", "abs(va - vb) > 1.0 * max(",
+     'test_animation', 'eases out of its first key'),
+    ('chibi feet stand on the ground', [C + 'figure.py'],
+     "hd * (.055 + .085 * limbs * fat)", "hd * .14",
+     'test_character', 'bodies from chibi to adult'),
+    ('finishing does not darken a 16-bit picture', [L + 'finish.py', 'skills/blender-cel-shading/scripts/finish.py'],
+     "i = bpy.data.images.load(p, check_existing=False); i.colorspace_settings.name = 'Non-Color'", "i = bpy.data.images.load(p, check_existing=False)",
+     'test_lighting', 'a 16-bit picture'),
+    ('the review measures a 16-bit picture as saved', [D + 'review.py'],
+     "img.colorspace_settings.name = 'Non-Color'", "pass",
+     'test_director', '8-bit and 16-bit alike'),
+    ('Poly Haven sizes are millimetres', [T + 'fetch_textures.py'],
+     "f'{x / 1000:g} m'", "f'{x:g} m'",
+     'test_fetch', 'real size in metres'),
+    ('a damaged download is refused', [T + 'fetch_textures.py'],
+     "if md5 and hashlib.md5(data).hexdigest() != md5:", "if False:",
+     'test_fetch', 'arrives damaged'),
+    ('ambientCG\'s preview picture is not kept as a map', [T + 'fetch_textures.py'],
+     "if stem == id_.lower(): continue", "pass",
+     'test_fetch', 'ambientcg zip'),
+    ('a site that changes its answer stops with advice', [T + 'fetch_textures.py'],
+     "except (KeyError, TypeError, AttributeError, IndexError, zipfile.BadZipFile) as e:\n        sys.exit(", "except ZeroDivisionError as e:\n        sys.exit(",
+     'test_fetch', 'changes the shape of its answer'),
+]
+
+
+def main():
+    words = [w.lower() for w in sys.argv[1:]]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
+    tmp = tempfile.mkdtemp(prefix='mutations_'); copy = os.path.join(tmp, 'repo'); bad = []
+    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('.git', 'out', 'dist', '__pycache__', 'research_notes', 'reports', 'images'))
+    env = dict(os.environ); env.setdefault('SKILLS_TEST_EEVEE', '0')
+    try:
+        for what, files, fixed, broken, test, piece in todo:
+            texts = {f: open(os.path.join(copy, f), encoding='utf-8').read() for f in files}
+            missing = [f for f, t in texts.items() if t.count(fixed) != 1]
+            if missing: bad.append(what); print(f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'); continue
+            for f, t in texts.items(): open(os.path.join(copy, f), 'w', encoding='utf-8').write(t.replace(fixed, broken))
+            p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, env=env)
+            for f, t in texts.items(): open(os.path.join(copy, f), 'w', encoding='utf-8').write(t)
+            last = (p.stdout.strip().splitlines() or ['no output'])[-1]; ran = ' 0 passed, 0 failed' not in last and 'passed' in last
+            if p.returncode != 0 and ran and ' 0 failed' not in last: print(f'caught       {what}')
+            else: bad.append(what); print(f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {last}')
+    finally: shutil.rmtree(tmp, ignore_errors=True)
+    print(f'\n{len(todo) - len(bad)} of {len(todo)} fixes are guarded by a test that fails without them.')
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == '__main__':
+    main()

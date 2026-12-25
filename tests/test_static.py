@@ -15,6 +15,8 @@ CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure
 COPIES = [('build.py', 'blender-modeling', 'blender-character-modeling'), ('mesh_check.py', 'blender-modeling', 'blender-character-modeling'),
           ('finish.py', 'blender-lighting-render', 'blender-cel-shading')]
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
+HELPERS = {'blender-character-modeling': ('other_side', 'check'), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+           'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
 def read(*parts):
@@ -141,6 +143,10 @@ def _():
                 expect(mod in have and fn in have[mod], f'{s}: pitfalls.md says `{mod}.{fn}` catches it, and this skill has no such function: {l[:60]}')
             caught += bool(refs)
         expect(rows, f'{s}: pitfalls.md has no rows')
+        tree = ast.parse(read(s, 'scripts', CHECK[s] + '.py')); public = [n.name for n in tree.body if isinstance(n, ast.FunctionDef) and not n.name.startswith('_') and ast.get_docstring(n)]
+        for fn in public:
+            if fn in HELPERS.get(s, ()): continue
+            expect(f'`{CHECK[s]}.{fn}`' in text, f'{s}: {CHECK[s]}.{fn} reports faults, and no row of pitfalls.md says what it catches')
     metric('pitfalls listed', rows, better='higher'); metric('share of pitfalls a check catches', round(caught / max(rows, 1), 3), better='higher')
 
 
@@ -151,13 +157,15 @@ def _():
     metric('open lessons', sum(len(learn.parse(open(learn.path_of(s), encoding='utf-8').read())[1]) for s in NAMES))
 
 
-@case('the lessons tool refuses a lesson without a real proof, accepts a good one, and can retire it')
+@case('the lessons tool refuses a lesson without a real proof, and retires one only against a test that passed')
 def _():
     import contextlib, io, shutil, tempfile, learn, argparse
-    tmp = tempfile.mkdtemp(); keep = (learn.SKILLS, learn.INBOX, learn.RETIRED)
+    tmp = tempfile.mkdtemp(); keep = (learn.SKILLS, learn.INBOX, learn.RETIRED, learn.RESULTS)
     try:
         shutil.copytree(os.path.join(SKILLS, 'blender-modeling'), os.path.join(tmp, 'skills', 'blender-modeling'))
         learn.SKILLS = os.path.join(tmp, 'skills'); learn.INBOX = os.path.join(tmp, 'lessons', 'inbox'); learn.RETIRED = os.path.join(tmp, 'lessons', 'retired.md')
+        learn.RESULTS = os.path.join(tmp, 'results'); os.makedirs(learn.RESULTS); budget = 'tests/test_modeling.py "the triangle budget is enforced"'
+        def ran(status): json.dump({'cases': [{'name': 'the triangle budget is enforced', 'status': status}]}, open(os.path.join(learn.RESULTS, 'test_modeling.json'), 'w'))
         A = lambda **k: argparse.Namespace(**{'date': None, 'close_when': None, **k})
         with contextlib.redirect_stdout(io.StringIO()):
             try: learn.add(A(skill='blender-modeling', title='No proof', saw='a', cause='b', do='c', proof='trust me')); refused = False
@@ -170,16 +178,22 @@ def _():
             before = len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]); learn.accept(argparse.Namespace(file=p))
             _, now = learn.parse(open(learn.path_of('blender-modeling')).read()); expect(len(now) == before + 1 and now[0]['title'] == 'A new lesson', 'the accepted lesson is not at the top of the file')
             expect(not os.path.exists(p), 'the candidate stayed in the inbox after it was accepted')
-            learn.retire(argparse.Namespace(skill='blender-modeling', title='A new lesson', because='the script does it now'))
+            R = lambda test: argparse.Namespace(skill='blender-modeling', title='A new lesson', because='the script does it now', test=test)
+            for why, test, status in (('no test', None, None), ('a test that never ran', budget, None), ('a failing test', budget, 'fail')):
+                if status: ran(status)
+                try: learn.retire(R(test)); refused = False
+                except SystemExit: refused = True
+                expect(refused and len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]) == before + 1, f'a lesson was retired with {why}')
+            ran('pass'); learn.retire(R(budget))
             expect(len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]) == before, 'retire did not remove the lesson')
-            expect('the script does it now' in open(learn.RETIRED).read(), 'the reason for retiring was not logged')
+            expect('the script does it now' in open(learn.RETIRED).read() and budget in open(learn.RETIRED).read(), 'the reason and the test were not logged')
             for i in range(learn.MAX_LESSONS - before):
                 learn.accept(argparse.Namespace(file=learn.add(A(skill='blender-modeling', title=f'Filler {i}', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"'))))
             try: learn.accept(argparse.Namespace(file=learn.add(A(skill='blender-modeling', title='One too many', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"')))); refused = False
             except SystemExit: refused = True
             expect(refused, f'a lesson beyond the limit of {learn.MAX_LESSONS} was accepted')
     finally:
-        learn.SKILLS, learn.INBOX, learn.RETIRED = keep; shutil.rmtree(tmp, ignore_errors=True)
+        learn.SKILLS, learn.INBOX, learn.RETIRED, learn.RESULTS = keep; shutil.rmtree(tmp, ignore_errors=True)
 
 
 @case('every script of every skill is exercised by a test')

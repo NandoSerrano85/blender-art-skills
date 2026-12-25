@@ -73,6 +73,8 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
 | `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail |
 
+How far to trust a green run (which failures are hard, which numbers are advisory, where each threshold comes from, what is skipped and why) is in [tests/README.md](tests/README.md). `python tests/mutations.py` undoes each fix in a copy and expects its test to fail.
+
 Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAMES` at a software Vulkan driver (Mesa lavapipe); otherwise the Eevee cases are skipped and the summary says so. `python tests/smoke_test.py` is the older, quicker run through the main tools.
 
 ## How the skills learn
@@ -89,11 +91,11 @@ When something goes wrong that the scripts did not catch, fix it at the stronges
 python tools/learn.py status         # per skill: failing tests, the numbers worth improving, open lessons
 python tools/learn.py add blender-textures "Title" --saw "..." --cause "..." --do "..." --proof 'tests/test_textures.py "case name"'
 python tools/learn.py accept lessons/inbox/<file>.md
-python tools/learn.py retire blender-textures "Title" --because "bake_set now does this"
+python tools/learn.py retire blender-textures "Title" --because "bake_set now does this" --test 'tests/test_textures.py "case name"'
 python tools/learn.py lint
 ```
 
-A lesson without a proof that exists (a test case, a number on the scorecard, or an eval case) is refused.
+A lesson without a proof that exists (a test case, a number on the scorecard, or an eval case) is refused. A lesson is retired only against a test that passed in the last run, and the reason and the test are logged in `lessons/retired.md`.
 
 ## Agent evals
 
@@ -111,7 +113,7 @@ These are billed model runs and have not been run yet. What has been run is each
 - The whole suite passes on Blender 5.3.1. On 4.5.18 LTS and 4.2.23 LTS every case passes except the ones that render with Eevee: those were skipped (8 and 9 cases) because the test machine has no OpenGL driver, which Eevee needs before Blender 5. Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
 - Bodies come out as a clean base with mitten hands and no edge loops at the joints: right for stills and soft bends. Realistic faces need sculpting on top, and a game character needs retopology.
 - Automatic weights hold at elbows, knees, spine and neck and fold at shoulders and hips. `rig_check.stress` shows where.
-- `fetch_textures.py` downloads from Poly Haven and ambientCG. Its search has been run against both live sites; its downloads are tested against a stand-in server that copies their formats, not yet against the live sites.
+- `fetch_textures.py` downloads from Poly Haven and ambientCG. A search and one download from each live site were run on 25 December 2026; day to day it is tested against a stand-in server that packs what the live sites sent. `fetch_textures.py check` asks the live sites whether they still answer in the same shapes.
 - Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
 - Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 

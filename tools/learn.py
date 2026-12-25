@@ -5,8 +5,9 @@
     python tools/learn.py add blender-textures "Title" --saw "..." --cause "..." --do "..." --proof 'tests/test_textures.py "case name"'
                                                          a candidate lesson, written to lessons/inbox/ for review
     python tools/learn.py accept lessons/inbox/FILE.md   check it and move it to the top of the skill's references/lessons.md
-    python tools/learn.py retire blender-textures "Title" --because "bake_set now does this by itself"
-                                                         delete a lesson that code has made automatic; logged in lessons/retired.md
+    python tools/learn.py retire blender-textures "Title" --because "bake_set now does this by itself" --test 'tests/test_textures.py "case name"'
+                                                         delete a lesson that code has made automatic. The test must exist and must have
+                                                         passed in the last run; the reason and the test are logged in lessons/retired.md
     python tools/learn.py lint                           every lessons file is well formed, within its limits, and its proofs exist
 
 A lesson is the weakest way to fix something. In order of strength: change the script so the fault cannot happen; teach the checker to
@@ -18,6 +19,7 @@ import argparse, datetime, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKILLS = os.path.join(ROOT, 'skills'); INBOX = os.path.join(ROOT, 'lessons', 'inbox'); RETIRED = os.path.join(ROOT, 'lessons', 'retired.md')
+RESULTS = os.path.join(ROOT, 'tests', 'out', 'results')     # one file per test file, written by the test runner
 MAX_LESSONS, MAX_LINES, MAX_FIELD = 25, 190, 400
 FIELDS = ('Saw', 'Cause', 'Do', 'Proof'); OPTIONAL = ('Close when',)
 TESTS = {'blender-modeling': ['test_modeling'], 'blender-character-modeling': ['test_character'], 'blender-textures': ['test_textures', 'test_fetch'],
@@ -99,6 +101,12 @@ def lint(quiet=False):
         bad += [f'{s}: two lessons are called "{t}"' for t in sorted(set(titles)) if titles.count(t) > 1]
         for l in lessons: bad += [f'{s}: "{l["title"]}": {x}' for x in problems(l)]
         if f'`references/lessons.md`' not in open(os.path.join(SKILLS, s, 'SKILL.md'), encoding='utf-8').read(): bad.append(f'{s}: SKILL.md never points to references/lessons.md, so nobody will read it')
+    if os.path.exists(RETIRED):
+        for block in re.split(r'^## ', open(RETIRED, encoding='utf-8').read(), flags=re.M)[1:]:
+            title = block.splitlines()[0]; t = re.search(r'^- Test: (.+)$', block, re.M)
+            if not re.search(r'^- Retired: \d{4}-\d{2}-\d{2}, \S', block, re.M): bad.append(f'lessons/retired.md: "{title}" does not say when and why it was retired')
+            if not t: bad.append(f'lessons/retired.md: "{title}" names no test that stands in its place')
+            elif proof_problem(t[1]): bad.append(f'lessons/retired.md: "{title}": {proof_problem(t[1])}')
     if os.path.isdir(INBOX):
         for f in sorted(os.listdir(INBOX)):
             if f.endswith('.md'):
@@ -138,15 +146,30 @@ def accept(a):
     os.remove(a.file); print(f'Accepted into skills/{skill}/references/lessons.md ({len(old) + 1} of {MAX_LESSONS}).')
 
 
+def passed(test):
+    """None when the test case named as `tests/test_x.py "case name"` exists and passed in the last run; else why not, as text."""
+    m = re.match(r'tests/(test_\w+)\.py "(.+)"$', test or '')
+    if not m: return 'name the test that shows the code now does this, as --test \'tests/test_x.py "case name"\''
+    bad = proof_problem(test)
+    if bad: return bad
+    f = os.path.join(RESULTS, m[1] + '.json')
+    if not os.path.exists(f): return f'no results for {m[1]} yet: run `python tests/run.py {m[1][5:]}` first'
+    hit = [c for c in json.load(open(f))['cases'] if c['name'] == m[2]]
+    if not hit: return f'"{m[2]}" did not run in the last run of {m[1]}'
+    return None if hit[0]['status'] == 'pass' else f'"{m[2]}" did not pass in the last run ({hit[0]["status"]}): a lesson is retired only once a passing test stands in its place'
+
+
 def retire(a):
     p = path_of(a.skill); _, old = parse(open(p, encoding='utf-8').read())
     hit = [l for l in old if l['title'].lower() == a.title.lower()]
     if not hit: sys.exit(f'No lesson called "{a.title}" in {a.skill}. There is: ' + '; '.join(l['title'] for l in old))
+    why = passed(a.test)
+    if why: sys.exit('Not retired: ' + why)
     with open(p, 'w', encoding='utf-8') as f: f.write(render(a.skill, [l for l in old if l is not hit[0]]))
     os.makedirs(os.path.dirname(RETIRED), exist_ok=True); first = not os.path.exists(RETIRED)
     with open(RETIRED, 'a', encoding='utf-8') as f:
         if first: f.write('# Retired lessons\n\nLessons that code or a check has made automatic, with the reason. Kept outside the skills so that they cost no reading.\n')
-        f.write(f'\n## {hit[0]["date"]} {hit[0]["title"]} ({a.skill})\n- Retired: {datetime.date.today().isoformat()}, {a.because}\n' + ''.join(f'- {k}: {v}\n' for k, v in hit[0]['fields'].items()))
+        f.write(f'\n## {hit[0]["date"]} {hit[0]["title"]} ({a.skill})\n- Retired: {datetime.date.today().isoformat()}, {a.because}\n- Test: {a.test}\n' + ''.join(f'- {k}: {v}\n' for k, v in hit[0]['fields'].items()))
     print(f'Retired "{hit[0]["title"]}" from {a.skill}; logged in lessons/retired.md.')
 
 
@@ -180,7 +203,7 @@ if __name__ == '__main__':
     for k in ('saw', 'cause', 'do', 'proof'): p.add_argument('--' + k, required=True)
     p.add_argument('--close-when'); p.add_argument('--date')
     p = sub.add_parser('accept'); p.add_argument('file')
-    p = sub.add_parser('retire'); p.add_argument('skill'); p.add_argument('title'); p.add_argument('--because', required=True)
+    p = sub.add_parser('retire'); p.add_argument('skill'); p.add_argument('title'); p.add_argument('--because', required=True); p.add_argument('--test', required=True)
     a = ap.parse_args()
     if a.do == 'lint': sys.exit(1 if lint() else 0)
     {'status': status, 'add': add, 'accept': accept, 'retire': retire}[a.do](a)

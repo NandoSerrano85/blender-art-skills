@@ -6,6 +6,7 @@ each one came from. Plain Python, no extra packages.
     python fetch_textures.py get polyhaven wood_table_001 --res 2k --out textures
     python fetch_textures.py get ambientcg Wood051 --res 2k --out textures
     python fetch_textures.py hdri "studio soft" ;  python fetch_textures.py get polyhaven studio_small_09 --res 2k
+    python fetch_textures.py check                     # do both sites still answer in the shapes this script expects? downloads nothing
 
 Needs internet access to api.polyhaven.com, dl.polyhaven.org, ambientcg.com and acg-download.struffelproductions.com (where ambientCG's
 files really come from). If those are blocked, use procedural.py instead.
@@ -68,6 +69,48 @@ def save(path, data, md5=None):
 
 
 def get(site, id_, res='2k', fmt='jpg', out='textures', maps=MAPS):
+    try: return _get(site, id_, res, fmt, out, maps)
+    except (KeyError, TypeError, AttributeError, IndexError, zipfile.BadZipFile) as e:
+        sys.exit(f'{site} answered in a shape this script does not know ({type(e).__name__}: {e}). Its API may have changed: run `fetch_textures.py check`, '
+                 f'and meanwhile download the set by hand from the site.')
+
+
+def check():
+    """Ask both sites one small question each and compare the answers with the shapes this script relies on. Downloads no pictures.
+    Run it when a download fails oddly, and now and then: the sites may change their APIs without notice. Exits 1 if anything differs."""
+    bad = []
+    def want(cond, what):
+        if not cond: bad.append(what)
+    try:
+        assets = call(f'{PH}/assets?type=textures'); want(isinstance(assets, dict) and assets, 'Poly Haven /assets is not a table of assets by id')
+        id_, a = next(iter(assets.items())); want(isinstance(a, dict) and 'name' in a and isinstance(a.get('tags', []), list), f'Poly Haven asset {id_} has no name or its tags are not a list')
+        files = call(f'{PH}/files/{urllib.parse.quote(id_)}'); maps = [k for k, v in files.items() if isinstance(v, dict) and k.lower() not in ('blend', 'gltf', 'mtlx', 'usd')]
+        want(maps, f'Poly Haven /files/{id_} lists no maps'); leaf = None
+        for m in maps:
+            for res, fmts in files[m].items():
+                if isinstance(fmts, dict) and re.fullmatch(r'\d+k', res):
+                    leaf = next((f for f in fmts.values() if isinstance(f, dict)), None); break
+            if leaf: break
+        want(leaf and str(leaf.get('url', '')).startswith('http') and 'size' in leaf and 'md5' in leaf, f'Poly Haven /files/{id_} no longer gives url, size and md5 under map > resolution > format')
+        info = call(f'{PH}/info/{urllib.parse.quote(id_)}'); want(isinstance(info.get('authors', {}), dict), 'Poly Haven /info no longer gives authors as a table')
+        print(f'Poly Haven: {len(assets)} textures listed; {id_} has {len(maps)} maps' + ('' if bad else ', in the expected shape'))
+    except StopIteration: bad.append('Poly Haven lists no textures')
+    except (KeyError, TypeError, AttributeError, ValueError) as e: bad.append(f'Poly Haven answered in an unknown shape ({type(e).__name__}: {e})')
+    n = len(bad)
+    try:
+        q = urllib.parse.urlencode({'q': 'wood', 'type': 'material', 'limit': 1, 'include': 'title,downloads'})
+        got = call(f'{ACG}/assets?{q}'); rows = got.get('assets'); want(isinstance(rows, list) and rows, 'ambientCG /assets gives no list called assets')
+        a = rows[0]; want('id' in a, 'an ambientCG asset has no id'); d = a.get('downloads') or []
+        want(d and all(k in d[0] for k in ('attributes', 'url', 'extension')), f'ambientCG downloads of {a.get("id")} no longer give attributes, url and extension')
+        want(any(re.fullmatch(r'\d+K-(JPG|PNG)', str(x.get('attributes', '')).upper()) for x in d), f'ambientCG downloads of {a.get("id")} are no longer named like 2K-JPG')
+        print(f'ambientCG: {a.get("id")} offers {len(d)} downloads' + ('' if len(bad) > n else ', in the expected shape'))
+    except (KeyError, TypeError, AttributeError, IndexError, ValueError) as e: bad.append(f'ambientCG answered in an unknown shape ({type(e).__name__}: {e})')
+    for b in bad: print('  DIFFERENT:', b)
+    if bad: sys.exit('A site answers differently from what this script expects. Downloads may fail or pick the wrong files: fix fetch_textures.py and its stand-in in tests/test_fetch.py together.')
+    print('Both sites answer as this script expects.')
+
+
+def _get(site, id_, res, fmt, out, maps):
     folder = os.path.join(out, re.sub(r'[^\w.-]', '_', id_))
     if site == 'polyhaven':
         files, n = call(f'{PH}/files/{urllib.parse.quote(id_)}'), 0
@@ -99,8 +142,11 @@ def get(site, id_, res='2k', fmt='jpg', out='textures', maps=MAPS):
         data = call(d['url'], True, d.get('size'))
         if d.get('extension', 'zip') == 'zip':
             with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = [os.path.basename(i.filename).lower() for i in z.infolist()]; gl = any('normalgl' in n for n in names)
                 for i in z.infolist():               # take only pictures, by bare name, so nothing in the zip can land elsewhere
-                    base = os.path.basename(i.filename)
+                    base = os.path.basename(i.filename); stem = os.path.splitext(base)[0].lower()
+                    if stem == id_.lower(): continue                         # the site's preview picture of a ball, not a map
+                    if gl and 'normaldx' in stem: continue                   # Blender reads the OpenGL one; the DirectX copy is only weight
                     if base.lower().endswith(('.jpg', '.png', '.exr', '.hdr')) and i.file_size < LIMIT: save(os.path.join(folder, base), z.read(i))
         else:                                                # the address is .../get?file=<name>: the name is in the query, not the path
             named = (urllib.parse.parse_qs(urllib.parse.urlsplit(d['url']).query).get('file') or [''])[0]
@@ -123,6 +169,8 @@ if __name__ == '__main__':
         s = sub.add_parser(c); s.add_argument('words'); s.add_argument('--limit', type=int, default=12)
     g = sub.add_parser('get'); g.add_argument('site', choices=('polyhaven', 'ambientcg')); g.add_argument('id')
     g.add_argument('--res', default='2k', type=str.lower); g.add_argument('--format', default='jpg'); g.add_argument('--out', default='textures')
+    sub.add_parser('check')
     a = ap.parse_args()
-    if a.do == 'get': get(a.site, a.id, a.res, a.format, a.out)
+    if a.do == 'check': check()
+    elif a.do == 'get': get(a.site, a.id, a.res, a.format, a.out)
     else: search(a.words, 'textures' if a.do == 'search' else 'hdris', a.limit)

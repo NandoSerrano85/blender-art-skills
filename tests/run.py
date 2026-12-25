@@ -8,10 +8,15 @@
     blender -b --factory-startup -P tests/run.py       the same, started from the Blender program itself: needs no other Python
     blender -b --factory-startup -P tests/run.py -- textures --fast          (arguments go after the two dashes)
     python tests/run.py --accept                keep this run's numbers as the new baseline (tests/baseline.json)
+    python tests/run.py --strict                fail when a case is skipped because this machine lacks something (Eevee, Pillow)
 
 Each file runs alone so that a crash in one (Eevee aborts the whole process when there is no graphics context) cannot take the others
 with it. Before the Blender files start, a one-second probe finds out whether Eevee can draw here; if not, the cases that need it are
 skipped and the summary says so. On a machine without a graphics card, point VK_ICD_FILENAMES at a software Vulkan driver (Mesa lavapipe).
+
+A case is skipped for one of two reasons, and the scorecard lists each skip with its reason. "needs ..." means this machine lacks a tool:
+the case proved nothing here, and --strict turns that into a failure (use it in CI, where the tools are installed on purpose). Any other
+reason means the case does not apply to this Blender version (action slots do not exist before 4.4) and is never a failure.
 
 Results: tests/out/results.json and tests/out/scorecard.md. The scorecard lists every measured number beside the accepted baseline, so a
 change to a skill shows as better, worse or the same - not only as pass or fail.
@@ -49,7 +54,7 @@ def main():
     inside = 'bpy' in sys.modules                            # started as blender -P tests/run.py: use that same Blender for every file
     a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [] if inside else sys.argv[1:]
     blender = a[a.index('--blender') + 1] if '--blender' in a else (sys.modules['bpy'].app.binary_path or None) if inside else None
-    flags = [x for x in a if x in ('--fast',)]; verbose = '-v' in a; accept = '--accept' in a
+    flags = [x for x in a if x in ('--fast',)]; verbose = '-v' in a; accept = '--accept' in a; strict = '--strict' in a
     words = [x for i, x in enumerate(a) if not x.startswith('-') and (i == 0 or a[i - 1] != '--blender')]
     files = sorted(f for f in glob.glob(os.path.join(HERE, 'test_*.py')) if not words or any(w in os.path.basename(f) for w in words))
     if not files: sys.exit('no test file matches ' + ' '.join(words))
@@ -84,8 +89,12 @@ def main():
         keep.update({k: {'value': m['value'], 'better': m['better'], 'unit': m['unit']} for k, m in now.items()})
         with open(BASE, 'w') as f: json.dump(dict(sorted(keep.items())), f, indent=1); f.write('\n')
         print(f'Baseline accepted: {len(keep)} numbers in tests/baseline.json')
+    lacking = [(f, c) for f, c in cases if c['status'] == 'skip' and c['message'].startswith('needs ')]
     print(f'\n{n["pass"]} passed, {n["fail"]} failed, {n["skip"]} skipped in {len(files)} files, {time.time() - t0:.0f} s.' + (f' {len(crashed)} files crashed.' if crashed else '') + ' Scorecard: tests/out/scorecard.md')
-    sys.exit(1 if n['fail'] or crashed else 0)
+    if lacking:
+        why = sorted({c['message'] for _, c in lacking})
+        print(f'{len(lacking)} cases proved nothing here because this machine lacks something ({", ".join(why)}).' + (' --strict: that is a failure.' if strict else ' Run with --strict to treat that as a failure.'))
+    sys.exit(1 if n['fail'] or crashed or (strict and lacking) else 0)
 
 
 def verdict(m, old):

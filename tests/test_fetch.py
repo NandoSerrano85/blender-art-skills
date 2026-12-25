@@ -66,12 +66,16 @@ class Stub(http.server.BaseHTTPRequestHandler):
                     {'attributes': a, 'extension': ACG[k], 'url': f'{base}/acg/get?file={k}_{a}.{ACG[k]}', 'size': 10 ** 9 if k == 'Bricks090' else 4000} for a in ('1K-JPG', '2K-JPG', '2K-PNG')]} for k in near]})
             words = q.get('q', [''])[0].split()
             found = [k for k in ACG if all(w in k.lower() for w in words)]
-            return self.send({'totalResults': len(found), 'assets': [{'id': k, 'title': k + ' title'} for k in found]})
+            rows = [{'id': k, 'title': k + ' title'} for k in found]
+            if 'downloads' in q.get('include', [''])[0]:
+                for r in rows: r['downloads'] = [{'attributes': a, 'extension': ACG[r['id']], 'url': f'{base}/acg/get?file={r["id"]}_{a}.{ACG[r["id"]]}', 'size': 4000} for a in ('1K-JPG', '2K-JPG')]
+            return self.send({'totalResults': len(found), 'assets': rows})
         if u.path == '/acg/get':
             name = q['file'][0]
             if name.endswith('.zip'):
                 stem = name[:-4]
-                return self.send(_zip([f'{stem}_Color.jpg', f'{stem}_NormalGL.jpg', f'{stem}_NormalDX.jpg', f'{stem}_Roughness.jpg', f'{stem}.usdc', f'{stem}.mtlx',
+                asset = stem.split('_')[0]                        # as the live site packs it (Wood049, 25 December 2026): maps, both normals, and a preview named after the asset
+                return self.send(_zip([f'{stem}_Color.jpg', f'{stem}_Displacement.jpg', f'{stem}_NormalGL.jpg', f'{stem}_NormalDX.jpg', f'{stem}_Roughness.jpg', f'{asset}.png', f'{stem}.usdc', f'{stem}.mtlx',
                                        '../../escaped_Color.jpg', '/abs/also_Color.jpg', 'run_me.py']), kind='application/zip')
             return self.send(PIC, kind='image/png')
         if u.path.startswith('/dl/'): return self.send(PIC, kind='application/octet-stream')
@@ -198,6 +202,8 @@ def _():
     got = sorted(os.listdir(folder))
     expect('Wood051_2K-JPG_Color.jpg' in got and 'Wood051_2K-JPG_NormalGL.jpg' in got and 'Wood051_2K-JPG_Roughness.jpg' in got, f'got {got}')
     expect(not any(g.endswith(('.py', '.usdc', '.mtlx')) for g in got), f'something that is not a picture was unpacked: {got}')
+    expect('Wood051.png' not in got, f'the site\'s preview picture was kept as if it were a map: {got}')
+    expect('Wood051_2K-JPG_NormalDX.jpg' not in got and 'Wood051_2K-JPG_Displacement.jpg' in got, f'with an OpenGL normal map in the zip the DirectX copy is not needed: {got}')
     strays = [os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(os.path.dirname(d))) for f in fs if f in ('escaped_Color.jpg', 'also_Color.jpg') and os.path.basename(r) != 'Wood051']      # inside an asset's own folder, here or left by another case, is where they belong
     expect(not strays and not os.path.exists('/abs/also_Color.jpg'), f'a zip member escaped the folder: {strays}')
     book = json.load(open(os.path.join(d, 'SOURCES.json')))
@@ -233,6 +239,33 @@ def _():
     try: _, stop = run(ft.search, 'oak')
     finally: ft.PH = old
     expect(stop and '127.0.0.1' in stop and 'procedural.py' in stop, f'stopped with: {stop}')
+
+
+@case('check: both sites answer in the shapes the script relies on, and a changed answer is named')
+def _():
+    said, stop = run(ft.check); expect(stop is None and 'Both sites answer as this script expects' in said, f'{stop} / {said}')
+    real = ft.call
+    def moved(url, raw=False, size=None):                    # the site renames a field: url becomes href
+        got = real(url, raw, size)
+        return json.loads(json.dumps(got).replace('"url"', '"href"')) if not raw else got
+    ft.call = moved
+    try: said, stop = run(ft.check)
+    finally: ft.call = real
+    expect(stop and 'answers differently' in stop and 'Poly Haven' in said and 'ambientCG' in said and 'DIFFERENT' in said, f'a renamed field went unnoticed: {stop} / {said}')
+
+
+@case('FAULT a site that changes the shape of its answer stops the download with advice, not a traceback')
+def _():
+    real = ft.call
+    def moved(url, raw=False, size=None):
+        got = real(url, raw, size)
+        return json.loads(json.dumps(got).replace('"url"', '"href"').replace('"attributes"', '"variant"')) if not raw else got
+    ft.call = moved
+    try:
+        for site, id_ in (('polyhaven', 'oak_planks'), ('ambientcg', 'Wood051')):
+            _, stop = run(ft.get, site, id_, '2k', 'jpg', room('drift'))
+            expect(stop and 'may have changed' in stop and 'check' in stop, f'{site}: {stop}')
+    finally: ft.call = real
 
 
 @case('a second download adds to the record and keeps the first')

@@ -200,7 +200,7 @@ def _():
 
 @case('a rigged, animated figure survives export to glTF', slow=True)
 def _():
-    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('this Blender has no glTF exporter')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     body, rig = figure(); m.pose(rig, 'upper arm.L', {1: (0, 0, 0), 12: (0, -60, 0), 25: (0, 0, 0)})
     m.clip(rig, 'wave', new=False); extra = pole('bystander')
     r = m.export_gltf(out('figure.glb'), rig); path = out('figure.glb')
@@ -362,7 +362,7 @@ def _():
 
 @case('fault: an export that lost its skin or its animation is reported', slow=True)
 def _():
-    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('this Blender has no glTF exporter')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     o = pole(); path = out('no_skin.glb'); bpy.ops.export_scene.gltf(filepath=path, export_format='GLB')
     expect(flagged(rc.gltf_report(path)['notes'], 'no skin'), 'a file with no skin went unnoticed')
     o2, rig = limb(); path2 = out('no_clip.glb'); bpy.ops.export_scene.gltf(filepath=path2, export_format='GLB')
@@ -371,7 +371,7 @@ def _():
 
 @case('fault: an export with Blender\'s defaults starts late and keeps the automatic clip name', slow=True)
 def _():
-    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('this Blender has no glTF exporter')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)})
     path = out('defaults.glb'); bpy.ops.export_scene.gltf(filepath=path, export_format='GLB'); notes = rc.gltf_report(path)['notes']
     expect(flagged(notes, 'do not start at time 0'), f'a clip starting at 1/24 s went unnoticed: {notes}')
@@ -381,7 +381,7 @@ def _():
 
 @case('two named clips export as two animations, helper bones stay behind', slow=True)
 def _():
-    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('this Blender has no glTF exporter')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     o = pole(); rig = m.rig('rig', {**ARM, 'handle': ((.3, 0, 1), (.3, 0, 1.2), None)}, helpers=['handle'])
     m.bind_chain(o, rig, ['upper', 'lower'])
     for v in o.data.vertices:
@@ -397,7 +397,7 @@ def _():
 
 @case('exporting one character leaves the other character\'s clips behind', slow=True)
 def _():
-    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('this Blender has no glTF exporter')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     made = []
     for who, x in (('alice', 0), ('bob', 2)):
         o = pole(who); o.location.x = x; rig = m.rig(who + ' rig', ARM); rig.location.x = x; m.bind_chain(o, rig, ['upper', 'lower'])
@@ -412,7 +412,7 @@ def _():
 
 @case('fault: a clip named as a loop that stops short of its first pose is reported', slow=True)
 def _():
-    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('this Blender has no glTF exporter')
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     o, rig = limb(); m.clip(rig, 'walk-loop'); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (40, 0, 0), 24: (8, 0, 0)})
     r = m.export_gltf(out('short_loop.glb'), rig)
     expect(flagged(r['notes'], 'does not end on the pose'), f'a loop cut short went unnoticed: {r["notes"]}')
