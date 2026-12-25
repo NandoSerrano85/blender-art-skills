@@ -119,6 +119,41 @@
   "better": "lower",
   "unit": "mm"
  },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: faces": {
+  "value": 582.0,
+  "better": "lower",
+  "unit": "faces"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: fewest rings at a joint": {
+  "value": 3.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: furthest from the body": {
+  "value": 0.08438,
+  "better": "lower",
+  "unit": "head sizes"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: faces": {
+  "value": 2328.0,
+  "better": "lower",
+  "unit": "faces"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: fewest rings at a joint": {
+  "value": 5.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: furthest from the body": {
+  "value": 0.07353,
+  "better": "lower",
+  "unit": "head sizes"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.25711,
+  "better": "higher",
+  "unit": ""
+ },
  "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 2.5 heads: leg share of the height": {
   "value": 0.312,
   "better": null,
@@ -260,7 +295,7 @@
   "unit": ""
  },
  "test_static / SKILL.md stays short: detail belongs in references / SKILL.md lines, all skills": {
-  "value": 587.0,
+  "value": 588.0,
   "better": "lower",
   "unit": ""
  },
@@ -270,22 +305,22 @@
   "unit": ""
  },
  "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
-  "value": 128.0,
+  "value": 134.0,
   "better": "higher",
   "unit": ""
  },
  "test_static / every lessons file is in order, within its limits, and each lesson has a proof that exists / open lessons": {
-  "value": 19.0,
+  "value": 18.0,
   "better": null,
   "unit": ""
  },
  "test_static / every pitfalls table is well formed and names only checks that exist / pitfalls listed": {
-  "value": 333.0,
+  "value": 334.0,
   "better": "higher",
   "unit": ""
  },
  "test_static / every pitfalls table is well formed and names only checks that exist / share of pitfalls a check catches": {
-  "value": 0.625,
+  "value": 0.629,
   "better": "higher",
   "unit": ""
  },

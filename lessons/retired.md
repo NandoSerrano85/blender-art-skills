@@ -19,3 +19,12 @@ Lessons that code or a check has made automatic, with the reason. Kept outside t
 - Do: Run rig_check.stress(rig, mesh) after binding. Where it reports a fold: keep the pose inside what holds, repaint that joint, or add a helper bone. Elbows and knees pass as built.
 - Proof: metric "figure: smallest face kept when the upper arm bends"
 - Close when: bind_auto holds a fifth of the face area at the shoulder and the hip in the bend test.
+
+## 2026-12-25 The base body has no loops at its joints (blender-character-modeling)
+- Retired: 2026-12-25, figure.retopo lays a light skin of quads over the body with three or more rings of edges round every shoulder, elbow, hip and knee, and figure_check.loops counts them
+- Test: tests/test_character.py "a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee"
+- Saw: Every joint bends acceptably once bound, but close-ups show small creases in the skin, and a game needs fewer, placed edges.
+- Cause: figure.body() melts soft volumes into one skin with a voxel remesh: closed and even, but with no edge loops where the body bends.
+- Do: Use it for stills, soft bends and anything seen from a distance. For close-up deformation or a game, retopologise over it (references/topology.md) before binding.
+- Proof: metric "body 6 heads: creased edges in the fused skin"
+- Close when: body() gives loops round each joint, or a retopology helper exists.

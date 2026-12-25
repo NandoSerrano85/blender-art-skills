@@ -28,8 +28,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| An elbow or knee folds flat in a deep bend (135 degrees) | `figure.body()` is a fused voxel skin with no edge loops at the joints | Good for stills and soft bends; retopologise for close-up deformation or games (`topology.md`) | eye |
-| Hundreds of pinching points reported on the kit body once it has a rig or subdivision | In the voxel skin about four points in ten are irregular, and some have six edges | Expected on this body: add no subdivision, and retopologise if it must bend cleanly | `mesh_check.check` |
+| An elbow or knee folds flat in a deep bend (135 degrees), or creases in close-up | `figure.body()` is a fused voxel skin: no rings of edges round the arms, so the bend has nothing to fold along | Good for stills and soft bends; for close-up deformation or games lay a skin with loops over it: `figure.retopo(body)` | `figure_check.loops` |
+| The light skin cuts a corner, misses a part or folds into the body | The limbs are too short and thick for three rings each (under four heads), or it was moved or edited after it was laid | Use it from four heads up; subdivide once more; lay it again after the body changes | `figure_check.fit` |
+| Hundreds of pinching points reported on the kit body once it has a rig or subdivision | In the voxel skin about four points in ten are irregular, and some have six edges | Expected on this body: add no subdivision, and use `figure.retopo(body)` if it must bend cleanly | `mesh_check.check` |
 | The skin swings round a joint instead of bending | The joint lies outside the skin | Move it to the middle of the limb, where a real joint is | `figure_check.inside` |
 | One leg drags the other, or a strip of skin tears between them at the first step | The legs overlap and were fused into one skin (short, thick builds; legs modelled touching) | Keep a gap between the legs before fusing: `figure.body` does, keeping the outer outline and narrowing each leg on the inside | `figure_check.parted` |
 | Poses and weights do not mirror | Under 97 % of the points match their mirror image | Model one half with a Mirror modifier (`build.mirror`) | `figure_check.sides` |
@@ -69,7 +70,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| The figure is over a game budget before it is dressed | At 6 heads the kit body has about 43,000 triangles, the head 15,500 and the hair 39,000 | Aim for 35,000 to 70,000 in all (one shipped game's main characters): retopologise the body, rebuild the hair as cards (flat strips), set `budget=` | `mesh_check.check` |
+| The figure is over a game budget before it is dressed | At 6 heads the kit body has about 43,000 triangles, the head 15,500 and the hair 39,000 | Aim for 35,000 to 70,000 in all (one shipped game's main characters): `figure.retopo(body)` brings the body to about 4,600 triangles, rebuild the hair as cards (flat strips), set `budget=` | `mesh_check.check` |
 | Joints reported outside the skin of a scaled body | The scale is not applied, and the bones are world points | Apply the scale before the rig | `mesh_check.check`, `figure_check.inside` |
 | A gap down the middle of the body | The mirror halves do not meet | `build.mirror` (clipping and merge on), with the middle points on x = 0 | `mesh_check.check` |
 | Patches of skin shade the wrong way round | Faces point the opposite way to their neighbours, or the whole skin is inside out | Recalculate normals outside | `mesh_check.check` |

@@ -2,6 +2,7 @@
 catches each fault it claims to catch.
 """
 import math
+from collections import Counter
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-character-modeling', 'blender-character-animation')
 import bpy
@@ -40,6 +41,46 @@ def _():
         legs = fc.parted(B.mesh, B.joints, quiet=True)      # short, thick builds used to fuse their legs from hip to ankle (3.3 hip widths on the chibi)
         expect(legs['joined'] < .4, f'{heads} heads: the legs are one skin for {legs["joined"]:.2f} hip widths below the hip joints')
         if heads == 2.5: metric('body 2.5 heads: legs joined below the hip joints', legs['joined'], better='lower', unit='hip widths')
+
+
+@case('a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee')
+def _():
+    for heads, height in ((4, 1.2), (6, 1.6), (7.5, 1.8)):
+        B = f.body(height, heads, name=f'base{heads}')
+        for level in (0, 1):
+            L = f.retopo(B, subdivide=level); me = L.mesh.data; holes, volume = closed(L.mesh); what = f'{heads} heads, subdivide={level}'
+            expect(holes == 0 and volume > 0, f'{what}: {holes} open edges, volume {volume:.4f}')
+            expect(all(len(p.vertices) == 4 for p in me.polygons), f'{what}: {sum(len(p.vertices) != 4 for p in me.polygons)} faces are not quads')
+            most = max(Counter(i for e in me.edges for i in e.vertices).values())
+            expect(most <= 5, f'{what}: a point with {most} edges, which pinches')
+            r = fc.loops(L.mesh, L.bones, quiet=True)
+            expect(not r['notes'] and len(r['rings']) == 8 and min(r['rings'].values()) >= 3, f'{what}: rings {r["rings"]}')
+            fit = fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)
+            expect(not fit['notes'], f'{what}: {fit["notes"]}')
+            notes = fc.check(L, quiet=True)
+            expect(not notes, f'{what}: {notes}')
+            expect(len(me.polygons) < (900 if level == 0 else 3600), f'{what}: {len(me.polygons)} faces is not light')
+            if heads == 6:
+                metric(f'light skin 6 heads, subdivide={level}: faces', len(me.polygons), better='lower', unit='faces')
+                metric(f'light skin 6 heads, subdivide={level}: furthest from the body', fit['gap'], better='lower', unit='head sizes')
+                metric(f'light skin 6 heads, subdivide={level}: fewest rings at a joint', min(r['rings'].values()), better='higher')
+    # and it bends: the same rig, the same weights, nothing to report
+    B = f.body(1.6, 6, name='bends'); L = f.retopo(B, subdivide=1); rig = m.rig('light rig', L.bones); m.bind_auto(L.mesh, rig)
+    import rig_check as rc
+    r = rc.stress(rig, L.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'forearm', 'thigh', 'shin')], quiet=True)
+    expect(not r['notes'], f'the light skin folds when bound: {r["notes"]}')
+    metric('light skin 6 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
+
+
+@case('fault: a fused skin has no rings round its arms, and a light skin that strays from the body is reported')
+def _():
+    B = f.body(1.6, 6, name='fused')
+    r = fc.loops(B.mesh, B.bones, quiet=True)
+    expect(r['rings']['forearm.L'] == 0 and r['rings']['upper arm.R'] == 0, f'rings found round the arms of a voxel skin: {r["rings"]}')
+    expect(sum('forearm' in n or 'upper arm' in n for n in r['notes']) == 4 and flagged(r['notes'], 'nothing to fold along'), f'{r["notes"]}')
+    L = f.retopo(B, subdivide=0); L.mesh.location.x += .25 * B.head_size
+    fit = fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)
+    expect(fit['gap'] > .2 and flagged(fit['notes'], 'strays'), f'a light skin a quarter of a head off its body passed: {fit}')
 
 
 @case('fault: legs fused into one skin are reported')

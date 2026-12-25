@@ -8,6 +8,9 @@
     fc.through(shirt, body.mesh)                      # how much of a garment lies under the skin
     fc.inside(body.mesh, body.joints)                 # joints that are not inside the flesh they should bend
     fc.proportions(body.bones, head=body.head_size)   # height in heads, leg and arm share, and what looks wrong for that build
+    fc.parted(body.mesh, body.joints)                 # legs fused into one skin, which no weights can part
+    fc.loops(body.mesh, body.bones)                   # rings of edges round each joint: what a bend folds along
+    fc.fit(light.mesh, body.mesh, body.head_size)     # how closely a light skin from figure.retopo follows the body
 
 Each note names the fault and the cure. What each looks like later is in references/pitfalls.md.
 """
@@ -165,6 +168,57 @@ def parted(mesh, joints, quiet=False):
     if joined > 0.5: notes.append(f'the legs of {mesh.name} are one skin for {joined:.1f} hip widths below the hip joints (a crotch sits at about a quarter): they cannot move apart, and a step tears the strip between them. Model them with a gap between them (figure.body keeps one) before the skins are fused')
     _say(quiet, notes, f'{mesh.name}: the legs part {joined:.2f} hip widths below the hip joints')
     return {'joined': joined, 'notes': notes}
+
+
+def loops(mesh, bones, joints=('upper arm', 'forearm', 'thigh', 'shin'), quiet=False):
+    """How many rings of edges go round each joint? A joint folds cleanly along edges that run round the limb there: three is the usual least,
+    one on the joint and one each side. Returns {'rings': {bone: count}, 'notes'}. A ring is a closed chain of edges that lie across the bone
+    and go once round it, within three limb radii of the joint at the head of that bone. A skin fused by a voxel remesh has rings only where a
+    limb happens to run along an axis; figure.retopo lays them at every joint."""
+    bpy.context.view_layer.update(); M = mesh.matrix_world; me = mesh.data; P = [M @ v.co for v in me.vertices]; rings = {}; notes = []
+    for name, (head, tail, parent) in bones.items():
+        if name.split('.')[0] not in joints: continue
+        h = Vector(head); a = (Vector(tail) - h).normalized(); u = a.orthogonal().normalized(); w = a.cross(u)
+        c = h.lerp(Vector(tail), .3); r = min((p - c).length for p in P); at = {}     # the width of the limb, taken clear of the joint
+        for i, p in enumerate(P):
+            d = p - h; t = d.dot(a); q = d - a * t
+            if abs(t) <= 3 * r and q.length <= 3 * r: at[i] = (t, math.atan2(q.dot(w), q.dot(u)))
+        nb = {}
+        for e in me.edges:                                  # edges that lie across the bone, with the angle each one turns round it
+            i, j = e.vertices
+            if i in at and j in at and abs(at[i][0] - at[j][0]) < .6 * (P[i] - P[j]).length:
+                turn = (at[j][1] - at[i][1] + math.pi) % (2 * math.pi) - math.pi; nb.setdefault(i, []).append((j, turn)); nb.setdefault(j, []).append((i, -turn))
+        seen = {}; n = 0
+        for s in nb:                                        # a chain is a ring when walking it comes back a whole turn later
+            if s in seen: continue
+            seen[s] = 0.0; todo = [s]; closed = False
+            while todo:
+                i = todo.pop()
+                for j, turn in nb[i]:
+                    if j not in seen: seen[j] = seen[i] + turn; todo.append(j)
+                    elif abs(seen[i] + turn - seen[j]) > math.pi: closed = True
+            n += closed
+        rings[name] = n
+        if n < 3: notes.append(f'{n} rings of edges round the joint at the head of {name} on {mesh.name}: it has nothing to fold along, and creases in close-up. Lay a skin with loops over it (figure.retopo), or keep this one for stills and soft bends')
+    _say(quiet, notes, f'{mesh.name}: at least {min(rings.values()) if rings else 0} rings of edges round each of {len(rings)} joints')
+    return {'rings': rings, 'notes': notes}
+
+
+def fit(light, source, head=None, quiet=False):
+    """How well does a light skin follow the skin it was laid over? Returns {'gap': how far the source strays from the light skin at its worst,
+    in head sizes, 'mean': the same on average, 'folded': faces of the light skin that face into the body, 'notes'}. head: the head size
+    (body.head_size); a seventh of the height if not given."""
+    bpy.context.view_layer.update(); tree = _tree(light); M = source.matrix_world; me = source.data; step = max(1, len(me.vertices) // 6000)
+    pts = [M @ me.vertices[i].co for i in range(0, len(me.vertices), step)]; far = [tree.find_nearest(p)[3] for p in pts]; head = head or (max(p.z for p in pts) - min(p.z for p in pts)) / 7
+    back = _tree(source); L = light.matrix_world; R = L.to_3x3(); folded = 0
+    for p in light.data.polygons:
+        c = L @ p.center; n = (R @ p.normal).normalized(); hit = back.find_nearest(c)
+        if hit[0] is not None and hit[1].dot(n) < -.2: folded += 1
+    gap, mean = max(far) / head, sum(far) / len(far) / head; notes = []
+    if gap > .12: notes.append(f'{light.name} strays up to {gap:.2f} head sizes from {source.name}: it cuts a corner or misses a part. Subdivide once more, or the limbs are too short and thick for rings (under four heads)')
+    if folded: notes.append(f'{folded} faces of {light.name} face into the body: rings have crossed each other. The limbs are too short and thick for this layout')
+    _say(quiet, notes, f'{light.name}: follows {source.name} within {gap:.2f} head sizes, {mean:.3f} on average')
+    return {'gap': gap, 'mean': mean, 'folded': folded, 'notes': notes}
 
 
 def proportions(bones, head=None, quiet=False):
