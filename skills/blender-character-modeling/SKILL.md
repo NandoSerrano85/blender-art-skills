@@ -1,0 +1,69 @@
+---
+name: blender-character-modeling
+description: Model people, anime characters, heads, faces, eyes, hair, bodies, hands, clothes and creatures in Blender, from the first proportions to a mesh that can be rigged. Includes a tested kit that builds an illustrated head, drawn anime eyes, brows and mouth, hair in designed locks, a base body from chibi to adult with its joints and bones, and clothes grown from the body, plus guides for sculpting order, face and joint topology, retopology and hair. Use whenever someone wants a character, figure, avatar, villager, mascot, portrait, head, hairstyle or outfit in Blender, or says a face looks uncanny, dead, blobby or off-model.
+---
+
+# Blender character modeling
+
+## Running the scripts
+
+They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+
+- **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
+- **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
+- **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
+
+## Design before modelling
+
+Write down: height in heads, the largest shape in the outline (round, square, triangular), three main colours, and one odd detail that belongs only to this character. Draw or collect a front and a side view at the same height. Proportion tells age and mood before any detail does:
+
+| Heads tall | Reads as | Notes |
+|---|---|---|
+| 2.5 to 3 | chibi, mascot | hands and feet simple, thick limbs, eyes low on the face |
+| 4 to 5 | child, stylised | large head, short legs |
+| 6 to 6.5 | anime teenager or adult | legs half the height, small hands |
+| 7 to 7.5 | real adult | eyes at half the height of the head |
+| 8 and more | heroic, fashion | small head, long legs |
+
+## The kit
+
+```python
+import figure as f
+h = f.Head(size=.24, at=(0, 0, 1.36), jaw=.35, cheeks=.5, material=skin)
+f.eyes(h, m, look=(.1, 0), open=1);  f.nose(h, dark);  f.mouth(h, m, open=.6);  f.ears(h, skin)      # m: a dict of materials
+f.hair(h, hair_mat, fringe=9, part=-.25, length=.1)
+b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones
+shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt', material=cloth)
+```
+
+Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. Rebuild the eyes with other numbers for each expression, or keep several sets and switch between them.
+
+The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
+
+## What makes a face appealing
+
+- **Eyes low, chin small, forehead large** reads young. Eyes at half height read adult.
+- The upper lash is the darkest, thickest line on the face. The lower one is nearly nothing. The glint sits on the same side in both eyes.
+- Irises touch the upper lid. White above the iris means shock.
+- Leave the middle of the face empty. Nose and mouth are small and close together.
+- **Asymmetry gives life:** tilt the head a few degrees, raise one brow, look slightly off camera. Then the shoulders turn the other way.
+- Look from three quarters, not only from the front. That is where flat faces and empty cheeks show.
+
+## Hair
+
+Volume first: hair stands off the skull by a twentieth to a tenth of the head. Then its big shapes: fringe, sides, back, one main swoop. Then locks inside them, in three sizes, all flowing from the whorl at the crown. Last, a few thin strays. Each lock is widest in the middle and ends in a point, hugs the skull and then hangs. Place your own with `lock(name, on_head(h, angle0, angle1, z0, z1, lift, drop, flick), width)`.
+
+## Clothes
+
+- Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: build rings and folds, or simulate.
+- Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
+- Folds start at points of tension (armpit, elbow, crotch, belt) and fade out. A few long ones are better than many small ones.
+- Delete or mask the skin that is fully covered, so that it can never poke through.
+
+## Topology and sculpting
+
+A drawn face with switchable features needs no special mesh. A face that deforms does: rings of quads round the eyes and the mouth, loops along the jaw, three loops at each elbow, knee and finger joint. When to sculpt, at which resolution, and how to rebuild a clean mesh afterwards: `references/topology.md`.
+
+## Check
+
+Render the black shape, the clay and a full turn. Look for floating features from the side, hair through the forehead, skin through the shirt, feet not on the ground. Then hand `b.bones` to `blender-character-animation` and bend each joint to its limit before calling the model finished.

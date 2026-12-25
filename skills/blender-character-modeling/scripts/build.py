@@ -1,0 +1,334 @@
+"""Clean, controllable shapes for Blender, built from data (no operators, so it works headless, through an MCP server, or pasted
+into Blender's Python console). Units are metres. Every function returns the new object.
+
+    import sys; sys.path.insert(0, '<this folder>')
+    import build as b
+    mug = b.lathe('mug', [(0, 0), (.038, 0), (.041, .004), (.041, .09), (.038, .092), (.036, .088), (.036, .008), (0, .006)])
+"""
+import math, random
+import bpy, bmesh
+from mathutils import Vector, Matrix, Quaternion, noise
+
+
+def add(name, verts, faces, smooth=True, material=None, collection=None):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(v) for v in verts], [], faces)
+    mesh.update()
+    if smooth:
+        mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
+    obj = bpy.data.objects.new(name, mesh)
+    (collection or bpy.context.scene.collection).objects.link(obj)
+    if material:
+        mesh.materials.append(material)
+    return obj
+
+
+def smooth_by_angle(obj, degrees=35):
+    """Smooth shading that keeps edges sharper than this angle crisp."""
+    mesh = obj.data
+    mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
+    if hasattr(mesh, 'set_sharp_from_angle'):
+        mesh.set_sharp_from_angle(angle=math.radians(degrees))
+    elif hasattr(mesh, 'use_auto_smooth'):
+        mesh.use_auto_smooth, mesh.auto_smooth_angle = True, math.radians(degrees)
+    return obj
+
+
+# ------------------------------------------------------------------ modifiers, in the order they normally belong
+def mirror(obj, axis='X', around=None):
+    m = obj.modifiers.new('Mirror', 'MIRROR')
+    m.use_axis = [a in axis for a in 'XYZ']
+    m.use_clip, m.merge_threshold = True, 0.0005
+    if around:
+        m.mirror_object = around
+    return obj
+
+
+def solidify(obj, thickness, offset=-1):
+    m = obj.modifiers.new('Solidify', 'SOLIDIFY')
+    m.thickness, m.offset, m.use_even_offset = thickness, offset, True
+    return obj
+
+
+def bevel(obj, width, segments=3, angle=32):
+    """Round every hard edge a little. Real objects have no perfectly sharp edges, and a rounded edge catches a line of light.
+    Weighted normals keep the big faces flat."""
+    m = obj.modifiers.new('Bevel', 'BEVEL')
+    m.width, m.segments, m.limit_method, m.angle_limit = width, segments, 'ANGLE', math.radians(angle)
+    m.use_clamp_overlap, m.harden_normals = True, False
+    obj.data.polygons.foreach_set('use_smooth', [True] * len(obj.data.polygons))
+    w = obj.modifiers.new('Weighted Normal', 'WEIGHTED_NORMAL')
+    w.keep_sharp, w.weight = True, 60
+    return obj
+
+
+def subdivide(obj, view=1, render=2, crease_angle=None):
+    if crease_angle is not None:                       # hold the hard edges through the subdivision
+        bm = bmesh.new(); bm.from_mesh(obj.data)
+        layer = bm.edges.layers.float.get('crease_edge') or bm.edges.layers.float.new('crease_edge')
+        for e in bm.edges:
+            if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(crease_angle):
+                e[layer] = 0.85
+        bm.to_mesh(obj.data); bm.free()
+    m = obj.modifiers.new('Subdivision', 'SUBSURF')
+    m.levels, m.render_levels = view, render
+    return obj
+
+
+def cut(obj, cutter, operation='DIFFERENCE'):
+    """Boolean. Follow it with bevel(): the cut edge is razor sharp otherwise."""
+    m = obj.modifiers.new('Boolean', 'BOOLEAN')
+    m.object, m.operation, m.solver = cutter, operation, 'EXACT'
+    cutter.hide_render, cutter.display_type = True, 'WIRE'
+    cutter.hide_set(True)
+    return obj
+
+
+def bake(obj):
+    """Apply all modifiers, by replacing the mesh with the evaluated one."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    obj.modifiers.clear()
+    obj.data = mesh
+    return obj
+
+
+# ------------------------------------------------------------------ primitives worth using
+def box(name, size, at=(0, 0, 0), round=None, segments=3, material=None):
+    """A box with rounded edges. round defaults to 4 % of the smallest side."""
+    x, y, z = (s / 2 for s in size)
+    v = [(-x, -y, -z), (x, -y, -z), (x, y, -z), (-x, y, -z), (-x, -y, z), (x, -y, z), (x, y, z), (-x, y, z)]
+    f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    obj = add(name, v, f, material=material)
+    obj.location = at
+    r = min(size) * 0.04 if round is None else round
+    return bevel(obj, r, segments) if r else obj
+
+
+def lathe(name, profile, at=(0, 0, 0), segments=64, wobble=0.0, seed=0, material=None):
+    """Spin a (radius, height) outline round the Z axis: cups, bottles, lamps, plates, wheels, columns. Start and end at radius 0 to
+    close it. Two points close together make a tight edge; wobble (0.01 = 1 %) makes it look thrown by hand."""
+    rnd = random.Random(seed)
+    phase = [rnd.uniform(0, 6.28) for _ in range(3)]
+    verts, rings = [], []
+    for r, z in profile:
+        if r <= 1e-6:
+            rings.append([len(verts)]); verts.append((0, 0, z)); continue
+        ring = []
+        for k in range(segments):
+            a = 2 * math.pi * k / segments
+            m = 1 + wobble * (math.sin(2 * a + phase[0] + z * 9) + 0.5 * math.sin(3 * a + phase[1]) + 0.35 * math.sin(5 * a + phase[2]))
+            ring.append(len(verts)); verts.append((r * m * math.cos(a), r * m * math.sin(a), z))
+        rings.append(ring)
+    faces = []
+    for a, b in zip(rings, rings[1:]):
+        for k in range(segments):
+            k2 = (k + 1) % segments
+            if len(a) == 1 and len(b) == 1: continue
+            if len(a) == 1: faces.append((a[0], b[k2], b[k]))
+            elif len(b) == 1: faces.append((a[k], a[k2], b[0]))
+            else: faces.append((a[k], a[k2], b[k2], b[k]))
+    obj = add(name, verts, faces, material=material)
+    _outward(obj)
+    obj.location = at
+    return smooth_by_angle(obj, 50)
+
+
+def spline(points, steps=6, closed=False):
+    """A smooth line through the points (Catmull-Rom)."""
+    p = [Vector(q) for q in points]
+    n, out = len(p), []
+    for i in range(n if closed else n - 1):
+        a, b, c, d = (p[(i + j) % n] for j in (-1, 0, 1, 2)) if closed else (p[max(i - 1, 0)], p[i], p[i + 1], p[min(i + 2, n - 1)])
+        for s in range(steps):
+            t = s / steps
+            out.append(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3))
+    return out if closed else out + [p[-1]]
+
+
+def tube(name, points, radii, segments=16, flat=1.0, face=None, steps=6, closed=False, material=None):
+    """A tube through points with a radius at each: stems, arms, tails, cables, handles, locks of hair, drips. `flat` below 1 squashes it
+    into a ribbon, and `face` is the direction the flat side faces. End radii near 0 make a point; otherwise the ends are domed."""
+    radii = list(radii) if hasattr(radii, '__len__') else [radii] * len(points)
+    line = spline(points, steps, closed)
+    m = len(line)
+    def rad(i):
+        t = i / (m if closed else m - 1) * (len(radii) - (0 if closed else 1))
+        k = int(t)
+        a, b = radii[k % len(radii)], radii[(k + 1) % len(radii)] if closed else radii[min(k + 1, len(radii) - 1)]
+        u = t - k
+        return a + (b - a) * u * u * (3 - 2 * u)
+    rows = [(line[i], rad(i)) for i in range(m)]
+    if not closed:                                    # round the ends off
+        for end, sign in ((0, -1), (-1, 1)):
+            p, r = rows[end]
+            q = rows[1 if end == 0 else -2][0]
+            d = (p - q).normalized() * r * min(1.0, flat + 0.3)
+            dome = [(p + d * math.sin(t), r * math.cos(t)) for t in (0.5, 0.95, 1.3)]
+            rows = [(c, s) for c, s in reversed(dome)] + rows if end == 0 else rows + dome
+    verts, faces, n = [], [], len(rows)
+    up = Vector(face).normalized() if face else None
+    prev = None
+    for i, (c, r) in enumerate(rows):
+        tan = (rows[(i + 1) % n if closed else min(i + 1, n - 1)][0] - rows[(i - 1) % n if closed else max(i - 1, 0)][0]).normalized()
+        if up is not None and abs(tan.dot(up)) < 0.995:
+            normal = (up - tan * up.dot(tan)).normalized()
+        elif prev is None:
+            normal = tan.orthogonal().normalized()
+        else:
+            normal = (prev - tan * prev.dot(tan)).normalized()
+        prev = normal
+        side = tan.cross(normal)
+        for k in range(segments):
+            a = 2 * math.pi * k / segments
+            verts.append(c + side * math.cos(a) * r + normal * math.sin(a) * r * flat)
+    for i in range(n if closed else n - 1):
+        for k in range(segments):
+            a, b = i * segments, ((i + 1) % n) * segments
+            faces.append((a + k, a + (k + 1) % segments, b + (k + 1) % segments, b + k))
+    if not closed:
+        faces += [tuple(range(segments - 1, -1, -1)), tuple(range((n - 1) * segments, n * segments))]
+    obj = add(name, verts, faces, material=material)
+    _outward(obj)
+    return obj
+
+
+def blob(name, balls, voxel=None, smooth=8, material=None):
+    """Organic volume from overlapping balls [(centre, radius or (rx, ry, rz)), ...] fused into one skin, like pressing clay together:
+    bodies, heads with snouts, rocks, clouds, dough. Build the big masses here first, then add detail as separate parts."""
+    U, V = 28, 16                                     # one ball, copied: far quicker than making each with an operator
+    ball = [(0, 0, 1)] + [(math.sin(math.pi * i / V) * math.cos(2 * math.pi * j / U), math.sin(math.pi * i / V) * math.sin(2 * math.pi * j / U), math.cos(math.pi * i / V)) for i in range(1, V) for j in range(U)] + [(0, 0, -1)]
+    at = lambda i, j: 1 + (i - 1) * U + j % U
+    skin = [(0, at(1, j), at(1, j + 1)) for j in range(U)] + [(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)) for i in range(1, V - 1) for j in range(U)] + [(at(V - 1, j), len(ball) - 1, at(V - 1, j + 1)) for j in range(U)]
+    verts, faces = [], []
+    for c, r in balls:
+        r, k = (r, r, r) if isinstance(r, (int, float)) else r, len(verts)
+        verts += [(c[0] + x * r[0], c[1] + y * r[1], c[2] + z * r[2]) for x, y, z in ball]
+        faces += [tuple(k + q for q in f) for f in skin]
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(verts, [], faces)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    m = obj.modifiers.new('Fuse', 'REMESH')
+    m.mode, m.voxel_size, m.use_smooth_shade = 'VOXEL', voxel or max(obj.dimensions) / 60 or 0.02, True
+    s = obj.modifiers.new('Smooth', 'SMOOTH')
+    s.factor, s.iterations = 0.5, smooth
+    bpy.context.view_layer.update()
+    bake(obj)
+    obj.data.polygons.foreach_set('use_smooth', [True] * len(obj.data.polygons))
+    if material:
+        obj.data.materials.clear(); obj.data.materials.append(material)
+    return obj
+
+
+def cloth_ring(name, rings, folds=9, depth=0.05, thickness=0.004, segments=96, material=None):
+    """Hanging cloth from (height, radius) rings, top to bottom, with folds that deepen toward the hem: skirts, curtains, tablecloths."""
+    verts, faces, n = [], [], len(rings)
+    for i, (z, r) in enumerate(rings):
+        u = i / (n - 1)
+        for k in range(segments):
+            a = 2 * math.pi * k / segments
+            m = 1 + depth * u ** 1.5 * (math.cos(folds * a) + 0.35 * math.cos((folds * 2 + 1) * a + 1.3))
+            verts.append((r * m * math.cos(a), r * m * math.sin(a), z))
+    for i in range(n - 1):
+        for k in range(segments):
+            k2 = (k + 1) % segments
+            faces.append((i * segments + k, (i + 1) * segments + k, (i + 1) * segments + k2, i * segments + k2))
+    obj = add(name, verts, faces, material=material)
+    return solidify(obj, thickness, 1)
+
+
+def leaf(name, length, width, bend=0.25, cup=0.15, segments=10, material=None):
+    """A leaf or petal lying along +Y from the origin, with a fold down the middle and a droop."""
+    verts, faces = [], []
+    for i in range(segments + 1):
+        u = i / segments
+        w = width / 2 * math.sin(math.pi * u ** 0.75) ** 0.8 if 0 < u < 1 else 0.0006
+        z = -bend * length * u * u + bend * length * 0.5 * u
+        for x in (-1, -0.5, 0, 0.5, 1):
+            verts.append((x * w, u * length, z + cup * w * abs(x) * 1.2))
+    for i in range(segments):
+        for k in range(4):
+            a = i * 5 + k
+            faces.append((a, a + 1, a + 6, a + 5))
+    obj = add(name, verts, faces, material=material)
+    return solidify(obj, length * 0.006, 0)
+
+
+# ------------------------------------------------------------------ life
+def roughen(obj, amount, scale=1.0, seed=0, octaves=3):
+    """Push the surface in and out with smooth noise. Tiny amounts (0.5 to 2 % of the size) take the computer-perfect look off."""
+    off = Vector((seed * 13.7, seed * 7.1, seed * 3.3))
+    mesh = obj.data
+    normals = [v.normal.copy() for v in mesh.vertices]
+    for v, n in zip(mesh.vertices, normals):
+        v.co += n * amount * noise.fractal(v.co * scale + off, 1.0, 2.0, octaves)
+    mesh.update()
+    return obj
+
+
+def bend(obj, degrees, axis='Z', along='X'):
+    m = obj.modifiers.new('Bend', 'SIMPLE_DEFORM')
+    m.deform_method, m.angle, m.deform_axis = 'BEND', math.radians(degrees), axis
+    return obj
+
+
+def scatter(name, sources, surface, count, spacing=0.0, scale=(0.8, 1.2), up=0.0, tilt=8, seed=1, where=None, sink=0.0):
+    """Instances of `sources` over a mesh, evenly spread with no two closer than `spacing`. `up` 0 follows the surface, 1 stands straight.
+    `where(point, normal)` returns a chance from 0 to 1, for bare patches and clusters. Instances share mesh data, so thousands are cheap."""
+    rnd = random.Random(seed)
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = surface.evaluated_get(dg)
+    mesh = ev.to_mesh(); mesh.calc_loop_triangles()
+    M = surface.matrix_world
+    tris = [[M @ mesh.vertices[i].co for i in t.vertices] for t in mesh.loop_triangles]
+    ev.to_mesh_clear()
+    areas = [((b - a).cross(c - a)).length / 2 for a, b, c in tris]
+    total, acc, cum = sum(areas), 0, []
+    for x in areas:
+        acc += x; cum.append(acc)
+    import bisect
+    col = bpy.data.collections.new(name)
+    bpy.context.scene.collection.children.link(col)
+    placed, tries = [], 0
+    while len(placed) < count and tries < count * 40:
+        tries += 1
+        a, b, c = tris[min(bisect.bisect(cum, rnd.uniform(0, total)), len(tris) - 1)]
+        r1, r2 = math.sqrt(rnd.random()), rnd.random()
+        p = a * (1 - r1) + b * r1 * (1 - r2) + c * r1 * r2
+        n = (b - a).cross(c - a).normalized()
+        if where and rnd.random() > where(p, n): continue
+        if spacing and any((p - q).length_squared < spacing * spacing for q in placed): continue
+        placed.append(p)
+        src = rnd.choice(sources)
+        o = bpy.data.objects.new(f'{name}.{len(placed):04d}', src.data)
+        for m in src.modifiers:                         # carry simple modifiers over
+            if m.type in {'SUBSURF', 'SOLIDIFY', 'BEVEL'}:
+                k = o.modifiers.new(m.name, m.type)
+                for prop in ('levels', 'render_levels', 'thickness', 'offset', 'width', 'segments'):
+                    if hasattr(m, prop): setattr(k, prop, getattr(m, prop))
+        col.objects.link(o)
+        axis = n.lerp(Vector((0, 0, 1)), up).normalized()
+        q = Vector((0, 0, 1)).rotation_difference(axis) @ Quaternion((0, 0, 1), rnd.uniform(0, 6.283))
+        q = q @ Quaternion((1, 0, 0), math.radians(rnd.gauss(0, tilt)))
+        s = rnd.uniform(*scale)
+        o.matrix_world = Matrix.Translation(p - n * sink) @ q.to_matrix().to_4x4() @ Matrix.Diagonal((s, s, s, 1)) @ Matrix.Diagonal((*src.scale, 1))
+    return col
+
+
+def _outward(obj):
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data); bm.free()
+
+
+def group(name, objects, at=None):
+    """Parent parts to one empty so they move together, keeping them where they are."""
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    if at: e.location = at
+    bpy.context.view_layer.update()
+    for o in objects:
+        if o.parent is None:
+            o.parent = e; o.matrix_parent_inverse = e.matrix_world.inverted()
+    return e

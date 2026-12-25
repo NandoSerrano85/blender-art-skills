@@ -1,0 +1,57 @@
+---
+name: blender-modeling
+description: Model props, furniture, food, buildings, vehicles, plants, rocks and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and creatures use blender-character-modeling.
+---
+
+# Blender modeling
+
+## Running the scripts
+
+They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+
+- **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
+- **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
+- **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
+
+## Think in how it is made
+
+Before writing code, say how the real object is made, then use the matching builder. The construction gives the right edges, seams and thicknesses for free.
+
+| Real making | Builder in `scripts/build.py` | Examples |
+|---|---|---|
+| Turned or thrown | `lathe(name, [(radius, height), ...])` | cups, plates, bottles, lamps, columns, wheels, cakes |
+| Cut and planed | `box(name, size, at, round=)`, then `cut(a, b)` | furniture, crates, walls, books |
+| Bent or drawn out | `tube(name, points, radii, flat=, face=)` | handles, cables, stems, straps, forks, piping |
+| Pressed or grown | `blob(name, [(centre, radius), ...])` | dough, rocks, animals, clouds, bodies |
+| Sewn or hung | `cloth_ring(name, [(height, radius), ...])` | skirts, curtains, tablecloths |
+| Leaf, petal, feather | `leaf(name, length, width, bend=, cup=)` | plants, flowers |
+| Assembled | separate parts, then `group(name, parts)` | nearly everything |
+
+Keep things that are separate in life as separate objects: a lid, a wheel, a button. It gives true gaps and shadows, lets each part move, and keeps every edit small.
+
+```python
+import sys; sys.path.insert(0, '<this skill>/scripts')
+import build as b, mesh_check
+mug  = b.lathe('mug', [(0,.004),(.030,.004),(.032,0),(.036,0),(.040,.006),(.041,.085),(.0405,.088),(.038,.086),(.0375,.012),(0,.010)], wobble=.004)
+grip = b.tube('grip', [(.039,0,.070),(.062,0,.072),(.070,0,.048),(.060,0,.026),(.040,0,.022)], [.006,.005,.005,.005,.006], flat=.7, face=(0,0,1))
+b.group('mug group', [mug, grip]);  mesh_check.check()
+```
+
+Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside. A profile that is a single line makes a paper cup.
+
+## Rules that repay themselves
+
+- **Metres.** A mug is 0.09 tall, a chair seat 0.45, a door 2.0. Then bevel widths can be judged: 1 to 2 mm on furniture, 0.3 on metal, 5 on stone.
+- **Bevel, then smooth by angle.** `bevel()` adds weighted normals, so flat faces stay flat and only the edge turns. Three segments are plenty.
+- **Order of modifiers:** mirror, solidify, boolean, bevel, subdivision, then deformers. A bevel before a boolean leaves the cut razor sharp. Apply scale before bevelling, or its width will differ along each axis.
+- **Subdivision is not detail.** Each level makes four times the faces. One in the viewport and two in the render is the usual limit. Hold edges with creases or a bevel, not with more levels.
+- **Give round things enough sides:** 32 for a button, 64 for a mug, 96 or more when its outline fills the frame. Faceted outlines are visible even where shading is smooth.
+- **Topology follows its purpose.** Flat rigid parts may have large n-gons. Anything that bends or is subdivided wants quads running along the form. Shape first; polygons are not the art.
+- **Variation from a seed:** `wobble` on turned things, `roughen` at half to two percent of the size, `scatter` with a scale range and a tilt. Every random choice takes a seed, so the piece can be rebuilt.
+- **Booleans** need two closed shapes, and a cutter that passes right through, not flush with the face.
+
+`references/recipes.md` has worked constructions for wood, stone, food, foliage and architecture, and what to change for games and for 3D printing.
+
+## Check
+
+`mesh_check.check()` reports open and non-manifold edges, flipped faces, doubles, unapplied scale, sharp edges without a bevel, missing materials and the triangle count. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render: numbers do not see an ugly curve.

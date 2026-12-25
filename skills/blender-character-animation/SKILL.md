@@ -1,0 +1,71 @@
+---
+name: blender-character-animation
+description: Rig and animate characters, creatures and props in Blender with Python - skeletons from a list of points, dependable skin weights, posing in plain degrees, anticipation and follow-through, tails, ears and hair that arrive late, squash and stretch, clean seamless loops, anime timing on twos, contact sheets, and export to WebP, GIF, MP4 or glTF. Hides the Blender 5 change to slotted actions. Use whenever something made in Blender has to move - an idle, walk, wave, jump, avatar animation, looping GIF, turntable or game clip - and when motion looks stiff, floaty, robotic or jumps at the loop.
+---
+
+# Blender character animation
+
+## Running the scripts
+
+They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+
+- **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
+- **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
+- **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
+
+```python
+import motion as m
+r = m.rig('fox', bones)                                # {name: (head, tail, parent)}, or .bones from figure.body()
+m.bind(eye, r, 'head')                                 # rigid parts: eyes, helmet, buttons
+m.bind_chain(tail, r, ['tail.1', 'tail.2', 'tail.3'])  # tubes: tails, sleeves, hair
+m.bind_auto(body, r);  m.copy_weights(body, shirt, r)  # one-skin figures, then the clothes on them
+m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
+m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)
+paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp', fps=24)
+```
+
+`pose` turns bones about the world's axes at rest, whichever way they were drawn: for a figure facing -Y, x nods, z turns, y tilts.
+
+## Order of work
+
+1. **Say it as beats.** "It notices the light, leans in, jumps back." Each beat needs one clear pose.
+2. **Key poses only,** held, no in-betweens. Look at the contact sheet. If the story is not clear in four pictures, movement will not make it clear.
+3. **Timing.** Move the poses in time before adding any. A blink takes 3 to 5 frames, a head turn 8 to 12, a step 12 to 16, a hop 16 to 24, at 24 a second. Holds are part of the action: about half of good acting is stillness.
+4. **Anticipation and settling.** A small move the opposite way first, a small overshoot after. The bigger the action, the longer the wind-up.
+5. **Offsets.** Nothing starts or stops together. Hips lead, then chest, head, arms, fingers, each two or three frames later.
+6. **Follow-through** last, with `follow()`: tails, ears, hair, straps.
+7. **Loop, check, render.**
+
+## What makes motion alive
+
+- **Weight:** gather quickly, hang at the top, land hard. Equal spacing looks like floating.
+- **Arcs:** hands and heads travel in curves. Straight paths belong to machines.
+- **Squash and stretch** keeps volume (`stretch=` does). Ten percent for realism, thirty for cartoon. Stretch along the motion, squash on contact, only for a frame or two.
+- **Eyes lead.** They move two to four frames before the head, and a blink hides a large turn.
+- **Idle is not breathing alone.** Chest and shoulders rise a little, the head counters it, weight shifts once, something looks around.
+- **Exaggerate, then take back a fifth.** Motion shrinks on small screens. For an avatar at 100 pixels, double what looks right at full size.
+
+## Loops
+
+First and last key hold the same value, and the clip is rendered one frame short of the repeat. `check_loop` compares both position and speed at the join. Springs start from rest and so never close by themselves: `follow` runs the clip four times and keeps the last. If a movement truly travels (a wheel, a windmill), end on a turn that looks the same as the start, with linear keys: a quarter turn for four blades.
+
+## Anime timing
+
+`on_twos(r)` holds every drawing for two frames. Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter.
+
+## Rig notes
+
+- Few bones, well placed: hips, spine, chest, neck, head, three to an arm or a leg. Joints sit in the middle of the limb, where the loops are.
+- Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`.
+- Feet that must stay put need IK, or keys on the hips that keep the ankles still. Check for sliding on the contact sheet.
+- Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
+- `bind_auto` is a good first pass. Bend shoulders, hips and knees to the limit, then repaint what collapses.
+- Clothes take the skin's weights with `copy_weights`. A wide skirt needs its own bones, or simulation.
+
+## Export
+
+Transparent stills and loops: WebP. GIF has no half transparency and 256 colours. MP4 needs ffmpeg. For games: glTF with only the deforming bones, animations as actions, modifiers not applied if there are shape keys.
+
+## Check
+
+Look at `strip()`: poses clear, spacing uneven where it should be, no frame where the model breaks. Then play it at real size, at least three times round.

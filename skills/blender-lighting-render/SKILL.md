@@ -1,0 +1,76 @@
+---
+name: blender-lighting-render
+description: Light, frame and render Blender scenes so they look photographed - ready light setups that scale to any subject (window light with bar shadows, softbox, three-point, golden hour, moonlight, overcast, lamp at night, HDRI), a camera that frames by itself, focus blur, noise-free Cycles and Eevee settings, colour management and subtle finishing. Use for any request about lighting, mood, camera, composition, product shots, render settings, noise, fireflies, slow renders, washed-out or dark pictures, transparent backgrounds, or when a decent model still looks flat or fake.
+---
+
+# Blender lighting and rendering
+
+## Running the scripts
+
+They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+
+- **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
+- **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
+- **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
+
+```python
+import studio as s
+s.window(objs, side=-62);  s.panes(objs, -52, 24, 4.2, opening=.6)      # soft window, then sun through its bars
+cam = s.camera(objs, azimuth=5, elevation=21, lens=80, margin=1.1, fstop=4, focus=cup, size=(1600, 1200))
+s.render('/tmp/test.png', 'draft');   s.render('/tmp/final.png', 'final')
+```
+
+Pass the subject, not the floor and walls: every function measures what it is given and scales to it. Azimuth 0 is in front of the subject (from -Y), positive is toward +X, 180 is behind.
+
+## Light
+
+Start with **one** light and get the shadow right: where it falls, how long, how soft. Add the next only when you can say what is missing.
+
+| Mood | Call | Why it works |
+|---|---|---|
+| Food, still life, portrait | `window` | one large source to the side and a little behind; form turns from light to dark across the subject |
+| The same with a story | `window` + `panes` | patches of sun break up plain walls and tables |
+| Shop picture | `softbox` | large top light and tall side strips draw long clean highlights |
+| Character, anything on its own | `three_point` | the rim light cuts it out of the background |
+| Warm outdoors | `golden_hour` | low sun, long shadows, blue fill from the sky |
+| Night | `moonlight`, `night_lamp` | dim and blue everywhere, one warm source |
+| Neutral outdoors | `overcast` | for checking forms and materials |
+| Metal, glass, cars | `hdri(path)` | they show only what they reflect, so give them a world |
+
+- **Size makes softness.** A light as wide as the subject is soft, a tenth of that is hard. Distance only matters because it changes how large the light looks.
+- **Ratio makes drama.** Key to fill 2:1 is friendly, 4:1 serious, 8:1 dramatic. `contrast=` sets it.
+- **Warm against cool.** Give the key and the fill slightly different colours. Equal colours look like an office.
+- Raking light shows texture, front light hides it. Light from behind flatters leaves, hair, drinks and steam.
+- Shadows are never empty: some world light, around a tenth of the key, keeps detail in them.
+- For metal and glass, place bright cards for them to mirror, and dark ones to draw their edges.
+
+## Camera
+
+- **Lens is about distance.** 24 to 35 mm from close by exaggerates, for places and drama. 50 to 85 for objects and people. 100 and more flattens, good for logos and an illustrated look.
+- Look at objects from where a person would, a little above. Look at characters from their chest height. Low makes them grand, high makes them small.
+- Leave air: `margin=1.1` to `1.3`, more on the side toward which the subject looks. `thirds=(.1, 0)` moves it off centre without changing the perspective.
+- Focus blur follows real scale. f/2.8 to f/5.6 for a tabletop, f/8 for a portrait at one metre. Focus on the front of the main thing or the near eye. If a building looks like a toy, the blur is too strong.
+
+## Render
+
+| Quality | Samples | For |
+|---|---|---|
+| `draft` | 24 at half size | light and composition, many times |
+| `preview` | 64 | showing someone |
+| `final` | 256, noise limit 0.015 | delivery, with the denoiser |
+| `hero` | 1024 | glass, thick skin, large prints |
+
+- **Cycles** for realism; **Eevee** (`engine='EEVEE'`) for speed, animation and anything cel shaded.
+- **AgX** for realistic light: highlights fade toward white as film does. **Standard** when colours must match a palette exactly (logos, flat work, cel shading). AgX makes colours calmer, so choose materials a little richer than you want them.
+- With no graphics card, render at half size first. Time grows with the number of pixels: twice the width is four times the wait.
+- Blotches after denoising mean too few samples, not a bad denoiser. Double the samples or enlarge the light.
+- Bright single dots (fireflies) come from small bright lights seen in reflections: enlarge the light, or lower `sample_clamp_indirect`.
+- Cut-outs: `transparent=True` saves RGBA. Check the result on both a light and a dark background.
+
+## Finish
+
+`finish.apply(src, dst, glow=.15, vignette=.12, grain=.008, contrast=.1)` works on the saved file. If someone can point at the effect, halve it. It cannot rescue bad light.
+
+## Check
+
+Turn the picture grey. The subject must still stand out from its background; if it does not, change the light behind it, not its colour. Then look at the shadow side: can you still read the form? Then at the brightest spot: is it where you want the eye?

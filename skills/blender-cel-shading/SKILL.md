@@ -1,0 +1,73 @@
+---
+name: blender-cel-shading
+description: Make 2D-looking art with Blender - anime, cel shading, toon, comic, manga, flat illustration - with clean two-tone shadows, hue-shifted shadow colours, controllable ink outlines and inner lines, hair highlight bands, cast shadows, painted skies and clouds, hatching and halftone. Uses the methods that game studios use to make 3D models read as drawings. Use whenever someone asks for cel shaded, cell shaded, toon, anime, manga, Ghibli-like, Genshin-like, comic, flat or hand-drawn looking 3D, NPR, outlines, or 2D sprites rendered from 3D, and when a toon render looks like cheap plastic.
+---
+
+# Blender cel shading
+
+## Running the scripts
+
+They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+
+- **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
+- **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
+- **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
+
+```python
+import toon as t
+t.setup((1200, 1500));  t.light((-.6, -.6, .6), cast=True)                     # Eevee, exact colours, one light direction for the picture
+skin = t.toon('skin', '#ffe0cc', shadow='#f0a9a3', cast=True)
+hair = t.toon('hair', '#2f9c95', shadow='#1f5f7d', rim=.5, band=(.74, .045, '#86dccb'))
+obj.data.materials.append(skin);  t.ink(obj, t.px(3, obj));  t.creases(obj, t.px(2, obj))
+t.sky('#4aa5e6', '#fbeed9');  t.cloud('cloud', (-8, 40, 9), 4, haze='#cfe6f3')
+```
+
+The materials need **Eevee**. Cycles ignores cast shadows on them.
+
+## Why toon renders look cheap, and what to do
+
+A drawing is a set of decisions. A computer shades everything the same way, evenly, everywhere. Take the decisions back:
+
+1. **Choose the shadow colour.** Not a darker version of the base: shift its hue (skin toward rose, green toward teal, yellow toward orange, white toward lavender) and keep it saturated. `toon` does this by itself; set `shadow=` for the important parts. All shadows in a picture should lean toward one common colour.
+2. **Simplify the shadow shape.** One clean edge across a form. If small bumps break it into crumbs, smooth the *normals*, not the mesh: `round_normals(obj, amount=.6)` shades a face or a tree crown as if it were a ball. This is the biggest single improvement for faces.
+3. **Aim the light for the drawing,** not for physics. One direction per character, turned until the shadow flatters it. From the front and above, slightly to a side, suits most faces. Give a character its own light with `light(..., name=)` and `toon(..., light=)`.
+4. **Paint light and shade where they belong.** `paint(obj, value)` with `toon(paint='shade')` keeps the neck, the hollow of an ear or the underside of a fringe in shadow whatever the lamp does.
+5. **Two tones, seldom three.** A `deep` tone only in large dark places. `soft` near 0.01 is a cel; 0.1 and above turns into soft 3D.
+6. **Line weight has rank.** Outer outline of the main subject thickest, parts thinner, inner details thinnest, far things thin and paler. Coloured ink, a very dark relative of what it surrounds, is friendlier than black.
+
+## Lines
+
+| Need | Tool | Good to know |
+|---|---|---|
+| Outline that follows a rig | `ink(obj, width)` | a turned-out shell; nothing is drawn where two objects merely cross |
+| Even width on screen | `px(pixels, at)` | 2 to 4 px at 1080 lines; recompute if the camera travels |
+| Thinner toward a tip | `taper=(z0, z1)` or a vertex group | hair, fingers, cloth ends |
+| Folds, panel edges, colour borders | `creases(obj, width, angle, only=)` | real tapered strokes; use `only` to keep few |
+| Lines wherever things cross | Freestyle or the Line Art modifier | slower, less control; good for buildings |
+
+Give an object its colour before its ink. The outline is grown by a modifier, so apply or bake heavy modifiers first. Turn it off on very thin things: a line on both sides of a blade of grass turns it black.
+
+## Faces and hair
+
+Draw the features as flat shapes on the face rather than modelling them, and give the nose almost nothing: a tick of shadow. Hair is a few large pointed locks, each with its own outline, and a zigzag band of light round the head at one height. `blender-character-modeling` builds both.
+
+## Backgrounds
+
+Depth comes from colour: the farther, the paler, the bluer and the less contrast, with thinner lines or none. Clouds are one mass with a flat base, a clean shadow side and a base that melts into the sky. Keep the area behind the head calm. Painted texture (`texture='brush'`) belongs on ground, foliage and rock, not on skin.
+
+## Moving pictures
+
+Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is what gives away the 3D. Keep the camera on ones. Exaggerate shape for a frame or two at the fastest moment. Do not let shadows crawl: if an edge flickers on a face, fix the light to the head.
+
+## Finish
+
+`finish.apply(src, dst, glow=.2, wash=('#ffd9a0', .15, 'top left'), paper=.02)`: a breath of glow and one wash of coloured light ties the parts together, as compositing does in anime.
+
+## Check
+
+- View transform is **Standard**. AgX or Filmic greys every flat colour.
+- Shrink to 160 pixels wide: subject, pose and light must still read.
+- Look at the shadow shapes alone. Would someone have drawn them?
+- Edges ragged? Render larger and shrink, or raise the samples.
+
+How studios do it, and the reasoning behind these defaults: `references/studio-methods.md`.

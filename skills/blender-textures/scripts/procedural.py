@@ -1,0 +1,224 @@
+"""Ready materials built from noise, with no image files: they tile for ever, need no UVs, and work offline. Sizes are real (metres),
+so model at real scale or pass size= to stretch the pattern. Every one varies in colour AND roughness, because an even surface is what
+makes a render look like plastic.
+
+    import procedural as p;  obj.data.materials.append(p.wood('oak', '#a9713f', '#6d4324'))
+
+    ceramic clay wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground
+"""
+from nodes import Nodes
+
+
+def ceramic(name='ceramic', color='#e9e2d3', speckle='#6b5a48', size=1.0, speckles=1.0):
+    n = Nodes(name)
+    tone = n.noise(9 / size, 3)
+    dots = n.ramp(n.cells(420 / size), 0.16, 0.10)
+    keep = n.ramp(n.noise(60 / size, 2), 0.52, 0.60)
+    spots = n.math('MULTIPLY', n.math('MULTIPLY', dots, keep), 0.75 * speckles)
+    base = n.mix(spots, n.mix(n.ramp(tone, 0.35, 0.7), color, _shade(color, 0.90)), speckle)
+    return n.bsdf(base, rough=n.ramp(tone, 0.3, 0.7, 0.16, 0.30), bump=[(n.noise(26 / size, 2), 0.0006 * size)], coat=0.5, coat_rough=0.06)
+
+
+def clay(name='clay', color='#b9683f', size=1.0):
+    n = Nodes(name)
+    big, fine = n.noise(7 / size, 5), n.noise(320 / size, 3, 0.7)
+    dust = n.ramp(big, 0.45, 0.75)
+    rings = n.wave(95 / size, 1.2, 2, 1, 'Z')
+    return n.bsdf(n.mix(n.math('MULTIPLY', dust, 0.45), color, _shade(color, 1.35, 0.7)), rough=n.ramp(fine, 0.3, 0.7, 0.72, 0.92), bump=[(rings, 0.0005 * size), (fine, 0.0004 * size)])
+
+
+def wood(name='wood', light='#b98350', dark='#6f4526', size=1.0, along='X', gloss=0.45, contrast=0.6):
+    """A board cut from a tree: growth rings round a centre that lies somewhere below the board, which gives the long arches of real planks.
+    Grain runs along the given axis of the object. Every object gets its own piece of the tree and its own tone."""
+    n = Nodes(name)
+    rnd = n.add('ObjectInfo').outputs['Random']
+    r2 = n.math('FRACT', n.math('MULTIPLY', rnd, 17.31))
+    rot = {'X': (0, 0, 0), 'Y': (0, 0, 1.5708), 'Z': (0, 1.5708, 0)}[along]
+    shift = n.add('VectorMath', operation='ADD'); n.put(shift, 0, n.scaled(rot=rot))
+    n.put(shift, 1, n.add('CombineXYZ', {'X': n.math('MULTIPLY', rnd, 40.0 * size), 'Y': n.math('MULTIPLY', n.math('SUBTRACT', r2, 0.5), 0.10 * size), 'Z': n.math('ADD', n.math('MULTIPLY', rnd, 0.05 * size), 0.035 * size)}))
+    co = shift.outputs[0]
+    slow = n.noise(1.0 / size, 2, co=n.scaled(1.6, 7, 7, co=co))                     # the trunk is not straight
+    sep = n.add('SeparateXYZ', {'Vector': co})
+    y, z = (n.math('ADD', sep.outputs[k], n.math('MULTIPLY', n.math('SUBTRACT', slow, 0.5), a * size)) for k, a in (('Y', 0.07), ('Z', 0.05)))
+    r = n.math('SQRT', n.math('ADD', n.math('MULTIPLY', y, y), n.math('MULTIPLY', z, z)))
+    r = n.math('ADD', r, n.math('MULTIPLY', n.noise(60 / size, 3, co=n.scaled(0.06, 1, 1, co=co)), 0.0035 * size))
+    f = n.math('FRACT', n.math('MULTIPLY', r, 105 / size))                            # rings about a centimetre apart: pale early wood, dark late wood
+    rings = n.math('MULTIPLY', n.ramp(f, 0.15, 0.86), n.ramp(f, 1.0, 0.90))
+    fibre = n.noise(420 / size, 3, 0.65, co=n.scaled(0.025, 1, 1, co=co))
+    patch = n.noise(5 / size, 3, co=n.scaled(0.35, 1, 1, co=co))
+    tone = n.math('ADD', n.math('MULTIPLY', rings, contrast), n.math('MULTIPLY', n.math('SUBTRACT', patch, 0.35), 0.5), clamp=True)
+    base = n.mix(tone, light, dark)
+    base = n.mix(n.ramp(fibre, 0.52, 0.72, 0, 0.45), base, _shade(dark, 0.72))
+    base = n.mix(n.math('MULTIPLY', r2, 0.30), base, _shade(dark, 1.15))
+    return n.bsdf(base, rough=n.ramp(fibre, 0.3, 0.75, gloss - 0.06, gloss + 0.16), bump=[(rings, 0.00012 * size), (fibre, -0.00022 * size)])
+
+
+def painted_metal(name='painted metal', color='#3f7f86', bare='#b9b4aa', size=1.0, wear=0.5):
+    """Paint that has chipped along the edges (Cycles) with a little rust-free bare metal under it, and grime in the corners."""
+    n = Nodes(name)
+    patch = n.noise(30 / size, 6, 0.65)
+    chip = n.ramp(n.math('MULTIPLY', n.edges(), n.ramp(patch, 0.62 - 0.35 * wear, 0.70 - 0.3 * wear)), 0.35, 0.5)
+    grime = n.math('MULTIPLY', n.crevices(0.03 * size), 0.55)
+    tone = n.noise(4 / size, 4)
+    paint = n.mix(n.ramp(tone, 0.35, 0.7), color, _shade(color, 0.86))
+    base = n.mix(chip, n.mix(grime, paint, '#2b2620'), bare)
+    orange = n.noise(240 / size, 2)
+    return n.bsdf(base, rough=n.math('ADD', n.ramp(tone, 0.3, 0.75, 0.30, 0.46), n.math('MULTIPLY', grime, 0.4)), metal=chip, bump=[(chip, -0.0004 * size), (orange, 0.00012 * size)], coat=0.25, coat_rough=0.12)
+
+
+METALS = {'gold': '#f7d58a', 'brass': '#d9b46a', 'copper': '#e9a283', 'silver': '#f4f1ea', 'steel': '#b9babb', 'iron': '#8f8a85', 'aluminium': '#dcdedf'}
+
+
+def metal(name='metal', kind='steel', rough=0.28, size=1.0, brushed=0.0, tarnish=0.25):
+    n = Nodes(name)
+    color = METALS.get(kind, kind)
+    smudge = n.noise(6 / size, 5, 0.6)
+    lines = n.noise(300 / size, 2, co=n.scaled(1, 1, 0.01)) if brushed else None
+    base = n.mix(n.math('MULTIPLY', n.math('MAXIMUM', n.crevices(0.02 * size), n.ramp(smudge, 0.55, 0.8)), tarnish), color, _shade(color, 0.45))
+    r = n.ramp(smudge, 0.3, 0.75, rough * 0.75, min(1, rough * 1.5))
+    return n.bsdf(base, rough=r, metal=1.0, bump=[(lines, 0.00008 * size * brushed)] if brushed else None, aniso=0.6 * brushed)
+
+
+def fabric(name='fabric', color='#7a8fb0', size=1.0, threads=900, fuzz=0.5, second=None):
+    """threads: how many a metre: 500 coarse linen, 900 cotton, 1500 fine. Needs UVs in metres (build.cloth and pbr.box_uv make them).
+    The weave fades out by itself once a thread is smaller than the picture can show."""
+    n = Nodes(name)
+    uv = n.add('TexCoord').outputs['UV']
+    wob = n.add('VectorMath', operation='ADD'); n.put(wob, 0, uv)
+    n.put(wob, 1, n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': uv, 'Scale': 45 / size, 'Detail': 2.0}).outputs[1], 1: (0.5, 0.5, 0.5)}, operation='SUBTRACT').outputs[0], 'Scale': 0.0035 * size}, operation='SCALE').outputs[0])
+    sep = n.add('SeparateXYZ', {'Vector': wob.outputs[0]})
+    k = 3.14159 * threads / size
+    u, v = (n.math('MULTIPLY', sep.outputs[i], k) for i in (0, 1))
+    over = n.math('MULTIPLY', n.math('SINE', u), n.math('SINE', v))                    # over one, under one
+    weave = n.math('ADD', n.math('MULTIPLY', over, 0.5), 0.5)
+    see = n.visible(size / threads)
+    slub = n.noise(1 / size, 3, 0.7, co=n.scaled(700, 9, 1, co=uv)); slub2 = n.noise(1 / size, 3, 0.7, co=n.scaled(9, 700, 1, co=uv))
+    thick = n.math('MULTIPLY', n.math('ADD', slub, slub2), 0.5)                        # some threads are thicker: what makes linen look like linen
+    fade = n.noise(6 / size, 4)
+    base = n.mix(n.math('MULTIPLY', n.ramp(weave, 0.7, 0.1), see), color, _shade(color, 0.66))
+    base = n.mix(n.ramp(thick, 0.45, 0.66, 0, 0.30), base, _shade(color, 0.78))
+    base = n.mix(n.ramp(fade, 0.4, 0.75, 0, 0.25), base, second or _shade(color, 1.12, 0.9))
+    return n.bsdf(base, rough=0.9, bump=[(thick, 0.0005 * size), (n.math('MULTIPLY', weave, see), 0.35 * size / threads)], sheen=fuzz, sheen_rough=0.45, sheen_tint=_shade(color, 1.4, 0.8))
+
+
+def knit(name='knit', color='#d98b7a', size=1.0, rows=180):
+    """rows: a metre. Two leaning halves to every stitch. Needs UVs in metres, v along the garment."""
+    n = Nodes(name)
+    sep = n.add('SeparateXYZ', {'Vector': n.add('TexCoord').outputs['UV']})
+    u = n.math('MULTIPLY', sep.outputs[0], rows * 0.72 / size)
+    side = n.math('ABSOLUTE', n.math('SUBTRACT', n.math('FRACT', u), 0.5))             # 0 at the middle of a stitch, 0.5 at its edge
+    v = n.math('FRACT', n.math('ADD', n.math('MULTIPLY', sep.outputs[1], rows / size), n.math('MULTIPLY', side, 1.5)))
+    row = n.math('SINE', n.math('MULTIPLY', v, 3.14159))
+    col = n.math('SINE', n.math('MULTIPLY', side, 6.28318))
+    h = n.math('POWER', n.math('MULTIPLY', row, col), 0.6)
+    fuzz = n.noise(1500 / size, 2, 0.8)
+    return n.bsdf(n.mix(n.ramp(h, 0.05, 0.75), _shade(color, 0.5), color), rough=0.92, bump=[(h, 0.35 * size / rows), (fuzz, 0.0003 * size)], sheen=0.7, sheen_rough=0.5, sheen_tint=_shade(color, 1.3, 0.85))
+
+
+def stone(name='stone', color='#8d8a83', dark='#5c5a55', size=1.0, moss=0.0, moss_color='#6f8443'):
+    n = Nodes(name)
+    big, mid, fine = n.noise(2.2 / size, 6, 0.6), n.noise(14 / size, 6, 0.65), n.noise(180 / size, 3, 0.75)
+    cracks = n.ramp(n.cells(3.5 / size, 'DISTANCE_TO_EDGE', co=None), 0.02, 0.0)
+    base = n.mix(n.ramp(mid, 0.3, 0.72), dark, color)
+    base = n.mix(n.ramp(big, 0.45, 0.8, 0, 0.5), base, _shade(color, 1.25, 0.8))
+    base = n.mix(n.math('MULTIPLY', cracks, 0.35), base, _shade(dark, 0.5))
+    if moss:
+        up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']
+        grow = n.ramp(n.math('ADD', up, n.math('MULTIPLY', n.math('SUBTRACT', mid, 0.5), 1.6)), 1.05 - 0.9 * moss, 1.25 - 0.9 * moss)
+        base = n.mix(grow, base, n.mix(n.ramp(fine, 0.3, 0.7), _shade(moss_color, 0.7), moss_color))
+    return n.bsdf(base, rough=n.ramp(fine, 0.3, 0.75, 0.72, 0.95), bump=[(mid, 0.010 * size), (cracks, -0.003 * size), (fine, 0.0012 * size)])
+
+
+def plaster(name='plaster', color='#e7dccb', size=1.0, stains=0.4):
+    n = Nodes(name)
+    big, mid, fine = n.noise(1.3 / size, 5), n.noise(9 / size, 5, 0.6), n.noise(140 / size, 3, 0.7)
+    base = n.mix(n.ramp(big, 0.4, 0.75, 0, 0.6 * stains + 0.15), color, _shade(color, 0.82, 1.1))
+    base = n.mix(n.math('MULTIPLY', n.crevices(0.15 * size), 0.35 * stains), base, _shade(color, 0.45))
+    return n.bsdf(base, rough=n.ramp(mid, 0.3, 0.7, 0.8, 0.95), bump=[(mid, 0.0035 * size), (fine, 0.0006 * size)])
+
+
+def leather(name='leather', color='#7b4a2c', size=1.0, worn=0.4):
+    n = Nodes(name)
+    pebble, tone = n.cells(230 / size), n.noise(8 / size, 5)
+    base = n.mix(n.ramp(tone, 0.35, 0.75), color, _shade(color, 0.72))
+    base = n.mix(n.math('MULTIPLY', n.edges(), worn), base, _shade(color, 1.6, 0.8))
+    return n.bsdf(base, rough=n.ramp(tone, 0.3, 0.7, 0.34, 0.58), bump=[(pebble, 0.0010 * size), (tone, 0.0015 * size)], coat=0.1)
+
+
+def leaf(name='leaf', color='#5f8f3e', back='#8fb35c', size=1.0, waxy=0.4):
+    """Light glows through it, which is what makes foliage look alive when it is lit from behind."""
+    n = Nodes(name)
+    rnd = n.add('ObjectInfo').outputs['Random']
+    tone = n.noise(40 / size, 3)
+    base = n.mix(n.ramp(tone, 0.3, 0.7), color, _shade(color, 0.75))
+    base = n.mix(n.math('MULTIPLY', rnd, 0.55), base, back)
+    n.bsdf(base, rough=0.62 - 0.3 * waxy, bump=[(tone, 0.0006 * size)], specular=0.4)
+    glow = n.add('BsdfTranslucent', {'Color': n.mix(0.5, base, '#c8d95a')})
+    m = n.add('MixShader', {'Fac': 0.32}); n.nt.links.new(n.shader.outputs[0], m.inputs[1]); n.nt.links.new(glow.outputs[0], m.inputs[2])
+    n.nt.links.new(m.outputs[0], n.out.inputs['Surface'])
+    return n.mat
+
+
+def skin(name='skin', color='#efb795', size=1.0, stylized=True):
+    n = Nodes(name)
+    pores, tone = n.cells(700 / size), n.noise(12 / size, 4)
+    base = n.mix(n.ramp(tone, 0.4, 0.75, 0, 0.35), color, _shade(color, 0.9, 1.25))
+    return n.bsdf(base, rough=n.ramp(tone, 0.3, 0.7, 0.42, 0.56), bump=None if stylized else [(pores, 0.00015 * size)], sss=0.35 if stylized else 0.15, sss_radius=(1.0, 0.35, 0.2), sss_scale=0.02 * size, sheen=0.15)
+
+
+def glass(name='glass', color='#ffffff', rough=0.0, ior=1.45):
+    n = Nodes(name)
+    m = n.bsdf(color, rough=rough, transmission=1.0, ior=ior)
+    if hasattr(m, 'use_raytrace_refraction'): m.use_raytrace_refraction = True
+    return m
+
+
+def liquid(name='liquid', color='#7a3b12', ior=1.33, depth=1.0):
+    n = Nodes(name)
+    m = n.bsdf(color, rough=0.02, transmission=0.6 * depth, ior=ior, coat=0.3)
+    return m
+
+
+def cream(name='cream', color='#fff3e2', size=1.0):
+    n = Nodes(name)
+    t = n.noise(30 / size, 3)
+    return n.bsdf(color, rough=n.ramp(t, 0.3, 0.7, 0.32, 0.48), bump=[(t, 0.0008 * size)], sss=0.6, sss_radius=(1.0, 0.8, 0.55), sss_scale=0.012 * size)
+
+
+def sponge(name='sponge', color='#edc27c', crust='#b9743a', size=1.0):
+    """Cake, bread, pumice: holes at three sizes."""
+    n = Nodes(name)
+    a, b, c = n.cells(170 / size), n.cells(430 / size), n.noise(900 / size, 3, 0.8)
+    holes = n.math('MINIMUM', n.ramp(a, 0.12, 0.34), n.ramp(b, 0.10, 0.32, 0.35, 1))
+    tone = n.noise(14 / size, 4)
+    base = n.mix(holes, _shade(crust, 0.85), n.mix(n.ramp(tone, 0.35, 0.75), color, _shade(color, 0.88, 1.15)))
+    return n.bsdf(base, rough=0.9, bump=[(holes, 0.0015 * size), (c, 0.0005 * size)], sss=0.2, sss_radius=(1, .6, .3), sss_scale=0.006 * size)
+
+
+def paper(name='paper', color='#f6efe2', size=1.0):
+    n = Nodes(name)
+    f = n.noise(500 / size, 4, 0.7); big = n.noise(6 / size, 3)
+    return n.bsdf(n.mix(n.ramp(big, 0.4, 0.8, 0, 0.5), color, _shade(color, 0.92, 1.2)), rough=0.93, bump=[(f, 0.00025 * size)])
+
+
+def plastic(name='plastic', color='#e0574a', rough=0.32, size=1.0):
+    n = Nodes(name)
+    t, g = n.noise(7 / size, 5), n.noise(500 / size, 2)
+    return n.bsdf(color, rough=n.ramp(t, 0.3, 0.75, rough * 0.85, rough * 1.35), bump=[(g, 0.00006 * size)], sss=0.08, sss_scale=0.004 * size)
+
+
+def ground(name='ground', color='#7a5c3c', dark='#4b3725', size=1.0):
+    n = Nodes(name)
+    a, b, c = n.noise(1.6 / size, 6, 0.6), n.noise(22 / size, 6, 0.7), n.cells(60 / size)
+    base = n.mix(n.ramp(b, 0.3, 0.7), dark, color)
+    base = n.mix(n.ramp(a, 0.45, 0.8, 0, 0.5), base, _shade(color, 1.3, 0.8))
+    return n.bsdf(base, rough=0.95, bump=[(b, 0.02 * size), (c, 0.004 * size)])
+
+
+def _shade(c, value=1.0, sat=1.0):
+    """The same colour lighter or darker, more or less saturated (hex in, hex out)."""
+    import colorsys
+    r, g, b = (int(c.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    r, g, b = colorsys.hsv_to_rgb(h, min(1, s * sat), min(1, v * value))
+    return '#%02x%02x%02x' % tuple(round(x * 255) for x in (r, g, b))
