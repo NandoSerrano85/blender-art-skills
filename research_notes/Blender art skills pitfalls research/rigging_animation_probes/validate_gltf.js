@@ -1,0 +1,3 @@
+const v = require('gltf-validator'), fs = require('fs');
+(async () => { for (const f of process.argv.slice(2)) { const r = await v.validateBytes(new Uint8Array(fs.readFileSync(f)));
+  console.log(f.split('/').pop(), 'validator', r.validatorVersion, '| errors', r.issues.numErrors, 'warnings', r.issues.numWarnings, 'infos', r.issues.numInfos, 'hints', r.issues.numHints, '|', [...new Set(r.issues.messages.map(m => m.code))].join(','), '| info:', JSON.stringify({anims: r.info.animationCount, maxInfluences: r.info.maxInfluences, totalVertexCount: r.info.totalVertexCount, hasSkins: r.info.hasSkins, hasMorphTargets: r.info.hasMorphTargets})); } })();

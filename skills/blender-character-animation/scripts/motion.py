@@ -19,7 +19,37 @@ def curves(action):
     return [f for layer in action.layers for strip in layer.strips for bag in strip.channelbags for f in bag.fcurves]
 
 
-def of(obj): return curves(obj.animation_data.action) if obj.animation_data else []
+def of(obj):
+    """The F-curves that move THIS object: its own slot only, so two objects that share one action do not touch each other's channels."""
+    ad = obj.animation_data
+    if not ad or not ad.action: return []
+    if hasattr(ad, 'action_slot'):                          # 4.4 and later
+        if ad.action_slot is None: return []
+        for layer in ad.action.layers:
+            for strip in layer.strips:
+                bag = strip.channelbag(ad.action_slot)
+                if bag is not None: return list(bag.fcurves)
+        return []
+    return list(ad.action.fcurves)
+
+
+def clip(target, name, new=True):
+    """Start a named clip (action) on an object or rig, or with new=False name the one it has. Without this the clip is called '<object>Action'
+    and that is the name a game engine shows. The clip before it is kept on a muted track, so an export writes every clip under its name.
+    Also gives the object its slot: on 4.4 and later an action assigned without one moves nothing."""
+    ad = target.animation_data or target.animation_data_create()
+    if not new and ad.action: ad.action.name = name; return ad.action
+    old = ad.action
+    if old:
+        tr = ad.nla_tracks.new(); tr.name = old.name; st = tr.strips.new(old.name, int(old.frame_range[0]), old); tr.mute = True
+        if hasattr(st, 'action_slot') and st.action_slot is None and len(old.slots): st.action_slot = old.slots[0]
+        if target.type == 'ARMATURE':
+            for b in target.pose.bones: b.location, b.rotation_quaternion, b.scale = (0, 0, 0), (1, 0, 0, 0), (1, 1, 1)
+    act = bpy.data.actions.get(name) or bpy.data.actions.new(name); ad.action = act
+    if hasattr(ad, 'action_slot') and ad.action_slot is None:
+        fit = ad.action_suitable_slots
+        ad.action_slot = fit[0] if len(fit) else act.slots.new(id_type='OBJECT', name=target.name)
+    return act
 
 
 def key(target, path, frames, index=-1, ease='BEZIER'):
@@ -29,9 +59,10 @@ def key(target, path, frames, index=-1, ease='BEZIER'):
         elif path.startswith('['): target[path.strip('["]')] = v
         else: setattr(target, path, v)
         target.keyframe_insert(path, index=index, frame=f)
-    ad = target.animation_data
-    for c in curves(ad.action):
-        if c.data_path == path:
+    owner = target.id_data                                  # a pose bone or a node socket keeps its keys on the object or tree that owns it
+    full = path if owner == target else target.path_from_id(path)
+    for c in of(owner):
+        if c.data_path == full:
             for k in c.keyframe_points: k.interpolation = ease
     return target
 
@@ -57,8 +88,9 @@ def on_twos(target, step=2, start=1):
 
 
 # ------------------------------------------------------------------ rigs
-def rig(name, bones):
-    """bones: {name: (head, tail, parent)} in world space. Parents first."""
+def rig(name, bones, helpers=()):
+    """bones: {name: (head, tail, parent)} in world space. Parents first. helpers: names of bones that only steer (handles, targets, a root
+    nothing is bound to): they are marked as not deforming, so a "deform bones only" export leaves them out."""
     data = bpy.data.armatures.new(name); obj = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(obj)
     vl = bpy.context.view_layer; old = vl.objects.active
@@ -71,20 +103,55 @@ def rig(name, bones):
         bpy.ops.object.mode_set(mode='OBJECT')
     vl.objects.active = old
     for b in obj.pose.bones: b.rotation_mode = 'QUATERNION'
+    for h in helpers: data.bones[h].use_deform = False
     obj['order'] = list(bones)
+    vl.update()                                             # or matrix_world still reads as "not placed yet" for whatever is bound next
     return obj
+
+
+def ik(rig, tip, chain=2):
+    """Make the chain that ends in bone `tip` reach for a handle, so a foot stays planted or a hand stays on a table while the body moves.
+    Adds the handle bone '<tip>.ik' at the tip's end; move it with pose(rig, '<tip>.ik', move={...}). chain: how many bones bend (2 for a
+    leg: thigh and shin). The limb must be drawn slightly bent: a perfectly straight chain has no way to know which way to fold."""
+    bones = [rig.data.bones[tip]]
+    while len(bones) < chain and bones[-1].parent: bones.append(bones[-1].parent)
+    if len(bones) < chain: raise ValueError(f'{tip} has only {len(bones)} bones above it, chain={chain} is too long')
+    for a, b in zip(bones, bones[1:]):
+        if (a.tail_local - a.head_local).normalized().dot((b.tail_local - b.head_local).normalized()) > 0.99999:
+            raise ValueError(f'{b.name} and {a.name} are in one straight line: move the joint a few millimetres forward so the limb knows which way to bend')
+    name = tip + '.ik'; end = rig.data.bones[tip].tail_local.copy(); size = rig.data.bones[tip].length
+    vl = bpy.context.view_layer; old = vl.objects.active; vl.objects.active = rig
+    with bpy.context.temp_override(active_object=rig, object=rig, selected_objects=[rig]):
+        bpy.ops.object.mode_set(mode='EDIT')
+        e = rig.data.edit_bones.new(name); e.head, e.tail = end, end + Vector((0, size * 0.5, 0)); e.use_deform = False
+        tops = [x for x in rig.data.edit_bones if x.parent is None and x.name != name and not x.name.endswith('.ik')]
+        if len(tops) == 1 and tops[0].name.lower() in ('root', 'master', 'origin'): e.parent = tops[0]      # the handle travels with the root, never with the hips
+        bpy.ops.object.mode_set(mode='OBJECT')
+    vl.objects.active = old
+    rig.pose.bones[name].rotation_mode = 'QUATERNION'
+    c = rig.pose.bones[tip].constraints.new('IK'); c.target, c.subtarget, c.chain_count = rig, name, chain      # chain 0 would drag the whole skeleton
+    return rig.pose.bones[name]
 
 
 def bind(mesh, rig, bone):
     """The whole object follows one bone: heads, eyes, buttons, props. No soft edges, no surprises."""
-    g = mesh.vertex_groups.new(name=bone); g.add(range(len(mesh.data.vertices)), 1.0, 'REPLACE')
+    _known(rig, [bone]); rig.data.bones[bone].use_deform = True
+    for g in [g for g in mesh.vertex_groups if g.name in rig.data.bones and g.name != bone]: mesh.vertex_groups.remove(g)      # bound again: follow only the new bone
+    g = mesh.vertex_groups.get(bone) or mesh.vertex_groups.new(name=bone); g.add(range(len(mesh.data.vertices)), 1.0, 'REPLACE')
     return _attach(mesh, rig)
+
+
+def _known(rig, bones):
+    missing = [b for b in bones if b not in rig.data.bones]
+    if missing: raise KeyError(f'{rig.name} has no bone called {", ".join(missing)}. It has: {", ".join(rig.data.bones.keys())}')
 
 
 def bind_chain(mesh, rig, bones, soft=0.5):
     """Bend smoothly along a chain: arms, legs, tails, long hair. Weights fade across each joint over `soft` of a bone's length."""
+    _known(rig, bones); bpy.context.view_layer.update()
     B = [rig.data.bones[b] for b in bones]
-    G = [mesh.vertex_groups.new(name=b) for b in bones]
+    G = [mesh.vertex_groups.get(b) or mesh.vertex_groups.new(name=b) for b in bones]       # bound twice: the same groups again, not 'arm.001' that no bone reads
+    for g in G: g.remove(range(len(mesh.data.vertices)))
     M = rig.matrix_world.inverted() @ mesh.matrix_world
     for v in mesh.data.vertices:
         p = M @ v.co; w = [1.0] + [0.0] * (len(B) - 1)
@@ -102,6 +169,7 @@ def bind_auto(mesh, rig, bones=None, reach=1.7, smooth=12):
     """Weights for a whole figure from the distance to each bone, limited to the nearest few and smoothed over the skin. It needs no closed
     or clean mesh, so it works where automatic weights fail. Check shoulders, hips and knees in extreme poses and repaint those."""
     import numpy as np
+    bpy.context.view_layer.update(); _known(rig, bones or [])
     B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root'])]
     me = mesh.data; n = len(me.vertices); M = np.array(rig.matrix_world.inverted() @ mesh.matrix_world)
     P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
@@ -112,10 +180,17 @@ def bind_auto(mesh, rig, bones=None, reach=1.7, smooth=12):
     E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); deg = np.bincount(E.ravel(), minlength=n)[:, None].clip(1)
     for _ in range(smooth):
         N = np.zeros_like(W); np.add.at(N, E[:, 0], W[E[:, 1]]); np.add.at(N, E[:, 1], W[E[:, 0]]); W = (W + N / deg) / 2
+    side = np.array([0 if bpy.utils.flip_name(b.name) == b.name else (1 if (b.head_local.x + b.tail_local.x) > 0 else -1) for b in B])
+    wide = 0.05 * max(float(np.ptp(P[:, 2])), float(np.ptp(P[:, 0])), 1e-6)       # distance alone lets a left thigh pull on the right one: a point takes
+    for s in (1, -1):                                       # less and less from the bones of the other side as it leaves the middle, and nothing beyond
+        t = np.clip(P[:, 0] * s / wide, 0, 1); keep = 1 - t * t * (3 - 2 * t); other = side == -s
+        if other.any():
+            V = W.copy(); V[:, other] *= keep[:, None]; ok = V.sum(1) > 1e-6; W[ok] = V[ok]
     cut = np.sort(W, 1)[:, -4:-3] if W.shape[1] > 4 else 0; W = np.where(W >= cut, W, 0); W /= W.sum(1, keepdims=True)
+    Q = np.round(W, 2); Q[np.arange(n), Q.argmax(1)] += 1 - Q.sum(1); Q = np.round(Q, 2)      # rounding must not leave a point at 0.99 or 1.01
     for i, b in enumerate(B):
         g = mesh.vertex_groups.get(b.name) or mesh.vertex_groups.new(name=b.name)
-        q = np.round(W[:, i], 2)                            # equal weights are added together, which is much faster
+        g.remove(range(n)); q = Q[:, i]                     # equal weights are added together, which is much faster
         for w in np.unique(q[q > 0]): g.add(np.nonzero(q == w)[0].tolist(), float(w), 'REPLACE')
     return _attach(mesh, rig)
 
@@ -123,6 +198,7 @@ def bind_auto(mesh, rig, bones=None, reach=1.7, smooth=12):
 def copy_weights(source, mesh, rig):
     """Give clothes the weights of the nearest skin beneath, so they bend with it and never poke through more than the body does."""
     from mathutils.kdtree import KDTree
+    bpy.context.view_layer.update()
     t = KDTree(len(source.data.vertices)); S = source.matrix_world
     for v in source.data.vertices: t.insert(S @ v.co, v.index)
     t.balance(); names = [g.name for g in source.vertex_groups]; G = {k: mesh.vertex_groups.get(k) or mesh.vertex_groups.new(name=k) for k in names}
@@ -136,16 +212,27 @@ def copy_weights(source, mesh, rig):
 
 
 def _attach(mesh, rig):
-    if not any(m.type == 'ARMATURE' for m in mesh.modifiers):
+    bpy.context.view_layer.update()
+    arm = [m for m in mesh.modifiers if m.type == 'ARMATURE']
+    if arm: arm[0].object = rig                             # bound to another rig before: follow the new one
+    else:
+        first = max([i + 1 for i, m in enumerate(mesh.modifiers) if m.type == 'MIRROR'], default=0)
+    if any(m.type == 'MIRROR' for m in mesh.modifiers):     # Mirror hands the copied half to the partner group, but only if that group exists
+        for g in list(mesh.vertex_groups):
+            o = bpy.utils.flip_name(g.name)
+            if o != g.name and o in rig.data.bones and o not in mesh.vertex_groups: mesh.vertex_groups.new(name=o)
+    if not arm:
         a = mesh.modifiers.new('Armature', 'ARMATURE'); a.object = rig
-        mesh.modifiers.move(len(mesh.modifiers) - 1, 0)      # deform first, then bevel, smooth and outline
-    mesh.parent = rig; mesh.matrix_parent_inverse = rig.matrix_world.inverted()
+        mesh.modifiers.move(len(mesh.modifiers) - 1, first)  # after Mirror (or the copied half repeats the first half's pose), before bevel, smooth and outline
+    world = mesh.matrix_world.copy(); mesh.parent = rig; mesh.matrix_parent_inverse = rig.matrix_world.inverted(); mesh.matrix_world = world
     return mesh
 
 
 def pose(rig, bone, rotate=None, move=None, stretch=None):
     """Keys for one bone. rotate {frame: (x, y, z) degrees about the WORLD axes at rest}, so x is always a nod and z always a turn, however the
-    bone was drawn. move {frame: (x, y, z)} metres. stretch {frame: s} squash and stretch along the bone, keeping its volume."""
+    bone was drawn. move {frame: (x, y, z)} metres. stretch {frame: s} squash and stretch along the bone, keeping its volume.
+    Between two keys a bone takes the short way round, so keep them under 120 degrees apart: for a half turn or a full spin add keys in
+    between (0, 120, 240, 360). A stretched bone passes its stretch to its children."""
     pb = rig.pose.bones[bone]; rest = pb.bone.matrix_local.to_3x3()
     for f, e in (rotate or {}).items():
         q = Euler([math.radians(a) for a in e], 'XYZ').to_matrix()
@@ -181,6 +268,7 @@ def follow(rig, bones, loop, start=1, stiff=2.2, damp=0.32, hang=0.35, limit=40,
     movement and swings on after it stops. Run after the main poses are keyed. The clip is repeated until the swing settles into the loop,
     so the join is clean. stiff: swings a second. damp: 0.15 whippy, 0.6 heavy. hang: 1 hangs straight down, 0 keeps the drawn angle."""
     sc = bpy.context.scene; fps = sc.render.fps; B = rig.data.bones
+    down = (rig.matrix_world.to_3x3().inverted() @ Vector((0, 0, -1))).normalized()       # the world's down, seen from a rig that may be turned
     rest = {b: B[b].matrix_local.copy() for b in B.keys()}
     for name in bones:                                      # root first, so each link hangs from one that has already settled
         b, p = B[name], B[name].parent
@@ -188,7 +276,7 @@ def follow(rig, bones, loop, start=1, stiff=2.2, damp=0.32, hang=0.35, limit=40,
         for f in range(start, start + loop):
             sc.frame_set(f)
             D = rig.pose.bones[p.name].matrix @ rest[p.name].inverted() if p else Matrix()
-            a = D @ r0; goal.append((a, (D @ t0).lerp(a + Vector((0, 0, -1)) * b.length, hang) if hang else D @ t0, D.to_quaternion()))
+            a = D @ r0; goal.append((a, (D @ t0).lerp(a + down * b.length, hang) if hang else D @ t0, D.to_quaternion()))
         base = [((g[1] - g[0]).normalized()) for g in goal]
         w = 2 * math.pi * stiff / fps / steps; x, v, tips = goal[0][1].copy(), Vector(), [None] * loop
         for _ in range(4):
@@ -209,15 +297,41 @@ def follow(rig, bones, loop, start=1, stiff=2.2, damp=0.32, hang=0.35, limit=40,
 # ------------------------------------------------------------------ checks and output
 def check_loop(target, length, start=1, tolerance=0.02):
     """The frame after the last must equal the first, in place and in speed. Prints what jumps."""
-    bad = []                                                # speed counts only if the join is rougher than every other frame
+    bad = []                                                # speed counts only if the join is much rougher than every other frame: a loop that
+                                                            # eases out of its first key and into its last is twice as rough there, and is fine
     for c in of(target):
         a, b = c.evaluate(start), c.evaluate(start + length)
         va, vb = c.evaluate(start + 1) - a, b - c.evaluate(start + length - 1)
         span = max((k.co[1] for k in c.keyframe_points), default=0) - min((k.co[1] for k in c.keyframe_points), default=0)
         if abs(a - b) > tolerance * max(span, 0.05): bad.append(f'{c.data_path}[{c.array_index}] jumps by {b - a:+.3f} at the join')
-        elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 1.25 * max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length)): bad.append(f'{c.data_path}[{c.array_index}] changes speed at the join')
+        elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 2.5 * max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length)): bad.append(f'{c.data_path}[{c.array_index}] changes speed at the join')
     print(f'Loop of {length} frames: ' + ('closes cleanly' if not bad else f'{len(bad)} problems')); [print('  -', b) for b in bad[:12]]
     return not bad
+
+
+def export_gltf(path, rig, meshes=None, check=True):
+    """Write the rig, its skinned meshes and every clip to a .glb (or .gltf) that a game engine or web viewer reads the same way Blender shows
+    it: only this character, clips starting at time 0 under their own names, the rest pose as the bind pose, helper bones left out.
+    A looping game clip keeps the repeated pose as its last key (render frames stop one short, a game clip does not). Returns
+    rig_check.gltf_report(path): what the file really contains, with notes on anything lost."""
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise RuntimeError('This Blender has no glTF exporter: enable the add-on "glTF 2.0 format" (io_scene_gltf2).')
+    meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
+    vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
+    for o in vl.objects: o.select_set(o == rig or o in meshes)
+    vl.objects.active = rig
+    try:
+        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
+                                  export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True)
+    finally:
+        for o, was in before: o.select_set(was)
+        vl.objects.active = active
+    if not check: return path
+    import rig_check
+    r = rig_check.gltf_report(path)
+    keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
+    if keys > r['shape_keys']: r['notes'].append(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written. Apply or remove it first')
+    print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); [print('  -', n) for n in r['notes']]
+    return r
 
 
 def frames(folder, start, count, step=1):

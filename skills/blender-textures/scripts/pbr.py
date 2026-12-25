@@ -10,30 +10,50 @@ import bpy
 from nodes import Nodes
 
 EXT = ('.png', '.jpg', '.jpeg', '.exr', '.tif', '.tiff', '.webp')
-KINDS = [                                            # first match wins, so the specific names come first
-    ('normal_dx', r'(nor(mal)?[_-]?dx|normaldx|directx)'), ('normal', r'(nor(mal)?[_-]?(gl|ogl)|normalgl|normal|(^|[_-])nor([_-]|$)|(^|[_-])nrm)'),
-    ('arm', r'(^|[_-])arm([_-]|$)'), ('orm', r'(^|[_-])orm([_-]|$)'),
-    ('ao', r'(ambient[_-]?occlusion|(^|[_-])ao([_-]|$)|(^|[_-])occ)'), ('rough', r'(rough)'), ('gloss', r'(gloss|smoothness)'),
-    ('metal', r'(metal)'), ('height', r'(disp|height|bump)'), ('alpha', r'(opacity|alpha|mask)'), ('emit', r'(emiss|emit)'),
-    ('color', r'(base[_-]?colou?r|albedo|diff|colou?r|(^|[_-])col([_-]|$))')]
+NOISE = r'(\d+k|\d+|jpg|jpeg|png|exr|tif|tiff|webp|gl|ogl|opengl)'
+KINDS = [                                            # matched against whole words at the END of the file name, pairs of words first
+    ('normal_dx', r'((nor|normal|nrm|norm) (dx|directx)|normaldx)'), ('normal', r'((nor|normal|nrm|norm) (gl|ogl|opengl)|normalgl|normal|nor|nrm|norm|nmap)'),
+    ('arm', r'arm'), ('orm', r'(orm|occlusion ?roughness ?metal(lic|ness)?)'),
+    ('ao', r'(ambient ?occlusion|ao|occ|occlusion)'), ('rough', r'(rough|roughness|rgh)'), ('gloss', r'(gloss|glossiness|smoothness)'),
+    ('metal', r'(metal|metallic|metalness|mtl)'), ('height', r'(disp|displacement|height|bump|dsp)'), ('alpha', r'(opacity|alpha|mask)'),
+    ('emit', r'(emission|emissive|emit)'), ('color', r'(base ?colou?r|albedo|diff|diffuse|colou?r|col|base)')]
+
+UNREAL = {'d': 'color', 'bc': 'color', 'c': 'color', 'n': 'normal', 'r': 'rough', 'm': 'metal', 'h': 'height', 'e': 'emit', 'o': 'ao', 'orm': 'orm', 'arm': 'arm'}
+
+
+def kind(filename):
+    """Which map a file is: 'color', 'normal', 'normal_dx', 'rough', 'metal', 'ao', 'arm', 'orm', 'gloss', 'height', 'alpha', 'emit' or None.
+    Only the END of the name is read, word by word, because the asset's own name comes first and is often one of these words:
+    metal_plate_diff_2k.jpg is a colour map, rough_plaster_nor_gl_2k.exr a normal map, and Metal032.png (ambientCG's preview) is neither."""
+    stem = os.path.splitext(os.path.basename(filename))[0]
+    words = re.sub(r'[^A-Za-z0-9]+', ' ', re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', stem)).lower().split()
+    while len(words) > 1 and re.fullmatch(NOISE, words[-1]) and not (words[-1] in ('gl', 'ogl', 'opengl') and re.fullmatch(r'(nor|normal|nrm|norm)', words[-2])): words.pop()
+    if len(words) > 2 and words[0] == 't' and words[-1] in UNREAL: return UNREAL[words[-1]]      # T_Crate_D, T_Crate_N, T_Crate_ORM
+    for i in range(len(words) - 1, -1 if len(words) == 1 else 0, -1):       # never the first of several words: that is the asset's name
+        for text in (' '.join(words[i - 2:i + 1]) if i > 2 else None, ' '.join(words[i - 1:i + 1]) if i > 1 else None, words[i]):
+            for k, pat in KINDS:
+                if text and re.fullmatch(pat, text): return k
+        if not re.fullmatch(NOISE, words[i]): break       # only sizes and formats may stand after the map's name
+    return None
 
 
 def find_maps(folder):
     maps = {}
     for f in sorted(os.listdir(folder)):
-        stem, ext = os.path.splitext(f.lower())
-        if ext not in EXT or 'preview' in stem or 'thumb' in stem: continue
-        for kind, pat in KINDS:
-            if re.search(pat, stem):
-                maps.setdefault(kind, os.path.join(folder, f)); break
+        ext = os.path.splitext(f.lower())[1]
+        if ext not in EXT or 'preview' in f.lower() or 'thumb' in f.lower(): continue
+        k = kind(f)
+        if k: maps.setdefault(k, os.path.join(folder, f))
     return maps
 
 
-def material(folder, name=None, size=1.0, mapping='UV', tint=None, tint_amount=0.5, rough=(0.0, 1.0), normal=1.0, height=0.01, ao=0.6, displace=False, rotate=0.0):
+def material(folder, name=None, size=1.0, mapping='UV', tint=None, tint_amount=0.5, rough=(0.0, 1.0), normal=1.0, height=0.01, ao=None, displace=False, rotate=0.0):
     """size: how many metres one repeat covers. mapping 'UV' (use box_uv first) or 'BOX' (no UVs needed; blends three projections, and uses
     the height map for relief because a normal map is only right with UVs). rough=(lo, hi) stretches the roughness map.
-    height: relief in metres, for bump or, with displace=True, real displacement in Cycles on a finely subdivided mesh."""
+    height: relief in metres, for bump or, with displace=True, real displacement in Cycles on a finely subdivided mesh.
+    ao: how strongly the occlusion map darkens the colour. Left alone it is 0 in Cycles, which traces occlusion itself, and 0.6 in Eevee."""
     maps = find_maps(folder)
+    if ao is None: ao = 0.0 if bpy.context.scene.render.engine == 'CYCLES' else 0.6      # Cycles works occlusion out itself; a map on top darkens twice
     if 'color' not in maps: raise ValueError(f'no colour map found in {folder}: {sorted(os.listdir(folder))}')
     n = Nodes(name or os.path.basename(os.path.normpath(folder)))
     co = n.add('TexCoord').outputs['UV' if mapping == 'UV' else 'Object']
@@ -98,9 +118,12 @@ def box_uv(obj, metres=1.0, layer='UVMap'):
 
 
 def texel_density(obj, pixels, size=1.0):
-    """Texture pixels per metre on this object. Aim for about 1.5 to 2 x the pixels per metre the final render shows; keep props within 2 x of each other."""
+    """Texture pixels per metre on this object, at its real size (the object's scale is counted). Common targets for games: 256 seen from
+    above, 512 third person, 1024 first person. For a render, aim for 1.5 to 2 x the pixels per metre the picture shows. Keep neighbours
+    within 2 x of each other."""
     import bmesh
-    bm = bmesh.new(); bm.from_mesh(obj.data); uv = bm.loops.layers.uv.active
+    bm = bmesh.new(); bm.from_mesh(obj.data); bm.transform(obj.matrix_world.to_3x3().to_4x4()); uv = bm.loops.layers.uv.active
+    if uv is None: bm.free(); return 0
     a3 = a2 = 0
     for f in bm.faces:
         a3 += f.calc_area(); l = [x[uv].uv for x in f.loops]

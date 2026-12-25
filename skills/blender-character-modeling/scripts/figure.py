@@ -246,7 +246,7 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     sh = neck - hd * (.10 + .10 * q); arm = (neck - crotch) * (.98 + .10 * q); aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa)))
     for s, n in ((1, 'L'), (-1, 'R')):
         D = Vector((d.x * s, 0, d.z)); S = Vector((s * chest_w * .72, .02 * hd, sh)); J['shoulder.' + n] = S; J['elbow.' + n] = S + D * arm * .47 + Vector((0, .012 * hd, 0)); J['wrist.' + n] = S + D * arm * .90; J['hand.' + n] = S + D * arm * 1.12
-        L = Vector((s * hd * (.22 + .10 * q) * hips, 0, crotch + hd * .03)); J['hip.' + n] = L; J['knee.' + n] = Vector((L.x * 1.02, -.02 * hd, crotch * .53)); J['ankle.' + n] = Vector((L.x * 1.04, .02 * hd, hd * .14)); J['toe.' + n] = Vector((L.x * 1.16, -.34 * hd * (.7 + .3 * q), hd * .06))
+        L = Vector((s * hd * (.22 + .10 * q) * hips, 0, crotch + hd * .03)); J['hip.' + n] = L; J['knee.' + n] = Vector((L.x * 1.02, -.02 * hd, crotch * .53)); J['ankle.' + n] = Vector((L.x * 1.04, .02 * hd, hd * (.055 + .085 * limbs * fat))); J['toe.' + n] = Vector((L.x * 1.16, -.34 * hd * (.7 + .3 * q), hd * (-.009 + .069 * limbs * fat)))      # thick feet stand higher, so the soles stay on the ground
     T = hd * limbs * 1.12; balls = []
 
     def limb(a, c, r0, r1, bulge=0, k=12, flat=(1, 1, 1)):

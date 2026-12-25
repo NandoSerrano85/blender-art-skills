@@ -1,0 +1,297 @@
+"""Find the rigging and skinning faults that break a character when it moves, before anyone animates it.
+
+    blender -b character.blend -P rig_check.py         (or)        import rig_check; rig_check.check(rig)
+
+    notes = rig_check.check(rig)                        # skeleton, skin weights, modifier order; game=True adds what engines require
+    worst = rig_check.stress(rig, body)                 # bend every joint and measure how much the skin collapses or tears
+    notes = rig_check.motion_notes(rig)                 # keys that spin the long way, bones keyed but never moving, clips without a name
+    drift = rig_check.slide(rig, ['foot.L', 'foot.R'], 1, 24)        # how far a planted foot skates over the ground
+    info  = rig_check.gltf_report('hero.glb')           # what an exported file really contains: joints, skins, clips, weights
+
+Each note names the fault and the cure. What each looks like when the character moves is in references/pitfalls.md.
+"""
+import json, math, struct
+import bpy
+from mathutils import Vector, Quaternion, Matrix
+
+SIDES = (('.L', '.R'), ('.l', '.r'), ('_L', '_R'), ('_l', '_r'), ('.Left', '.Right'), ('_left', '_right'), ('Left', 'Right'))
+
+
+def other_side(name):
+    """'hand.L' -> 'hand.R'. None when the name carries no side."""
+    for a, b in SIDES:
+        for x, y in ((a, b), (b, a)):
+            if name.endswith(x): return name[:-len(x)] + y
+            if x[0] in '._' and x + '.' in name: return name.replace(x + '.', y + '.', 1)       # arm.L.001
+    return None
+
+
+def skins(rig):
+    """The meshes that this armature deforms."""
+    return [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
+
+
+def weights(mesh, rig):
+    """(sum of deform weights, number of deform influences) for every point, and the names of the deform groups."""
+    import numpy as np
+    deform = {b.name for b in rig.data.bones if b.use_deform}
+    idx = {g.index for g in mesh.vertex_groups if g.name in deform}
+    n = len(mesh.data.vertices); total = np.zeros(n); count = np.zeros(n, int)
+    for v in mesh.data.vertices:
+        for g in v.groups:
+            if g.group in idx and g.weight > 1e-5: total[v.index] += g.weight; count[v.index] += 1
+    return total, count, deform
+
+
+def check(rig=None, meshes=None, quiet=False, game=False, hand=False):
+    """game=True: also what game engines and glTF require (one root, at most four bones a point, nothing scaled).
+    hand=True: also what a person animating by hand needs (matching bone rolls on both sides)."""
+    rig = rig or next((o for o in bpy.context.scene.objects if o.type == 'ARMATURE'), None)
+    if rig is None: return ['no armature in the scene']
+    notes = []; B = rig.data.bones; size = max(max(rig.dimensions), 1e-6)
+    s = rig.matrix_world.to_scale()
+    if max(abs(x - 1) for x in s) > 1e-3: notes.append(f'the armature is scaled {s.x:.3g}, {s.y:.3g}, {s.z:.3g}: apply the scale before binding, or constraints, physics and exports misbehave')
+    short = [b.name for b in B if b.length < 1e-4 * size]
+    if short: notes.append(f'bones with no length: {", ".join(short[:6])}. Blender deletes them on leaving edit mode, and they have no direction')
+    names = set(B.keys()); lone = sorted(n for n in names if B[n].use_deform and other_side(n) and other_side(n) not in names)
+    if lone: notes.append(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R')
+    unnamed = []
+    for b in B:                                             # a mirrored pair that is not named as one
+        if other_side(b.name) or abs(b.head_local.x) < 0.02 * size: continue
+        m = Vector((-b.head_local.x, b.head_local.y, b.head_local.z)); t = Vector((-b.tail_local.x, b.tail_local.y, b.tail_local.z))
+        if any(c is not b and (c.head_local - m).length < 0.01 * size and (c.tail_local - t).length < 0.01 * size for c in B): unnamed.append(b.name)
+    if unnamed: notes.append(f'mirrored bones not named as a pair: {", ".join(sorted(unnamed)[:8])}. End the names in .L and .R (the character\'s own left is +X)')
+    def above(b):                                           # the nearest deforming bone up the chain: what an export of deform bones keeps as parent
+        b = b.parent
+        while b and not b.use_deform: b = b.parent
+        return b
+    roots = [b.name for b in B if b.use_deform and above(b) is None]
+    if game and len(roots) > 1: notes.append(f'{len(roots)} deforming bones have no deforming parent ({", ".join(roots[:6])}): give the skeleton one root, which engines expect and which moves the whole character')
+    if hand:
+        twisted = []
+        for b in B:
+            o = other_side(b.name)
+            if o in names and b.head_local.x > 0:
+                x = b.matrix_local.to_3x3().col[2]; y = B[o].matrix_local.to_3x3().col[2]
+                if Vector((-x.x, x.y, x.z)).angle(y, 0) > math.radians(8): twisted.append(b.name)
+        if twisted: notes.append(f'bone roll differs between the sides: {", ".join(twisted[:8])}. Recalculate the roll and symmetrize, or the same rotation bends the two sides differently')
+    for pb in rig.pose.bones:
+        for c in pb.constraints:
+            if c.type != 'IK': continue
+            if c.chain_count == 0: notes.append(f'{pb.name}: IK with chain length 0 reaches to the root, so the whole body follows the hand. Set it to the number of bones in the limb')
+            chain = [pb] + [p for p in pb.parent_recursive][:max(c.chain_count - 1, 0)]
+            way = lambda p: p.bone.tail_local - p.bone.head_local       # both in the armature's own space: Bone.vector is not
+            if len(chain) >= 2 and way(chain[0]).angle(way(chain[1]), 0) < math.radians(0.3):
+                notes.append(f'{pb.name}: the limb is perfectly straight, so IK cannot tell which way it bends. Move the joint a little toward the bend in the rest pose')
+            elif hand and c.chain_count >= 2 and c.pole_target is None and c.target is not None: notes.append(f'{pb.name}: IK without a pole target, so the knee or elbow turns as it likes')
+    for me in (meshes if meshes is not None else skins(rig)) or []:
+        notes += skin_notes(me, rig, game)
+    if meshes is None and not skins(rig): notes.append('no mesh is bound to this armature with an Armature modifier')
+    if not quiet:
+        [print('  -', n) for n in notes] or print(f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)')
+    return notes
+
+
+def skin_notes(mesh, rig, game=False):
+    notes = []; name = mesh.name
+    mods = [m for m in mesh.modifiers if m.type == 'ARMATURE']
+    if not mods: return [f'{name}: no Armature modifier, so it does not deform']
+    if len(mods) > 1: notes.append(f'{name}: {len(mods)} Armature modifiers, so it moves twice as far as the bones. Keep one')
+    if mesh.parent == rig and mesh.parent_type == 'BONE': notes.append(f'{name}: parented to a bone and deformed by the same armature: it moves twice. Parent it to the armature object')
+    kinds = [m.type for m in mesh.modifiers]; a = kinds.index('ARMATURE')
+    if 'MIRROR' in kinds[a:]: notes.append(f'{name}: the Armature modifier comes before Mirror, so the mirrored half copies the pose of the first half. Put Mirror above Armature')
+    if 'MIRROR' in kinds[:a]:
+        have = {g.name for g in mesh.vertex_groups}; alone = sorted(n for n in have if n in rig.data.bones and other_side(n) and other_side(n) in rig.data.bones and other_side(n) not in have)
+        if alone: notes.append(f'{name}: mirrored, but there is no vertex group for the other side of {", ".join(alone[:5])}: the mirrored half follows the same bone as the first. Add the partner groups (they may be empty), which Mirror then fills')
+    stray = sorted(g.name for g in mesh.vertex_groups if g.name not in rig.data.bones and g.name.rsplit('.', 1)[-1].isdigit() and g.name.rsplit('.', 1)[0] in rig.data.bones)
+    if stray: notes.append(f'{name}: weights sit in {", ".join(stray[:5])}, which no bone reads (the mesh was bound twice). Remove those groups and bind once')
+    late = [k for k in kinds[:a] if k in {'SUBSURF', 'MULTIRES', 'BEVEL', 'SOLIDIFY'}]
+    if late: notes.append(f'{name}: the Armature modifier comes after {", ".join(late).lower()}. Put it first: bones should move the light mesh, and smoothing follows')
+    s = mesh.matrix_world.to_scale()
+    if max(abs(x - 1) for x in s) > 1e-3: notes.append(f'{name}: scaled {s.x:.3g}, {s.y:.3g}, {s.z:.3g} and not applied. Apply it before binding: automatic weights fail and exports come out the wrong size')
+    total, count, deform = weights(mesh, rig); n = len(total)
+    if not n: return notes
+    none = int((total < 1e-4).sum())
+    if none: notes.append(f'{name}: {none} of {n} points have no weight on any deforming bone. They stay behind when the character moves: weight them or the whole mesh to a bone')
+    off = int(((total >= 1e-4) & (abs(total - 1) > 0.02)).sum())
+    if off: notes.append(f'{name}: {off} points whose weights do not add up to 1. Normalize all, or game engines move them differently from Blender')
+    if game:
+        many = int((count > 4).sum())
+        if many: notes.append(f'{name}: {many} points follow more than four bones. Most engines keep four: limit total to 4 and normalize')
+    names = {g.index: g.name for g in mesh.vertex_groups if g.name in deform}; half = max(mesh.dimensions.x, 1e-6) / 2; wrong = 0
+    M = rig.matrix_world.inverted() @ mesh.matrix_world       # sides are the rig's sides, wherever the mesh's own origin and axes are
+    for v in mesh.data.vertices:                            # weight that has leaked to the other side of the body
+        x = (M @ v.co).x
+        if abs(x) < 0.12 * half: continue
+        side = '.L' if x > 0 else '.R'; far = sum(g.weight for g in v.groups if g.group in names and other_side(names[g.group]) and not _is(names[g.group], side))
+        if far > 0.35: wrong += 1
+    if wrong: notes.append(f'{name}: {wrong} points are weighted to bones of the opposite side. Weights have leaked across the middle (thighs, fingers): repaint, or bind with the legs apart')
+    return notes
+
+
+def _is(name, side):
+    return any(name.endswith(a if side == '.L' else b) or (a if side == '.L' else b) + '.' in name for a, b in SIDES)
+
+
+NATURAL = ((('forearm', 'lower arm', 'lowerarm'), (0, -1, 0), 100), (('shin', 'calf', 'lower leg', 'lowerleg'), (0, 1, 0), 100), (('upper arm', 'upperarm'), (0, 0, 1), 60),
+           (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30))
+
+
+def bends(rig, bones=None, degrees=60):
+    """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, neck) is bent the way
+    that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward, spine and neck forward. Any other bone is
+    bent `degrees` both ways about its two side axes, which is harsher than most joints ever see."""
+    out = []
+    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent]:
+        b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); rest = b.matrix_local.to_3x3(); found = False
+        for words, toward, angle in NATURAL:
+            if any(w in name.lower() for w in words):
+                axis = d.cross(Vector(toward)); found = True
+                if axis.length > 1e-3: out.append((name, (rest.inverted() @ Quaternion(axis.normalized(), math.radians(angle)).to_matrix() @ rest).to_quaternion()))
+        if not found: out += [(name, Quaternion(axis, math.radians(sign * degrees))) for axis in ((1, 0, 0), (0, 0, 1)) for sign in (1, -1)]
+    return out
+
+
+def stress(rig, mesh, bones=None, degrees=60, quiet=False):
+    """Bend each joint (see bends) and measure the skin. Returns {'volume': smallest share of the rest volume kept,
+    'stretch': largest growth of any edge, 'pinch': smallest share of its area that any face of real size keeps, 'worst': the bone,
+    'pinched': the bone at the worst pinch, 'notes': [...]}. A healthy joint keeps over 90 % of the volume, no edge more than doubles, and no
+    face shrinks below a fifth. Volume is the whole mesh, so on a full character it barely moves when one elbow caves in: pinch is the
+    number that shows it. Volume needs a closed mesh; for an open one only stretch and pinch are measured."""
+    import bmesh
+    dg = bpy.context.evaluated_depsgraph_get()
+
+    def shape():
+        dg.update(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me)
+        closed = all(e.is_manifold for e in bm.edges); v = abs(bm.calc_volume()) if closed else 0.0
+        L = [e.calc_length() for e in bm.edges]; A = [f.calc_area() for f in bm.faces]; bm.free(); ev.to_mesh_clear(); return v, L, A
+    saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy()) for pb in rig.pose.bones}
+    v0, L0, A0 = shape(); out = {'volume': 1.0, 'stretch': 1.0, 'pinch': 1.0, 'worst': None, 'pinched': None, 'notes': []}
+    floor = 0.25 * sorted(A0)[len(A0) // 2] if A0 else 0     # slivers are left out: a face that is nearly nothing at rest says nothing when it shrinks
+    for name, turn in bends(rig, bones, degrees):
+        pb = rig.pose.bones[name]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = turn; bpy.context.view_layer.update()
+        v, L, A = shape(); keep = v / v0 if v0 else 1.0
+        small = min((b / a for a, b in zip(A0, A) if a > floor), default=1.0)
+        if small < out['pinch']: out['pinch'], out['pinched'] = small, name
+        grow = max((b / a for a, b in zip(L0, L) if a > 1e-9), default=1.0)
+        if keep < out['volume'] or (keep == out['volume'] and grow > out['stretch']): out['worst'] = name
+        out['volume'] = min(out['volume'], keep); out['stretch'] = max(out['stretch'], grow)
+        pb.rotation_quaternion = Quaternion()
+    for name, (mode, q, e) in saved.items():
+        pb = rig.pose.bones[name]; pb.rotation_quaternion, pb.rotation_euler, pb.rotation_mode = q, e, mode
+    bpy.context.view_layer.update()
+    if out['volume'] < 0.85: out['notes'].append(f'bending {out["worst"]} leaves {out["volume"]:.0%} of the volume: the joint collapses. Add loops at the joint, turn on Preserve Volume, or repaint so the bend spreads over three loops')
+    if out['stretch'] > 2.5: out['notes'].append(f'an edge grows {out["stretch"]:.1f} times when {out["worst"]} bends: points nearby follow the wrong bone or none')
+    if out['pinch'] < 0.2: out['notes'].append(f'a face shrinks to {out["pinch"]:.0%} of its area when {out["pinched"]} bends: the skin folds into itself there. Spread the weights over a wider band, add loops on the outside of the bend, or give the joint a helper bone')
+    if not quiet: [print('  -', n) for n in out['notes']] or print(f'{mesh.name}: every joint keeps at least {out["volume"]:.0%} of the volume, smallest face keeps {out["pinch"]:.0%} of its area')
+    return out
+
+
+def slide(rig, bones, start, end, ground=None, quiet=False):
+    """How far each named foot bone skates while it is on the ground, in metres: the largest sideways move in one frame while the bone's
+    lowest end is within 1 cm of the ground (ground=None: the lowest height that bone reaches in the range). Returns {'worst', 'bone',
+    'frame', 'notes'}. A planted foot should not move at all: over 5 mm a frame shows as skating. Counts constraints and IK, because it
+    reads the posed skeleton and not the curves."""
+    sc = bpy.context.scene; now = sc.frame_current; track = {b: [] for b in bones}
+    for f in range(start, end + 1):
+        sc.frame_set(f); M = rig.matrix_world
+        for b in bones:
+            pb = rig.pose.bones[b]; h, t = M @ pb.head, M @ pb.tail; track[b].append((f, min(h, t, key=lambda p: p.z).copy()))
+    sc.frame_set(now); out = {'worst': 0.0, 'bone': None, 'frame': None, 'notes': []}
+    for b, pts in track.items():
+        floor = min(p.z for _, p in pts) if ground is None else ground
+        for (f0, a), (f1, c) in zip(pts, pts[1:]):
+            if a.z - floor < 0.01 and c.z - floor < 0.01:
+                d = math.hypot(c.x - a.x, c.y - a.y)
+                if d > out['worst']: out.update(worst=d, bone=b, frame=f1)
+    if out['worst'] > 0.005: out['notes'].append(f'{out["bone"]} skates {out["worst"] * 1000:.0f} mm between frames {out["frame"] - 1} and {out["frame"]} while it is on the ground. Pin it with motion.ik and key the handle still, or match the stride to the distance the body travels')
+    if not quiet: [print('  -', n) for n in out['notes']] or print(f'{rig.name}: planted feet stay put (worst {out["worst"] * 1000:.1f} mm a frame)')
+    return out
+
+
+def motion_notes(rig, quiet=False, game=False):
+    """Faults in the keys themselves. game=True: also what an export needs (a clip with its own name). Works on every Blender since 4.2."""
+    import motion
+    notes = []; rows = {}
+    ad = rig.animation_data
+    if ad and ad.action and hasattr(ad, 'action_slot') and ad.action_slot is None:
+        notes.append(f'{rig.name} has the action {ad.action.name} but no slot in it, so nothing moves. Assign it with motion.clip, which picks or makes the slot')
+    if game and ad and ad.action and ad.action.name.split('.')[0].endswith('Action'):
+        notes.append(f'the clip is still called {ad.action.name}: that is the name an engine lists. Name it with motion.clip(rig, "idle", new=False)')
+    for c in motion.of(rig):
+        rows.setdefault(c.data_path, {})[c.array_index] = c
+    still = []
+    for path, q in rows.items():
+        if path.endswith('rotation_quaternion') and len(q) == 4:
+            n = min(len(q[i].keyframe_points) for i in range(4)); prev = None
+            for k in range(n):
+                v = [q[i].keyframe_points[k].co[1] for i in range(4)]
+                if prev and sum(a * b for a, b in zip(v, prev)) < 0:
+                    notes.append(f'{path}: the key at frame {q[0].keyframe_points[k].co[0]:.0f} is on the far side of the one before, so the bone spins the long way round. Run motion.same_way(rig)'); break
+                if prev and Quaternion(prev).normalized().rotation_difference(Quaternion(v).normalized()).angle > math.radians(125):
+                    notes.append(f'{path}: {math.degrees(Quaternion(prev).normalized().rotation_difference(Quaternion(v).normalized()).angle):.0f} degrees between the keys at frames {q[0].keyframe_points[k - 1].co[0]:.0f} and {q[0].keyframe_points[k].co[0]:.0f}. Past 120 the turn speeds up and slows unevenly, and at 180 it may go either way: add a key in between'); break
+                prev = v
+        vals = [k.co[1] for c in q.values() for k in c.keyframe_points]
+        if len(vals) > len(q) and all(max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) < 1e-6 for c in q.values() if len(c.keyframe_points)): still.append(path.split('"')[1] if '"' in path else path)
+    if still and len(still) == len(rows): notes.append('every key holds the same value: nothing moves')
+    if not quiet: [print('  -', n) for n in notes] or print(f'{rig.name}: keys are sound ({len(rows)} channels)')
+    return notes
+
+
+def _ends(acc, views, blob, i):
+    """First and last value of an accessor of floats, or None when it cannot be read from this file."""
+    a = acc[i]; k = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}.get(a.get('type'))
+    if not blob or k is None or a.get('componentType') != 5126 or 'bufferView' not in a or a.get('count', 0) < 1: return None
+    v = views[a['bufferView']]; at = v.get('byteOffset', 0) + a.get('byteOffset', 0); step = v.get('byteStride') or 4 * k
+    return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
+
+
+def gltf_report(path):
+    """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose},
+    'shape_keys', 'roots', 'influences', 'notes'}.
+    Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin or with one merged clip."""
+    with open(path, 'rb') as f: data = f.read()
+    if data[:4] == b'glTF':
+        n = struct.unpack('<I', data[12:16])[0]; doc = json.loads(data[20:20 + n])
+        blob = data[20 + n + 8:] if len(data) > 20 + n + 8 else b''
+    else: doc = json.loads(data)
+    acc = doc.get('accessors', []); nodes = doc.get('nodes', []); views = doc.get('bufferViews', [])
+    if data[:4] != b'glTF': blob = b''
+
+    out = {'meshes': len(doc.get('meshes', [])), 'skins': len(doc.get('skins', [])), 'joints': sum(len(s.get('joints', [])) for s in doc.get('skins', [])), 'animations': {}, 'starts': {}, 'closed': {}, 'shape_keys': 0, 'roots': 0, 'influences': 0, 'notes': []}
+    for a in doc.get('animations', []):
+        ends = [acc[s['input']].get('max', [0])[0] for s in a.get('samplers', [])]; begins = [acc[s['input']].get('min', [0])[0] for s in a.get('samplers', [])]
+        out['animations'][a.get('name', '')] = round(max(ends, default=0), 4); out['starts'][a.get('name', '')] = round(min(begins, default=0), 4)
+        same = True                                         # does the clip end on the pose it starts with? A loop must; a wave need not
+        for smp in a.get('samplers', []):
+            e = _ends(acc, views, blob, smp['output']) if smp.get('interpolation', 'LINEAR') != 'CUBICSPLINE' else None
+            if e and min(max(abs(x - y) for x, y in zip(*e)), max(abs(x + y) for x, y in zip(*e)) if len(e[0]) == 4 else 9) > 2e-3: same = False
+        out['closed'][a.get('name', '')] = same
+    parent = {c: i for i, n in enumerate(nodes) for c in n.get('children', [])}
+    for sk in doc.get('skins', []):
+        J = set(sk.get('joints', [])); out['roots'] += sum(parent.get(j) not in J for j in J)
+    for m in doc.get('meshes', []):
+        for p in m.get('primitives', []):
+            sets = [k for k in p.get('attributes', {}) if k.startswith('JOINTS_')]; out['influences'] = max(out['influences'], 4 * len(sets))
+            out['shape_keys'] = max(out['shape_keys'], len(p.get('targets', [])))
+    N = out['notes']
+    if not out['skins']: N.append('no skin in the file: the mesh will not follow the bones. Export the armature together with the mesh, with the Armature modifier still on it')
+    if out['skins'] and not out['animations']: N.append('no animation in the file: push the action to an NLA track or turn on animation export')
+    if out['influences'] > 4: N.append(f'points carry up to {out["influences"]} bone influences: many engines read only four')
+    if any(not n for n in out['animations']): N.append('an animation has no name: name the action, engines list clips by it')
+    auto = [n for n in out['animations'] if n.split('.')[0].endswith('Action')]
+    if auto: N.append(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])}): name them with motion.clip before the export')
+    cut = [n for n, ok in out['closed'].items() if not ok and 'loop' in n.lower()]
+    if cut: N.append(f'{", ".join(cut[:4])} is named as a loop but does not end on the pose it starts with: a game clip keeps the repeated pose as its last key (only rendered frames stop one short)')
+    late = {n: t for n, t in out['starts'].items() if t > 1e-4}
+    if late: N.append(f'clips do not start at time 0 ({", ".join(f"{n} at {t:.3f} s" for n, t in list(late.items())[:4])}): a looping player holds the first pose for that long each time round. Export with motion.export_gltf, which slides them to zero')
+    if out['skins'] and out['roots'] > out['skins']: N.append(f'the skeleton has {out["roots"]} separate roots in the file: give it one root bone, or engines import several skeletons')
+    scaled = [n.get('name', '?') for n in nodes if 'skin' in n and any(abs(x - 1) > 1e-3 for x in n.get('scale', [1, 1, 1]))]
+    scaled += [n.get('name', '?') for i, n in enumerate(nodes) if any(i in sk.get('joints', []) for sk in doc.get('skins', [])) is False and any(nodes[c].get('skin') is not None or c in {j for sk in doc.get('skins', []) for j in sk.get('joints', [])} for c in n.get('children', [])) and any(abs(x - 1) > 1e-3 for x in n.get('scale', [1, 1, 1]))]
+    if scaled: N.append(f'{", ".join(sorted(set(scaled))[:4])} is scaled in the file: apply the scale in Blender, or the character arrives the wrong size and physics misbehaves')
+    return out
+
+
+if __name__ == '__main__':
+    r = next((o for o in bpy.context.scene.objects if o.type == 'ARMATURE'), None)
+    check(r); r and motion_notes(r)

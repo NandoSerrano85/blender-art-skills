@@ -76,9 +76,13 @@ def subdivide(obj, view=1, render=2, crease_angle=None):
 
 
 def cut(obj, cutter, operation='DIFFERENCE'):
-    """Boolean. Follow it with bevel(): the cut edge is razor sharp otherwise."""
+    """Boolean. It is placed above any bevel already on the object, so the bevel rounds the cut edge. On an object without one, follow
+    it with bevel(): the cut edge is razor sharp otherwise."""
     m = obj.modifiers.new('Boolean', 'BOOLEAN')
     m.object, m.operation, m.solver = cutter, operation, 'EXACT'
+    first = next((i for i, x in enumerate(obj.modifiers) if x.type in {'BEVEL', 'WEIGHTED_NORMAL', 'SUBSURF'}), None)
+    if first is not None and first < len(obj.modifiers) - 1:          # cut first, so that an existing bevel rounds the new edge too
+        obj.modifiers.move(len(obj.modifiers) - 1, first)
     cutter.hide_render, cutter.display_type = True, 'WIRE'
     cutter.hide_set(True)
     return obj
@@ -173,6 +177,7 @@ def tube(name, points, radii, segments=16, flat=1.0, face=None, steps=6, closed=
         tan = (rows[(i + 1) % n if closed else min(i + 1, n - 1)][0] - rows[(i - 1) % n if closed else max(i - 1, 0)][0]).normalized()
         if up is not None and abs(tan.dot(up)) < 0.995:
             normal = (up - tan * up.dot(tan)).normalized()
+            if prev is not None and normal.dot(prev) < 0: normal = -normal      # where the path turns past `face` the frame would flip and wring the tube
         elif prev is None:
             normal = tan.orthogonal().normalized()
         else:
