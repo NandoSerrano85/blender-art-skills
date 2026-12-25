@@ -45,6 +45,6 @@ sc.frame_set(12); s.three_point([bd.mesh]); s.camera([bd.mesh],azimuth=25,elevat
 for q in sc.world.node_tree.nodes:
     if q.type=='BACKGROUND': q.inputs[1].default_value=.6
 T('render body',lambda:s.render(OUT+'_body.png','draft',percent=100))
-for f_ in ('build.py',): T('copies match', lambda: None if open(K+'blender-modeling/scripts/'+f_).read()==open(K+'blender-character-modeling/scripts/'+f_).read() else 1/0)
+for f_ in ('build.py', 'mesh_check.py'): T('copies match', lambda: None if open(K+'blender-modeling/scripts/'+f_).read()==open(K+'blender-character-modeling/scripts/'+f_).read() else 1/0)
 T('copies match', lambda: None if open(K+'blender-cel-shading/scripts/finish.py').read()==open(K+'blender-lighting-render/scripts/finish.py').read() else 1/0)
 print(bpy.app.version_string,ok,'passed',bad,'failed'); sys.exit(bad > 0)

@@ -62,11 +62,23 @@ Mistakes that `pbr.material` avoids and hand-made setups usually contain:
 import uv_bake as u
 u.unwrap(low)                                   # hard objects, cut by angle. seams=True follows marked seams
 u.checker(low)                                  # render it: squares must stay square and equal in size
-u.bake_set(low, high, 'textures/crate', size=2048)
+u.report(low)                                   # stretch, squash, overlap, faces outside the square, wasted space
+files = u.bake_set(low, high, 'textures/crate', size=2048)     # colour, roughness, normal (16-bit), and metal when the source has any
+u.pack_orm(files)                               # occlusion, roughness and metal in one picture, as glTF and game engines read them
 ```
 
 Hide seams under arms, behind ears, along real stitching, inside legs. Give important parts such as faces more area. `references/baking.md` lists what each failed bake looks like and its cause.
 
 ## Check
 
-Put the material on a ball and on the object, under the real light, beside a neighbour made of something else. If the two could be the same stuff, push their roughness apart first.
+`material_check.check(objs)` reports what a render hides until late: a data map read as colour, a normal map wired wrong, a missing file, colours and metals no real surface has. `export=True` adds what does not survive leaving Blender (procedural nodes, box projection, unsaved pictures); `strict=True` adds flat, even surfaces, for the object the eye lands on.
+
+Then put the material on a ball and on the object, under the real light, beside a neighbour made of something else. If the two could be the same stuff, push their roughness apart first.
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

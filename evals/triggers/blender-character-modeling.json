@@ -1,0 +1,42 @@
+[
+ {
+  "query": "make an anime character in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "build me a chibi avatar with hair and a hoodie in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "the face of my blender character looks uncanny, what is wrong",
+  "should_trigger": true
+ },
+ {
+  "query": "model a head with big drawn eyes in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "how many loops does an elbow need so it bends well",
+  "should_trigger": true
+ },
+ {
+  "query": "create a base body mesh I can rig, about six heads tall",
+  "should_trigger": true
+ },
+ {
+  "query": "model a coffee table in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "animate a walk cycle for my rigged character",
+  "should_trigger": false
+ },
+ {
+  "query": "give my blender render an ink outline",
+  "should_trigger": false
+ },
+ {
+  "query": "draw me a character sheet in photoshop",
+  "should_trigger": false
+ }
+]

@@ -65,9 +65,18 @@ Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is wha
 
 ## Check
 
+- `cel_check.check()` before rendering: the view transform, a toon material that has lost its light or waits for a sun, flat-shaded round forms, outlines too thick or too thin in pixels. After rendering, `cel_check.tones(path)` counts the flat tones and how much of the picture lies between them.
 - View transform is **Standard**. AgX or Filmic greys every flat colour.
 - Shrink to 160 pixels wide: subject, pose and light must still read.
 - Look at the shadow shapes alone. Would someone have drawn them?
 - Edges ragged? Render larger and shrink, or raise the samples.
 
 How studios do it, and the reasoning behind these defaults: `references/studio-methods.md`.
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

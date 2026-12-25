@@ -23,6 +23,16 @@ def points(objs=None):
     return [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
 
 
+def surface(objs=None):
+    """Points on the real surface of the meshes (modifiers applied), where the corners of the boxes around them are not exact enough."""
+    objs = [o for o in (objs or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render and not o.get('studio')]
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); P = []
+    for o in objs:
+        ev = o.evaluated_get(dg); me = ev.to_mesh(); step = max(1, len(me.vertices) // 3000)
+        P += [o.matrix_world @ me.vertices[i].co for i in range(0, len(me.vertices), step)]; ev.to_mesh_clear()
+    return P or points(objs)
+
+
 def bounds(objs=None):
     """Centre and radius of what is being photographed."""
     p = points(objs)
@@ -207,8 +217,8 @@ def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 
     data.clip_start, data.clip_end = max(dist / 1000, 1e-4), dist * 100 + r * 200
     if fstop:
         data.dof.use_dof, data.dof.aperture_fstop = True, fstop
-        near = min((cam.location - p).dot(d) for p in P)
-        data.dof.focus_distance = near + r * 0.25 if focus is None else (cam.location - (focus.matrix_world.translation if hasattr(focus, 'matrix_world') else Vector(focus))).dot(d)
+        S = surface(objs); near, far = min((cam.location - p).dot(d) for p in S), max((cam.location - p).dot(d) for p in S)      # the surface itself: the box round a ball
+        data.dof.focus_distance = near + (far - near) * 0.2 if focus is None else (cam.location - (focus.matrix_world.translation if hasattr(focus, 'matrix_world') else Vector(focus))).dot(d)
     bpy.context.view_layer.update()
     return cam
 

@@ -21,6 +21,9 @@ m.bind_chain(tail, r, ['tail.1', 'tail.2', 'tail.3'])  # tubes: tails, sleeves, 
 m.bind_auto(body, r);  m.copy_weights(body, shirt, r)  # one-skin figures, then the clothes on them
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
 m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)
+m.clip(r, 'idle')                                      # name the clip; call it again with a new name to start the next one
+m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
+m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
 paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp', fps=24)
 ```
 
@@ -47,7 +50,7 @@ paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(pa
 
 ## Loops
 
-First and last key hold the same value, and the clip is rendered one frame short of the repeat. `check_loop` compares both position and speed at the join. Springs start from rest and so never close by themselves: `follow` runs the clip four times and keeps the last. If a movement truly travels (a wheel, a windmill), end on a turn that looks the same as the start, with linear keys: a quarter turn for four blades.
+First and last key hold the same value, and the clip is rendered one frame short of the repeat. A clip for a game is the opposite: it keeps the repeated pose as its last key. `check_loop` compares both position and speed at the join. Springs start from rest and so never close by themselves: `follow` runs the clip four times and keeps the last. If a movement truly travels (a wheel, a windmill), end on a turn that looks the same as the start, with linear keys: a quarter turn for four blades.
 
 ## Anime timing
 
@@ -57,15 +60,31 @@ First and last key hold the same value, and the clip is rendered one frame short
 
 - Few bones, well placed: hips, spine, chest, neck, head, three to an arm or a leg. Joints sit in the middle of the limb, where the loops are.
 - Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`.
-- Feet that must stay put need IK, or keys on the hips that keep the ankles still. Check for sliding on the contact sheet.
+- Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating a contact sheet cannot show. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
+- Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
-- `bind_auto` is a good first pass. Bend shoulders, hips and knees to the limit, then repaint what collapses.
+- `bind_auto` holds at elbows, knees, spine and neck. Shoulders and hips fold: `rig_check.stress(r, body)` bends every joint the way it really goes and says where, so repaint those or keep the pose inside what holds.
 - Clothes take the skin's weights with `copy_weights`. A wide skirt needs its own bones, or simulation.
 
 ## Export
 
-Transparent stills and loops: WebP. GIF has no half transparency and 256 colours. MP4 needs ffmpeg. For games: glTF with only the deforming bones, animations as actions, modifiers not applied if there are shape keys.
+Transparent stills and loops: WebP. GIF has no half transparency and 256 colours. MP4 needs ffmpeg. For games: `export_gltf(path, r)` writes one character with its named clips starting at time 0 and only the deforming bones, and returns what the file really holds (joints, clips, whether each loop closes, shape keys). Blender's own defaults start every clip a frame late and export every action in the file.
 
 ## Check
 
-Look at `strip()`: poses clear, spacing uneven where it should be, no frame where the model breaks. Then play it at real size, at least three times round.
+```python
+import rig_check
+rig_check.check(r, game=True)        # skeleton, weights, modifier order; game=True adds what engines require
+rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears
+rig_check.motion_notes(r)            # keys that spin the long way or sit too far apart, a clip with no slot or no name
+```
+
+Then look at `strip()`: poses clear, spacing uneven where it should be, no frame where the model breaks. Then play it at real size, at least three times round.
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: barrel-on-budget
+expected_outcome: |
+  barrel.blend holds a mesh object Barrel, 80 cm to 1 m tall, of 60 to 600 triangles after its modifiers, smooth shaded with hard rims, closed, with applied scale and a material.

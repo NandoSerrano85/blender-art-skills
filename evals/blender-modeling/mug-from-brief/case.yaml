@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: mug-from-brief
+expected_outcome: |
+  mug.blend holds two mesh objects, Mug and Handle, in metres. The mug is 7.5 to 11 cm tall, hollow (looking down into it the bottom is more than half the height below the rim), closed, with no razor-sharp edges, applied scale and a material. The handle touches the mug.

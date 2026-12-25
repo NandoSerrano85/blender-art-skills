@@ -27,6 +27,23 @@ def report():
         try: __import__(mod); print(mod, 'available')
         except ImportError: print(mod, 'missing')
     print('ffmpeg', 'available' if shutil.which('ffmpeg') else 'missing (only needed for video)')
+    if bpy.app.background:
+        e = eevee_draws()
+        print('Eevee', 'can draw here' if e else 'CANNOT draw here: there is no graphics context, and asking for an Eevee render ends the whole process without an error. Use Cycles, '
+              'or on Linux give it a software driver (Mesa lavapipe: set VK_ICD_FILENAMES to its lvp_icd json) and try again')
+
+
+def eevee_draws(timeout=120):
+    """Can this Blender render with Eevee without a window? Asked in a separate process, because a missing graphics context does not raise
+    an error: it stops the process. True or False."""
+    import os, subprocess
+    code = ("import bpy; s=bpy.context.scene; ids=[e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]; "
+            "s.render.engine='BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in ids else 'BLENDER_EEVEE'; s.render.resolution_x=s.render.resolution_y=16; "
+            "s.render.resolution_percentage=100; bpy.ops.render.render()")
+    exe = bpy.app.binary_path
+    cmd = [exe, '-b', '--factory-startup', '--python-exit-code', '1', '--python-expr', code] if exe and os.path.basename(exe).lower().startswith('blender') else [sys.executable, '-c', code]
+    try: return subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout).returncode == 0
+    except (OSError, subprocess.TimeoutExpired): return False
 
 
 report()

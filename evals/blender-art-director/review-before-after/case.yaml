@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: review-before-after
+expected_outcome: |
+  before.png, after.png, review.png and faults.md exist. review.png is a sheet of several panels (the picture, its greys, its black shape and more). faults.md lists three faults in order. after.png differs visibly from before.png.

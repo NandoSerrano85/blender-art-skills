@@ -39,6 +39,23 @@ def frame(objs=None, cam=None):
             'behind': any(s.z <= 0 for s in S), 'near': min(s.z for s in S), 'far': max(s.z for s in S)}
 
 
+def _blocked(light, subject):
+    """The name of the object that shades the whole subject from this light, or None when some of its light arrives."""
+    sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); P = _points(subject); names = {o.name for o in subject}; hit_by = {}
+    if not P: return None
+    size = max((max(p[i] for p in P) - min(p[i] for p in P)) for i in range(3)) or 1.0
+    for p in P[::max(1, len(P) // 60)]:
+        if light.data.type == 'SUN': way, reach = light.matrix_world.to_3x3() @ Vector((0, 0, 1)), 1e6
+        else: way = light.matrix_world.translation - p; reach = way.length
+        way = way.normalized(); at = p + way * size * 1e-3
+        for _ in range(8):                                  # walk through the subject's own far side: only something else counts as in the way
+            ok, where, _, _, obj, _ = sc.ray_cast(dg, at, way, distance=max(reach - (at - p).length, 0))
+            if not ok: return None
+            if obj.name not in names: hit_by[obj.name] = hit_by.get(obj.name, 0) + 1; break
+            at = where + way * size * 1e-3
+    return max(hit_by, key=hit_by.get) if hit_by else None
+
+
 def check(objs=None, final=False, quiet=False):
     """final=True: also what only matters for the finished picture (full size, enough samples)."""
     sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); cam = sc.camera
@@ -67,7 +84,7 @@ def check(objs=None, final=False, quiet=False):
             if n.type == 'BACKGROUND' and n.outputs[0].is_linked: glow = max(glow, n.inputs[1].default_value * (1 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3])))
     elif world: glow = max(world.color[:3])
     shining = any(s.material and s.material.node_tree and any(n.type == 'EMISSION' for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
-    if not lights and glow < 0.02 and not shining: notes.append('no light at all: the render will be black. Start with studio.three_point(objects) or studio.softbox(objects)')
+    if not lights and glow < 0.1 and not shining: notes.append('no light to speak of: the render will be black or nearly. Start with studio.three_point(objects) or studio.softbox(objects)')
     for o in lights:
         L = o.data
         if L.energy <= 0: notes.append(f'{o.name} has strength 0: it does nothing')
@@ -75,6 +92,9 @@ def check(objs=None, final=False, quiet=False):
         if L.type in ('POINT', 'SPOT', 'AREA') and subject:
             dist = min((o.matrix_world.translation - p).length for p in _points(subject)[::8] or [Vector()])
             if 0 < L.energy < 0.3 * dist * dist: notes.append(f'{o.name} has {L.energy:g} W at {dist:.2g} m from the subject: too weak to see. Lamps need tens to thousands of watts, growing with the square of the distance')
+        if subject and L.energy > 0 and L.use_shadow:
+            by = _blocked(o, subject)
+            if by: notes.append(f'{o.name} cannot reach the subject: {by} is in the way. A backdrop or wall blocks every light behind it: move the light to the open side, or drop the backdrop for outdoor light')
         if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives. Give it a radius')
         if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(f'{o.name} is an area light enlarged by scale: set its size instead, or the strength no longer matches')
     if len([o for o in lights if o.data.energy > 0 and o.data.use_shadow]) > 6: notes.append(f'{len(lights)} lights cast shadows: several shadows from one object look staged. Three lights are enough for most subjects')

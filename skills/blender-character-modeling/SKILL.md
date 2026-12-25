@@ -66,4 +66,18 @@ A drawn face with switchable features needs no special mesh. A face that deforms
 
 ## Check
 
-Render the black shape, the clay and a full turn. Look for floating features from the side, hair through the forehead, skin through the shirt, feet not on the ground. Then hand `b.bones` to `blender-character-animation` and bend each joint to its limit before calling the model finished.
+```python
+import figure_check as fc
+fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, clothes under it, odd proportions
+fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
+```
+
+`mesh_check.check` is here too, the same as in `blender-modeling`. Then render the black shape, the clay and a full turn. Look for floating features from the side and hair through the forehead. Then hand `b.bones` to `blender-character-animation` and bend each joint to its limit before calling the model finished.
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

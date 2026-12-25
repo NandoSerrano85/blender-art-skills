@@ -1,0 +1,42 @@
+[
+ {
+  "query": "make my blender model look like anime",
+  "should_trigger": true
+ },
+ {
+  "query": "cel shade this character with an ink outline",
+  "should_trigger": true
+ },
+ {
+  "query": "toon shader in blender looks like cheap plastic",
+  "should_trigger": true
+ },
+ {
+  "query": "render a 2D looking sprite from my 3D model",
+  "should_trigger": true
+ },
+ {
+  "query": "I want a Ghibli style sky and flat colours in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "how do I get hard two-tone shadows in eevee",
+  "should_trigger": true
+ },
+ {
+  "query": "photorealistic product render in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "rig my character for animation",
+  "should_trigger": false
+ },
+ {
+  "query": "draw a manga panel in krita",
+  "should_trigger": false
+ },
+ {
+  "query": "where do I download PBR textures",
+  "should_trigger": false
+ }
+]

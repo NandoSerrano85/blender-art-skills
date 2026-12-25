@@ -1,0 +1,42 @@
+[
+ {
+  "query": "my blender render looks flat, how should I light it",
+  "should_trigger": true
+ },
+ {
+  "query": "set up a three point light and a camera for this model",
+  "should_trigger": true
+ },
+ {
+  "query": "blender cycles render is noisy and has fireflies",
+  "should_trigger": true
+ },
+ {
+  "query": "render my object with a transparent background",
+  "should_trigger": true
+ },
+ {
+  "query": "make the scene look like golden hour",
+  "should_trigger": true
+ },
+ {
+  "query": "the picture comes out washed out, what are the right colour settings",
+  "should_trigger": true
+ },
+ {
+  "query": "make the render look like anime",
+  "should_trigger": false
+ },
+ {
+  "query": "model a lamp in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "retopologise my sculpt",
+  "should_trigger": false
+ },
+ {
+  "query": "edit this photo to be brighter",
+  "should_trigger": false
+ }
+]

@@ -1,0 +1,228 @@
+"""What can be checked without starting Blender: every skill is well formed, says only what its scripts can do, and can learn.
+
+These are the cheapest tests and the ones most likely to catch a careless edit: a function renamed in a script but not in SKILL.md, a
+pitfalls table that points at a check that is gone, two copies of a shared file that have drifted apart, a lessons file grown too long.
+"""
+import ast, json, os, re, sys
+
+from harness import case, expect, main, metric
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.path.join(ROOT, 'skills')
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+NAMES = sorted(d for d in os.listdir(SKILLS) if os.path.isfile(os.path.join(SKILLS, d, 'SKILL.md')))
+CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
+         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review'}
+COPIES = [('build.py', 'blender-modeling', 'blender-character-modeling'), ('mesh_check.py', 'blender-modeling', 'blender-character-modeling'),
+          ('finish.py', 'blender-lighting-render', 'blender-cel-shading')]
+MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
+
+
+def read(*parts):
+    with open(os.path.join(SKILLS, *parts), encoding='utf-8') as f: return f.read()
+
+
+def scripts(skill):
+    """{module: set of names defined at the top level, and Class.method names}."""
+    out = {}; folder = os.path.join(SKILLS, skill, 'scripts')
+    for f in sorted(os.listdir(folder)):
+        if not f.endswith('.py'): continue
+        tree = ast.parse(read(skill, 'scripts', f)); names = set()
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.ClassDef)): names.add(n.name)
+            if isinstance(n, ast.ClassDef): names |= {m.name for m in n.body if isinstance(m, ast.FunctionDef)}
+            if isinstance(n, ast.Assign): names |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        out[f[:-3]] = names
+    return out
+
+
+def section(text, title):
+    m = re.search(rf'^## {re.escape(title)}\n(.*?)(?=^## |\Z)', text, re.S | re.M); return m[1].strip() if m else None
+
+
+@case('every skill has a name that matches its folder and a description an agent can load')
+def _():
+    for s in NAMES:
+        m = re.match(r'---\nname: (.+)\ndescription: (.+)\n---\n', read(s, 'SKILL.md'))
+        expect(m, f'{s}: SKILL.md must start with name and description')
+        expect(m[1] == s, f'{s}: name is {m[1]}'); expect(len(m[2]) <= 1024, f'{s}: description is {len(m[2])} characters, the limit is 1024')
+        expect('Use ' in m[2], f'{s}: the description must say when to use the skill')
+    metric('longest description', max(len(re.match(r'---\nname: .+\ndescription: (.+)\n', read(s, 'SKILL.md'))[1]) for s in NAMES), better='lower', unit='characters')
+
+
+@case('SKILL.md stays short: detail belongs in references')
+def _():
+    for s in NAMES:
+        n = len(read(s, 'SKILL.md').splitlines()); expect(n <= MAX_SKILL_LINES, f'{s}: SKILL.md is {n} lines; move detail to references/ (limit {MAX_SKILL_LINES})')
+    metric('SKILL.md lines, all skills', sum(len(read(s, 'SKILL.md').splitlines()) for s in NAMES), better='lower')
+
+
+@case('every file a skill points to exists')
+def _():
+    for s in NAMES:
+        docs = ['SKILL.md'] + ['references/' + f for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))) if f.endswith('.md')]
+        for d in docs:
+            for p in re.findall(r'`((?:scripts|references)/[\w./-]+)`', read(s, d)):
+                expect(os.path.exists(os.path.join(SKILLS, s, p)), f'{s}/{d} points to {p}, which is not there')
+        for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))):
+            expect(f'references/{f}' in read(s, 'SKILL.md'), f'{s}: references/{f} is never mentioned in SKILL.md, so nobody will open it')
+
+
+@case('every function that SKILL.md or a reference calls is really in the scripts')
+def _():
+    calls = 0
+    for s in NAMES:
+        have = scripts(s); docs = ['SKILL.md'] + ['references/' + f for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))) if f.endswith('.md')]
+        for d in docs:
+            text = read(s, d); alias = {m: m for m in have}
+            for mod, short in re.findall(r'import (\w+) as (\w+)', text):
+                if mod in have: alias[short] = mod
+            for code in re.findall(r'```python\n(.*?)```', text, re.S) + re.findall(r'`([^`\n]+)`', text):
+                for a, fn in re.findall(r'(?<![\w.])(\w+)\.(\w+)\(', code):
+                    if a in alias: calls += 1; expect(fn in have[alias[a]], f'{s}/{d} calls {a}.{fn}(), and {alias[a]}.py has no {fn}')
+    metric('documented calls checked against the scripts', calls, better='higher')
+
+
+@case('every script reads as Python, explains itself, and needs nothing from another skill')
+def _():
+    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop'}
+    for s in NAMES:
+        have = scripts(s)
+        for mod in have:
+            tree = ast.parse(read(s, 'scripts', mod + '.py')); expect(ast.get_docstring(tree), f'{s}/scripts/{mod}.py has no docstring at the top')
+            for n in ast.walk(tree):
+                for name in ([a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.module else []):
+                    top = name.split('.')[0]; expect(top in std or top in have, f'{s}/scripts/{mod}.py imports {top}, which is neither in this skill nor part of Blender: a skill must work when installed alone')
+
+
+@case('files shared by two skills are the same in both')
+def _():
+    for f, a, b in COPIES: expect(read(a, 'scripts', f) == read(b, 'scripts', f), f'{f} differs between {a} and {b}: copy the newer over the older')
+
+
+@case('the parts every skill shares are word for word the same')
+def _():
+    for title in ('Learn and improve',):
+        texts = {s: section(read(s, 'SKILL.md'), title) for s in NAMES}
+        for s, t in texts.items(): expect(t, f'{s}: SKILL.md has no "## {title}" section')
+        expect(len(set(texts.values())) == 1, f'"## {title}" differs between skills: ' + ', '.join(s for s in NAMES if texts[s] != texts[NAMES[0]]))
+    runs = {s: (section(read(s, 'SKILL.md'), 'Running the scripts') or '').split('\n\n')[:2] for s in NAMES}
+    expect(all(r == runs[NAMES[0]] and r[0] for r in runs.values()), 'the first two paragraphs of "## Running the scripts" differ between skills')
+
+
+@case('every skill names its own check and its pitfalls in SKILL.md')
+def _():
+    for s in NAMES:
+        text = read(s, 'SKILL.md'); mod = CHECK[s]
+        expect(os.path.exists(os.path.join(SKILLS, s, 'scripts', mod + '.py')), f'{s}: scripts/{mod}.py is missing')
+        short = [mod] + re.findall(rf'import {mod} as (\w+)', text)
+        expect(any(re.search(rf'\b{a}\.\w+\(', text) for a in short), f'{s}: SKILL.md never shows a call to {mod}')
+        for ref in ('references/pitfalls.md', 'references/lessons.md'): expect(f'`{ref}`' in text, f'{s}: SKILL.md never points to {ref}')
+
+
+@case('every pitfalls table is well formed and names only checks that exist')
+def _():
+    rows = caught = 0
+    for s in NAMES:
+        text = read(s, 'references', 'pitfalls.md'); have = scripts(s); lines = text.splitlines()
+        expect(lines[0].startswith('# Pitfalls: '), f'{s}: pitfalls.md must start with "# Pitfalls: "'); expect(len(lines) <= MAX_PITFALL_LINES, f'{s}: pitfalls.md is {len(lines)} lines (limit {MAX_PITFALL_LINES})')
+        expect('## Version traps' in text, f'{s}: pitfalls.md has no "Version traps" section')
+        head = None
+        for l in lines:
+            if not l.startswith('|'): head = None; continue
+            cells = [c.strip() for c in re.split(r'(?<!\\)\|', l.strip().strip('|'))]
+            if head is None: head = cells; continue
+            if set(l) <= set('|-: '): continue
+            expect(len(cells) == len(head), f'{s}: a row has {len(cells)} cells under a heading of {len(head)}: {l[:70]}'); rows += 1
+            if 'Caught by' not in head: continue
+            by = cells[head.index('Caught by')]; refs = re.findall(r'`(\w+)\.(\w+)`', by)
+            expect(refs or 'eye' in by, f'{s}: "Caught by" must name a check or say eye: {l[:70]}')
+            for mod, fn in refs:
+                expect(mod in have and fn in have[mod], f'{s}: pitfalls.md says `{mod}.{fn}` catches it, and this skill has no such function: {l[:60]}')
+            caught += bool(refs)
+        expect(rows, f'{s}: pitfalls.md has no rows')
+    metric('pitfalls listed', rows, better='higher'); metric('share of pitfalls a check catches', round(caught / max(rows, 1), 3), better='higher')
+
+
+@case('every lessons file is in order, within its limits, and each lesson has a proof that exists')
+def _():
+    import learn
+    bad = learn.lint(quiet=True); expect(not bad, '; '.join(bad[:6]))
+    metric('open lessons', sum(len(learn.parse(open(learn.path_of(s), encoding='utf-8').read())[1]) for s in NAMES))
+
+
+@case('the lessons tool refuses a lesson without a real proof, accepts a good one, and can retire it')
+def _():
+    import contextlib, io, shutil, tempfile, learn, argparse
+    tmp = tempfile.mkdtemp(); keep = (learn.SKILLS, learn.INBOX, learn.RETIRED)
+    try:
+        shutil.copytree(os.path.join(SKILLS, 'blender-modeling'), os.path.join(tmp, 'skills', 'blender-modeling'))
+        learn.SKILLS = os.path.join(tmp, 'skills'); learn.INBOX = os.path.join(tmp, 'lessons', 'inbox'); learn.RETIRED = os.path.join(tmp, 'lessons', 'retired.md')
+        A = lambda **k: argparse.Namespace(**{'date': None, 'close_when': None, **k})
+        with contextlib.redirect_stdout(io.StringIO()):
+            try: learn.add(A(skill='blender-modeling', title='No proof', saw='a', cause='b', do='c', proof='trust me')); refused = False
+            except SystemExit: refused = True
+            expect(refused, 'a lesson whose proof names no test was written anyway')
+            try: learn.add(A(skill='blender-modeling', title='Made-up test', saw='a', cause='b', do='c', proof='tests/test_modeling.py "no such case"')); refused = False
+            except SystemExit: refused = True
+            expect(refused, 'a lesson whose proof names a test case that does not exist was written anyway')
+            p = learn.add(A(skill='blender-modeling', title='A new lesson', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"'))
+            before = len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]); learn.accept(argparse.Namespace(file=p))
+            _, now = learn.parse(open(learn.path_of('blender-modeling')).read()); expect(len(now) == before + 1 and now[0]['title'] == 'A new lesson', 'the accepted lesson is not at the top of the file')
+            expect(not os.path.exists(p), 'the candidate stayed in the inbox after it was accepted')
+            learn.retire(argparse.Namespace(skill='blender-modeling', title='A new lesson', because='the script does it now'))
+            expect(len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]) == before, 'retire did not remove the lesson')
+            expect('the script does it now' in open(learn.RETIRED).read(), 'the reason for retiring was not logged')
+            for i in range(learn.MAX_LESSONS - before):
+                learn.accept(argparse.Namespace(file=learn.add(A(skill='blender-modeling', title=f'Filler {i}', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"'))))
+            try: learn.accept(argparse.Namespace(file=learn.add(A(skill='blender-modeling', title='One too many', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"')))); refused = False
+            except SystemExit: refused = True
+            expect(refused, f'a lesson beyond the limit of {learn.MAX_LESSONS} was accepted')
+    finally:
+        learn.SKILLS, learn.INBOX, learn.RETIRED = keep; shutil.rmtree(tmp, ignore_errors=True)
+
+
+@case('every script of every skill is exercised by a test')
+def _():
+    tests = ''.join(open(os.path.join(ROOT, 'tests', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(ROOT, 'tests'))) if f.endswith('.py') and f != 'test_static.py')
+    for s in NAMES:
+        for mod in scripts(s): expect(re.search(rf'\b{mod}\b', tests), f'{s}/scripts/{mod}.py is not used by any test')
+
+
+@case('every eval case is complete, and each has a check that can tell good work from plain work')
+def _():
+    ev = os.path.join(ROOT, 'evals'); kits = os.path.join(ROOT, 'tests', 'eval_kits'); n = 0
+    types = {'llm', 'regex', 'file_exists', 'tool_used', 'tool_order', 'baseline'}
+    front = {'schema_version', 'name', 'description', 'tags', 'plugins', 'runs', 'expected_outcome', 'model', 'max_turns', 'timeout_seconds', 'allowed_tools', 'disallowed_tools', 'append_system_prompt', 'env'}
+    expect(os.path.exists(os.path.join(ROOT, '.claude-plugin', 'plugin.json')) and json.load(open(os.path.join(ROOT, '.claude-plugin', 'plugin.json'))).get('name'), 'no .claude-plugin/plugin.json with a name: `claude plugin eval .` needs one')
+    for s in NAMES:
+        folder = os.path.join(ev, s); cases = sorted(c for c in os.listdir(folder) if os.path.isdir(os.path.join(folder, c))) if os.path.isdir(folder) else []
+        expect(cases, f'{s} has no eval case in evals/{s}/')
+        for c in cases:
+            at = os.path.join(folder, c); n += 1; where = f'evals/{s}/{c}'
+            expect(re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', c), f'{where}: a case name is lower case words joined by hyphens')
+            prompt = open(os.path.join(at, 'prompt.md'), encoding='utf-8').read(); m = re.match(r'---\n(.*?)\n---\n(.+)', prompt, re.S)
+            expect(m, f'{where}/prompt.md needs front matter and a prompt'); keys = set(re.findall(r'^(\w+):', m[1], re.M))
+            expect(keys <= front, f'{where}/prompt.md has keys the eval runner refuses: {sorted(keys - front)}')
+            expect(not re.search(r'blender-[a-z-]+|SKILL\.md|_check\b', m[2]), f'{where}/prompt.md names a skill or its checker: a prompt is written as a person would ask')
+            y = open(os.path.join(at, 'case.yaml'), encoding='utf-8').read()
+            expect('schema_version: "1.1"' in y and f'name: {c}\n' in y and 'expected_outcome:' in y, f'{where}/case.yaml needs schema_version "1.1", name: {c} and expected_outcome')
+            graders = sorted(os.listdir(os.path.join(at, 'graders'))); expect(len(graders) >= 2, f'{where} needs at least two graders')
+            kinds = []
+            for g in graders:
+                expect(re.fullmatch(r'\d\d-[a-z0-9-]+\.md', g), f'{where}/graders/{g}: name graders NN-few-words.md')
+                gm = re.match(r'---\n(.*?)\n---', open(os.path.join(at, 'graders', g), encoding='utf-8').read(), re.S); expect(gm, f'{where}/graders/{g} has no front matter')
+                t = re.search(r'^type: (\w+)$', gm[1], re.M); expect(t and t[1] in types, f'{where}/graders/{g}: type must be one of {sorted(types)}'); kinds.append(t[1])
+            expect(kinds.count('llm') <= 2, f'{where}: at most two graders that ask a model; count the rest from files')
+            expect(any(k in ('regex', 'file_exists') for k in kinds), f'{where}: at least one grader must read a file, not ask a model')
+            kit = os.path.join(kits, c.replace('-', '_') + '.py'); expect(os.path.exists(kit), f'{where} has no kit at tests/eval_kits/{c.replace("-", "_")}.py')
+            defined = {x.name for x in ast.parse(open(kit, encoding='utf-8').read()).body if isinstance(x, ast.FunctionDef)}
+            expect({'solution', 'naive', 'check'} <= defined, f'{os.path.relpath(kit, ROOT)} must define solution(folder), naive(folder) and check(folder)')
+        tr = os.path.join(ev, 'triggers', s + '.json'); expect(os.path.exists(tr), f'no evals/triggers/{s}.json')
+        q = json.load(open(tr, encoding='utf-8')); yes = [x for x in q if x['should_trigger']]; no = [x for x in q if not x['should_trigger']]
+        expect(len(yes) >= 5 and len(no) >= 3, f'evals/triggers/{s}.json needs at least 5 requests that should load the skill and 3 that should not')
+        expect(len({x['query'] for x in q}) == len(q) and all(s not in x['query'] for x in q), f'evals/triggers/{s}.json: queries must differ and must not name the skill')
+    metric('eval cases', n, better='higher')
+
+
+if __name__ == '__main__':
+    main()

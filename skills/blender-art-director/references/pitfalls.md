@@ -1,0 +1,78 @@
+# Pitfalls: planning and review
+
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will.
+
+## Before starting
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The first script fails on a setting that was renamed | It was written for another Blender version | Run doctor.py first: it prints the version, the engine names and what is missing | `doctor.report` |
+| One long script, one render, and faults nobody saw | Nothing was looked at between the steps | Work in passes (blockout, forms, parts, finish) with a small render and a review after each | eye |
+| Every part is fine but the picture feels wrong | Realistic, stylised and cel looks were mixed by accident | Choose one look in the brief | eye |
+| Detail was added and the picture is still dull | The blockout was not interesting as grey masses | Move the camera and the big masses first, while that is free | eye |
+| Someone's open work was changed | The script ran in their open file | Work in a new scene or a saved copy | eye |
+
+## Reading the review sheet
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The eye lands beside the subject | The strongest contrast or the purest colour is somewhere else | Give the focal point the strongest contrast, the purest colour and the finest detail | eye |
+| Nobody could name the black shape | Arms, tail or head lie inside the outline | Open the gaps between arm and body, turn the head, move the tail | eye |
+| The clay panel shows lumps, razor edges or floating parts | Colour was hiding faults of form | Fix the model before the materials: bevel the edges, press things into contact | eye |
+| Subject, pose or light cannot be read in the thumbnails | The picture depends on small detail | Simplify the big shapes: most people see it at this size | eye |
+| The turned views show holes or unfinished sides | The camera was hiding them | Fix them, or pass `turns=False` to `review.sheet` for a set built for one view | eye |
+
+## What the numbers mean
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| 2 % or more of the picture is burnt out to the maximum | The exposure or the key light is too high | Lower one of them; a plain white backdrop may stay white | `review.measure` |
+| 5 % or more is pure black | The shadows get no fill | Lift them with fill or world light | `review.measure` |
+| Tones span 0.45 or less, and the greys panel is all middle grey | There is no real dark and no real light | Fix the light before touching colour | `review.measure` |
+| A quarter or more of the picture is very saturated | Full strength colour is used everywhere | Keep full strength for the focal point | `review.measure` |
+| The closest edge of the frame is 2 % away or less | The subject touches or leaves the frame | Reframe with more margin | `review.measure` |
+| The subject fills under 12 % or over 80 % of the frame | The camera is too far or too close | Move the camera in or out | `review.measure` |
+| The subject differs from what is behind it by 0.10 or less | It melts into the background | Change one of them, or add a rim light | `review.measure` |
+| Your own reading of a 16-bit PNG comes out too dark | Blender turns a 16-bit file into linear light when it loads it | Read pictures with `review.load`, which keeps the numbers as saved | eye |
+| Two renders of one scene differ pixel by pixel | Cycles noise follows the seed: a new seed moved a third of the pixels at 16 samples | Fix the Cycles seed, and compare what `review.measure` returns, not single pixels | eye |
+| A vision model calls the render fine and faults remain | In published tests such models missed counts, overlaps, exact colours and small differences | Measure what can be measured; ask a model only to choose between two pictures, in both orders | eye |
+| Every number passes and the picture is still weak | The numbers are prompts to look, not a score | Look at the sheet and write the three worst faults in order | eye |
+
+## Working across the skills
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A material looked right alone and wrong in the scene | A material can only be judged under its light | Do light and materials together | eye |
+| A material node gives nothing in one engine | Shader to RGB works only in Eevee; Pointiness and the Bevel node only in Cycles | Choose the engine before building materials | eye |
+| A new material looks plain, with no error | A failed node link says nothing | After building a material, render a ball with it | eye |
+| An operator changes the wrong object | `bpy.ops` calls act on what is selected and active | Prefer `bpy.data` and `bmesh`; set the selection just before an operator | eye |
+
+## Symptom → which skill's pitfalls to open
+
+| What you see | Open the pitfalls of | Its checker |
+|---|---|---|
+| Blocky, faceted or razor-edged props; streaks in the shading; parts that float or pass through each other | `blender-modeling` | mesh_check.py |
+| An uncanny or blobby face; proportions that look off; clothes cut by the body; a figure that floats or sinks | `blender-character-modeling` | figure_check.py and mesh_check.py |
+| Plastic, waxy, pink, lilac, stretched or too clean surfaces; visible seams; textures a game cannot read | `blender-textures` | material_check.py, and uv_bake.py for stretch |
+| A black, burnt, grainy or blurred picture; the subject out of frame; black where it should be transparent | `blender-lighting-render` | shot_check.py |
+| Flat colours gone grey; stepped or jagged tone edges; lines too thick, too thin or missing; a toon render like soft 3D | `blender-cel-shading` | cel_check.py |
+| Joints that collapse; skin left behind by the bones; feet that slide; a loop that jumps; an export that plays wrong | `blender-character-animation` | rig_check.py, and the loop check in motion.py |
+
+## Running without a window
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| An Eevee render ends the whole process, with no Python error | Eevee needs a graphics context and there is none | Use Cycles, or on Linux a software driver such as Mesa lavapipe; `doctor.eevee_draws()` tests it in a separate process | `doctor.eevee_draws`, `doctor.report` |
+| Cycles renders are very slow | There is no graphics card for Cycles | 64 to 256 samples with denoising, and render small first | `doctor.report` |
+| A picture or video step fails on a missing program | PIL, numpy or ffmpeg is not installed (ffmpeg is only needed for video) | Install what the report lists as missing | `doctor.report` |
+
+## Version traps (Blender 4.2 to 5.3)
+
+| An older tutorial says | Now |
+|---|---|
+| `scene.render.engine = 'BLENDER_EEVEE'` on every version | The name is `BLENDER_EEVEE_NEXT` on 4.2 to 4.5 and `BLENDER_EEVEE` again on 5.x: `doctor.report` prints the one this Blender has |
+| `scene.node_tree` for compositor nodes | From 5.0 the compositor is a node group at `scene.compositing_node_group`; `scene.node_tree` is gone (checked on 5.3) |
+| `pip install bpy` with any Python | Each release needs one Python: 4.2 to 5.0 need Python 3.11, 5.1 to 5.3 need Python 3.13; the Linux packages are for x86-64 only |
+| `action.fcurves` to read or write animation curves | Removed in 5.0: the curves live in the channelbag of the object's slot (slots came in 4.4); motion.py in the animation skill handles both |
+| `obj.animation_data.action = act` to give an action to another object | From 4.4 set `action_slot` as well, or the object can stay still with no error (seen on 4.5 and 5.3) |
+| A dict as an operator's first argument: `bpy.ops.object.transform_apply({'object': o}, scale=True)` | Fails on 5.3: use `with bpy.context.temp_override(...)` |

@@ -1,0 +1,42 @@
+[
+ {
+  "query": "where can I get free PBR textures for blender and what do the licences allow",
+  "should_trigger": true
+ },
+ {
+  "query": "my blender material looks like plastic",
+  "should_trigger": true
+ },
+ {
+  "query": "set up this downloaded texture folder as a material in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "bake my procedural material to textures for unity",
+  "should_trigger": true
+ },
+ {
+  "query": "unwrap this crate and check the UVs for stretching",
+  "should_trigger": true
+ },
+ {
+  "query": "make a worn painted metal material in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "light my product shot in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "model a brick wall in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "export my character animation to glb",
+  "should_trigger": false
+ },
+ {
+  "query": "find me free stock photos of wood",
+  "should_trigger": false
+ }
+]

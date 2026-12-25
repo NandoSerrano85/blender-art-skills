@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: cel-two-tones
+expected_outcome: |
+  cel.png shows a ball in a few flat tones (under 15 % of the picture lies between tones), one of them within 3 of 255 of #f2c8a0, with a dark outline. In cel.blend the view transform is Standard and the render engine is Eevee.

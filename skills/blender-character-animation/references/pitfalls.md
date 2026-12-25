@@ -1,0 +1,93 @@
+# Pitfalls: rigging and animation
+
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will.
+
+## Skeleton
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The check says "no armature in the scene" | No rig was passed, and the active scene holds none | Pass the rig: `rig_check.check(rig)` | `rig_check.check` |
+| Constraints, physics or the exported size misbehave | The armature object is scaled and the scale is not applied | Apply the scale (Ctrl+A, Scale) before binding | `rig_check.check` |
+| A bone is gone after leaving edit mode | It has no length, so it has no direction and Blender deletes it | Give its head and tail different points in `motion.rig` | `rig_check.check` |
+| Mirroring a pose or weights skips one side | A side bone has no partner: `hand.L` without `hand.R` | Add the partner bone, with the same name and the other ending | `rig_check.check` |
+| Mirror tools ignore two bones that match in place | They are not named as a pair: Blender reads `arm.L`, `arm_l` and `LeftArm`, but not `armL` | End the names in `.L` and `.R`; the character's own left is +X | `rig_check.check` |
+| An engine imports several skeletons, or handles arrive as joints | Bones without a deforming parent: a forgotten parent, or a handle still marked as deforming | Give the skeleton one root, and name handles in `motion.rig(helpers=...)` so the export leaves them out | `rig_check.check` (game=True), `rig_check.gltf_report` |
+| The same rotation bends the left and right limb differently | Bone roll (the turn of a bone about its own length) differs between the sides | Recalculate Roll, then Symmetrize | `rig_check.check` (hand=True) |
+| Moving a hand or foot handle drags the whole body | IK (a limb that reaches for a handle) has chain length 0, which reaches to the root | Set it to the number of bones in the limb; `motion.ik` does | `rig_check.check` |
+| An IK limb does not bend and misses its handle | The limb is drawn perfectly straight, so IK cannot tell which way to fold | Move the joint a few millimetres toward the bend in the rest pose | `rig_check.check`, `motion.ik` |
+| A knee or elbow turns as it likes | The IK has no pole target (a point that the joint aims at) | Set a pole target on the IK constraint, in front of the knee or behind the elbow | `rig_check.check` (hand=True) |
+
+## Binding and weights
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Bones move, the character does not | No mesh has an Armature modifier that points at this rig | Bind with `motion.bind`, `motion.bind_chain` or `motion.bind_auto` | `rig_check.check` |
+| One part (hair, a shoe) stays in place | That mesh has no Armature modifier | Bind it too; `motion.copy_weights` gives clothes the weights of the skin beneath | `rig_check.skin_notes` |
+| A mesh moves twice as far as the bones | Two Armature modifiers, or parented to a bone and also deformed by the same rig | Keep one modifier and parent the mesh to the armature object | `rig_check.check` |
+| Raising one arm raises both | The Armature modifier sits above Mirror, so the copied half repeats the pose of the first half | Put Mirror above Armature; the bind helpers place it so | `rig_check.check` |
+| The mirrored half still follows the first side's bone | Mirror hands the copy to `arm.R` only when a vertex group of that name exists | Add the partner groups (empty is enough); the bind helpers add them | `rig_check.check` |
+| A second bind changes nothing | The weights went into `arm.001`, a group that no bone reads | Remove those groups and bind once; the bind helpers reuse the old groups | `rig_check.check` |
+| Armature modifier listed below Subdivision, Multires, Bevel or Solidify | Bones then move the heavy smoothed mesh, and smoothing cannot follow the bend | Put Armature first; the bind helpers place it before smoothing | `rig_check.check` |
+| Automatic weights fail, or the export is the wrong size | The mesh is scaled and the scale is not applied | Apply the scale before binding | `rig_check.check` |
+| Points stay behind when the character moves | No weight on any deforming bone; Blender's own automatic weights can fail with only a warning | Weight them, or bind again with `motion.bind_auto` | `rig_check.check` |
+| An engine moves some points differently from Blender | Their weights do not add up to 1; Blender hides it, and its automatic weights leave it so | Normalize All (from a script pass `lock_active=False`) | `rig_check.check` |
+| Skin moves differently in the engine | A point follows more than four bones, and most engines keep four | Limit Total to 4, then Normalize All; `motion.bind_auto` keeps four | `rig_check.check` (game=True), `rig_check.gltf_report` |
+| One leg pulls the other thigh, or a finger pulls its neighbour | Weights have leaked across the middle of the body | Repaint, or bind with the legs apart; `motion.bind_auto` cuts weight from the other side | `rig_check.check` |
+| A mesh lands at twice the offset after a bind in a script | `matrix_world` is out of date until Blender updates the scene | Call `bpy.context.view_layer.update()` after moving things; the bind helpers do | eye |
+
+## Deformation
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A joint goes thin like a bent straw | The bend falls on one loop, and the skin keeps under 85 percent of its volume | Add loops at the joint, or spread the bend over three loops; Preserve Volume helps only inside Blender | `rig_check.stress` |
+| A spike or a torn patch when a joint bends | Points nearby follow the wrong bone or none: an edge grows more than 2.5 times | Repaint those points | `rig_check.stress` |
+| Skin folds into itself inside a bend | A face shrinks below a fifth of its area | Spread the weights over a wider band, add loops on the outside of the bend, or add a helper bone | `rig_check.stress` |
+| Shoulder or hip folds when the arm is raised or the thigh comes forward | Weights from `motion.bind_auto` hold at elbows, knees, spine and neck (a face keeps about a third at 100 degrees) but here a face shrinks to 2 to 5 percent | Repaint those two joints, limit the pose, or add a helper bone | `rig_check.stress` |
+| A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | Add a twist bone that takes half the turn; Preserve Volume fixes it only inside Blender | eye (`rig_check.stress` bends joints, it does not twist them) |
+| The child of a stretched bone goes skewed | `motion.pose` with `stretch=` passes the stretch to child bones, and a rotated child then shears | Use stretch on end bones or for a whole-body squash | eye |
+
+## Keys and timing
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A clip is assigned but nothing moves (4.4 and later) | The action has no slot (the part of an action that belongs to one object) | Assign it with `motion.clip`, which picks or makes the slot | `rig_check.motion_notes` |
+| Keys exist but nothing moves | Every key holds the same value | Key a different pose on at least one frame with `motion.pose` | `rig_check.motion_notes` |
+| A bone spins the long way round between two keys | The two keys sit on opposite sides: a quaternion and its negative are the same pose | Run `motion.same_way(rig)`; `motion.pose` runs it for you | `rig_check.motion_notes` |
+| A big turn speeds up and slows unevenly, or a full spin does nothing | Over 120 degrees between two keys: a bone takes the short way, and at 180 it may go either way | Add keys in between: 0, 120, 240, 360 | `rig_check.motion_notes` |
+| A planted foot skates over the ground | It moves more than 5 mm in a frame while it is down: the stride does not match the travel of the body | Pin it with `motion.ik` and key the handle still, or match the stride to the travel | `rig_check.slide` |
+| Keying a second character changes the first one's clip | `motion.clip` reuses an action that already has that name | Give each character's clip its own name, such as `fox_idle` | eye |
+
+## Loops
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop` |
+| The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop` |
+| `check_loop` passes but the loop still jumps | It reads the curves, not the posed skeleton, so a seam made by IK or constraints passes | Export and read 'closed' in the report, which is taken from the exported result | `rig_check.gltf_report` |
+| A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
+| A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop")` | eye |
+
+## Export to glTF and game engines
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The mesh arrives but does not follow the bones | No skin in the file | Export armature and mesh together, with the Armature modifier still on; `motion.export_gltf` does | `rig_check.gltf_report` |
+| The character arrives with no clips | No animation in the file | Make clips with `motion.clip`, which keeps each on an NLA track, and export with `motion.export_gltf` | `rig_check.gltf_report` |
+| An engine lists a clip as `heroAction`, or with no name | Blender names an action after its object unless told otherwise | Name it with `motion.clip(rig, "idle", new=False)` before the export | `rig_check.motion_notes` (game=True), `rig_check.gltf_report` |
+| A looping clip holds its first pose a moment each time round | Blender writes frame 1 at 1/24 second, not at 0 | Export with `motion.export_gltf`, which slides clips to zero | `rig_check.gltf_report` |
+| The character arrives the wrong size, or physics misbehaves | A scaled armature or mesh is written as a scaled node | Apply the scale in Blender and export again | `rig_check.gltf_report` |
+| Face shapes are missing in the engine | A modifier other than Armature stops shape keys (blend shapes) from being written | Apply or remove that modifier first | `motion.export_gltf` |
+| A Rigify rig arrives as many loose skeletons | It is not made for direct export: the human rig has 706 bones and 98 separate deform roots | Export a flattened deform skeleton: one tree of deform bones | `rig_check.check` (game=True), `rig_check.gltf_report` |
+
+## Version traps (Blender 4.2 to 5.3)
+
+| An older tutorial says | Now |
+|---|---|
+| `obj.animation_data.action = act` is enough | 4.4 and later: an action assigned without a slot moves nothing; `motion.clip` sets `action_slot` too |
+| `action.fcurves`, `action.groups`, `action.id_root` | Removed in 5.0 (they still work on 4.5, so the break is easy to miss): `motion.of(obj)` reads the curves on every version |
+| `fcurves.new(path, index=0, action_group='x')` | 5.x: curves are made on the channelbag of a slot and the argument is `group_name`; `motion.key` or `keyframe_insert` works on every version |
+| `bone.select = True` (also `select_head`, `select_tail`) | Removed from `Bone` in 5.0: use `PoseBone.select` in pose mode, or the edit bone in edit mode |
+| `bone.layers`, `armature.layers`, `pose.bone_groups` | Gone since 4.0: bone collections (`armature.collections`, then `collection.assign(bone)`); colours are on `Bone.color` |
+| `bpy.ops.anim.convert_legacy_action()` | Present in 4.5, gone in 5.3: every action already has slots |
+| `bpy.ops.poselib.new()` (the old pose library) | Gone: poses are assets, made with `poselib.create_pose_asset` and used with `poselib.apply_pose_asset` |
+| NLA tracks with the same name export as one glTF clip | Since 4.4 tracks are merged by the action they use: one action per clip, named with `motion.clip` |

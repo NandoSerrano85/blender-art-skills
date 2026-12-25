@@ -1,0 +1,42 @@
+[
+ {
+  "query": "model a wooden chair in blender with python",
+  "should_trigger": true
+ },
+ {
+  "query": "my blender model looks blocky and faceted, how do I make the edges catch the light",
+  "should_trigger": true
+ },
+ {
+  "query": "build a low-poly rock pile for my game in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "make a teapot in blender that I can 3D print",
+  "should_trigger": true
+ },
+ {
+  "query": "scatter pebbles over a ground plane in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "the boolean cut on my blender mesh left ugly shading",
+  "should_trigger": true
+ },
+ {
+  "query": "model an anime girl head in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "why is my blender render so noisy",
+  "should_trigger": false
+ },
+ {
+  "query": "write a python script that renames files in a folder",
+  "should_trigger": false
+ },
+ {
+  "query": "make my blender character wave its hand",
+  "should_trigger": false
+ }
+]
