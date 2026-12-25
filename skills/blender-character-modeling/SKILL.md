@@ -68,7 +68,7 @@ A drawn face with switchable features needs no special mesh. A face that deforms
 
 ```python
 import figure_check as fc
-fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, clothes under it, odd proportions
+fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
 ```
 

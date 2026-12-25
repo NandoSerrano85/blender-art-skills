@@ -149,6 +149,24 @@ def inside(mesh, joints, quiet=False):
     return _say(quiet, notes, f'{mesh.name}: all {len(joints)} joints lie inside the skin')
 
 
+def parted(mesh, joints, quiet=False):
+    """Are the legs two limbs or one? Returns {'joined': how far below the hip joints the skin still crosses the middle, in widths of the hips
+    (the distance between the two hip joints), 'notes'}. A crotch sits about a quarter of that width below the joints. Legs joined for more
+    than half a width are one skin: no weights can move them apart, and a step tears the strip between them. Short, thick builds fuse this
+    way when their legs overlap. joints: {name: point} with hip.L and hip.R."""
+    import numpy as np
+    if 'hip.L' not in joints or 'hip.R' not in joints: return {'joined': 0.0, 'notes': []}
+    bpy.context.view_layer.update(); M = np.array(mesh.matrix_world); me = mesh.data; n = len(me.vertices)
+    P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
+    E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2)
+    mid = (joints['hip.L'][0] + joints['hip.R'][0]) / 2; hip = (joints['hip.L'][2] + joints['hip.R'][2]) / 2; width = max(abs(joints['hip.L'][0] - joints['hip.R'][0]), 1e-9)
+    low = np.minimum(P[E[:, 0], 2], P[E[:, 1], 2]); across = ((P[E[:, 0], 0] - mid) * (P[E[:, 1], 0] - mid) <= 0) & (low < hip)
+    joined = max(0.0, (hip - float(low[across].min())) / width) if across.any() else 0.0; notes = []
+    if joined > 0.5: notes.append(f'the legs of {mesh.name} are one skin for {joined:.1f} hip widths below the hip joints (a crotch sits at about a quarter): they cannot move apart, and a step tears the strip between them. Model them with a gap between them (figure.body keeps one) before the skins are fused')
+    _say(quiet, notes, f'{mesh.name}: the legs part {joined:.2f} hip widths below the hip joints')
+    return {'joined': joined, 'notes': notes}
+
+
 def proportions(bones, head=None, quiet=False):
     """Height in heads and the shares that make a figure read as a child, an adult or a toy. Returns {'height', 'heads', 'legs', 'arms',
     'notes'}: legs is the height of the hip joint over the height; arms is shoulder to fingertip over the height. head: the head's height
@@ -187,6 +205,6 @@ def check(body, clothes=(), parts=(), quiet=False):
     if getattr(body, 'bones', None):
         notes += skeleton(body.bones, quiet=True); notes += proportions(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
     notes += stance([body.mesh, *parts], quiet=True); notes += sides(body.mesh, quiet=True)['notes']
-    if getattr(body, 'joints', None): notes += inside(body.mesh, body.joints, quiet=True)
+    if getattr(body, 'joints', None): notes += inside(body.mesh, body.joints, quiet=True); notes += parted(body.mesh, body.joints, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
     return _say(quiet, notes, f'{body.mesh.name}: the figure is sound')

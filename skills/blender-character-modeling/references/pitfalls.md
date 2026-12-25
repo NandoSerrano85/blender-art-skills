@@ -31,6 +31,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | An elbow or knee folds flat in a deep bend (135 degrees) | `figure.body()` is a fused voxel skin with no edge loops at the joints | Good for stills and soft bends; retopologise for close-up deformation or games (`topology.md`) | eye |
 | Hundreds of pinching points reported on the kit body once it has a rig or subdivision | In the voxel skin about four points in ten are irregular, and some have six edges | Expected on this body: add no subdivision, and retopologise if it must bend cleanly | `mesh_check.check` |
 | The skin swings round a joint instead of bending | The joint lies outside the skin | Move it to the middle of the limb, where a real joint is | `figure_check.inside` |
+| One leg drags the other, or a strip of skin tears between them at the first step | The legs overlap and were fused into one skin (short, thick builds; legs modelled touching) | Keep a gap between the legs before fusing: `figure.body` does, keeping the outer outline and narrowing each leg on the inside | `figure_check.parted` |
 | Poses and weights do not mirror | Under 97 % of the points match their mirror image | Model one half with a Mirror modifier (`build.mirror`) | `figure_check.sides` |
 | The figure hovers, and its shadow gives it away | It floats above the ground | Lower it until the soles rest on z = 0 | `figure_check.stance` |
 | The floor cuts off the feet | The figure is sunk into the ground | Raise it until the soles rest on z = 0 | `figure_check.stance` |

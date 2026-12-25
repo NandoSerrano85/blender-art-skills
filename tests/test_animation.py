@@ -2,7 +2,7 @@
 fault it claims to catch.
 """
 import math, os
-from harness import case, expect, near, between, metric, flagged, main, use, out, Skip
+from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
 import bpy
 import numpy as np
@@ -81,12 +81,43 @@ def _():
     expect(not r['notes'], f'elbows, knees, spine and neck: {r["notes"]}')
     metric('figure: volume kept when elbows, knees and spine bend', r['volume'], better='higher'); metric('figure: worst edge growth at elbows, knees and spine', r['stretch'], better='lower')
     metric('figure: smallest face kept at elbows, knees and spine', r['pinch'], better='higher')
-    # Shoulders and hips are where weights from distance alone give way (the skill says to repaint them). They are measured, held to
-    # what the kit reaches today, and shown on the scorecard so a better binder is seen as better.
-    for part, floor in (('upper arm', .015), ('thigh', .10)):
+    # Shoulders and hips are ball joints with flesh all round, where weights from distance alone used to fold (2.5 % of a face left at the
+    # shoulder, 16 % at the hip). They are held to the same line as every other joint: rig_check.stress has nothing to say.
+    for part in ('upper arm', 'thigh'):
         r = rc.stress(rig, body.mesh, bones=[f'{part}.L', f'{part}.R'], quiet=True)
-        expect(r['pinch'] >= floor and r['stretch'] < 3.2, f'{part}: got worse than the known weak point: smallest face keeps {r["pinch"]:.3f}, edges grow {r["stretch"]:.2f}')
+        expect(not r['notes'], f'{part}: {r["notes"]}')
         metric(f'figure: smallest face kept when the {part} bends', r['pinch'], better='higher'); metric(f'figure: worst edge growth when the {part} bends', r['stretch'], better='lower')
+
+
+@case('shoulders and hips hold on a tall build too, and at any size', slow=True)
+def _():
+    for heads, height in ((7.5, 1.8), (6, .4)):
+        reset(); body = f.body(height, heads); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
+        r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'thigh', 'forearm', 'shin')], quiet=True)
+        expect(not r['notes'], f'{heads} heads, {height} m: {r["notes"]}')
+        if heads == 7.5: metric('7.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
+    # Shorter builds: limbs nearly as thick as they are long fold at a full bend whatever the weights. Shown, not required.
+    reset(); body = f.body(1.2, 4); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
+    r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'thigh', 'forearm', 'shin')], quiet=True)
+    metric('4 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric('4 heads: worst edge growth at shoulders, hips, elbows and knees', r['stretch'], better='lower')
+
+
+@case('a bone counts only where it is in sight: a thin limb beside a thick one does not take its skin')
+def _():
+    """A hand that hangs beside a thigh. On the side that faces the hand, the thigh's skin is nearer to the hand's bone than to its own
+    (1 cm of air and 2 cm of hand against 10 cm of thigh), so distance alone hands it to the wrong bone. The two parts are separate skins
+    here, so no smoothing can explain a mix: only the line of sight keeps them apart."""
+    import bmesh
+    thick = pole('thigh', .5, .10); thin = pole('hand', .5, .02); thin.location.x = .13; bpy.context.view_layer.update()
+    bm = bmesh.new(); bm.from_mesh(thick.data); n = len(bm.verts); bm.from_mesh(thin.data); bm.verts.ensure_lookup_table()
+    for v in bm.verts[n:]: v.co.x += .13
+    bm.to_mesh(thick.data); bm.free(); bpy.data.objects.remove(thin)
+    rig = m.rig('rig', {'thigh': ((0, 0, 0), (0, 0, .5), None), 'hand': ((.13, 0, 0), (.13, 0, .5), None)}); m.bind_auto(thick, rig)
+    g = thick.vertex_groups['hand'].index; h = thick.vertex_groups['thigh'].index
+    stolen = sum(1 for v in thick.data.vertices[:n] if any(x.group == g and x.weight > .01 for x in v.groups))
+    lent = sum(1 for v in thick.data.vertices[n:] if any(x.group == h and x.weight > .01 for x in v.groups))
+    expect(stolen == 0 and lent == 0, f'{stolen} points of the thigh follow the hand bone, {lent} points of the hand follow the thigh bone')
+    total, count, _ = rc.weights(thick, rig); expect(float(total.min()) > .97, f'smallest weight sum {float(total.min()):.2f}')
 
 
 @case('clothes take the weights of the skin beneath them')

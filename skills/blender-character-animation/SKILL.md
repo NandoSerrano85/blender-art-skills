@@ -63,7 +63,7 @@ First and last key hold the same value, and the clip is rendered one frame short
 - Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating a contact sheet cannot show. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
 - Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
-- `bind_auto` holds at elbows, knees, spine and neck. Shoulders and hips fold: `rig_check.stress(r, body)` bends every joint the way it really goes and says where, so repaint those or keep the pose inside what holds.
+- `bind_auto` holds at every joint, shoulders and hips included, on builds of six heads and more. A limb as thick as it is long (four heads and under) folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and says where, so keep those poses smaller. Limbs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
 - Clothes take the skin's weights with `copy_weights`. A wide skirt needs its own bones, or simulation.
 
 ## Export

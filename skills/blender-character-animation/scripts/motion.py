@@ -164,19 +164,41 @@ def bind_chain(mesh, rig, bones, soft=0.5):
     return _attach(mesh, rig)
 
 
-def bind_auto(mesh, rig, bones=None, reach=1.7, smooth=12):
+def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     """Weights for a whole figure from the distance to each bone, limited to the nearest few and smoothed over the skin. It needs no closed
-    or clean mesh, so it works where automatic weights fail. Check shoulders, hips and knees in extreme poses and repaint those."""
+    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: elbows, knees, shoulders and hips keep
+    over a fifth of every face in rig_check.stress on bodies of six heads and more. A bone counts only where a straight line to it stays
+    inside the body. blend: how wide each joint's blend is, in depths of the bone under the skin (smooth=N sets the passes by hand instead).
+    Weights cannot part limbs that are one skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
     bpy.context.view_layer.update(); _known(rig, bones or [])
     B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root'])]
     me = mesh.data; n = len(me.vertices); M = np.array(rig.matrix_world.inverted() @ mesh.matrix_world)
     P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
-    D = np.empty((n, len(B)))
+    D = np.empty((n, len(B))); Q = []
     for i, b in enumerate(B):
-        a, c = np.array(b.head_local), np.array(b.tail_local); d = c - a; t = np.clip((P - a) @ d / max(d @ d, 1e-9), 0, 1); D[:, i] = np.linalg.norm(P - (a + t[:, None] * d), axis=1)
-    k = D.min(1, keepdims=True) + 1e-5; W = np.clip((reach - D / k) / (reach - 1), 0, 1) ** 2
+        a, c = np.array(b.head_local), np.array(b.tail_local); d = c - a; t = np.clip((P - a) @ d / max(d @ d, 1e-9), 0, 1)
+        Q.append(a + t[:, None] * d); D[:, i] = np.linalg.norm(P - Q[i], axis=1)        # Q: the nearest point of each bone to each point of the skin
+    D0 = D.copy()
+    k = D.min(1, keepdims=True) + 1e-5
+    if len(me.polygons):                                    # a bone counts only where a straight line to it stays inside the body: without this a
+        from mathutils.bvhtree import BVHTree               # hand that hangs beside the thigh takes the thigh's weight, and short limbs pull on each other
+        tree = BVHTree.FromPolygons([Vector(q) for q in P], [tuple(f.vertices) for f in me.polygons]); eps = 1e-3 * float(np.ptp(P, 0).max())
+        order = np.argsort(D0, 1)
+        for i in range(n):                                  # nearest bone first: the first one in sight sets how far the others may be
+            p = Vector(P[i]); seen = None
+            for j in order[i]:
+                if seen is not None and D0[i, j] >= reach * seen: break
+                v = Vector(Q[j][i]) - p; far = v.length
+                if far > 2 * eps and tree.ray_cast(p + v * (eps / far), v, far - eps)[0] is not None: D[i, j] = np.inf
+                elif seen is None: seen = D0[i, j]
+            if seen is None: D[i] = D0[i]                   # no bone in sight (deep in a fold, or an open mesh): by distance, as before
+        k = D.min(1, keepdims=True) + 1e-5
+    W = np.clip((reach - D / k) / (reach - 1), 0, 1) ** 2
     E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); deg = np.bincount(E.ravel(), minlength=n)[:, None].clip(1)
+    if smooth is None:                                      # how far a joint's blend reaches is set by the limb, not by how fine the mesh is:
+        e = float(np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).mean())         # `blend` times the usual depth of the bones under the skin
+        smooth = int(np.clip((blend * float(np.median(D0.min(1))) / max(e, 1e-9)) ** 2, 6, 120))
     for _ in range(smooth):
         N = np.zeros_like(W); np.add.at(N, E[:, 0], W[E[:, 1]]); np.add.at(N, E[:, 1], W[E[:, 0]]); W = (W + N / deg) / 2
     side = np.array([0 if bpy.utils.flip_name(b.name) == b.name else (1 if (b.head_local.x + b.tail_local.x) > 0 else -1) for b in B])

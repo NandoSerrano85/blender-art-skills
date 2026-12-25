@@ -10,3 +10,12 @@ Lessons that code or a check has made automatic, with the reason. Kept outside t
 - Do: On a machine that can reach them, run one get from each site (get polyhaven oak_veneer_01, get ambientcg Wood049) and read SOURCES.json. If anything differs, fix the script and the stand-in in tests/test_fetch.py together.
 - Proof: tests/test_fetch.py "Poly Haven set: the maps a material needs, one normal map, no packed copy, and a record of the source"
 - Close when: A live get from both sites is recorded here or in a test.
+
+## 2026-12-25 Shoulders and hips fold under automatic weights (blender-character-animation)
+- Retired: 2026-12-25, bind_auto now blends each joint as wide as its bone lies deep and counts a bone only where it is in sight: shoulders and hips keep over a quarter of every face on bodies of five heads and more
+- Test: tests/test_animation.py "the bound figure survives bending every joint"
+- Saw: Raising an arm or bringing a thigh forward folded the skin at the joint; elbows, knees and spine were fine.
+- Cause: bind_auto weights by distance to the bones. A ball joint with flesh all round it needs more than distance.
+- Do: Run rig_check.stress(rig, mesh) after binding. Where it reports a fold: keep the pose inside what holds, repaint that joint, or add a helper bone. Elbows and knees pass as built.
+- Proof: metric "figure: smallest face kept when the upper arm bends"
+- Close when: bind_auto holds a fifth of the face area at the shoulder and the hip in the bend test.

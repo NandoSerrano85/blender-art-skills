@@ -37,6 +37,20 @@ def _():
             metric('body 6 heads: creased edges in the fused skin', hard, better='lower', unit='edges')
             expect(not flagged(rows[0][2], 'open') and not flagged(rows[0][2], 'inside out') and not flagged(rows[0][2], 'same place'), f'{rows[0][2]}')
         if heads in (2.5, 7.5): metric(f'body {heads} heads: leg share of the height', p['legs'])
+        legs = fc.parted(B.mesh, B.joints, quiet=True)      # short, thick builds used to fuse their legs from hip to ankle (3.3 hip widths on the chibi)
+        expect(legs['joined'] < .4, f'{heads} heads: the legs are one skin for {legs["joined"]:.2f} hip widths below the hip joints')
+        if heads == 2.5: metric('body 2.5 heads: legs joined below the hip joints', legs['joined'], better='lower', unit='hip widths')
+
+
+@case('fault: legs fused into one skin are reported')
+def _():
+    def figure(apart):                                      # a trunk on two legs, the legs `apart` from each other at their middles
+        balls = [((0, 0, .5 + .04 * i), .16) for i in range(8)] + [((s * apart / 2, 0, .04 * i), .09) for s in (1, -1) for i in range(1, 13)]
+        return b.blob('trunk', balls, .012), {'hip.L': (apart / 2, 0, .40), 'hip.R': (-apart / 2, 0, .40), 'ankle.L': (apart / 2, 0, .04), 'ankle.R': (-apart / 2, 0, .04)}
+    mesh, joints = figure(.12); r = fc.parted(mesh, joints, quiet=True)          # 18 cm legs 12 cm apart: they overlap all the way down
+    expect(r['joined'] > 2 and flagged(r['notes'], 'one skin'), f'fused legs passed: {r}')
+    mesh, joints = figure(.24); r = fc.parted(mesh, joints, quiet=True)
+    expect(not r['notes'] and r['joined'] < .5, f'legs with 6 cm between them were called fused: {r}')
 
 
 @case('legs shorten and thicken toward chibi, as the skill says')

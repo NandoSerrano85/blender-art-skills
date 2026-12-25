@@ -4,7 +4,7 @@ What real work with this skill has taught, newest first. Read it before starting
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
 ## 2026-12-25 The base body has no loops at its joints
-- Saw: Elbows and knees bend acceptably, but shoulders and hips fold, and close-ups show small creases in the skin.
+- Saw: Every joint bends acceptably once bound, but close-ups show small creases in the skin, and a game needs fewer, placed edges.
 - Cause: figure.body() melts soft volumes into one skin with a voxel remesh: closed and even, but with no edge loops where the body bends.
 - Do: Use it for stills, soft bends and anything seen from a distance. For close-up deformation or a game, retopologise over it (references/topology.md) before binding.
 - Proof: metric "body 6 heads: creased edges in the fused skin"
