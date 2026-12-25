@@ -108,10 +108,10 @@ These are billed model runs and have not been run yet. What has been run is each
 
 ## Good to know
 
-- The whole suite passes on Blender 5.3.1. On 4.5.18 LTS and 4.2.23 LTS every case passes except the ones that render with Eevee: those were skipped (8 and 9 cases) because the test machine has no OpenGL driver, which Eevee needs before Blender 5. All of this was run with Blender as a Python module; starting the suite from a Blender program has only been rehearsed with a stand-in.
+- The whole suite passes on Blender 5.3.1. On 4.5.18 LTS and 4.2.23 LTS every case passes except the ones that render with Eevee: those were skipped (8 and 9 cases) because the test machine has no OpenGL driver, which Eevee needs before Blender 5. Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
 - Bodies come out as a clean base with mitten hands and no edge loops at the joints: right for stills and soft bends. Realistic faces need sculpting on top, and a game character needs retopology.
 - Automatic weights hold at elbows, knees, spine and neck and fold at shoulders and hips. `rig_check.stress` shows where.
-- `fetch_textures.py` downloads from Poly Haven and ambientCG. It is tested against a stand-in server that copies their formats, not yet against the live sites.
+- `fetch_textures.py` downloads from Poly Haven and ambientCG. Its search has been run against both live sites; its downloads are tested against a stand-in server that copies their formats, not yet against the live sites.
 - Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
 - Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 
