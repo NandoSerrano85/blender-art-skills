@@ -5,6 +5,8 @@
     python tests/run.py textures animation      only the files whose name contains one of these words
     python tests/run.py --fast                  leave out the cases marked slow
     python tests/run.py --blender /path/to/blender     run the Blender files through a Blender program instead of the bpy module
+    blender -b --factory-startup -P tests/run.py       the same, started from the Blender program itself: needs no other Python
+    blender -b --factory-startup -P tests/run.py -- textures --fast          (arguments go after the two dashes)
     python tests/run.py --accept                keep this run's numbers as the new baseline (tests/baseline.json)
 
 Each file runs alone so that a crash in one (Eevee aborts the whole process when there is no graphics context) cannot take the others
@@ -28,8 +30,9 @@ s.render.resolution_x = s.render.resolution_y = 16; s.render.filepath = r'%s'; b
 
 
 def command(path, blender, extra):
-    if blender and os.path.splitext(os.path.basename(path))[0] not in PLAIN:
-        return [blender, '-b', '--factory-startup', '--python-exit-code', '1', '-P', path, '--', *extra]
+    if blender and os.path.splitext(os.path.basename(path))[0] not in PLAIN:    # Blender does not put a script's folder on the path, so say where harness.py is
+        boot = f'import sys, runpy; sys.path.insert(0, {HERE!r}); runpy.run_path({path!r}, run_name="__main__")'
+        return [blender, '-b', '--factory-startup', '--python-exit-code', '1', '--python-expr', boot, '--', *extra]
     return [sys.executable, path, *extra]
 
 
@@ -43,7 +46,9 @@ def eevee_works(blender):
 
 
 def main():
-    a = sys.argv[1:]; blender = a[a.index('--blender') + 1] if '--blender' in a else None
+    inside = 'bpy' in sys.modules                            # started as blender -P tests/run.py: use that same Blender for every file
+    a = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else [] if inside else sys.argv[1:]
+    blender = a[a.index('--blender') + 1] if '--blender' in a else (sys.modules['bpy'].app.binary_path or None) if inside else None
     flags = [x for x in a if x in ('--fast',)]; verbose = '-v' in a; accept = '--accept' in a
     words = [x for i, x in enumerate(a) if not x.startswith('-') and (i == 0 or a[i - 1] != '--blender')]
     files = sorted(f for f in glob.glob(os.path.join(HERE, 'test_*.py')) if not words or any(w in os.path.basename(f) for w in words))

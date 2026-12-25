@@ -5,7 +5,7 @@ pitfalls table that points at a check that is gone, two copies of a shared file 
 """
 import ast, json, os, re, sys
 
-from harness import case, expect, main, metric
+from harness import Skip, case, expect, main, metric
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.path.join(ROOT, 'skills')
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -84,6 +84,7 @@ def _():
 
 @case('every script reads as Python, explains itself, and needs nothing from another skill')
 def _():
+    if not hasattr(sys, 'stdlib_module_names'): raise Skip('needs Python 3.10 or later to know the standard library')
     std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop'}
     for s in NAMES:
         have = scripts(s)

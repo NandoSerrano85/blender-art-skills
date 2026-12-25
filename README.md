@@ -55,7 +55,12 @@ python tests/run.py                  # every test file, each in its own process,
 python tests/run.py static fetch     # the two that need no Blender (about a second)
 python tests/run.py textures --fast  # one skill, without the slow cases
 python tests/run.py --accept         # keep this run's numbers as the new baseline
+
+blender -b --factory-startup -P tests/run.py                    # with an installed Blender and no other Python
+blender -b --factory-startup -P tests/run.py -- textures --fast # arguments go after the two dashes
 ```
+
+On macOS the program is `/Applications/Blender.app/Contents/MacOS/Blender`.
 
 Most of the tests build one broken thing on purpose (a roughness map read as colour, a mirror with a gap, a foot that skates, a light behind a backdrop) and fail unless the skill's own check names the fault. The rest measure what the tools produce: how much a joint folds, how far a colour is from the one asked for, how round an edge really is. Those numbers go to `tests/out/scorecard.md` beside the accepted baseline in `tests/baseline.json`, so a change shows as better or worse, not only as pass or fail.
 
@@ -103,7 +108,7 @@ These are billed model runs and have not been run yet. What has been run is each
 
 ## Good to know
 
-- Tested on Blender 5.3.1 as a Python module. Nothing in this round was run on 4.2 or 4.5.
+- The whole suite passes on Blender 5.3.1. On 4.5.18 LTS and 4.2.23 LTS every case passes except the ones that render with Eevee: those were skipped (8 and 9 cases) because the test machine has no OpenGL driver, which Eevee needs before Blender 5. All of this was run with Blender as a Python module; starting the suite from a Blender program has only been rehearsed with a stand-in.
 - Bodies come out as a clean base with mitten hands and no edge loops at the joints: right for stills and soft bends. Realistic faces need sculpting on top, and a game character needs retopology.
 - Automatic weights hold at elbows, knees, spine and neck and fold at shoulders and hips. `rig_check.stress` shows where.
 - `fetch_textures.py` downloads from Poly Haven and ambientCG. It is tested against a stand-in server that copies their formats, not yet against the live sites.
