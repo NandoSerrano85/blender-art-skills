@@ -97,11 +97,14 @@ def _():
         n = principled(getattr(p, name)())
         if not (n.inputs['Roughness'].links or n.inputs['Base Color'].links): even.append(name)
     expect(set(even) <= {'glass', 'liquid'}, f'these have one flat colour and one flat roughness: {even}')
-    def spread(sock):                                       # how far the pattern moves the roughness: the widest Map Range that feeds it
+    def pattern(node, seen=()):                             # is there a texture somewhere upstream of this node?
+        return node.type.startswith('TEX_') or any(pattern(l.from_node, seen + (node,)) for i in node.inputs for l in i.links if l.from_node not in seen)
+
+    def spread(sock):                                       # how far a pattern moves the roughness: the widest Map Range that feeds it and is itself fed by a texture
         widest = 0.0
         for l in sock.links:
             n = l.from_node
-            if n.type == 'MAP_RANGE': widest = max(widest, abs(n.inputs['To Max'].default_value - n.inputs['To Min'].default_value))
+            if n.type == 'MAP_RANGE' and pattern(n): widest = max(widest, abs(n.inputs['To Max'].default_value - n.inputs['To Min'].default_value))
             elif n.type == 'MATH': widest = max([widest] + [spread(i) for i in n.inputs])
         return widest
     spreads = {name: spread(principled(getattr(p, name)()).inputs['Roughness']) for name in MATERIALS}

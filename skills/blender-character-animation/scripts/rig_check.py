@@ -154,8 +154,8 @@ def bends(rig, bones=None, degrees=60):
 
 def stress(rig, mesh, bones=None, degrees=60, quiet=False):
     """Bend each joint (see bends) and measure the skin. Returns {'volume': smallest share of the rest volume kept,
-    'stretch': largest growth of any edge, 'pinch': smallest share of its area that any face of real size keeps, 'worst': the bone,
-    'pinched': the bone at the worst pinch, 'notes': [...]}. A healthy joint keeps over 90 % of the volume, no edge more than doubles, and no
+    'stretch': largest growth of any edge, 'pinch': smallest share of its area that any face of real size keeps, 'worst': the bone that
+    loses the most volume, 'stretched': the bone at the largest edge growth, 'pinched': the bone at the worst pinch, 'notes': [...]}. A healthy joint keeps over 90 % of the volume, no edge more than doubles, and no
     face shrinks below a fifth. Volume is the whole mesh, so on a full character it barely moves when one elbow caves in: pinch is the
     number that shows it. Volume needs a closed mesh; for an open one only stretch and pinch are measured."""
     import bmesh
@@ -166,7 +166,7 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False):
         closed = all(e.is_manifold for e in bm.edges); v = abs(bm.calc_volume()) if closed else 0.0
         L = [e.calc_length() for e in bm.edges]; A = [f.calc_area() for f in bm.faces]; bm.free(); ev.to_mesh_clear(); return v, L, A
     saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy()) for pb in rig.pose.bones}
-    v0, L0, A0 = shape(); out = {'volume': 1.0, 'stretch': 1.0, 'pinch': 1.0, 'worst': None, 'pinched': None, 'notes': []}
+    v0, L0, A0 = shape(); out = {'volume': 1.0, 'stretch': 1.0, 'pinch': 1.0, 'worst': None, 'stretched': None, 'pinched': None, 'notes': []}
     floor = 0.25 * sorted(A0)[len(A0) // 2] if A0 else 0     # slivers are left out: a face that is nearly nothing at rest says nothing when it shrinks
     for name, turn in bends(rig, bones, degrees):
         pb = rig.pose.bones[name]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = turn; bpy.context.view_layer.update()
@@ -175,13 +175,14 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False):
         if small < out['pinch']: out['pinch'], out['pinched'] = small, name
         grow = max((b / a for a, b in zip(L0, L) if a > 1e-9), default=1.0)
         if keep < out['volume'] or (keep == out['volume'] and grow > out['stretch']): out['worst'] = name
+        if grow > out['stretch']: out['stretched'] = name    # each fault names the bone it happens at: the one that loses volume is often another
         out['volume'] = min(out['volume'], keep); out['stretch'] = max(out['stretch'], grow)
         pb.rotation_quaternion = Quaternion()
     for name, (mode, q, e) in saved.items():
         pb = rig.pose.bones[name]; pb.rotation_quaternion, pb.rotation_euler, pb.rotation_mode = q, e, mode
     bpy.context.view_layer.update()
     if out['volume'] < 0.85: out['notes'].append(f'bending {out["worst"]} leaves {out["volume"]:.0%} of the volume: the joint collapses. Add loops at the joint, turn on Preserve Volume, or repaint so the bend spreads over three loops')
-    if out['stretch'] > 2.5: out['notes'].append(f'an edge grows {out["stretch"]:.1f} times when {out["worst"]} bends: points nearby follow the wrong bone or none')
+    if out['stretch'] > 2.5: out['notes'].append(f'an edge grows {out["stretch"]:.1f} times when {out["stretched"]} bends: points nearby follow the wrong bone or none')
     if out['pinch'] < 0.2: out['notes'].append(f'a face shrinks to {out["pinch"]:.0%} of its area when {out["pinched"]} bends: the skin folds into itself there. Spread the weights over a wider band, add loops on the outside of the bend, or give the joint a helper bone')
     if not quiet: [print('  -', n) for n in out['notes']] or print(f'{mesh.name}: every joint keeps at least {out["volume"]:.0%} of the volume, smallest face keeps {out["pinch"]:.0%} of its area')
     return out

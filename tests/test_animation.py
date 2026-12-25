@@ -96,10 +96,39 @@ def _():
         r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'thigh', 'forearm', 'shin')], quiet=True)
         expect(not r['notes'], f'{heads} heads, {height} m: {r["notes"]}')
         if heads == 7.5: metric('7.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
-    # Shorter builds: limbs nearly as thick as they are long fold at a full bend whatever the weights. Shown, not required.
-    reset(); body = f.body(1.2, 4); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
-    r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'thigh', 'forearm', 'shin')], quiet=True)
-    metric('4 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric('4 heads: worst edge growth at shoulders, hips, elbows and knees', r['stretch'], better='lower')
+
+
+LIMBS = ('upper arm', 'thigh', 'forearm', 'shin')
+
+
+@case('what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds', slow=True)
+def _():
+    def bent(**build):
+        reset(); body = f.body(**build); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
+        each = {part: rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] == part], quiet=True) for part in LIMBS}
+        return each, rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in LIMBS], quiet=True)
+    for heads, height in ((5, 1.4), (4, 1.2)):
+        each, r = bent(height=height, heads=heads)
+        expect(all(not each[part]['notes'] for part in ('thigh', 'forearm', 'shin')), f'{heads} heads: {[each[p]["notes"] for p in LIMBS]}')
+        expect(each['upper arm']['notes'] and each['upper arm']['pinch'] > .15, f'{heads} heads: the shoulder was said to stretch an edge and no more: {each["upper arm"]}')
+        # the note must name the joint where it happens, also when eight bones are bent in one call
+        expect(r['stretched'].startswith('upper arm') and all('upper arm' in n for n in r['notes']), f'{heads} heads: fault at the shoulder, reported as {r["stretched"]}: {r["notes"]}')
+        metric(f'{heads} heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'{heads} heads: worst edge growth at shoulders, hips, elbows and knees', r['stretch'], better='lower')
+    each, r = bent(height=.9, heads=2.5)
+    expect(r['notes'] and r['pinch'] < .2, f'the chibi was said to fold at a full bend: {r}')
+    metric('2.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
+    # Builds off the defaults, and a finer skin: better than the old weights everywhere (which kept 2.5 % at the shoulder), not promised to pass.
+    for label, build in (('wide shoulders', dict(shoulders=1.3)), ('thick limbs', dict(limbs=1.3)), ('a skin of 7 mm steps', dict(voxel=.007))):
+        each, r = bent(height=1.6, heads=6, **build)
+        expect(r['pinch'] > .15, f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
+        metric(f'6 heads, {label}: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'6 heads, {label}: worst edge growth', r['stretch'], better='lower')
+
+
+@case('a mesh with no edges still gets weights')
+def _():
+    reset(); me = bpy.data.meshes.new('cloud'); me.from_pydata([(x, 0, z / 10) for x in (0, .1) for z in range(11)], [], []); o = bpy.data.objects.new('cloud', me); bpy.context.scene.collection.objects.link(o)
+    rig = m.rig('rig', {'a': ((0, 0, 0), (0, 0, .5), None), 'b': ((0, 0, .5), (0, 0, 1), 'a')}); m.bind_auto(o, rig)
+    expect(all(abs(sum(g.weight for g in v.groups) - 1) < .02 for v in me.vertices), 'weights of a point cloud do not sum to one')
 
 
 @case('a bone counts only where it is in sight: a thin limb beside a thick one does not take its skin')

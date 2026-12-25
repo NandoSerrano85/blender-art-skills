@@ -29,7 +29,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | An elbow or knee folds flat in a deep bend (135 degrees), or creases in close-up | `figure.body()` is a fused voxel skin: no rings of edges round the arms, so the bend has nothing to fold along | Good for stills and soft bends; for close-up deformation or games lay a skin with loops over it: `figure.retopo(body)` | `figure_check.loops` |
-| The light skin cuts a corner, misses a part or folds into the body | The limbs are too short and thick for three rings each (under four heads), or it was moved or edited after it was laid | Use it from four heads up; subdivide once more; lay it again after the body changes | `figure_check.fit` |
+| The light skin cuts a corner, misses a part or folds into the body | Its rings crossed: thin limbs (`limbs=.75`), arms held close to the body (`arms=60` and more) or a coarse source (`voxel` twice the default). Or it was moved or edited after it was laid | Run `figure_check.check(light)` on every light skin. Build the body nearer its defaults, subdivide once more, or lay it again after the body changes | `figure_check.fit` |
 | Hundreds of pinching points reported on the kit body once it has a rig or subdivision | In the voxel skin about four points in ten are irregular, and some have six edges | Expected on this body: add no subdivision, and use `figure.retopo(body)` if it must bend cleanly | `mesh_check.check` |
 | The skin swings round a joint instead of bending | The joint lies outside the skin | Move it to the middle of the limb, where a real joint is | `figure_check.inside` |
 | One leg drags the other, or a strip of skin tears between them at the first step | The legs overlap and were fused into one skin (short, thick builds; legs modelled touching) | Keep a gap between the legs before fusing: `figure.body` does, keeping the outer outline and narrowing each leg on the inside | `figure_check.parted` |
@@ -62,7 +62,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or hide the covered skin with a Mask modifier | `figure_check.through` |
-| A garment on a chibi build dips under the skin | The chibi skin is coarser, so the gap of 0.012 that suits an adult build is too thin | Use a gap of 0.03 at 1.6 m: `figure.garment(body.mesh, where, 0.03)` | `figure_check.through` |
+| A garment dips under the skin it was grown from | Smoothing draws a coarse skin (a chibi, a light skin) inward by more than the gap | `figure.garment` lifts back whatever sank, each point straight out from where it grew, and none ends under the skin. If it still shows: the garment was edited afterwards, or it was grown from another skin than the one it lies on | `figure_check.through` |
 | `figure.garment` stops with "nothing of the body is inside that range" | `where(point)` is true for no whole face; points are in world metres | Read the heights from `body.joints` | eye |
 | A lock of hair hangs in the air | Its path left the skull | Route it with `figure.on_head`, which hugs the skull and then hangs | `mesh_check.contact` |
 

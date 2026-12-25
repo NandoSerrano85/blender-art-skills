@@ -282,18 +282,32 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     return b
 
 
+def _crossings(tree, p, d):
+    """How many surfaces a ray from p crosses: odd means p is inside a closed skin."""
+    n = 0; o = Vector(p)
+    while n < 64:
+        hit = tree.ray_cast(o, d)[0]
+        if hit is None: break
+        n += 1; o = hit + d * 1e-5
+    return n
+
+
 def retopo(body, subdivide=1, name=None, material=None):
     """A light skin of quads laid over a body from body(), built the way a rigger wants it: rings of edges round every limb, three at each
-    elbow, knee, wrist and ankle, a ring round each shoulder and hip, twelve sides to the trunk and eight to a limb. About 550 faces, or
-    2,200 with subdivide=1 (each level quarters the faces and is pressed back onto the body). Returns a body like the one it was given:
-    .mesh, .joints, .bones, so it binds, dresses and checks the same way. The fused skin stays for stills; this one is for a rig seen close,
-    and for games. Needs limbs that stand clear of each other: under four heads they are too short for three rings and the result is rough
-    (figure_check.fit says how rough). The thumb nub is not followed: model fingers on top if the hand must be seen."""
+    elbow, knee, wrist and ankle and three round each shoulder and hip, twelve sides to the trunk and eight to a limb, no point with more
+    than five edges. About 580 faces at six heads, or 2,300 with subdivide=1 (each level quarters the faces and is pressed back onto the
+    body). Returns a body like the one it was given (.mesh, .joints, .bones, and .source: the skin it was laid over), so it binds, dresses
+    and checks the same way. The fused skin stays for stills; this one is for a rig seen close, and for games.
+    Always run figure_check.check(light) on the result: it says where the light skin strays from the body or folds into it. It is sound on
+    every default build from chibi to adult; thin limbs (limbs=.75), arms held close to the body (arms=60 and more) and a coarse source
+    (voxel twice the default) make rings cross. The thumb nub is not followed: model fingers on top if the hand must be seen."""
     import bmesh
     from mathutils.bvhtree import BVHTree
     src = body.mesh; J = body.joints; bpy.context.view_layer.update(); M = src.matrix_world; me = src.data
     tree = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
     near = lambda p: tree.find_nearest(p)[0]; rad = lambda p: tree.find_nearest(p)[3]
+    if any(len([1 for d in (Vector((.577, .577, .577)), Vector((-.301, .904, .301)), Vector((.123, -.492, .862))) if _crossings(tree, J[k], d) % 2]) < 2 for k in ('hips', 'chest', 'elbow.L', 'elbow.R', 'knee.L', 'knee.R')):
+        raise ValueError(f'retopo: the joints of this body do not lie inside {src.name}. It was moved, turned or scaled after it was built: apply the transform and move the joints with it, or build the body again')
     V, F = [], []
 
     def add(p): V.append(Vector(p)); return len(V) - 1
@@ -385,13 +399,14 @@ def retopo(body, subdivide=1, name=None, material=None):
     mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
     o = bpy.data.objects.new(mesh.name, mesh); bpy.context.scene.collection.objects.link(o)
     if material or me.materials: mesh.materials.append(material or me.materials[0])
-    b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top = o, body.joints, body.bones, body.head_size, body.neck_top
+    b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
     return b
 
 
 def garment(source, where, gap, name='garment', thickness=None, flare=None, smooth=6, material=None):
     """Clothes grown from the body: copy the skin where where(point) is true, lift it by `gap`, even out the wrinkles of the body beneath, give
-    it a thickness. flare(point) returns a new point, to widen a hem or a sleeve. Copy the skin weights with it, and it follows the rig."""
+    it a thickness. No point ends under the skin, on a fine skin or a coarse one. flare(point) returns a new point, to widen a hem
+    or a sleeve. Copy the skin weights with it, and it follows the rig."""
     M = source.matrix_world; me = source.data; keep = [p for p in me.polygons if all(where(M @ me.vertices[i].co) for i in p.vertices)]
     for _ in range(4):                                      # drop the teeth that a straight cut leaves along the edge
         cnt = {}
@@ -419,6 +434,21 @@ def garment(source, where, gap, name='garment', thickness=None, flare=None, smoo
         if k == 1: rim.setdefault(a, []).append(c); rim.setdefault(c, []).append(a)
     for _ in range(smooth * 3):                             # the hem is smoothed along itself, or it would creep and fray
         P = [p if len(rim.get(i, (0, 0))) != 2 else (p + sum((P[j] for j in (rim[i] if i in rim else nb[i])), Vector()) / len(rim[i] if i in rim else nb[i])) / 2 for i, p in enumerate(P)]
+    from mathutils.bvhtree import BVHTree                   # smoothing draws a coarse skin inward by more than the gap: lift back whatever sank
+    skin = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(q.vertices) for q in me.polygons]); R = M.to_3x3()
+
+    def above(p):
+        """How far p lies outside the skin: negative under it."""
+        q, n, face, far = skin.find_nearest(p); return far if (p - q).dot(R @ me.polygons[face].normal) >= 0 else -far
+    for _ in range(2):                                      # along the cloth's own normals, which are even after smoothing: along the skin's it folds in a crease
+        N = [Vector() for _ in P]
+        for f in F:
+            n = (P[f[2]] - P[f[0]]).cross(P[f[-1]] - P[f[1]])
+            for i in f: N[i] += n
+        short = [max(0.0, gap - above(p)) for p in P]; short = [max(d, sum(short[j] for j in nb[i]) / max(len(nb[i]), 1)) for i, d in enumerate(short)]
+        P = [p + N[i].normalized() * short[i] if short[i] else p for i, p in enumerate(P)]
+    for k, i in enumerate(used):                            # a point that slid along a hem can still be under a coarse skin: it goes back to where it grew
+        if above(P[k]) < .5 * gap: P[k] = M @ me.vertices[i].co + (R @ me.vertices[i].normal).normalized() * gap
     if flare: P = [Vector(flare(p)) for p in P]
     o = build.add(name, P, F, material=material); build.solidify(o, thickness or gap * .6, 1)
     return o

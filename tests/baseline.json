@@ -29,16 +29,6 @@
   "better": "lower",
   "unit": "mm"
  },
- "test_animation / shoulders and hips hold on a tall build too, and at any size / 4 heads: smallest face kept at shoulders, hips, elbows and knees": {
-  "value": 0.19081,
-  "better": "higher",
-  "unit": ""
- },
- "test_animation / shoulders and hips hold on a tall build too, and at any size / 4 heads: worst edge growth at shoulders, hips, elbows and knees": {
-  "value": 3.24791,
-  "better": "lower",
-  "unit": ""
- },
  "test_animation / shoulders and hips hold on a tall build too, and at any size / 7.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
   "value": 0.30227,
   "better": "higher",
@@ -79,6 +69,61 @@
   "better": "lower",
   "unit": ""
  },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 2.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.02696,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 4 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.19081,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 4 heads: worst edge growth at shoulders, hips, elbows and knees": {
+  "value": 3.24791,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 5 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.24768,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 5 heads: worst edge growth at shoulders, hips, elbows and knees": {
+  "value": 2.73953,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, a skin of 7 mm steps: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.21347,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, a skin of 7 mm steps: worst edge growth": {
+  "value": 3.13642,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, thick limbs: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.21416,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, thick limbs: worst edge growth": {
+  "value": 2.50514,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, wide shoulders: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.23324,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, wide shoulders: worst edge growth": {
+  "value": 2.86326,
+  "better": "lower",
+  "unit": ""
+ },
  "test_cel / a flat colour in the picture is the colour on the palette / flat colour: largest error": {
   "value": 2e-05,
   "better": "lower",
@@ -110,6 +155,11 @@
   "unit": ""
  },
  "test_character / a garment grown from the body stays outside the skin and follows the rig / garment on 6 heads: share under the skin": {
+  "value": 0.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_character / a garment grown from the body stays outside the skin and follows the rig / garment on the light skin: share under the skin": {
   "value": 0.0,
   "better": "lower",
   "unit": ""
@@ -305,12 +355,12 @@
   "unit": ""
  },
  "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
-  "value": 134.0,
+  "value": 136.0,
   "better": "higher",
   "unit": ""
  },
  "test_static / every lessons file is in order, within its limits, and each lesson has a proof that exists / open lessons": {
-  "value": 18.0,
+  "value": 17.0,
   "better": null,
   "unit": ""
  },

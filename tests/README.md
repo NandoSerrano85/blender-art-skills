@@ -74,7 +74,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Nineteen fixes are listed; all nineteen are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Twenty-four fixes are listed; all twenty-four are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 ## What no test here proves
 

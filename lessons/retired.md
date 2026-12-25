@@ -12,7 +12,7 @@ Lessons that code or a check has made automatic, with the reason. Kept outside t
 - Close when: A live get from both sites is recorded here or in a test.
 
 ## 2026-12-25 Shoulders and hips fold under automatic weights (blender-character-animation)
-- Retired: 2026-12-25, bind_auto now blends each joint as wide as its bone lies deep and counts a bone only where it is in sight: shoulders and hips keep over a quarter of every face on bodies of five heads and more
+- Retired: 2026-12-25, bind_auto now blends as wide as the bones usually lie deep (one width for the whole mesh) and counts a bone only where it is in sight: shoulders and hips keep over a fifth of every face on the default bodies of six heads and more
 - Test: tests/test_animation.py "the bound figure survives bending every joint"
 - Saw: Raising an arm or bringing a thigh forward folded the skin at the joint; elbows, knees and spine were fine.
 - Cause: bind_auto weights by distance to the bones. A ball joint with flesh all round it needs more than distance.
@@ -28,3 +28,12 @@ Lessons that code or a check has made automatic, with the reason. Kept outside t
 - Do: Use it for stills, soft bends and anything seen from a distance. For close-up deformation or a game, retopologise over it (references/topology.md) before binding.
 - Proof: metric "body 6 heads: creased edges in the fused skin"
 - Close when: body() gives loops round each joint, or a retopology helper exists.
+
+## 2026-12-25 Small builds need a wider gap under clothes (blender-character-modeling)
+- Retired: 2026-12-25, figure.garment now lifts back any point that smoothing drew nearer the skin than the gap, so the same small gap holds on a chibi and on a light skin
+- Test: tests/test_character.py "a garment grown from the body stays outside the skin and follows the rig"
+- Saw: A shirt grown on a chibi build dipped under the skin in patches.
+- Cause: The skin of a short, thick build is made of larger steps, and smoothing the garment pulls it inward by about one step.
+- Do: For builds under four heads use a gap of about 0.03 at 1.6 m, above all for shorts and whole tops (0.012 is enough from six heads up), then run figure_check.through(garment, body).
+- Proof: tests/test_character.py "a garment grown from the body stays outside the skin and follows the rig"
+- Close when: garment() chooses its gap from the size of the steps in the skin.

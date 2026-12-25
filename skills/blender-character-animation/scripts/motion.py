@@ -164,12 +164,18 @@ def bind_chain(mesh, rig, bones, soft=0.5):
     return _attach(mesh, rig)
 
 
+PASSES = 300      # the most smoothing passes bind_auto makes by itself
+
+
 def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     """Weights for a whole figure from the distance to each bone, limited to the nearest few and smoothed over the skin. It needs no closed
-    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: elbows, knees, shoulders and hips keep
-    over a fifth of every face in rig_check.stress on bodies of six heads and more. A bone counts only where a straight line to it stays
-    inside the body. blend: how wide each joint's blend is, in depths of the bone under the skin (smooth=N sets the passes by hand instead).
-    Weights cannot part limbs that are one skin: where legs or arms are fused to each other or the body, model a gap first."""
+    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: on the kit's default bodies of six
+    heads and more, elbows, knees, shoulders and hips keep over a fifth of every face in rig_check.stress. Other builds, and skins much
+    finer or coarser than the kit's, hold less well: run rig_check.stress and see. A bone counts only where a straight line to it stays
+    inside the body. blend: how wide the blend at every joint is, in the usual depth of the bones under the skin: one width for the whole
+    mesh, so thin parts (fingers, tails) blend wider for their size than thick ones. smooth=N sets the smoothing passes by hand instead.
+    Until this version the defaults were reach=1.7, smooth=12, which give the old, narrower weights. Weights cannot part limbs that are one
+    skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
     bpy.context.view_layer.update(); _known(rig, bones or [])
     B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root'])]
@@ -195,12 +201,16 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
             if seen is None: D[i] = D0[i]                   # no bone in sight (deep in a fold, or an open mesh): by distance, as before
         k = D.min(1, keepdims=True) + 1e-5
     W = np.clip((reach - D / k) / (reach - 1), 0, 1) ** 2
-    E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); deg = np.bincount(E.ravel(), minlength=n)[:, None].clip(1)
-    if smooth is None:                                      # how far a joint's blend reaches is set by the limb, not by how fine the mesh is:
-        e = float(np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).mean())         # `blend` times the usual depth of the bones under the skin
-        smooth = int(np.clip((blend * float(np.median(D0.min(1))) / max(e, 1e-9)) ** 2, 6, 120))
-    for _ in range(smooth):
-        N = np.zeros_like(W); np.add.at(N, E[:, 0], W[E[:, 1]]); np.add.at(N, E[:, 1], W[E[:, 0]]); W = (W + N / deg) / 2
+    E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2)
+    if len(E):
+        both = np.concatenate([E, E[:, ::-1]]); both = both[np.argsort(both[:, 0], kind='stable')]; deg = np.bincount(both[:, 0], minlength=n)
+        NB = np.full((n, max(int(deg.max()), 1)), n); NB[both[:, 0], np.arange(len(both)) - np.repeat(np.cumsum(deg) - deg, deg)] = both[:, 1]      # each point's neighbours, padded with a row of zeros
+        mean = lambda X, rows: np.concatenate([X, np.zeros_like(X[:1])])[NB[rows]].sum(1) / deg[rows].clip(1).reshape((-1,) + (1,) * (X.ndim - 1))
+        if smooth is None:                                  # how far the blend reaches is set by the figure, not by how fine its mesh is: `blend`
+            e = float(np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).mean())     # times the usual depth of the bones under the skin, in steps of the usual edge
+            smooth = int(np.clip((blend * float(np.median(D0.min(1))) / max(e, 1e-9)) ** 2, 6, PASSES))
+        rows = np.nonzero(deg)[0]
+        for _ in range(int(smooth)): W[rows] = (W[rows] + mean(W, rows)) / 2
     side = np.array([0 if bpy.utils.flip_name(b.name) == b.name else (1 if (b.head_local.x + b.tail_local.x) > 0 else -1) for b in B])
     wide = 0.05 * max(float(np.ptp(P[:, 2])), float(np.ptp(P[:, 0])), 1e-6)       # distance alone lets a left thigh pull on the right one: a point takes
     for s in (1, -1):                                       # less and less from the bones of the other side as it leaves the middle, and nothing beyond

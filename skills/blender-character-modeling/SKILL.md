@@ -33,7 +33,7 @@ h = f.Head(size=.24, at=(0, 0, 1.36), jaw=.35, cheeks=.5, material=skin)
 f.eyes(h, m, look=(.1, 0), open=1);  f.nose(h, dark);  f.mouth(h, m, open=.6);  f.ears(h, skin)      # m: a dict of materials
 f.hair(h, hair_mat, fringe=9, part=-.25, length=.1)
 b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones
-# for a rig seen close, or a game: light = f.retopo(b) lays quads with rings at every joint over it; use light.mesh from here on and hide b.mesh
+# for a rig seen close, or a game: light = f.retopo(b) lays quads with rings at every joint over it; run fc.check(light), then use light.mesh from here on and hide b.mesh
 shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt', material=cloth)
 ```
 
