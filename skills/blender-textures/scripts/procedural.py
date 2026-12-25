@@ -1,6 +1,6 @@
 """Ready materials built from noise, with no image files: they tile for ever, need no UVs, and work offline. Sizes are real (metres),
 so model at real scale or pass size= to stretch the pattern. Every one varies in colour AND roughness, because an even surface is what
-makes a render look like plastic.
+makes a render look like plastic. Glass and liquid are the two exceptions: clean glass and still liquid really are even.
 
     import procedural as p;  obj.data.materials.append(p.wood('oak', '#a9713f', '#6d4324'))
 
@@ -100,7 +100,8 @@ def fabric(name='fabric', color='#7a8fb0', size=1.0, threads=900, fuzz=0.5, seco
     base = n.mix(n.math('MULTIPLY', n.ramp(weave, 0.7, 0.1), see), color, _shade(color, 0.66))
     base = n.mix(n.ramp(thick, 0.45, 0.66, 0, 0.30), base, _shade(color, 0.78))
     base = n.mix(n.ramp(fade, 0.4, 0.75, 0, 0.25), base, second or _shade(color, 1.12, 0.9))
-    return n.bsdf(base, rough=0.9, bump=[(thick, 0.0005 * size), (n.math('MULTIPLY', weave, see), 0.35 * size / threads)], sheen=fuzz, sheen_rough=0.45, sheen_tint=_shade(color, 1.4, 0.8))
+    rough = n.math('SUBTRACT', n.ramp(thick, 0.4, 0.68, 0.84, 0.97), n.ramp(fade, 0.4, 0.75, 0, 0.06))      # thick threads are rougher, faded (rubbed) cloth a little smoother
+    return n.bsdf(base, rough=rough, bump=[(thick, 0.0005 * size), (n.math('MULTIPLY', weave, see), 0.35 * size / threads)], sheen=fuzz, sheen_rough=0.45, sheen_tint=_shade(color, 1.4, 0.8))
 
 
 def knit(name='knit', color='#d98b7a', size=1.0, rows=180):
@@ -114,7 +115,9 @@ def knit(name='knit', color='#d98b7a', size=1.0, rows=180):
     col = n.math('SINE', n.math('MULTIPLY', side, 6.28318))
     h = n.math('POWER', n.math('MULTIPLY', row, col), 0.6)
     fuzz = n.noise(1500 / size, 2, 0.8)
-    return n.bsdf(n.mix(n.ramp(h, 0.05, 0.75), _shade(color, 0.5), color), rough=0.92, bump=[(h, 0.35 * size / rows), (fuzz, 0.0003 * size)], sheen=0.7, sheen_rough=0.5, sheen_tint=_shade(color, 1.3, 0.85))
+    wear = n.noise(5 / size, 3)                                                       # where the garment rubs, the yarn is pressed flatter
+    rough = n.math('SUBTRACT', n.ramp(h, 0.05, 0.75, 0.98, 0.88), n.ramp(wear, 0.45, 0.75, 0, 0.08))     # the valleys between stitches are the roughest
+    return n.bsdf(n.mix(n.ramp(h, 0.05, 0.75), _shade(color, 0.5), color), rough=rough, bump=[(h, 0.35 * size / rows), (fuzz, 0.0003 * size)], sheen=0.7, sheen_rough=0.5, sheen_tint=_shade(color, 1.3, 0.85))
 
 
 def stone(name='stone', color='#8d8a83', dark='#5c5a55', size=1.0, moss=0.0, moss_color='#6f8443'):
@@ -154,7 +157,8 @@ def leaf(name='leaf', color='#5f8f3e', back='#8fb35c', size=1.0, waxy=0.4):
     tone = n.noise(40 / size, 3)
     base = n.mix(n.ramp(tone, 0.3, 0.7), color, _shade(color, 0.75))
     base = n.mix(n.math('MULTIPLY', rnd, 0.55), base, back)
-    n.bsdf(base, rough=0.62 - 0.3 * waxy, bump=[(tone, 0.0006 * size)], specular=0.4)
+    r = 0.62 - 0.3 * waxy                                                             # the wax is thin in patches and thick in others
+    n.bsdf(base, rough=n.ramp(tone, 0.3, 0.7, r - 0.08, r + 0.12), bump=[(tone, 0.0006 * size)], specular=0.4)
     glow = n.add('BsdfTranslucent', {'Color': n.mix(0.5, base, '#c8d95a')})
     m = n.add('MixShader', {'Fac': 0.32}); n.nt.links.new(n.shader.outputs[0], m.inputs[1]); n.nt.links.new(glow.outputs[0], m.inputs[2])
     n.nt.links.new(m.outputs[0], n.out.inputs['Surface'])
@@ -194,13 +198,14 @@ def sponge(name='sponge', color='#edc27c', crust='#b9743a', size=1.0):
     holes = n.math('MINIMUM', n.ramp(a, 0.12, 0.34), n.ramp(b, 0.10, 0.32, 0.35, 1))
     tone = n.noise(14 / size, 4)
     base = n.mix(holes, _shade(crust, 0.85), n.mix(n.ramp(tone, 0.35, 0.75), color, _shade(color, 0.88, 1.15)))
-    return n.bsdf(base, rough=0.9, bump=[(holes, 0.0015 * size), (c, 0.0005 * size)], sss=0.2, sss_radius=(1, .6, .3), sss_scale=0.006 * size)
+    rough = n.math('SUBTRACT', n.ramp(holes, 0.0, 1.0, 0.98, 0.84), n.ramp(tone, 0.35, 0.75, 0, 0.06))      # crumb in the holes is rougher than the cut face
+    return n.bsdf(base, rough=rough, bump=[(holes, 0.0015 * size), (c, 0.0005 * size)], sss=0.2, sss_radius=(1, .6, .3), sss_scale=0.006 * size)
 
 
 def paper(name='paper', color='#f6efe2', size=1.0):
     n = Nodes(name)
     f = n.noise(500 / size, 4, 0.7); big = n.noise(6 / size, 3)
-    return n.bsdf(n.mix(n.ramp(big, 0.4, 0.8, 0, 0.5), color, _shade(color, 0.92, 1.2)), rough=0.93, bump=[(f, 0.00025 * size)])
+    return n.bsdf(n.mix(n.ramp(big, 0.4, 0.8, 0, 0.5), color, _shade(color, 0.92, 1.2)), rough=n.math('SUBTRACT', n.ramp(f, 0.3, 0.7, 0.86, 0.97), n.ramp(big, 0.4, 0.8, 0, 0.07)), bump=[(f, 0.00025 * size)])      # fibres, and patches a hand has smoothed
 
 
 def plastic(name='plastic', color='#e0574a', rough=0.32, size=1.0):
@@ -214,7 +219,7 @@ def ground(name='ground', color='#7a5c3c', dark='#4b3725', size=1.0):
     a, b, c = n.noise(1.6 / size, 6, 0.6), n.noise(22 / size, 6, 0.7), n.cells(60 / size)
     base = n.mix(n.ramp(b, 0.3, 0.7), dark, color)
     base = n.mix(n.ramp(a, 0.45, 0.8, 0, 0.5), base, _shade(color, 1.3, 0.8))
-    return n.bsdf(base, rough=0.95, bump=[(b, 0.02 * size), (c, 0.004 * size)])
+    return n.bsdf(base, rough=n.math('SUBTRACT', n.ramp(b, 0.3, 0.7, 0.84, 0.99), n.ramp(a, 0.45, 0.8, 0, 0.08)), bump=[(b, 0.02 * size), (c, 0.004 * size)])      # packed, paler earth is smoother than loose clods
 
 
 def _shade(c, value=1.0, sat=1.0):
