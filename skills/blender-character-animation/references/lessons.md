@@ -3,13 +3,6 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
-## 2026-12-25 Shoulders and hips fold under automatic weights
-- Saw: Raising an arm or bringing a thigh forward folded the skin at the joint; elbows, knees and spine were fine.
-- Cause: bind_auto weights by distance to the bones. A ball joint with flesh all round it needs more than distance.
-- Do: Run rig_check.stress(rig, mesh) after binding. Where it reports a fold: keep the pose inside what holds, repaint that joint, or add a helper bone. Elbows and knees pass as built.
-- Proof: metric "figure: smallest face kept when the upper arm bends"
-- Close when: bind_auto holds a fifth of the face area at the shoulder and the hip in the bend test.
-
 ## 2026-12-25 A loop for a game keeps its last key
 - Saw: A walk exported for an engine hitched once a cycle.
 - Cause: Rendered frames stop one short of the repeat. A game clip is the opposite: it must end on the pose it starts with, and start at time 0.

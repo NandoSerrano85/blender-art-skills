@@ -90,15 +90,29 @@ def _():
     metric('procedural materials', len(MATERIALS), better='higher')
 
 
-@case('procedural materials vary: roughness or colour is driven by a pattern, as the skill promises')
+@case('procedural materials vary: roughness is driven by a pattern in all but glass and liquid, as the skill promises')
 def _():
     even = []
     for name in MATERIALS:
         n = principled(getattr(p, name)())
         if not (n.inputs['Roughness'].links or n.inputs['Base Color'].links): even.append(name)
     expect(set(even) <= {'glass', 'liquid'}, f'these have one flat colour and one flat roughness: {even}')
-    plain_rough = [name for name in MATERIALS if not principled(getattr(p, name)()).inputs['Roughness'].links]
+    def pattern(node, seen=()):                             # is there a texture somewhere upstream of this node?
+        return node.type.startswith('TEX_') or any(pattern(l.from_node, seen + (node,)) for i in node.inputs for l in i.links if l.from_node not in seen)
+
+    def spread(sock):                                       # how far a pattern moves the roughness: the widest Map Range that feeds it and is itself fed by a texture
+        widest = 0.0
+        for l in sock.links:
+            n = l.from_node
+            if n.type == 'MAP_RANGE' and pattern(n): widest = max(widest, abs(n.inputs['To Max'].default_value - n.inputs['To Min'].default_value))
+            elif n.type == 'MATH': widest = max([widest] + [spread(i) for i in n.inputs])
+        return widest
+    spreads = {name: spread(principled(getattr(p, name)()).inputs['Roughness']) for name in MATERIALS}
+    plain_rough = sorted(name for name, s in spreads.items() if s < .08)
+    # Clean glass and still liquid really are even. Every other material here stands for a used surface: a new one with one flat roughness fails.
+    expect(plain_rough == ['glass', 'liquid'], f'only glass and liquid may have an even roughness; a pattern must move it by 0.08 or more. Even or nearly even: { {n: round(spreads[n], 3) for n in plain_rough} }')
     metric('procedural materials with a single even roughness', len(plain_rough), better='lower')
+    metric('procedural materials: smallest roughness spread among those that vary', min(s for n, s in spreads.items() if n not in ('glass', 'liquid')), better='higher')
 
 
 @case('hex colours arrive as the linear values Blender expects')

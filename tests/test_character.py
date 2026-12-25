@@ -2,6 +2,7 @@
 catches each fault it claims to catch.
 """
 import math
+from collections import Counter
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-character-modeling', 'blender-character-animation')
 import bpy
@@ -37,6 +38,87 @@ def _():
             metric('body 6 heads: creased edges in the fused skin', hard, better='lower', unit='edges')
             expect(not flagged(rows[0][2], 'open') and not flagged(rows[0][2], 'inside out') and not flagged(rows[0][2], 'same place'), f'{rows[0][2]}')
         if heads in (2.5, 7.5): metric(f'body {heads} heads: leg share of the height', p['legs'])
+        legs = fc.parted(B.mesh, B.joints, quiet=True)      # short, thick builds used to fuse their legs from hip to ankle (3.3 hip widths on the chibi)
+        expect(legs['joined'] < .4, f'{heads} heads: the legs are one skin for {legs["joined"]:.2f} hip widths below the hip joints')
+        if heads == 2.5: metric('body 2.5 heads: legs joined below the hip joints', legs['joined'], better='lower', unit='hip widths')
+
+
+@case('a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee')
+def _():
+    for heads, height in ((4, 1.2), (6, 1.6), (7.5, 1.8)):
+        B = f.body(height, heads, name=f'base{heads}')
+        for level in (0, 1):
+            L = f.retopo(B, subdivide=level); me = L.mesh.data; holes, volume = closed(L.mesh); what = f'{heads} heads, subdivide={level}'
+            expect(holes == 0 and volume > 0, f'{what}: {holes} open edges, volume {volume:.4f}')
+            expect(all(len(p.vertices) == 4 for p in me.polygons), f'{what}: {sum(len(p.vertices) != 4 for p in me.polygons)} faces are not quads')
+            most = max(Counter(i for e in me.edges for i in e.vertices).values())
+            expect(most <= 5, f'{what}: a point with {most} edges, which pinches')
+            r = fc.loops(L.mesh, L.bones, quiet=True)
+            expect(not r['notes'] and len(r['rings']) == 8 and min(r['rings'].values()) >= 3, f'{what}: rings {r["rings"]}')
+            fit = fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)
+            expect(not fit['notes'], f'{what}: {fit["notes"]}')
+            notes = fc.check(L, quiet=True)
+            expect(not notes, f'{what}: {notes}')
+            expect(len(me.polygons) < (900 if level == 0 else 3600), f'{what}: {len(me.polygons)} faces is not light')
+            if heads == 6:
+                metric(f'light skin 6 heads, subdivide={level}: faces', len(me.polygons), better='lower', unit='faces')
+                metric(f'light skin 6 heads, subdivide={level}: furthest from the body', fit['gap'], better='lower', unit='head sizes')
+                metric(f'light skin 6 heads, subdivide={level}: fewest rings at a joint', min(r['rings'].values()), better='higher')
+    # and it bends: the same rig, the same weights, nothing to report
+    B = f.body(1.6, 6, name='bends'); L = f.retopo(B, subdivide=1); rig = m.rig('light rig', L.bones); m.bind_auto(L.mesh, rig)
+    import rig_check as rc
+    r = rc.stress(rig, L.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'forearm', 'thigh', 'shin')], quiet=True)
+    expect(not r['notes'], f'the light skin folds when bound: {r["notes"]}')
+    metric('light skin 6 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
+
+
+@case('fault: a fused skin has no rings round its arms, and a light skin that strays from the body is reported')
+def _():
+    B = f.body(1.6, 6, name='fused')
+    r = fc.loops(B.mesh, B.bones, quiet=True)
+    expect(r['rings']['forearm.L'] == 0 and r['rings']['upper arm.R'] == 0, f'rings found round the arms of a voxel skin: {r["rings"]}')
+    expect(sum('forearm' in n or 'upper arm' in n for n in r['notes']) == 4 and flagged(r['notes'], 'nothing to fold along'), f'{r["notes"]}')
+    L = f.retopo(B, subdivide=0); expect(not fc.check(L, quiet=True), 'the light skin is not sound to begin with')
+    tip = max(L.mesh.data.vertices, key=lambda v: v.co.x); was = tip.co.copy(); tip.co.x += B.head_size      # one fingertip pulled out by a head
+    fit = fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)
+    expect(fit['gap'] > .8 and flagged(fit['notes'], 'off fused'), f'one point of the light skin a head away from the body passed: {fit}')
+    expect(flagged(fc.check(L, quiet=True), 'off fused'), 'check() on a light skin does not look at how it fits its body')
+    tip.co = was; L.mesh.location.x += .25 * B.head_size      # and the whole skin a quarter of a head to the side
+    fit = fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)
+    expect(fit['gap'] > .2 and flagged(fit['notes'], 'cuts a corner'), f'a light skin a quarter of a head off its body passed: {fit}')
+    r = fc.loops(L.mesh, L.bones, quiet=True)                # counted away from its bones it would read 0 rings everywhere
+    expect(flagged(r['notes'], 'does not lie inside') and not r['rings'], f'rings were counted on a skin moved away from its bones: {r}')
+
+
+@case('fault: a light skin laid outside what the layout can do says so, and a moved body is refused in words')
+def _():
+    B = f.body(1.6, 6, arms=80, name='arms down'); L = f.retopo(B)       # arms almost against the body: the shoulder rings cross
+    notes = fc.check(L, quiet=True)
+    expect(flagged(notes, 'face into the body'), f'a light skin with crossed rings passed its check: {notes}')
+    B = f.body(1.6, 6, name='moved'); B.mesh.location.x = 2
+    try: f.retopo(B); expect(False, 'a body moved away from its joints was accepted')
+    except ValueError as e: expect('do not lie inside' in str(e), f'the refusal does not say what is wrong: {e}')
+
+
+@case('the legs are measured across the hips, whichever way the figure faces')
+def _():
+    B = f.body(1.6, 6, name='turned'); straight = fc.parted(B.mesh, B.joints, quiet=True)['joined']
+    B.mesh.rotation_euler.z = math.radians(90); bpy.context.view_layer.update(); J = {k: B.mesh.matrix_world @ v for k, v in B.joints.items()}
+    r = fc.parted(B.mesh, J, quiet=True)
+    expect(not r['notes'] and abs(r['joined'] - straight) < .02, f'facing forward {straight:.2f} hip widths, turned a quarter {r}')
+    same = dict(B.joints); same['hip.R'] = same['hip.L']
+    expect(fc.parted(B.mesh, same, quiet=True) == {'joined': 0.0, 'notes': []}, 'hip joints in one place gave a verdict')
+
+
+@case('fault: legs fused into one skin are reported')
+def _():
+    def figure(apart):                                      # a trunk on two legs, the legs `apart` from each other at their middles
+        balls = [((0, 0, .5 + .04 * i), .16) for i in range(8)] + [((s * apart / 2, 0, .04 * i), .09) for s in (1, -1) for i in range(1, 13)]
+        return b.blob('trunk', balls, .012), {'hip.L': (apart / 2, 0, .40), 'hip.R': (-apart / 2, 0, .40), 'ankle.L': (apart / 2, 0, .04), 'ankle.R': (-apart / 2, 0, .04)}
+    mesh, joints = figure(.12); r = fc.parted(mesh, joints, quiet=True)          # 18 cm legs 12 cm apart: they overlap all the way down
+    expect(r['joined'] > 2 and flagged(r['notes'], 'one skin'), f'fused legs passed: {r}')
+    mesh, joints = figure(.24); r = fc.parted(mesh, joints, quiet=True)
+    expect(not r['notes'] and r['joined'] < .5, f'legs with 6 cm between them were called fused: {r}')
 
 
 @case('legs shorten and thicken toward chibi, as the skill says')
@@ -94,12 +176,25 @@ def _():
 
 @case('a garment grown from the body stays outside the skin and follows the rig')
 def _():
-    for heads, gap in ((6, .012), (2.5, .03)):
+    for heads, gap in ((2.5, .012), (6, .012)):               # the same small gap on a chibi, whose skin is made of larger steps
         B = f.body(1.6, heads, name=f'body{heads}'); z0, z1 = B.joints['hips'].z, B.joints['neck'].z
         shirt = f.garment(B.mesh, lambda q: z0 < q.z < z1 and abs(q.x) < B.joints['shoulder.L'].x, gap, name='shirt')
         r = fc.through(shirt, B.mesh, quiet=True)
-        expect(not r['notes'], f'{heads} heads, gap {gap}: {r["notes"]}')
+        expect(not r['notes'] and r['share'] < .005, f'{heads} heads, gap {gap}: {r}')
+        dg = bpy.context.evaluated_depsgraph_get(); dg.update(); done = shirt.evaluated_get(dg).to_mesh(); tree = fc._tree(B.mesh)
+        far = max(tree.find_nearest(shirt.matrix_world @ v.co)[3] for v in done.vertices)
+        expect(far < .05, f'{heads} heads: a point of the shirt lies {far:.2f} m off the skin')
+        near = sum(tree.find_nearest(shirt.matrix_world @ v.co)[3] < .8 * gap for v in shirt.data.vertices) / len(shirt.data.vertices)
+        expect(near < .01, f'{heads} heads: {near:.0%} of the shirt is nearer the skin than eight tenths of its gap')     # smoothing alone left 26 % of a chibi shirt there
         metric(f'garment on {heads} heads: share under the skin', r['share'], better='lower')
+    for level in (0, 1):                                    # and on the light skin, where smoothing used to draw 73 % of a shirt under it
+        L = f.retopo(B, subdivide=level); top = f.garment(L.mesh, lambda q: z0 < q.z < z1 and abs(q.x) < B.joints['shoulder.L'].x, .012, name='light shirt')
+        r = fc.through(top, L.mesh, quiet=True)
+        expect(not r['notes'] and r['share'] < .02, f'light skin, subdivide={level}: {r}')
+        dg = bpy.context.evaluated_depsgraph_get(); dg.update(); done = top.evaluated_get(dg).to_mesh(); tree = fc._tree(L.mesh)     # with its thickness on: lifting a point must not fold the cloth into a spike
+        far = max(tree.find_nearest(top.matrix_world @ v.co)[3] for v in done.vertices)
+        expect(far < .05, f'light skin, subdivide={level}: a point of the shirt lies {far:.2f} m off the skin')
+        if level == 1: metric('garment on the light skin: share under the skin', r['share'], better='lower')
     rig = m.rig('rig', B.bones); m.bind_auto(B.mesh, rig); m.copy_weights(B.mesh, shirt, rig)
     m.pose(rig, 'spine', {1: (0, 0, 0), 5: (35, 0, 0)}); bpy.context.scene.frame_set(5)
     r = fc.through(shirt, B.mesh, quiet=True)

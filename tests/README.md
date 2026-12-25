@@ -7,7 +7,7 @@ How to run them is in the main README. This page says how far to trust a green r
 - **A failing case is a hard invariant.** Something is broken: a check stayed silent on a fault it claims to catch, a builder left a hole, a document names a function that is gone, a download landed outside its folder. These do not depend on the machine. Every one is asserted with `expect`, and the run exits 1.
 - **A number on the scorecard is advisory.** It says how good, not whether. It never fails a run. It is compared with `tests/baseline.json`, and a move of more than 10 % is printed as better, worse or moved. Read it before accepting a new baseline; `--accept` refuses a run with failures.
 
-A few cases hold a **floor** under an advisory number so that it cannot collapse unnoticed (shoulder folding, edge growth, camera centring). The floors are set well below today's values on purpose; they are named in the table below.
+A few cases hold a **floor** under an advisory number so that it cannot collapse unnoticed (camera centring). The floors are set well below today's values on purpose; they are named in the table below.
 
 ## Skips
 
@@ -70,11 +70,11 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
 | `tests/run.py`: a number has moved | more than 10 % | House |
 
-Floors held by a test under an advisory number: smallest face kept when the upper arm bends at least 0.015 and when the thigh bends at least 0.10; edge growth under 3.2; the subject within 8 % of the centre of the frame.
+Floors held by a test under an advisory number: the subject within 8 % of the centre of the frame. Shoulders and hips used to have floors of their own (0.015 and 0.10 of a face kept); since `bind_auto` blends them wider they are held to the same line as every joint, a fifth.
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Fifteen fixes are listed; all fifteen are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Twenty-four fixes are listed; all twenty-four are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 ## What no test here proves
 

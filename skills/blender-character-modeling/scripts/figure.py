@@ -247,11 +247,19 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     for s, n in ((1, 'L'), (-1, 'R')):
         D = Vector((d.x * s, 0, d.z)); S = Vector((s * chest_w * .72, .02 * hd, sh)); J['shoulder.' + n] = S; J['elbow.' + n] = S + D * arm * .47 + Vector((0, .012 * hd, 0)); J['wrist.' + n] = S + D * arm * .90; J['hand.' + n] = S + D * arm * 1.12
         L = Vector((s * hd * (.22 + .10 * q) * hips, 0, crotch + hd * .03)); J['hip.' + n] = L; J['knee.' + n] = Vector((L.x * 1.02, -.02 * hd, crotch * .53)); J['ankle.' + n] = Vector((L.x * 1.04, .02 * hd, hd * (.055 + .085 * limbs * fat))); J['toe.' + n] = Vector((L.x * 1.16, -.34 * hd * (.7 + .3 * q), hd * (-.009 + .069 * limbs * fat)))      # thick feet stand higher, so the soles stay on the ground
-    T = hd * limbs * 1.12; balls = []
+    T = hd * limbs * 1.12; balls = []; gap = hd * .055       # each leg stays this far from the middle, so the two never melt into one skin
 
-    def limb(a, c, r0, r1, bulge=0, k=12, flat=(1, 1, 1)):
+    def part(x, r):
+        """Where a leg's ball goes and how wide it is: its outer side stays where the build puts it, its inner side keeps the gap. On short,
+        thick builds the legs would otherwise overlap, fuse from hip to ankle, and could never move apart."""
+        if abs(x) - r >= gap: return x, r
+        out = abs(x) + r; return math.copysign((out + gap) / 2, x), (out - gap) / 2
+
+    def limb(a, c, r0, r1, bulge=0, k=12, flat=(1, 1, 1), leg=False):
         for i in range(k + 1):
-            t = i / k; r = r0 + (r1 - r0) * t + bulge * math.sin(math.pi * min(1, t * 1.5)) * r0; balls.append((a.lerp(c, t), (r * flat[0], r * flat[1], r * flat[2])))
+            t = i / k; r = r0 + (r1 - r0) * t + bulge * math.sin(math.pi * min(1, t * 1.5)) * r0; p = a.lerp(c, t); rx = r * flat[0]
+            if leg: p.x, rx = part(p.x, rx)
+            balls.append((p, (rx, r * flat[1], r * flat[2])))
     limb(J['neck'] + Vector((0, 0, hd * .16)), J['neck'] - Vector((0, 0, hd * .12)), .155 * T * fat ** .3, .175 * T, k=6)
     wide = _curve([(0, .46), (.10, .50), (.24, .45), (.38, .385), (.55, .44), (.72, .50), (.84, .49), (.93, .36), (1, .26)]); deep = _curve([(0, .33), (.10, .37), (.24, .33), (.38, .295), (.55, .335), (.72, .36), (.84, .32), (.93, .25), (1, .20)])
     for i in range(27):                                     # layers close enough together to melt into one form
@@ -262,8 +270,10 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
         limb(J['shoulder.' + n], J['elbow.' + n], .150 * T * fat, .112 * T * fat, .05); limb(J['elbow.' + n], J['wrist.' + n], .118 * T * fat, .078 * T * fat, .08)
         w, h = J['wrist.' + n], J['hand.' + n]; limb(w, w.lerp(h, .62), .085 * T * fat, .115 * T * fat, k=5, flat=(1, .62, 1)); limb(w.lerp(h, .55), h, .108 * T * fat, .070 * T * fat, k=5, flat=(1, .58, 1))
         limb(w.lerp(h, .15), w.lerp(h, .62) + Vector((0, -.15 * T, .0)), .048 * T * fat, .040 * T * fat, k=5)
-        limb(J['hip.' + n], J['knee.' + n], .235 * T * fat ** .7, .150 * T * fat, .04, 16); limb(J['knee.' + n], J['ankle.' + n], .155 * T * fat, .095 * T * fat, .16, 16)
-        limb(J['ankle.' + n] + Vector((0, .07 * hd, -.05 * hd)), J['toe.' + n], .105 * T * fat, .085 * T * fat, k=8, flat=(1, 1, .72))
+        limb(J['hip.' + n], J['knee.' + n], .235 * T * fat ** .7, .150 * T * fat, .04, 16, leg=True); limb(J['knee.' + n], J['ankle.' + n], .155 * T * fat, .095 * T * fat, .16, 16, leg=True)
+        limb(J['ankle.' + n] + Vector((0, .07 * hd, -.05 * hd)), J['toe.' + n], .105 * T * fat, .085 * T * fat, k=8, flat=(1, 1, .72), leg=True)
+        for joint, r in (('hip', .235 * T * fat ** .7), ('knee', .155 * T * fat), ('ankle', .105 * T * fat), ('toe', .085 * T * fat)):      # the bones run through the middle of the leg as built
+            J[f'{joint}.{n}'].x = part(J[f'{joint}.{n}'].x, r)[0]
     b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck
     B = {'root': (Vector((0, 0, 0)), Vector((0, .2 * hd, 0)), None), 'hips': (J['hips'], J['waist'], 'root'), 'spine': (J['waist'], J['chest'], 'hips'), 'chest': (J['chest'], J['neck'], 'spine'), 'neck': (J['neck'], Vector((0, 0, neck + hd * .1)), 'chest'), 'head': (Vector((0, 0, neck + hd * .1)), Vector((0, 0, H)), 'neck')}
     for n in 'LR':
@@ -272,9 +282,131 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     return b
 
 
+def _crossings(tree, p, d):
+    """How many surfaces a ray from p crosses: odd means p is inside a closed skin."""
+    n = 0; o = Vector(p)
+    while n < 64:
+        hit = tree.ray_cast(o, d)[0]
+        if hit is None: break
+        n += 1; o = hit + d * 1e-5
+    return n
+
+
+def retopo(body, subdivide=1, name=None, material=None):
+    """A light skin of quads laid over a body from body(), built the way a rigger wants it: rings of edges round every limb, three at each
+    elbow, knee, wrist and ankle and three round each shoulder and hip, twelve sides to the trunk and eight to a limb, no point with more
+    than five edges. About 580 faces at six heads, or 2,300 with subdivide=1 (each level quarters the faces and is pressed back onto the
+    body). Returns a body like the one it was given (.mesh, .joints, .bones, and .source: the skin it was laid over), so it binds, dresses
+    and checks the same way. The fused skin stays for stills; this one is for a rig seen close, and for games.
+    Always run figure_check.check(light) on the result: it says where the light skin strays from the body or folds into it. It is sound on
+    every default build from chibi to adult; thin limbs (limbs=.75), arms held close to the body (arms=60 and more) and a coarse source
+    (voxel twice the default) make rings cross. The thumb nub is not followed: model fingers on top if the hand must be seen."""
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    src = body.mesh; J = body.joints; bpy.context.view_layer.update(); M = src.matrix_world; me = src.data
+    tree = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+    near = lambda p: tree.find_nearest(p)[0]; rad = lambda p: tree.find_nearest(p)[3]
+    if any(len([1 for d in (Vector((.577, .577, .577)), Vector((-.301, .904, .301)), Vector((.123, -.492, .862))) if _crossings(tree, J[k], d) % 2]) < 2 for k in ('hips', 'chest', 'elbow.L', 'elbow.R', 'knee.L', 'knee.R')):
+        raise ValueError(f'retopo: the joints of this body do not lie inside {src.name}. It was moved, turned or scaled after it was built: apply the transform and move the joints with it, or build the body again')
+    V, F = [], []
+
+    def add(p): V.append(Vector(p)); return len(V) - 1
+
+    def cast(p, d, far):
+        hit = tree.ray_cast(p, d, far)[0]
+        return hit if hit is not None else near(p + d * far * .45)
+
+    def bridge(A, B):
+        n = len(A); best = None
+        for flip in (1, -1):
+            for s in range(n):
+                C = [B[(flip * i + s) % n] for i in range(n)]; cost = sum((V[a] - V[c]).length_squared for a, c in zip(A, C))
+                if best is None or cost < best[0]: best = (cost, C)
+        C = best[1]; F.extend((A[i], A[(i + 1) % n], C[(i + 1) % n], C[i]) for i in range(n)); return C
+
+    def cap(R, tip):
+        """Close a ring on one point at the tip, with quads."""
+        t = add(tip); F.extend((R[i - 1], R[i], R[(i + 1) % len(R)], t) for i in range(1, len(R), 2))
+
+    def ring(c, nrm, u, n=8):
+        u = (u - nrm * u.dot(nrm)).normalized(); w = nrm.cross(u); r = rad(c)
+        return [add(cast(c, u * math.cos(2 * math.pi * k / n) + w * math.sin(2 * math.pi * k / n), 2.6 * r)) for k in range(n)], u
+
+    def limb(first, P, start):
+        """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long."""
+        prev, u = first, Vector((0, -1, 0)); S = []
+        for i in range(len(P) - 1):
+            a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = min(.8 * r, .3 * L); last = i == len(P) - 2
+            T = [start, start + .75 * r, start + 1.5 * r] if i == 0 else [o]
+            T += [L * .7, L] if last else [L - o]
+            T = sorted(t for t in T if (start if i == 0 else o) <= t <= L)
+            out = [T[0]]
+            for t in T[1:]:
+                gap = t - out[-1]; k = int(gap / (3.2 * r))
+                out += [out[-1] + gap * (j + 1) / (k + 1) for j in range(k)] + [t]
+            S += [(a + d * t, d, t == out[-1] and last) for t in out]
+            if not last: S.append((c, (d + (P[i + 2] - c).normalized()).normalized(), True))
+        kept = []
+        for c, nrm, must in S:                              # rings closer than the limb is thick would cut through each other: the joint's own ring stays
+            clear = lambda k: min((c - k[0]).dot(k[1]), (c - k[0]).dot(nrm)) > rad(c) * (.25 + 1.1 * math.sqrt(max(0, 1 - k[1].dot(nrm) ** 2)))
+            while kept and not clear(kept[-1]) and must and not kept[-1][2]: kept.pop()
+            if not kept or clear(kept[-1]): kept.append((c, nrm, must))
+        for c, nrm, must in kept:
+            R, u = ring(c, nrm, u); prev = bridge(prev, R)
+        cap(prev, cast(kept[-1][0], kept[-1][1], 10))
+
+    hip, sh, xs = J['hip.L'].z, J['shoulder.L'].z, abs(J['shoulder.L'].x); D = (J['elbow.L'] - J['shoulder.L']).normalized()
+    ra = rad(J['shoulder.L'].lerp(J['elbow.L'], .3)); mid = sh - .3 * ra
+    spine = [J['hips'], J['waist'], J['chest'], J['neck']]
+
+    def centre(z):
+        for a, c in zip(spine, spine[1:]):
+            if z <= c.z: return Vector((0, a.y + (c.y - a.y) * min(1, max(0, (z - a.z) / (c.z - a.z))), z))
+        return Vector((0, spine[-1].y, z))
+    top = cast(centre(J['neck'].z), Vector((0, 0, 1)), 10).z
+    hole = [max(mid - 1.4 * ra, hip + .2 * (sh - hip)), mid, min(mid + 1.15 * ra, top - .3 * (top - sh))]
+    g = .09 * (sh - hip); w = .5 * g + .06 * (sh - hip); low = [hip]
+    for z in (J['waist'].z - w, J['waist'].z, J['waist'].z + w, J['chest'].z - w, J['chest'].z, J['chest'].z + w):
+        if low[-1] + g <= z <= hole[0] - g: low.append(z)
+    rn = rad(centre(J['neck'].z)); high = [z for z in (J['neck'].z, (J['neck'].z + top) / 2) if z >= hole[2] + .5 * g] + [top - .45 * rn]
+    rows = low + hole + [z for i, z in enumerate(high) if i == 0 or z > high[i - 1] + .3 * g]
+    G = []
+    for z in rows:
+        c = centre(z); R = []
+        for k in range(12):
+            a = 2 * math.pi * k / 12; d = Vector((1.4 * math.sin(a), -math.cos(a), 0)).normalized(); p = cast(c, d, 10)
+            if hole[0] <= z <= hole[2] and abs(p.x) > xs: p = near(c + d * (xs / abs(d.x)))
+            R.append(add(p))
+        G.append(R)
+    h0 = len(low); gone = {(h0, 2), (h0, 3), (h0 + 1, 2), (h0 + 1, 3), (h0, 8), (h0, 9), (h0 + 1, 8), (h0 + 1, 9)}
+    for i in range(len(rows) - 1):
+        F.extend((G[i][k], G[i][(k + 1) % 12], G[i + 1][(k + 1) % 12], G[i + 1][k]) for k in range(12) if (i, k) not in gone)
+    t = G[-1]; m = [add(cast((V[t[a]] + V[t[c]]) / 2, Vector((0, 0, 1)), 10)) for a, c in ((1, 9), (2, 8), (3, 7))]     # the top of the neck: a grid, so no point has six edges
+    F.extend([(t[0], t[1], m[0], t[11]), (t[11], m[0], t[9], t[10]), (t[1], t[2], m[1], m[0]), (m[0], m[1], t[8], t[9]), (t[2], t[3], m[2], m[1]), (m[1], m[2], t[7], t[8]), (t[3], t[4], t[5], m[2]), (m[2], t[5], t[6], t[7])])
+    crotch = add(cast(centre(hip), Vector((0, 0, -1)), 10)); under = centre(hip).lerp(V[crotch], .5)       # three points under the trunk, front to back, shared by both legs
+    front, back = add(cast(under, Vector((0, -1, 0)), 10)), add(cast(under, Vector((0, 1, 0)), 10)); F.extend([(G[0][11], G[0][0], G[0][1], front), (G[0][5], G[0][6], G[0][7], back)])
+    for n, cols, s in (('L', (2, 3, 4), 1), ('R', (10, 9, 8), -1)):
+        a, c, e = cols; b = G[h0:h0 + 3]
+        limb([b[0][a], b[0][c], b[0][e], b[1][e], b[2][e], b[2][c], b[2][a], b[1][a]], [J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand')], .95 * ra)
+        half = [G[0][k] for k in (range(1, 6) if s > 0 else range(7, 12))] + ([back, crotch, front] if s > 0 else [front, crotch, back]); d = (J['knee.' + n] - J['hip.' + n]).normalized()
+        limb(half, [J[k + '.' + n] for k in ('hip', 'knee', 'ankle', 'toe')], (hip - V[crotch].z) / abs(d.z) + .35 * rad(J['hip.' + n].lerp(J['knee.' + n], .4)))
+    mesh = bpy.data.meshes.new(name or src.name + ' retopo'); mesh.from_pydata([tuple(p) for p in V], [], F)
+    bm = bmesh.new(); bm.from_mesh(mesh); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    for _ in range(subdivide):
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
+        for v in bm.verts: v.co = near(v.co)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(mesh); bm.free()
+    mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
+    o = bpy.data.objects.new(mesh.name, mesh); bpy.context.scene.collection.objects.link(o)
+    if material or me.materials: mesh.materials.append(material or me.materials[0])
+    b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
+    return b
+
+
 def garment(source, where, gap, name='garment', thickness=None, flare=None, smooth=6, material=None):
     """Clothes grown from the body: copy the skin where where(point) is true, lift it by `gap`, even out the wrinkles of the body beneath, give
-    it a thickness. flare(point) returns a new point, to widen a hem or a sleeve. Copy the skin weights with it, and it follows the rig."""
+    it a thickness. No point ends under the skin, on a fine skin or a coarse one. flare(point) returns a new point, to widen a hem
+    or a sleeve. Copy the skin weights with it, and it follows the rig."""
     M = source.matrix_world; me = source.data; keep = [p for p in me.polygons if all(where(M @ me.vertices[i].co) for i in p.vertices)]
     for _ in range(4):                                      # drop the teeth that a straight cut leaves along the edge
         cnt = {}
@@ -302,6 +434,21 @@ def garment(source, where, gap, name='garment', thickness=None, flare=None, smoo
         if k == 1: rim.setdefault(a, []).append(c); rim.setdefault(c, []).append(a)
     for _ in range(smooth * 3):                             # the hem is smoothed along itself, or it would creep and fray
         P = [p if len(rim.get(i, (0, 0))) != 2 else (p + sum((P[j] for j in (rim[i] if i in rim else nb[i])), Vector()) / len(rim[i] if i in rim else nb[i])) / 2 for i, p in enumerate(P)]
+    from mathutils.bvhtree import BVHTree                   # smoothing draws a coarse skin inward by more than the gap: lift back whatever sank
+    skin = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(q.vertices) for q in me.polygons]); R = M.to_3x3()
+
+    def above(p):
+        """How far p lies outside the skin: negative under it."""
+        q, n, face, far = skin.find_nearest(p); return far if (p - q).dot(R @ me.polygons[face].normal) >= 0 else -far
+    for _ in range(2):                                      # along the cloth's own normals, which are even after smoothing: along the skin's it folds in a crease
+        N = [Vector() for _ in P]
+        for f in F:
+            n = (P[f[2]] - P[f[0]]).cross(P[f[-1]] - P[f[1]])
+            for i in f: N[i] += n
+        short = [max(0.0, gap - above(p)) for p in P]; short = [max(d, sum(short[j] for j in nb[i]) / max(len(nb[i]), 1)) for i, d in enumerate(short)]
+        P = [p + N[i].normalized() * short[i] if short[i] else p for i, p in enumerate(P)]
+    for k, i in enumerate(used):                            # a point that slid along a hem can still be under a coarse skin: it goes back to where it grew
+        if above(P[k]) < .5 * gap: P[k] = M @ me.vertices[i].co + (R @ me.vertices[i].normal).normalized() * gap
     if flare: P = [Vector(flare(p)) for p in P]
     o = build.add(name, P, F, material=material); build.solidify(o, thickness or gap * .6, 1)
     return o

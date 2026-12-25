@@ -1,6 +1,6 @@
 {
  "test_animation / a rigged, animated figure survives export to glTF / glTF export: file size": {
-  "value": 1.21814,
+  "value": 1.21782,
   "better": "lower",
   "unit": "MB"
  },
@@ -29,38 +29,98 @@
   "better": "lower",
   "unit": "mm"
  },
+ "test_animation / shoulders and hips hold on a tall build too, and at any size / 7.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.30227,
+  "better": "higher",
+  "unit": ""
+ },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept at elbows, knees and spine": {
-  "value": 0.24756,
+  "value": 0.32649,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the thigh bends": {
-  "value": 0.15819,
+  "value": 0.28101,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the upper arm bends": {
-  "value": 0.02487,
+  "value": 0.38277,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: volume kept when elbows, knees and spine bend": {
-  "value": 0.99316,
+  "value": 0.99029,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth at elbows, knees and spine": {
-  "value": 2.11378,
+  "value": 1.81623,
   "better": "lower",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the thigh bends": {
-  "value": 2.23554,
+  "value": 1.78788,
   "better": "lower",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the upper arm bends": {
-  "value": 2.39654,
+  "value": 2.3056,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 2.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.02696,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 4 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.19081,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 4 heads: worst edge growth at shoulders, hips, elbows and knees": {
+  "value": 3.24791,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 5 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.24768,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 5 heads: worst edge growth at shoulders, hips, elbows and knees": {
+  "value": 2.73953,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, a skin of 7 mm steps: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.21347,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, a skin of 7 mm steps: worst edge growth": {
+  "value": 3.13642,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, thick limbs: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.21416,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, thick limbs: worst edge growth": {
+  "value": 2.50514,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, wide shoulders: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.23324,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds / 6 heads, wide shoulders: worst edge growth": {
+  "value": 2.86326,
   "better": "lower",
   "unit": ""
  },
@@ -99,23 +159,68 @@
   "better": "lower",
   "unit": ""
  },
+ "test_character / a garment grown from the body stays outside the skin and follows the rig / garment on the light skin: share under the skin": {
+  "value": 0.0,
+  "better": "lower",
+  "unit": ""
+ },
  "test_character / a head is one closed surface with the face in front, and its features sit on the skin / head: farthest a face part sits from the skin": {
   "value": 3.27094,
   "better": "lower",
   "unit": "mm"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: faces": {
+  "value": 582.0,
+  "better": "lower",
+  "unit": "faces"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: fewest rings at a joint": {
+  "value": 3.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: furthest from the body": {
+  "value": 0.08438,
+  "better": "lower",
+  "unit": "head sizes"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: faces": {
+  "value": 2328.0,
+  "better": "lower",
+  "unit": "faces"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: fewest rings at a joint": {
+  "value": 5.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: furthest from the body": {
+  "value": 0.07353,
+  "better": "lower",
+  "unit": "head sizes"
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.25711,
+  "better": "higher",
+  "unit": ""
  },
  "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 2.5 heads: leg share of the height": {
   "value": 0.312,
   "better": null,
   "unit": ""
  },
+ "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 2.5 heads: legs joined below the hip joints": {
+  "value": 0.25172,
+  "better": "lower",
+  "unit": "hip widths"
+ },
  "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 6 heads: creased edges in the fused skin": {
-  "value": 18.0,
+  "value": 16.0,
   "better": "lower",
   "unit": "edges"
  },
  "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 6 heads: faces": {
-  "value": 21412.0,
+  "value": 21404.0,
   "better": null,
   "unit": "faces"
  },
@@ -240,7 +345,7 @@
   "unit": ""
  },
  "test_static / SKILL.md stays short: detail belongs in references / SKILL.md lines, all skills": {
-  "value": 587.0,
+  "value": 588.0,
   "better": "lower",
   "unit": ""
  },
@@ -250,22 +355,22 @@
   "unit": ""
  },
  "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
-  "value": 128.0,
+  "value": 136.0,
   "better": "higher",
   "unit": ""
  },
  "test_static / every lessons file is in order, within its limits, and each lesson has a proof that exists / open lessons": {
-  "value": 20.0,
+  "value": 17.0,
   "better": null,
   "unit": ""
  },
  "test_static / every pitfalls table is well formed and names only checks that exist / pitfalls listed": {
-  "value": 330.0,
+  "value": 334.0,
   "better": "higher",
   "unit": ""
  },
  "test_static / every pitfalls table is well formed and names only checks that exist / share of pitfalls a check catches": {
-  "value": 0.621,
+  "value": 0.629,
   "better": "higher",
   "unit": ""
  },
@@ -304,13 +409,18 @@
   "better": "higher",
   "unit": ""
  },
- "test_textures / procedural materials vary: roughness or colour is driven by a pattern, as the skill promises / procedural materials with a single even roughness": {
-  "value": 8.0,
+ "test_textures / procedural materials vary: roughness is driven by a pattern in all but glass and liquid, as the skill promises / procedural materials with a single even roughness": {
+  "value": 2.0,
   "better": "lower",
   "unit": ""
  },
+ "test_textures / procedural materials vary: roughness is driven by a pattern in all but glass and liquid, as the skill promises / procedural materials: smallest roughness spread among those that vary": {
+  "value": 0.1,
+  "better": "higher",
+  "unit": ""
+ },
  "test_textures / the materials render: no pink, none black, none burnt out / material sheet: brightness": {
-  "value": 0.60634,
+  "value": 0.60643,
   "better": null,
   "unit": ""
  }
