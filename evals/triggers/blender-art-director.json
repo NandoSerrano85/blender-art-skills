@@ -1,0 +1,42 @@
+[
+ {
+  "query": "make a nice picture of a robot in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "my blender render looks like bad AI art, what should I fix first",
+  "should_trigger": true
+ },
+ {
+  "query": "create a cozy room scene in blender from scratch",
+  "should_trigger": true
+ },
+ {
+  "query": "review this render and tell me what is wrong with it",
+  "should_trigger": true
+ },
+ {
+  "query": "I want a game-ready treasure chest with textures and a turntable",
+  "should_trigger": true
+ },
+ {
+  "query": "plan a short animated loop of a fox for my site",
+  "should_trigger": true
+ },
+ {
+  "query": "what is the blender shortcut for extrude",
+  "should_trigger": false
+ },
+ {
+  "query": "convert this png to webp",
+  "should_trigger": false
+ },
+ {
+  "query": "write unit tests for my python module",
+  "should_trigger": false
+ },
+ {
+  "query": "explain what a normal map is",
+  "should_trigger": false
+ }
+]

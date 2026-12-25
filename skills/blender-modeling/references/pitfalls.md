@@ -1,0 +1,97 @@
+# Pitfalls: modelling
+
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will.
+
+## Scale, origin and transforms
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A bevel wide along one side and thin along another | The object's scale is stretched, and bevel and solidify widths are multiplied by it | Apply the scale (Ctrl+A, Scale) before adding modifiers | `mesh_check.check` |
+| Sizes come out wrong in modifiers, in a rig or after export | Scale is not 1, 1, 1 | Apply the scale before modifiers, unwrapping, rigging or export | `mesh_check.check` |
+| Faces shade as if inside out after mirroring by scale | Negative scale turns the normals (the way each face points) inward | Apply the scale, then recalculate normals | `mesh_check.check` |
+| A mug as large as a house, or as small as a grain | One unit is one metre, and the numbers were meant in another unit | Build in metres, and pass `expect_size=(.02, 3)` so the check knows the range | `mesh_check.check` |
+| The object swings in a wide arc when turned or scaled | Its origin (the point it turns about) lies far from the mesh | Set the origin to the geometry or to the base | `mesh_check.check` |
+| A turned object mirrors or exports at an odd angle | Rotation was not applied, and the check reads scale only | Apply rotation as well as scale before modifiers and export | eye |
+
+## Surface and normals
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Facets show on a round shape | Every face is flat shaded | `build.smooth_by_angle(obj)` | `mesh_check.check` |
+| Dark smears across the flat faces of a box | Smooth shading runs over hard edges: since 4.1 smooth faces shade fully smooth unless edges are marked sharp | `build.smooth_by_angle(obj)`, or `build.bevel(obj, width)` | `mesh_check.check` |
+| Edges look cut from paper, with no line of light | Razor-sharp edges and no bevel | `build.bevel(obj, width)`, or start from `build.box`, which rounds its edges | `mesh_check.check` |
+| Edges made by a later cut shade smooth again | `build.smooth_by_angle` marks the sharp edges once and does not follow later modifiers | Call it again after `build.bake(obj)`, or use `build.bevel`, which stays live | eye |
+| Some patches shade the wrong way round | Faces point the opposite way to their neighbours | Recalculate normals (Edit Mode, Shift+N) | `mesh_check.check` |
+| The whole object shades wrongly, yet all faces agree | Every face points inward: the mesh is inside out | Recalculate normals outside | `mesh_check.check` |
+| A hole through which the inside shows | Open edges: right for a leaf or a sheet, wrong for a bottle | Fill the hole, or give a sheet thickness with `build.solidify(obj, thickness)` | `mesh_check.check` |
+| Shading breaks along one edge, and cuts fail there | The edge is shared by more than two faces: an inner face or a fin | Delete the inner face or the fin | `mesh_check.check` |
+| A seam that shades as a hard line, or splits when moved | Points lie on top of each other | Merge by distance | `mesh_check.check` |
+| The object renders plain grey | It has no material | Pass `material=` to the builder | `mesh_check.check` |
+
+## Topology and subdivision
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Pinches and odd shading on a subdivided or bending surface | N-gons (faces with more than four sides) | Cut them into quads; n-gons are fine only on flat, rigid faces | `mesh_check.check` |
+| A puckered star on a curved surface | Six or more edges meet at one point | Move the point to a flat place or reroute the loops; keep to three or five edges | `mesh_check.check` |
+| A lumpy surface when subdivided or bent | Triangles make up over a quarter of the faces | Rebuild with quads that run along the form | `mesh_check.check` |
+| The base of a turned shape pinches when subdivided | `build.lathe` closes at radius 0 with a fan of triangles round one point, which the check passes on a flat end | Do not subdivide a lathe: raise `segments` instead | eye |
+| Crisp edges turn soft after subdivision | Subdivision rounds every edge that nothing holds | `build.subdivide(obj, crease_angle=30)`, or bevel first | eye |
+| Specks in the render | Stray pieces of one or two faces, apart from the rest | Delete them; they also break cuts | `mesh_check.check` |
+| Points or lines that belong to no surface | Loose points or edges with no face | Delete loose | `mesh_check.check` |
+| Thin slivers that shade wrongly | Faces with no area | Dissolve degenerate | `mesh_check.check` |
+| Cuts and slicers fail where two forms meet | Two surfaces touch at a single point | Split them apart, or join them with faces | `mesh_check.check` |
+
+## Modifiers and booleans
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The cut edge stays razor sharp | Bevel comes before Boolean (the cut) in the stack | Order: mirror, solidify, boolean, bevel, subdivision, deformers; `build.cut` puts the cut first | `mesh_check.check` |
+| A crease down the middle of a mirrored object | Subdivision comes before Mirror | Put Mirror first | `mesh_check.check` |
+| A ragged, slow cut | Subdivision comes before Boolean, so the cut is made in the dense mesh | Move Boolean above Subdivision | `mesh_check.check` |
+| Big faces shade unevenly after a bevel | Weighted Normal comes before Bevel | Put Weighted Normal last; `build.bevel` adds both in the right order | `mesh_check.check` |
+| A gap down the middle, or a cut that left a hole in the skin | Open edges remain after the modifiers: the mirror halves do not meet, or the cut did not go through | `build.mirror` (clipping and merge on) with the middle points on the mirror plane; push the cutter right through | `mesh_check.check` |
+| Skins that overlap after a mirror or a cut | Edges shared by more than two faces after the modifiers: the result overlapped itself | Keep the half on one side of the mirror plane; push the cutter right through | `mesh_check.check` |
+| The cut seems to do nothing | The cutter lies wholly inside (a hidden hollow), is not closed, or is flush with a face, which the fast solver cannot handle | Two closed shapes and a cutter that passes right through; `build.cut` sets the exact solver | eye |
+| Edges twice as round after a cut | `build.bevel` on a `build.box` that already has a bevel: two Bevel and two Weighted Normal modifiers | Build the box with `round=0` when you will bevel it yourself | eye |
+
+## Assembling parts
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A part hangs in the air | It touches nothing and is not the lowest thing in the set | Rest it on, press it into or hang it from something | `mesh_check.contact` |
+| A flickering surface and doubled shadows | A copy was left in exactly the same place | Delete the duplicate | `mesh_check.check` |
+| A part sunk halfway into another | `contact` counts any overlap as touching, however deep | Look at a clay render from the side and from below | eye |
+
+## For games
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The scene is too heavy for the engine | The triangle count is over the budget | Set `budget=` in the check; lower `segments` and subdivision levels until it passes | `mesh_check.check`, `mesh_check.over_budget` |
+| Faces split in odd ways after import | The engine triangulates n-gons its own way | Add a Triangulate modifier last and apply modifiers on export (Godot asks for this); glTF export triangulates by itself | eye |
+| The model is 100 times too big or too small in Unity | Unity's FBX importer scales by 0.01 by default (reported by users) | Reported cure: set Apply Scalings to FBX Units Scale in Blender's FBX export | eye |
+
+## For 3D printing
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The slicer refuses the model or leaves gaps | Edges are open or shared by more than two faces: a print needs one closed skin | Fill the holes; fuse separate parts with a union | `mesh_check.printable` |
+| The slicer is confused where parts meet, as with a mug and its handle | Separate shells overlap | `build.cut(mug, grip, 'UNION')`, then `build.bake(mug)` | `mesh_check.printable` |
+| A closed model that the slicer still rejects | Every face points inward: the mesh is inside out | Recalculate normals outside | `mesh_check.printable` |
+| A wall does not print, or snaps | It is thinner than `wall`: 1.2 mm is safe for filament at a 0.4 mm nozzle, 0.5 mm for resin | Thicken it, or set `wall=` for your printer | `mesh_check.printable` |
+| Undersides droop or need supports | Over 2 % of the surface overhangs by more than 45 degrees | Turn the model, split it at a flat base, or chamfer the undersides; some printers allow `overhang=60` | `mesh_check.printable` |
+| The model does not fit the printer | Largest side over 0.5 m; most printers take 0.2 to 0.3 m | Check that the export unit is millimetres | `mesh_check.printable` |
+
+## Version traps (Blender 4.5 to 5.3)
+
+| An older tutorial says | Now |
+|---|---|
+| `mesh.use_auto_smooth = True` | Gone since 4.1: use `build.smooth_by_angle(obj)`, which marks the sharp edges |
+| `bpy.ops.object.shade_smooth(use_auto_smooth=True)` | A TypeError now: use `bpy.ops.object.shade_smooth_by_angle(angle=...)` |
+| "Turn on Auto Smooth for Weighted Normal" | Not needed since 4.1: `build.bevel` adds the modifier and it works as it is |
+| `mesh.calc_normals()` | Removed in 4.0 and not needed: delete the line |
+| `edge.crease` or `bm.edges.layers.crease` | Since 4.0 a float attribute named `crease_edge`: `build.subdivide(obj, crease_angle=30)` writes it |
+| `edge.bevel_weight` or `bm.edges.layers.bevel_weight` | Since 4.0 a float attribute: `mesh.attributes.new('bevel_weight_edge', 'FLOAT', 'EDGE')` |
+| Boolean `solver = 'FAST'` | An error on 5.3, which has `'FLOAT'`, `'EXACT'` and `'MANIFOLD'`; `'EXACT'` works everywhere and `build.cut` sets it |
+| `bpy.ops.object.transform_apply({'object': o}, scale=True)` | A dict as first argument fails since 4.0: `with bpy.context.temp_override(active_object=o, selected_editable_objects=[o]):` |
+| `bpy.ops.mesh.print3d_check_all()` or a LoopTools operator | Not in a stock install since 4.2, when add-ons moved to Extensions: use `mesh_check.printable(obj)` |

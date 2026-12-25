@@ -8,7 +8,8 @@ import bpy
 
 
 def _load(p):
-    i = bpy.data.images.load(p); w, h = i.size; a = np.empty(w * h * 4, np.float32); i.pixels.foreach_get(a); bpy.data.images.remove(i)
+    i = bpy.data.images.load(p, check_existing=False); i.colorspace_settings.name = 'Non-Color'      # as saved: a 16-bit file is otherwise read as linear light and comes back darker
+    w, h = i.size; a = np.empty(w * h * 4, np.float32); i.pixels.foreach_get(a); bpy.data.images.remove(i)
     return a.reshape(h, w, 4)[::-1].copy()
 
 

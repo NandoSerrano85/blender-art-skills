@@ -12,6 +12,7 @@ from mathutils import Matrix
 
 def load(path):
     img = bpy.data.images.load(path); w, h = img.size
+    img.colorspace_settings.name = 'Non-Color'             # the numbers as saved: a 16-bit file would otherwise be made linear and measure too dark
     a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a)
     bpy.data.images.remove(img)
     return a.reshape(h, w, 4)[::-1].copy()

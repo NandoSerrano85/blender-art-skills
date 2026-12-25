@@ -1,0 +1,201 @@
+"""blender-character-modeling: heads, faces, hair, bodies and clothes come out sound at every build from chibi to adult, and figure_check
+catches each fault it claims to catch.
+"""
+import math
+from harness import case, expect, near, between, metric, flagged, main, use
+use('blender-character-modeling', 'blender-character-animation')
+import bpy
+from mathutils import Vector
+import build as b, figure as f, figure_check as fc, mesh_check, motion as m
+
+BUILDS = (2.5, 4, 6, 7.5)
+
+
+def closed(obj):
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(obj.data); n = sum(not e.is_manifold for e in bm.edges); v = bm.calc_volume(signed=True); bm.free()
+    return n, v
+
+
+# ------------------------------------------------------------------ the kit
+@case('bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton')
+def _():
+    for heads in BUILDS:
+        B = f.body(1.6, heads, name=f'body{heads}')
+        holes, volume = closed(B.mesh)
+        expect(holes == 0 and volume > 0, f'{heads} heads: {holes} open edges, volume {volume:.3f}')
+        notes = fc.check(B, quiet=True)
+        expect(not notes, f'{heads} heads: {notes}')
+        between(max(v.co.z for v in B.mesh.data.vertices) - B.neck_top, -.25 * B.head_size, .4 * B.head_size, f'{heads} heads: top of the body above the neck joint')
+        expect(set(B.bones) >= {'root', 'hips', 'spine', 'chest', 'neck', 'head', 'thigh.L', 'shin.R', 'foot.L', 'upper arm.L', 'forearm.R', 'hand.L'}, f'bones are {sorted(B.bones)}')
+        p = fc.proportions(B.bones, B.head_size, quiet=True)
+        near(p['heads'], heads, 0.05, 'height in heads')
+        if heads == 6:
+            metric('body 6 heads: faces', len(B.mesh.data.polygons), unit='faces')
+            rows, _ = mesh_check.check([B.mesh], quiet=True)
+            hard = next((int(n.split()[4]) for n in rows[0][2] if n.startswith('smooth shading runs across')), 0)
+            metric('body 6 heads: creased edges in the fused skin', hard, better='lower', unit='edges')
+            expect(not flagged(rows[0][2], 'open') and not flagged(rows[0][2], 'inside out') and not flagged(rows[0][2], 'same place'), f'{rows[0][2]}')
+        if heads in (2.5, 7.5): metric(f'body {heads} heads: leg share of the height', p['legs'])
+
+
+@case('legs shorten and thicken toward chibi, as the skill says')
+def _():
+    legs = [fc.proportions(f.body(1.6, h, name=f'b{h}').bones, quiet=True)['legs'] for h in BUILDS]
+    expect(all(a < c for a, c in zip(legs, legs[1:])), f'leg share by build {BUILDS}: {[round(x, 3) for x in legs]}')
+    between(legs[-1], 0.45, 0.52, 'leg share of an adult')
+    between(legs[0], 0.25, 0.38, 'leg share of a chibi')
+
+
+@case('body options change what they name')
+def _():
+    wide = lambda o: max(v.co.x for v in o.data.vertices if v.co.z > 1.15)
+    a, c = f.body(1.6, 6, name='a'), f.body(1.6, 6, shoulders=1.3, name='c')
+    expect(wide(c.mesh) > wide(a.mesh) * 1.1, 'shoulders=1.3 did not widen the shoulders')
+    d = f.body(1.6, 6, arms=10, name='d'); e = f.body(1.6, 6, arms=70, name='e')
+    expect(d.joints['hand.L'].z > e.joints['hand.L'].z + .2, 'arms= did not lower the arms')
+    g = f.body(0.9, 4, name='g'); near(max(max(h.z, t.z) for h, t, _ in g.bones.values()), 0.9, 1e-4, 'height of the skeleton')
+
+
+@case('a head is one closed surface with the face in front, and its features sit on the skin')
+def _():
+    h = f.Head(.24, (0, 0, 1.4)); holes, volume = closed(h.mesh)
+    expect(holes == 0 and volume > 0, f'{holes} open edges, volume {volume:.4f}')
+    P = [v.co for v in h.mesh.data.vertices]
+    between(max(p.z for p in P) - min(p.z for p in P), .2, .28, 'height of a head of size 0.24')
+    expect(abs(sum(p.x for p in P) / len(P)) < .002, 'the head is not centred on x = 0')
+    flat = lambda name: bpy.data.materials.new(name)
+    mats = dict(white=flat('w'), iris=flat('i'), iris_low=flat('il'), pupil=flat('p'), glint=flat('g'), lash=flat('l'), brow=flat('b'), line=flat('ml'), inside=flat('in'), tongue=flat('t'), lid=flat('lid'), shade=flat('sh'))
+    try: parts = f.eyes(h, mats) + f.mouth(h, mats) + f.nose(h, flat('n'))
+    except KeyError as e: raise AssertionError(f'eyes or mouth asked for a material the skill does not document: {e}')
+    expect(len(parts) >= 6, f'only {len(parts)} face parts')
+    from mathutils.bvhtree import BVHTree
+    tree = BVHTree.FromPolygons([v.co for v in h.mesh.data.vertices], [tuple(p.vertices) for p in h.mesh.data.polygons]); far = 0
+    for o in parts:
+        for v in o.data.vertices:
+            w = o.matrix_world @ v.co; expect(w.y < h.at.y + .02, f'{o.name} is on the back of the head'); far = max(far, (tree.find_nearest(w)[0] - w).length)
+    expect(far < .08 * .24 * 4, f'a face part floats {far * 1000:.0f} mm off the skin')
+    xs = sorted(round((o.matrix_world @ v.co).x, 3) for o in parts for v in o.data.vertices)
+    near(xs[0], -xs[-1], .012, 'the face parts reach as far left as right')
+    metric('head: farthest a face part sits from the skin', far * 1000, better='lower', unit='mm')
+
+
+@case('hair covers the head and every lock touches it')
+def _():
+    h = f.Head(.24, (0, 0, 1.4)); locks = f.hair(h, bpy.data.materials.new('hair'))
+    expect(len(locks) >= 10, f'only {len(locks)} locks')
+    floating = [n for n, notes in mesh_check.contact([h.mesh] + locks, quiet=True) if n != h.mesh.name]
+    expect(not floating, f'locks that do not touch the head: {floating}')
+    top = max((o.matrix_world @ v.co).z for o in locks for v in o.data.vertices)
+    expect(top >= max(v.co.z for v in h.mesh.data.vertices) - .01, 'the hair leaves the top of the head bare')
+    a = [tuple(round(c, 5) for c in v.co) for o in f.hair(h, None, seed=5) for v in o.data.vertices]; c = [tuple(round(c, 5) for c in v.co) for o in f.hair(h, None, seed=5) for v in o.data.vertices]
+    expect(a == c, 'the same seed gave different hair')
+
+
+@case('a garment grown from the body stays outside the skin and follows the rig')
+def _():
+    for heads, gap in ((6, .012), (2.5, .03)):
+        B = f.body(1.6, heads, name=f'body{heads}'); z0, z1 = B.joints['hips'].z, B.joints['neck'].z
+        shirt = f.garment(B.mesh, lambda q: z0 < q.z < z1 and abs(q.x) < B.joints['shoulder.L'].x, gap, name='shirt')
+        r = fc.through(shirt, B.mesh, quiet=True)
+        expect(not r['notes'], f'{heads} heads, gap {gap}: {r["notes"]}')
+        metric(f'garment on {heads} heads: share under the skin', r['share'], better='lower')
+    rig = m.rig('rig', B.bones); m.bind_auto(B.mesh, rig); m.copy_weights(B.mesh, shirt, rig)
+    m.pose(rig, 'spine', {1: (0, 0, 0), 5: (35, 0, 0)}); bpy.context.scene.frame_set(5)
+    r = fc.through(shirt, B.mesh, quiet=True)
+    expect(r['share'] < .08, f'bending forward pushes {r["share"]:.0%} of the shirt under the skin')
+    metric('garment in a bend: share under the skin', r['share'], better='lower')
+
+
+# ------------------------------------------------------------------ fault injection: the checker must name each of these
+GOOD = {'root': ((0, 0, 0), (0, .1, 0), None), 'hips': ((0, 0, 1), (0, 0, 1.2), 'root'), 'thigh.L': ((.1, 0, 1), (.1, -.02, .5), 'hips'), 'shin.L': ((.1, -.02, .5), (.1, 0, .05), 'thigh.L'),
+        'thigh.R': ((-.1, 0, 1), (-.1, -.02, .5), 'hips'), 'shin.R': ((-.1, -.02, .5), (-.1, 0, .05), 'thigh.R')}
+
+
+def broken(**change):
+    d = dict(GOOD)
+    for k, v in change.items():
+        k = k.replace('_', '.')
+        if v is None: d.pop(k)
+        else: d[k] = v
+    return fc.skeleton(d, quiet=True)
+
+
+@case('a sound bone list passes')
+def _():
+    expect(not fc.skeleton(GOOD, quiet=True), f'{fc.skeleton(GOOD, quiet=True)}')
+
+
+@case('fault: perfectly straight legs are reported before the rig is built')
+def _():
+    notes = broken(thigh_L=((.1, 0, 1), (.1, 0, .5), 'hips'), shin_L=((.1, 0, .5), (.1, 0, .05), 'thigh.L'), thigh_R=((-.1, 0, 1), (-.1, 0, .5), 'hips'), shin_R=((-.1, 0, .5), (-.1, 0, .05), 'thigh.R'))
+    expect(flagged(notes, 'straight'), f'straight legs went unnoticed: {notes}')
+
+
+@case('fault: a side bone without its partner, and left and right that do not mirror')
+def _():
+    expect(flagged(broken(shin_R=None), 'without a partner'), 'a missing shin.R went unnoticed')
+    expect(flagged(broken(shin_R=((-.1, -.02, .5), (-.16, 0, .05), 'thigh.R')), 'do not mirror'), 'a crooked right shin went unnoticed')
+
+
+@case('fault: left named on the wrong side')
+def _():
+    d = {'root': GOOD['root'], 'hips': GOOD['hips'], 'thigh.L': GOOD['thigh.R'], 'thigh.R': GOOD['thigh.L']}
+    expect(flagged(fc.skeleton(d, quiet=True), 'own left is +X'), f'{fc.skeleton(d, quiet=True)}')
+
+
+@case('fault: two roots, a bone with no length, a parent listed late')
+def _():
+    expect(flagged(broken(hips=((0, 0, 1), (0, 0, 1.2), None)), 'no parent'), 'two roots went unnoticed')
+    expect(flagged(broken(hips=((0, 0, 1), (0, 0, 1), 'root')), 'no length'), 'a bone with no length went unnoticed')
+    late = {'hips': GOOD['hips'], 'root': GOOD['root']}
+    expect(flagged(fc.skeleton(late, quiet=True), 'parents first'), 'a parent listed after its child went unnoticed')
+
+
+@case('fault: a figure that floats, is sunk, or stands off centre')
+def _():
+    B = f.body(1.6, 6); B.mesh.location.z = .08
+    expect(flagged(fc.stance([B.mesh], quiet=True), 'floats'), 'a floating figure went unnoticed')
+    B.mesh.location.z = -.08; expect(flagged(fc.stance([B.mesh], quiet=True), 'sunk'), 'a sunk figure went unnoticed')
+    B.mesh.location = (.2, 0, 0); expect(flagged(fc.stance([B.mesh], quiet=True), 'off the centre'), 'a figure off the centre line went unnoticed')
+
+
+@case('fault: a lopsided mesh is reported')
+def _():
+    B = f.body(1.6, 6)
+    for v in B.mesh.data.vertices:
+        if v.co.x > .05: v.co.x *= 1.15
+    r = fc.sides(B.mesh, quiet=True)
+    expect(r['notes'] and r['share'] < .9, f'one side 15 % wider went unnoticed: {r}')
+
+
+@case('fault: a garment under the skin is reported')
+def _():
+    B = f.body(1.6, 6); z0, z1 = B.joints['hips'].z, B.joints['neck'].z
+    shirt = f.garment(B.mesh, lambda q: z0 < q.z < z1 and abs(q.x) < .15, -.01, name='shirt')
+    r = fc.through(shirt, B.mesh, quiet=True)
+    expect(r['notes'] and r['share'] > .5, f'a shirt 1 cm under the skin went unnoticed: {r}')
+
+
+@case('fault: joints outside the skin are reported')
+def _():
+    B = f.body(1.6, 6); J = dict(B.joints); J['knee.L'] = J['knee.L'] + Vector((0, -.3, 0))
+    expect(flagged(fc.inside(B.mesh, J, quiet=True), 'knee.L'), 'a knee joint 30 cm in front of the leg went unnoticed')
+    expect(not fc.inside(B.mesh, B.joints, quiet=True), 'the body\'s own joints were reported')
+
+
+@case('fault: adult head count on short legs, and arms that end at the waist')
+def _():
+    B = f.body(1.6, 7.5); d = dict(B.bones)
+    for k in ('thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R'):
+        h, t, p = d[k]; d[k] = (Vector((h.x, h.y, h.z * .7)), Vector((t.x, t.y, t.z * .7)), p)
+    expect(flagged(fc.proportions(d, B.head_size, quiet=True)['notes'], 'legs are'), 'short legs on an adult went unnoticed')
+    d = dict(B.bones)
+    for s in 'LR':
+        sh = d[f'upper arm.{s}'][0]
+        for k in (f'upper arm.{s}', f'forearm.{s}', f'hand.{s}'):
+            h, t, p = d[k]; d[k] = (sh + (h - sh) * .5, sh + (t - sh) * .5, p)
+    expect(flagged(fc.proportions(d, B.head_size, quiet=True)['notes'], 'above the hip'), 'arms half as long as they should be went unnoticed')
+
+
+main()

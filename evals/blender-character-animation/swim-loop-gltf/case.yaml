@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: swim-loop-gltf
+expected_outcome: |
+  fish.glb holds one skinned mesh with 3 to 8 joints and exactly one animation, named swim, that starts at time 0 and whose last pose equals its first. No point is bound to more than four bones.

@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: bake-for-game
+expected_outcome: |
+  crate.glb holds one mesh with UVs and a material with a colour texture, a roughness texture and a normal map. crate.blend holds Crate with a material made of saved picture files, with no procedural nodes left in it.

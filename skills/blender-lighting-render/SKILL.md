@@ -7,7 +7,7 @@ description: Light, frame and render Blender scenes so they look photographed - 
 
 ## Running the scripts
 
-They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+They are plain Python for Blender 4.5 LTS and later (tested on 4.5 LTS and 5.3; older versions are not supported). Any agent can use them, in whichever way it can reach Blender:
 
 - **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
@@ -73,4 +73,14 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 
 ## Check
 
-Turn the picture grey. The subject must still stand out from its background; if it does not, change the light behind it, not its colour. Then look at the shadow side: can you still read the form? Then at the brightest spot: is it where you want the eye?
+`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
+
+Then turn the picture grey. The subject must still stand out from its background; if it does not, change the light behind it, not its colour. Then look at the shadow side: can you still read the form? Then at the brightest spot: is it where you want the eye?
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

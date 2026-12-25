@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: wire-downloaded-set
+expected_outcome: |
+  floor.blend holds a plane Floor with UVs and one material that uses the Color map as sRGB, the Roughness and NormalDX maps as Non-Color, the normal map through a Normal Map node with its green channel turned over (the set is DirectX), and no picture plugged straight into Normal.
+context:
+  scaffold_script: place-files.sh

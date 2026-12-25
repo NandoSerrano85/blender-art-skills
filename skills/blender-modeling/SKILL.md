@@ -7,7 +7,7 @@ description: Model props, furniture, food, buildings, vehicles, plants, rocks an
 
 ## Running the scripts
 
-They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+They are plain Python for Blender 4.5 LTS and later (tested on 4.5 LTS and 5.3; older versions are not supported). Any agent can use them, in whichever way it can reach Blender:
 
 - **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
@@ -54,4 +54,19 @@ Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside
 
 ## Check
 
-`mesh_check.check()` reports open and non-manifold edges, flipped faces, doubles, unapplied scale, sharp edges without a bevel, missing materials and the triangle count. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render: numbers do not see an ugly curve.
+```python
+import mesh_check
+mesh_check.check(objs, expect_size=(0.05, 0.3))   # each object: holes, flipped faces, doubles, scale, shading, modifier order, faces that will pinch, size in metres
+mesh_check.contact(objs)                           # parts that float instead of touching another part or the ground
+mesh_check.printable(obj)                          # for 3D printing: one closed skin, wall thickness, overhangs
+```
+
+Each note names the fault and the cure. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render: numbers do not see an ugly curve.
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

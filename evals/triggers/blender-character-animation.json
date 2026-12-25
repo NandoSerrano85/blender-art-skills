@@ -1,0 +1,42 @@
+[
+ {
+  "query": "rig my blender character and make it wave",
+  "should_trigger": true
+ },
+ {
+  "query": "make a looping idle animation for my avatar",
+  "should_trigger": true
+ },
+ {
+  "query": "the walk cycle jumps when it loops",
+  "should_trigger": true
+ },
+ {
+  "query": "export my rigged character with animations to gltf for godot",
+  "should_trigger": true
+ },
+ {
+  "query": "the feet slide on the ground in my animation",
+  "should_trigger": true
+ },
+ {
+  "query": "weights at the shoulder collapse when the arm goes up",
+  "should_trigger": true
+ },
+ {
+  "query": "model a character body in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "light a portrait in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "make a css animation for a button",
+  "should_trigger": false
+ },
+ {
+  "query": "bake textures for my game asset",
+  "should_trigger": false
+ }
+]

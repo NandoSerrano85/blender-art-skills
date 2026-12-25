@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: chibi-with-shirt
+expected_outcome: |
+  chibi.blend holds Body, Head and Shirt. The figure stands on z = 0, is 0.9 to 1.1 m tall and 2.3 to 3.7 heads high. Body is one closed skin, the same on both sides. No more than 2 % of the shirt lies under the skin.

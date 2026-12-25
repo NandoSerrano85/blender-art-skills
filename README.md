@@ -48,12 +48,74 @@ PCT=40 SPP=24 python examples/still_life.py preview still.png
 python examples/jelly_hop.py jelly.webp 60
 ```
 
-`python tests/smoke_test.py` runs the main tools of every skill. It passes on Blender 4.5 LTS and 5.3; 4.2 and later should work.
+## Tests
+
+```bash
+python tests/run.py                  # every test file, each in its own process, then a scorecard
+python tests/run.py static fetch     # the two that need no Blender (about a second)
+python tests/run.py textures --fast  # one skill, without the slow cases
+python tests/run.py --accept         # keep this run's numbers as the new baseline
+
+blender -b --factory-startup -P tests/run.py                    # with an installed Blender and no other Python
+blender -b --factory-startup -P tests/run.py -- textures --fast # arguments go after the two dashes
+```
+
+On macOS the program is `/Applications/Blender.app/Contents/MacOS/Blender`.
+
+Most of the tests build one broken thing on purpose (a roughness map read as colour, a mirror with a gap, a foot that skates, a light behind a backdrop) and fail unless the skill's own check names the fault. The rest measure what the tools produce: how much a joint folds, how far a colour is from the one asked for, how round an edge really is. Those numbers go to `tests/out/scorecard.md` beside the accepted baseline in `tests/baseline.json`, so a change shows as better or worse, not only as pass or fail.
+
+| File | What it covers |
+|---|---|
+| `test_static.py` | No Blender: documents name only functions that exist, shared files match, pitfalls and lessons are well formed, eval cases are complete |
+| `test_modeling.py`, `test_character.py` | Builders, the mesh and figure checks, printing, budgets |
+| `test_textures.py`, `test_fetch.py` | Materials, map recognition, unwrapping, baking; the downloader against a stand-in server |
+| `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export |
+| `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
+| `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail |
+
+How far to trust a green run (which failures are hard, which numbers are advisory, where each threshold comes from, what is skipped and why) is in [tests/README.md](tests/README.md). `python tests/mutations.py` undoes each fix in a copy and expects its test to fail.
+
+Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAMES` at a software Vulkan driver (Mesa lavapipe); otherwise the Eevee cases are skipped and the summary says so. `python tests/smoke_test.py` is the older, quicker run through the main tools.
+
+## How the skills learn
+
+Every skill carries three things besides its scripts:
+
+- **A check** (`mesh_check`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `review`) that reports faults a render hides.
+- **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what changed between older tutorials and Blender 4.5 to 5.3.
+- **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
+
+When something goes wrong that the scripts did not catch, fix it at the strongest level that works: the script, then the check, then one line in SKILL.md, and a lesson only when none of those can be done yet. A lesson is deleted once code makes it automatic.
+
+```bash
+python tools/learn.py status         # per skill: failing tests, the numbers worth improving, open lessons
+python tools/learn.py add blender-textures "Title" --saw "..." --cause "..." --do "..." --proof 'tests/test_textures.py "case name"'
+python tools/learn.py accept lessons/inbox/<file>.md
+python tools/learn.py retire blender-textures "Title" --because "bake_set now does this" --test 'tests/test_textures.py "case name"'
+python tools/learn.py lint
+```
+
+A lesson without a proof that exists (a test case, a number on the scorecard, or an eval case) is refused. A lesson is retired only against a test that passed in the last run, and the reason and the test are logged in `lessons/retired.md`.
+
+## Agent evals
+
+`evals/<skill>/<case>/` holds ten tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
+
+```bash
+claude plugin eval . --allow-tools Write Edit Bash --scaffold --keep-temp --no-publish
+python tests/eval_check.py mug-from-brief <the folder the run left>      # grade the files, not the agent's own report
+```
+
+These are billed model runs and have not been run yet. What has been run is each case's kit in `tests/eval_kits/`: the check passes the skill's way of doing the task and fails the plain way.
 
 ## Good to know
 
-- Bodies come out as a clean base with mitten hands. Realistic faces need sculpting on top.
-- `fetch_textures.py` downloads from Poly Haven and ambientCG. It has been tested against a stand-in server that copies their formats, not yet against the live sites.
-- Texture sites and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here.
+- Blender 4.5 LTS and later are supported; older versions are not, and nothing here is tested on them. The whole suite passes on Blender 5.3.1 and 4.5.18 LTS (228 cases each, none skipped, Eevee included), and CI runs both on every pull request. Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
+- Bodies come out as a clean base with mitten hands and no edge loops at the joints: right for stills and soft bends. Realistic faces need sculpting on top, and a game character needs retopology. Tracked in [issue 3](https://github.com/NandoSerrano85/blender-art-skills/issues/3).
+- Eight of the nineteen procedural materials vary their colour but not their roughness. Tracked in [issue 4](https://github.com/NandoSerrano85/blender-art-skills/issues/4).
+- Automatic weights hold at elbows, knees, spine and neck and fold at shoulders and hips. `rig_check.stress` shows where. Tracked in [issue 2](https://github.com/NandoSerrano85/blender-art-skills/issues/2).
+- `fetch_textures.py` downloads from Poly Haven and ambientCG. A search and one download from each live site were run on 25 December 2026; day to day it is tested against a stand-in server that packs what the live sites sent. `fetch_textures.py check` asks the live sites whether they still answer in the same shapes.
+- Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
+- Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 
 MIT licence.

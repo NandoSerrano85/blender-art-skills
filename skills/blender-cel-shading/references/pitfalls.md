@@ -1,0 +1,71 @@
+# Pitfalls: cel shading
+
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will.
+
+## Colour that stays as chosen
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Every flat colour is greyer than the palette: `#e2574c` came out `#c86152` | The view transform is AgX or Filmic, not Standard | `toon.setup()` sets Standard | `cel_check.check` |
+| Contrast differs from the palette | A look is set, which changes contrast after the colours were chosen | Set the look to None (`toon.setup` does) | `cel_check.check` |
+| All colours are lighter or darker than chosen | Exposure is not 0, or gamma is not 1 | Exposure 0 and gamma 1 (`toon.setup` does) | `cel_check.check` |
+| A flat colour is one step of 255 off the palette, as a fine speckle | Saved 8-bit PNGs are dithered | Compare within 2 steps, as `cel_check.tones` does, or set `dither_intensity` to 0 in the scene's render settings | eye |
+| The transparent background is lost | The film is transparent but the file keeps no alpha | `toon.setup(transparent=True)` sets the colour mode to RGBA | `cel_check.check` |
+
+## Light and tone
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A whole object is one tone | Its material lost its light: the empty it reads was deleted or renamed | Call `toon.light(...)` again, then remake the material with `toon.toon` | `cel_check.check` |
+| Light and shadow are on the wrong sides | The direction given to `toon.light` is where the light comes from, not where it goes | Turn the direction round | eye |
+| Materials made with `cast=True` are all in shadow | They wait for a real sun and there is none | `toon.light(direction, cast=True)` | `cel_check.check` |
+| Cast shadows double up | More than one sun lights the cast-shadow materials | Keep the sun that `toon.light` made and remove the others | `cel_check.check` |
+| Shadows look dirty or grey | The shadow colour is the base colour with black in it | `toon.shadow_of` turns it toward blue-violet and keeps it rich; set `shadow=` on the important parts | eye |
+| The picture reads as soft 3D, not as a drawing | More than about a sixth of it lies between the flat tones | Lower `soft=` in `toon.toon` (0.01 is a cel), use Standard view, remove ordinary lights and bloom | `cel_check.tones` |
+| Too many tones to read as designed | More than 12 separate flat tones in the picture | Two tones a material, and a small palette | `cel_check.tones` |
+| The shadow edge turns into steps | A curved object is flat shaded, so every face takes its own tone | Shade it smooth (by angle) | `cel_check.check` |
+| A shadow edge crawls or flickers on a moving face | The light stays still while the head turns | Give the character its own light with `toon.light(..., name=)` and fix it to the head | eye |
+
+## Lines
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The line call stops with "give it its colour before its line" | The object has no material yet | Append its toon material first, then add the line | `toon.ink` |
+| A thick sticker edge | The outline is more than about 9 pixels wide | Take the width from `toon.px(3, object)`: 2 to 4 pixels at 1080 lines reads as drawn | `cel_check.check` |
+| The outline flickers or vanishes | It is under about 0.6 of a pixel wide | Take the width from `toon.px(2.5, object)` | `cel_check.check` |
+| The outline is thicker along one axis | The object is scaled unevenly | Apply the scale, then add the line | `cel_check.check` |
+| The outline does not fit the posed or mirrored shape | The line comes before an Armature or Mirror modifier in the stack | Call `toon.ink` again, so the line is last and grown from the final shape | `cel_check.check` |
+| Outlines thinner than planned in a small test render | The render is under 100 %, and the widths were measured for the full size | Judge lines at 100 % | `cel_check.check` |
+| A blade of grass or another thin thing turns black | A line on both sides covers it | Leave the line off very thin things | eye |
+| No line where two objects cross | The shell draws only each object's own rim | Freestyle or the Line Art modifier draws crossings, more slowly | eye |
+| Folds or the inside of hair fill with ink | The line has its full width everywhere | Give `toon.ink` a vertex group (`group=`) that is 0 where no line belongs | eye |
+| Lines look harsh | Pure black ink | Coloured ink, a very dark relative of what it surrounds (`color=` in `toon.ink`) | eye |
+
+## Faces and hair
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The shadow on a face, hair or a tree crown breaks into crumbs | Every small bump catches the light by itself | `toon.round_normals(obj, amount=.6)` shades it as one ball; use no normal maps | eye |
+| A face looks like a lit 3D mask | A modelled nose and lips throw their own shadows | Draw the features as flat shapes on the face; give the nose only a tick of shadow | eye |
+| The neck, the hollow of an ear or the underside of a fringe is lit | The lamp alone decides light and shade | `toon.paint(obj, value)` with `paint='shade'` in `toon.toon` keeps them dark | eye |
+| A face is right from the camera and wrong from the side | Normals, light and paint were set for one view, as studios do | Adjust for each shot: move only what looks wrong from that camera | eye |
+
+## Rendering with Eevee
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The render ends the whole program, with no Python error | Eevee needs a graphics context and there is none (no window, no graphics card) | On Linux a software driver such as Mesa lavapipe works; test first in a separate process | eye |
+| Materials made with `cast=True` render black | They read cast shadows with Shader to RGB, which only Eevee has | Render with Eevee (`toon.setup` does), or make them without `cast=True` | `cel_check.check` |
+| Lines and tone edges are jagged | Fewer than 8 Eevee samples | 16 or more (`toon.setup` sets 32), or `toon.setup(supersample=2)` to render larger and shrink | `cel_check.check` |
+
+## Version traps (Blender 4.5 to 5.3)
+
+| An older tutorial says | Now |
+|---|---|
+| `scene.render.engine = 'BLENDER_EEVEE_NEXT'` | Right only on 4.5; 5.x is `BLENDER_EEVEE` again: `toon.setup()` picks the name this Blender has |
+| Blend Mode Alpha Clip or Hashed (`material.blend_method`) | The setting is `surface_render_method`, `DITHERED` or `BLENDED`: `toon.ink` sets `DITHERED` for the line |
+| `material.shadow_method = 'NONE'` so the line throws no shadow | Gone: an error on 5.3. Shadows are switched for the whole object, under Visibility (reported) |
+| `mesh.use_auto_smooth = True` or `calc_normals_split()` before custom normals | Neither exists on 5.3 (Auto Smooth left in 4.1): custom normals show without them, and `toon.round_normals` writes them directly |
+| `edge.use_freestyle_mark = True` | Not there on 5.3: the mark is an edge attribute named `freestyle_edge`, or use the Mark Freestyle Edge operator |
+| Turn on Bloom in the Eevee settings (`eevee.use_bloom`) | Not there on 5.3: `finish.apply(glow=...)` adds glow to the saved picture |
+| `material.use_nodes = True` | On 5.3 a new material already has nodes, and setting this warns that it leaves in 6.0: set it only when it reads False |

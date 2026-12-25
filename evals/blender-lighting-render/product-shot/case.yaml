@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: product-shot
+expected_outcome: |
+  shot.png is a readable picture: not black, not burnt out, with the vase whole in the frame and filling at least 15 % of it. In shot.blend the camera frames Vase, the focus is on it, a light reaches it, and the render settings give no avoidable noise.

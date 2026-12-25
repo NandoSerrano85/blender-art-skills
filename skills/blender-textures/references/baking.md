@@ -1,20 +1,31 @@
 # Baking and UVs: when it goes wrong
 
-Prepare: both models in the same place, scale applied, the light one unwrapped without overlaps, with a triangulate modifier if it goes to a game engine, so that both programs split the quads the same way. Then `bake_set`.
+Prepare: both models in the same place, scale applied, the light one unwrapped without overlaps, with a triangulate modifier if it goes to a game engine, so that both programs split the quads the same way. Run `uv_bake.report(low)` before baking: it names overlapping faces, faces outside the 0 to 1 square, faces with no area, and stretched or squashed areas. `bake_set` does not run it for you. Then `bake_set`.
+
+What `bake_set` writes, as PNG files side by side: colour, normal, roughness and occlusion, and a plain material on the light model made of them.
+
+- **Metallic** is added by itself when the source has any metal, that is a Metallic input that is linked or above 0. Cycles has no bake pass for metallic, so the value is shown through an Emission node, baked as emission, and the material is put back.
+- **The normal map** is baked to a float buffer and saved as a 16-bit PNG. The other maps have 8 bits a channel.
+- **Margin** is a sixty-fourth of the image size unless you pass `margin=`: 16 pixels at 1K, 32 at 2K, 64 at 4K. Blender's own default is 16 at any size; 32 at 4K is reported as a common studio choice.
+- **For glTF**, `uv_bake.pack_orm(files)` takes what `bake_set` returned and joins occlusion, roughness and metallic into the red, green and blue of one picture, `<name>_orm.png`. A missing map gets its neutral value: no occlusion, roughness 0.5, not metal. It only writes the file: the baked material keeps the separate pictures, and its occlusion picture is not connected.
 
 | What you see | Usual cause |
 |---|---|
 | Checker squares stretched | Scale not applied, or a curved area with too few cuts. A larger image does not help |
 | Squares of different sizes | Islands not scaled to match: average the island scale, then pack |
-| Black or empty bake | The image node is not the active one, the high model is hidden from rendering, or the order of selection is wrong |
+| Parts of the bake written over each other | Faces overlap in the unwrap. `report` gives the share: pack the islands apart |
+| Black or empty bake | The image node is not the active one, or the order of selection is wrong. A high model hidden from rendering still baked in a test on Blender 5.3.1; this was not tried on 4.5, so show it for rendering if the bake stays black there |
 | Holes or black patches | Reach too small. Raise it from 3.5 % of the size, a little at a time |
 | Ghosts of other parts | Reach too large, or parts too near each other: bake them apart, or pull them apart for the bake |
 | Colour map is black in places | Those parts are metal, which has no diffuse colour. `bake_set` turns metallic off for that map |
+| Metal comes back as grey plastic | The metallic map is missing or not connected. `bake_set` bakes one when the source has metal, and connects it |
 | Light and shadow in the colour map | Direct and indirect must be off: only colour |
-| Lines along the seams | Margin too small. Use a sixty-fourth of the image size: 16 pixels at 1K |
+| Lines along the seams | Margin too small. `bake_set` uses a sixty-fourth of the image size, 16 pixels at 1K: pass `margin=` for more |
+| Steps on smooth, shiny surfaces | A normal map with 8 bits a channel. Keep the 16-bit PNG that `bake_set` writes |
+| A line along a sharp edge | Reported: a hard edge inside one UV island. Cut the unwrap there: `seams_by_angle(low)`, then `unwrap(low, seams=True)` |
 | The surface turns lilac | The normal map is plugged into Base Color |
-| Lit from the wrong side | DirectX normals in an OpenGL program, or the reverse: flip green |
+| Lit from the wrong side | DirectX normals in an OpenGL program, or the reverse: flip green. `bake_set` writes OpenGL, which Blender and glTF expect |
 | Outline still blocky | A normal map cannot change an outline: give the light model more sides there |
 | Painted pixels gone after reopening | The image was never saved. Images are saved apart from the .blend |
 
-Several tiles (UDIM) are for heroes seen very close. One 2K tile is enough for most props; keep the texture density of neighbouring objects within about a factor of two.
+Several tiles (UDIM) are for heroes seen very close, and glTF cannot carry them. One 2K tile is enough for most props; keep the texture density of neighbouring objects within about a factor of two.

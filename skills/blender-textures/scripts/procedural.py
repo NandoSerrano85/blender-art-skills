@@ -66,7 +66,9 @@ def painted_metal(name='painted metal', color='#3f7f86', bare='#b9b4aa', size=1.
     return n.bsdf(base, rough=n.math('ADD', n.ramp(tone, 0.3, 0.75, 0.30, 0.46), n.math('MULTIPLY', grime, 0.4)), metal=chip, bump=[(chip, -0.0004 * size), (orange, 0.00012 * size)], coat=0.25, coat_rough=0.12)
 
 
-METALS = {'gold': '#f7d58a', 'brass': '#d9b46a', 'copper': '#e9a283', 'silver': '#f4f1ea', 'steel': '#b9babb', 'iron': '#8f8a85', 'aluminium': '#dcdedf'}
+# measured reflection colours (physicallybased.info, CC0). A metal's base colour is bright: 70 to 100 % - darker and it reads as painted plastic
+METALS = {'gold': '#ffe496', 'brass': '#f5e4ae', 'copper': '#f7cfbf', 'silver': '#fefdfc', 'steel': '#d6d1cb', 'iron': '#c0bebb', 'aluminium': '#f5f6f6',
+          'chrome': '#d3d8da', 'nickel': '#d9d1c6', 'titanium': '#b1aaa2'}
 
 
 def metal(name='metal', kind='steel', rough=0.28, size=1.0, brushed=0.0, tarnish=0.25):
@@ -179,7 +181,7 @@ def liquid(name='liquid', color='#7a3b12', ior=1.33, depth=1.0):
     return m
 
 
-def cream(name='cream', color='#fff3e2', size=1.0):
+def cream(name='cream', color='#f6ead8', size=1.0):
     n = Nodes(name)
     t = n.noise(30 / size, 3)
     return n.bsdf(color, rough=n.ramp(t, 0.3, 0.7, 0.32, 0.48), bump=[(t, 0.0008 * size)], sss=0.6, sss_radius=(1.0, 0.8, 0.55), sss_scale=0.012 * size)

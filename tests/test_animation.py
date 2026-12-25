@@ -1,0 +1,542 @@
+"""blender-character-animation: rigs, weights, keys and loops do what the skill says on this Blender, and rig_check catches each rigging
+fault it claims to catch.
+"""
+import math, os
+from harness import case, expect, near, between, metric, flagged, main, use, out, Skip
+use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
+import bpy
+import numpy as np
+from mathutils import Vector, Euler, Quaternion, Matrix
+import build as b, figure as f, motion as m, rig_check as rc, studio as s
+
+ARM = {'root': ((0, 0, 0), (0, 0, .2), None), 'upper': ((0, 0, .2), (0, 0, .6), 'root'), 'lower': ((0, 0, .6), (0, 0, 1.0), 'upper')}
+TWO_SIDES = {'root': ((0, 0, 0), (0, 0, .5), None), 'arm.L': ((.1, 0, .5), (.6, 0, .5), 'root'), 'arm.R': ((-.1, 0, .5), (-.6, 0, .5), 'root')}
+
+
+def pole(name='limb', height=1.0, radius=.08, rings=20):
+    """A closed tube standing on the origin, with enough rings to bend."""
+    return b.lathe(name, [(0, 0)] + [(radius, height * k / rings) for k in range(rings + 1)] + [(0, height)], segments=16)
+
+
+def figure():
+    body = f.body(1.6, 6); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
+    return body, rig
+
+
+def limb():
+    o = pole(); rig = m.rig('rig', ARM); m.bind_chain(o, rig, ['upper', 'lower'])
+    for v in o.data.vertices:                                 # the part below the first joint belongs to the root bone's child
+        if not v.groups: o.vertex_groups['upper'].add([v.index], 1, 'REPLACE')
+    return o, rig
+
+
+def world_point(obj, index):
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+    ev = obj.evaluated_get(dg); me = ev.to_mesh(); p = obj.matrix_world @ me.vertices[index].co.copy(); ev.to_mesh_clear(); return p
+
+
+# ------------------------------------------------------------------ the kit
+@case('rig builds the bones it is given, parents included, ready for quaternion keys')
+def _():
+    rig = m.rig('rig', ARM)
+    expect(list(rig.data.bones.keys()) == ['root', 'upper', 'lower'], f'bones are {list(rig.data.bones.keys())}')
+    expect(rig.data.bones['lower'].parent.name == 'upper', 'parent lost')
+    near(rig.data.bones['upper'].length, .4, 1e-5, 'length of a bone')
+    expect(all(pb.rotation_mode == 'QUATERNION' for pb in rig.pose.bones), 'bones are not in quaternion mode')
+
+
+@case('bind makes a whole object follow one bone')
+def _():
+    o = b.box('hat', (.2, .2, .2), at=(0, 0, 1.1)); b.bake(o); rig = m.rig('rig', ARM); m.bind(o, rig, 'lower')
+    before = world_point(o, 0)
+    m.pose(rig, 'lower', {1: (0, 0, 0), 10: (90, 0, 0)}); bpy.context.scene.frame_set(10)
+    after = world_point(o, 0)
+    expect((after - before).length > .2, 'the object did not move with its bone')
+    expect(not rc.check(rig, quiet=True), f'{rc.check(rig, quiet=True)}')
+
+
+@case('bind_chain blends across the joint and every point adds up to 1')
+def _():
+    o, rig = limb(); total, count, _ = rc.weights(o, rig)
+    near(float(total.min()), 1, .01, 'smallest weight sum'); near(float(total.max()), 1, .01, 'largest weight sum')
+    expect(int((count == 2).sum()) > 16, 'no points are shared between the two bones: the joint is a hard break')
+    expect(not rc.check(rig, quiet=True), f'{rc.check(rig, quiet=True)}')
+
+
+@case('bind_auto weights a whole figure: nothing left out, at most four bones a point, no leaks across the middle')
+def _():
+    body, rig = figure(); total, count, _ = rc.weights(body.mesh, rig)
+    expect(float(total.min()) > .97, f'{int((total < .97).sum())} points are under-weighted')
+    expect(int(count.max()) <= 4, f'a point follows {int(count.max())} bones')
+    notes = rc.check(rig, quiet=True, game=True)
+    expect(not notes, f'{notes}')
+    metric('bind_auto: bones on the busiest point', int(count.max()), better='lower')
+
+
+@case('the bound figure survives bending every joint', slow=True)
+def _():
+    body, rig = figure()
+    hinges = [n for n in rig.data.bones.keys() if n.split('.')[0] in ('forearm', 'shin', 'spine', 'chest', 'neck', 'head', 'hand', 'foot')]
+    r = rc.stress(rig, body.mesh, bones=hinges, quiet=True)
+    expect(not r['notes'], f'elbows, knees, spine and neck: {r["notes"]}')
+    metric('figure: volume kept when elbows, knees and spine bend', r['volume'], better='higher'); metric('figure: worst edge growth at elbows, knees and spine', r['stretch'], better='lower')
+    metric('figure: smallest face kept at elbows, knees and spine', r['pinch'], better='higher')
+    # Shoulders and hips are where weights from distance alone give way (the skill says to repaint them). They are measured, held to
+    # what the kit reaches today, and shown on the scorecard so a better binder is seen as better.
+    for part, floor in (('upper arm', .015), ('thigh', .10)):
+        r = rc.stress(rig, body.mesh, bones=[f'{part}.L', f'{part}.R'], quiet=True)
+        expect(r['pinch'] >= floor and r['stretch'] < 3.2, f'{part}: got worse than the known weak point: smallest face keeps {r["pinch"]:.3f}, edges grow {r["stretch"]:.2f}')
+        metric(f'figure: smallest face kept when the {part} bends', r['pinch'], better='higher'); metric(f'figure: worst edge growth when the {part} bends', r['stretch'], better='lower')
+
+
+@case('clothes take the weights of the skin beneath them')
+def _():
+    body, rig = figure()
+    shirt = f.garment(body.mesh, lambda q: .72 < q.z < 1.32 and abs(q.x) < .36, .014, name='shirt'); m.copy_weights(body.mesh, shirt, rig)
+    expect(not rc.check(rig, quiet=True), f'{rc.check(rig, quiet=True)}')
+    expect(len(rc.skins(rig)) == 2, 'the shirt is not bound to the rig')
+
+
+@case('pose turns a bone about the world axes, however the bone was drawn')
+def _():
+    rig = m.rig('rig', {'up': ((0, 0, 0), (0, 0, 1), None), 'side': ((0, 0, 0), (1, 0, 0), None), 'slant': ((0, 0, 0), (.5, .5, .5), None)})
+    want = Euler((math.radians(30), 0, math.radians(40)), 'XYZ').to_matrix()
+    for name in ('up', 'side', 'slant'):
+        m.pose(rig, name, {1: (0, 0, 0), 5: (30, 0, 40)})
+    bpy.context.scene.frame_set(5)
+    for name in ('up', 'side', 'slant'):
+        pb = rig.pose.bones[name]; got = (pb.matrix @ pb.bone.matrix_local.inverted()).to_3x3()
+        err = max(abs(got[i][j] - want[i][j]) for i in range(3) for j in range(3))
+        expect(err < 1e-4, f'{name}: the world rotation is off by {err:.4f}')
+
+
+@case('keys can be read back on this Blender, whatever its action format')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 12: (20, 0, 0)})
+    cs = m.of(rig)
+    expect(len(cs) == 4 and all(len(c.keyframe_points) == 2 for c in cs), f'{len(cs)} curves found')
+    o = b.box('cube', (1, 1, 1)); m.key(o, 'location', {1: (0, 0, 0), 12: (0, 0, 1)}, ease='LINEAR')
+    expect(len(m.of(o)) == 3, 'object keys not found')
+    expect(all(k.interpolation == 'LINEAR' for c in m.of(o) for k in c.keyframe_points), 'ease was not set')
+
+
+@case('stretch keeps the volume')
+def _():
+    rig = m.rig('rig', ARM); pb = m.pose(rig, 'upper', stretch={1: 1, 5: 1.3})
+    bpy.context.scene.frame_set(5); near(pb.scale.x * pb.scale.y * pb.scale.z, 1, 1e-4, 'product of the three scales')
+
+
+@case('long turns keep quaternion keys on one side')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 8: (0, 0, 110), 16: (0, 0, 220), 24: (0, 0, 330), 26: (0, 0, 360)})
+    expect(not rc.motion_notes(rig, quiet=True), f'{rc.motion_notes(rig, quiet=True)}')
+    bpy.context.scene.frame_set(12); z = rig.pose.bones['upper'].matrix.to_3x3() @ Vector((1, 0, 0))
+    near(math.degrees(math.atan2(z.y, z.x)) % 360, 165, 6, 'the turn reached at frame 12 of a spin keyed every 110 degrees')
+
+
+@case('fault: keys too far apart for one turn are reported')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 12: (0, 0, 170)})
+    expect(flagged(rc.motion_notes(rig, quiet=True), 'degrees between the keys'), 'a 170 degree jump between two keys went unnoticed')
+
+
+@case('a closed loop is accepted and a loop with a jump is refused')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 12: (25, 0, 0), 25: (0, 0, 0)})
+    expect(m.check_loop(rig, 24), 'a loop that returns to its start was refused')
+    rig2 = m.rig('rig2', ARM); m.pose(rig2, 'upper', {1: (0, 0, 0), 12: (25, 0, 0), 25: (12, 0, 0)})
+    expect(not m.check_loop(rig2, 24), 'a loop that ends 12 degrees from its start was accepted')
+
+
+@case('a loop that eases out of its first key and into its last is not called rough')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 7: (0, 0, 30), 19: (0, 0, -30), 25: (0, 0, 0)})
+    expect(m.check_loop(rig, 24), 'a loop at rest at its join was refused')
+
+
+@case('a loop with a corner only at the join is refused')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)})
+    for c in m.of(rig):
+        for k in (c.keyframe_points[0], c.keyframe_points[-1]): k.handle_left_type = k.handle_right_type = 'VECTOR'
+        c.update()
+    expect(not m.check_loop(rig, 24), 'a loop that arrives at speed and leaves the other way was accepted')
+
+
+@case('on_twos holds every drawing for two frames, and cycle repeats for ever')
+def _():
+    rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (48, 0, 0)}); m.ease(rig, 'LINEAR'); m.on_twos(rig)
+    c = next(c for c in m.of(rig) if c.array_index == 1)
+    expect(abs(c.evaluate(1) - c.evaluate(2)) < 1e-6 and abs(c.evaluate(3) - c.evaluate(2)) > 1e-4, 'frames 1 and 2 differ, or 2 and 3 are the same')
+    rig2 = m.rig('rig2', ARM); m.pose(rig2, 'upper', {1: (0, 0, 0), 13: (30, 0, 0), 25: (0, 0, 0)}); m.cycle(rig2)
+    c = next(c for c in m.of(rig2) if c.array_index == 1)
+    near(c.evaluate(13 + 48), c.evaluate(13), 1e-5, 'value two loops later')
+
+
+@case('follow makes the tail swing late and still close the loop')
+def _():
+    bones = {'body': ((0, 0, 1), (0, 0, 1.4), None), 'tail.1': ((0, 0, 1), (0, .3, 1), 'body'), 'tail.2': ((0, .3, 1), (0, .6, 1), 'tail.1')}
+    rig = m.rig('rig', bones); m.pose(rig, 'body', {1: (0, 0, 0), 7: (0, 0, 30), 19: (0, 0, -30), 25: (0, 0, 0)})
+    m.follow(rig, ['tail.1', 'tail.2'], loop=24)
+    tail = [c for c in m.of(rig) if 'tail.2' in c.data_path]
+    expect(tail and max(len(c.keyframe_points) for c in tail) >= 24, 'no keys on the tail')
+    swing = max(max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) for c in tail if c.array_index > 0)
+    expect(swing > .01, 'the tail does not swing')
+    expect(m.check_loop(rig, 24), 'the swing does not close at the join')
+    metric('follow: tail swing', swing)
+
+
+@case('frames, strip and join give a looping picture file', needs='pillow', slow=True)
+def _():
+    from PIL import Image
+    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 3: (40, 0, 0), 5: (0, 0, 0)})
+    s.three_point([o]); s.camera([o], size=(96, 128)); s.settings('draft')
+    paths = m.frames(out('frames'), 1, 4)
+    expect(len(paths) == 4 and all(os.path.exists(x) for x in paths), 'frames were not written')
+    sheet = m.strip(paths, out('strip.png'), columns=4, width=96); loop = m.join(paths, out('loop.webp'), fps=12)
+    im = Image.open(loop); expect(getattr(im, 'n_frames', 1) == 4, f'the loop holds {getattr(im, "n_frames", 1)} frames')
+    expect(Image.open(sheet).size[0] == 4 * 96, 'the strip has the wrong width')
+
+
+@case('a rigged, animated figure survives export to glTF', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    body, rig = figure(); m.pose(rig, 'upper arm.L', {1: (0, 0, 0), 12: (0, -60, 0), 25: (0, 0, 0)})
+    m.clip(rig, 'wave', new=False); extra = pole('bystander')
+    r = m.export_gltf(out('figure.glb'), rig); path = out('figure.glb')
+    expect(r['skins'] == 1 and r['joints'] == len(rig.data.bones), f'{r["skins"]} skins with {r["joints"]} joints for {len(rig.data.bones)} bones')
+    expect(r['meshes'] == 1, f'{r["meshes"]} meshes in the file: only the character should be written')
+    expect(list(r['animations']) == ['wave'], f'clips: {r["animations"]}')
+    near(r['animations']['wave'], 1.0, 1e-3, 'length of a clip keyed from frame 1 to 25 at 24 frames a second'); near(r['starts']['wave'], 0, 1e-4, 'start of the clip')
+    expect(r['roots'] == 1, f'{r["roots"]} skeleton roots in the file')
+    expect(not r['notes'], f'{r["notes"]}')
+    metric('glTF export: file size', os.path.getsize(path) / 1e6, better='lower', unit='MB')
+
+
+# ------------------------------------------------------------------ fault injection: the checker must name each of these
+@case('fault: points with no weight are reported')
+def _():
+    o, rig = limb()
+    for g in o.vertex_groups: g.remove(range(0, 40))
+    expect(flagged(rc.check(rig, quiet=True), 'no weight'), 'forty unweighted points went unnoticed')
+
+
+@case('fault: weights that do not add up to 1 are reported')
+def _():
+    o, rig = limb(); o.vertex_groups['upper'].add(range(0, 60), .3, 'REPLACE'); o.vertex_groups['lower'].add(range(0, 60), .3, 'REPLACE')
+    expect(flagged(rc.check(rig, quiet=True), 'add up'), 'weights summing to 0.6 went unnoticed')
+
+
+@case('fault: more than four bones on a point is reported for games')
+def _():
+    bones = {'b%d' % i: ((0, 0, i * .2), (0, 0, i * .2 + .2), 'b%d' % (i - 1) if i else None) for i in range(6)}
+    o = pole(height=1.2); rig = m.rig('rig', bones); m.bind(o, rig, 'b0')
+    for i in range(6): (o.vertex_groups.get('b%d' % i) or o.vertex_groups.new(name='b%d' % i)).add(range(len(o.data.vertices)), 1 / 6, 'REPLACE')
+    expect(not flagged(rc.check(rig, quiet=True), 'four'), 'six influences were reported without game=True')
+    expect(flagged(rc.check(rig, quiet=True, game=True), 'four'), 'six influences went unnoticed with game=True')
+
+
+@case('fault: a mesh without an Armature modifier is reported')
+def _():
+    o, rig = limb(); o.modifiers.clear()
+    expect(flagged(rc.check(rig, meshes=[o], quiet=True), 'no armature modifier'), 'a mesh that cannot deform went unnoticed')
+    expect(flagged(rc.check(rig, quiet=True), 'no mesh is bound'), 'a rig that deforms nothing went unnoticed')
+
+
+@case('fault: two Armature modifiers are reported')
+def _():
+    o, rig = limb(); a = o.modifiers.new('again', 'ARMATURE'); a.object = rig
+    expect(flagged(rc.check(rig, quiet=True), 'twice'), 'a doubled Armature modifier went unnoticed')
+
+
+@case('fault: an Armature modifier after Subdivision is reported')
+def _():
+    o = pole(); b.subdivide(o); rig = m.rig('rig', ARM); m.bind(o, rig, 'upper')
+    o.modifiers.move(0, len(o.modifiers) - 1)
+    expect([x.type for x in o.modifiers][0] == 'SUBSURF', 'the test did not reorder the modifiers')
+    expect(flagged(rc.check(rig, quiet=True), 'put it first'), 'an Armature modifier below Subdivision went unnoticed')
+
+
+@case('bind puts the Armature modifier above bevels and subdivision by itself')
+def _():
+    o = pole(); b.subdivide(o); rig = m.rig('rig', ARM); m.bind(o, rig, 'upper')
+    expect(o.modifiers[0].type == 'ARMATURE', f'modifier order is {[x.type for x in o.modifiers]}')
+
+
+@case('fault: a scaled mesh and a scaled armature are reported')
+def _():
+    o, rig = limb(); o.scale = (2, 2, 2); bpy.context.view_layer.update()
+    expect(flagged(rc.check(rig, quiet=True), 'limb', 'scaled'), 'an unapplied scale on the skin went unnoticed')
+    o.scale = (1, 1, 1); rig.scale = (.01, .01, .01); bpy.context.view_layer.update()
+    expect(flagged(rc.check(rig, quiet=True), 'armature is scaled'), 'an armature scaled to a hundredth went unnoticed')
+
+
+@case('fault: a side bone without its partner is reported')
+def _():
+    bones = dict(TWO_SIDES); del bones['arm.R']; rig = m.rig('rig', bones)
+    expect(flagged(rc.check(rig, meshes=[], quiet=True), 'without a partner'), 'arm.L with no arm.R went unnoticed')
+
+
+@case('fault: a mirrored pair with ordinary names is reported')
+def _():
+    rig = m.rig('rig', {'root': TWO_SIDES['root'], 'arm_a': TWO_SIDES['arm.L'], 'arm_b': TWO_SIDES['arm.R']})
+    expect(flagged(rc.check(rig, meshes=[], quiet=True), 'not named as a pair'), 'a mirrored pair called arm_a and arm_b went unnoticed')
+    expect(not rc.check(m.rig('good', TWO_SIDES), meshes=[], quiet=True), 'a correctly named pair was reported')
+
+
+@case('fault: several roots are reported for games')
+def _():
+    rig = m.rig('rig', {'a': ((0, 0, 0), (0, 0, 1), None), 'c': ((1, 0, 0), (1, 0, 1), None)})
+    expect(flagged(rc.check(rig, meshes=[], quiet=True, game=True), 'one root'), 'two roots went unnoticed')
+
+
+@case('fault: bone rolls that differ between the sides are reported for hand animation')
+def _():
+    rig = m.rig('rig', TWO_SIDES); bpy.context.view_layer.objects.active = rig
+    expect(not flagged(rc.check(rig, meshes=[], quiet=True, hand=True), 'roll'), 'matching rolls were reported')
+    bpy.ops.object.mode_set(mode='EDIT'); rig.data.edit_bones['arm.L'].roll += math.radians(50); bpy.ops.object.mode_set(mode='OBJECT')
+    expect(flagged(rc.check(rig, meshes=[], quiet=True, hand=True), 'roll'), 'a roll of 50 degrees on one side went unnoticed')
+
+
+@case('fault: IK on a perfectly straight limb, with no chain length or no pole, is reported')
+def _():
+    rig = m.rig('rig', ARM); target = bpy.data.objects.new('target', None); bpy.context.scene.collection.objects.link(target)
+    c = rig.pose.bones['lower'].constraints.new('IK'); c.target = target; c.chain_count = 2
+    expect(flagged(rc.check(rig, meshes=[], quiet=True), 'straight'), 'IK on a straight limb went unnoticed')
+    c.chain_count = 0
+    expect(flagged(rc.check(rig, meshes=[], quiet=True), 'chain length 0'), 'IK with no chain length went unnoticed')
+    bent = dict(ARM); bent['upper'] = ((0, 0, .2), (0, -.05, .6), 'root'); bent['lower'] = ((0, -.05, .6), (0, 0, 1.0), 'upper')
+    rig2 = m.rig('rig2', bent); c2 = rig2.pose.bones['lower'].constraints.new('IK'); c2.target = target; c2.chain_count = 2
+    expect(flagged(rc.check(rig2, meshes=[], quiet=True, hand=True), 'pole'), 'IK without a pole went unnoticed')
+    expect(not flagged(rc.check(rig2, meshes=[], quiet=True), 'straight'), 'a bent limb was called straight')
+    drawn = {'root': ((0, 0, 0), (0, .2, 0), None), 'thigh': ((.1, 0, 1), (.1, 0, .5), 'root'), 'shin': ((.1, 0, .5), (.1, 0, 0), 'thigh')}      # bones drawn downward
+    rig3 = m.rig('rig3', drawn); c3 = rig3.pose.bones['shin'].constraints.new('IK'); c3.target = target; c3.chain_count = 2
+    expect(flagged(rc.check(rig3, meshes=[], quiet=True), 'straight'), 'a straight leg drawn from the hip down went unnoticed')
+
+
+@case('fault: weights leaked to the other side of the body are reported')
+def _():
+    o = b.box('chest', (1.2, .3, .3), at=(0, 0, .5), round=0); b.bake(o)
+    bm_cuts = 8
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=bm_cuts, use_grid_fill=True); bm.to_mesh(o.data); bm.free()
+    rig = m.rig('rig', TWO_SIDES); m.bind(o, rig, 'root')
+    left = [v.index for v in o.data.vertices if v.co.x > .2]; right = [v.index for v in o.data.vertices if v.co.x < -.2]
+    for name, ids in (('arm.L', left), ('arm.R', right)):
+        g = o.vertex_groups.new(name=name); g.add(ids, 1, 'REPLACE'); o.vertex_groups['root'].remove(ids)
+    expect(not rc.check(rig, quiet=True), f'a correct split was reported: {rc.check(rig, quiet=True)}')
+    o.vertex_groups['arm.L'].remove(left[:30]); o.vertex_groups['arm.R'].add(left[:30], 1, 'REPLACE')
+    expect(flagged(rc.check(rig, quiet=True), 'opposite side'), 'left points on the right arm bone went unnoticed')
+
+
+@case('fault: a skin torn by wrong weights is caught by the bend test')
+def _():
+    o, rig = limb(); good = rc.stress(rig, o, quiet=True)
+    expect(not good['notes'], f'a smooth joint was reported: {good}')
+    for v in o.data.vertices:
+        if v.index % 2: o.vertex_groups['lower'].add([v.index], 1, 'REPLACE'); o.vertex_groups['upper'].remove([v.index])
+    bad = rc.stress(rig, o, quiet=True)
+    expect(bad['notes'], f'every second point on the wrong bone went unnoticed: {bad}')
+    metric('bend test: volume kept by a blended joint', good['volume'], better='higher')
+
+
+@case('fault: a hard break at a joint loses more volume than a blended one')
+def _():
+    o, rig = limb(); soft = rc.stress(rig, o, bones=['lower'], degrees=90, quiet=True)
+    o2 = pole('hard'); rig2 = m.rig('rig2', ARM); m.bind(o2, rig2, 'upper')
+    top = [v.index for v in o2.data.vertices if v.co.z > .6]; o2.vertex_groups.new(name='lower').add(top, 1, 'REPLACE'); o2.vertex_groups['upper'].remove(top)
+    hard = rc.stress(rig2, o2, bones=['lower'], degrees=90, quiet=True)
+    expect(hard['stretch'] > soft['stretch'] or hard['volume'] < soft['volume'], f'a hard break ({hard}) measured no worse than a blend ({soft})')
+    metric('bend test: edge growth at a blended joint, 90 degrees', soft['stretch'], better='lower')
+
+
+@case('fault: keys that spin the long way, and keys that move nothing, are reported')
+def _():
+    rig = m.rig('rig', ARM); pb = rig.pose.bones['upper']
+    for frame, q in ((1, Quaternion((1, 0, 0, 0))), (10, Quaternion((-.98, -.2, 0, 0)))):
+        pb.rotation_quaternion = q; pb.keyframe_insert('rotation_quaternion', frame=frame)
+    expect(flagged(rc.motion_notes(rig, quiet=True), 'long way'), 'a flipped quaternion key went unnoticed')
+    rig2 = m.rig('rig2', ARM); m.pose(rig2, 'upper', {1: (0, 0, 0), 10: (0, 0, 0)})
+    expect(flagged(rc.motion_notes(rig2, quiet=True), 'nothing moves'), 'an animation in which nothing moves went unnoticed')
+
+
+@case('fault: an export that lost its skin or its animation is reported', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    o = pole(); path = out('no_skin.glb'); bpy.ops.export_scene.gltf(filepath=path, export_format='GLB')
+    expect(flagged(rc.gltf_report(path)['notes'], 'no skin'), 'a file with no skin went unnoticed')
+    o2, rig = limb(); path2 = out('no_clip.glb'); bpy.ops.export_scene.gltf(filepath=path2, export_format='GLB')
+    expect(flagged(rc.gltf_report(path2)['notes'], 'no animation'), 'a rigged file with no animation went unnoticed')
+
+
+@case('fault: an export with Blender\'s defaults starts late and keeps the automatic clip name', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)})
+    path = out('defaults.glb'); bpy.ops.export_scene.gltf(filepath=path, export_format='GLB'); notes = rc.gltf_report(path)['notes']
+    expect(flagged(notes, 'do not start at time 0'), f'a clip starting at 1/24 s went unnoticed: {notes}')
+    expect(flagged(notes, 'automatic names'), f'a clip called rigAction went unnoticed: {notes}')
+    expect(flagged(rc.motion_notes(rig, quiet=True, game=True), 'still called'), 'the unnamed clip went unnoticed before the export')
+
+
+@case('two named clips export as two animations, helper bones stay behind', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    o = pole(); rig = m.rig('rig', {**ARM, 'handle': ((.3, 0, 1), (.3, 0, 1.2), None)}, helpers=['handle'])
+    m.bind_chain(o, rig, ['upper', 'lower'])
+    for v in o.data.vertices:
+        if not v.groups: o.vertex_groups['upper'].add([v.index], 1, 'REPLACE')
+    m.clip(rig, 'idle'); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (10, 0, 0), 25: (0, 0, 0)})
+    m.clip(rig, 'wave'); m.pose(rig, 'lower', {1: (0, 0, 0), 7: (60, 0, 0), 13: (0, 0, 0)})
+    r = m.export_gltf(out('clips.glb'), rig)
+    expect(sorted(r['animations']) == ['idle', 'wave'], f'clips in the file: {r["animations"]}')
+    near(r['animations']['idle'], 1.0, 1e-3, 'length of idle'); near(r['animations']['wave'], 0.5, 1e-3, 'length of wave')
+    expect(r['joints'] == 3, f'{r["joints"]} joints: the handle should stay behind and the three limb bones go')
+    expect(not r['notes'], f'{r["notes"]}')
+
+
+@case('exporting one character leaves the other character\'s clips behind', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    made = []
+    for who, x in (('alice', 0), ('bob', 2)):
+        o = pole(who); o.location.x = x; rig = m.rig(who + ' rig', ARM); rig.location.x = x; m.bind_chain(o, rig, ['upper', 'lower'])
+        for v in o.data.vertices:
+            if not v.groups: o.vertex_groups['upper'].add([v.index], 1, 'REPLACE')
+        m.clip(rig, who + '_wave'); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}); made.append(rig)
+    r = m.export_gltf(out('alice.glb'), made[0])
+    expect(list(r['animations']) == ['alice_wave'], f'clips in alice.glb: {list(r["animations"])}')
+    expect(r['meshes'] == 1 and r['skins'] == 1, f'{r["meshes"]} meshes and {r["skins"]} skins in a file meant for one character')
+    expect(r['closed']['alice_wave'], 'a clip keyed back to its first pose reads as open')
+
+
+@case('fault: a clip named as a loop that stops short of its first pose is reported', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    o, rig = limb(); m.clip(rig, 'walk-loop'); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (40, 0, 0), 24: (8, 0, 0)})
+    r = m.export_gltf(out('short_loop.glb'), rig)
+    expect(flagged(r['notes'], 'does not end on the pose'), f'a loop cut short went unnoticed: {r["notes"]}')
+
+
+@case('binding twice leaves one set of groups; a bone that does not exist is refused')
+def _():
+    o, rig = limb(); m.bind_chain(o, rig, ['upper', 'lower']); m.bind_chain(o, rig, ['upper', 'lower'])
+    expect(sorted(g.name for g in o.vertex_groups) == ['lower', 'upper'], f'groups after binding three times: {[g.name for g in o.vertex_groups]}')
+    expect(len([x for x in o.modifiers if x.type == 'ARMATURE']) == 1, 'more than one Armature modifier')
+    m.bind(o, rig, 'lower'); expect([g.name for g in o.vertex_groups] == ['lower'], f'bound to one bone, but groups are {[g.name for g in o.vertex_groups]}')
+    other = m.rig('other', ARM); m.bind(o, other, 'upper')
+    expect(o.modifiers['Armature'].object == other and o.parent == other, 'bound to a second rig, the modifier still follows the first')
+    try: m.bind(o, rig, 'elbow'); expect(False, 'a bone that does not exist was accepted, leaving the mesh unweighted')
+    except KeyError as e: expect('elbow' in str(e) and 'upper' in str(e), f'the message should name the bone and list the real ones: {e}')
+
+
+@case('fault: weights left in groups that no bone reads are reported')
+def _():
+    o, rig = limb(); g = o.vertex_groups.new(name='lower.001'); g.add([0, 1, 2], 1, 'REPLACE')
+    expect(flagged(rc.check(rig, quiet=True), 'no bone reads'), 'lower.001 went unnoticed')
+
+
+@case('a rig moved in the same script still binds in the right place')
+def _():
+    o = pole(); o.location.x = 3; rig = m.rig('rig', ARM); rig.location.x = 3            # nothing has updated the scene since
+    m.bind_chain(o, rig, ['upper', 'lower']); bpy.context.view_layer.update()
+    near(o.matrix_world.translation.x, 3, 1e-5, 'where the mesh stands after binding')
+    top = max(o.data.vertices, key=lambda v: v.co.z); w = {o.vertex_groups[g.group].name: g.weight for g in top.groups}
+    expect(w.get('lower', 0) > .99, f'the top of the limb should follow the lower bone, it has {w}')
+
+
+@case('the Armature modifier goes after Mirror and before smoothing')
+def _():
+    o = pole(); o.modifiers.new('Mirror', 'MIRROR'); b.subdivide(o, 1, 1); rig = m.rig('rig', ARM); m.bind(o, rig, 'upper')
+    kinds = [x.type for x in o.modifiers]
+    expect(kinds.index('MIRROR') < kinds.index('ARMATURE') < kinds.index('SUBSURF'), f'modifier order is {kinds}')
+    expect(not rc.check(rig, quiet=True), f'{rc.check(rig, quiet=True)}')
+
+
+@case('a mirrored mesh bound on one side moves each half with its own bone')
+def _():
+    o = b.lathe('arm', [(0, 0)] + [(.05, .05 * k) for k in range(11)] + [(0, .5)], segments=12); o.rotation_euler = (0, math.radians(90), 0); o.location = (.1, 0, .5)
+    bpy.context.view_layer.update(); o.data.transform(o.matrix_world); o.matrix_world = Matrix(); o.modifiers.new('Mirror', 'MIRROR'); rig = m.rig('rig', TWO_SIDES); m.bind(o, rig, 'arm.L')
+    expect('arm.R' in o.vertex_groups, 'no group for the mirrored side: both halves would follow arm.L')
+    expect(not rc.check(rig, quiet=True), f'{rc.check(rig, quiet=True)}')
+    m.pose(rig, 'arm.L', {1: (0, 0, 0), 5: (0, -60, 0)}); bpy.context.scene.frame_set(5)
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = o.evaluated_get(dg); me = ev.to_mesh()
+    left, right = max(v.co.z for v in me.vertices if v.co.x > .2), max(v.co.z for v in me.vertices if v.co.x < -.2); ev.to_mesh_clear()
+    expect(left > right + .15, f'raising the left arm raised both halves (left top {left:.2f}, right top {right:.2f})')
+
+
+@case('fault: a mirrored mesh without the partner group is reported')
+def _():
+    o = pole(); o.modifiers.new('Mirror', 'MIRROR'); rig = m.rig('rig', TWO_SIDES); m.bind(o, rig, 'arm.L'); o.vertex_groups.remove(o.vertex_groups['arm.R'])
+    expect(flagged(rc.check(rig, quiet=True), 'no vertex group for the other side'), 'a one-sided mirrored binding went unnoticed')
+
+
+@case('fault: Armature before Mirror is reported')
+def _():
+    o, rig = limb(); o.modifiers.new('Mirror', 'MIRROR')
+    expect(flagged(rc.check(rig, quiet=True), 'before Mirror'), 'an Armature modifier above Mirror went unnoticed')
+
+
+@case('key works on a pose bone and on an object, and sets the easing')
+def _():
+    rig = m.rig('rig', ARM); pb = rig.pose.bones['upper']; m.key(pb, 'location', {1: (0, 0, 0), 9: (0, .2, 0)}, ease='LINEAR')
+    c = [c for c in m.of(rig) if c.data_path.endswith('location')]
+    expect(len(c) == 3 and all(k.interpolation == 'LINEAR' for x in c for k in x.keyframe_points), 'the bone\'s keys were not found or not eased')
+    cube = b.box('cube', (1, 1, 1)); m.key(cube, 'location', {1: (0, 0, 0), 9: (0, 0, 1)}, ease='CONSTANT')
+    expect(all(k.interpolation == 'CONSTANT' for x in m.of(cube) for k in x.keyframe_points), 'the object\'s keys were not eased')
+
+
+@case('two objects on one action keep their own curves')
+def _():
+    a, c = b.box('a', (1, 1, 1)), b.box('c', (1, 1, 1)); m.key(a, 'location', {1: (0, 0, 0), 9: (0, 0, 1)})
+    c.animation_data_create().action = a.animation_data.action
+    expect(flagged(rc.motion_notes(c, quiet=True), 'no slot') or c.animation_data.action_slot is not None, 'an action without a slot went unnoticed')
+    c.animation_data.action_slot = a.animation_data.action.slots.new(id_type='OBJECT', name='c'); m.key(c, 'scale', {1: (1, 1, 1), 9: (2, 2, 2)})
+    expect({x.data_path for x in m.of(a)} == {'location'} and {x.data_path for x in m.of(c)} == {'scale'}, f'a reads {sorted({x.data_path for x in m.of(a)})}, c reads {sorted({x.data_path for x in m.of(c)})}')
+    m.ease(c, 'LINEAR'); expect(all(k.interpolation == 'BEZIER' for x in m.of(a) for k in x.keyframe_points), 'easing one object changed the other')
+
+
+LEG = {'hips': ((0, 0, 1), (0, 0, 1.2), None), 'thigh': ((0, 0, 1), (0, -.02, .5), 'hips'), 'shin': ((0, -.02, .5), (0, 0, 0), 'thigh')}
+
+
+@case('ik: a planted foot stays where its handle is while the hips move')
+def _():
+    rig = m.rig('rig', LEG); h = m.ik(rig, 'shin', chain=2)
+    expect(not rig.data.bones['shin.ik'].use_deform, 'the handle should not deform')
+    expect(not flagged(rc.check(rig, meshes=[], quiet=True), 'chain length 0') and not flagged(rc.check(rig, meshes=[], quiet=True), 'straight'), f'{rc.check(rig, meshes=[], quiet=True)}')
+    m.pose(rig, 'hips', move={1: (0, 0, 0), 12: (0, .15, -.2)}); bpy.context.scene.frame_set(12); bpy.context.view_layer.update()
+    foot = rig.matrix_world @ rig.pose.bones['shin'].tail
+    expect(foot.length < 0.002, f'the foot left the ground by {foot.length * 1000:.1f} mm')
+    r = rc.slide(rig, ['shin'], 1, 12, quiet=True); expect(not r['notes'], f'{r["notes"]}')
+    body, full = figure(); m.ik(full, 'shin.L'); m.ik(full, 'shin.R')
+    notes = rc.check(full, quiet=True, game=True)
+    expect(not notes, f'the kit\'s own IK handles were reported as faults: {notes}')
+    expect(full.data.bones['shin.L.ik'].parent and full.data.bones['shin.L.ik'].parent.name == 'root', 'on a figure with a root bone the handle should travel with the root')
+    metric('ik: foot drift under moving hips', foot.length * 1000, better='lower', unit='mm')
+
+
+@case('ik refuses a perfectly straight limb')
+def _():
+    rig = m.rig('rig', {'hips': ((0, 0, 1), (0, 0, 1.2), None), 'thigh': ((0, 0, 1), (0, 0, .5), 'hips'), 'shin': ((0, 0, .5), (0, 0, 0), 'thigh')})
+    try: m.ik(rig, 'shin'); expect(False, 'a straight chain was accepted')
+    except ValueError as e: expect('straight' in str(e), str(e))
+
+
+@case('fault: a foot that skates is reported')
+def _():
+    rig = m.rig('rig', LEG); m.pose(rig, 'hips', move={1: (0, 0, 0), 12: (0, .4, 0)})
+    r = rc.slide(rig, ['shin'], 1, 12, quiet=True)
+    expect(r['notes'] and r['bone'] == 'shin' and r['worst'] > .01, f'a foot dragged 40 cm over the ground went unnoticed: {r}')
+
+
+@case('bind_auto: no point takes weight from across the body, and sums are exact')
+def _():
+    body, rig = figure(); me = body.mesh; names = {g.index: g.name for g in me.vertex_groups}; wide = 0.05 * 1.6; leak = 0; off = 0
+    for v in me.data.vertices:
+        if abs(sum(g.weight for g in v.groups) - 1) > 1e-3: off += 1
+        if abs(v.co.x) > wide and sum(g.weight for g in v.groups if names[g.group].endswith('.R' if v.co.x > 0 else '.L')) > .02: leak += 1
+    expect(off == 0, f'{off} points whose weights do not add up to 1')
+    expect(leak == 0, f'{leak} points away from the middle follow bones of the other side')
+
+
+main()
