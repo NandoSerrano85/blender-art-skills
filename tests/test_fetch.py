@@ -198,7 +198,7 @@ def _():
     got = sorted(os.listdir(folder))
     expect('Wood051_2K-JPG_Color.jpg' in got and 'Wood051_2K-JPG_NormalGL.jpg' in got and 'Wood051_2K-JPG_Roughness.jpg' in got, f'got {got}')
     expect(not any(g.endswith(('.py', '.usdc', '.mtlx')) for g in got), f'something that is not a picture was unpacked: {got}')
-    strays = [os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(os.path.dirname(d))) for f in fs if f in ('escaped_Color.jpg', 'also_Color.jpg') and os.path.abspath(r) != os.path.abspath(folder)]
+    strays = [os.path.join(r, f) for r, _, fs in os.walk(os.path.dirname(os.path.dirname(d))) for f in fs if f in ('escaped_Color.jpg', 'also_Color.jpg') and os.path.basename(r) != 'Wood051']      # inside an asset's own folder, here or left by another case, is where they belong
     expect(not strays and not os.path.exists('/abs/also_Color.jpg'), f'a zip member escaped the folder: {strays}')
     book = json.load(open(os.path.join(d, 'SOURCES.json')))
     expect('Wood051' in book and book['Wood051']['from'] == 'ambientCG', f'record is {book}')

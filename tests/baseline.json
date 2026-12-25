@@ -1,0 +1,312 @@
+{
+ "test_animation / a rigged, animated figure survives export to glTF / glTF export: file size": {
+  "value": 1.21814,
+  "better": "lower",
+  "unit": "MB"
+ },
+ "test_animation / bind_auto weights a whole figure: nothing left out, at most four bones a point, no leaks across the middle / bind_auto: bones on the busiest point": {
+  "value": 4.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / fault: a hard break at a joint loses more volume than a blended one / bend test: edge growth at a blended joint, 90 degrees": {
+  "value": 1.36485,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / fault: a skin torn by wrong weights is caught by the bend test / bend test: volume kept by a blended joint": {
+  "value": 0.97244,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / follow makes the tail swing late and still close the loop / follow: tail swing": {
+  "value": 0.48293,
+  "better": null,
+  "unit": ""
+ },
+ "test_animation / ik: a planted foot stays where its handle is while the hips move / ik: foot drift under moving hips": {
+  "value": 0.05415,
+  "better": "lower",
+  "unit": "mm"
+ },
+ "test_animation / the bound figure survives bending every joint / figure: smallest face kept at elbows, knees and spine": {
+  "value": 0.24756,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the thigh bends": {
+  "value": 0.15819,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the upper arm bends": {
+  "value": 0.02487,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / the bound figure survives bending every joint / figure: volume kept when elbows, knees and spine bend": {
+  "value": 0.99316,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / the bound figure survives bending every joint / figure: worst edge growth at elbows, knees and spine": {
+  "value": 2.11378,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the thigh bends": {
+  "value": 2.23554,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the upper arm bends": {
+  "value": 2.39654,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_cel / a flat colour in the picture is the colour on the palette / flat colour: largest error": {
+  "value": 2e-05,
+  "better": "lower",
+  "unit": "of 255"
+ },
+ "test_cel / a toon ball is two flat tones, lit on the side the light is on / toon ball: share that is neither tone": {
+  "value": 0.01843,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_cel / the outline is as wide as asked, all the way round / ink: widest error against 3 pixels asked": {
+  "value": 1.0,
+  "better": "lower",
+  "unit": "px"
+ },
+ "test_character / a garment grown from the body stays outside the skin and follows the rig / garment in a bend: share under the skin": {
+  "value": 0.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_character / a garment grown from the body stays outside the skin and follows the rig / garment on 2.5 heads: share under the skin": {
+  "value": 0.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_character / a garment grown from the body stays outside the skin and follows the rig / garment on 6 heads: share under the skin": {
+  "value": 0.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_character / a head is one closed surface with the face in front, and its features sit on the skin / head: farthest a face part sits from the skin": {
+  "value": 3.27094,
+  "better": "lower",
+  "unit": "mm"
+ },
+ "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 2.5 heads: leg share of the height": {
+  "value": 0.312,
+  "better": null,
+  "unit": ""
+ },
+ "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 6 heads: creased edges in the fused skin": {
+  "value": 18.0,
+  "better": "lower",
+  "unit": "edges"
+ },
+ "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 6 heads: faces": {
+  "value": 21412.0,
+  "better": null,
+  "unit": "faces"
+ },
+ "test_character / bodies from chibi to adult: one closed skin, on the ground, symmetric, joints inside, sound skeleton / body 7.5 heads: leg share of the height": {
+  "value": 0.479,
+  "better": null,
+  "unit": ""
+ },
+ "test_director / the review sheet is built from a real scene: eight panels, and the measurements / review sheet: seconds at the smallest size": {
+  "value": 0.0,
+  "better": null,
+  "unit": ""
+ },
+ "test_evals / bake-for-game: the skill's way passes the check and the plain way fails it / bake_for_game: faults found in plain work": {
+  "value": 4.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / barrel-on-budget: the skill's way passes the check and the plain way fails it / barrel_on_budget: faults found in plain work": {
+  "value": 4.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / cel-two-tones: the skill's way passes the check and the plain way fails it / cel_two_tones: faults found in plain work": {
+  "value": 2.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / chibi-with-shirt: the skill's way passes the check and the plain way fails it / chibi_with_shirt: faults found in plain work": {
+  "value": 2.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / feet-stay-planted: the skill's way passes the check and the plain way fails it / feet_stay_planted: faults found in plain work": {
+  "value": 2.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / mug-from-brief: the skill's way passes the check and the plain way fails it / mug_from_brief: faults found in plain work": {
+  "value": 6.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / product-shot: the skill's way passes the check and the plain way fails it / product_shot: faults found in plain work": {
+  "value": 6.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / review-before-after: the skill's way passes the check and the plain way fails it / review_before_after: faults found in plain work": {
+  "value": 4.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / swim-loop-gltf: the skill's way passes the check and the plain way fails it / swim_loop_gltf: faults found in plain work": {
+  "value": 5.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_evals / wire-downloaded-set: the skill's way passes the check and the plain way fails it / wire_downloaded_set: faults found in plain work": {
+  "value": 6.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_lighting / Eevee renders the same scene to a comparable exposure / Eevee against Cycles: difference in tone": {
+  "value": 0.1162,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / golden_hour: brightest tone on a grey ball": {
+  "value": 0.27893,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / moonlight: brightest tone on a grey ball": {
+  "value": 0.219,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / overcast: brightest tone on a grey ball": {
+  "value": 0.67257,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / panes: brightest tone on a grey ball": {
+  "value": 0.55512,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / softbox: brightest tone on a grey ball": {
+  "value": 0.64606,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / three_point: brightest tone on a grey ball": {
+  "value": 0.71421,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / every setup lights a mid-grey ball without burning or burying it, at 5 cm and at 5 m / window: brightest tone on a grey ball": {
+  "value": 0.71362,
+  "better": null,
+  "unit": ""
+ },
+ "test_lighting / the camera frames what it is given: every aspect, lens, angle and margin / camera: farthest the subject sits from the centre of the frame": {
+  "value": 0.05086,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_modeling / a rounded box really has rounded edges after its modifiers / rounded box: sharpest edge": {
+  "value": 30.0217,
+  "better": "lower",
+  "unit": "degrees"
+ },
+ "test_modeling / scatter respects count, spacing and its seed / scatter: placed of 40": {
+  "value": 40.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_modeling / the triangle budget is enforced / blob: triangles for one ball": {
+  "value": 33692.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_static / SKILL.md stays short: detail belongs in references / SKILL.md lines, all skills": {
+  "value": 587.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_static / every eval case is complete, and each has a check that can tell good work from plain work / eval cases": {
+  "value": 10.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
+  "value": 128.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_static / every lessons file is in order, within its limits, and each lesson has a proof that exists / open lessons": {
+  "value": 21.0,
+  "better": null,
+  "unit": ""
+ },
+ "test_static / every pitfalls table is well formed and names only checks that exist / pitfalls listed": {
+  "value": 330.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_static / every pitfalls table is well formed and names only checks that exist / share of pitfalls a check catches": {
+  "value": 0.621,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_static / every skill has a name that matches its folder and a description an agent can load / longest description": {
+  "value": 647.0,
+  "better": "lower",
+  "unit": "characters"
+ },
+ "test_textures / a bake from a detailed model gives a level normal map and a lit-free colour map / bake: black share of the colour map": {
+  "value": 0.2993,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_textures / a bake from a detailed model gives a level normal map and a lit-free colour map / bake: normal map blue": {
+  "value": 0.9933,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_textures / a hard object unwraps without stretch, overlap or faces outside the square / unwrap box: picture used": {
+  "value": 0.60986,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_textures / a hard object unwraps without stretch, overlap or faces outside the square / unwrap box: stretch": {
+  "value": 1.16465,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_textures / every procedural material is wired to the output and passes the checker / procedural materials": {
+  "value": 19.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_textures / map files are recognised by the end of their name, on every site / file names recognised": {
+  "value": 60.0,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_textures / procedural materials vary: roughness or colour is driven by a pattern, as the skill promises / procedural materials with a single even roughness": {
+  "value": 8.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_textures / the materials render: no pink, none black, none burnt out / material sheet: brightness": {
+  "value": 0.60634,
+  "better": null,
+  "unit": ""
+ }
+}
