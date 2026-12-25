@@ -38,6 +38,16 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
       - run: pip install "bpy==${{ matrix.blender }}.*" pillow numpy
+      - name: Where does Eevee crash on the Vulkan driver? (diagnosis, never fails the job)
+        if: matrix.blender == '5.3'
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y gdb vulkan-tools > /dev/null
+          vulkaninfo --summary 2>&1 | grep -i "deviceName\|driverInfo\|apiVersion" || true
+          echo "== Vulkan, as installed"
+          SKILLS_TEST_EEVEE=1 gdb -batch -ex run -ex bt --args python tests/test_lighting.py -k "comparable exposure" 2>&1 | grep -v "^\[New Thread\|^\[Thread\|Saved:\|EGL Error" | tail -45 || true
+          echo "== Vulkan hidden, so OpenGL"
+          VK_DRIVER_FILES=/dev/null SKILLS_TEST_EEVEE=1 python tests/test_lighting.py -k "comparable exposure" 2>&1 | grep -v "EGL Error" | tail -3 || true
       - run: python tests/run.py --strict
       - run: python tests/mutations.py          # undo each fix in a copy: its test must fail
         if: matrix.blender == '5.3'

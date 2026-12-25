@@ -109,6 +109,25 @@ def _():
     expect(np.abs(left2 - srgb(dark)).max() < .08, f'after turning the light to the right the left side is {hexs(left2)}, not the shadow colour')
 
 
+@case('tones: the bands of a gradient saved with 8 bits are not taken for flat tones')
+def _():
+    """No renderer: the pictures are painted here, so the count is the same on every machine. Blender 4's Eevee dithers less than 5's, and its
+    soft shading fell into bands that each passed for a tone (8 % counted in between on 4.5, where 5.3 gave 19 %)."""
+    def paint(name, tone):                                  # a disc on a clear ground; tone(x) gives the grey-green at x from 0 to 1 across it
+        n = 160; y, x = np.mgrid[0:n, 0:n]; inside = (x - 80) ** 2 + (y - 80) ** 2 < 60 ** 2; t = np.clip((x - 20) / 120, 0, 1)
+        lit, dark = np.array([111, 191, 74]), np.array([46, 141, 39]); k = tone(t)[..., None]
+        rgb = np.round(lit * (1 - k) + dark * k) / 255; a = np.dstack([rgb, np.ones((n, n))]) * inside[..., None]
+        img = bpy.data.images.new(name, n, n, alpha=True); img.pixels.foreach_set(a.astype(np.float32).ravel()); img.filepath_raw, img.file_format = out(name + '.png'), 'PNG'; img.save()
+        return cc.tones(out(name + '.png'), quiet=True)
+    hard = paint('painted_two_tones', lambda t: (t > .6).astype(float))
+    expect(len(hard['tones']) == 2 and hard['between'] < .02 and not hard['notes'], f'two flat tones read as {len(hard["tones"])} tones with {hard["between"]:.0%} in between: {hard["notes"]}')
+    soft = paint('painted_soft', lambda t: np.clip((t - .3) / .5, 0, 1))
+    expect(soft['between'] > .3 and flagged(soft['notes'], 'soft 3D'), f'a gradient across half the disc was counted as flat: {soft["between"]:.0%} in between, tones {soft["tones"]}')
+    expect(len(soft['tones']) <= 3, f'the bands of the gradient were listed as tones: {soft["tones"]}')
+    near_pair = paint('painted_close', lambda t: (t > .6) * .25)                 # two designed tones a quarter of the way apart are still two tones
+    expect(len(near_pair['tones']) == 2 and near_pair['between'] < .02, f'two close flat tones: {near_pair}')
+
+
 @case('at moves the shadow edge and soft widens it', needs='eevee', slow=True)
 def _():
     lit = '#6fbf4a'; shares = []
@@ -118,7 +137,8 @@ def _():
     expect(shares[0] > shares[1] + .08 > shares[2] + .16, f'lit share at at=-0.4, 0, 0.4: {[round(x, 2) for x in shares]}')
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     o = ball(material=t.toon('soft', lit, soft=1.0)); t.light((-1, -.15, .2)); a = render('soft', [o]); r = cc.tones(out('soft.png'), quiet=True)
-    expect(r['between'] > .15 and flagged(r['notes'], 'soft 3D'), f'a soft edge as wide as the ball was counted as flat: {r["between"]:.0%} in between')
+    expect(r['between'] > .3 and flagged(r['notes'], 'soft 3D'), f'a soft edge as wide as the ball was counted as flat: {r["between"]:.0%} in between')
+    metric('soft ball: share between the tones', r['between'])
 
 
 @case('the outline is as wide as asked, all the way round', needs='eevee', slow=True)

@@ -75,8 +75,12 @@ def tones(path, mask=None, quiet=False):
         keys = (c[left, 0] << 16) | (c[left, 1] << 8) | c[left, 2]; vals, counts = np.unique(keys, return_counts=True); k = int(vals[counts.argmax()])
         centre = np.array([(k >> 16) & 255, (k >> 8) & 255, k & 255]); near = left & (np.abs(c - centre).max(1) <= 2)
         if near.sum() / n < 0.02: break
-        hexes.append(('#%02x%02x%02x' % tuple(centre), float(near.sum() / n))); left &= ~near
-    between = float(left.sum() / n); flat = hexes; notes = []
+        hexes.append((centre, float(near.sum() / n))); left &= ~near
+    # A flat tone stands alone. A soft gradient saved with 8 bits falls into bands a few levels apart, each of them common enough to pass for
+    # a tone: so a colour with a neighbour of comparable size within 8 levels is a band in a gradient, and counts as in between.
+    band = [any(j != i and np.abs(ci - cj).max() <= 8 and sj >= si / 2 for j, (cj, sj) in enumerate(hexes)) for i, (ci, si) in enumerate(hexes)]
+    between = float(left.sum() / n) + sum(s for (c_, s), b in zip(hexes, band) if b)
+    hexes = [('#%02x%02x%02x' % tuple(c_), s) for (c_, s), b in zip(hexes, band) if not b]; flat = hexes; notes = []
     if between > 0.15: notes.append(f'{between:.0%} of the picture lies between the flat tones: it reads as soft 3D, not as a drawing. Lower soft= in toon(), check the view transform is Standard, and remove ordinary lights and bloom')
     if len(flat) > 12: notes.append(f'{len(flat)} separate flat tones: too many to read as designed. Two tones a material and a small palette look drawn')
     if not quiet: print(f'{len(flat)} flat tones, {between:.0%} in between'); [print('  -', x) for x in notes]
