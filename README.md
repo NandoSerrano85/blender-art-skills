@@ -82,7 +82,7 @@ Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAME
 Every skill carries three things besides its scripts:
 
 - **A check** (`mesh_check`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `review`) that reports faults a render hides.
-- **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what changed between Blender 4.2 and 5.3.
+- **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what changed between older tutorials and Blender 4.5 to 5.3.
 - **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
 
 When something goes wrong that the scripts did not catch, fix it at the strongest level that works: the script, then the check, then one line in SKILL.md, and a lesson only when none of those can be done yet. A lesson is deleted once code makes it automatic.
@@ -110,7 +110,7 @@ These are billed model runs and have not been run yet. What has been run is each
 
 ## Good to know
 
-- The whole suite passes on Blender 5.3.1. On 4.5.18 LTS and 4.2.23 LTS every case passes except the ones that render with Eevee: those were skipped (8 and 9 cases) because the test machine has no OpenGL driver, which Eevee needs before Blender 5. Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
+- Blender 4.5 LTS and later are supported; older versions are not, and nothing here is tested on them. The whole suite passes on Blender 5.3.1 and 4.5.18 LTS (228 cases each, none skipped, Eevee included), and CI runs both on every pull request. Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
 - Bodies come out as a clean base with mitten hands and no edge loops at the joints: right for stills and soft bends. Realistic faces need sculpting on top, and a game character needs retopology. Tracked in [issue 3](https://github.com/NandoSerrano85/blender-art-skills/issues/3).
 - Eight of the nineteen procedural materials vary their colour but not their roughness. Tracked in [issue 4](https://github.com/NandoSerrano85/blender-art-skills/issues/4).
 - Automatic weights hold at elbows, knees, spine and neck and fold at shoulders and hips. `rig_check.stress` shows where. Tracked in [issue 2](https://github.com/NandoSerrano85/blender-art-skills/issues/2).

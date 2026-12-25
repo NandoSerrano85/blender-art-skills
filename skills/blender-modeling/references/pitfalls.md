@@ -82,7 +82,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Undersides droop or need supports | Over 2 % of the surface overhangs by more than 45 degrees | Turn the model, split it at a flat base, or chamfer the undersides; some printers allow `overhang=60` | `mesh_check.printable` |
 | The model does not fit the printer | Largest side over 0.5 m; most printers take 0.2 to 0.3 m | Check that the export unit is millimetres | `mesh_check.printable` |
 
-## Version traps (Blender 4.2 to 5.3)
+## Version traps (Blender 4.5 to 5.3)
 
 | An older tutorial says | Now |
 |---|---|

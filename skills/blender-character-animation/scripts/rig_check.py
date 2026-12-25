@@ -210,11 +210,11 @@ def slide(rig, bones, start, end, ground=None, quiet=False):
 
 
 def motion_notes(rig, quiet=False, game=False):
-    """Faults in the keys themselves. game=True: also what an export needs (a clip with its own name). Works on every Blender since 4.2."""
+    """Faults in the keys themselves. game=True: also what an export needs (a clip with its own name)."""
     import motion
     notes = []; rows = {}
     ad = rig.animation_data
-    if ad and ad.action and hasattr(ad, 'action_slot') and ad.action_slot is None:
+    if ad and ad.action and ad.action_slot is None:
         notes.append(f'{rig.name} has the action {ad.action.name} but no slot in it, so nothing moves. Assign it with motion.clip, which picks or makes the slot')
     if game and ad and ad.action and ad.action.name.split('.')[0].endswith('Action'):
         notes.append(f'the clip is still called {ad.action.name}: that is the name an engine lists. Name it with motion.clip(rig, "idle", new=False)')

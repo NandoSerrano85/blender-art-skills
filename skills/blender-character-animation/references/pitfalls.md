@@ -79,15 +79,15 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Face shapes are missing in the engine | A modifier other than Armature stops shape keys (blend shapes) from being written | Apply or remove that modifier first | `motion.export_gltf` |
 | A Rigify rig arrives as many loose skeletons | It is not made for direct export: the human rig has 706 bones and 98 separate deform roots | Export a flattened deform skeleton: one tree of deform bones | `rig_check.check` (game=True), `rig_check.gltf_report` |
 
-## Version traps (Blender 4.2 to 5.3)
+## Version traps (Blender 4.5 to 5.3)
 
 | An older tutorial says | Now |
 |---|---|
-| `obj.animation_data.action = act` is enough | 4.4 and later: an action assigned without a slot moves nothing; `motion.clip` sets `action_slot` too |
+| `obj.animation_data.action = act` is enough | An action assigned without a slot moves nothing; `motion.clip` sets `action_slot` too |
 | `action.fcurves`, `action.groups`, `action.id_root` | Removed in 5.0 (they still work on 4.5, so the break is easy to miss): `motion.of(obj)` reads the curves on every version |
 | `fcurves.new(path, index=0, action_group='x')` | 5.x: curves are made on the channelbag of a slot and the argument is `group_name`; `motion.key` or `keyframe_insert` works on every version |
 | `bone.select = True` (also `select_head`, `select_tail`) | Removed from `Bone` in 5.0: use `PoseBone.select` in pose mode, or the edit bone in edit mode |
 | `bone.layers`, `armature.layers`, `pose.bone_groups` | Gone since 4.0: bone collections (`armature.collections`, then `collection.assign(bone)`); colours are on `Bone.color` |
 | `bpy.ops.anim.convert_legacy_action()` | Present in 4.5, gone in 5.3: every action already has slots |
 | `bpy.ops.poselib.new()` (the old pose library) | Gone: poses are assets, made with `poselib.create_pose_asset` and used with `poselib.apply_pose_asset` |
-| NLA tracks with the same name export as one glTF clip | Since 4.4 tracks are merged by the action they use: one action per clip, named with `motion.clip` |
+| NLA tracks with the same name export as one glTF clip | Tracks are merged by the action they use: one action per clip, named with `motion.clip` |

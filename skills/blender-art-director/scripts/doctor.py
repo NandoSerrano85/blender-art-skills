@@ -7,7 +7,7 @@ def report():
     print(f'Blender {bpy.app.version_string}, Python {sys.version.split()[0]}, ' + ('no window (background or module)' if bpy.app.background else 'with a window'))
     engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
     print('Engines:', ', '.join(engines) or 'Eevee and Workbench', '+ CYCLES' if hasattr(bpy.context.scene, 'cycles') else '- Cycles is not enabled')
-    print('Eevee is called', 'BLENDER_EEVEE_NEXT' if (4, 2) <= v[:2] < (5, 0) else 'BLENDER_EEVEE')
+    print('Eevee is called', 'BLENDER_EEVEE_NEXT' if v < (5, 0) else 'BLENDER_EEVEE')
     try:
         p = bpy.context.preferences.addons['cycles'].preferences; found = []
         for k in ('OPTIX', 'METAL', 'CUDA', 'HIP', 'ONEAPI'):
@@ -22,7 +22,7 @@ def report():
         except TypeError: pass
     print('View transforms:', ', '.join(have))
     if v >= (5, 0): print('5.x: action.fcurves is gone (use slots and channelbags), the compositor is scene.compositing_node_group')
-    if v < (4, 2): print('Older than 4.2: these skills are written for 4.2 and later')
+    if v < (4, 5): print('NOT SUPPORTED: these skills need Blender 4.5 LTS or later, and this is older. Animation will fail (actions have no slots), and nothing here is tested on it')
     for mod in ('PIL', 'numpy'):
         try: __import__(mod); print(mod, 'available')
         except ImportError: print(mod, 'missing')

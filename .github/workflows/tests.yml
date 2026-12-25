@@ -20,7 +20,7 @@ jobs:
       - run: python tools/learn.py lint
 
   blender:
-    # Every test on each supported Blender, as a Python module, with Mesa's software OpenGL (llvmpipe) so that Eevee can draw.
+    # Every test on each supported Blender (4.5 LTS and the current release), as a Python module, with Mesa's software OpenGL (llvmpipe) so that Eevee can draw.
     # --strict: a case skipped for want of a tool fails the job.
     # No Vulkan driver is installed, on purpose. Blender 5 takes Vulkan when it finds one, and the runner's software Vulkan driver
     # (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside its own compiled shader code on one Eevee render
@@ -33,7 +33,6 @@ jobs:
         include:
           - {blender: '5.3', python: '3.13'}
           - {blender: '4.5', python: '3.11'}
-          - {blender: '4.2', python: '3.11'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

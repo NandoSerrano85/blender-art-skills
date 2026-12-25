@@ -7,7 +7,7 @@ description: Give Blender models believable surfaces - 19 ready procedural mater
 
 ## Running the scripts
 
-They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+They are plain Python for Blender 4.5 LTS and later (tested on 4.5 LTS and 5.3; older versions are not supported). Any agent can use them, in whichever way it can reach Blender:
 
 - **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.

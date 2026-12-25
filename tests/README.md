@@ -16,7 +16,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 | Reason starts with | Meaning | With `--strict` |
 |---|---|---|
 | `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10 | The run fails |
-| anything else | The case does not apply to this Blender version (action slots do not exist before 4.4) | Never a failure |
+| anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
 CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there.
 
@@ -28,20 +28,19 @@ The baseline was accepted on Linux, Blender 5.3.1, Eevee through a software Vulk
 |---|---|---|
 | macOS, Blender 5.3.1 program, Eevee on the graphics card (Metal) | all pass, 2 skipped (no Pillow) | none |
 | CI and Linux, Blender 4.5.18 LTS, Eevee through software OpenGL | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
-| CI and Linux, Blender 4.2.23 LTS, Eevee through software OpenGL | all pass, 1 skipped (needs 4.4) | the same; in CI also `flat colour: largest error`, 1 level of 255 against 0 |
 | CI, Blender 5.3.1, Eevee through software OpenGL | see the pull request's checks | |
 
-Two things the first strict runs with Eevee on every version found, which no earlier run could have:
+Two things the first strict runs with Eevee on both versions found, which no earlier run could have:
 
-- **A check was weaker on Blender 4.** `cel_check.tones` took the bands of a soft gradient for flat tones, because Blender 4's Eevee dithers less. It reported 8 % of a softly shaded ball as "in between" on 4.5 and 19 % on 5.3, around a line of 15 %. A colour with a neighbour of comparable size within 8 levels now counts as in between (52 % and 49 %), and a test that paints its own pictures holds it on every machine.
+- **A check was weaker on Blender 4.5.** `cel_check.tones` took the bands of a soft gradient for flat tones, because Blender 4.5's Eevee dithers less. It reported 8 % of a softly shaded ball as "in between" on 4.5 and 19 % on 5.3, around a line of 15 %. A colour with a neighbour of comparable size within 8 levels now counts as in between (52 % and 49 %), and a test that paints its own pictures holds it on every machine.
 - **A driver, not the skills, can stop a run.** Blender 5.3 on the CI runner's stock software Vulkan driver (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside the driver's compiled shader code on one Eevee render with three area lights. The same render passes through OpenGL on that machine, through another build of the same driver, and on Metal. CI therefore installs no Vulkan driver. If a file "stopped without a result (exit -11)" on your machine, try another driver before suspecting the scene.
 
 The numbers most likely to move, because a renderer makes them:
 
 | Number | Made by | Why it could move |
 |---|---|---|
-| `Eevee against Cycles: difference in tone` | both renderers | Eevee's light model changed between 4 and 5: seen to move |
-| `flat colour: largest error`, `toon ball: share that is neither tone`, `soft ball: share between the tones`, `ink: widest error` | Eevee | anti-aliasing and dithering differ by version and driver: the first seen to move by one level |
+| `Eevee against Cycles: difference in tone` | both renderers | Eevee's light model changed between 4.5 and 5: seen to move |
+| `flat colour: largest error`, `toon ball: share that is neither tone`, `soft ball: share between the tones`, `ink: widest error` | Eevee | anti-aliasing and dithering differ by version and driver |
 | `<setup>: brightest tone on a grey ball`, `material sheet: brightness` | Cycles at low samples | noise; a new default view transform |
 | `bake: normal map blue`, `bake: black share of the colour map` | Cycles bake | margin and sampling defaults |
 | `glTF export: file size` | the exporter add-on | changes with the add-on's version |

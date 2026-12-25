@@ -32,7 +32,7 @@ Run a stage's own check before the review: it reports in a second what the pictu
 
 ## Running the scripts
 
-They are plain Python for Blender 4.2 and later (tested on 4.5 LTS and 5.3). Any agent can use them, in whichever way it can reach Blender:
+They are plain Python for Blender 4.5 LTS and later (tested on 4.5 LTS and 5.3; older versions are not supported). Any agent can use them, in whichever way it can reach Blender:
 
 - **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
@@ -71,10 +71,10 @@ The measurements (burnt-out areas, crushed blacks, tonal range, edge distance, c
 
 ## Traps that change between versions
 
-- Eevee is `BLENDER_EEVEE_NEXT` in 4.2 to 4.5 and `BLENDER_EEVEE` before and after.
+- Eevee is `BLENDER_EEVEE_NEXT` in 4.5 and `BLENDER_EEVEE` from 5.0.
 - From 5.0, `action.fcurves` is gone (slots, layers and channelbags instead), and the compositor is a node group on the scene. `motion.py` and `doctor.py` deal with both.
 - Shader to RGB works only in Eevee. Pointiness and the Bevel node work only in Cycles.
-- `use_auto_smooth` left in 4.1: use `smooth_by_angle` from `build.py`.
+- `use_auto_smooth`, which older tutorials set, no longer exists: use `smooth_by_angle` from `build.py`.
 - `bpy.ops` calls depend on what is selected and active. Prefer `bpy.data` and `bmesh`; when an operator is needed, set the selection just before it.
 - Driver paths into matrices count columns first: `matrix_world[2][0]` in a driver is `matrix_world[0][2]` in Python.
 - A failed node link says nothing. After building a material, render a ball with it.

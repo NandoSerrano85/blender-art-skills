@@ -14,7 +14,7 @@ What `bake_set` writes, as PNG files side by side: colour, normal, roughness and
 | Checker squares stretched | Scale not applied, or a curved area with too few cuts. A larger image does not help |
 | Squares of different sizes | Islands not scaled to match: average the island scale, then pack |
 | Parts of the bake written over each other | Faces overlap in the unwrap. `report` gives the share: pack the islands apart |
-| Black or empty bake | The image node is not the active one, or the order of selection is wrong. A high model hidden from rendering still baked in a test on Blender 5.3.1; this was not tried on 4.2 or 4.5, so show it for rendering if the bake stays black there |
+| Black or empty bake | The image node is not the active one, or the order of selection is wrong. A high model hidden from rendering still baked in a test on Blender 5.3.1; this was not tried on 4.5, so show it for rendering if the bake stays black there |
 | Holes or black patches | Reach too small. Raise it from 3.5 % of the size, a little at a time |
 | Ghosts of other parts | Reach too large, or parts too near each other: bake them apart, or pull them apart for the bake |
 | Colour map is black in places | Those parts are metal, which has no diffuse colour. `bake_set` turns metallic off for that map |

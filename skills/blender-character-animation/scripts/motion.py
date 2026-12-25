@@ -1,4 +1,4 @@
-"""Rigs, keys and loops from Python, on every Blender since 4.2 (it hides the 5.x change from action.fcurves to slots and channelbags).
+"""Rigs, keys and loops from Python, on Blender 4.5 LTS and later (it hides the 5.x change from action.fcurves to slots and channelbags).
 
     import motion as m
     rig = m.rig('fox', {'body': ((0,0,.2),(0,0,.6),None), 'head': ((0,0,.6),(0,0,1.1),'body'), 'tail.1': (..., 'body'), 'tail.2': (..., 'tail.1')})
@@ -8,6 +8,7 @@
 """
 import math
 import bpy
+if bpy.app.version < (4, 5): raise RuntimeError(f'motion.py needs Blender 4.5 LTS or later; this is {bpy.app.version_string}. Before 4.4 an action has no slots, which every clip here relies on.')
 from mathutils import Vector, Matrix, Quaternion, Euler
 
 
@@ -23,30 +24,28 @@ def of(obj):
     """The F-curves that move THIS object: its own slot only, so two objects that share one action do not touch each other's channels."""
     ad = obj.animation_data
     if not ad or not ad.action: return []
-    if hasattr(ad, 'action_slot'):                          # 4.4 and later
-        if ad.action_slot is None: return []
-        for layer in ad.action.layers:
-            for strip in layer.strips:
-                bag = strip.channelbag(ad.action_slot)
-                if bag is not None: return list(bag.fcurves)
-        return []
-    return list(ad.action.fcurves)
+    if ad.action_slot is None: return []
+    for layer in ad.action.layers:
+        for strip in layer.strips:
+            bag = strip.channelbag(ad.action_slot)
+            if bag is not None: return list(bag.fcurves)
+    return []
 
 
 def clip(target, name, new=True):
     """Start a named clip (action) on an object or rig, or with new=False name the one it has. Without this the clip is called '<object>Action'
     and that is the name a game engine shows. The clip before it is kept on a muted track, so an export writes every clip under its name.
-    Also gives the object its slot: on 4.4 and later an action assigned without one moves nothing."""
+    Also gives the object its slot: an action assigned without one moves nothing."""
     ad = target.animation_data or target.animation_data_create()
     if not new and ad.action: ad.action.name = name; return ad.action
     old = ad.action
     if old:
         tr = ad.nla_tracks.new(); tr.name = old.name; st = tr.strips.new(old.name, int(old.frame_range[0]), old); tr.mute = True
-        if hasattr(st, 'action_slot') and st.action_slot is None and len(old.slots): st.action_slot = old.slots[0]
+        if st.action_slot is None and len(old.slots): st.action_slot = old.slots[0]
         if target.type == 'ARMATURE':
             for b in target.pose.bones: b.location, b.rotation_quaternion, b.scale = (0, 0, 0), (1, 0, 0, 0), (1, 1, 1)
     act = bpy.data.actions.get(name) or bpy.data.actions.new(name); ad.action = act
-    if hasattr(ad, 'action_slot') and ad.action_slot is None:
+    if ad.action_slot is None:
         fit = ad.action_suitable_slots
         ad.action_slot = fit[0] if len(fit) else act.slots.new(id_type='OBJECT', name=target.name)
     return act

@@ -489,7 +489,6 @@ def _():
 @case('two objects on one action keep their own curves')
 def _():
     a, c = b.box('a', (1, 1, 1)), b.box('c', (1, 1, 1)); m.key(a, 'location', {1: (0, 0, 0), 9: (0, 0, 1)})
-    if not hasattr(a.animation_data, 'action_slot'): raise Skip('actions have no slots before Blender 4.4')
     c.animation_data_create().action = a.animation_data.action
     expect(flagged(rc.motion_notes(c, quiet=True), 'no slot') or c.animation_data.action_slot is not None, 'an action without a slot went unnoticed')
     c.animation_data.action_slot = a.animation_data.action.slots.new(id_type='OBJECT', name='c'); m.key(c, 'scale', {1: (1, 1, 1), 9: (2, 2, 2)})

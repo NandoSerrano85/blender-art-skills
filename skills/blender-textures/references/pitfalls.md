@@ -79,7 +79,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A "free" texture may not go into a pack or a public repository | Free is not CC0: ShareTextures, Texturelabs and Fab are reported to forbid passing on the files | Use Poly Haven or ambientCG for anything given out; read `sources.md` | eye |
 | A helper tool wants to run Python inside Blender to fetch a file | Some MCP servers can run any code on the computer | Prefer a tool that only downloads files and writes a licence record | eye |
 
-## Version traps (Blender 4.2 to 5.3)
+## Version traps (Blender 4.5 to 5.3)
 
 | An older tutorial says | Now |
 |---|---|
