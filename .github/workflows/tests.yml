@@ -1,0 +1,39 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  plain:
+    # The checks that need no Blender: every skill is well formed, its documents name only functions that exist,
+    # the lessons files are in order, the eval cases are complete, and the texture downloader works against a stand-in server.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tests/run.py static fetch
+      - run: python tools/learn.py lint
+
+  blender:
+    # Every test, with Blender as a Python module and a software graphics driver for Eevee. Started by hand
+    # (Actions, tests, Run workflow) because it takes many minutes. This job has not been run yet: expect to adjust the packages.
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+      - run: pip install bpy pillow numpy
+      - run: python tests/run.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard
+          path: tests/out/scorecard.md
