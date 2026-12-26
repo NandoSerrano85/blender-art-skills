@@ -19,6 +19,7 @@ r = m.rig('fox', bones)                                # {name: (head, tail, par
 m.bind(eye, r, 'head')                                 # rigid parts: eyes, helmet, buttons
 m.bind_chain(tail, r, ['tail.1', 'tail.2', 'tail.3'])  # tubes: tails, sleeves, hair
 m.bind_auto(body, r);  m.copy_weights(body, shirt, r)  # one-skin figures, then the clothes on them
+m.carry_weights(cage, light, r)                        # a finer skin of the same shape takes the weights of a coarser, bound one
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
 m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)
 m.clip(r, 'idle')                                      # name the clip; call it again with a new name to start the next one
@@ -63,7 +64,7 @@ First and last key hold the same value, and the clip is rendered one frame short
 - Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating a contact sheet cannot show. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
 - Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
-- `bind_auto` holds at every joint on the kit's default builds from 3.5 to 8 heads: collarbone, shoulders, hips, trunk, ankles and toes included (ten builds across that range are tested). Other builds hold less well (under 3.5 heads the knee folds; limbs a third thicker fold a little at the hip; arms built far below the A-pose stretch an edge at the shoulder; the light skin subdivided once stretches one edge under the arm in a shrug). A point follows at most four bones, and a bone under 3 % of a point gives its share to its parent, and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
+- `bind_auto` holds at every joint on the kit's default builds from 3.5 to 8 heads: collarbone, shoulders, hips, trunk, ankles and toes included (ten builds across that range are tested). Other builds hold less well (under 3.5 heads the knee folds; limbs a third thicker fold a little at the hip; arms built far below the A-pose stretch an edge at the shoulder). The light skin subdivided (`figure.retopo(body)`, the default) stretches one edge under the arm in a shrug when bound directly: bind the lightest one (`subdivide=0`) and `carry_weights` onto it instead, which holds everywhere from five heads up. On a rig of five bones or more a point follows at most four, and a bone under 3 % of a point gives its share to its parent; a rig of up to four bones is left as it is, and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
 - Clothes take the skin's weights with `copy_weights`. A wide skirt needs its own bones, or simulation.
 
 ## Export
@@ -75,7 +76,8 @@ Transparent stills and loops: WebP. GIF has no half transparency and 256 colours
 ```python
 import rig_check
 rig_check.check(r, game=True)        # skeleton, weights, modifier order; game=True adds what engines require
-rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears
+rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears; it says which bones it bent as a person's joints
+# not a person (a horse, a robot arm)? natural=False bends every bone both ways; natural={'L_UpArm': 'upper arm'} names the joints instead of reading names
 rig_check.motion_notes(r)            # keys that spin the long way or sit too far apart, a clip with no slot or no name
 ```
 

@@ -211,6 +211,7 @@ def _():
             expect(f"if bpy.app.version < (5, 0): raise RuntimeError(f'{script} needs Blender 5.0 or later" in t, f'{name}/{script} uses Blender and does not stop on one older than 5.0')
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read()
     expect("blender: '5.0'" in ci and "blender: '4" not in ci, 'CI does not test the oldest supported Blender, or still tests Blender 4')
+    expect('python tests/guard_blender4.py' in ci and 'bpy==4.5.*' in ci, 'CI no longer starts the scripts under Blender 4 to see them refuse it')
 
 
 @case('every script of every skill is exercised by a test')

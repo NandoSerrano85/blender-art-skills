@@ -91,6 +91,20 @@ def _():
     r = rc.stress(rig, L.mesh, bones=['clavicle.L', 'clavicle.R'], quiet=True)
     expect(r['pinch'] > .3 and r['stretch'] < 3.1, f'the collarbone of the light skin at 7.5 heads: a face keeps {r["pinch"]:.0%}, an edge grows {r["stretch"]:.2f} times')
     metric('light skin 7.5 heads, subdivide=1: worst edge growth when the collarbone lifts', r['stretch'], better='lower')
+    # The way round it: bind the lightest skin and carry its weights onto the subdivided one, blended across each face. Then every joint
+    # holds, the collarbone included, from five heads up.
+    for heads, height in ((5, 1.4), (6, 1.6), (7.5, 1.8)):
+        B = f.body(height, heads, name=f'carry{heads}'); cage = f.retopo(B, subdivide=0); L = f.retopo(B, subdivide=1); rig = m.rig(f'carried rig {heads}', L.bones)
+        m.bind_auto(cage.mesh, rig); m.carry_weights(cage.mesh, L.mesh, rig); r = rc.stress(rig, L.mesh, quiet=True)
+        expect(not r['notes'], f'{heads} heads, weights carried from the lightest skin: {r["notes"]}')
+        c = rc.stress(rig, L.mesh, bones=['clavicle.L', 'clavicle.R'], quiet=True); expect(c['stretch'] < 1.8, f'{heads} heads, carried: the collarbone stretches an edge {c["stretch"]:.2f} times')
+        total, most, loose = rc.weights(L.mesh, rig); expect(int(most.max()) <= 4 and float(total.min()) > .99, f'{heads} heads, carried: {int(most.max())} bones on a point, smallest sum {float(total.min()):.3f}')
+        if heads == 6:
+            metric('light skin 6 heads, subdivide=1, weights carried: worst edge growth when the collarbone lifts', c['stretch'], better='lower')
+            metric('light skin 6 heads, subdivide=1, weights carried: smallest face kept at any joint', r['pinch'], better='higher')
+            metric('light skin 6 heads, subdivide=1, weights carried: worst edge growth at any joint', r['stretch'], better='lower')
+    try: m.carry_weights(L.mesh, cage.mesh, m.rig('no weights', {'a': ((0, 0, 0), (0, 0, 1), None)})); expect(False, 'carrying from a skin with no weights for the rig did not stop')
+    except ValueError as e: expect('Bind it first' in str(e), str(e))
     # A first part far shorter than it is thick (an elbow right under the shoulder) still gets a ring: a skin comes out, with a note, not a crash
     B = f.body(1.6, 6, name='stub')
     for side in 'LR': B.joints['elbow.' + side] = B.joints['shoulder.' + side].lerp(B.joints['elbow.' + side], .12)
@@ -190,8 +204,21 @@ def _():
     def refused(r, *words): return flagged(r['notes'], 'no anatomy check', *words) and not r['measures'] and r['height'] is None
     for label, at in (('a metre up', (0, 0, 1)), ('two metres aside', (2, 0, 0)), ('five centimetres up', (0, 0, .05))):      # the skin moved, its joints left behind
         B = made(); B.mesh.location = at; r = fc.anatomy(B, quiet=True)
-        expect(refused(r, 'do not sit in its skin'), f'moved {label}: measured as {r["height"]} m, {r["notes"]}')
-    B = made(); B.mesh.scale = (.6, .6, 1); expect(refused(fc.anatomy(B, quiet=True), 'do not sit in its skin'), 'a skin scaled away from its joints was measured')
+        expect(refused(r, 'was moved', 'since it was built'), f'moved {label}: measured as {r["height"]} m, {r["notes"]}')
+        B.placed = None; r = fc.anatomy(B, quiet=True)        # a figure that does not say where it was built (not from this kit): found by where its joints lie
+        expect(refused(r, 'do not sit in its skin'), f'moved {label}, no record of where it was built: measured as {r["height"]} m, {r["notes"]}')
+    B = made(); B.mesh.scale = (.6, .6, 1); expect(refused(fc.anatomy(B, quiet=True), 'was moved'), 'a skin scaled away from its joints was measured')
+    B.placed = None; expect(refused(fc.anatomy(B, quiet=True), 'do not sit in its skin'), 'a skin scaled away from its joints was measured (no record)')
+    # A kit body knows where it was built, so a small move is found too: 2 cm and 2 mm on an adult, 3 mm on a chibi of 30 cm. Without that
+    # record a move this small cannot be told from joints placed a little off, and the figure is measured.
+    for H, heads, z in ((1.75, 7.5, .02), (1.75, 7.5, .002), (.3, 2.5, .003)):
+        B = f.body(H, heads, name='near'); B.mesh.location.z = z; r = fc.anatomy(B, quiet=True)
+        expect(refused(r, 'was moved', f'{z * 100:.1f} cm'), f'a body of {H} m moved {z * 1000:g} mm without its joints: measured as {r["height"]} m, {r["notes"]}')
+        if z == .02:
+            for k in B.joints: B.joints[k] = B.joints[k] + Vector((0, 0, z))      # the joints follow: measured again
+            B.bones = {k: (h + Vector((0, 0, z)), t + Vector((0, 0, z)), p) for k, (h, t, p) in B.bones.items()}; B.neck_top += z
+            r = fc.anatomy(B, quiet=True); expect(r['height'] is not None and not r['notes'], f'a body moved 2 cm with its joints: {r["notes"]}')
+    L = f.retopo(made(), subdivide=0); L.mesh.location.x = .01; expect(refused(fc.anatomy(L, quiet=True), 'was moved'), 'a light skin moved 1 cm without its joints was measured')
     expect(flagged(fc.check(B, quiet=True), 'no anatomy check'), 'check() passed a body it could not measure')
     B = made(); B.mesh.location = (.3, .2, 0); bpy.context.view_layer.update()        # moved properly: the transform applied and the joints and bones moved with it
     B.mesh.data.transform(B.mesh.matrix_world); B.mesh.matrix_world.identity(); B.mesh.location = (0, 0, 0); shift = Vector((.3, .2, 0))
@@ -206,6 +233,28 @@ def _():
     B = made(); del B.joints['knee.L']; expect(refused(fc.anatomy(B, quiet=True), 'knee.L'), 'a figure without a knee joint was measured')
     B = made(); B.joints = None; expect(refused(fc.anatomy(B, quiet=True), 'missing'), 'a figure without joints was measured')
     B = made(); B.mesh = bpy.data.objects.new('none', bpy.data.meshes.new('none')); expect(refused(fc.anatomy(B, quiet=True), 'no skin'), 'a figure without a skin was measured')
+
+
+@case('the body this kit built before it was laid out on measured people is still told from the new one, and the reference is one table')
+def _():
+    import sys, os, io, contextlib
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures'))
+    import body_before                                        # figure.body as it was on main before the rebuild: the subject of issue 6
+    B = body_before.body(1.6, 6, name='before6'); r = fc.anatomy(B, quiet=True)        # the old default: thin for a person, and the build rules say so
+    expect(len(r['notes']) >= 3 and flagged(r['notes'], 'waist breadth') and flagged(r['notes'], 'thigh thickness'), f'the old six-head body: {r["notes"]}')
+    expect(len(fc.check(B, quiet=True)) >= 3, 'check() did not pass on what anatomy found in the old body')
+    for heads in (6.5, 7.5):                                  # as an adult it misses nearly every range: joints, lengths, foot
+        r = fc.anatomy(body_before.body(1.6, heads, name=f'before{heads}'), quiet=True)
+        expect(r['adult'] and len(r['notes']) >= 12 and all(flagged(r['notes'], w) for w in ('shoulder height', 'hip height', 'knee height', 'upper arm', 'foot')), f'the old body at {heads} heads: {len(r["notes"])} notes, {r["notes"]}')
+        if heads == 7.5: metric('the old body at 7.5 heads: notes from the anatomy check', len(r['notes']), better='higher', unit='notes')
+    for heads in (6, 6.5, 7.5): expect(not fc.anatomy(f.body(1.6, heads, name=f'now{heads}'), quiet=True)['notes'], f'the new body at {heads} heads has notes')
+    # One table of reference numbers: every range holds the men's and the women's mean, the floors on thickness are computed from it
+    for k, (low, high) in fc.ADULT.items(): expect(low <= min(fc.SURVEY[k]) and max(fc.SURVEY[k]) <= high, f'the range of {k}, {low} to {high}, leaves out a survey mean {fc.SURVEY[k]}')
+    for k, g in fc.GIRTH.items(): near(g, sum(fc.SURVEY[k]) / 2, 1e-9, f'floor on {k}')
+    expect(set(fc.DERIVED) <= set(fc.ADULT) and len(fc.SURVEY) == 23, 'the derived rows are not rows of the table')
+    said = io.StringIO()                                      # past the 8.5 heads the layout is made for, the builder says so itself
+    with contextlib.redirect_stdout(said): f.body(1.6, 9, name='nine'); f.body(1.6, 8.5, name='eight and a half')
+    expect(said.getvalue().count('over the 8.5') == 1 and 'heads=9' in said.getvalue(), f'what body() said at 9 and 8.5 heads: {said.getvalue()!r}')
 
 
 @case('fault: a fused skin has no rings round its arms, and a light skin that strays from the body is reported')

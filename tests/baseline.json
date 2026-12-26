@@ -124,6 +124,11 @@
   "better": "lower",
   "unit": ""
  },
+ "test_animation / the four-bone limit on rigs that are not a person: several roots, a parent that takes no weight or is no deform bone, two to four bones / rigs of five to eight bones in a chain: the most any bone loses, in floors": {
+  "value": 1.0,
+  "better": "lower",
+  "unit": ""
+ },
  "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 2.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
   "value": 0.03734,
   "better": "higher",
@@ -239,6 +244,21 @@
   "better": "lower",
   "unit": "head sizes"
  },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1, weights carried: smallest face kept at any joint": {
+  "value": 0.2186,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1, weights carried: worst edge growth at any joint": {
+  "value": 2.31878,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1, weights carried: worst edge growth when the collarbone lifts": {
+  "value": 1.45992,
+  "better": "lower",
+  "unit": ""
+ },
  "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: faces": {
   "value": 2584.0,
   "better": "lower",
@@ -348,6 +368,11 @@
   "value": 0.51,
   "better": null,
   "unit": ""
+ },
+ "test_character / the body this kit built before it was laid out on measured people is still told from the new one, and the reference is one table / the old body at 7.5 heads: notes from the anatomy check": {
+  "value": 17.0,
+  "better": "higher",
+  "unit": "notes"
  },
  "test_director / the review sheet is built from a real scene: eight panels, and the measurements / review sheet: seconds at the smallest size": {
   "value": 0.0,
@@ -465,7 +490,7 @@
   "unit": ""
  },
  "test_static / SKILL.md stays short: detail belongs in references / SKILL.md lines, all skills": {
-  "value": 591.0,
+  "value": 594.0,
   "better": "lower",
   "unit": ""
  },
@@ -475,7 +500,7 @@
   "unit": ""
  },
  "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
-  "value": 141.0,
+  "value": 143.0,
   "better": "higher",
   "unit": ""
  },

@@ -28,7 +28,10 @@ The baseline was accepted on Linux, Blender 5.3.1, Eevee through a software Vulk
 |---|---|---|
 | macOS, Blender 5.3.1 program, Eevee on the graphics card (Metal) | all pass, 2 skipped (no Pillow) | none |
 | Linux, Blender 5.0.1 (the oldest supported), Eevee through a software Vulkan driver | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
+| Linux, Blender 5.0.1, another machine's software Vulkan driver (an independent review's run) | all pass, 8 skipped: "Eevee cannot draw on this machine" | not compared |
 | CI, Blender 5.3.1, Eevee through software OpenGL | see the pull request's checks | |
+
+Whether Eevee can draw without a graphics card depends on the driver build, not on the skills: on one machine Blender 5.0.1 drew through lavapipe (Mesa's software Vulkan) and on another it could not, while 5.3.1 drew on both; CI installs no Vulkan driver and both versions draw through Mesa's software OpenGL. If a run reports "Eevee cannot draw on this machine", the eight Eevee cases are skipped (and `--strict` then fails): try the other software driver before looking for a fault in the scripts.
 
 Blender 4.5 LTS was supported and tested until 26 December 2026; the last suite to run on it (239 cases, the commit that rebuilt the body) passed. Two things the first strict runs with Eevee on both versions found, which no earlier run could have:
 
@@ -67,7 +70,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `figure_check.anatomy`: breadths and depths | more than a fifth under `GIRTH`, from 5 heads up; no ceiling | The means are measured (ANSUR II); the fifth is house: it lets the kit's slim build pass and stops a stick. Thigh and calf are the thickest of several sections, mean of breadth and depth: the kit's thigh reads 0.101 this way and 0.093 on one section at mid thigh, which is the "20 % under" of the audit |
 | `figure_check.anatomy`: any build | forearm over 1.05 of the upper arm; thigh to shin outside 0.75 to 1.3; foot under 0.10 of the height; shoulder joints under 1.3 times the hip joints; heel under 0.012 of the height; calf under 1.1 times the ankle; ribs under 1.15 times as wide as deep | House, set between measured people and the kit's chibi. The last two are what round tubes lack: the kit's bodies measure 1.14 to 1.72 and 1.28 to 1.90, tubes 1.0 |
 | `figure_check.anatomy`: side view, from 5 heads up | seat under 0.007 of the height behind the small of the back; chest under 1.02 of the waist's depth | House: the kit's bodies measure 0.020 to 0.024, tubes 0 |
-| `figure_check.anatomy`: refusal | hip, shoulder, elbow or knee joint outside the skin, or an elbow or knee under 0.15 as far from one side of its limb as from the other; crown under 0.15 of the height above the shoulder joint | House. A skin moved 5 cm without its joints is found; one moved 2 cm is not, and reads as joints slightly off |
+| `figure_check.anatomy`: refusal | a body from the kit whose object was moved, turned or scaled since it was built while its joints were not (any distance over a ten-thousandth of its height); on any other figure, a hip, shoulder, elbow or knee joint outside the skin, or an elbow or knee under 0.15 as far from one side of its limb as from the other; crown under 0.15 of the height above the shoulder joint | House. On a figure that carries no record of where it was built, or when points were moved inside the mesh, a shift under about 3 % of the height is not found and reads as joints slightly off |
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |
 | `cel_check`: outline width; share between tones; bands of a gradient | under 0.6 or over 9 pixels; over 15 %; a neighbour half its size within 8 levels of 255 | House |
@@ -79,7 +82,23 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Forty-six fixes are listed; all forty-six are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Fifty-two fixes are listed; all fifty-two are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+
+`python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
+
+## Which builds are held to the lines, and which are only tracked
+
+The bend test's lines (a face keeps a fifth, no edge grows 2.5 times) are enforced, with no note allowed, on what the documents promise: the default bodies from 3.5 to 8 heads (ten builds), the lightest light skin, and the subdivided light skin with carried weights from five heads up. Everything else is tracked on the scorecard, where the baseline stops it getting worse by a tenth, some with a looser limit of their own, and is described in the README as holding less well:
+
+| Build | Measured | Limit in the test | On `main` before the rebuild | Why it is not held to the line |
+|---|---|---|---|---|
+| Limbs a third thicker (`limbs=1.3`) | a face keeps 0.189 | 0.15 | 0.214 | The measured body's thigh is 13 % thicker than the old one's for the same length, so `limbs=1.3` is a thicker leg than it was; a limb half as thick as it is long folds at a full bend whatever the weights |
+| Arms built 70 degrees down | an edge grows 3.21 times | must be reported, at the shoulder and nowhere else | 3.69 | The arm is modelled against the side of the body; the A-pose (38 degrees) is the default for this reason |
+| Three heads | 0.147; 2.85 | must report a fold | 0.025; 4.71 | A chibi's limbs are nearly as thick as they are long |
+| Chibi of 2.5 heads | 0.037 | must report a fold | 0.027 | The same |
+| Subdivided light skin bound directly, collarbone | 2.53 at six heads, 2.86 at 7.5 | 2.8 and 3.1 | not measured: `main` has no collarbone | Bound over the lightest skin with `carry_weights` it holds (1.46); the direct numbers stay on the scorecard so that a fix in `bind_auto` shows |
+
+The six-head default itself lost room against `main` (elbows, knees and trunk keep 0.247, was 0.326; creased edges in the fused skin 24, was 16) and is still inside every line. The cause is the same thicker limb.
 
 ## What no test here proves
 

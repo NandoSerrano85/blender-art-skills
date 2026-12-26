@@ -174,9 +174,10 @@ def _four(W, B):
     out as it nears the fifth-largest weight (or TAIL, where that is larger), bones well above it are left alone, and what a bone loses goes
     to its parent bone, or on along the chain to the nearest bone that is kept: a point then moves as before unless the very joint
     between the two turns. Where nearly everything would fade (five or more bones with almost the same weight, and no kin kept), the
-    plain cut to the four largest is used instead."""
+    plain cut to the four largest is used instead. A rig of four bones or fewer has nothing to limit and is returned as it came: the
+    floor is there to keep neighbouring points alike where some have a fifth bone and some do not, which cannot happen on such a rig."""
     import numpy as np
-    if not W.shape[1]: return W
+    if W.shape[1] <= 4: return W
     s = np.maximum(np.sort(W, 1)[:, -5:-4] if W.shape[1] > 4 else 0, TAIL)
     keep = np.clip(W - s * (1 - np.clip((W - s) / (4 * s), 0, 1)) ** 2, 0, None) * (W > s)      # untouched from five times the floor, nothing at the floor
     takes = np.clip((W - s) / s, 0, 1); lost = W - keep; index = {b.name: i for i, b in enumerate(B)}; parent = []
@@ -211,8 +212,9 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     finer or coarser than the kit's, hold less well: run rig_check.stress and see. A bone counts only where a straight line to it stays
     inside the body. blend: how wide the blend at every joint is, in the usual depth of the bones under the skin: one width for the whole
     mesh, so thin parts (fingers, tails) blend wider for their size than thick ones. smooth=N sets the smoothing passes by hand instead.
-    A point follows at most four bones (see _four): a bone that would carry under TAIL (3 %) of a point is left out on any rig, also one
-    of two bones, and what a bone loses goes to its parent. Weights are stored to three decimals.
+    A point follows at most four bones (see _four): on a rig of five bones or more, a bone that would carry under TAIL (3 %) of a point
+    is left out and what a bone loses goes to its parent, along its own chain only. A rig of up to four bones is not touched by this.
+    Weights are stored to three decimals.
     Until this version the defaults were reach=1.7, smooth=12, which give the old, narrower weights. Weights cannot part limbs that are one
     skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
@@ -278,6 +280,35 @@ def copy_weights(source, mesh, rig):
             for g in source.data.vertices[i].groups: w[g.group] = w.get(g.group, 0) + g.weight / (d + 1e-4)
         s = sum(w.values()) or 1
         for g, x in w.items(): G[names[g]].add([v.index], x / s, 'REPLACE')
+    return _attach(mesh, rig)
+
+
+def carry_weights(source, mesh, rig):
+    """Give a finer skin the weights of a coarser one of the same shape: each point takes the weights of the nearest place on the source,
+    blended across the face it lies on, so the blend at every joint keeps the width it had. For the light skin subdivided: bind
+    figure.retopo(body, subdivide=0) with bind_auto, then carry its weights onto figure.retopo(body, subdivide=1). Bound directly, the finer skin
+    stretches one short edge under the arm in a shrug (2.5 to 2.9 times); carried, it stays under 1.6 from five heads up. copy_weights is
+    the one for clothes: it takes the nearest points, which is right for a garment that stands off the skin."""
+    import numpy as np
+    from mathutils.bvhtree import BVHTree
+    from mathutils.interpolate import poly_3d_calc
+    bpy.context.view_layer.update()
+    B = [b for b in rig.data.bones if source.vertex_groups.get(b.name)]; index = {source.vertex_groups[b.name].index: i for i, b in enumerate(B)}
+    if not B or not len(source.data.polygons): raise ValueError(f'carry_weights: {source.name} has no faces or no weights for the bones of {rig.name}. Bind it first with bind_auto')
+    S = np.zeros((len(source.data.vertices), len(B)))
+    for v in source.data.vertices:
+        for g in v.groups:
+            if g.group in index: S[v.index, index[g.group]] = g.weight
+    co = [source.matrix_world @ v.co for v in source.data.vertices]; faces = [tuple(p.vertices) for p in source.data.polygons]; tree = BVHTree.FromPolygons(co, faces)
+    n = len(mesh.data.vertices); W = np.zeros((n, len(B)))
+    for v in mesh.data.vertices:
+        p, _, face, _ = tree.find_nearest(mesh.matrix_world @ v.co); corners = faces[face]
+        W[v.index] = sum(w * S[i] for w, i in zip(poly_3d_calc([co[i] for i in corners], p), corners))
+    total = W.sum(1, keepdims=True); W = _four(W / np.where(total > 1e-9, total, 1), B)      # a face's corners can bring more than four bones between them
+    Q = np.round(W, 3); Q[np.arange(n), Q.argmax(1)] += (1 - Q.sum(1)) * (total[:, 0] > 1e-9); Q = np.round(Q, 3)
+    for i, b in enumerate(B):
+        g = mesh.vertex_groups.get(b.name) or mesh.vertex_groups.new(name=b.name); g.remove(range(n)); q = Q[:, i]
+        for w in np.unique(q[q > 0]): g.add(np.nonzero(q == w)[0].tolist(), float(w), 'REPLACE')
     return _attach(mesh, rig)
 
 

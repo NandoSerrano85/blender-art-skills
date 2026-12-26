@@ -6,9 +6,9 @@ proof. A lesson is deleted when a script or a check makes it automatic. At most 
 ## 2026-12-26 A shrug stretches the light skin under the arm
 - Saw: On the light skin from figure.retopo subdivided once, lifting the collarbone 25 degrees grew one short edge under the arm 2.5 times (2.9 at 7.5 heads); the fused body and the light skin at subdivide=0 stay under 2.3.
 - Cause: The first ring of the arm lies close to the side of the chest there, so the weights change from trunk to arm across one short edge, and the collarbone swings that edge on a long lever.
-- Do: For a shrug or an arm raised past the shoulder on the subdivided light skin, run rig_check.stress(rig, mesh, bones=['clavicle.L', 'clavicle.R']) and smooth the weights under the arm by hand, or bind the light skin at subdivide=0 and subdivide after binding.
+- Do: Do not bind the subdivided light skin directly. Bind figure.retopo(body, subdivide=0) with bind_auto, then motion.carry_weights(cage.mesh, light.mesh, rig): the collarbone then stretches an edge 1.5 times and every joint holds from five heads up. At four heads the shin keeps 18 % either way; check with rig_check.stress.
 - Proof: tests/test_character.py "a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee"
-- Close when: That case holds the collarbone of the subdivided light skin to an edge growth of 2.5, like every other joint.
+- Close when: bind_auto itself holds the collarbone of the subdivided light skin to an edge growth of 2.5, without the detour over the lightest skin.
 
 ## 2026-12-25 A loop for a game keeps its last key
 - Saw: A walk exported for an engine hitched once a cycle.

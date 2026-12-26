@@ -99,6 +99,76 @@ def _():
         total, most, _ = rc.weights(ball, rig); expect(int(most.max()) <= 4 and float(total.min()) > .99, f'{count} legs: {int(most.max())} bones on a point, smallest sum {float(total.min()):.3f}')
 
 
+@case('the four-bone limit on rigs that are not a person: several roots, a parent that takes no weight or is no deform bone, two to four bones')
+def _():
+    import numpy as np
+    from types import SimpleNamespace as Bone
+    def through(row, bones): return m._four(np.array([row], float), bones)[0]
+    # Two animals in one mesh, or a creature with several bodies: chains that share no bone. What a bone loses goes up its own chain only.
+    a = Bone(name='a', parent=None); a1 = Bone(name='a1', parent=a); b_ = Bone(name='b', parent=None); b1 = Bone(name='b1', parent=b_); c = Bone(name='c', parent=None); d = Bone(name='d', parent=None)
+    def same(W, want, what): expect(float(np.abs(W - np.array(want)).max()) < 1e-6, f'{what}: {np.round(W, 4)}, expected {want}')
+    part = .04 - m.TAIL * (1 - (.04 - m.TAIL) / (4 * m.TAIL)) ** 2          # what a bone at 4 % keeps beside the 3 % floor; the rest is handed on
+    same(through([.40, .04, .30, .0, .26, .0], [a, a1, b_, b1, c, d]), [.44 - part, part, .30, 0, .26, 0], "several roots: a1's share goes to its own parent, and the other chains are not touched")
+    # A parent with no weight at this point (the middle of a chain is far away): the share passes through it to the grandparent
+    root = Bone(name='root', parent=None); mid = Bone(name='mid', parent=root); tip = Bone(name='tip', parent=mid); x, y, z = (Bone(name=n, parent=None) for n in 'xyz')
+    same(through([.50, .0, .04, .30, .16, .0], [root, mid, tip, x, y, z]), [.54 - part, 0, part, .30, .16, 0], "a parent that takes nothing: tip's share reaches the grandparent")
+    # A control bone between two deform bones is not in the list at all: the nearest ancestor that is takes its place. Without that the
+    # share would be lost and every other bone scaled up to make the sum.
+    ctrl = Bone(name='ctrl', parent=root); leaf = Bone(name='leaf', parent=ctrl)
+    same(through([.50, .04, .30, .16, .0], [root, leaf, x, y, z]), [.54 - part, part, .30, .16, 0], "a control bone in between: leaf's share reaches the deform bone above it")
+    orphan = Bone(name='orphan', parent=Bone(name='not in the rig list', parent=None))        # and a bone whose only ancestor is no deform bone is a root
+    W = through([.5, .3, .2], [orphan, x, y]); near(float(W.sum()), 1, 1e-9, 'sum with an orphan'); expect(abs(W[0] - .5) < 1e-9, f'{W}')
+    # Two to four bones: no point can have a fifth, so there is nothing to limit and the weights come back exactly as they went in
+    rng = np.random.default_rng(7)
+    for count in (1, 2, 3, 4):
+        chain = [Bone(name='c0', parent=None)]
+        for i in range(1, count): chain.append(Bone(name=f'c{i}', parent=chain[-1]))
+        for _ in range(50):
+            row = rng.dirichlet(np.ones(count) * rng.choice([.3, 1, 3])); expect((through(list(row), chain) == row).all(), f'{count} bones: {row} was changed')
+    # Five to eight bones, in a chain and with no kin: sums stay 1, four at most, no bone loses more than the floor it fades against, a
+    # bone well above that floor loses nothing, and whatever is kept keeps its order
+    most = 0.0
+    for count in (5, 6, 8):
+        chain = [Bone(name='c0', parent=None)]
+        for i in range(1, count): chain.append(Bone(name=f'c{i}', parent=chain[-1]))
+        for bones in (chain, [Bone(name=f'r{i}', parent=None) for i in range(count)]):
+            for _ in range(300):
+                row = rng.dirichlet(np.ones(count) * rng.choice([.3, 1, 3])); W = through(list(row), bones); floor = max(np.sort(row)[-5], m.TAIL)
+                near(float(W.sum()), 1, 1e-9, f'sum of {count} bones'); expect(not np.isnan(W).any() and (W >= 0).all() and (W > 0).sum() <= 4, f'{np.round(row, 3)} came out as {np.round(W, 3)}')
+                if bones is chain:                            # in a chain nothing is lost, only handed on, so the rule can be read off each bone
+                    lowered = float((row - W).max()); most = max(most, lowered / floor); expect(lowered <= floor + 1e-9, f'{count} bones: {np.round(row, 3)} became {np.round(W, 3)}: a bone lost more than the floor of {floor:.3f}')
+                    big = row >= 5 * floor; expect((W[big] >= row[big] - 1e-9).all(), f'{count} bones: a weight five times over the floor was lowered: {np.round(row, 3)} to {np.round(W, 3)}')
+    metric('rigs of five to eight bones in a chain: the most any bone loses, in floors', most, better='lower')
+    # And on a mesh: a two-bone arm bound whole bends as it did (nothing to report), with no point on more than two bones
+    reset(); bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=.1, depth=2, location=(0, 0, 1)); tube = bpy.context.object
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.subdivide(number_cuts=24); bpy.ops.object.mode_set(mode='OBJECT')
+    rig = m.rig('two', {'lower': ((0, 0, 0), (0, 0, 1), None), 'upper': ((0, 0, 1), (0, 0, 2), 'lower')}); m.bind_auto(tube, rig)
+    total, count_, _ = rc.weights(tube, rig); expect(int(count_.max()) <= 2 and float(total.min()) > .99, f'two bones: {int(count_.max())} on a point, smallest sum {float(total.min()):.3f}')
+    r = rc.stress(rig, tube, quiet=True); expect(not r['notes'] and r['natural'] == [], f'a two-bone tube: {r["notes"]}, bent by name: {r["natural"]}')
+
+
+@case('the bend test says which bones it bent by their names, and a rig that is not a person can turn that off or name its joints')
+def _():
+    B = f.body(1.6, 6, name='roles'); rig = m.rig('roles rig', B.bones); m.bind_auto(B.mesh, rig)
+    r = rc.stress(rig, B.mesh, bones=['clavicle.L', 'toe.L', 'hand.L'], quiet=True)
+    expect(r['natural'] == ['clavicle.L', 'toe.L'], f'bent by name: {r["natural"]}')        # the hand has no joint of its own in the list: both ways
+    both = rc.stress(rig, B.mesh, bones=['clavicle.L', 'toe.L'], natural=False, quiet=True)
+    expect(both['natural'] == [] and both['stretch'] > r['stretch'] + .5, f'natural=False did not bend the collarbone both ways by 60 degrees: {both["stretch"]:.2f} against {r["stretch"]:.2f}')
+    expect(len(rc.bends(rig, ['clavicle.L'], natural=False)) == 4 and len(rc.bends(rig, ['clavicle.L'])) == 2, 'the number of poses for a collarbone')
+    named = rc.stress(rig, B.mesh, bones=['clavicle.L', 'toe.L'], natural={'clavicle.L': 'clavicle'}, quiet=True)
+    expect(named['natural'] == ['clavicle.L'], f'with the joints named, only those are bent their own way: {named["natural"]}')
+    # A rig of one's own: the names say nothing, the joints are named
+    own = m.rig('own', {'Root': ((0, 0, 0), (0, 0, .5), None), 'L_UpArm': ((0, 0, .5), (.4, 0, .5), 'Root'), 'toenail': ((0, 0, .5), (0, -.3, .5), 'Root')})
+    expect(len(rc.bends(own, natural={'L_UpArm': 'upper arm'})) == 2 + 4, 'a bone named as an upper arm gets its two poses, the other bone four')
+    expect(len(rc.bends(own)) == 4 + 1, 'by name, "toenail" is taken for a toe: that is what natural= is for')
+    try: rc.bends(own, natural={'toenail': 'wing'}); expect(False, 'a joint the test does not know was accepted')
+    except ValueError as e: expect('not a joint this test knows' in str(e), str(e))
+    import io, contextlib
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): rc.stress(rig, B.mesh, bones=['clavicle.L', 'hand.L'])
+    expect('because of their names: clavicle.L' in said.getvalue() and 'natural=False' in said.getvalue(), f'the report does not say which bones were bent by name: {said.getvalue()!r}')
+
+
 @case('the bound figure survives bending every joint', slow=True)
 def _():
     body, rig = figure()

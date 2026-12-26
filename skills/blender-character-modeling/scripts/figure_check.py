@@ -233,16 +233,22 @@ def fit(light, source, head=None, quiet=False):
     return {'gap': gap, 'mean': mean, 'folded': folded, 'notes': notes}
 
 
-# Measured adults, as shares of standing height: the US Army survey ANSUR II (4,082 men, 1,986 women). Each range holds the mean of men and
-# of women with room for an ordinary build. Heights of knee and ankle, lengths of forearm, hand, thigh, shin and foot and the distance
-# between the hip joints are the survey's own landmarks. Three rows are not measured but derived, because the survey measures the tip of
-# the shoulder (acromion) and a rig needs the centre of the joint under it: shoulder height (acromion 0.82, joint taken 0.02 to 0.03 lower),
-# upper arm (acromion to elbow 0.19, less that drop) and shoulders apart (breadth across the acromions 0.224 to 0.237, joint taken a tenth
-# of that in from each tip; no survey gives this, so the range is wide). research_notes/Anatomy for modelling and rigging/
+# Measured adults, as shares of standing height: the US Army survey ANSUR II (4,082 men, 1,986 women), (mean of men, mean of women).
+# This is the one table of reference numbers: the ranges below are checked against it by a test, GIRTH is computed from it, and the
+# research audit (research_notes/Anatomy for modelling and rigging/trial/audit.py) reads it. The rows in DERIVED are not survey measures:
+# the survey measures the tip of the shoulder (acromion) and a rig needs the centre of the joint under it, so shoulder height is the
+# acromion (0.82) taken 0.02 lower (the notes say 0.02 to 0.03), the upper arm is acromion to elbow (0.19) less that drop, and the shoulder
+# joints are taken a tenth of the breadth across the acromions (0.237, 0.224) in from each tip. No source gives that last figure.
+SURVEY = {'shoulder height': (.800, .800), 'hip height': (.513, .519), 'crotch height': (.482, .480), 'knee height': (.280, .286), 'ankle height': (.042, .039),
+          'upper arm': (.172, .172), 'forearm': (.153, .148), 'hand': (.110, .111), 'shoulder to fingertip': (.435, .431), 'thigh': (.233, .233), 'shin': (.238, .248), 'foot': (.154, .151),
+          'shoulders apart': (.216, .193), 'widest at the shoulders': (.291, .277), 'chest depth': (.145, .152), 'waist breadth': (.186, .184), 'waist depth': (.135, .131), 'hips apart': (.099, .106),
+          'hip breadth': (.197, .217), 'buttock depth': (.140, .143), 'thigh thickness': (.113, .120), 'calf thickness': (.071, .073), 'ankle breadth': (.043, .041)}
+DERIVED = ('shoulder height', 'upper arm', 'shoulders apart')
+# The ranges a figure is held to: each holds the men's and the women's mean above, with room for an ordinary build (wide where the row is derived).
 ADULT = {'shoulder height': (.77, .82), 'hip height': (.50, .54), 'knee height': (.27, .30), 'ankle height': (.035, .047),
          'upper arm': (.16, .18), 'forearm': (.14, .16), 'hand': (.10, .115), 'thigh': (.22, .245), 'shin': (.235, .255), 'foot': (.13, .16),
          'shoulders apart': (.19, .22), 'hips apart': (.095, .12)}
-GIRTH = {'chest depth': .148, 'waist breadth': .185, 'waist depth': .133, 'thigh thickness': .116, 'calf thickness': .072}      # means; only a floor is held: a fifth under
+GIRTH = {k: sum(SURVEY[k]) / 2 for k in ('chest depth', 'waist breadth', 'waist depth', 'thigh thickness', 'calf thickness')}      # the mean of both; only a floor is held: a fifth under
 ADULT_FROM = 6.4        # heads, as measured: figures of six and a half heads and more are held to the adult ranges of joints and lengths
 BUILD_FROM = 4.9        # figures of five heads and more are held to a person's thickness and side view. Below that the convention is a toy's
 
@@ -295,7 +301,9 @@ def anatomy(body, adult=None, quiet=False):
     What it does not do: it measures a few sections, not the whole outline, so it cannot tell a well-shaped trunk or arm from a crude one
     that has these few things; muscles, the taper of the arms and the face are not looked at. It refuses, with a note, a figure whose
     joints do not sit in its skin (moved, turned or scaled after it was built) or whose height it cannot know (a body that ends at the neck
-    with no head size), rather than measure it wrongly."""
+    with no head size), rather than measure it wrongly. A body from figure.body or figure.retopo knows where it was built (.placed), so a
+    move of its object is found at any distance. On any other figure, or when points were moved inside the mesh, only a shift large enough
+    to put a joint outside the skin or against it is found: about 3 % of the height."""
     import numpy as np
     none = lambda why: {'height': None, 'heads': None, 'adult': False, 'build': False, 'measures': {}, 'off': {}, 'notes': _say(quiet, ['no anatomy check: ' + why], '')}
     mesh = getattr(body, 'mesh', None); J = {k: np.array(v, float) for k, v in (getattr(body, 'joints', None) or {}).items()}
@@ -304,6 +312,11 @@ def anatomy(body, adult=None, quiet=False):
     if any(k not in J for k in need): return none(f'joints named {", ".join(k for k in need if k not in J)} are missing on {name}')
     bpy.context.view_layer.update(); M = np.array(mesh.matrix_world); n = len(mesh.data.vertices)
     P = np.empty(n * 3, np.float32); mesh.data.vertices.foreach_get('co', P); P = P.reshape(n, 3).astype(float) @ M[:3, :3].T + M[:3, 3]
+    placed = getattr(body, 'placed', None)                  # a kit body knows where it was built: a skin moved since, by any distance, must have taken its joints along
+    if placed is not None and 'hips' in J:
+        T = mesh.matrix_world @ placed[0].inverted(); was = Vector(J['hips']) - placed[1]; gap = (Vector(J['hips']) - T @ placed[1]).length; size = max(float(np.ptp(P[:, 2])), 1e-6)
+        if max(abs(T[i][j] - (i == j)) for i in range(4) for j in range(4)) > 1e-6 and gap > 1e-4 * size:
+            return none(f'the skin of {name} was moved, turned or scaled as an object since it was built ({gap * 100:.1f} cm at the hips) and its joints were {"not" if was.length < 1e-4 * size else "not moved the same way"}. Apply the transform and move .joints and .bones with it, or build the body where it should stand')
     if len(mesh.data.polygons):
         adrift = _adrift(_tree(mesh), J)
         if adrift: return none(f'the joints of {name} do not sit in its skin ({", ".join(adrift)}). It was moved, turned or scaled after it was built, or the joints are another figure\'s: apply the transform and move the joints with it, or build the body again')

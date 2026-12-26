@@ -255,6 +255,7 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     ({name: (head, tail, parent)}, ready for motion.rig): root, hips (from between the hip joints), spine, chest, neck, head, and on each
     side a collarbone, upper arm, forearm, hand, thigh, shin, foot and toe."""
     if height <= 0 or heads <= 0: raise ValueError(f'body: height={height} and heads={heads} must both be over 0')
+    if heads > 8.5: print(f'body: heads={heads:g} is over the 8.5 this body is laid out for: the arms and shoulders come out long and high for it, and figure_check.anatomy says by how much')
     H = height; hd = H / heads; b = Body(); J = {}; balls = []
     W = _curve([(2.5, 0), (4, .65), (6, 1), (8, 1)])(heads)                # 0 a chibi, 1 an adult: how far the drawn convention has given way to the measured body
     mix = lambda chibi, adult: chibi + (adult - chibi) * W
@@ -325,6 +326,7 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     for n in 'LR':
         for bone, a, c, p in (('clavicle', 'clavicle', 'shoulder', 'chest'), ('upper arm', 'shoulder', 'elbow', 'clavicle.' + n), ('forearm', 'elbow', 'wrist', 'upper arm.' + n), ('hand', 'wrist', 'hand', 'forearm.' + n), ('thigh', 'hip', 'knee', 'hips'), ('shin', 'knee', 'ankle', 'thigh.' + n), ('foot', 'ankle', 'ball', 'shin.' + n), ('toe', 'ball', 'toe', 'foot.' + n)): B[f'{bone}.{n}'] = (J[f'{a}.{n}'], J[f'{c}.{n}'], p)
     b.bones = B
+    b.placed = (b.mesh.matrix_world.copy(), Vector(J['hips']))      # where it was built: figure_check.anatomy finds a skin moved since without its joints
     return b
 
 
@@ -456,6 +458,7 @@ def retopo(body, subdivide=1, name=None, material=None):
     o = bpy.data.objects.new(mesh.name, mesh); bpy.context.scene.collection.objects.link(o)
     if material or me.materials: mesh.materials.append(material or me.materials[0])
     b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
+    b.placed = (o.matrix_world.copy(), Vector(J['hips']))
     return b
 
 
