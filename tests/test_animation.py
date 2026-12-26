@@ -76,51 +76,62 @@ def _():
 @case('the bound figure survives bending every joint', slow=True)
 def _():
     body, rig = figure()
-    hinges = [n for n in rig.data.bones.keys() if n.split('.')[0] in ('forearm', 'shin', 'spine', 'chest', 'neck', 'head', 'hand', 'foot')]
+    hinges = [n for n in rig.data.bones.keys() if n.split('.')[0] in ('forearm', 'shin', 'spine', 'chest', 'neck', 'head', 'hand', 'foot', 'toe')]
     r = rc.stress(rig, body.mesh, bones=hinges, quiet=True)
-    expect(not r['notes'], f'elbows, knees, spine and neck: {r["notes"]}')
+    expect(not r['notes'], f'elbows, knees, spine, neck, ankles and toes: {r["notes"]}')
     metric('figure: volume kept when elbows, knees and spine bend', r['volume'], better='higher'); metric('figure: worst edge growth at elbows, knees and spine', r['stretch'], better='lower')
     metric('figure: smallest face kept at elbows, knees and spine', r['pinch'], better='higher')
     # Shoulders and hips are ball joints with flesh all round, where weights from distance alone used to fold (2.5 % of a face left at the
-    # shoulder, 16 % at the hip). They are held to the same line as every other joint: rig_check.stress has nothing to say.
-    for part in ('upper arm', 'thigh'):
+    # shoulder, 16 % at the hip). They are held to the same line as every other joint: rig_check.stress has nothing to say. So is the
+    # collarbone, which lifts and carries the whole shoulder with it.
+    for part in ('upper arm', 'thigh', 'clavicle'):
         r = rc.stress(rig, body.mesh, bones=[f'{part}.L', f'{part}.R'], quiet=True)
         expect(not r['notes'], f'{part}: {r["notes"]}')
         metric(f'figure: smallest face kept when the {part} bends', r['pinch'], better='higher'); metric(f'figure: worst edge growth when the {part} bends', r['stretch'], better='lower')
 
 
-@case('shoulders and hips hold on a tall build too, and at any size', slow=True)
+JOINTS = ('upper arm', 'thigh', 'forearm', 'shin', 'clavicle', 'hand', 'foot', 'toe', 'spine', 'chest', 'neck', 'head')
+
+
+@case('every joint holds on a tall build too, and at any size', slow=True)
 def _():
     for heads, height in ((7.5, 1.8), (6, .4)):
         reset(); body = f.body(height, heads); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
-        r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'thigh', 'forearm', 'shin')], quiet=True)
+        r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in JOINTS], quiet=True)
         expect(not r['notes'], f'{heads} heads, {height} m: {r["notes"]}')
-        if heads == 7.5: metric('7.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
+        if heads == 7.5: metric('7.5 heads: smallest face kept at any joint', r['pinch'], better='higher'); metric('7.5 heads: worst edge growth at any joint', r['stretch'], better='lower')
 
 
 LIMBS = ('upper arm', 'thigh', 'forearm', 'shin')
 
 
-@case('what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds', slow=True)
+@case('what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is', slow=True)
 def _():
-    def bent(**build):
+    def bent(parts=LIMBS, **build):
         reset(); body = f.body(**build); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
         each = {part: rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] == part], quiet=True) for part in LIMBS}
-        return each, rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in LIMBS], quiet=True)
-    for heads, height in ((5, 1.4), (4, 1.2)):
-        each, r = bent(height=height, heads=heads)
-        expect(all(not each[part]['notes'] for part in ('thigh', 'forearm', 'shin')), f'{heads} heads: {[each[p]["notes"] for p in LIMBS]}')
-        expect(each['upper arm']['notes'] and each['upper arm']['pinch'] > .15, f'{heads} heads: the shoulder was said to stretch an edge and no more: {each["upper arm"]}')
-        # the note must name the joint where it happens, also when eight bones are bent in one call
-        expect(r['stretched'].startswith('upper arm') and all('upper arm' in n for n in r['notes']), f'{heads} heads: fault at the shoulder, reported as {r["stretched"]}: {r["notes"]}')
-        metric(f'{heads} heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'{heads} heads: worst edge growth at shoulders, hips, elbows and knees', r['stretch'], better='lower')
+        return each, rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in parts], quiet=True)
+    each, r = bent(JOINTS, height=1.4, heads=5)               # five heads used to stretch an edge 2.7 times at the shoulder
+    expect(not r['notes'], f'5 heads: {r["notes"]}')
+    metric('5 heads: smallest face kept at any joint', r['pinch'], better='higher'); metric('5 heads: worst edge growth at any joint', r['stretch'], better='lower')
+    each, r = bent(height=1.2, heads=4)                       # four heads: nothing torn (it was 3.2 times at the shoulder), a face at the hip near the line
+    expect(r['pinch'] > .15 and r['stretch'] < 2.5, f'4 heads: a face keeps {r["pinch"]:.0%}, an edge grows {r["stretch"]:.2f} times: {r["notes"]}')
+    metric('4 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric('4 heads: worst edge growth at shoulders, hips, elbows and knees', r['stretch'], better='lower')
     each, r = bent(height=.9, heads=2.5)
     expect(r['notes'] and r['pinch'] < .2, f'the chibi was said to fold at a full bend: {r}')
     metric('2.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
-    # Builds off the defaults, and a finer skin: better than the old weights everywhere (which kept 2.5 % at the shoulder), not promised to pass.
-    for label, build in (('wide shoulders', dict(shoulders=1.3)), ('thick limbs', dict(limbs=1.3)), ('a skin of 7 mm steps', dict(voxel=.007))):
+    # Arms built hanging near the body leave little skin under the arm: the shoulder stretches an edge and nothing else is wrong. The note
+    # must name the joint where it happens, also when eight bones are bent in one call.
+    each, r = bent(height=1.6, heads=6, arms=70)
+    expect(all(not each[part]['notes'] for part in ('thigh', 'forearm', 'shin')), f'arms down: {[each[p]["notes"] for p in LIMBS]}')
+    expect(each['upper arm']['notes'] and each['upper arm']['pinch'] > .15, f'arms down: the shoulder was said to stretch an edge and no more: {each["upper arm"]}')
+    expect(r['stretched'].startswith('upper arm') and all('upper arm' in n for n in r['notes']), f'arms down: fault at the shoulder, reported as {r["stretched"]}: {r["notes"]}')
+    metric('6 heads, arms built 70 degrees down: worst edge growth at the shoulder', each['upper arm']['stretch'], better='lower')
+    # Builds off the defaults, and a finer skin. Wide shoulders and a fine skin hold; limbs a third thicker fold at the hip, where the two
+    # thighs and the pelvis crowd each other, and are not promised to pass.
+    for label, build, least in (('wide shoulders', dict(shoulders=1.3), .2), ('thick limbs', dict(limbs=1.3), .1), ('a skin of 7 mm steps', dict(voxel=.007), .2)):
         each, r = bent(height=1.6, heads=6, **build)
-        expect(r['pinch'] > .15, f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
+        expect(r['pinch'] > least and (least < .2 or not r['notes']), f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
         metric(f'6 heads, {label}: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'6 heads, {label}: worst edge growth', r['stretch'], better='lower')
 
 

@@ -165,12 +165,13 @@ def bind_chain(mesh, rig, bones, soft=0.5):
 
 
 PASSES = 300      # the most smoothing passes bind_auto makes by itself
+TAIL = 0.03        # a bone that would move a point by less than this share is left out: far tails of the smoothing reach right across the trunk
 
 
 def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     """Weights for a whole figure from the distance to each bone, limited to the nearest few and smoothed over the skin. It needs no closed
-    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: on the kit's default bodies of six
-    heads and more, elbows, knees, shoulders and hips keep over a fifth of every face in rig_check.stress. Other builds, and skins much
+    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: on the kit's default bodies of five
+    heads and more, every joint keeps over a fifth of every face in rig_check.stress, collarbone, shoulders and hips included. Other builds, and skins much
     finer or coarser than the kit's, hold less well: run rig_check.stress and see. A bone counts only where a straight line to it stays
     inside the body. blend: how wide the blend at every joint is, in the usual depth of the bones under the skin: one width for the whole
     mesh, so thin parts (fingers, tails) blend wider for their size than thick ones. smooth=N sets the smoothing passes by hand instead.
@@ -217,7 +218,9 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
         t = np.clip(P[:, 0] * s / wide, 0, 1); keep = 1 - t * t * (3 - 2 * t); other = side == -s
         if other.any():
             V = W.copy(); V[:, other] *= keep[:, None]; ok = V.sum(1) > 1e-6; W[ok] = V[ok]
-    cut = np.sort(W, 1)[:, -4:-3] if W.shape[1] > 4 else 0; W = np.where(W >= cut, W, 0); W /= W.sum(1, keepdims=True)
+    W /= W.sum(1, keepdims=True)                           # at most four bones a point. Dropping the fifth outright leaves a step in the weights
+    fifth = np.sort(W, 1)[:, -5:-4] if W.shape[1] > 4 else 0   # where two neighbours rank their bones differently, and an edge tears there when a
+    W = np.clip(W - np.maximum(fifth, TAIL), 0, None); W /= W.sum(1, keepdims=True)        # limb turns: every weight is lowered by the fifth instead, so it fades out
     Q = np.round(W, 2); Q[np.arange(n), Q.argmax(1)] += 1 - Q.sum(1); Q = np.round(Q, 2)      # rounding must not leave a point at 0.99 or 1.01
     for i, b in enumerate(B):
         g = mesh.vertex_groups.get(b.name) or mesh.vertex_groups.new(name=b.name)

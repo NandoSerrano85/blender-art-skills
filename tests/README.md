@@ -63,6 +63,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
+| `figure_check.anatomy`: joint heights, limb lengths, joint spacing | outside `ADULT`, from 6.5 heads up | Measured: ANSUR II, 4,082 men and 1,986 women, as shares of height; each range holds both sexes' means. Joint centres are placed from surface landmarks (shoulder joint 0.02 of the height under the acromion), which is an estimate |
+| `figure_check.anatomy`: breadths and depths | more than a fifth under `GIRTH` | The means are measured (ANSUR II); the fifth is house: it lets the kit's slim build pass and stops a stick |
+| `figure_check.anatomy`: any build | forearm over 1.05 of the upper arm; thigh to shin outside 0.75 to 1.3; foot under 0.10 of the height; shoulder joints under 1.3 times the hip joints; heel under 0.012 of the height | House, set between measured people and the kit's chibi |
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |
 | `cel_check`: outline width; share between tones; bands of a gradient | under 0.6 or over 9 pixels; over 15 %; a neighbour half its size within 8 levels of 255 | House |
@@ -74,7 +77,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Twenty-four fixes are listed; all twenty-four are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Thirty fixes are listed; all thirty are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 ## What no test here proves
 

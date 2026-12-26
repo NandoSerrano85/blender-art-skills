@@ -32,10 +32,12 @@ import figure as f
 h = f.Head(size=.24, at=(0, 0, 1.36), jaw=.35, cheeks=.5, material=skin)
 f.eyes(h, m, look=(.1, 0), open=1);  f.nose(h, dark);  f.mouth(h, m, open=.6);  f.ears(h, skin)      # m: a dict of materials
 f.hair(h, hair_mat, fringe=9, part=-.25, length=.1)
-b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones
+b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones (with collarbones and toes)
 # for a rig seen close, or a game: light = f.retopo(b) lays quads with rings at every joint over it; run fc.check(light), then use light.mesh from here on and hide b.mesh
 shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt', material=cloth)
 ```
+
+The body is laid out on measured adults, not on tubes: from seven heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in the ranges of a survey of 6,068 people, on a slim build, and the side view is a body's (ribs in front, seat behind the hip joint, calf behind the shin, heel behind the ankle). Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. It is still a base: no muscles, face or fingers. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
 
 Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. Rebuild the eyes with other numbers for each expression, or keep several sets and switch between them.
 
@@ -70,6 +72,7 @@ A drawn face with switchable features needs no special mesh. A face that deforms
 ```python
 import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
+fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
 ```
 

@@ -174,7 +174,9 @@ def _():
             try: learn.add(A(skill='blender-modeling', title='Made-up test', saw='a', cause='b', do='c', proof='tests/test_modeling.py "no such case"')); refused = False
             except SystemExit: refused = True
             expect(refused, 'a lesson whose proof names a test case that does not exist was written anyway')
-            p = learn.add(A(skill='blender-modeling', title='A new lesson', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"'))
+            typed = learn.arguments(['add', 'blender-modeling', 'A new lesson', '--saw', 'a', '--cause', 'b', '--do', 'c', '--proof', budget])      # as typed on the command line
+            expect(typed.command == 'add' and typed.do == 'c', f'the add command is read as {typed.command!r} with --do {typed.do!r}')
+            p = learn.add(typed)
             before = len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]); learn.accept(argparse.Namespace(file=p))
             _, now = learn.parse(open(learn.path_of('blender-modeling')).read()); expect(len(now) == before + 1 and now[0]['title'] == 'A new lesson', 'the accepted lesson is not at the top of the file')
             expect(not os.path.exists(p), 'the candidate stayed in the inbox after it was accepted')

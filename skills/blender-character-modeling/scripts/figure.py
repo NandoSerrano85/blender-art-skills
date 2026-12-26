@@ -236,18 +236,42 @@ class Body:
     pass
 
 
+# The trunk, crotch to chin: (level, half its width, half its depth, how far its middle lies back), each a share of the height.
+# The adult is laid out from the mean of 6,068 measured adults (ANSUR II), about a tenth slimmer; the chibi is a drawn convention.
+_ADULT = [(0, .070, .050, .006), (.072, .090, .064, .014), (.176, .088, .060, .010), (.331, .079, .060, -.004), (.46, .080, .058, -.002), (.667, .090, .066, -.004), (.796, .086, .056, .008), (.90, .050, .038, .014), (1, .034, .033, .012)]
+_CHIBI = [(0, .147, .132, .004), (.10, .160, .148, .004), (.24, .144, .132, .004), (.38, .123, .118, .004), (.55, .141, .134, .004), (.72, .160, .144, .004), (.84, .157, .128, .004), (.93, .115, .100, .004), (1, .083, .080, .004)]
+
+
 def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=None, voxel=None, arms=38, name='body'):
     """A neutral base figure without a head, in a relaxed A-pose, fused to one skin from soft volumes. heads: 7.5 real adult, 6 to 6.5 anime,
-    4 to 5 young or stylised, 2.5 to 3 chibi: limbs shorten and thicken by themselves. Returns .mesh, .joints {name: point} and .bones
-    ({name: (head, tail, parent)}, ready for motion.rig)."""
-    H = height; hd = H / heads; q = min(1.0, max(0.0, (heads - 2.5) / 4.5)); b = Body(); J = {}
-    neck = H - hd * .98; chest_w = hd * (.62 + .22 * q) * shoulders; fat = 1.45 - .45 * q
-    J['neck'] = Vector((0, .02 * hd, neck)); crotch = H * (.30 + .175 * q); J['hips'] = Vector((0, 0, crotch + hd * .12)); J['chest'] = Vector((0, .01 * hd, crotch + (neck - crotch) * .62)); J['waist'] = Vector((0, 0, crotch + (neck - crotch) * .33))
-    sh = neck - hd * (.10 + .10 * q); arm = (neck - crotch) * (.98 + .10 * q); aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa)))
+    4 to 5 young or stylised, 2.5 to 3 chibi. From seven heads up the joints, the lengths of the limbs and the girths are those of measured
+    adults (shoulder joint at 0.80 of the height, hip joint 0.51, knee 0.285, ankle 0.04; upper arm 0.17, forearm 0.15, hand 0.11, foot
+    0.15), and the body has what makes it read as one from every side: a rib cage and a pelvis with a waist between, a chest ahead of the
+    hips and buttocks behind, shoulders hung outside the ribs, a calf behind the shin, a heel behind the ankle. Below six heads the same
+    forms shorten and thicken toward the chibi (six heads is within a few hundredths of the adult). shoulders, hips and limbs widen or
+    thicken it away from the measured build; figure_check.anatomy says by how much. Returns .mesh, .joints {name: point} and .bones
+    ({name: (head, tail, parent)}, ready for motion.rig): root, hips (from between the hip joints), spine, chest, neck, head, and on each
+    side a collarbone, upper arm, forearm, hand, thigh, shin, foot and toe."""
+    H = height; hd = H / heads; b = Body(); J = {}; balls = []
+    W = _curve([(2.5, 0), (4, .65), (6, 1), (8, 1)])(heads)                # 0 a chibi, 1 an adult: how far the drawn convention has given way to the measured body
+    mix = lambda chibi, adult: chibi + (adult - chibi) * W
+    V = lambda x, y, z: Vector((x * H, y * H, z * H)); R = lambda chibi, adult: mix(chibi, adult) * limbs * H
+    top = 1 - .98 / heads                                                  # the chin: everything below is the body
+    crotch = _curve([(2.5, .30), (3, .33), (4, .375), (5, .43), (6, .468), (7, .482), (8, .482)])(heads); leg = (crotch - .30) / .182; span = top - crotch
+    J['neck'] = V(0, mix(.008, .012), top - mix(.008, .036)); J['hips'] = V(0, mix(0, .010), .317 + .198 * leg)            # the pelvis turns between the hip joints, not above them
+    J['waist'] = V(0, mix(0, .012), crotch + span * .33); J['chest'] = V(0, mix(.004, .018), crotch + span * mix(.62, .563))
+    shz = top - mix(.04, .069); shx = _curve([(2.5, .178), (4, .125), (6, .098), (7.5, .103), (8, .103)])(heads) * shoulders
+    reach = mix(1.261, 1.346) * (shz - crotch) * H; upper, hand = mix(.42, .397), mix(.196, .252)         # fingertips at mid thigh when the arm hangs
+    aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa))); hx = mix(.088, .050) * hips
     for s, n in ((1, 'L'), (-1, 'R')):
-        D = Vector((d.x * s, 0, d.z)); S = Vector((s * chest_w * .72, .02 * hd, sh)); J['shoulder.' + n] = S; J['elbow.' + n] = S + D * arm * .47 + Vector((0, .012 * hd, 0)); J['wrist.' + n] = S + D * arm * .90; J['hand.' + n] = S + D * arm * 1.12
-        L = Vector((s * hd * (.22 + .10 * q) * hips, 0, crotch + hd * .03)); J['hip.' + n] = L; J['knee.' + n] = Vector((L.x * 1.02, -.02 * hd, crotch * .53)); J['ankle.' + n] = Vector((L.x * 1.04, .02 * hd, hd * (.055 + .085 * limbs * fat))); J['toe.' + n] = Vector((L.x * 1.16, -.34 * hd * (.7 + .3 * q), hd * (-.009 + .069 * limbs * fat)))      # thick feet stand higher, so the soles stay on the ground
-    T = hd * limbs * 1.12; balls = []; gap = hd * .055       # each leg stays this far from the middle, so the two never melt into one skin
+        D = Vector((d.x * s, 0, d.z)); S = V(s * shx, mix(.008, .012), shz); J['shoulder.' + n] = S; J['clavicle.' + n] = V(s * mix(.020, .012), -mix(.020, .030), shz + mix(.005, .015))
+        J['elbow.' + n] = S + D * reach * upper + V(0, mix(.005, .008), 0); J['wrist.' + n] = J['elbow.' + n] + D * reach * (1 - upper - hand) - V(0, mix(.003, .012), 0)
+        J['hand.' + n] = J['wrist.' + n] + D * reach * hand
+        J['hip.' + n] = V(s * hx, -mix(0, .010), .312 + .198 * leg); J['knee.' + n] = V(s * hx * mix(1.02, .92), -.008, .185 + .100 * leg)      # the knee in the middle of the leg on every build
+        J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.008, .012), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
+        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), -mix(.0952, .082), mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
+        J['ball.' + n] = J['ankle.' + n].lerp(J['toe.' + n], mix(.62, .80)); J['ball.' + n].z = J['toe.' + n].z + mix(.004, .002) * H         # where the toes bend: three quarters of the way from heel to tip
+    gap = hd * .055                                         # each leg stays this far from the middle, so the two never melt into one skin
 
     def part(x, r):
         """Where a leg's ball goes and how wide it is: its outer side stays where the build puts it, its inner side keeps the gap. On short,
@@ -255,29 +279,47 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
         if abs(x) - r >= gap: return x, r
         out = abs(x) + r; return math.copysign((out + gap) / 2, x), (out - gap) / 2
 
-    def limb(a, c, r0, r1, bulge=0, k=12, flat=(1, 1, 1), leg=False):
+    def limb(a, c, r0, r1, bulge=0, k=12, flat=(1, 1, 1), at=.33, shift=None, leg=False):
+        """Balls from a to c, r0 to r1 wide, swelling by `bulge` round `at` (a muscle) and leaning by `shift` there."""
         for i in range(k + 1):
-            t = i / k; r = r0 + (r1 - r0) * t + bulge * math.sin(math.pi * min(1, t * 1.5)) * r0; p = a.lerp(c, t); rx = r * flat[0]
+            t = i / k; swell = math.exp(-((t - at) / .22) ** 2); r = (r0 + (r1 - r0) * t) * (1 + bulge * swell); p = a.lerp(c, t); rx = r * flat[0]
+            if shift: p = p + shift * swell
             if leg: p.x, rx = part(p.x, rx)
             balls.append((p, (rx, r * flat[1], r * flat[2])))
-    limb(J['neck'] + Vector((0, 0, hd * .16)), J['neck'] - Vector((0, 0, hd * .12)), .155 * T * fat ** .3, .175 * T, k=6)
-    wide = _curve([(0, .46), (.10, .50), (.24, .45), (.38, .385), (.55, .44), (.72, .50), (.84, .49), (.93, .36), (1, .26)]); deep = _curve([(0, .33), (.10, .37), (.24, .33), (.38, .295), (.55, .335), (.72, .36), (.84, .32), (.93, .25), (1, .20)])
-    for i in range(27):                                     # layers close enough together to melt into one form
-        t = i / 26; z = crotch + hd * .04 + (neck - crotch - hd * .02) * t; g = (hips + (shoulders - hips) * min(1, max(0, t * 1.6 - .3))) * (.80 + .20 * q); X = hd * wide(t) * g
-        for u in (-1, -.5, 0, .5, 1): balls.append((Vector((u * X * .46, .01 * hd, z)), (X * .54, hd * deep(t) * (.92 if u else 1) * (.80 if abs(u) == 1 else 1), hd * .16)))
+    limb(V(0, J['neck'].y / H - mix(0, .008), top) + Vector((0, 0, mix(.16 * hd, .020 * H))), V(0, J['neck'].y / H + mix(0, .002), top) - Vector((0, 0, mix(.12 * hd, .039 * H))), R(.0776, .031), R(.0784, .034), k=6)
+    cw, cd, cb = (_curve([(k[0], k[i]) for k in _CHIBI]) for i in (1, 2, 3)); aw, ad, ab = (_curve([(k[0], k[i]) for k in _ADULT]) for i in (1, 2, 3))
+    z0, rz = crotch + mix(.016, .020), mix(.064, .022)
+    for i in range(31):                                     # layers close enough together to melt into one form
+        t = i / 30; z = z0 + (top - z0) * t; g = hips + (shoulders - hips) * min(1, max(0, t * 1.6 - .3)); X, Y, back = mix(cw(t), aw(t)) * g, mix(cd(t), ad(t)), mix(cb(t), ab(t))
+        for u in (-1, -.5, 0, .5, 1): balls.append((V(u * X * .48, back, z), (X * .52 * H, Y * (.92 if u else 1) * (.80 if abs(u) == 1 else 1) * H, rz * H)))
     for s, n in ((1, 'L'), (-1, 'R')):
-        limb(J['shoulder.' + n] - Vector((s * hd * .16, 0, -hd * .02)), J['shoulder.' + n], .16 * T, .165 * T * fat ** .5, k=4)
-        limb(J['shoulder.' + n], J['elbow.' + n], .150 * T * fat, .112 * T * fat, .05); limb(J['elbow.' + n], J['wrist.' + n], .118 * T * fat, .078 * T * fat, .08)
-        w, h = J['wrist.' + n], J['hand.' + n]; limb(w, w.lerp(h, .62), .085 * T * fat, .115 * T * fat, k=5, flat=(1, .62, 1)); limb(w.lerp(h, .55), h, .108 * T * fat, .070 * T * fat, k=5, flat=(1, .58, 1))
-        limb(w.lerp(h, .15), w.lerp(h, .62) + Vector((0, -.15 * T, .0)), .048 * T * fat, .040 * T * fat, k=5)
-        limb(J['hip.' + n], J['knee.' + n], .235 * T * fat ** .7, .150 * T * fat, .04, 16, leg=True); limb(J['knee.' + n], J['ankle.' + n], .155 * T * fat, .095 * T * fat, .16, 16, leg=True)
-        limb(J['ankle.' + n] + Vector((0, .07 * hd, -.05 * hd)), J['toe.' + n], .105 * T * fat, .085 * T * fat, k=8, flat=(1, 1, .72), leg=True)
-        for joint, r in (('hip', .235 * T * fat ** .7), ('knee', .155 * T * fat), ('ankle', .105 * T * fat), ('toe', .085 * T * fat)):      # the bones run through the middle of the leg as built
+        S, E, Wr, Hn = (J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand'))
+        limb(S + V(-s * mix(.064, .030), 0, mix(.008, .012)), S + V(s * mix(0, .004), 0, 0), R(.0717, .028), R(.089, .033), k=4)                  # the cap of the shoulder, outside the ribs
+        if W > .3:
+            limb(V(s * .035, .024, top - .031), S + V(-s * .022, .012, .022), .026 * W * H, .028 * W * H, k=5, flat=(1, 1, .8))                 # the slope from neck to shoulder
+            limb(V(s * .020, -.022, shz + .015), S + V(s * .012, -.006, .012), .014 * W * H, .016 * W * H, k=6)                                   # the collar bone
+        limb(S, E, R(.0974, .029), R(.0728, .022), mix(.05, .10), at=.45, flat=(mix(1, .92), mix(1, 1.08), 1))                                    # deeper than wide
+        limb(E, Wr, R(.0767, .024), R(.0507, .0135), mix(.08, .14), at=.22, flat=(mix(1, 1.1), mix(1, .88), 1))                                   # widest just below the elbow, flat at the wrist
+        limb(Wr, Wr.lerp(Hn, .55), R(.0552, .017), R(.0747, .024), k=5, flat=(1, mix(.62, .50), 1)); limb(Wr.lerp(Hn, .5), Hn, R(.0702, .023), R(.0455, .014), k=6, flat=(1, mix(.58, .45), 1))
+        limb(Wr.lerp(Hn, .12) - V(0, mix(0, .010), 0), Wr.lerp(Hn, .55) - V(0, mix(.0672, .022), mix(0, .004)), R(.0312, .011), R(.026, .008), k=5)
+        Hp, K, A, Bl, T = (J[k + '.' + n] for k in ('hip', 'knee', 'ankle', 'ball', 'toe'))
+        if W > .3:                                           # the buttock, behind the hip joint, and the slope from it up to the small of the back
+            balls.append((V(s * hx * 1.04, .036 * W, Hp.z / H + .018), (.050 * W * hips * H, .043 * W * H, .054 * W * H)))
+            balls.append((V(s * hx * .82, .032 * W, Hp.z / H + .060), (.048 * W * hips * H, .038 * W * H, .050 * W * H)))
+            balls.append((V(s * hx * .60, .026 * W, Hp.z / H + .098), (.044 * W * hips * H, .036 * W * H, .046 * W * H)))
+        limb(Hp + V(s * mix(0, .003), 0, -mix(0, .020)), K, R(.1366, .054), R(.0974, .031), mix(.04, .06), 16, at=.30, shift=V(0, -mix(0, .006), 0), leg=True)
+        limb(K, A, R(.1007, .029), R(.0617, .0205), mix(.16, .30), 16, flat=(1, mix(1, 1.05), 1), at=.26, shift=V(0, mix(0, .012), 0), leg=True)   # the calf swells behind the shin
+        if W > .3: balls.append((K + V(0, -.012 * W, .004), (.024 * W * limbs * H, .020 * W * limbs * H, .028 * W * limbs * H)))                # the knee cap
+        limb(A + V(0, mix(.028, .016), -mix(.020, .022)), A + V(0, -mix(0, .006), -mix(.020, .012)), R(.0682, .019), R(.0682, .020), k=4, flat=(1, 1, mix(.72, .9)), leg=True)       # the heel lies behind the ankle
+        limb(A + V(0, -mix(0, .006), -mix(.020, .010)), Bl + V(0, 0, mix(0, .006)), R(.0682, .020), R(.060, .013), k=7, flat=(1, 1, mix(.72, 1)), leg=True)                        # the instep slopes from the shin to the toes
+        limb(A + V(0, -.010 * W, -mix(.020, .018)), T - V(0, .004 * W, 0), R(.0682, .022), R(.0552, .016), k=9, flat=(mix(1, 1.1), 1, mix(.72, .60)), leg=True)                       # the sole, widest at the ball
+        for joint, r in (('hip', R(.1366, .054)), ('knee', R(.1007, .031)), ('ankle', R(.0682, .021)), ('ball', R(.060, .018)), ('toe', R(.0552, .016))):                   # the bones run through the middle of the leg as built
             J[f'{joint}.{n}'].x = part(J[f'{joint}.{n}'].x, r)[0]
-    b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck
-    B = {'root': (Vector((0, 0, 0)), Vector((0, .2 * hd, 0)), None), 'hips': (J['hips'], J['waist'], 'root'), 'spine': (J['waist'], J['chest'], 'hips'), 'chest': (J['chest'], J['neck'], 'spine'), 'neck': (J['neck'], Vector((0, 0, neck + hd * .1)), 'chest'), 'head': (Vector((0, 0, neck + hd * .1)), Vector((0, 0, H)), 'neck')}
+    b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, top * H
+    pivot = V(0, 0, top + mix(.040, .031))                  # the head turns on the top of the neck, behind the jaw
+    B = {'root': (Vector((0, 0, 0)), Vector((0, .2 * hd, 0)), None), 'hips': (J['hips'], J['waist'], 'root'), 'spine': (J['waist'], J['chest'], 'hips'), 'chest': (J['chest'], J['neck'], 'spine'), 'neck': (J['neck'], pivot, 'chest'), 'head': (pivot, Vector((0, 0, H)), 'neck')}
     for n in 'LR':
-        for bone, a, c, p in (('upper arm', 'shoulder', 'elbow', 'chest'), ('forearm', 'elbow', 'wrist', 'upper arm.' + n), ('hand', 'wrist', 'hand', 'forearm.' + n), ('thigh', 'hip', 'knee', 'hips'), ('shin', 'knee', 'ankle', 'thigh.' + n), ('foot', 'ankle', 'toe', 'shin.' + n)): B[f'{bone}.{n}'] = (J[f'{a}.{n}'], J[f'{c}.{n}'], p)
+        for bone, a, c, p in (('clavicle', 'clavicle', 'shoulder', 'chest'), ('upper arm', 'shoulder', 'elbow', 'clavicle.' + n), ('forearm', 'elbow', 'wrist', 'upper arm.' + n), ('hand', 'wrist', 'hand', 'forearm.' + n), ('thigh', 'hip', 'knee', 'hips'), ('shin', 'knee', 'ankle', 'thigh.' + n), ('foot', 'ankle', 'ball', 'shin.' + n), ('toe', 'ball', 'toe', 'foot.' + n)): B[f'{bone}.{n}'] = (J[f'{a}.{n}'], J[f'{c}.{n}'], p)
     b.bones = B
     return b
 
@@ -334,23 +376,32 @@ def retopo(body, subdivide=1, name=None, material=None):
 
     def limb(first, P, start):
         """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long."""
-        prev, u = first, Vector((0, -1, 0)); S = []
+        prev, u = first, Vector((0, -1, 0)); S = []; lead = 0
         for i in range(len(P) - 1):
-            a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = min(.8 * r, .3 * L); last = i == len(P) - 2
+            a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = max(min(.8 * r, .3 * L), lead); last = i == len(P) - 2; fan = None
+            if not last:
+                d2 = (P[i + 2] - c).normalized()
+                if d.angle(d2) > math.radians(50):          # a sharp turn (the ankle): rings fan out from the crease on the inside, so the outside of the
+                    inward = (d2 - d).normalized(); q = cast(c, inward, 3 * rad(c)) + inward * .5 * rad(c)      # turn (the heel) gets rings of its own
+                    fan = (q, (q - c).length, 1.15 * (q - c).length * math.sin(d.angle(d2) / 2))
             T = [start, start + .75 * r, start + 1.5 * r] if i == 0 else [o]
-            T += [L * .7, L] if last else [L - o]
-            T = sorted(t for t in T if (start if i == 0 else o) <= t <= L)
+            T += [L * .7, L] if last else [L - max(min(.8 * r, .3 * L), fan[2] if fan else 0)]
+            T = sorted(t for t in T if (start if i == 0 else o) <= t <= L) or [min(max(start if i == 0 else o, 0), L)]
             out = [T[0]]
             for t in T[1:]:
                 gap = t - out[-1]; k = int(gap / (3.2 * r))
                 out += [out[-1] + gap * (j + 1) / (k + 1) for j in range(k)] + [t]
-            S += [(a + d * t, d, t == out[-1] and last) for t in out]
-            if not last: S.append((c, (d + (P[i + 2] - c).normalized()).normalized(), True))
+            S += [(a + d * t, d, t == out[-1] and last, False) for t in out]; lead = 0
+            if fan:
+                q, rho, lead = fan; axis = d.cross(d2)
+                for k in (1 / 3, 2 / 3):
+                    nk = d.lerp(d2, k).normalized(); w = nk.cross(axis).normalized(); S.append((q + (w if w.dot(c - q) > 0 else -w) * rho, nk, True, True))
+            elif not last: S.append((c, (d + d2).normalized(), True, False))
         kept = []
-        for c, nrm, must in S:                              # rings closer than the limb is thick would cut through each other: the joint's own ring stays
+        for c, nrm, must, fanned in S:                      # rings closer than the limb is thick would cut through each other: the joint's own ring stays
             clear = lambda k: min((c - k[0]).dot(k[1]), (c - k[0]).dot(nrm)) > rad(c) * (.25 + 1.1 * math.sqrt(max(0, 1 - k[1].dot(nrm) ** 2)))
             while kept and not clear(kept[-1]) and must and not kept[-1][2]: kept.pop()
-            if not kept or clear(kept[-1]): kept.append((c, nrm, must))
+            if fanned or not kept or clear(kept[-1]): kept.append((c, nrm, must))
         for c, nrm, must in kept:
             R, u = ring(c, nrm, u); prev = bridge(prev, R)
         cap(prev, cast(kept[-1][0], kept[-1][1], 10))
@@ -366,7 +417,7 @@ def retopo(body, subdivide=1, name=None, material=None):
     top = cast(centre(J['neck'].z), Vector((0, 0, 1)), 10).z
     hole = [max(mid - 1.4 * ra, hip + .2 * (sh - hip)), mid, min(mid + 1.15 * ra, top - .3 * (top - sh))]
     g = .09 * (sh - hip); w = .5 * g + .06 * (sh - hip); low = [hip]
-    for z in (J['waist'].z - w, J['waist'].z, J['waist'].z + w, J['chest'].z - w, J['chest'].z, J['chest'].z + w):
+    for z in ((hip + J['waist'].z - w) / 2, J['waist'].z - w, J['waist'].z, J['waist'].z + w, J['chest'].z - w, J['chest'].z, J['chest'].z + w):     # the first is the row over the buttocks
         if low[-1] + g <= z <= hole[0] - g: low.append(z)
     rn = rad(centre(J['neck'].z)); high = [z for z in (J['neck'].z, (J['neck'].z + top) / 2) if z >= hole[2] + .5 * g] + [top - .45 * rn]
     rows = low + hole + [z for i, z in enumerate(high) if i == 0 or z > high[i - 1] + .3 * g]
@@ -389,7 +440,8 @@ def retopo(body, subdivide=1, name=None, material=None):
         a, c, e = cols; b = G[h0:h0 + 3]
         limb([b[0][a], b[0][c], b[0][e], b[1][e], b[2][e], b[2][c], b[2][a], b[1][a]], [J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand')], .95 * ra)
         half = [G[0][k] for k in (range(1, 6) if s > 0 else range(7, 12))] + ([back, crotch, front] if s > 0 else [front, crotch, back]); d = (J['knee.' + n] - J['hip.' + n]).normalized()
-        limb(half, [J[k + '.' + n] for k in ('hip', 'knee', 'ankle', 'toe')], (hip - V[crotch].z) / abs(d.z) + .35 * rad(J['hip.' + n].lerp(J['knee.' + n], .4)))
+        foot = ('ankle', 'ball', 'toe') if 'ball.' + n in J and (J['toe.' + n] - J['ball.' + n]).length > 1.5 * rad(J['ball.' + n]) else ('ankle', 'toe')     # toes shorter than they are thick get no ring of their own
+        limb(half, [J[k + '.' + n] for k in ('hip', 'knee') + foot], (hip - V[crotch].z) / abs(d.z) + .35 * rad(J['hip.' + n].lerp(J['knee.' + n], .4)))
     mesh = bpy.data.meshes.new(name or src.name + ' retopo'); mesh.from_pydata([tuple(p) for p in V], [], F)
     bm = bmesh.new(); bm.from_mesh(mesh); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
     for _ in range(subdivide):

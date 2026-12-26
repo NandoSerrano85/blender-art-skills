@@ -134,12 +134,14 @@ def _is(name, side):
 
 
 NATURAL = ((('forearm', 'lower arm', 'lowerarm'), (0, -1, 0), 100), (('shin', 'calf', 'lower leg', 'lowerleg'), (0, 1, 0), 100), (('upper arm', 'upperarm'), (0, 0, 1), 60),
-           (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30))
+           (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30),
+           (('clavicle', 'collar'), (0, 0, 1), 25), (('clavicle', 'collar'), (0, -1, 0), 15), (('toe',), (0, 0, 1), 45))        # a shrug, the shoulder brought forward, the toes bent up as the heel lifts
 
 
 def bends(rig, bones=None, degrees=60):
     """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, neck) is bent the way
-    that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward, spine and neck forward. Any other bone is
+    that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward, spine and neck forward, collar bone up 25
+    degrees and forward 15, toes up 45. Any other bone is
     bent `degrees` both ways about its two side axes, which is harsher than most joints ever see."""
     out = []
     for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent]:

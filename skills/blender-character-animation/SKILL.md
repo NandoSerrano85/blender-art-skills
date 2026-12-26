@@ -58,12 +58,12 @@ First and last key hold the same value, and the clip is rendered one frame short
 
 ## Rig notes
 
-- Few bones, well placed: hips, spine, chest, neck, head, three to an arm or a leg. Joints sit in the middle of the limb, where the loops are.
+- Few bones, well placed: hips, spine, chest, neck, head, a collarbone and three bones to an arm, three and a toe to a leg. Joints sit where the body's are, not in the middle of the flesh: the hip joint in the front half of the pelvis, the pelvis bone starting between the hip joints, the ankle over the back third of the foot. `figure.body` gives these; lift the arm past the shoulder's height with the collarbone as well as the upper arm, as a person does.
 - Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`.
 - Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating a contact sheet cannot show. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
 - Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
-- `bind_auto` holds at every joint, shoulders and hips included, on the default builds of six heads and more. Other builds hold less well (five and four heads stretch an edge at the shoulder; so do wide shoulders and thick limbs), and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
+- `bind_auto` holds at every joint on the kit's default builds of five heads and more: collarbone, shoulders, hips, trunk, ankles and toes included. Other builds hold less well (four heads is close to the line at the hip; limbs a third thicker fold there; arms built far below the A-pose stretch an edge at the shoulder; the light skin subdivided once stretches one edge under the arm in a shrug), and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
 - Clothes take the skin's weights with `copy_weights`. A wide skirt needs its own bones, or simulation.
 
 ## Export

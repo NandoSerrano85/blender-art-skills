@@ -12,6 +12,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Arms that end at the waist | Hanging, the fingertips stay above the hip joint | Lengthen them: fingertips reach mid-thigh on a person | `figure_check.proportions` |
 | Arms that hang like an ape's | Hanging, they reach below the knee | Shorten them, unless that is the design | `figure_check.proportions` |
 | One limb longer than its partner | Left and right bones differ in length by more than 2 % | Build one side and mirror it | `figure_check.proportions` |
+| A figure that reads as a doll or a robot though every part is smooth | It is tubes joined at the ends: the same front and back, joints in the middle of each tube, shoulders hung from the ribs | Build from landmarks: hip joint at half the height, knee at 0.28, shoulder joint at 0.80 with the deltoid outside it, seat behind the hip joint, calf behind the shin, heel behind the ankle | `figure_check.anatomy` |
+| Arms that look stuck on back to front | The forearm is longer than the upper arm | Shoulder to elbow is a sixth of the height, elbow to wrist a seventh | `figure_check.anatomy` |
+| A figure that looks about to tip over | Feet under a tenth of the height long, or no heel behind the ankle | A foot is as long as the forearm (0.15 of the height) and a quarter of it lies behind the ankle | `figure_check.anatomy` |
+| Hips that swing like a gate | The hip joints are as far apart as the hips are wide | The joints lie a tenth of the height apart; the width of the hips is flesh and the top of the thigh bones | `figure_check.anatomy` |
+| A stick figure with good joints | Waist, chest, thigh or calf more than a fifth under a measured adult | Thicken it; a slim adult's waist is 0.15 of the height wide, the thigh 0.10 thick | `figure_check.anatomy` |
 
 ## Head and face
 

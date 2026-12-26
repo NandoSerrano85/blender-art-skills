@@ -9,6 +9,7 @@
     fc.inside(body.mesh, body.joints)                 # joints that are not inside the flesh they should bend
     fc.proportions(body.bones, head=body.head_size)   # height in heads, leg and arm share, and what looks wrong for that build
     fc.parted(body.mesh, body.joints)                 # legs fused into one skin, which no weights can part
+    fc.anatomy(body)                                  # joint heights, limb lengths, breadths and side profile against measured people
     fc.loops(body.mesh, body.bones)                   # rings of edges round each joint: what a bend folds along
     fc.fit(light.mesh, body.mesh, body.head_size)     # how closely a light skin from figure.retopo follows the body
 
@@ -231,6 +232,81 @@ def fit(light, source, head=None, quiet=False):
     return {'gap': gap, 'mean': mean, 'folded': folded, 'notes': notes}
 
 
+# Measured adults, as shares of standing height: the US Army survey ANSUR II (4,082 men, 1,986 women). Each range holds the mean of both
+# sexes with room for an ordinary build; joint centres are placed from the landmarks the survey measured (the shoulder joint about 0.02
+# under the tip of the shoulder, the hip joint at the height of the top of the thigh bone). research_notes/Anatomy for modelling and rigging/
+ADULT = {'shoulder height': (.78, .82), 'hip height': (.50, .54), 'knee height': (.27, .30), 'ankle height': (.035, .047),
+         'upper arm': (.16, .18), 'forearm': (.14, .16), 'hand': (.10, .115), 'thigh': (.22, .245), 'shin': (.235, .255), 'foot': (.13, .16),
+         'shoulders apart': (.19, .22), 'hips apart': (.10, .12)}
+GIRTH = {'chest depth': .148, 'waist breadth': .185, 'waist depth': .133, 'thigh thickness': .116, 'calf thickness': .072}      # means; a slim build is up to a fifth under
+
+
+def anatomy(body, adult=None, quiet=False):
+    """Is this a body, or tubes joined at the ends? Measures a finished figure against measured people. body: anything with .mesh and .joints
+    under the kit's names (shoulder.L, elbow.L, wrist.L, hand.L, hip.L, knee.L, ankle.L, and toe.L if it has one), standing upright and
+    facing -Y; .bones and .head_size are used when present. Returns {'height', 'heads', 'measures': every measure as a share of the height,
+    'off': how far each lies outside the adult range (0 inside it, -0.1 for a tenth under), 'notes'}.
+
+    What holds for any build, chibi included, is always checked: the forearm no longer than the upper arm, thigh and shin of like length, a
+    foot long enough to stand on, shoulders wider than hips at the joints, a heel behind the ankle. The adult ranges (ADULT, GIRTH) are
+    checked when the figure is 6.5 heads or more, or with adult=True; adult=False leaves them out for a build that is stylised on purpose.
+    'off' is filled either way, so a stylised figure can still be read against a person."""
+    import numpy as np
+    J = {k: np.array(v, float) for k, v in getattr(body, 'joints', {}).items()}; need = [k + '.L' for k in ('shoulder', 'elbow', 'wrist', 'hand', 'hip', 'knee', 'ankle')]
+    if any(k not in J for k in need) or 'hip.R' not in J or 'shoulder.R' not in J:
+        return {'height': None, 'heads': None, 'measures': {}, 'off': {}, 'notes': _say(quiet, [f'no anatomy check: joints named {", ".join(k for k in need if k not in J) or "hip.R, shoulder.R"} are missing'], '')}
+    bpy.context.view_layer.update(); mesh = body.mesh; M = np.array(mesh.matrix_world); n = len(mesh.data.vertices)
+    P = np.empty(n * 3, np.float32); mesh.data.vertices.foreach_get('co', P); P = P.reshape(n, 3).astype(float) @ M[:3, :3].T + M[:3, 3]
+    low = float(P[:, 2].min()); bones = getattr(body, 'bones', None)
+    top = max(max(Vector(h).z, Vector(t).z) for h, t, _ in bones.values()) if bones else float(P[:, 2].max()) + (getattr(body, 'head_size', None) or 0)
+    H = max(top - low, 1e-6); P = (P - (0, 0, low)) / H; J = {k: (v - (0, 0, low)) / H for k, v in J.items()}; hd = getattr(body, 'head_size', None); heads = H / hd if hd else None
+    L = lambda a, c: float(np.linalg.norm(J[a] - J[c])); span = lambda q, axis: float(np.ptp(q[:, axis])) if len(q) else 0.0
+    E = np.empty(len(mesh.data.edges) * 2, np.int32); mesh.data.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); Za, Zc = P[E[:, 0], 2], P[E[:, 1], 2]
+    def level(z):                                           # where the skin crosses a height: on its edges, so a coarse mesh is measured as well as a fine one
+        k = (Za - z) * (Zc - z) <= 0; a, c = P[E[k, 0]], P[E[k, 1]]; t = ((z - a[:, 2]) / np.where(np.abs(c[:, 2] - a[:, 2]) < 1e-12, 1, c[:, 2] - a[:, 2]))[:, None]
+        return a + (c - a) * np.clip(t, 0, 1)
+    hx, sx = abs(J['hip.L'][0] - J['hip.R'][0]), abs(J['shoulder.L'][0] - J['shoulder.R'][0]); mid = (J['hip.L'][0] + J['hip.R'][0]) / 2; side = 1 if J['hip.L'][0] > mid else -1
+    leg = lambda q: q[((q[:, 0] - mid) * side > .004) & ((q[:, 0] - mid) * side < hx / 2 + .12)]        # the left leg alone
+    core = lambda q: q[np.abs(q[:, 0] - mid) < sx / 2 + .01]                                             # the trunk without the arms
+    hip, knee, ankle, sh = J['hip.L'][2], J['knee.L'][2], J['ankle.L'][2], J['shoulder.L'][2]
+    foot = leg(np.concatenate([P[P[:, 2] < ankle + .01], level(ankle * .5)])); m = {'shoulder height': sh, 'hip height': hip, 'knee height': knee, 'ankle height': ankle,
+        'upper arm': L('shoulder.L', 'elbow.L'), 'forearm': L('elbow.L', 'wrist.L'), 'hand': L('wrist.L', 'hand.L'), 'thigh': L('hip.L', 'knee.L'), 'shin': L('knee.L', 'ankle.L'),
+        'foot': span(foot, 1), 'shoulders apart': sx, 'hips apart': hx}
+    waist = min(((span(core(level(z)), 0), z) for z in np.linspace(hip + .25 * (sh - hip), hip + .55 * (sh - hip), 9)), key=lambda t: t[0])
+    chest = core(level(hip + .78 * (sh - hip))); chest = chest[np.abs(chest[:, 0] - mid) < .05]
+    thick = lambda z: (span(leg(level(z)), 0) + span(leg(level(z)), 1)) / 2
+    m.update({'chest depth': span(chest, 1), 'waist breadth': waist[0], 'waist depth': span(core(level(waist[1])), 1),
+              'thigh thickness': max(thick(z) for z in np.linspace(knee + .55 * (hip - knee), knee + .8 * (hip - knee), 5)),
+              'calf thickness': max(thick(z) for z in np.linspace(ankle + .5 * (knee - ankle), ankle + .85 * (knee - ankle), 6))})
+    seat = np.concatenate([level(hip + d) for d in (-.02, -.01, 0, .01, .02)]); seat = seat[np.abs(seat[:, 0] - mid) < hx / 2 + .06]
+    m['seat behind the hip joint'] = float(seat[:, 1].max() - J['hip.L'][1]) if len(seat) else 0.0; m['belly in front of the hip joint'] = float(J['hip.L'][1] - seat[:, 1].min()) if len(seat) else 0.0
+    m['heel behind the ankle'] = float(foot[:, 1].max() - J['ankle.L'][1]) if len(foot) else 0.0
+    off = {k: (min(0.0, m[k] / a - 1) or max(0.0, m[k] / c - 1)) for k, (a, c) in ADULT.items()}; off.update({k: min(0.0, m[k] / (.8 * g) - 1) for k, g in GIRTH.items()})
+    notes = []; name = mesh.name
+    if m['forearm'] > 1.05 * m['upper arm']: notes.append(f'the forearm of {name} is longer than the upper arm ({m["forearm"]:.3f} against {m["upper arm"]:.3f} of the height): on a person the upper arm is about an eighth longer. Move the elbow down the arm')
+    if not .75 < m['thigh'] / max(m['shin'], 1e-6) < 1.3: notes.append(f'thigh {m["thigh"]:.3f} and shin {m["shin"]:.3f} of the height on {name}: the knee sits near the middle of the leg on any build. Move the knee')
+    if m['foot'] < .10: notes.append(f'the foot of {name} is {m["foot"]:.3f} of the height long: a person\'s is about 0.15, as long as the forearm. A figure on stubs looks as if it will tip over')
+    if sx < 1.3 * hx: notes.append(f'the shoulder joints of {name} are {sx:.3f} of the height apart and the hip joints {hx:.3f}: shoulders are about twice as far apart as hips. Arms hung from the ribs instead of outside them make a tube')
+    if m['heel behind the ankle'] < .012: notes.append(f'the foot of {name} has no heel behind the ankle: the shin stands on the back end of the foot. On a person a quarter of the foot lies behind the ankle')
+    if adult if adult is not None else bool(heads and heads >= 6.5):
+        for k, (a, c) in ADULT.items():
+            if off[k]: notes.append(f'{k} of {name} is {m[k]:.3f} of the height: measured adults are {a} to {c}. {_CURE[k]}')
+        for k, g in GIRTH.items():
+            if off[k]: notes.append(f'{k} of {name} is {m[k]:.3f} of the height, more than a fifth under a measured adult ({g}): the figure reads as a stick. Thicken it')
+        if m['seat behind the hip joint'] < 1.15 * m['belly in front of the hip joint']: notes.append(f'{name} is as deep in front of the hip joint as behind it: a body seen from the side is not the same front and back. The seat lies behind the joint, the ribs and belly in front')
+        if m['chest depth'] < 1.02 * m['waist depth']: notes.append(f'the chest of {name} is no deeper than its waist ({m["chest depth"]:.3f} against {m["waist depth"]:.3f}): the ribcage is the deepest part of the trunk')
+    _say(quiet, notes, f'{name}: reads as a body' + (f' of {heads:.1f} heads' if heads else '') + f' (shoulder {sh:.2f}, hip {hip:.2f}, knee {knee:.2f} of the height)')
+    return {'height': H, 'heads': heads, 'measures': m, 'off': off, 'notes': notes}
+
+
+_CURE = {'shoulder height': 'The shoulder joint sits under the outer end of the collarbone, a fifth of the height below the crown',
+         'hip height': 'The hip joint is near the middle of an adult: half the height is leg', 'knee height': 'The knee is a little over a quarter of the height up',
+         'ankle height': 'The ankle joint is a hand\'s breadth off the ground, not at the sole and not up the shin', 'upper arm': 'Shoulder to elbow is about a sixth of the height',
+         'forearm': 'Elbow to wrist is about a seventh of the height', 'hand': 'A hand is a ninth of the height, as long as the face', 'thigh': 'Hip joint to knee is a little under a quarter of the height',
+         'shin': 'Knee to ankle is about a quarter of the height', 'foot': 'A foot is as long as the forearm', 'shoulders apart': 'The joints lie a fifth of the height apart, with the deltoids outside them',
+         'hips apart': 'The hip joints are close together, a tenth of the height: the width of the hips is flesh and the top of the thigh bones'}
+
+
 def proportions(bones, head=None, quiet=False):
     """Height in heads and the shares that make a figure read as a child, an adult or a toy. Returns {'height', 'heads', 'legs', 'arms',
     'notes'}: legs is the height of the hip joint over the height; arms is shoulder to fingertip over the height. head: the head's height
@@ -262,14 +338,15 @@ def proportions(bones, head=None, quiet=False):
     return out
 
 
-def check(body, clothes=(), parts=(), quiet=False):
+def check(body, clothes=(), parts=(), quiet=False, adult=None):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
-    skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. Returns all notes."""
+    skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges. Returns all notes."""
     notes = []
     if getattr(body, 'bones', None):
         notes += skeleton(body.bones, quiet=True); notes += proportions(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
     notes += stance([body.mesh, *parts], quiet=True); notes += sides(body.mesh, quiet=True)['notes']
     if getattr(body, 'joints', None): notes += inside(body.mesh, body.joints, quiet=True); notes += parted(body.mesh, body.joints, quiet=True)['notes']
+    if getattr(body, 'joints', None) and 'hip.L' in body.joints and 'shoulder.L' in body.joints and not getattr(body, 'source', None): notes += anatomy(body, adult, quiet=True)['notes']
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
