@@ -11,6 +11,7 @@ fault looks like is in references/pitfalls.md.
 """
 import os, re
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'material_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 
 COLOUR = {'Base Color', 'Emission Color', 'Color', 'Subsurface Color', 'Sheen Tint', 'Coat Tint', 'Specular Tint', 'Tint'}
 PROCEDURAL = {'TEX_NOISE', 'TEX_VORONOI', 'TEX_WAVE', 'TEX_MUSGRAVE', 'TEX_MAGIC', 'TEX_GRADIENT', 'TEX_CHECKER', 'TEX_BRICK', 'TEX_GABOR', 'AMBIENT_OCCLUSION', 'BEVEL', 'NEW_GEOMETRY', 'OBJECT_INFO'}

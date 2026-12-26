@@ -6,6 +6,7 @@ the subject as a black shape, plain clay, thumbnail size, and three turns round 
 """
 import math, os, sys, tempfile
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'review.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
 from mathutils import Matrix
 

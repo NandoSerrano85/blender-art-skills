@@ -66,13 +66,13 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Cycles renders are very slow | There is no graphics card for Cycles | 64 to 256 samples with denoising, and render small first | `doctor.report` |
 | A picture or video step fails on a missing program | PIL, numpy or ffmpeg is not installed (ffmpeg is only needed for video) | Install what the report lists as missing | `doctor.report` |
 
-## Version traps (Blender 4.5 to 5.3)
+## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |
 |---|---|
-| `scene.render.engine = 'BLENDER_EEVEE'` on every version | The name is `BLENDER_EEVEE_NEXT` on 4.5 and `BLENDER_EEVEE` again on 5.x: `doctor.report` prints the one this Blender has |
+| `scene.render.engine = 'BLENDER_EEVEE_NEXT'` | The name on 4.2 to 4.5 only, and an error on Blender 5, where it is `BLENDER_EEVEE` again |
 | `scene.node_tree` for compositor nodes | From 5.0 the compositor is a node group at `scene.compositing_node_group`; `scene.node_tree` is gone (checked on 5.3) |
-| `pip install bpy` with any Python | Each release needs one Python: 4.5 and 5.0 need Python 3.11, 5.1 to 5.3 need Python 3.13; the Linux packages are for x86-64 only |
-| `action.fcurves` to read or write animation curves | Removed in 5.0: the curves live in the channelbag of the object's slot ; motion.py in the animation skill handles both |
-| `obj.animation_data.action = act` to give an action to another object | Set `action_slot` as well, or the object can stay still with no error (seen on 4.5 and 5.3) |
+| `pip install bpy` with any Python | Each release needs one Python: 5.0 needs Python 3.11, 5.1 to 5.3 need Python 3.13; the Linux packages are for x86-64 only |
+| `action.fcurves` to read or write animation curves | Removed in 5.0: the curves live in the channelbag of the object's slot : `motion.of(obj)` in the animation skill reads them |
+| `obj.animation_data.action = act` to give an action to another object | Set `action_slot` as well, or the object can stay still with no error (seen on 5.3) |
 | A dict as an operator's first argument: `bpy.ops.object.transform_apply({'object': o}, scale=True)` | Fails on 5.3: use `with bpy.context.temp_override(...)` |

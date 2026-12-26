@@ -8,6 +8,7 @@ for a ring and for a castle.
 """
 import math
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'studio.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 
 
@@ -241,8 +242,8 @@ def sweep(objs=None, color='#e6ddd0', rough=0.9, scale=9.0):
 
 # ------------------------------------------------------------------ rendering
 def eevee():
-    ids = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
-    return 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in ids else 'BLENDER_EEVEE'
+    """The name of the Eevee engine: 'BLENDER_EEVEE' on Blender 5 (it was 'BLENDER_EEVEE_NEXT' on 4.2 to 4.5, which older scripts still write)."""
+    return 'BLENDER_EEVEE'
 
 
 def gpu():

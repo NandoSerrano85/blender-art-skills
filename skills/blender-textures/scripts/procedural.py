@@ -175,7 +175,7 @@ def skin(name='skin', color='#efb795', size=1.0, stylized=True):
 def glass(name='glass', color='#ffffff', rough=0.0, ior=1.45):
     n = Nodes(name)
     m = n.bsdf(color, rough=rough, transmission=1.0, ior=ior)
-    if hasattr(m, 'use_raytrace_refraction'): m.use_raytrace_refraction = True
+    m.use_raytrace_refraction = True
     return m
 
 

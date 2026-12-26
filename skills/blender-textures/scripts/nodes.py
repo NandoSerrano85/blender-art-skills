@@ -1,6 +1,7 @@
 """A small helper that makes shader node setups readable. Used by pbr.py and procedural.py.
     n = Nodes('clay');  wear = n.noise(scale=8);  n.bsdf(base=n.mix(wear, '#b5653f', '#d58a5e'), rough=.8, bump=(wear, .1))"""
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'nodes.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 
 
 def lin(c):
@@ -15,7 +16,7 @@ class Nodes:
     def __init__(self, name):
         old = bpy.data.materials.get(name)
         self.mat = old or bpy.data.materials.new(name)
-        if hasattr(self.mat, 'use_nodes') and not self.mat.use_nodes: self.mat.use_nodes = True
+        if hasattr(self.mat, 'use_nodes') and not self.mat.use_nodes: self.mat.use_nodes = True      # use_nodes is deprecated in Blender 5 and due to go in 6: asked for, not assumed. The same test in the other scripts is for the same reason
         self.nt = self.mat.node_tree
         self.nt.nodes.clear()
         self.out = self.nt.nodes.new('ShaderNodeOutputMaterial')

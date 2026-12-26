@@ -1,11 +1,13 @@
 import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from body2 import *
 import numpy as np
-# ANSUR II, mean of the men's and women's values as a share of stature (see medical_anthropometry_and_joints.md); (men, women)
-REF = [('shoulder joint height (acromion less ~0.02)', .800, .800), ('hip joint height (about the top of the trochanter)', .513, .519), ('crotch height', .482, .480), ('knee height', .280, .286), ('ankle height', .042, .039),
-       ('upper arm (shoulder joint to elbow)', .172, .172), ('forearm', .153, .148), ('hand', .110, .111), ('shoulder to fingertip', .435, .431), ('thigh (hip joint to knee)', .233, .233), ('shin', .238, .248), ('foot length', .154, .151),
-       ('shoulder joints apart', .216, .193), ('widest at the shoulders', .291, .277), ('chest depth', .145, .152), ('waist breadth', .186, .184), ('waist depth', .135, .131), ('hip joints apart', .099, .106), ('hip breadth', .197, .217), ('buttock depth', .140, .143),
-       ('thigh thickness (from girth)', .113, .120), ('calf thickness (from girth)', .071, .073), ('ankle breadth', .043, .041)]
+import figure_check as fc
+# The reference is the kit's own table, figure_check.SURVEY (ANSUR II, men and women, as shares of stature; see
+# medical_anthropometry_and_joints.md): one copy, so the audit and the check cannot drift apart. The labels are the audit's.
+LABEL = {'shoulder height': 'shoulder joint height (acromion less ~0.02)', 'hip height': 'hip joint height (about the top of the trochanter)', 'upper arm': 'upper arm (shoulder joint to elbow)',
+         'thigh': 'thigh (hip joint to knee)', 'foot': 'foot length', 'shoulders apart': 'shoulder joints apart', 'hips apart': 'hip joints apart', 'thigh thickness': 'thigh thickness (from girth)',
+         'calf thickness': 'calf thickness (from girth)'}
+REF = [(LABEL.get(k, k) + (' (derived)' if k in fc.DERIVED else ''), m, w) for k, (m, w) in fc.SURVEY.items()]
 def measure(B, H):
     J = B.joints; P = np.array([B.mesh.matrix_world @ v.co for v in B.mesh.data.vertices]) / H; L = lambda a, c: (J[a] - J[c]).length / H
     lvl = lambda z, dz=.008: P[np.abs(P[:, 2] - z) < dz]

@@ -19,8 +19,22 @@ jobs:
       - run: python tests/run.py static fetch --strict
       - run: python tools/learn.py lint
 
+  guard:
+    # Blender 4 is not supported. This job is the one place where that is executed and not only read: every script that uses Blender
+    # is started under Blender 4.5 and must stop with the sentence that says which version it needs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
+      - run: pip install "bpy==4.5.*" numpy
+      - run: python tests/guard_blender4.py
+
   blender:
-    # Every test on each supported Blender (4.5 LTS and the current release), as a Python module, with Mesa's software OpenGL (llvmpipe) so that Eevee can draw.
+    # Every test on the oldest supported Blender (5.0) and the current release, as a Python module, with Mesa's software OpenGL (llvmpipe) so that Eevee can draw.
     # --strict: a case skipped for want of a tool fails the job.
     # No Vulkan driver is installed, on purpose. Blender 5 takes Vulkan when it finds one, and the runner's software Vulkan driver
     # (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside its own compiled shader code on one Eevee render
@@ -32,7 +46,7 @@ jobs:
       matrix:
         include:
           - {blender: '5.3', python: '3.13'}
-          - {blender: '4.5', python: '3.11'}
+          - {blender: '5.0', python: '3.11'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

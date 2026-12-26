@@ -73,54 +73,163 @@ def _():
     metric('bind_auto: bones on the busiest point', int(count.max()), better='lower')
 
 
+@case('four bones a point without a step: a tie of five is cut plainly, and a dropped bone gives its share to its parent')
+def _():
+    import numpy as np
+    from types import SimpleNamespace as Bone
+    legs = [Bone(name=f'leg{i}', parent=None) for i in range(8)]
+    def through(row, bones=legs): return m._four(np.array([list(row) + [0] * (len(bones) - len(row))], float), bones)[0]
+    for row in ([.2] * 5, [.125] * 8):                        # five or eight bones with the same weight and no kin: nothing fades to nothing, the first four share
+        W = through(row); expect(sorted(np.round(W, 3))[-4:] == [.25] * 4 and (W > 0).sum() == 4, f'{row} came out as {np.round(W, 3)}')
+    W = through([.21, .2, .2, .2, .19])                       # nearly a tie: lowering all five by the fifth and scaling up gave 0.43, 0.40, 0.09, 0.08
+    expect((W > 0).sum() == 4 and W.max() < .3 and W[W > 0].min() > .2, f'a near tie came out skewed: {np.round(W, 3)}')
+    for row in ([.5, .5], [1.0], [.4, .3, .2, .06, .04], [.6, .2, .1, .05, .03, .02]):
+        W = through(row); near(float(W.sum()), 1, 1e-9, f'sum of {row}'); expect((W > 0).sum() <= 4 and not np.isnan(W).any(), f'{row} came out as {W}')
+    expect(list(np.round(through([.97, .03]), 3)[:2]) == [1, 0], 'a share at the floor (TAIL) was kept')
+    hips = Bone(name='hips', parent=None); spine = Bone(name='spine', parent=hips); chest = Bone(name='chest', parent=spine)
+    chain = [hips, spine, chest, Bone(name='clavicle.L', parent=chest), Bone(name='clavicle.R', parent=chest)]
+    for row in ([.05, .44, .41, .05, .05], [.02, .44, .43, .06, .05], [.08, .40, .38, .07, .07]):       # the front of the chest: both collarbones and the hips compete for two places
+        W = through(row, chain); near(float(W[2:].sum()), sum(row[2:]), .005, f'the share of {row} that moves with the chest'); expect((W > 0).sum() <= 4, f'{row}: {W}')
+    for count in (5, 8):                                      # the same on a mesh: a ball with legs all round and no body bone, at the point equally far from all
+        reset(); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=.3, location=(0, 0, 1)); ball = bpy.context.object; bones = {}
+        for i in range(count):
+            a = 2 * math.pi * i / count; d = Vector((math.cos(a), math.sin(a), -.6)).normalized(); bones[f'leg{i}'] = (Vector((0, 0, 1)) + d * .2, Vector((0, 0, 1)) + d * .8, None)
+        rig = m.rig('legs', bones); m.bind_auto(ball, rig); top = max(ball.data.vertices, key=lambda v: v.co.z); w = sorted((g.weight for g in top.groups if g.weight > 0), reverse=True)
+        expect(len(w) == 4 and w[0] < .3, f'{count} legs: the top point follows {np.round(w, 3)}')
+        total, most, _ = rc.weights(ball, rig); expect(int(most.max()) <= 4 and float(total.min()) > .99, f'{count} legs: {int(most.max())} bones on a point, smallest sum {float(total.min()):.3f}')
+
+
+@case('the four-bone limit on rigs that are not a person: several roots, a parent that takes no weight or is no deform bone, two to four bones')
+def _():
+    import numpy as np
+    from types import SimpleNamespace as Bone
+    def through(row, bones): return m._four(np.array([row], float), bones)[0]
+    # Two animals in one mesh, or a creature with several bodies: chains that share no bone. What a bone loses goes up its own chain only.
+    a = Bone(name='a', parent=None); a1 = Bone(name='a1', parent=a); b_ = Bone(name='b', parent=None); b1 = Bone(name='b1', parent=b_); c = Bone(name='c', parent=None); d = Bone(name='d', parent=None)
+    def same(W, want, what): expect(float(np.abs(W - np.array(want)).max()) < 1e-6, f'{what}: {np.round(W, 4)}, expected {want}')
+    part = .04 - m.TAIL * (1 - (.04 - m.TAIL) / (4 * m.TAIL)) ** 2          # what a bone at 4 % keeps beside the 3 % floor; the rest is handed on
+    same(through([.40, .04, .30, .0, .26, .0], [a, a1, b_, b1, c, d]), [.44 - part, part, .30, 0, .26, 0], "several roots: a1's share goes to its own parent, and the other chains are not touched")
+    # A parent with no weight at this point (the middle of a chain is far away): the share passes through it to the grandparent
+    root = Bone(name='root', parent=None); mid = Bone(name='mid', parent=root); tip = Bone(name='tip', parent=mid); x, y, z = (Bone(name=n, parent=None) for n in 'xyz')
+    same(through([.50, .0, .04, .30, .16, .0], [root, mid, tip, x, y, z]), [.54 - part, 0, part, .30, .16, 0], "a parent that takes nothing: tip's share reaches the grandparent")
+    # A control bone between two deform bones is not in the list at all: the nearest ancestor that is takes its place. Without that the
+    # share would be lost and every other bone scaled up to make the sum.
+    ctrl = Bone(name='ctrl', parent=root); leaf = Bone(name='leaf', parent=ctrl)
+    same(through([.50, .04, .30, .16, .0], [root, leaf, x, y, z]), [.54 - part, part, .30, .16, 0], "a control bone in between: leaf's share reaches the deform bone above it")
+    orphan = Bone(name='orphan', parent=Bone(name='not in the rig list', parent=None))        # and a bone whose only ancestor is no deform bone is a root
+    W = through([.5, .3, .2], [orphan, x, y]); near(float(W.sum()), 1, 1e-9, 'sum with an orphan'); expect(abs(W[0] - .5) < 1e-9, f'{W}')
+    # Two to four bones: no point can have a fifth, so there is nothing to limit and the weights come back exactly as they went in
+    rng = np.random.default_rng(7)
+    for count in (1, 2, 3, 4):
+        chain = [Bone(name='c0', parent=None)]
+        for i in range(1, count): chain.append(Bone(name=f'c{i}', parent=chain[-1]))
+        for _ in range(50):
+            row = rng.dirichlet(np.ones(count) * rng.choice([.3, 1, 3])); expect((through(list(row), chain) == row).all(), f'{count} bones: {row} was changed')
+    # Five to eight bones, in a chain and with no kin: sums stay 1, four at most, no bone loses more than the floor it fades against, a
+    # bone well above that floor loses nothing, and whatever is kept keeps its order
+    most = 0.0
+    for count in (5, 6, 8):
+        chain = [Bone(name='c0', parent=None)]
+        for i in range(1, count): chain.append(Bone(name=f'c{i}', parent=chain[-1]))
+        for bones in (chain, [Bone(name=f'r{i}', parent=None) for i in range(count)]):
+            for _ in range(300):
+                row = rng.dirichlet(np.ones(count) * rng.choice([.3, 1, 3])); W = through(list(row), bones); floor = max(np.sort(row)[-5], m.TAIL)
+                near(float(W.sum()), 1, 1e-9, f'sum of {count} bones'); expect(not np.isnan(W).any() and (W >= 0).all() and (W > 0).sum() <= 4, f'{np.round(row, 3)} came out as {np.round(W, 3)}')
+                if bones is chain:                            # in a chain nothing is lost, only handed on, so the rule can be read off each bone
+                    lowered = float((row - W).max()); most = max(most, lowered / floor); expect(lowered <= floor + 1e-9, f'{count} bones: {np.round(row, 3)} became {np.round(W, 3)}: a bone lost more than the floor of {floor:.3f}')
+                    big = row >= 5 * floor; expect((W[big] >= row[big] - 1e-9).all(), f'{count} bones: a weight five times over the floor was lowered: {np.round(row, 3)} to {np.round(W, 3)}')
+    metric('rigs of five to eight bones in a chain: the most any bone loses, in floors', most, better='lower')
+    # And on a mesh: a two-bone arm bound whole bends as it did (nothing to report), with no point on more than two bones
+    reset(); bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=.1, depth=2, location=(0, 0, 1)); tube = bpy.context.object
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.subdivide(number_cuts=24); bpy.ops.object.mode_set(mode='OBJECT')
+    rig = m.rig('two', {'lower': ((0, 0, 0), (0, 0, 1), None), 'upper': ((0, 0, 1), (0, 0, 2), 'lower')}); m.bind_auto(tube, rig)
+    total, count_, _ = rc.weights(tube, rig); expect(int(count_.max()) <= 2 and float(total.min()) > .99, f'two bones: {int(count_.max())} on a point, smallest sum {float(total.min()):.3f}')
+    r = rc.stress(rig, tube, quiet=True); expect(not r['notes'] and r['natural'] == [], f'a two-bone tube: {r["notes"]}, bent by name: {r["natural"]}')
+
+
+@case('the bend test says which bones it bent by their names, and a rig that is not a person can turn that off or name its joints')
+def _():
+    B = f.body(1.6, 6, name='roles'); rig = m.rig('roles rig', B.bones); m.bind_auto(B.mesh, rig)
+    r = rc.stress(rig, B.mesh, bones=['clavicle.L', 'toe.L', 'hand.L'], quiet=True)
+    expect(r['natural'] == ['clavicle.L', 'toe.L'], f'bent by name: {r["natural"]}')        # the hand has no joint of its own in the list: both ways
+    both = rc.stress(rig, B.mesh, bones=['clavicle.L', 'toe.L'], natural=False, quiet=True)
+    expect(both['natural'] == [] and both['stretch'] > r['stretch'] + .5, f'natural=False did not bend the collarbone both ways by 60 degrees: {both["stretch"]:.2f} against {r["stretch"]:.2f}')
+    expect(len(rc.bends(rig, ['clavicle.L'], natural=False)) == 4 and len(rc.bends(rig, ['clavicle.L'])) == 2, 'the number of poses for a collarbone')
+    named = rc.stress(rig, B.mesh, bones=['clavicle.L', 'toe.L'], natural={'clavicle.L': 'clavicle'}, quiet=True)
+    expect(named['natural'] == ['clavicle.L'], f'with the joints named, only those are bent their own way: {named["natural"]}')
+    # A rig of one's own: the names say nothing, the joints are named
+    own = m.rig('own', {'Root': ((0, 0, 0), (0, 0, .5), None), 'L_UpArm': ((0, 0, .5), (.4, 0, .5), 'Root'), 'toenail': ((0, 0, .5), (0, -.3, .5), 'Root')})
+    expect(len(rc.bends(own, natural={'L_UpArm': 'upper arm'})) == 2 + 4, 'a bone named as an upper arm gets its two poses, the other bone four')
+    expect(len(rc.bends(own)) == 4 + 1, 'by name, "toenail" is taken for a toe: that is what natural= is for')
+    try: rc.bends(own, natural={'toenail': 'wing'}); expect(False, 'a joint the test does not know was accepted')
+    except ValueError as e: expect('not a joint this test knows' in str(e), str(e))
+    import io, contextlib
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): rc.stress(rig, B.mesh, bones=['clavicle.L', 'hand.L'])
+    expect('because of their names: clavicle.L' in said.getvalue() and 'natural=False' in said.getvalue(), f'the report does not say which bones were bent by name: {said.getvalue()!r}')
+
+
 @case('the bound figure survives bending every joint', slow=True)
 def _():
     body, rig = figure()
-    hinges = [n for n in rig.data.bones.keys() if n.split('.')[0] in ('forearm', 'shin', 'spine', 'chest', 'neck', 'head', 'hand', 'foot')]
+    hinges = [n for n in rig.data.bones.keys() if n.split('.')[0] in ('forearm', 'shin', 'spine', 'chest', 'neck', 'head', 'hand', 'foot', 'toe')]
     r = rc.stress(rig, body.mesh, bones=hinges, quiet=True)
-    expect(not r['notes'], f'elbows, knees, spine and neck: {r["notes"]}')
+    expect(not r['notes'], f'elbows, knees, spine, neck, ankles and toes: {r["notes"]}')
     metric('figure: volume kept when elbows, knees and spine bend', r['volume'], better='higher'); metric('figure: worst edge growth at elbows, knees and spine', r['stretch'], better='lower')
     metric('figure: smallest face kept at elbows, knees and spine', r['pinch'], better='higher')
     # Shoulders and hips are ball joints with flesh all round, where weights from distance alone used to fold (2.5 % of a face left at the
-    # shoulder, 16 % at the hip). They are held to the same line as every other joint: rig_check.stress has nothing to say.
-    for part in ('upper arm', 'thigh'):
+    # shoulder, 16 % at the hip). They are held to the same line as every other joint: rig_check.stress has nothing to say. So is the
+    # collarbone, which lifts and carries the whole shoulder with it.
+    for part in ('upper arm', 'thigh', 'clavicle'):
         r = rc.stress(rig, body.mesh, bones=[f'{part}.L', f'{part}.R'], quiet=True)
         expect(not r['notes'], f'{part}: {r["notes"]}')
         metric(f'figure: smallest face kept when the {part} bends', r['pinch'], better='higher'); metric(f'figure: worst edge growth when the {part} bends', r['stretch'], better='lower')
 
 
-@case('shoulders and hips hold on a tall build too, and at any size', slow=True)
+JOINTS = ('upper arm', 'thigh', 'forearm', 'shin', 'clavicle', 'hand', 'foot', 'toe', 'spine', 'chest', 'neck', 'head')
+
+
+@case('every joint holds on every default build from 3.5 to 8 heads, and at any size', slow=True)
 def _():
-    for heads, height in ((7.5, 1.8), (6, .4)):
+    # The claim in the README and in bind_auto is about every build in the range, so builds between the round numbers are bent too: a
+    # review found a face on the front of the chest folding at 5.5 heads (16 % kept) and at 6.25 (13 %) while 5, 6 and 7.5 passed.
+    low, high = 9, 0
+    for heads, height in ((3.5, 1.0), (4, 1.2), (4.5, 1.3), (5, 1.4), (5.5, 1.6), (6.25, 1.6), (7, 1.7), (7.5, 1.8), (8, 1.8), (6, .4)):
         reset(); body = f.body(height, heads); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
-        r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in ('upper arm', 'thigh', 'forearm', 'shin')], quiet=True)
+        r = rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in JOINTS], quiet=True)
         expect(not r['notes'], f'{heads} heads, {height} m: {r["notes"]}')
-        if heads == 7.5: metric('7.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
+        low, high = min(low, r['pinch']), max(high, r['stretch'])
+        if heads in (4, 5, 5.5, 7.5): metric(f'{heads:g} heads: smallest face kept at any joint', r['pinch'], better='higher'); metric(f'{heads:g} heads: worst edge growth at any joint', r['stretch'], better='lower')
+    metric('3.5 to 8 heads: smallest face kept at any joint on any build', low, better='higher'); metric('3.5 to 8 heads: worst edge growth at any joint on any build', high, better='lower')
 
 
 LIMBS = ('upper arm', 'thigh', 'forearm', 'shin')
 
 
-@case('what the skill says of other builds is what is measured: five and four heads hold but at the shoulder, a chibi folds', slow=True)
+@case('what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is', slow=True)
 def _():
-    def bent(**build):
+    def bent(parts=LIMBS, **build):
         reset(); body = f.body(**build); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig)
         each = {part: rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] == part], quiet=True) for part in LIMBS}
-        return each, rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in LIMBS], quiet=True)
-    for heads, height in ((5, 1.4), (4, 1.2)):
-        each, r = bent(height=height, heads=heads)
-        expect(all(not each[part]['notes'] for part in ('thigh', 'forearm', 'shin')), f'{heads} heads: {[each[p]["notes"] for p in LIMBS]}')
-        expect(each['upper arm']['notes'] and each['upper arm']['pinch'] > .15, f'{heads} heads: the shoulder was said to stretch an edge and no more: {each["upper arm"]}')
-        # the note must name the joint where it happens, also when eight bones are bent in one call
-        expect(r['stretched'].startswith('upper arm') and all('upper arm' in n for n in r['notes']), f'{heads} heads: fault at the shoulder, reported as {r["stretched"]}: {r["notes"]}')
-        metric(f'{heads} heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'{heads} heads: worst edge growth at shoulders, hips, elbows and knees', r['stretch'], better='lower')
+        return each, rc.stress(rig, body.mesh, bones=[n for n in rig.data.bones.keys() if n.split('.')[0] in parts], quiet=True)
+    each, r = bent(JOINTS, height=1.0, heads=3)               # three heads: the knee folds and the collarbone stretches an edge. Said, not hidden
+    expect(r['notes'] and r['pinch'] > .1, f'three heads was said to fold a little at a full bend: {r}')
+    metric('3 heads: smallest face kept at any joint', r['pinch'], better='higher'); metric('3 heads: worst edge growth at any joint', r['stretch'], better='lower')
     each, r = bent(height=.9, heads=2.5)
     expect(r['notes'] and r['pinch'] < .2, f'the chibi was said to fold at a full bend: {r}')
     metric('2.5 heads: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher')
-    # Builds off the defaults, and a finer skin: better than the old weights everywhere (which kept 2.5 % at the shoulder), not promised to pass.
-    for label, build in (('wide shoulders', dict(shoulders=1.3)), ('thick limbs', dict(limbs=1.3)), ('a skin of 7 mm steps', dict(voxel=.007))):
+    # Arms built hanging near the body leave little skin under the arm: the shoulder stretches an edge and nothing else is wrong. The note
+    # must name the joint where it happens, also when eight bones are bent in one call.
+    each, r = bent(height=1.6, heads=6, arms=70)
+    expect(all(not each[part]['notes'] for part in ('thigh', 'forearm', 'shin')), f'arms down: {[each[p]["notes"] for p in LIMBS]}')
+    expect(each['upper arm']['notes'] and each['upper arm']['pinch'] > .15, f'arms down: the shoulder was said to stretch an edge and no more: {each["upper arm"]}')
+    expect(r['stretched'].startswith('upper arm') and all('upper arm' in n for n in r['notes']), f'arms down: fault at the shoulder, reported as {r["stretched"]}: {r["notes"]}')
+    metric('6 heads, arms built 70 degrees down: worst edge growth at the shoulder', each['upper arm']['stretch'], better='lower')
+    # Builds off the defaults, and a finer skin. Wide shoulders and a fine skin hold; limbs a third thicker fold at the hip, where the two
+    # thighs and the pelvis crowd each other, and are not promised to pass.
+    for label, build, least in (('wide shoulders', dict(shoulders=1.3), .2), ('thick limbs', dict(limbs=1.3), .15), ('a skin of 7 mm steps', dict(voxel=.007), .2)):
         each, r = bent(height=1.6, heads=6, **build)
-        expect(r['pinch'] > .15, f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
+        expect(r['pinch'] > least and (least < .2 or not r['notes']), f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
         metric(f'6 heads, {label}: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'6 heads, {label}: worst edge growth', r['stretch'], better='lower')
 
 

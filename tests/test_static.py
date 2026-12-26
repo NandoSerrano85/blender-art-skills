@@ -3,7 +3,7 @@
 These are the cheapest tests and the ones most likely to catch a careless edit: a function renamed in a script but not in SKILL.md, a
 pitfalls table that points at a check that is gone, two copies of a shared file that have drifted apart, a lessons file grown too long.
 """
-import ast, json, os, re, sys
+import ast, glob, json, os, re, sys
 
 from harness import Skip, case, expect, main, metric
 
@@ -174,7 +174,9 @@ def _():
             try: learn.add(A(skill='blender-modeling', title='Made-up test', saw='a', cause='b', do='c', proof='tests/test_modeling.py "no such case"')); refused = False
             except SystemExit: refused = True
             expect(refused, 'a lesson whose proof names a test case that does not exist was written anyway')
-            p = learn.add(A(skill='blender-modeling', title='A new lesson', saw='a', cause='b', do='c', proof='tests/test_modeling.py "the triangle budget is enforced"'))
+            typed = learn.arguments(['add', 'blender-modeling', 'A new lesson', '--saw', 'a', '--cause', 'b', '--do', 'c', '--proof', budget])      # as typed on the command line
+            expect(typed.command == 'add' and typed.do == 'c', f'the add command is read as {typed.command!r} with --do {typed.do!r}')
+            p = learn.add(typed)
             before = len(learn.parse(open(learn.path_of('blender-modeling')).read())[1]); learn.accept(argparse.Namespace(file=p))
             _, now = learn.parse(open(learn.path_of('blender-modeling')).read()); expect(len(now) == before + 1 and now[0]['title'] == 'A new lesson', 'the accepted lesson is not at the top of the file')
             expect(not os.path.exists(p), 'the candidate stayed in the inbox after it was accepted')
@@ -194,6 +196,22 @@ def _():
             expect(refused, f'a lesson beyond the limit of {learn.MAX_LESSONS} was accepted')
     finally:
         learn.SKILLS, learn.INBOX, learn.RETIRED, learn.RESULTS = keep; shutil.rmtree(tmp, ignore_errors=True)
+
+
+@case('Blender 4 is refused in words: every skill says 5.0 and later, and every script that uses Blender stops below it')
+def _():
+    for name in NAMES:
+        text = open(os.path.join(SKILLS, name, 'SKILL.md'), encoding='utf-8').read()
+        expect('Blender 5.0 and later' in text and '4.5 LTS' not in text, f'{name}/SKILL.md does not say which Blender it needs')
+        for path in sorted(glob.glob(os.path.join(SKILLS, name, 'scripts', '*.py'))):
+            t = open(path, encoding='utf-8').read(); script = os.path.basename(path)
+            expect("= 'BLENDER_EEVEE_NEXT'" not in t, f'{name}/{script} still sets the Blender 4 name of Eevee')
+            if not re.search(r'^import [^\n]*\bbpy\b', t, re.M): continue        # plain Python (the downloader), or a script that only uses a guarded one
+            if script == 'doctor.py': expect('bpy.app.version < (5, 0)' in t and 'NOT SUPPORTED' in t, 'the doctor does not say that an older Blender is not supported'); continue
+            expect(f"if bpy.app.version < (5, 0): raise RuntimeError(f'{script} needs Blender 5.0 or later" in t, f'{name}/{script} uses Blender and does not stop on one older than 5.0')
+    ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read()
+    expect("blender: '5.0'" in ci and "blender: '4" not in ci, 'CI does not test the oldest supported Blender, or still tests Blender 4')
+    expect('python tests/guard_blender4.py' in ci and 'bpy==4.5.*' in ci, 'CI no longer starts the scripts under Blender 4 to see them refuse it')
 
 
 @case('every script of every skill is exercised by a test')
