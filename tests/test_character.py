@@ -59,6 +59,10 @@ def _():
             expect(not fit['notes'], f'{what}: {fit["notes"]}')
             notes = fc.check(L, quiet=True)
             expect(not notes, f'{what}: {notes}')
+            if level == 1 and heads >= 6:                     # the heel behind the ankle is followed too: its rings fan round the turn of the ankle
+                A = B.joints['ankle.L']; tree = fc._tree(L.mesh); heel = max(tree.find_nearest(v.co)[3] for v in B.mesh.data.vertices if v.co.z < A.z and v.co.y > A.y and v.co.x > 0) / B.head_size
+                expect(heel < (.065 if heads == 6 else .085), f'{what}: the heel lies {heel:.3f} head sizes from the light skin')
+                if heads == 6: metric('light skin 6 heads, subdivide=1: furthest from the heel', heel, better='lower', unit='head sizes')
             expect(len(me.polygons) < (900 if level == 0 else 3600), f'{what}: {len(me.polygons)} faces is not light')
             if heads == 6:
                 metric(f'light skin 6 heads, subdivide={level}: faces', len(me.polygons), better='lower', unit='faces')

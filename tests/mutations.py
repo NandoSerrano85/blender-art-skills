@@ -50,7 +50,7 @@ FIXES = [
      "J['hips'] = V(0, mix(0, .010), .317 + .198 * leg)", "J['hips'] = V(0, mix(0, .010), crotch + span * .16)",
      'test_character', 'laid out on measured people'),
     ('the heel gets rings of its own on the light skin', [C + 'figure.py'],
-     "if d.angle(d2) > math.radians(50):", "if False:",
+     "if d.angle(d2) > math.radians(50) and (P[i + 2] - c).length > 3.5 * rad(c):", "if False:",
      'test_character', 'a light skin laid over the body'),
     ('a figure thinner than a person is reported', [C + 'figure_check.py'],
      "off.update({k: min(0.0, m[k] / (.8 * g) - 1) for k, g in GIRTH.items()})", "off.update({k: 0.0 for k, g in GIRTH.items()})",

@@ -219,6 +219,11 @@
   "better": "lower",
   "unit": "head sizes"
  },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: furthest from the heel": {
+  "value": 0.05146,
+  "better": "lower",
+  "unit": "head sizes"
+ },
  "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: worst edge growth when the collarbone lifts": {
   "value": 2.864,
   "better": "lower",
@@ -430,7 +435,7 @@
   "unit": ""
  },
  "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
-  "value": 139.0,
+  "value": 140.0,
   "better": "higher",
   "unit": ""
  },

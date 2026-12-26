@@ -381,7 +381,7 @@ def retopo(body, subdivide=1, name=None, material=None):
             a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = max(min(.8 * r, .3 * L), lead); last = i == len(P) - 2; fan = None
             if not last:
                 d2 = (P[i + 2] - c).normalized()
-                if d.angle(d2) > math.radians(50):          # a sharp turn (the ankle): rings fan out from the crease on the inside, so the outside of the
+                if d.angle(d2) > math.radians(50) and (P[i + 2] - c).length > 3.5 * rad(c):          # a sharp turn into a long part (ankle to foot): rings fan out from the crease, so the outside of the
                     inward = (d2 - d).normalized(); q = cast(c, inward, 3 * rad(c)) + inward * .5 * rad(c)      # turn (the heel) gets rings of its own
                     fan = (q, (q - c).length, 1.15 * (q - c).length * math.sin(d.angle(d2) / 2))
             T = [start, start + .75 * r, start + 1.5 * r] if i == 0 else [o]
