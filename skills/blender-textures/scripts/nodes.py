@@ -1,6 +1,7 @@
 """A small helper that makes shader node setups readable. Used by pbr.py and procedural.py.
     n = Nodes('clay');  wear = n.noise(scale=8);  n.bsdf(base=n.mix(wear, '#b5653f', '#d58a5e'), rough=.8, bump=(wear, .1))"""
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'nodes.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 
 
 def lin(c):

@@ -8,6 +8,7 @@
 """
 import colorsys, math
 import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 
 LIGHT = 'toon light'
@@ -41,8 +42,7 @@ def light_of(color, amount=0.35):
 def setup(size=(1600, 1200), transparent=False, supersample=1):
     """Standard view, so '#e2574c' on the palette is '#e2574c' in the picture. AgX or Filmic would grey every flat colour."""
     sc = bpy.context.scene
-    ids = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
-    sc.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in ids else 'BLENDER_EEVEE'
+    sc.render.engine = 'BLENDER_EEVEE'
     sc.eevee.taa_render_samples = 32
     v = sc.view_settings; v.view_transform, v.look, v.exposure, v.gamma = 'Standard', 'None', 0, 1
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = *size, 100 * supersample

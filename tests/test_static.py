@@ -3,7 +3,7 @@
 These are the cheapest tests and the ones most likely to catch a careless edit: a function renamed in a script but not in SKILL.md, a
 pitfalls table that points at a check that is gone, two copies of a shared file that have drifted apart, a lessons file grown too long.
 """
-import ast, json, os, re, sys
+import ast, glob, json, os, re, sys
 
 from harness import Skip, case, expect, main, metric
 
@@ -196,6 +196,18 @@ def _():
             expect(refused, f'a lesson beyond the limit of {learn.MAX_LESSONS} was accepted')
     finally:
         learn.SKILLS, learn.INBOX, learn.RETIRED, learn.RESULTS = keep; shutil.rmtree(tmp, ignore_errors=True)
+
+
+@case('Blender 4 is refused in words: every skill says 5.0 and later, and its main script stops below it')
+def _():
+    for name in NAMES:
+        text = open(os.path.join(SKILLS, name, 'SKILL.md'), encoding='utf-8').read()
+        expect('Blender 5.0 and later' in text and '4.5 LTS' not in text, f'{name}/SKILL.md does not say which Blender it needs')
+        scripts = [open(f, encoding='utf-8').read() for f in glob.glob(os.path.join(SKILLS, name, 'scripts', '*.py'))]
+        expect(any('bpy.app.version < (5, 0)' in t and ('raise RuntimeError' in t or 'NOT SUPPORTED' in t) for t in scripts), f'no script of {name} stops or warns on a Blender older than 5.0')
+        expect(not any("= 'BLENDER_EEVEE_NEXT'" in t for t in scripts), f'a script of {name} still sets the Blender 4 name of Eevee')
+    ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read()
+    expect("blender: '5.0'" in ci and "blender: '4" not in ci, 'CI does not test the oldest supported Blender, or still tests Blender 4')
 
 
 @case('every script of every skill is exercised by a test')

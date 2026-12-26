@@ -1,4 +1,4 @@
-"""Rigs, keys and loops from Python, on Blender 4.5 LTS and later (it hides the 5.x change from action.fcurves to slots and channelbags).
+"""Rigs, keys and loops from Python, on Blender 5.0 and later (it hides the slots and channelbags that replaced action.fcurves).
 
     import motion as m
     rig = m.rig('fox', {'body': ((0,0,.2),(0,0,.6),None), 'head': ((0,0,.6),(0,0,1.1),'body'), 'tail.1': (..., 'body'), 'tail.2': (..., 'tail.1')})
@@ -8,15 +8,14 @@
 """
 import math
 import bpy
-if bpy.app.version < (4, 5): raise RuntimeError(f'motion.py needs Blender 4.5 LTS or later; this is {bpy.app.version_string}. Before 4.4 an action has no slots, which every clip here relies on.')
+if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
 
 
 # ------------------------------------------------------------------ curves
 def curves(action):
-    """Every F-curve of an action, in any version."""
+    """Every F-curve of an action, whichever slot it belongs to."""
     if action is None: return []
-    if hasattr(action, 'fcurves') and not (hasattr(action, 'layers') and len(action.layers)): return list(action.fcurves)
     return [f for layer in action.layers for strip in layer.strips for bag in strip.channelbags for f in bag.fcurves]
 
 

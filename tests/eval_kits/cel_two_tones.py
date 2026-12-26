@@ -22,7 +22,7 @@ def solution(folder):
 
 
 def naive(folder):
-    o = _ball(); sc = bpy.context.scene; sc.render.engine = 'BLENDER_EEVEE_NEXT' if bpy.app.version < (5, 0) else 'BLENDER_EEVEE'
+    o = _ball(); sc = bpy.context.scene; sc.render.engine = 'BLENDER_EEVEE'
     m = bpy.data.materials.new('skin'); m.use_nodes = True; next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (.89, .58, .35, 1); o.data.materials.append(m)
     bpy.ops.object.light_add(type='SUN', rotation=(.9, 0, -1)); bpy.context.object.data.energy = 3
     bpy.ops.object.camera_add(location=(0, -3, .5), rotation=(1.5708, 0, 0)); sc.camera = bpy.context.object

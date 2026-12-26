@@ -7,6 +7,7 @@ into Blender's Python console). Units are metres. Every function returns the new
 """
 import math, random
 import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'build.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, noise
 
 
@@ -27,10 +28,7 @@ def smooth_by_angle(obj, degrees=35):
     """Smooth shading that keeps edges sharper than this angle crisp."""
     mesh = obj.data
     mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
-    if hasattr(mesh, 'set_sharp_from_angle'):
-        mesh.set_sharp_from_angle(angle=math.radians(degrees))
-    elif hasattr(mesh, 'use_auto_smooth'):
-        mesh.use_auto_smooth, mesh.auto_smooth_angle = True, math.radians(degrees)
+    mesh.set_sharp_from_angle(angle=math.radians(degrees))
     return obj
 
 

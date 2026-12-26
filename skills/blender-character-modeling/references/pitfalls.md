@@ -82,7 +82,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Automatic weights fail or leave pieces behind (reported) | Loose points, points on top of each other, stray pieces | Delete loose, then merge by distance | `mesh_check.check` |
 | Pinching where a rigged or subdivided mesh bends | N-gons (faces with more than four sides), many triangles, or six edges meeting at one point | Cut into quads; keep poles to three or five edges, where nothing bends | `mesh_check.check` |
 
-## Version traps (Blender 4.5 to 5.3)
+## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |
 |---|---|

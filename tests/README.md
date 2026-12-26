@@ -27,10 +27,10 @@ The baseline was accepted on Linux, Blender 5.3.1, Eevee through a software Vulk
 | Where | Result | Numbers that moved more than 10 % |
 |---|---|---|
 | macOS, Blender 5.3.1 program, Eevee on the graphics card (Metal) | all pass, 2 skipped (no Pillow) | none |
-| CI and Linux, Blender 4.5.18 LTS, Eevee through software OpenGL | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
+| Linux, Blender 5.0.1 (the oldest supported), Eevee through a software Vulkan driver | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
 | CI, Blender 5.3.1, Eevee through software OpenGL | see the pull request's checks | |
 
-Two things the first strict runs with Eevee on both versions found, which no earlier run could have:
+Blender 4.5 LTS was supported and tested until 26 December 2026; the last suite to run on it (239 cases, the commit that rebuilt the body) passed. Two things the first strict runs with Eevee on both versions found, which no earlier run could have:
 
 - **A check was weaker on Blender 4.5.** `cel_check.tones` took the bands of a soft gradient for flat tones, because Blender 4.5's Eevee dithers less. It reported 8 % of a softly shaded ball as "in between" on 4.5 and 19 % on 5.3, around a line of 15 %. A colour with a neighbour of comparable size within 8 levels now counts as in between (52 % and 49 %), and a test that paints its own pictures holds it on every machine.
 - **A driver, not the skills, can stop a run.** Blender 5.3 on the CI runner's stock software Vulkan driver (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside the driver's compiled shader code on one Eevee render with three area lights. The same render passes through OpenGL on that machine, through another build of the same driver, and on Metal. CI therefore installs no Vulkan driver. If a file "stopped without a result (exit -11)" on your machine, try another driver before suspecting the scene.
@@ -39,7 +39,7 @@ The numbers most likely to move, because a renderer makes them:
 
 | Number | Made by | Why it could move |
 |---|---|---|
-| `Eevee against Cycles: difference in tone` | both renderers | Eevee's light model changed between 4.5 and 5: seen to move |
+| `Eevee against Cycles: difference in tone` | both renderers | Eevee's light model changed between 5.0 and 5.3 (5.0 measures what 4.5 did): seen to move |
 | `flat colour: largest error`, `toon ball: share that is neither tone`, `soft ball: share between the tones`, `ink: widest error` | Eevee | anti-aliasing and dithering differ by version and driver |
 | `<setup>: brightest tone on a grey ball`, `material sheet: brightness` | Cycles at low samples | noise; a new default view transform |
 | `bake: normal map blue`, `bake: black share of the colour map` | Cycles bake | margin and sampling defaults |

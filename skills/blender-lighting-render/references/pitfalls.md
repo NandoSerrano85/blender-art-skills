@@ -65,11 +65,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Colours shift | Gamma is not 1 | Leave gamma at 1; change contrast with `contrast=` in `studio.settings` | `shot_check.check` |
 | Palette colours come out greyer: `#e2574c` rendered as `#c86152` | AgX fades strong colours toward white, as film does | `studio.settings(look='Standard')` for logos and flat work; under AgX choose richer materials | eye |
 
-## Version traps (Blender 4.5 to 5.3)
+## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |
 |---|---|
-| `scene.render.engine = 'BLENDER_EEVEE_NEXT'` | Right only on 4.5; 5.x is `BLENDER_EEVEE` again: `studio.eevee()` returns the name this Blender has |
+| `scene.render.engine = 'BLENDER_EEVEE_NEXT'` | The name on 4.2 to 4.5 only, and an error on Blender 5, where it is `BLENDER_EEVEE` again: `studio.eevee()` returns it |
 | Turn on Bloom, Ambient Occlusion or Screen Space Reflections in Eevee (`eevee.use_bloom`, `use_gtao`, `use_ssr`) | Not there on 5.3: `studio.settings(engine='EEVEE')` turns on ray tracing, and `finish.apply(glow=...)` adds the glow |
 | `scene.node_tree` for compositor nodes | Gone on 5.3: the compositor is a node group at `scene.compositing_node_group`; `finish.apply` works on the saved file and needs neither |
 | `world.use_nodes = True`, `material.use_nodes = True` | On 5.3 a new world or material already has nodes, and setting this warns that it leaves in 6.0: set it only when it reads False |
