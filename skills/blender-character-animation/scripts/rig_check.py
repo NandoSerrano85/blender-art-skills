@@ -12,6 +12,7 @@ Each note names the fault and the cure. What each looks like when the character 
 """
 import json, math, struct
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
 
 SIDES = (('.L', '.R'), ('.l', '.r'), ('_L', '_R'), ('_l', '_r'), ('.Left', '.Right'), ('_left', '_right'), ('Left', 'Right'))
@@ -135,14 +136,15 @@ def _is(name, side):
 
 NATURAL = ((('forearm', 'lower arm', 'lowerarm'), (0, -1, 0), 100), (('shin', 'calf', 'lower leg', 'lowerleg'), (0, 1, 0), 100), (('upper arm', 'upperarm'), (0, 0, 1), 60),
            (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30),
-           (('clavicle', 'collar'), (0, 0, 1), 25), (('clavicle', 'collar'), (0, -1, 0), 15), (('toe',), (0, 0, 1), 45))        # a shrug, the shoulder brought forward, the toes bent up as the heel lifts
+           (('clavicle', 'collarbone', 'collar bone'), (0, 0, 1), 25), (('clavicle', 'collarbone', 'collar bone'), (0, -1, 0), 15), (('toe',), (0, 0, 1), 45))        # a shrug, the shoulder brought forward, the toes bent up as the heel lifts
 
 
 def bends(rig, bones=None, degrees=60):
-    """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, neck) is bent the way
-    that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward, spine and neck forward, collar bone up 25
-    degrees and forward 15, toes up 45. Any other bone is
-    bent `degrees` both ways about its two side axes, which is harsher than most joints ever see."""
+    """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, chest, neck, head,
+    clavicle or collarbone, toe) is bent the way that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward,
+    spine and neck forward, collarbone up 25 degrees and forward 15, toes up 45. Any other bone is bent `degrees` both ways about its two
+    side axes, which is harsher than most joints ever see. The names are matched as parts of words, so "toe" also takes a bone called
+    "toenail": give `bones` to bend a rig of your own exactly the bones you mean."""
     out = []
     for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent]:
         b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); rest = b.matrix_local.to_3x3(); found = False

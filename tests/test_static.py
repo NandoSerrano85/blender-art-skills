@@ -198,14 +198,17 @@ def _():
         learn.SKILLS, learn.INBOX, learn.RETIRED, learn.RESULTS = keep; shutil.rmtree(tmp, ignore_errors=True)
 
 
-@case('Blender 4 is refused in words: every skill says 5.0 and later, and its main script stops below it')
+@case('Blender 4 is refused in words: every skill says 5.0 and later, and every script that uses Blender stops below it')
 def _():
     for name in NAMES:
         text = open(os.path.join(SKILLS, name, 'SKILL.md'), encoding='utf-8').read()
         expect('Blender 5.0 and later' in text and '4.5 LTS' not in text, f'{name}/SKILL.md does not say which Blender it needs')
-        scripts = [open(f, encoding='utf-8').read() for f in glob.glob(os.path.join(SKILLS, name, 'scripts', '*.py'))]
-        expect(any('bpy.app.version < (5, 0)' in t and ('raise RuntimeError' in t or 'NOT SUPPORTED' in t) for t in scripts), f'no script of {name} stops or warns on a Blender older than 5.0')
-        expect(not any("= 'BLENDER_EEVEE_NEXT'" in t for t in scripts), f'a script of {name} still sets the Blender 4 name of Eevee')
+        for path in sorted(glob.glob(os.path.join(SKILLS, name, 'scripts', '*.py'))):
+            t = open(path, encoding='utf-8').read(); script = os.path.basename(path)
+            expect("= 'BLENDER_EEVEE_NEXT'" not in t, f'{name}/{script} still sets the Blender 4 name of Eevee')
+            if not re.search(r'^import [^\n]*\bbpy\b', t, re.M): continue        # plain Python (the downloader), or a script that only uses a guarded one
+            if script == 'doctor.py': expect('bpy.app.version < (5, 0)' in t and 'NOT SUPPORTED' in t, 'the doctor does not say that an older Blender is not supported'); continue
+            expect(f"if bpy.app.version < (5, 0): raise RuntimeError(f'{script} needs Blender 5.0 or later" in t, f'{name}/{script} uses Blender and does not stop on one older than 5.0')
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read()
     expect("blender: '5.0'" in ci and "blender: '4" not in ci, 'CI does not test the oldest supported Blender, or still tests Blender 4')
 

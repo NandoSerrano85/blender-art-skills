@@ -10,6 +10,7 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
 """
 import math, random
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'figure.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 import build
 
@@ -244,7 +245,8 @@ _CHIBI = [(0, .147, .132, .004), (.10, .160, .148, .004), (.24, .144, .132, .004
 
 def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=None, voxel=None, arms=38, name='body'):
     """A neutral base figure without a head, in a relaxed A-pose, fused to one skin from soft volumes. heads: 7.5 real adult, 6 to 6.5 anime,
-    4 to 5 young or stylised, 2.5 to 3 chibi. From seven heads up the joints, the lengths of the limbs and the girths are those of measured
+    4 to 5 young or stylised, 2.5 to 3 chibi; 8.5 is the top (above it the arms come out long for the body, and figure_check.anatomy says
+    so). From six and a half heads up the joints, the lengths of the limbs and the girths are those of measured
     adults (shoulder joint at 0.80 of the height, hip joint 0.51, knee 0.285, ankle 0.04; upper arm 0.17, forearm 0.15, hand 0.11, foot
     0.15), and the body has what makes it read as one from every side: a rib cage and a pelvis with a waist between, a chest ahead of the
     hips and buttocks behind, shoulders hung outside the ribs, a calf behind the shin, a heel behind the ankle. Below six heads the same
@@ -252,6 +254,7 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     thicken it away from the measured build; figure_check.anatomy says by how much. Returns .mesh, .joints {name: point} and .bones
     ({name: (head, tail, parent)}, ready for motion.rig): root, hips (from between the hip joints), spine, chest, neck, head, and on each
     side a collarbone, upper arm, forearm, hand, thigh, shin, foot and toe."""
+    if height <= 0 or heads <= 0: raise ValueError(f'body: height={height} and heads={heads} must both be over 0')
     H = height; hd = H / heads; b = Body(); J = {}; balls = []
     W = _curve([(2.5, 0), (4, .65), (6, 1), (8, 1)])(heads)                # 0 a chibi, 1 an adult: how far the drawn convention has given way to the measured body
     mix = lambda chibi, adult: chibi + (adult - chibi) * W
@@ -271,6 +274,7 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
         J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.008, .012), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
         J['toe.' + n] = V(s * hx * mix(1.16, 1.0), -mix(.0952, .082), mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
         J['ball.' + n] = J['ankle.' + n].lerp(J['toe.' + n], mix(.62, .80)); J['ball.' + n].z = J['toe.' + n].z + mix(.004, .002) * H         # where the toes bend: three quarters of the way from heel to tip
+    thigh0, shin0 = R(.1366, .054), R(.1007, .029)          # how thick the leg starts at the hip and at the knee: used for the flesh and for placing the joints in it
     gap = hd * .055                                         # each leg stays this far from the middle, so the two never melt into one skin
 
     def part(x, r):
@@ -307,13 +311,13 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
             balls.append((V(s * hx * 1.04, .036 * W, Hp.z / H + .018), (.050 * W * hips * H, .043 * W * H, .054 * W * H)))
             balls.append((V(s * hx * .82, .032 * W, Hp.z / H + .060), (.048 * W * hips * H, .038 * W * H, .050 * W * H)))
             balls.append((V(s * hx * .60, .026 * W, Hp.z / H + .098), (.044 * W * hips * H, .036 * W * H, .046 * W * H)))
-        limb(Hp + V(s * mix(0, .003), 0, -mix(0, .020)), K, R(.1366, .054), R(.0974, .031), mix(.04, .06), 16, at=.30, shift=V(0, -mix(0, .006), 0), leg=True)
-        limb(K, A, R(.1007, .029), R(.0617, .0205), mix(.16, .30), 16, flat=(1, mix(1, 1.05), 1), at=.26, shift=V(0, mix(0, .012), 0), leg=True)   # the calf swells behind the shin
+        limb(Hp + V(s * mix(0, .003), 0, -mix(0, .020)), K, thigh0, R(.0974, .031), mix(.04, .06), 16, at=.30, shift=V(0, -mix(0, .006), 0), leg=True)
+        limb(K, A, shin0, R(.0617, .0205), mix(.16, .30), 16, flat=(1, mix(1, 1.05), 1), at=.26, shift=V(0, mix(0, .012), 0), leg=True)   # the calf swells behind the shin
         if W > .3: balls.append((K + V(0, -.012 * W, .004), (.024 * W * limbs * H, .020 * W * limbs * H, .028 * W * limbs * H)))                # the knee cap
         limb(A + V(0, mix(.028, .016), -mix(.020, .022)), A + V(0, -mix(0, .006), -mix(.020, .012)), R(.0682, .019), R(.0682, .020), k=4, flat=(1, 1, mix(.72, .9)), leg=True)       # the heel lies behind the ankle
         limb(A + V(0, -mix(0, .006), -mix(.020, .010)), Bl + V(0, 0, mix(0, .006)), R(.0682, .020), R(.060, .013), k=7, flat=(1, 1, mix(.72, 1)), leg=True)                        # the instep slopes from the shin to the toes
         limb(A + V(0, -.010 * W, -mix(.020, .018)), T - V(0, .004 * W, 0), R(.0682, .022), R(.0552, .016), k=9, flat=(mix(1, 1.1), 1, mix(.72, .60)), leg=True)                       # the sole, widest at the ball
-        for joint, r in (('hip', R(.1366, .054)), ('knee', R(.1007, .031)), ('ankle', R(.0682, .021)), ('ball', R(.060, .018)), ('toe', R(.0552, .016))):                   # the bones run through the middle of the leg as built
+        for joint, r in (('hip', thigh0), ('knee', shin0), ('ankle', R(.0682, .021)), ('ball', R(.060, .018)), ('toe', R(.0552, .016))):                   # the bones run through the middle of the leg as built
             J[f'{joint}.{n}'].x = part(J[f'{joint}.{n}'].x, r)[0]
     b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, top * H
     pivot = V(0, 0, top + mix(.040, .031))                  # the head turns on the top of the neck, behind the jaw
@@ -337,7 +341,7 @@ def _crossings(tree, p, d):
 def retopo(body, subdivide=1, name=None, material=None):
     """A light skin of quads laid over a body from body(), built the way a rigger wants it: rings of edges round every limb, three at each
     elbow, knee, wrist and ankle and three round each shoulder and hip, twelve sides to the trunk and eight to a limb, no point with more
-    than five edges. About 580 faces at six heads, or 2,300 with subdivide=1 (each level quarters the faces and is pressed back onto the
+    than five edges. About 660 faces at six heads, or 2,650 with subdivide=1 (each level quarters the faces and is pressed back onto the
     body). Returns a body like the one it was given (.mesh, .joints, .bones, and .source: the skin it was laid over), so it binds, dresses
     and checks the same way. The fused skin stays for stills; this one is for a rig seen close, and for games.
     Always run figure_check.check(light) on the result: it says where the light skin strays from the body or folds into it. It is sound on
@@ -376,9 +380,9 @@ def retopo(body, subdivide=1, name=None, material=None):
 
     def limb(first, P, start):
         """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long."""
-        prev, u = first, Vector((0, -1, 0)); S = []; lead = 0
+        prev, u = first, Vector((0, -1, 0)); S = []
         for i in range(len(P) - 1):
-            a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = max(min(.8 * r, .3 * L), lead); last = i == len(P) - 2; fan = None
+            a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = min(.8 * r, .3 * L); last = i == len(P) - 2; fan = None
             if not last:
                 d2 = (P[i + 2] - c).normalized()
                 if d.angle(d2) > math.radians(50) and (P[i + 2] - c).length > 3.5 * rad(c):          # a sharp turn into a long part (ankle to foot): rings fan out from the crease, so the outside of the
@@ -391,9 +395,9 @@ def retopo(body, subdivide=1, name=None, material=None):
             for t in T[1:]:
                 gap = t - out[-1]; k = int(gap / (3.2 * r))
                 out += [out[-1] + gap * (j + 1) / (k + 1) for j in range(k)] + [t]
-            S += [(a + d * t, d, t == out[-1] and last, False) for t in out]; lead = 0
+            S += [(a + d * t, d, t == out[-1] and last, False) for t in out]
             if fan:
-                q, rho, lead = fan; axis = d.cross(d2)
+                q, rho = fan[:2]; axis = d.cross(d2)
                 for k in (1 / 3, 2 / 3):
                     nk = d.lerp(d2, k).normalized(); w = nk.cross(axis).normalized(); S.append((q + (w if w.dot(c - q) > 0 else -w) * rho, nk, True, True))
             elif not last: S.append((c, (d + d2).normalized(), True, False))

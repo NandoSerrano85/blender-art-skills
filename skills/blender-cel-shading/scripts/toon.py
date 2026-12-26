@@ -180,8 +180,7 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None):
     face, clear, em, mix, out = n.add('NewGeometry').outputs['Backfacing'], n.add('BsdfTransparent'), n.add('Emission', {'Color': lin(color)}), n.add('MixShader'), n.add('OutputMaterial')
     n.nt.links.new(face, mix.inputs[0]); n.nt.links.new(em.outputs[0], mix.inputs[1]); n.nt.links.new(clear.outputs[0], mix.inputs[2]); n.nt.links.new(mix.outputs[0], out.inputs['Surface'])
     mat.use_backface_culling = True
-    if hasattr(mat, 'use_backface_culling_shadow'): mat.use_backface_culling_shadow = True
-    if hasattr(mat, 'surface_render_method'): mat.surface_render_method = 'DITHERED'
+    mat.use_backface_culling_shadow = True; mat.surface_render_method = 'DITHERED'
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     if mat.name not in obj.data.materials: obj.data.materials.append(mat)
     slot = list(obj.data.materials).index(mat)

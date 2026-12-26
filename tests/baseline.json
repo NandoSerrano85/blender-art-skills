@@ -9,13 +9,53 @@
   "better": "lower",
   "unit": ""
  },
- "test_animation / every joint holds on a tall build too, and at any size / 7.5 heads: smallest face kept at any joint": {
-  "value": 0.26589,
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 3.5 to 8 heads: smallest face kept at any joint on any build": {
+  "value": 0.23878,
   "better": "higher",
   "unit": ""
  },
- "test_animation / every joint holds on a tall build too, and at any size / 7.5 heads: worst edge growth at any joint": {
-  "value": 2.19025,
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 3.5 to 8 heads: worst edge growth at any joint on any build": {
+  "value": 2.25947,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 4 heads: smallest face kept at any joint": {
+  "value": 0.27731,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 4 heads: worst edge growth at any joint": {
+  "value": 2.05552,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 5 heads: smallest face kept at any joint": {
+  "value": 0.27371,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 5 heads: worst edge growth at any joint": {
+  "value": 1.95783,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 5.5 heads: smallest face kept at any joint": {
+  "value": 0.3168,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 5.5 heads: worst edge growth at any joint": {
+  "value": 2.17054,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 7.5 heads: smallest face kept at any joint": {
+  "value": 0.34767,
+  "better": "higher",
+  "unit": ""
+ },
+ "test_animation / every joint holds on every default build from 3.5 to 8 heads, and at any size / 7.5 heads: worst edge growth at any joint": {
+  "value": 2.01348,
   "better": "lower",
   "unit": ""
  },
@@ -40,107 +80,97 @@
   "unit": "mm"
  },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept at elbows, knees and spine": {
-  "value": 0.25076,
+  "value": 0.24694,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the clavicle bends": {
-  "value": 0.44139,
+  "value": 0.57222,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the thigh bends": {
-  "value": 0.2512,
+  "value": 0.31523,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: smallest face kept when the upper arm bends": {
-  "value": 0.41339,
+  "value": 0.48447,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: volume kept when elbows, knees and spine bend": {
-  "value": 0.97762,
+  "value": 0.97648,
   "better": "higher",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth at elbows, knees and spine": {
-  "value": 1.70909,
+  "value": 1.66059,
   "better": "lower",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the clavicle bends": {
-  "value": 1.97752,
+  "value": 1.89593,
   "better": "lower",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the thigh bends": {
-  "value": 2.01322,
+  "value": 1.95201,
   "better": "lower",
   "unit": ""
  },
  "test_animation / the bound figure survives bending every joint / figure: worst edge growth when the upper arm bends": {
-  "value": 2.01579,
+  "value": 2.08029,
   "better": "lower",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 2.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
-  "value": 0.08319,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 2.5 heads: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.03734,
   "better": "higher",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 4 heads: smallest face kept at shoulders, hips, elbows and knees": {
-  "value": 0.19884,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 3 heads: smallest face kept at any joint": {
+  "value": 0.1467,
   "better": "higher",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 4 heads: worst edge growth at shoulders, hips, elbows and knees": {
-  "value": 2.27928,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 3 heads: worst edge growth at any joint": {
+  "value": 2.85172,
   "better": "lower",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 5 heads: smallest face kept at any joint": {
-  "value": 0.20682,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, a skin of 7 mm steps: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.33155,
   "better": "higher",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 5 heads: worst edge growth at any joint": {
-  "value": 2.14323,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, a skin of 7 mm steps: worst edge growth": {
+  "value": 2.13339,
   "better": "lower",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, a skin of 7 mm steps: smallest face kept at shoulders, hips, elbows and knees": {
-  "value": 0.25894,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, arms built 70 degrees down: worst edge growth at the shoulder": {
+  "value": 3.21238,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, thick limbs: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.18866,
   "better": "higher",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, a skin of 7 mm steps: worst edge growth": {
-  "value": 2.18465,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, thick limbs: worst edge growth": {
+  "value": 2.19442,
   "better": "lower",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, arms built 70 degrees down: worst edge growth at the shoulder": {
-  "value": 3.51315,
-  "better": "lower",
-  "unit": ""
- },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, thick limbs: smallest face kept at shoulders, hips, elbows and knees": {
-  "value": 0.11738,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, wide shoulders: smallest face kept at shoulders, hips, elbows and knees": {
+  "value": 0.32515,
   "better": "higher",
   "unit": ""
  },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, thick limbs: worst edge growth": {
-  "value": 2.58629,
-  "better": "lower",
-  "unit": ""
- },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, wide shoulders: smallest face kept at shoulders, hips, elbows and knees": {
-  "value": 0.27649,
-  "better": "higher",
-  "unit": ""
- },
- "test_animation / what the skill says of other builds is what is measured: five heads holds, four nearly, a chibi folds, and a fault is named where it is / 6 heads, wide shoulders: worst edge growth": {
-  "value": 2.21243,
+ "test_animation / what the skill says of other builds is what is measured: under 3.5 heads folds, and a fault is named where it is / 6 heads, wide shoulders: worst edge growth": {
+  "value": 2.15991,
   "better": "lower",
   "unit": ""
  },
@@ -190,7 +220,7 @@
   "unit": "mm"
  },
  "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: faces": {
-  "value": 662.0,
+  "value": 646.0,
   "better": "lower",
   "unit": "faces"
  },
@@ -204,8 +234,13 @@
   "better": "lower",
   "unit": "head sizes"
  },
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=0: furthest from the seat": {
+  "value": 0.05909,
+  "better": "lower",
+  "unit": "head sizes"
+ },
  "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: faces": {
-  "value": 2648.0,
+  "value": 2584.0,
   "better": "lower",
   "unit": "faces"
  },
@@ -225,61 +260,66 @@
   "unit": "head sizes"
  },
  "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads, subdivide=1: worst edge growth when the collarbone lifts": {
-  "value": 2.864,
+  "value": 2.52851,
   "better": "lower",
   "unit": ""
  },
  "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 6 heads: smallest face kept at every joint but the collarbone": {
-  "value": 0.21981,
+  "value": 0.26806,
   "better": "higher",
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: foot, share of the height": {
+ "test_character / a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee / light skin 7.5 heads, subdivide=1: worst edge growth when the collarbone lifts": {
+  "value": 2.85694,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: foot, share of the height": {
   "value": 0.14465,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: forearm, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: forearm, share of the height": {
   "value": 0.15117,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: hip height, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: hip height, share of the height": {
   "value": 0.50902,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: hips apart, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: hips apart, share of the height": {
   "value": 0.11156,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: knee height, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: knee height, share of the height": {
   "value": 0.28357,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: shoulder height, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: shoulder height, share of the height": {
   "value": 0.79993,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: shoulders apart, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: shoulders apart, share of the height": {
   "value": 0.20641,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: thigh thickness, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: thigh thickness, share of the height": {
   "value": 0.10064,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: upper arm, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: upper arm, share of the height": {
   "value": 0.17063,
   "better": null,
   "unit": ""
  },
- "test_character / bodies are laid out on measured people: joint heights, limb lengths, breadths and side profile of an adult; stylised builds keep what every body has / body 7.5 heads: waist breadth, share of the height": {
+ "test_character / bodies are laid out on measured people: joints, lengths and thickness of an adult from 6.5 heads; smaller builds keep what every body has / body 7.5 heads: waist breadth, share of the height": {
   "value": 0.15583,
   "better": null,
   "unit": ""
@@ -435,7 +475,7 @@
   "unit": ""
  },
  "test_static / every function that SKILL.md or a reference calls is really in the scripts / documented calls checked against the scripts": {
-  "value": 140.0,
+  "value": 141.0,
   "better": "higher",
   "unit": ""
  },
@@ -445,12 +485,12 @@
   "unit": ""
  },
  "test_static / every pitfalls table is well formed and names only checks that exist / pitfalls listed": {
-  "value": 339.0,
+  "value": 340.0,
   "better": "higher",
   "unit": ""
  },
  "test_static / every pitfalls table is well formed and names only checks that exist / share of pitfalls a check catches": {
-  "value": 0.634,
+  "value": 0.635,
   "better": "higher",
   "unit": ""
  },

@@ -4,7 +4,7 @@ What real work with this skill has taught, newest first. Read it before starting
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
 ## 2026-12-26 A shrug stretches the light skin under the arm
-- Saw: On the light skin from figure.retopo subdivided once, lifting the collarbone 25 degrees grew one short edge under the arm 2.9 times (3.1 at 7.5 heads); the fused body and the light skin at subdivide=0 stay under 2.3.
+- Saw: On the light skin from figure.retopo subdivided once, lifting the collarbone 25 degrees grew one short edge under the arm 2.5 times (2.9 at 7.5 heads); the fused body and the light skin at subdivide=0 stay under 2.3.
 - Cause: The first ring of the arm lies close to the side of the chest there, so the weights change from trunk to arm across one short edge, and the collarbone swings that edge on a long lever.
 - Do: For a shrug or an arm raised past the shoulder on the subdivided light skin, run rig_check.stress(rig, mesh, bones=['clavicle.L', 'clavicle.R']) and smooth the weights under the arm by hand, or bind the light skin at subdivide=0 and subdivide after binding.
 - Proof: tests/test_character.py "a light skin laid over the body: all quads, closed, three rings or more round every shoulder, elbow, hip and knee"

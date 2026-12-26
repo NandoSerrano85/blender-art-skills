@@ -167,13 +167,52 @@ PASSES = 300      # the most smoothing passes bind_auto makes by itself
 TAIL = 0.03        # a bone that would move a point by less than this share is left out: far tails of the smoothing reach right across the trunk
 
 
+def _four(W, B):
+    """At most four bones a point, from weights that sum to 1 in every row. Cutting the fifth outright leaves a step where two neighbours
+    rank their bones differently, and an edge tears there when a limb turns. Lowering every weight by the fifth removes the step but takes
+    from all bones alike, which moves the blend between the large ones: the front of the chest then folded on some builds. So a bone fades
+    out as it nears the fifth-largest weight (or TAIL, where that is larger), bones well above it are left alone, and what a bone loses goes
+    to its parent bone, or on along the chain to the nearest bone that is kept: a point then moves as before unless the very joint
+    between the two turns. Where nearly everything would fade (five or more bones with almost the same weight, and no kin kept), the
+    plain cut to the four largest is used instead."""
+    import numpy as np
+    if not W.shape[1]: return W
+    s = np.maximum(np.sort(W, 1)[:, -5:-4] if W.shape[1] > 4 else 0, TAIL)
+    keep = np.clip(W - s * (1 - np.clip((W - s) / (4 * s), 0, 1)) ** 2, 0, None) * (W > s)      # untouched from five times the floor, nothing at the floor
+    takes = np.clip((W - s) / s, 0, 1); lost = W - keep; index = {b.name: i for i, b in enumerate(B)}; parent = []
+    for b in B:
+        p = b.parent
+        while p is not None and p.name not in index: p = p.parent
+        parent.append(index[p.name] if p is not None else -1)
+    depth = [0] * len(B)
+    for i in range(len(B)):
+        j = i
+        while parent[j] >= 0: depth[i] += 1; j = parent[j]
+    gain = np.zeros_like(W); down = np.zeros_like(W)
+    for i in sorted(range(len(B)), key=lambda i: -depth[i]):       # up the chain: to the parent as far as it is kept, the rest further up
+        p = parent[i]
+        if p < 0: down[:, i] = lost[:, i]
+        else: gain[:, p] += lost[:, i] * takes[:, p]; lost[:, p] += lost[:, i] * (1 - takes[:, p])
+    for i in sorted(range(len(B)), key=lambda i: depth[i]):        # what reached the top of a chain unplaced comes down again, to the children by their weights
+        kids = [j for j in range(len(B)) if parent[j] == i]
+        if kids:
+            part = down[:, [i]] * W[:, kids] / np.maximum(W[:, kids].sum(1, keepdims=True), 1e-9)
+            gain[:, kids] += part * takes[:, kids]; down[:, kids] += part * (1 - takes[:, kids])
+    V = keep + gain; four = np.zeros_like(W); top = np.argsort(-W, 1, kind='stable')[:, :4]; np.put_along_axis(four, top, np.take_along_axis(W, top, 1), 1)
+    a = np.clip(V.sum(1, keepdims=True) / (.5 * four.sum(1, keepdims=True)), 0, 1)
+    return a * V / np.maximum(V.sum(1, keepdims=True), 1e-9) + (1 - a) * four / four.sum(1, keepdims=True)
+
+
 def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     """Weights for a whole figure from the distance to each bone, limited to the nearest few and smoothed over the skin. It needs no closed
-    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: on the kit's default bodies of five
-    heads and more, every joint keeps over a fifth of every face in rig_check.stress, collarbone, shoulders and hips included. Other builds, and skins much
+    or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: on the kit's default bodies from 3.5
+    to 8 heads every joint keeps over a fifth of every face in rig_check.stress, collarbone, shoulders and hips included (ten builds across
+    that range are tested). Other builds, and skins much
     finer or coarser than the kit's, hold less well: run rig_check.stress and see. A bone counts only where a straight line to it stays
     inside the body. blend: how wide the blend at every joint is, in the usual depth of the bones under the skin: one width for the whole
     mesh, so thin parts (fingers, tails) blend wider for their size than thick ones. smooth=N sets the smoothing passes by hand instead.
+    A point follows at most four bones (see _four): a bone that would carry under TAIL (3 %) of a point is left out on any rig, also one
+    of two bones, and what a bone loses goes to its parent. Weights are stored to three decimals.
     Until this version the defaults were reach=1.7, smooth=12, which give the old, narrower weights. Weights cannot part limbs that are one
     skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
@@ -217,10 +256,8 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
         t = np.clip(P[:, 0] * s / wide, 0, 1); keep = 1 - t * t * (3 - 2 * t); other = side == -s
         if other.any():
             V = W.copy(); V[:, other] *= keep[:, None]; ok = V.sum(1) > 1e-6; W[ok] = V[ok]
-    W /= W.sum(1, keepdims=True)                           # at most four bones a point. Dropping the fifth outright leaves a step in the weights
-    fifth = np.sort(W, 1)[:, -5:-4] if W.shape[1] > 4 else 0   # where two neighbours rank their bones differently, and an edge tears there when a
-    W = np.clip(W - np.maximum(fifth, TAIL), 0, None); W /= W.sum(1, keepdims=True)        # limb turns: every weight is lowered by the fifth instead, so it fades out
-    Q = np.round(W, 2); Q[np.arange(n), Q.argmax(1)] += 1 - Q.sum(1); Q = np.round(Q, 2)      # rounding must not leave a point at 0.99 or 1.01
+    W = _four(W / W.sum(1, keepdims=True), B)
+    Q = np.round(W, 3); Q[np.arange(n), Q.argmax(1)] += 1 - Q.sum(1); Q = np.round(Q, 3)      # rounding must not leave a point at 0.999 or 1.001. Two decimals were too coarse: a step of 0.01 folds a small face on the hip
     for i, b in enumerate(B):
         g = mesh.vertex_groups.get(b.name) or mesh.vertex_groups.new(name=b.name)
         g.remove(range(n)); q = Q[:, i]                     # equal weights are added together, which is much faster

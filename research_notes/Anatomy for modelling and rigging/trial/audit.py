@@ -2,6 +2,9 @@ import sys; sys.path.insert(0, __import__('os').path.dirname(__file__))
 from body2 import *
 import numpy as np
 # ANSUR II, mean of the men's and women's values as a share of stature (see medical_anthropometry_and_joints.md); (men, women)
+# A record of the trial, kept as it was run. The ranges the kit checks against are ADULT and GIRTH in
+# skills/blender-character-modeling/scripts/figure_check.py: change them there. GIRTH is the mean of each pair below.
+# 'shoulder joints apart' is derived (a tenth of the bony shoulder breadth in from each tip), not a survey measure.
 REF = [('shoulder joint height (acromion less ~0.02)', .800, .800), ('hip joint height (about the top of the trochanter)', .513, .519), ('crotch height', .482, .480), ('knee height', .280, .286), ('ankle height', .042, .039),
        ('upper arm (shoulder joint to elbow)', .172, .172), ('forearm', .153, .148), ('hand', .110, .111), ('shoulder to fingertip', .435, .431), ('thigh (hip joint to knee)', .233, .233), ('shin', .238, .248), ('foot length', .154, .151),
        ('shoulder joints apart', .216, .193), ('widest at the shoulders', .291, .277), ('chest depth', .145, .152), ('waist breadth', .186, .184), ('waist depth', .135, .131), ('hip joints apart', .099, .106), ('hip breadth', .197, .217), ('buttock depth', .140, .143),

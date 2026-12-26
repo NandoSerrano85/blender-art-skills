@@ -63,9 +63,11 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
-| `figure_check.anatomy`: joint heights, limb lengths, joint spacing | outside `ADULT`, from 6.5 heads up | Measured: ANSUR II, 4,082 men and 1,986 women, as shares of height; each range holds both sexes' means. Joint centres are placed from surface landmarks (shoulder joint 0.02 of the height under the acromion), which is an estimate |
-| `figure_check.anatomy`: breadths and depths | more than a fifth under `GIRTH` | The means are measured (ANSUR II); the fifth is house: it lets the kit's slim build pass and stops a stick |
-| `figure_check.anatomy`: any build | forearm over 1.05 of the upper arm; thigh to shin outside 0.75 to 1.3; foot under 0.10 of the height; shoulder joints under 1.3 times the hip joints; heel under 0.012 of the height | House, set between measured people and the kit's chibi |
+| `figure_check.anatomy`: joint heights, limb lengths, joint spacing | outside `ADULT`, from 6.5 heads up (6.4 as measured; the kit's own 6.5-head body is held to them) | Measured: ANSUR II, 4,082 men and 1,986 women, as shares of height; each range holds the men's and the women's mean. Three rows are derived, not measured: shoulder height (the joint taken 0.02 to 0.03 under the acromion), upper arm (acromion to elbow less that drop) and shoulder joints apart (no survey measures it; the range is wide for that reason) |
+| `figure_check.anatomy`: breadths and depths | more than a fifth under `GIRTH`, from 5 heads up; no ceiling | The means are measured (ANSUR II); the fifth is house: it lets the kit's slim build pass and stops a stick. Thigh and calf are the thickest of several sections, mean of breadth and depth: the kit's thigh reads 0.101 this way and 0.093 on one section at mid thigh, which is the "20 % under" of the audit |
+| `figure_check.anatomy`: any build | forearm over 1.05 of the upper arm; thigh to shin outside 0.75 to 1.3; foot under 0.10 of the height; shoulder joints under 1.3 times the hip joints; heel under 0.012 of the height; calf under 1.1 times the ankle; ribs under 1.15 times as wide as deep | House, set between measured people and the kit's chibi. The last two are what round tubes lack: the kit's bodies measure 1.14 to 1.72 and 1.28 to 1.90, tubes 1.0 |
+| `figure_check.anatomy`: side view, from 5 heads up | seat under 0.007 of the height behind the small of the back; chest under 1.02 of the waist's depth | House: the kit's bodies measure 0.020 to 0.024, tubes 0 |
+| `figure_check.anatomy`: refusal | hip, shoulder, elbow or knee joint outside the skin, or an elbow or knee under 0.15 as far from one side of its limb as from the other; crown under 0.15 of the height above the shoulder joint | House. A skin moved 5 cm without its joints is found; one moved 2 cm is not, and reads as joints slightly off |
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |
 | `cel_check`: outline width; share between tones; bands of a gradient | under 0.6 or over 9 pixels; over 15 %; a neighbour half its size within 8 levels of 255 | House |
@@ -77,7 +79,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Thirty fixes are listed; all thirty are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Forty-six fixes are listed; all forty-six are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 ## What no test here proves
 

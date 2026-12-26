@@ -16,7 +16,7 @@ class Nodes:
     def __init__(self, name):
         old = bpy.data.materials.get(name)
         self.mat = old or bpy.data.materials.new(name)
-        if hasattr(self.mat, 'use_nodes') and not self.mat.use_nodes: self.mat.use_nodes = True
+        if hasattr(self.mat, 'use_nodes') and not self.mat.use_nodes: self.mat.use_nodes = True      # use_nodes is deprecated in Blender 5 and due to go in 6: asked for, not assumed. The same test in the other scripts is for the same reason
         self.nt = self.mat.node_tree
         self.nt.nodes.clear()
         self.out = self.nt.nodes.new('ShaderNodeOutputMaterial')
