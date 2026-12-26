@@ -341,7 +341,7 @@ def _crossings(tree, p, d):
 def retopo(body, subdivide=1, name=None, material=None):
     """A light skin of quads laid over a body from body(), built the way a rigger wants it: rings of edges round every limb, three at each
     elbow, knee, wrist and ankle and three round each shoulder and hip, twelve sides to the trunk and eight to a limb, no point with more
-    than five edges. About 660 faces at six heads, or 2,650 with subdivide=1 (each level quarters the faces and is pressed back onto the
+    than five edges. About 650 faces at six heads, or 2,600 with subdivide=1 (each level quarters the faces and is pressed back onto the
     body). Returns a body like the one it was given (.mesh, .joints, .bones, and .source: the skin it was laid over), so it binds, dresses
     and checks the same way. The fused skin stays for stills; this one is for a rig seen close, and for games.
     Always run figure_check.check(light) on the result: it says where the light skin strays from the body or folds into it. It is sound on
