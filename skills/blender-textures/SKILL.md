@@ -71,7 +71,7 @@ Hide seams under arms, behind ears, along real stitching, inside legs. Give impo
 
 ## Check
 
-`material_check.check(objs)` reports what a render hides until late: a data map read as colour, a normal map wired wrong, a missing file, colours and metals no real surface has. `export=True` adds what does not survive leaving Blender (procedural nodes, box projection, unsaved pictures) and tells a cel, ink or flat material from a procedural one: those are never baked, and the note says what a file holds of them; `strict=True` adds flat, even surfaces, for the object the eye lands on.
+`material_check.check(objs)` reports what a render hides until late: a data map read as colour, a normal map wired wrong, a missing file, colours and metals no real surface has. `export=True` adds what does not survive leaving Blender (procedural nodes, box projection, unsaved pictures) and tells a cel, ink or glow material from a procedural one by its wiring: those are never baked, and the note says what a file holds of them; `strict=True` adds flat, even surfaces, for the object the eye lands on.
 
 Then put the material on a ball and on the object, under the real light, beside a neighbour made of something else. If the two could be the same stuff, push their roughness apart first.
 

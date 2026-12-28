@@ -5,9 +5,10 @@
     t.light((-0.5, -0.7, 0.6))                              # one direction for the whole picture
     red = t.toon('red', '#e2574c')                          # the shadow colour is worked out, or give your own
     t.ink(obj, 0.012);  t.creases(obj, 0.008)               # outline, then the lines inside the form
-    t.ink_mesh(obj, 0.012)                                  # the outline as a mesh of its own, for a file that leaves Blender
+    t.ink_mesh(obj, 0.012)                                  # the outline inside the mesh itself, for a file that leaves Blender
 
-None of these materials is inside an exported .glb or .fbx: the tones are worked out from the light, in Blender. What a file can carry is in references/pitfalls.md, "Leaving Blender".
+A toon material is not inside an exported .glb or .fbx: its tones are worked out from the light, in Blender. A flat() colour is, marked unlit.
+What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check.leaving() says it for the scene at hand.
 """
 import colorsys, math
 import bpy, bmesh
@@ -161,15 +162,21 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     em, out = n.add('Emission', {'Color': col}), n.add('OutputMaterial')
     n.nt.links.new(em.outputs[0], out.inputs['Surface'])
     mat.diffuse_color = lin(color)
-    mat['cel'] = {'base': color, 'shadow': dark, 'at': float(at), 'soft': float(soft)}     # a file that leaves Blender holds none of this: see material_check
+    made = {'base': color, 'shadow': dark, 'deep': (deep if isinstance(deep, str) else shadow_of(dark, 0.82)) if deep else '', 'rim': rim_color if rim else '', 'band': band[2] if band else '', 'fade': fade[0] if fade else ''}
+    mat['cel'] = {**{k: v for k, v in made.items() if isinstance(v, str) and v}, 'at': float(at), 'soft': float(soft)}     # a file that leaves Blender holds none of this: leaving.note names them
     return mat
 
 
 def flat(name, color, strength=1.0):
+    """One colour with no shading. At strength 1 it is a Background node wired to the output: it renders exactly as an Emission node does, in
+    Eevee and in Cycles, and it is the layout Blender exports as an unlit material with its colour (an Emission node arrives as a glow on a
+    black base, which an engine blooms and exposes like a lamp). At any other strength it is meant as a light, and is an Emission node."""
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
-    n = _N(mat); em, out = n.add('Emission', {'Color': lin(color), 'Strength': strength}), n.add('OutputMaterial')
-    n.nt.links.new(em.outputs[0], out.inputs['Surface'])
+    n = _N(mat); out = n.add('OutputMaterial')
+    one = n.add('Background', {'Color': lin(color), 'Strength': 1.0}) if strength == 1 else n.add('Emission', {'Color': lin(color), 'Strength': strength})
+    n.nt.links.new(one.outputs[0], out.inputs['Surface'])
+    mat.diffuse_color = lin(color)
     return mat
 
 
@@ -199,6 +206,7 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None):
         for v in obj.data.vertices: g.add([v.index], max(0.05, min(1, 1 - 0.85 * (v.co.z - taper[0]) / ((taper[1] - taper[0]) or 1))), 'REPLACE')
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
+    if obj.type == 'MESH': _drop_shell(obj)
     m = obj.modifiers.new('ink', 'SOLIDIFY')
     m.thickness, m.offset, m.use_flip_normals, m.use_rim = -width, -1, True, False          # grown outward, inside out
     m.offset, m.thickness = 1, width
@@ -208,39 +216,61 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None):
     return m
 
 
+SHELL = 'ink_shell'                                         # a face attribute: 1 on the faces of an outline that ink_mesh put in the mesh
+
+
+def _drop_shell(obj):
+    """Take an outline made by ink_mesh out of the mesh again. Returns how many faces went."""
+    me = obj.data
+    if SHELL not in me.attributes: return 0
+    bm = bmesh.new(); bm.from_mesh(me); mark = bm.faces.layers.int.get(SHELL); gone = [f for f in bm.faces if f[mark]]
+    if gone: bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me)
+    bm.free(); me.attributes.remove(me.attributes[SHELL]); me.update()
+    if 'ink_mesh' in obj: del obj['ink_mesh']
+    return len(gone)
+
+
 def ink_mesh(obj, width, color='#3a2a35', group=None):
-    """The outline as a mesh of its own, for a file that leaves Blender. ink() is a modifier, and an exported file holds a modifier only when
-    all modifiers are applied, which throws the shape keys away. This makes a second object, '<name> ink': the same points pushed out by `width`
-    along their normals, turned inside out, with the same vertex groups, the same Armature modifier and the same shape keys, each grown from its own
-    shape. Exported as it is, both objects keep their shape keys, and the shell arrives one-sided, so an engine that hides back faces shows only
-    its rim. It replaces the ink() modifier on obj. In Blender the shell's shape keys follow obj's through drivers; drivers are not exported,
-    so an engine has to set the same weights on both meshes. group: a vertex group that scales the width, as in ink(). Returns the new object."""
+    """The outline inside the mesh itself, for a file that leaves Blender. ink() is a modifier, and an exported file holds a modifier only when
+    all modifiers are applied, which throws the shape keys away. This adds the shell to the mesh as real faces: a copy of every point, pushed
+    out by `width` along its normal and turned inside out, with the ink material, the same vertex groups, and every shape key grown from its
+    own shape. A .glb then holds one mesh in two parts that share one skin and one set of shape-key weights, so nothing has to be kept in step
+    by the engine. The shell arrives one-sided: an engine that hides back faces shows only its rim.
+    It replaces the ink() modifier and an earlier ink_mesh; width 0 only removes. group: a vertex group that scales the width, as in ink().
+    The shell is grown from the mesh as it is stored, which is what a file holds. Under a modifier that reshapes the mesh afterwards
+    (Subdivision, Bevel) the line comes out thinner or wider than asked in Blender: cel_check.check measures it. Run mesh_check before this,
+    not after: the shell doubles the point count and is inside out on purpose. Returns the number of faces added."""
     if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
+    if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
-    shell = obj.copy(); shell.data = obj.data.copy(); shell.name = shell.data.name = obj.name + ' ink'
-    for c in (obj.users_collection or [bpy.context.scene.collection]): c.objects.link(shell)
-    me = shell.data; me.materials.clear(); me.materials.append(_ink_material(color))
-    g = obj.vertex_groups.get(group) if group else None
-
-    def scale(i):
-        if g is None: return 1.0
-        try: return g.weight(i)
-        except RuntimeError: return 0.0
-    w = [width * scale(v.index) for v in me.vertices]
+    _drop_shell(obj)
+    if not width: return 0
+    me = obj.data; mat = _ink_material(color)
+    if mat.name not in me.materials: me.materials.append(mat)
+    slot = list(me.materials).index(mat)
     keys = me.shape_keys.key_blocks if me.shape_keys else None
+    normals = {kb.name: kb.normals_vertex_get() for kb in keys} if keys else None      # each shape grows along its own normals, so a smile keeps an even line
+    rest = [v.normal.copy() for v in me.vertices]           # one normal a point, shared by its faces: the shell cannot tear at a hard edge
+    g = obj.vertex_groups.get(group) if group else None
+    bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+    mark = bm.faces.layers.int.new(SHELL); dl = bm.verts.layers.deform.active; src = bm.verts[:]
+    w = [width * ((v[dl].get(g.index, 0.0) if dl else 0.0) if g else 1.0) for v in src]
+    made = bmesh.ops.duplicate(bm, geom=src + bm.edges[:] + bm.faces[:]); twin = made['vert_map']
+    faces = [f for f in made['geom'] if isinstance(f, bmesh.types.BMFace)]
     if keys:
         for kb in keys:
-            N = kb.normals_vertex_get()                     # each shape grows along its own normals, so a smile keeps an even line
-            for i, d in enumerate(kb.data): d.co = d.co + Vector(N[3 * i:3 * i + 3]) * w[i]
-        for v in me.vertices: v.co = keys[0].data[v.index].co     # the mesh's own points are the first shape
-        for kb in keys[1:]:                                 # the shell follows the face it is drawn round
-            f = kb.driver_add('value').driver; f.type = 'AVERAGE'
-            var = f.variables.new(); var.type = 'SINGLE_PROP'; var.targets[0].id_type, var.targets[0].id = 'KEY', obj.data.shape_keys; var.targets[0].data_path = f'key_blocks["{kb.name}"].value'
+            sl = bm.verts.layers.shape[kb.name]; n = normals[kb.name]
+            for v in src: twin[v][sl] = v[sl] + Vector(n[3 * v.index:3 * v.index + 3]) * w[v.index]
+        first = bm.verts.layers.shape[keys[0].name]
+        for v in src: twin[v].co = twin[v][first]         # the mesh's own points are the first shape
     else:
-        for v in me.vertices: v.co = v.co + v.normal * w[v.index]
-    me.flip_normals(); me.update()
-    return shell
+        for v in src: twin[v].co = v.co + rest[v.index] * w[v.index]
+    bmesh.ops.reverse_faces(bm, faces=faces)
+    for f in faces: f.material_index = slot; f[mark] = 1
+    bm.to_mesh(me); bm.free(); me.update()
+    obj['ink_mesh'] = float(width)
+    return len(faces)
 
 
 def px(pixels, at, cam=None):

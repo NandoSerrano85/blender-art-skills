@@ -97,11 +97,28 @@ def pixels(path):
     return a.reshape(h, w, 4)[::-1].copy()
 
 
+def gltf_problems(*paths, allow=('NODE_SKINNED_MESH_NON_ROOT',)):
+    """Run the Khronos glTF validator on the files and return what it objects to: every error, and every warning whose code is not in
+    `allow`. [] means the files are sound glTF 2.0. It says nothing about how a file looks.
+    Allowed by default: NODE_SKINNED_MESH_NON_ROOT, a warning on every rig Blender exports, because the mesh is a child of its armature;
+    a reader ignores the mesh node's own transform, which rig_check.gltf_report covers by reporting scaled nodes."""
+    import json, shutil, subprocess
+    here = os.path.dirname(os.path.abspath(__file__)); node = shutil.which('node')
+    if not have('gltf-validator'): raise Skip('needs node and the Khronos glTF validator: npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10')
+    r = subprocess.run([node, os.path.join(here, 'validate_gltf.js'), *paths], capture_output=True, text=True, timeout=300)
+    rows = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
+    if len(rows) != len(paths): raise RuntimeError(f'the validator answered for {len(rows)} of {len(paths)} files: {r.stderr[-400:]}')
+    return [f'{os.path.basename(row["file"])}: {m}' for row in rows for m in row['messages'] if m.split(' ')[0] not in allow]
+
+
 def have(what):
     if what == 'eevee': return os.environ.get('SKILLS_TEST_EEVEE', '1') != '0'
     if what == 'pillow':
         try: import PIL; return True
         except ImportError: return False
+    if what == 'gltf-validator':
+        import shutil
+        return bool(shutil.which('node')) and os.path.isdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'node_modules', 'gltf-validator'))
     return True
 
 

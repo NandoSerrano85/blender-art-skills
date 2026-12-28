@@ -54,6 +54,7 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
       - run: pip install "bpy==${{ matrix.blender }}.*" pillow numpy
+      - run: npm install --no-save --no-audit --no-fund --prefix tests gltf-validator@2.0.0-dev.3.10      # the Khronos validator: exported files must be sound glTF
       - run: python tests/run.py --strict
       - run: python tests/mutations.py          # undo each fix in a copy: its test must fail
         if: matrix.blender == '5.3'

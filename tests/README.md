@@ -15,7 +15,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 
 | Reason starts with | Meaning | With `--strict` |
 |---|---|---|
-| `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10 | The run fails |
+| `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10, node with the Khronos glTF validator | The run fails |
 | anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
 CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there.
@@ -56,6 +56,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 
 | Check | Line | Source |
 |---|---|---|
+| `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
 | `material_check`: base colour of a metal | brightest channel under about 168 of 255 | Published guidance says 180 to 255 (Unity 186); set a little lower to spare dark iron |
@@ -82,7 +83,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Sixty-seven fixes are listed; all sixty-seven are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Seventy-eight fixes are listed; all seventy-eight are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 `python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
 
@@ -100,8 +101,23 @@ The bend test's lines (a face keeps a fifth, no edge grows 2.5 times) are enforc
 
 The six-head default itself lost room against `main` (elbows, knees and trunk keep 0.247, was 0.326; creased edges in the fused skin 24, was 16) and is still inside every line. The cause is the same thicker limb.
 
+## Exported files: what is checked, and by what
+
+Three things are asked of a .glb, and each has its own tool.
+
+| Question | Tool | In the suite |
+|---|---|---|
+| Does the file hold what was meant: skin, clips, shape keys, how each material arrives, lights, required extensions? | `rig_check.gltf_report`, which reads the file itself | Yes |
+| Is the file sound glTF 2.0? | The Khronos glTF validator, through `tests/validate_gltf.js`: `npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10` | Yes. One case in `test_animation.py` needs it and fails under `--strict` without it; the cel cases use it when it is there |
+| How does a viewer show it? | `node tests/view_gltf.js file.glb 1`: three.js in a headless browser, which prints what each mesh became and saves a picture | No. A spot check, run by hand |
+
+One validator warning is allowed, by name: `NODE_SKINNED_MESH_NON_ROOT`. Blender writes a skinned mesh as a child of its armature, and every exported rig carries it. Any other warning, and any error, fails the case. The validator found one fault the read-back had missed (a picture on a mesh with no UV map is written with texture coordinate set -1), and `gltf_report` now names it.
+
+What the spot check in three.js showed on 28 December 2026, with files from Blender 5.3.1: an outline put in the mesh by `toon.ink_mesh` is drawn as a line, front faces only; a shape-key clip drives skin and outline together (the loader makes one track for each part from the mesh's one set of weights); a `toon.flat` colour becomes an unlit material and an Emission node a lit one with a glow; a toon material is a white glow; a Draco file (from Blender 5.0.1) and a meshopt file (from gltfpack) are refused until a decoder is set. Nothing was tried in a game engine.
+
 ## What no test here proves
 
 - That an agent does better with the skills than without. `evals/` holds the tasks; `tests/test_evals.py` proves only that each task's check passes the skill's way and fails the plain way. The comparison itself needs model runs: `claude plugin eval .`.
+- That an exported piece looks right in a game engine. The files are read back, validated, and were opened once in three.js; no engine was run, and a toon look has to be rebuilt there in any case.
 - That a render looks good. The checks find faults that can be measured; taste still needs eyes, and the review sheet is the tool for that.
 - That the texture sites will answer tomorrow as they did on 25 December 2026. `python skills/blender-textures/scripts/fetch_textures.py check` asks them.

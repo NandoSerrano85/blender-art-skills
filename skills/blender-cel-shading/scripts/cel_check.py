@@ -26,6 +26,21 @@ def _curved_but_flat(me):
     return bool(a) and math.radians(1) < a[len(a) // 2] < math.radians(30)
 
 
+def shell_width(obj):
+    """How far the outline that ink_mesh put in a mesh really stands off the surface once the modifiers have run: the median distance, in
+    the object's own units, from the points of the shell to the nearest face of the skin. None when the mesh holds no such outline."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh()
+    try:
+        slots = {i for i, m in enumerate(me.materials) if m and m.name.startswith('ink ')}
+        shell = [p for p in me.polygons if p.material_index in slots]; skin = [p for p in me.polygons if p.material_index not in slots]
+        if not shell or not skin: return None
+        tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in skin])
+        d = sorted(tree.find_nearest(me.vertices[i].co)[3] for i in {i for p in shell for i in p.vertices})
+        return d[len(d) // 2]
+    finally: ev.to_mesh_clear()
+
+
 def check(objs=None, quiet=False):
     sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); r, v = sc.render, sc.view_settings
     objs = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render]
@@ -44,20 +59,24 @@ def check(objs=None, quiet=False):
         if bad: notes.append(f'{m.name} has lost its light: the empty it reads was deleted or renamed, so the whole object is one tone. Call toon.light(...) again, then remake the material')
     if r.engine != 'CYCLES' and hasattr(sc, 'eevee') and sc.eevee.taa_render_samples < 8: notes.append(f'{sc.eevee.taa_render_samples} samples: lines and tone edges come out jagged. Use 16 or more, or supersample=2 in toon.setup')
     if r.film_transparent and r.image_settings.color_mode != 'RGBA': notes.append('the background is transparent but the file keeps no alpha: set the colour mode to RGBA (toon.setup(transparent=True) does)')
-    if r.resolution_percentage < 100 and any(o.modifiers.get('ink') for o in objs): notes.append(f'the render is at {r.resolution_percentage} %: outlines were measured for the full size and come out {r.resolution_percentage} % as wide in pixels')
+    if r.resolution_percentage < 100 and any(o.modifiers.get('ink') or o.get('ink_mesh') for o in objs): notes.append(f'the render is at {r.resolution_percentage} %: outlines were measured for the full size and come out {r.resolution_percentage} % as wide in pixels')
     cam = sc.camera
     for o in objs:
         me = o.data
         if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps. Shade it smooth (by angle), then round_normals for faces and hair')
-        ink = o.modifiers.get('ink')
-        if not ink: continue
+        ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
+        if not asked: continue
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)
         if big / max(small, 1e-9) > 1.05: notes.append(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis. Apply the scale, then add the line')
+        if not ink:
+            got = shell_width(o)
+            if got is not None and not 0.8 <= got / asked <= 1.25: notes.append(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got:.3g} once the modifiers have run ({got / asked:.0%}): it was grown from the mesh as stored, and {", ".join(m.type.lower() for m in o.modifiers if m.type != "ARMATURE") or "a modifier"} reshapes it afterwards. Apply that modifier and call ink_mesh again, or use ink() while the piece stays in Blender')
         if cam:
             import toon as t
-            one = t.px(1, o, cam) * 100 / max(r.resolution_percentage, 1); wide = abs(ink.thickness) * big / max(one, 1e-12)
+            one = t.px(1, o, cam) * 100 / max(r.resolution_percentage, 1); wide = asked * big / max(one, 1e-12)
             if wide > 9: notes.append(f'{o.name}: the outline is about {wide:.0f} pixels wide, a sticker edge. 2 to 4 pixels at 1080 lines reads as drawn: take the width from toon.px(3, object)')
             elif wide < 0.6: notes.append(f'{o.name}: the outline is about {wide:.1f} pixels wide and will flicker or vanish. Take the width from toon.px(2.5, object)')
+        if not ink: continue
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
         if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack. Add the line last, so it is grown from the final shape')
     if not quiet: [print('  -', n) for n in notes] or print('The cel scene is ready to render.')
@@ -66,24 +85,28 @@ def check(objs=None, quiet=False):
 
 def leaving(objs=None, quiet=False):
     """What of a cel look an exported .glb or .fbx will not hold. The file carries the mesh, the skin, the shape keys and the clips; the look
-    is worked out inside Blender. Returns notes, [] when nothing made with this kit is on the objects. Each note says what arrives instead
-    and what to do: rebuild the look in the engine from the colours named, or show the piece as rendered frames. Never bake a toon material."""
+    is worked out inside Blender. Returns notes, [] when everything on the objects arrives as it looks. Each note says what arrives instead
+    and what to do: rebuild the look in the engine from the colours named, or show the piece as rendered frames. Never bake a toon material.
+    The sentences on materials come from leaving.py, the detector material_check and rig_check.gltf_report use too."""
+    import leaving as lv
     sc = bpy.context.scene; notes = []
     objs = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render]
     mats = sorted({s.material for o in objs for s in o.material_slots if s.material}, key=lambda m: m.name)
     for m in mats:
-        if not _toon(m): continue
-        c = m.get('cel'); c = dict(c) if c is not None else {}
-        said = f' (base {c["base"]}, shadow {c["shadow"]})' if isinstance(c.get('base'), str) and isinstance(c.get('shadow'), str) else ''
-        notes.append(f'{m.name}: the file holds none of its tones. They are worked out from the light inside Blender, and what arrives is plain white and glowing. Rebuild the look in the engine from its colours{said}, or show rendered frames. Do not bake it: that paints one moment of the light into the picture')
-    flat = [m.name for m in mats if not _toon(m) and m.node_tree and [n.type for n in m.node_tree.nodes if n.type != 'OUTPUT_MATERIAL'] == ['EMISSION'] and abs(m.node_tree.nodes[[n.type for n in m.node_tree.nodes].index('EMISSION')].inputs['Strength'].default_value - 1) < 1e-6]
-    if flat: notes.append(f'{", ".join(flat[:4])}: a flat colour arrives as a glow on a black, shiny base, not as an unlit material. Mark it unlit in the engine, or highlights slide over it')
+        if lv.drawn(m) == 'ink': continue                   # said once for each object that carries a line, below
+        said = lv.note(m)
+        if said: notes.append(f'{m.name}: {said}')
     for o in objs:
-        if not o.modifiers.get('ink'): continue
         keys = bool(o.data.shape_keys and len(o.data.shape_keys.key_blocks) > 1)
-        notes.append(f'{o.name}: its outline is a modifier, so it is not in the file' + (', and applying modifiers on export to write it throws the shape keys away' if keys else ' unless modifiers are applied on export') + '. toon.ink_mesh(obj, width) makes the line a mesh of its own that is exported' + (', shape keys and all' if keys else '') + '; there it is a one-sided dark shell, a line only where the engine hides back faces')
+        if o.modifiers.get('ink'):
+            notes.append(f'{o.name}: its outline is a modifier, so it is not in the file' + (', and applying modifiers on export to write it throws the shape keys away' if keys else ' unless modifiers are applied on export')
+                         + '. toon.ink_mesh(obj, width) puts the line in the mesh itself' + (', shape keys and all' if keys else '') + '; there it is a one-sided dark shell, a line only where the engine hides back faces')
+        reshaping = [m.type.lower() for m in o.modifiers if m.show_render and m.type not in ('ARMATURE', 'SOLIDIFY')]
+        if reshaping and (keys or 'ink_mesh' in o): notes.append(f'{o.name}: {", ".join(reshaping)} is a modifier, so the file holds the mesh without it' + ('; applying modifiers on export throws the shape keys away' if keys else '') + '. Apply it in Blender first if the engine should get that shape')
+    suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render]
+    if suns: notes.append(lv.light_note(max(o.data.energy for o in suns) * lv.LUX_PER_WATT))
     if any(o.type == 'LIGHT' and o.data.type == 'AREA' and not o.hide_render for o in sc.objects): notes.append('area lights are not written to a .glb; a sun, a point or a spot light is, when lights are exported')
-    if not quiet: [print('  -', n) for n in notes] or print('Nothing made with the cel kit is on these objects.')
+    if not quiet: [print('  -', n) for n in notes] or print('Everything on these objects arrives as it looks.')
     return notes
 
 

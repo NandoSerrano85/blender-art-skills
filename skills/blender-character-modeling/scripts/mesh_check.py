@@ -35,7 +35,10 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None):
         where.append((o, [M @ o.data.vertices[k].co for k in range(0, len(o.data.vertices), step)], max(o.dimensions), len(o.data.vertices)))
         if o.data.name in seen: continue
         seen[o.data.name] = 1
-        bm = bmesh.new(); bm.from_mesh(o.data); bm.normal_update()
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        shell = bm.faces.layers.int.get('ink_shell')         # an outline that toon.ink_mesh put in the mesh is a copy turned inside out on purpose: the skin is judged without it
+        if shell: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[shell]], context='FACES')
+        bm.normal_update()
         notes = []
         size = max(o.dimensions) or 1
         kinds = {m.type for m in o.modifiers}
