@@ -15,7 +15,7 @@ CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure
 COPIES = [('build.py', 'blender-modeling', 'blender-character-modeling'), ('mesh_check.py', 'blender-modeling', 'blender-character-modeling'),
           ('finish.py', 'blender-lighting-render', 'blender-cel-shading')]
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-character-modeling': ('other_side', 'check'), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-character-modeling': ('other_side', 'check'), 'blender-textures': ('kind_of', 'material_notes', 'drawn'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 

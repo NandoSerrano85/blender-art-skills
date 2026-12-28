@@ -82,7 +82,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Fifty-two fixes are listed; all fifty-two are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Sixty-seven fixes are listed; all sixty-seven are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 `python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
 

@@ -80,6 +80,35 @@ def _sample(img, count=4000):
     except Exception: return None
 
 
+def _feeds(sock, seen=None):
+    """Every node that feeds a socket, however far back."""
+    seen = seen if seen is not None else {}
+    for l in sock.links:
+        n = l.from_node
+        if n.name in seen: continue
+        seen[n.name] = n
+        for i in n.inputs: _feeds(i, seen)
+    return list(seen.values())
+
+
+def drawn(mat):
+    """Is this a material that is worked out in Blender and drawn flat, as the cel-shading kit makes them? 'toon': tones from the light's
+    direction; 'ink': an outline shell that shows only from behind; 'flat': one colour with no shading; None: an ordinary material.
+    None of the three is carried by a .glb or .fbx as it looks, and none must be baked."""
+    nt = getattr(mat, 'node_tree', None)
+    out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links), None) if nt else None
+    if not out: return None
+    back = _feeds(out.inputs['Surface']); kinds = {n.type for n in back}
+    lit = [n for n in back if (n.type.startswith('BSDF') and n.type != 'BSDF_TRANSPARENT') and not any(l.to_node.type == 'SHADERTORGB' for l in n.outputs[0].links)]
+    em = [n for n in back if n.type == 'EMISSION']
+    if lit: return None                                     # something is shaded by the renderer: not ours
+    if 'SHADERTORGB' in kinds: return 'toon'                # shading turned into a colour and cut into steps, glow or no glow
+    if not em: return None
+    if any(n.type == 'MIX_SHADER' and any(l.from_socket.name == 'Backfacing' for l in n.inputs[0].links) for n in back): return 'ink'
+    if any(e.inputs['Color'].links for e in em): return 'toon' if 'NEW_GEOMETRY' in kinds else None
+    return 'flat' if len(back) == 1 and not em[0].inputs['Strength'].links and abs(em[0].inputs['Strength'].default_value - 1) < 1e-6 else None      # brighter than 1 is a lamp, and a lamp is meant to glow
+
+
 def material_notes(mat, export=False, strict=False):
     notes = []
     nt = mat.node_tree if getattr(mat, 'node_tree', None) else None
@@ -137,7 +166,16 @@ def material_notes(mat, export=False, strict=False):
             notes.append(f'metallic is {metal.default_value:.2f}: a surface is metal (1) or it is not (0). Values between are only right inside a mask, where rust or paint meets bare metal')
         if strict and not base.links and not rough.links and not n.inputs['Normal'].links and not glassy:
             notes.append('one flat colour, one roughness, no relief: this is what reads as plastic. Vary the roughness first (stylised work excepted)')
-    if export:
+    kind = drawn(mat) if export else None
+    if kind == 'toon':
+        c = mat.get('cel'); c = dict(c) if c is not None else {}
+        said = f' (base {c["base"]}, shadow {c["shadow"]})' if c.get('base') and c.get('shadow') else ''
+        notes.append(f'a cel material: its tones are worked out from the light inside Blender, so a .glb or .fbx holds none of them and it arrives plain white (as a glow, or unlit). Do not bake it: that paints one moment of the light into the picture. Rebuild the look in the engine from its colours{said}, or show the piece as rendered frames')
+    elif kind == 'ink':
+        notes.append('an ink line material: it shows only from behind, on a shell turned inside out. A shell made by the ink() modifier is not in a .glb at all unless every modifier is applied, which throws shape keys away: toon.ink_mesh makes one that is in the file. There it is a one-sided dark shell, a line only where the engine hides back faces')
+    elif kind == 'flat':
+        notes.append('a flat colour made as a glow: it arrives in a .glb as that glow on a black, shiny base, not as an unlit material. Mark it unlit in the engine, or highlights slide over it')
+    elif export:
         live = {l.from_node.name for l in nt.links}
         proc = sorted({n.type for n in nt.nodes if n.type in PROCEDURAL and n.name in live})
         if proc: notes.append(f'built from procedural nodes ({", ".join(proc).lower()}): a game engine, glTF or FBX cannot read them. Bake to pictures first (uv_bake.bake_set)')

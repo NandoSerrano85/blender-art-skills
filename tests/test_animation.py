@@ -538,6 +538,41 @@ def _():
     expect(flagged(rc.gltf_report(path2)['notes'], 'no animation'), 'a rigged file with no animation went unnoticed')
 
 
+@case('fault: a file that needs an extension, and a look that did not travel, are named by the read-back')
+def _():
+    import json
+    mats = [{'name': 'skin', 'emissiveFactor': [1, 1, 1], 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}},
+            {'name': 'lamp', 'emissiveFactor': [1, 1, 1], 'extensions': {'KHR_materials_emissive_strength': {'emissiveStrength': 8}}, 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}},
+            {'name': 'oak', 'pbrMetallicRoughness': {'metallicFactor': 0}}, {'name': 'red', 'emissiveFactor': [.76, .1, .07], 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}},
+            {'name': 'paper', 'extensions': {'KHR_materials_unlit': {}}, 'pbrMetallicRoughness': {'baseColorFactor': [1, 1, 1, 1]}}, {'name': 'grey', 'pbrMetallicRoughness': {'baseColorFactor': [.5, .5, .5, 1]}},
+            {'name': 'brick', 'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}}}, {'name': 'left over', 'emissiveFactor': [1, 1, 1], 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}}]
+    doc = {'asset': {'version': '2.0'}, 'extensionsUsed': ['EXT_meshopt_compression'], 'extensionsRequired': ['EXT_meshopt_compression'], 'materials': mats,
+           'meshes': [{'name': 'm', 'primitives': [{'attributes': {}, 'material': i} for i in range(7)]}]}
+    path = out('look.gltf'); open(path, 'w').write(json.dumps(doc)); r = rc.gltf_report(path)
+    expect(r['materials'] == {'skin': 'white glow', 'lamp': 'glow', 'oak': 'blank', 'red': 'glow', 'paper': 'unlit', 'grey': 'colour', 'brick': 'pictures'}, f'{r["materials"]}')
+    expect(r['required'] == ['EXT_meshopt_compression'] and flagged(r['notes'], 'requires EXT_meshopt_compression', 'refuses the whole file'), f'{r["required"]}: {r["notes"]}')
+    expect(flagged(r['notes'], 'skin arrives as a plain white glow', 'do not bake') and flagged(r['notes'], 'oak arrives plain white', 'bake_set'), f'{r["notes"]}')
+    expect(not any(w in n for n in r['notes'] for w in ('lamp', 'left over', 'paper', 'grey', 'brick')), f'a lamp, an unused material and sound materials are not faults: {r["notes"]}')
+    doc.pop('extensionsRequired'); doc['materials'] = mats[5:7]; doc['meshes'][0]['primitives'] = doc['meshes'][0]['primitives'][:2]; open(path, 'w').write(json.dumps(doc))
+    r = rc.gltf_report(path); expect(r['required'] == [] and not flagged(r['notes'], 'requires') and not flagged(r['notes'], 'arrives'), f'a sound file: {r["notes"]}')
+
+
+@case('fault: an outline made by a modifier is not in the exported file, and the export says so', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    use('blender-cel-shading'); import toon as t
+    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    r = m.export_gltf(out('plain_limb.glb'), rig); expect(not flagged(r['notes'], 'ink line'), f'no outline, yet: {r["notes"]}')
+    expect(flagged(r['notes'], 'skin arrives as a plain white glow'), f'the cel material of an exported character went unnoticed: {r["notes"]}')
+    t.ink(o, .01); r = m.export_gltf(out('ink_limb.glb'), rig)
+    expect(flagged(r['notes'], 'ink line of limb is a modifier', 'ink_mesh') and not flagged(r['notes'], 'shape keys away'), f'{r["notes"]}')
+    o.shape_key_add(name='Basis'); o.shape_key_add(name='fat'); r = m.export_gltf(out('ink_limb_keys.glb'), rig)
+    expect(flagged(r['notes'], 'ink line of limb is a modifier', 'throw the shape keys away') and r['shape_keys'] == 1 and r['meshes'] == 1, f'{r["shape_keys"]} keys, {r["meshes"]} meshes: {r["notes"]}')
+    shell = t.ink_mesh(o, .01); r = m.export_gltf(out('ink_mesh_limb.glb'), rig)
+    expect(not flagged(r['notes'], 'ink line') and r['meshes'] == 2 and r['shape_keys'] == 1 and r['skins'] >= 1, f'{r["meshes"]} meshes, {r["shape_keys"]} keys, {r["skins"]} skins: {r["notes"]}')
+    expect(any(md.type == 'ARMATURE' and md.object == rig for md in shell.modifiers), 'the outline mesh lost the Armature modifier, so it would not follow the rig')
+
+
 @case('fault: an export with Blender\'s defaults starts late and keeps the automatic clip name', slow=True)
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')

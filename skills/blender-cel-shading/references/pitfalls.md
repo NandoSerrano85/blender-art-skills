@@ -58,6 +58,20 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Materials made with `cast=True` render black | They read cast shadows with Shader to RGB, which only Eevee has | Render with Eevee (`toon.setup` does), or make them without `cast=True` | `cel_check.check` |
 | Lines and tone edges are jagged | Fewer than 8 Eevee samples | 16 or more (`toon.setup` sets 32), or `toon.setup(supersample=2)` to render larger and shrink | `cel_check.check` |
 
+## Leaving Blender
+
+A .glb or .fbx holds the mesh, the skin, the shape keys and the clips. The look is worked out inside Blender and stays there. Measured by exporting with Blender 5.0 and 5.3 and reading the file back.
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The character arrives plain white and glowing in the engine or viewer | A toon material is tones chosen from the light's direction; the file gets emission 1, 1, 1 on a black base and none of the colours | Rebuild the look in the engine from the base and shadow colours (the note names them), or show the piece as rendered frames | `cel_check.leaving` |
+| The baked character looks right from one side and wrong when it or the light turns | A toon material was baked: the picture holds the tones of one moment of the light | Do not bake cel materials. Bake only surfaces that are lit by the engine | `cel_check.leaving` |
+| The outline is missing in the file | `ink()` is a modifier, and the exporter as it comes writes no modifiers | `toon.ink_mesh(obj, width)` makes the line a mesh of its own, or let the engine draw its outline | `cel_check.leaving` |
+| With Apply Modifiers the outline is there and the face no longer moves | Applying modifiers on export writes the shell and drops every shape key | `toon.ink_mesh`: both meshes keep their shape keys. The engine must set the same weights on both, as drivers are not exported | `cel_check.leaving` |
+| The outline covers the whole model as a dark blob | The shell is a dark mesh turned inside out; it is a line only where back faces are hidden. The file marks it one-sided; an engine or viewer set to draw both sides shows the whole shell | Hide back faces for the ink material in the engine | eye |
+| A flat colour shines, or is black where no light reaches | `toon.flat` is a glow; it arrives as emission on a black, shiny base, not as an unlit material | Mark it unlit in the engine. Blender writes the unlit mark for a colour or a Background node wired straight to the output, not for an Emission node; the kit keeps Emission, as the other two matched it in Eevee and were not shown to match in Cycles | `cel_check.leaving` |
+| A light is missing, or the scene is blinding | Area lights are not written. A sun of strength 100, as `toon.light(cast=True)` makes, arrives as 68,300 lux | Light the scene in the engine; treat exported lights as positions only | `cel_check.leaving` |
+
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |

@@ -3,6 +3,7 @@
     import cel_check
     notes = cel_check.check()                 # [] when the scene is ready; each note names the fault and the cure
     cel_check.tones('picture.png')            # after rendering: how many flat tones the picture really has, and how much is in between
+    cel_check.leaving()                       # before a .glb or .fbx: what of the look the file will not hold
 
 What each fault looks like in the picture is in references/pitfalls.md.
 """
@@ -60,6 +61,29 @@ def check(objs=None, quiet=False):
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
         if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack. Add the line last, so it is grown from the final shape')
     if not quiet: [print('  -', n) for n in notes] or print('The cel scene is ready to render.')
+    return notes
+
+
+def leaving(objs=None, quiet=False):
+    """What of a cel look an exported .glb or .fbx will not hold. The file carries the mesh, the skin, the shape keys and the clips; the look
+    is worked out inside Blender. Returns notes, [] when nothing made with this kit is on the objects. Each note says what arrives instead
+    and what to do: rebuild the look in the engine from the colours named, or show the piece as rendered frames. Never bake a toon material."""
+    sc = bpy.context.scene; notes = []
+    objs = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render]
+    mats = sorted({s.material for o in objs for s in o.material_slots if s.material}, key=lambda m: m.name)
+    for m in mats:
+        if not _toon(m): continue
+        c = m.get('cel'); c = dict(c) if c is not None else {}
+        said = f' (base {c["base"]}, shadow {c["shadow"]})' if isinstance(c.get('base'), str) and isinstance(c.get('shadow'), str) else ''
+        notes.append(f'{m.name}: the file holds none of its tones. They are worked out from the light inside Blender, and what arrives is plain white and glowing. Rebuild the look in the engine from its colours{said}, or show rendered frames. Do not bake it: that paints one moment of the light into the picture')
+    flat = [m.name for m in mats if not _toon(m) and m.node_tree and [n.type for n in m.node_tree.nodes if n.type != 'OUTPUT_MATERIAL'] == ['EMISSION'] and abs(m.node_tree.nodes[[n.type for n in m.node_tree.nodes].index('EMISSION')].inputs['Strength'].default_value - 1) < 1e-6]
+    if flat: notes.append(f'{", ".join(flat[:4])}: a flat colour arrives as a glow on a black, shiny base, not as an unlit material. Mark it unlit in the engine, or highlights slide over it')
+    for o in objs:
+        if not o.modifiers.get('ink'): continue
+        keys = bool(o.data.shape_keys and len(o.data.shape_keys.key_blocks) > 1)
+        notes.append(f'{o.name}: its outline is a modifier, so it is not in the file' + (', and applying modifiers on export to write it throws the shape keys away' if keys else ' unless modifiers are applied on export') + '. toon.ink_mesh(obj, width) makes the line a mesh of its own that is exported' + (', shape keys and all' if keys else '') + '; there it is a one-sided dark shell, a line only where the engine hides back faces')
+    if any(o.type == 'LIGHT' and o.data.type == 'AREA' and not o.hide_render for o in sc.objects): notes.append('area lights are not written to a .glb; a sun, a point or a spot light is, when lights are exported')
+    if not quiet: [print('  -', n) for n in notes] or print('Nothing made with the cel kit is on these objects.')
     return notes
 
 

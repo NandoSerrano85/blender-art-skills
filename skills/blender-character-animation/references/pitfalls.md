@@ -79,6 +79,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A looping clip holds its first pose a moment each time round | Blender writes frame 1 at 1/24 second, not at 0 | Export with `motion.export_gltf`, which slides clips to zero | `rig_check.gltf_report` |
 | The character arrives the wrong size, or physics misbehaves | A scaled armature or mesh is written as a scaled node | Apply the scale in Blender and export again | `rig_check.gltf_report` |
 | Face shapes are missing in the engine | A modifier other than Armature stops shape keys (blend shapes) from being written | Apply or remove that modifier first | `motion.export_gltf` |
+| The character arrives plain white and glowing | A cel material is worked out from the light inside Blender: the file holds none of it | Rebuild the look in the engine from its colours, or show rendered frames. Do not bake it | `rig_check.gltf_report` |
+| A material arrives plain white, with no pictures | It is built from procedural nodes, which only Blender reads | Bake it to pictures first (blender-textures: uv_bake.bake_set) | `rig_check.gltf_report` |
+| The outline is missing in the engine | An outline made by a modifier is not written, and applying modifiers on export drops the shape keys | An outline that is a mesh of its own (blender-cel-shading: toon.ink_mesh) | `motion.export_gltf` |
+| A viewer or engine refuses the whole file | Mesh compression (meshopt, Draco) puts an extension in the file's required list, and a reader without it must stop. Recorded by others for meshopt files from Blender 5.2 and the Bevy engine; not tried here, as the Blender these tests run on has no meshopt | Export without compression unless the target is known to read it | `rig_check.gltf_report` |
 | A Rigify rig arrives as many loose skeletons | It is not made for direct export: the human rig has 706 bones and 98 separate deform roots | Export a flattened deform skeleton: one tree of deform bones | `rig_check.check` (game=True), `rig_check.gltf_report` |
 
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)

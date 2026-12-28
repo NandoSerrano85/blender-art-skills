@@ -261,10 +261,22 @@ def _ends(acc, views, blob, i):
     return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
 
 
+def _arrives(m):
+    """How one glTF material will look to whatever opens the file."""
+    pbr = m.get('pbrMetallicRoughness', {}); base = pbr.get('baseColorFactor', [1, 1, 1, 1])[:3]; glow = m.get('emissiveFactor', [0, 0, 0])
+    if 'KHR_materials_unlit' in m.get('extensions', {}): return 'unlit'
+    if any(k in m for k in ('normalTexture', 'emissiveTexture', 'occlusionTexture')) or any(k in pbr for k in ('baseColorTexture', 'metallicRoughnessTexture')): return 'pictures'
+    if max(base) < 1e-3 and max(glow) > 1e-3: return 'white glow' if min(glow) > 0.999 and 'KHR_materials_emissive_strength' not in m.get('extensions', {}) else 'glow'      # brighter than 1 is a lamp
+    if min(base) > 0.999 and not any(glow): return 'blank'
+    return 'colour'
+
+
 def gltf_report(path):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose},
-    'shape_keys', 'roots', 'influences', 'notes'}.
-    Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin or with one merged clip."""
+    'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'notes'}.
+    A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
+    'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one).
+    Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin, with one merged clip, or with none of its look."""
     with open(path, 'rb') as f: data = f.read()
     if data[:4] == b'glTF':
         n = struct.unpack('<I', data[12:16])[0]; doc = json.loads(data[20:20 + n])
@@ -289,7 +301,14 @@ def gltf_report(path):
         for p in m.get('primitives', []):
             sets = [k for k in p.get('attributes', {}) if k.startswith('JOINTS_')]; out['influences'] = max(out['influences'], 4 * len(sets))
             out['shape_keys'] = max(out['shape_keys'], len(p.get('targets', [])))
+    used = {p.get('material') for m in doc.get('meshes', []) for p in m.get('primitives', [])}
+    out['materials'] = {m.get('name', f'material {i}'): _arrives(m) for i, m in enumerate(doc.get('materials', [])) if i in used}
+    out['required'] = list(doc.get('extensionsRequired', []))
     N = out['notes']
+    white = [n for n, k in out['materials'].items() if k == 'white glow']; blank = [n for n, k in out['materials'].items() if k == 'blank']
+    if white: N.append(f'{", ".join(white[:4])} arrives as a plain white glow. That is all a file holds of a cel material: its tones are worked out from the light inside Blender. Rebuild the look in the engine from its colours, or show rendered frames. Do not bake it')
+    if blank: N.append(f'{", ".join(blank[:4])} arrives plain white with no pictures. That is all a file holds of a material built from procedural nodes: bake it to pictures before export (uv_bake.bake_set)')
+    if out['required']: N.append(f'the file requires {", ".join(out["required"])}: a viewer or engine without it refuses the whole file. Export without that compression unless the target is known to read it')
     if not out['skins']: N.append('no skin in the file: the mesh will not follow the bones. Export the armature together with the mesh, with the Armature modifier still on it')
     if out['skins'] and not out['animations']: N.append('no animation in the file: push the action to an NLA track or turn on animation export')
     if out['influences'] > 4: N.append(f'points carry up to {out["influences"]} bone influences: many engines read only four')

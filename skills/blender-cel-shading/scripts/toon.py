@@ -5,6 +5,9 @@
     t.light((-0.5, -0.7, 0.6))                              # one direction for the whole picture
     red = t.toon('red', '#e2574c')                          # the shadow colour is worked out, or give your own
     t.ink(obj, 0.012);  t.creases(obj, 0.008)               # outline, then the lines inside the form
+    t.ink_mesh(obj, 0.012)                                  # the outline as a mesh of its own, for a file that leaves Blender
+
+None of these materials is inside an exported .glb or .fbx: the tones are worked out from the light, in Blender. What a file can carry is in references/pitfalls.md, "Leaving Blender".
 """
 import colorsys, math
 import bpy, bmesh
@@ -158,6 +161,7 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     em, out = n.add('Emission', {'Color': col}), n.add('OutputMaterial')
     n.nt.links.new(em.outputs[0], out.inputs['Surface'])
     mat.diffuse_color = lin(color)
+    mat['cel'] = {'base': color, 'shadow': dark, 'at': float(at), 'soft': float(soft)}     # a file that leaves Blender holds none of this: see material_check
     return mat
 
 
@@ -170,10 +174,7 @@ def flat(name, color, strength=1.0):
 
 
 # ------------------------------------------------------------------ lines
-def ink(obj, width, color='#3a2a35', group=None, taper=None):
-    """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
-    group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
-    For a line of the same thickness on screen at any distance, take width from px()."""
+def _ink_material(color):
     mat = bpy.data.materials.get('ink ' + color) or bpy.data.materials.new('ink ' + color)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)                                              # seen from its back it is invisible; that is the whole trick
@@ -181,7 +182,15 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None):
     n.nt.links.new(face, mix.inputs[0]); n.nt.links.new(em.outputs[0], mix.inputs[1]); n.nt.links.new(clear.outputs[0], mix.inputs[2]); n.nt.links.new(mix.outputs[0], out.inputs['Surface'])
     mat.use_backface_culling = True
     mat.use_backface_culling_shadow = True; mat.surface_render_method = 'DITHERED'
+    return mat
+
+
+def ink(obj, width, color='#3a2a35', group=None, taper=None):
+    """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
+    group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
+    For a line of the same thickness on screen at any distance, take width from px()."""
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
+    mat = _ink_material(color)
     if mat.name not in obj.data.materials: obj.data.materials.append(mat)
     slot = list(obj.data.materials).index(mat)
     if taper and obj.type == 'MESH':
@@ -197,6 +206,41 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None):
     m.use_quality_normals = True
     if group and obj.type == 'MESH': m.vertex_group = group
     return m
+
+
+def ink_mesh(obj, width, color='#3a2a35', group=None):
+    """The outline as a mesh of its own, for a file that leaves Blender. ink() is a modifier, and an exported file holds a modifier only when
+    all modifiers are applied, which throws the shape keys away. This makes a second object, '<name> ink': the same points pushed out by `width`
+    along their normals, turned inside out, with the same vertex groups, the same Armature modifier and the same shape keys, each grown from its own
+    shape. Exported as it is, both objects keep their shape keys, and the shell arrives one-sided, so an engine that hides back faces shows only
+    its rim. It replaces the ink() modifier on obj. In Blender the shell's shape keys follow obj's through drivers; drivers are not exported,
+    so an engine has to set the same weights on both meshes. group: a vertex group that scales the width, as in ink(). Returns the new object."""
+    if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
+    old = obj.modifiers.get('ink')
+    if old: obj.modifiers.remove(old)
+    shell = obj.copy(); shell.data = obj.data.copy(); shell.name = shell.data.name = obj.name + ' ink'
+    for c in (obj.users_collection or [bpy.context.scene.collection]): c.objects.link(shell)
+    me = shell.data; me.materials.clear(); me.materials.append(_ink_material(color))
+    g = obj.vertex_groups.get(group) if group else None
+
+    def scale(i):
+        if g is None: return 1.0
+        try: return g.weight(i)
+        except RuntimeError: return 0.0
+    w = [width * scale(v.index) for v in me.vertices]
+    keys = me.shape_keys.key_blocks if me.shape_keys else None
+    if keys:
+        for kb in keys:
+            N = kb.normals_vertex_get()                     # each shape grows along its own normals, so a smile keeps an even line
+            for i, d in enumerate(kb.data): d.co = d.co + Vector(N[3 * i:3 * i + 3]) * w[i]
+        for v in me.vertices: v.co = keys[0].data[v.index].co     # the mesh's own points are the first shape
+        for kb in keys[1:]:                                 # the shell follows the face it is drawn round
+            f = kb.driver_add('value').driver; f.type = 'AVERAGE'
+            var = f.variables.new(); var.type = 'SINGLE_PROP'; var.targets[0].id_type, var.targets[0].id = 'KEY', obj.data.shape_keys; var.targets[0].data_path = f'key_blocks["{kb.name}"].value'
+    else:
+        for v in me.vertices: v.co = v.co + v.normal * w[v.index]
+    me.flip_normals(); me.update()
+    return shell
 
 
 def px(pixels, at, cam=None):
