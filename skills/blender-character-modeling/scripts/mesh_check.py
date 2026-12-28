@@ -10,6 +10,7 @@ Every note names a fault and its cure. What each one looks like in a render, and
 """
 import math, sys
 import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 

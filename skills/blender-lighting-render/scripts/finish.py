@@ -5,6 +5,7 @@ if you can point at the effect, halve it.
 """
 import numpy as np
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'finish.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 
 
 def _load(p):

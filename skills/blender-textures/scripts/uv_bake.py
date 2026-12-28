@@ -6,6 +6,7 @@
 """
 import math, os
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'uv_bake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 
 
 def _only(obj, *more):

@@ -7,6 +7,7 @@
 """
 import os, re
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'pbr.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from nodes import Nodes
 
 EXT = ('.png', '.jpg', '.jpeg', '.exr', '.tif', '.tiff', '.webp')

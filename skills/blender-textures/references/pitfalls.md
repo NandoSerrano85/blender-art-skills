@@ -79,7 +79,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A "free" texture may not go into a pack or a public repository | Free is not CC0: ShareTextures, Texturelabs and Fab are reported to forbid passing on the files | Use Poly Haven or ambientCG for anything given out; read `sources.md` | eye |
 | A helper tool wants to run Python inside Blender to fetch a file | Some MCP servers can run any code on the computer | Prefer a tool that only downloads files and writes a licence record | eye |
 
-## Version traps (Blender 4.5 to 5.3)
+## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |
 |---|---|
@@ -90,4 +90,4 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Blend Mode and Shadow Mode set to Alpha Clip, for leaves and decals | `shadow_method` is gone and no clip mode is left: set `surface_render_method` to `'DITHERED'`, and for a hard edge put a Math node (Greater Than) on the alpha |
 | `cycles.feature_set = 'EXPERIMENTAL'` for adaptive subdivision | Gone since 5.0: set `use_adaptive_subdivision` on the Subdivision Surface modifier |
 | `mesh.use_auto_smooth = True` before a normal bake | Gone since 4.1: use `bpy.ops.object.shade_smooth_by_angle()` |
-| A DirectX normal map must be flipped by hand | From 5.1 the Normal Map node has `convention = 'DIRECTX'`; the hand flip still works on every version |
+| A DirectX normal map must be flipped by hand | From 5.1 the Normal Map node has `convention = 'DIRECTX'`; 5.0 has no such setting, and the hand flip works on both |

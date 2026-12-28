@@ -58,11 +58,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Materials made with `cast=True` render black | They read cast shadows with Shader to RGB, which only Eevee has | Render with Eevee (`toon.setup` does), or make them without `cast=True` | `cel_check.check` |
 | Lines and tone edges are jagged | Fewer than 8 Eevee samples | 16 or more (`toon.setup` sets 32), or `toon.setup(supersample=2)` to render larger and shrink | `cel_check.check` |
 
-## Version traps (Blender 4.5 to 5.3)
+## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |
 |---|---|
-| `scene.render.engine = 'BLENDER_EEVEE_NEXT'` | Right only on 4.5; 5.x is `BLENDER_EEVEE` again: `toon.setup()` picks the name this Blender has |
+| `scene.render.engine = 'BLENDER_EEVEE_NEXT'` | The name on 4.2 to 4.5 only, and an error on Blender 5, where it is `BLENDER_EEVEE` again: `toon.setup()` sets it |
 | Blend Mode Alpha Clip or Hashed (`material.blend_method`) | The setting is `surface_render_method`, `DITHERED` or `BLENDED`: `toon.ink` sets `DITHERED` for the line |
 | `material.shadow_method = 'NONE'` so the line throws no shadow | Gone: an error on 5.3. Shadows are switched for the whole object, under Visibility (reported) |
 | `mesh.use_auto_smooth = True` or `calc_normals_split()` before custom normals | Neither exists on 5.3 (Auto Smooth left in 4.1): custom normals show without them, and `toon.round_normals` writes them directly |

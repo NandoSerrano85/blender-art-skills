@@ -7,7 +7,7 @@ description: Make 2D-looking art with Blender - anime, cel shading, toon, comic,
 
 ## Running the scripts
 
-They are plain Python for Blender 4.5 LTS and later (tested on 4.5 LTS and 5.3; older versions are not supported). Any agent can use them, in whichever way it can reach Blender:
+They are plain Python for Blender 5.0 and later (tested on 5.0 and 5.3). Blender 4 and older are not supported: the scripts stop with an error there. Any agent can use them, in whichever way it can reach Blender:
 
 - **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.

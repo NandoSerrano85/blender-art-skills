@@ -3,11 +3,10 @@ import bpy, shutil, sys
 
 
 def report():
-    v = bpy.app.version
     print(f'Blender {bpy.app.version_string}, Python {sys.version.split()[0]}, ' + ('no window (background or module)' if bpy.app.background else 'with a window'))
     engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
     print('Engines:', ', '.join(engines) or 'Eevee and Workbench', '+ CYCLES' if hasattr(bpy.context.scene, 'cycles') else '- Cycles is not enabled')
-    print('Eevee is called', 'BLENDER_EEVEE_NEXT' if v < (5, 0) else 'BLENDER_EEVEE')
+    print('Eevee is called BLENDER_EEVEE (older scripts write BLENDER_EEVEE_NEXT, the name on 4.2 to 4.5, which is an error here)')
     try:
         p = bpy.context.preferences.addons['cycles'].preferences; found = []
         for k in ('OPTIX', 'METAL', 'CUDA', 'HIP', 'ONEAPI'):
@@ -21,8 +20,8 @@ def report():
         try: bpy.context.scene.view_settings.view_transform = t; have.append(t)
         except TypeError: pass
     print('View transforms:', ', '.join(have))
-    if v >= (5, 0): print('5.x: action.fcurves is gone (use slots and channelbags), the compositor is scene.compositing_node_group')
-    if v < (4, 5): print('NOT SUPPORTED: these skills need Blender 4.5 LTS or later, and this is older. Animation will fail (actions have no slots), and nothing here is tested on it')
+    print('Blender 5: action.fcurves is gone (use slots and channelbags), the compositor is scene.compositing_node_group')
+    if bpy.app.version < (5, 0): print('NOT SUPPORTED: these skills need Blender 5.0 or later, and this is older. The scripts stop with an error on Blender 4, and nothing here is tested on it')
     for mod in ('PIL', 'numpy'):
         try: __import__(mod); print(mod, 'available')
         except ImportError: print(mod, 'missing')
@@ -37,8 +36,7 @@ def eevee_draws(timeout=120):
     """Can this Blender render with Eevee without a window? Asked in a separate process, because a missing graphics context does not raise
     an error: it stops the process. True or False."""
     import os, subprocess
-    code = ("import bpy; s=bpy.context.scene; ids=[e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]; "
-            "s.render.engine='BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in ids else 'BLENDER_EEVEE'; s.render.resolution_x=s.render.resolution_y=16; "
+    code = ("import bpy; s=bpy.context.scene; s.render.engine='BLENDER_EEVEE'; s.render.resolution_x=s.render.resolution_y=16; "
             "s.render.resolution_percentage=100; bpy.ops.render.render()")
     exe = bpy.app.binary_path
     cmd = [exe, '-b', '--factory-startup', '--python-exit-code', '1', '--python-expr', code] if exe and os.path.basename(exe).lower().startswith('blender') else [sys.executable, '-c', code]

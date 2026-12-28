@@ -8,6 +8,7 @@ What each fault looks like in the picture is in references/pitfalls.md.
 """
 import math
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'cel_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 
 

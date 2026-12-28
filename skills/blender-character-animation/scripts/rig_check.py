@@ -12,6 +12,7 @@ Each note names the fault and the cure. What each looks like when the character 
 """
 import json, math, struct
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
 
 SIDES = (('.L', '.R'), ('.l', '.r'), ('_L', '_R'), ('_l', '_r'), ('.Left', '.Right'), ('_left', '_right'), ('Left', 'Right'))
@@ -134,30 +135,38 @@ def _is(name, side):
 
 
 NATURAL = ((('forearm', 'lower arm', 'lowerarm'), (0, -1, 0), 100), (('shin', 'calf', 'lower leg', 'lowerleg'), (0, 1, 0), 100), (('upper arm', 'upperarm'), (0, 0, 1), 60),
-           (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30))
+           (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30),
+           (('clavicle', 'collarbone', 'collar bone'), (0, 0, 1), 25), (('clavicle', 'collarbone', 'collar bone'), (0, -1, 0), 15), (('toe',), (0, 0, 1), 45))        # a shrug, the shoulder brought forward, the toes bent up as the heel lifts
 
 
-def bends(rig, bones=None, degrees=60):
-    """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, neck) is bent the way
-    that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward, spine and neck forward. Any other bone is
-    bent `degrees` both ways about its two side axes, which is harsher than most joints ever see."""
-    out = []
+def bends(rig, bones=None, degrees=60, natural=True):
+    """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, chest, neck, head,
+    clavicle or collarbone, toe) is bent the way that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward,
+    spine and neck forward, collarbone up 25 degrees and forward 15, toes up 45. Any other bone is bent `degrees` both ways about its two
+    side axes, which is harsher than most joints ever see. The names are matched as parts of words, so "toe" also takes a bone called
+    "toenail" and a horse's "forearm" bends like a person's elbow. For a rig that is not a person, say so: natural=False bends every bone
+    both ways, and natural={'L_UpArm': 'upper arm', 'Tail.1': None} names the joint each bone is (any word above; None for both ways) and
+    reads no names at all. stress reports which bones it bent by their names."""
+    out = []; roles = natural if isinstance(natural, dict) else None
+    for role in (roles or {}).values():
+        if role is not None and not any(role in words for words, _, _ in NATURAL): raise ValueError(f'bends: "{role}" is not a joint this test knows. Use one of: {", ".join(sorted({w for words, _, _ in NATURAL for w in words}))}, or None')
     for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent]:
         b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); rest = b.matrix_local.to_3x3(); found = False
         for words, toward, angle in NATURAL:
-            if any(w in name.lower() for w in words):
+            if (roles.get(name) in words) if roles is not None else (natural and any(w in name.lower() for w in words)):
                 axis = d.cross(Vector(toward)); found = True
                 if axis.length > 1e-3: out.append((name, (rest.inverted() @ Quaternion(axis.normalized(), math.radians(angle)).to_matrix() @ rest).to_quaternion()))
         if not found: out += [(name, Quaternion(axis, math.radians(sign * degrees))) for axis in ((1, 0, 0), (0, 0, 1)) for sign in (1, -1)]
     return out
 
 
-def stress(rig, mesh, bones=None, degrees=60, quiet=False):
+def stress(rig, mesh, bones=None, degrees=60, quiet=False, natural=True):
     """Bend each joint (see bends) and measure the skin. Returns {'volume': smallest share of the rest volume kept,
     'stretch': largest growth of any edge, 'pinch': smallest share of its area that any face of real size keeps, 'worst': the bone that
     loses the most volume, 'stretched': the bone at the largest edge growth, 'pinched': the bone at the worst pinch, 'notes': [...]}. A healthy joint keeps over 90 % of the volume, no edge more than doubles, and no
     face shrinks below a fifth. Volume is the whole mesh, so on a full character it barely moves when one elbow caves in: pinch is the
-    number that shows it. Volume needs a closed mesh; for an open one only stretch and pinch are measured."""
+    number that shows it. Volume needs a closed mesh; for an open one only stretch and pinch are measured. 'natural' lists the bones that
+    were bent one way because of their names (see bends): on a rig that is not a person pass natural=False, or natural={bone: joint}."""
     import bmesh
     dg = bpy.context.evaluated_depsgraph_get()
 
@@ -168,7 +177,10 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False):
     saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy()) for pb in rig.pose.bones}
     v0, L0, A0 = shape(); out = {'volume': 1.0, 'stretch': 1.0, 'pinch': 1.0, 'worst': None, 'stretched': None, 'pinched': None, 'notes': []}
     floor = 0.25 * sorted(A0)[len(A0) // 2] if A0 else 0     # slivers are left out: a face that is nearly nothing at rest says nothing when it shrinks
-    for name, turn in bends(rig, bones, degrees):
+    poses = bends(rig, bones, degrees, natural); count = {}
+    for name, _ in poses: count[name] = count.get(name, 0) + 1
+    out['natural'] = sorted(n for n, c in count.items() if c < 4)      # four poses a bone is the both-ways test; fewer is a joint bent the way its name says
+    for name, turn in poses:
         pb = rig.pose.bones[name]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = turn; bpy.context.view_layer.update()
         v, L, A = shape(); keep = v / v0 if v0 else 1.0
         small = min((b / a for a, b in zip(A0, A) if a > floor), default=1.0)
@@ -184,7 +196,9 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False):
     if out['volume'] < 0.85: out['notes'].append(f'bending {out["worst"]} leaves {out["volume"]:.0%} of the volume: the joint collapses. Add loops at the joint, turn on Preserve Volume, or repaint so the bend spreads over three loops')
     if out['stretch'] > 2.5: out['notes'].append(f'an edge grows {out["stretch"]:.1f} times when {out["stretched"]} bends: points nearby follow the wrong bone or none')
     if out['pinch'] < 0.2: out['notes'].append(f'a face shrinks to {out["pinch"]:.0%} of its area when {out["pinched"]} bends: the skin folds into itself there. Spread the weights over a wider band, add loops on the outside of the bend, or give the joint a helper bone')
-    if not quiet: [print('  -', n) for n in out['notes']] or print(f'{mesh.name}: every joint keeps at least {out["volume"]:.0%} of the volume, smallest face keeps {out["pinch"]:.0%} of its area')
+    if not quiet:
+        [print('  -', n) for n in out['notes']] or print(f'{mesh.name}: every joint keeps at least {out["volume"]:.0%} of the volume, smallest face keeps {out["pinch"]:.0%} of its area')
+        if out['natural'] and natural is True: print(f'  bent one way, as a person\'s joints go, because of their names: {", ".join(out["natural"])}. Not a person? natural=False bends them both ways')
     return out
 
 

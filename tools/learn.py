@@ -196,14 +196,18 @@ def status(a=None):
     if waiting: print('Waiting in lessons/inbox/: ' + ', '.join(waiting))
 
 
-if __name__ == '__main__':
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='do', required=True)
-    sub.add_parser('status'); sub.add_parser('lint')
+def arguments(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); sub = ap.add_subparsers(dest='command', required=True)
+    sub.add_parser('status'); sub.add_parser('lint')            # the command is not kept under 'do': add has an option of that name, which overwrote it
     p = sub.add_parser('add'); p.add_argument('skill'); p.add_argument('title')
     for k in ('saw', 'cause', 'do', 'proof'): p.add_argument('--' + k, required=True)
     p.add_argument('--close-when'); p.add_argument('--date')
     p = sub.add_parser('accept'); p.add_argument('file')
     p = sub.add_parser('retire'); p.add_argument('skill'); p.add_argument('title'); p.add_argument('--because', required=True); p.add_argument('--test', required=True)
-    a = ap.parse_args()
-    if a.do == 'lint': sys.exit(1 if lint() else 0)
-    {'status': status, 'add': add, 'accept': accept, 'retire': retire}[a.do](a)
+    return ap.parse_args(argv)
+
+
+if __name__ == '__main__':
+    a = arguments()
+    if a.command == 'lint': sys.exit(1 if lint() else 0)
+    {'status': status, 'add': add, 'accept': accept, 'retire': retire}[a.command](a)

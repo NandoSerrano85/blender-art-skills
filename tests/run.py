@@ -14,7 +14,7 @@ Each file runs alone so that a crash in one (Eevee aborts the whole process when
 with it. Before the Blender files start, a one-second probe finds out whether Eevee can draw here; if not, the cases that need it are
 skipped and the summary says so. On a machine without a graphics card, point VK_ICD_FILENAMES at a software Vulkan driver (Mesa lavapipe).
 
-Blender 4.5 LTS and later are supported. The scorecard lists each skipped case with its reason. "needs ..." means this machine lacks a
+Blender 5.0 and later are supported. The scorecard lists each skipped case with its reason. "needs ..." means this machine lacks a
 tool: the case proved nothing here, and --strict turns that into a failure (use it in CI, where the tools are installed on purpose). Any
 other reason means the case does not apply to this Blender version, and is never a failure; no case has such a reason today.
 
@@ -29,7 +29,7 @@ DRIFT = 0.10                                                    # a number that 
 
 PROBE = """
 import bpy
-s = bpy.context.scene; s.render.engine = 'BLENDER_EEVEE_NEXT' if bpy.app.version < (5, 0) else 'BLENDER_EEVEE'
+s = bpy.context.scene; s.render.engine = 'BLENDER_EEVEE'
 s.render.resolution_x = s.render.resolution_y = 16; s.render.filepath = r'%s'; bpy.ops.render.render(write_still=True)
 """
 
