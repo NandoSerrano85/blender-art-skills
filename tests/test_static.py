@@ -225,6 +225,26 @@ def _():
     expect('python tests/guard_blender4.py' in ci and 'bpy==4.5.*' in ci, 'CI no longer starts the scripts under Blender 4 to see them refuse it')
 
 
+@case('no script of any skill uses a name that no Blender 5 has (issue 37: the list is GONE in tests/version_probe.py)')
+def _():
+    import version_probe as vp
+    for f in sorted(glob.glob(os.path.join(SKILLS, '*', 'scripts', '*.py'))):
+        hits = vp.old_api(open(f, encoding='utf-8').read())
+        expect(not hits, f'{os.path.relpath(f, ROOT)} uses an API from before Blender 5: ' + '; '.join(f'line {line}: {name} (use {why})' for line, name, why in hits))
+    # the rule itself, on planted lines: each old way must be found, and the same names in prose or on another owner must not
+    planted = {"scene.eevee.use_bloom = True": 'use_bloom', "nodes.new('ShaderNodeTexMusgrave')": 'ShaderNodeTexMusgrave', "tree = scene.node_tree": 'scene.node_tree',
+               "for f in action.fcurves: pass": 'action.fcurves', "bpy.ops.object.shade_smooth(use_auto_smooth=True)": 'use_auto_smooth', "getattr(mat, 'shadow_method')": 'shadow_method',
+               "sc.render.engine = 'BLENDER_EEVEE_NEXT'": 'BLENDER_EEVEE_NEXT', "strips = scene.sequence_editor.sequences": 'sequences', "bpy.ops.wm.collada_import(filepath=p)": 'collada_import',
+               "brush.sculpt_tool = 'DRAW'": 'sculpt_tool', "n = tree.nodes.new(type='CompositorNodeComposite')": 'CompositorNodeComposite', "bone.layers[0] = True": 'bone.layers', "mesh.calc_normals_split()": 'calc_normals_split'}
+    for line, name in planted.items(): expect([h[1] for h in vp.old_api(line)] == [name], f'{line!r} must be reported as {name}, the rule said {vp.old_api(line)}')
+    for line in ('"""mesh.use_auto_smooth and scene.node_tree, named in a docstring"""', "# eevee.use_bloom in a comment", "print('action.fcurves is gone; so is use_bloom')", "tree = material.node_tree",
+                 "curves = bag.fcurves", "layer = action.layers[0]", "strips = scene.sequence_editor.strips", "world.node_tree.nodes.clear()"):
+        expect(vp.old_api(line) == [], f'{line!r} is not a use of an old API, yet the rule said {vp.old_api(line)}')
+    asked = {n for n, *_ in vp.GONE}
+    for n in ('use_bloom', 'use_ssr', 'shadow_method', 'ShaderNodeTexMusgrave', 'CompositorNodeComposite', 'node_tree', 'sequences', 'collada_import', 'use_auto_smooth', 'fcurves', 'sculpt_tool'):
+        expect(n in asked, f'{n} is named by issue 37 and must stay in GONE')
+
+
 @case('every script of every skill is exercised by a test')
 def _():
     tests = ''.join(open(os.path.join(ROOT, 'tests', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(ROOT, 'tests'))) if f.endswith('.py') and f != 'test_static.py')

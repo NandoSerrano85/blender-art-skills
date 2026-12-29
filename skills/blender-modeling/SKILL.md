@@ -7,7 +7,7 @@ description: Model props, furniture, food, buildings, vehicles, plants, rocks an
 
 ## Running the scripts
 
-They are plain Python for Blender 5.0 and later (tested on 5.0 and 5.3). Blender 4 and older are not supported: the scripts stop with an error there. Any agent can use them, in whichever way it can reach Blender:
+They are plain Python for Blender 5.0 and later (tested on 5.0, 5.2 LTS and 5.3). Blender 4 and older are not supported: the scripts stop with an error there. Any agent can use them, in whichever way it can reach Blender:
 
 - **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
@@ -49,6 +49,7 @@ Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside
 - **Topology follows its purpose.** Flat rigid parts may have large n-gons. Anything that bends or is subdivided wants quads running along the form. Shape first; polygons are not the art.
 - **Variation from a seed:** `wobble` on turned things, `roughen` at half to two percent of the size, `scatter` with a scale range and a tilt. Every random choice takes a seed, so the piece can be rebuilt.
 - **Booleans** need two closed shapes, and a cutter that passes right through, not flush with the face.
+- **Node groups that ship with Blender** (Scatter on Surface, Curve to Tube, the hair groups) change between Blender 5 releases. Load one with `bundled(name)` and set its inputs with `set_input(modifier, value, 'New Name', 'Old Name')`, never by identifier.
 
 `references/recipes.md` has worked constructions for wood, stone, food, foliage and architecture, and what to change for games and for 3D printing.
 

@@ -27,6 +27,7 @@ The baseline was accepted on Linux, Blender 5.3.1, Eevee through a software Vulk
 | Where | Result | Numbers that moved more than 10 % |
 |---|---|---|
 | macOS, Blender 5.3.1 program, Eevee on the graphics card (Metal) | all pass, 2 skipped (no Pillow) | none |
+| Linux, Blender 5.2.6 LTS, Eevee through a software Vulkan driver | all pass, none skipped | not compared |
 | Linux, Blender 5.0.1 (the oldest supported), Eevee through a software Vulkan driver | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
 | Linux, Blender 5.0.1, another machine's software Vulkan driver (an independent review's run) | all pass, 8 skipped: "Eevee cannot draw on this machine" | not compared |
 | CI, Blender 5.3.1, Eevee through software OpenGL | see the pull request's checks | |
@@ -83,7 +84,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Seventy-eight fixes are listed; all seventy-eight are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Ninety-eight fixes are listed; all ninety-eight are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 `python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
 
@@ -132,7 +133,29 @@ What the two viewers showed on 28 and 29 December 2026, with files from Blender 
 
 Not tried: Unity and Unreal.
 
-Compression by Blender 5.3 needs the Blender program: the `bpy` module for 5.3 that these tests run on has no Draco or meshopt library, logs an error and writes the file uncompressed, and Blender 5.0 has no meshopt export. So four files were written once by the full Blender 5.3.1 build from blender.org (29 December 2026) and are kept in `tests/fixtures/blender531_*.glb`: the ball and the rigged arm of `test_viewers.py`, each with Draco and with meshopt. Cases in `test_animation.py` and `test_viewers.py` read them back, validate them, and open them in three.js and Godot. They found one fault: `gltf_report` stopped with an error on a meshopt file, because meshopt compresses the animation keys as well. The two older compression cases in `test_viewers.py` open a Draco file written on the spot, which only Blender 5.0 can do here; they say on the scorecard whether they did (1) or had nothing to open (0).
+Compression by Blender 5.3 needs the Blender program: the `bpy` module for 5.3 that these tests run on has no Draco or meshopt library, logs an error and writes the file uncompressed, and Blender 5.0 and 5.1 have no meshopt export. So four files were written once by the full Blender 5.3.1 build from blender.org (29 December 2026) and are kept in `tests/fixtures/blender531_*.glb`: the ball and the rigged arm of `test_viewers.py`, each with Draco and with meshopt. Cases in `test_animation.py` and `test_viewers.py` read them back, validate them, and open them in three.js and Godot. They found one fault: `gltf_report` stopped with an error on a meshopt file, because meshopt compresses the animation keys as well. The two older compression cases in `test_viewers.py` open a Draco file written on the spot, which only Blender 5.0 can do here; they say on the scorecard whether they did (1) or had nothing to open (0).
+
+## One Blender 5 is not another
+
+The skills support Blender 5.0 and later, and the releases differ among themselves. `python tests/version_probe.py` asks a Blender 69 questions about what it has (render settings, nodes, animation, file formats, the node groups it ships, add-ons) and prints the answers; `--json` saves them and `--compare` sets several releases side by side. Run on 29 December 2026 on 5.0.1, 5.1.2, 5.2.6 LTS and 5.3.1, eleven answers differ:
+
+| What | 5.0 | 5.1 | 5.2 LTS | 5.3 |
+|---|---|---|---|---|
+| An input of a Geometry Nodes modifier is set at | `modifier[identifier]` | the same | `modifier.properties.inputs`; the old way is a TypeError | the same |
+| Inputs of the bundled hair groups | `Surface Rest Position` | the same | renamed (`Resting Surface`, `Hair Surface`), and a new `Surface Source` that must be `Object` for a surface given as an object | the same |
+| Curve to Tube | | | | gains `Miter Scale` |
+| glTF export with meshopt compression | no | no | yes | yes |
+| AVIF pictures; the Normal Map node's `convention`; the Raycast shader node | no | yes | yes | yes |
+| Thin Wall on the Principled BSDF | no | no | yes | yes |
+| Dispersion inputs on the Principled BSDF; `scene.compositor_effects`; the Shadow Raycast node | no | no | no | yes |
+| `anim.convert_legacy_action` | yes | no | no | no |
+
+What follows from it:
+
+- **Names no Blender 5 has** are listed once, as `GONE` in `tests/version_probe.py`, each with what replaced it. `test_static.py` reads every script under `skills/` as Python and fails on any of them (an attribute, a keyword argument, or a node or engine name in a string), and `test_director.py` asks the running Blender whether each one is really gone, so the list cannot go stale on a new release. A name that only some owners lost is matched by its owner: `scene.node_tree` is flagged and `material.node_tree` is not. The rule reads names, not meaning: a variable called something other than `scene`, `action` or `bone` escapes it.
+- **Node groups that ship with Blender** are driven through `build.bundled`, `build.group_input` and `build.set_input`, which take every name an input has had and say what the group does have when none fits. `test_modeling.py` grows hair with the bundled group on every release CI runs.
+- **Anything newer than 5.0** goes behind a check that the thing exists, with a test of the fallback. No builder uses one today. The one input that only newer releases have, the hair groups' `Surface Source`, is set with `set_input(..., optional=True)`, and the test runs both sides: absent on 5.0, present from 5.2.
+- CI runs the whole suite on 5.0, 5.2 LTS and the current release. 5.1 is probed and the cases named above were run on it by hand; it is not in CI.
 
 ## Scripts that two skills share
 

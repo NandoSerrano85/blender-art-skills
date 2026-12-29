@@ -317,4 +317,39 @@ def _():
     metric('blob: triangles for one ball', total, better='lower')
 
 
+@case('node groups that ship with Blender are driven by input name on every Blender 5: found, renamed inputs followed, a missing one named')
+def _():
+    # our own group first: the way a modifier input is set changed in Blender 5.2, and set_input must work before and after
+    cube = b.box('cube', (1, 1, 1), round=0); g = bpy.data.node_groups.new('shift', 'GeometryNodeTree')
+    g.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); g.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    g.interface.new_socket('Amount', in_out='INPUT', socket_type='NodeSocketFloat'); g.interface.new_socket('Thing', in_out='INPUT', socket_type='NodeSocketObject')
+    gi, go, t, xyz = g.nodes.new('NodeGroupInput'), g.nodes.new('NodeGroupOutput'), g.nodes.new('GeometryNodeTransform'), g.nodes.new('ShaderNodeCombineXYZ')
+    g.links.new(gi.outputs['Geometry'], t.inputs[0]); g.links.new(t.outputs[0], go.inputs[0]); g.links.new(gi.outputs['Amount'], xyz.inputs[0]); g.links.new(xyz.outputs[0], t.inputs['Translation'])
+    m = cube.modifiers.new('shift', 'NODES'); m.node_group = g
+    def low_x():
+        bpy.context.view_layer.update(); ev = cube.evaluated_get(bpy.context.evaluated_depsgraph_get()); return min(v.co.x for v in ev.data.vertices)
+    near(low_x(), -.5, 1e-5, 'cube before the input is set')
+    expect(b.set_input(m, 2.0, 'Distance', 'Amount') == 'Amount', 'set_input must use the first name this group knows and say which'); near(low_x(), 1.5, 1e-5, 'cube after Amount was set to 2 through the modifier')
+    expect(b.set_input(m, cube, 'Thing', kind='Object') == 'Thing', 'an object input is set the same way')
+    expect(b.set_input(m, 1.0, 'Not There', optional=True) is None and abs(low_x() - 1.5) < 1e-5, 'an optional input this group lacks sets nothing')
+    try: b.set_input(m, 1.0, 'Not There'); expect(False, 'an input that does not exist must be an error')
+    except LookupError as e: expect(all(w in str(e) for w in ('"shift"', '"Not There"', 'Amount (Float)', 'Thing (Object)', bpy.app.version_string)), f'the error must name the group, the name asked, what the group has, and the Blender: {e}')
+    try: b.group_input(g, 'Thing', kind='Float'); expect(False, 'a name of the wrong kind is not a match')
+    except LookupError: pass
+    # the bundled hair group: its inputs were renamed in 5.2, and from 5.2 it also asks where the surface comes from
+    hair = b.bundled('Generate Hair Curves'); expect(b.bundled('Generate Hair Curves') == hair, 'asked twice, the group is loaded once')
+    rest = b.group_input(hair, 'Resting Surface', 'Surface Rest Position'); expect(rest.name == ('Surface Rest Position' if bpy.app.version < (5, 2) else 'Resting Surface'), f'on {bpy.app.version_string} the rest-position input is called {rest.name}')
+    expect(b.group_input(hair, 'Surface', kind='Object').socket_type == 'NodeSocketObject', 'two inputs are called Surface on 5.0: kind tells them apart')
+    ball = b.lathe('ball', [(0, -.5), (.35, -.35), (.5, 0), (.35, .35), (0, .5)], segments=24)
+    def fur(density):
+        o = bpy.data.objects.new('fur', bpy.data.hair_curves.new('fur')); bpy.context.scene.collection.objects.link(o); fm = o.modifiers.new('hair', 'NODES'); fm.node_group = hair
+        b.set_input(fm, ball, 'Surface', kind='Object'); b.set_input(fm, 'Object', 'Surface Source', optional=True); b.set_input(fm, float(density), 'Density'); b.set_input(fm, .1, 'Hair Length')
+        bpy.context.view_layer.update(); return len(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.curves)
+    few, many = fur(50), fur(200); metric('hairs grown by the bundled group at density 200', many, better='higher')
+    expect(few > 20 and 3 < many / few < 5, f'the bundled hair group must grow hair on this Blender, about four times as much at four times the density: {few} and {many}')
+    expect(len([i for i in b.bundled('Scatter on Surface').interface.items_tree if i.item_type == 'SOCKET' and i.in_out == 'INPUT' and i.name in ('Density', 'Distribution Mask', 'Minimum Distance')]) == 3, 'Scatter on Surface ships with every Blender 5 and has the inputs the pitfalls name')
+    try: b.bundled('No Such Group'); expect(False, 'a group that does not ship must be an error')
+    except LookupError as e: expect('No Such Group' in str(e) and 'geometry_nodes_essentials.blend' in str(e), f'the error must name the group and the files searched: {e}')
+
+
 main()

@@ -79,6 +79,17 @@ def _():
     metric('review sheet: seconds at the smallest size', 0)
 
 
+@case('every name the static rule calls gone is gone on this Blender, and the version probe can ask all its questions')
+def _():
+    import version_probe as vp
+    expect(vp.still_there() == [], f'tests/version_probe.py lists these as gone, and this Blender ({bpy.app.version_string}) has them: {vp.still_there()}')
+    here = [('use_raytracing', None, ('prop', 'SceneEEVEE'), ''), ('ShaderNodeTexNoise', None, ('type',), ''), ('BLENDER_EEVEE', None, ('engine',), ''), ('shade_smooth', None, ('op', 'object.shade_smooth'), '')]
+    expect(vp.still_there(here) == [n for n, *_ in here], f'the check must find what is really there, or it proves nothing: {vp.still_there(here)}')
+    got = vp.run(); bad = {k: v for k, v in got.items() if v.startswith('error:')}
+    expect(len(got) > 60 and not bad, f'the probe could not ask {len(bad)} of its {len(got)} questions on this Blender: {bad}')
+    expect(got['version: Blender'] == bpy.app.version_string and got['compositor: scene.compositing_node_group'] == 'yes' and got['materials: Principled: Emission Strength default'] == '0', f'answers that hold on every Blender 5: {got}')
+
+
 @case('the doctor reports the version, the engines and whether Eevee can draw', slow=True)
 def _():
     said = io.StringIO()

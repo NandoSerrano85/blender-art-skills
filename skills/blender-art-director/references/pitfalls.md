@@ -76,3 +76,4 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | `action.fcurves` to read or write animation curves | Removed in 5.0: the curves live in the channelbag of the object's slot : `motion.of(obj)` in the animation skill reads them |
 | `obj.animation_data.action = act` to give an action to another object | Set `action_slot` as well, or the object can stay still with no error (seen on 5.3) |
 | A dict as an operator's first argument: `bpy.ops.object.transform_apply({'object': o}, scale=True)` | Fails on 5.3: use `with bpy.context.temp_override(...)` |
+| "It works on Blender 5", after a test on one release | Blender 5 releases differ among themselves: node groups that ship with Blender change their input names, and nodes and settings arrive in 5.1, 5.2 and 5.3. `python tests/version_probe.py` prints what a release has; anything newer than 5.0 goes behind a check |

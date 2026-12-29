@@ -335,3 +335,49 @@ def group(name, objects, at=None):
         if o.parent is None:
             o.parent = e; o.matrix_parent_inverse = e.matrix_world.inverted()
     return e
+
+
+# ------------------------------------------------------------------ node groups that ship with Blender
+# Blender 5 releases differ here. The node groups that come with Blender (hair, scatter, curve to tube) change the names of their
+# inputs from one release to the next, and from 5.2 a modifier's inputs are no longer set as modifier[identifier]. These three
+# functions are the one place that knows; anything that drives a bundled group goes through them.
+
+def bundled(name):
+    """A node group that ships with Blender, such as 'Scatter on Surface', 'Generate Hair Curves' or 'Curve to Tube', loaded from
+    Blender's own asset files. No extension and no download: it is in every stock Blender. Raises LookupError with the files it
+    searched when this release has no group of that name."""
+    import glob, os
+    if name in bpy.data.node_groups: return bpy.data.node_groups[name]
+    files = sorted(glob.glob(os.path.join(bpy.utils.system_resource('DATAFILES'), 'assets', 'nodes', '*.blend')))
+    for f in files:
+        with bpy.data.libraries.load(f) as (src, dst):
+            if name in src.node_groups: dst.node_groups = [name]
+        if dst.node_groups: return dst.node_groups[0]
+    raise LookupError(f'Blender {bpy.app.version_string} ships no node group named "{name}" (looked in {", ".join(os.path.basename(f) for f in files) or "no asset files"})')
+
+
+def group_input(group, *names, kind=None):
+    """The input of a node group that carries one of these names: give every name it has had, newest or oldest first, and the first
+    one this release knows is used. kind ('Object', 'Geometry', 'Float', 'Bool', 'Menu' ...) tells two inputs of one name apart.
+    Raises LookupError naming the inputs this release does have, so a renamed input is a clear error and never a silent miss."""
+    inputs = [i for i in group.interface.items_tree if i.item_type == 'SOCKET' and i.in_out == 'INPUT']
+    for n in names:
+        for i in inputs:
+            if i.name == n and (kind is None or kind.lower() in i.socket_type.lower()): return i
+    asked = ' or '.join(f'"{n}"' for n in names) + (f' of kind {kind}' if kind else '')
+    raise LookupError(f'the node group "{group.name}" has no input named {asked} on Blender {bpy.app.version_string}. It has: ' + ', '.join(f'{i.name} ({i.socket_type.replace("NodeSocket", "")})' for i in inputs))
+
+
+def set_input(modifier, value, *names, kind=None, optional=False):
+    """Set an input of a Geometry Nodes modifier by any of the names it has had (see group_input). Returns the name that was used.
+    From Blender 5.2 the value lives at modifier.properties.inputs; on 5.0 and 5.1 at modifier[identifier].
+    optional=True: for an input only newer releases have (the hair groups' "Surface Source" from 5.2). Where it does not exist,
+    nothing is set and None is returned."""
+    try: i = group_input(modifier.node_group, *names, kind=kind)
+    except LookupError:
+        if optional: return None
+        raise
+    if hasattr(modifier, 'properties'): getattr(modifier.properties.inputs, i.identifier).value = value
+    else: modifier[i.identifier] = value
+    modifier.id_data.update_tag()
+    return i.name

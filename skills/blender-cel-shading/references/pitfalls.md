@@ -90,3 +90,4 @@ A .glb or .fbx holds the mesh, the skin, the shape keys and the clips. A look th
 | `edge.use_freestyle_mark = True` | Not there on 5.3: the mark is an edge attribute named `freestyle_edge`, or use the Mark Freestyle Edge operator |
 | Turn on Bloom in the Eevee settings (`eevee.use_bloom`) | Not there on 5.3: `finish.apply(glow=...)` adds glow to the saved picture |
 | `material.use_nodes = True` | On 5.3 a new material already has nodes, and setting this warns that it leaves in 6.0: set it only when it reads False |
+| A newer tutorial uses the Raycast node, or Shadow Raycast, for toon shadows | Not on 5.0: Raycast came in 5.1 and Shadow Raycast in 5.3. Shader to RGB works on every Blender 5 and is what `toon.toon` uses |

@@ -75,3 +75,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | `world.use_nodes = True`, `material.use_nodes = True` | On 5.3 a new world or material already has nodes, and setting this warns that it leaves in 6.0: set it only when it reads False |
 | `cycles.feature_set = 'EXPERIMENTAL'` for adaptive subdivision | Gone on 5.3: set `use_adaptive_subdivision` on the Subdivision modifier |
 | Set the Principled input `Emission` to make a thing glow | The input is `Emission Color`, and `Emission Strength` starts at 0: nothing glows until it is raised |
+| Soft Shadows and Contact Shadows in the Eevee settings | Gone: shadows are switched per light with `use_shadow`, and their softness is the size of the light |
+| A compositor tree that ends in a Composite node; `glare.glare_type = 'FOG_GLOW'` | The node group ends in a Group Output, and the kind of glare is a menu input named Type |
+| Nishita sky (`sky_type = 'NISHITA'`) | Refused: the Sky Texture kinds are `SINGLE_SCATTERING`, `MULTIPLE_SCATTERING` (the default), `PREETHAM` and `HOSEK_WILKIE` |
+| Filmic as the look of every render | AgX is the default view; Filmic, Standard, Khronos PBR Neutral and ACES are still there to choose. Light strengths tuned under Filmic need tuning again |
+| Volumetric Lighting and Volumetric Shadows ticked in Eevee | `volumetric_samples` and `volumetric_tile_size` remain; `use_volumetric_shadows` is off by default |
+| `image_settings.file_format = 'FFMPEG'` to render a video | Refused until `image_settings.media_type = 'VIDEO'` is set first. AVIF pictures exist from 5.1 only |
