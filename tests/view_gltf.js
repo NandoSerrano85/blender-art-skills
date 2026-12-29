@@ -1,8 +1,10 @@
 // Open exported files in a real viewer (three.js in a headless browser), say what each mesh became, and save a picture beside the file.
-// Not part of the suite: a spot check for what a file check cannot see, such as whether an outline shows as a line and follows a shape key.
+// For what a file check cannot see, such as whether an outline shows as a line and follows a shape key. tests/test_viewers.py runs it
+// in the suite; it also works by hand.
 //
-//   npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10 three playwright
-//       (name every package in one command: --no-save removes the ones left out. Playwright also needs its Chromium: npx playwright install chromium)
+//   npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10 three@0.188.0 playwright@1.63.0
+//       (name every package in one command: --no-save removes the ones left out. Playwright also needs its Chromium:
+//        npx --prefix tests playwright install chromium)
 //   node tests/view_gltf.js scene.glb            the first clip is set to its start
 //   node tests/view_gltf.js scene.glb 1          ... to its end (any number from 0 to 1)
 //
@@ -36,8 +38,11 @@ loader.load('/file', (gltf) => {
   const meshes = []; gltf.scene.traverse((o) => { if (o.isMesh) meshes.push({name: o.name, material: o.material.name, type: o.material.type, sides: o.material.side, points: o.geometry.attributes.position.count, skinned: !!o.isSkinnedMesh,
     colour: o.material.color ? '#' + o.material.color.getHexString() : null, glow: o.material.emissive ? '#' + o.material.emissive.getHexString() : null,
     shape_keys: o.morphTargetInfluences ? o.morphTargetInfluences.map((x) => +x.toFixed(3)) : []}); });
+  // set the first shape key of the first mesh by hand, as game code would: does any other mesh follow?
+  let follows = null; const keyed = []; gltf.scene.traverse((o) => { if (o.isMesh && o.morphTargetInfluences && o.morphTargetInfluences.length) keyed.push(o); });
+  if (keyed.length > 1) { const was = keyed.map((o) => o.morphTargetInfluences[0]); keyed[0].morphTargetInfluences[0] = 0.25; follows = keyed.slice(1).some((o) => o.morphTargetInfluences[0] === 0.25); keyed.forEach((o, i) => { o.morphTargetInfluences[0] = was[i]; }); }
   renderer.render(scene, cam);
-  window.result = {loaded: true, meshes, clips: gltf.animations.map((a) => ({name: a.name, tracks: a.tracks.map((t) => t.name)}))};
+  window.result = {loaded: true, meshes, set_by_hand_follows: follows, clips: gltf.animations.map((a) => ({name: a.name, tracks: a.tracks.map((t) => t.name)}))};
 }, undefined, (e) => { window.result = {loaded: false, error: String(e && e.message || e)}; });
 </script></body>`;
 

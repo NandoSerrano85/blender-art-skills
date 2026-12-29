@@ -42,7 +42,7 @@ def use(*skills):
 
 
 def case(name, needs=(), slow=False):
-    """needs: 'eevee' (a graphics context), 'pillow'. slow: left out by --fast."""
+    """needs: 'eevee' (a graphics context), 'pillow', 'three.js' (with Playwright), 'godot'. slow: left out by --fast."""
     def register(fn):
         _cases.append({'name': name, 'fn': fn, 'needs': {needs} if isinstance(needs, str) else set(needs), 'slow': slow})
         return fn
@@ -97,18 +97,42 @@ def pixels(path):
     return a.reshape(h, w, 4)[::-1].copy()
 
 
+def gltf_json(path):
+    """The JSON of a .gltf or .glb file."""
+    import json, struct
+    with open(path, 'rb') as fh: d = fh.read()
+    return json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]] if d[:4] == b'glTF' else d)
+
+
+def gltf_allowed(message, doc, allow=('NODE_SKINNED_MESH_NON_ROOT',)):
+    """Is this validator message one the tests let pass? Only a code in `allow`, and for NODE_SKINNED_MESH_NON_ROOT only at a node of
+    this file that really is a skinned mesh (it has a mesh and a skin): the same code anywhere else is reported."""
+    import re
+    code = message.split(' ')[0]
+    if code not in allow: return False
+    if code != 'NODE_SKINNED_MESH_NON_ROOT': return True
+    m = re.match(r'\S+ at /nodes/(\d+):', message); nodes = doc.get('nodes', [])
+    return bool(m) and int(m[1]) < len(nodes) and 'mesh' in nodes[int(m[1])] and 'skin' in nodes[int(m[1])]
+
+
 def gltf_problems(*paths, allow=('NODE_SKINNED_MESH_NON_ROOT',)):
-    """Run the Khronos glTF validator on the files and return what it objects to: every error, and every warning whose code is not in
-    `allow`. [] means the files are sound glTF 2.0. It says nothing about how a file looks.
+    """Run the Khronos glTF validator on the files and return what it objects to: every error, and every warning that gltf_allowed does
+    not let pass. [] means the files are sound glTF 2.0. It says nothing about how a file looks.
     Allowed by default: NODE_SKINNED_MESH_NON_ROOT, a warning on every rig Blender exports, because the mesh is a child of its armature;
-    a reader ignores the mesh node's own transform, which rig_check.gltf_report covers by reporting scaled nodes."""
+    a reader ignores the mesh node's own transform, which rig_check.gltf_report covers by reporting scaled nodes. It is allowed by its
+    code and only at the skinned mesh nodes of that file, so a new warning from a later exporter is not hidden behind it."""
     import json, shutil, subprocess
     here = os.path.dirname(os.path.abspath(__file__)); node = shutil.which('node')
     if not have('gltf-validator'): raise Skip('needs node and the Khronos glTF validator: npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10')
     r = subprocess.run([node, os.path.join(here, 'validate_gltf.js'), *paths], capture_output=True, text=True, timeout=300)
     rows = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
     if len(rows) != len(paths): raise RuntimeError(f'the validator answered for {len(rows)} of {len(paths)} files: {r.stderr[-400:]}')
-    return [f'{os.path.basename(row["file"])}: {m}' for row in rows for m in row['messages'] if m.split(' ')[0] not in allow]
+    out = []
+    for row in rows:
+        try: doc = gltf_json(row['file'])
+        except Exception: doc = {}
+        out += [f'{os.path.basename(row["file"])}: {m}' for m in row['messages'] if not gltf_allowed(m, doc, allow)]
+    return out
 
 
 def have(what):
@@ -119,7 +143,19 @@ def have(what):
     if what == 'gltf-validator':
         import shutil
         return bool(shutil.which('node')) and os.path.isdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'node_modules', 'gltf-validator'))
+    if what == 'three.js':                                  # three and Playwright with its Chromium: tests/view_gltf.js says how to install them
+        import shutil, subprocess
+        here = os.path.dirname(os.path.abspath(__file__)); node = shutil.which('node')
+        return bool(node) and os.path.isdir(os.path.join(here, 'node_modules', 'three')) and subprocess.run([node, '-e', "require('playwright')"], cwd=here, capture_output=True).returncode == 0
+    if what == 'godot': return bool(godot())
     return True
+
+
+def godot():
+    """The Godot 4 program: the one named by the GODOT environment variable, or `godot` or `godot4` on the path. None when there is none."""
+    import shutil
+    named = os.environ.get('GODOT')
+    return named if named and os.path.isfile(named) else shutil.which('godot') or shutil.which('godot4')
 
 
 def _file():

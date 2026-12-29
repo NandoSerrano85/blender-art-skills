@@ -1,6 +1,6 @@
 extends SceneTree
 # Open exported files in a game engine (Godot 4), say what each mesh became, play every clip to a point, and save a picture when there is a screen.
-# Not part of the suite: a spot check, run by hand, for what a file check cannot see.
+# For what a file check cannot see. tests/test_viewers.py runs it in the suite (facts only, no screen); it also works by hand.
 #
 #   mkdir look && printf 'config_version=5\n' > look/project.godot && cp scene.glb tests/look_godot.gd look/
 #   godot --headless --import --path look                                    the engine's own import; a file it cannot read fails here

@@ -40,7 +40,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 | Need | Tool | Good to know |
 |---|---|---|
 | Outline that follows a rig | `ink(obj, width)` | a turned-out shell; nothing is drawn where two objects merely cross |
-| Outline inside an exported file | `ink_mesh(obj, width)` | the same shell as real faces in the mesh; apply Subdivision first; needs back faces hidden in the engine |
+| Outline inside an exported file | `ink_mesh(obj, width)` | the same shell as real faces in the mesh; `modifiers=True` sizes it for Subdivision or Bevel left on; needs back faces hidden in the engine |
 | Even width on screen | `px(pixels, at)` | 2 to 4 px at 1080 lines; recompute if the camera travels |
 | Thinner toward a tip | `taper=(z0, z1)` or a vertex group | hair, fingers, cloth ends |
 | Folds, panel edges, colour borders | `creases(obj, width, angle, only=)` | real tapered strokes; use `only` to keep few |
@@ -68,7 +68,7 @@ Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is wha
 
 - `cel_check.check()` before rendering: the view transform, a toon material that has lost its light or waits for a sun, flat-shaded round forms, outlines too thick or too thin in pixels. After rendering, `cel_check.tones(path)` counts the flat tones and how much of the picture lies between them.
 - View transform is **Standard**. AgX or Filmic greys every flat colour.
-- Bound for a game engine or a viewer? `cel_check.leaving()` first. A .glb or .fbx holds the mesh, skin, shape keys and clips. A toon material arrives white and glowing, and an `ink()` outline is not written; a `flat()` colour arrives as it is, marked unlit.
+- Bound for a game engine or a viewer? `cel_check.leaving()` first. A .glb or .fbx holds the mesh, skin, shape keys and clips. A toon material arrives white and glowing, and an `ink()` outline is not written; a `flat()` colour arrives as it is, marked unlit (`flat(..., light=True)` is a lamp, and arrives as a glow).
 - Do not bake a toon material. Rebuild the look in the engine from its colours, or deliver rendered frames. `toon.ink_mesh(obj, width)` puts the outline in the mesh, where one skin and one set of shape-key weights move both.
 - Shrink to 160 pixels wide: subject, pose and light must still read.
 - Look at the shadow shapes alone. Would someone have drawn them?

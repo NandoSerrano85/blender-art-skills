@@ -26,19 +26,12 @@ def _curved_but_flat(me):
     return bool(a) and math.radians(1) < a[len(a) // 2] < math.radians(30)
 
 
-def shell_width(obj):
-    """How far the outline that ink_mesh put in a mesh really stands off the surface once the modifiers have run: the median distance, in
-    the object's own units, from the points of the shell to the nearest face of the skin. None when the mesh holds no such outline."""
-    from mathutils.bvhtree import BVHTree
-    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh()
-    try:
-        slots = {i for i, m in enumerate(me.materials) if m and m.name.startswith('ink ')}
-        shell = [p for p in me.polygons if p.material_index in slots]; skin = [p for p in me.polygons if p.material_index not in slots]
-        if not shell or not skin: return None
-        tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in skin])
-        d = sorted(tree.find_nearest(me.vertices[i].co)[3] for i in {i for p in shell for i in p.vertices})
-        return d[len(d) // 2]
-    finally: ev.to_mesh_clear()
+def shell_width(obj, stored=False):
+    """How far the outline that ink_mesh put in a mesh really stands off the surface: the median distance, in the object's own units, from the
+    points of the shell to the nearest face of the skin, once the modifiers have run, or (stored=True) in the mesh as stored, which is what
+    a file written without Apply Modifiers holds. None when the mesh holds no such outline."""
+    import toon
+    return toon._gap(obj, stored)
 
 
 def check(objs=None, quiet=False):
@@ -69,8 +62,10 @@ def check(objs=None, quiet=False):
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)
         if big / max(small, 1e-9) > 1.05: notes.append(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis. Apply the scale, then add the line')
         if not ink:
-            got = shell_width(o)
-            if got is not None and not 0.8 <= got / asked <= 1.25: notes.append(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got:.3g} once the modifiers have run ({got / asked:.0%}): it was grown from the mesh as stored, and {", ".join(m.type.lower() for m in o.modifiers if m.type != "ARMATURE") or "a modifier"} reshapes it afterwards. A file written without Apply Modifiers holds neither that modifier nor the thinner line: there the line is as asked. For Blender\'s own picture, or a file with the modifier applied, apply it first and call ink_mesh again; or use ink() while the piece stays in Blender')
+            got, kept, scale = shell_width(o), shell_width(o, stored=True), float(o.get('ink_mesh_scale', 1.0)); mods = ", ".join(m.type.lower() for m in o.modifiers if m.type != "ARMATURE") or "a modifier"
+            if got is not None and kept and not 0.8 <= got * scale / kept <= 1.25:
+                if abs(scale - 1) < 0.02: notes.append(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got * asked / kept:.3g} once the modifiers have run ({got / kept:.0%}): it was grown from the mesh as stored, and {mods} reshapes it afterwards. A file written without Apply Modifiers holds neither that modifier nor the thinner line: there the line is as asked. For Blender\'s own picture, or a file with the modifier applied, call ink_mesh(obj, width, modifiers=True); or use ink() while the piece stays in Blender')
+                else: notes.append(f'{o.name}: the outline in its mesh was sized for its modifiers and is now {got * scale / kept:.0%} of the width asked once they have run: the modifiers changed since. Call ink_mesh(obj, width, modifiers=True) again')
         if cam:
             import toon as t
             one = t.px(1, o, cam) * 100 / max(r.resolution_percentage, 1); wide = asked * big / max(one, 1e-12)
@@ -102,6 +97,8 @@ def leaving(objs=None, quiet=False):
             notes.append(f'{o.name}: its outline is a modifier, so it is not in the file' + (', and applying modifiers on export to write it throws the shape keys away' if keys else ' unless modifiers are applied on export')
                          + '. toon.ink_mesh(obj, width) puts the line in the mesh itself' + (', shape keys and all' if keys else '') + '; there it is a one-sided dark shell, a line only where the engine hides back faces')
         reshaping = [m.type.lower() for m in o.modifiers if m.show_render and m.type not in ('ARMATURE', 'SOLIDIFY')]
+        scale = float(o.get('ink_mesh_scale', 1.0))
+        if abs(scale - 1) >= 0.02: notes.append(f'{o.name}: its outline was sized for its modifiers ({", ".join(reshaping) or "none now"}), so in the mesh as stored it is {scale:.0%} of the width asked ({float(o["ink_mesh"]) * scale:.3g} for {float(o["ink_mesh"]):.3g}). A file written without Apply Modifiers holds that wider line; one written with them holds the line asked, and no shape keys. For a file that keeps shape keys, call ink_mesh(obj, width) without modifiers=True')
         if reshaping and (keys or 'ink_mesh' in o): notes.append(f'{o.name}: {", ".join(reshaping)} is a modifier, so the file holds the mesh without it' + ('; applying modifiers on export throws the shape keys away' if keys else '') + '. Apply it in Blender first if the engine should get that shape')
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render]
     if suns: notes.append(lv.light_note(max(o.data.energy for o in suns) * lv.LUX_PER_WATT))

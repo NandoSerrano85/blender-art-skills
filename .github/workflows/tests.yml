@@ -54,7 +54,15 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: sudo apt-get update && sudo apt-get install -y libegl1 libegl-mesa0 libgl1 libgl1-mesa-dri libglx-mesa0 libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6
       - run: pip install "bpy==${{ matrix.blender }}.*" pillow numpy
-      - run: npm install --no-save --no-audit --no-fund --prefix tests gltf-validator@2.0.0-dev.3.10      # the Khronos validator: exported files must be sound glTF
+      # The Khronos validator (exported files must be sound glTF), and three.js with a headless browser to open them as a web viewer would.
+      # One command for all three packages: --no-save removes the ones left out.
+      - run: npm install --no-save --no-audit --no-fund --prefix tests gltf-validator@2.0.0-dev.3.10 three@0.188.0 playwright@1.63.0
+      - run: npx --prefix tests playwright install --with-deps chromium
+      # Godot 4.6, to import the exported files as a game would (tests/test_viewers.py, tests/look_godot.gd). Headless: it reads, it draws nothing.
+      - run: |
+          curl -sSfL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          echo "GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64" >> "$GITHUB_ENV"
       - run: python tests/run.py --strict
       - run: python tests/mutations.py          # undo each fix in a copy: its test must fail
         if: matrix.blender == '5.3'

@@ -109,12 +109,12 @@ Four things are asked of a .glb, and each has its own tool.
 |---|---|---|
 | Does the file hold what was meant: skin, clips, shape keys, how each material arrives, lights, required extensions? | `rig_check.gltf_report`, which reads the file itself | Yes |
 | Is the file sound glTF 2.0? | The Khronos glTF validator, through `tests/validate_gltf.js`: `npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10` | Yes. One case in `test_animation.py` needs it and fails under `--strict` without it; the cel cases use it when it is there |
-| How does a web viewer show it? | `node tests/view_gltf.js file.glb 1`: three.js in a headless browser, which prints what each mesh became and saves a picture. `--decoders` sets its Draco and meshopt decoders | No. A spot check, run by hand |
-| How does a game engine show it? | `tests/look_godot.gd`: Godot 4 imports the file as a game would, prints what each mesh became after the clips ran, and saves a picture | No. A spot check, run by hand |
+| How does a web viewer show it? | `node tests/view_gltf.js file.glb 1`: three.js in a headless browser, which prints what each mesh became and saves a picture. `--decoders` sets its Draco and meshopt decoders | Yes: `test_viewers.py`. Needs `three` and Playwright; CI installs both |
+| How does a game engine show it? | `tests/look_godot.gd`: Godot 4 imports the file as a game would, prints what each mesh became after the clips ran, and saves a picture when it has a screen | Yes: `test_viewers.py`, facts only (no screen). Needs Godot 4, named by `GODOT` or on the path; CI downloads 4.6 |
 
-One validator warning is allowed, by name: `NODE_SKINNED_MESH_NON_ROOT`. Blender writes a skinned mesh as a child of its armature, and every exported rig carries it. Any other warning, and any error, fails the case. The validator found one fault the read-back had missed (a picture on a mesh with no UV map is written with texture coordinate set -1), and `gltf_report` now names it.
+One validator warning is allowed: `NODE_SKINNED_MESH_NON_ROOT`, and only at a node of that file that has both a mesh and a skin. Blender writes a skinned mesh as a child of its armature, and every exported rig carries it. The same code at any other place, any other warning, and any error fails the case; a case in `test_animation.py` holds this with a file that carries `UNEXPECTED_PROPERTY`. The validator found one fault the read-back had missed (a picture on a mesh with no UV map is written with texture coordinate set -1), and `gltf_report` now names it.
 
-What the two spot checks showed on 28 and 29 December 2026, with files from Blender 5.0.1 and 5.3.1:
+What the two viewers showed on 28 and 29 December 2026, with files from Blender 5.0.1 and 5.3.1. The rows on materials, parts, shape keys and bones are now cases in `test_viewers.py`; the pixel widths, the compressed files and the Subdivision rows were measured by hand:
 
 | | three.js r188 | Godot 4.6 |
 |---|---|---|
@@ -130,7 +130,11 @@ What the two spot checks showed on 28 and 29 December 2026, with files from Blen
 | Cube with Subdivision left as a modifier | | The same bytes as the cube without it; the line is as asked |
 | The same with Apply Modifiers | | The subdivided cube with a thinner line |
 
-Not tried: Unity, Unreal, and compression written by Blender 5.3. The `bpy` module for 5.3 that these tests run on has no Draco or meshopt library: asked to compress, it logs an error and writes the file uncompressed. Blender 5.0 has no meshopt export.
+Not tried: Unity, Unreal, and compression written by Blender 5.3. The `bpy` module for 5.3 that these tests run on has no Draco or meshopt library: asked to compress, it logs an error and writes the file uncompressed. Blender 5.0 has no meshopt export. The two compression cases in `test_viewers.py` therefore open a real Draco file only on Blender 5.0, and say on the scorecard whether they did (1) or had nothing to open (0).
+
+## Scripts that two skills share
+
+Each skill is installed by itself, so a script two skills need sits in both. `tools/package.py` holds the table (`SHARED`): one source skill for each file, and the skills that carry a copy. Edit the source, then `python tools/package.py sync` writes the copies. `python tools/package.py` refuses to build while a copy differs, and `test_static.py` fails on the same table, with a drifted and a missing copy as its own proof.
 
 ## What no test here proves
 

@@ -263,7 +263,7 @@ def _ends(acc, views, blob, i):
 
 def gltf_report(path):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose},
-    'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [(type, intensity)], 'notes'}.
+    'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
     'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one): leaving.arrives, the
     detector that material_check and cel_check.leaving use before the export. A sun's intensity is in lux, Blender's W/m2 times 683.
@@ -296,7 +296,7 @@ def gltf_report(path):
     used = {p.get('material') for m in doc.get('meshes', []) for p in m.get('primitives', [])}
     out['materials'] = {m.get('name', f'material {i}'): leaving.arrives(m) for i, m in enumerate(doc.get('materials', [])) if i in used}
     out['required'] = list(doc.get('extensionsRequired', []))
-    out['lights'] = [(l.get('type'), l.get('intensity', 1.0)) for l in doc.get('extensions', {}).get('KHR_lights_punctual', {}).get('lights', [])]
+    out['lights'] = [leaving.light(l.get('type'), l.get('intensity', 1.0)) for l in doc.get('extensions', {}).get('KHR_lights_punctual', {}).get('lights', [])]
     mats = doc.get('materials', []); parts = [p for m in doc.get('meshes', []) for p in m.get('primitives', []) if p.get('material') is not None and p['material'] < len(mats)]
     unmapped = sorted({mats[p['material']].get('name', f'material {p["material"]}') for p in parts if leaving.no_uv(mats[p['material']], p.get('attributes', {}))})
     N = out['notes']; N += leaving.file_notes(out['materials'], out['required'], out['lights'], unmapped)

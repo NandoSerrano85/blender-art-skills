@@ -554,7 +554,7 @@ def _():
     expect(r['required'] == ['EXT_meshopt_compression'] and flagged(r['notes'], 'requires EXT_meshopt_compression', 'refuses the whole file'), f'{r["required"]}: {r["notes"]}')
     expect(flagged(r['notes'], 'skin arrives as a plain white glow', 'do not bake') and flagged(r['notes'], 'oak arrives plain white', 'bake_set'), f'{r["notes"]}')
     expect(not any(w in n for n in r['notes'] for w in ('lamp', 'left over', 'paper', 'grey', 'brick')), f'a lamp, an unused material and sound materials are not faults: {r["notes"]}')
-    expect(r['lights'] == [('directional', 68300), ('point', 54)] and flagged(r['notes'], 'a sun is in the file at 68,300 lux', '100 w/m2', '683 lm/w', 'no stronger'), f'{r["lights"]}: {r["notes"]}')
+    expect(r['lights'] == [{'type': 'directional', 'intensity': 68300, 'unit': 'lux', 'w_per_m2': 100.0, 'lm_per_w': 683}, {'type': 'point', 'intensity': 54, 'unit': 'candela'}] and flagged(r['notes'], 'a sun is in the file at 68,300 lux', '100 w/m2', '683 lm/w', 'no stronger'), f'{r["lights"]}: {r["notes"]}')
     for where in (-1, 1):                                   # as Blender 5.3 writes it, and a set the mesh part does not have (5.0 writes set 0 with no TEXCOORD_0)
         mats[6]['pbrMetallicRoughness']['baseColorTexture']['texCoord'] = where; open(path, 'w').write(json.dumps(doc))
         expect(flagged(rc.gltf_report(path)['notes'], 'brick has a picture and its mesh has no uv map', 'not valid gltf'), f'a picture pointed at UV map {where}, which is not there, went unnoticed')
@@ -612,6 +612,14 @@ def _():
     t.ink_mesh(o, 0); m.export_gltf(paths[1], rig)
     bad = gltf_problems(*paths); expect(bad == [], f'the validator objects: {bad}')
     every = gltf_problems(*paths, allow=()); expect(every and all('NODE_SKINNED_MESH_NON_ROOT' in b for b in every), f'the one warning allowed is the skinned mesh under its armature; the validator says: {every}')
+    from harness import gltf_json, gltf_allowed
+    doc = gltf_json(paths[0]); skinned = [i for i, n in enumerate(doc['nodes']) if 'mesh' in n and 'skin' in n]; first = [b for b in every if b.startswith('valid_ink_mesh.glb')]
+    expect(len(first) == len(skinned) == 1 and f'/nodes/{skinned[0]}:' in first[0], f'the warning is given once, at the one skinned mesh node ({skinned}): {first}')
+    bone = next(i for i, n in enumerate(doc['nodes']) if 'mesh' not in n)
+    expect(gltf_allowed(f'NODE_SKINNED_MESH_NON_ROOT at /nodes/{skinned[0]}: x', doc) and not gltf_allowed(f'NODE_SKINNED_MESH_NON_ROOT at /nodes/{bone}: x', doc) and not gltf_allowed('NODE_SKINNED_MESH_NON_ROOT at /meshes/0: x', doc)
+           and not gltf_allowed('NODE_SKINNED_MESH_LOCAL_TRANSFORMS at /nodes/0: x', doc), 'the allowed warning must be allowed only at a skinned mesh node, and no other code with it')
+    odd = out('odd.gltf'); open(odd, 'w').write('{"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "n", "bogus": 1}]}')
+    expect(len(gltf_problems(odd)) == 1 and 'UNEXPECTED_PROPERTY' in gltf_problems(odd)[0], f'any other warning must be reported: {gltf_problems(odd)}')
     broken = out('broken.gltf'); open(broken, 'w').write('{"asset": {"version": "2.0"}, "meshes": [{"primitives": [{"attributes": {"POSITION": 7}}]}]}')
     expect(gltf_problems(broken), 'the validator passed a file that points at an accessor that is not there: the check proves nothing')
 

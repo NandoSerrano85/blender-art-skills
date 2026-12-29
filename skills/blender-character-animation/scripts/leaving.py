@@ -2,15 +2,29 @@
 the file after it. One detector serves every check that reports on this, so their reports cannot drift apart.
 
     import leaving
-    leaving.drawn(material)            # 'toon', 'ink', 'unlit', 'glow', or None for a material the renderer shades
+    leaving.drawn(material)            # 'toon', 'ink', 'unlit', 'glow', 'mixed', or None for a material the renderer shades
     leaving.note(material)             # what the file will hold of it, in a sentence; None when it arrives as it looks
     leaving.arrives(gltf_material)     # the same question asked of the file: 'pictures', 'colour', 'unlit', 'glow', 'white glow', 'blank'
     leaving.EXPECT['toon']             # how a material of each kind arrives; tests export one of each and compare
 
-The same file sits in blender-cel-shading, blender-textures and blender-character-animation, and tests/test_static.py keeps the copies
-word for word the same. Plain Python: it reads what it is given and needs no Blender, so the file side works anywhere.
+The same file sits in blender-cel-shading (the source), blender-textures and blender-character-animation, because each skill is installed by
+itself and must hold what it imports. Edit the source, then run `python tools/package.py sync`; packaging refuses copies that differ, and
+tests/test_static.py fails on them. Plain Python: it reads what it is given and needs no Blender, so the file side works anywhere.
 
 Nothing here guesses what a material was meant to be. A kind is decided by how the nodes are wired, because that is what the exporter reads.
+
+What is read, walking back from the output (each row is exported in tests/test_cel.py and compared with the file):
+    which output          the active Material Output, as the exporter does; a second output is not looked at
+    reroutes              passed through
+    node groups           entered through the socket that is used, to any depth; a wrapper around one node counts as that node
+    muted nodes           passed through to what feeds them: a muted Shader to RGB makes no cel material
+    unlinked nodes        not seen: only what reaches the output counts
+    Shader to RGB         makes 'toon', whatever follows it (ramp, comparison, mix, group)
+    a surface shader      that reaches the output without going through Shader to RGB makes the material None (the renderer shades it),
+                          or 'mixed' when a cel branch reaches the output beside it
+What is not read: the values on sockets other than the strength quoted in a note, drivers and keyframes on them (a file holds the value at
+the moment of export), whether a picture is packed or on disk (both are written the same), and a picture with no pixels (material_check
+reports that one; the file is written without it and the surface arrives blank).
 """
 LUX_PER_WATT = 683                                          # Blender gives a sun in W/m2, glTF wants lux: the exporter multiplies by this
 
@@ -19,32 +33,44 @@ EXPECT = {'toon': ('white glow', 'unlit', 'pictures'),      # the kit's toon is 
                                                             # a picture mixed into the tones is written as the glow's picture, with no tones over it
           'ink': ('glow',),
           'unlit': ('unlit',),
+          'mixed': ('colour', 'pictures'),                  # the surface, with the cel branch laid over it as a white glow
           'glow': ('glow', 'white glow')}                   # a white light of strength 1 cannot be told from a lost toon material in the file
 
 
-def _feeds(sock, seen=None):
-    """Every node that feeds a socket, however far back, and every node inside the groups on the way."""
-    seen = seen if seen is not None else {}
+SURFACE = {'SUBSURFACE_SCATTERING', 'PRINCIPLED_VOLUME'}      # with every BSDF_* but the transparent one: shaders the renderer lights
+
+
+def _walk(sock, seen, through, stack=()):
+    """Collect every node that feeds a socket, however far back. Reroutes and muted nodes are passed through; a group is entered by the
+    socket in use and left again by its inputs (stack: the group nodes we are inside). through=False stops at a Shader to RGB node, so what
+    is left is what reaches the output still as a shader."""
     for l in sock.links:
         n = l.from_node
-        if id(n) in seen: continue
-        seen[id(n)] = n
-        if n.type == 'GROUP' and getattr(n, 'node_tree', None): _inside(n.node_tree, seen)
-        for i in n.inputs: _feeds(i, seen)
+        if n.type == 'GROUP':
+            tree = getattr(n, 'node_tree', None)
+            out = next((g for g in tree.nodes if g.type == 'GROUP_OUTPUT' and getattr(g, 'is_active_output', True)), None) if tree else None
+            inner = next((i for i in out.inputs if i.identifier == l.from_socket.identifier), None) if out else None
+            if inner is not None: _walk(inner, seen, through, stack + (n,))
+            continue
+        if n.type == 'GROUP_INPUT':
+            outer = next((i for i in stack[-1].inputs if i.identifier == l.from_socket.identifier), None) if stack else None
+            if outer is not None: _walk(outer, seen, through, stack[:-1])
+            continue
+        if n.type != 'REROUTE' and not getattr(n, 'mute', False):
+            key = (id(n),) + tuple(id(g) for g in stack)
+            if key in seen: continue
+            seen[key] = n
+            if n.type == 'SHADERTORGB' and not through: continue
+        for i in n.inputs: _walk(i, seen, through, stack)
     return list(seen.values())
 
 
-def _inside(tree, seen):
-    for n in tree.nodes:
-        if id(n) in seen: continue
-        seen[id(n)] = n
-        if n.type == 'GROUP' and getattr(n, 'node_tree', None): _inside(n.node_tree, seen)
-
-
-def _graph(mat):
+def _graph(mat, through=True):
+    """The nodes that reach the surface of the active output."""
     nt = getattr(mat, 'node_tree', None)
-    out = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links), None) if nt else None
-    return _feeds(out.inputs['Surface']) if out else []
+    outs = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links] if nt else []
+    out = next((n for n in outs if getattr(n, 'is_active_output', False)), outs[0] if outs else None)
+    return _walk(out.inputs['Surface'], {}, through) if out else []
 
 
 def drawn(mat):
@@ -54,13 +80,13 @@ def drawn(mat):
     'ink': an outline shell, shown only from behind.
     'unlit': one colour wired to the output through a Background node or straight in. A file marks it unlit and keeps the colour.
     'glow': one colour through an Emission node. A file keeps it as emission.
-    None: anything with a surface shader that is not turned into a colour. Procedural and picture materials are None."""
+    'mixed': a surface the renderer shades, with a cel branch mixed or added in. A file keeps the surface and adds the branch as a white glow.
+    None: anything else with a surface shader that is not turned into a colour. Procedural and picture materials are None."""
     back = _graph(mat)
     if not back: return None
     kinds = {n.type for n in back}
-    lit = [n for n in back if (n.type.startswith('BSDF') or n.type in {'SUBSURFACE_SCATTERING', 'PRINCIPLED_VOLUME'}) and n.type != 'BSDF_TRANSPARENT'
-           and not any(l.to_node.type == 'SHADERTORGB' for l in n.outputs[0].links)]
-    if lit: return None                                     # something is shaded by the renderer
+    lit = [n for n in _graph(mat, through=False) if (n.type.startswith('BSDF') or n.type in SURFACE) and n.type != 'BSDF_TRANSPARENT']
+    if lit: return 'mixed' if 'SHADERTORGB' in kinds else None          # something is shaded by the renderer
     if any(n.type == 'MIX_SHADER' and any(l.from_socket.name == 'Backfacing' for l in n.inputs[0].links) for n in back): return 'ink'
     if 'SHADERTORGB' in kinds: return 'toon'
     em = [n for n in back if n.type == 'EMISSION']
@@ -95,6 +121,15 @@ def note(mat):
     if kind == 'ink':
         return ('an ink line material: it shows only from behind, on a shell turned inside out. A shell made by the ink() modifier is not in a .glb unless every modifier is applied, '
                 'which throws shape keys away: toon.ink_mesh puts the shell in the mesh itself. In the file it is a one-sided dark shell, a line only where the engine hides back faces')
+    if kind == 'mixed':
+        return ('a surface with a cel branch mixed in: the file keeps the surface, and writes the cel branch as a plain white glow over it, which washes the colour out '
+                'in an engine. Its tones are worked out from the light inside Blender and are not in the file. Leave the cel branch out for the export, or rebuild it in the engine')
+    if kind == 'unlit':
+        b = _graph(mat)[0]; s = b.inputs['Strength'] if b.type == 'BACKGROUND' else None
+        if s is not None and (s.links or abs(s.default_value - 1) > 1e-6):
+            return (f'a flat colour at {"a wired strength" if s.links else f"strength {s.default_value:g}"}: the file marks it unlit and keeps the colour, and no file holds the strength, '
+                    'so it arrives as it looks at strength 1. Put the brightness in the colour, or use toon.flat(..., light=True) for something that should shine')
+        return None
     if kind == 'glow':
         e = _graph(mat)[0]; s = e.inputs['Strength']; strength = 'a wired strength' if s.links else f'strength {s.default_value:g}'
         return (f'one colour through an Emission node ({strength}): the file keeps it as emission on a black, shiny base, which an engine blooms and exposes like a lamp. '
@@ -120,7 +155,7 @@ def no_uv(m, attributes):
 
 
 def file_notes(materials, required=(), lights=(), unmapped=()):
-    """Notes on what a file holds. materials: {name: arrives(...)}; required: its extensionsRequired; lights: [(type, intensity)];
+    """Notes on what a file holds. materials: {name: arrives(...)}; required: its extensionsRequired; lights: [light(...)];
     unmapped: names of materials for which no_uv is true."""
     N = []
     if unmapped: N.append(f'{", ".join(list(unmapped)[:4])} has a picture and its mesh has no UV map for it: the file is not valid glTF, and a strict reader refuses it. Unwrap the mesh before the export')
@@ -129,9 +164,17 @@ def file_notes(materials, required=(), lights=(), unmapped=()):
                        'Rebuild the look in the engine from its colours, or show rendered frames. Do not bake it. (A white light of strength 1 looks the same in the file, and is fine.)')
     if blank: N.append(f'{", ".join(blank[:4])} arrives plain white with no pictures. That is all a file holds of a material built from procedural nodes: bake it to pictures before export (uv_bake.bake_set)')
     if required: N.append(f'the file requires {", ".join(required)}: a viewer or engine without it refuses the whole file. Export without that compression unless the target is known to read it')
-    suns = [i for k, i in lights if k == 'directional']
+    suns = [l['intensity'] for l in lights if l['type'] == 'directional']
     if suns: N.append(light_note(max(suns)))
     return N
+
+
+def light(kind, intensity):
+    """One light of a glTF file with its units spelled out. A sun (directional) is in lux, and also given back in Blender's own unit:
+    {'type', 'intensity', 'unit': 'lux', 'w_per_m2': intensity / 683, 'lm_per_w': 683}. A point or spot light is in candela."""
+    d = {'type': kind, 'intensity': intensity, 'unit': 'lux' if kind == 'directional' else 'candela'}
+    if kind == 'directional': d.update(w_per_m2=intensity / LUX_PER_WATT, lm_per_w=LUX_PER_WATT)
+    return d
 
 
 def light_note(lux):

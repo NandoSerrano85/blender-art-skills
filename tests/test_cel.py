@@ -199,7 +199,8 @@ def _kinds():
             (t.toon('kit brush', '#7fb069', texture='brush', shine=.4), 'toon', 'white glow'), (t.toon('kit band', '#5b3a29', band=(.3, .1, '#f1d7a8'), paint='shade'), 'toon', 'white glow'),
             (_hand('ramp'), 'toon', 'unlit'), (_hand('compare and mix', 'math'), 'toon', 'unlit'), (_hand('compare, mix, glow', 'math', emission=True), 'toon', 'white glow'),
             (_hand('in a group', group=True), 'toon', 'unlit'), (_hand('with a picture', 'math', emission=True, picture=True), 'toon', 'pictures'),
-            (t.flat('kit flat', '#e2574c'), 'unlit', 'unlit'), (t.flat('kit lamp', '#ffffff', 8), 'glow', 'glow'), (t.flat('weak lamp', '#ffeecc', .5), 'glow', 'glow'),
+            (t.flat('kit flat', '#e2574c'), 'unlit', 'unlit'), (t.flat('bright flat', '#e2574c', 2), 'unlit', 'unlit'), (t.flat('kit lamp', '#ffffff', 8, light=True), 'glow', 'glow'), (t.flat('weak lamp', '#ffeecc', .5, light=True), 'glow', 'glow'),
+            (t.flat('lamp of one', '#ffeecc', 1, light=True), 'glow', 'glow'),
             (plain, None, 'colour'), (pr.wood('oak'), None, 'blank')]
 
 
@@ -212,6 +213,7 @@ def _():
         notes = mc.material_notes(m, export=True)
         if kind == 'toon': expect(len(notes) == 1 and flagged(notes, 'cel material', 'do not bake', 'rendered frames') and not flagged(notes, 'bake to pictures first'), f'{m.name} bound for a file: {notes}')
         elif kind == 'glow': expect(len(notes) == 1 and flagged(notes, 'emission node', 'right for a light', 'toon.flat'), f'{m.name} bound for a file: {notes}')
+        elif m.name == 'bright flat': expect(len(notes) == 1 and flagged(notes, 'flat colour at strength 2', 'marks it unlit', 'no file holds the strength', 'light=true'), f'a flat colour brighter than 1 bound for a file: {notes}')
         elif kind == 'unlit': expect(not notes, f'{m.name} arrives as it looks, yet: {notes}')
         elif m.name == 'oak': expect(flagged(notes, 'bake to pictures first'), 'a procedural material must still be told to bake')
         else: expect(not notes, f'an ordinary material was reported: {notes}')
@@ -231,6 +233,83 @@ def _():
     s.camera([flat]); notes = shot_check.check([flat], quiet=True); expect(not flagged(notes, 'no light to speak of'), f'a flat colour shines by itself, so a scene of flat colours needs no lamp: {notes}')
     flat.data.materials[0] = bpy.data.materials['plain']
     expect(flagged(shot_check.check([flat], quiet=True), 'no light to speak of'), 'with only a shaded ball and no lamp the lighting check must object, or the line above proves nothing')
+
+
+def _awkward():
+    """Node graphs as people really leave them, each with the kind the detector must give it and how it arrives in a .glb (measured on
+    Blender 5.0 and 5.3; where the two differ both are named). The detector must read each as the exporter does."""
+    def mat(name):
+        m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); return m, nt, nt.nodes.new('ShaderNodeOutputMaterial')
+    def toon(tree):
+        d, c, r = tree.nodes.new('ShaderNodeBsdfDiffuse'), tree.nodes.new('ShaderNodeShaderToRGB'), tree.nodes.new('ShaderNodeValToRGB'); tree.links.new(d.outputs[0], c.inputs[0]); tree.links.new(c.outputs[0], r.inputs[0]); return r
+    def surface(nt):
+        p = nt.nodes.new('ShaderNodeBsdfPrincipled'); p.inputs['Base Color'].default_value = (.2, .5, .8, 1); return p
+    def group(name, kind, make):
+        g = bpy.data.node_groups.new(name, 'ShaderNodeTree'); g.interface.new_socket('Out', in_out='OUTPUT', socket_type=kind); g.links.new(make(g), g.nodes.new('NodeGroupOutput').inputs[0]); return g
+    def red(tree):
+        k = tree.nodes.new('ShaderNodeBackground'); k.inputs[0].default_value = (.8, .1, .1, 1); return k.outputs[0]
+    rows = []
+    m, nt, o = mat('toon by a reroute'); rr = nt.nodes.new('NodeReroute'); nt.links.new(toon(nt).outputs[0], rr.inputs[0]); nt.links.new(rr.outputs[0], o.inputs[0]); rows.append((m, 'toon', ('unlit',)))
+    inner = group('inner', 'NodeSocketColor', lambda g: toon(g).outputs[0])
+    def wrap(g):
+        n = g.nodes.new('ShaderNodeGroup'); n.node_tree = inner; return n.outputs[0]
+    m, nt, o = mat('toon in a group in a group'); n = nt.nodes.new('ShaderNodeGroup'); n.node_tree = group('outer', 'NodeSocketColor', wrap); nt.links.new(n.outputs[0], o.inputs[0]); rows.append((m, 'toon', ('unlit',)))
+    m, nt, o = mat('flat by a reroute'); rr = nt.nodes.new('NodeReroute'); nt.links.new(red(nt), rr.inputs[0]); nt.links.new(rr.outputs[0], o.inputs[0]); rows.append((m, 'unlit', ('unlit',)))
+    m, nt, o = mat('flat in a group'); n = nt.nodes.new('ShaderNodeGroup'); n.node_tree = group('wrapper', 'NodeSocketShader', red); nt.links.new(n.outputs[0], o.inputs[0]); rows.append((m, 'unlit', ('unlit',)))
+    for name, kind in (('surface mixed with toon', 'ShaderNodeMixShader'), ('surface added to toon', 'ShaderNodeAddShader')):
+        m, nt, o = mat(name); e, mx = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new(kind); nt.links.new(toon(nt).outputs[0], e.inputs[0])
+        nt.links.new(surface(nt).outputs[0], mx.inputs[-2]); nt.links.new(e.outputs[0], mx.inputs[-1]); nt.links.new(mx.outputs[0], o.inputs[0]); rows.append((m, 'mixed', ('colour',)))
+    m, nt, o = mat('surface beside a stray toon'); nt.links.new(surface(nt).outputs[0], o.inputs[0]); toon(nt); rows.append((m, None, ('colour',)))
+    m, nt, o = mat('toon on the output not in use'); nt.links.new(toon(nt).outputs[0], o.inputs[0]); o.is_active_output = False
+    o2 = nt.nodes.new('ShaderNodeOutputMaterial'); nt.links.new(surface(nt).outputs[0], o2.inputs[0]); o2.is_active_output = True; rows.append((m, None, ('colour',)))
+    m, nt, o = mat('toon switched off'); d, c = nt.nodes.new('ShaderNodeBsdfDiffuse'), nt.nodes.new('ShaderNodeShaderToRGB'); c.mute = True; nt.links.new(d.outputs[0], c.inputs[0]); nt.links.new(c.outputs[0], o.inputs[0])
+    rows.append((m, None, ('blank', 'unlit')))              # 5.3 writes a bare material, 5.0 a white unlit one: neither holds any tone
+    m, nt, o = mat('nothing wired'); surface(nt); rows.append((m, None, ('blank',)))
+    m, nt, o = mat('picture node left empty'); p = surface(nt); nt.links.new(nt.nodes.new('ShaderNodeTexImage').outputs[0], p.inputs['Base Color']); nt.links.new(p.outputs[0], o.inputs[0]); rows.append((m, None, ('blank',)))
+    m, nt, o = mat('picture whose file is gone'); p = surface(nt); tx = nt.nodes.new('ShaderNodeTexImage'); im = bpy.data.images.new('gone.png', 8, 8); im.source = 'FILE'; im.filepath = '//no_such_file.png'; tx.image = im
+    nt.links.new(tx.outputs[0], p.inputs['Base Color']); nt.links.new(p.outputs[0], o.inputs[0]); rows.append((m, None, ('blank',)))
+    for name, disk in (('picture kept in the .blend', False), ('picture on disk', True)):
+        m, nt, o = mat(name); p = surface(nt); tx = nt.nodes.new('ShaderNodeTexImage'); im = bpy.data.images.new(name + '.png', 8, 8); tx.image = im
+        if disk: im.filepath_raw = out('on_disk.png'); im.file_format = 'PNG'; im.save()
+        nt.links.new(tx.outputs[0], p.inputs['Base Color']); nt.links.new(p.outputs[0], o.inputs[0]); rows.append((m, None, ('pictures',)))
+    return rows
+
+
+@case('leaving Blender: awkward node graphs are read as the exporter reads them, and a picture with no UV map is named whatever it feeds', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    use('blender-character-animation', 'blender-textures'); import rig_check as rc, leaving as lv, material_check as mc, pbr
+    rows = _awkward()
+    for i, (m, kind, arrives) in enumerate(rows):
+        expect(lv.drawn(m) == kind, f'{m.name} is read as {lv.drawn(m)}, not {kind}'); o = ball(name=m.name, material=m, at=(2 * i, 0, 0)); pbr.box_uv(o)
+    said = lv.note(bpy.data.materials['surface mixed with toon'])
+    expect(said and all(w in said for w in ('keeps the surface', 'plain white glow over it', 'not in the file')) and said == lv.note(bpy.data.materials['surface added to toon']), f'a surface with a cel branch: {said}')
+    expect(mc.material_notes(bpy.data.materials['surface mixed with toon'], export=True) == [said], 'material_check says the same sentence')
+    for name in ('surface beside a stray toon', 'toon on the output not in use', 'flat by a reroute', 'flat in a group'):
+        expect(lv.note(bpy.data.materials[name]) is None and not flagged(mc.material_notes(bpy.data.materials[name], export=True), 'cel material'), f'{name} arrives as it looks, yet: {mc.material_notes(bpy.data.materials[name], export=True)}')
+    expect(lv.pictures(bpy.data.materials['picture node left empty']) == [], 'a picture node with no picture names no picture')
+    path = out('awkward.glb'); bpy.ops.export_scene.gltf(filepath=path); r = rc.gltf_report(path); d = {m['name']: m for m in _doc(path)['materials']}
+    for m, kind, arrives in rows:
+        got = r['materials'].get(m.name); expect(got in arrives, f'{m.name} arrives as {got}, not {" or ".join(arrives)}: {d.get(m.name)}')
+        if kind: expect(got in lv.EXPECT[kind], f'{m.name} is {kind} before the export and {got} after: leaving.EXPECT says {lv.EXPECT[kind]}')
+    mixed = d['surface mixed with toon']; expect(mixed.get('emissiveFactor') == [1, 1, 1] and abs(mixed['pbrMetallicRoughness']['baseColorFactor'][2] - .8) < .01, f'the surface with a white glow over it: {mixed}')
+    expect(d['flat in a group']['pbrMetallicRoughness']['baseColorFactor'][:3] == d['flat by a reroute']['pbrMetallicRoughness']['baseColorFactor'][:3], 'a flat colour arrives the same through a group and through a reroute')
+    expect(flagged(r['notes'], 'nothing wired', 'arrives plain white') and not flagged(r['notes'], 'no uv map'), f'{r["notes"]}')
+    if have('gltf-validator'): expect(gltf_problems(path) == [], f'every one of these files is sound glTF: {gltf_problems(path)}')
+    # a picture on a mesh with no UV map, feeding a flat colour, a glow and a surface: Blender 5.3 and 5.0 write it differently, and each way is invalid
+    from harness import reset
+    reset(); names = []
+    for name, node in (('flat picture', 'ShaderNodeBackground'), ('glow picture', 'ShaderNodeEmission'), ('surface picture', 'ShaderNodeBsdfPrincipled')):
+        for uv in (False, True):
+            m = bpy.data.materials.new(name + (' mapped' if uv else '')); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); o, k, tx = nt.nodes.new('ShaderNodeOutputMaterial'), nt.nodes.new(node), nt.nodes.new('ShaderNodeTexImage')
+            tx.image = bpy.data.images.new(m.name + '.png', 8, 8); nt.links.new(tx.outputs[0], k.inputs[0]); nt.links.new(k.outputs[0], o.inputs[0]); ob = ball(name=m.name, material=m, at=(2 * len(names), 0, 0)); names.append(m.name)
+            if uv: pbr.box_uv(ob)
+            else:
+                while ob.data.uv_layers: ob.data.uv_layers.remove(ob.data.uv_layers[0])
+    path = out('pictures_no_uv.glb'); bpy.ops.export_scene.gltf(filepath=path); r = rc.gltf_report(path); note = next((n for n in r['notes'] if 'no UV map' in n), '')
+    expect(all(n in note for n in ('flat picture', 'glow picture', 'surface picture')) and 'mapped' not in note and 'Unwrap the mesh' in note, f'all three pictures without a UV map must be named, and none of the mapped ones: {note}')
+    expect(all(r['materials'][n] == 'pictures' for n in names), f'{r["materials"]}')
+    if have('gltf-validator'): bad = gltf_problems(path); expect(len(bad) == 3 and all('TEXCOORD' in x or 'texCoord' in x for x in bad), f'the validator objects to the same three and nothing else: {bad}')
 
 
 @case('leaving Blender: every kind of material arrives in a .glb as the detector says, read back from the file', slow=True)
@@ -271,8 +350,8 @@ def _():
     expect(flagged(said, 'a sun is in the file at 68,300 lux', '100 w/m2', '683 lm/w', 'no stronger'), f'the sun\'s number is a change of unit and must be said so: {said}')
     path = out('cel_default.glb'); bpy.ops.export_scene.gltf(filepath=path, export_lights=True); r = rc.gltf_report(path); d = _doc(path)
     expect(len(d['meshes']) == 1 and len(d['meshes'][0]['primitives']) == 1 and r['shape_keys'] == 1, f'with the exporter as it comes, the shape key is kept and the outline shell is not written: {[len(m["primitives"]) for m in d["meshes"]]}')
-    expect([kind for kind, _ in r['lights']] == ['directional'], f'the area light is not written, the sun is: {r["lights"]}')
-    near(r['lights'][0][1], 68300, 1, 'intensity in the file of the kit\'s sun of strength 100, in lux')
+    expect([l['type'] for l in r['lights']] == ['directional'], f'the area light is not written, the sun is: {r["lights"]}')
+    near(r['lights'][0]['intensity'], 68300, 1, 'intensity in the file of the kit\'s sun of strength 100, in lux'); expect(r['lights'][0]['unit'] == 'lux' and abs(r['lights'][0]['w_per_m2'] - 100) < .01 and r['lights'][0]['lm_per_w'] == 683, f'the report gives the sun back in Blender\'s unit: {r["lights"]}')
     expect(flagged(r['notes'], 'a sun is in the file at 68,300 lux', '683 lm/w'), f'the read-back must say the same of the sun: {r["notes"]}')
     bpy.ops.export_scene.gltf(filepath=out('no_lights.glb')); expect(rc.gltf_report(out('no_lights.glb'))['lights'] == [], 'lights are left out of an export unless asked for')
     path2 = out('cel_applied.glb'); bpy.ops.export_scene.gltf(filepath=path2, export_apply=True); r2 = rc.gltf_report(path2); d2 = _doc(path2)
@@ -336,15 +415,69 @@ def _():
     kept = reach(out('cube_sub.glb')); near(kept, .7 + .05 / 3 ** .5, .001, 'reach of the outline in a file written with Subdivision left as a modifier: the cube\'s own, a full line')
     thin = reach(out('cube_sub_applied.glb'), export_apply=True); expect(thin < .65, f'with Apply Modifiers the file holds the subdivided cube and its thinner line; the outline reaches {thin:.3f}')
     metric('outline reach in the file, Subdivision as a modifier / applied', round(kept / thin, 2), '', 'a file keeps the full line unless modifiers are applied')
+    def line(path, **how):                                  # the gap between skin and outline along an axis, read from the exported file
+        bpy.ops.export_scene.gltf(filepath=path, **how); d = _doc(path); a, i = [max(d['accessors'][p['attributes']['POSITION']]['max']) for p in d['meshes'][0]['primitives']]; return i - a
+    near(line(out('cube_stored_applied.glb'), export_apply=True), .025, .004, 'outline in a file with Subdivision applied, sized for the stored mesh: half of 0.05')
+    t.ink_mesh(cube, .05, modifiers=True); near(cc.shell_width(cube), .05, .0015, 'outline sized for the modifiers, once they have run'); grown = cube['ink_mesh_scale']; expect(1.8 < grown < 2.3, f'the stored shell should be about twice as wide, it is {grown:.2f} times')
+    expect(not flagged(cc.check([cube], quiet=True), 'outline in its mesh'), f'an outline sized for its modifiers has the width asked: {cc.check([cube], quiet=True)}')
+    expect(flagged(cc.leaving([cube], quiet=True), 'cube: its outline was sized for its modifiers (subsurf)', 'without apply modifiers holds that wider line', 'without modifiers=true'), f'{cc.leaving([cube], quiet=True)}')
+    near(line(out('cube_fit_applied.glb'), export_apply=True), .05, .004, 'outline in a file with Subdivision applied, sized for the modifiers')
+    near(line(out('cube_fit_stored.glb')), .05 * grown / 3 ** .5, .003, 'outline in a file without Apply Modifiers, sized for the modifiers: the wider stored one')
+    sub.show_viewport = sub.show_render = False; bpy.context.view_layer.update()
+    expect(flagged(cc.check([cube], quiet=True), 'cube: the outline in its mesh was sized for its modifiers', 'changed since', 'modifiers=true) again'), f'the modifier was switched off after the outline was sized for it: {cc.check([cube], quiet=True)}')
+    t.ink_mesh(cube, .05); expect('ink_mesh_scale' in cube and cube['ink_mesh_scale'] == 1 and abs(cc.shell_width(cube, stored=True) - .05) < 1e-4, 'asking again without modifiers=True goes back to the stored width')
     cube.modifiers.remove(sub); cube.scale = (1, .5, 2); bpy.context.view_layer.update()
     expect(flagged(cc.check([cube], quiet=True), 'cube is scaled unevenly'), f'an unevenly scaled object with its outline in the mesh: {cc.check([cube], quiet=True)}')
+    o = ball(name='tapered', material=t.toon('red', '#e2574c')); g = o.vertex_groups.new(name='line')
+    for v in o.data.vertices: g.add([v.index], .2 if v.co.z < .1 else 1.0, 'REPLACE')
+    t.ink_mesh(o, .03, group='line'); expect(not flagged(cc.check([o], quiet=True), 'outline in its mesh'), f'a width scaled by a vertex group is not a thinned line: {cc.check([o], quiet=True)}')
     o = ball(name='fine', material=t.toon('red', '#e2574c')); t.ink_mesh(o, .03); s2 = o.modifiers.new('smooth', 'SUBSURF'); s2.levels = 1
     expect(not flagged(cc.check([o], quiet=True), 'once the modifiers have run'), f'a fine mesh keeps its line under Subdivision ({cc.shell_width(o):.4f} of 0.03): {cc.check([o], quiet=True)}')
 
 
-@case('the outline inside the mesh is drawn where the modifier draws it: sphere, hard edges, shape key, mirror, mirrored scale', needs='eevee', slow=True)
+@case('the outline inside the mesh on awkward meshes: open, an inner face, a face of no area, loose parts, UV seams, two materials, scale with a shape key')
 def _():
-    use('blender-modeling'); import bmesh
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    use('blender-modeling')
+    def made(name, verts, faces, edges=()):
+        me = bpy.data.meshes.new(name); me.from_pydata(verts, edges, faces); me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); me.materials.append(t.toon('m ' + name, '#ffe0cc')); return o
+    def open_edges(me, shell):
+        mark = me.attributes[t.SHELL].data; n = {}
+        for p in me.polygons:
+            if bool(mark[p.index].value) == shell:
+                for k in p.edge_keys: n[k] = n.get(k, 0) + 1
+        return sorted(n.values())
+    square = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    cube = b.box('inner', (1, 1, 1), round=0, material=t.toon('c', '#ffe0cc')); bm = bmesh.new(); bm.from_mesh(cube.data); vs = sorted(bm.verts, key=lambda v: tuple(v.co)); bm.faces.new([vs[0], vs[1], vs[7], vs[6]]); bm.to_mesh(cube.data); bm.free()
+    seamed = b.box('seamed', (1, 1, 1), round=0, material=t.toon('u', '#ffe0cc')); use('blender-textures'); import pbr; pbr.box_uv(seamed)
+    two = ball(name='two', material=t.toon('top', '#ffe0cc')); two.data.materials.append(t.toon('bottom', '#7fb069'))
+    for p in two.data.polygons: p.material_index = int(p.center.z < .5)
+    for o in (made('open', square, [(0, 1, 2, 3)]), cube, made('no area', square + [(.5, 0, 0)], [(0, 4, 2, 3), (4, 1, 2), (0, 1, 4)]),
+              made('loose', square + [(3, 3, 3), (4, 4, 4), (5, 5, 5)], [(0, 1, 2, 3)], edges=[(4, 5)]), seamed, two):
+        me = o.data; n, f = len(me.vertices), len(me.polygons); before = [v.co.copy() for v in me.vertices]; slots = [p.material_index for p in me.polygons]; edges = len(me.edges); on = len({i for p in me.polygons for i in p.vertices})
+        added = t.ink_mesh(o, .05); me = o.data; mark = me.attributes[t.SHELL].data
+        expect(added == f and len(me.vertices) == n + on, f'{o.name}: {added} shell faces for {f} faces, and {len(me.vertices) - n} new points for the {on} that carry a face (a loose point or edge gets no outline)')
+        expect(all(math.isfinite(c) for v in me.vertices for c in v.co) and all((me.vertices[i].co - before[i]).length < 1e-6 for i in range(n)), f'{o.name}: the skin moved, or a point is not a number')
+        gaps = sorted(min((me.vertices[j].co - c).length for c in before) for j in range(n, len(me.vertices))); expect(gaps and abs(gaps[0] - .05) < 1e-5 and abs(gaps[-1] - .05) < 1e-5, f'{o.name}: every point of the shell stands 0.05 off its own point, not {gaps[0]:.4f} to {gaps[-1]:.4f}')
+        expect(open_edges(me, True) == open_edges(me, False), f'{o.name}: the shell must be open exactly where the skin is, and share an edge among as many faces')
+        expect([p.material_index for p in me.polygons if not mark[p.index].value] == slots, f'{o.name}: the skin lost its materials')
+        expect(t.ink_mesh(o, 0) == 0 and len(o.data.vertices) == n and len(o.data.edges) == edges and [p.material_index for p in o.data.polygons] == slots, f'{o.name}: the outline did not come out again cleanly ({len(o.data.vertices)} points for {n}, {len(o.data.edges)} edges for {edges})')
+    if hasattr(bpy.ops.export_scene, 'gltf'):
+        t.ink_mesh(seamed, .05); bpy.ops.object.select_all(action='DESELECT'); seamed.select_set(True); bpy.ops.export_scene.gltf(filepath=out('seamed.glb'), use_selection=True); d = _doc(out('seamed.glb'))
+        counts = [d['accessors'][p['attributes']['POSITION']]['count'] for p in d['meshes'][0]['primitives']]; expect(len(counts) == 2 and counts[0] == counts[1] > 8, f'at UV seams the file splits the 8 points of the skin, and the outline into exactly as many: {counts}')
+    for scale, even in (((-1, 1, 1), True), ((1, .5, 2), False), ((-1.5, .6, 1), False)):
+        o, k = _keyed_ball(f'scaled {scale}'); o.scale = scale; k.value = 1; bpy.context.view_layer.update(); n = len(o.data.vertices); t.ink_mesh(o, .05)
+        ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); pts = [o.matrix_world @ v.co for v in me.vertices]; mark = me.attributes[t.SHELL].data
+        tree = BVHTree.FromPolygons(pts, [tuple(p.vertices) for p in me.polygons if not mark[p.index].value]); gaps = sorted(tree.find_nearest(pts[i])[3] for i in range(n, 2 * n)); ev.to_mesh_clear()
+        if even: expect(gaps[0] > .0495 and gaps[-1] < .0505, f'a mirrored scale with the shape key on: the line in the world runs from {gaps[0]:.4f} to {gaps[-1]:.4f}, not 0.05')
+        else: expect(gaps[-1] / gaps[0] > 1.5 and flagged(cc.check([o], quiet=True), 'is scaled unevenly'), f'scale {scale} with the shape key on: the line runs from {gaps[0]:.4f} to {gaps[-1]:.4f} and the check says {cc.check([o], quiet=True)}')
+
+
+@case('the outline inside the mesh is drawn where the modifier draws it: sphere, hard edges, shape key, mirror, mirrored scale, a bent arm, two materials, a grazing view', needs='eevee', slow=True)
+def _():
+    use('blender-modeling'); import bmesh, math
+    from mathutils import Vector
     from harness import reset
 
     def line(kind, real, value=0):
@@ -355,11 +488,25 @@ def _():
             bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.x < -1e-5], context='VERTS'); bm.to_mesh(o.data); bm.free(); o.modifiers.new('mirror', 'MIRROR').use_clip = True
         if kind == 'flipped': o.scale = (-1, 1, 1); o.rotation_euler = (.3, .2, .4)
         if kind in ('ball', 'cube'): _keyed(o).value = value
+        if kind == 'two':                                   # two materials on one mesh
+            o.data.materials.append(t.toon('green', '#7fb069'))
+            for p in o.data.polygons: p.material_index = int(p.center.z < .5)
+        if kind == 'slab': bpy.data.objects.remove(o); o = b.box('slab', (1.2, 1.2, .08), round=0, material=mat)         # seen almost edge on
+        if kind == 'arm':                                   # a skinned mesh half way through a clip: bent 40 degrees with its shape key at one half
+            bpy.data.objects.remove(o); bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=.2, depth=1.6, location=(0, 0, .8)); o = bpy.context.object
+            bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.subdivide(number_cuts=9); bpy.ops.object.mode_set(mode='OBJECT'); bpy.ops.object.shade_smooth(); bpy.ops.object.transform_apply(location=True); o.data.materials.append(mat)
+            ad = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', ad); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
+            lo = ad.edit_bones.new('lower'); lo.head = (0, 0, 0); lo.tail = (0, 0, .8); up = ad.edit_bones.new('upper'); up.head = (0, 0, .8); up.tail = (0, 0, 1.6); up.parent = lo; bpy.ops.object.mode_set(mode='OBJECT')
+            gl, gu = o.vertex_groups.new(name='lower'), o.vertex_groups.new(name='upper')
+            for v in o.data.vertices: w = min(1, max(0, (v.co.z - .6) / .4)); gl.add([v.index], 1 - w, 'REPLACE'); gu.add([v.index], w, 'REPLACE')
+            o.parent = rig; o.modifiers.new('Armature', 'ARMATURE').object = rig; o.shape_key_add(name='Basis'); k = o.shape_key_add(name='fat'); k.value = .5
+            for v in o.data.vertices: k.data[v.index].co = Vector((v.co.x * 1.5, v.co.y * 1.5, v.co.z))
+            pb = rig.pose.bones['upper']; pb.rotation_mode = 'XYZ'; pb.rotation_euler = (math.radians(40), 0, 0); bpy.context.view_layer.update()
         t.ink_mesh(o, .04) if real else t.ink(o, .04)
-        a = render(f'ink_{kind}_{int(real)}_{int(value)}', [o], transparent=False, size=(200, 200), azimuth=20, elevation=10)
+        a = render(f'ink_{kind}_{int(real)}_{int(value)}', [o], transparent=False, size=(200, 200), azimuth=70 if kind == 'arm' else 20, elevation=2 if kind == 'slab' else 10)
         return np.abs(a[..., :3] - srgb('#3a2a35')).max(-1) < .08
     worst = 1.0
-    for kind, value in (('ball', 0), ('ball', 1), ('cube', 0), ('cube', 1), ('mirror', 0), ('flipped', 0)):
+    for kind, value in (('ball', 0), ('ball', 1), ('cube', 0), ('cube', 1), ('mirror', 0), ('flipped', 0), ('arm', 0), ('two', 0), ('slab', 0)):
         mod, mesh = line(kind, False, value), line(kind, True, value); both = (mod & mesh).sum() / max((mod | mesh).sum(), 1); worst = min(worst, both)
         expect(mod.sum() > 150, f'{kind}: the modifier line itself is missing ({int(mod.sum())} pixels)')
         expect(both >= .95, f'{kind}, shape key {value}: the two lines share {both:.3f} of their pixels (modifier {int(mod.sum())}, in the mesh {int(mesh.sum())}); a line of the same size in another place would share far less')
@@ -381,7 +528,9 @@ def _():
         if engine == 'CYCLES': sc.render.engine = 'CYCLES'; sc.cycles.samples = 32; sc.cycles.seed = 3; sc.cycles.use_denoising = False; sc.cycles.use_adaptive_sampling = False
         else: sc.eevee.taa_render_samples = 16
         sc.render.filepath = out(f'flat_{make.__name__}_{engine}.png'); bpy.ops.render.render(write_still=True); return pixels(sc.render.filepath)[..., :3]
-    expect([n.type for n in t.flat('a', '#e2574c').node_tree.nodes if n.type != 'OUTPUT_MATERIAL'] == ['BACKGROUND'] and [n.type for n in t.flat('l', '#ffffff', 8).node_tree.nodes if n.type != 'OUTPUT_MATERIAL'] == ['EMISSION'], 'flat() is a Background node at strength 1 and an Emission node as a light')
+    expect([n.type for n in t.flat('a', '#e2574c').node_tree.nodes if n.type != 'OUTPUT_MATERIAL'] == ['BACKGROUND'] and [n.type for n in t.flat('l', '#ffffff', 8, light=True).node_tree.nodes if n.type != 'OUTPUT_MATERIAL'] == ['EMISSION'], 'flat() is a Background node, and an Emission node when it is said to be a light')
+    kinds = {(st, light): [n.type for n in t.flat(f'f{st}{light}', '#ffffff', st, light=light).node_tree.nodes if n.type != 'OUTPUT_MATERIAL'][0] for st in (.5, 1, 1.0001, 8) for light in (False, True)}
+    expect(all(k == ('EMISSION' if light else 'BACKGROUND') for (st, light), k in kinds.items()), f'which node flat() makes must follow `light` alone, never the strength: {kinds}')
     for engine in ('BLENDER_EEVEE', 'CYCLES'):
         a, c = shot(t.flat, engine), shot(glow, engine); d = float(np.abs(a - c).max()) * 255
         expect(np.abs(a[45, 60] - srgb('#e2574c')).max() < .02, f'{engine}: the flat colour is {hexs(a[45, 60])}, not #e2574c')
