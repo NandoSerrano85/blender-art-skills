@@ -25,6 +25,7 @@ m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)
 m.clip(r, 'idle')                                      # name the clip; call it again with a new name to start the next one
 m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
 m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
+m.export_fbx('/tmp/fox.fbx', r)                        # for Unreal, Unity, Maya: metres, triangles, pictures inside the file, and the same kind of report
 paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp', fps=24)
 ```
 
@@ -70,6 +71,8 @@ First and last key hold the same value, and the clip is rendered one frame short
 ## Export
 
 Transparent stills and loops: WebP. GIF has no half transparency and 256 colours. MP4 needs ffmpeg. For games: `export_gltf(path, r)` writes one character with its named clips starting at time 0 and only the deforming bones, and returns what the file really holds (joints, clips, whether each loop closes, shape keys, how each material arrives, lights, any extension a reader must have). Blender's own defaults start every clip a frame late and export every action in the file. The file does not hold a look that Blender works out: a cel material arrives white and glowing, and an outline made by a modifier is not written. The notes say so.
+
+Where FBX is asked for, `export_fbx(path, r)` (or `export_fbx(path, None, meshes)` for a prop) sets what Blender's defaults get wrong: the file counts in metres with no scale on any node, faces are triangles, pictures are inside the file, no leaf bones. Before writing it names what must be put right first: a scale not applied, faces inside out, a picture that exists only in memory, names that clash. Opening the file again in Blender proves little, because Blender undoes its own unit trick: read `rig_check.fbx_report(path)`.
 
 ## Check
 

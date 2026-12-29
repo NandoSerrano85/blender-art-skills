@@ -147,6 +147,25 @@ def _():
     start = engine([ball], at=0)['look_ball.glb']; expect({x['name']: x for x in start['meshes']}['Ball']['shape_keys'] == {'big': 0.0}, 'at the start of the clip the shape key is off')
 
 
+@case('Godot: an FBX from export_fbx arrives at its size with its clip and no scale on any node; one written with Blender\'s defaults carries scale 100 on its rig', needs='godot', slow=True)
+def _():
+    from harness import reset
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    reset(); o, rig = arm_scene(); m.clip(rig, 'bend', new=False)
+    good = out('look_arm.fbx'); r = m.export_fbx(good, rig); rest = [n for n in r['notes'] if 'cel material' not in n and 'ink line material' not in n]
+    expect(len(r['notes']) == 2 and not rest, f'the two cel materials are named and nothing else is: an outline kept in the mesh is not a mesh turned inside out. {rest}')
+    for x in bpy.context.view_layer.objects: x.select_set(x in (o, rig))
+    bpy.context.view_layer.objects.active = rig; plain = out('look_arm_defaults.fbx'); bpy.ops.export_scene.fbx(filepath=plain, use_selection=True)
+    got = engine([good, plain]); g, p = got['look_arm.fbx'], got['look_arm_defaults.fbx']; expect(g['loaded'] and p['loaded'], f'Godot could not import: {g} {p}')
+    a = g['meshes'][0]; expect(a['skinned'] and a['bones'] == 2 and not g['scaled_nodes'], f'skinned to two bones, nothing scaled: {a}, {g["scaled_nodes"]}')
+    near(max(a['size']), 2.0, .12, 'height of the 2 m arm in Godot, metres'); expect([c['name'] for c in g['clips']] == ['Rig|bend'], f'the clip under <rig>|<action>: {[c["name"] for c in g["clips"]]}')
+    near(g['bone_turn_degrees']['upper'], 80, 1.5, 'turn of the upper bone at the end of its clip in Godot, degrees')
+    expect(g['bone_rest_metres']['upper'] == [0.0, 1.0, 0.0], f'the upper bone rests one metre up: {g["bone_rest_metres"]}')
+    expect(p['scaled_nodes'] == {'Rig': 100.0}, f'Blender\'s default export: the rig node carries scale 100 in Godot 4. If it no longer does, the note in rig_check.fbx_report and the pitfalls row need a new line: {p["scaled_nodes"]}')
+    expect(p['bone_rest_metres']['upper'] == [0.0, 1.0, 0.0] and 'upper_end' in p['bone_rest_metres'], f'under that scale the bones still stand where they should, which is why the fault is not seen until something is attached; and the default adds a leaf bone: {p["bone_rest_metres"]}')
+    metric('Godot: scale on the rig node of a default FBX export', p['scaled_nodes'].get('Rig', 1))
+
+
 @case('Godot: a Draco file is refused at import', needs='godot', slow=True)
 def _():
     ball_scene(); path = compressed(out('look_ball_draco.glb')); metric('Godot: a real Draco file from this Blender was imported', int(bool(path)), better='higher')

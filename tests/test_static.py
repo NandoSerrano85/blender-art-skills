@@ -87,7 +87,7 @@ def _():
 @case('every script reads as Python, explains itself, and needs nothing from another skill')
 def _():
     if not hasattr(sys, 'stdlib_module_names'): raise Skip('needs Python 3.10 or later to know the standard library')
-    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop'}
+    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop', 'io_scene_fbx'}     # io_scene_fbx: the FBX add-on that ships with Blender; rig_check.fbx_report says what to enable when it is off
     for s in NAMES:
         have = scripts(s)
         for mod in have:
