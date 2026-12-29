@@ -438,4 +438,69 @@ def _():
     expect('metallic' not in files, 'a metallic map was baked for plastic')
 
 
+def _flat(name, colour, rough=.5):
+    m = bpy.data.materials.new(name); n = m.node_tree.nodes['Principled BSDF']; n.inputs['Base Color'].default_value = (*colour, 1); n.inputs['Roughness'].default_value = rough; return m
+
+
+def _faces_look(objs): return [mc.look(o.material_slots[f.material_index].material) for o in objs for f in o.data.polygons]
+
+
+@case('copies of one material become one across all the objects, and what differs in colour, picture, wiring or a switch is kept apart')
+def _():
+    import intake
+    objs = intake.load(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures', 'intake_house.obj')); before = _faces_look(objs)
+    expect(len({s.material.name for o in objs for s in o.material_slots}) == 12, 'the house arrives with twelve materials')
+    done = mc.merge(objs, quiet=True); house, roof = (bpy.data.objects[n] for n in ('house', 'roof'))
+    expect([s.material.name for s in house.material_slots] == ['plaster', 'plaster.001'] and [s.material.name for s in roof.material_slots] == ['plaster.001'], f'eleven plain copies become one, shared by both objects; the one with a picture stays: {[[s.material.name for s in o.material_slots] for o in objs]}')
+    expect(_faces_look(objs) == before, 'every face must keep the look it had'); expect(any('11 materials were copies' in d and '"plaster.001"' in d for d in done) and any(d.startswith('roof: 6 material slots became 1') for d in done), f'each change is listed: {done}')
+    expect(mc.merge(objs, quiet=True) == [], 'a second merge has nothing to do')
+    # what must stay apart
+    a = _flat('a', (.8, .1, .1)); same = _flat('a copy', (.8, .1, .1)); colour = _flat('other colour', (.8, .1, .2)); rough = _flat('other roughness', (.8, .1, .1), .7)
+    wired = _flat('wired', (.8, .1, .1)); n = wired.node_tree.nodes.new('ShaderNodeTexNoise'); wired.node_tree.links.new(n.outputs['Fac'], wired.node_tree.nodes['Principled BSDF'].inputs['Roughness'])
+    unwired = _flat('unwired', (.8, .1, .1)); unwired.node_tree.nodes.new('ShaderNodeTexNoise')
+    switch = _flat('switch', (.8, .1, .1)); switch.node_tree.nodes['Principled BSDF'].distribution = 'GGX' if a.node_tree.nodes['Principled BSDF'].distribution != 'GGX' else 'MULTI_GGX'
+    def pic(name, image): m = _flat(name, (.8, .1, .1)); t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = image; m.node_tree.links.new(t.outputs['Color'], m.node_tree.nodes['Principled BSDF'].inputs['Base Color']); return m
+    i1, i2 = bpy.data.images.new('one', 8, 8), bpy.data.images.new('two', 8, 8); p1, p1b, p2 = pic('pic', i1), pic('pic again', i1), pic('other pic', i2)
+    expect(mc.look(a) == mc.look(same) and mc.look(p1) == mc.look(p1b), 'the same nodes, values and picture under another name are the same look')
+    for other, why in ((colour, 'colour'), (rough, 'roughness'), (wired, 'wiring'), (switch, 'a switch on the shader'), (p1, 'a picture')): expect(mc.look(a) != mc.look(other), f'a material that differs in {why} must not be taken for a copy')
+    expect(mc.look(p1) != mc.look(p2), 'two pictures are two looks'); expect(mc.look(wired) != mc.look(unwired), 'the same nodes wired another way are another look')
+    o = b.box('nine', (1, 1, 1), round=0); o.data.materials.clear()
+    for m in (a, same, colour, rough, wired, switch, p1, p1b, p2): o.data.materials.append(m)
+    for k, f in enumerate(o.data.polygons): f.material_index = k % 9
+    twin = bpy.data.objects.new('twin', o.data); bpy.context.scene.collection.objects.link(twin); before = _faces_look([o])
+    done = mc.merge([o, twin], quiet=True); expect([s.material.name for s in o.material_slots] == ['a', 'other colour', 'other roughness', 'wired', 'switch', 'pic', 'other pic'], f'{[s.material.name for s in o.material_slots]}')
+    expect(_faces_look([o]) == before and sum('material slots became' in d for d in done) == 1, f'a mesh shared by two objects is changed once, and its faces keep their look: {done}')
+
+
+@case('many materials on one object bake to one texture set on a new UV map, and each face keeps its colour and roughness', slow=True)
+def _():
+    o = b.box('kiosk', (1, 1, 1), round=0); o.data.materials.clear(); me = o.data
+    half = bpy.data.images.new('stripes', 64, 64); px = np.zeros((64, 64, 4), np.float32); px[:, (np.arange(64) // 4) % 2 == 1, :3] = 1; px[..., 3] = 1; half.pixels.foreach_set(px.ravel()); half.pack()     # 16 stripes across
+    striped = _flat('striped', (0, 0, 0), .5); t = striped.node_tree.nodes.new('ShaderNodeTexImage'); t.image = half; striped.node_tree.links.new(t.outputs['Color'], striped.node_tree.nodes['Principled BSDF'].inputs['Base Color'])
+    for m in (_flat('red', (1, 0, 0), .2), _flat('blue', (0, 0, 1), .9), striped): me.materials.append(m)
+    while me.uv_layers: me.uv_layers.remove(me.uv_layers[0])
+    old = me.uv_layers.new(name='from the file')                    # as an import leaves it: every face fills the whole square, so all faces overlap
+    for f in me.polygons:
+        f.material_index = f.index % 3
+        for k, li in enumerate(f.loop_indices): old.data[li].uv = ((0, 0), (1, 0), (1, 1), (0, 1))[k]
+    was = [f.material_index for f in me.polygons]
+    done = mc.merge([o], bake=out('kiosk'), size=256, maps=('color', 'roughness'), quiet=True)
+    expect(len(o.material_slots) == 1 and [l.name for l in me.uv_layers] == ['atlas'] and me.uv_layers['atlas'].active_render, f'one material and one UV map are left: {[s.material.name for s in o.material_slots]}, {[l.name for l in me.uv_layers]}')
+    expect(any('3 materials baked to one texture set' in d and 'removed the UV maps from the file' in d and 'kiosk_kiosk_color.png' in d for d in done), f'the bake and the removed UV map are listed: {done}')
+    files = {k: out(f'kiosk_kiosk_{k}.png') for k in ('color', 'roughness')}; expect(all(os.path.exists(f) for f in files.values()), 'the files are written')
+    def read(path): img = bpy.data.images.load(path, check_existing=False); a = np.empty(256 * 256 * 4, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); return a.reshape(256, 256, 4)
+    col, rough = read(files['color']), read(files['roughness']); uv = me.uv_layers['atlas'].data; seen = []
+    for f in me.polygons:
+        us = [uv[li].uv for li in f.loop_indices]; u0, u1 = min(p.x for p in us), max(p.x for p in us); v0, v1 = min(p.y for p in us), max(p.y for p in us)
+        patch = col[int((v0 + .2 * (v1 - v0)) * 256):int((v1 - .2 * (v1 - v0)) * 256), int((u0 + .2 * (u1 - u0)) * 256):int((u1 - .2 * (u1 - u0)) * 256), 0] > .5; box = col[int((v0 + .2 * (v1 - v0)) * 256):int((v1 - .2 * (v1 - v0)) * 256), int((u0 + .2 * (u1 - u0)) * 256):int((u1 - .2 * (u1 - u0)) * 256), :3].reshape(-1, 3)
+        steps = max(int(np.abs(np.diff(patch[patch.shape[0] // 2].astype(int))).sum()), int(np.abs(np.diff(patch[:, patch.shape[1] // 2].astype(int))).sum()))
+        r = float(rough[int((v0 + v1) / 2 * 256), int((u0 + u1) / 2 * 256), 0]); mean = box.mean(0); kind = was[f.index]; seen.append((kind, [round(float(x), 2) for x in mean], round(r, 2)))
+        if kind == 0: expect(mean[0] > .9 and mean[2] < .1 and abs(r - .2) < .04, f'a red, smooth face must stay red and smooth in the baked set: colour {mean}, roughness {r:.2f}')
+        if kind == 1: expect(mean[2] > .9 and mean[0] < .1 and abs(r - .9) < .04, f'a blue, rough face must stay blue and rough: colour {mean}, roughness {r:.2f}')
+        if kind == 2: expect(steps >= 7, f'a face that showed all 16 stripes of its picture must still show them (the middle 60 % holds 9): the old material has to read its old UV map while the new one is baked. Read through the new map a face would show a third of the picture, 3 stripes. Counted {steps} changes of colour'); metric('merge: stripe changes across a baked face', steps, better='higher')
+    islands = sorted((round(min(uv[li].uv.x for li in f.loop_indices), 3), round(min(uv[li].uv.y for li in f.loop_indices), 3)) for f in me.polygons)
+    expect(len(set(islands)) == len(me.polygons), 'no two faces share a place on the new UV map')
+    tex = [n for n in o.material_slots[0].material.node_tree.nodes if n.type == 'TEX_IMAGE']; expect(len(tex) == 2 and not any(mc.material_notes(o.material_slots[0].material)), f'the new material reads the two files and passes the material check: {mc.material_notes(o.material_slots[0].material)}')
+
+
 main()

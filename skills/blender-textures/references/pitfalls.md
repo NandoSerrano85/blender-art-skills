@@ -69,6 +69,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Texture missing or misplaced after export | The picture is placed by box projection or object coordinates | Unwrap and bake with `uv_bake.bake_set`; found with `export=True` | `material_check.check` |
 | Painted or baked picture gone after reopening | It was never saved: pictures are kept apart from the .blend | Save the picture to a file; found with `export=True` | `material_check.check` |
 | Occlusion missing in the exported glTF | Blender has no occlusion input: the exporter reads it from a node group named glTF Material Output | Add that node and connect the map; `uv_bake.pack_orm(files)` writes the packed picture | eye |
+| Many materials baked to one picture come out scrambled, each face showing a scrap of several | In the old UV map the materials overlap: each one used the whole square | Bake to a new map where nothing overlaps, while the old materials still read the old one: `material_check.merge(objs, bake=...)` | `uv_bake.report` (overlap) |
+| A script that adds a UV map crashes on the map it held a moment before, or reads a wrong name from it | Adding a layer moves them all in memory, and a layer kept in a variable points at the old place | Keep the name, and look the layer up again after adding one | eye |
+| One change to "the" plaster does nothing on half the house | The import made a copy of the material for every part | `material_check.merge(objs)`: materials with the same nodes, values and pictures become one, and each merge is listed. `material_check.look(a) == material_check.look(b)` says whether two are copies | `material_check.merge`, `material_check.look` |
 
 ## Downloading and licences
 
