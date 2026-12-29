@@ -69,7 +69,7 @@ First and last key hold the same value, and the clip is rendered one frame short
 
 ## Export
 
-Transparent stills and loops: WebP. GIF has no half transparency and 256 colours. MP4 needs ffmpeg. For games: `export_gltf(path, r)` writes one character with its named clips starting at time 0 and only the deforming bones, and returns what the file really holds (joints, clips, whether each loop closes, shape keys). Blender's own defaults start every clip a frame late and export every action in the file.
+Transparent stills and loops: WebP. GIF has no half transparency and 256 colours. MP4 needs ffmpeg. For games: `export_gltf(path, r)` writes one character with its named clips starting at time 0 and only the deforming bones, and returns what the file really holds (joints, clips, whether each loop closes, shape keys, how each material arrives, lights, any extension a reader must have). Blender's own defaults start every clip a frame late and export every action in the file. The file does not hold a look that Blender works out: a cel material arrives white and glowing, and an outline made by a modifier is not written. The notes say so.
 
 ## Check
 

@@ -2,7 +2,7 @@
 fault it claims to catch.
 """
 import math, os
-from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip
+from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
 import bpy
 import numpy as np
@@ -536,6 +536,110 @@ def _():
     expect(flagged(rc.gltf_report(path)['notes'], 'no skin'), 'a file with no skin went unnoticed')
     o2, rig = limb(); path2 = out('no_clip.glb'); bpy.ops.export_scene.gltf(filepath=path2, export_format='GLB')
     expect(flagged(rc.gltf_report(path2)['notes'], 'no animation'), 'a rigged file with no animation went unnoticed')
+
+
+@case('fault: a file that needs an extension, a look that did not travel and a sun in lux are named by the read-back')
+def _():
+    import json
+    mats = [{'name': 'skin', 'emissiveFactor': [1, 1, 1], 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}},
+            {'name': 'lamp', 'emissiveFactor': [1, 1, 1], 'extensions': {'KHR_materials_emissive_strength': {'emissiveStrength': 8}}, 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}},
+            {'name': 'oak', 'pbrMetallicRoughness': {'metallicFactor': 0}}, {'name': 'red', 'emissiveFactor': [.76, .1, .07], 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}},
+            {'name': 'paper', 'extensions': {'KHR_materials_unlit': {}}, 'pbrMetallicRoughness': {'baseColorFactor': [1, 1, 1, 1]}}, {'name': 'grey', 'pbrMetallicRoughness': {'baseColorFactor': [.5, .5, .5, 1]}},
+            {'name': 'brick', 'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}}}, {'name': 'left over', 'emissiveFactor': [1, 1, 1], 'pbrMetallicRoughness': {'baseColorFactor': [0, 0, 0, 1]}}]
+    doc = {'asset': {'version': '2.0'}, 'extensionsUsed': ['EXT_meshopt_compression', 'KHR_lights_punctual'], 'extensionsRequired': ['EXT_meshopt_compression'], 'materials': mats,
+           'extensions': {'KHR_lights_punctual': {'lights': [{'type': 'directional', 'intensity': 68300}, {'type': 'point', 'intensity': 54}]}},
+           'meshes': [{'name': 'm', 'primitives': [{'attributes': {'TEXCOORD_0': 0}, 'material': i} for i in range(7)]}]}
+    path = out('look.gltf'); open(path, 'w').write(json.dumps(doc)); r = rc.gltf_report(path)
+    expect(r['materials'] == {'skin': 'white glow', 'lamp': 'glow', 'oak': 'blank', 'red': 'glow', 'paper': 'unlit', 'grey': 'colour', 'brick': 'pictures'}, f'{r["materials"]}')
+    expect(r['required'] == ['EXT_meshopt_compression'] and flagged(r['notes'], 'requires EXT_meshopt_compression', 'refuses the whole file'), f'{r["required"]}: {r["notes"]}')
+    expect(flagged(r['notes'], 'skin arrives as a plain white glow', 'do not bake') and flagged(r['notes'], 'oak arrives plain white', 'bake_set'), f'{r["notes"]}')
+    expect(not any(w in n for n in r['notes'] for w in ('lamp', 'left over', 'paper', 'grey', 'brick')), f'a lamp, an unused material and sound materials are not faults: {r["notes"]}')
+    expect(r['lights'] == [{'type': 'directional', 'intensity': 68300, 'unit': 'lux', 'w_per_m2': 100.0, 'lm_per_w': 683}, {'type': 'point', 'intensity': 54, 'unit': 'candela'}] and flagged(r['notes'], 'a sun is in the file at 68,300 lux', '100 w/m2', '683 lm/w', 'no stronger'), f'{r["lights"]}: {r["notes"]}')
+    for where in (-1, 1):                                   # as Blender 5.3 writes it, and a set the mesh part does not have (5.0 writes set 0 with no TEXCOORD_0)
+        mats[6]['pbrMetallicRoughness']['baseColorTexture']['texCoord'] = where; open(path, 'w').write(json.dumps(doc))
+        expect(flagged(rc.gltf_report(path)['notes'], 'brick has a picture and its mesh has no uv map', 'not valid gltf'), f'a picture pointed at UV map {where}, which is not there, went unnoticed')
+    mats[6]['pbrMetallicRoughness']['baseColorTexture'].pop('texCoord'); open(path, 'w').write(json.dumps(doc))
+    expect(not flagged(rc.gltf_report(path)['notes'], 'no uv map'), 'a picture on a part that has its UV map was reported')
+    doc.pop('extensionsRequired'); doc.pop('extensions'); doc['materials'] = mats[5:6]; doc['meshes'][0]['primitives'] = doc['meshes'][0]['primitives'][:1]; open(path, 'w').write(json.dumps(doc))
+    r = rc.gltf_report(path); expect(r['required'] == [] and r['lights'] == [] and not flagged(r['notes'], 'requires') and not flagged(r['notes'], 'arrives') and not flagged(r['notes'], 'sun'), f'a sound file: {r["notes"]}')
+
+
+@case('fault: a file Blender compressed with Draco says so in its required list, and the read-back names it', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    import json, struct
+    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    path = out('draco.glb'); bpy.ops.export_scene.gltf(filepath=path, export_draco_mesh_compression_enable=True)
+    with open(path, 'rb') as fh: d = fh.read()
+    doc = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]]); r = rc.gltf_report(path)          # the read-back must not stumble over a compressed file
+    if 'KHR_draco_mesh_compression' in doc.get('extensionsRequired', []):
+        expect(r['required'] == ['KHR_draco_mesh_compression'] and flagged(r['notes'], 'requires KHR_draco_mesh_compression', 'refuses the whole file'), f'{r["required"]}: {r["notes"]}')
+        expect(r['skins'] == 1 and r['animations'], f'the rest of a compressed file must still be read: {r["skins"]} skins, clips {r["animations"]}')
+        metric('a real Draco file from this Blender was read', 1)
+    else:                                                   # this build of Blender has no Draco library: it writes the file uncompressed and says so in its log
+        expect(r['required'] == [] and not flagged(r['notes'], 'requires'), f'no compression was written, yet: {r["required"]}, {r["notes"]}')
+        metric('a real Draco file from this Blender was read', 0)
+
+
+@case('fault: an outline made by a modifier is not in the exported file, and the export says so', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    import json, struct
+    use('blender-cel-shading'); import toon as t
+    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    r = m.export_gltf(out('plain_limb.glb'), rig); expect(not flagged(r['notes'], 'ink line'), f'no outline, yet: {r["notes"]}')
+    expect(flagged(r['notes'], 'skin arrives as a plain white glow'), f'the cel material of an exported character went unnoticed: {r["notes"]}')
+    t.ink(o, .01); r = m.export_gltf(out('ink_limb.glb'), rig)
+    expect(flagged(r['notes'], 'ink line of limb is a modifier', 'ink_mesh') and not flagged(r['notes'], 'shape keys away'), f'{r["notes"]}')
+    o.shape_key_add(name='Basis'); o.shape_key_add(name='fat'); r = m.export_gltf(out('ink_limb_keys.glb'), rig)
+    expect(flagged(r['notes'], 'ink line of limb is a modifier', 'throw the shape keys away') and r['shape_keys'] == 1 and r['meshes'] == 1, f'{r["shape_keys"]} keys, {r["meshes"]} meshes: {r["notes"]}')
+    t.ink_mesh(o, .01); path = out('ink_mesh_limb.glb'); r = m.export_gltf(path, rig)
+    with open(path, 'rb') as fh: d = fh.read()
+    doc = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]]); parts = doc['meshes'][0]['primitives']
+    expect(not flagged(r['notes'], 'ink line') and r['meshes'] == 1 and r['shape_keys'] == 1 and r['skins'] == 1, f'{r["meshes"]} meshes, {r["shape_keys"]} keys, {r["skins"]} skins: {r["notes"]}')
+    expect(len(parts) == 2 and all(len(p.get('targets', [])) == 1 and 'JOINTS_0' in p['attributes'] for p in parts) and len(doc['meshes'][0].get('weights', [])) == 1,
+           f'skin and outline must be two parts of one mesh, each with the shape key and the bone weights, under one set of shape-key weights: {[(len(p.get("targets", [])), sorted(p["attributes"])) for p in parts]}')
+    expect(len([n for n in doc['nodes'] if 'mesh' in n]) == 1, 'one node carries the mesh, so one skin moves skin and outline together')
+
+
+@case('files that Blender 5.3 compressed itself (Draco, meshopt) are read back, say what they require, and are sound glTF')
+def _():
+    # The bpy module for Blender 5.3 has no compression library, so these four were written once by the full Blender 5.3.1 build
+    # (blender.org, Linux, 29 December 2026) from the scenes of tests/test_viewers.py, and are kept as fixtures.
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures'); files = {(s, k): os.path.join(here, f'blender531_{s}_{k}.glb') for s in ('ball', 'arm') for k in ('draco', 'meshopt')}
+    for (scene, kind), path in files.items():
+        r = rc.gltf_report(path); ext = {'draco': 'KHR_draco_mesh_compression', 'meshopt': 'EXT_meshopt_compression'}[kind]
+        expect(r['required'] == [ext] and flagged(r['notes'], f'the file requires {ext.lower()}', 'refuses the whole file'), f'{scene}, {kind}: required {r["required"]}, notes {r["notes"]}')
+        expect(r['meshes'] == (3 if scene == 'ball' else 1) and r['shape_keys'] == (1 if scene == 'ball' else 0) and r['skins'] == (0 if scene == 'ball' else 1), f'{scene}, {kind}: what the file holds is still read: {r}')
+        expect(len(r['animations']) == 1 and .9 < list(r['animations'].values())[0] < 1.1, f'{scene}, {kind}: one clip of about a second: {r["animations"]}')
+        closed = list(r['closed'].values())[0]
+        if kind == 'meshopt': expect(closed is None and flagged(r['notes'], 'are compressed in this file', 'was not read'), f'{scene}: meshopt compresses the keys too, so the end pose cannot be read and the report must say so: {closed}, {r["notes"]}')
+        else: expect(closed is False and not flagged(r['notes'], 'are compressed in this file'), f'{scene}: Draco leaves the keys as they are, and this clip ends away from its first pose: {closed}')
+        expect(r['materials'].get('skin') == 'white glow' and r['materials'].get('ink #3a2a35') == 'glow', f'{scene}, {kind}: materials are read as from any file: {r["materials"]}')
+    from harness import have
+    if have('gltf-validator'): expect(gltf_problems(*files.values()) == [], f'the validator objects: {gltf_problems(*files.values())}')
+
+
+@case('the files the export writes are sound glTF by the Khronos validator', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    use('blender-cel-shading'); import toon as t
+    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); o.shape_key_add(name='Basis'); o.shape_key_add(name='fat')
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend'); t.ink_mesh(o, .01)
+    paths = [out('valid_ink_mesh.glb'), out('valid_plain.gltf')]; m.export_gltf(paths[0], rig)
+    t.ink_mesh(o, 0); m.export_gltf(paths[1], rig)
+    bad = gltf_problems(*paths); expect(bad == [], f'the validator objects: {bad}')
+    every = gltf_problems(*paths, allow=()); expect(every and all('NODE_SKINNED_MESH_NON_ROOT' in b for b in every), f'the one warning allowed is the skinned mesh under its armature; the validator says: {every}')
+    from harness import gltf_json, gltf_allowed
+    doc = gltf_json(paths[0]); skinned = [i for i, n in enumerate(doc['nodes']) if 'mesh' in n and 'skin' in n]; first = [b for b in every if b.startswith('valid_ink_mesh.glb')]
+    expect(len(first) == len(skinned) == 1 and f'/nodes/{skinned[0]}:' in first[0], f'the warning is given once, at the one skinned mesh node ({skinned}): {first}')
+    bone = next(i for i, n in enumerate(doc['nodes']) if 'mesh' not in n)
+    expect(gltf_allowed(f'NODE_SKINNED_MESH_NON_ROOT at /nodes/{skinned[0]}: x', doc) and not gltf_allowed(f'NODE_SKINNED_MESH_NON_ROOT at /nodes/{bone}: x', doc) and not gltf_allowed('NODE_SKINNED_MESH_NON_ROOT at /meshes/0: x', doc)
+           and not gltf_allowed('NODE_SKINNED_MESH_LOCAL_TRANSFORMS at /nodes/0: x', doc), 'the allowed warning must be allowed only at a skinned mesh node, and no other code with it')
+    odd = out('odd.gltf'); open(odd, 'w').write('{"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "n", "bogus": 1}]}')
+    expect(len(gltf_problems(odd)) == 1 and 'UNEXPECTED_PROPERTY' in gltf_problems(odd)[0], f'any other warning must be reported: {gltf_problems(odd)}')
+    broken = out('broken.gltf'); open(broken, 'w').write('{"asset": {"version": "2.0"}, "meshes": [{"primitives": [{"attributes": {"POSITION": 7}}]}]}')
+    expect(gltf_problems(broken), 'the validator passed a file that points at an accessor that is not there: the check proves nothing')
 
 
 @case('fault: an export with Blender\'s defaults starts late and keeps the automatic clip name', slow=True)

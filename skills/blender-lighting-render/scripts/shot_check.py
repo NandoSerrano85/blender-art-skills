@@ -84,7 +84,7 @@ def check(objs=None, final=False, quiet=False):
         for n in world.node_tree.nodes:
             if n.type == 'BACKGROUND' and n.outputs[0].is_linked: glow = max(glow, n.inputs[1].default_value * (1 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3])))
     elif world: glow = max(world.color[:3])
-    shining = any(s.material and s.material.node_tree and any(n.type == 'EMISSION' for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
+    shining = any(s.material and s.material.node_tree and any(n.type in ('EMISSION', 'BACKGROUND') for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
     if not lights and glow < 0.1 and not shining: notes.append('no light to speak of: the render will be black or nearly. Start with studio.three_point(objects) or studio.softbox(objects)')
     for o in lights:
         L = o.data

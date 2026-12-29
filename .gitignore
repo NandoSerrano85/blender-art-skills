@@ -6,3 +6,4 @@ dist/
 tests/out/
 examples/out/
 evals/results/
+tests/node_modules/

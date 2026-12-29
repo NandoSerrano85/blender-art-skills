@@ -414,7 +414,10 @@ def export_gltf(path, rig, meshes=None, check=True):
     """Write the rig, its skinned meshes and every clip to a .glb (or .gltf) that a game engine or web viewer reads the same way Blender shows
     it: only this character, clips starting at time 0 under their own names, the rest pose as the bind pose, helper bones left out.
     A looping game clip keeps the repeated pose as its last key (render frames stop one short, a game clip does not). Returns
-    rig_check.gltf_report(path): what the file really contains, with notes on anything lost."""
+    rig_check.gltf_report(path): what the file really contains, with notes on anything lost.
+    The file holds the mesh, the skin, the shape keys and the clips. It does not hold a look that Blender works out: a cel material arrives white,
+    a procedural one blank, and an outline made by a modifier (toon.ink) is not written. The notes say so for each; toon.ink_mesh puts the
+    outline in the mesh, where it is exported as a second part of the same mesh."""
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise RuntimeError('This Blender has no glTF exporter: enable the add-on "glTF 2.0 format" (io_scene_gltf2).')
     meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
@@ -430,6 +433,8 @@ def export_gltf(path, rig, meshes=None, check=True):
     import rig_check
     r = rig_check.gltf_report(path)
     keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
+    lines = [o.name for o in meshes if any(m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport for m in o.modifiers)]
+    if lines: r['notes'].append(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline')
     if keys > r['shape_keys']: r['notes'].append(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written. Apply or remove it first')
     print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); [print('  -', n) for n in r['notes']]
     return r

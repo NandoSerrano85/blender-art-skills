@@ -3,7 +3,7 @@
     blender -b scene.blend -P material_check.py        (or)        import material_check; material_check.check(objs)
 
     rows = material_check.check(objs)                   # [(material or object name, [notes])]
-    material_check.check(objs, export=True)             # also what a game engine or glTF cannot read
+    material_check.check(objs, export=True)             # also what a game engine or glTF cannot read, and what it reads as something else
     material_check.check(objs, strict=True)             # also surfaces with nothing varying, which read as plastic
 
 It reads the node setup and the picture settings; it does not render. A material built by pbr.material or procedural.py passes. What each
@@ -11,6 +11,7 @@ fault looks like is in references/pitfalls.md.
 """
 import os, re
 import bpy
+import leaving
 if bpy.app.version < (5, 0): raise RuntimeError(f'material_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 
 COLOUR = {'Base Color', 'Emission Color', 'Color', 'Subsurface Color', 'Sheen Tint', 'Coat Tint', 'Specular Tint', 'Tint'}
@@ -137,7 +138,9 @@ def material_notes(mat, export=False, strict=False):
             notes.append(f'metallic is {metal.default_value:.2f}: a surface is metal (1) or it is not (0). Values between are only right inside a mask, where rust or paint meets bare metal')
         if strict and not base.links and not rough.links and not n.inputs['Normal'].links and not glassy:
             notes.append('one flat colour, one roughness, no relief: this is what reads as plastic. Vary the roughness first (stylised work excepted)')
-    if export:
+    said = leaving.note(mat) if export else None            # a cel, ink or glow material: never baked, and the file holds something else
+    if said: notes.append(said)
+    elif export and leaving.drawn(mat) is None:
         live = {l.from_node.name for l in nt.links}
         proc = sorted({n.type for n in nt.nodes if n.type in PROCEDURAL and n.name in live})
         if proc: notes.append(f'built from procedural nodes ({", ".join(proc).lower()}): a game engine, glTF or FBX cannot read them. Bake to pictures first (uv_bake.bake_set)')

@@ -12,10 +12,10 @@ sys.path.insert(0, os.path.join(ROOT, 'tools'))
 NAMES = sorted(d for d in os.listdir(SKILLS) if os.path.isfile(os.path.join(SKILLS, d, 'SKILL.md')))
 CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
          'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review'}
-COPIES = [('build.py', 'blender-modeling', 'blender-character-modeling'), ('mesh_check.py', 'blender-modeling', 'blender-character-modeling'),
-          ('finish.py', 'blender-lighting-render', 'blender-cel-shading')]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
+import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-character-modeling': ('other_side', 'check'), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
@@ -99,7 +99,18 @@ def _():
 
 @case('files shared by two skills are the same in both')
 def _():
-    for f, a, b in COPIES: expect(read(a, 'scripts', f) == read(b, 'scripts', f), f'{f} differs between {a} and {b}: copy the newer over the older')
+    expect(package.differing() == [], '; '.join(f'{f} in {c} differs from its source in {src}' for f, src, c in package.differing()) + ': edit the source, then run  python tools/package.py sync')
+    for f, (src, copies) in package.SHARED.items(): expect(os.path.isfile(package.script(src, f)), f'{f}: its source skill {src} does not hold it')
+    import shutil, tempfile                                 # the check itself: a copy that drifted by one character, and a copy that is gone, in a copy of the skills
+    tmp = tempfile.mkdtemp(prefix='shared_')
+    try:
+        for f, (src, copies) in package.SHARED.items():
+            for k in (src,) + copies: os.makedirs(os.path.dirname(package.script(k, f, tmp)), exist_ok=True); shutil.copyfile(package.script(k, f), package.script(k, f, tmp))
+        expect(package.differing(tmp) == [], 'a faithful copy of the skills has no differing file')
+        with open(package.script('blender-textures', 'leaving.py', tmp), 'a') as fh: fh.write('#')
+        os.remove(package.script('blender-character-modeling', 'build.py', tmp))
+        expect(sorted(package.differing(tmp)) == [('build.py', 'blender-modeling', 'blender-character-modeling'), ('leaving.py', 'blender-cel-shading', 'blender-textures')], f'one drifted copy and one missing copy must both be found: {package.differing(tmp)}')
+    finally: shutil.rmtree(tmp, ignore_errors=True)
 
 
 @case('the parts every skill shares are word for word the same')

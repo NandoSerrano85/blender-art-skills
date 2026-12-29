@@ -65,6 +65,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Lines along the seams | Bake margin too small | Raise `margin` in `bake_set`; left alone it is a sixty-fourth of the picture size | eye |
 | Steps on smooth, shiny surfaces | A normal map with 8 bits a channel | `bake_set` saves it with 16 bits; keep it so | eye |
 | Material plain or grey in a game engine or glTF viewer | It is built from procedural nodes, which only Blender reads | `uv_bake.bake_set(obj)`, then check again with `export=True` | `material_check.check` |
+| A baked cel-shaded model looks right from one side only | A toon material is not a surface: its tones come from the light's direction, and a bake keeps one moment of it | Do not bake it. With `export=True` the check tells a cel, an ink and a glow material from a procedural one by how the nodes are wired, and says what the file holds of each | `material_check.check` |
 | Texture missing or misplaced after export | The picture is placed by box projection or object coordinates | Unwrap and bake with `uv_bake.bake_set`; found with `export=True` | `material_check.check` |
 | Painted or baked picture gone after reopening | It was never saved: pictures are kept apart from the .blend | Save the picture to a file; found with `export=True` | `material_check.check` |
 | Occlusion missing in the exported glTF | Blender has no occlusion input: the exporter reads it from a node group named glTF Material Output | Add that node and connect the map; `uv_bake.pack_orm(files)` writes the packed picture | eye |

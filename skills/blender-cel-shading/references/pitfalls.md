@@ -58,6 +58,27 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Materials made with `cast=True` render black | They read cast shadows with Shader to RGB, which only Eevee has | Render with Eevee (`toon.setup` does), or make them without `cast=True` | `cel_check.check` |
 | Lines and tone edges are jagged | Fewer than 8 Eevee samples | 16 or more (`toon.setup` sets 32), or `toon.setup(supersample=2)` to render larger and shrink | `cel_check.check` |
 
+## Leaving Blender
+
+A .glb or .fbx holds the mesh, the skin, the shape keys and the clips. A look that Blender works out stays in Blender. Each row was measured by exporting with Blender 5.0 and 5.3 and reading the file back; the files pass the Khronos glTF validator, and one set was opened in three.js.
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The character arrives plain white and glowing in the engine or viewer | A toon material is tones chosen from the light's direction; the file gets emission 1, 1, 1 on a black base and none of the colours | Rebuild the look in the engine from the colours the note names, or show the piece as rendered frames | `cel_check.leaving` |
+| The baked character looks right from one side and wrong when it or the light turns | A toon material was baked: the picture holds the tones of one moment of the light | Do not bake cel materials. Bake only surfaces that the engine lights | `cel_check.leaving` |
+| A hand-made toon material arrives white, or as its picture with no tones | Shader to RGB cut into steps (by a ramp, a comparison, a mix or a group) is still worked out in Blender. A picture mixed into the tones is written as the glow's picture | The same: rebuild, or frames | `cel_check.leaving` |
+| The outline is missing in the file | `ink()` is a modifier, and the exporter as it comes writes no modifiers | `toon.ink_mesh(obj, width)` puts the shell in the mesh itself, or let the engine draw its outline | `cel_check.leaving` |
+| With Apply Modifiers the outline is there and the face no longer moves | Applying modifiers on export writes the shell and drops every shape key | `toon.ink_mesh`: skin and outline are two parts of one mesh, with one skin and one set of shape-key weights, so a shape-key clip moves both (seen in three.js) | `cel_check.leaving` |
+| The outline in the mesh is thinner than asked in Blender, or gone | It is grown from the mesh as stored. A Subdivision or Bevel modifier reshapes skin and shell afterwards: a coarse cube keeps about half its line | `ink_mesh(obj, width, modifiers=True)` widens the stored shell until the line is right after the modifiers (cube with Subdivision: 2.03 times, then 0.049 to 0.051 for 0.05 asked). Call it again when the modifiers change. That fits a render in Blender and a file written with Apply Modifiers, which drops shape keys; a file written without holds the wider stored line. For that file, leave `modifiers` off | `cel_check.check`, `cel_check.leaving` |
+| A cape, a leaf or a bowl has no line along its open edge | The shell is open where the mesh is, so an open edge has nothing behind it to show. `ink()` and `ink_mesh` draw the same pixels here | Give the sheet thickness before the outline | eye |
+| In three.js the outline stays behind when code sets a shape key | Skin and outline arrive there as two mesh objects, each with its own list of weights. A clip drives both; code that sets one by hand must set the other. Godot has one mesh and one value | Set the weight on every mesh under the node, or drive it with a clip | eye |
+| The outline covers the whole model as a dark blob | The shell is a dark copy turned inside out; it is a line only where back faces are hidden. The file marks it one-sided, which three.js honours; an engine set to draw both sides shows the whole shell | Hide back faces for the ink material in the engine | eye |
+| A flat colour blooms, or changes with the exposure | It was made with an Emission node, which arrives as emission on a black, shiny base: a lamp to the engine | `toon.flat` is a Background node at any strength, which Blender exports as an unlit material with its colour. At strength 1 it renders as an Emission node does, in Eevee and in Cycles. Only `flat(..., light=True)` makes the Emission node, for a colour meant to light the scene | `cel_check.leaving` |
+| A flat colour made brighter or darker than 1 arrives at plain strength | The file marks it unlit and keeps the colour; no file holds the strength of a Background node (seen at 0.5, 2 and 8) | Put the brightness in the colour, or `flat(..., light=True)` if it is a light | `cel_check.leaving` |
+| A lit surface arrives with a white glow over it | A toon branch was mixed or added to a Principled surface. The file keeps the surface and writes the branch as emission 1, 1, 1 | Take the branch out for the export, or rebuild the look in the engine | `cel_check.leaving` |
+| A light is missing | Area lights are not written, and no light is unless the export asks for lights | Light the scene in the engine | `cel_check.leaving` |
+| The sun reads 68,300 in the engine and the scene is burnt out | Not a fault: Blender gives a sun in W/m2 and glTF wants lux, so the exporter multiplies by 683. Strength 100, as `toon.light(cast=True)` makes, is 68,300 lux. A viewer with no exposure control burns out | Leave lights out of the export, or set the exposure in the engine | `cel_check.leaving` |
+
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |
