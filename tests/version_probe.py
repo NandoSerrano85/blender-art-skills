@@ -260,6 +260,30 @@ def probes():
             getattr(m.properties.inputs, f.identifier).value = 2.0; how = 'modifier.properties.inputs.<identifier>.value'
         D.objects.remove(o); D.meshes.remove(me); D.node_groups.remove(g); return how
     add('hair and scatter', 'an input of a Geometry Nodes modifier is set at')(modifier_input)
+    def shipped(names):
+        import glob
+        have = set()
+        for f in sorted(glob.glob(os.path.join(bpy.utils.system_resource('DATAFILES'), 'assets', 'nodes', '*.blend'))):
+            with bpy.data.libraries.load(f) as (src, dst): have.update(src.node_groups)
+        return [n for n in names if n in have]
+    add('hair and scatter', 'hair node groups that ship')(lambda: shipped(('Generate Hair Curves', 'Interpolate Hair Curves', 'Clump Hair Curves', 'Curl Hair Curves', 'Frizz Hair Curves', 'Trim Hair Curves', 'Braid Hair Curves', 'Set Hair Curve Profile')))
+    def video():
+        sc = bpy.data.scenes.new('probe video'); im = sc.render.image_settings
+        try: im.file_format = 'FFMPEG'; first = 'accepted'
+        except TypeError: first = 'refused'
+        im.media_type = 'VIDEO'
+        try: im.file_format = 'FFMPEG'; then = 'accepted'
+        except TypeError: then = 'refused'
+        bpy.data.scenes.remove(sc); return f"{first} at first, {then} once media_type is 'VIDEO'"
+    add('render', "file_format = 'FFMPEG'")(video)
+    def sky():
+        n = tree().node_tree.nodes.new('ShaderNodeTexSky'); first = n.sky_type
+        try: n.sky_type = 'NISHITA'; old = 'accepted'
+        except TypeError: old = 'refused'
+        return f"default {first}, 'NISHITA' {old}"
+    add('materials', 'Sky Texture: default kind, and the old name')(sky)
+    add('materials', 'mesh.vertex_colors beside color_attributes')(lambda: (prop('Mesh', 'vertex_colors'), prop('Mesh', 'color_attributes')))
+    add('add-ons', 'bundled: MPFB (the successor of MakeHuman)')(lambda: _addons(('mpfb',)))
     add('hair and scatter', 'Scatter on Surface inputs')(lambda: bundled('Scatter on Surface'))
     add('hair and scatter', 'Curve to Tube inputs')(lambda: bundled('Curve to Tube'))
     add('hair and scatter', 'particle systems: kinds and what they draw')(lambda: (items('ParticleSettings', 'type'), items('ParticleSettings', 'render_type')))

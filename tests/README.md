@@ -27,7 +27,7 @@ The baseline was accepted on Linux, Blender 5.3.1, Eevee through a software Vulk
 | Where | Result | Numbers that moved more than 10 % |
 |---|---|---|
 | macOS, Blender 5.3.1 program, Eevee on the graphics card (Metal) | all pass, 2 skipped (no Pillow) | none |
-| Linux, Blender 5.2.6 LTS, Eevee through a software Vulkan driver | all pass, none skipped | not compared |
+| Linux, Blender 5.2.6 LTS and 5.1.2, Eevee through a software Vulkan driver | all pass, none skipped | not compared |
 | Linux, Blender 5.0.1 (the oldest supported), Eevee through a software Vulkan driver | all pass, none skipped | `Eevee against Cycles: difference in tone` 0.084 against 0.116 |
 | Linux, Blender 5.0.1, another machine's software Vulkan driver (an independent review's run) | all pass, 8 skipped: "Eevee cannot draw on this machine" | not compared |
 | CI, Blender 5.3.1, Eevee through software OpenGL | see the pull request's checks | |
@@ -84,7 +84,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. Ninety-eight fixes are listed; all ninety-eight are caught. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. One hundred and ten fixes are listed; all are caught. CI runs it on Blender 5.3. Add an entry with every fix.
 
 `python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
 
@@ -137,25 +137,32 @@ Compression by Blender 5.3 needs the Blender program: the `bpy` module for 5.3 t
 
 ## One Blender 5 is not another
 
-The skills support Blender 5.0 and later, and the releases differ among themselves. `python tests/version_probe.py` asks a Blender 69 questions about what it has (render settings, nodes, animation, file formats, the node groups it ships, add-ons) and prints the answers; `--json` saves them and `--compare` sets several releases side by side. Run on 29 December 2026 on 5.0.1, 5.1.2, 5.2.6 LTS and 5.3.1, eleven answers differ:
+The skills support Blender 5.0 and later, and the releases differ among themselves. `python tests/version_probe.py` asks a Blender 74 questions about what it has (render settings, nodes, animation, file formats, the node groups it ships, add-ons) and prints the answers; `--json` saves them and `--compare` sets several releases side by side. Run on 29 December 2026 on 5.0.1, 5.1.2, 5.2.6 LTS and 5.3.1, eleven answers differ.
 
-| What | 5.0 | 5.1 | 5.2 LTS | 5.3 |
-|---|---|---|---|---|
-| An input of a Geometry Nodes modifier is set at | `modifier[identifier]` | the same | `modifier.properties.inputs`; the old way is a TypeError | the same |
-| Inputs of the bundled hair groups | `Surface Rest Position` | the same | renamed (`Resting Surface`, `Hair Surface`), and a new `Surface Source` that must be `Object` for a surface given as an object | the same |
-| Curve to Tube | | | | gains `Miter Scale` |
-| glTF export with meshopt compression | no | no | yes | yes |
-| AVIF pictures; the Normal Map node's `convention`; the Raycast shader node | no | yes | yes | yes |
-| Thin Wall on the Principled BSDF | no | no | yes | yes |
-| Dispersion inputs on the Principled BSDF; `scene.compositor_effects`; the Shadow Raycast node | no | no | no | yes |
-| `anim.convert_legacy_action` | yes | no | no | no |
+How to read the ranges: **from 5.2** means 5.2.6 and 5.3.1 have it and 5.0.1 and 5.1.2 do not, and it is expected to stay; **5.0 only** means later releases do not have it. Nothing newer than 5.3.1 has been measured, and patch releases other than these four have not been either.
 
-What follows from it:
+| What | Range |
+|---|---|
+| An input of a Geometry Nodes modifier is kept at `modifier.properties.inputs.<identifier>.value` | from 5.2 |
+| The same input kept at `modifier[identifier]` (from 5.2 a TypeError) | 5.0 and 5.1 only |
+| The bundled hair groups' inputs `Resting Surface`, `Hair Surface`, `Attach to Surface`, and `Surface Source`, which must be `Object` for a surface given as an object | from 5.2 |
+| The same groups' input `Surface Rest Position` | 5.0 and 5.1 only |
+| glTF export with meshopt compression | from 5.2 |
+| Thin Wall on the Principled BSDF | from 5.2 |
+| AVIF pictures; the Normal Map node's `convention`; the Raycast shader node | from 5.1 |
+| Dispersion inputs on the Principled BSDF; `scene.compositor_effects`; the Shadow Raycast node; `Miter Scale` on Curve to Tube | from 5.3 |
+| `anim.convert_legacy_action` | 5.0 only |
 
-- **Names no Blender 5 has** are listed once, as `GONE` in `tests/version_probe.py`, each with what replaced it. `test_static.py` reads every script under `skills/` as Python and fails on any of them (an attribute, a keyword argument, or a node or engine name in a string), and `test_director.py` asks the running Blender whether each one is really gone, so the list cannot go stale on a new release. A name that only some owners lost is matched by its owner: `scene.node_tree` is flagged and `material.node_tree` is not. The rule reads names, not meaning: a variable called something other than `scene`, `action` or `bone` escapes it.
-- **Node groups that ship with Blender** are driven through `build.bundled`, `build.group_input` and `build.set_input`, which take every name an input has had and say what the group does have when none fits. `test_modeling.py` grows hair with the bundled group on every release CI runs.
-- **Anything newer than 5.0** goes behind a check that the thing exists, with a test of the fallback. No builder uses one today. The one input that only newer releases have, the hair groups' `Surface Source`, is set with `set_input(..., optional=True)`, and the test runs both sides: absent on 5.0, present from 5.2.
-- CI runs the whole suite on 5.0, 5.2 LTS and the current release. 5.1 is probed and the cases named above were run on it by hand; it is not in CI.
+**What the probe is and is not.** It is 74 questions someone thought to ask, not a difference of two APIs: a default that moved, an operator that now needs another context, or a property nobody asked about will not show in it. What catches those is the suite itself, which runs every function of every skill script on each release in CI; the probe explains a failure there and makes the next release quick to survey.
+
+What holds the skills to this:
+
+- **The suite on every minor release.** CI runs all of it, with `--strict`, on 5.0, 5.1, 5.2 LTS and the current release. A name that a release does not have is an AttributeError in the case that reaches it. This is the authority.
+- **Names no Blender 5 has** are listed once, as `GONE` in `tests/version_probe.py`, each with what replaced it. `test_director.py` asks the running Blender whether each one is really gone, so the list cannot go stale on a new release. `test_static.py` reads every script under `skills/` as a syntax tree and fails on any of them. That static rule is an early warning, quicker than the suite and able to see code that no test reaches, and it is not proof. It sees an attribute, a keyword argument or an exact string with a name that is gone everywhere; and `scene.node_tree`, `action.fcurves`, `action.groups` and `bone.layers` where the thing can be seen to be a scene, an action or a bone: by its name, as a member of `bpy.data.scenes`, `actions` or `bones`, as a variable assigned from one in the same function, or as the variable of a loop over them. It does not see such a thing that arrives under another name as an argument, a return value, an element of a list or an attribute of an object, nor a name put together at run time. The docstring of `old_api` has the exact list, and the test holds five such blind spots as cases so that the list stays true.
+- **The version-trap rows of the pitfalls pages** that name an API are asked of the running Blender by one case in `test_director.py`, with the range each row states. Rows it does not ask: MPFB as MakeHuman's successor (only that it is not in a stock Blender is checked), and advice about how a picture looks. The Filmic and AgX row carries a measurement from one scene and no more.
+- **Node groups through a modifier** go through `build.bundled`, `group_input`, `set_input`, `get_input`, `input_path` and `ignored_inputs`. They take every name an input has had, refuse a name that fits two inputs, a value of the wrong kind and an unknown menu choice (Blender 5.0 stores an object in a material input and any number in a menu; 5.2 takes True for a number), and say which inputs are set and not read. `test_modeling.py` runs them on every release: wrong values, menus, keyframes, a driver, a copy, and the bundled hair group through a save and a reload. No builder in the skills drives a bundled group yet (issues 13 and 15 will); until then these tests are the only use.
+- **Anything newer than 5.0** goes behind a check that the thing exists, with a test of the other side. Today: the hair groups' `Surface Source` (`set_input(..., optional=True)`; absent on 5.0 and 5.1) and `ignored_inputs` (answers None before 5.2).
+- **Blender 4.5** is not supported, and CI proves the refusal by running it: the `guard` job installs Blender 4.5 as a Python module and starts each of the 19 scripts under it (`tests/guard_blender4.py`), expecting the sentence that names the version needed.
 
 ## Scripts that two skills share
 
