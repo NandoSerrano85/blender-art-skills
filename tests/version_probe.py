@@ -13,8 +13,8 @@ import json, os, sys
 # Names an older tutorial uses that no Blender 5 has. tests/test_static.py holds that no script under skills/ uses one (old_api below),
 # and a case in tests/test_director.py asks the Blender it runs on whether each is really gone (still_there below).
 # (name as a script writes it, owners, how to ask this Blender, what to use on 5.0 and above)
-# owners: None when the name is wrong wherever it stands; otherwise the name is wrong only on a variable or attribute called one of these
-# (scene.node_tree is gone, material.node_tree is not).
+# owners: None when the name is wrong wherever it stands; otherwise the kinds of thing it is wrong on (scene.node_tree is gone,
+# material.node_tree is not). KINDS below says how old_api recognises a thing of each kind.
 GONE = [
     ('use_bloom', None, ('prop', 'SceneEEVEE'), 'glow comes from a compositor Glare node, or finish.apply(glow=)'),
     ('use_ssr', None, ('prop', 'SceneEEVEE'), 'eevee.use_raytracing'),
@@ -34,9 +34,9 @@ GONE = [
     ('collada_import', None, ('op', 'wm.collada_import'), 'FBX, OBJ, STL, PLY, glTF or USD'),
     ('collada_export', None, ('op', 'wm.collada_export'), 'FBX, OBJ, STL, PLY, glTF or USD'),
     ('convert_legacy_action', None, ('op', 'anim.convert_legacy_action'), 'nothing from 5.1 on: every action has slots'),
-    ('node_tree', ('scene', 'sc', 'scn'), ('prop', 'Scene'), 'scene.compositing_node_group'),
-    ('fcurves', ('action', 'act'), ('prop', 'Action'), 'the channelbag of the slot: motion.of(obj), motion.curves(action)'),
-    ('groups', ('action', 'act'), ('prop', 'Action'), 'groups on the channelbag of the slot'),
+    ('node_tree', ('scene',), ('prop', 'Scene'), 'scene.compositing_node_group'),
+    ('fcurves', ('action',), ('prop', 'Action'), 'the channelbag of the slot: motion.of(obj), motion.curves(action)'),
+    ('groups', ('action',), ('prop', 'Action'), 'groups on the channelbag of the slot'),
     ('layers', ('bone', 'armature'), ('prop', 'Bone'), 'bone collections: armature.collections'),
     ('ShaderNodeTexMusgrave', None, ('type',), 'ShaderNodeTexNoise with noise_type'),
     ('ShaderNodeSeparateRGB', None, ('type',), 'ShaderNodeSeparateColor'),
@@ -48,20 +48,87 @@ GONE = [
 ONLY_5_0 = {'convert_legacy_action'}                        # still there on 5.0, gone from 5.1: no script may need it
 
 
+# How old_api tells what kind of thing an expression is, for the names above that are gone on one kind only.
+# kind: (variable and attribute names that mean one of them, names of collections whose members are of this kind)
+KINDS = {'scene': (('scene', 'sc', 'scn'), ('scenes',)), 'action': (('action', 'act'), ('actions',)),
+         'bone': (('bone',), ('bones', 'edit_bones')), 'armature': (('armature',), ('armatures',))}
+
+
 def old_api(source):
-    """[(line, name, what to use instead)] for every use, in Python source, of a name that no Blender 5 has. It reads the code and not
-    the prose: a name in a docstring, a comment or a sentence is not a use; an attribute, a keyword argument, or a string that is
-    exactly the name (as in nodes.new('ShaderNodeTexMusgrave') or getattr(eevee, 'use_bloom')) is."""
+    """[(line, name, what to use instead)] for every use, in Python source, of a name that no Blender 5 has.
+
+    What counts as a use (it reads the syntax tree, never the text, so a docstring, a comment or a sentence is not one):
+      - an attribute with a name that is gone everywhere:        eevee.use_bloom, mesh.calc_normals()
+      - a keyword argument with such a name:                     shade_smooth(use_auto_smooth=True)
+      - a string that is exactly such a name:                    nodes.new('ShaderNodeTexMusgrave'), getattr(eevee, 'use_bloom'), {'use_bloom': True}
+      - an attribute that is gone on one kind of thing only (scene.node_tree, action.fcurves, action.groups, bone.layers), when the
+        thing it is read from can be seen to be of that kind. That is seen from:
+          its name or last attribute (KINDS):                    scene.node_tree, context.scene.node_tree, strip.action.fcurves
+          a member of a collection of them:                      bpy.data.scenes[0].node_tree, bpy.data.actions.new('a').fcurves
+          a variable assigned from any of the above, or from another such variable, anywhere in the same function (or, for code
+          outside functions, the same file):                     s = context.scene; s.node_tree
+          the variable of a loop or comprehension over such a collection, also through enumerate:   for a in bpy.data.actions: a.fcurves
+
+    What it cannot see, so the rule is an early warning and not proof (the proof is the suite, which runs every script on each
+    supported Blender, where a gone name is an AttributeError): a thing of that kind under an unrelated name that arrives as a
+    function argument, a return value, an element of a list of its own or an attribute of an object (tree_of(x): x.node_tree);
+    a name put together at run time ('node' + '_tree'); setattr and getattr with a variable. A variable counts as the kind it was
+    ever assigned in its function, so one name used for a scene and later for a material is reported: rename one of them."""
     import ast
     plain = {n: why for n, owners, _, why in GONE if owners is None}; owned = {n: (owners, why) for n, owners, _, why in GONE if owners}
+    one = {w: k for k, (names, _) in KINDS.items() for w in names}; many = {w: k for k, (_, colls) in KINDS.items() for w in colls}
     def last(node): return node.id if isinstance(node, ast.Name) else node.attr if isinstance(node, ast.Attribute) else None
+    def member(node):                                       # the kind of the members of a collection expression
+        if isinstance(node, ast.Call) and last(node.func) in ('values', 'enumerate', 'list', 'reversed', 'sorted', 'tuple'):
+            node = node.func.value if isinstance(node.func, ast.Attribute) else node.args[0] if node.args else node
+        return many.get(last(node))
+    def kind(node, env):
+        if isinstance(node, ast.Name): return env.get(node.id, one.get(node.id))
+        if isinstance(node, ast.Attribute): return one.get(node.attr)
+        if isinstance(node, ast.Subscript): return member(node.value)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ('get', 'new'): return member(node.func.value)
+        if isinstance(node, ast.BoolOp): return next((k for k in (kind(v, env) for v in node.values) if k), None)
+        if isinstance(node, ast.IfExp): return kind(node.body, env) or kind(node.orelse, env)
+        if isinstance(node, ast.NamedExpr): return kind(node.value, env)
+        return None
+    FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+    def inside(scope):                                      # every node of this scope, not those of the functions nested in it
+        todo = list(ast.iter_child_nodes(scope))
+        while todo:
+            n = todo.pop(); yield n
+            if not isinstance(n, FUNCS): todo.extend(ast.iter_child_nodes(n))
+    def bind(target, value, env, elements=False):
+        if isinstance(target, ast.Name):
+            k = member(value) if elements else kind(value, env)
+            if k: env[target.id] = k
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            if elements and isinstance(value, ast.Call) and last(value.func) == 'enumerate' and len(target.elts) == 2: bind(target.elts[1], value, env, True)
+            elif not elements and isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(target.elts):
+                for t, v in zip(target.elts, value.elts): bind(t, v, env)
     found = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Attribute):
-            if node.attr in plain: found.append((node.lineno, node.attr, plain[node.attr]))
-            elif node.attr in owned and last(node.value) in owned[node.attr][0]: found.append((node.lineno, f'{last(node.value)}.{node.attr}', owned[node.attr][1]))
-        elif isinstance(node, ast.keyword) and node.arg in plain: found.append((node.value.lineno, node.arg, plain[node.arg]))
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in plain: found.append((node.lineno, node.value, plain[node.value]))
+    def scan(scope, outer):
+        env = dict(outer)
+        if isinstance(scope, FUNCS):                        # an argument hides a variable of the same name outside
+            a = scope.args
+            for arg in a.posonlyargs + a.args + a.kwonlyargs + [x for x in (a.vararg, a.kwarg) if x]: env.pop(arg.arg, None)
+        nodes = sorted(inside(scope), key=lambda n: (getattr(n, 'lineno', 0), getattr(n, 'col_offset', 0)))
+        if isinstance(scope, FUNCS):                        # so does a variable the function assigns itself
+            for n in nodes:
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store): env.pop(n.id, None)
+        for _ in range(2):                                  # twice, so b = a; a = context.scene is followed whatever the order
+            for n in nodes:
+                if isinstance(n, ast.Assign):
+                    for t in n.targets: bind(t, n.value, env)
+                elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None: bind(n.target, n.value, env)
+                elif isinstance(n, (ast.For, ast.AsyncFor, ast.comprehension)): bind(n.target, n.iter, env, True)
+        for node in nodes:
+            if isinstance(node, ast.Attribute):
+                if node.attr in plain: found.append((node.lineno, node.attr, plain[node.attr]))
+                elif node.attr in owned and kind(node.value, env) in owned[node.attr][0]: found.append((node.lineno, f'{kind(node.value, env)}.{node.attr}', owned[node.attr][1]))
+            elif isinstance(node, ast.keyword) and node.arg in plain: found.append((node.value.lineno, node.arg, plain[node.arg]))
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in plain: found.append((node.lineno, node.value, plain[node.value]))
+            elif isinstance(node, FUNCS): scan(node, env)
+    scan(ast.parse(source), {})
     return sorted(set(found))
 
 
