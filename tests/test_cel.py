@@ -330,6 +330,12 @@ def _():
     expect(got < .04, f'a coarse cube under Subdivision should lose much of its line; it is {got:.3f}')
     notes = cc.check([cube], quiet=True); expect(flagged(notes, 'cube: the outline in its mesh was asked 0.05 wide', 'once the modifiers have run', 'subsurf'), f'{notes}')
     expect(flagged(cc.leaving([cube], quiet=True), 'cube: subsurf is a modifier, so the file holds the mesh without it'), f'{cc.leaving([cube], quiet=True)}')
+    def reach(path, **how):                                 # how far the ink part reaches from the middle, read from the exported file
+        bpy.ops.export_scene.gltf(filepath=path, **how); d = _doc(path); part = d['meshes'][0]['primitives'][1]
+        expect(d['materials'][part['material']]['name'].startswith('ink '), 'the second part of the mesh should be the outline'); return max(d['accessors'][part['attributes']['POSITION']]['max'])
+    kept = reach(out('cube_sub.glb')); near(kept, .7 + .05 / 3 ** .5, .001, 'reach of the outline in a file written with Subdivision left as a modifier: the cube\'s own, a full line')
+    thin = reach(out('cube_sub_applied.glb'), export_apply=True); expect(thin < .65, f'with Apply Modifiers the file holds the subdivided cube and its thinner line; the outline reaches {thin:.3f}')
+    metric('outline reach in the file, Subdivision as a modifier / applied', round(kept / thin, 2), '', 'a file keeps the full line unless modifiers are applied')
     cube.modifiers.remove(sub); cube.scale = (1, .5, 2); bpy.context.view_layer.update()
     expect(flagged(cc.check([cube], quiet=True), 'cube is scaled unevenly'), f'an unevenly scaled object with its outline in the mesh: {cc.check([cube], quiet=True)}')
     o = ball(name='fine', material=t.toon('red', '#e2574c')); t.ink_mesh(o, .03); s2 = o.modifiers.new('smooth', 'SUBSURF'); s2.levels = 1

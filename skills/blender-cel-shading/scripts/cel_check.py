@@ -70,7 +70,7 @@ def check(objs=None, quiet=False):
         if big / max(small, 1e-9) > 1.05: notes.append(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis. Apply the scale, then add the line')
         if not ink:
             got = shell_width(o)
-            if got is not None and not 0.8 <= got / asked <= 1.25: notes.append(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got:.3g} once the modifiers have run ({got / asked:.0%}): it was grown from the mesh as stored, and {", ".join(m.type.lower() for m in o.modifiers if m.type != "ARMATURE") or "a modifier"} reshapes it afterwards. Apply that modifier and call ink_mesh again, or use ink() while the piece stays in Blender')
+            if got is not None and not 0.8 <= got / asked <= 1.25: notes.append(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got:.3g} once the modifiers have run ({got / asked:.0%}): it was grown from the mesh as stored, and {", ".join(m.type.lower() for m in o.modifiers if m.type != "ARMATURE") or "a modifier"} reshapes it afterwards. A file written without Apply Modifiers holds neither that modifier nor the thinner line: there the line is as asked. For Blender\'s own picture, or a file with the modifier applied, apply it first and call ink_mesh again; or use ink() while the piece stays in Blender')
         if cam:
             import toon as t
             one = t.px(1, o, cam) * 100 / max(r.resolution_percentage, 1); wide = asked * big / max(one, 1e-12)

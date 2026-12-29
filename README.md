@@ -75,7 +75,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 
 How far to trust a green run (which failures are hard, which numbers are advisory, where each threshold comes from, what is skipped and why) is in [tests/README.md](tests/README.md). `python tests/mutations.py` undoes each fix in a copy and expects its test to fail.
 
-Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAMES` at a software Vulkan driver (Mesa lavapipe); otherwise the Eevee cases are skipped and the summary says so. `python tests/smoke_test.py` is the older, quicker run through the main tools. Exported files are also checked with the Khronos glTF validator when node has it (`npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10`); `node tests/view_gltf.js file.glb` opens one in three.js for a look, by hand.
+Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAMES` at a software Vulkan driver (Mesa lavapipe); otherwise the Eevee cases are skipped and the summary says so. `python tests/smoke_test.py` is the older, quicker run through the main tools. Exported files are also checked with the Khronos glTF validator when node has it (`npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10`); `node tests/view_gltf.js file.glb` opens one in three.js and `tests/look_godot.gd` in the Godot engine, both by hand.
 
 ## How the skills learn
 

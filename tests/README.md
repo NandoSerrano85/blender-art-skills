@@ -103,21 +103,38 @@ The six-head default itself lost room against `main` (elbows, knees and trunk ke
 
 ## Exported files: what is checked, and by what
 
-Three things are asked of a .glb, and each has its own tool.
+Four things are asked of a .glb, and each has its own tool.
 
 | Question | Tool | In the suite |
 |---|---|---|
 | Does the file hold what was meant: skin, clips, shape keys, how each material arrives, lights, required extensions? | `rig_check.gltf_report`, which reads the file itself | Yes |
 | Is the file sound glTF 2.0? | The Khronos glTF validator, through `tests/validate_gltf.js`: `npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10` | Yes. One case in `test_animation.py` needs it and fails under `--strict` without it; the cel cases use it when it is there |
-| How does a viewer show it? | `node tests/view_gltf.js file.glb 1`: three.js in a headless browser, which prints what each mesh became and saves a picture | No. A spot check, run by hand |
+| How does a web viewer show it? | `node tests/view_gltf.js file.glb 1`: three.js in a headless browser, which prints what each mesh became and saves a picture. `--decoders` sets its Draco and meshopt decoders | No. A spot check, run by hand |
+| How does a game engine show it? | `tests/look_godot.gd`: Godot 4 imports the file as a game would, prints what each mesh became after the clips ran, and saves a picture | No. A spot check, run by hand |
 
 One validator warning is allowed, by name: `NODE_SKINNED_MESH_NON_ROOT`. Blender writes a skinned mesh as a child of its armature, and every exported rig carries it. Any other warning, and any error, fails the case. The validator found one fault the read-back had missed (a picture on a mesh with no UV map is written with texture coordinate set -1), and `gltf_report` now names it.
 
-What the spot check in three.js showed on 28 December 2026, with files from Blender 5.3.1: an outline put in the mesh by `toon.ink_mesh` is drawn as a line, front faces only; a shape-key clip drives skin and outline together (the loader makes one track for each part from the mesh's one set of weights); a `toon.flat` colour becomes an unlit material and an Emission node a lit one with a glow; a toon material is a white glow; a Draco file (from Blender 5.0.1) and a meshopt file (from gltfpack) are refused until a decoder is set. Nothing was tried in a game engine.
+What the two spot checks showed on 28 and 29 December 2026, with files from Blender 5.0.1 and 5.3.1:
+
+| | three.js r188 | Godot 4.6 |
+|---|---|---|
+| Outline put in the mesh by `toon.ink_mesh` | A line, front faces only | A line, back faces culled. On a bent, fattened arm it is 6 pixels wide and the figure 138 across, the same as in Blender's own render at that scale |
+| Skin and outline of one mesh | Two mesh objects under one node | One mesh with two surfaces |
+| A shape-key clip | Drives both: the loader makes a track for each part | Drives both: the mesh has one value for each shape key |
+| A bone clip on a skinned mesh with its outline | Both parts are skinned | The upper bone turns 80 degrees and the outline follows the bend |
+| `toon.flat` colour | Unlit material with the colour | Unshaded material with the colour |
+| One colour through an Emission node | Lit, a glow on black | Lit, a glow on black |
+| Toon material | White glow on black | White glow on black |
+| Draco file from Blender 5.0.1 | Refused; loads whole once a decoder is set | Refused at import: the engine has no decoder |
+| meshopt file from gltfpack | Refused; loads whole once a decoder is set | Refused at import: the engine has no decoder |
+| Cube with Subdivision left as a modifier | | The same bytes as the cube without it; the line is as asked |
+| The same with Apply Modifiers | | The subdivided cube with a thinner line |
+
+Not tried: Unity, Unreal, and compression written by Blender 5.3. The `bpy` module for 5.3 that these tests run on has no Draco or meshopt library: asked to compress, it logs an error and writes the file uncompressed. Blender 5.0 has no meshopt export.
 
 ## What no test here proves
 
 - That an agent does better with the skills than without. `evals/` holds the tasks; `tests/test_evals.py` proves only that each task's check passes the skill's way and fails the plain way. The comparison itself needs model runs: `claude plugin eval .`.
-- That an exported piece looks right in a game engine. The files are read back, validated, and were opened once in three.js; no engine was run, and a toon look has to be rebuilt there in any case.
+- That an exported piece looks right in every engine. The files are read back and validated in the suite, and were opened by hand in three.js and in Godot 4.6; Unity and Unreal were not run, and a toon look has to be rebuilt in any engine.
 - That a render looks good. The checks find faults that can be measured; taste still needs eyes, and the review sheet is the tool for that.
 - That the texture sites will answer tomorrow as they did on 25 December 2026. `python skills/blender-textures/scripts/fetch_textures.py check` asks them.
