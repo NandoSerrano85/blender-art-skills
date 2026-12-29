@@ -53,6 +53,19 @@ Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside
 
 `references/recipes.md` has worked constructions for wood, stone, food, foliage and architecture, and what to change for games and for 3D printing.
 
+## A model from outside
+
+A downloaded, generated or exported model arrives at the wrong size, turned, in pieces and with materials nobody would make by hand. Measure it before anything else touches it; never judge it by eye.
+
+```python
+import intake
+objs = intake.load('house.obj')                    # FBX, OBJ, STL, PLY, glTF, USD, Alembic, .blend. Collada is gone in Blender 5: the error says what to do
+intake.report(objs, size=(6, 15))                  # size: the range in metres its largest side should be in. Names the unit it was drawn in
+done, left = intake.clean(objs, size=(6, 15), ground=True)     # the safe repairs, each one listed; `left` is what a person must decide
+```
+
+`clean` scales by the unit, applies turn and scale, merges doubled points, turns faces outward, merges copied materials and removes leaf bones, and keeps every mesh as it arrived (`<mesh>.as_imported`). It leaves and reports: anything animated, shape keys, missing or poor pictures, the file's own normals, two objects in one place. Work on what it returns, and write down where the model came from and its licence.
+
 ## Check
 
 ```python

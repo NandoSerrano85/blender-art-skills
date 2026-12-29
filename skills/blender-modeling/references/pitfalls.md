@@ -82,6 +82,23 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Undersides droop or need supports | Over 2 % of the surface overhangs by more than 45 degrees | Turn the model, split it at a flat base, or chamfer the undersides; some printers allow `overhang=60` | `mesh_check.printable` |
 | The model does not fit the printer | Largest side over 0.5 m; most printers take 0.2 to 0.3 m | Check that the export unit is millimetres | `mesh_check.printable` |
 
+## Models that arrive from outside
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A downloaded model fills the sky, or cannot be found at all | It was drawn in centimetres, millimetres or inches, and an importer reads the numbers as metres | Say its real size: `intake.clean(objs, size=(lo, hi))` finds the unit and scales the whole set | `intake.report` |
+| It lies on its back, and its own "up" is not up | OBJ import stands a model up by turning the object a quarter turn and leaves that turn on it | Apply the rotation | `intake.report` |
+| Bevels do nothing, smooth shading stays faceted, a boolean fails | Every face is split from its neighbours: exporters split at UV seams and hard edges, and STL has no shared points at all | Merge by distance | `mesh_check.check`, `intake.clean` |
+| One wall is black or see-through, and Recalculate Normals changes nothing | With every face split, no edge joins two faces, so there is nothing to compare: the flip hides until the points are merged | Merge by distance first, then recalculate | `mesh_check.check` |
+| Smooth by angle, Weighted Normal or a bevel shows no effect on an imported mesh | The file brought its own normals, and they win | Clear them (`mesh.customdata_custom_splitnormals_clear`) | `intake.report` |
+| A dozen materials named plaster.001, plaster.002 | Each part in the file carried its own copy | Merge the copies: `intake.clean`, or `material_check.merge` across objects | `intake.report` |
+| A surface renders pink | The picture is not where the file says. On Blender 5.0 `image.has_data` stays True for it; a size of 0 is the sign on every release | Find the picture, or give the material a colour | `intake.report` |
+| A rig from FBX has a scale of 0.01 and bones named `*_end` | A centimetre program wrote it, and its exporter added a leaf bone at every tip | `intake.clean` applies the scale and deletes leaf bones that deform nothing | `intake.report` |
+| After applying the scale the animation flies apart | Keys hold positions measured in the old scale | Leave animated things as they are (`intake.clean` does, and says so); export again from the source in metres | `intake.report` |
+| Two crates flicker, and their shadow is doubled | The file held the same object twice in one place | Delete one; which is the copy is for a person to say | `intake.report` |
+| A `.dae` file will not open | Collada was removed in Blender 5.0 | Convert it to glTF or FBX in the program it came from, or in Blender 4.5 | `intake.load` |
+| A file saved by Blender 3 looks different: skin is waxy, shading is undone by a new modifier | Blender converts at load: Subsurface 0.3 arrives as weight 1.0, Clearcoat 0.5 as 0.125, Auto Smooth as a modifier at the end of the stack, bone layers as collections "Layer 1", actions with a "Legacy Slot" | Look at each material again, apply or replace the Auto Smooth modifier, name the collections and slots | `intake.report` |
+
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
 | An older tutorial says | Now |

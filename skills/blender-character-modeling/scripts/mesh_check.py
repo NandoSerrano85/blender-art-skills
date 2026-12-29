@@ -69,6 +69,10 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None):
         elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0: notes.append('every face points inward, the mesh is inside out: recalculate normals outside')
         doubles = len(bmesh.ops.find_doubles(bm, verts=bm.verts, dist=size * 1e-5)['targetmap'])
         if doubles: notes.append(f'{doubles} points on top of each other: merge by distance')
+        if doubles and not flipped:                         # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
+            mb = bm.copy(); bmesh.ops.remove_doubles(mb, verts=mb.verts, dist=size * 1e-5); mb.normal_update()
+            hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
+            if hidden: notes.append(f'once those points are merged, {hidden} edges lie between faces that point opposite ways: merge by distance, then recalculate normals')
         s = o.matrix_world.to_scale()
         if min(s) < 0: notes.append('negative scale: normals are inside out, apply the scale and recalculate them')
         elif max(s) / max(1e-9, min(s)) > 1.01 and kinds & {'BEVEL', 'SOLIDIFY', 'SUBSURF'}:
