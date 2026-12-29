@@ -24,6 +24,10 @@
   "should_trigger": true
  },
  {
+  "query": "I downloaded an fbx house and in blender it comes in tiny with black faces and fifty materials, clean it up",
+  "should_trigger": true
+ },
+ {
   "query": "model an anime girl head in blender",
   "should_trigger": false
  },
