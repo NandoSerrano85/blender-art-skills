@@ -79,6 +79,61 @@ def _():
     metric('review sheet: seconds at the smallest size', 0)
 
 
+@case('every name the static rule calls gone is gone on this Blender, and the version probe can ask all its questions')
+def _():
+    import version_probe as vp
+    expect(vp.still_there() == [], f'tests/version_probe.py lists these as gone, and this Blender ({bpy.app.version_string}) has them: {vp.still_there()}')
+    here = [('use_raytracing', None, ('prop', 'SceneEEVEE'), ''), ('ShaderNodeTexNoise', None, ('type',), ''), ('BLENDER_EEVEE', None, ('engine',), ''), ('shade_smooth', None, ('op', 'object.shade_smooth'), '')]
+    expect(vp.still_there(here) == [n for n, *_ in here], f'the check must find what is really there, or it proves nothing: {vp.still_there(here)}')
+    got = vp.run(); bad = {k: v for k, v in got.items() if v.startswith('error:')}
+    expect(len(got) > 60 and not bad, f'the probe could not ask {len(bad)} of its {len(got)} questions on this Blender: {bad}')
+    expect(got['version: Blender'] == bpy.app.version_string and got['compositor: scene.compositing_node_group'] == 'yes' and got['materials: Principled: Emission Strength default'] == '0', f'answers that hold on every Blender 5: {got}')
+
+@case('the version traps written on the skill pages hold on this Blender: every row that names an API is asked here')
+def _():
+    # The rows that issue 37 added to the "Version traps" tables of the pitfalls pages, as questions to the Blender this runs on.
+    # "from 5.2" means 5.2 and every later release, so a row is wrong on a release exactly when this case fails there.
+    import version_probe as vp
+    a = vp.run(); V = bpy.app.version[:2]; here = bpy.app.version_string
+    def says(q, want, row): expect(a[q] == want, f'{row}: on Blender {here} "{q}" answers {a[q]!r}; the page says {want!r}')
+    def lists(q, word, there, row): expect((word in a[q].split(', ')) == there, f'{row}: on Blender {here} "{q}" answers {a[q]!r}; the page says {word} is {"there" if there else "not there"}')
+    yes = lambda there: 'yes' if there else 'no'
+    # blender-lighting-render
+    says('render: eevee.use_soft_shadows', 'no', 'Soft Shadows are gone'); says('render: light.use_shadow', 'yes', 'shadows are switched per light')
+    says('compositor: CompositorNodeComposite', 'no', 'no Composite node'); expect(a['compositor: Glare node: glare_type property; inputs'].startswith('no, ') and 'Type' in a['compositor: Glare node: glare_type property; inputs'].split(', '), f'the Glare node has an input named Type and no glare_type: {a["compositor: Glare node: glare_type property; inputs"]}')
+    says('materials: Sky Texture kinds', 'SINGLE_SCATTERING, MULTIPLE_SCATTERING, PREETHAM, HOSEK_WILKIE', 'the four sky kinds'); says('materials: Sky Texture: default kind, and the old name', "default MULTIPLE_SCATTERING, 'NISHITA' refused", 'Nishita is refused')
+    views = a['render: view transforms, and the default']; expect(views.endswith('default AgX') and all(v in views for v in ('Filmic', 'Standard', 'Khronos PBR Neutral', 'ACES')), f'AgX is the default view and the others can be chosen: {views}')
+    says('render: eevee volumetric_samples, volumetric_tile_size', 'yes, yes', 'the volumetric settings that remain'); says('render: eevee.use_volumetric_shadows, and its default', 'yes, no', 'volumetric shadows are off by default')
+    says("render: file_format = 'FFMPEG'", "refused at first, accepted once media_type is 'VIDEO'", 'video needs media_type first'); says('render: file formats with AVIF', yes(V >= (5, 1)), 'AVIF from 5.1')
+    # blender-cel-shading
+    lists('materials: shader nodes named Raycast or Lighting', 'ShaderNodeRaycast', V >= (5, 1), 'Raycast from 5.1'); lists('materials: shader nodes named Raycast or Lighting', 'ShaderNodeShadowRaycast', V >= (5, 3), 'Shadow Raycast from 5.3')
+    says('materials: ShaderNodeShaderToRGB', 'yes', 'Shader to RGB on every Blender 5')
+    # blender-textures
+    says('files: image.import_as_mesh_planes', 'yes', 'Images as Planes is built in'); says('materials: mesh.vertex_colors beside color_attributes', 'yes, yes', 'vertex_colors still answers beside color_attributes')
+    thin = a['materials: Principled: Thin Wall; a dispersion input']; expect(thin.startswith(yes(V >= (5, 2))) and ('Dispersion' in thin) == (V >= (5, 3)), f'Thin Wall from 5.2, dispersion from 5.3: on {here} the answer is {thin!r}')
+    says('materials: Normal Map node: convention', yes(V >= (5, 1)), 'the Normal Map convention switch from 5.1')
+    # blender-modeling
+    for word in ('Density', 'Distribution Mask', 'Minimum Distance'): lists('hair and scatter: Scatter on Surface inputs', word, True, 'Scatter on Surface')
+    for word in ('EMITTER', 'HAIR'): lists('hair and scatter: particle systems: kinds and what they draw', word, True, 'particle systems still exist')
+    addons = a['add-ons: bundled: A.N.T. Landscape, Sapling, LoopTools, Images as Planes, 3D Print, Rigify']; expect('ant_landscape: no' in addons and 'add_curve_sapling: no' in addons and 'io_import_images_as_planes: no' in addons, f'A.N.T. Landscape, Sapling and the Images as Planes add-on are not in a stock Blender: {addons}')
+    says('files: wm.collada_import; wm.collada_export', 'no, no', 'Collada is removed')
+    says('hair and scatter: an input of a Geometry Nodes modifier is set at', 'modifier.properties.inputs.<identifier>.value' if V >= (5, 2) else 'modifier[identifier]', 'where a modifier input is set')
+    lists('hair and scatter: Curve to Tube inputs', 'Miter Scale', V >= (5, 3), 'Curve to Tube gains Miter Scale in 5.3')
+    # blender-character-modeling
+    says('hair and scatter: object.quick_fur; curves.convert_from_particle_system', 'yes, yes', 'quick_fur')
+    for word in ('Generate Hair Curves', 'Interpolate Hair Curves', 'Clump Hair Curves', 'Frizz Hair Curves', 'Trim Hair Curves'): lists('hair and scatter: hair node groups that ship', word, True, 'the bundled hair groups')
+    hair = 'hair and scatter: Generate Hair Curves inputs'
+    lists(hair, 'Surface Rest Position', V < (5, 2), 'the hair input names of 5.0 and 5.1')
+    for word in ('Resting Surface', 'Hair Surface', 'Attach to Surface', 'Surface Source'): lists(hair, word, V >= (5, 2), 'the hair input names from 5.2')
+    says('sculpt: brush.sculpt_tool; brush.sculpt_brush_type', 'no, yes', 'sculpt_tool is gone'); says('sculpt: brush.asset_activate', 'yes', 'brushes are assets')
+    says('add-ons: bundled: MPFB (the successor of MakeHuman)', 'mpfb: no', 'MPFB is not part of Blender')
+    # blender-character-animation
+    says('files: wm.fbx_import; import_scene.fbx; export_scene.fbx', 'yes, yes, yes', 'FBX both ways'); says('compositor: sequence_editor.sequences; .strips', 'no, yes', 'sequences became strips')
+    says('animation: anim.convert_legacy_action', yes(V == (5, 0)), 'convert_legacy_action is there on 5.0 only')
+    lists('files: export_scene.gltf; its compression options', 'export_meshopt_compression_enable', V >= (5, 2), 'meshopt export from 5.2'); lists('files: export_scene.gltf; its compression options', 'export_draco_mesh_compression_enable', True, 'Draco export')
+
+
+
 @case('the doctor reports the version, the engines and whether Eevee can draw', slow=True)
 def _():
     said = io.StringIO()

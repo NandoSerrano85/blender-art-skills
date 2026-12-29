@@ -225,6 +225,46 @@ def _():
     expect('python tests/guard_blender4.py' in ci and 'bpy==4.5.*' in ci, 'CI no longer starts the scripts under Blender 4 to see them refuse it')
 
 
+@case('no script of any skill uses a name that no Blender 5 has (issue 37: the list is GONE in tests/version_probe.py)')
+def _():
+    import version_probe as vp
+    for f in sorted(glob.glob(os.path.join(SKILLS, '*', 'scripts', '*.py'))):
+        hits = vp.old_api(open(f, encoding='utf-8').read())
+        expect(not hits, f'{os.path.relpath(f, ROOT)} uses an API from before Blender 5: ' + '; '.join(f'line {line}: {name} (use {why})' for line, name, why in hits))
+    # the rule itself, on planted lines: each old way must be found, and the same names in prose or on another owner must not
+    planted = {"scene.eevee.use_bloom = True": 'use_bloom', "nodes.new('ShaderNodeTexMusgrave')": 'ShaderNodeTexMusgrave', "tree = scene.node_tree": 'scene.node_tree',
+               "for f in action.fcurves: pass": 'action.fcurves', "bpy.ops.object.shade_smooth(use_auto_smooth=True)": 'use_auto_smooth', "getattr(mat, 'shadow_method')": 'shadow_method',
+               "sc.render.engine = 'BLENDER_EEVEE_NEXT'": 'BLENDER_EEVEE_NEXT', "strips = scene.sequence_editor.sequences": 'sequences', "bpy.ops.wm.collada_import(filepath=p)": 'collada_import',
+               "brush.sculpt_tool = 'DRAW'": 'sculpt_tool', "n = tree.nodes.new(type='CompositorNodeComposite')": 'CompositorNodeComposite', "bone.layers[0] = True": 'bone.layers', "mesh.calc_normals_split()": 'calc_normals_split'}
+    for line, name in planted.items(): expect([h[1] for h in vp.old_api(line)] == [name], f'{line!r} must be reported as {name}, the rule said {vp.old_api(line)}')
+    for line in ('"""mesh.use_auto_smooth and scene.node_tree, named in a docstring"""', "# eevee.use_bloom in a comment", "print('action.fcurves is gone; so is use_bloom')", "tree = material.node_tree",
+                 "curves = bag.fcurves", "layer = action.layers[0]", "strips = scene.sequence_editor.strips", "world.node_tree.nodes.clear()"):
+        expect(vp.old_api(line) == [], f'{line!r} is not a use of an old API, yet the rule said {vp.old_api(line)}')
+    # the same thing under another name: an alias, a member of a collection, a loop variable. Each is (source, line, what is reported)
+    followed = [("s = bpy.context.scene\ntree = s.node_tree", 2, 'scene.node_tree'), ("b = a\na = context.scene\nb.node_tree", 3, 'scene.node_tree'),
+                ("s, o = bpy.context.scene, bpy.context.object\ns.node_tree", 2, 'scene.node_tree'), ("if (s := bpy.context.scene): s.node_tree", 1, 'scene.node_tree'),
+                ("tree = bpy.data.scenes[0].node_tree", 1, 'scene.node_tree'), ("def f(obj):\n    w = bpy.data.scenes.get('Scene')\n    return w.node_tree", 3, 'scene.node_tree'),
+                ("t = (bpy.context.scene or other).node_tree", 1, 'scene.node_tree'), ("f = lambda: bpy.context.scene.node_tree", 1, 'scene.node_tree'),
+                ("cur = obj.animation_data.action\ncur.fcurves", 2, 'action.fcurves'), ("a = bpy.data.actions.new('x')\na.fcurves.new('location')", 2, 'action.fcurves'),
+                ("for a in bpy.data.actions:\n    n = len(a.fcurves)", 2, 'action.fcurves'), ("for a in bpy.data.actions.values(): a.groups", 1, 'action.groups'),
+                ("x = [b.layers for b in arm.data.bones]", 1, 'bone.layers'), ("for i, b in enumerate(rig.data.bones): b.layers[i] = True", 1, 'bone.layers'),
+                ("d = {'use_bloom': True}", 1, 'use_bloom'), ("class K:\n    def m(self):\n        s = self.scene\n        return s.node_tree", 4, 'scene.node_tree')]
+    for src, line, name in followed: expect([h[:2] for h in vp.old_api(src)] == [(line, name)], f'{src!r} must be reported as {name} on line {line}, the rule said {vp.old_api(src)}')
+    # and what must not be reported: another kind of thing, a name the function took as an argument or assigned itself, a plain variable
+    clean = ["m = bpy.data.materials['x']\nm.node_tree", "bag = motion.of(obj)\nbag.fcurves", "for g in obj.vertex_groups: g.name", "use_bloom = 3", "layer = bpy.data.actions[0].layers[0]",
+             "s = bpy.context.scene\ndef f(s):\n    return s.node_tree", "s = bpy.context.scene\ndef g():\n    s = bpy.data.worlds[0]\n    return s.node_tree",
+             "def f():\n    a = bpy.data.actions[0]\n    return a\ndef g(a):\n    return a.groups", "def f():\n    s = bpy.context.scene\ndef g():\n    for s in bpy.data.materials: s.node_tree"]
+    for src in clean: expect(vp.old_api(src) == [], f'{src!r} is not a use of an old API, yet the rule said {vp.old_api(src)}')
+    # what the rule cannot see. Held here so that the limits written in old_api's docstring and in tests/README.md stay true: if one
+    # of these starts being reported, the rule has grown and the documents must say so.
+    unseen = ["def tree_of(x): return x.node_tree\ntree_of(bpy.context.scene)", "getattr(scene, 'node' + '_tree')", "things = [bpy.context.scene]\nthings[0].node_tree",
+              "name = 'use_' + 'bloom'\nsetattr(eevee, name, True)", "class K:\n    def m(self): return self.thing.node_tree"]
+    for src in unseen: expect(vp.old_api(src) == [], f'{src!r} is listed as a limit of the rule, yet it is now reported: update the limits in old_api and tests/README.md')
+    asked = {n for n, *_ in vp.GONE}
+    for n in ('use_bloom', 'use_ssr', 'shadow_method', 'ShaderNodeTexMusgrave', 'CompositorNodeComposite', 'node_tree', 'sequences', 'collada_import', 'use_auto_smooth', 'fcurves', 'sculpt_tool'):
+        expect(n in asked, f'{n} is named by issue 37 and must stay in GONE')
+
+
 @case('every script of every skill is exercised by a test')
 def _():
     tests = ''.join(open(os.path.join(ROOT, 'tests', f), encoding='utf-8').read() for f in sorted(os.listdir(os.path.join(ROOT, 'tests'))) if f.endswith('.py') and f != 'test_static.py')

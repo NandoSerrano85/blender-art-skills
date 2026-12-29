@@ -92,3 +92,6 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | `cycles.feature_set = 'EXPERIMENTAL'` for adaptive subdivision | Gone since 5.0: set `use_adaptive_subdivision` on the Subdivision Surface modifier |
 | `mesh.use_auto_smooth = True` before a normal bake | Gone since 4.1: use `bpy.ops.object.shade_smooth_by_angle()` |
 | A DirectX normal map must be flipped by hand | From 5.1 the Normal Map node has `convention = 'DIRECTX'`; 5.0 has no such setting, and the hand flip works on both |
+| Import Images as Planes (the add-on, `import_image.to_plane`) | Built in: `bpy.ops.image.import_as_mesh_planes` |
+| Vertex colours (`mesh.vertex_colors`) for painted masks | Colour attributes: `mesh.color_attributes`. The old name still answers on 5.3, as an alias |
+| Thin Wall or dispersion on the Principled BSDF | Newer than 5.0: Thin Wall from 5.2, the dispersion inputs from 5.3. Use them only behind a check that the input exists |

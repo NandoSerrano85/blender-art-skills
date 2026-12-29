@@ -335,3 +335,136 @@ def group(name, objects, at=None):
         if o.parent is None:
             o.parent = e; o.matrix_parent_inverse = e.matrix_world.inverted()
     return e
+
+
+# ------------------------------------------------------------------ node groups that ship with Blender
+# Blender 5 releases differ here. The node groups that come with Blender (hair, scatter, curve to tube) change the names of their
+# inputs from one release to the next, and from 5.2 a modifier's inputs are no longer kept at modifier[identifier]. These functions are
+# the one place that knows; anything that drives a node group through a modifier goes through them. They never guess: a name that
+# fits two inputs, a value of the wrong type and a menu choice that does not exist are errors on every release, although Blender
+# itself lets some of them through (5.0 takes an object for a material and any number for a menu; 5.2 takes True for a number).
+
+def bundled(name):
+    """A node group that ships with Blender, such as 'Scatter on Surface', 'Generate Hair Curves' or 'Curve to Tube', loaded from
+    Blender's own asset files. No extension and no download: it is in every stock Blender. Raises LookupError with the files it
+    searched when this release has no group of that name."""
+    import glob, os
+    if name in bpy.data.node_groups: return bpy.data.node_groups[name]
+    files = sorted(glob.glob(os.path.join(bpy.utils.system_resource('DATAFILES'), 'assets', 'nodes', '*.blend')))
+    for f in files:
+        with bpy.data.libraries.load(f) as (src, dst):
+            if name in src.node_groups: dst.node_groups = [name]
+        if dst.node_groups: return dst.node_groups[0]
+    raise LookupError(f'Blender {bpy.app.version_string} ships no node group named "{name}" (looked in {", ".join(os.path.basename(f) for f in files) or "no asset files"})')
+
+
+def _kind(item): return item.socket_type.replace('NodeSocket', '')
+
+
+def group_input(group, *names, kind=None):
+    """The input of a node group that carries one of these names: give every name it has had, in the order to try them, and the first
+    one this release knows is used. kind ('Object', 'Geometry', 'Float', 'Bool', 'Menu' ...) is the socket type, for a group with
+    two inputs of one name (Generate Hair Curves has a Surface that is geometry and a Surface that is an object).
+    Raises LookupError when no input fits, naming the inputs this release does have, and when more than one fits, naming them: a
+    renamed or doubled input is a clear error and never a silent choice."""
+    inputs = [i for i in group.interface.items_tree if i.item_type == 'SOCKET' and i.in_out == 'INPUT']
+    for n in names:
+        fit = [i for i in inputs if i.name == n and (kind is None or kind.lower() == _kind(i).lower())]
+        if len(fit) == 1: return fit[0]
+        if fit: raise LookupError(f'the node group "{group.name}" has {len(fit)} inputs named "{n}" on Blender {bpy.app.version_string} (' + ', '.join(f'{_kind(i)}, {i.identifier}' for i in fit) + '): say which with kind=')
+    asked = ' or '.join(f'"{n}"' for n in names) + (f' of kind {kind}' if kind else '')
+    raise LookupError(f'the node group "{group.name}" has no input named {asked} on Blender {bpy.app.version_string}. It has: ' + ', '.join(f'{i.name} ({_kind(i)})' for i in inputs))
+
+
+_DATA = {'Object': 'Object', 'Material': 'Material', 'Collection': 'Collection', 'Image': 'Image', 'Texture': 'Texture'}
+
+def _choices(modifier, item):
+    """The choices of a menu input as {name: what this Blender stores for it}."""
+    if hasattr(modifier, 'properties'): return {e.identifier: e.identifier for e in getattr(modifier.properties.inputs, item.identifier).bl_rna.properties['value'].enum_items}
+    return {x[0]: x[4] for x in modifier.id_properties_ui(item.identifier).as_dict().get('items', [])}
+
+
+def _fit(modifier, item, value):
+    """value as this input stores it, or TypeError / LookupError saying what the input takes. The same rule on every release."""
+    k = _kind(item); number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    def no(takes): return TypeError(f'the input "{item.name}" of the node group "{modifier.node_group.name}" is of kind {k} and takes {takes}; it was given {value!r}')
+    if k == 'Float':
+        if not number: raise no('a number')
+        return float(value)
+    if k == 'Int':
+        if not number or int(value) != value: raise no('a whole number')
+        return int(value)
+    if k == 'Bool':
+        if not isinstance(value, bool): raise no('True or False')
+        return value
+    if k == 'String':
+        if not isinstance(value, str): raise no('text')
+        return value
+    if k in ('Vector', 'Rotation', 'Color'):
+        try: seq = [float(x) for x in value]
+        except (TypeError, ValueError): raise no('a sequence of numbers') from None
+        size = 4 if k == 'Color' else getattr(item, 'dimensions', 3) if k == 'Vector' else 3
+        if len(seq) != size or any(isinstance(x, bool) for x in value): raise no(f'{size} numbers')
+        return seq
+    if k == 'Menu':
+        choices = _choices(modifier, item)
+        if not isinstance(value, str) or value not in choices: raise LookupError(f'the menu "{item.name}" of the node group "{modifier.node_group.name}" has no choice {value!r} on Blender {bpy.app.version_string}. It has: ' + ', '.join(choices))
+        return choices[value]
+    if k in _DATA:
+        if value is not None and not isinstance(value, getattr(bpy.types, _DATA[k])): raise no(f'a {_DATA[k].lower()} or None')
+        return value
+    raise TypeError(f'the input "{item.name}" of the node group "{modifier.node_group.name}" is of kind {k}, which a modifier cannot be given as a value')
+
+
+def set_input(modifier, value, *names, kind=None, optional=False):
+    """Set an input of a Geometry Nodes modifier by any of the names it has had (see group_input). Returns the name that was used.
+    The value must be of the input's kind: a number for Float, a whole number for Int, True or False for Bool, the name of a choice
+    for a Menu, 3 numbers for a Vector or Rotation, 4 for a Color, an object for Object, and so on; anything else is a TypeError
+    (LookupError for a menu choice that does not exist, naming those that do), and nothing is changed.
+    optional=True: for an input only newer releases have (the hair groups' "Surface Source" from 5.2). Where it does not exist,
+    nothing is set and None is returned.
+    Setting an input the group does not read with the other choices as they are changes nothing and is not an error here: ask
+    ignored_inputs(modifier) once everything is set."""
+    try: i = group_input(modifier.node_group, *names, kind=kind)
+    except LookupError:
+        if optional: return None
+        raise
+    value = _fit(modifier, i, value)
+    if hasattr(modifier, 'properties'): getattr(modifier.properties.inputs, i.identifier).value = value
+    else: modifier[i.identifier] = value
+    modifier.id_data.update_tag()
+    return i.name
+
+
+def get_input(modifier, *names, kind=None):
+    """The value an input of a Geometry Nodes modifier holds now: a menu as the name of its choice, a vector or colour as a tuple."""
+    i = group_input(modifier.node_group, *names, kind=kind)
+    if _kind(i) == 'Geometry': raise TypeError(f'the input "{i.name}" of the node group "{modifier.node_group.name}" is geometry, which a modifier does not hold as a value')
+    v = getattr(modifier.properties.inputs, i.identifier).value if hasattr(modifier, 'properties') else modifier[i.identifier]
+    if _kind(i) == 'Menu' and not isinstance(v, str): v = next((name for name, stored in _choices(modifier, i).items() if stored == v), v)
+    if _kind(i) in ('Vector', 'Rotation', 'Color'): v = tuple(v)
+    return v
+
+
+def input_path(modifier, *names, kind=None):
+    """The data path of a modifier input, from its object, for keyframes and drivers:
+        obj.keyframe_insert(input_path(mod, 'Density'), frame=1);  obj.driver_add(input_path(mod, 'Density'))
+    The path is spelled differently from Blender 5.2 on, so an action keyed by path is not carried by hand between releases."""
+    i = group_input(modifier.node_group, *names, kind=kind); at = f'modifiers["{bpy.utils.escape_identifier(modifier.name)}"]'
+    return f'{at}.properties.inputs.{i.identifier}.value' if hasattr(modifier, 'properties') else f'{at}["{i.identifier}"]'
+
+
+def ignored_inputs(modifier):
+    """Names of the inputs that hold a value of their own and that the group does not read with the other choices as they are: the
+    way a setting can be made, accepted and do nothing (from 5.2, a surface object given to Generate Hair Curves while its
+    Surface Source is still Attached). [] when every such input is read.
+    Blender can say this from 5.2. On 5.0 and 5.1 it cannot, and the answer is None: unknown, not "all is well"."""
+    if not hasattr(modifier, 'is_input_used'): return None
+    out = []
+    for i in modifier.node_group.interface.items_tree:
+        if i.item_type != 'SOCKET' or i.in_out != 'INPUT' or _kind(i) in ('Geometry', 'Matrix', 'Bundle', 'Closure') or modifier.is_input_used(i.identifier): continue
+        try: now, first = get_input(modifier, i.name, kind=_kind(i)), getattr(i, 'default_value', None)
+        except (LookupError, TypeError, AttributeError): continue
+        first = tuple(first) if isinstance(now, tuple) and first is not None else first
+        if now != first: out.append(i.name)
+    return out
