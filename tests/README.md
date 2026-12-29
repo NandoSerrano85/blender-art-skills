@@ -114,7 +114,7 @@ Four things are asked of a .glb, and each has its own tool.
 
 One validator warning is allowed: `NODE_SKINNED_MESH_NON_ROOT`, and only at a node of that file that has both a mesh and a skin. Blender writes a skinned mesh as a child of its armature, and every exported rig carries it. The same code at any other place, any other warning, and any error fails the case; a case in `test_animation.py` holds this with a file that carries `UNEXPECTED_PROPERTY`. The validator found one fault the read-back had missed (a picture on a mesh with no UV map is written with texture coordinate set -1), and `gltf_report` now names it.
 
-What the two viewers showed on 28 and 29 December 2026, with files from Blender 5.0.1 and 5.3.1. The rows on materials, parts, shape keys and bones are now cases in `test_viewers.py`; the pixel widths, the compressed files and the Subdivision rows were measured by hand:
+What the two viewers showed on 28 and 29 December 2026, with files from Blender 5.0.1 and 5.3.1. The rows on materials, parts, shape keys, bones and compressed files are now cases in `test_viewers.py`; the pixel widths and the Subdivision rows were measured by hand:
 
 | | three.js r188 | Godot 4.6 |
 |---|---|---|
@@ -125,12 +125,14 @@ What the two viewers showed on 28 and 29 December 2026, with files from Blender 
 | `toon.flat` colour | Unlit material with the colour | Unshaded material with the colour |
 | One colour through an Emission node | Lit, a glow on black | Lit, a glow on black |
 | Toon material | White glow on black | White glow on black |
-| Draco file from Blender 5.0.1 | Refused; loads whole once a decoder is set | Refused at import: the engine has no decoder |
-| meshopt file from gltfpack | Refused; loads whole once a decoder is set | Refused at import: the engine has no decoder |
+| Draco files from Blender 5.0.1 and 5.3.1 | Refused; load whole once a decoder is set | Refused at import: the engine has no decoder |
+| meshopt files from Blender 5.3.1 and from gltfpack | Refused; load whole once a decoder is set | Refused at import: the engine has no decoder |
 | Cube with Subdivision left as a modifier | | The same bytes as the cube without it; the line is as asked |
 | The same with Apply Modifiers | | The subdivided cube with a thinner line |
 
-Not tried: Unity, Unreal, and compression written by Blender 5.3. The `bpy` module for 5.3 that these tests run on has no Draco or meshopt library: asked to compress, it logs an error and writes the file uncompressed. Blender 5.0 has no meshopt export. The two compression cases in `test_viewers.py` therefore open a real Draco file only on Blender 5.0, and say on the scorecard whether they did (1) or had nothing to open (0).
+Not tried: Unity and Unreal.
+
+Compression by Blender 5.3 needs the Blender program: the `bpy` module for 5.3 that these tests run on has no Draco or meshopt library, logs an error and writes the file uncompressed, and Blender 5.0 has no meshopt export. So four files were written once by the full Blender 5.3.1 build from blender.org (29 December 2026) and are kept in `tests/fixtures/blender531_*.glb`: the ball and the rigged arm of `test_viewers.py`, each with Draco and with meshopt. Cases in `test_animation.py` and `test_viewers.py` read them back, validate them, and open them in three.js and Godot. They found one fault: `gltf_report` stopped with an error on a meshopt file, because meshopt compresses the animation keys as well. The two older compression cases in `test_viewers.py` open a Draco file written on the spot, which only Blender 5.0 can do here; they say on the scorecard whether they did (1) or had nothing to open (0).
 
 ## Scripts that two skills share
 

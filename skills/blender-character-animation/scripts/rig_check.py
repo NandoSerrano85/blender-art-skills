@@ -253,16 +253,24 @@ def motion_notes(rig, quiet=False, game=False):
     return notes
 
 
+def _packed(acc, views, i):
+    """Are this accessor's numbers compressed, or in another buffer than the file's own? meshopt compression (as Blender 5.3 writes it)
+    points every view at an empty stand-in buffer and keeps the real bytes, compressed, under the view's extension."""
+    v = views[acc[i]['bufferView']] if acc[i].get('bufferView', len(views)) < len(views) else {}
+    return bool(v.get('extensions')) or v.get('buffer', 0) != 0
+
+
 def _ends(acc, views, blob, i):
     """First and last value of an accessor of floats, or None when it cannot be read from this file."""
     a = acc[i]; k = {'SCALAR': 1, 'VEC2': 2, 'VEC3': 3, 'VEC4': 4}.get(a.get('type'))
     if not blob or k is None or a.get('componentType') != 5126 or 'bufferView' not in a or a.get('count', 0) < 1: return None
     v = views[a['bufferView']]; at = v.get('byteOffset', 0) + a.get('byteOffset', 0); step = v.get('byteStride') or 4 * k
+    if _packed(acc, views, i) or at + step * (a['count'] - 1) + 4 * k > len(blob): return None     # compressed, or not in this file's own bytes
     return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
 
 
 def gltf_report(path):
-    """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose},
+    """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose, or None when the keys are compressed and cannot be read},
     'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
     'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one): leaving.arrives, the
@@ -284,7 +292,7 @@ def gltf_report(path):
         for smp in a.get('samplers', []):
             e = _ends(acc, views, blob, smp['output']) if smp.get('interpolation', 'LINEAR') != 'CUBICSPLINE' else None
             if e and min(max(abs(x - y) for x, y in zip(*e)), max(abs(x + y) for x, y in zip(*e)) if len(e[0]) == 4 else 9) > 2e-3: same = False
-        out['closed'][a.get('name', '')] = same
+        out['closed'][a.get('name', '')] = None if any(_packed(acc, views, smp['output']) for smp in a.get('samplers', [])) else same
     parent = {c: i for i, n in enumerate(nodes) for c in n.get('children', [])}
     for sk in doc.get('skins', []):
         J = set(sk.get('joints', [])); out['roots'] += sum(parent.get(j) not in J for j in J)
@@ -306,8 +314,10 @@ def gltf_report(path):
     if any(not n for n in out['animations']): N.append('an animation has no name: name the action, engines list clips by it')
     auto = [n for n in out['animations'] if n.split('.')[0].endswith('Action')]
     if auto: N.append(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])}): name them with motion.clip before the export')
-    cut = [n for n, ok in out['closed'].items() if not ok and 'loop' in n.lower()]
+    cut = [n for n, ok in out['closed'].items() if ok is False and 'loop' in n.lower()]
     if cut: N.append(f'{", ".join(cut[:4])} is named as a loop but does not end on the pose it starts with: a game clip keeps the repeated pose as its last key (only rendered frames stop one short)')
+    unread = [n for n, ok in out['closed'].items() if ok is None]
+    if unread: N.append(f'the keys of {", ".join(unread[:4])} are compressed in this file, so whether a clip ends on the pose it starts with was not read. Check loops on an uncompressed export')
     late = {n: t for n, t in out['starts'].items() if t > 1e-4}
     if late: N.append(f'clips do not start at time 0 ({", ".join(f"{n} at {t:.3f} s" for n, t in list(late.items())[:4])}): a looping player holds the first pose for that long each time round. Export with motion.export_gltf, which slides them to zero')
     if out['skins'] and out['roots'] > out['skins']: N.append(f'the skeleton has {out["roots"]} separate roots in the file: give it one root bone, or engines import several skeletons')

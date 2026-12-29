@@ -602,6 +602,24 @@ def _():
     expect(len([n for n in doc['nodes'] if 'mesh' in n]) == 1, 'one node carries the mesh, so one skin moves skin and outline together')
 
 
+@case('files that Blender 5.3 compressed itself (Draco, meshopt) are read back, say what they require, and are sound glTF')
+def _():
+    # The bpy module for Blender 5.3 has no compression library, so these four were written once by the full Blender 5.3.1 build
+    # (blender.org, Linux, 29 December 2026) from the scenes of tests/test_viewers.py, and are kept as fixtures.
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures'); files = {(s, k): os.path.join(here, f'blender531_{s}_{k}.glb') for s in ('ball', 'arm') for k in ('draco', 'meshopt')}
+    for (scene, kind), path in files.items():
+        r = rc.gltf_report(path); ext = {'draco': 'KHR_draco_mesh_compression', 'meshopt': 'EXT_meshopt_compression'}[kind]
+        expect(r['required'] == [ext] and flagged(r['notes'], f'the file requires {ext.lower()}', 'refuses the whole file'), f'{scene}, {kind}: required {r["required"]}, notes {r["notes"]}')
+        expect(r['meshes'] == (3 if scene == 'ball' else 1) and r['shape_keys'] == (1 if scene == 'ball' else 0) and r['skins'] == (0 if scene == 'ball' else 1), f'{scene}, {kind}: what the file holds is still read: {r}')
+        expect(len(r['animations']) == 1 and .9 < list(r['animations'].values())[0] < 1.1, f'{scene}, {kind}: one clip of about a second: {r["animations"]}')
+        closed = list(r['closed'].values())[0]
+        if kind == 'meshopt': expect(closed is None and flagged(r['notes'], 'are compressed in this file', 'was not read'), f'{scene}: meshopt compresses the keys too, so the end pose cannot be read and the report must say so: {closed}, {r["notes"]}')
+        else: expect(closed is False and not flagged(r['notes'], 'are compressed in this file'), f'{scene}: Draco leaves the keys as they are, and this clip ends away from its first pose: {closed}')
+        expect(r['materials'].get('skin') == 'white glow' and r['materials'].get('ink #3a2a35') == 'glow', f'{scene}, {kind}: materials are read as from any file: {r["materials"]}')
+    from harness import have
+    if have('gltf-validator'): expect(gltf_problems(*files.values()) == [], f'the validator objects: {gltf_problems(*files.values())}')
+
+
 @case('the files the export writes are sound glTF by the Khronos validator', slow=True)
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')

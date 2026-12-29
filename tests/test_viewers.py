@@ -103,6 +103,33 @@ def _():
     expect(r['loaded'] and by['ink #3a2a35']['sides'] == 0 and by['skin']['shape_keys'] == [1] and by['ink #3a2a35']['shape_keys'] == [1], f'with its decoder the file loads with outline and shape key: {r}')
 
 
+FIXED = {(s, k): os.path.join(HERE, 'fixtures', f'blender531_{s}_{k}.glb') for s in ('ball', 'arm') for k in ('draco', 'meshopt')}
+# Written once by the full Blender 5.3.1 build from ball_scene and arm_scene above: the bpy module for 5.3 has no compression library.
+
+
+def fixed():
+    """The four fixtures, copied to the output folder: the viewer saves its picture beside the file it opens."""
+    return {k: shutil.copy(p, out(os.path.basename(p))) for k, p in FIXED.items()}
+
+
+@case('three.js: files compressed by Blender 5.3 itself (Draco, meshopt) are refused without a decoder and load whole with one', needs='three.js', slow=True)
+def _():
+    files = fixed()
+    for (scene, kind), r in zip(files, three(*files.values(), '1')):
+        expect(not r['loaded'] and ('DRACOLoader' if kind == 'draco' else 'MeshoptDecoder') in r['error'], f'{scene}, {kind}: without a decoder three.js must refuse the file: {r}')
+    for (scene, kind), r in zip(files, three('--decoders', *files.values(), '1')):
+        by = {x['material']: x for x in r.get('meshes', [])}; expect(r['loaded'] and 'skin' in by and 'ink #3a2a35' in by, f'{scene}, {kind}: with its decoder the file must load with skin and outline: {r}'); skin, ink = by['skin'], by['ink #3a2a35']
+        expect(ink['sides'] == 0 and ink['points'] == skin['points'], f'{scene}, {kind}: the outline is one-sided and has a point for every point of the skin: {ink}, {skin}')
+        if scene == 'ball': expect(skin['shape_keys'] == [1] and ink['shape_keys'] == [1] and by['flat red']['type'] == 'MeshBasicMaterial', f'{kind}: the shape key is on in both parts at the end of the clip, and the flat colour is unlit: {r}')
+        else: expect(skin['skinned'] and ink['skinned'], f'{kind}: skin and outline are both skinned: {r}')
+
+
+@case('Godot: files compressed by Blender 5.3 itself (Draco, meshopt) are refused at import', needs='godot', slow=True)
+def _():
+    got = engine(list(FIXED.values()))
+    for (scene, kind), path in FIXED.items(): expect(not got[os.path.basename(path)]['loaded'], f'{scene}, {kind}: Godot 4 has no decoder and must refuse the file; if it now reads it, the pitfalls need a new line: {got[os.path.basename(path)]}')
+
+
 @case('Godot: one mesh holds skin and outline, the outline hides its back faces, one shape-key value moves both, the outline follows a bone', needs='godot', slow=True)
 def _():
     from harness import reset
