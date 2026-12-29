@@ -49,7 +49,7 @@ Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside
 - **Topology follows its purpose.** Flat rigid parts may have large n-gons. Anything that bends or is subdivided wants quads running along the form. Shape first; polygons are not the art.
 - **Variation from a seed:** `wobble` on turned things, `roughen` at half to two percent of the size, `scatter` with a scale range and a tilt. Every random choice takes a seed, so the piece can be rebuilt.
 - **Booleans** need two closed shapes, and a cutter that passes right through, not flush with the face.
-- **Node groups that ship with Blender** (Scatter on Surface, Curve to Tube, the hair groups) change between Blender 5 releases. Load one with `bundled(name)` and set its inputs with `set_input(modifier, value, 'New Name', 'Old Name')`, never by identifier.
+- **Node groups that ship with Blender** (Scatter on Surface, Curve to Tube, the hair groups) change between Blender 5 releases. Load one with `bundled(name)` and set its inputs with `set_input(modifier, value, 'New Name', 'Old Name')`, never by identifier; a wrong type, a doubled name or an unknown menu choice is an error. Then ask `ignored_inputs(modifier)`: a setting the group does not read does nothing and raises nothing. Keyframes and drivers take `input_path(modifier, name)`.
 
 `references/recipes.md` has worked constructions for wood, stone, food, foliage and architecture, and what to change for games and for 3D printing.
 

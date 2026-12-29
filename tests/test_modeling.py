@@ -352,4 +352,99 @@ def _():
     except LookupError as e: expect('No Such Group' in str(e) and 'geometry_nodes_essentials.blend' in str(e), f'the error must name the group and the files searched: {e}')
 
 
+def _shift_group(name='shift'):
+    """A group that moves its geometry along X by Amount, with one input of every kind a modifier can hold."""
+    g = bpy.data.node_groups.new(name, 'GeometryNodeTree')
+    g.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); g.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    for n, t in (('Amount', 'Float'), ('Count', 'Int'), ('On', 'Bool'), ('Thing', 'Object'), ('Way', 'Vector'), ('Tint', 'Color'), ('Label', 'String'), ('Skin', 'Material'), ('Turn', 'Rotation')):
+        g.interface.new_socket(n, in_out='INPUT', socket_type='NodeSocket' + t)
+    gi, go, t, xyz = g.nodes.new('NodeGroupInput'), g.nodes.new('NodeGroupOutput'), g.nodes.new('GeometryNodeTransform'), g.nodes.new('ShaderNodeCombineXYZ')
+    g.links.new(gi.outputs['Geometry'], t.inputs[0]); g.links.new(t.outputs[0], go.inputs[0]); g.links.new(gi.outputs['Amount'], xyz.inputs[0]); g.links.new(xyz.outputs[0], t.inputs['Translation'])
+    return g
+
+def _low_x(obj):
+    bpy.context.view_layer.update(); return min(v.co.x for v in obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices)
+
+
+@case('a modifier input refuses a doubled name, a wrong type and an unknown menu choice, on every Blender 5 alike')
+def _():
+    cube = b.box('cube', (1, 1, 1), round=0); g = _shift_group(); m = cube.modifiers.new('shift', 'NODES'); m.node_group = g
+    skin = bpy.data.materials.new('skin')
+    good = {'Amount': 2, 'Count': 3, 'On': True, 'Thing': cube, 'Way': (1, 2, 3), 'Tint': (1, .5, 0, 1), 'Label': 'hi', 'Skin': skin, 'Turn': (0, 0, 1)}
+    for name, value in good.items():
+        expect(b.set_input(m, value, name) == name, f'{name} must take {value!r}'); got = b.get_input(m, name)
+        same = all(abs(a - c) < 1e-6 for a, c in zip(got, value)) and len(got) == len(value) if isinstance(value, tuple) else got == value
+        expect(same, f'{name} was set to {value!r} and reads back as {got!r}')
+    near(_low_x(cube), 1.5, 1e-5, 'cube moved by Amount 2')
+    # Blender itself lets some of these through, and not the same ones on each release: 5.0 takes an object for a material,
+    # 5.2 takes True for a number and 1 for a switch. The helper refuses them all, and leaves the value as it was.
+    bad = [('Amount', 'two'), ('Amount', True), ('Amount', None), ('Count', 2.7), ('Count', True), ('On', 1), ('On', 'yes'), ('Thing', 'cube'), ('Thing', skin), ('Skin', cube),
+           ('Way', 1.0), ('Way', (1, 2)), ('Way', 'abc'), ('Tint', (1, 0, 0)), ('Label', 3), ('Turn', (1, 2, 3, 4))]
+    for name, value in bad:
+        before = b.get_input(m, name)
+        try: b.set_input(m, value, name); expect(False, f'{name} took {value!r}, which is not a value of its kind')
+        except TypeError as e: expect(f'"{name}"' in str(e) and '"shift"' in str(e) and repr(value) in str(e), f'the error must name the input, the group and the value: {e}')
+        expect(b.get_input(m, name) == before, f'{name} was refused {value!r} and yet changed from {before!r} to {b.get_input(m, name)!r}')
+    expect(b.set_input(m, None, 'Thing') == 'Thing' and b.get_input(m, 'Thing') is None, 'None empties an object input')
+    for call in (lambda: b.set_input(m, cube.data, 'Geometry'), lambda: b.get_input(m, 'Geometry')):
+        try: call(); expect(False, 'geometry is not a value a modifier holds')
+        except TypeError: pass
+    # one name, two inputs: an error that names both, unless kind picks one
+    two = bpy.data.node_groups.new('doubled', 'GeometryNodeTree'); two.interface.new_socket('Surface', in_out='INPUT', socket_type='NodeSocketGeometry'); two.interface.new_socket('Surface', in_out='INPUT', socket_type='NodeSocketObject')
+    two.interface.new_socket('Size', in_out='INPUT', socket_type='NodeSocketFloat'); two.interface.new_socket('Size', in_out='INPUT', socket_type='NodeSocketFloat')
+    try: b.group_input(two, 'Surface'); expect(False, 'two inputs are called Surface: choosing one silently is the fault')
+    except LookupError as e: expect('2 inputs named "Surface"' in str(e) and 'Geometry' in str(e) and 'Object' in str(e) and 'kind=' in str(e), f'the error must name both and say how to choose: {e}')
+    expect(b.group_input(two, 'Surface', kind='Object').socket_type == 'NodeSocketObject' and b.group_input(two, 'Surface', kind='geometry').socket_type == 'NodeSocketGeometry', 'kind picks one of two')
+    try: b.group_input(two, 'Size', kind='Float'); expect(False, 'two inputs of one name and one kind cannot be told apart')
+    except LookupError as e: expect('2 inputs named "Size"' in str(e), str(e))
+    try: b.group_input(two, 'Old Name', 'Surface'); expect(False, 'a later name that fits two inputs is as doubtful as a first one')
+    except LookupError: pass
+    # a menu, on the hair group that ships with Blender: chosen by name on every release, and an unknown name is an error.
+    # On 5.0 and 5.1 Blender stores the choice as a number and takes any number without complaint.
+    fur = bpy.data.objects.new('fur', bpy.data.hair_curves.new('fur')); bpy.context.scene.collection.objects.link(fur); fm = fur.modifiers.new('hair', 'NODES'); fm.node_group = b.bundled('Generate Hair Curves')
+    expect(b.get_input(fm, 'Distribution Method') == 'Random', f'the menu reads back as the name of its choice, got {b.get_input(fm, "Distribution Method")!r}')
+    b.set_input(fm, 'Poisson Disk', 'Distribution Method'); expect(b.get_input(fm, 'Distribution Method') == 'Poisson Disk', 'a menu is set by the name of the choice')
+    for wrong in ('Nope', 1, 7):
+        try: b.set_input(fm, wrong, 'Distribution Method'); expect(False, f'{wrong!r} is not a choice of the menu')
+        except LookupError as e: expect('Random' in str(e) and 'Poisson Disk' in str(e), f'the error must list the choices: {e}')
+    expect(b.get_input(fm, 'Distribution Method') == 'Poisson Disk', 'a refused choice leaves the menu as it was')
+
+
+@case('a modifier input set by name can be keyed, driven, copied and saved, and an ignored one is reported')
+def _():
+    import os, tempfile
+    cube = b.box('cube', (1, 1, 1), round=0); g = _shift_group('carry'); m = cube.modifiers.new('carry "it"', 'NODES'); m.node_group = g; sc = bpy.context.scene
+    path = b.input_path(m, 'Amount'); expect(path.startswith('modifiers["carry \\"it\\""]'), f'the path must quote the modifier name safely: {path}')
+    # keyframes: 0 at frame 1, 4 at frame 11. The curve eases in and out, so the middle frame is exactly half way.
+    for frame, value in ((1, 0.0), (11, 4.0)): b.set_input(m, value, 'Amount'); expect(cube.keyframe_insert(path, frame=frame), f'no key was set at frame {frame} through {path}')
+    for frame, value in ((1, 0.0), (6, 2.0), (11, 4.0)):
+        sc.frame_set(frame); near(b.get_input(m, 'Amount'), value, 1e-4, f'keyed Amount at frame {frame}'); near(_low_x(cube), value - .5, 1e-4, f'the cube at frame {frame}')
+    # a driver on the same path
+    cube.animation_data_clear(); b.set_input(m, 0.0, 'Amount'); d = cube.driver_add(path).driver; d.type = 'SCRIPTED'; d.expression = 'frame / 2'
+    sc.frame_set(8); near(b.get_input(m, 'Amount'), 4.0, 1e-4, 'driven Amount at frame 8'); near(_low_x(cube), 3.5, 1e-4, 'the driven cube at frame 8')
+    cube.animation_data_clear(); sc.frame_set(1)
+    # a copy carries the value, and is then its own
+    b.set_input(m, 3.0, 'Amount'); twin = cube.copy(); twin.data = cube.data.copy(); sc.collection.objects.link(twin); tm = twin.modifiers[m.name]
+    near(b.get_input(tm, 'Amount'), 3.0, 1e-6, 'the copy'); b.set_input(tm, 1.0, 'Amount'); near(b.get_input(m, 'Amount'), 3.0, 1e-6, 'the original after its copy was changed'); near(_low_x(twin), .5, 1e-5, 'the copy moved by its own Amount')
+    # the hair group through a save and a reload, with the report of ignored inputs
+    ball = b.lathe('ball', [(0, -.5), (.35, -.35), (.5, 0), (.35, .35), (0, .5)], segments=24)
+    fur = bpy.data.objects.new('fur', bpy.data.hair_curves.new('fur')); sc.collection.objects.link(fur); fm = fur.modifiers.new('hair', 'NODES'); fm.node_group = b.bundled('Generate Hair Curves')
+    def hairs(o): bpy.context.view_layer.update(); return len(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.curves)
+    can_tell = bpy.app.version >= (5, 2)
+    expect(b.ignored_inputs(fm) == ([] if can_tell else None), f'nothing is set yet; from 5.2 that is [], before it Blender cannot say: {b.ignored_inputs(fm)}')
+    b.set_input(fm, ball, 'Surface', kind='Object'); b.set_input(fm, 150.0, 'Density')
+    if can_tell:                                            # the trap: the surface is accepted and does nothing until Surface Source says Object
+        expect(b.ignored_inputs(fm) == ['Surface'] and hairs(fur) == 0, f'from 5.2 a surface object is ignored while Surface Source is Attached: ignored {b.ignored_inputs(fm)}, {hairs(fur)} hairs')
+        b.set_input(fm, 'Object', 'Surface Source')
+    else: expect(b.set_input(fm, 'Object', 'Surface Source', optional=True) is None and b.ignored_inputs(fm) is None, 'before 5.2 there is no Surface Source, and no way to ask which inputs are read')
+    grown = hairs(fur); expect(grown > 200 and b.ignored_inputs(fm) in ([], None), f'with everything set the hair must grow and nothing be ignored: {grown} hairs, ignored {b.ignored_inputs(fm)}')
+    b.set_input(m, 2.5, 'Amount'); b.set_input(m, (1, 2, 3), 'Way'); b.set_input(m, 'kept', 'Label')
+    file = os.path.join(tempfile.mkdtemp(), 'inputs.blend'); bpy.ops.wm.save_as_mainfile(filepath=file); bpy.ops.wm.open_mainfile(filepath=file)
+    cube, fur, ball = (bpy.data.objects[n] for n in ('cube', 'fur', 'ball')); m, fm = cube.modifiers[0], fur.modifiers[0]
+    near(b.get_input(m, 'Amount'), 2.5, 1e-6, 'Amount after the file was saved and opened again'); near(_low_x(cube), 2.0, 1e-5, 'the cube after reload')
+    expect(b.get_input(m, 'Way') == (1.0, 2.0, 3.0) and b.get_input(m, 'Label') == 'kept' and b.get_input(m, 'Thing') is None, 'a vector, a text and an empty object input after reload')
+    expect(b.get_input(fm, 'Surface', kind='Object') == ball and b.get_input(fm, 'Density') == 150.0, 'the hair inputs after reload')
+    expect(hairs(fur) == grown, f'the same hair after reload: {grown} before, {hairs(fur)} after')
+
+
 main()
