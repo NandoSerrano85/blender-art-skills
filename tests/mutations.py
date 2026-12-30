@@ -833,7 +833,7 @@ FIXES = [
      '    said = finding.stamp_of(paths); ims', '    said = finding.stamp(); ims',
      'test_findings', 'the stamp of a contact sheet'),
     ('the frames of an animation carry a stamp', ['skills/blender-character-animation/scripts/motion.py'],
-     "        if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])\n", '',
+     "            if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])\n", '',
      'test_findings', 'the stamp of a contact sheet'),
     ('software that draws is not called a graphics card', ['skills/blender-art-director/scripts/finding.py', 'skills/blender-cel-shading/scripts/finding.py', 'skills/blender-character-animation/scripts/finding.py', 'skills/blender-character-modeling/scripts/finding.py', 'skills/blender-lighting-render/scripts/finding.py', 'skills/blender-modeling/scripts/finding.py', 'skills/blender-textures/scripts/finding.py'],
      "return 'processor (software graphics)' if any(", "return 'processor (software graphics)' if False and any(",

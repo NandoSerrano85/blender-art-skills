@@ -405,10 +405,10 @@ def _():
 def _():
     import struct, time, zlib
     def block(kind, body): return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
-    path = out('many.png'); empty = block(b'IDAT', b'x' * 3000)
-    with open(path, 'wb') as f: f.write(b'\x89PNG\r\n\x1a\n' + block(b'IHDR', struct.pack('>IIBBBBB', 9000, 9000, 8, 2, 0, 0, 0)) + empty * 30000 + block(b'IEND', b''))
+    path = out('many.png'); empty = block(b'IDAT', b'x' * 1000)
+    with open(path, 'wb') as f: f.write(b'\x89PNG\r\n\x1a\n' + block(b'IHDR', struct.pack('>IIBBBBB', 9000, 9000, 8, 2, 0, 0, 0)) + empty * 20000 + block(b'IEND', b''))
     size, t = os.path.getsize(path), time.time(); said = finding.mark(path); read = finding.marked(path); took = time.time() - t; grew = os.path.getsize(path) - size; os.remove(path)
-    expect(read == said and 100 < grew < 1500, f'{grew} bytes more'); expect(took < 8, f'{took:.0f} s for {size / 1e6:.0f} MB: the time grows with the square of the size')
+    expect(read == said and 100 < grew < 1500, f'{grew} bytes more'); expect(took < 4, f'{took:.0f} s for {size / 1e6:.0f} MB: the time grows with the square of the size')
 
 
 @case('the test kit itself sees a note that comes back as plain text, or without the name of its check, from any script of the skills')
