@@ -7,7 +7,7 @@ from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-character-modeling', 'blender-character-animation')
 import bpy
 from mathutils import Vector
-import build as b, figure as f, figure_check as fc, mesh_check, motion as m
+import build as b, figure as f, face3d, figure_check as fc, mesh_check, motion as m
 
 BUILDS = (2.5, 4, 6, 7.5)
 
@@ -345,6 +345,54 @@ def _():
     xs = sorted(round((o.matrix_world @ v.co).x, 3) for o in parts for v in o.data.vertices)
     near(xs[0], -xs[-1], .012, 'the face parts reach as far left as right')
     metric('head: farthest a face part sits from the skin', far * 1000, better='lower', unit='mm')
+
+
+def bvh(*objs):
+    from mathutils.bvhtree import BVHTree
+    V, F, who = [], [], []
+    for k, o in enumerate(objs):
+        n = len(V); V += [o.matrix_world @ v.co for v in o.data.vertices]
+        for p in o.data.polygons: F.append(tuple(n + i for i in p.vertices)); who.append((k, p.material_index))
+    return BVHTree.FromPolygons(V, F), who
+
+
+@case('a modelled face has the same points in every expression, faces outward, and moves only where the face moves')
+def _():
+    count = faces = None
+    for open_, mouth in ((1, 'calm'), (0, 'laugh'), (1.05, 'shout'), (.9, 'firm'), (.5, 'talk'), (1, 'smile')):
+        h = face3d.Face(.24, (0, 0, 1.4), open=open_, mouth=mouth); me = h.mesh.data; F = [tuple(p.vertices) for p in me.polygons]
+        count, faces = count or len(me.vertices), faces or F
+        expect(len(me.vertices) == count and F == faces, f'{mouth}: the mesh is not the one of the first expression')
+        expect(closed(h.mesh)[1] > 0, f'{mouth}: inside out'); expect(sum(len(q) > 4 for q in F) == 3, f'{mouth}: n-gons other than crown, chin and throat')
+    metric('modelled face: triangles', sum(len(q) - 2 for q in F), unit='triangles')
+    h = face3d.Face(.24, (0, 0, 1.4)); rest = [v.co.copy() for v in h.mesh.data.vertices]; k = h.shape('laugh', open=0, mouth='laugh')
+    far = [(a, (k.data[i].co - a).length / .24) for i, a in enumerate(rest)]
+    expect(max(d for a, d in far) > .04, 'the laugh moves nothing'); expect(max(d for a, d in far if a.y > h.at.y or a.z > h.at.z + .7 * .24) < 1e-4, 'the laugh moves the back of the head')
+
+
+@case('the nose stands out, nostrils go in, and an open mouth is a hole with teeth and a tongue behind the lips')
+def _():
+    mats = [bpy.data.materials.new(n) for n in ('skin', 'red')]; h = face3d.Face(.24, (0, 0, 0), *mats, mouth='shout'); tooth, tongue = h.teeth(None), h.tongue(None); P = h.locals()
+    tip = min(P.tolist(), key=lambda p: p[1]); expect(abs(tip[0]) < .02 and .27 < tip[2] < .34, f'the foremost point is {tip}, not the tip of the nose')
+    between(float(h.surface(.12, tip[2])) - tip[1], .07, .20, 'how far the nose stands out from the cheek')
+    plain = float(h._base(0., .3)); between(tip[1] - plain, -.12, -.05, 'the tip of the nose before the plain head'); expect(h.masks['nostril'].max() > .9, 'no point lies in a nostril')
+    tree, who = bvh(h.mesh, tooth, tongue); m = h.m; seen = {who[tree.ray_cast(Vector((0, -1, (m['z'] + m['up'] - (m['up'] + m['low']) * t) * .24)), Vector((0, 1, 0)))[2]] for t in [i / 40 for i in range(1, 40)]}
+    expect((1, 0) in seen and (2, 0) in seen and (0, 1) in seen, f'an open mouth shows {seen}: teeth, tongue and the dark behind them should all be there')
+    expect((0, 0) not in seen, 'skin covers the open mouth')
+
+
+@case('eyeballs show only between the lids, from the front and from the side, and shut lids cover them')
+def _():
+    for open_ in (1.05, 1, .6, 0):
+        h = face3d.Face(.24, (0, 0, 0), open=open_); balls = h.eyeballs(None, look=(1, 1)) ; tree, who = bvh(h.mesh, *balls); E = h.eye; n = out = 0
+        for yaw in (-60, -38, 0, 38, 60):
+            d = Vector((-math.sin(math.radians(yaw)), math.cos(math.radians(yaw)), 0)); side = Vector((d.y, -d.x, 0))
+            for i in range(60):
+                for j in range(40):
+                    hit = tree.ray_cast(side * (i / 59 - .5) * .22 + Vector((0, 0, (.30 + .26 * j / 39) * .24)) - d, d)
+                    if hit[0] is None or who[hit[2]][0] == 0: continue
+                    x, z = abs(hit[0].x) / .24 - E['x'], hit[0].z / .24 - E['z']; n += 1; out += (x / (E['w'] * 1.04)) ** 2 + (z / (E['h'] * 1.12 * max(open_, .05))) ** 2 > 1.25
+        expect(out == 0, f'open {open_}: {out} of {n} rays meet an eyeball outside its opening'); expect(n > 200 if open_ >= 1 else open_ > 0 or n == 0, f'open {open_}: {n} rays meet an eyeball')
 
 
 @case('hair covers the head and every lock touches it')

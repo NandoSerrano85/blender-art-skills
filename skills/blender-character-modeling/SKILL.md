@@ -1,6 +1,6 @@
 ---
 name: blender-character-modeling
-description: Model people, anime characters, heads, faces, eyes, hair, bodies, hands, clothes and creatures in Blender, from the first proportions to a mesh that can be rigged. Includes a tested kit that builds an illustrated head, drawn anime eyes, brows and mouth, hair in designed locks, a base body from chibi to adult with its joints and bones, and clothes grown from the body, plus guides for sculpting order, face and joint topology, retopology and hair. Use whenever someone wants a character, figure, avatar, villager, mascot, portrait, head, hairstyle or outfit in Blender, or says a face looks uncanny, dead, blobby or off-model.
+description: Model people, anime characters, heads, faces, eyes, hair, bodies, hands, clothes and creatures in Blender, from the first proportions to a mesh that can be rigged. Includes a tested kit that builds an illustrated head, drawn anime eyes, brows and mouth, a fully modelled face with eyelids, nose, lips, teeth and expressions as shape keys, hair in designed locks, a base body from chibi to adult with its joints and bones, and clothes grown from the body, plus guides for sculpting order, face and joint topology, retopology and hair. Use whenever someone wants a character, figure, avatar, villager, mascot, portrait, head, hairstyle or outfit in Blender, or says a face looks uncanny, dead, blobby or off-model.
 ---
 
 # Blender character modeling
@@ -40,6 +40,18 @@ shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, n
 
 The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. It is still a base: no muscles, face or fingers. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
 
+**Drawn or modelled?** `f.eyes`, `f.nose` and `f.mouth` are drawings laid on a smooth head: quick, right for flat looks seen from the front. When the face must hold up from the side, under real light, or move, build it with `face3d`:
+
+```python
+import face3d
+h = face3d.Face(size=.24, at=(0, 0, 1.36), material=skin, inside=mouth_red, open=1, mouth='calm')     # real openings; mouth: calm, firm, smile, talk, shout, laugh or a dict
+h.eyeballs(face3d.eye_material('eye', iris='#7a4d30'), look=(.3, 0)); h.glints(white); h.lashes(dark); h.brows(brown); h.ears(skin); h.teeth(ivory); h.tongue(pink)
+h.shape('laugh', open=0, mouth='laugh')                                             # a shape key on the same points, so it can be animated
+h.masks_to()                                                                        # attributes for painting: lip, lid, edge, shade (folds), nostril
+```
+
+Fit it to a drawing with `w=`, `front=` and `back=` (outline as height and value, measured off a front and a side view), `eye=`, `nose=` and `lips=`. Measure first: put a grid over the drawing and the render at the same scale and compare widths at the temples, cheeks and mouth. A toon material hides form: put its shadow line near 0.2 with a soft edge of about 0.3, and do not round the normals of lids and lips. Everything in `figure` that takes a head (hair, `on_head`, `point`) works on it too.
+
 Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. Rebuild the eyes with other numbers for each expression, or keep several sets and switch between them.
 
 The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
@@ -66,7 +78,7 @@ Volume first: hair stands off the skull by a twentieth to a tenth of the head. T
 
 ## Topology and sculpting
 
-A drawn face with switchable features needs no special mesh. A face that deforms does: rings of quads round the eyes and the mouth, loops along the jaw, three loops at each elbow, knee and finger joint. When to sculpt, at which resolution, and how to rebuild a clean mesh afterwards: `references/topology.md`.
+A drawn face with switchable features needs no special mesh. A face that deforms does, and `face3d.Face` has it: rings of quads round the eyes and the mouth, loops along the jaw, three loops at each elbow, knee and finger joint. When to sculpt, at which resolution, and how to rebuild a clean mesh afterwards: `references/topology.md`.
 
 ## Check
 

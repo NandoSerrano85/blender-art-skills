@@ -1,6 +1,6 @@
 # Heads by sculpting
 
-Use this when the drawn-face kit is not enough: realistic people, creatures, clay looks. Sculpting by hand is for a person with a mouse or, better, a tablet. An agent can do the first two stages with fused volumes (`build.blob`) and smooth displacement, and should say so rather than promise hand-sculpted detail.
+Try `face3d.Face` first (SKILL.md): it already has sockets, lids, nose, lips, teeth and ears, with rings of quads that can move. Use this page when that is not enough: realistic people, creatures, clay looks. Sculpting by hand is for a person with a mouse or, better, a tablet. An agent can do the first two stages with fused volumes (`build.blob`) and smooth displacement, and should say so rather than promise hand-sculpted detail.
 
 **Order of work.** Each stage is finished over the whole head before the next, at the lowest resolution that can hold it.
 

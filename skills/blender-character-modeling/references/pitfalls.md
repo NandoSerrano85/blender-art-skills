@@ -24,9 +24,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | A lumpy sculpt that has lost the likeness | Detail was added before the large shapes were right | Finish each stage over the whole head at the lowest resolution that holds it (`heads.md`) | eye |
-| A realistic face looks uncanny, with dead eyes | The iris size is off, or the eyes are not separate balls under lids that have thickness | Make the eyes as separate balls and wrap the lids round them | eye |
+| A realistic face looks uncanny, with dead eyes | The iris size is off, or the eyes are not separate balls under lids that have thickness | Make the eyes as separate balls and wrap the lids round them: `face3d.Face` does | eye |
 | A face that is correct but lifeless | Perfect left and right symmetry | Finish it symmetric, then break it a little: a brow, a tilt of the head | eye |
-| Lids or lips cannot close, and the face creases in the wrong places | No rings of quads round the eyes and the mouth | Build those rings first, then join the rest of the head to them (`topology.md`) | eye |
+| Lids or lips cannot close, and the face creases in the wrong places | No rings of quads round the eyes and the mouth | Build those rings first, then join the rest of the head to them (`topology.md`), or start from `face3d.Face`, which has them | eye |
+| Eyes, nose and mouth look pasted on, above all from the side | They are drawings on a smooth head (`figure.eyes`, `figure.nose`, `figure.mouth`), or a toon material with a hard step hides the form | Build the face with `face3d.Face`; in a toon material use a soft step of about 0.3 | eye |
 | Pinches at the crown and under the chin once the head is subdivided or rigged | `figure.Head` closes its top and bottom with one 96-sided face each | Fill the two small caps with quads, or leave the head unsubdivided (it is dense already) | `mesh_check.check` |
 | UVs, weights or colours are gone after a remesh | A voxel remesh makes a new mesh and drops every data layer; it also ignores modifiers and shape keys | Remesh early, unwrap and weight afterwards; use Multiresolution once the clean base exists | eye |
 
