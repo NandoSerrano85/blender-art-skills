@@ -113,9 +113,10 @@ def _():
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; sc.view_settings.view_transform = 'Standard'; sc.render.resolution_x, sc.render.resolution_y = 320, 200
     objs = [_box('body', size=1)]                           # red on its own left (+X), green in front (-Y), blue on top
     for name, at, col in (('left', (.6, 0, 0), (1, 0, 0)), ('front', (0, -.6, 0), (0, 1, 0)), ('top', (0, 0, .6), (0, 0, 1))): o = _box(name, at=at, size=.3); o.data.materials[0] = _glow(name, col); objs.append(o)
+    own = bpy.data.objects.new('own', bpy.data.cameras.new('own')); sc.collection.objects.link(own); sc.camera = own
     objs[0].data.materials[0] = _glow('grey', (.2, .2, .2)); n = 80; before = (len(bpy.data.objects), len(bpy.data.cameras), sc.camera, sc.render.resolution_x, sc.render.resolution_y)
     path = review.views(out('views.png'), objs, cell=n, samples=4); a = review.load(path); said = finding.marked(path); head = 20
-    expect(before == (len(bpy.data.objects), len(bpy.data.cameras), sc.camera, sc.render.resolution_x, sc.render.resolution_y), 'the scene was changed'); expect(said['views'] == list(review.VIEWS) and a.shape[1] == 5 * n, f'{said}')
+    expect(before == (len(bpy.data.objects), len(bpy.data.cameras), sc.camera, sc.render.resolution_x, sc.render.resolution_y) and sc.camera == own, 'the scene was changed'); expect(said['views'] == list(review.VIEWS) and a.shape[1] == 5 * n, f'{said}')
     def where(view, c):                                     # the middle of what is this colour in this view, 0 to 1 across and down
         k = list(review.VIEWS).index(view); p = a[head:head + n, k * n:(k + 1) * n, :3]; hit = (p[..., c] > .6) & (np.delete(p, c, 2).max(-1) < .3); ys, xs = np.where(hit); return (float(xs.mean()) / n, float(ys.mean()) / n) if len(xs) > 5 else None
     R, G, B = 0, 1, 2; got = {v: [where(v, c) for c in (R, G, B)] for v in review.VIEWS}
