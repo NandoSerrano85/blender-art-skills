@@ -6,7 +6,7 @@ from harness import case, expect, near, between, metric, flagged, main, use, out
 use('blender-modeling', 'blender-lighting-render', 'blender-art-director')
 import bpy
 import numpy as np
-import build as b, studio as s, review
+import build as b, studio as s, finding, review
 
 H, W = 120, 160
 
@@ -70,7 +70,8 @@ def _():
     s.three_point([o]); s.sweep([o]); cam = s.camera([o], size=(320, 240)); s.settings('draft'); before = cam.matrix_world.copy()
     path = out('sheet.png'); notes = review.sheet(path, subject=[o], cell=96, samples=8)
     expect(os.path.exists(path), 'no sheet was written')
-    a = review.load(path); expect(a.shape[1] == 4 * 96 and a.shape[0] == 2 * 72, f'the sheet is {a.shape[1]} x {a.shape[0]}, expected 384 x 144')
+    a = review.load(path); foot = a.shape[0] - 2 * 72; expect(a.shape[1] == 4 * 96 and 16 <= foot <= 90, f'the sheet is {a.shape[1]} x {a.shape[0]}, expected 384 x 144 and a foot with the stamp')
+    expect(finding.marked(path) and finding.marked(path)['engine'] == 'CYCLES', f'the sheet does not say what made it: {finding.marked(path)}'); expect(float(a[-foot:].max()) > .7 > .3 > float(np.median(a[-foot:])), 'the foot has no words on it')
     expect(isinstance(notes, list) and len(notes) >= 4 and all(isinstance(n, tuple) and len(n) == 2 for n in notes), f'notes: {notes}')
     expect((cam.matrix_world - before).to_3x3().col[0].length < 1e-5, 'the camera was left turned after the turnaround')
     expect(bpy.context.view_layer.material_override is None, 'the clay material was left on the scene')

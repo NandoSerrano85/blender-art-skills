@@ -30,7 +30,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
 | Rigs, weights, keys, loops, follow-through, export | `blender-character-animation` | rig_check |
 
-Run a stage's own check before the review: it reports in a second what the picture hides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
+Run a stage's own check before the review: it reports in a second what the picture hides. Every note says how bad it is: **must fix** (the result is wrong or a later step fails), **should fix**, or a note that a person decides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
 
 ## Running the scripts
 
@@ -46,10 +46,13 @@ Run `scripts/doctor.py` first. It prints the version, the engine names, the grap
 
 ```python
 import review
-review.sheet('/tmp/review.png', subject=objs, picture='/tmp/final.png')      # picture= reuses a finished render
+review.sheet('/tmp/review.png', subject=objs, picture='/tmp/final.png',      # picture= reuses a finished render
+             findings=[mesh_check.check(objs), material_check.check(objs)], json='/tmp/review.json')     # one list, worst first
+review.views('/tmp/before.png', objs)                                        # front, side, three-quarter, top, low
+review.views('/tmp/after.png', objs, like='/tmp/before.png')                 # the same cameras after a change
 ```
 
-One sheet, eight panels, and a list of measured faults. What each panel is for:
+One sheet, eight panels, and what to fix first. The foot of a sheet, and the .json, say which Blender, engine, device and view made them: compare two only when those agree. In a build script, run a check as a command, `blender -b scene.blend --python-exit-code 2 -P mesh_check.py -- --json out.json`: exit code 1 means a must fix stands, 2 that the check or its file failed (the switch also catches a script that cannot start, which Blender hides). What each panel is for:
 
 - **Picture.** Where does the eye land first? It must be the subject. One focal point gets the strongest contrast, the purest colour and the finest detail.
 - **Greys.** Squint. There should be three clear groups: dark, middle, light, in unequal amounts. If everything is middle grey, fix the light before touching colour.

@@ -8,7 +8,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A bevel wide along one side and thin along another | The object's scale is stretched, and bevel and solidify widths are multiplied by it | Apply the scale (Ctrl+A, Scale) before adding modifiers | `mesh_check.check` |
 | Sizes come out wrong in modifiers, in a rig or after export | Scale is not 1, 1, 1 | Apply the scale before modifiers, unwrapping, rigging or export | `mesh_check.check` |
-| Faces shade as if inside out after mirroring by scale | Negative scale turns the normals (the way each face points) inward | Apply the scale, then recalculate normals | `mesh_check.check` |
+| Faces shade as if inside out after mirroring by scale | On Blender 5.0, applying a negative scale leaves the normals (the way each face points) turned inward; 5.1 and later turn them back | Apply the scale, on 5.0 recalculate the normals after it | `mesh_check.check` |
 | A mug as large as a house, or as small as a grain | One unit is one metre, and the numbers were meant in another unit | Build in metres, and pass `expect_size=(.02, 3)` so the check knows the range | `mesh_check.check` |
 | The object swings in a wide arc when turned or scaled | Its origin (the point it turns about) lies far from the mesh | Set the origin to the geometry or to the base | `mesh_check.check` |
 | A turned object mirrors or exports at an odd angle | Rotation was not applied, and the check reads scale only | Apply rotation as well as scale before modifiers and export | eye |

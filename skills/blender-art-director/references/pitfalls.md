@@ -10,6 +10,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | One long script, one render, and faults nobody saw | Nothing was looked at between the steps | Work in passes (blockout, forms, parts, finish) with a small render and a review after each | eye |
 | Every part is fine but the picture feels wrong | Realistic, stylised and cel looks were mixed by accident | Choose one look in the brief | eye |
 | Detail was added and the picture is still dull | The blockout was not interesting as grey masses | Move the camera and the big masses first, while that is free | eye |
+| A check found a fault and the build went on | Its list was printed and nobody acted on it | Run it as a command: it ends with exit code 1 while a must fix stands. In a script, stop on `finding.must_fix(...)` | `finding.command` |
+| A script crashed and the build called it a success | Blender ends with exit code 0 after a Python error in `-P` (measured on 5.0.1) | Add `--python-exit-code 2` before `-P` | eye |
 | Someone's open work was changed | The script ran in their open file | Work in a new scene or a saved copy | eye |
 
 ## Reading the review sheet
@@ -20,6 +22,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Nobody could name the black shape | Arms, tail or head lie inside the outline | Open the gaps between arm and body, turn the head, move the tail | eye |
 | The clay panel shows lumps, razor edges or floating parts | Colour was hiding faults of form | Fix the model before the materials: bevel the edges, press things into contact | eye |
 | Subject, pose or light cannot be read in the thumbnails | The picture depends on small detail | Simplify the big shapes: most people see it at this size | eye |
+| Two review sheets of one model cannot be compared | Each was framed anew, or made by another engine, view transform or Blender | Read the foot of both sheets, and give the second the first one's cameras: `review.views(path, objs, like=first)`, which says when the two were made in different ways | `review.views` |
 | The turned views show holes or unfinished sides | The camera was hiding them | Fix them, or pass `turns=False` to `review.sheet` for a set built for one view | eye |
 
 ## What the numbers mean

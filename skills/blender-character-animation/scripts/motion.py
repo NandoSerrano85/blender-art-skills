@@ -6,10 +6,12 @@
     m.pose(rig, 'head', {1: (0,0,0), 9: (18,0,0), 14: (-6,0,0), 20: (0,0,0)})          # degrees, turning about the world axes
     m.follow(rig, ['tail.1', 'tail.2'], loop=48);  m.check_loop(rig, 48)
 """
-import math
+import math, os
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
+import finding
+from finding import must, note, should
 
 
 # ------------------------------------------------------------------ curves
@@ -396,17 +398,25 @@ def follow(rig, bones, loop, start=1, stiff=2.2, damp=0.32, hang=0.35, limit=40,
 
 
 # ------------------------------------------------------------------ checks and output
-def check_loop(target, length, start=1, tolerance=0.02):
-    """The frame after the last must equal the first, in place and in speed. Prints what jumps."""
+def loop_notes(target, length, start=1, tolerance=0.02):
+    """The findings (finding.py) of a loop: the frame after the last must equal the first, in place and in speed. [] when it closes.
+    A should fix, never a must: a walk that travels ends in another place on purpose."""
     bad = []                                                # speed counts only if the join is much rougher than every other frame: a loop that
                                                             # eases out of its first key and into its last is twice as rough there, and is fine
     for c in of(target):
-        a, b = c.evaluate(start), c.evaluate(start + length)
+        a, b = c.evaluate(start), c.evaluate(start + length); what = f'{c.data_path}[{c.array_index}]'
         va, vb = c.evaluate(start + 1) - a, b - c.evaluate(start + length - 1)
         span = max((k.co[1] for k in c.keyframe_points), default=0) - min((k.co[1] for k in c.keyframe_points), default=0)
-        if abs(a - b) > tolerance * max(span, 0.05): bad.append(f'{c.data_path}[{c.array_index}] jumps by {b - a:+.3f} at the join')
-        elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 2.5 * max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length)): bad.append(f'{c.data_path}[{c.array_index}] changes speed at the join')
-    print(f'Loop of {length} frames: ' + ('closes cleanly' if not bad else f'{len(bad)} problems')); [print('  -', b) for b in bad[:12]]
+        rough = lambda: max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length))
+        if abs(a - b) > tolerance * max(span, 0.05): bad.append(should(f'{what} jumps by {b - a:+.3f} at the join', f'Key the first pose again on frame {start + length}, unless it is meant to travel'))
+        elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 2.5 * rough(): bad.append(should(f'{what} changes speed at the join', 'Let the motion rest there (ease), or keep it moving the same way through it'))
+    return finding.about(bad, target.name, 'motion.loop_notes')
+
+
+def check_loop(target, length, start=1, tolerance=0.02):
+    """loop_notes, printed. True when the loop closes; loop_notes gives the findings themselves, for a file or a list of what to fix first."""
+    bad = loop_notes(target, length, start, tolerance)
+    print(f'Loop of {length} frames: ' + ('closes cleanly' if not bad else f'{len(bad)} problems')); finding.show(bad[:12], '  ')
     return not bad
 
 
@@ -434,9 +444,9 @@ def export_gltf(path, rig, meshes=None, check=True):
     r = rig_check.gltf_report(path)
     keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
     lines = [o.name for o in meshes if any(m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport for m in o.modifiers)]
-    if lines: r['notes'].append(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline')
-    if keys > r['shape_keys']: r['notes'].append(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written. Apply or remove it first')
-    print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); [print('  -', n) for n in r['notes']]
+    if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
+    if keys > r['shape_keys']: r['notes'].append(must(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written', 'Apply or remove it first'))
+    print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
 
@@ -480,15 +490,15 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     try: r = rig_check.fbx_report(path)
     except RuntimeError as e:                               # the file is written; only the reading back failed
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
-             'notes': notes + [f'the file was written but could not be read back to check it: {e}']}
-        print(f'{path}: written, not checked'); [print('  -', n) for n in r['notes']]; return r
+             'notes': notes + [should(f'the file was written but could not be read back to check it: {e}')]}
+        print(f'{path}: written, not checked'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  '); return r
     r['notes'] = notes + r['notes']
     left = sorted({m.name for o in keyed for m in o.modifiers if m.type != 'ARMATURE' and m.show_viewport})
-    if left: r['notes'].append(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys. Apply them by hand where the shape keys allow it')
+    if left: r['notes'].append(should(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys', 'Apply them by hand where the shape keys allow it'))
     if rig:
         deform = [b.name for b in rig.data.bones if b.use_deform] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]
-        if r['joints'] != len(deform): r['notes'].append(f'{len(deform)} bones were to be written, {r["joints"]} are in the file')
-    print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside'); [print('  -', n) for n in r['notes']]
+        if r['joints'] != len(deform): r['notes'].append(must(f'{len(deform)} bones were to be written, {r["joints"]} are in the file', 'Look for bones that are hidden or on a disabled collection, and export again'))
+    print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
 
@@ -498,7 +508,7 @@ def _handover(rig, meshes):
     notes = []; bpy.context.view_layer.update()             # a scale set a moment ago is not in matrix_world until the scene is worked out again
     for o in ([rig] if rig else []) + list(meshes):
         s = o.matrix_world.to_scale()
-        if any(abs(x - 1) > 1e-3 for x in s): notes.append(f'{o.name} has a scale of {s.x:.3g}, {s.y:.3g}, {s.z:.3g} that is not applied: it is written into the file, and an engine reads sizes, physics and bone lengths wrong. Apply it first (intake.clean does)')
+        if any(abs(x - 1) > 1e-3 for x in s): notes.append(must(f'{o.name} has a scale of {s.x:.3g}, {s.y:.3g}, {s.z:.3g} that is not applied: it is written into the file, and an engine reads sizes, physics and bone lengths wrong', 'Apply it first (intake.clean does)'))
     for o in meshes:
         if not o.data.polygons: continue
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -506,8 +516,8 @@ def _handover(rig, meshes):
         if shell: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[shell]], context='FACES')
         bm.normal_update()
         mixed = sum(1 for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous); closed = all(e.is_manifold for e in bm.edges)
-        if mixed: notes.append(f'{o.name} has {mixed} edges between faces that point opposite ways: an engine hides back faces, so those faces are holes there. Recalculate the normals')
-        elif closed and bm.calc_volume(signed=True) < 0: notes.append(f'{o.name} is inside out: an engine hides back faces, so only its far side shows. Recalculate the normals outside')
+        if mixed: notes.append(must(f'{o.name} has {mixed} edges between faces that point opposite ways: an engine hides back faces, so those faces are holes there', 'Recalculate the normals'))
+        elif closed and bm.calc_volume(signed=True) < 0: notes.append(must(f'{o.name} is inside out: an engine hides back faces, so only its far side shows', 'Recalculate the normals outside'))
         bm.free()
     seen = set()
     for o in meshes:
@@ -515,29 +525,34 @@ def _handover(rig, meshes):
             m = sl.material
             if m is None or m.name in seen: continue
             seen.add(m.name); said = leaving.note(m)
-            if said: notes.append(f'{m.name}: {said}')
+            if said: notes.append(said.of(m.name))
             for n in (m.node_tree.nodes if m.node_tree else ()):
                 img = getattr(n, 'image', None)
                 if n.type != 'TEX_IMAGE' or img is None or img.name in seen: continue
                 seen.add(img.name)
-                if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(f'the picture "{img.name}" of {m.name} is not there ({img.filepath or "no path"}): the file will name a picture nobody has')
-                elif not img.packed_file and (img.is_dirty or not img.filepath): notes.append(f'the picture "{img.name}" of {m.name} exists only in memory: it cannot be put in the file. Save or pack it first')
+                if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(must(f'the picture "{img.name}" of {m.name} is not there ({img.filepath or "no path"}): the file will name a picture nobody has', 'Find the picture and load it again, or take it out of the material'))
+                elif not img.packed_file and (img.is_dirty or not img.filepath): notes.append(must(f'the picture "{img.name}" of {m.name} exists only in memory: it cannot be put in the file', 'Save or pack it first'))
     names = [o.name for o in ([rig] if rig else []) + list(meshes)] + ([b.name for b in rig.data.bones] if rig else []) + sorted(seen)
     numbered = [n for n in names if len(n) > 4 and n[-4] == '.' and n[-3:].isdigit()]
-    if numbered: notes.append(f'{len(numbered)} names end in a number ({", ".join(numbered[:4])}): Blender\'s mark for a clash. Other programs turn the dot into something else; name each thing for what it is')
+    if numbered: notes.append(should(f'{len(numbered)} names end in a number ({", ".join(numbered[:4])}): Blender\'s mark for a clash. Other programs turn the dot into something else; name each thing for what it is'))
     low = {}
     for n in names: low.setdefault(n.lower(), set()).add(n)
     clash = [sorted(v) for v in low.values() if len(v) > 1]
-    if clash: notes.append(f'names that differ only in capitals ({"; ".join(" and ".join(c) for c in clash[:3])}): one overwrites the other where capitals do not count (Windows, Unreal)')
+    if clash: notes.append(must(f'names that differ only in capitals ({"; ".join(" and ".join(c) for c in clash[:3])}): one overwrites the other where capitals do not count (Windows, Unreal)', 'Give one of each pair another name'))
     return notes
 
 
 def frames(folder, start, count, step=1):
-    """Render frames start, start+step, ... as 0000.png, 0001.png. A loop stops one short of the repeat."""
+    """Render frames start, start+step, ... as 0000.png, 0001.png, each with a stamp of what made it. A loop stops one short of the repeat.
+    A stereo scene is rendered with one eye: a contact sheet, a GIF and a WebP have room for one."""
     import os
-    os.makedirs(folder, exist_ok=True); sc = bpy.context.scene; out = []
-    for i in range(0, count, step):
-        sc.frame_set(start + i); sc.render.filepath = os.path.join(folder, f'{i // step:04d}.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
+    os.makedirs(folder, exist_ok=True); sc = bpy.context.scene; out = []; both = sc.render.use_multiview
+    try:
+        sc.render.use_multiview = False
+        for i in range(0, count, step):
+            sc.frame_set(start + i); sc.render.filepath = os.path.join(folder, f'{i // step:04d}.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
+            if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])
+    finally: sc.render.use_multiview = both
     return out
 
 
@@ -557,9 +572,14 @@ def join(paths, dst, fps=24, scale=1.0):
 
 
 def strip(paths, dst, columns=8, width=240):
-    """All frames on one sheet: the quickest way to see spacing, pops and dead poses without playing it."""
+    """All frames on one sheet: the quickest way to see spacing, pops and dead poses without playing it. The foot says what
+    made the frames when they carry it (frames() puts it in), and otherwise that it speaks of the scene. A PNG has the same inside (finding.marked)."""
     from PIL import Image
-    ims = [Image.open(p).convert('RGBA') for p in paths]; h = round(width * ims[0].height / ims[0].width)
+    import numpy as np
+    said = finding.stamp_of(paths); ims = [Image.open(p).convert('RGBA') for p in paths]; h = round(width * ims[0].height / ims[0].width)
     W = Image.new('RGB', (columns * width, -(-len(ims) // columns) * h), (225, 230, 230))
     for i, im in enumerate(ims): im = im.resize((width, h), Image.BOX); W.paste(im, ((i % columns) * width, i // columns * h), im)
-    W.save(dst); return dst
+    foot = Image.fromarray((finding.caption(said, W.width) * 255).astype(np.uint8))
+    S = Image.new('RGB', (W.width, W.height + foot.height)); S.paste(W, (0, 0)); S.paste(foot, (0, W.height)); S.save(dst)
+    if str(dst).lower().endswith('.png'): finding.mark(dst, said)
+    return dst

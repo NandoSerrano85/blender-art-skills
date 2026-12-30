@@ -17,11 +17,13 @@ What stands behind each reader: OBJ, STL, FBX, glTF, PLY, USD and Alembic files 
 fault seeded in them is found by a test; tests/README.md says who wrote each file. A file from a program not listed there may
 carry something no rule here looks for: read the report as what was found, not as proof that nothing else is wrong.
 """
-import math, os, re
+import math, os, re, sys
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'intake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
-import mesh_check
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding, mesh_check
+from finding import must, note, should
 
 THE_SET = '(the set)'
 KEPT = '.as_imported'
@@ -140,7 +142,7 @@ def _leaf_ends(rig):
 
 # ------------------------------------------------------------------ the report
 
-def report(objects=None, size=None, quiet=False):
+def report(objects=None, size=None, quiet=False, json=None):
     """[(name, [notes])] for everything that arrived, with a last row named '(the set)' for what concerns them together. An empty
     list of notes means nothing was found. size=(smallest, largest): the range in metres that the largest side of the whole set
     should lie in (a house: (6, 15); a chair: (.7, 1.2)); without it only absurd sizes are reported. The size is asked of the set
@@ -156,71 +158,73 @@ def report(objects=None, size=None, quiet=False):
         notes = rows[o.name]; s = o.scale
         if max(abs(x - 1) for x in s) > 1e-3:
             what = 'the rig' if o.type == 'ARMATURE' else 'an empty that other things hang from' if o.type == 'EMPTY' and o.children else 'the object'
-            notes.append(f'scale is {s.x:.4g}, {s.y:.4g}, {s.z:.4g} on {what} and not applied: bevels, modifiers, physics and export all read it wrong. Apply it (clean does, where nothing is animated)')
+            notes.append(should(f'scale is {s.x:.4g}, {s.y:.4g}, {s.z:.4g} on {what} and not applied: bevels, modifiers, physics and export all read it wrong', 'Apply it (clean does, where nothing is animated)'))
         if o.type in ('MESH', 'ARMATURE', 'EMPTY') and _turned(o) and not _animated(o):
             deg = [round(math.degrees(a)) for a in o.rotation_euler] if o.rotation_mode not in ('QUATERNION', 'AXIS_ANGLE') else [round(math.degrees(a)) for a in o.rotation_quaternion.to_euler()]
-            notes.append(f'turned {deg[0]}, {deg[1]}, {deg[2]} degrees and the turn is not applied: an importer stands a model up by turning the object, so its own up is not up. Apply the rotation (clean does)')
+            notes.append(should(f'turned {deg[0]}, {deg[1]}, {deg[2]} degrees and the turn is not applied: an importer stands a model up by turning the object, so its own up is not up', 'Apply the rotation (clean does)'))
         if o.type == 'MESH':
             me = o.data
-            if o.name in cloud: notes.append(f'{len(me.vertices)} points and no faces: a point cloud (a scan, or places to scatter things on), not a surface. It does not render and nothing here repairs it; clean leaves it as it is. A surface has to be built over it (in the scanning program, or by hand over the points)')
-            if me.has_custom_normals: notes.append('carries its own normals from the file: smooth by angle, Weighted Normal and a bevel will not show until they are cleared (mesh.customdata_custom_splitnormals_clear), and they are wrong once the mesh is edited')
+            if o.name in cloud: notes.append(note(f'{len(me.vertices)} points and no faces: a point cloud (a scan, or places to scatter things on), not a surface. It does not render and nothing here repairs it; clean leaves it as it is. A surface has to be built over it (in the scanning program, or by hand over the points)'))
+            if me.has_custom_normals: notes.append(note('carries its own normals from the file: smooth by angle, Weighted Normal and a bevel will not show until they are cleared (mesh.customdata_custom_splitnormals_clear), and they are wrong once the mesh is edited'))
             tri = sum(1 for p in me.polygons if len(p.vertices) == 3)
-            if me.polygons and tri == len(me.polygons) and tri > 12: notes.append(f'all {tri} faces are triangles: fine for a game or a print, but subdivision, loop cuts and bevels need quads. clean(quads=True) joins what it can')
+            if me.polygons and tri == len(me.polygons) and tri > 12: notes.append(note(f'all {tri} faces are triangles: fine for a game or a print, but subdivision, loop cuts and bevels need quads. clean(quads=True) joins what it can'))
             slots = [sl.material for sl in o.material_slots]
-            if any(m is None for m in slots) and any(slots): notes.append(f'{sum(1 for m in slots if m is None)} empty material slots: remove them (clean does)')
-            if len([m for m in slots if m]) > MANY_MATERIALS: notes.append(f'{len([m for m in slots if m])} materials on one object: each is a draw call and a thing to keep in step. Merge the copies, then bake the rest to one set (material_check.merge)')
-            for g in _copies(o): notes.append(f'{len(g)} materials are copies of one another ({", ".join(o.material_slots[i].material.name for i in g[:4])}{" ..." if len(g) > 4 else ""}): change one and the rest stay behind. Merge them (clean does)')
+            if any(m is None for m in slots) and any(slots): notes.append(should(f'{sum(1 for m in slots if m is None)} empty material slots', 'remove them (clean does)'))
+            if len([m for m in slots if m]) > MANY_MATERIALS: notes.append(should(f'{len([m for m in slots if m])} materials on one object: each is a draw call and a thing to keep in step', 'Merge the copies, then bake the rest to one set (material_check.merge)'))
+            for g in _copies(o): notes.append(should(f'{len(g)} materials are copies of one another ({", ".join(o.material_slots[i].material.name for i in g[:4])}{" ..." if len(g) > 4 else ""}): change one and the rest stay behind', 'Merge them (clean does)'))
             side = max(o.dimensions)
             for m in {m for m in slots if m}:
                 for img in _pictures(m):                    # missing: a size of 0 is the sign on every Blender 5; has_data stays True for a missing file on 5.0
                     if img.source == 'TILED' and not img.packed_file:     # UDIM tiles: one file each; a generated or packed picture has no file to miss
                         lost = [t.number for t in img.tiles if not os.path.exists(bpy.path.abspath(img.filepath).replace('<UDIM>', str(t.number)).replace('<UVTILE>', f'u{(t.number - 1001) % 10 + 1}_v{(t.number - 1001) // 10 + 1}'))]
-                        if lost: notes.append(f'the picture "{img.name}" of material "{m.name}" is made of tiles and the files of {", ".join(map(str, lost[:6]))} are not there ({img.filepath}): those parts render pink or plain')
-                    if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(f'the picture "{img.name}" of material "{m.name}" is not there ({img.filepath or "no path"}): the surface renders pink or plain. Find the file or give the material a colour')
-                    elif img.size[0] and side > 0 and max(img.size) / side < PIXELS_PER_METRE: notes.append(f'the picture "{img.name}" is {img.size[0]} x {img.size[1]} on an object {side:.2g} m across ({max(img.size) / side:.0f} pixels a metre): it shows as blur or blocks. Replace it: a poor picture is worse than none')
-                    if img.is_dirty and not img.packed_file: notes.append(f'the picture "{img.name}" exists only in memory: save or pack it, or it is lost when Blender closes')
+                        if lost: notes.append(must(f'the picture "{img.name}" of material "{m.name}" is made of tiles and the files of {", ".join(map(str, lost[:6]))} are not there ({img.filepath}): those parts render pink or plain', 'Put the files there, or load the picture again'))
+                    if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(must(f'the picture "{img.name}" of material "{m.name}" is not there ({img.filepath or "no path"}): the surface renders pink or plain', 'Find the file or give the material a colour'))
+                    elif img.size[0] and side > 0 and max(img.size) / side < PIXELS_PER_METRE: notes.append(should(f'the picture "{img.name}" is {img.size[0]} x {img.size[1]} on an object {side:.2g} m across ({max(img.size) / side:.0f} pixels a metre): it shows as blur or blocks', 'Replace it: a poor picture is worse than none'))
+                    if img.is_dirty and not img.packed_file: notes.append(must(f'the picture "{img.name}" exists only in memory', 'save or pack it, or it is lost when Blender closes'))
                 for n in (m.node_tree.nodes if m.node_tree else ()):     # the USD reader leaves the node and no picture when the file is not found, and says nothing
                     if n.type == 'TEX_IMAGE' and n.image is None and any(s.is_linked for s in n.outputs):
-                        notes.append(f'material "{m.name}" has a picture node with no picture in it, wired to {", ".join(sorted({l.to_socket.name for s in n.outputs for l in s.links}))}: the file it named was not found at import, and the surface renders black. Find the picture and load it into the node, or remove the node')
-                if _pictures(m) and not me.uv_layers: notes.append(f'material "{m.name}" uses a picture and the mesh has no UV map: the picture cannot be placed')
+                        notes.append(must(f'material "{m.name}" has a picture node with no picture in it, wired to {", ".join(sorted({l.to_socket.name for s in n.outputs for l in s.links}))}: the file it named was not found at import, and the surface renders black', 'Find the picture and load it into the node, or remove the node'))
+                if _pictures(m) and not me.uv_layers: notes.append(must(f'material "{m.name}" uses a picture and the mesh has no UV map: the picture cannot be placed', 'Unwrap it, or take the file again with its UVs'))
             if any(m.type == 'NODES' and m.node_group and m.node_group.name.startswith('Auto Smooth') for m in o.modifiers):
-                notes.append('has a modifier named "Auto Smooth": the Auto Smooth switch of a file older than Blender 4.1, turned into a modifier at the end of the stack. Anything added after it (a bevel, Weighted Normal) undoes it: apply it, or remove it and shade smooth by angle (build.smooth_by_angle)')
+                notes.append(should('has a modifier named "Auto Smooth": the Auto Smooth switch of a file older than Blender 4.1, turned into a modifier at the end of the stack. Anything added after it (a bevel, Weighted Normal) undoes it', 'Apply it, or remove it and shade smooth by angle (build.smooth_by_angle)'))
             old = tuple(o.get('intake_saved_by', ()))
             if old and old < (4, 0) and any(n.type == 'BSDF_PRINCIPLED' for m in slots if m and m.node_tree for n in m.node_tree.nodes):
-                notes.append(f'its materials were made in Blender {old[0]}.{old[1]}: the Principled shader was rebuilt in 4.0 and old values were converted, not kept (measured on a 3.6 file: Subsurface 0.3 arrives as Subsurface Weight 1.0, Clearcoat 0.5 as Coat Weight 0.125, Sheen 0.4 as Sheen Weight 0.08). Look at subsurface, coat and sheen again')
+                notes.append(note(f'its materials were made in Blender {old[0]}.{old[1]}: the Principled shader was rebuilt in 4.0 and old values were converted, not kept (measured on a 3.6 file: Subsurface 0.3 arrives as Subsurface Weight 1.0, Clearcoat 0.5 as Coat Weight 0.125, Sheen 0.4 as Sheen Weight 0.08)', 'Look at subsurface, coat and sheen again'))
         if o.type == 'ARMATURE':
             layers = [c.name for c in o.data.collections_all if re.fullmatch(r'Layer \d+', c.name)]
-            if layers: notes.append(f'bone collections named {", ".join(layers[:4])}{" ..." if len(layers) > 4 else ""}: the numbered bone layers of a file older than Blender 4.0. Name them for what they hold (deform, controls, face), nothing else says it')
+            if layers: notes.append(note(f'bone collections named {", ".join(layers[:4])}{" ..." if len(layers) > 4 else ""}: the numbered bone layers of a file older than Blender 4.0. Name them for what they hold (deform, controls, face), nothing else says it'))
             n = len(o.data.bones); ends = _leaf_ends(o)
-            if ends: notes.append(f'{len(ends)} bones named *_end that deform nothing ({", ".join(ends[:3])}{" ..." if len(ends) > 3 else ""}): FBX export adds one at the tip of every chain. Delete them (clean does)')
-            if n - len(ends) > MANY_BONES: notes.append(f'{n - len(ends)} bones: a figure from a parametric tool brings a dense lattice of face bones. Keep them only if the face will be animated; a game rig usually carries far fewer')
+            if ends: notes.append(should(f'{len(ends)} bones named *_end that deform nothing ({", ".join(ends[:3])}{" ..." if len(ends) > 3 else ""}): FBX export adds one at the tip of every chain', 'Delete them (clean does)'))
+            if n - len(ends) > MANY_BONES: notes.append(note(f'{n - len(ends)} bones: a figure from a parametric tool brings a dense lattice of face bones. Keep them only if the face will be animated; a game rig usually carries far fewer'))
         ad = o.animation_data
         if ad and ad.action and any(s.name_display == 'Legacy Slot' for s in ad.action.slots):
-            notes.append(f'the action "{ad.action.name}" was made before Blender 4.4: its one slot is named "Legacy Slot". It plays, but a second object given this action takes the same slot and the same curves; rename the slot after what it moves')
-        if ad and ad.action and ad.action_slot is None: notes.append(f'has the action "{ad.action.name}" and no slot of it: nothing will play. Choose a slot (clean does when exactly one fits)')
+            notes.append(note(f'the action "{ad.action.name}" was made before Blender 4.4: its one slot is named "Legacy Slot". It plays, but a second object given this action takes the same slot and the same curves; rename the slot after what it moves'))
+        if ad and ad.action and ad.action_slot is None: notes.append(must(f'has the action "{ad.action.name}" and no slot of it: nothing will play', 'Choose a slot (clean does when exactly one fits)'))
         if _cached(o):
             how = ' and '.join(w for w, yes in (('its place', any(c.type == 'TRANSFORM_CACHE' for c in o.constraints)), ('its shape', any(m.type == 'MESH_SEQUENCE_CACHE' for m in o.modifiers))) if yes)
-            notes.append(f'{how} is read from the file at every frame (a cache, as Alembic and USD bring motion): whatever is changed here is overwritten at the next frame, so clean leaves it alone. Put it right in the program it came from; or, to keep one frame only, apply the modifier or the constraint at that frame')
-        if o.type == 'EMPTY' and not o.children and not _animated(o): notes.append('an empty with nothing under it: left over from the file, delete it unless it marks a place')
+            notes.append(note(f'{how} is read from the file at every frame (a cache, as Alembic and USD bring motion): whatever is changed here is overwritten at the next frame, so clean leaves it alone. Put it right in the program it came from; or, to keep one frame only, apply the modifier or the constraint at that frame'))
+        if o.type == 'EMPTY' and not o.children and not _animated(o): notes.append(note('an empty with nothing under it: left over from the file, delete it unless it marks a place'))
     box = _box(objects)
     if box:
         lo, hi = box; largest = max(hi - lo); height = hi.z - lo.z
         if size:
             u = unit(largest, size); several = units(largest, size)
-            if u: whole.append(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it looks drawn in {u[1]}. Scale everything by {u[0]:g} (clean(size=...) does)')
-            elif len(several) > 1: whole.append(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it could be drawn in ' + ' or '.join(f'{name} ({largest * f:.3g} m)' for f, name in several) + '. The size given is too wide to tell: give a narrower one, or measure one known length')
-            elif not size[0] <= largest <= size[1]: whole.append(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}, and no common unit explains it: measure one known length and scale by hand')
-        elif not 0.001 <= largest <= 500: whole.append(f'the largest side is {largest:.4g} m: one unit is one metre here, so the file was drawn in another unit. Say what size it should be (size=...)')
-        if height > 0 and abs(lo.z) > 0.02 * height: whole.append(f'the lowest point is at z = {lo.z:.3g} m: it does not stand on the ground. clean(ground=True) puts it there; leave it if it hangs or floats on purpose')
-    if len(meshes) > MANY_OBJECTS: whole.append(f'{len(meshes)} separate meshes: join those that share a material and never move apart, or the scene is slow to handle')
+            if u: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it looks drawn in {u[1]}', f'Scale everything by {u[0]:g} (clean(size=...) does)'))
+            elif len(several) > 1: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it could be drawn in ' + ' or '.join(f'{name} ({largest * f:.3g} m)' for f, name in several) + '. The size given is too wide to tell', 'Give a narrower size, or measure one known length'))
+            elif not size[0] <= largest <= size[1]: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}, and no common unit explains it', 'measure one known length and scale by hand'))
+        elif not 0.001 <= largest <= 500: whole.append(should(f'the largest side is {largest:.4g} m: one unit is one metre here, so unless it is a landscape or a grain of sand the file was drawn in another unit', 'Say what size it should be (size=...)'))
+        if height > 0 and abs(lo.z) > 0.02 * height: whole.append(note(f'the lowest point is at z = {lo.z:.3g} m: it does not stand on the ground. clean(ground=True) puts it there; leave it if it hangs or floats on purpose'))
+    if len(meshes) > MANY_OBJECTS: whole.append(note(f'{len(meshes)} separate meshes: join those that share a material and never move apart, or the scene is slow to handle'))
     files = sorted({bpy.path.basename(c.filepath) for c in bpy.data.cache_files} if any(_cached(o) for o in objects) else ())
-    if files: whole.append(f'the scene reads {", ".join(files)} at every frame: keep that file where it is, beside the .blend, or what moves stops moving')
+    if files: whole.append(note(f'the scene reads {", ".join(files)} at every frame: keep that file where it is, beside the .blend, or what moves stops moving'))
     numbered = [o.name for o in objects if len(o.name) > 4 and o.name[-4] == '.' and o.name[-3:].isdigit()]
-    if len(numbered) >= 3: whole.append(f'{len(numbered)} names end in a number such as {numbered[0]}: the file had clashing names. Rename what will be handed on')
+    if len(numbered) >= 3: whole.append(should(f'{len(numbered)} names end in a number such as {numbered[0]}: the file had clashing names', 'Rename what will be handed on'))
     out = [(o.name, list(dict.fromkeys(rows[o.name]))) for o in objects] + [(THE_SET, whole)]
+    for name, notes in out: finding.about(notes, name, 'intake.report')
+    if json: finding.write(json, out)                       # with the stamp (finding.py)
     if not quiet:
         for name, notes in out:
-            if notes: print(f'  {name}'); [print('     -', n) for n in notes]
+            if notes: print(f'  {name}'); finding.show(notes)
         print(f'{sum(1 for _, n in out[:-1] if not n)} of {len(objects)} objects arrived clean.')
     return out
 
@@ -366,14 +370,16 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
             for o in roots: o.location.z -= box[0].z
             bpy.context.view_layer.update(); done.append(f'the set: moved {-box[0].z:+.4g} m so that its lowest point stands on z = 0')
     rows = report(objects, size=size, quiet=True)
-    if moving: rows[-1][1].append(f'{", ".join(o.name for o in moving[:4])}{" ..." if len(moving) > 4 else ""} is animated or read from a cache, so no turn, scale, unit or move to the ground was applied to the set: keys hold positions measured in the old scale. Put the size right in the program it came from and export again, or scale the keys by hand')
+    if moving:
+        who = f'{", ".join(o.name for o in moving[:4])}{" ..." if len(moving) > 4 else ""}'
+        rows[-1][1].append(should(f'{who} is animated or read from a cache, so no turn, scale, unit or move to the ground was applied to the set: keys hold positions measured in the old scale', 'Put the size right in the program it came from and export again, or scale the keys by hand', object=who, check='intake.clean'))
     if not quiet:
         print('Done:'); [print('  -', d) for d in done] if done else print('  nothing needed doing')
         left = [(n, notes) for n, notes in rows if notes]
         print('Left for you:' if left else 'Nothing is left.')
-        for name, notes in left: print(f'  {name}'); [print('     -', n) for n in notes]
+        for name, notes in left: print(f'  {name}'); finding.show(notes)
     return done, rows
 
 
 if __name__ == '__main__':
-    report()
+    finding.command(report)
