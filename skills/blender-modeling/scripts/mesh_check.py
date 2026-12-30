@@ -59,18 +59,21 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None):
         if before('SUBSURF', 'MIRROR'): notes.append('Subdivision comes before Mirror: a crease shows down the middle. Put Mirror first')
         if before('SUBSURF', 'BOOLEAN'): notes.append('Subdivision comes before Boolean: the cut is made in the dense mesh and comes out ragged and slow')
         if before('WEIGHTED_NORMAL', 'BEVEL'): notes.append('Weighted Normal comes before Bevel: it must come last to keep the big faces flat')
-        parts = _islands(bm)
-        stray = [p for p in parts if p <= 2]
-        if len(parts) > 1 and stray: notes.append(f'{len(stray)} stray pieces of one or two faces, separate from the rest: delete them, or they render as specks and break booleans')
+        merge, cards, apart = merge_map(bm, size * 1e-5); doubles = len(merge)
+        parts = face_islands(bm)
+        stray = [p for p in parts if len(p) <= 2 and not all(f in cards for f in p)]
+        if len(parts) > 1 and stray: notes.append(f'{len(stray)} stray pieces of one or two faces, separate from the rest: delete them, or they render as specks and break booleans' + (' (unless they are cards: leaves, grass, strips of hair)' if len(stray) >= 12 else ''))
         flat = [f for f in bm.faces if f.calc_area() < (size * 1e-6) ** 2]
         if flat: notes.append(f'{len(flat)} faces with no area: dissolve degenerate')
         flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
         if flipped: notes.append(f'{len(flipped)} edges between faces that point opposite ways: recalculate normals')
         elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0: notes.append('every face points inward, the mesh is inside out: recalculate normals outside')
-        doubles = len(bmesh.ops.find_doubles(bm, verts=bm.verts, dist=size * 1e-5)['targetmap'])
-        if doubles: notes.append(f'{doubles} points on top of each other: merge by distance')
+        if cards: notes.append(f'{len(cards)} faces lie on another face that points the other way: two-sided cards (leaves, hair, cloth for an engine that draws one side of a face). Their points are meant to lie on each other: merging by distance would remove one side')
+        if doubles: notes.append(f'{doubles} points on top of each other: merge by distance' + (' (the two-sided cards are not counted)' if cards else ''))
+        if apart: notes.append(f'{apart} points lie on each other where separate parts touch: leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead')
         if doubles and not flipped:                         # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
-            mb = bm.copy(); bmesh.ops.remove_doubles(mb, verts=mb.verts, dist=size * 1e-5); mb.normal_update()
+            bm.verts.index_update(); mb = bm.copy(); mb.verts.ensure_lookup_table()
+            bmesh.ops.weld_verts(mb, targetmap={mb.verts[a.index]: mb.verts[b.index] for a, b in merge.items()}); mb.normal_update()
             hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
             if hidden: notes.append(f'once those points are merged, {hidden} edges lie between faces that point opposite ways: merge by distance, then recalculate normals')
         s = o.matrix_world.to_scale()
@@ -176,6 +179,57 @@ def _centre(o):
     c = Vector()
     for p in o.bound_box: c += o.matrix_world @ Vector(p)
     return c / 8
+
+
+def merge_map(bm, dist):
+    """({point: the point it would merge into}, the set of card faces, points left apart) for a merge by distance that does no harm.
+
+    Two faces on the same places that point opposite ways are a card made to be seen from both sides where only one side of a face
+    is drawn; welding their points removes one of the two, so their points are left out. Two faces on the same places that point
+    the same way are plain duplicates and are merged. Which side an edge is wound decides this; nothing is ray-cast, so an open
+    sheet, a curtain or a roof of one layer is never taken for a fault.
+
+    Separate parts that touch (a rafter on a roof, a sill in a wall) have points on each other too. Welding those joins the parts
+    along an edge that three or more faces share, which bevels, booleans and slicers cannot work with, so they are left apart and
+    counted."""
+    tm = bmesh.ops.find_doubles(bm, verts=bm.verts, dist=dist)['targetmap']
+    if not tm: return {}, set(), 0
+    at = lambda v: tm.get(v, v); by = {}
+    for f in bm.faces:
+        if any(v in tm for v in f.verts) or any(v in tm.values() for v in f.verts): by.setdefault(frozenset(at(v) for v in f.verts), []).append(f)
+    cards = set()
+    for key, fs in by.items():
+        if len(fs) > 1 and len(key) == len(fs[0].verts):
+            for f in fs:
+                if any(f.normal.dot(g.normal) < 0 for g in fs if g is not f): cards.add(f)
+    keep = {v for f in cards for v in f.verts}
+    merge = {a: b for a, b in tm.items() if a not in keep and b not in keep}; apart = 0
+    for _ in range(4):                                      # leave apart whatever would make an edge of three faces; taking those out can only take welds away
+        if not merge: break
+        bm.verts.index_update(); cb = bm.copy(); cb.verts.ensure_lookup_table(); tag = cb.verts.layers.int.new('was'); cb.verts.ensure_lookup_table()
+        for v in cb.verts: v[tag] = v.index
+        was = {frozenset(v.index for v in e.verts) for e in bm.edges if len(e.link_faces) > 2}
+        bmesh.ops.weld_verts(cb, targetmap={cb.verts[a.index]: cb.verts[b.index] for a, b in merge.items()})
+        bad = {v[tag] for e in cb.edges if len(e.link_faces) > 2 and frozenset(v[tag] for v in e.verts) not in was for v in e.verts}; cb.free()
+        drop = [a for a, b in merge.items() if b.index in bad]
+        if not drop: break
+        apart += len(drop)
+        for a in drop: del merge[a]
+    return merge, cards, apart
+
+
+def face_islands(bm):
+    """The connected pieces, each as a list of faces."""
+    left, out = set(bm.faces), []
+    while left:
+        stack, part = [left.pop()], []
+        while stack:
+            f = stack.pop(); part.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g in left: left.discard(g); stack.append(g)
+        out.append(part)
+    return out
 
 
 def _islands(bm):

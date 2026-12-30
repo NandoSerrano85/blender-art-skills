@@ -7,8 +7,15 @@ before anything else touches it: bevels, materials, scattering, rigging and simu
     rows = intake.report(objs, size=(6, 15))           # [(name, [notes])]; size = the range in metres its largest side should be in
     done, rows = intake.clean(objs, size=(6, 15))      # the safe repairs, every one listed; rows = what is left for a person
 
-Nothing is changed without being listed, and clean() keeps each mesh as it arrived (a copy named "<mesh>.as_imported") unless told
-keep=False. What it will not do by itself is in clean()'s docstring. Record where the model came from and its licence in SOURCES.json.
+    intake.discard()                                   # drop the copies clean() kept of each mesh as it arrived, once the result is accepted
+
+Nothing is changed without being listed, and clean() keeps each mesh as it arrived (a copy named "<mesh>.as_imported", which
+doubles the mesh data in the file until discard() is called) unless told keep=False. What it will not do by itself is in clean()'s
+docstring. Record where the model came from and its licence in SOURCES.json.
+
+What stands behind each reader: OBJ, STL, FBX, glTF, PLY, USD and Alembic files broken on purpose are in tests/fixtures and each
+fault seeded in them is found by a test; tests/README.md says who wrote each file. A file from a program not listed there may
+carry something no rule here looks for: read the report as what was found, not as proof that nothing else is wrong.
 """
 import math, os, re
 import bpy, bmesh
@@ -17,6 +24,7 @@ from mathutils import Matrix, Vector
 import mesh_check
 
 THE_SET = '(the set)'
+KEPT = '.as_imported'
 READERS = {'.fbx': 'wm.fbx_import', '.obj': 'wm.obj_import', '.stl': 'wm.stl_import', '.ply': 'wm.ply_import', '.glb': 'import_scene.gltf', '.gltf': 'import_scene.gltf',
            '.usd': 'wm.usd_import', '.usda': 'wm.usd_import', '.usdc': 'wm.usd_import', '.usdz': 'wm.usd_import', '.abc': 'wm.alembic_import'}
 UNITS = ((0.001, 'millimetres'), (0.01, 'centimetres'), (0.0254, 'inches'), (0.3048, 'feet'), (10, 'decimetres taken for metres'), (100, 'metres taken for centimetres'), (1000, 'metres taken for millimetres'))
@@ -39,6 +47,9 @@ def load(path):
         return list(dst.objects)
     if ext not in READERS: raise ValueError(f'{os.path.basename(path)}: no importer for "{ext}". Blender 5 reads ' + ', '.join(sorted(READERS)))
     if not os.path.exists(path): raise FileNotFoundError(path)
+    if ext in ('.obj', '.gltf', '.usda'):                   # text formats: two bytes a letter is read as an empty or broken model, without an error
+        with open(path, 'rb') as f: head = f.read(2048)
+        if head[:2] in (b'\xff\xfe', b'\xfe\xff') or b'\x00' in head: raise ValueError(f'{os.path.basename(path)} is saved as UTF-16 text (two bytes a letter), which Blender reads as an empty or broken model without saying so. Save it again as plain text (UTF-8) in a text editor or in the program it came from, and load that.')
     before = set(bpy.data.objects); mod, name = READERS[ext].split('.')
     getattr(getattr(bpy.ops, mod), name)(filepath=path)
     new = [o for o in bpy.data.objects if o not in before]
@@ -47,6 +58,19 @@ def load(path):
 
 
 # ------------------------------------------------------------------ measuring
+
+def _kept_name(me): return me.name[:255 - len(KEPT) - 4] + KEPT          # room for the suffix, and for a number, under Blender's limit on names
+
+
+def discard(objects=None):
+    """Remove the meshes clean() kept as they arrived: all of them, or those of the given objects. Returns how many. A kept mesh
+    that somebody has put on an object is in use and stays. The materials only they held (the copies a merge replaced) lose their
+    last user with them and go when the file is saved."""
+    names = None if objects is None else {_kept_name(o.data) for o in objects if o.type == 'MESH'}
+    gone = [m for m in bpy.data.meshes if m.name.endswith(KEPT) and m.users <= (1 if m.use_fake_user else 0) and (names is None or m.name in names)]
+    for m in gone: bpy.data.meshes.remove(m)
+    return len(gone)
+
 
 def _box(objects):
     """(lowest corner, highest corner) of everything with a shape, in the world, or None."""
@@ -99,7 +123,13 @@ def _copies(o):
     return [g for g in by.values() if len({o.material_slots[i].material.name for i in g}) > 1]
 
 
-def _animated(o): return bool(o.animation_data and (o.animation_data.action or o.animation_data.drivers or o.animation_data.nla_tracks))
+def _cached(o):
+    """Read from the file at every frame: an Alembic or USD file with motion arrives with a Transform Cache constraint on what moves
+    and a Mesh Sequence Cache modifier on what changes shape, and no keys at all."""
+    return any(c.type == 'TRANSFORM_CACHE' for c in o.constraints) or any(m.type == 'MESH_SEQUENCE_CACHE' for m in o.modifiers)
+
+
+def _animated(o): return bool(o.animation_data and (o.animation_data.action or o.animation_data.drivers or o.animation_data.nla_tracks)) or _cached(o)
 
 
 def _leaf_ends(rig):
@@ -113,11 +143,15 @@ def _leaf_ends(rig):
 def report(objects=None, size=None, quiet=False):
     """[(name, [notes])] for everything that arrived, with a last row named '(the set)' for what concerns them together. An empty
     list of notes means nothing was found. size=(smallest, largest): the range in metres that the largest side of the whole set
-    should lie in (a house: (6, 15); a chair: (.7, 1.2)); without it only absurd sizes are reported."""
+    should lie in (a house: (6, 15); a chair: (.7, 1.2)); without it only absurd sizes are reported. The size is asked of the set
+    as a whole, so give it for one thing: for a kit of thirty props laid out in a row, pass the objects of one prop, or leave size
+    out. A thing that is rightly outside the range (a miniature, a wing of a building) is reported, never scaled, unless exactly
+    one common unit brings it inside: a size that is wrong for the thing is wrong for the answer."""
     objects = list(objects or bpy.context.scene.objects); rows = {o.name: [] for o in objects}; whole = []
     meshes = [o for o in objects if o.type == 'MESH']
+    cloud = {o.name for o in meshes if len(o.data.vertices) and not o.data.polygons}
     for name, _, notes in (mesh_check.check(meshes, quiet=True)[0] if meshes else ()):      # an empty list would mean "the whole scene" there
-        rows[name] += [n for n in notes if not any(a in n for a in ADVICE)]
+        rows[name] += [n for n in notes if not any(a in n for a in ADVICE) and not (name in cloud and ('loose points' in n or 'no material' in n))]
     for o in objects:
         notes = rows[o.name]; s = o.scale
         if max(abs(x - 1) for x in s) > 1e-3:
@@ -128,6 +162,7 @@ def report(objects=None, size=None, quiet=False):
             notes.append(f'turned {deg[0]}, {deg[1]}, {deg[2]} degrees and the turn is not applied: an importer stands a model up by turning the object, so its own up is not up. Apply the rotation (clean does)')
         if o.type == 'MESH':
             me = o.data
+            if o.name in cloud: notes.append(f'{len(me.vertices)} points and no faces: a point cloud (a scan, or places to scatter things on), not a surface. It does not render and nothing here repairs it; clean leaves it as it is. A surface has to be built over it (in the scanning program, or by hand over the points)')
             if me.has_custom_normals: notes.append('carries its own normals from the file: smooth by angle, Weighted Normal and a bevel will not show until they are cleared (mesh.customdata_custom_splitnormals_clear), and they are wrong once the mesh is edited')
             tri = sum(1 for p in me.polygons if len(p.vertices) == 3)
             if me.polygons and tri == len(me.polygons) and tri > 12: notes.append(f'all {tri} faces are triangles: fine for a game or a print, but subdivision, loop cuts and bevels need quads. clean(quads=True) joins what it can')
@@ -138,9 +173,15 @@ def report(objects=None, size=None, quiet=False):
             side = max(o.dimensions)
             for m in {m for m in slots if m}:
                 for img in _pictures(m):                    # missing: a size of 0 is the sign on every Blender 5; has_data stays True for a missing file on 5.0
+                    if img.source == 'TILED' and not img.packed_file:     # UDIM tiles: one file each; a generated or packed picture has no file to miss
+                        lost = [t.number for t in img.tiles if not os.path.exists(bpy.path.abspath(img.filepath).replace('<UDIM>', str(t.number)).replace('<UVTILE>', f'u{(t.number - 1001) % 10 + 1}_v{(t.number - 1001) // 10 + 1}'))]
+                        if lost: notes.append(f'the picture "{img.name}" of material "{m.name}" is made of tiles and the files of {", ".join(map(str, lost[:6]))} are not there ({img.filepath}): those parts render pink or plain')
                     if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(f'the picture "{img.name}" of material "{m.name}" is not there ({img.filepath or "no path"}): the surface renders pink or plain. Find the file or give the material a colour')
                     elif img.size[0] and side > 0 and max(img.size) / side < PIXELS_PER_METRE: notes.append(f'the picture "{img.name}" is {img.size[0]} x {img.size[1]} on an object {side:.2g} m across ({max(img.size) / side:.0f} pixels a metre): it shows as blur or blocks. Replace it: a poor picture is worse than none')
                     if img.is_dirty and not img.packed_file: notes.append(f'the picture "{img.name}" exists only in memory: save or pack it, or it is lost when Blender closes')
+                for n in (m.node_tree.nodes if m.node_tree else ()):     # the USD reader leaves the node and no picture when the file is not found, and says nothing
+                    if n.type == 'TEX_IMAGE' and n.image is None and any(s.is_linked for s in n.outputs):
+                        notes.append(f'material "{m.name}" has a picture node with no picture in it, wired to {", ".join(sorted({l.to_socket.name for s in n.outputs for l in s.links}))}: the file it named was not found at import, and the surface renders black. Find the picture and load it into the node, or remove the node')
                 if _pictures(m) and not me.uv_layers: notes.append(f'material "{m.name}" uses a picture and the mesh has no UV map: the picture cannot be placed')
             if any(m.type == 'NODES' and m.node_group and m.node_group.name.startswith('Auto Smooth') for m in o.modifiers):
                 notes.append('has a modifier named "Auto Smooth": the Auto Smooth switch of a file older than Blender 4.1, turned into a modifier at the end of the stack. Anything added after it (a bevel, Weighted Normal) undoes it: apply it, or remove it and shade smooth by angle (build.smooth_by_angle)')
@@ -157,6 +198,9 @@ def report(objects=None, size=None, quiet=False):
         if ad and ad.action and any(s.name_display == 'Legacy Slot' for s in ad.action.slots):
             notes.append(f'the action "{ad.action.name}" was made before Blender 4.4: its one slot is named "Legacy Slot". It plays, but a second object given this action takes the same slot and the same curves; rename the slot after what it moves')
         if ad and ad.action and ad.action_slot is None: notes.append(f'has the action "{ad.action.name}" and no slot of it: nothing will play. Choose a slot (clean does when exactly one fits)')
+        if _cached(o):
+            how = ' and '.join(w for w, yes in (('its place', any(c.type == 'TRANSFORM_CACHE' for c in o.constraints)), ('its shape', any(m.type == 'MESH_SEQUENCE_CACHE' for m in o.modifiers))) if yes)
+            notes.append(f'{how} is read from the file at every frame (a cache, as Alembic and USD bring motion): whatever is changed here is overwritten at the next frame, so clean leaves it alone. Put it right in the program it came from; or, to keep one frame only, apply the modifier or the constraint at that frame')
         if o.type == 'EMPTY' and not o.children and not _animated(o): notes.append('an empty with nothing under it: left over from the file, delete it unless it marks a place')
     box = _box(objects)
     if box:
@@ -169,6 +213,8 @@ def report(objects=None, size=None, quiet=False):
         elif not 0.001 <= largest <= 500: whole.append(f'the largest side is {largest:.4g} m: one unit is one metre here, so the file was drawn in another unit. Say what size it should be (size=...)')
         if height > 0 and abs(lo.z) > 0.02 * height: whole.append(f'the lowest point is at z = {lo.z:.3g} m: it does not stand on the ground. clean(ground=True) puts it there; leave it if it hangs or floats on purpose')
     if len(meshes) > MANY_OBJECTS: whole.append(f'{len(meshes)} separate meshes: join those that share a material and never move apart, or the scene is slow to handle')
+    files = sorted({bpy.path.basename(c.filepath) for c in bpy.data.cache_files} if any(_cached(o) for o in objects) else ())
+    if files: whole.append(f'the scene reads {", ".join(files)} at every frame: keep that file where it is, beside the .blend, or what moves stops moving')
     numbered = [o.name for o in objects if len(o.name) > 4 and o.name[-4] == '.' and o.name[-3:].isdigit()]
     if len(numbered) >= 3: whole.append(f'{len(numbered)} names end in a number such as {numbered[0]}: the file had clashing names. Rename what will be handed on')
     out = [(o.name, list(dict.fromkeys(rows[o.name]))) for o in objects] + [(THE_SET, whole)]
@@ -193,6 +239,32 @@ def _apply(o, done):
     o.matrix_basis = Matrix.Translation(loc); done.append(f'{o.name}: applied its turn and scale (it stays where it was)')
 
 
+def _volume(faces):
+    """Signed volume of a closed piece: negative when its faces point inward."""
+    return sum(f.verts[0].co.dot(f.verts[i].co.cross(f.verts[i + 1].co)) for f in faces for i in range(1, len(f.verts) - 1)) / 6
+
+
+def _face_out(bm):
+    """Turn faces the same way, piece by piece, and say what was done (or None). A piece is touched only if it needs it: a closed
+    piece is turned outward; an open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
+    of its area decides and the rest follow, and where they agree it is left facing the way it came."""
+    fixed = inside = sheets = 0
+    for part in mesh_check.face_islands(bm):
+        edges = {e for f in part for e in f.edges}
+        wrong = sum(1 for e in edges if len(e.link_faces) == 2 and not e.is_contiguous)
+        closed = all(len(e.link_faces) == 2 for e in edges)
+        if closed:
+            if wrong: bmesh.ops.recalc_face_normals(bm, faces=part); fixed += wrong
+            if _volume(part) < 0: bmesh.ops.reverse_faces(bm, faces=part); inside += not wrong
+        elif wrong:
+            was = {f: f.normal.copy() for f in part}; bmesh.ops.recalc_face_normals(bm, faces=part); bm.normal_update()
+            if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: bmesh.ops.reverse_faces(bm, faces=part)
+            fixed += wrong; sheets += 1
+    if not (fixed or inside): return None
+    bm.normal_update()
+    return 'turned its faces the same way' + (f' ({fixed} edges lay between faces that disagreed' + (f'; on {sheets} open pieces, which have no outside, the larger part decided the side' if sheets else '') + ')' if fixed else '') + (f' ({inside} closed pieces were inside out)' if inside else '')
+
+
 def _local(o):
     """A child's place under its parent, as one matrix, so that it can be applied like a parentless object's."""
     if o.parent is None: return
@@ -211,14 +283,20 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
 
     Leaves, and reports: anything animated or keyed (applying a scale under keys moves the animation); meshes with shape keys or
     shared by several objects; the file's own normals; missing and poor pictures; too many materials or bones; two objects in the
-    same place (which one is the copy is not for a script to say); empties. Each mesh is kept as it arrived, as "<mesh>.as_imported",
-    unless keep=False."""
+    same place (which one is the copy is not for a script to say); empties; two-sided cards (two faces on the same places, facing
+    opposite ways: their points stay doubled, or one side would go); an open piece whose faces agree (it has no outside to turn to).
+
+    Each mesh is kept as it arrived, as "<mesh>.as_imported", unless keep=False: the points as the file gave them, before any turn
+    or scale was applied, to compare with or to take normals and UV maps from. No object uses the copies, so no exporter writes
+    them and no check or merge reads them; they are saved with the .blend, double what its meshes weigh, and keep alive the
+    materials a merge replaced. They are not an undo: import the file again for that. discard() removes them."""
     objects = list(objects or bpy.context.scene.objects); done = []; meshes = [o for o in objects if o.type == 'MESH']
     if keep:
+        kept = faces = 0
         for me in {o.data for o in meshes}:
-            if not me.name.endswith('.as_imported') and me.name + '.as_imported' not in bpy.data.meshes:
-                c = me.copy(); c.name = me.name + '.as_imported'; c.use_fake_user = True
-        if meshes: done.append(f'kept {len({o.data for o in meshes})} meshes as they arrived, named <mesh>.as_imported')
+            if not me.name.endswith(KEPT) and _kept_name(me) not in bpy.data.meshes:
+                c = me.copy(); c.name = _kept_name(me); c.use_fake_user = True; kept += 1; faces += len(me.polygons)
+        if kept: done.append(f'kept {kept} meshes as they arrived ({faces} faces), named <mesh>{KEPT}: to compare with, not an undo. They double the mesh data in the file until intake.discard()')
     moving = [o for o in objects if _animated(o)]
     roots = [o for o in objects if o.parent is None or o.parent not in objects]
     box = _box(objects)
@@ -236,17 +314,20 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
     bpy.context.view_layer.update()
     for o in meshes:
         me = o.data
-        if me.shape_keys or me.users > 1 + (1 if me.use_fake_user else 0): continue
+        if me.shape_keys or me.users > 1 + (1 if me.use_fake_user else 0) or not me.polygons or _cached(o): continue      # no faces: a point cloud, whose points are all "loose"
         bm = bmesh.new(); bm.from_mesh(me); side = max(o.dimensions) or 1; said = []
-        merged = len(bm.verts); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=side * 1e-5); merged -= len(bm.verts)
-        if merged: said.append(f'merged {merged} points that lay on each other')
-        flat = len(bm.faces); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=side * 1e-6); flat -= len(bm.faces)
+        merge, _, _ = mesh_check.merge_map(bm, side * 1e-5)          # two-sided cards and parts that only touch keep their doubled points: see mesh_check.merge_map
+        if merge: bmesh.ops.weld_verts(bm, targetmap=merge); said.append(f'merged {len(merge)} points that lay on each other')
+        flat = len(bm.faces)
+        for _ in range(3):                                  # one pass can leave a sliver beside the one it took
+            n = len(bm.faces); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=side * 1e-6)
+            if len(bm.faces) == n: break
+        flat -= len(bm.faces)
         if flat > 0: said.append(f'dissolved {flat} faces without area')
         loose = [v for v in bm.verts if not v.link_faces]                       # after the dissolve: what a face without area leaves behind is loose too
         if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS'); said.append(f'deleted {len(loose)} loose points')
-        bm.normal_update(); wrong = sum(1 for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous)
-        closed = bm.faces and all(e.is_manifold for e in bm.edges)
-        if wrong or (closed and bm.calc_volume(signed=True) < 0): bmesh.ops.recalc_face_normals(bm, faces=bm.faces); said.append('turned its faces the same way, outward' + (f' ({wrong} edges lay between faces that disagreed)' if wrong else ' (it was inside out)'))
+        bm.normal_update(); turned = _face_out(bm)
+        if turned: said.append(turned)
         if quads:
             tri = sum(1 for f in bm.faces if len(f.verts) == 3)
             if tri: bmesh.ops.join_triangles(bm, faces=bm.faces, angle_face_threshold=math.radians(2), angle_shape_threshold=math.radians(40)); left = sum(1 for f in bm.faces if len(f.verts) == 3); said.append(f'joined triangles into quads: {tri} triangles before, {left} left')
@@ -285,7 +366,7 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
             for o in roots: o.location.z -= box[0].z
             bpy.context.view_layer.update(); done.append(f'the set: moved {-box[0].z:+.4g} m so that its lowest point stands on z = 0')
     rows = report(objects, size=size, quiet=True)
-    if moving: rows[-1][1].append(f'{", ".join(o.name for o in moving[:4])}{" ..." if len(moving) > 4 else ""} is animated, so no turn, scale, unit or move to the ground was applied to the set: keys hold positions measured in the old scale. Put the size right in the program it came from and export again, or scale the keys by hand')
+    if moving: rows[-1][1].append(f'{", ".join(o.name for o in moving[:4])}{" ..." if len(moving) > 4 else ""} is animated or read from a cache, so no turn, scale, unit or move to the ground was applied to the set: keys hold positions measured in the old scale. Put the size right in the program it came from and export again, or scale the keys by hand')
     if not quiet:
         print('Done:'); [print('  -', d) for d in done] if done else print('  nothing needed doing')
         left = [(n, notes) for n, notes in rows if notes]

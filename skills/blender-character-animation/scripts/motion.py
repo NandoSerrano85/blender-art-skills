@@ -453,7 +453,12 @@ def export_fbx(path, rig=None, meshes=None, check=True):
       smoothing    by face, which engines ask for
     Shape keys: an object that has them is written with its modifiers left out (Blender cannot apply both); the notes say which.
     Takes are named "<rig>|<action>" by the exporter. A look that Blender works out (cel, procedural) is not in any file: the notes
-    name each such material, as export_gltf does."""
+    name each such material, as export_gltf does.
+
+    What stands behind this: the file is read back here, opened in Godot 4.6 and opened again in Blender by the tests. Unreal,
+    Unity and Maya were not run. Each has settings of its own on the import side that this file cannot fix (Unity's "Convert
+    Units" and bake-axis switches, Unreal's import scale and what it takes for the root bone, Maya's working unit and up axis):
+    look at the first import there before building on it."""
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise RuntimeError('This Blender has no FBX exporter: enable the add-on "FBX format" (io_scene_fbx).')
     if rig is None and not meshes: raise ValueError('export_fbx needs a rig, or a list of meshes to write without one')
     meshes = list(meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
@@ -472,7 +477,12 @@ def export_fbx(path, rig=None, meshes=None, check=True):
         vl.objects.active = active
     if not check: return path
     import rig_check
-    r = rig_check.fbx_report(path); r['notes'] = notes + r['notes']
+    try: r = rig_check.fbx_report(path)
+    except RuntimeError as e:                               # the file is written; only the reading back failed
+        r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
+             'notes': notes + [f'the file was written but could not be read back to check it: {e}']}
+        print(f'{path}: written, not checked'); [print('  -', n) for n in r['notes']]; return r
+    r['notes'] = notes + r['notes']
     left = sorted({m.name for o in keyed for m in o.modifiers if m.type != 'ARMATURE' and m.show_viewport})
     if left: r['notes'].append(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys. Apply them by hand where the shape keys allow it')
     if rig:
@@ -485,7 +495,7 @@ def export_fbx(path, rig=None, meshes=None, check=True):
 def _handover(rig, meshes):
     """What must be put right before a model is handed to another program, whatever the file format. A list of sentences."""
     import bmesh, leaving
-    notes = []
+    notes = []; bpy.context.view_layer.update()             # a scale set a moment ago is not in matrix_world until the scene is worked out again
     for o in ([rig] if rig else []) + list(meshes):
         s = o.matrix_world.to_scale()
         if any(abs(x - 1) > 1e-3 for x in s): notes.append(f'{o.name} has a scale of {s.x:.3g}, {s.y:.3g}, {s.z:.3g} that is not applied: it is written into the file, and an engine reads sizes, physics and bone lengths wrong. Apply it first (intake.clean does)')

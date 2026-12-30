@@ -95,6 +95,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A baked normal map shades in diagonal streaks in the engine | The file holds quads, and the engine cuts them into triangles another way than the baker did | Triangulate at the export; `motion.export_fbx` does | `rig_check.fbx_report` |
 | Textures are missing on the other computer | The file names pictures by path, or a picture existed only in memory and could not be written | Save or pack pictures, export with them embedded; `motion.export_fbx` does and names the ones it could not | `rig_check.fbx_report` |
 | FBX clips are listed under the rig's name, an upright bar and the clip's name, and after a round trip through Blender's old importer (`import_scene.fbx`) the rig's name is there twice | The exporter names a take after the object and the action, and the old importer adds the object again | Expect the prefix in the engine; import with `wm.fbx_import`, which keeps the name as it is | `rig_check.fbx_report` |
+| The FBX was right in Godot and is 100 times off, lying down or without its root in Unity, Unreal or Maya | Each importer has switches of its own for units, axes and the root bone. Only Godot 4.6 was run against `export_fbx` | Look at the first import in the program the file is for, before building on it | `rig_check.fbx_report` |
 
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 

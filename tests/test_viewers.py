@@ -151,7 +151,8 @@ def _():
 def _():
     from harness import reset
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
-    reset(); o, rig = arm_scene(); m.clip(rig, 'bend', new=False)
+    reset(); o, rig = arm_scene(); m.clip(rig, 'bend', new=False); rig.location = (.3, -.2, .1); bpy.context.view_layer.update()      # off the origin, so that a wrong scale on a node would move the bones
+    where = {b.name: [round(p.x, 3), round(p.z, 3), round(-p.y, 3)] for b in rig.data.bones for p in [rig.matrix_world @ b.head_local]}     # Blender's z is Godot's y, and its y runs the other way
     good = out('look_arm.fbx'); r = m.export_fbx(good, rig); rest = [n for n in r['notes'] if 'cel material' not in n and 'ink line material' not in n]
     expect(len(r['notes']) == 2 and not rest, f'the two cel materials are named and nothing else is: an outline kept in the mesh is not a mesh turned inside out. {rest}')
     for x in bpy.context.view_layer.objects: x.select_set(x in (o, rig))
@@ -160,9 +161,10 @@ def _():
     a = g['meshes'][0]; expect(a['skinned'] and a['bones'] == 2 and not g['scaled_nodes'], f'skinned to two bones, nothing scaled: {a}, {g["scaled_nodes"]}')
     near(max(a['size']), 2.0, .12, 'height of the 2 m arm in Godot, metres'); expect([c['name'] for c in g['clips']] == ['Rig|bend'], f'the clip under <rig>|<action>: {[c["name"] for c in g["clips"]]}')
     near(g['bone_turn_degrees']['upper'], 80, 1.5, 'turn of the upper bone at the end of its clip in Godot, degrees')
-    expect(g['bone_rest_metres']['upper'] == [0.0, 1.0, 0.0], f'the upper bone rests one metre up: {g["bone_rest_metres"]}')
+    off = lambda got: max(abs(a - b) for n in where for a, b in zip(got[n], where[n]))
+    expect(set(g['bone_rest_metres']) == set(where) and off(g['bone_rest_metres']) <= .001, f'every bone rests in Godot where it stood in Blender, to the millimetre: {g["bone_rest_metres"]} against {where}')
     expect(p['scaled_nodes'] == {'Rig': 100.0}, f'Blender\'s default export: the rig node carries scale 100 in Godot 4. If it no longer does, the note in rig_check.fbx_report and the pitfalls row need a new line: {p["scaled_nodes"]}')
-    expect(p['bone_rest_metres']['upper'] == [0.0, 1.0, 0.0] and 'upper_end' in p['bone_rest_metres'], f'under that scale the bones still stand where they should, which is why the fault is not seen until something is attached; and the default adds a leaf bone: {p["bone_rest_metres"]}')
+    expect(off(p['bone_rest_metres']) <= .001 and 'upper_end' in p['bone_rest_metres'], f'under that scale the bones still stand where they should, which is why the fault is not seen until something is attached; and the default adds a leaf bone: {p["bone_rest_metres"]}')
     metric('Godot: scale on the rig node of a default FBX export', p['scaled_nodes'].get('Rig', 1))
 
 

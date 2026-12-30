@@ -396,6 +396,53 @@ def _two_clips(rig):
     m.clip(rig, 'lean'); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (0, 30, 0)})
 
 
+@case('every bone of a branching rig, set off from the origin and turned, rests within a millimetre of its place after an FBX export and import')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    reset(); bones = {'hip': ((0, 0, 1), (0, 0, 1.3), None), 'chest': ((0, 0, 1.3), (0, .05, 1.7), 'hip'), 'arm.L': ((.2, 0, 1.6), (.7, .1, 1.5), 'chest'), 'arm.R': ((-.2, 0, 1.6), (-.7, .1, 1.5), 'chest'),
+                      'leg.L': ((.12, 0, 1), (.15, .02, .5), 'hip'), 'shin.L': ((.15, .02, .5), (.15, 0, .05), 'leg.L')}
+    rig = m.rig('Walker', bones); body = pole('body', height=1.8); m.bind(body, rig, 'hip'); rig.location = (.4, -.3, .2); rig.rotation_euler = (0, 0, math.radians(30)); bpy.context.view_layer.update()
+    want = {b.name: (rig.matrix_world @ b.head_local).copy() for b in rig.data.bones}; tall = max(body.dimensions)
+    for name, default in (('walker.fbx', False), ('walker_default.fbx', True)):
+        path = out(name)
+        if default:
+            for x in bpy.context.view_layer.objects: x.select_set(x in (rig, body))
+            bpy.context.view_layer.objects.active = rig; bpy.ops.export_scene.fbx(filepath=path, use_selection=True)
+        else: m.export_fbx(path, rig)
+        before = set(bpy.data.objects); bpy.ops.wm.fbx_import(filepath=path); new = [o for o in bpy.data.objects if o not in before]; back = next(o for o in new if o.type == 'ARMATURE'); bpy.context.view_layer.update()
+        got = {b.name: back.matrix_world @ b.head_local for b in back.data.bones}; worst = max((got[n] - want[n]).length for n in want)
+        expect(set(want) <= set(got), f'{name}: every bone comes back: {sorted(got)}'); metric(f'FBX {"default" if default else "export_fbx"}: furthest a bone rests from its place after export and import (mm)', worst * 1000)
+        expect(worst < .001, f'{name}: a bone rests {worst * 1000:.2f} mm from where it stood')
+        skin = next(o for o in new if o.type == 'MESH'); near(max(skin.dimensions), tall, .002, f'{name}: height of the skinned mesh after the round trip')
+        for o in new: bpy.data.objects.remove(o)
+    # which is why opening the file again in Blender proves the bones and not the scale: the default export passes this case too, with scale 100 on its rig node
+
+
+@case('fault: when the FBX add-on\'s parser no longer answers as it did, fbx_report says so in one sentence and export_fbx still hands back its notes')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    from io_scene_fbx import parse_fbx
+    o, rig = limb(); o.scale = (2, 2, 2); path = out('guarded.fbx'); real = parse_fbx.parse
+    class Other: pass
+    for stand_in, word in ((lambda p: (Other(), 7400), 'no list of objects'), (lambda p: (type('E', (), {'elems': [type('C', (), {'id': b'Objects', 'elems': [type('X', (), {'id': b'Model', 'props': ()})()]})()]})(), 7400), 'Error')):
+        parse_fbx.parse = stand_in
+        try:
+            try: rc.fbx_report(out('limb.fbx') if os.path.exists(out('limb.fbx')) else path); expect(False, 'a parser of another shape must be an error, not a wrong report')
+            except (RuntimeError, FileNotFoundError) as e: expect(isinstance(e, FileNotFoundError) or ('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e)), f'{e}')
+            got = m.export_fbx(path, rig)
+        finally: parse_fbx.parse = real
+        expect(os.path.exists(path) and any('written but could not be read back' in n and 'not a public interface' in n for n in got['notes']), f'the file is written and the failure to read it is a note: {got["notes"]}')
+        expect(any('scale' in n and 'not applied' in n for n in got['notes']), f'what was found before writing is still told: {got["notes"]}')
+    del parse_fbx.parse
+    try:
+        try: rc.fbx_report(path); expect(False, 'a parser without parse() must be an error')
+        except RuntimeError as e: expect('it has no parse()' in str(e), f'{e}')
+    finally: parse_fbx.parse = real
+    try: rc.fbx_report(out('no_such.fbx')); expect(False, 'a file that is not there')
+    except FileNotFoundError: pass
+    expect(rc.fbx_report(path)['bones'], 'and with the parser back, the same file reads')
+
+
 @case('a rigged limb with two clips goes to FBX in metres, as triangles, with its picture inside, and comes back the same size')
 def _():
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')

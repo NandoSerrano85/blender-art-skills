@@ -198,7 +198,24 @@ def look(mat):
 def _plain_name(m): return (len(re.sub(r'\.\d{3}$', '', m.name)) != len(m.name), m.name)        # a name without a number is kept before plaster.001
 
 
-def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'normal'), quiet=False):
+def unbakeable(mat):
+    """(missing, lost): the pictures of this material that are not there, and what a set of colour, roughness, normal and metal
+    pictures cannot hold of it (see-through parts, light that passes through, glow). Both are lists of words."""
+    missing, lost = [], []
+    for n in (mat.node_tree.nodes if mat and mat.node_tree else ()):
+        img = getattr(n, 'image', None)
+        if n.type == 'TEX_IMAGE' and img and img.source == 'FILE' and not img.packed_file and not img.size[0]: missing.append(img.name)
+        if n.type == 'BSDF_PRINCIPLED':
+            on = lambda name, least=0.0: n.inputs[name].is_linked or n.inputs[name].default_value > least
+            if n.inputs['Alpha'].is_linked or n.inputs['Alpha'].default_value < .999: lost.append('it is see-through (alpha)')
+            if on('Transmission Weight'): lost.append('light passes through it (transmission)')
+            if on('Emission Strength') and (n.inputs['Emission Color'].is_linked or max(n.inputs['Emission Color'].default_value[:3]) > 0): lost.append('it glows (emission)')
+        elif n.type in ('BSDF_GLASS', 'BSDF_TRANSPARENT', 'BSDF_REFRACTION', 'BSDF_TRANSLUCENT', 'EMISSION', 'HOLDOUT', 'VOLUME_ABSORPTION', 'VOLUME_SCATTER', 'PRINCIPLED_VOLUME'):
+            lost.append(f'it uses {n.bl_label}')
+    return missing, list(dict.fromkeys(lost))
+
+
+def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'normal'), lossy=False, quiet=False):
     """Fewer materials, nothing changed that is not listed. Returns the list of sentences.
 
     First, across all the objects: materials that are copies of each other (same nodes, same values, same pictures, another name, as an
@@ -206,10 +223,20 @@ def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'norma
 
     With bake='folder/name', each object that still has more than one material is then baked to one texture set
     (folder/name_<object>_color.png and so on) on a new UV map named "atlas" in which no two faces overlap, and gets one material
-    made of those files; its old UV maps are removed, because the new pictures fit only the new one. That step loses what a picture
-    cannot hold (glass, light that passes through, anything that depends on the view) and needs Cycles; it is for handing a model to
-    a game engine, not for a render in Blender. An object whose mesh is shared with another is baked once, for all of them."""
+    made of those files; its old UV maps are removed, because the new pictures fit only the new one. The pictures are colour (sRGB)
+    and roughness, normal and, where there is any metal, metallic (Non-Color), as uv_bake.bake_set writes them. The step needs
+    Cycles and is for handing a model to a game engine, not for a render in Blender. An object whose mesh is shared with another
+    is baked once, for all of them. The old materials and their pictures stay in the file for as long as anything else uses them.
+
+    Not baked, and said so: an object with a material whose picture is missing (it would bake pink), and one with a material such
+    a set cannot hold (see-through, light passing through, glow). lossy=True bakes the second kind anyway and lists what was lost.
+
+    Left alone, and said so: a mesh linked from another file, and an object whose materials are tied to the object and not to its
+    mesh. Only objects are read: a mesh no object uses (the copies intake.clean keeps) is never changed."""
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH']; done = []
+    for o in list(objects):
+        why = 'its mesh is linked from another file' if o.data.library or o.library else 'its materials are tied to the object, not the mesh' if any(s.link == 'OBJECT' for s in o.material_slots) else None
+        if why: objects.remove(o); done.append(f'{o.name}: left alone, {why}')
     groups = {}
     for o in objects:
         for s in o.material_slots:
@@ -235,7 +262,12 @@ def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'norma
         seen = set()
         for o in objects:
             if o.data.name in seen or len([s for s in o.material_slots if s.material]) < 2: continue
-            seen.add(o.data.name); n = len(o.material_slots); old = [l.name for l in o.data.uv_layers if l.name != 'atlas']
+            seen.add(o.data.name); n = len(o.material_slots); missing, lost = [], []
+            for s in o.material_slots:
+                gone, cannot = unbakeable(s.material); missing += [f'"{g}" of {s.material.name}' for g in gone]; lost += [f'{s.material.name}: {c}' for c in cannot]
+            if missing: done.append(f'{o.name}: not baked, the picture {", ".join(missing[:4])} is missing and would bake pink. Find the file or give the material a colour'); continue
+            if lost and not lossy: done.append(f'{o.name}: not baked, a set of colour, roughness and normal pictures cannot hold what these are ({"; ".join(lost[:4])}). Give those faces to an object of their own, or bake anyway with lossy=True'); continue
+            old = [l.name for l in o.data.uv_layers if l.name != 'atlas']
             render = next((l.name for l in o.data.uv_layers if l.active_render and l.name != 'atlas'), None)     # the name: a layer in hand goes stale when one is added
             uv_bake.unwrap(o, layer='atlas')                    # the target of the bake is the active map; the old materials go on reading the one marked for render
             if render: o.data.uv_layers[render].active_render = True
@@ -243,7 +275,7 @@ def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'norma
             files = uv_bake.bake_set(o, None, f'{bake}_{bpy.path.clean_name(o.name)}', size=size, maps=maps)
             for name in old: o.data.uv_layers.remove(o.data.uv_layers[name])
             o.data.uv_layers['atlas'].active_render = True
-            done.append(f'{o.name}: {n} materials baked to one texture set of {size} pixels ({", ".join(os.path.basename(f) for f in files.values())}) on a new UV map "atlas"' + (f'; removed the UV maps {", ".join(old)}' if old else ''))
+            done.append(f'{o.name}: {n} materials baked to one texture set of {size} pixels ({", ".join(os.path.basename(f) for f in files.values())}) on a new UV map "atlas"' + (f'; removed the UV maps {", ".join(old)}' if old else '') + (f'. Lost in the bake: {"; ".join(lost[:6])}' if lost else ''))
     if not quiet:
         for d in done: print('  -', d)
         if not done: print('  nothing to merge')

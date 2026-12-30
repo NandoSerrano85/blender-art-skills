@@ -11,7 +11,7 @@
 
 Each note names the fault and the cure. What each looks like when the character moves is in references/pitfalls.md.
 """
-import json, math, struct
+import json, math, struct, os
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
@@ -337,8 +337,19 @@ def fbx_report(path):
     nodes is in 'unit' and 'scaled'."""
     try: from io_scene_fbx import parse_fbx
     except ImportError: raise RuntimeError('fbx_report needs the FBX add-on that ships with Blender (io_scene_fbx): enable "FBX format" in the preferences')
+    changed = f'fbx_report reads the file with the parser inside Blender\'s FBX add-on (io_scene_fbx.parse_fbx), which is not a public interface, and in Blender {bpy.app.version_string} it does not answer as it did in 5.0 to 5.3'
+    if not callable(getattr(parse_fbx, 'parse', None)): raise RuntimeError(f'{changed}: it has no parse(). The export itself does not depend on this; check the file in the program it is for')
+    if not os.path.exists(path): raise FileNotFoundError(path)
     try: root, _ = parse_fbx.parse(path)
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
+    try: return _fbx_facts(root)
+    except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
+
+
+def _fbx_facts(root):
+    """What fbx_report returns, from the tree the add-on's parser gives. Kept apart so that a parser that has changed its shape
+    fails in one place with one message."""
+    if not hasattr(root, 'elems') or not any(c.id == b'Objects' for c in root.elems): raise TypeError('the parsed file has no list of objects where one is expected')
     def kids(e, name): return [c for c in e.elems if c.id == name]
     def name(e): return e.props[1].split(b'\x00')[0].decode('utf-8', 'replace') if len(e.props) > 1 and isinstance(e.props[1], bytes) else ''
     def kind(e): return e.props[2].decode() if len(e.props) > 2 and isinstance(e.props[2], bytes) else ''

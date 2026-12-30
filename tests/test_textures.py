@@ -472,6 +472,37 @@ def _():
     expect(_faces_look([o]) == before and sum('material slots became' in d for d in done) == 1, f'a mesh shared by two objects is changed once, and its faces keep their look: {done}')
 
 
+def _two_faced(name, *mats):
+    o = b.box(name, (1, 1, 1), round=0); o.data.materials.clear()
+    for m in mats: o.data.materials.append(m)
+    for f in o.data.polygons: f.material_index = f.index % len(mats)
+    return o
+
+
+@case('fault: a bake to one texture set is refused for a missing picture and for what pictures cannot hold, and a linked mesh or object-level material is left alone', slow=True)
+def _():
+    import tempfile
+    tmp = tempfile.mkdtemp(); p = os.path.join(tmp, 'gone.png'); im = bpy.data.images.new('tmp', 8, 8); im.filepath_raw = p; im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im)
+    lost = _flat('lost', (1, 1, 1), .5); t = lost.node_tree.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(p); os.remove(p); lost.node_tree.links.new(t.outputs['Color'], lost.node_tree.nodes['Principled BSDF'].inputs['Base Color'])
+    pink = _two_faced('pink', _flat('paint', (1, 0, 0), .4), lost); done = mc.merge([pink], bake=out('pink'), size=64, quiet=True)
+    expect(len(pink.material_slots) == 2 and not os.path.exists(out('pink_pink_color.png')) and any('pink: not baked' in d and '"gone.png" of lost' in d and 'would bake pink' in d for d in done), f'a missing picture must stop the bake: {done}')
+    expect('atlas' not in pink.data.uv_layers, 'and nothing is unwrapped for a bake that does not happen')
+    glass = _flat('pane', (1, 1, 1), .05); glass.node_tree.nodes['Principled BSDF'].inputs['Transmission Weight'].default_value = 1
+    veil = _flat('veil', (1, 1, 1), .5); veil.node_tree.nodes['Principled BSDF'].inputs['Alpha'].default_value = .4
+    lamp = _flat('lamp', (1, 1, 1), .5); pb = lamp.node_tree.nodes['Principled BSDF']; pb.inputs['Emission Strength'].default_value = 5; pb.inputs['Emission Color'].default_value = (1, .8, .5, 1)
+    expect(mc.unbakeable(_flat('plain', (1, 0, 0), .4)) == ([], []), 'a plain painted material loses nothing'); dark = _flat('dark', (0, 0, 0), .5); dark.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = 1; dark.node_tree.nodes['Principled BSDF'].inputs['Emission Color'].default_value = (0, 0, 0, 1); expect(mc.unbakeable(dark) == ([], []), 'emission strength over a black emission colour is no glow')
+    win = _two_faced('window', _flat('frame', (0, 0, 1), .4), glass, veil, lamp); done = mc.merge([win], bake=out('window'), size=64, quiet=True)
+    expect(len(win.material_slots) == 4 and any('window: not baked' in d and 'pane: light passes through it' in d and 'veil: it is see-through' in d and 'lamp: it glows' in d and 'lossy=True' in d for d in done), f'{done}')
+    done = mc.merge([win], bake=out('window'), size=64, maps=('color',), lossy=True, quiet=True)
+    expect(len(win.material_slots) == 1 and any('4 materials baked' in d and 'Lost in the bake: pane: light passes through it' in d for d in done), f'with lossy=True it is baked and the loss is listed: {done}')
+    own = _two_faced('own', _flat('one', (1, 0, 0), .4), _flat('one.001', (1, 0, 0), .4)); own.material_slots[1].link = 'OBJECT'; own.material_slots[1].material = bpy.data.materials['one.001']
+    done = mc.merge([own], quiet=True); expect(done == ['own: left alone, its materials are tied to the object, not the mesh'] and own.material_slots[1].material.name == 'one.001', f'{done}')
+    lib = os.path.join(tmp, 'library.blend'); far = _two_faced('far', _flat('two', (0, 1, 0), .4), _flat('two.001', (0, 1, 0), .4)); bpy.data.libraries.write(lib, {far.data}); bpy.data.objects.remove(far)
+    with bpy.data.libraries.load(lib, link=True) as (src, dst): dst.meshes = list(src.meshes)
+    here = bpy.data.objects.new('here', dst.meshes[0]); bpy.context.scene.collection.objects.link(here); done = mc.merge([here], quiet=True)
+    expect(done == ['here: left alone, its mesh is linked from another file'] and len(here.material_slots) == 2, f'a linked mesh cannot be edited here: {done}')
+
+
 @case('many materials on one object bake to one texture set on a new UV map, and each face keeps its colour and roughness', slow=True)
 def _():
     o = b.box('kiosk', (1, 1, 1), round=0); o.data.materials.clear(); me = o.data
@@ -488,6 +519,8 @@ def _():
     expect(len(o.material_slots) == 1 and [l.name for l in me.uv_layers] == ['atlas'] and me.uv_layers['atlas'].active_render, f'one material and one UV map are left: {[s.material.name for s in o.material_slots]}, {[l.name for l in me.uv_layers]}')
     expect(any('3 materials baked to one texture set' in d and 'removed the UV maps from the file' in d and 'kiosk_kiosk_color.png' in d for d in done), f'the bake and the removed UV map are listed: {done}')
     files = {k: out(f'kiosk_kiosk_{k}.png') for k in ('color', 'roughness')}; expect(all(os.path.exists(f) for f in files.values()), 'the files are written')
+    spaces = {os.path.basename(n.image.filepath).split('_')[-1][:-4]: n.image.colorspace_settings.name for n in o.material_slots[0].material.node_tree.nodes if n.type == 'TEX_IMAGE'}
+    expect(spaces == {'color': 'sRGB', 'roughness': 'Non-Color'}, f'colour is read as sRGB and roughness as plain numbers in the new material: {spaces}')
     def read(path): img = bpy.data.images.load(path, check_existing=False); a = np.empty(256 * 256 * 4, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); return a.reshape(256, 256, 4)
     col, rough = read(files['color']), read(files['roughness']); uv = me.uv_layers['atlas'].data; seen = []
     for f in me.polygons:

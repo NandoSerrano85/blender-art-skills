@@ -14,6 +14,8 @@ FAULTS = {
     'intake_part.stl': 'a bracket in millimetres (1000 times too big); STL has no shared points and no materials',
     'intake_animal.fbx': 'an animal with its rig, exported with a scale of 100 on the objects, leaf bones, and standing 0.3 m below the ground',
     'intake_props.glb': 'two crates in exactly the same place, a 2 m crate with a 16 pixel picture, a second material that is a copy of the first',
+    'intake_tank.abc': 'a tank drawn in centimetres, every face split from its neighbours, one side turned inside out; a lid that moves over ten frames '
+                       'and a flag whose points move, which arrive driven by the file (a cache), so nothing about them may be changed',
 }
 
 def fresh(): bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -59,6 +61,18 @@ def animal(folder):
     body.data.transform(__import__('mathutils').Matrix.Scale(100, 4)); arm.transform(__import__('mathutils').Matrix.Scale(100, 4)); rig.location = (0, 0, -.3); body.location = (0, 0, 0)
     only([rig, body]); bpy.ops.export_scene.fbx(filepath=os.path.join(folder, 'intake_animal.fbx'), use_selection=True, apply_scale_options='FBX_SCALE_NONE', add_leaf_bones=True, bake_anim=False)
 
+def tank(folder):
+    fresh(); t = box('tank', (200, 150, 120)); bm = bmesh.new(); bm.from_mesh(t.data)
+    for f in bm.faces:
+        if f.normal.y > .9: f.normal_flip()
+    bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(t.data); bm.free()
+    lid = box('lid', (210, 160, 8), (0, 0, 120)); lid.keyframe_insert('location', frame=1); lid.location.z = 180; lid.keyframe_insert('location', frame=10)
+    flag = box('flag', (60, 2, 40), (0, 0, 200)); flag.shape_key_add(name='Basis'); k = flag.shape_key_add(name='wave')
+    for i, p in enumerate(k.data): p.co.y += 15 * (i % 2)
+    k.value = 0; k.keyframe_insert('value', frame=1); k.value = 1; k.keyframe_insert('value', frame=10)
+    bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 10; only([t, lid, flag])
+    bpy.ops.wm.alembic_export(filepath=os.path.join(folder, 'intake_tank.abc'), selected=True, start=1, end=10)
+
 def props(folder):
     fresh(); img = bpy.data.images.new('crate_16px', 16, 16); img.pixels = [.6, .4, .2, 1] * 256; img.pack()
     def wood(name):
@@ -72,5 +86,5 @@ def props(folder):
 if __name__ == '__main__':
     folder = next((a for a in sys.argv[1:] if not a.startswith('-') and not a.endswith('.py')), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures'))
     os.makedirs(folder, exist_ok=True)
-    for make in (house, part, animal, props): make(folder)
+    for make in (house, part, animal, props, tank): make(folder)
     for name in FAULTS: print(f'{name}: {os.path.getsize(os.path.join(folder, name)):,} bytes. {FAULTS[name]}')
