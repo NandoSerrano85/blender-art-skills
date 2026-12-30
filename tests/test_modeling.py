@@ -447,4 +447,140 @@ def _():
     expect(hairs(fur) == grown, f'the same hair after reload: {grown} before, {hairs(fur)} after')
 
 
+# ------------------------------------------------------------------ hero assets: parts, quads, a budget
+def ball(name='ball', r=.02, at=(0, 0, 0), inward=False, detail=4):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=detail, radius=r, location=at); o = bpy.context.object; o.name = name
+    if inward: o.data.flip_normals()
+    return o
+
+
+def joined(*objs):
+    for o in bpy.context.view_layer.objects: o.select_set(False)
+    for o in objs: o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]; bpy.ops.object.join(); return objs[0]
+
+
+def volume(o):
+    bm = bmesh.new(); bm.from_mesh(o.data); v = bm.calc_volume(signed=True); bm.free(); return v
+
+
+def parts():
+    """A chest as a hero has to be built: named parts, each with its material, bevelled, all quads, 5,000 to 25,000 faces."""
+    out = []
+    for name, size, at in (('body', (.6, .4, .3), (0, 0, .15)), ('lid', (.62, .42, .08), (0, 0, .35)), ('strap.L', (.05, .44, .42), (.2, 0, .2))):
+        o = b.box(name, size, at=at, round=.012, material=bpy.data.materials.new(name)); b.bake(o); b.subdivide(o, 2 if name != 'body' else 3, 3); b.bake(o); out.append(o)
+    return out
+
+
+HERO = (100, 200_000)                                       # a budget that asks nothing, where the case is about something else
+
+
+@case('a hero asset of named, bevelled parts with their own materials passes, and one fused blob does not')
+def _():
+    good = parts(); r = mesh_check.hero(good, HERO, quiet=True)
+    expect(not r['notes'] and r['parts'] == 3 and len(r['materials']) == 3 and r['quads'] > .95, f'a sound chest was reported: {r}')
+    blob = b.blob('blob', [((0, 0, 0), .3), ((.2, 0, .1), .2)]); blob.data.materials.append(mat())
+    expect(flagged(mesh_check.hero([blob], HERO, quiet=True)['notes'], 'one single skin'), 'a fused blob passed as a hero')
+    expect(not flagged(mesh_check.hero([blob], HERO, least=1, quiet=True)['notes'], 'one single skin'), 'a stone, which is one piece in life (least=1), was refused')
+
+
+@case('fault: hero parts that share one material, have none, or keep the name of a primitive are reported')
+def _():
+    good = parts(); one = good[0].data.materials[0]
+    for o in good: o.data.materials.clear(); o.data.materials.append(one)
+    expect(flagged(mesh_check.hero(good, HERO, quiet=True)['notes'], 'share the one material'), 'three parts with one material went unnoticed')
+    good[1].data.materials.clear(); expect(flagged(mesh_check.hero(good, HERO, quiet=True)['notes'], 'without a material', 'lid'), 'a part without a material went unnoticed')
+    good[2].name = 'Cube.003'; expect(flagged(mesh_check.hero(good, HERO, quiet=True)['notes'], 'named after', 'Cube.003'), 'a part called Cube.003 went unnoticed')
+
+
+@case('fault: a hero border that is only painted on, a raw box and triangles are reported')
+def _():
+    ball_ = b.lathe('ball', [(0, -.1)] + [(.1 * math.cos(a), .1 * math.sin(a)) for a in [-1.5 + 3 * k / 24 for k in range(25)]] + [(0, .1)], segments=48)
+    ball_.data.materials.append(bpy.data.materials.new('upper')); ball_.data.materials.append(bpy.data.materials.new('lower'))
+    for q in ball_.data.polygons: q.material_index = int(q.center.z < 0); q.use_smooth = True
+    expect(flagged(mesh_check.hero([ball_], HERO, quiet=True)['notes'], 'painted on', 'upper'), 'two materials that meet in a smooth skin went unnoticed')
+    bm = bmesh.new(); bm.from_mesh(ball_.data); k = bm.edges.layers.float.new('crease_edge')
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and e.link_faces[0].material_index != e.link_faces[1].material_index: e[k] = 1
+    bm.to_mesh(ball_.data); bm.free(); expect(not flagged(mesh_check.hero([ball_], HERO, quiet=True)['notes'], 'painted on'), 'a creased border was reported')
+    raw = b.add('crate', CUBE_V, CUBE_F); raw.data.materials.append(mat()); raw.data.polygons.foreach_set('use_smooth', [True] * 6)
+    expect(flagged(mesh_check.hero([raw, *parts()], HERO, quiet=True)['notes'], 'razor-sharp', 'crate'), 'a raw box among the parts went unnoticed')
+    tri = ball('stone', .1); tri.data.materials.append(mat()); expect(flagged(mesh_check.hero([tri], HERO, least=1, quiet=True)['notes'], 'are quads'), 'an all-triangle hero went unnoticed')
+
+
+@case('the hero face budget holds, counts modifiers and leaves the outline out')
+def _():
+    good = parts(); n = mesh_check.hero(good, HERO, quiet=True)['faces']
+    expect(flagged(mesh_check.hero(good, (10, n - 1), quiet=True)['notes'], 'over the hero budget'), 'one face too many went unnoticed'); expect(not flagged(mesh_check.hero(good, (10, n), quiet=True)['notes'], 'budget'), 'exactly the budget was refused')
+    expect(flagged(mesh_check.hero(good, (n + 1, 10 * n), quiet=True)['notes'], 'under the'), 'too few faces were not mentioned')
+    ink = bpy.data.materials.new('ink #000000'); good[0].data.materials.append(ink); m = good[0].modifiers.new('ink', 'SOLIDIFY'); m.use_flip_normals = True; m.material_offset = 1; m.use_rim = False
+    expect(mesh_check.hero(good, HERO, quiet=True)['faces'] == n, 'the outline was counted as faces of the asset')
+
+
+@case('mesh_check.check holds an object to the hero list only when it is marked or asked for')
+def _():
+    o = b.box('plain', (1, 1, 1), material=mat()); names = lambda **k: [r[0] for r in mesh_check.check([o], quiet=True, **k)[0]]
+    expect('hero asset' not in names(), 'an ordinary box was held to the hero list'); expect('hero asset' in names(hero=True), 'hero=True was ignored')
+    o['hero'] = 'pbr_ultra'; expect('hero asset' in names() and 'hero asset' not in names(hero=False), 'the mark on the object was not read, or hero=False was ignored')
+
+
+@case('split takes a joined model apart by material and by loose piece, and loses no face')
+def _():
+    good = parts(); extra = b.box('strap.R', (.05, .44, .42), at=(-.2, 0, .2), material=good[2].data.materials[0]); n = sum(len(o.data.polygons) for o in (*good, extra)); one = joined(*good, extra); one.name = 'chest'
+    out = b.split(one, {'strap.L': 'strap'}); expect(len(out) == 4 and sum(len(o.data.polygons) for o in out) == n, f'{len(out)} parts, {sum(len(o.data.polygons) for o in out)} of {n} faces')
+    expect(sorted(o.name for o in out) == ['chest body', 'chest lid', 'chest strap.00', 'chest strap.01'], f'{[o.name for o in out]}'); expect(all(len(o.data.materials) == 1 for o in out), 'a part kept materials of the others')
+
+
+# ------------------------------------------------------------------ quads over anything
+@case('remesh lays clean quads over a stone within the number asked, close to it, and leaves the stone alone')
+def _():
+    import quads
+    o = b.blob('stone', [((0, 0, 0), .4), ((.35, 0, .1), .28)]); n = len(o.data.polygons); low = quads.remesh(o, 2000, quiet=True); r = quads.fit(low, o, quiet=True); got = len(low.data.polygons)
+    expect(1000 <= got <= 2000, f'{got} faces of 2000'); expect(quads.quad_share(low.data) == 1, 'not all quads'); expect(not r['notes'], f'{r["notes"]}'); expect(len(o.data.polygons) == n, 'the detailed model was changed')
+    metric('hero.remesh_faces_of_2000', got, 'higher'); metric('hero.remesh_stray', r['stray'], 'lower')
+
+
+@case('remesh works on a small model, a turned and scaled one, and one with a face turned the wrong way')
+def _():
+    import quads
+    small = ball('bead', .0005); low = quads.remesh(small, 600, quiet=True); near(max(low.dimensions), .001, .00005, 'a bead of 1 mm after the remesh')
+    x = b.blob('x', [((0, 0, 0), .4)]); x.scale = (2, 1, 1); x.rotation_euler = (.4, .3, .2); x.location = (3, 0, 1); bpy.context.view_layer.update(); low = quads.remesh(x, 1500, quiet=True); expect(not quads.fit(low, x, quiet=True)['wrong'] > .01, 'faces look the wrong way'); near((low.matrix_world.translation - x.matrix_world.translation).length, 0, 1e-4, 'it moved')
+    y = b.blob('y', [((0, 0, 0), .4)]); y.data.polygons[5].flip(); r = quads.fit(quads.remesh(y, 1500, quiet=True), y, quiet=True); expect(r['wrong'] < .01, f'{r["wrong"]:.0%} faces the wrong way after one flipped face')
+
+
+@case('fault: a light mesh that misses part of the model is reported by fit')
+def _():
+    import quads
+    o = b.blob('two', [((0, 0, 0), .4), ((.5, 0, 0), .3)]); short = b.blob('one', [((0, 0, 0), .4)]); expect(flagged(quads.fit(short, o, quiet=True)['notes'], 'away from the light mesh'), 'a light mesh without half of the model went unnoticed')
+    inward = quads.remesh(o, 1500, quiet=True); inward.data.flip_normals(); expect(flagged(quads.fit(inward, o, quiet=True)['notes'], 'wrong'), 'a light mesh turned inside out went unnoticed')
+
+
+# ------------------------------------------------------------------ skins that cross themselves, and prints
+@case('self_hits is silent on sound meshes, at any size, and names each way a skin can go wrong')
+def _():
+    for what, o in (('a mug', b.lathe('mug', MUG)), ('a bead of half a millimetre', ball(r=.0005)), ('a house', b.box('house', (10, 10, 3))), ('a hollow ball', joined(ball(), ball(r=.015, inward=True)))):
+        r = mesh_check.self_hits(o, quiet=True); expect(not r['notes'], f'{what}: {r}')
+    dent = ball('dent')
+    for v in dent.data.vertices: v.co.z -= .045 * (v.co.z > .012)
+    expect(flagged(mesh_check.self_hits(dent, quiet=True)['notes'], 'pass through the same skin'), 'a ball pushed through itself went unnoticed')
+    tiny = ball('tiny', .0005)
+    for v in tiny.data.vertices: v.co.z -= .001125 * (v.co.z > .0003)
+    expect(mesh_check.self_hits(tiny, quiet=True)['inside'] > 50, 'the same fault at a fortieth of the size went unnoticed')
+    r = mesh_check.self_hits(joined(ball('a'), ball('c', at=(.02, 0, 0))), quiet=True); expect(r['between'] and not r['inside'] and all(n.severity == 'note' for n in r['notes']), f'two shells that cross are normal building, a note at most: {r}')
+    expect(flagged(mesh_check.self_hits(joined(ball('d'), ball('e')), quiet=True)['notes'], 'on top of others'), 'a shell that exists twice went unnoticed')
+    expect(mesh_check.self_hits(joined(b.box('f', (.02, .02, .02)), b.box('g', (.01, .01, .02), at=(0, 0, .02))), quiet=True)['flat'], 'two faces in one plane went unnoticed')
+    expect(mesh_check.self_hits(joined(ball('h'), ball('i', at=(.06, 0, 0), inward=True)), quiet=True)['inverted'] == 1, 'one of two balls inside out went unnoticed')
+
+
+@case('the print check tells shells that cross from shells apart, finds a wedge that thins out, and keeps a hollow')
+def _():
+    cross = joined(ball('a'), ball('c', at=(.02, 0, 0))); apart = joined(ball('d'), ball('e', at=(.06, 0, 0)))
+    expect(flagged(mesh_check.printable(cross, quiet=True), 'cross each other') and flagged(mesh_check.printable(apart, quiet=True), 'do not cross'), 'the two cases read the same')
+    wedge = b.add('wedge', [(0, 0, 0), (.05, 0, 0), (.05, .03, 0), (0, .03, 0), (0, 0, .02), (0, .03, .02)], [(3, 2, 1, 0), (0, 1, 4), (1, 2, 5, 4), (2, 3, 5), (3, 0, 4, 5)])
+    expect(flagged(mesh_check.printable(wedge, quiet=True), 'thinner', 'mm at ('), 'a wedge that thins to nothing went unnoticed, or without the place')
+    slab = b.box('slab', (.05, .05, .002)); expect(not flagged(mesh_check.printable(slab, quiet=True), 'thinner'), 'a slab of 2 mm was called thin at its edges')
+    expect(flagged(mesh_check.printable(slab, wall='binder jet', quiet=True), 'thinner'), 'the limit of a named process was not used')
+    hollow = joined(ball('f'), ball('g', .015, inward=True)); expect(not flagged(mesh_check.printable(hollow, quiet=True), 'inside out'), 'the inner wall of a hollow was called inside out')
+
+
 main()

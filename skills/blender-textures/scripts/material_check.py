@@ -155,9 +155,11 @@ def _material_notes(mat, export, strict):
     return notes
 
 
-def check(objects=None, quiet=False, export=False, strict=False, json=None):
+def check(objects=None, quiet=False, export=False, strict=False, json=None, hero=None):
     """Every material on the objects (default: the scene), and whether each object has the UVs its materials ask for.
-    json: a path to write the findings to, with the stamp (finding.py)."""
+    json: a path to write the findings to, with the stamp (finding.py).
+    hero: 'pbr_ultra' or 'stylized_toon' holds the objects to hero() as one asset; left alone it is every object that says so itself
+    (obj['hero'], which uv_bake.bake_hero_asset writes); False leaves it out. Its findings come as a row of their own, "hero asset"."""
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH']
     rows, seen = [], set()
     for o in objects:
@@ -176,12 +178,118 @@ def check(objects=None, quiet=False, export=False, strict=False, json=None):
                             own.append(must(f'{m.name} places {n.image.name} by UVs, but the object has none', 'unwrap it (uv_bake.unwrap) or use box mapping')); break
         if own: rows.append((o.name, own))
     for name, notes in rows: finding.about(notes, name, 'material_check.check')
+    clean = f'{sum(1 for r in rows if not r[1])} of {len(rows)} materials are clean'
+    for mode in ([] if hero is False else [hero] if isinstance(hero, str) else sorted({o['hero'] for o in objects if o.get('hero')})):
+        asset = objects if isinstance(hero, str) else [o for o in objects if o.get('hero') == mode]; rows.append(('hero asset', globals()['hero'](asset, mode, quiet=True)['notes']))
     if json: finding.write(json, rows)
     if not quiet:
         for name, notes in rows:
             if notes: print(f'  {name}'); finding.show(notes)
-        print(f'{sum(1 for r in rows if not r[1])} of {len(rows)} materials are clean')
+        print(clean)
     return rows
+
+
+HERO_MODES = ('pbr_ultra', 'stylized_toon')
+MADE = {'TEX_NOISE', 'TEX_VORONOI', 'TEX_WAVE', 'TEX_MAGIC', 'TEX_BRICK', 'TEX_CHECKER', 'TEX_GRADIENT', 'TEX_GABOR', 'TEX_WHITE_NOISE', 'BUMP', 'BEVEL', 'AMBIENT_OCCLUSION'}
+
+
+def _feeds(mat):
+    """What drives the surface of a material: {'nodes': types that reach the output, 'pictures': {'color', 'normal', 'roughness', 'metallic', 'ao': image}}"""
+    nt = mat.node_tree; out = {'nodes': set(), 'pictures': {}, 'mapped': []}
+    if not nt: return out
+    def up(node, seen):
+        if node in seen: return
+        seen.add(node)
+        for s in node.inputs:
+            for l in s.links: up(l.from_node, seen)
+    end = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output] or [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL']; seen = set()
+    for n in end: up(n, seen)
+    out['nodes'] = {n.type for n in seen}
+    for n in seen:
+        if n.type == 'GROUP' and n.node_tree and n.node_tree.name != 'glTF Material Output': out['nodes'] |= {x.type for x in n.node_tree.nodes}
+        if n.type == 'TEX_IMAGE':
+            v = n.inputs['Vector'].links; src = v[0].from_socket if v else None
+            if n.projection != 'FLAT' or src and not (src.name == 'UV' or src.node.type in ('UVMAP', 'MAPPING')): out['mapped'].append(n.image.name if n.image else n.name)
+    for n in seen:
+        if n.type != 'BSDF_PRINCIPLED': continue
+        for k, name in (('color', 'Base Color'), ('roughness', 'Roughness'), ('metallic', 'Metallic'), ('normal', 'Normal')):
+            got = [x.image for x in _back(n.inputs[name], set()) if x.image]
+            if got: out['pictures'][k] = got[0]
+            if k == 'color' and len(got) > 1 and any(x.type == 'MIX' and x.blend_type == 'MULTIPLY' for x in seen): out['pictures']['ao'] = got[1]
+    for n in nt.nodes:                                      # the group Blender's glTF exporter reads the occlusion from
+        if n.type == 'GROUP' and n.node_tree and n.node_tree.name == 'glTF Material Output':
+            for s in n.inputs:
+                if s.name == 'Occlusion':
+                    for x in _back(s, set())[:1]: out['pictures'].setdefault('ao', x.image)
+    return out
+
+
+def hero(objects, mode='pbr_ultra', size=2048, quiet=False):
+    """Is this asset finished as files, so that it looks the same in another program? objects: all its parts. mode:
+    'pbr_ultra'      color, normal and roughness as pictures placed by UVs, a roughness that varies, and occlusion that darkens the hollows
+    'stylized_toon'  a colour picture without light in it (cel_check holds the shading and the lines)
+    Both: no procedural nodes left, no more than 1% of the used picture claimed twice, no UVs outside it. size: the smallest side a picture should have.
+    Returns {'overlap', 'pictures', 'notes'}."""
+    import numpy as np, uv_bake
+    if mode not in HERO_MODES: raise ValueError(f'mode is one of {", ".join(HERO_MODES)}, not {mode!r}')
+    objects = [o for o in objects if o.type == 'MESH']; mats = {}; N = []; pics = {}; groups = {}
+    for o in objects:
+        for s in o.material_slots:
+            m = s.material
+            if m and not m.name.startswith('ink ') and leaving.drawn(m) != 'ink': mats.setdefault(m, []).append(o)
+    if not mats: N.append(must('the hero asset has no material at all', 'Bake one (uv_bake.bake_hero_asset)'))
+    need = ('color', 'normal', 'roughness') if mode == 'pbr_ultra' else ('color',)
+    for m, on in mats.items():
+        f = _feeds(m); toon = mode == 'stylized_toon'
+        if toon and not f['pictures'].get('color'):         # a toon material mixes emission from its picture: any picture that reaches the output
+            i = next((n.image for n in (m.node_tree.nodes if m.node_tree else ()) if n.type == 'TEX_IMAGE' and n.image and any(x.links for x in n.outputs)), None)
+            if i: f['pictures']['color'] = i
+        pics[m] = f['pictures']; live = sorted(f['nodes'] & MADE); gone = [k for k in need if k not in f['pictures']]
+        if toon and 'cel' in m: live = []; gone = []        # flat colours are the design here, not something forgotten
+        if live: N.append(must(f'{m.name} still computes its surface ({", ".join(x.lower().replace("tex_", "") for x in live[:4])}): no other program can read that', 'Bake it to pictures (uv_bake.bake_hero_asset)', object=m.name))
+        if gone: N.append(must(f'{m.name} has no picture for {", ".join(gone)}', 'Bake the full set (uv_bake.bake_hero_asset)', object=m.name))
+        if f['mapped']: N.append(must(f'{m.name} places {f["mapped"][0]} without UVs (box or object mapping)', 'Bake it onto the UVs: engines read nothing else', object=m.name))
+        if mode == 'pbr_ultra' and 'ao' not in f['pictures']: N.append(must(f'{m.name} has no occlusion: hollows stay as bright as the open faces', 'Bake ao and multiply it into the colour in the shader, not into the picture (uv_bake.bake_hero_asset, cavity=)', object=m.name))
+        for o in on: groups.setdefault(tuple(sorted(i.name for i in f['pictures'].values())), set()).add(o)
+    small = sorted({i for f in pics.values() for i in f.values() if i.size[0] and min(i.size) < size}, key=lambda i: (min(i.size), i.name))
+    if small: N.append(should(f'{len(small)} picture{"s" * (len(small) > 1)} under the {size} pixels asked of a hero ({small[0].name} is {small[0].size[0]} by {small[0].size[1]})', f'Bake at {size}'))
+    bare = [o.name for o in objects if not o.data.uv_layers]; twice = 0.0
+    if bare: N.append(must(f'no UVs on {", ".join(bare[:6])}', 'Unwrap them together (uv_bake.unwrap_together)'))
+    for key, objs in groups.items():
+        objs = [o for o in objs if o.data.uv_layers]
+        if not key or not objs: continue
+        for o in objs:
+            uv = np.empty(len(o.data.loops) * 2, np.float32); o.data.uv_layers.active.data.foreach_get('uv', uv)
+            if len(uv) and (uv.min() < -1e-3 or uv.max() > 1.001): N.append(must(f'{o.name} has UVs outside the picture', 'Pack them inside 0 to 1: the pixels out there belong to somebody else', object=o.name))
+        x = uv_bake.overlap(sorted(objs, key=lambda o: o.name)); twice = max(twice, x)
+        if x > .01: N.append(must(f'{x:.1%} of the picture that {", ".join(sorted(o.name for o in objs)[:4])} use is claimed by more than one face: what is baked or painted on one shows on the other', 'Unwrap them together (uv_bake.unwrap_together) and bake again'))
+    done = set()
+    for m, f in pics.items():
+        i = f.get('roughness')
+        if mode == 'pbr_ultra' and i:
+            spread = _spread(i, mats[m], m)
+            if spread is not None and spread < .02: N.append(must(f'{i.name}: the roughness hardly varies ({spread:.3f} between its low and high tenth)', 'Vary it: hands, dust and wear leave no surface even (uv_bake.bake_hero_asset, micro=.06)', object=m.name))
+        i = f.get('color')
+        if i and (i, 'c') not in done:
+            done.add((i, 'c')); big = max(mats[m], key=lambda o: len(o.data.polygons)); lit = uv_bake.baked_light(big, i)
+            if lit and lit['lit']: N.append(should(f'{i.name}: the colour follows the way the surface faces (the bright side is {lit["ratio"]:.1f} times the dark one): light is baked into it', 'Take it out (bake_hero_asset with delight=True). A change of colour from top to bottom painted on purpose looks the same to this check', object=m.name))
+    finding.done(N, 'hero asset', 'material_check.hero', quiet, f'hero asset, {mode}: {len(mats)} materials, pictures complete, {twice:.1%} claimed twice')
+    return {'overlap': twice, 'pictures': {m.name: {k: i.name for k, i in f.items()} for m, f in pics.items()}, 'notes': N}
+
+
+def _spread(img, objs, mat):
+    """How far apart the low and the high tenth of a grey picture are, where the faces of this material use it."""
+    import numpy as np
+    if not img.size[0]: return None
+    w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); g = px.reshape(h, w, 4)[..., 1]; out = []
+    for o in set(objs):
+        if not o.data.uv_layers: continue
+        uv = o.data.uv_layers.active.data; own = [i for i, s in enumerate(o.material_slots) if s.material is mat]
+        for p in o.data.polygons:
+            if p.material_index not in own: continue
+            c = [uv[i].uv for i in p.loop_indices]; mid = sum(c, c[0] * 0) / len(c)
+            out += [g[int(y % 1 * h) % h, int(x % 1 * w) % w] for x, y in (mid, (mid + c[0]) / 2, (mid + c[1]) / 2)]      # three points in every face
+    return float(np.percentile(out, 90) - np.percentile(out, 10)) if len(out) > 50 else None
 
 
 def look(mat):

@@ -414,9 +414,64 @@ def proportions(bones, head=None, quiet=False):
     return out
 
 
-def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None):
+KINDS = {'eyes': ('eye', 'iris', 'pupil'), 'brows': ('brow',), 'hair': ('hair', 'lock', 'fringe', 'side.', 'back.', 'strand', 'beard', 'fur'),
+         'clothes': ('shirt', 'top', 'coat', 'jacket', 'robe', 'dress', 'skirt', 'trouser', 'pants', 'shoe', 'boot', 'sock', 'belt', 'strap', 'glove', 'scarf', 'hat', 'cape', 'cloak', 'armour', 'armor', 'suit', 'garment', 'cloth')}
+
+
+def segments(body, clothes=(), parts=(), needs=('eyes', 'brows', 'hair', 'clothes'), quiet=False):
+    """Is the character built of parts that mean something, so that eyes can turn, hair can swing and clothes can be changed? Goes by the names
+    of the objects (KINDS). needs: what this design must have; leave out what it has not (a robot without hair). Returns {'found', 'notes'}."""
+    notes = []; objs = [o for o in (*parts, *clothes) if o is not body.mesh]; found = {k: [o for o in objs if any(w in o.name.lower() for w in words)] for k, words in KINDS.items()}
+    found['clothes'] += [c for c in clothes if c not in found['clothes']]
+    gone = [k for k in needs if not found.get(k)]
+    if gone: notes.append(must(f'no part of its own for {", ".join(gone)}: a hero character is built of parts, not grown from one skin', 'Build each as an object and pass it in parts= or clothes= (figure.eyes, hair, garment), or leave it out of needs= if the design has none'))
+    skins = {s.material for s in body.mesh.material_slots if s.material}
+    for k in ('hair', 'clothes', 'brows'):
+        same = [o.name for o in found[k] if o.material_slots and all(s.material in skins for s in o.material_slots)]
+        if same: notes.append(should(f'{", ".join(same[:4])} has the material of the skin', 'Give it its own, so that it can be told apart and repainted'))
+    if found['hair']:
+        locks = 0
+        for o in found['hair']:
+            near = {i: i for i in range(len(o.data.vertices))}
+            def root(i):
+                while near[i] != i: near[i] = near[near[i]]; i = near[i]
+                return i
+            for e in o.data.edges: near[root(e.vertices[0])] = root(e.vertices[1])
+            locks += len({root(i) for i in near})
+        if locks < 5: notes.append(should(f'the hair is {locks} piece{"s" * (locks > 1)}: a helmet that cannot swing or part', 'Build it from locks in three sizes (figure.hair, figure.lock)'))
+    _say(quiet, notes, f'{body.mesh.name}: ' + ', '.join(f'{len(v)} for {k}' for k, v in found.items() if v), body.mesh.name, 'segments')
+    return {'found': {k: [o.name for o in v] for k, v in found.items()}, 'notes': notes}
+
+
+def pose(joints, quiet=False):
+    """Does the figure stand as a rig needs it: an A pose (arms 20 to 60 degrees under level) or a T pose (arms level), arms and legs nearly
+    straight, both sides alike? joints: body.joints, or a dictionary with shoulder, elbow, wrist, hip, knee and ankle, each .L and .R.
+    Returns {'pose': 'A', 'T' or None, 'arms': degrees under level, 'notes'}. VRM and HumanIK ask for a T pose, Unreal and MetaHuman for an A
+    pose, Mixamo and AccuRIG take either; no vendor publishes an exact angle for the A pose."""
+    J = {k: Vector(v) for k, v in joints.items()}; notes = []; arms, r = [], {'pose': None, 'arms': None, 'notes': notes}
+    missing = [k + s for k in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle') for s in ('.L', '.R') if k + s not in J]
+    if missing: notes.append(must(f'joints that a pose is measured by are missing: {", ".join(missing[:6])}', 'Pass body.joints')); _say(quiet, notes, '', '', 'pose'); return r
+    def bend(a, b, c): return math.degrees((J[b] - J[a]).angle(J[c] - J[b], 0))
+    for s in ('.L', '.R'):
+        d = J['wrist' + s] - J['shoulder' + s]; out = abs(d.x); arms.append(math.degrees(math.atan2(-d.z, math.hypot(out, d.y)))); ahead = math.degrees(math.atan2(abs(d.y), max(out, 1e-9)))
+        if ahead > 20: notes.append(should(f'the arm{s} reaches {ahead:.0f} degrees forward or back of the body', 'Bring it into the plane of the body: automatic weights and mirroring expect it there'))
+        if bend('shoulder' + s, 'elbow' + s, 'wrist' + s) > 20: notes.append(should(f'the elbow{s} is bent by {bend("shoulder" + s, "elbow" + s, "wrist" + s):.0f} degrees in the rest pose', 'Straighten it to a few degrees: a bend in the rest pose is a bend in every clip'))
+        if bend('hip' + s, 'knee' + s, 'ankle' + s) > 15: notes.append(should(f'the knee{s} is bent by {bend("hip" + s, "knee" + s, "ankle" + s):.0f} degrees in the rest pose', 'Straighten it to a few degrees'))
+        leg = J['ankle' + s] - J['hip' + s]; wide = math.degrees(math.atan2(math.hypot(leg.x, leg.y), -leg.z))
+        if wide > 20: notes.append(should(f'the leg{s} stands {wide:.0f} degrees from upright', 'Stand it under the hips, a little apart'))
+    r['arms'] = sum(arms) / 2
+    if abs(arms[0] - arms[1]) > 5: notes.append(should(f'the arms hang differently: {arms[0]:.0f} and {arms[1]:.0f} degrees under level', 'Build one side and mirror it'))
+    if r['arms'] > 60: notes.append(must(f'the arms hang {r["arms"]:.0f} degrees under level, almost against the body: armpit and side cannot be told apart when it is skinned', 'Raise them to an A pose, 30 to 50 degrees under level (figure.body(arms=38))'))
+    elif r['arms'] < -10: notes.append(must(f'the arms are raised {-r["arms"]:.0f} degrees over level: the shoulder is skinned in a shape it seldom has', 'Lower them to a T pose or an A pose'))
+    else: r['pose'] = 'T' if r['arms'] < 10 else 'A'
+    _say(quiet, notes, f'{r["pose"]} pose, arms {r["arms"]:.0f} degrees under level', '', 'pose')
+    return r
+
+
+def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes')):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
-    skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges. Returns all notes."""
+    skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges.
+    hero: True for a character that others will rig, dress and repaint: it is then also held to segments (needs= says which parts the design has) and pose. Returns all notes."""
     notes = []
     if getattr(body, 'bones', None):
         notes += skeleton(body.bones, quiet=True); notes += proportions(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
@@ -426,6 +481,9 @@ def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None):
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
+    if hero:
+        notes += segments(body, clothes, parts, needs, quiet=True)['notes']
+        if getattr(body, 'joints', None): notes += pose(body.joints, quiet=True)['notes']
     _say(quiet, notes, f'{body.mesh.name}: the figure is sound', body.mesh.name, 'check')
     if json: finding.write(json, notes)                     # with the stamp (finding.py)
     return notes

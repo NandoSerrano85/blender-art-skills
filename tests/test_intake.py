@@ -404,4 +404,15 @@ def _():
     whole = _dented('whole'); bm = bmesh.new(); bm.from_mesh(whole.data); bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(whole.data); bm.free()
     rows, _ = mesh_check.check([whole], quiet=True); expect(not flagged({r[0]: r[2] for r in rows}['whole'], 'once those points'), 'split faces that all point outward hide no flip')
 
+
+@case('the inner wall of a hollow stays facing inward, also when the whole model came inside out')
+def _():
+    def ball(r, inward): bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=r); o = bpy.context.object; inward and o.data.flip_normals(); return o
+    def volume(o): bm = bmesh.new(); bm.from_mesh(o.data); v = bm.calc_volume(signed=True); bm.free(); return v
+    for whole in (False, True):
+        a, c = ball(.03, whole), ball(.025, not whole)
+        for o in bpy.context.view_layer.objects: o.select_set(o in (a, c))
+        bpy.context.view_layer.objects.active = a; bpy.ops.object.join(); want = abs(volume(a)); intake.clean([a], quiet=True); near(volume(a) / want, 1, 1e-3, f'share of the material kept{", from inside out" if whole else ""}')
+
+
 main()

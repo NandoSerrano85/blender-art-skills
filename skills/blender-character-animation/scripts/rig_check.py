@@ -207,6 +207,84 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False, natural=True):
     return out
 
 
+def _find(rig, words, side=''):
+    """The deforming bone that is this joint, by the words of its name; the shortest name wins (upper arm.L before upper arm twist.L)."""
+    plain = lambda s: s.lower().replace(' ', '').replace('_', '').replace('-', '')
+    fit = [b.name for b in rig.data.bones if any(w in plain(b.name) for w in words) and (not side or _is(b.name, side))]
+    return min(fit, key=len) if fit else None
+
+
+ARM, LOW, LEG, SHIN = ('upperarm', 'uparm'), ('forearm', 'lowerarm', 'lowarm'), ('thigh', 'upperleg', 'upleg'), ('shin', 'calf', 'lowerleg', 'lowleg')
+# What a person does with a body: pose, [(joint, axis, degrees)]. Axes at rest, for the left side: X out to its left, Y back, Z up, T along the
+# bone, B the way the joint folds forward. The right side is the mirror. 'level' and 'down' lay the arm level, or almost against the side.
+RANGE = [('T pose', [(ARM, 'Y', 'level')]), ('arms down', [(ARM, 'Y', 'down')]), ('arms overhead', [(('clavicle', 'collar', 'shoulder'), 'Y', -25), (ARM, 'Y', -100)]), ('arms forward', [(ARM, 'Z', -80)]),
+         ('elbows bent', [(LOW, 'B', 90)]), ('elbows folded', [(LOW, 'B', 140)]), ('wrists turned', [(('hand',), 'T', 90)]), ('wrists bent', [(('hand',), 'Y', 70)]), ('one leg forward', [(LEG, 'X', -90, '.L')]),
+         ('sitting', [(LEG, 'X', -90), (SHIN, 'X', 90)]), ('deep squat', [(LEG, 'X', -110), (SHIN, 'X', 130)]), ('legs apart', [(LEG, 'Y', -45)]), ('knees bent', [(SHIN, 'X', 90)]),
+         ('body turned', [(('spine',), 'Z', 22, ''), (('chest',), 'Z', 23, '')]), ('bent forward', [(('spine',), 'X', -30, ''), (('chest',), 'X', -30, '')]), ('bent sideways', [(('spine',), 'Y', 15, ''), (('chest',), 'Y', 15, '')]),
+         ('head turned', [(('neck',), 'Z', 25, ''), (('head',), 'Z', 45, '')]), ('heel lifted', [(('foot',), 'X', 45), (('toe', 'ball'), 'X', -45)])]
+
+
+def poses(rig, mesh, only=None, quiet=False):
+    """Put a person's rig through eighteen whole poses (RANGE: arms overhead, sitting, a deep squat, wrists turned ...) and measure the skin in each. stress()
+    bends one joint at a time; what fails in use is often two together, as collarbone and arm when a hand goes up. The rig must face -Y and
+    its bones carry the names of the joints. Returns {'poses': {name: {'volume', 'stretch', 'crossed', 'girth'}}, 'skipped': poses that this rig has no
+    bones for, 'notes'}. stretch: the longest any edge of real size grows; crossed: share of faces that newly pass through the skin; girth: for a turned
+    wrist, the share of its thickness the narrowest ring keeps."""
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get(); out = {'poses': {}, 'skipped': [], 'notes': []}; notes = out['notes']
+
+    def shape():
+        dg.update(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); co = [mesh.matrix_world @ v.co for v in bm.verts]; closed = all(e.is_manifold for e in bm.edges); v = abs(bm.calc_volume()) if closed else 0
+        E = [(e.calc_length(), e.verts[0].index) for e in bm.edges]; tree = BVHTree.FromBMesh(bm, epsilon=0); own = [{x.index for x in f.verts} for f in bm.faces]
+        bad = {k for i, j in tree.overlap(tree) if i < j and not own[i] & own[j] for k in (i, j)}; n = len(bm.faces); bm.free(); ev.to_mesh_clear(); return v, E, bad, n, co
+    saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy()) for pb in rig.pose.bones}
+
+    def rest():
+        for pb in rig.pose.bones: pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion()
+        bpy.context.view_layer.update()
+    try:
+        rest(); v0, E0, bad0, n, co0 = shape(); floor = .25 * sorted(e for e, _ in E0)[len(E0) // 2] if E0 else 0
+        for label, turns in RANGE:
+            if only and label not in only: continue
+            work = []
+            for words, axis, angle, *side in turns:
+                for s in (side or ('.L', '.R')):
+                    name = _find(rig, words, s); work.append((name, axis, angle, -1 if s == '.R' else 1))
+            if any(w[0] is None for w in work): out['skipped'].append(label); continue
+            rest(); rings = []
+            for name, axis, angle, m in work:
+                b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); under = math.degrees(math.asin(max(-1, min(1, -d.z))))
+                if angle == 'level': angle = -under
+                if angle == 'down': angle = 82 - under
+                if axis in 'YZ': angle *= m if axis == 'Y' or len(work) > 1 and m < 0 else 1
+                v = {'X': Vector((1, 0, 0)), 'Y': Vector((0, 1, 0)), 'Z': Vector((0, 0, 1)), 'T': d, 'B': d.cross(Vector((0, -1, 0))).normalized()}[axis]; q = b.matrix_local.to_quaternion()
+                rig.pose.bones[name].rotation_quaternion = q.inverted() @ Quaternion(v, math.radians(angle)) @ q
+                if axis == 'T': rings.append((rig.matrix_world @ b.head_local, (rig.matrix_world.to_3x3() @ d).normalized(), b.length * rig.matrix_world.median_scale))
+            bpy.context.view_layer.update(); v, E, bad, _, co = shape(); grown = [(a / b, i) for (a, i), (b, _) in zip(E, E0) if b > floor]; top, where = max(grown, default=(1, 0)); r = {'volume': v / v0 if v0 else 1.0, 'stretch': top, 'crossed': len(bad - bad0) / max(1, n), 'girth': 1.0}
+            for at, d, long in rings:                       # thickness round the joint, slice by slice, turned against rest
+                slices = {}
+                for i, p in enumerate(co0):
+                    t = (p - at).dot(d); off = (p - at - d * t).length
+                    if abs(t) < .5 * long and off < .7 * long: slices.setdefault(int(t // (.12 * long)), []).append(i)
+                for ids in slices.values():
+                    if len(ids) < 6: continue
+                    def wide(c): m = sum((c[i] for i in ids), Vector()) / len(ids); return sum((c[i] - m).length for i in ids) / len(ids)
+                    r['girth'] = min(r['girth'], wide(co) / max(wide(co0), 1e-9))
+            out['poses'][label] = r; spot = ', '.join(f'{x:.2f}' for x in co0[where]) if co0 else ''
+            if r['volume'] < .85: notes.append(should(f'{label}: only {r["volume"]:.0%} of the volume is left', 'Spread the weights at the joints that fold there over three loops, or add a corrective shape'))
+            if r['stretch'] > 3.5: notes.append(should(f'{label}: the skin is drawn out {r["stretch"]:.1f} times, near ({spot}) at rest', 'Let the weights there fade more slowly from one bone to the next, or add a corrective shape for this pose'))
+            if r['crossed'] > .05: notes.append(should(f'{label}: {r["crossed"]:.0%} of the faces pass through the skin', 'Skin meets skin in a deep fold; this much reads as a hole. Narrow the weights, or stop the joint earlier'))
+            if r['girth'] < .75: notes.append(should(f'{label}: the wrist thins to {r["girth"]:.0%}, like a sweet wrapper', 'Share the turn among more bones: one twist bone in the forearm for every 50 degrees'))
+    finally:
+        for name, (mode, q, e) in saved.items(): pb = rig.pose.bones[name]; pb.rotation_quaternion, pb.rotation_euler, pb.rotation_mode = q, e, mode
+        bpy.context.view_layer.update()
+    if not out['poses']: notes.append(note('no pose could be tested: the bones do not carry the names of joints (upper arm, forearm, thigh, shin, hand, spine ...)', 'Use stress(natural={bone: joint}) for this rig'))
+    finding.done(notes, mesh.name, 'rig_check.poses', quiet, f'{mesh.name}: holds in {len(out["poses"])} poses')
+    if not quiet and out['skipped']: print(f'  not tested, no such bones: {", ".join(out["skipped"])}')
+    return out
+
+
 def slide(rig, bones, start, end, ground=None, quiet=False):
     """How far each named foot bone skates while it is on the ground, in metres: the largest sideways move in one frame while the bone's
     lowest end is within 1 cm of the ground (ground=None: the lowest height that bone reaches in the range). Returns {'worst', 'bone',

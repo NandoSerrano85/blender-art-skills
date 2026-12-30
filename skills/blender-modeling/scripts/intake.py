@@ -21,6 +21,7 @@ import math, os, re, sys
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'intake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding, mesh_check
 from finding import must, note, should
@@ -250,16 +251,23 @@ def _volume(faces):
 
 def _face_out(bm):
     """Turn faces the same way, piece by piece, and say what was done (or None). A piece is touched only if it needs it: a closed
-    piece is turned outward; an open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
+    piece is turned outward, but the inner wall of a hollow, which lies inside another closed piece, faces inward and stays so (turned out, a
+    slicer fills the hollow); an open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
     of its area decides and the rest follow, and where they agree it is left facing the way it came."""
-    fixed = inside = sheets = 0
-    for part in mesh_check.face_islands(bm):
+    fixed = inside = sheets = 0; bm.faces.ensure_lookup_table(); bm.faces.index_update(); parts = mesh_check.face_islands(bm); turned = {}
+    shut = [all(len(e.link_faces) == 2 for f in p for e in f.edges) for p in parts]; of = {f.index: i for i, p in enumerate(parts) for f in p}
+    tree = BVHTree.FromBMesh(bm) if sum(shut) > 1 else None; out = {i: {s for s in mesh_check._around(tree, of, i, p) if shut[s]} if tree and shut[i] else set() for i, p in enumerate(parts)}
+    for i in sorted(range(len(parts)), key=lambda i: len(out[i])):             # what encloses comes before what it encloses
+        part = parts[i]
         edges = {e for f in part for e in f.edges}
         wrong = sum(1 for e in edges if len(e.link_faces) == 2 and not e.is_contiguous)
         closed = all(len(e.link_faces) == 2 for e in edges)
         if closed:
+            before = _volume(part)
             if wrong: bmesh.ops.recalc_face_normals(bm, faces=part); fixed += wrong
-            if _volume(part) < 0: bmesh.ops.reverse_faces(bm, faces=part); inside += not wrong
+            flip = _volume(part) < 0 if not out[i] else (_volume(part) < 0) != (before < 0) if wrong else any(turned.get(s) for s in out[i])        # inside another it keeps its side, or turns along with what is around it
+            if flip: bmesh.ops.reverse_faces(bm, faces=part); inside += not wrong
+            turned[i] = flip and not wrong
         elif wrong:
             was = {f: f.normal.copy() for f in part}; bmesh.ops.recalc_face_normals(bm, faces=part); bm.normal_update()
             if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: bmesh.ops.reverse_faces(bm, faces=part)

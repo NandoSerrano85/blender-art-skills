@@ -75,9 +75,13 @@ import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
 fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
+fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes')) and standing in an A or T pose
+fc.pose(body.joints)                                 # that pose alone, in degrees
 ```
 
 `mesh_check.check` is here too, the same as in `blender-modeling`. Then render the black shape, the clay and a full turn. Look for floating features from the side and hair through the forehead. Then hand `b.bones` to `blender-character-animation` and bend each joint to its limit before calling the model finished.
+
+**A main character is made of parts.** Eyes, brows, locks of hair, each layer of clothing, straps and trims are separate objects with materials of their own, named for what they are: eyes must turn, hair must swing, a coat must come off. Never sculpt them into the skin. Stand it with the arms 30 to 50 degrees under level (`arms=38`, for Unreal, Mixamo) or level (`arms=0`, a T pose, for VRM and Unity). All parts together: 5,000 to 25,000 faces. For the light body take `figure.retopo`, whose rings bend, and give it to `uv_bake.bake_hero_asset(low={body.mesh: light.mesh})` of blender-textures.
 
 ## Learn and improve
 

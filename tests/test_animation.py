@@ -943,4 +943,25 @@ def _():
     expect(leak == 0, f'{leak} points away from the middle follow bones of the other side')
 
 
+@case('whole poses: the light body bound as the docs say holds in all eighteen but the turned wrist, which needs a twist bone')
+def _():
+    B = f.body(1.6, 6); L = f.retopo(B); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); r = rc.poses(rig, L.mesh, quiet=True)
+    expect(len(r['poses']) == len(rc.RANGE) == 18 and not r['skipped'], f'{len(r["poses"])} poses, skipped {r["skipped"]}'); expect(len(r['notes']) == 1 and flagged(r['notes'], 'wrists turned', 'sweet wrapper'), f'{r["notes"]}')
+    expect(all(tuple(round(x, 6) for x in pb.rotation_quaternion) == (1, 0, 0, 0) for pb in rig.pose.bones), 'the rig was left in a pose'); metric('poses.worst_volume', min(v['volume'] for v in r['poses'].values()), 'higher'); metric('poses.worst_stretch', max(v['stretch'] for v in r['poses'].values()), 'lower'); metric('poses.wrist_girth', r['poses']['wrists turned']['girth'], 'higher')
+
+
+@case('fault: whole poses find weights that tear, joints that cave in and skin that passes through itself')
+def _():
+    B, rig = figure(); g = B.mesh.vertex_groups; far = [v.index for v in B.mesh.data.vertices if v.co.x > .1 and .9 < v.co.z < 1.1][:40]
+    for x in g: x.remove(far)
+    g['hand.L'].add(far, 1, 'REPLACE'); expect(flagged(rc.poses(rig, B.mesh, only=['arms overhead'], quiet=True)['notes'], 'drawn out'), 'points that follow the wrong bone went unnoticed')
+    C = f.body(1.6, 3, name='chibi'); R = m.rig('rig3', C.bones); m.bind_auto(C.mesh, R); r = rc.poses(R, C.mesh, only=['deep squat', 'arms down'], quiet=True)
+    expect(flagged(r['notes'], 'deep squat', 'of the volume is left') or r['poses']['deep squat']['volume'] < .9, f'a three-head body in a deep squat: {r}'); expect(r['poses']['arms down']['crossed'] > .02, f'arms pressed into a chibi body: {r["poses"]["arms down"]}')
+
+
+@case('whole poses need the names of joints, and say when there are none')
+def _():
+    o, rig = limb(); r = rc.poses(rig, o, quiet=True); expect(not r['poses'] and len(r['skipped']) == 18 and flagged(r['notes'], 'no pose could be tested'), f'{r}')
+
+
 main()

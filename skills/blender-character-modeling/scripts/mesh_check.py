@@ -5,6 +5,8 @@
     rows, triangles = mesh_check.check(objs, expect_size=(.02, 3))     # rows: [(object name, triangles, [notes])]
     mesh_check.contact(objs)                                           # parts that touch nothing: they float
     mesh_check.printable(obj)                                          # holes, thin walls and overhangs, before 3D printing
+    mesh_check.self_hits(obj)                                          # where the skin passes through itself, doubled faces, shells facing inward
+    mesh_check.hero(parts)                                             # a hero asset: built of parts, each with its own material, quads, a budget
 
 Every note names a fault and its cure, and says how bad it is: must fix, should fix or a note (finding.py). As a command it ends with exit
 code 1 while a must fix stands, and  -- --json out.json  writes the list to a file. What each one looks like in a render, and why it matters, is in references/pitfalls.md.
@@ -21,11 +23,13 @@ from mathutils.bvhtree import BVHTree
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
 
 
-def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None):
+def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None, hero=None):
     """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
     things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py).
     closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
-    note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed"""
+    note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed
+    hero: True, or the list of objects that make up a hero asset: they are then also held to hero(). Left alone it is every object that says so
+    itself (obj['hero'], which uv_bake.bake_hero_asset writes); False leaves it out. Its findings come as a row of their own, "hero asset"."""
     if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render]
     dg = bpy.context.evaluated_depsgraph_get()
@@ -130,12 +134,14 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
                 for x, y in ((a, b), (b, a)):
                     if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
     for name, _, notes in rows: finding.about(notes, name, 'mesh_check.check')
+    asset = [] if hero is False else [o for o in objects if o.get('hero')] if hero is None else list(objects) if hero is True else [o for o in hero if o.type == 'MESH']
+    if asset: rows.append(('hero asset', 0, globals()['hero'](asset, quiet=True)['notes']))
     if json: finding.write(json, rows)
     if not quiet:
         for name, tris, notes in rows:
-            if notes: print(f'  {name} ({tris:,} triangles)'); finding.show(notes)
-        clean = sum(1 for r in rows if not r[2])
-        print(f'{clean} of {len(rows)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
+            if notes: print(f'  {name}' + (f' ({tris:,} triangles)' if tris else '')); finding.show(notes)
+        own = rows[:-1] if asset else rows; clean = sum(1 for r in own if not r[2])
+        print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
     return rows, total
 
 
@@ -171,6 +177,61 @@ def _room(o):
 def over_budget(triangles, budget): return triangles >= budget
 
 
+HERO_FACES = (5_000, 25_000)                                # quads for a hero asset, all parts together
+PLAIN = ('cube', 'sphere', 'icosphere', 'cylinder', 'cone', 'torus', 'plane', 'circle', 'grid', 'mesh', 'object', 'obj', 'node', 'geometry', 'group', 'default', 'suzanne', 'roundcube', 'part')
+
+
+def _flat_side(f, e):
+    """Is this side of the edge a flat side of something hard? The next edge over then hardly turns, or turns as sharply. Round things that
+    fold (a lock of hair, a lid) turn a little everywhere, and their folds are meant."""
+    if len(f.verts) != 4: return True
+    far = next((x for x in f.edges if not set(x.verts) & set(e.verts)), None); t = far.calc_face_angle(0) if far and len(far.link_faces) == 2 else 0
+    return t < math.radians(8) or t > math.radians(60)
+
+
+def hero(objects, faces=HERO_FACES, least=2, quiet=False):
+    """Is this built the way an asset that others will rig, dress and repaint has to be? Separate things as separate parts (eyes, brows, locks
+    of hair, layers of clothing, straps, trims), each with a name and a material of its own, edges between them that are made and not painted,
+    clean quads, and a face budget. objects: all the parts together. faces: (fewest, most) after the modifiers, outlines left out.
+    least: the fewest parts (1 for a thing that is one piece in life, a stone or a coin). Returns {'parts', 'materials', 'faces', 'quads', 'notes'}."""
+    objects = [o for o in objects if o.type == 'MESH']; dg = bpy.context.evaluated_depsgraph_get(); total = quads = pieces = 0; used, bare, plain, loose, painted, razor, bent = set(), [], [], [], [], [], []
+    for o in objects:
+        ev = o.evaluated_get(dg); me = ev.to_mesh(); mats = [s.material for s in ev.material_slots]
+        ink = {i for i, m in enumerate(mats) if m and m.name.startswith('ink ')}
+        bm = bmesh.new(); bm.from_mesh(me); shell = bm.faces.layers.int.get('ink_shell'); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in ink or shell and f[shell]], context='FACES')
+        n = len(bm.faces); q = sum(1 for f in bm.faces if len(f.verts) == 4); total += n; quads += q
+        if n and q < .95 * n: bent.append((n - q, o.name, n))
+        own = {f.material_index for f in bm.faces}; names = {mats[i].name for i in own if i < len(mats) and mats[i]}; used |= names
+        if not names or any(i >= len(mats) or not mats[i] for i in own): bare.append(o.name)
+        if o.name.lower().rstrip('0123456789._- ') in PLAIN: plain.append(o.name)
+        islands = _islands(bm); pieces += len(islands)
+        if len(islands) > 1 and len(names) < 2 and len(objects) == 1: loose.append((o.name, len(islands)))
+        crease = bm.edges.layers.float.get('crease_edge'); soft = {}; cut = 0
+        for e in bm.edges:
+            if len(e.link_faces) != 2: continue
+            a, b = e.link_faces; made = not e.smooth or crease and e[crease] > .3
+            if a.material_index != b.material_index: k = tuple(sorted((a.material_index, b.material_index))); s = soft.setdefault(k, [0, 0]); s[1] += 1; s[0] += not made and e.calc_face_angle(0) < math.radians(20)
+            if not made and e.calc_face_angle(0) > math.radians(60) and all(_flat_side(f, e) for f in (a, b)): cut += 1
+        if cut > .04 * len(bm.edges): razor.append((o.name, cut))          # a few are tips and folds; a part made of them is a raw box
+        for (i, j), (flat, all_) in soft.items():
+            if flat > .5 * all_ and max(i, j) < len(mats): painted.append((o.name, *(mats[k].name if mats[k] else 'nothing' for k in (i, j))))
+        bm.free(); ev.to_mesh_clear()
+    N = []; some = lambda names: ', '.join(list(dict.fromkeys(names))[:6]) + (' ...' if len(set(names)) > 6 else '')
+    if pieces < least: N.append(must('the hero asset is one single skin: nothing in it can be chosen, moved, rigged or repainted by itself', 'Build what is separate in life as its own part: eyes, brows, locks of hair, layers of clothing, straps, trims (least=1 for a thing that is one piece)'))
+    elif loose: N.append(should(f'{loose[0][0]} holds {loose[0][1]} loose pieces in one object with one material: they cannot be told apart', 'Split it into named parts (build.split)'))
+    if len(objects) and pieces >= max(2, least) and len(used) < 2 and not bare: N.append(must(f'all parts share the one material {next(iter(used), "")}: nothing says which face is what', 'Give each kind of stuff its own material (skin, cloth, metal)'))
+    if bare: N.append(must(f'faces without a material in {some(bare)}', 'Give every part a material: it is the ID that texturing programs and engines sort by'))
+    if plain: N.append(should(f'parts named after what they were made from: {some(plain)}', 'Name each after what it is (strap.L, lid, lock.03)'))
+    if painted: N.append(should(f'{painted[0][0]}: {painted[0][1]} and {painted[0][2]} meet in the middle of a smooth skin, as if painted on' + (f', and {len(painted) - 1} more borders like it' if len(painted) > 1 else ''), 'Make the border: a part of its own, or a bevel or crease along it (skin and lips may stay as they are)'))
+    if razor: N.append(should(f'{sum(n for _, n in razor)} razor-sharp edges without a bevel or a crease in {some([n for n, _ in razor])}', 'Bevel them (build.bevel), or mark them sharp where the bake holds the edge'))
+    share = quads / max(1, total)
+    if total and share < .95: worst = sorted(bent, reverse=True); N.append(must(f'only {share:.0%} of the faces are quads' + (f' (most of the rest in {some([n for _, n, _ in worst])})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
+    if total > faces[1]: N.append(must(f'{total:,} faces, over the hero budget of {faces[1]:,}', 'Lay a lighter mesh over it and bake the detail (uv_bake.bake_hero_asset), or set faces='))
+    elif 0 < total < faces[0]: N.append(note(f'{total:,} faces, under the {faces[0]:,} a hero asset usually has', 'Right for a simple thing; look at its outline close up'))
+    finding.done(N, 'hero asset', 'mesh_check.hero', quiet, f'hero asset: {pieces} pieces in {len(objects)} parts, {len(used)} materials, {total:,} faces, {share:.0%} quads')
+    return {'parts': len(objects), 'pieces': pieces, 'materials': sorted(used), 'faces': total, 'quads': share, 'notes': N}
+
+
 def contact(objects=None, quiet=False, slack=0.01):
     """Parts that touch nothing. Each object must touch or overlap another, or be the lowest thing in the set (it stands on the ground).
     slack: the gap still counted as touching, as a share of the smaller object's size. Returns one line per floating object."""
@@ -198,23 +259,96 @@ def contact(objects=None, quiet=False, slack=0.01):
     return out
 
 
+def _around(tree, of, me, faces):
+    """The shells that enclose this one whole. tree: BVHTree of all faces, of: {face index: its shell}, me and faces: this shell. From up to eight
+    places on it a ray goes out: a shell whose wall is met an odd number of times from every one of them is around it."""
+    way = Vector((.4327, .2911, .8532)).normalized(); all_ = None; size = max((v.co - faces[0].verts[0].co).length for f in faces for v in f.verts) or 1
+    for f in faces[:: max(1, len(faces) // 8)][:8]:
+        at, met = f.calc_center_median(), {}
+        for _ in range(400):
+            hit = tree.ray_cast(at, way)
+            if hit[0] is None: break
+            met[of[hit[2]]] = met.get(of[hit[2]], 0) + 1; at = hit[0] + way * size * 1e-6
+        odd = {s for s, n in met.items() if s != me and n % 2}; all_ = odd if all_ is None else all_ & odd
+    return all_ or set()
+
+
+def self_hits(obj, quiet=False):
+    """Where a mesh passes through itself. {'inside': faces that cross another face of the same connected skin, 'between': faces that cross
+    another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
+    that face inward and are not a hollow inside another, 'shells', 'where': the middle of the first crossing in the world, 'notes'}.
+    Crossings between shells are how hair, buttons and handles are built and slicers merge them; inside one skin they break bakes, cloth and prints."""
+    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); ev.to_mesh_clear(); out = {'inside': 0, 'between': 0, 'flat': 0, 'double': 0, 'inverted': 0, 'shells': 0, 'where': None}; notes = []
+    if len(bm.faces):
+        c = [v.co for v in bm.verts]; lo, hi = [min(p[i] for p in c) for i in range(3)], [max(p[i] for p in c) for i in range(3)]; mid = (Vector(lo) + Vector(hi)) / 2; k = 1000 / max((Vector(hi) - Vector(lo)).length, 1e-12)
+        bm.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-mid))                                     # at a fixed size, so that the tolerances mean the same on a ring and on a ship
+        bm.faces.ensure_lookup_table(); same = {}
+        for f in bm.faces: same.setdefault(tuple(sorted(tuple(round(x, 2) + 0.0 for x in v.co) for v in f.verts)), []).append(f)
+        twice = [f for fs in same.values() for f in fs[1:]]; out['double'] = len(twice); bmesh.ops.delete(bm, geom=twice, context='FACES')      # a weld would swallow them unseen
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-3); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.faces.ensure_lookup_table(); bm.faces.index_update(); bm.normal_update(); shells = face_islands(bm); of = {f.index: i for i, fs in enumerate(shells) for f in fs}; out['shells'] = len(shells)
+        tree = BVHTree.FromBMesh(bm, epsilon=1e-6); inside, between, flat = set(), set(), set()
+        for i, j in {tuple(sorted(p)) for p in tree.overlap(tree)}:
+            a, b = bm.faces[i], bm.faces[j]
+            if a.normal.length < .5 or b.normal.length < .5: continue
+            (inside if of[i] == of[j] else between).update((i, j))
+        for f in bm.faces:                                  # the crossing test is blind to faces in one plane
+            m = f.calc_center_median()
+            for _, n, j, _ in tree.find_nearest_range(m, 1e-3):
+                g = bm.faces[j]
+                if j != f.index and abs(n.dot(f.normal)) > .9999 and not set(f.verts) & set(g.verts): flat.add(f.index); break
+        out['inside'], out['between'], out['flat'] = len(inside), len(between), len(flat); first_ = next(iter(sorted(inside) or sorted(flat) or sorted(between)), None)
+        if first_ is not None: out['where'] = tuple(round(x, 4) for x in obj.matrix_world @ (bm.faces[first_].calc_center_median() / k + mid))
+        for i, fs in enumerate(shells):
+            if any(f.index in inside for f in fs) or any(not e.is_manifold for f in fs for e in f.edges): continue        # a skin that crosses itself has no clear inside
+            if sum(f.verts[0].co.dot(f.verts[1].co.cross(f.verts[2].co)) for f in fs) >= 0: continue
+            if not _around(tree, of, i, fs): out['inverted'] += 1                 # facing inward is right for the inner wall of a hollow
+    bm.free(); spot = f' (first at {", ".join(f"{x:.3g}" for x in out["where"])})' if out['where'] else ''
+    if out['inside']: notes.append(must(f'{out["inside"]} faces pass through the same skin{spot}', 'Pull the folds apart, or fuse them (build.fuse) and lay quads over the result: bakes, cloth and slicers all go wrong there'))
+    if out['double'] or out['flat']: notes.append(must(f'{out["double"] + out["flat"]} faces lie exactly on top of others' + ('' if out['inside'] or not out['flat'] else spot), 'Delete the copies, or move one part off by a hair: two faces in one place flicker'))
+    if out['inverted']: notes.append(must(f'{out["inverted"]} closed shell{"s" * (out["inverted"] > 1)} facing inward and not inside another', 'Recalculate normals outside, shell by shell'))
+    if out['between']: notes.append(note(f'{out["between"]} faces cross into another shell', 'Fine for a picture, a game and most slicers, which merge them; for resin and for glass join them with a boolean union'))
+    finding.done(notes, obj.name, 'mesh_check.self_hits', quiet, f'{obj.name}: the skin never crosses itself')
+    out['notes'] = notes; return out
+
+
+WALLS = {'filament': .0012, 'resin': .0006, 'nylon powder': .001, 'binder jet': .003}      # metres, the advised wall; services and printer makers disagree by a factor of two
+
+
+def _thin(bm, tree, wall, most=3000):
+    """[(thickness, point)] of the places on a wall thinner than `wall`, over points spread evenly by area. Both must say so: the ray straight
+    inward, and the largest ball that fits inside there. A ray alone is fooled by slopes, a ball alone by every edge."""
+    import random
+    r = random.Random(1); faces = [f for f in bm.faces if f.calc_area() > 0]; pick = r.choices(faces, [f.calc_area() for f in faces], k=min(most, 40 * len(faces))); out = []; eps = 1e-6 * max(1e-9, max((v.co.length for v in bm.verts), default=1))
+    for f in pick:
+        t = f.verts[:1] + (lambda i: [f.verts[i], f.verts[i + 1]])(r.randrange(1, len(f.verts) - 1)); a, b = r.random(), r.random()
+        if a + b > 1: a, b = 1 - a, 1 - b
+        p = t[0].co + (t[1].co - t[0].co) * a + (t[2].co - t[0].co) * b; hit = tree.ray_cast(p - f.normal * eps, -f.normal)
+        if hit[0] is None or hit[3] >= wall * .98 or f.normal.dot(hit[1]) > -.5: continue                      # the wall behind must face away: at a sharp edge it stands across
+        ball = hit[3] / 2; near = tree.find_nearest(p - f.normal * ball)
+        if near[0] is not None and near[3] > ball * .7: out.append((hit[3], p))
+    return out, len(pick)
+
+
 def printable(obj, wall=0.0012, overhang=45, quiet=False):
     """What a slicer will refuse or print badly, for one object with its modifiers applied in thought. wall: thinnest wall in metres
-    (0.0012 is safe for filament at a 0.4 mm nozzle, 0.0005 for resin). overhang: degrees from vertical that print without support (45 is
+    (0.0012 is safe for filament at a 0.4 mm nozzle, 0.0006 for resin), or a name from WALLS ('resin'). overhang: degrees from vertical that print without support (45 is
     the usual limit). Returns notes."""
+    if isinstance(wall, str):
+        if wall not in WALLS: raise ValueError(f'wall is a thickness in metres or one of {", ".join(WALLS)}, not {wall!r}')
+        wall = WALLS[wall]
     dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); M = obj.matrix_world
-    bm = bmesh.new(); bm.from_mesh(me); bm.transform(M); bm.normal_update(); notes = []
+    bm = bmesh.new(); bm.from_mesh(me); bm.transform(M); bm.normal_update(); notes = []; hits = self_hits(obj, quiet=True)
     hole = sum(1 for e in bm.edges if not e.is_manifold)
     if hole: notes.append(must(f'{hole} edges are open or shared by more than two faces: a print needs one closed skin', 'Fill the holes; fuse separate parts with a union'))
     parts = _islands(bm)
-    if len(parts) > 1: notes.append(should(f'{len(parts)} separate shells: overlapping shells confuse slicers', 'Join them with a boolean union'))
+    if len(parts) > 1: notes.append(note(f'{len(parts)} separate shells' + (' that cross each other' if hits['between'] else ' that do not cross'), 'Filament slicers merge shells that cross; join them with a boolean union for resin and powder' if hits['between'] else 'What floats free prints as a loose piece, and a sealed hollow keeps its resin or powder unless it has a drain hole of 3.5 mm'))
+    notes += [n for n in hits['notes'] if n.severity == 'must fix' and 'facing inward' not in n]
     if not hole:
-        if bm.calc_volume(signed=True) < 0: notes.append(must('the mesh is inside out', 'recalculate normals outside'))
-        tree = BVHTree.FromBMesh(bm); thin = 0; faces = list(bm.faces)[:: max(1, len(bm.faces) // 3000)]
-        for f in faces:                                     # from each face straight inward to the opposite wall
-            hit = tree.ray_cast(f.calc_center_median() - f.normal * 1e-6, -f.normal)
-            if hit[0] is not None and hit[3] < wall * 0.98: thin += 1
-        if thin: notes.append(must(f'{thin} of {len(faces)} sampled faces sit on a wall thinner than {wall * 1000:g} mm', 'thicken it, it will not print or will snap'))
+        if hits['inverted']: notes.append(must('the mesh is inside out' if len(parts) == 1 else f'{hits["inverted"]} of {len(parts)} shells are inside out', 'recalculate normals outside'))
+        else:
+            thin, asked = _thin(bm, BVHTree.FromBMesh(bm), wall)
+            if len(thin) > .002 * asked: worst, at = min(thin, key=lambda t: t[0]); notes.append((must if len(thin) > .05 * asked else should)(f'{len(thin) / asked:.1%} of the surface sits on a wall thinner than {wall * 1000:g} mm: down to about {worst * 1000:.2g} mm at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
     low = min(v.co.z for v in bm.verts) if bm.verts else 0; limit = -math.cos(math.radians(90 - overhang)); area = sum(f.calc_area() for f in bm.faces) or 1
     hang = sum(f.calc_area() for f in bm.faces if f.normal.z < limit and f.calc_center_median().z > low + 1e-4 * max(obj.dimensions))
     if hang / area > 0.02: notes.append(should(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports', 'Turn the model, split it at a flat base, or chamfer the undersides'))

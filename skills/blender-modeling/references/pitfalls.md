@@ -68,6 +68,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The scene is too heavy for the engine | The triangle count is over the budget | Set `budget=` in the check; lower `segments` and subdivision levels until it passes | `mesh_check.check`, `mesh_check.over_budget` |
+| The main asset cannot be rigged, repainted or taken apart | It is one blob, its parts share a material, borders are only painted on, or it is triangles or over its budget | Build it from named parts; `build.split`, `quads.remesh` | `mesh_check.hero` |
+| A light mesh cuts corners off, or thin walls grow spikes | QuadriFlow got too few faces, or a wall is thinner than its quads | More faces for that part, or make what sticks out its own part | `quads.fit` |
 | Faces split in odd ways after import | The engine triangulates n-gons its own way | Add a Triangulate modifier last and apply modifiers on export (Godot asks for this); glTF export triangulates by itself | eye |
 | The model is 100 times too big or too small in Unity | Unity's FBX importer scales by 0.01 by default (reported by users) | Reported cure: set Apply Scalings to FBX Units Scale in Blender's FBX export | eye |
 
@@ -76,9 +78,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The slicer refuses the model or leaves gaps | Edges are open or shared by more than two faces: a print needs one closed skin | Fill the holes; fuse separate parts with a union | `mesh_check.printable` |
-| The slicer is confused where parts meet, as with a mug and its handle | Separate shells overlap | `build.cut(mug, grip, 'UNION')`, then `build.bake(mug)` | `mesh_check.printable` |
+| Folds that pass through each other, doubled faces, a shell inside out | A mesh can look sound and cross itself; shells that cross each other (a mug and its handle) are merged by filament slicers and need a union only for resin, powder and glass | Pull the folds apart, or `build.fuse` and `quads.remesh`; `build.cut(mug, grip, 'UNION')` | `mesh_check.self_hits`, `mesh_check.printable` |
 | A closed model that the slicer still rejects | Every face points inward: the mesh is inside out | Recalculate normals outside | `mesh_check.printable` |
-| A wall does not print, or snaps | It is thinner than `wall`: 1.2 mm is safe for filament at a 0.4 mm nozzle, 0.5 mm for resin | Thicken it, or set `wall=` for your printer | `mesh_check.printable` |
+| A wall does not print, or snaps | It is thinner than `wall`: about 1.2 mm for filament at a 0.4 mm nozzle, 0.6 mm for resin; makers and services differ by a factor of two | Thicken it where the note points, or set `wall=` for your printer | `mesh_check.printable` |
 | Undersides droop or need supports | Over 2 % of the surface overhangs by more than 45 degrees | Turn the model, split it at a flat base, or chamfer the undersides; some printers allow `overhang=60` | `mesh_check.printable` |
 | The model does not fit the printer | Largest side over 0.5 m; most printers take 0.2 to 0.3 m | Check that the export unit is millimetres | `mesh_check.printable` |
 

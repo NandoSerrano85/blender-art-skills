@@ -74,6 +74,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Glass, a veil or a lamp turns into opaque paint after baking to one set | Colour, roughness and normal pictures cannot hold transparency, light passing through or glow | Keep those faces as an object of their own; `merge(..., lossy=True)` only when the loss is accepted | `material_check.unbakeable` |
 | A script that adds a UV map crashes on the map it held a moment before, or reads a wrong name from it | Adding a layer moves them all in memory, and a layer kept in a variable points at the old place | Keep the name, and look the layer up again after adding one | eye |
 | One change to "the" plaster does nothing on half the house | The import made a copy of the material for every part | `material_check.merge(objs)`: materials with the same nodes, values and pictures become one, and each merge is listed. `material_check.look(a) == material_check.look(b)` says whether two are copies | `material_check.merge`, `material_check.look` |
+| Baked pictures look clean but parts are smooth or black | Rays found nothing of the detailed model, and Blender writes a flat normal there without a word | Close holes in the detailed model, raise `reach=`, give the part more faces | `uv_bake.bake_set`, `uv_bake.bake_hero_asset` |
+| Baked colour is some percent too dark, or glass bakes black | Blender's colour pass leaves out what gloss, coat, sheen or transmission takes | `bake_set` turns them off while it bakes; in a hand-made bake, wire the colour to an Emission node | eye |
+| The asset has a lit and a dark side whatever the lamp does | Light was baked or photographed into the colour | `bake_hero_asset(delight=True)`, then look; paint that changes from top to bottom on purpose looks the same to the check | `uv_bake.baked_light`, `material_check.hero` |
+| A finished asset looks different in another program | Procedural nodes, box mapping, missing maps, UVs that overlap or lie outside the picture | `uv_bake.bake_hero_asset` | `material_check.hero` |
 
 ## Downloading and licences
 

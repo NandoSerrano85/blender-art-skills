@@ -48,6 +48,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Skin on one limb follows the bone of a limb beside it | Nearest-bone weights: a hand hanging by the thigh is nearer to the thigh's skin than the thigh's own bone | `motion.bind_auto` counts a bone only where a straight line to it stays inside the body | `rig_check.stress` |
 | A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | Add a twist bone that takes half the turn; Preserve Volume fixes it only inside Blender | eye (`rig_check.stress` bends joints, it does not twist them) |
 | The child of a stretched bone goes skewed | `motion.pose` with `stretch=` passes the stretch to child bones, and a rotated child then shears | Use stretch on end bones or for a whole-body squash | eye |
+| Every joint passes alone, and the skin tears when both arms go up or the figure sits | Two joints bend together; or a limb twists, which `stress` never does | Bind the light skin with `carry_weights`; a twist bone in the forearm for every 50 degrees of turn; a corrective shape for the pose | `rig_check.poses` |
 
 ## Keys and timing
 

@@ -148,4 +148,33 @@ def _():
     expect(named in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items], f'the doctor names {named}, which this Blender does not have')
 
 
+# ------------------------------------------------------------------ hero.py: one asset, one mode, every check
+@case('hero.check gathers the checks of the companion skills for the marked mode, the worst first')
+def _():
+    import hero
+    o = b.box('crate', (1, 1, 1), round=.05); o.data.materials.append(bpy.data.materials.new('wood')); hero.mark([o], 'pbr_ultra'); r = hero.check(quiet=True)
+    expect({'mesh_check.hero', 'material_check.hero'} <= {x.check for x in r}, f'{[(x.check, str(x)) for x in r]}'); expect([x.severity for x in r] == sorted((x.severity for x in r), key=finding.ORDER.index), 'not the worst first')
+    hero.mark([o], 'stylized_toon'); expect('cel_check.hero' in {x.check for x in hero.check(quiet=True)}, 'the toon mode does not ask cel_check'); hero.mark([o], None); expect('hero' not in o, 'the mark stayed')
+    for bad in (lambda: hero.check(quiet=True), lambda: hero.mark([o], 'shiny'), lambda: hero.check([o], quiet=True)):
+        try: bad(); expect(False, 'accepted without a mode')
+        except ValueError: pass
+
+
+@case('fault: a skill that is not installed is named as not checked')
+def _():
+    import hero
+    o = b.box('crate', (1, 1, 1)); real = hero._skill; hero._skill = lambda n: None if n == 'material_check' else real(n)
+    try: expect(flagged(hero.check([o], 'pbr_ultra', quiet=True), 'not checked', 'blender-textures'), 'a missing skill was passed over in silence')
+    finally: hero._skill = real
+
+
+@case('hero.build stylized_toon: from detailed parts to toon materials that read the baked colour, with lines')
+def _():
+    import hero
+    h_ = b.blob('head', [((0, 0, 0), .3)]); h_.data.materials.append(bpy.data.materials.new('skin')); h_.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.8, .4, .2, 1)
+    k = b.box('band', (.62, .62, .1), round=.02); k.data.materials.append(bpy.data.materials.new('cloth')); r = hero.build([h_, k], out('herotoon/a'), 'stylized_toon', faces=2000, size=256, ao_samples=2, quiet=True)
+    n = [x for x in hero.check(r['parts'], quiet=True) if not flagged([x], 'under the')]; expect(not n, f'{n}'); base = r['parts'][0].data.materials[0]['cel']['base']; want = (.8, .4, .2); got = [int(base[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    near(max(abs(((g + .055) / 1.055) ** 2.4 - w) for g, w in zip(got, want)), 0, .03, 'the colour the shadow is worked out from')
+
+
 main()

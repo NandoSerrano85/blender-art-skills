@@ -478,4 +478,49 @@ def _():
     expect(flagged(fc.proportions(d, B.head_size, quiet=True)['notes'], 'above the hip'), 'arms half as long as they should be went unnoticed')
 
 
+# ------------------------------------------------------------------ a hero character: built of parts, standing as a rig needs it
+def dressed():
+    skin, hair, cloth = (bpy.data.materials.new(n) for n in ('skin', 'hair', 'cloth'))
+    B = f.body(1.6, 6, material=skin); shirt = b.blob('shirt', [((0, 0, 1.1), .1)]); shirt.data.materials.append(cloth); kit = []
+    for name, m in [('iris.L', skin), ('iris.R', skin), ('brow.L', hair), ('brow.R', hair)] + [(f'lock.{i}', hair) for i in range(6)]:
+        o = b.box(name, (.02, .02, .02), at=(.03 * len(kit), 0, 1.5)); o.data.materials.append(m); kit.append(o)
+    return B, [shirt], kit
+
+
+@case('a character built of parts passes the segment check, and each missing part is named')
+def _():
+    B, clothes, kit = dressed(); expect(not fc.segments(B, clothes, kit, quiet=True)['notes'], f'{fc.segments(B, clothes, kit, quiet=True)}')
+    bare = fc.segments(B, quiet=True)['notes']; expect(flagged(bare, 'no part of its own', 'eyes, brows, hair, clothes'), f'one extruded body passed: {bare}')
+    expect(not fc.segments(B, quiet=True, needs=())['notes'], 'a design that has none of them (needs=()) was refused')
+    expect(flagged(fc.segments(B, clothes, [o for o in kit if 'brow' not in o.name], quiet=True)['notes'], 'for brows:'), 'missing brows went unnoticed')
+    expect(flagged(fc.check(B, quiet=True, hero=True), 'no part of its own') and not flagged(fc.check(B, quiet=True), 'no part of its own'), 'check(hero=True) does not ask for parts, or asks without it')
+
+
+@case('fault: hair in one piece and clothes in the material of the skin are reported')
+def _():
+    B, clothes, kit = dressed(); helmet = [o for o in kit if 'lock' not in o.name] + [kit[-1]]
+    expect(flagged(fc.segments(B, clothes, helmet, quiet=True)['notes'], 'helmet'), 'hair of one piece went unnoticed')
+    clothes[0].data.materials.clear(); clothes[0].data.materials.append(B.mesh.data.materials[0]); expect(flagged(fc.segments(B, clothes, kit, quiet=True)['notes'], 'shirt', 'material of the skin'), 'a shirt with the material of the skin went unnoticed')
+
+
+@case('the rest pose is measured: A pose and T pose pass, hanging and raised arms, bent elbows and uneven sides do not')
+def _():
+    for arms, want in ((0, 'T'), (38, 'A'), (55, 'A')):
+        r = fc.pose(f.body(1.6, 6, arms=arms, name=f'b{arms}').joints, quiet=True); expect(r['pose'] == want and not r['notes'], f'arms={arms}: {r}'); near(r['arms'], arms, 1.5, f'arms={arms}')
+    r = fc.pose(f.body(1.6, 6, arms=75).joints, quiet=True); expect(r['pose'] is None and flagged(r['notes'], 'against the body'), f'hanging arms: {r}')
+    J = {k: Vector(v) for k, v in f.body(1.6, 6).joints.items()}
+    up = dict(J); up['wrist.L'] = J['shoulder.L'] + Vector((.3, 0, .2)); up['wrist.R'] = J['shoulder.R'] + Vector((-.3, 0, .2)); expect(flagged(fc.pose(up, quiet=True)['notes'], 'over level'), 'raised arms went unnoticed')
+    bent = dict(J); bent['wrist.L'] = J['elbow.L'] + Vector((0, -.2, 0)); n = fc.pose(bent, quiet=True)['notes']; expect(flagged(n, 'elbow.L') and flagged(n, 'hang differently'), f'a bent elbow on one side: {n}')
+    knee = dict(J); knee['ankle.L'] = J['knee.L'] + Vector((0, .3, -.2)); expect(flagged(fc.pose(knee, quiet=True)['notes'], 'knee.L'), 'a bent knee went unnoticed')
+    wide = dict(J); wide['knee.L'] = J['hip.L'] + Vector((.2, 0, -.3)); wide['ankle.L'] = J['hip.L'] + Vector((.4, 0, -.6)); expect(flagged(fc.pose(wide, quiet=True)['notes'], 'from upright'), 'a leg stuck out went unnoticed')
+    ahead = dict(J)
+    for s_ in ('.L', '.R'): d = 1 if s_ == '.L' else -1; ahead['elbow' + s_] = J['shoulder' + s_] + Vector((.15 * d, -.15, 0)); ahead['wrist' + s_] = J['shoulder' + s_] + Vector((.3 * d, -.3, 0))
+    expect(flagged(fc.pose(ahead, quiet=True)['notes'], 'forward or back'), 'arms held forward went unnoticed'); expect(flagged(fc.pose({'hip.L': (0, 0, 1)}, quiet=True)['notes'], 'missing'), 'missing joints went unnoticed')
+
+
+@case('a light body for a hero is all quads and inside the budget')
+def _():
+    L = f.retopo(f.body(1.6, 6)); n = len(L.mesh.data.polygons); expect(all(q.loop_total == 4 for q in L.mesh.data.polygons) and n < mesh_check.HERO_FACES[1] / 4, f'{n} faces: too many to leave room for head, hair and clothes')
+
+
 main()

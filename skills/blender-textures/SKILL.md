@@ -69,6 +69,15 @@ material_check.merge(objs)                      # an imported model: copies of o
 material_check.merge(objs, bake='tex/house')    # then each object with several materials is baked to one set, on a new UV map "atlas"
 ```
 
+**From a detailed model to a finished asset, in one call:**
+
+```python
+r = u.bake_hero_asset(parts, 'textures/fox', faces=12000, size=2048, mode='pbr_ultra')   # light quads, one unwrap for all parts, color, normal, roughness, metallic, ao
+material_check.hero(r['parts'])                 # pictures complete, no procedural node left, under 1% overlap, roughness that varies, no light in the colour
+```
+
+The colour picture holds no shadow: occlusion is multiplied in by the material (`cavity=`) and handed to glTF as its own map. Light that was baked into a source picture is found and divided out (`delight='auto'`); soft light goes, hard shadow edges and highlights stay, so look at the picture. `mode='stylized_toon'` bakes the same set; `toon.toon(picture=r['files']['color'])` of blender-cel-shading then draws it in steps. Four parts at 2048 take a few minutes without a graphics card.
+
 Hide seams under arms, behind ears, along real stitching, inside legs. Give important parts such as faces more area. `references/baking.md` lists what each failed bake looks like and its cause.
 
 ## Check

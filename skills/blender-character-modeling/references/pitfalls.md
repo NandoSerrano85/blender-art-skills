@@ -62,6 +62,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The check names a parent that does not exist | A misspelt bone name, or a missing `.L` or `.R` | Correct the parent's name | `figure_check.skeleton` |
 | A bone that stretches across the body | It starts far from the end of its parent: head and tail were probably swapped | Check the two points | `figure_check.skeleton` |
 | The check answers `no bones` or `nothing to measure` | An empty bone list, or no mesh objects, was passed | Pass `body.bones` and the mesh objects | `figure_check.skeleton`, `figure_check.stance` |
+| Armpits fold and automatic weights mix arm and side | The rest pose is no A or T pose: arms hang against the body, are raised, reach forward, or elbows and knees are bent | `figure.body(arms=38)` or `arms=0`; straighten the limbs to a few degrees | `figure_check.pose` |
 
 ## Clothes and hair
 
@@ -71,6 +72,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A garment dips under the skin it was grown from | Smoothing draws a coarse skin (a chibi, a light skin) inward by more than the gap | `figure.garment` lifts back whatever sank, each point straight out from where it grew, and none ends under the skin. If it still shows: the garment was edited afterwards, or it was grown from another skin than the one it lies on | `figure_check.through` |
 | `figure.garment` stops with "nothing of the body is inside that range" | `where(point)` is true for no whole face; points are in world metres | Read the heights from `body.joints` | eye |
 | A lock of hair hangs in the air | Its path left the skull | Route it with `figure.on_head`, which hugs the skull and then hangs | `mesh_check.contact` |
+| Eyes cannot turn, hair cannot swing, a coat cannot come off | The character is one skin: eyes, brows, hair or clothes have no part of their own, or share the material of the skin | Build each as an object, hair in at least five locks | `figure_check.segments` |
 
 ## Mesh health
 

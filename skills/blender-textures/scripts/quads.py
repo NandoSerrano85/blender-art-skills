@@ -1,0 +1,197 @@
+"""A light mesh of clean quads from a detailed one, within a budget of faces, and a measure of what was lost on the way.
+
+    import quads as q
+    low = q.remesh(sculpt, 12000)                 # a new object in the same place; the sculpt is left as it is
+    q.fit(low, sculpt)                            # how far it strays, and what of the sculpt it does not reach
+    for part, n in q.share(parts, 12000).items(): q.remesh(part, n)      # one budget over a model made of parts
+
+Two ways, the better one first. A model that was subdivided from a clean cage already has its light mesh: the same cage at a lower level, with
+the loops where its maker put them. Anything else goes through QuadriFlow, which lays an even grid of quads that knows nothing of joints or
+faces: right for props, rocks and hair, a start and no more for a body that bends (figure.retopo of blender-character-modeling has rings at the joints).
+"""
+import math
+import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'quads.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+import finding
+from finding import must, note, should
+
+
+def _only(obj):
+    bpy.context.view_layer.update()                         # until then the list still holds an empty place for what was just removed
+    for o in bpy.context.view_layer.objects: o.select_set(False)
+    obj.hide_set(False); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+
+
+def _evaluated(obj, level=None, cage=False):
+    """The mesh of obj as it is rendered, in its own space at real size (scale applied). level: subdivide to this level instead of the render
+    one. cage=True: also without the modifiers that only add detail (displacement and what follows a subdivision)."""
+    c = obj.copy(); bpy.context.scene.collection.objects.link(c)
+    for m in list(c.modifiers):
+        if not m.show_render: c.modifiers.remove(m)
+        elif m.type in ('SUBSURF', 'MULTIRES'): m.levels = m.render_levels if level is None else min(level, m.render_levels)
+        elif cage and m.type in ('DISPLACE', 'REMESH'): c.modifiers.remove(m)
+    bpy.context.view_layer.update()
+    ev = c.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get())
+    s = obj.matrix_world.to_scale(); me.transform(Matrix.Diagonal((*s, 1)))
+    if s.x * s.y * s.z < 0: me.flip_normals()
+    bpy.data.objects.remove(c); return me
+
+
+def _placed(name, me, obj):
+    """A new object with this mesh where obj stands. The scale is already in the mesh."""
+    o = bpy.data.objects.new(name, me); (obj.users_collection or [bpy.context.scene.collection])[0].objects.link(o)
+    loc, rot, _ = obj.matrix_world.decompose(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
+
+
+def quad_share(me): return sum(p.loop_total == 4 for p in me.polygons) / max(1, len(me.polygons))
+
+
+def _tree(me):
+    bm = bmesh.new(); bm.from_mesh(me); t = BVHTree.FromBMesh(bm); bm.free(); return t
+
+
+def _size(me): return max((max(v.co[i] for v in me.vertices) - min(v.co[i] for v in me.vertices) for i in range(3)), default=0) or 1
+
+
+def _levels(obj, faces):
+    """The highest level of its own subdivision that fits the budget, or None: only when that mesh is quads and not too coarse to use."""
+    top = max((m.render_levels for m in obj.modifiers if m.type in ('SUBSURF', 'MULTIRES') and m.show_render), default=0)
+    for level in range(top, -1, -1):
+        me = _evaluated(obj, level, cage=True)
+        if quad_share(me) >= .95 and len(me.polygons) <= faces and (level == top or len(me.polygons) >= faces / 5): return me
+        bpy.data.meshes.remove(me)
+    return None
+
+
+def _agree(bm):
+    """Turn faces that disagree with their neighbours, each closed piece the way most of it already faced: Blender's own recalculation turns
+    the inner wall of a hollow thing outward. Returns True if any had to be turned."""
+    if not any(len(e.link_faces) == 2 and not e.is_contiguous for e in bm.edges): return False
+    bm.normal_update(); was = {f: f.normal.copy() for f in bm.faces}; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.normal_update(); seen = set()
+    for f in bm.faces:
+        if f in seen: continue
+        piece, todo = [], [f]; seen.add(f)
+        while todo:
+            g = todo.pop(); piece.append(g)
+            for h in {x for e in g.edges for x in e.link_faces} - seen: seen.add(h); todo.append(h)
+        if sum(g.calc_area() * was[g].dot(g.normal) for g in piece) < 0: bmesh.ops.reverse_faces(bm, faces=piece)
+    return True
+
+
+def _sound(me, name, faces):
+    """What QuadriFlow needs and refuses without: no edge with three faces, faces that agree, and no edge shorter than a third of a millimetre
+    in Blender's units whatever the model's size (so remesh() works on it ten units large). It says so only in a warning and hands the mesh back
+    as it was. Returns a list of what was done."""
+    bm = bmesh.new(); bm.from_mesh(me); done = []; size = _size(me); fins = 0
+    def weld(b):
+        bmesh.ops.remove_doubles(b, verts=b.verts[:], dist=size * 5e-5); bmesh.ops.dissolve_degenerate(b, edges=b.edges[:], dist=size * 5e-5)
+        bmesh.ops.delete(b, geom=[e for e in b.edges if not e.link_faces], context='EDGES'); bmesh.ops.delete(b, geom=[v for v in b.verts if not v.link_faces], context='VERTS')
+    def tangled(b): return [e for e in b.edges if len(e.link_faces) > 2]
+    weld(bm)
+    while True:                                             # a fin: a face on an edge that already has two, ending in the open
+        loose = {f for e in tangled(bm) for f in e.link_faces if any(x.is_boundary for x in f.edges)}
+        if not loose: break
+        fins += len(loose); bmesh.ops.delete(bm, geom=list(loose), context='FACES')
+    if fins: done.append(f'{fins} faces standing on an edge that already had two were left out')
+    if _agree(bm): done.append('faces that pointed both ways were turned')
+    bad, area = len(tangled(bm)), sum(f.calc_area() for f in bm.faces)
+    while not bad and len(bm.faces) < faces: bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)      # on a source coarser than what is asked it rounds the corners off
+    bm.to_mesh(me); bm.free()
+    if bad:                                                 # inner walls: a skin of small cubes is closed whatever it was made from
+        tmp = bpy.data.objects.new('quads tmp', me); bpy.context.scene.collection.objects.link(tmp)
+        m = tmp.modifiers.new('v', 'REMESH'); m.mode, m.voxel_size = 'VOXEL', max(math.sqrt(area / max(faces, 1)) / 2.5, size / 400); bpy.context.view_layer.update()
+        new = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(tmp)
+        bm = bmesh.new(); bm.from_mesh(new); weld(bm); left = len(tangled(bm)); empty = not bm.faces; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); bpy.data.meshes.remove(new)
+        if empty or left: raise ValueError(f'{name}: {bad} edges are shared by more than two faces and the model is not closed, so no quad mesh can be laid over it. Delete the inner faces (mesh_check.check names them)')
+        done.append(f'{bad} edges were shared by more than two faces: the skin was closed over them with voxels first')
+    return done
+
+
+def _surface(tree, p, normal, size):
+    """The nearest point of the source whose surface faces the same way: on a thin wall the nearest point of all may be on its other side."""
+    co, n, _, d = tree.find_nearest(p)
+    if co is None or normal.length == 0 or n.dot(normal) > 0: return co
+    same = [(h[3], h[0]) for h in tree.find_nearest_range(p, max(d * 4, size * .03)) if h[1].dot(normal) > .2]
+    return min(same, key=lambda h: h[0])[1] if same else co
+
+
+def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
+    """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
+    `high` as rendered. method: 'auto', 'levels' (its own cage at a lower level, or an error) or 'quadriflow'. sharp: keep hard edges; a
+    grown or worn thing is better off without. A model that is light already and all quads is copied as it is. Its materials are left behind."""
+    if high.type != 'MESH': raise ValueError(f'{high.name} is a {high.type.lower()}: turn it into a mesh first')
+    me = None if method == 'quadriflow' else _levels(high, faces); how = 'its own cage at a lower level'; done = []
+    if me is None:
+        if method == 'levels': raise ValueError(f'{high.name} has no level of its own with quads and at most {faces} faces')
+        src = _evaluated(high); how = 'QuadriFlow'
+        if len(src.polygons) < 1: raise ValueError(f'{high.name} has no faces')
+        k = 10 / _size(src); src.transform(Matrix.Scale(k, 4)); done = _sound(src, high.name, faces); tree, size = _tree(src), _size(src); ask, best = faces, None
+        open_ = any(n == 1 for n in _edge_faces(src).values())
+        for turn in range(6):                               # it lands anywhere from a quarter under the number asked to a tenth over, and now and then fails on one number and not on the next
+            if best and turn > 2 and len(best.polygons) >= .8 * faces: break
+            tmp = bpy.data.objects.new('quads tmp', src.copy()); bpy.context.scene.collection.objects.link(tmp); _only(tmp)
+            edge = open_
+            try: state = bpy.ops.object.quadriflow_remesh(mode='FACES', target_faces=max(8, int(ask)), use_preserve_sharp=sharp, use_preserve_boundary=edge, use_mesh_symmetry=False, seed=0)
+            except RuntimeError: state = None
+            new = tmp.data; bpy.data.objects.remove(tmp); got = len(new.polygons)
+            if state is None: bpy.data.meshes.remove(new); ask *= .97; continue
+            if 'FINISHED' not in state or not got: bpy.data.meshes.remove(new); break
+            if got <= faces and (best is None or got > len(best.polygons)):
+                if best: bpy.data.meshes.remove(best)
+                best = new
+            else: bpy.data.meshes.remove(new)
+            if best and len(best.polygons) >= .9 * faces: break
+            ask *= min(2.0, faces * .97 / got)
+        if best is None: raise RuntimeError(f'{high.name}: QuadriFlow gave no mesh within {faces} faces. Close it (mesh_check.check names what is open), or give more faces')
+        me = best
+        for v in me.vertices:                               # QuadriFlow cuts corners across thin floors and rims: put every point back on the surface
+            co = _surface(tree, v.co, v.normal, size)
+            if co is not None: v.co = co
+        me.transform(Matrix.Scale(1 / k, 4))
+        bpy.data.meshes.remove(src)
+    me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
+    low = _placed(me.name, me, high); low['quads'] = how
+    if not quiet: print(f'{low.name}: {len(me.polygons):,} faces, {quad_share(me):.0%} quads, from {how}' + ''.join(f'. {d[0].upper()}{d[1:]}' for d in done))
+    return low
+
+
+def _edge_faces(me):
+    n = {}
+    for p in me.polygons:
+        for k in p.edge_keys: n[k] = n.get(k, 0) + 1
+    return n
+
+
+def fit(low, high, quiet=False):
+    """How well the light mesh stands for the detailed one: {'stray', 'lost', 'wrong', 'reach', 'notes'}. stray: how far its surface leaves the other,
+    lost: how far the farthest hundredth of the detailed surface is from it (a part it does not reach), both as a share of the size. wrong: the
+    share of its faces that lie on the far side of a thin wall. reach: the farthest point of all, in metres (a bake must look that far). A normal map can stand in for lost shape of about one hundredth, not for more."""
+    a, b = _evaluated(low), _evaluated(high); to = high.matrix_world.to_quaternion().inverted() @ low.matrix_world.to_quaternion(); move = high.matrix_world.to_quaternion().inverted() @ (low.matrix_world.translation - high.matrix_world.translation)
+    a.transform(Matrix.Translation(move) @ to.to_matrix().to_4x4()); size = _size(b); bm = bmesh.new(); bm.from_mesh(b); _agree(bm); bm.to_mesh(b); bm.free(); ta, tb = _tree(a), _tree(b); wrong = 0; stray = []
+    for p in a.polygons:
+        co, n, _, d = tb.find_nearest(p.center); stray.append(d); wrong += n is not None and n.dot(p.normal) < -.2
+    step = max(1, len(b.vertices) // 8000); lost = sorted(ta.find_nearest(b.vertices[i].co)[3] for i in range(0, len(b.vertices), step))
+    r = {'reach': lost[-1] if lost else 0, 'stray': max(stray, default=0) / size, 'lost': lost[int(.99 * (len(lost) - 1))] / size if lost else 0, 'wrong': wrong / max(1, len(a.polygons)), 'notes': []}; N = r['notes']
+    if r['wrong'] > .01: N.append(must(f'{r["wrong"]:.1%} of the light mesh lies on the wrong side of a thin wall: the bake reads the other side there', 'Give this part more faces, or make the light mesh from its cage'))
+    if r['lost'] > .02: N.append(should(f'parts of the detailed model are {r["lost"]:.1%} of its size away from the light mesh: a normal map cannot bring back lost shape', 'Give this part more faces, or make what sticks out a part of its own'))
+    if r['stray'] > .04: N.append(should(f'the light mesh leaves the detailed one by up to {r["stray"]:.1%} of its size', 'Give this part more faces, or close the holes in the detailed model'))
+    bpy.data.meshes.remove(a); bpy.data.meshes.remove(b)
+    return r if finding.done(N, low.name, 'quads.fit', quiet, f'{low.name}: follows {high.name} (strays {r["stray"]:.2%}, loses {r["lost"]:.2%} of its size)') is N else r
+
+
+def share(parts, faces=12000, least=24):
+    """{part: faces}: one budget over the parts of a model. Small parts get more than their area says, because eyes and buckles are looked at;
+    a part that is light and all quads already keeps its own count, and what it leaves over goes to the others."""
+    info = {}
+    for o in parts:
+        me = _evaluated(o); info[o] = (sum(p.area for p in me.polygons) ** .5, len(me.polygons) if quad_share(me) >= .95 else math.inf); bpy.data.meshes.remove(me)
+    if least * len(info) > faces: raise ValueError(f'{len(info)} parts cannot share {faces} faces: that is under {least} each. Raise the budget, or join small parts made of the same stuff')
+    out, left, open_ = {}, faces, dict(info)
+    while open_:
+        total = sum(w for w, _ in open_.values()) or 1; want = {o: max(least, int(left * w / total)) for o, (w, _) in open_.items()}
+        full = [o for o, (_, own) in open_.items() if own <= want[o]] or [o for o in open_ if want[o] == least and least > left * open_[o][0] / total]
+        if not full: out.update(want); break
+        for o in full: out[o] = min(want[o], int(open_[o][1])) if open_[o][1] != math.inf else want[o]; left -= out[o]; del open_[o]
+    return {o: out[o] for o in info}

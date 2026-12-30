@@ -80,6 +80,7 @@ Where FBX is asked for, `export_fbx(path, r)` (or `export_fbx(path, None, meshes
 import rig_check
 rig_check.check(r, game=True)        # skeleton, weights, modifier order; game=True adds what engines require
 rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears; it says which bones it bent as a person's joints
+rig_check.poses(r, body)             # eighteen whole poses: arms overhead, sitting, deep squat, wrists turned ... two joints together fail where one alone holds
 # not a person (a horse, a robot arm)? natural=False bends every bone both ways; natural={'L_UpArm': 'upper arm'} names the joints instead of reading names
 rig_check.motion_notes(r)            # keys that spin the long way or sit too far apart, a clip with no slot or no name
 ```
