@@ -7,6 +7,8 @@
 import math, os
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'uv_bake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+import finding
+from finding import must, note, should
 
 
 def _only(obj, *more):
@@ -59,7 +61,7 @@ def report(obj, grid=256, quiet=False):
     import numpy as np
     me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'overlap': 0.0, 'outside': 0.0, 'used': 0.0, 'collapsed': 0, 'notes': []}
     if not me.uv_layers:
-        r['notes'].append('no UV layer: unwrap first (unwrap(obj)), nothing can be baked or painted'); return r
+        r['notes'].append(must('no UV layer: unwrap first (unwrap(obj)), nothing can be baked or painted', object=obj.name, check='uv_bake.report')); return r
     uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
     me.calc_loop_triangles(); n = len(me.loop_triangles)
     L = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(n, 3)]
@@ -91,13 +93,13 @@ def report(obj, grid=256, quiet=False):
         q = np.sqrt((m + h) / np.maximum(m - h, 1e-20)); k = np.argsort(q); cw = np.cumsum(A3[ok][k]) / A3[ok].sum()
         r['squash'] = float(q[k][min(len(q) - 1, np.searchsorted(cw, .95))])
     N = r['notes']
-    if r['squash'] > 1.6: N.append(f'squares are squashed {r["squash"]:.1f} to 1: the checker shows rectangles, and a texture is sharp one way and blurred the other. Apply the scale and unwrap again, or scale the island back')
-    if r['collapsed']: N.append(f'{r["collapsed"]} faces have no area in the unwrap: they get one smeared pixel. Unwrap them again')
-    if r['overlap'] > 0.02: N.append(f'{r["overlap"]:.0%} of the unwrap is claimed by more than one face: a bake or a painted texture writes them over each other. Pack the islands apart (mirrored halves may share on purpose, but not in a bake)')
-    if r['outside'] > 0.001: N.append(f'{r["outside"]:.0%} of the faces leave the 0 to 1 square: they wrap round to the other side of the picture. Pack the islands')
-    if r['stretch'] > 2: N.append(f'texture density varies {r["stretch"]:.1f} times: squares of the checker turn into strips. Apply the scale, add a seam or average the island scale')
-    if 0 < r['used'] < 0.35 and not r['overlap'] > 0.02 and not r['outside'] > 0.001: N.append(f'only {r["used"]:.0%} of the picture is used: pack again with a smaller margin, or the texture is blurrier than its size')
-    if not quiet: [print('  -', x) for x in N] or print(f'{obj.name}: unwrap is sound (density varies {r["stretch"]:.2f} times, squares squashed {r["squash"]:.2f} to 1, {r["used"]:.0%} of the picture used)')
+    if r['squash'] > 1.6: N.append(should(f'squares are squashed {r["squash"]:.1f} to 1: the checker shows rectangles, and a texture is sharp one way and blurred the other', 'Apply the scale and unwrap again, or scale the island back'))
+    if r['collapsed']: N.append(must(f'{r["collapsed"]} faces have no area in the unwrap: they get one smeared pixel', 'Unwrap them again'))
+    if r['overlap'] > 0.02: N.append(must(f'{r["overlap"]:.0%} of the unwrap is claimed by more than one face: a bake or a painted texture writes them over each other', 'Pack the islands apart (mirrored halves may share on purpose, but not in a bake)'))
+    if r['outside'] > 0.001: N.append(must(f'{r["outside"]:.0%} of the faces leave the 0 to 1 square: they wrap round to the other side of the picture', 'Pack the islands'))
+    if r['stretch'] > 2: N.append(should(f'texture density varies {r["stretch"]:.1f} times: squares of the checker turn into strips', 'Apply the scale, add a seam or average the island scale'))
+    if 0 < r['used'] < 0.35 and not r['overlap'] > 0.02 and not r['outside'] > 0.001: N.append(note(f'only {r["used"]:.0%} of the picture is used', 'pack again with a smaller margin, or the texture is blurrier than its size'))
+    finding.done(N, obj.name, 'uv_bake.report', quiet, f'{obj.name}: unwrap is sound (density varies {r["stretch"]:.2f} times, squares squashed {r["squash"]:.2f} to 1, {r["used"]:.0%} of the picture used)')
     return r
 
 

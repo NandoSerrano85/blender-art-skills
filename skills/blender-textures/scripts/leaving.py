@@ -9,7 +9,8 @@ the file after it. One detector serves every check that reports on this, so thei
 
 The same file sits in blender-cel-shading (the source), blender-textures and blender-character-animation, because each skill is installed by
 itself and must hold what it imports. Edit the source, then run `python tools/package.py sync`; packaging refuses copies that differ, and
-tests/test_static.py fails on them. Plain Python: it reads what it is given and needs no Blender, so the file side works anywhere.
+tests/test_static.py fails on them. Plain Python: it reads what it is given and needs no Blender, so the file side works anywhere
+(finding.py, which it takes the three severities from, imports Blender only if it is there).
 
 Nothing here guesses what a material was meant to be. A kind is decided by how the nodes are wired, because that is what the exporter reads.
 
@@ -26,6 +27,8 @@ What is not read: the values on sockets other than the strength quoted in a note
 the moment of export), whether a picture is packed or on disk (both are written the same), and a picture with no pixels (material_check
 reports that one; the file is written without it and the surface arrives blank).
 """
+import finding
+
 LUX_PER_WATT = 683                                          # Blender gives a sun in W/m2, glTF wants lux: the exporter multiplies by this
 
 # how a material of each kind arrives in a .glb written by Blender 5.0 and 5.3 (measured; tests/test_cel.py exports one of each)
@@ -116,23 +119,23 @@ def note(mat):
         said, pics = colours(mat), pictures(mat)
         frm = f'from its colours ({said})' if said and not pics else 'from its colours'
         if pics: frm += f' and its pictures ({", ".join(pics[:4])}; the file holds a picture only where the exporter can follow it to a surface or a glow, and never the tones laid over it)'
-        return ('a cel material: its tones are worked out from the light inside Blender, so a .glb or .fbx holds none of them and it arrives plain white '
+        return finding.should('a cel material: its tones are worked out from the light inside Blender, so a .glb or .fbx holds none of them and it arrives plain white '
                 f'(as a glow, or unlit). Do not bake it: that paints one moment of the light into the picture. Rebuild the look in the engine {frm}, or show the piece as rendered frames')
     if kind == 'ink':
-        return ('an ink line material: it shows only from behind, on a shell turned inside out. A shell made by the ink() modifier is not in a .glb unless every modifier is applied, '
+        return finding.should('an ink line material: it shows only from behind, on a shell turned inside out. A shell made by the ink() modifier is not in a .glb unless every modifier is applied, '
                 'which throws shape keys away: toon.ink_mesh puts the shell in the mesh itself. In the file it is a one-sided dark shell, a line only where the engine hides back faces')
     if kind == 'mixed':
-        return ('a surface with a cel branch mixed in: the file keeps the surface, and writes the cel branch as a plain white glow over it, which washes the colour out '
+        return finding.should('a surface with a cel branch mixed in: the file keeps the surface, and writes the cel branch as a plain white glow over it, which washes the colour out '
                 'in an engine. Its tones are worked out from the light inside Blender and are not in the file. Leave the cel branch out for the export, or rebuild it in the engine')
     if kind == 'unlit':
         b = _graph(mat)[0]; s = b.inputs['Strength'] if b.type == 'BACKGROUND' else None
         if s is not None and (s.links or abs(s.default_value - 1) > 1e-6):
-            return (f'a flat colour at {"a wired strength" if s.links else f"strength {s.default_value:g}"}: the file marks it unlit and keeps the colour, and no file holds the strength, '
+            return finding.should(f'a flat colour at {"a wired strength" if s.links else f"strength {s.default_value:g}"}: the file marks it unlit and keeps the colour, and no file holds the strength, '
                     'so it arrives as it looks at strength 1. Put the brightness in the colour, or use toon.flat(..., light=True) for something that should shine')
         return None
     if kind == 'glow':
         e = _graph(mat)[0]; s = e.inputs['Strength']; strength = 'a wired strength' if s.links else f'strength {s.default_value:g}'
-        return (f'one colour through an Emission node ({strength}): the file keeps it as emission on a black, shiny base, which an engine blooms and exposes like a lamp. '
+        return finding.note(f'one colour through an Emission node ({strength}): the file keeps it as emission on a black, shiny base, which an engine blooms and exposes like a lamp. '
                 'Right for a light. For a flat drawn colour use toon.flat, which the file marks unlit')
     return None
 
@@ -158,12 +161,12 @@ def file_notes(materials, required=(), lights=(), unmapped=()):
     """Notes on what a file holds. materials: {name: arrives(...)}; required: its extensionsRequired; lights: [light(...)];
     unmapped: names of materials for which no_uv is true."""
     N = []
-    if unmapped: N.append(f'{", ".join(list(unmapped)[:4])} has a picture and its mesh has no UV map for it: the file is not valid glTF, and a strict reader refuses it. Unwrap the mesh before the export')
+    if unmapped: N.append(finding.must(f'{", ".join(list(unmapped)[:4])} has a picture and its mesh has no UV map for it: the file is not valid glTF, and a strict reader refuses it', 'Unwrap the mesh before the export'))
     white = [n for n, k in materials.items() if k == 'white glow']; blank = [n for n, k in materials.items() if k == 'blank']
-    if white: N.append(f'{", ".join(white[:4])} arrives as a plain white glow. If it was a cel material, that is all a file holds of one: its tones are worked out from the light inside Blender. '
-                       'Rebuild the look in the engine from its colours, or show rendered frames. Do not bake it. (A white light of strength 1 looks the same in the file, and is fine.)')
-    if blank: N.append(f'{", ".join(blank[:4])} arrives plain white with no pictures. That is all a file holds of a material built from procedural nodes: bake it to pictures before export (uv_bake.bake_set)')
-    if required: N.append(f'the file requires {", ".join(required)}: a viewer or engine without it refuses the whole file. Export without that compression unless the target is known to read it')
+    if white: N.append(finding.should(f'{", ".join(white[:4])} arrives as a plain white glow. If it was a cel material, that is all a file holds of one: its tones are worked out from the light inside Blender. '
+                       'Rebuild the look in the engine from its colours, or show rendered frames. Do not bake it. (A white light of strength 1 looks the same in the file, and is fine.)'))
+    if blank: N.append(finding.must(f'{", ".join(blank[:4])} arrives plain white with no pictures. That is all a file holds of a material built from procedural nodes', 'bake it to pictures before export (uv_bake.bake_set)'))
+    if required: N.append(finding.should(f'the file requires {", ".join(required)}: a viewer or engine without it refuses the whole file', 'Export without that compression unless the target is known to read it'))
     suns = [l['intensity'] for l in lights if l['type'] == 'directional']
     if suns: N.append(light_note(max(suns)))
     return N
@@ -179,5 +182,5 @@ def light(kind, intensity):
 
 def light_note(lux):
     """One sentence on a sun in the file: its number is a change of unit, not a fault."""
-    return (f'a sun is in the file at {lux:,.0f} lux, which is {lux / LUX_PER_WATT:g} W/m2 in Blender times {LUX_PER_WATT} lm/W: the exporter changes the unit, and the light is no stronger than it was. '
+    return finding.note(f'a sun is in the file at {lux:,.0f} lux, which is {lux / LUX_PER_WATT:g} W/m2 in Blender times {LUX_PER_WATT} lm/W: the exporter changes the unit, and the light is no stronger than it was. '
             'A viewer with no exposure control shows it burnt out. Light the scene in the engine, or leave lights out of the export (they are left out unless asked for)')

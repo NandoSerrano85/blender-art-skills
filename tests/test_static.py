@@ -87,7 +87,7 @@ def _():
 @case('every script reads as Python, explains itself, and needs nothing from another skill')
 def _():
     if not hasattr(sys, 'stdlib_module_names'): raise Skip('needs Python 3.10 or later to know the standard library')
-    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop', 'io_scene_fbx'}     # io_scene_fbx: the FBX add-on that ships with Blender; rig_check.fbx_report says what to enable when it is off
+    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'blf', 'imbuf', 'addon_utils', 'idprop', 'io_scene_fbx'}     # io_scene_fbx: the FBX add-on that ships with Blender; rig_check.fbx_report says what to enable when it is off
     for s in NAMES:
         have = scripts(s)
         for mod in have:
@@ -306,6 +306,35 @@ def _():
         expect(len(yes) >= 5 and len(no) >= 3, f'evals/triggers/{s}.json needs at least 5 requests that should load the skill and 3 that should not')
         expect(len({x['query'] for x in q}) == len(q) and all(s not in x['query'] for x in q), f'evals/triggers/{s}.json: queries must differ and must not name the skill')
     metric('eval cases', n, better='higher')
+
+
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review')
+
+
+def plain_notes(text):
+    """Lines where text without a severity is put in a list of notes, or returned as one. A name or a call is let through here: finding.about
+    refuses whatever is not a finding when the check runs."""
+    def plain(n): return isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, str) or isinstance(n, ast.BinOp) and (plain(n.left) or plain(n.right)) or isinstance(n, ast.IfExp) and (plain(n.body) or plain(n.orelse))
+    def notes(n): return isinstance(n, ast.Name) and n.id in ('notes', 'N', 'whole') or isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == 'notes'
+    bad = []
+    for n in ast.walk(ast.parse(text)):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'append' and notes(n.func.value) and any(plain(a) for a in n.args): bad.append(n.lineno)
+        if isinstance(n, ast.AugAssign) and notes(n.target) and isinstance(n.value, ast.List) and any(plain(e) for e in n.value.elts): bad.append(n.lineno)
+        if isinstance(n, ast.FunctionDef) and any(isinstance(x, ast.Name) and x.id == 'notes' for x in ast.walk(n)): bad += [r.lineno for r in ast.walk(n) if isinstance(r, ast.Return) and isinstance(r.value, ast.List) and any(plain(e) for e in r.value.elts)]
+    return bad
+
+
+@case('every note a check can give has a severity (issue 41: finding.must, should or note)')
+def _():
+    seen = 0
+    for s in sorted(os.listdir(SKILLS)):
+        for f in glob.glob(os.path.join(SKILLS, s, 'scripts', '*.py')):
+            if os.path.basename(f)[:-3] not in CHECKERS: continue
+            text = open(f, encoding='utf-8').read(); seen += 1; bad = plain_notes(text)
+            expect(not bad, f'{s}/{os.path.basename(f)}: lines {bad} add a note as plain text. Say how bad it is: must(...), should(...) or note(...)')
+    expect(seen >= len(CHECKERS), f'only {seen} files were read')
+    for wrong in ("notes.append('x')", "notes.append(f'{a}: b' + c)", "r['notes'].append('x' if a else 'y')", "N += ['x']", "def f():\n    notes = []\n    return ['x']"): expect(plain_notes(wrong), f'the rule misses: {wrong}')
+    for right in ("notes.append(must('x'))", "notes.append(said.of(m.name))", "done.append('x')", "def f():\n    notes = []\n    return [must('x')]"): expect(not plain_notes(right), f'the rule faults: {right}')
 
 
 @case('the fault-test runner reads the harness\'s summary line, wherever Blender\'s own output lands around it')

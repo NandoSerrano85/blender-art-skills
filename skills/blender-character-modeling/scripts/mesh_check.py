@@ -6,20 +6,24 @@
     mesh_check.contact(objs)                                           # parts that touch nothing: they float
     mesh_check.printable(obj)                                          # holes, thin walls and overhangs, before 3D printing
 
-Every note names a fault and its cure. What each one looks like in a render, and why it matters, is in references/pitfalls.md.
+Every note names a fault and its cure, and says how bad it is: must fix, should fix or a note (finding.py). As a command it ends with exit
+code 1 while a must fix stands, and  -- --json out.json  writes the list to a file. What each one looks like in a render, and why it matters, is in references/pitfalls.md.
 """
-import math, sys
+import math, os, sys
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding
+from finding import must, note, should
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
 
 
-def check(objects=None, budget=2_000_000, quiet=False, expect_size=None):
+def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None):
     """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
-    things on a table and in a room. Without it only absurd sizes are reported."""
+    things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py)."""
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render]
     dg = bpy.context.evaluated_depsgraph_get()
     rows, total, seen, where = [], 0, {}, []
@@ -45,63 +49,63 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None):
         thin, mirrored = 'SOLIDIFY' in kinds, 'MIRROR' in kinds
         solid = [e for e in bm.edges if not e.is_manifold and not e.is_boundary and e.link_faces]
         edge = [e for e in bm.edges if e.is_boundary]
-        if solid: notes.append(f'{len(solid)} edges shared by more than two faces: delete the inner face or the fin')
+        if solid: notes.append(must(f'{len(solid)} edges shared by more than two faces', 'delete the inner face or the fin'))
         loose = sum(1 for v in bm.verts if not v.link_faces) + sum(1 for e in bm.edges if not e.link_faces)
-        if loose: notes.append(f'{loose} loose points or edges with no face: delete loose')
-        if edge and not thin and not mirrored: notes.append(f'{len(edge)} open edges: fine for a card or a plane, a hole in anything solid')
-        elif after and after[0] and (mirrored or 'BOOLEAN' in kinds): notes.append(f'{after[0]} open edges are left after the modifiers: the mirror halves do not meet (turn on clipping and merge, put the middle points on the mirror plane), or a cut did not go through')
-        if after and after[1] and not solid: notes.append(f'{after[1]} edges are shared by more than two faces after the modifiers: a boolean or mirror overlapped itself')
+        if loose: notes.append(should(f'{loose} loose points or edges with no face', 'delete loose'))
+        if edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges', 'fine for a card or a plane, a hole in anything solid'))
+        elif after and after[0] and (mirrored or 'BOOLEAN' in kinds): notes.append(must(f'{after[0]} open edges are left after the modifiers', 'the mirror halves do not meet (turn on clipping and merge, put the middle points on the mirror plane), or a cut did not go through'))
+        if after and after[1] and not solid: notes.append(must(f'{after[1]} edges are shared by more than two faces after the modifiers', 'a boolean or mirror overlapped itself'))
         bow = sum(1 for v in bm.verts if not v.is_manifold and v.link_faces and all(e.is_manifold or e.is_boundary for e in v.link_edges) and not any(e.is_boundary for e in v.link_edges))
-        if bow: notes.append(f'{bow} points where two surfaces touch at a single point: split them apart or join them with faces, slicers and booleans fail there')
+        if bow: notes.append(should(f'{bow} points where two surfaces touch at a single point', 'split them apart or join them with faces, slicers and booleans fail there'))
         order = [m.type for m in o.modifiers]
         def before(a, b): return a in order and b in order and order.index(a) < order.index(b)
-        if before('BEVEL', 'BOOLEAN'): notes.append('Bevel comes before Boolean: the cut edge stays razor sharp. Order: mirror, solidify, boolean, bevel, subdivision, deformers')
-        if before('SUBSURF', 'MIRROR'): notes.append('Subdivision comes before Mirror: a crease shows down the middle. Put Mirror first')
-        if before('SUBSURF', 'BOOLEAN'): notes.append('Subdivision comes before Boolean: the cut is made in the dense mesh and comes out ragged and slow')
-        if before('WEIGHTED_NORMAL', 'BEVEL'): notes.append('Weighted Normal comes before Bevel: it must come last to keep the big faces flat')
+        if before('BEVEL', 'BOOLEAN'): notes.append(should('Bevel comes before Boolean: the cut edge stays razor sharp', 'Order: mirror, solidify, boolean, bevel, subdivision, deformers'))
+        if before('SUBSURF', 'MIRROR'): notes.append(should('Subdivision comes before Mirror: a crease shows down the middle', 'Put Mirror first'))
+        if before('SUBSURF', 'BOOLEAN'): notes.append(should('Subdivision comes before Boolean: the cut is made in the dense mesh and comes out ragged and slow'))
+        if before('WEIGHTED_NORMAL', 'BEVEL'): notes.append(should('Weighted Normal comes before Bevel', 'it must come last to keep the big faces flat'))
         merge, cards, apart = merge_map(bm, size * 1e-5); doubles = len(merge)
         parts = face_islands(bm)
         stray = [p for p in parts if len(p) <= 2 and not all(f in cards for f in p)]
-        if len(parts) > 1 and stray: notes.append(f'{len(stray)} stray pieces of one or two faces, separate from the rest: delete them, or they render as specks and break booleans' + (' (unless they are cards: leaves, grass, strips of hair)' if len(stray) >= 12 else ''))
+        if len(parts) > 1 and stray: notes.append(should(f'{len(stray)} stray pieces of one or two faces, separate from the rest', 'delete them, or they render as specks and break booleans' + (' (unless they are cards: leaves, grass, strips of hair)' if len(stray) >= 12 else '')))
         flat = [f for f in bm.faces if f.calc_area() < (size * 1e-6) ** 2]
-        if flat: notes.append(f'{len(flat)} faces with no area: dissolve degenerate')
+        if flat: notes.append(should(f'{len(flat)} faces with no area', 'dissolve degenerate'))
         flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
-        if flipped: notes.append(f'{len(flipped)} edges between faces that point opposite ways: recalculate normals')
-        elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0: notes.append('every face points inward, the mesh is inside out: recalculate normals outside')
-        if cards: notes.append(f'{len(cards)} faces lie on another face that points the other way: two-sided cards (leaves, hair, cloth for an engine that draws one side of a face). Their points are meant to lie on each other: merging by distance would remove one side')
-        if doubles: notes.append(f'{doubles} points on top of each other: merge by distance' + (' (the two-sided cards are not counted)' if cards else ''))
-        if apart: notes.append(f'{apart} points lie on each other where separate parts touch: leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead')
+        if flipped: notes.append(must(f'{len(flipped)} edges between faces that point opposite ways', 'recalculate normals'))
+        elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0: notes.append(must('every face points inward, the mesh is inside out', 'recalculate normals outside'))
+        if cards: notes.append(note(f'{len(cards)} faces lie on another face that points the other way: two-sided cards (leaves, hair, cloth for an engine that draws one side of a face)', 'Their points are meant to lie on each other: merging by distance would remove one side'))
+        if doubles: notes.append(should(f'{doubles} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
+        if apart: notes.append(note(f'{apart} points lie on each other where separate parts touch', 'leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead'))
         if doubles and not flipped:                         # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
             bm.verts.index_update(); mb = bm.copy(); mb.verts.ensure_lookup_table()
             bmesh.ops.weld_verts(mb, targetmap={mb.verts[a.index]: mb.verts[b.index] for a, b in merge.items()}); mb.normal_update()
             hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
-            if hidden: notes.append(f'once those points are merged, {hidden} edges lie between faces that point opposite ways: merge by distance, then recalculate normals')
+            if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
         s = o.matrix_world.to_scale()
-        if min(s) < 0: notes.append('negative scale: normals are inside out, apply the scale and recalculate them')
+        if min(s) < 0: notes.append(must('negative scale: normals are inside out', 'apply the scale and recalculate them'))
         elif max(s) / max(1e-9, min(s)) > 1.01 and kinds & {'BEVEL', 'SOLIDIFY', 'SUBSURF'}:
-            notes.append('stretched scale under a bevel or solidify: apply the scale or the edges come out uneven')
+            notes.append(should('stretched scale under a bevel or solidify', 'apply the scale or the edges come out uneven'))
         elif max(abs(x - 1) for x in s) > 0.01 and o.data.users == 1:
-            notes.append(f'scale is {s.x:.3g}, {s.y:.3g}, {s.z:.3g} and not applied: apply it before modifiers, unwrapping, rigging or export')
+            notes.append(should(f'scale is {s.x:.3g}, {s.y:.3g}, {s.z:.3g} and not applied', 'apply it before modifiers, unwrapping, rigging or export'))
         sharp = sum(1 for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(60))
         if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200:
-            notes.append(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light')
+            notes.append(should(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light'))
         smeared = sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
-        if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces. Shade smooth by angle (build.smooth_by_angle) or bevel')
+        if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(should(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces', 'Shade smooth by angle (build.smooth_by_angle) or bevel'))
         if not o.data.polygons or not any(p.use_smooth for p in o.data.polygons):
-            if len(bm.faces) > 60: notes.append('flat shaded: facets will show, shade smooth by angle')
+            if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'shade smooth by angle'))
         if kinds & BENDS:                                   # what is harmless on a rigid flat part pinches on one that bends
             ngons = sum(1 for f in bm.faces if len(f.verts) > 4)
-            if ngons: notes.append(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly, cut them into quads')
+            if ngons: notes.append(should(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly', 'cut them into quads'))
             stars = sum(1 for v in bm.verts if len(v.link_edges) >= 6 and _curved(v))
-            if stars: notes.append(f'{stars} points where six or more edges meet at one point on a curved surface: they pinch, move them to a flat place or reroute the loops')
+            if stars: notes.append(should(f'{stars} points where six or more edges meet at one point on a curved surface: they pinch', 'move them to a flat place or reroute the loops'))
             tri = sum(1 for f in bm.faces if len(f.verts) == 3)
-            if tri > 0.25 * len(bm.faces) and len(bm.faces) > 12 and not stars: notes.append(f'{tri} triangles of {len(bm.faces)} faces under subdivision or a rig: quads bend and subdivide more evenly')
+            if tri > 0.25 * len(bm.faces) and len(bm.faces) > 12 and not stars: notes.append(note(f'{tri} triangles of {len(bm.faces)} faces under subdivision or a rig: quads bend and subdivide more evenly'))
         c = _centre(o)
         if size > 0 and (c - o.matrix_world.translation).length > 3 * size:
-            notes.append(f'origin is {(c - o.matrix_world.translation).length:.2f} m from the mesh: it turns and scales about the wrong point, set the origin to the geometry or the base')
+            notes.append(should(f'origin is {(c - o.matrix_world.translation).length:.2f} m from the mesh: it turns and scales about the wrong point', 'set the origin to the geometry or the base'))
         lo, hi = expect_size or (0.0005, 2000)
-        if not lo <= size <= hi: notes.append(f'largest side is {size:.4g} metres, expected {lo:g} to {hi:g}: one unit is one metre, check the scale')
-        if not o.material_slots or not any(m.material for m in o.material_slots): notes.append('no material')
+        if not lo <= size <= hi: notes.append(should(f'largest side is {size:.4g} metres, expected {lo:g} to {hi:g}', 'one unit is one metre, check the scale'))
+        if not o.material_slots or not any(m.material for m in o.material_slots): notes.append(note('no material'))
         bm.free()
         rows.append((o.name, tris, notes))
     by = {r[0]: r for r in rows}
@@ -109,10 +113,12 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None):
         for b, pb, db, nb in where[i + 1:]:
             if na == nb and da > 0 and len(pa) == len(pb) and all((x - y).length < 1e-4 * da for x, y in zip(pa, pb)):
                 for x, y in ((a, b), (b, a)):
-                    if x.name in by: by[x.name][2].append(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows')
+                    if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
+    for name, _, notes in rows: finding.about(notes, name, 'mesh_check.check')
+    if json: finding.write(json, rows)
     if not quiet:
         for name, tris, notes in rows:
-            if notes: print(f'  {name} ({tris:,} triangles)'); [print('     -', n) for n in notes]
+            if notes: print(f'  {name} ({tris:,} triangles)'); finding.show(notes)
         clean = sum(1 for r in rows if not r[2])
         print(f'{clean} of {len(rows)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
     return rows, total
@@ -143,8 +149,8 @@ def contact(objects=None, quiet=False, slack=0.01):
             d = min((other.find_nearest(v)[3] or 1e18) for v in V[::step])
             if d < best: best, name = d, p.name
             if best <= slack * min(size, osize): break
-        if best > slack * size: out.append(f'{o.name} floats: the nearest thing ({name}) is {best:.3f} m away. Things rest on, press into or hang from something')
-    if not quiet: [print('  -', n) for n in out] or print('every part touches something')
+        if best > slack * size: out.append(should(f'{o.name} floats: the nearest thing ({name}) is {best:.3f} m away', 'Things rest on, press into or hang from something', object=o.name, check='mesh_check.contact'))
+    if not quiet: finding.show(out, '  ') if out else print('every part touches something')
     return out
 
 
@@ -155,23 +161,23 @@ def printable(obj, wall=0.0012, overhang=45, quiet=False):
     dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); M = obj.matrix_world
     bm = bmesh.new(); bm.from_mesh(me); bm.transform(M); bm.normal_update(); notes = []
     hole = sum(1 for e in bm.edges if not e.is_manifold)
-    if hole: notes.append(f'{hole} edges are open or shared by more than two faces: a print needs one closed skin. Fill the holes; fuse separate parts with a union')
+    if hole: notes.append(must(f'{hole} edges are open or shared by more than two faces: a print needs one closed skin', 'Fill the holes; fuse separate parts with a union'))
     parts = _islands(bm)
-    if len(parts) > 1: notes.append(f'{len(parts)} separate shells: overlapping shells confuse slicers. Join them with a boolean union')
+    if len(parts) > 1: notes.append(should(f'{len(parts)} separate shells: overlapping shells confuse slicers', 'Join them with a boolean union'))
     if not hole:
-        if bm.calc_volume(signed=True) < 0: notes.append('the mesh is inside out: recalculate normals outside')
+        if bm.calc_volume(signed=True) < 0: notes.append(must('the mesh is inside out', 'recalculate normals outside'))
         tree = BVHTree.FromBMesh(bm); thin = 0; faces = list(bm.faces)[:: max(1, len(bm.faces) // 3000)]
         for f in faces:                                     # from each face straight inward to the opposite wall
             hit = tree.ray_cast(f.calc_center_median() - f.normal * 1e-6, -f.normal)
             if hit[0] is not None and hit[3] < wall * 0.98: thin += 1
-        if thin: notes.append(f'{thin} of {len(faces)} sampled faces sit on a wall thinner than {wall * 1000:g} mm: thicken it, it will not print or will snap')
+        if thin: notes.append(must(f'{thin} of {len(faces)} sampled faces sit on a wall thinner than {wall * 1000:g} mm', 'thicken it, it will not print or will snap'))
     low = min(v.co.z for v in bm.verts) if bm.verts else 0; limit = -math.cos(math.radians(90 - overhang)); area = sum(f.calc_area() for f in bm.faces) or 1
     hang = sum(f.calc_area() for f in bm.faces if f.normal.z < limit and f.calc_center_median().z > low + 1e-4 * max(obj.dimensions))
-    if hang / area > 0.02: notes.append(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports. Turn the model, split it at a flat base, or chamfer the undersides')
+    if hang / area > 0.02: notes.append(should(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports', 'Turn the model, split it at a flat base, or chamfer the undersides'))
     size = max(obj.dimensions)
-    if size > 0.5: notes.append(f'largest side is {size:.3g} m: most printers take 0.2 to 0.3 m. Check that the export unit is millimetres')
-    bm.free(); ev.to_mesh_clear()
-    if not quiet: [print('  -', n) for n in notes] or print(f'{obj.name}: ready to print')
+    if size > 0.5: notes.append(note(f'largest side is {size:.3g} m: most printers take 0.2 to 0.3 m', 'Check that the export unit is millimetres'))
+    bm.free(); ev.to_mesh_clear(); finding.about(notes, obj.name, 'mesh_check.printable')
+    if not quiet: finding.show(notes, '  ') if notes else print(f'{obj.name}: ready to print')
     return notes
 
 
@@ -252,4 +258,4 @@ def _curved(v, degrees=12):
 
 
 if __name__ == '__main__':
-    check(); contact()
+    finding.command(check, contact)

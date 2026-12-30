@@ -141,6 +141,14 @@ The add-on's parser is not a public interface. If a later Blender changes its sh
 
 There is no FBX validator in the suite. Unreal, Unity and Maya were not run: nothing here says how they read these files, and the docstring of `export_fbx` and the skill page say the same.
 
+## Findings, exit codes and stamps
+
+Every check answers in findings (`finding.py`, source in blender-art-director, a copy in each skill): text that carries a severity, the fix, the object and the check. A static rule refuses a note added as plain text in any of the eleven modules that report, and `finding.about` refuses one when a check runs, for the cases a rule on the source cannot see. The severity of each note is a judgement, not a measurement: must fix where the result is wrong or a later step fails, should fix where it only looks worse or may cause trouble, note where it is right in some work and wrong in other. `motion.check_loop` still answers yes or no and prints its lines without a severity.
+
+Each script that runs as a command is started by `test_findings.py` the way `blender -P` starts it, without its own folder on the path. That is not how the suite imports them, and it is why `material_check.py` and `intake.py` could fail as commands for a while with every test green. The exit codes were also tried once by hand in the Blender 5.0.1 program: 1 for a must fix, 0 for none, 2 for a crash with `--python-exit-code 2`, and 0 for a crash without it.
+
+The stamp names the driver only where Blender has a graphics context; without a window it says that it cannot be read. When a finished render is passed to `review.sheet(picture=...)`, the stamp speaks of the scene as it is then, not of the picture.
+
 ## Files that arrive: the fixtures of `test_intake.py`
 
 Three kinds, and who wrote each matters more than what is in it.

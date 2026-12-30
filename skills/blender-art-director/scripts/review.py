@@ -1,14 +1,25 @@
 """Look at the work the way an art director does. Makes one sheet from the current scene and camera - the picture, the same picture in greys,
-the subject as a black shape, plain clay, thumbnail size, and three turns round it - and prints the measurable faults.
+the subject as a black shape, plain clay, thumbnail size, and three turns round it - and prints the measurable faults, what to fix first at
+the top. The foot of the sheet says which Blender, engine, device and view made it, and the PNG carries the same inside.
 
     import review; review.sheet('/tmp/review.png', subject=objs)            # inside Blender
-    blender -b scene.blend -P review.py -- /tmp/review.png                  # from a terminal
+    review.sheet('/tmp/review.png', subject=objs, findings=[mesh_check.check(objs), material_check.check(objs)])      # one list, worst first
+    review.views('/tmp/before.png', objs)                                   # front, side, three-quarter, top and low, by cameras of its own
+    review.views('/tmp/after.png', objs, like='/tmp/before.png')            # the same five cameras again, so the two sheets line up
+    blender -b scene.blend -P review.py -- /tmp/review.png --json /tmp/review.json                  # from a terminal
 """
 import math, os, sys, tempfile
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'review.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
-from mathutils import Matrix
+from mathutils import Matrix, Vector
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding
+from finding import note, should
+
+# the named cameras: (degrees round the subject from its front, degrees up). Front is -Y, where every kit of these skills faces; side is +X,
+# the subject's own left. None for the height: the camera stands on the ground and looks up
+VIEWS = {'front': (0, 0), 'side': (90, 0), 'three-quarter': (40, 15), 'top': (0, 90), 'low': (25, None)}
 
 
 def load(path):
@@ -67,7 +78,10 @@ def _override(color, emission):
     return m
 
 
-def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48):
+def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, findings=(), json=None):
+    """findings: what the checks returned, in any shape; they are put in one order with what is measured here. json: a path to write them
+    to, with the stamp. Returns what was measured: [(True or False, text)], a fault being a finding (finding.py). picture: a finished
+    render to use; the stamp then speaks of the scene as it is now, which must be the one that made it."""
     sc = bpy.context.scene; cam = sc.camera; vl = bpy.context.view_layer
     subject = [o for o in (subject or sc.objects) if o.type in {'MESH', 'CURVE', 'FONT'} and not o.hide_render]
     H = round(cell * sc.render.resolution_y / sc.render.resolution_x)
@@ -96,38 +110,79 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48):
             vl.update(); panels.append(fit(shoot(cell, 24), cell, H)[..., :3])
         cam.matrix_world = M; vl.update()
     while len(panels) % 4: panels.append(np.full((H, cell, 3), 0.5, np.float32))
-    save(np.vstack([np.hstack(panels[i:i + 4]) for i in range(0, len(panels), 4)]), path)
+    said = finding.stamp(); save(np.vstack([np.hstack(panels[i:i + 4]) for i in range(0, len(panels), 4)] + [finding.caption(said, 4 * cell)]), path); finding.mark(path, said)
     notes = measure(pic, fit(sil[..., None], *pic.shape[1::-1])[..., 0] if sil.shape != g.shape else sil)
     print(f'Review sheet: {path}\n  top: picture, greys, shape, clay. bottom: thumbnails, then turned 90, 180 and 270 degrees')
-    for ok, text in notes: print(('  ok     ' if ok else '  LOOK   ') + text)
+    for ok, text in notes: ok and print('  ok     ' + text)
+    finding.about([t for ok, t in notes if not ok], '', 'review.measure'); todo = finding.first(findings, notes)
+    if todo: print('Fix first:'); finding.show(todo, '  ')
+    if json: finding.write(json, todo)
     return notes
 
 
+def views(path, subject=None, cell=400, names=tuple(VIEWS), like=None, clay=False, samples=24):
+    """The subject from the named cameras (VIEWS), side by side, each at the same distance and lens. The place and size that were framed are
+    kept in the PNG: like=<an earlier sheet> uses them again, so that a subject that grew or moved shows it, and two sheets can be laid over
+    each other. clay: in plain grey. The scene, its camera and its size are left as they were. Returns the path."""
+    sc, r, vl = bpy.context.scene, bpy.context.scene.render, bpy.context.view_layer; vl.update()
+    subject = [o for o in (subject or sc.objects) if o.type in {'MESH', 'CURVE', 'FONT'} and not o.hide_render]; wrong = [n for n in names if n not in VIEWS]
+    if wrong: raise ValueError(f'no view is named {", ".join(wrong)}. There are {", ".join(VIEWS)}')
+    if not subject: raise ValueError('nothing to look at: no visible mesh, curve or text')
+    if like:
+        was = finding.marked(like)
+        if not was or 'frame' not in was: raise ValueError(f'{like} does not say what it framed: only a sheet made by review.views does')
+        *c, size, low = was['frame']; c = Vector(c)
+    else:
+        P = [o.matrix_world @ Vector(p) for o in subject for p in o.bound_box]; lo, hi = (Vector(f(p[i] for p in P) for i in range(3)) for f in (min, max))
+        c, size, low = (lo + hi) / 2, max((hi - lo).length / 2, 1e-4), lo.z
+    d = bpy.data.cameras.new('review view'); cam = bpy.data.objects.new('review view', d); sc.collection.objects.link(cam); d.lens, d.sensor_width = 70, 36
+    away = size * 1.05 / math.sin(d.angle / 2); d.clip_start, d.clip_end = away / 100, away * 100
+    before = (sc.camera, r.resolution_x, r.resolution_y, vl.material_override); panels = []
+    try:
+        sc.camera = cam; r.resolution_x = r.resolution_y = cell; m = _override((.55, .55, .55), False) if clay else None
+        if clay: vl.material_override = m
+        for n in names:
+            turn, up = (math.radians(a) if a is not None else None for a in VIEWS[n])
+            if up is None: up = math.asin(max(-1, min(1, (low + .02 * size - c.z) / away)))
+            way = Vector((math.sin(turn) * math.cos(up), -math.cos(turn) * math.cos(up), math.sin(up))); cam.location = c + way * away
+            cam.rotation_euler = (math.pi / 2 - up, 0, turn); vl.update()
+            panels.append(np.vstack([finding.caption(n, cell), fit(shoot(cell, samples), cell, cell)[..., :3]]))
+    finally:
+        sc.camera, r.resolution_x, r.resolution_y, vl.material_override = before; bpy.data.objects.remove(cam); bpy.data.cameras.remove(d)
+        if clay: bpy.data.materials.remove(m)
+    said = {**finding.stamp(), 'views': list(names), 'frame': [round(x, 6) for x in (*c, size, low)]}
+    save(np.vstack([np.hstack(panels), finding.caption(said, cell * len(panels))]), path); finding.mark(path, said)
+    print(f'Views: {path} ({", ".join(names)})'); return path
+
+
 def measure(pic, mask=None):
-    """Numbers that catch what the eye forgives when it is tired. They are prompts to look, not a score."""
+    """Numbers that catch what the eye forgives when it is tired. They are prompts to look, not a score.
+    A fault is a finding with its severity; what is in order is plain text."""
     rgb, g, out = pic[..., :3], grey(pic), []
+    def say(ok, seen, fix='', how=should): out.append((bool(ok), seen if ok else how(seen, fix)))
     hot, black = float((rgb.max(-1) > 0.996).mean()), float((rgb.max(-1) < 0.012).mean())
-    out.append((hot < 0.02, f'{hot:.1%} of the picture is burnt out to the maximum' + ('' if hot < 0.02 else ': lower the exposure or the key, unless it is a plain white backdrop')))
-    out.append((black < 0.05, f'{black:.1%} is pure black' + ('' if black < 0.05 else ': lift the shadows with fill or world light')))
+    say(hot < 0.02, f'{hot:.1%} of the picture is burnt out to the maximum', 'lower the exposure or the key, unless it is a plain white backdrop')
+    say(black < 0.05, f'{black:.1%} is pure black', 'lift the shadows with fill or world light')
     lo, hi = np.percentile(g, 2), np.percentile(g, 98)
-    out.append((hi - lo > 0.45, f'tones run from {lo:.2f} to {hi:.2f}' + ('' if hi - lo > 0.45 else ': flat, needs a real dark and a real light')))
+    say(hi - lo > 0.45, f'tones run from {lo:.2f} to {hi:.2f}', 'flat, needs a real dark and a real light')
     mx, mn = rgb.max(-1), rgb.min(-1); sat = np.where(mx > 0.02, (mx - mn) / np.maximum(mx, 1e-4), 0)
     loud = float((sat > 0.85).mean())
-    out.append((loud < 0.25, f'{loud:.0%} is very saturated' + ('' if loud < 0.25 else ': keep full strength colour for the focal point')))
+    say(loud < 0.25, f'{loud:.0%} is very saturated', 'keep full strength colour for the focal point')
     if mask is not None and mask.any() and mask.min() < 0.5:
         m = mask > 0.5; ys, xs = np.where(m); h, w = m.shape
         room = min(xs.min() / w, 1 - (xs.max() + 1) / w, ys.min() / h, 1 - (ys.max() + 1) / h)
-        out.append((room > 0.02, f'closest edge of the frame is {room:.0%} away' + ('' if room > 0.02 else ': the subject touches or leaves the frame')))
-        area = float(m.mean()); out.append((0.12 < area < 0.8, f'the subject fills {area:.0%} of the frame'))
+        say(room > 0.02, f'closest edge of the frame is {room:.0%} away', 'the subject touches or leaves the frame')
+        area = float(m.mean()); say(0.12 < area < 0.8, f'the subject fills {area:.0%} of the frame', how=note)
         import_ring = np.zeros_like(m); k = max(2, w // 90)
         for dy, dx in ((k, 0), (-k, 0), (0, k), (0, -k)): import_ring |= np.roll(m, (dy, dx), (0, 1))
         outside, inside = import_ring & ~m, m & np.roll(~m, (k, k), (0, 1)) | m & np.roll(~m, (-k, -k), (0, 1))
         if outside.any() and inside.any():
             gap = float(np.abs(rgb[inside].mean(0) - rgb[outside].mean(0)).max())
-            out.append((gap > 0.10, f'the subject differs from what is behind it by {gap:.2f}' + ('' if gap > 0.10 else ': it melts into the background, so change one of them or add a rim light')))
+            say(gap > 0.10, f'the subject differs from what is behind it by {gap:.2f}', 'it melts into the background, so change one of them or add a rim light')
     return out
 
 
 if __name__ == '__main__':
-    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['review.png']
-    sheet(os.path.abspath(args[0]))
+    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; json = None
+    if '--json' in args: k = args.index('--json'); json = args[k + 1]; del args[k:k + 2]
+    sheet(os.path.abspath((args or ['review.png'])[0]), json=json)

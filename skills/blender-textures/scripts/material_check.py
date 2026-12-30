@@ -11,10 +11,12 @@
 It reads the node setup and the picture settings; it does not render. A material built by pbr.material or procedural.py passes. What each
 fault looks like is in references/pitfalls.md.
 """
-import os, re
+import os, re, sys
 import bpy
-import leaving
 if bpy.app.version < (5, 0): raise RuntimeError(f'material_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding, leaving
+from finding import must, note, should
 
 COLOUR = {'Base Color', 'Emission Color', 'Color', 'Subsurface Color', 'Sheen Tint', 'Coat Tint', 'Specular Tint', 'Tint'}
 PROCEDURAL = {'TEX_NOISE', 'TEX_VORONOI', 'TEX_WAVE', 'TEX_MUSGRAVE', 'TEX_MAGIC', 'TEX_GRADIENT', 'TEX_CHECKER', 'TEX_BRICK', 'TEX_GABOR', 'AMBIENT_OCCLUSION', 'BEVEL', 'NEW_GEOMETRY', 'OBJECT_INFO'}
@@ -86,45 +88,45 @@ def _sample(img, count=4000):
 def material_notes(mat, export=False, strict=False):
     notes = []
     nt = mat.node_tree if getattr(mat, 'node_tree', None) else None
-    if not nt or not nt.nodes: return ['no nodes: the material is a plain grey']
+    if not nt or not nt.nodes: return [should('no nodes: the material is a plain grey')]
     outs = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links]
-    if not outs: return ['nothing is connected to the material output: it renders black']
+    if not outs: return [must('nothing is connected to the material output: it renders black')]
     for n in nt.nodes:
         if n.type != 'TEX_IMAGE' or not any(o.links for o in n.outputs): continue
         img = n.image
-        if img is None: notes.append(f'picture node "{n.name}" has no picture: it renders pink'); continue
+        if img is None: notes.append(must(f'picture node "{n.name}" has no picture: it renders pink')); continue
         path = bpy.path.abspath(img.filepath) if img.filepath else ''
         if img.source == 'FILE' and not img.packed_file and (not path or not os.path.exists(path)) and not img.has_data:
-            notes.append(f'{img.name}: the file is missing, it renders pink. Give the path again, or pack the pictures into the .blend'); continue
+            notes.append(must(f'{img.name}: the file is missing, it renders pink', 'Give the path again, or pack the pictures into the .blend')); continue
         to = _reaches(n.outputs['Color']) | (_reaches(n.outputs['Alpha']) if 'Alpha' in n.outputs else set())
         uses = {k for k, _ in to}; name = kind_of(img.filepath or img.name) or kind_of(img.name); data = img.colorspace_settings.is_data
         wants_data = name in {'data', 'normal', 'normal_dx'} if name else bool(uses & {'data', 'normal', 'normal map'})
         looks_normal = name in {'normal', 'normal_dx'} or (name is None and _lilac(img))
         if looks_normal and any(k == 'colour' for k, _ in to):
-            notes.append(f'{img.name}: a normal map is plugged into a colour input, so the surface turns lilac. It goes through a Normal Map node into Normal'); continue
+            notes.append(must(f'{img.name}: a normal map is plugged into a colour input, so the surface turns lilac', 'It goes through a Normal Map node into Normal')); continue
         if wants_data and not data and uses:
             what = 'normal map' if looks_normal else 'data map (roughness, metal, height, occlusion)'
-            notes.append(f'{img.name}: a {what} read as {img.colorspace_settings.name}. Set it to Non-Color, or the surface looks waxy and the light falls wrongly')
+            notes.append(must(f'{img.name}: a {what} read as {img.colorspace_settings.name}', 'Set it to Non-Color, or the surface looks waxy and the light falls wrongly'))
         elif not wants_data and data and uses == {'colour'}:
-            notes.append(f'{img.name}: a colour map read as Non-Color. Set it to sRGB, or the colours come out pale and washed')
+            notes.append(must(f'{img.name}: a colour map read as Non-Color', 'Set it to sRGB, or the colours come out pale and washed'))
         if name == 'normal_dx' and any(l.to_node.type == 'NORMAL_MAP' and getattr(l.to_node, 'convention', '') != 'DIRECTX' for l in n.outputs['Color'].links):
-            notes.append(f'{img.name}: a DirectX normal map used as it is. Blender expects OpenGL: flip its green channel (from 5.1 the Normal Map node can be set to DirectX instead), or dents look like bumps')
+            notes.append(must(f'{img.name}: a DirectX normal map used as it is', 'Blender expects OpenGL: flip its green channel (from 5.1 the Normal Map node can be set to DirectX instead), or dents look like bumps'))
         px = _sample(img) if uses else None
         if px is not None and not looks_normal:
             top = px[:, :3].max(1)
             if ('colour', 'Base Color') in to and not wants_data:
-                if float((top < 30 / 255).mean()) > 0.5: notes.append(f'{img.name}: more than half of this colour map is darker than 30 of 255. Nothing real is that black (charcoal is about 40): it swallows the light')
-                elif float((px[:, :3].min(1) > 243 / 255).mean()) > 0.5: notes.append(f'{img.name}: more than half of this colour map is brighter than 243 of 255. Nothing real is that white (snow is about 237): it burns out')
+                if float((top < 30 / 255).mean()) > 0.5: notes.append(should(f'{img.name}: more than half of this colour map is darker than 30 of 255. Nothing real is that black (charcoal is about 40): it swallows the light'))
+                elif float((px[:, :3].min(1) > 243 / 255).mean()) > 0.5: notes.append(should(f'{img.name}: more than half of this colour map is brighter than 243 of 255. Nothing real is that white (snow is about 237): it burns out'))
             if ('data', 'Metallic') in to and uses <= {'data'} and float(((px[:, 0] > 0.15) & (px[:, 0] < 0.85)).mean()) > 0.3:
-                notes.append(f'{img.name}: a third or more of this metal map is grey. A point is metal (white) or not (black); grey belongs only to thin edges between the two')
+                notes.append(should(f'{img.name}: a third or more of this metal map is grey. A point is metal (white) or not (black); grey belongs only to thin edges between the two'))
         if export and (n.projection != 'FLAT' or any(l.from_socket.name in {'Object', 'Generated', 'Camera', 'Window'} for l in n.inputs['Vector'].links) or any(l.from_socket.name in {'Object', 'Generated'} for m_ in nt.nodes if m_.type == 'MAPPING' and any(k.to_node == n for k in m_.outputs[0].links) for l in m_.inputs['Vector'].links)):
-            notes.append(f'{img.name} is placed by box projection or object coordinates, which only Blender understands. Unwrap and bake it (uv_bake.bake_set) before export')
-        if max(img.size) > 4096: notes.append(f'{img.name} is {img.size[0]} x {img.size[1]}: 4K is enough for a close-up, the rest only fills memory')
-        if export and (img.is_dirty or (not img.filepath and not img.packed_file)): notes.append(f'{img.name} was never saved to a file: it is lost when Blender closes and cannot be exported')
+            notes.append(must(f'{img.name} is placed by box projection or object coordinates, which only Blender understands', 'Unwrap and bake it (uv_bake.bake_set) before export'))
+        if max(img.size) > 4096: notes.append(note(f'{img.name} is {img.size[0]} x {img.size[1]}: 4K is enough for a close-up, the rest only fills memory'))
+        if export and (img.is_dirty or (not img.filepath and not img.packed_file)): notes.append(must(f'{img.name} was never saved to a file: it is lost when Blender closes and cannot be exported'))
     for n in nt.nodes:
         if 'Normal' in n.inputs and (n.type.startswith('BSDF') or n.type == 'BUMP'):
             for t in _back(n.inputs['Normal'], {'NORMAL_MAP', 'BUMP', 'DISPLACEMENT', 'VECTOR_DISPLACEMENT'}):
-                notes.append(f'{t.image.name if t.image else t.name}: a picture goes straight into Normal. Put a Normal Map node between, with the picture as Non-Color')
+                notes.append(must(f'{t.image.name if t.image else t.name}: a picture goes straight into Normal', 'Put a Normal Map node between, with the picture as Non-Color'))
     for n in nt.nodes:
         if n.type != 'BSDF_PRINCIPLED' or not n.outputs[0].links: continue
         base, metal, rough = n.inputs['Base Color'], n.inputs['Metallic'], n.inputs['Roughness']
@@ -132,25 +134,26 @@ def material_notes(mat, export=False, strict=False):
         if not base.links:
             c = _srgb(base.default_value); lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
             if not metal.links and metal.default_value > 0.9:
-                if max(c) < 0.66: notes.append(f'metal with a dark base colour (brightest channel {max(c) * 255:.0f} of 255): on a metal the base colour is the colour of its reflection, 180 to 255. Iron is 192, gold 255, 228, 150. Darken it with roughness or dirt, not with the colour')
+                if max(c) < 0.66: notes.append(should(f'metal with a dark base colour (brightest channel {max(c) * 255:.0f} of 255): on a metal the base colour is the colour of its reflection, 180 to 255. Iron is 192, gold 255, 228, 150', 'Darken it with roughness or dirt, not with the colour'))
             elif not glassy:
-                if min(c) > 243 / 255: notes.append(f'base colour is {min(c) * 255:.0f} of 255 in every channel: nothing real is pure white (fresh snow is about 237, paper 220). It burns out under any light')
-                elif max(c) < 30 / 255: notes.append(f'base colour is {max(c) * 255:.0f} of 255 at its brightest: nothing real is pure black (charcoal is about 40, a tyre 42). It swallows the light and hides the form')
+                if min(c) > 243 / 255: notes.append(should(f'base colour is {min(c) * 255:.0f} of 255 in every channel: nothing real is pure white (fresh snow is about 237, paper 220). It burns out under any light'))
+                elif max(c) < 30 / 255: notes.append(should(f'base colour is {max(c) * 255:.0f} of 255 at its brightest: nothing real is pure black (charcoal is about 40, a tyre 42). It swallows the light and hides the form'))
         if not metal.links and 0.1 < metal.default_value < 0.9:
-            notes.append(f'metallic is {metal.default_value:.2f}: a surface is metal (1) or it is not (0). Values between are only right inside a mask, where rust or paint meets bare metal')
+            notes.append(should(f'metallic is {metal.default_value:.2f}: a surface is metal (1) or it is not (0). Values between are only right inside a mask, where rust or paint meets bare metal'))
         if strict and not base.links and not rough.links and not n.inputs['Normal'].links and not glassy:
-            notes.append('one flat colour, one roughness, no relief: this is what reads as plastic. Vary the roughness first (stylised work excepted)')
+            notes.append(should('one flat colour, one roughness, no relief: this is what reads as plastic', 'Vary the roughness first (stylised work excepted)'))
     said = leaving.note(mat) if export else None            # a cel, ink or glow material: never baked, and the file holds something else
     if said: notes.append(said)
     elif export and leaving.drawn(mat) is None:
         live = {l.from_node.name for l in nt.links}
         proc = sorted({n.type for n in nt.nodes if n.type in PROCEDURAL and n.name in live})
-        if proc: notes.append(f'built from procedural nodes ({", ".join(proc).lower()}): a game engine, glTF or FBX cannot read them. Bake to pictures first (uv_bake.bake_set)')
+        if proc: notes.append(must(f'built from procedural nodes ({", ".join(proc).lower()}): a game engine, glTF or FBX cannot read them', 'Bake to pictures first (uv_bake.bake_set)'))
     return notes
 
 
-def check(objects=None, quiet=False, export=False, strict=False):
-    """Every material on the objects (default: the scene), and whether each object has the UVs its materials ask for."""
+def check(objects=None, quiet=False, export=False, strict=False, json=None):
+    """Every material on the objects (default: the scene), and whether each object has the UVs its materials ask for.
+    json: a path to write the findings to, with the stamp (finding.py)."""
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH']
     rows, seen = [], set()
     for o in objects:
@@ -166,11 +169,13 @@ def check(objects=None, quiet=False, export=False, strict=False):
                     if n.type == 'TEX_IMAGE' and n.image and any(x.links for x in n.outputs) and n.projection == 'FLAT':
                         src = n.inputs['Vector'].links[0].from_socket if n.inputs['Vector'].links else None
                         if src is None or src.name == 'UV' or src.node.type == 'UVMAP':
-                            own.append(f'{m.name} places {n.image.name} by UVs, but the object has none: unwrap it (uv_bake.unwrap) or use box mapping'); break
+                            own.append(must(f'{m.name} places {n.image.name} by UVs, but the object has none', 'unwrap it (uv_bake.unwrap) or use box mapping')); break
         if own: rows.append((o.name, own))
+    for name, notes in rows: finding.about(notes, name, 'material_check.check')
+    if json: finding.write(json, rows)
     if not quiet:
         for name, notes in rows:
-            if notes: print(f'  {name}'); [print('     -', n) for n in notes]
+            if notes: print(f'  {name}'); finding.show(notes)
         print(f'{sum(1 for r in rows if not r[1])} of {len(rows)} materials are clean')
     return rows
 
@@ -283,4 +288,4 @@ def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'norma
 
 
 if __name__ == '__main__':
-    check()
+    finding.command(check)

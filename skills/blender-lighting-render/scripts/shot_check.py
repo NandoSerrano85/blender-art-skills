@@ -8,10 +8,13 @@ that give noise, a grey veil or the wrong file. Takes a second; a final render t
 Run it after the lights and camera are set and before the final render. What each fault looks like in the picture is in
 references/pitfalls.md.
 """
-import math
+import math, os, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'shot_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding
+from finding import must, note, should
 
 
 def _points(objs):
@@ -57,27 +60,27 @@ def _blocked(light, subject):
     return max(hit_by, key=hit_by.get) if hit_by else None
 
 
-def check(objs=None, final=False, quiet=False):
+def check(objs=None, final=False, quiet=False, json=None):
     """final=True: also what only matters for the finished picture (full size, enough samples)."""
     sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); cam = sc.camera
     subject = _subject(objs)
-    if not subject: notes.append('nothing to render: no visible mesh in the scene')
-    if cam is None: notes.append('no camera: add one with studio.camera(objects), which frames the subject by itself')
+    if not subject: notes.append(must('nothing to render: no visible mesh in the scene'))
+    if cam is None: notes.append(must('no camera', 'add one with studio.camera(objects), which frames the subject by itself'))
     elif subject:
         f = frame(subject, cam); d = cam.data
-        if f['behind']: notes.append('part of the subject is behind the camera: the camera is inside or too close. Reframe with studio.camera')
-        elif f['right'] < 0 or f['left'] > 1 or f['top'] < 0 or f['bottom'] > 1: notes.append('the subject is outside the frame: the picture will show only background. Reframe with studio.camera')
+        if f['behind']: notes.append(must('part of the subject is behind the camera: the camera is inside or too close', 'Reframe with studio.camera'))
+        elif f['right'] < 0 or f['left'] > 1 or f['top'] < 0 or f['bottom'] > 1: notes.append(must('the subject is outside the frame: the picture will show only background', 'Reframe with studio.camera'))
         else:
             cut = [side for side, v in (('left', -f['left']), ('right', f['right'] - 1), ('bottom', -f['bottom']), ('top', f['top'] - 1)) if v > 0.01]
-            if cut: notes.append(f'the subject is cut off at the {" and ".join(cut)} of the frame: widen the margin, unless the crop is meant')
-            if f['fill'] < 0.25: notes.append(f'the subject takes only {f["fill"]:.0%} of the frame: move in, most of the picture is empty')
-        if f['near'] > 0 and (f['near'] < d.clip_start or f['far'] > d.clip_end): notes.append(f'the camera only draws from {d.clip_start:g} to {d.clip_end:g} m and the subject lies from {f["near"]:.3g} to {f["far"]:.3g} m: part of it is sliced away. Set clip start and end around the subject')
-        if max(abs(s - 1) for s in cam.matrix_world.to_scale()) > 1e-3: notes.append('the camera is scaled: focus distance and the size of the blur are measured wrong. Set its scale to 1')
+            if cut: notes.append(should(f'the subject is cut off at the {" and ".join(cut)} of the frame', 'widen the margin, unless the crop is meant'))
+            if f['fill'] < 0.25: notes.append(should(f'the subject takes only {f["fill"]:.0%} of the frame: move in, most of the picture is empty'))
+        if f['near'] > 0 and (f['near'] < d.clip_start or f['far'] > d.clip_end): notes.append(must(f'the camera only draws from {d.clip_start:g} to {d.clip_end:g} m and the subject lies from {f["near"]:.3g} to {f["far"]:.3g} m: part of it is sliced away', 'Set clip start and end around the subject'))
+        if max(abs(s - 1) for s in cam.matrix_world.to_scale()) > 1e-3: notes.append(should('the camera is scaled: focus distance and the size of the blur are measured wrong', 'Set its scale to 1'))
         if d.dof.use_dof and not f['behind']:
             dist = d.dof.focus_distance if d.dof.focus_object is None else (cam.matrix_world.inverted() @ d.dof.focus_object.matrix_world.translation).length
-            if not (f['near'] * 0.9 <= dist <= f['far'] * 1.1): notes.append(f'focus is set to {dist:.3g} m and the subject lies from {f["near"]:.3g} to {f["far"]:.3g} m: it will be blurred. Focus on the subject (studio.camera(..., fstop=...) does)')
-            elif d.dof.aperture_fstop < 1.0 and d.type == 'PERSP': notes.append(f'f/{d.dof.aperture_fstop:g} is wider than real lenses: the subject looks like a miniature. Use f/2 to f/8')
-        if d.type == 'PERSP' and d.lens < 20: notes.append(f'a {d.lens:g} mm lens stretches whatever is near the edge. Use 50 to 85 mm for objects and people, 24 to 35 for rooms')
+            if not (f['near'] * 0.9 <= dist <= f['far'] * 1.1): notes.append(must(f'focus is set to {dist:.3g} m and the subject lies from {f["near"]:.3g} to {f["far"]:.3g} m: it will be blurred', 'Focus on the subject (studio.camera(..., fstop=...) does)'))
+            elif d.dof.aperture_fstop < 1.0 and d.type == 'PERSP': notes.append(note(f'f/{d.dof.aperture_fstop:g} is wider than real lenses: the subject looks like a miniature', 'Use f/2 to f/8'))
+        if d.type == 'PERSP' and d.lens < 20: notes.append(should(f'a {d.lens:g} mm lens stretches whatever is near the edge', 'Use 50 to 85 mm for objects and people, 24 to 35 for rooms'))
     lights = [o for o in sc.objects if o.type == 'LIGHT' and not o.hide_render]
     world = sc.world; glow = 0.0
     if world and world.node_tree:
@@ -85,35 +88,36 @@ def check(objs=None, final=False, quiet=False):
             if n.type == 'BACKGROUND' and n.outputs[0].is_linked: glow = max(glow, n.inputs[1].default_value * (1 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3])))
     elif world: glow = max(world.color[:3])
     shining = any(s.material and s.material.node_tree and any(n.type in ('EMISSION', 'BACKGROUND') for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
-    if not lights and glow < 0.1 and not shining: notes.append('no light to speak of: the render will be black or nearly. Start with studio.three_point(objects) or studio.softbox(objects)')
+    if not lights and glow < 0.1 and not shining: notes.append(must('no light to speak of: the render will be black or nearly', 'Start with studio.three_point(objects) or studio.softbox(objects)'))
     for o in lights:
         L = o.data
-        if L.energy <= 0: notes.append(f'{o.name} has strength 0: it does nothing')
-        if L.type == 'SUN' and L.energy > 20: notes.append(f'{o.name} is a sun with strength {L.energy:g}. A sun is measured in watts per square metre, not watts: 2 to 6 is daylight, {L.energy:g} burns the picture white')
+        if L.energy <= 0: notes.append(should(f'{o.name} has strength 0: it does nothing'))
+        if L.type == 'SUN' and L.energy > 20: notes.append(must(f'{o.name} is a sun with strength {L.energy:g}. A sun is measured in watts per square metre, not watts: 2 to 6 is daylight, {L.energy:g} burns the picture white'))
         if L.type in ('POINT', 'SPOT', 'AREA') and subject:
             dist = min((o.matrix_world.translation - p).length for p in _points(subject)[::8] or [Vector()])
-            if 0 < L.energy < 0.3 * dist * dist: notes.append(f'{o.name} has {L.energy:g} W at {dist:.2g} m from the subject: too weak to see. Lamps need tens to thousands of watts, growing with the square of the distance')
+            if 0 < L.energy < 0.3 * dist * dist: notes.append(should(f'{o.name} has {L.energy:g} W at {dist:.2g} m from the subject: too weak to see', 'Lamps need tens to thousands of watts, growing with the square of the distance'))
         if subject and L.energy > 0 and L.use_shadow:
             by = _blocked(o, subject)
-            if by: notes.append(f'{o.name} cannot reach the subject: {by} is in the way. A backdrop or wall blocks every light behind it: move the light to the open side, or drop the backdrop for outdoor light')
-        if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives. Give it a radius')
-        if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(f'{o.name} is an area light enlarged by scale: set its size instead, or the strength no longer matches')
-    if len([o for o in lights if o.data.energy > 0 and o.data.use_shadow]) > 6: notes.append(f'{len(lights)} lights cast shadows: several shadows from one object look staged. Three lights are enough for most subjects')
-    if glow > 3 and lights: notes.append(f'the world shines with strength {glow:.2g}: it washes out every shadow the lights make. Keep it under 1 when lamps do the work')
+            if by: notes.append(should(f'{o.name} cannot reach the subject: {by} is in the way. A backdrop or wall blocks every light behind it', 'move the light to the open side, or drop the backdrop for outdoor light'))
+        if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(should(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives', 'Give it a radius'))
+        if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(should(f'{o.name} is an area light enlarged by scale', 'set its size instead, or the strength no longer matches'))
+    if len([o for o in lights if o.data.energy > 0 and o.data.use_shadow]) > 6: notes.append(note(f'{len(lights)} lights cast shadows: several shadows from one object look staged', 'Three lights are enough for most subjects'))
+    if glow > 3 and lights: notes.append(should(f'the world shines with strength {glow:.2g}: it washes out every shadow the lights make', 'Keep it under 1 when lamps do the work'))
     r = sc.render; v = sc.view_settings
     if r.engine == 'CYCLES':
         cy = sc.cycles
-        if not cy.use_denoising and cy.samples < 512: notes.append(f'{cy.samples} samples with no denoiser: the picture will be grainy. Turn denoising on (studio.settings does)')
-        if final and cy.samples < 128: notes.append(f'{cy.samples} samples is a preview setting: use studio.settings("final")')
-        if cy.use_denoising and cy.samples < 16: notes.append(f'{cy.samples} samples is too few even for the denoiser: detail turns to smears. Use at least 24')
-    if final and r.resolution_percentage < 100: notes.append(f'the render size is at {r.resolution_percentage} %: the picture will be {r.resolution_x * r.resolution_percentage // 100} pixels wide, not {r.resolution_x}')
-    if r.film_transparent and r.image_settings.color_mode != 'RGBA' and r.image_settings.file_format in ('PNG', 'OPEN_EXR', 'TIFF', 'WEBP'): notes.append('the background is set transparent but the file keeps no alpha: set the colour mode to RGBA, or the background saves as black')
-    if r.film_transparent and r.image_settings.file_format == 'JPEG': notes.append('JPEG cannot store a transparent background: save PNG or WebP')
-    if abs(v.exposure) > 3: notes.append(f'exposure is {v.exposure:+.1f} stops: a setup that needs this much has lights of the wrong strength. Fix the lights and bring exposure back near 0')
-    if abs(v.gamma - 1) > 0.01: notes.append(f'gamma is {v.gamma:g}: leave it at 1 and change contrast with the look, or colours shift')
-    if not quiet: [print('  -', n) for n in notes] or print('The shot is ready to render.')
+        if not cy.use_denoising and cy.samples < 512: notes.append(should(f'{cy.samples} samples with no denoiser: the picture will be grainy', 'Turn denoising on (studio.settings does)'))
+        if final and cy.samples < 128: notes.append(should(f'{cy.samples} samples is a preview setting', 'use studio.settings("final")'))
+        if cy.use_denoising and cy.samples < 16: notes.append(should(f'{cy.samples} samples is too few even for the denoiser: detail turns to smears', 'Use at least 24'))
+    if final and r.resolution_percentage < 100: notes.append(should(f'the render size is at {r.resolution_percentage} %: the picture will be {r.resolution_x * r.resolution_percentage // 100} pixels wide, not {r.resolution_x}'))
+    if r.film_transparent and r.image_settings.color_mode != 'RGBA' and r.image_settings.file_format in ('PNG', 'OPEN_EXR', 'TIFF', 'WEBP'): notes.append(must('the background is set transparent but the file keeps no alpha', 'set the colour mode to RGBA, or the background saves as black'))
+    if r.film_transparent and r.image_settings.file_format == 'JPEG': notes.append(must('JPEG cannot store a transparent background', 'save PNG or WebP'))
+    if abs(v.exposure) > 3: notes.append(should(f'exposure is {v.exposure:+.1f} stops: a setup that needs this much has lights of the wrong strength', 'Fix the lights and bring exposure back near 0'))
+    if abs(v.gamma - 1) > 0.01: notes.append(should(f'gamma is {v.gamma:g}', 'leave it at 1 and change contrast with the look, or colours shift'))
+    finding.done(notes, '', 'shot_check.check', quiet, 'The shot is ready to render.')
+    if json: finding.write(json, notes)                     # with the stamp (finding.py)
     return notes
 
 
 if __name__ == '__main__':
-    check()
+    finding.command(check)

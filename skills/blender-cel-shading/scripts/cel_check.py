@@ -7,10 +7,13 @@
 
 What each fault looks like in the picture is in references/pitfalls.md.
 """
-import math
+import math, os, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'cel_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding
+from finding import must, note, should
 
 
 def _toon(mat):
@@ -34,47 +37,48 @@ def shell_width(obj, stored=False):
     return toon._gap(obj, stored)
 
 
-def check(objs=None, quiet=False):
+def check(objs=None, quiet=False, json=None):
     sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); r, v = sc.render, sc.view_settings
     objs = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render]
     mats = {s.material for o in objs for s in o.material_slots if s.material}
     toon = [m for m in mats if _toon(m)]
-    if v.view_transform != 'Standard': notes.append(f'the view transform is {v.view_transform}: it greys and shifts every flat colour, so #e2574c on the palette is not #e2574c in the picture. Use Standard (toon.setup does)')
-    if v.look not in ('None', ''): notes.append(f'the look "{v.look}" changes contrast after the colours were chosen: set it to None')
-    if abs(v.exposure) > 0.01 or abs(v.gamma - 1) > 0.01: notes.append(f'exposure {v.exposure:+.2f}, gamma {v.gamma:.2f}: flat colours only come out as chosen at exposure 0 and gamma 1')
+    if v.view_transform != 'Standard': notes.append(must(f'the view transform is {v.view_transform}: it greys and shifts every flat colour, so #e2574c on the palette is not #e2574c in the picture', 'Use Standard (toon.setup does)'))
+    if v.look not in ('None', ''): notes.append(should(f'the look "{v.look}" changes contrast after the colours were chosen', 'set it to None'))
+    if abs(v.exposure) > 0.01 or abs(v.gamma - 1) > 0.01: notes.append(should(f'exposure {v.exposure:+.2f}, gamma {v.gamma:.2f}: flat colours only come out as chosen at exposure 0 and gamma 1'))
     casting = [m.name for m in toon if any(n.bl_idname == 'ShaderNodeShaderToRGB' for n in m.node_tree.nodes)]
-    if casting and r.engine == 'CYCLES': notes.append(f'{", ".join(casting[:4])} receive cast shadows, which only Eevee can do: in Cycles they render black. Render with Eevee, or make them without cast=True')
+    if casting and r.engine == 'CYCLES': notes.append(must(f'{", ".join(casting[:4])} receive cast shadows, which only Eevee can do: in Cycles they render black', 'Render with Eevee, or make them without cast=True'))
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render and o.data.energy > 0]
-    if casting and not suns: notes.append(f'{", ".join(casting[:4])} wait for a cast shadow but there is no sun: they come out all in shadow. Call toon.light(direction, cast=True)')
-    if casting and len(suns) > 1: notes.append(f'{len(suns)} suns light the cast-shadow materials: shadows double up. Keep the one that toon.light made')
+    if casting and not suns: notes.append(must(f'{", ".join(casting[:4])} wait for a cast shadow but there is no sun: they come out all in shadow', 'Call toon.light(direction, cast=True)'))
+    if casting and len(suns) > 1: notes.append(should(f'{len(suns)} suns light the cast-shadow materials: shadows double up', 'Keep the one that toon.light made'))
     for m in toon:
         bad = [d for d in m.node_tree.animation_data.drivers if not d.is_valid or any(t.id is None for var in d.driver.variables for t in var.targets)]
-        if bad: notes.append(f'{m.name} has lost its light: the empty it reads was deleted or renamed, so the whole object is one tone. Call toon.light(...) again, then remake the material')
-    if r.engine != 'CYCLES' and hasattr(sc, 'eevee') and sc.eevee.taa_render_samples < 8: notes.append(f'{sc.eevee.taa_render_samples} samples: lines and tone edges come out jagged. Use 16 or more, or supersample=2 in toon.setup')
-    if r.film_transparent and r.image_settings.color_mode != 'RGBA': notes.append('the background is transparent but the file keeps no alpha: set the colour mode to RGBA (toon.setup(transparent=True) does)')
-    if r.resolution_percentage < 100 and any(o.modifiers.get('ink') or o.get('ink_mesh') for o in objs): notes.append(f'the render is at {r.resolution_percentage} %: outlines were measured for the full size and come out {r.resolution_percentage} % as wide in pixels')
+        if bad: notes.append(must(f'{m.name} has lost its light: the empty it reads was deleted or renamed, so the whole object is one tone', 'Call toon.light(...) again, then remake the material'))
+    if r.engine != 'CYCLES' and hasattr(sc, 'eevee') and sc.eevee.taa_render_samples < 8: notes.append(should(f'{sc.eevee.taa_render_samples} samples: lines and tone edges come out jagged', 'Use 16 or more, or supersample=2 in toon.setup'))
+    if r.film_transparent and r.image_settings.color_mode != 'RGBA': notes.append(must('the background is transparent but the file keeps no alpha', 'set the colour mode to RGBA (toon.setup(transparent=True) does)'))
+    if r.resolution_percentage < 100 and any(o.modifiers.get('ink') or o.get('ink_mesh') for o in objs): notes.append(should(f'the render is at {r.resolution_percentage} %: outlines were measured for the full size and come out {r.resolution_percentage} % as wide in pixels'))
     cam = sc.camera
     for o in objs:
         me = o.data
-        if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps. Shade it smooth (by angle), then round_normals for faces and hair')
+        if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair'))
         ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
         if not asked: continue
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)
-        if big / max(small, 1e-9) > 1.05: notes.append(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis. Apply the scale, then add the line')
+        if big / max(small, 1e-9) > 1.05: notes.append(should(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis', 'Apply the scale, then add the line'))
         if not ink:
             got, kept, scale = shell_width(o), shell_width(o, stored=True), float(o.get('ink_mesh_scale', 1.0)); mods = ", ".join(m.type.lower() for m in o.modifiers if m.type != "ARMATURE") or "a modifier"
             if got is not None and kept and not 0.8 <= got * scale / kept <= 1.25:
-                if abs(scale - 1) < 0.02: notes.append(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got * asked / kept:.3g} once the modifiers have run ({got / kept:.0%}): it was grown from the mesh as stored, and {mods} reshapes it afterwards. A file written without Apply Modifiers holds neither that modifier nor the thinner line: there the line is as asked. For Blender\'s own picture, or a file with the modifier applied, call ink_mesh(obj, width, modifiers=True); or use ink() while the piece stays in Blender')
-                else: notes.append(f'{o.name}: the outline in its mesh was sized for its modifiers and is now {got * scale / kept:.0%} of the width asked once they have run: the modifiers changed since. Call ink_mesh(obj, width, modifiers=True) again')
+                if abs(scale - 1) < 0.02: notes.append(note(f'{o.name}: the outline in its mesh was asked {asked:.3g} wide and is {got * asked / kept:.3g} once the modifiers have run ({got / kept:.0%}): it was grown from the mesh as stored, and {mods} reshapes it afterwards. A file written without Apply Modifiers holds neither that modifier nor the thinner line: there the line is as asked. For Blender\'s own picture, or a file with the modifier applied, call ink_mesh(obj, width, modifiers=True); or use ink() while the piece stays in Blender'))
+                else: notes.append(should(f'{o.name}: the outline in its mesh was sized for its modifiers and is now {got * scale / kept:.0%} of the width asked once they have run: the modifiers changed since', 'Call ink_mesh(obj, width, modifiers=True) again'))
         if cam:
             import toon as t
             one = t.px(1, o, cam) * 100 / max(r.resolution_percentage, 1); wide = asked * big / max(one, 1e-12)
-            if wide > 9: notes.append(f'{o.name}: the outline is about {wide:.0f} pixels wide, a sticker edge. 2 to 4 pixels at 1080 lines reads as drawn: take the width from toon.px(3, object)')
-            elif wide < 0.6: notes.append(f'{o.name}: the outline is about {wide:.1f} pixels wide and will flicker or vanish. Take the width from toon.px(2.5, object)')
+            if wide > 9: notes.append(should(f'{o.name}: the outline is about {wide:.0f} pixels wide, a sticker edge. 2 to 4 pixels at 1080 lines reads as drawn', 'take the width from toon.px(3, object)'))
+            elif wide < 0.6: notes.append(should(f'{o.name}: the outline is about {wide:.1f} pixels wide and will flicker or vanish', 'Take the width from toon.px(2.5, object)'))
         if not ink: continue
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
-        if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack. Add the line last, so it is grown from the final shape')
-    if not quiet: [print('  -', n) for n in notes] or print('The cel scene is ready to render.')
+        if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(should(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack', 'Add the line last, so it is grown from the final shape'))
+    finding.done(notes, '', 'cel_check.check', quiet, 'The cel scene is ready to render.')
+    if json: finding.write(json, notes)                     # with the stamp (finding.py)
     return notes
 
 
@@ -90,21 +94,20 @@ def leaving(objs=None, quiet=False):
     for m in mats:
         if lv.drawn(m) == 'ink': continue                   # said once for each object that carries a line, below
         said = lv.note(m)
-        if said: notes.append(f'{m.name}: {said}')
+        if said: notes.append(said.of(m.name))
     for o in objs:
         keys = bool(o.data.shape_keys and len(o.data.shape_keys.key_blocks) > 1)
         if o.modifiers.get('ink'):
-            notes.append(f'{o.name}: its outline is a modifier, so it is not in the file' + (', and applying modifiers on export to write it throws the shape keys away' if keys else ' unless modifiers are applied on export')
-                         + '. toon.ink_mesh(obj, width) puts the line in the mesh itself' + (', shape keys and all' if keys else '') + '; there it is a one-sided dark shell, a line only where the engine hides back faces')
+            notes.append(should(f'{o.name}: its outline is a modifier, so it is not in the file' + (', and applying modifiers on export to write it throws the shape keys away' if keys else ' unless modifiers are applied on export')
+                         + '. toon.ink_mesh(obj, width) puts the line in the mesh itself' + (', shape keys and all' if keys else '') + '; there it is a one-sided dark shell, a line only where the engine hides back faces'))
         reshaping = [m.type.lower() for m in o.modifiers if m.show_render and m.type not in ('ARMATURE', 'SOLIDIFY')]
         scale = float(o.get('ink_mesh_scale', 1.0))
-        if abs(scale - 1) >= 0.02: notes.append(f'{o.name}: its outline was sized for its modifiers ({", ".join(reshaping) or "none now"}), so in the mesh as stored it is {scale:.0%} of the width asked ({float(o["ink_mesh"]) * scale:.3g} for {float(o["ink_mesh"]):.3g}). A file written without Apply Modifiers holds that wider line; one written with them holds the line asked, and no shape keys. For a file that keeps shape keys, call ink_mesh(obj, width) without modifiers=True')
-        if reshaping and (keys or 'ink_mesh' in o): notes.append(f'{o.name}: {", ".join(reshaping)} is a modifier, so the file holds the mesh without it' + ('; applying modifiers on export throws the shape keys away' if keys else '') + '. Apply it in Blender first if the engine should get that shape')
+        if abs(scale - 1) >= 0.02: notes.append(note(f'{o.name}: its outline was sized for its modifiers ({", ".join(reshaping) or "none now"}), so in the mesh as stored it is {scale:.0%} of the width asked ({float(o["ink_mesh"]) * scale:.3g} for {float(o["ink_mesh"]):.3g}). A file written without Apply Modifiers holds that wider line; one written with them holds the line asked, and no shape keys. For a file that keeps shape keys, call ink_mesh(obj, width) without modifiers=True'))
+        if reshaping and (keys or 'ink_mesh' in o): notes.append(should(f'{o.name}: {", ".join(reshaping)} is a modifier, so the file holds the mesh without it' + ('; applying modifiers on export throws the shape keys away' if keys else '') + '. Apply it in Blender first if the engine should get that shape'))
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render]
     if suns: notes.append(lv.light_note(max(o.data.energy for o in suns) * lv.LUX_PER_WATT))
-    if any(o.type == 'LIGHT' and o.data.type == 'AREA' and not o.hide_render for o in sc.objects): notes.append('area lights are not written to a .glb; a sun, a point or a spot light is, when lights are exported')
-    if not quiet: [print('  -', n) for n in notes] or print('Everything on these objects arrives as it looks.')
-    return notes
+    if any(o.type == 'LIGHT' and o.data.type == 'AREA' and not o.hide_render for o in sc.objects): notes.append(note('area lights are not written to a .glb; a sun, a point or a spot light is, when lights are exported'))
+    return finding.done(notes, '', 'cel_check.leaving', quiet, 'Everything on these objects arrives as it looks.')
 
 
 def tones(path, mask=None, quiet=False):
@@ -126,11 +129,12 @@ def tones(path, mask=None, quiet=False):
     band = [any(j != i and np.abs(ci - cj).max() <= 8 and sj >= si / 2 for j, (cj, sj) in enumerate(hexes)) for i, (ci, si) in enumerate(hexes)]
     between = float(left.sum() / n) + sum(s for (c_, s), b in zip(hexes, band) if b)
     hexes = [('#%02x%02x%02x' % tuple(c_), s) for (c_, s), b in zip(hexes, band) if not b]; flat = hexes; notes = []
-    if between > 0.15: notes.append(f'{between:.0%} of the picture lies between the flat tones: it reads as soft 3D, not as a drawing. Lower soft= in toon(), check the view transform is Standard, and remove ordinary lights and bloom')
-    if len(flat) > 12: notes.append(f'{len(flat)} separate flat tones: too many to read as designed. Two tones a material and a small palette look drawn')
-    if not quiet: print(f'{len(flat)} flat tones, {between:.0%} in between'); [print('  -', x) for x in notes]
+    if between > 0.15: notes.append(should(f'{between:.0%} of the picture lies between the flat tones: it reads as soft 3D, not as a drawing', 'Lower soft= in toon(), check the view transform is Standard, and remove ordinary lights and bloom'))
+    if len(flat) > 12: notes.append(note(f'{len(flat)} separate flat tones: too many to read as designed', 'Two tones a material and a small palette look drawn'))
+    if not quiet: print(f'{len(flat)} flat tones, {between:.0%} in between')
+    finding.done(notes, os.path.basename(path), 'cel_check.tones', quiet)
     return {'tones': hexes, 'between': between, 'notes': notes}
 
 
 if __name__ == '__main__':
-    check()
+    finding.command(check)
