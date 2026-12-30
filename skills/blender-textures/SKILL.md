@@ -62,7 +62,7 @@ Mistakes that `pbr.material` avoids and hand-made setups usually contain:
 import uv_bake as u
 u.unwrap(low)                                   # hard objects, cut by angle. seams=True follows marked seams
 u.checker(low)                                  # render it: squares must stay square and equal in size
-u.report(low)                                   # stretch, squash, overlap, faces outside the square, wasted space
+u.report(low, bake=True)                        # stretch, squash, overlap, faces outside the square, wasted space
 files = u.bake_set(low, high, 'textures/crate', size=2048)     # colour, roughness, normal (16-bit), and metal when the source has any
 u.pack_orm(files)                               # occlusion, roughness and metal in one picture, as glTF and game engines read them
 material_check.merge(objs)                      # an imported model: copies of one material become one, across all objects

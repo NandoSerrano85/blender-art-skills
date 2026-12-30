@@ -52,8 +52,9 @@ def stretch(obj):
     return worst
 
 
-def report(obj, grid=256, quiet=False):
-    """Measure an unwrap before baking or painting on it. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'notes'}.
+def report(obj, grid=256, quiet=False, bake=False):
+    """Measure an unwrap. bake=True: it will be baked or painted on, so faces that share a place or leave the square are a must fix. Without it
+    they are notes, because a repeating texture and mirrored halves do both on purpose. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'notes'}.
     stretch: the biggest and smallest texture density over the median. squash: how far a checker square is pulled into a rectangle (the
     worst twentieth of the surface; an even 4 to 1 squeeze leaves the density alone and shows only here). overlap: the share of the covered area claimed by more than one face - a bake writes both faces to the same pixels.
     outside: the share of faces that leave the 0 to 1 square. used: how much of the square is covered (0.6 to 0.8 is a good pack).
@@ -61,7 +62,7 @@ def report(obj, grid=256, quiet=False):
     import numpy as np
     me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'overlap': 0.0, 'outside': 0.0, 'used': 0.0, 'collapsed': 0, 'notes': []}
     if not me.uv_layers:
-        r['notes'].append(must('no UV layer: unwrap first (unwrap(obj)), nothing can be baked or painted', object=obj.name, check='uv_bake.report')); return r
+        r['notes'].append(must('no UV layer: nothing can be baked or painted', 'Unwrap first (unwrap(obj))', object=obj.name, check='uv_bake.report')); return r
     uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
     me.calc_loop_triangles(); n = len(me.loop_triangles)
     L = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(n, 3)]
@@ -95,8 +96,9 @@ def report(obj, grid=256, quiet=False):
     N = r['notes']
     if r['squash'] > 1.6: N.append(should(f'squares are squashed {r["squash"]:.1f} to 1: the checker shows rectangles, and a texture is sharp one way and blurred the other', 'Apply the scale and unwrap again, or scale the island back'))
     if r['collapsed']: N.append(must(f'{r["collapsed"]} faces have no area in the unwrap: they get one smeared pixel', 'Unwrap them again'))
-    if r['overlap'] > 0.02: N.append(must(f'{r["overlap"]:.0%} of the unwrap is claimed by more than one face: a bake or a painted texture writes them over each other', 'Pack the islands apart (mirrored halves may share on purpose, but not in a bake)'))
-    if r['outside'] > 0.001: N.append(must(f'{r["outside"]:.0%} of the faces leave the 0 to 1 square: they wrap round to the other side of the picture', 'Pack the islands'))
+    grade = must if bake else note
+    if r['overlap'] > 0.02: N.append(grade(f'{r["overlap"]:.0%} of the unwrap is claimed by more than one face: a bake or a painted texture writes them over each other', 'Pack the islands apart (mirrored halves may share on purpose, but not in a bake)'))
+    if r['outside'] > 0.001: N.append(grade(f'{r["outside"]:.0%} of the faces leave the 0 to 1 square: they wrap round to the other side of the picture', 'Pack the islands (a repeating texture may leave it on purpose, but not in a bake)'))
     if r['stretch'] > 2: N.append(should(f'texture density varies {r["stretch"]:.1f} times: squares of the checker turn into strips', 'Apply the scale, add a seam or average the island scale'))
     if 0 < r['used'] < 0.35 and not r['overlap'] > 0.02 and not r['outside'] > 0.001: N.append(note(f'only {r["used"]:.0%} of the picture is used', 'pack again with a smaller margin, or the texture is blurrier than its size'))
     finding.done(N, obj.name, 'uv_bake.report', quiet, f'{obj.name}: unwrap is sound (density varies {r["stretch"]:.2f} times, squares squashed {r["squash"]:.2f} to 1, {r["used"]:.0%} of the picture used)')

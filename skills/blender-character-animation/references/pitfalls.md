@@ -7,6 +7,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The check says "no armature in the scene" | No rig was passed, and the active scene holds none | Pass the rig: `rig_check.check(rig)` | `rig_check.check` |
+| A second character in the file does not move and the check said all was sound | Only the first armature was looked at | Run `rig_check.every_rig()`, which the command does: every armature that moves a mesh, and a note on one that moves none | `rig_check.every_rig` |
 | Constraints, physics or the exported size misbehave | The armature object is scaled and the scale is not applied | Apply the scale (Ctrl+A, Scale) before binding | `rig_check.check` |
 | A bone is gone after leaving edit mode | It has no length, so it has no direction and Blender deletes it | Give its head and tail different points in `motion.rig` | `rig_check.check` |
 | Mirroring a pose or weights skips one side | A side bone has no partner: `hand.L` without `hand.R` | Add the partner bone, with the same name and the other ending | `rig_check.check` |

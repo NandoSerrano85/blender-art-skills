@@ -315,7 +315,7 @@ def plain_notes(text):
     """Lines where text without a severity is put in a list of notes, or returned as one. A name or a call is let through here: finding.about
     refuses whatever is not a finding when the check runs."""
     def plain(n): return isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, str) or isinstance(n, ast.BinOp) and (plain(n.left) or plain(n.right)) or isinstance(n, ast.IfExp) and (plain(n.body) or plain(n.orelse))
-    def notes(n): return isinstance(n, ast.Name) and n.id in ('notes', 'N', 'whole') or isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Constant) and n.slice.value == 'notes'
+    def notes(n): return isinstance(n, ast.Name) and n.id in ('notes', 'N', 'whole') or isinstance(n, ast.Subscript)     # r['notes'], and the notes at the end of a row: rows[-1][1]
     bad = []
     for n in ast.walk(ast.parse(text)):
         if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == 'append' and notes(n.func.value) and any(plain(a) for a in n.args): bad.append(n.lineno)
@@ -333,8 +333,34 @@ def _():
             text = open(f, encoding='utf-8').read(); seen += 1; bad = plain_notes(text)
             expect(not bad, f'{s}/{os.path.basename(f)}: lines {bad} add a note as plain text. Say how bad it is: must(...), should(...) or note(...)')
     expect(seen >= len(CHECKERS), f'only {seen} files were read')
-    for wrong in ("notes.append('x')", "notes.append(f'{a}: b' + c)", "r['notes'].append('x' if a else 'y')", "N += ['x']", "def f():\n    notes = []\n    return ['x']"): expect(plain_notes(wrong), f'the rule misses: {wrong}')
+    for wrong in ("notes.append('x')", "notes.append(f'{a}: b' + c)", "r['notes'].append('x' if a else 'y')", "rows[-1][1].append(f'{a} is animated')", "N += ['x']", "def f():\n    notes = []\n    return ['x']"): expect(plain_notes(wrong), f'the rule misses: {wrong}')
     for right in ("notes.append(must('x'))", "notes.append(said.of(m.name))", "done.append('x')", "def f():\n    notes = []\n    return [must('x')]"): expect(not plain_notes(right), f'the rule faults: {right}')
+
+
+def must_notes():
+    """{(module, the start of the note)} of every must fix, and the ones that name no fix. {} stands for a value."""
+    def words(n):
+        if isinstance(n, ast.Constant): return str(n.value)
+        if isinstance(n, ast.JoinedStr): return ''.join(v.value if isinstance(v, ast.Constant) else '{}' for v in n.values)
+        if isinstance(n, ast.BinOp): return words(n.left) + words(n.right)
+        if isinstance(n, ast.IfExp): return words(n.body)
+        return '{}'
+    out, bare = set(), []
+    for f in glob.glob(os.path.join(SKILLS, '*', 'scripts', '*.py')):
+        name = os.path.basename(f)[:-3]
+        if name not in CHECKERS: continue
+        for n in ast.walk(ast.parse(open(f, encoding='utf-8').read())):
+            if not isinstance(n, ast.Call) or (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) not in ('must', 'grade', 'sure'): continue
+            out.add(f'{name}: {words(n.args[0])[:70].strip()}')
+            if len(n.args) < 2 and not any(k.arg == 'fix' for k in n.keywords): bare.append(f'{name}:{n.lineno}')
+    return out, bare
+
+
+@case('every must fix names its fix, and is on the list of what may stop a build (tests/must_fix.txt)')
+def _():
+    found, bare = must_notes(); expect(not bare, f'must fix, and no word on how: {bare}')
+    listed = {l.strip() for l in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'must_fix.txt'), encoding='utf-8') if l.strip() and not l.startswith('#')}
+    expect(found == listed, f'a must fix ends a command with exit code 1. New here, or raised to it: {sorted(found - listed)}. Gone, or lowered: {sorted(listed - found)}. If that is meant, change tests/must_fix.txt')
 
 
 @case('the fault-test runner reads the harness\'s summary line, wherever Blender\'s own output lands around it')

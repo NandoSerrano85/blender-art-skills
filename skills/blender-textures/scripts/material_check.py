@@ -90,11 +90,11 @@ def material_notes(mat, export=False, strict=False):
     nt = mat.node_tree if getattr(mat, 'node_tree', None) else None
     if not nt or not nt.nodes: return [should('no nodes: the material is a plain grey')]
     outs = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links]
-    if not outs: return [must('nothing is connected to the material output: it renders black')]
+    if not outs: return [must('nothing is connected to the material output: it renders black', 'Connect a shader to Surface')]
     for n in nt.nodes:
         if n.type != 'TEX_IMAGE' or not any(o.links for o in n.outputs): continue
         img = n.image
-        if img is None: notes.append(must(f'picture node "{n.name}" has no picture: it renders pink')); continue
+        if img is None: notes.append(must(f'picture node "{n.name}" has no picture: it renders pink', 'Load one into it, or delete the node')); continue
         path = bpy.path.abspath(img.filepath) if img.filepath else ''
         if img.source == 'FILE' and not img.packed_file and (not path or not os.path.exists(path)) and not img.has_data:
             notes.append(must(f'{img.name}: the file is missing, it renders pink', 'Give the path again, or pack the pictures into the .blend')); continue
@@ -122,7 +122,7 @@ def material_notes(mat, export=False, strict=False):
         if export and (n.projection != 'FLAT' or any(l.from_socket.name in {'Object', 'Generated', 'Camera', 'Window'} for l in n.inputs['Vector'].links) or any(l.from_socket.name in {'Object', 'Generated'} for m_ in nt.nodes if m_.type == 'MAPPING' and any(k.to_node == n for k in m_.outputs[0].links) for l in m_.inputs['Vector'].links)):
             notes.append(must(f'{img.name} is placed by box projection or object coordinates, which only Blender understands', 'Unwrap and bake it (uv_bake.bake_set) before export'))
         if max(img.size) > 4096: notes.append(note(f'{img.name} is {img.size[0]} x {img.size[1]}: 4K is enough for a close-up, the rest only fills memory'))
-        if export and (img.is_dirty or (not img.filepath and not img.packed_file)): notes.append(must(f'{img.name} was never saved to a file: it is lost when Blender closes and cannot be exported'))
+        if export and (img.is_dirty or (not img.filepath and not img.packed_file)): notes.append(must(f'{img.name} was never saved to a file: it is lost when Blender closes and cannot be exported', 'Save or pack it'))
     for n in nt.nodes:
         if 'Normal' in n.inputs and (n.type.startswith('BSDF') or n.type == 'BUMP'):
             for t in _back(n.inputs['Normal'], {'NORMAL_MAP', 'BUMP', 'DISPLACEMENT', 'VECTOR_DISPLACEMENT'}):

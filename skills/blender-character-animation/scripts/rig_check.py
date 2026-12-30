@@ -53,12 +53,12 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     hand=True: also what a person animating by hand needs (matching bone rolls on both sides).
     json: a path to write the findings to, with the stamp (finding.py)."""
     rig = rig or next((o for o in bpy.context.scene.objects if o.type == 'ARMATURE'), None)
-    if rig is None: return finding.done([must('no armature in the scene')], '', 'rig_check.check', quiet)
+    if rig is None: return finding.done([must('no armature in the scene', 'Open the file with the rig, or build one with motion.rig')], '', 'rig_check.check', quiet)
     notes = []; B = rig.data.bones; size = max(max(rig.dimensions), 1e-6)
     s = rig.matrix_world.to_scale()
     if max(abs(x - 1) for x in s) > 1e-3: notes.append(must(f'the armature is scaled {s.x:.3g}, {s.y:.3g}, {s.z:.3g}', 'apply the scale before binding, or constraints, physics and exports misbehave'))
     short = [b.name for b in B if b.length < 1e-4 * size]
-    if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them on leaving edit mode, and they have no direction'))
+    if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them on leaving edit mode, and they have no direction', 'Move the tail of each away from its head'))
     names = set(B.keys()); lone = sorted(n for n in names if B[n].use_deform and other_side(n) and other_side(n) not in names)
     if lone: notes.append(should(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R'))
     unnamed = []
@@ -92,7 +92,7 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
             elif hand and c.chain_count >= 2 and c.pole_target is None and c.target is not None: notes.append(note(f'{pb.name}: IK without a pole target, so the knee or elbow turns as it likes'))
     for me in (meshes if meshes is not None else skins(rig)) or []:
         notes += skin_notes(me, rig, game)
-    if meshes is None and not skins(rig): notes.append(must('no mesh is bound to this armature with an Armature modifier'))
+    if meshes is None and not skins(rig): notes.append(must('no mesh is bound to this armature with an Armature modifier', 'Bind one with motion.bind or motion.bind_auto'))
     finding.done(notes, rig.name, 'rig_check.check', quiet, f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)')
     if json: finding.write(json, notes)
     return notes
@@ -101,7 +101,7 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
 def skin_notes(mesh, rig, game=False):
     notes = []; name = mesh.name
     mods = [m for m in mesh.modifiers if m.type == 'ARMATURE']
-    if not mods: return [must(f'{name}: no Armature modifier, so it does not deform', object=name, check='rig_check.skin_notes')]
+    if not mods: return [must(f'{name}: no Armature modifier, so it does not deform', 'Bind it with motion.bind or motion.bind_auto', object=name, check='rig_check.skin_notes')]
     if len(mods) > 1: notes.append(must(f'{name}: {len(mods)} Armature modifiers, so it moves twice as far as the bones', 'Keep one'))
     if mesh.parent == rig and mesh.parent_type == 'BONE': notes.append(must(f'{name}: parented to a bone and deformed by the same armature: it moves twice', 'Parent it to the armature object'))
     kinds = [m.type for m in mesh.modifiers]; a = kinds.index('ARMATURE')
@@ -253,7 +253,7 @@ def motion_notes(rig, quiet=False, game=False):
                 prev = v
         vals = [k.co[1] for c in q.values() for k in c.keyframe_points]
         if len(vals) > len(q) and all(max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) < 1e-6 for c in q.values() if len(c.keyframe_points)): still.append(path.split('"')[1] if '"' in path else path)
-    if still and len(still) == len(rows): notes.append(must('every key holds the same value: nothing moves'))
+    if still and len(still) == len(rows): notes.append(must('every key holds the same value: nothing moves', 'Pose the bones before keying them, or key with motion.pose'))
     return finding.done(notes, rig.name, 'rig_check.motion_notes', quiet, f'{rig.name}: keys are sound ({len(rows)} channels)')
 
 
@@ -398,6 +398,17 @@ def _fbx_facts(root):
     return out
 
 
-if __name__ == '__main__':
-    r = next((o for o in bpy.context.scene.objects if o.type == 'ARMATURE'), None)
-    finding.command(lambda: check(r), lambda: motion_notes(r) if r else [])
+def every_rig(quiet=False):
+    """check() and motion_notes() of every armature in the scene that moves a mesh: [(rig, notes)]. One that moves none gets a note, unless no
+    armature moves any: then each is checked, and told so."""
+    rigs = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']; bound = [r for r in rigs if skins(r)]; out = []
+    if not rigs: return [('', check(None, quiet=quiet))]
+    for r in rigs:
+        if len(rigs) > 1 and not quiet: print(f'{r.name}:')
+        if bound and r not in bound: notes = finding.done([note(f'{r.name} moves no mesh: right for a rig that only drives another one, wrong if it lost its mesh', 'Bind the mesh again (motion.bind) if it should have one')], r.name, 'rig_check.every_rig', quiet)
+        else: notes = check(r, quiet=quiet) + motion_notes(r, quiet=quiet)
+        out.append((r.name, notes))
+    return out
+
+
+if __name__ == '__main__': finding.command(every_rig)

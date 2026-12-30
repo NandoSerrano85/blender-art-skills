@@ -158,7 +158,7 @@ def report(objects=None, size=None, quiet=False, json=None):
         notes = rows[o.name]; s = o.scale
         if max(abs(x - 1) for x in s) > 1e-3:
             what = 'the rig' if o.type == 'ARMATURE' else 'an empty that other things hang from' if o.type == 'EMPTY' and o.children else 'the object'
-            notes.append(must(f'scale is {s.x:.4g}, {s.y:.4g}, {s.z:.4g} on {what} and not applied: bevels, modifiers, physics and export all read it wrong', 'Apply it (clean does, where nothing is animated)'))
+            notes.append(should(f'scale is {s.x:.4g}, {s.y:.4g}, {s.z:.4g} on {what} and not applied: bevels, modifiers, physics and export all read it wrong', 'Apply it (clean does, where nothing is animated)'))
         if o.type in ('MESH', 'ARMATURE', 'EMPTY') and _turned(o) and not _animated(o):
             deg = [round(math.degrees(a)) for a in o.rotation_euler] if o.rotation_mode not in ('QUATERNION', 'AXIS_ANGLE') else [round(math.degrees(a)) for a in o.rotation_quaternion.to_euler()]
             notes.append(should(f'turned {deg[0]}, {deg[1]}, {deg[2]} degrees and the turn is not applied: an importer stands a model up by turning the object, so its own up is not up', 'Apply the rotation (clean does)'))
@@ -177,14 +177,14 @@ def report(objects=None, size=None, quiet=False, json=None):
                 for img in _pictures(m):                    # missing: a size of 0 is the sign on every Blender 5; has_data stays True for a missing file on 5.0
                     if img.source == 'TILED' and not img.packed_file:     # UDIM tiles: one file each; a generated or packed picture has no file to miss
                         lost = [t.number for t in img.tiles if not os.path.exists(bpy.path.abspath(img.filepath).replace('<UDIM>', str(t.number)).replace('<UVTILE>', f'u{(t.number - 1001) % 10 + 1}_v{(t.number - 1001) // 10 + 1}'))]
-                        if lost: notes.append(must(f'the picture "{img.name}" of material "{m.name}" is made of tiles and the files of {", ".join(map(str, lost[:6]))} are not there ({img.filepath}): those parts render pink or plain'))
+                        if lost: notes.append(must(f'the picture "{img.name}" of material "{m.name}" is made of tiles and the files of {", ".join(map(str, lost[:6]))} are not there ({img.filepath}): those parts render pink or plain', 'Put the files there, or load the picture again'))
                     if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(must(f'the picture "{img.name}" of material "{m.name}" is not there ({img.filepath or "no path"}): the surface renders pink or plain', 'Find the file or give the material a colour'))
                     elif img.size[0] and side > 0 and max(img.size) / side < PIXELS_PER_METRE: notes.append(should(f'the picture "{img.name}" is {img.size[0]} x {img.size[1]} on an object {side:.2g} m across ({max(img.size) / side:.0f} pixels a metre): it shows as blur or blocks', 'Replace it: a poor picture is worse than none'))
                     if img.is_dirty and not img.packed_file: notes.append(must(f'the picture "{img.name}" exists only in memory', 'save or pack it, or it is lost when Blender closes'))
                 for n in (m.node_tree.nodes if m.node_tree else ()):     # the USD reader leaves the node and no picture when the file is not found, and says nothing
                     if n.type == 'TEX_IMAGE' and n.image is None and any(s.is_linked for s in n.outputs):
                         notes.append(must(f'material "{m.name}" has a picture node with no picture in it, wired to {", ".join(sorted({l.to_socket.name for s in n.outputs for l in s.links}))}: the file it named was not found at import, and the surface renders black', 'Find the picture and load it into the node, or remove the node'))
-                if _pictures(m) and not me.uv_layers: notes.append(must(f'material "{m.name}" uses a picture and the mesh has no UV map: the picture cannot be placed'))
+                if _pictures(m) and not me.uv_layers: notes.append(must(f'material "{m.name}" uses a picture and the mesh has no UV map: the picture cannot be placed', 'Unwrap it, or take the file again with its UVs'))
             if any(m.type == 'NODES' and m.node_group and m.node_group.name.startswith('Auto Smooth') for m in o.modifiers):
                 notes.append(should('has a modifier named "Auto Smooth": the Auto Smooth switch of a file older than Blender 4.1, turned into a modifier at the end of the stack. Anything added after it (a bevel, Weighted Normal) undoes it', 'apply it, or remove it and shade smooth by angle (build.smooth_by_angle)'))
             old = tuple(o.get('intake_saved_by', ()))
@@ -210,9 +210,9 @@ def report(objects=None, size=None, quiet=False, json=None):
         if size:
             u = unit(largest, size); several = units(largest, size)
             if u: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it looks drawn in {u[1]}', f'Scale everything by {u[0]:g} (clean(size=...) does)'))
-            elif len(several) > 1: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it could be drawn in ' + ' or '.join(f'{name} ({largest * f:.3g} m)' for f, name in several) + '. The size given is too wide to tell: give a narrower one, or measure one known length'))
+            elif len(several) > 1: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}: it could be drawn in ' + ' or '.join(f'{name} ({largest * f:.3g} m)' for f, name in several) + '. The size given is too wide to tell', 'Give a narrower size, or measure one known length'))
             elif not size[0] <= largest <= size[1]: whole.append(must(f'the largest side is {largest:.4g} m, expected {size[0]:g} to {size[1]:g}, and no common unit explains it', 'measure one known length and scale by hand'))
-        elif not 0.001 <= largest <= 500: whole.append(must(f'the largest side is {largest:.4g} m: one unit is one metre here, so the file was drawn in another unit', 'Say what size it should be (size=...)'))
+        elif not 0.001 <= largest <= 500: whole.append(should(f'the largest side is {largest:.4g} m: one unit is one metre here, so unless it is a landscape or a grain of sand the file was drawn in another unit', 'Say what size it should be (size=...)'))
         if height > 0 and abs(lo.z) > 0.02 * height: whole.append(note(f'the lowest point is at z = {lo.z:.3g} m: it does not stand on the ground. clean(ground=True) puts it there; leave it if it hangs or floats on purpose'))
     if len(meshes) > MANY_OBJECTS: whole.append(note(f'{len(meshes)} separate meshes: join those that share a material and never move apart, or the scene is slow to handle'))
     files = sorted({bpy.path.basename(c.filepath) for c in bpy.data.cache_files} if any(_cached(o) for o in objects) else ())
@@ -370,7 +370,9 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
             for o in roots: o.location.z -= box[0].z
             bpy.context.view_layer.update(); done.append(f'the set: moved {-box[0].z:+.4g} m so that its lowest point stands on z = 0')
     rows = report(objects, size=size, quiet=True)
-    if moving: rows[-1][1].append(f'{", ".join(o.name for o in moving[:4])}{" ..." if len(moving) > 4 else ""} is animated or read from a cache, so no turn, scale, unit or move to the ground was applied to the set: keys hold positions measured in the old scale. Put the size right in the program it came from and export again, or scale the keys by hand')
+    if moving:
+        who = f'{", ".join(o.name for o in moving[:4])}{" ..." if len(moving) > 4 else ""}'
+        rows[-1][1].append(should(f'{who} is animated or read from a cache, so no turn, scale, unit or move to the ground was applied to the set: keys hold positions measured in the old scale', 'Put the size right in the program it came from and export again, or scale the keys by hand', object=who, check='intake.clean'))
     if not quiet:
         print('Done:'); [print('  -', d) for d in done] if done else print('  nothing needed doing')
         left = [(n, notes) for n, notes in rows if notes]

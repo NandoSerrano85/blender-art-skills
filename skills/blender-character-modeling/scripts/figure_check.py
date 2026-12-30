@@ -40,16 +40,16 @@ def _say(quiet, notes, good, name, check): return finding.done(notes, name, 'fig
 def skeleton(bones, quiet=False):
     """bones: {name: (head, tail, parent)} as figure.body().bones and motion.rig take it. Checks what a rig cannot repair afterwards."""
     notes = []; B = {k: (Vector(h), Vector(t), p) for k, (h, t, p) in bones.items()}
-    if not B: return _say(quiet, [must('no bones')], '', '', 'skeleton')
+    if not B: return _say(quiet, [must('no bones', 'Pass the bones of figure.body or a dictionary of them')], '', '', 'skeleton')
     size = max(max(max(h.z, t.z) for h, t, _ in B.values()) - min(min(h.z, t.z) for h, t, _ in B.values()), 1e-6)
     seen = set()
     for n, (h, t, p) in B.items():
-        if p is not None and p not in seen: notes.append(must(f'{n} names its parent {p} before {p} is listed: list parents first' if p in B else f'{n} names a parent that does not exist: {p}'))
+        if p is not None and p not in seen: notes.append(must(f'{n} names its parent {p} before {p} is listed' if p in B else f'{n} names a parent that does not exist: {p}', 'List parents first' if p in B else 'Add that bone, or correct the name'))
         seen.add(n)
     roots = [n for n, (_, _, p) in B.items() if p is None]
     if len(roots) > 1: notes.append(must(f'{len(roots)} bones have no parent ({", ".join(roots[:6])})', 'give the skeleton one root, so one bone moves the whole character and engines accept it'))
     short = [n for n, (h, t, _) in B.items() if (t - h).length < 1e-4 * size]
-    if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them, and everything parented to them is lost'))
+    if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them, and everything parented to them is lost', 'Move the tail of each away from its head'))
     lone = sorted(n for n in B if other_side(n) and other_side(n) not in B)
     if lone: notes.append(should(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R'))
     wrong = sorted(n for n, (h, t, _) in B.items() if n.endswith(('.L', '_L', 'Left')) and (h.x + t.x) < -0.02 * size)
@@ -91,14 +91,14 @@ def _points(objects, skin_only=False):
 def stance(objects, ground=0.0, quiet=False):
     """Does the figure stand on the ground, upright and on the centre line?"""
     bpy.context.view_layer.update(); pts = _points(objects); notes = []
-    if not pts: return _say(quiet, [must('nothing to measure')], '', '', 'stance')
+    if not pts: return _say(quiet, [must('nothing to measure', 'Pass the meshes of the figure')], '', '', 'stance')
     lo, hi = min(p.z for p in pts), max(p.z for p in pts); h = max(hi - lo, 1e-6)
     if lo - ground > 0.01 * h: notes.append(should(f'the figure floats {lo - ground:.3f} m above the ground', 'lower it, or shadows and contact give it away at once'))
     if ground - lo > 0.01 * h: notes.append(should(f'the figure is sunk {ground - lo:.3f} m into the ground', f'raise it so the soles rest on z = {ground:g}'))
     cx = (min(p.x for p in pts) + max(p.x for p in pts)) / 2
     if abs(cx) > 0.02 * h: notes.append(should(f'the figure stands {cx:+.3f} m off the centre line', 'keep it on x = 0 so mirror tools and the rig\'s .L and .R work'))
     wide, deep = max(p.x for p in pts) - min(p.x for p in pts), max(p.y for p in pts) - min(p.y for p in pts)
-    if h < max(wide, deep) * 0.5: notes.append(must('the figure is wider than it is tall: is it lying down, or is Y up instead of Z?'))
+    if h < max(wide, deep) * 0.5: notes.append(should('the figure is wider than it is tall: is it lying down, or is Y up instead of Z?', 'Stand it up along Z, unless it is a long, low creature'))
     return _say(quiet, notes, f'stands on the ground, {h:.2f} m tall', '', 'stance')
 
 

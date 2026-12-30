@@ -61,20 +61,23 @@ def _blocked(light, subject):
 
 
 def check(objs=None, final=False, quiet=False, json=None):
-    """final=True: also what only matters for the finished picture (full size, enough samples)."""
+    """objs: the subject. Without it everything visible is taken for the subject, walls included, so what depends on where the subject is
+    can only be a guess: a wall behind the camera is then a note, not a must fix.
+    final=True: also what only matters for the finished picture (full size, enough samples)."""
     sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); cam = sc.camera
-    subject = _subject(objs)
-    if not subject: notes.append(must('nothing to render: no visible mesh in the scene'))
+    subject = _subject(objs); sure = must if objs else note
+    if not subject: notes.append(must('nothing to render: no visible mesh in the scene', 'Turn on the camera icon of the objects that should show'))
     if cam is None: notes.append(must('no camera', 'add one with studio.camera(objects), which frames the subject by itself'))
     elif subject:
         f = frame(subject, cam); d = cam.data
-        if f['behind']: notes.append(must('part of the subject is behind the camera: the camera is inside or too close', 'Reframe with studio.camera'))
+        if f['behind'] and objs: notes.append(must('part of the subject is behind the camera: the camera is inside or too close', 'Reframe with studio.camera'))
+        elif f['behind']: notes.append(note('part of what is visible is behind the camera: right for a camera in a room, wrong when it stands inside the subject', 'Name the subject, check(objects), to have its place in the frame checked'))
         elif f['right'] < 0 or f['left'] > 1 or f['top'] < 0 or f['bottom'] > 1: notes.append(must('the subject is outside the frame: the picture will show only background', 'Reframe with studio.camera'))
         else:
             cut = [side for side, v in (('left', -f['left']), ('right', f['right'] - 1), ('bottom', -f['bottom']), ('top', f['top'] - 1)) if v > 0.01]
             if cut: notes.append(should(f'the subject is cut off at the {" and ".join(cut)} of the frame', 'widen the margin, unless the crop is meant'))
             if f['fill'] < 0.25: notes.append(should(f'the subject takes only {f["fill"]:.0%} of the frame: move in, most of the picture is empty'))
-        if f['near'] > 0 and (f['near'] < d.clip_start or f['far'] > d.clip_end): notes.append(must(f'the camera only draws from {d.clip_start:g} to {d.clip_end:g} m and the subject lies from {f["near"]:.3g} to {f["far"]:.3g} m: part of it is sliced away', 'Set clip start and end around the subject'))
+        if f['near'] > 0 and (f['near'] < d.clip_start or f['far'] > d.clip_end): notes.append(sure(f'the camera only draws from {d.clip_start:g} to {d.clip_end:g} m and the subject lies from {f["near"]:.3g} to {f["far"]:.3g} m: part of it is sliced away', 'Set clip start and end around the subject'))
         if max(abs(s - 1) for s in cam.matrix_world.to_scale()) > 1e-3: notes.append(should('the camera is scaled: focus distance and the size of the blur are measured wrong', 'Set its scale to 1'))
         if d.dof.use_dof and not f['behind']:
             dist = d.dof.focus_distance if d.dof.focus_object is None else (cam.matrix_world.inverted() @ d.dof.focus_object.matrix_world.translation).length
@@ -88,19 +91,19 @@ def check(objs=None, final=False, quiet=False, json=None):
             if n.type == 'BACKGROUND' and n.outputs[0].is_linked: glow = max(glow, n.inputs[1].default_value * (1 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3])))
     elif world: glow = max(world.color[:3])
     shining = any(s.material and s.material.node_tree and any(n.type in ('EMISSION', 'BACKGROUND') for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
-    if not lights and glow < 0.1 and not shining: notes.append(must('no light to speak of: the render will be black or nearly', 'Start with studio.three_point(objects) or studio.softbox(objects)'))
+    if not any(o.data.energy > 0 for o in lights) and glow < 0.1 and not shining: notes.append(must('no light to speak of: the render will be black or nearly', 'Start with studio.three_point(objects) or studio.softbox(objects)'))
     for o in lights:
         L = o.data
-        if L.energy <= 0: notes.append(should(f'{o.name} has strength 0: it does nothing'))
-        if L.type == 'SUN' and L.energy > 20: notes.append(must(f'{o.name} is a sun with strength {L.energy:g}. A sun is measured in watts per square metre, not watts: 2 to 6 is daylight, {L.energy:g} burns the picture white'))
+        if L.energy <= 0: notes.append(should(f'{o.name} has strength 0: it does nothing', 'Give it strength or delete it', object=o.name))
+        if L.type == 'SUN' and L.energy > 20: notes.append(must(f'{o.name} is a sun with strength {L.energy:g}. A sun is measured in watts per square metre, not watts: {L.energy:g} burns the picture white', 'Give it 2 to 6, which is daylight', object=o.name))
         if L.type in ('POINT', 'SPOT', 'AREA') and subject:
             dist = min((o.matrix_world.translation - p).length for p in _points(subject)[::8] or [Vector()])
-            if 0 < L.energy < 0.3 * dist * dist: notes.append(should(f'{o.name} has {L.energy:g} W at {dist:.2g} m from the subject: too weak to see', 'Lamps need tens to thousands of watts, growing with the square of the distance'))
+            if 0 < L.energy < 0.3 * dist * dist: notes.append(should(f'{o.name} has {L.energy:g} W at {dist:.2g} m from the subject: too weak to see', 'Lamps need tens to thousands of watts, growing with the square of the distance', object=o.name))
         if subject and L.energy > 0 and L.use_shadow:
             by = _blocked(o, subject)
-            if by: notes.append(should(f'{o.name} cannot reach the subject: {by} is in the way. A backdrop or wall blocks every light behind it', 'move the light to the open side, or drop the backdrop for outdoor light'))
-        if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(should(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives', 'Give it a radius'))
-        if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(should(f'{o.name} is an area light enlarged by scale', 'set its size instead, or the strength no longer matches'))
+            if by: notes.append(should(f'{o.name} cannot reach the subject: {by} is in the way. A backdrop or wall blocks every light behind it', 'move the light to the open side, or drop the backdrop for outdoor light', object=o.name))
+        if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(should(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives', 'Give it a radius', object=o.name))
+        if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(should(f'{o.name} is an area light enlarged by scale', 'set its size instead, or the strength no longer matches', object=o.name))
     if len([o for o in lights if o.data.energy > 0 and o.data.use_shadow]) > 6: notes.append(note(f'{len(lights)} lights cast shadows: several shadows from one object look staged', 'Three lights are enough for most subjects'))
     if glow > 3 and lights: notes.append(should(f'the world shines with strength {glow:.2g}: it washes out every shadow the lights make', 'Keep it under 1 when lamps do the work'))
     r = sc.render; v = sc.view_settings

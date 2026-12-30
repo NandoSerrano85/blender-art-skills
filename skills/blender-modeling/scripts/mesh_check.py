@@ -15,7 +15,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding
 from finding import must, note, should
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
@@ -33,7 +33,7 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         after = None
         if o.modifiers and o.data.name not in seen and tris < 400_000:      # what the modifiers leave behind: a mirror with a gap, a failed cut
             fb = bmesh.new(); fb.from_mesh(me)
-            after = (sum(1 for e in fb.edges if e.is_boundary), sum(1 for e in fb.edges if not e.is_manifold and not e.is_boundary and e.link_faces)); fb.free()
+            after = (sum(1 for e in fb.edges if e.is_boundary), sum(1 for e in fb.edges if not e.is_manifold and not e.is_boundary and e.link_faces), *_unmet(o, fb)); fb.free()
         ev.to_mesh_clear()
         M = o.matrix_world; step = max(1, len(o.data.vertices) // 24)
         where.append((o, [M @ o.data.vertices[k].co for k in range(0, len(o.data.vertices), step)], max(o.dimensions), len(o.data.vertices)))
@@ -52,8 +52,13 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         if solid: notes.append(must(f'{len(solid)} edges shared by more than two faces', 'delete the inner face or the fin'))
         loose = sum(1 for v in bm.verts if not v.link_faces) + sum(1 for e in bm.edges if not e.link_faces)
         if loose: notes.append(should(f'{loose} loose points or edges with no face', 'delete loose'))
-        if edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges', 'fine for a card or a plane, a hole in anything solid'))
-        elif after and after[0] and (mirrored or 'BOOLEAN' in kinds): notes.append(must(f'{after[0]} open edges are left after the modifiers', 'the mirror halves do not meet (turn on clipping and merge, put the middle points on the mirror plane), or a cut did not go through'))
+        if edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges: fine for a card, a sleeve or a plane, a hole in anything solid', 'Fill it if the thing is meant to be closed'))
+        elif after and after[0] and (mirrored or 'BOOLEAN' in kinds):
+            join = 'Turn on clipping and merge, and put the middle points on the mirror plane'
+            if after[2]: notes.append(must(f'{after[2]} open edges are left on the mirror plane after the modifiers: the mirror halves do not meet', join))
+            elif after[3]: notes.append(should(f'{after[3]} open edges are left close to the mirror plane after the modifiers: the mirror halves do not meet, or this is an opening down the middle', join + ', unless it is meant to be open there'))
+            elif 'BOOLEAN' in kinds and (not edge or mirrored and sum(_unmet(o, bm)) == len(edge)): notes.append(must(f'{after[0]} open edges are left after the modifiers: a cut did not go through', 'Close the cutter, let it reach past the surface, and turn its faces outward'))
+            else: notes.append(note(f'{after[0]} open edges are left after the modifiers, none where the mirror halves meet: fine for clothes and other things open on purpose, a hole in anything solid', 'Fill it if the thing is meant to be closed'))
         if after and after[1] and not solid: notes.append(must(f'{after[1]} edges are shared by more than two faces after the modifiers', 'a boolean or mirror overlapped itself'))
         bow = sum(1 for v in bm.verts if not v.is_manifold and v.link_faces and all(e.is_manifold or e.is_boundary for e in v.link_edges) and not any(e.is_boundary for e in v.link_edges))
         if bow: notes.append(should(f'{bow} points where two surfaces touch at a single point', 'split them apart or join them with faces, slicers and booleans fail there'))
@@ -71,7 +76,9 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         if flat: notes.append(should(f'{len(flat)} faces with no area', 'dissolve degenerate'))
         flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
         if flipped: notes.append(must(f'{len(flipped)} edges between faces that point opposite ways', 'recalculate normals'))
-        elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0: notes.append(must('every face points inward, the mesh is inside out', 'recalculate normals outside'))
+        elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0:
+            if _room(o): notes.append(note('every face points inward: right for a room seen from inside, and the camera or other things are inside it', 'Recalculate normals outside if it is seen from outside too'))
+            else: notes.append(must('every face points inward, the mesh is inside out', 'recalculate normals outside'))
         if cards: notes.append(note(f'{len(cards)} faces lie on another face that points the other way: two-sided cards (leaves, hair, cloth for an engine that draws one side of a face)', 'Their points are meant to lie on each other: merging by distance would remove one side'))
         if doubles: notes.append(should(f'{doubles} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
         if apart: notes.append(note(f'{apart} points lie on each other where separate parts touch', 'leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead'))
@@ -81,7 +88,7 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
             hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
             if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
         s = o.matrix_world.to_scale()
-        if min(s) < 0: notes.append(must('negative scale: normals are inside out', 'apply the scale and recalculate them'))
+        if min(s) < 0: notes.append(should('negative scale: the object is a mirror image of its mesh. It renders right, but applying the scale turns every face inside out on Blender 5.0 (5.1 and later put that right)', 'Apply the scale, then recalculate the normals'))
         elif max(s) / max(1e-9, min(s)) > 1.01 and kinds & {'BEVEL', 'SOLIDIFY', 'SUBSURF'}:
             notes.append(should('stretched scale under a bevel or solidify', 'apply the scale or the edges come out uneven'))
         elif max(abs(x - 1) for x in s) > 0.01 and o.data.users == 1:
@@ -122,6 +129,35 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         clean = sum(1 for r in rows if not r[2])
         print(f'{clean} of {len(rows)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
     return rows, total
+
+
+def _unmet(o, bm):
+    """(on, near): open edges that run along a mirror plane of o with their face on the far side of them, where a mirror leaves its seam when
+    the halves do not join. on: within 0.5 % of the mesh's size of the plane; near: within 3 %. The hem of a sleeve crosses the plane, and the
+    rim of a narrow strip has its face between itself and the plane, so neither is counted."""
+    on = near = 0; open_ = [e for e in bm.edges if e.is_boundary]
+    for m in o.modifiers:
+        if m.type != 'MIRROR' or not open_: continue
+        T = m.mirror_object.matrix_world.inverted() @ o.matrix_world if m.mirror_object else Matrix()
+        P = {v: T @ v.co for v in bm.verts}; size = max(max(p[i] for p in P.values()) - min(p[i] for p in P.values()) for i in range(3)) or 1
+        for axis in (i for i in range(3) if m.use_axis[i]):
+            for e in open_:
+                a, b = P[e.verts[0]], P[e.verts[1]]; far = max(abs(a[axis]), abs(b[axis])); f = e.link_faces[0]
+                if far > .03 * size or abs(a[axis] - b[axis]) > .5 * (a - b).length: continue
+                if abs(sum(P[v][axis] for v in f.verts)) / len(f.verts) <= abs(a[axis] + b[axis]) / 2: continue
+                if far <= .005 * size: on += 1
+                else: near += 1
+    return on, near
+
+
+def _room(o):
+    """True when the camera, or another whole mesh, is inside the bounds of o: a chair that stands on its floor counts, a copy of o does not."""
+    C = [o.matrix_world @ Vector(c) for c in o.bound_box]; lo, hi = [min(c[i] for c in C) for i in range(3)], [max(c[i] for c in C) for i in range(3)]
+    slack = 1e-3 * max(o.dimensions)
+    def inside(p): return all(lo[i] - slack <= p[i] <= hi[i] + slack for i in range(3))
+    sc = bpy.context.scene
+    if sc.camera and inside(sc.camera.matrix_world.translation): return True
+    return any(x is not o and x.type == 'MESH' and not x.hide_render and max(x.dimensions) < .9 * max(o.dimensions) and all(inside(x.matrix_world @ Vector(c)) for c in x.bound_box) for x in sc.objects)
 
 
 def over_budget(triangles, budget): return triangles >= budget

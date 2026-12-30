@@ -1,0 +1,92 @@
+# What may stop a build: a check run as a command ends with exit code 1 on any of these. The module, and the start of the note ({} is a value).
+# Kept by hand on purpose: raising a note to a must fix, or lowering one, is a decision, and test_static.py fails until this list says so too.
+# Before adding one, ask whether it is wrong in every scene. If a sound scene can have it, it is a should fix or a note.
+# Three are a must fix only when the caller says what is meant: uv_bake.report(bake=True), and shot_check.check(objects) for the clip range.
+cel_check: the background is transparent but the file keeps no alpha
+cel_check: the view transform is {}: it greys and shifts every flat colour, so #e
+cel_check: {} has lost its light: the empty it reads was deleted or renamed, so t
+cel_check: {} receive cast shadows, which only Eevee can do: in Cycles they rende
+cel_check: {} wait for a cast shadow but there is no sun: they come out all in sh
+figure_check: bones with no length: {}. Blender deletes them, and everything parente
+figure_check: joints outside the skin of {}: {}
+figure_check: no bones
+figure_check: nothing to measure
+figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
+figure_check: {} bones have no parent ({})
+figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled away f
+figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
+figure_check: {} names its parent {} before {} is listed
+intake: has the action "{}" and no slot of it: nothing will play
+intake: material "{}" has a picture node with no picture in it, wired to {}: t
+intake: material "{}" uses a picture and the mesh has no UV map: the picture c
+intake: the largest side is {} m, expected {} to {}, and no common unit explai
+intake: the largest side is {} m, expected {} to {}: it could be drawn in {}.
+intake: the largest side is {} m, expected {} to {}: it looks drawn in {}
+intake: the picture "{}" exists only in memory
+intake: the picture "{}" of material "{}" is made of tiles and the files of {}
+intake: the picture "{}" of material "{}" is not there ({}): the surface rende
+leaving: {} arrives plain white with no pictures. That is all a file holds of a
+leaving: {} has a picture and its mesh has no UV map for it: the file is not va
+material_check: built from procedural nodes ({}): a game engine, glTF or FBX cannot re
+material_check: nothing is connected to the material output: it renders black
+material_check: picture node "{}" has no picture: it renders pink
+material_check: {} is placed by box projection or object coordinates, which only Blend
+material_check: {} places {} by UVs, but the object has none
+material_check: {} was never saved to a file: it is lost when Blender closes and canno
+material_check: {}: a DirectX normal map used as it is
+material_check: {}: a colour map read as Non-Color
+material_check: {}: a normal map is plugged into a colour input, so the surface turns
+material_check: {}: a picture goes straight into Normal
+material_check: {}: a {} read as {}
+material_check: {}: the file is missing, it renders pink
+mesh_check: every face points inward, the mesh is inside out
+mesh_check: once those points are merged, {} edges lie between faces that point op
+mesh_check: the mesh is inside out
+mesh_check: {} edges are open or shared by more than two faces: a print needs one
+mesh_check: {} edges are shared by more than two faces after the modifiers
+mesh_check: {} edges between faces that point opposite ways
+mesh_check: {} edges shared by more than two faces
+mesh_check: {} of {} sampled faces sit on a wall thinner than {} mm
+mesh_check: {} open edges are left after the modifiers: a cut did not go through
+mesh_check: {} open edges are left on the mirror plane after the modifiers: the mi
+motion: names that differ only in capitals ({}): one overwrites the other wher
+motion: the picture "{}" of {} exists only in memory: it cannot be put in the
+motion: the picture "{}" of {} is not there ({}): the file will name a picture
+motion: {} bones were to be written, {} are in the file
+motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
+motion: {} has {} edges between faces that point opposite ways: an engine hide
+motion: {} is inside out: an engine hides back faces, so only its far side sho
+motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
+rig_check: bones but no skin in the file: the mesh will not follow them
+rig_check: bones with no length: {}. Blender deletes them on leaving edit mode, a
+rig_check: every key holds the same value: nothing moves
+rig_check: no armature in the scene
+rig_check: no mesh is bound to this armature with an Armature modifier
+rig_check: no skin in the file: the mesh will not follow the bones
+rig_check: the armature is scaled {}, {}, {}
+rig_check: the skeleton has {} separate roots in the file
+rig_check: {} deforming bones have no deforming parent ({})
+rig_check: {} has the action {} but no slot in it, so nothing moves
+rig_check: {} is scaled in the file
+rig_check: {}: mirrored, but there is no vertex group for the other side of {}: t
+rig_check: {}: no Armature modifier, so it does not deform
+rig_check: {}: parented to a bone and deformed by the same armature: it moves twi
+rig_check: {}: scaled {}, {}, {} and not applied
+rig_check: {}: the Armature modifier comes before Mirror, so the mirrored half co
+rig_check: {}: {} Armature modifiers, so it moves twice as far as the bones
+rig_check: {}: {} of {} points have no weight on any deforming bone. They stay be
+rig_check: {}: {} points are weighted to bones of the opposite side. Weights have
+shot_check: JPEG cannot store a transparent background
+shot_check: focus is set to {} m and the subject lies from {} to {} m: it will be
+shot_check: no camera
+shot_check: no light to speak of: the render will be black or nearly
+shot_check: nothing to render: no visible mesh in the scene
+shot_check: part of the subject is behind the camera: the camera is inside or too
+shot_check: the background is set transparent but the file keeps no alpha
+shot_check: the camera only draws from {} to {} m and the subject lies from {} to
+shot_check: the subject is outside the frame: the picture will show only backgroun
+shot_check: {} is a sun with strength {}. A sun is measured in watts per square me
+uv_bake: no UV layer: nothing can be baked or painted
+uv_bake: {} faces have no area in the unwrap: they get one smeared pixel
+uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other
+uv_bake: {} of the unwrap is claimed by more than one face: a bake or a painted

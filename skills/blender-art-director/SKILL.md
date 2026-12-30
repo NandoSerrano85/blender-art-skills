@@ -52,7 +52,7 @@ review.views('/tmp/before.png', objs)                                        # f
 review.views('/tmp/after.png', objs, like='/tmp/before.png')                 # the same cameras after a change
 ```
 
-One sheet, eight panels, and what to fix first. The foot of a sheet, and the .json, say which Blender, engine, device and view made them: compare two only when those agree. In a build script, run a check as a command, `blender -b scene.blend --python-exit-code 2 -P mesh_check.py -- --json out.json`: exit code 1 means a must fix stands, 2 means the script itself failed (without the switch Blender hides that). What each panel is for:
+One sheet, eight panels, and what to fix first. The foot of a sheet, and the .json, say which Blender, engine, device and view made them: compare two only when those agree. In a build script, run a check as a command, `blender -b scene.blend --python-exit-code 2 -P mesh_check.py -- --json out.json`: exit code 1 means a must fix stands, 2 that the check or its file failed (the switch also catches a script that cannot start, which Blender hides). What each panel is for:
 
 - **Picture.** Where does the eye land first? It must be the subject. One focal point gets the strongest contrast, the purest colour and the finest detail.
 - **Greys.** Squint. There should be three clear groups: dark, middle, light, in unequal amounts. If everything is middle grey, fix the light before touching colour.

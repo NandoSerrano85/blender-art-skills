@@ -9,14 +9,17 @@
 A finding is text: it prints, joins and compares as the sentence itself, so whatever read the notes before still does. Beside the text it has
 .severity, .object, .seen, .fix and .check. The three severities, and the question that decides:
 
-    must fix     the result is wrong, or a later step fails (a hole in a solid, a missing picture, a joint without weights)
+    must fix     the result is wrong whatever was meant, or a later step fails (a missing picture, faces turned both ways, a skin without weights)
     should fix   it works and looks worse than it should, or is likely to give trouble later
-    note         worth knowing; right in some cases and wrong in others, so a person decides
+    note         right in some work and wrong in other, so a person decides (open edges: a sleeve has them, a box should not)
 
-A check run as a command (blender -b scene.blend -P mesh_check.py -- --json out.json) ends with exit code 1 while a must fix stands.
+A check run as a command (blender -b scene.blend -P mesh_check.py -- --json out.json) ends with exit code 1 while a must fix stands, and 2
+when the check itself, or writing the file, failed. A fault that is only sometimes one is never a must fix: it would stop sound work.
+
+Two findings are equal when their sentences are, whatever their severity: a set, or dict.fromkeys, keeps the first of the two.
 Each skill is installed by itself, so every skill with a check has a copy of this file; the source is in blender-art-director.
 """
-import datetime, json, os, struct, sys, zlib
+import datetime, json, os, struct, sys, tempfile, traceback, zlib
 try: import bpy
 except ImportError: bpy = None                          # the findings are plain Python; only the stamp asks Blender
 if bpy and bpy.app.version < (5, 0): raise RuntimeError(f'finding.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -62,12 +65,24 @@ def about(findings, object='', check=''):
 
 
 def every(*results):
-    """The findings in whatever the checks returned: lists, rows of (name, count, notes), dictionaries. In the order they come."""
+    """The findings in whatever the checks returned, in the order they come: lists of findings, rows of (name, count, notes), pairs of
+    (in order or not, text) from review.measure, and dictionaries with 'notes'. Refuses plain text where a finding belongs: it has no
+    severity, and leaving it out in silence would hide a warning."""
     out = []
-    for r in results:
+    def refuse(t): raise TypeError(f'plain text where a finding belongs: "{str(t)[:80]}". Give it a severity (finding.must, should or note); of intake.clean pass the rows, not the list of what was done')
+    def walk(r, named=False):                               # named: a plain word may stand here (the name in a row, a value in a dictionary)
         if isinstance(r, Finding): out.append(r)
-        elif isinstance(r, dict): out += every(*r.values())
-        elif isinstance(r, (list, tuple, set)): out += every(*r)
+        elif isinstance(r, str): named or refuse(r)
+        elif isinstance(r, dict):
+            for k, v in r.items():
+                if k == 'notes' or not isinstance(v, (list, tuple, set)): walk(v, named=k != 'notes')
+                else: [walk(x, named=True) for x in v]      # lists of bones, clips and the like
+        elif isinstance(r, tuple):
+            if len(r) == 2 and r[0] is False and not isinstance(r[1], Finding): refuse(r[1])
+            if r and not named and all(isinstance(x, str) and not isinstance(x, Finding) for x in r): refuse(r[0])
+            for x in r: walk(x, named=True)
+        elif isinstance(r, (list, set)): [walk(x) for x in r]
+    for r in results: walk(r)
     return out
 
 
@@ -91,42 +106,93 @@ def done(findings, object, check, quiet=False, good='', indent='  '):
     return findings
 
 
+def _driver():
+    """(what draws, its version), or None: Blender can say so only once something was drawn, by a window or an Eevee render."""
+    try:
+        import gpu
+        return gpu.platform.renderer_get(), gpu.platform.version_get()
+    except (ImportError, SystemError, AttributeError): return None
+
+
+def _device(sc):
+    """What does the work: the processor, a graphics card, or 'unknown' when nothing was drawn yet that would tell."""
+    if sc.render.engine == 'CYCLES' and hasattr(sc, 'cycles'):
+        if sc.cycles.device != 'GPU': return 'processor'
+        try: p = bpy.context.preferences.addons['cycles'].preferences; return f'graphics card ({p.compute_device_type})' if p.has_active_device() else 'processor'
+        except (KeyError, AttributeError): return 'processor'     # GPU with no card chosen, or none of that kind in the machine, renders on the processor
+    d = _driver()
+    if d is None: return 'unknown'
+    return 'processor (software graphics)' if any(w in d[0].lower() for w in ('llvmpipe', 'lavapipe', 'softpipe', 'swiftshader', 'software')) else 'graphics card'
+
+
 def stamp(scene=None):
-    """What made this picture or this list: two of them can only be compared by someone who knows. The driver can be read only where Blender
-    has opened a graphics context, so without a window it says so."""
-    sc = scene or bpy.context.scene; r, v = sc.render, sc.view_settings; device = 'graphics card'; driver = 'not readable without a window'
-    if r.engine == 'CYCLES' and hasattr(sc, 'cycles'):
-        try: kind = bpy.context.preferences.addons['cycles'].preferences.compute_device_type
-        except (KeyError, AttributeError): kind = 'NONE'
-        device = f'graphics card ({kind})' if sc.cycles.device == 'GPU' and kind != 'NONE' else 'processor'     # GPU with no card chosen renders on the processor
-        if device == 'processor': driver = 'none needed'
-    if driver.startswith('not'):
-        try:
-            import gpu
-            driver = f'{gpu.platform.renderer_get()}, {gpu.platform.version_get()}'
-        except (ImportError, SystemError, AttributeError): pass
+    """What a picture made now, or this list, is made by: two of them can only be compared by someone who knows."""
+    sc = scene or bpy.context.scene; r, v = sc.render, sc.view_settings; device, d = _device(sc), _driver()
+    driver = 'none needed' if r.engine == 'CYCLES' and device == 'processor' else ', '.join(d) if d else 'not readable before something is drawn'
     return {'blender': bpy.app.version_string, 'engine': r.engine, 'device': device, 'driver': driver, 'view transform': v.view_transform, 'look': v.look,
             'exposure': round(v.exposure, 3), 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
 
 
+MADE = ('blender', 'engine', 'device', 'view transform', 'look', 'exposure')         # what changes a picture
+
+
+def apart(a, b):
+    """In what two stamps differ, of the things that change a picture: ['engine: CYCLES, BLENDER_EEVEE']. [] when they can be compared."""
+    return [f'{k}: {a.get(k)}, {b.get(k)}' for k in MADE if a.get(k) != b.get(k)]
+
+
+def stamp_of(paths):
+    """The stamp for a sheet made of finished pictures: the one inside them when they carry it (motion.frames and review put it there) and
+    agree. Otherwise the scene as it is now, and it says so under 'speaks of': nobody can tell what made the pictures."""
+    said = [marked(p) for p in paths]
+    if said and all(said) and not any(apart(said[0], s) for s in said): return said[0]
+    why = 'the pictures were made in different ways' if said and all(said) else 'the pictures do not say what made them'
+    return {**stamp(), 'speaks of': f'the scene when this sheet was made; {why}'}
+
+
+def _in_words(s):
+    """The parts of a stamp as they are printed."""
+    parts = [s['speaks of']] if s.get('speaks of') else []
+    parts += [f'Blender {s["blender"]}', s['engine'] + ('' if s['device'] == 'unknown' else f' on the {s["device"]}')]
+    if s['driver'] != 'none needed': parts.append(f'driver: {s["driver"]}')
+    look = f', {s["look"]}' if s['look'] not in ('', 'None') else ''
+    exposure = f', exposure {s["exposure"]:+g}' if s['exposure'] else ''
+    return parts + [f'view {s["view transform"]}{look}{exposure}', s['date']]
+
+
+def _lines(parts, wide, room):
+    """The parts in lines no wider than room: broken between parts first, then between words, then inside a word."""
+    lines = []
+    for part in parts:
+        if lines and wide(f'{lines[-1]}  |  {part}') <= room: lines[-1] += f'  |  {part}'; continue
+        line = ''
+        for word in part.split(' '):
+            if line and wide(f'{line} {word}') > room: lines.append(line); line = ''
+            line = f'{line} {word}' if line else word
+            while wide(line) > room and len(line) > 1:
+                k = len(line) - 1
+                while k > 1 and wide(line[:k]) > room: k -= 1
+                lines.append(line[:k]); line = line[k:]
+        lines.append(line)
+    return lines
+
+
 def caption(text, width, size=13):
     """The words, light on dark, as a picture `width` pixels wide (rows x width x 3, 0 to 1): for the foot of a sheet or the head of a panel.
-    text: a sentence, a list of parts (a line is broken only between parts), or a stamp. Needs no window and no Pillow."""
-    import blf, imbuf, tempfile
+    text: a sentence, a list of parts, or a stamp. What is too long goes on to the next line. Needs no window and no Pillow."""
+    import blf, imbuf
     import numpy as np
-    if isinstance(text, dict): text = [f'Blender {text["blender"]}', f'{text["engine"]} on the {text["device"]}', *([] if text['driver'] == 'none needed' else [f'driver: {text["driver"]}']), f'view {text["view transform"]}' + (f', {text["look"]}' if text['look'] not in ('', 'None') else '') + (f', exposure {text["exposure"]:+g}' if text['exposure'] else ''), text['date']]
-    blf.size(0, size); lines = ['']
-    for part in ([text] if isinstance(text, str) else text):
-        longer = f'{lines[-1]}  |  {part}' if lines[-1] else part
-        if lines[-1] and blf.dimensions(0, longer)[0] > width - 12: lines.append(part)
-        else: lines[-1] = longer
-    row = round(size * 1.5); ib = imbuf.new((width, row * len(lines))); path = os.path.join(tempfile.mkdtemp(), 'caption.png')
+    blf.size(0, size); parts = _in_words(text) if isinstance(text, dict) else [text] if isinstance(text, str) else list(text)
+    lines = _lines(parts, lambda t: blf.dimensions(0, t)[0], width - 12); row = round(size * 1.5); high = row * len(lines)
+    ib = imbuf.new((width, high))
     with blf.bind_imbuf(0, ib):
         blf.color(0, 1, 1, 1, 1)
-        for i, l in enumerate(lines): blf.position(0, 6, row * (len(lines) - 1 - i) + round(size * .4), 0); blf.draw_buffer(0, l)
-    imbuf.write(ib, filepath=path); img = bpy.data.images.load(path); img.colorspace_settings.name = 'Non-Color'
-    a = np.empty(width * row * len(lines) * 4, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); a = a.reshape(-1, width, 4)[::-1]
-    return .12 + .8 * np.clip(a[..., :3], 0, 1)
+        for i, line in enumerate(lines):
+            blf.position(0, 6, high - row * (i + 1) + round(size * .4), 0); blf.draw_buffer(0, line)
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'caption.png'); imbuf.write(ib, filepath=path); img = bpy.data.images.load(path)
+        img.colorspace_settings.name = 'Non-Color'; a = np.empty(width * high * 4, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img)
+    return .12 + .8 * np.clip(a.reshape(high, width, 4)[::-1, :, :3], 0, 1)
 
 
 def write(path, *results, scene=None):
@@ -144,33 +210,64 @@ def read(path):
     return d['stamp'], [Finding(x['severity'], x['seen'], x['fix'], x['object'], x['check']) for x in d['findings']]
 
 
+def _chunks(b):
+    """(kind, body, start, end) of every block of a PNG."""
+    at = 8
+    while b[:8] == b'\x89PNG\r\n\x1a\n' and at + 12 <= len(b):
+        n = struct.unpack('>I', b[at:at + 4])[0]; yield b[at + 4:at + 8], b[at + 8:at + 8 + n], at, at + 12 + n; at += 12 + n
+
+
+def _ours(kind, body): return kind == b'iTXt' and body.startswith(b'blender-art-skills\0')
+
+
 def mark(path, said=None):
-    """Put the stamp inside a PNG as text (no pixel changes). Returns the stamp."""
-    said = said or stamp()
+    """Put the stamp inside a PNG as text (no pixel changes). A stamp that is there already is replaced; what it said beyond the new one (the
+    frame of review.views) is kept. Returns the stamp."""
     with open(path, 'rb') as f: b = f.read()
     if b[:8] != b'\x89PNG\r\n\x1a\n': raise ValueError(f'{path} is not a PNG: only a PNG can carry the stamp')
-    body = b'iTXt' + b'blender-art-skills\0\0\0\0\0' + json.dumps(said).encode('utf-8'); end = 8 + 25                     # after the signature and the header block
-    with open(path, 'wb') as f: f.write(b[:end] + struct.pack('>I', len(body) - 4) + body + struct.pack('>I', zlib.crc32(body)) + b[end:])
+    said = {**(marked(path) or {}), **(said or stamp())}
+    text = b'iTXt' + b'blender-art-skills\0\0\0\0\0' + json.dumps(said).encode('utf-8'); new = struct.pack('>I', len(text) - 4) + text + struct.pack('>I', zlib.crc32(text))
+    out = b[:8]
+    for kind, body, start, end in _chunks(b):
+        if not _ours(kind, body): out += b[start:end]
+        if kind == b'IHDR': out += new
+    with open(path, 'wb') as f: f.write(out)
     return said
 
 
 def marked(path):
     """The stamp inside a PNG, or None when it has none."""
     with open(path, 'rb') as f: b = f.read()
-    at = 8
-    while b[:8] == b'\x89PNG\r\n\x1a\n' and at + 12 <= len(b):
-        n = struct.unpack('>I', b[at:at + 4])[0]; kind, body = b[at + 4:at + 8], b[at + 8:at + 8 + n]; at += 12 + n
-        if kind == b'iTXt' and body.startswith(b'blender-art-skills\0'): return json.loads(body.split(b'\0', 5)[5].decode('utf-8'))
-    return None
+    return next((json.loads(body.split(b'\0', 5)[5].decode('utf-8')) for kind, body, _, _ in _chunks(b) if _ours(kind, body)), None)
+
+
+def arguments():
+    """(what was given after --, the path after --json or None) for a script that runs as a command. --json without a path ends it with exit code 2."""
+    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    if '--json' not in args: return args, None
+    k = args.index('--json')
+    if k + 1 == len(args): print('--json needs the path of the file to write'); sys.stdout.flush(); sys.exit(2)
+    return args[:k] + args[k + 2:], args[k + 1]
+
+
+def saved(path, *results):
+    """write(), for a command: a file that cannot be written is said, not raised, so that it does not hide the result. True when it is there."""
+    try: print('written:', write(path, *results)); return True
+    except OSError as e: print(f'the findings could not be written to {path}: {e}'); return False
+
+
+def run(work):
+    """Do the work of a command. Blender ends with exit code 0 after a Python error in a script, so an error is printed and ends it with 2."""
+    try: return work()
+    except Exception: traceback.print_exc(); print('The check itself failed: nothing is known about the scene'); sys.stdout.flush(); sys.exit(2)
 
 
 def command(*checks):
     """Run these checks as a program: print, write the file asked for with  -- --json out.json, and leave with exit code 1 while a must fix
-    stands. With nothing to fix it returns, so that a script named after this one on the command line still runs."""
-    args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []; results = [c() for c in checks]; bad = must_fix(*results)
-    if '--json' in args:
-        k = args.index('--json') + 1
-        if k == len(args): raise SystemExit('--json needs the path of the file to write')
-        print('written:', write(args[k], *results))
-    if bad: print(f'{len(bad)} must be fixed'); sys.stdout.flush(); sys.exit(1)
+    stands, or 2 when a check failed or the file could not be written. With nothing to fix it returns, so that a script named after this one
+    on the command line still runs."""
+    path = arguments()[1]; results = run(lambda: [c() for c in checks]); bad = must_fix(*results); there = saved(path, *results) if path else True
+    if bad: print(f'{len(bad)} must be fixed')
+    sys.stdout.flush()
+    if bad or not there: sys.exit(1 if bad else 2)
     return results

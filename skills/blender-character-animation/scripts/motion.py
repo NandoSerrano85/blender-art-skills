@@ -489,7 +489,7 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     if left: r['notes'].append(should(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys', 'Apply them by hand where the shape keys allow it'))
     if rig:
         deform = [b.name for b in rig.data.bones if b.use_deform] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]
-        if r['joints'] != len(deform): r['notes'].append(must(f'{len(deform)} bones were to be written, {r["joints"]} are in the file'))
+        if r['joints'] != len(deform): r['notes'].append(must(f'{len(deform)} bones were to be written, {r["joints"]} are in the file', 'Look for bones that are hidden or on a disabled collection, and export again'))
     print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
@@ -522,7 +522,7 @@ def _handover(rig, meshes):
                 img = getattr(n, 'image', None)
                 if n.type != 'TEX_IMAGE' or img is None or img.name in seen: continue
                 seen.add(img.name)
-                if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(must(f'the picture "{img.name}" of {m.name} is not there ({img.filepath or "no path"}): the file will name a picture nobody has'))
+                if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(must(f'the picture "{img.name}" of {m.name} is not there ({img.filepath or "no path"}): the file will name a picture nobody has', 'Find the picture and load it again, or take it out of the material'))
                 elif not img.packed_file and (img.is_dirty or not img.filepath): notes.append(must(f'the picture "{img.name}" of {m.name} exists only in memory: it cannot be put in the file', 'Save or pack it first'))
     names = [o.name for o in ([rig] if rig else []) + list(meshes)] + ([b.name for b in rig.data.bones] if rig else []) + sorted(seen)
     numbered = [n for n in names if len(n) > 4 and n[-4] == '.' and n[-3:].isdigit()]
@@ -530,16 +530,17 @@ def _handover(rig, meshes):
     low = {}
     for n in names: low.setdefault(n.lower(), set()).add(n)
     clash = [sorted(v) for v in low.values() if len(v) > 1]
-    if clash: notes.append(must(f'names that differ only in capitals ({"; ".join(" and ".join(c) for c in clash[:3])}): one overwrites the other where capitals do not count (Windows, Unreal)'))
+    if clash: notes.append(must(f'names that differ only in capitals ({"; ".join(" and ".join(c) for c in clash[:3])}): one overwrites the other where capitals do not count (Windows, Unreal)', 'Give one of each pair another name'))
     return notes
 
 
 def frames(folder, start, count, step=1):
-    """Render frames start, start+step, ... as 0000.png, 0001.png. A loop stops one short of the repeat."""
+    """Render frames start, start+step, ... as 0000.png, 0001.png, each with a stamp of what made it. A loop stops one short of the repeat."""
     import os
     os.makedirs(folder, exist_ok=True); sc = bpy.context.scene; out = []
     for i in range(0, count, step):
         sc.frame_set(start + i); sc.render.filepath = os.path.join(folder, f'{i // step:04d}.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
+        if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])
     return out
 
 
@@ -559,14 +560,14 @@ def join(paths, dst, fps=24, scale=1.0):
 
 
 def strip(paths, dst, columns=8, width=240):
-    """All frames on one sheet: the quickest way to see spacing, pops and dead poses without playing it. The foot says what made it, and a PNG
-    carries the same inside (finding.marked)."""
+    """All frames on one sheet: the quickest way to see spacing, pops and dead poses without playing it. The foot says what
+    made the frames when they carry it (frames() puts it in), and otherwise that it speaks of the scene. A PNG has the same inside (finding.marked)."""
     from PIL import Image
     import numpy as np
-    ims = [Image.open(p).convert('RGBA') for p in paths]; h = round(width * ims[0].height / ims[0].width)
+    said = finding.stamp_of(paths); ims = [Image.open(p).convert('RGBA') for p in paths]; h = round(width * ims[0].height / ims[0].width)
     W = Image.new('RGB', (columns * width, -(-len(ims) // columns) * h), (225, 230, 230))
     for i, im in enumerate(ims): im = im.resize((width, h), Image.BOX); W.paste(im, ((i % columns) * width, i // columns * h), im)
-    said = finding.stamp(); foot = Image.fromarray((finding.caption(said, W.width) * 255).astype(np.uint8)); S = Image.new('RGB', (W.width, W.height + foot.height))
-    S.paste(W, (0, 0)); S.paste(foot, (0, W.height)); S.save(dst)
+    foot = Image.fromarray((finding.caption(said, W.width) * 255).astype(np.uint8))
+    S = Image.new('RGB', (W.width, W.height + foot.height)); S.paste(W, (0, 0)); S.paste(foot, (0, W.height)); S.save(dst)
     if str(dst).lower().endswith('.png'): finding.mark(dst, said)
     return dst

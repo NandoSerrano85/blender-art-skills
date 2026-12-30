@@ -1,14 +1,15 @@
 """blender-art-director/finding.py, the one form of every check's report: the text reads as it did, the severity and the fix travel with it, a
 file or a sheet without a stamp is refused, and every script that runs as a command ends with an error while a must fix stands. The commands
 are started here the way Blender's -P starts them: the script's own folder is not on the path."""
-import copy, json, os, pickle, subprocess, sys
+import contextlib, copy, glob, io, json, math, os, pickle, subprocess, sys, tempfile
 import bpy
 import numpy as np
+from mathutils import Vector
 from harness import case, expect, main, out, use
 
 SKILLS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'skills')
 use('blender-art-director', 'blender-modeling', 'blender-textures', 'blender-lighting-render', 'blender-cel-shading', 'blender-character-animation')
-import build as b, finding, material_check, mesh_check, motion, review
+import build as b, finding, intake, material_check, mesh_check, motion, review, rig_check, shot_check, uv_bake
 from finding import must, note, should
 
 
@@ -115,7 +116,7 @@ def _():
     for name, at, col in (('left', (.6, 0, 0), (1, 0, 0)), ('front', (0, -.6, 0), (0, 1, 0)), ('top', (0, 0, .6), (0, 0, 1))): o = _box(name, at=at, size=.3); o.data.materials[0] = _glow(name, col); objs.append(o)
     own = bpy.data.objects.new('own', bpy.data.cameras.new('own')); sc.collection.objects.link(own); sc.camera = own
     objs[0].data.materials[0] = _glow('grey', (.2, .2, .2)); n = 80; before = (len(bpy.data.objects), len(bpy.data.cameras), sc.camera, sc.render.resolution_x, sc.render.resolution_y)
-    path = review.views(out('views.png'), objs, cell=n, samples=4); a = review.load(path); said = finding.marked(path); head = 20
+    path = review.views(out('views.png'), objs, cell=n, samples=4); a = review.load(path); said = finding.marked(path); head = len(finding.caption('front', n)) * 2          # two lines: three-quarter does not fit in one here
     expect(before == (len(bpy.data.objects), len(bpy.data.cameras), sc.camera, sc.render.resolution_x, sc.render.resolution_y) and sc.camera == own, 'the scene was changed'); expect(said['views'] == list(review.VIEWS) and a.shape[1] == 5 * n, f'{said}')
     def where(view, c):                                     # the middle of what is this colour in this view, 0 to 1 across and down
         k = list(review.VIEWS).index(view); p = a[head:head + n, k * n:(k + 1) * n, :3]; hit = (p[..., c] > .6) & (np.delete(p, c, 2).max(-1) < .3); ys, xs = np.where(hit); return (float(xs.mean()) / n, float(ys.mean()) / n) if len(xs) > 5 else None
@@ -124,7 +125,7 @@ def _():
     expect(.4 < got['side'][R][0] < .6 and got['side'][G][0] < .4, f'side: from +X, the front points to the left: {got["side"]}'); expect(got['top'][R][0] > .6 and got['top'][G][1] > .6 and .4 < got['top'][B][0] < .6, f'top: the front points down: {got["top"]}')
     expect(all(got['three-quarter']), f'three-quarter shows all three: {got["three-quarter"]}'); expect(got['low'][R] and got['low'][G], f'low: {got["low"]}')
     small = objs[0].scale.copy(); [setattr(o, 'scale', (.5, .5, .5)) for o in objs]; bpy.context.view_layer.update()
-    again = review.load(review.views(out('views2.png'), objs, cell=n, names=('front',), like=path, samples=4))[head:head + n, :n, :3]; fresh = review.load(review.views(out('views3.png'), objs, cell=n, names=('front',), samples=4))[head:head + n, :n, :3]
+    again = review.load(review.views(out('views2.png'), objs, cell=n, names=('front',), like=path, samples=4))[head // 2:head // 2 + n, :n, :3]; fresh = review.load(review.views(out('views3.png'), objs, cell=n, names=('front',), samples=4))[head // 2:head // 2 + n, :n, :3]
     def share(p): return float((np.abs(p - p[2, 2]).max(-1) > .05).mean())
     expect(share(again) < .45 * share(a[head:head + n, :n, :3]) and share(fresh) > 1.2 * share(again), f'the same cameras show that it shrank, new ones hide it: {share(again):.2f}, {share(fresh):.2f}, {share(a[head:head + n, :n, :3]):.2f}')
     raises(ValueError, lambda: review.views(out('v.png'), objs, names=('back',)), 'no view is named back'); plain = out('plain2.png'); review.save(np.zeros((8, 8, 3), np.float32), plain); raises(ValueError, lambda: review.views(out('v.png'), objs, like=plain), 'does not say what it framed')
@@ -136,6 +137,195 @@ def _():
     paths = []
     for i in range(3): paths.append(out(f'f{i}.png')); Image.new('RGBA', (40, 30), (200, 30 * i, 0, 255)).save(paths[-1])
     dst = motion.strip(paths, out('strip.png'), columns=3, width=120); im = Image.open(dst); expect(im.width == 360 and im.height > 90 + 15 and finding.marked(dst)['blender'] == bpy.app.version_string, f'{im.size} {finding.marked(dst)}')
+
+
+# ------------------------------------------------------------------ after the review of pull request 54
+
+def _said(fn):
+    """What fn prints."""
+    f = io.StringIO()
+    with contextlib.redirect_stdout(f): fn()
+    return f.getvalue()
+
+
+def _musts(*results): return [str(f) for f in finding.must_fix(*results)]
+
+
+def _look(at=(0, -6, 1), to=(0, 0, .5), lens=50):
+    sc = bpy.context.scene; c = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(c); c.location = at; c.data.lens = lens
+    c.rotation_euler = (Vector(to) - Vector(at)).to_track_quat('-Z', 'Y').to_euler(); sc.camera = c; bpy.context.view_layer.update(); return c
+
+
+@case('fault: plain text where a finding belongs is refused, not left out in silence; names and values beside the findings are not')
+def _():
+    for wrong in ('some text', ['some text'], ('some text',), {'notes': ['some text']}, [('crate', 12, ['some text'])], [(False, 'some text')], (['applied the scale'], [('crate', [must('x')])])): raises(TypeError, lambda: finding.every(wrong), 'plain text where a finding belongs')
+    right = [('crate', 12, [must('x')]), (True, 'in order'), {'notes': [note('y')], 'worst bone': 'arm.L', 'clips': ['walk'], 'pairs': [('a', 'b')], 'inner': {'notes': [should('z')], 'path': '/tmp/a'}}]
+    expect(finding.every(right, None, 3, ()) == ['x', 'y', 'z'], str(finding.every(right)))
+
+
+@case('fault: intake.clean says that it left an animated thing alone, on the screen and as a finding')
+def _():
+    o = _box('door'); o.scale = (2, 2, 2); o.keyframe_insert('location', frame=1); bpy.context.view_layer.update(); got = []
+    text = _said(lambda: got.append(intake.clean([o]))); rows = got[0][1]; f = [x for x in finding.every(rows) if 'animated or read from a cache' in x]
+    expect('door is animated or read from a cache' in text, f'nobody is told why the scale was not applied: {text}'); expect(len(f) == 1 and f[0].severity == 'should fix' and f[0].object == 'door' and 'export again' in f[0].fix, str(rows))
+
+
+def _tube(gap=0.0, merge=True, n=24, name='shirt', flare=1.0):
+    """Half a tube, open at both ends, that a Mirror modifier completes: a sleeve or a shirt."""
+    V = [(gap + r * math.sin(math.pi * i / n), -r * math.cos(math.pi * i / n), z) for z, r in ((0, .3), (.7, .3 * flare)) for i in range(n + 1)]; F = [(i, i + 1, n + 2 + i, n + 1 + i) for i in range(n)]
+    o = b.add(name, V, F); m = o.modifiers.new('Mirror', 'MIRROR'); m.use_mirror_merge = merge; o.data.materials.append(bpy.data.materials.new(name)); bpy.context.view_layer.update(); return o
+
+
+@case('open edges after a mirror: a neck and a hem are a note; halves that do not join on the plane stop the build; a small gap should be looked at')
+def _():
+    notes = lambda o: mesh_check.check([o], quiet=True)[0][0][2]
+    fine = notes(_tube(n=120, flare=1.6)); expect(not any('do not meet' in n for n in fine), f'the short edges of a fine hem lie close to the plane and cross it: {fine}')
+    sound = notes(_tube()); expect(not _musts(sound) and any('none where the mirror halves meet' in n for n in sound), f'a shirt open at the neck and hem: {sound}')
+    apart = notes(_tube(merge=False)); expect(any('mirror halves do not meet' in n for n in _musts(apart)) and any(n.startswith('2 open') or n.startswith('4 open') for n in apart), f'merge is off, so the seam is open: {apart}')
+    gap = finding.first(notes(_tube(gap=.008))); expect(not _musts(gap) and any(n.severity == 'should fix' and 'opening down the middle' in n for n in gap), f'a jacket front, or a gap: {gap}')
+    sleeves = notes(_tube(gap=.5)); expect(not _musts(sleeves) and not any('do not meet' in n for n in sleeves), f'a pair of sleeves is not meant to meet: {sleeves}')
+    ribbon = b.add('ribbon', [(0, 0, 0), (.002, 0, 0), (.002, 0, 1), (0, 0, 1)], [(0, 1, 2, 3)]); ribbon.modifiers.new('Mirror', 'MIRROR'); expect(not _musts(notes(ribbon)), f'the rim of a narrow strip is no seam: {notes(ribbon)}')
+    other = _tube(merge=False, name='held'); e = bpy.data.objects.new('plane', None); bpy.context.scene.collection.objects.link(e); e.location = (-1, 0, 0); other.modifiers[0].mirror_object = e; bpy.context.view_layer.update()
+    expect(not any('do not meet' in n for n in notes(other)), f'the plane is that of the mirror object, a metre away: {notes(other)}')
+
+
+@case('open edges after a boolean: a cut that did not go through stops the build, also on a mirrored half; an opening of the mesh itself does not')
+def _():
+    def cut(o):                                             # a cup without a bottom, its faces turned in: every solver that takes it leaves the hole open
+        x = .25; V = [(i, j, .1 + k) for i in (-x, x) for j in (-x, x) for k in (0, 1)]; F = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6)]; k = b.add('cutter', V, [f[::-1] for f in F]); k.hide_render = True
+        m = o.modifiers.new('cut', 'BOOLEAN'); m.object = k; m.operation = 'DIFFERENCE'; m.solver = 'FLOAT'; bpy.context.view_layer.update(); return mesh_check.check([o], quiet=True)[0][0][2]
+    solid = cut(_box('block')); expect(any('did not go through' in n for n in _musts(solid)), f'{solid}')
+    half = b.add('half', [(x, y, z) for x in (0, .5) for y in (-.5, .5) for z in (-.5, .5)], [(4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]); half.modifiers.new('Mirror', 'MIRROR'); bpy.context.view_layer.update()
+    whole = mesh_check.check([half], quiet=True)[0][0][2]; expect(not any('open edges' in n for n in whole), f'the halves join: {whole}'); half = cut(half); expect(any('did not go through' in n for n in _musts(half)), f'a half block, whose only opening is at the mirror: {half}')
+    sheet = cut(_tube(name='pipe')); expect(any('open edges' in n for n in sheet) and not any('did not go through' in n for n in sheet), f'the pipe was open before the cut: {sheet}')
+
+
+@case('a room whose faces point inward is a note when the camera or the furniture is inside it, and a must fix when nothing is')
+def _():
+    room = _box('room', size=6, at=(0, 0, 3)); room.data.flip_normals(); bpy.context.view_layer.update(); notes = lambda: mesh_check.check([room], quiet=True)[0][0][2]
+    expect(any('inside out' in n for n in _musts(notes())), f'an empty box turned inside out: {notes()}')
+    chair = _box('chair', at=(0, 0, .5)); bpy.context.view_layer.update(); expect(not _musts(notes()) and any('room seen from inside' in n for n in notes()), f'with a chair in it: {notes()}')
+    chair.location.x = 20; _look(at=(1, 1, 1)); expect(not _musts(notes()), f'with the camera in it: {notes()}'); bpy.context.scene.camera.location.x = 30; bpy.context.view_layer.update(); expect(_musts(notes()), 'nothing is in it any more')
+
+
+@case('shot_check: with the camera in a room nothing stops the build unless the subject was named; a scene whose only lamp has strength 0 does')
+def _():
+    room, chair = _box('room', size=6, at=(0, 0, 3)), _box('chair', at=(0, 1.5, .5)); _look(at=(0, -2, 1.2), to=(0, 1.5, .5), lens=35); lamp = b.link(bpy.data.objects.new('lamp', bpy.data.lights.new('lamp', 'POINT'))) if hasattr(b, 'link') else bpy.data.objects.new('lamp', bpy.data.lights.new('lamp', 'POINT'))
+    if lamp.name not in bpy.context.scene.objects: bpy.context.scene.collection.objects.link(lamp)
+    lamp.location = (1, -1, 4); lamp.data.energy = 300; lamp.data.shadow_soft_size = .2; bpy.context.view_layer.update()
+    guess = shot_check.check(quiet=True); expect(not _musts(guess) and any('right for a camera in a room' in n for n in guess), f'nobody named the subject: {guess}')
+    expect(any('behind the camera' in n for n in _musts(shot_check.check([room], quiet=True))), 'the room was named as the subject, and part of it is behind the camera'); expect(not _musts(shot_check.check([chair], quiet=True)), f'{shot_check.check([chair], quiet=True)}')
+    lamp.data.energy = 0; got = shot_check.check([chair], quiet=True); expect(any('no light to speak of' in n for n in _musts(got)), f'the only lamp gives nothing: {got}'); expect([n.object for n in got if 'strength 0' in n] == ['lamp'], 'the finding does not say which lamp')
+
+
+@case('what only sometimes is a fault does not stop a build: UVs outside the square without a bake, a mirrored scale, a landscape, a scale that arrived with the file')
+def _():
+    o = _box('wall'); o.data.uv_layers.new(); [setattr(d, 'uv', (3 * d.uv[0] + i % 2, 2 * d.uv[1] + i % 3)) for i, d in enumerate(o.data.uv_layers[0].data)]
+    free, baked = uv_bake.report(o, quiet=True)['notes'], uv_bake.report(o, quiet=True, bake=True)['notes']; says = lambda N: any('0 to 1' in n for n in N); expect(says(free) and not any('0 to 1' in n for n in _musts(free)) and says(_musts(baked)), f'{free} / {baked}')
+    m = _box('mirrored'); m.scale = (-1, 1, 1); bpy.context.view_layer.update(); N = mesh_check.check([m], quiet=True)[0][0][2]; expect(not _musts(N) and any('mirror image' in n and n.severity == 'should fix' for n in N), str(N))
+    land = _box('land', size=1500, at=(0, 0, 750)); expect(not _musts(intake.report([land], quiet=True)), str(intake.report([land], quiet=True)))
+    box = _box('crate'); box.scale = (2, 2, 2); bpy.context.view_layer.update(); grades = {f.severity for f in finding.every(intake.report([box], quiet=True), mesh_check.check([box], quiet=True)) if 'not applied' in f}; expect(grades == {'should fix'}, f'one cube, one grade for its scale: {grades}')
+
+
+TWO_RIGS = """import mathutils
+def rig(name, x, weight):
+    a = bpy.data.armatures.new(name); r = bpy.data.objects.new(name, a); bpy.context.scene.collection.objects.link(r); bpy.context.view_layer.objects.active = r
+    bpy.ops.object.mode_set(mode="EDIT"); e = a.edit_bones.new("root"); e.head = (x, 0, 0); e.tail = (x, 0, 1); bpy.ops.object.mode_set(mode="OBJECT")
+    me = bpy.data.meshes.new(name + " skin"); me.from_pydata([(x+i, j, k) for i in (-.2, .2) for j in (-.2, .2) for k in (.1, .9)], [], [(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)])
+    o = bpy.data.objects.new(name + " skin", me); bpy.context.scene.collection.objects.link(o); g = o.vertex_groups.new(name="root"); weight and g.add(range(8), 1, "REPLACE"); o.modifiers.new("Armature", "ARMATURE").object = r; return r
+"""
+
+
+@case('rig_check as a command looks at every armature, and at the motion of each', slow=True)
+def _():
+    path = os.path.join(SKILLS, 'blender-character-animation', 'scripts', 'rig_check.py')
+    code, text = _run(path, TWO_RIGS + 'rig("first", 0, True); rig("second", 3, True)'); expect(code == 0 and 'Traceback' not in text, f'two sound rigs: exit code {code}: {text[-500:]}')
+    code, text = _run(path, TWO_RIGS + 'rig("first", 0, True); rig("second", 3, False)'); expect(code == 1 and 'no weight on any deforming bone' in text, f'the second rig has no weights: exit code {code}: {text[-500:]}')
+    still = 'r = rig("first", 0, True); [r.pose.bones["root"].keyframe_insert("location", frame=f) for f in (1, 10)]'; code, text = _run(path, TWO_RIGS + still); expect(code == 1 and 'nothing moves' in text, f'keys that all hold one value: exit code {code}: {text[-500:]}')
+    helper = 'rig("first", 0, True); h = rig("helper", 3, True); bpy.data.objects.remove(bpy.data.objects["helper skin"])'; code, text = _run(path, TWO_RIGS + helper); expect(code == 0 and 'helper moves no mesh' in text, f'a rig that drives another: exit code {code}: {text[-500:]}')
+
+
+@case('a command never hides its result: no path after --json, a path that cannot be written, a check that crashes', slow=True)
+def _():
+    path = os.path.join(SKILLS, 'blender-modeling', 'scripts', 'mesh_check.py'); shut = os.path.join(out('x.png'), 'inside a file', 'a.json'); open(out('x.png'), 'w').write('x')
+    code, text = _run(path, FLIPPED, '--json', shut); expect(code == 1 and 'could not be written' in text and 'must be fixed' in text and 'Traceback' not in text, f'a must fix and no file: exit code {code}: {text[-400:]}')
+    code, text = _run(path, SOUND, '--json', shut); expect(code == 2 and 'could not be written' in text, f'sound, and no file: exit code {code}: {text[-400:]}')
+    for script in (path, os.path.join(SKILLS, 'blender-art-director', 'scripts', 'review.py')): code, text = _run(script, FLIPPED, '--json'); expect(code == 2 and 'needs the path' in text and 'Traceback' not in text, f'--json alone: exit code {code}: {text[-400:]}')
+    code, text = _run(os.path.join(SKILLS, 'blender-art-director', 'scripts', 'review.py'), SOUND, out('none.png')); expect(code == 2 and 'the scene has no camera' in text, f'review without a camera: exit code {code}: {text[-400:]}')
+
+
+def _small(cell=48):
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.render.resolution_x, sc.render.resolution_y = 96, 72; sc.view_settings.view_transform = 'Standard'; return sc
+
+
+@case('review.sheet puts what the other checks found before what it measured, on the screen and in the file', slow=True)
+def _():
+    _small(); o = _box('crate', at=(0, 0, .5)); _look(); js = out('order.json'); text = _said(lambda: review.sheet(out('order.png'), [o], cell=96, turns=False, samples=1, findings=[[('crate', 12, [note('a remark'), must('a hole')])], {'notes': [should('too dark')]}], json=js))
+    after = text[text.index('Fix first:'):]; expect(after.index('MUST FIX  a hole') < after.index('SHOULD FIX  too dark') < after.index('- a remark'), after); fs = finding.read(js)[1]; expect(fs[0] == 'a hole' and {'too dark', 'a remark'} < set(fs) and any(f.check == 'review.measure' for f in fs), str(fs))
+    raises(TypeError, lambda: review.sheet(out('order.png'), [o], findings=['some text']), 'plain text where a finding belongs')
+
+
+@case('the named views see the subject whatever the scene is set to: a camera on a marker, a closed room, a border, a pixel shape, a collection instance', slow=True)
+def _():
+    sc = _small(); sc.cycles.samples = 4; o = _box('body'); o.data.materials[0] = _glow('red', (1, 0, 0)); n = 60; head = len(finding.caption('front', n))
+    def red(path): p = review.load(path)[head:head + n, :n, :3]; ys, xs = np.where((p[..., 0] > .6) & (p[..., 1:].max(-1) < .3)); return (len(xs), (int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max()))) if len(xs) else (0, None)
+    shot = lambda name, **k: red(review.views(out(name + '.png'), k.pop('subject', [o]), cell=n, names=('front',), samples=4, **k)); size, box = shot('plain'); expect(size > 500 and abs((box[1] - box[0]) - (box[3] - box[2])) <= 2, f'a cube from the front is square: {size}, {box}')
+    far = _look(at=(0, -50, 0), to=(0, 0, 0)); sc.camera = None; k = sc.timeline_markers.new('shot 1', frame=1); k.camera = far; expect(shot('marker')[1] == box, f'the camera on the marker took over: {shot("marker")}'); expect(k.camera == far, 'the marker has lost its camera')
+    room = _box('room', size=6); room.data.materials[0] = _glow('grey', (.3, .3, .3)); bpy.context.view_layer.update(); expect(shot('room')[1] == box and not room.hide_render, 'the wall of the room stands before the camera'); expect(shot('room kept', alone=False)[0] == 0, 'alone=False keeps the room, whose wall hides the cube'); bpy.data.objects.remove(room)
+    r = sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x = 0, .5; r.pixel_aspect_x = 2; expect(shot('border')[1] == box and r.use_border and r.pixel_aspect_x == 2, f'border and pixel shape: {shot("border")}, {box}'); r.use_border = False; r.pixel_aspect_x = 1
+    c = bpy.data.collections.new('kit'); part = bpy.data.objects.new('part', o.data); c.objects.link(part); e = bpy.data.objects.new('placed', None); sc.collection.objects.link(e); e.instance_type, e.instance_collection = 'COLLECTION', c; e.location.x = 9; bpy.context.view_layer.update()
+    got = shot('instance', subject=[e]); expect(got[1] is not None and max(abs(a - b_) for a, b_ in zip(got[1], box)) <= 1, f'a collection instance fills the frame like the cube it holds: {got}, {box}')
+
+
+@case('clay is grey, the low view stands on the ground, and a sheet made in another way is told', slow=True)
+def _():
+    sc = _small(); o = _box('body', at=(0, 0, .5)); o.data.materials[0] = _glow('red', (1, 0, 0)); L = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(L); L.rotation_euler = (.9, 0, .3); n = 48
+    def colour(path): p = review.load(path)[20 + n // 2 - 5:20 + n // 2 + 5, n // 2 - 5:n // 2 + 5, :3]; return p.reshape(-1, 3).mean(0)
+    a, k = colour(review.views(out('look.png'), [o], cell=n, names=('front',), samples=4)), colour(review.views(out('clay.png'), [o], cell=n, names=('front',), samples=4, clay=True)); expect(a[0] > .9 and a[1] < .1 and float(np.ptp(k)) < .05 < float(k.mean()), f'{a}, {k}')
+    expect(bpy.context.view_layer.material_override is None and 'review override' not in bpy.data.materials, 'the clay is still in the file')
+    at, turn = review._stand('low', Vector((0, 0, .5)), .02, 6); expect(abs(at.z - .02) < 1e-5 and turn[0] > math.pi / 2, f'the low camera stands at {at.z:.2f} m and is turned {math.degrees(turn[0]):.0f} degrees: it should look up from the ground')
+    expect('made in another way' not in _said(lambda: review.views(out('look2.png'), [o], cell=n, names=('front',), like=out('look.png'), samples=1)), 'nothing changed'); sc.view_settings.view_transform = 'AgX'
+    expect('view transform: Standard, AgX' in _said(lambda: review.views(out('look3.png'), [o], cell=n, names=('front',), like=out('look.png'), samples=1)), 'the view transform changed between the two sheets')
+
+
+@case('after a render that fails, the scene and its render settings are as they were, for views and for the sheet')
+def _():
+    sc = _small(); r = sc.render; o = _box('body', at=(0, 0, .5)); wall = _box('wall', at=(0, 3, 0)); cam = _look(); mark = sc.timeline_markers.new('a', frame=1); mark.camera = cam; r.resolution_percentage = 50; r.filepath = '//final'; r.image_settings.file_format = 'JPEG'; sc.cycles.samples = 200; bpy.context.view_layer.update()
+    def state(): return (r.resolution_percentage, r.filepath, r.image_settings.file_format, sc.cycles.samples, r.resolution_x, r.film_transparent, sc.camera, mark.camera, [x for v in cam.matrix_world for x in v], wall.hide_render, bpy.context.view_layer.material_override, len(bpy.data.objects), len(bpy.data.cameras), len(bpy.data.materials))
+    before = state(); real, calls = review.load, []
+    def fail_at(k):
+        def load(path):
+            calls.append(path)
+            if len(calls) >= k: raise RuntimeError('the render failed')
+            return real(path)
+        return load
+    try:
+        for work, stops in ((lambda: review.views(out('v.png'), [o], cell=24, samples=1, clay=True), (1, 2)), (lambda: review.sheet(out('s.png'), [o], cell=48, samples=1), (1, 2, 3, 5))):
+            for k in stops: calls.clear(); review.load = fail_at(k); raises(RuntimeError, work, 'the render failed'); now = state(); expect(now == before, f'after a failure at render {k}: {[(x, y) for x, y in zip(now, before) if x != y]}')
+    finally: review.load = real
+
+
+@case('the stamp of a contact sheet is that of the frames; of frames that do not say, it is the scene, and the sheet says so', slow=True)
+def _():
+    sc = _small(); _box('body', at=(0, 0, .5)); _look(); paths = motion.frames(os.path.join(os.path.dirname(out('x')), 'stamped'), 1, 2); expect(all(finding.marked(p)['engine'] == 'CYCLES' for p in paths), 'the frames do not carry a stamp')
+    sc.render.engine = 'BLENDER_WORKBENCH'; sc.view_settings.view_transform = 'AgX'; said = finding.marked(motion.strip(paths, out('strip.png'), columns=2, width=120)); expect(said['engine'] == 'CYCLES' and said['view transform'] == 'Standard' and 'speaks of' not in said, f'the scene was changed after the frames were made: {said}')
+    finding.mark(paths[1], finding.stamp()); said = finding.marked(motion.strip(paths, out('strip.png'), columns=2, width=120)); expect('made in different ways' in said['speaks of'], str(said))
+    plain = out('bare.png'); review.save(np.zeros((30, 40, 3), np.float32), plain); said = finding.stamp_of([plain]); expect('do not say what made them' in said['speaks of'] and finding._in_words(said)[0] == said['speaks of'], str(said))
+
+
+@case('the stamp: a card that is not there is not named, software that draws is the processor, and a stamp that is replaced keeps the frame of the views')
+def _():
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.device = 'GPU'; p = bpy.context.preferences.addons['cycles'].preferences; was = p.compute_device_type; real = finding._driver
+    try:
+        p.compute_device_type = 'CUDA' if 'CUDA' in [t[0] for t in p.get_device_types(bpy.context)] else was; expect(finding.stamp()['device'].startswith('graphics') == p.has_active_device(), f'{finding.stamp()["device"]}, a card in use: {p.has_active_device()}')
+        sc.render.engine = 'BLENDER_WORKBENCH'
+        for d, device, driver in ((('llvmpipe (LLVM 20)', '4.5'), 'processor (software graphics)', 'llvmpipe (LLVM 20), 4.5'), (('Some Card', '4.6'), 'graphics card', 'Some Card, 4.6'), (None, 'unknown', 'not readable before something is drawn')): finding._driver = lambda: d; s = finding.stamp(); expect((s['device'], s['driver']) == (device, driver), str(s))
+        expect(not any('unknown' in w for w in finding._in_words(s)), str(finding._in_words(s)))
+    finally: p.compute_device_type = was; finding._driver = real
+    path = out('twice.png'); review.save(np.zeros((8, 8, 3), np.float32), path); finding.mark(path, {**finding.stamp(), 'frame': [1, 2]}); finding.mark(path); expect(finding.marked(path)['frame'] == [1, 2] and open(path, 'rb').read().count(b'blender-art-skills') == 1, 'the old stamp is still there, or the frame is lost')
+    expect(finding._lines(['alpha beta gamma', 'delta'], len, 10) == ['alpha beta', 'gamma', 'delta'] and finding._lines(['ab', 'cd'], len, 10) == ['ab  |  cd'], f'{finding._lines(["alpha beta gamma", "delta"], len, 10)}')
+    narrow = finding.caption(['one-word-that-is-far-wider-than-this-panel'], 90); expect(len(narrow) >= 3 * 20 and all(narrow[k:k + 20, 6:].max() > .5 for k in (0, 20, 40)), f'a word wider than the panel is cut off: {narrow.shape}')
+    before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'tmp*'))); finding.caption('a', 60); _small(); o = _box('b'); review.views(out('t.png'), [o], cell=16, names=('front',), samples=1); left = set(glob.glob(os.path.join(tempfile.gettempdir(), 'tmp*'))) - before; expect(not [d for d in left if os.path.exists(os.path.join(d, 'shot.png')) or os.path.exists(os.path.join(d, 'caption.png'))], f'folders left behind: {left}')
 
 
 if __name__ == '__main__':

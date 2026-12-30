@@ -22,7 +22,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Nobody could name the black shape | Arms, tail or head lie inside the outline | Open the gaps between arm and body, turn the head, move the tail | eye |
 | The clay panel shows lumps, razor edges or floating parts | Colour was hiding faults of form | Fix the model before the materials: bevel the edges, press things into contact | eye |
 | Subject, pose or light cannot be read in the thumbnails | The picture depends on small detail | Simplify the big shapes: most people see it at this size | eye |
-| Two review sheets of one model cannot be compared | Each was framed anew, or made by another engine, view transform or Blender | Read the foot of both sheets, and give the second the first one's cameras: `review.views(path, objs, like=first)` | `review.views` |
+| Two review sheets of one model cannot be compared | Each was framed anew, or made by another engine, view transform or Blender | Read the foot of both sheets, and give the second the first one's cameras: `review.views(path, objs, like=first)`, which says when the two were made in different ways | `review.views` |
 | The turned views show holes or unfinished sides | The camera was hiding them | Fix them, or pass `turns=False` to `review.sheet` for a set built for one view | eye |
 
 ## What the numbers mean
