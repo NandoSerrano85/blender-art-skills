@@ -358,13 +358,13 @@ def bvh(*objs):
 
 @case('a modelled face has the same points in every expression, faces outward, and moves only where the face moves')
 def _():
-    count = faces = None
-    for open_, mouth in ((1, 'calm'), (0, 'laugh'), (1.05, 'shout'), (.9, 'firm'), (.5, 'talk'), (1, 'smile')):
-        h = face3d.Face(.24, (0, 0, 1.4), open=open_, mouth=mouth); me = h.mesh.data; F = [tuple(p.vertices) for p in me.polygons]
-        count, faces = count or len(me.vertices), faces or F
+    known = {}
+    for open_, mouth, style in ((1, 'calm', 'natural'), (0, 'laugh', 'natural'), (1.05, 'shout', 'natural'), (.9, 'firm', 'natural'), (.5, 'talk', 'natural'), (1, 'smile', 'natural'), (1, 'calm', 'anime'), (0, 'laugh', 'anime'), (1.05, 'shout', 'anime')):
+        h = face3d.Face(.24, (0, 0, 1.4), open=open_, mouth=mouth, style=style); me = h.mesh.data; F = [tuple(p.vertices) for p in me.polygons]
+        count, faces = known.setdefault(style, (len(me.vertices), F))
         expect(len(me.vertices) == count and F == faces, f'{mouth}: the mesh is not the one of the first expression')
         expect(closed(h.mesh)[1] > 0, f'{mouth}: inside out'); expect(sum(len(q) > 4 for q in F) == 3, f'{mouth}: n-gons other than crown, chin and throat')
-    metric('modelled face: triangles', sum(len(q) - 2 for q in F), unit='triangles')
+    metric('modelled face: triangles', sum(len(q) - 2 for q in known['natural'][1]), unit='triangles')
     h = face3d.Face(.24, (0, 0, 1.4)); rest = [v.co.copy() for v in h.mesh.data.vertices]; k = h.shape('laugh', open=0, mouth='laugh')
     far = [(a, (k.data[i].co - a).length / .24) for i, a in enumerate(rest)]
     expect(max(d for a, d in far) > .04, 'the laugh moves nothing'); expect(max(d for a, d in far if a.y > h.at.y or a.z > h.at.z + .7 * .24) < 1e-4, 'the laugh moves the back of the head')
@@ -379,12 +379,16 @@ def _():
     tree, who = bvh(h.mesh, tooth, tongue); m = h.m; seen = {who[tree.ray_cast(Vector((0, -1, (m['z'] + m['up'] - (m['up'] + m['low']) * t) * .24)), Vector((0, 1, 0)))[2]] for t in [i / 40 for i in range(1, 40)]}
     expect((1, 0) in seen and (2, 0) in seen and (0, 1) in seen, f'an open mouth shows {seen}: teeth, tongue and the dark behind them should all be there')
     expect((0, 0) not in seen, 'skin covers the open mouth')
+    for style in ('natural', 'anime'):
+        for mouth in ('shout', 'laugh', 'talk'):
+            h = face3d.Face(.24, (0, 0, 0), mouth=mouth, style=style); g = h.tongue(None); skin, _ = bvh(h.mesh); m = h.m; lip = (float(h._up(m['z'] - m['low'] - .35 * m['curl'])) - .004) * .24
+            out = [v.co for v in g.data.vertices if v.co.z < lip and (lambda q: q[0] is None or q[0].y > v.co.y)(skin.ray_cast(Vector((v.co.x, -1, v.co.z)), Vector((0, 1, 0))))]; expect(not out, f'{style} {mouth}: {len(out)} points of the tongue come through the lower lip')
 
 
 @case('eyeballs show only between the lids, from the front and from the side, and shut lids cover them')
 def _():
-    for open_ in (1.05, 1, .6, 0):
-        h = face3d.Face(.24, (0, 0, 0), open=open_); balls = h.eyeballs(None, look=(1, 1)) ; tree, who = bvh(h.mesh, *balls); E = h.eye; n = out = 0
+    for open_, style in ((1.05, 'natural'), (1, 'natural'), (.6, 'natural'), (0, 'natural'), (1, 'anime'), (0, 'anime')):
+        h = face3d.Face(.24, (0, 0, 0), open=open_, style=style); balls = h.eyeballs(None, look=(1, 1)) ; tree, who = bvh(h.mesh, *balls); E = h.eye; n = out = 0
         for yaw in (-60, -38, 0, 38, 60):
             d = Vector((-math.sin(math.radians(yaw)), math.cos(math.radians(yaw)), 0)); side = Vector((d.y, -d.x, 0))
             for i in range(60):
@@ -393,6 +397,25 @@ def _():
                     if hit[0] is None or who[hit[2]][0] == 0: continue
                     x, z = abs(hit[0].x) / .24 - E['x'], hit[0].z / .24 - E['z']; n += 1; out += (x / (E['w'] * 1.04)) ** 2 + (z / (E['h'] * 1.12 * max(open_, .05))) ** 2 > 1.25
         expect(out == 0, f'open {open_}: {out} of {n} rays meet an eyeball outside its opening'); expect(n > 200 if open_ >= 1 else open_ > 0 or n == 0, f'open {open_}: {n} rays meet an eyeball')
+
+
+@case('the anime face is smooth: no folds beside the mouth or under the eye, a rounder jaw, a smaller nose, a shorter chin, and an eye that shows in profile')
+def _():
+    import numpy as np
+    n, a = (face3d.Face(.24, (0, 0, 0), style=q) for q in ('natural', 'anime'))
+    def rough(h, x0, x1, z0, z1): x, z = np.meshgrid(np.linspace(x0, x1, 40), np.linspace(z0, z1, 40)); y = h.surface(x, z) - h._base(x, z); return float(np.abs(np.diff(y, 2, axis=0)).max() + np.abs(np.diff(y, 2, axis=1)).max())
+    for name, box in (('beside the mouth', (.07, .20, .15, .27)), ('under the eye', (.12, .24, .29, .37))): expect(rough(a, *box) < .5 * rough(n, *box), f'{name}: relief {rough(a, *box):.5f} against {rough(n, *box):.5f}')
+    expect(a.locals()[:, 1].min() > n.locals()[:, 1].min() + .008, 'the nose is not smaller'); expect(float(a.w(.05)) > float(n.w(.05)), 'the jaw is not rounder'); between(a.locals()[:, 2].min() - n.locals()[:, 2].min(), .01, .04, 'how far the chin comes up')
+    deep = lambda h: float(h.ball(h.eye['x'] + h.eye['w'], h.eye['z']) - h.ball(h.eye['x'] - h.eye['w'], h.eye['z'])); expect(deep(a) > deep(n) + .03, 'the eye does not turn to the side')
+
+
+@case('the face picture: blush on both cheeks where asked, plain skin elsewhere, and a UV map without a torn seam')
+def _():
+    import numpy as np
+    h = face3d.Face(.24, (0, 0, 0), style='anime'); la = h.uv_to(); im = h.texture('t', '#f3c8a0', ((.20, .32, .08, .05, '#e98d6c', .4),), size=256); px = np.array(im.pixels[:]).reshape(256, 256, 4)
+    uv = np.array([d.uv[:] for d in la.data]); wide = max(np.ptp(uv[list(p.loop_indices), 0]) for p in h.mesh.data.polygons if len(p.vertices) == 4); expect(wide < .2, f'a face spans {wide:.2f} of the map')
+    skin = px[250, 128, :3]; hit = np.argwhere(np.abs(px[..., :3] - skin).max(2) > .05); cols = hit[:, 1] / 256; expect(len(hit) and (cols < .5).any() and (cols > .5).any(), 'no blush on one of the cheeks'); between(float(hit[:, 0].mean() / 256), .28, .36, 'height of the blush')
+    near(float(cols.mean()), .5, .01, 'the blush is even left and right')
 
 
 @case('hair covers the head and every lock touches it')

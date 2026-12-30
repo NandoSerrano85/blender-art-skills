@@ -17,6 +17,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 import toon as t
 t.setup((1200, 1500));  t.light((-.6, -.6, .6), cast=True)                     # Eevee, exact colours, one light direction for the picture
 skin = t.toon('skin', '#ffe0cc', shadow='#f0a9a3', cast=True)
+face = t.skin('face', '#f3c8a0', image=blush)            # matt skin in three soft steps over a painted base colour: Diffuse > Shader to RGB > Color Ramp
 hair = t.toon('hair', '#2f9c95', shadow='#1f5f7d', rim=.5, band=(.74, .045, '#86dccb'))
 obj.data.materials.append(skin);  t.ink(obj, t.px(3, obj));  t.creases(obj, t.px(2, obj))
 t.sky('#4aa5e6', '#fbeed9');  t.cloud('cloud', (-8, 40, 9), 4, haze='#cfe6f3')

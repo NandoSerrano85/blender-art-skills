@@ -193,6 +193,24 @@ def _ink_material(color):
     return mat
 
 
+def skin(name, color='#f3c8a0', tones=(('#c98f6e', .04), ('#e8b48d', .26)), soft=.05, image=None, uv='face', light=LIGHT):
+    """Matt anime skin: Diffuse BSDF > Shader to RGB > Color Ramp, times a base colour. Eevee only. Nothing in it can shine.
+    color: the lit tone. tones: (colour, up to), darkest first; 'up to' is how squarely the key light meets the skin, 0 edge on, 1 full. Two entries
+    give three tones. Shadows that other objects throw fall in the first. soft: width of each step. image, uv: a base colour picture painted in the
+    lit tone, blush and all, with the UV map it uses. The ramp then only darkens it, by the same steps."""
+    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name); n = _N(mat); key = bpy.data.objects.get(light + ' sun')
+    if not key: globals()['light']((-0.40, -0.80, 0.50), light, cast=True); key = bpy.data.objects[light + ' sun']
+    d = n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1), 'Roughness': 1.0}); s = n.add('ShaderToRGB'); n.nt.links.new(d.outputs[0], s.inputs[0])
+    lit = n.m('MULTIPLY', n.add('RGBToBW', {'Color': s.outputs[0]}).outputs[0], math.pi / key.data.energy)         # 1 where the key light meets the skin squarely
+    ramp = n.add('ValToRGB', {'Fac': lit}); ramp.color_ramp.interpolation = 'EASE'; e = ramp.color_ramp.elements; base = lin(color); ratio = lambda c: (*[min(1, a / b) for a, b in zip(lin(c)[:3], base[:3])], 1); steps = [ratio(c) for c, _ in tones] + [(1, 1, 1, 1)]
+    e[0].position, e[0].color = 0, steps[0]; e[1].position, e[1].color = 1, steps[-1]
+    for i, (_, x) in enumerate(tones):
+        for at, c in ((x - soft / 2, steps[i]), (x + soft / 2, steps[i + 1])): q = e.new(max(.001, at)); q.color = c
+    if image: tex = n.add('TexImage', {'Vector': n.add('UVMap', uv_map=uv).outputs[0]}); tex.image = image
+    em = n.add('Emission', {'Color': n.mix(1.0, ramp.outputs[0], tex.outputs[0] if image else color, 'MULTIPLY')}); n.nt.links.new(em.outputs[0], n.add('OutputMaterial').inputs[0])
+    return mat
+
+
 def ink(obj, width, color='#3a2a35', group=None, taper=None):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.

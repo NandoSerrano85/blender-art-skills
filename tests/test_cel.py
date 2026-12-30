@@ -128,6 +128,16 @@ def _():
     expect(len(near_pair['tones']) == 2 and near_pair['between'] < .02, f'two close flat tones: {near_pair}')
 
 
+@case('matt skin is Diffuse > Shader to RGB > Color Ramp: three tones, nothing brighter than the lit one, a picture under it', needs='eevee', slow=True)
+def _():
+    lit, tones = '#f3c8a0', (('#c78d6c', .10), ('#e6b18a', .45)); L = t.light((-.8, -.6, .2), cast=True); m = t.skin('skin', lit, tones); o = ball(material=m); a = render('skin', [o]); parts = [share(a, c) for c in (lit, tones[1][0], tones[0][0])]
+    kinds = {n.bl_idname for n in m.node_tree.nodes}; expect({'ShaderNodeBsdfDiffuse', 'ShaderNodeShaderToRGB', 'ShaderNodeValToRGB'} <= kinds and not any('Glossy' in k or 'Principled' in k for k in kinds), f'{kinds}')
+    expect(min(parts) > .08 and sum(parts) > .85, f'lit, half and shadow cover {[f"{q:.0%}" for q in parts]}')
+    on = a[..., 3] > .99; expect((a[on][:, :3].max(0) <= srgb(lit) + .012).all(), f'something shines: {hexs(a[on][:, :3].max(0))} on skin of {lit}')
+    im = bpy.data.images.new('blush', 8, 8); im.pixels.foreach_set([*srgb('#e98d6c'), 1] * 64); la = o.data.uv_layers.new(name='face'); o.data.materials[0] = t.skin('skin blush', lit, tones, image=im)
+    expect(share(render('skin_blush', [o]), '#e98d6c') > .08, 'the base colour picture does not show in the lit tone')
+
+
 @case('at moves the shadow edge and soft widens it', needs='eevee', slow=True)
 def _():
     lit = '#6fbf4a'; shares = []

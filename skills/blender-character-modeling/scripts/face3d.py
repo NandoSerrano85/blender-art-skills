@@ -33,18 +33,25 @@ class Face(figure.Head):
     """w, front, back: outline of the head as [(height, value) ...], measured off a front and a side view.
     eye: x, z of the middle, w and h half sizes of the opening, ball the radius of the eyeball, lid the thickness of the upper lid.
     nose: tip how far it stands out, z its height, wing the half width at the nostrils, bridge the half width between the eyes.
-    lips: fullness. cheek, brow, chin, socket: how strongly each plane is cut. open: 1 awake, 0 shut. mouth: a name in MOUTHS or a dict."""
-    EYE = dict(x=.173, z=.432, w=.080, h=.058, ball=.112, lid=.013, tilt=0.0)
-    NOSE = dict(tip=.078, z=.300, wing=.050, bridge=.022, turn=.010)
+    eye slant: how far the opening turns to the side of the head, so that it still shows in profile. nose wings: 1 modelled, 0 none.
+    lips: fullness. cheek, brow, chin, socket: how strongly each plane is cut. fold: the creases of lids and cheeks. short: how much the chin is
+    drawn up. style: a name in STYLES, defaults for all of these: 'natural', or 'anime' for smooth, simple planes. open: 1 awake, 0 shut. mouth: a name in MOUTHS or a dict."""
+    EYE = dict(x=.173, z=.432, w=.080, h=.058, ball=.112, lid=.013, low=.62, tilt=0.0, slant=0.0)
+    NOSE = dict(tip=.078, z=.300, wing=.050, bridge=.022, turn=.010, wings=1.0, pit=1.0)
+    STYLES = dict(natural=dict(lips=1.0, cheek=1.0, brow=1.0, chin=1.0, socket=1.0, fold=1.0, short=0.0),
+                  anime=dict(lips=.30, cheek=.22, brow=.25, chin=.35, socket=.35, fold=0.0, short=.022, eye=dict(w=.075, h=.060, lid=.007, low=.35, slant=.36), nose=dict(tip=.062, wing=.040, bridge=.030, wings=.22, pit=.35, turn=.014),
+                             front=[(0, -.262), (.012, -.304), (.045, -.334), (.10, -.346), (.16, -.362), (.24, -.380), (.33, -.390), (.42, -.392), (.52, -.410), (.66, -.420), (.76, -.396), (.84, -.340), (.91, -.258), (.96, -.165), (.99, -.070), (1, .035)],
+                             back=[(0, -.215), (.015, -.18), (.05, -.10), (.12, .01), (.22, .15), (.33, .29), (.46, .385), (.60, .43), (.74, .405), (.84, .340), (.91, .265), (.96, .185), (.99, .105), (1, .055)],
+                             w=[(0, .018), (.005, .046), (.014, .076), (.045, .122), (.10, .182), (.16, .234), (.26, .284), (.36, .298), (.46, .302), (.56, .320), (.66, .335), (.75, .327), (.84, .288), (.92, .212), (.97, .132), (.993, .062), (1, .012)]))
     W = [(0, .004), (.012, .050), (.045, .098), (.10, .168), (.16, .228), (.26, .280), (.36, .296), (.46, .302), (.56, .320), (.66, .335), (.75, .327), (.84, .288), (.92, .212), (.97, .132), (.993, .062), (1, .012)]
     FRONT = [(0, -.318), (.012, -.352), (.045, -.374), (.10, -.372), (.16, -.384), (.24, -.394), (.33, -.398), (.42, -.394), (.52, -.414), (.66, -.420), (.76, -.396), (.84, -.340), (.91, -.258), (.96, -.165), (.99, -.070), (1, .035)]
     BACK = [(0, -.310), (.015, -.27), (.05, -.18), (.12, -.03), (.22, .14), (.33, .29), (.46, .385), (.60, .43), (.74, .405), (.84, .340), (.91, .265), (.96, .185), (.99, .105), (1, .055)]
 
-    def __init__(self, size=.24, at=(0, 0, 0), material=None, inside=None, w=None, front=None, back=None, eye=None, nose=None, lips=1.0, cheek=1.0, brow=1.0, chin=1.0, socket=1.0, open=1.0, mouth='calm', name='head', detail=1.0):
-        self.size, self.at, self.name = size, Vector(at), name
+    def __init__(self, size=.24, at=(0, 0, 0), material=None, inside=None, w=None, front=None, back=None, eye=None, nose=None, lips=None, cheek=None, brow=None, chin=None, socket=None, fold=None, short=None, open=1.0, mouth='calm', name='head', detail=1.0, style='natural'):
+        self.size, self.at, self.name = size, Vector(at), name; D = self.STYLES[style]; w, front, back = w or D.get('w'), front or D.get('front'), back or D.get('back')
         self.w, self.front, self.back = (_pick(k or d) for k, d in ((w, self.W), (front, self.FRONT), (back, self.BACK)))
-        self.eye, self.nose3 = {**self.EYE, **(eye or {})}, {**self.NOSE, **(nose or {})}; self.k = dict(lips=lips, cheek=cheek, brow=brow, chin=chin, socket=socket); self.expr = dict(open=open, mouth=mouth)
-        self._grid(detail); P = self._points(**self.expr); self.masks = self._last
+        self.eye, self.nose3 = {**self.EYE, **D.get('eye', {}), **(eye or {})}, {**self.NOSE, **D.get('nose', {}), **(nose or {})}; self.k = {n: D[n] if v is None else v for n, v in dict(lips=lips, cheek=cheek, brow=brow, chin=chin, socket=socket, fold=fold, short=short).items()}; self.expr = dict(open=open, mouth=mouth)
+        self._grid(detail); P = self.points = self._points(**self.expr); self.masks = self._last
         self.mesh = build.add(name, self._world(P), self.faces, material=material)
         if inside: self.mesh.data.materials.append(inside); self.mesh.data.polygons.foreach_set('material_index', self.in_mouth)
         build._outward(self.mesh) if self._volume(P) < 0 else None
@@ -66,7 +73,7 @@ class Face(figure.Head):
     # ------------------------------------------------------------ the planes of the face
     def ball(self, x, z, grow=0.0):
         """Depth of the front of the eyeball at a point of the front view."""
-        E = self.eye; r = E['ball'] + grow; q = (np.abs(x) - E['x']) ** 2 + ((z - E['z']) * 1.0) ** 2; return self._ball_y - np.sqrt(np.maximum(1e-6, r * r - np.minimum(q, r * r * .98))) + .25 * _ease((np.sqrt(q) / r - .83) / .22)      # beyond its rim it falls away
+        E = self.eye; r = E['ball'] + grow; q = (np.abs(x) - E['x']) ** 2 + ((z - E['z']) * 1.0) ** 2; return self._ball_y - np.sqrt(np.maximum(1e-6, r * r - np.minimum(q, r * r * .98))) + .25 * _ease((np.sqrt(q) / r - .83) / .22) + E['slant'] * (np.abs(x) - E['x'])      # beyond its rim it falls away
     @property
     def _ball_y(self): E = self.eye; return float(self._base(np.float64(E['x']), np.float64(E['z']))) + E['ball'] + .005
     def _planes(self, x, z):
@@ -75,7 +82,7 @@ class Face(figure.Head):
         y = self._base(x, z); d = 0; ez, ex = E['z'], E['x']
         d = d - k['socket'] * (.020 * b(ex - .01, ez + .012, .100, .066) + .020 * b(ex * .47, ez + .022, .030, .040)) + k['brow'] * .016 * b(ex, ez + .128, .105, .030)
         d = d + k['cheek'] * (.017 * b(.205, ez - .100, .070, .050) - .011 * b(.185, .200, .055, .055)) + k['chin'] * (.020 * g(0, .058, .056, .032) + .007 * b(.120, .085, .060, .040)) + .006 * g(0, .68, .16, .08)
-        d = d + .012 * g(0, .165, .100, .055) - .004 * b(.100, .225, .018, .040)                          # the mound that carries the lips, and the fold beside it
+        d = d + .012 * g(0, .165, .100, .055) - k['fold'] * .004 * b(.100, .225, .018, .040)                          # the mound that carries the lips, and the fold beside it
         y = y - d
         # nose: a wedge, a ball at its end and two wings, each a solid of its own, melted together
         zt, tip, wing = N['z'], N['tip'], N['wing']; f0 = float(self._base(np.float64(0), np.float64(zt)))
@@ -83,7 +90,7 @@ class Face(figure.Head):
         y = y - H * np.exp(-np.abs(ax / W) ** 2.3)
         def solid(cx, cy, cz, rx, ry, rz): q = ((ax - cx) / rx) ** 2 + ((z - cz) / rz) ** 2; return np.where(q < 1, cy - ry * np.sqrt(np.maximum(0, 1 - q)), 9.0)
         y = _smin(y, solid(0, f0 - tip * .30, zt + N['turn'] * .5, .034, tip * .70, .032), .016)
-        y = _smin(y, solid(wing * .66, f0 + .016, zt - .010, wing * .44, tip * .50 + .016, .027), .026)
+        plain = y; y = _smin(y, solid(wing * .66, f0 + .016, zt - .010, wing * .44, tip * .50 + .016, .027), .026); y = plain + (y - plain) * N['wings']
         return _smin(y, self.ball(x, z) - .005, .006)                                                    # skin is never behind the eyeball
     def surface(self, x, z):
         """Depth of the skin with the nose, but without lids and lips, at any point of the front view. Numbers or arrays."""
@@ -136,10 +143,10 @@ class Face(figure.Head):
             B = full[rim]; n = len(rim); kind = nm.split()[0]; r_out, r_on, r_in = self.RINGS[kind]; sgn = -1 if nm.endswith('R') else 1
             if kind == 'eye':
                 line = self._eye_line(open); cx, cz, hw, hh, d0 = E['x'] * sgn, E['z'], E['w'], E['h'], .040; q = np.arctan2((B[:, 2] - cz) / (hh + d0), sgn * (B[:, 0] - cx) / (hw + d0 * .45)); pt = lambda d: (lambda u: (cx + sgn * u[0], cz + u[1]))(line(q, d))
-                up = np.sin(q) > 0; lid = np.where(up, E['lid'], E['lid'] * .62) * (.55 + .45 * np.abs(np.sin(q)))
+                up = np.sin(q) > 0; lid = np.where(up, E['lid'], E['lid'] * E['low']) * (.55 + .45 * np.abs(np.sin(q)))
                 def skin(xx, zz, d):
                     f_ = self._planes(xx, zz); on = self.ball(xx, zz) - lid; y_ = _smin(f_, on, .030); y_ = y_ + (on - y_) * _ease(1 - d / .022)
-                    fold = np.abs(np.sin(q)) ** .7; y_ = y_ + np.where(up, .0075 * fold * np.exp(-((d - .0235) / .0045) ** 2) - .004 * fold * np.exp(-((d - .034) / .007) ** 2), .0018 * fold * np.exp(-((d - .020) / .005) ** 2)); return _smin(y_, self.ball(xx, zz) - .005, .006)
+                    fold = self.k['fold'] * np.abs(np.sin(q)) ** .7; y_ = y_ + np.where(up, .0075 * fold * np.exp(-((d - .0235) / .0045) ** 2) - .004 * fold * np.exp(-((d - .034) / .007) ** 2), .0018 * fold * np.exp(-((d - .020) / .005) ** 2)); return _smin(y_, self.ball(xx, zz) - .005, .006)
                 for j in range(r_out + r_on):
                     if j < r_out: t = (j + 1) / r_out; xe, ze = pt(d0); xx, zz = B[:, 0] + (xe - B[:, 0]) * t, B[:, 2] + (ze - B[:, 2]) * t; d = d0 + (1 - t) * .03
                     else: d = d0 * (1 - (j - r_out + 1) / r_on) ** 1.15; xx, zz = pt(d)
@@ -163,10 +170,11 @@ class Face(figure.Head):
         depth = zero(len(P))
         for s in (1, -1):
             cx, cz = N['wing'] * .44, N['z'] - .031; c = np.array([s * cx, float(self.surface(cx, cz)), cz]); q = P - c; q[:, 0] -= s * .30 * q[:, 1]      # they splay outward as they run back
-            r = np.sqrt(((q / np.array([N['wing'] * .25, .030, .016])) ** 2).sum(1)); k_ = _ease((1.0 - r) / .55); P[:, 2] += .026 * k_; P[:, 1] += .006 * k_; depth = np.maximum(depth, k_)
+            r = np.sqrt(((q / np.array([N['wing'] * .25, .030, .016])) ** 2).sum(1)); k_ = N['pit'] * _ease((1.0 - r) / .55); P[:, 2] += .026 * k_; P[:, 1] += .006 * k_; depth = np.maximum(depth, k_)
         self._last['nostril'] = depth; return P
 
-    def _world(self, P): return [tuple(self.at + Vector(p) * self.size) for p in P.tolist()]
+    def _up(self, z): return z + self.k['short'] * (1 - _ease(np.asarray(z) / .20))                      # a shorter chin: everything under the mouth moves up
+    def _world(self, P): return [tuple(self.at + Vector(p) * self.size) for p in np.stack([P[:, 0], P[:, 1], self._up(P[:, 2])], 1).tolist()]
     def _volume(self, P): return sum(Vector(P[f[0]]).cross(Vector(P[f[1]])).dot(Vector(P[f[2]])) for f in self.faces[::7])
     def shape(self, name, open=1.0, mouth='calm', value=0.0):
         """Another expression on the same points, as a shape key. Lashes, brows, teeth and tongue are separate objects: build them for the expression that shows."""
@@ -177,10 +185,25 @@ class Face(figure.Head):
         """Write where the lips, lids, folds and nostrils are as grey attributes, for painting: lip, lid, edge, shade, nostril."""
         me = (obj or self.mesh).data
         for k, v in self.masks.items(): a = me.attributes.get(k) or me.attributes.new(k, 'FLOAT', 'POINT'); a.data.foreach_set('value', v.astype('f'))
+    def uv_to(self, name='face'):
+        """A UV map that unrolls the head: across, the angle round it (the face in the middle); up, the height. Paint it with texture()."""
+        me = self.mesh.data; x, y, z = self.points.T; zz = np.clip(z, 0, 1); w, fr, bk = self.w(zz), self.front(zz), self.back(zz); on = y < fr + np.minimum(w * 1.05, (bk - fr) * .5)          # the same angle as _plain, read back
+        a = np.arcsin(np.clip(np.abs(x) / np.maximum(w, 1e-6), 0, 1) ** np.where(on, (1.72 + .58 * _ease((zz - .04) / .40)) / 2, 2.35 / 2)); u = .5 + np.sign(x) * np.where(on, a, math.pi - a) / TAU; loops = np.array([l.vertex_index for l in me.loops]); uv = np.stack([u[loops], zz[loops]], 1)
+        for p in me.polygons:                                                                         # faces across the seam at the back
+            i = list(p.loop_indices)
+            if np.ptp(uv[i, 0]) > .5: uv[i, 0] += uv[i, 0] < .5
+        la = me.uv_layers.get(name) or me.uv_layers.new(name=name); la.data.foreach_set('uv', uv.astype('f').ravel()); return la
+    def texture(self, name, color, marks=(), size=1024, path=None):
+        """A base colour picture for uv_to(): flat skin with soft patches of colour. marks: (x, z, half width, half height, colour, strength), on both sides."""
+        rgb = lambda c: np.array([int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]); u, z = np.meshgrid((np.arange(size) + .5) / size, (np.arange(size) + .5) / size); a = (u - .5) * TAU; x = np.abs(self._plain(a, z)[0]); fr = _ease(np.cos(a) * 3); pic = np.ones((size, size, 4)); pic[..., :3] = rgb(color)
+        for mx, mz, sx, sz, c, k in marks: f_ = (k * np.exp(-((x - mx) / sx) ** 2 - ((z - mz) / sz) ** 2) * fr)[..., None]; pic[..., :3] = pic[..., :3] * (1 - f_) + rgb(c) * f_
+        im = bpy.data.images.get(name) or bpy.data.images.new(name, size, size); im.pixels.foreach_set(pic.astype('f').ravel()); im.update()
+        if path: im.filepath_raw, im.file_format = path, 'PNG'; im.save()
+        im.pack(); return im
     def locals(self): return (np.array([v.co for v in self.mesh.data.vertices]) - np.array(self.at)) / self.size
 
     # ------------------------------------------------------------ what sits in and on it
-    def _put(self, x, y, z): return self.at + Vector((float(x), float(y), float(z))) * self.size
+    def _put(self, x, y, z): return self.at + Vector((float(x), float(y), float(self._up(z)))) * self.size
     def skin_at(self, x, z, lift=0.0): return self._put(x, float(self.surface(x, z)) - lift, z)
     def eyeballs(self, material, look=(0, 0), iris=(.046, .058), segments=72):
         """The fronts of two balls. The iris is a shallow lens that slides over them. look: -1 to 1, to the character's left and up. The 'iris' attribute runs from 0 in the middle to 1 at its rim."""
@@ -192,7 +215,7 @@ class Face(figure.Head):
                 for j in range(segments):
                     q = TAU * j / segments; px, pz, py = r * math.sin(t) * math.cos(q), r * math.sin(t) * math.sin(q), -r * math.cos(t)
                     gx, gy = px * math.cos(yaw) + py * math.sin(yaw), py * math.cos(yaw) - px * math.sin(yaw); gz = pz * math.cos(pitch) + gy * math.sin(pitch); u = (gx / iris[0], gz / iris[1]); n = math.hypot(*u); py -= .0045 * (1 - n * n) if n < 1 else 0      # the ball stays, the iris slides over it: no rim ever turns into the lids
-                    v.append(self._put(s * E['x'] + px, self._ball_y + py, E['z'] + pz)); xl = s * px; top = float(np.interp(xl, *zip(*sorted(zip(*(c.tolist() for c in line(np.linspace(0, math.pi, 60), 0.0))))))); uv.append((u[0], u[1], max(0, min(1, 1 - (top - pz) / .030))) if n < 9 else (9, 9, 0))
+                    v.append(self._put(s * E['x'] + px, self._ball_y + py + E['slant'] * s * px, E['z'] + pz)); xl = s * px; top = float(np.interp(xl, *zip(*sorted(zip(*(c.tolist() for c in line(np.linspace(0, math.pi, 60), 0.0))))))); uv.append((u[0], u[1], max(0, min(1, 1 - (top - pz) / .030))) if n < 9 else (9, 9, 0))
             f = [(i * segments + j, i * segments + (j + 1) % segments, (i + 1) * segments + (j + 1) % segments, (i + 1) * segments + j) for i in range(rows) for j in range(segments)]
             o = build.add('eyeball.' + nm, v, f, material=material); build._outward(o); a = o.data.attributes.new('iris', 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', [c for w in uv for c in w]); out.append(o)
         return out
@@ -214,15 +237,21 @@ class Face(figure.Head):
                 w = th * (np.interp(u, [0, .12, .4, .8, .93, 1], [.15, .62, .95, 1.12, .95, .10]) if up else np.interp(u, [0, .5, .9, 1], [.1, 1, .8, .1])); pts = [self._put(a, b - .30 * th, c + (.35 * th if up else 0)) for a, b, c in zip(x, y, z)]
                 out.append(build.tube('lash' if up else 'lower lash', pts, [float(k) * self.size for k in w], 10, flat=.62, face=(0, -1, .5), steps=1, material=m))
         return out
-    def brows(self, material, shape=((.088, .534, .006), (.108, .541, .014), (.155, .553, .017), (.215, .558, .014), (.280, .536, .002)), thick=.40, hairs=None):
-        """A raised brow: a soft bar that follows the bone, with strands lying on it. shape: (x, z, half height) from the nose outward."""
+    def brows(self, material, shape=((.088, .534, .006), (.108, .541, .014), (.155, .553, .017), (.215, .558, .014), (.280, .536, .002)), thick=.40, hairs=None, strands=22, lift=.002):
+        """A raised brow: a soft bar that follows the bone, with strands lying on it (strands=0: one clean shape). lift: how far it stands off the skin. shape: (x, z, half height) from the nose outward."""
         out = []
         for s in (1, -1):
-            C = build.spline([Vector(p) for p in shape], 6); out.append(build.tube('brow', [self.skin_at(s * p.x, p.y, .002) for p in C], [p.z * self.size for p in C], 14, flat=thick, face=(s * .25, -1, .1), steps=1, material=material)); n = len(C)
-            for k in range(22):
-                i = min(n - 5, int(k / 22 * (n - 4))); p, q = C[i], C[min(n - 1, i + 4)]; t = ((k * 7) % 10 / 9 - .5) * 1.5; mats = hairs or [material]
+            C = build.spline([Vector(p) for p in shape], 6); out.append(build.tube('brow', [self.skin_at(s * p.x, p.y, lift) for p in C], [p.z * self.size for p in C], 14, flat=thick, face=(s * .25, -1, .1), steps=1, material=material)); n = len(C)
+            for k in range(strands):
+                i = min(n - 5, int(k / strands * (n - 4))); p, q = C[i], C[min(n - 1, i + 4)]; t = ((k * 7) % 10 / 9 - .5) * 1.5; mats = hairs or [material]
                 out.append(build.tube('brow hair', [self.skin_at(s * (a.x), a.y + t * a.z * (1 - .4 * g) + .003 * g, .002 + a.z * thick * math.sqrt(max(.05, 1 - (t * .8) ** 2))) for a, g in ((p, 0), ((p + q) / 2, .5), (q, 1))], [.0010 * self.size, .0030 * self.size, .0006 * self.size], 6, steps=3, material=mats[k % len(mats)]))
         return out
+    def mouth_line(self, material, thick=.0052, lift=.005):
+        """A shut mouth as one drawn stroke, thin at the corners. An open mouth draws itself: then nothing is made."""
+        m = self.m
+        if m['low'] > .01: return None
+        x = np.linspace(-.97, .97, 25) * m['w']; z = m['z'] + m['curl'] * ((x / m['w']) ** 2 - .35); y = [float(self.surface(a, c)) - .0135 * self.k['lips'] - lift for a, c in zip(x, z)]
+        return build.tube('mouth line', [self._put(*p) for p in zip(x, y, z)], [thick * self.size * max(.12, math.sin(math.pi * (i + .5) / 25) ** .6) for i in range(25)], 6, steps=2, material=material)
     def teeth(self, material, height=.024):
         """The upper row, curved like the jaw, with a shallow groove between one tooth and the next."""
         m = self.m
@@ -238,7 +267,7 @@ class Face(figure.Head):
     def tongue(self, material):
         m = self.m
         if m['low'] < .02: return None
-        z0 = m['z'] - m['low']; y0 = float(self.surface(0, m['z'])) + .050; s = self.size; r = m['w']
+        z0 = m['z'] - m['low']; y0 = max(float(self.surface(0, m['z'])), float(self.surface(0, z0 - .02))) + .054; s = self.size; r = m['w']
         return build.blob('tongue', [(self._put(x, y0 + dy, z0 + dz), (r * .42 * s, .040 * s, m['low'] * .34 * s)) for x, dy, dz in ((-r * .20, .012, .006), (r * .20, .012, .006), (0, -.004, .002))], .004 * s / .24, 8, material)
     def ears(self, material, size=1.0, at=(.292, -.005, .352), flare=28, tilt=8, inner=None):
         """Ears with a rolled rim, an inner ridge, a bowl, the small flap in front of it and a lobe. at: the middle of the edge that joins the head."""
@@ -263,8 +292,9 @@ class Face(figure.Head):
         return out
 
 
-def eye_material(name, iris='#7a4d30', low='#b07a45', dark='#35211a', white='#fffaf2', shade='#c9b3a8', fibre='#d9a869'):
-    """Eye colour from the 'iris' attribute of eyeballs(): a dark ring, fibres, a lit lower half, the pupil, and the shadow of the upper lid."""
+def eye_material(name, iris='#7a4d30', low='#b07a45', dark='#35211a', white='#fffaf2', shade='#c9b3a8', fibre='#d9a869', glints=()):
+    """Eye colour from the 'iris' attribute of eyeballs(): a dark ring, fibres, a lit lower half, the pupil, and the shadow of the upper lid.
+    shade=None: the white stays one flat colour. fibre=None: no fibres. glints: painted lights, (x, z, half width, half height) with the rim of the iris at 1."""
     m = bpy.data.materials.new(name); nt = m.node_tree; N, L = nt.nodes, nt.links; N.clear()
     lin = lambda h: (*[(c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4) for c in (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))], 1)
     def add(kind, *vals, out=0, **k):
@@ -280,6 +310,7 @@ def eye_material(name, iris='#7a4d30', low='#b07a45', dark='#35211a', white='#ff
         return n.outputs[2]
     at = N.new('ShaderNodeAttribute'); at.attribute_name = 'iris'; v = at.outputs['Vector']; sep = N.new('ShaderNodeSeparateXYZ'); L.new(v, sep.inputs[0]); x, z, lid = sep.outputs
     flat = add('CombineXYZ', x, z, 0.0); r = add('VectorMath', flat, operation='LENGTH', out=1); ang = add('Math', z, x, operation='ARCTAN2'); no = N.new('ShaderNodeTexNoise'); no.inputs['Scale'].default_value = 1; no.inputs['Detail'].default_value = 2; L.new(add('CombineXYZ', mul(ang, 7.0), mul(r, 1.6), 0.0), no.inputs['Vector'])
-    c = mix(step(z, .15, -.55), lin(iris), lin(low)); c = mix(mul(mul(step(no.outputs[0], .50, .62), step(r, .40, .62)), step(z, .35, -.45, .15, .85)), c, lin(fibre)); c = mix(mul(step(z, .05, .75), .72), c, lin(dark))
-    c = mix(step(r, .47, .41), c, lin(dark)); c = mix(step(r, .80, .92), c, lin(dark)); c = mix(step(r, .975, 1.02), c, lin(white)); c = mix(mul(step(lid, .05, .95), .62), c, mix(step(r, .97, 1.0), lin(dark), lin(shade)))
+    c = mix(step(z, .15, -.55), lin(iris), lin(low)); c = mix(mul(mul(step(no.outputs[0], .50, .62), step(r, .40, .62)), step(z, .35, -.45, .15, .85)), c, lin(fibre)) if fibre else c; c = mix(mul(step(z, .05, .75), .72), c, lin(dark))
+    c = mix(step(r, .47, .41), c, lin(dark)); c = mix(step(r, .80, .92), c, lin(dark)); c = mix(step(r, .975, 1.02), c, lin(white)); c = mix(mul(step(lid, .05, .95), .62), c, mix(step(r, .97, 1.0), lin(dark), lin(shade))) if shade else c
+    for gx, gz, ga, gb in glints: d = add('VectorMath', add('CombineXYZ', add('Math', add('Math', x, gx, operation='SUBTRACT'), ga, operation='DIVIDE'), add('Math', add('Math', z, gz, operation='SUBTRACT'), gb, operation='DIVIDE'), 0.0), operation='LENGTH', out=1); c = mix(step(d, 1.06, .94), c, lin(white))
     e = N.new('ShaderNodeEmission'); L.new(c, e.inputs[0]); o = N.new('ShaderNodeOutputMaterial'); L.new(e.outputs[0], o.inputs[0]); return m

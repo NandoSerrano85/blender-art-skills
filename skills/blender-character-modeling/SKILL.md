@@ -50,6 +50,8 @@ h.shape('laugh', open=0, mouth='laugh')                                         
 h.masks_to()                                                                        # attributes for painting: lip, lid, edge, shade (folds), nostril
 ```
 
+For an anime or storybook face pass `style='anime'`: smooth planes with no folds, a round jaw, a small nose, and eyes that turn to the side so they show in profile. Draw the rest: `h.brows(flat_brown, strands=0, thick=.22, lift=.006)`, `h.mouth_line(flat_brown)`, `eye_material(shade=None, fibre=None, glints=((-.34, .36, .24, .24),))`. Blush goes in a picture: `h.uv_to()`, then `h.texture('base', '#f3c8a0', ((.20, .32, .085, .05, '#e98d6c', .4),))`, used by `toon.skin(image=)` in `blender-cel-shading`. Two things make the light fall in one clean shape: `toon.round_normals` on the head, and `visible_shadow = False` on the face with a plain hidden head inside it to shade the neck.
+
 Fit it to a drawing with `w=`, `front=` and `back=` (outline as height and value, measured off a front and a side view), `eye=`, `nose=` and `lips=`. Measure first: put a grid over the drawing and the render at the same scale and compare widths at the temples, cheeks and mouth. A toon material hides form: put its shadow line near 0.2 with a soft edge of about 0.3, and do not round the normals of lids and lips. Everything in `figure` that takes a head (hair, `on_head`, `point`) works on it too.
 
 Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. Rebuild the eyes with other numbers for each expression, or keep several sets and switch between them.
