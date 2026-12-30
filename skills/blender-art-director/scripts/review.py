@@ -260,7 +260,8 @@ def measure(pic, mask=None):
 
 def _command():
     args, path = finding.arguments(); out = os.path.abspath((args or ['review.png'])[0]); notes = finding.run(lambda: sheet(out))
-    if path and not finding.saved(path, notes): sys.stdout.flush(); sys.exit(2)
+    there = finding.saved(path, notes) if path else True; bad = finding.must_fix(notes); sys.stdout.flush()
+    if bad or not there: sys.exit(1 if bad else 2)            # as finding.command does: 1 for a must fix (a black picture), 2 for a file that is not there
 
 
 if __name__ == '__main__': _command()

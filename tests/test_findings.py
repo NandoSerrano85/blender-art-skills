@@ -100,7 +100,7 @@ def _():
 def _():
     for name in ('blender-modeling/mesh_check', 'blender-textures/material_check'):
         s, f = name.split('/'); code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), SOUND); expect(code == 0 and 'Traceback' not in text and 'must be fixed' not in text, f'{name}: exit code {code}: {text[-600:]}')
-    shot = SOUND + '\nc = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); bpy.context.scene.collection.objects.link(c); c.location = (1, .5, 6); s = bpy.context.scene; s.camera = c; s.render.engine = "CYCLES"; s.cycles.samples = 1; s.render.resolution_x, s.render.resolution_y = 64, 48'
+    shot = SOUND + '\nc = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); bpy.context.scene.collection.objects.link(c); c.location = (1, .5, 6); s = bpy.context.scene; s.camera = c; s.render.engine = "CYCLES"; s.cycles.samples = 1; s.render.resolution_x, s.render.resolution_y = 64, 48; l = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); s.collection.objects.link(l); l.data.energy = 3'
     sheet, js = out('command.png'), out('command.json'); code, text = _run(os.path.join(SKILLS, 'blender-art-director', 'scripts', 'review.py'), shot, sheet, '--json', js)
     expect(code == 0 and finding.marked(sheet) and finding.read(js)[0]['engine'] == 'CYCLES' and 'Fix first:' in text, f'exit code {code}: {text[-600:]}')
 
@@ -366,6 +366,8 @@ def _():
     black = _musts(review.sheet(out('black.png'), [o], cell=48, turns=False, samples=2)); expect(any('the picture is black' in n for n in black), f'{black}')
     bpy.data.objects.remove(bpy.data.objects['lid']); bpy.context.view_layer.update(); N = shot_check.check([o], quiet=True); expect(not any('may come out black' in n for n in N), str(N))
     expect(not _musts(review.sheet(out('lit.png'), [o], cell=48, turns=False, samples=2)), 'the lamp is free now')
+    dark = "bpy.ops.mesh.primitive_cube_add(); c = bpy.data.objects.new('c', bpy.data.cameras.new('c')); s = bpy.context.scene; s.collection.objects.link(c); c.location = (0, 0, 9); s.camera = c; s.render.engine = 'CYCLES'; s.cycles.samples = 1; s.render.resolution_x = s.render.resolution_y = 64"
+    code, said = _run(os.path.join(SKILLS, 'blender-art-director/scripts/review.py'), dark, out('dark.png'), '--json', out('dark.json')); expect(code == 1 and 'the picture is black' in said and finding.read(out('dark.json'))[1][0].severity == 'must fix', f'{code}: {said[-300:]}')
 
 
 def _same(a, b, rows): x, y = review.load(a)[:rows], review.load(b)[:rows]; return x.shape == y.shape and float(np.abs(x - y).max()) < .02

@@ -902,6 +902,9 @@ FIXES = [
     ('the notes of an FBX file say which check they come from', ['skills/blender-character-animation/scripts/rig_check.py'],
      "    finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out", '    return out',
      'test_animation', 'fbx'),
+    ('review.py as a command ends with 1 at a black picture', ['skills/blender-art-director/scripts/review.py'],
+     'sys.exit(1 if bad else 2)', 'sys.exit(0 if bad else 2)',
+     'test_findings', 'a lamp nothing lets out'),
 ]
 
 
