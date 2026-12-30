@@ -64,8 +64,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop` |
-| The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop` |
+| The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop`, `loop_notes` |
+| The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop`, `loop_notes` |
 | `check_loop` passes but the loop still jumps | It reads the curves, not the posed skeleton, so a seam made by IK or constraints passes | Export and read 'closed' in the report, which is taken from the exported result | `rig_check.gltf_report` |
 | A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
 | A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop")` | eye |

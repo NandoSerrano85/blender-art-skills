@@ -92,6 +92,7 @@ def check(objs=None, final=False, quiet=False, json=None):
     elif world: glow = max(world.color[:3])
     shining = any(s.material and s.material.node_tree and any(n.type in ('EMISSION', 'BACKGROUND') for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
     if not any(o.data.energy > 0 for o in lights) and glow < 0.1 and not shining: notes.append(must('no light to speak of: the render will be black or nearly', 'Start with studio.three_point(objects) or studio.softbox(objects)'))
+    shut = 0                                                # lamps that something keeps from the subject
     for o in lights:
         L = o.data
         if L.energy <= 0: notes.append(should(f'{o.name} has strength 0: it does nothing', 'Give it strength or delete it', object=o.name))
@@ -101,9 +102,10 @@ def check(objs=None, final=False, quiet=False, json=None):
             if 0 < L.energy < 0.3 * dist * dist: notes.append(should(f'{o.name} has {L.energy:g} W at {dist:.2g} m from the subject: too weak to see', 'Lamps need tens to thousands of watts, growing with the square of the distance', object=o.name))
         if subject and L.energy > 0 and L.use_shadow:
             by = _blocked(o, subject)
-            if by: notes.append(should(f'{o.name} cannot reach the subject: {by} is in the way. A backdrop or wall blocks every light behind it', 'move the light to the open side, or drop the backdrop for outdoor light', object=o.name))
+            if by: shut += 1; notes.append(should(f'{o.name} cannot reach the subject: {by} is in the way. This is read from straight lines, not from brightness: what bounces or shines through may still light it, or nothing may', 'Move the light to the open side, or drop the backdrop for outdoor light', object=o.name))
         if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(should(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives', 'Give it a radius', object=o.name))
         if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(should(f'{o.name} is an area light enlarged by scale', 'set its size instead, or the strength no longer matches', object=o.name))
+    if shut and shut == sum(o.data.energy > 0 for o in lights) and glow < 0.1 and not shining: notes.append(should('no lamp reaches the subject in a straight line and nothing else gives light: the picture may come out black', 'Render it small and look at the brightness before the final render'))
     if len([o for o in lights if o.data.energy > 0 and o.data.use_shadow]) > 6: notes.append(note(f'{len(lights)} lights cast shadows: several shadows from one object look staged', 'Three lights are enough for most subjects'))
     if glow > 3 and lights: notes.append(should(f'the world shines with strength {glow:.2g}: it washes out every shadow the lights make', 'Keep it under 1 when lamps do the work'))
     r = sc.render; v = sc.view_settings

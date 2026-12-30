@@ -169,7 +169,7 @@ def file_notes(materials, required=(), lights=(), unmapped=()):
     if required: N.append(finding.should(f'the file requires {", ".join(required)}: a viewer or engine without it refuses the whole file', 'Export without that compression unless the target is known to read it'))
     suns = [l['intensity'] for l in lights if l['type'] == 'directional']
     if suns: N.append(light_note(max(suns)))
-    return N
+    return finding.about(N, '', 'leaving.file_notes')
 
 
 def light(kind, intensity):

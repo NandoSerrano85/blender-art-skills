@@ -72,7 +72,7 @@ def check(objs=None, quiet=False, json=None):
         if cam:
             import toon as t
             one = t.px(1, o, cam) * 100 / max(r.resolution_percentage, 1); wide = asked * big / max(one, 1e-12)
-            if wide > 9: notes.append(should(f'{o.name}: the outline is about {wide:.0f} pixels wide, a sticker edge. 2 to 4 pixels at 1080 lines reads as drawn', 'take the width from toon.px(3, object)', object=o.name))
+            if wide > 9: notes.append(should(f'{o.name}: the outline is about {wide:.0f} pixels wide, a sticker edge. 2 to 4 pixels at 1080 lines reads as drawn', 'Take the width from toon.px(3, object)', object=o.name))
             elif wide < 0.6: notes.append(should(f'{o.name}: the outline is about {wide:.1f} pixels wide and will flicker or vanish', 'Take the width from toon.px(2.5, object)', object=o.name))
         if not ink: continue
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]

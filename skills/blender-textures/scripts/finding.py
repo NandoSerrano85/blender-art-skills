@@ -143,16 +143,18 @@ def apart(a, b):
 
 def stamp_of(paths):
     """The stamp for a sheet made of finished pictures: the one inside them when they carry it (motion.frames and review put it there) and
-    agree. Otherwise the scene as it is now, and it says so under 'speaks of': nobody can tell what made the pictures."""
+    agree. Otherwise nobody can tell what made them: 'speaks of' says so, and the scene as it is now stands apart, under 'scene'. There is then
+    no 'blender', 'engine' or other entry that a script could take for the pictures' own."""
     said = [marked(p) for p in paths]
-    if said and all(said) and not any(apart(said[0], s) for s in said): return said[0]
-    why = 'the pictures were made in different ways' if said and all(said) else 'the pictures do not say what made them'
-    return {**stamp(), 'speaks of': f'the scene when this sheet was made; {why}'}
+    known = said and all(s and 'blender' in s for s in said)
+    if known and not any(apart(said[0], s) for s in said): return said[0]
+    why = 'the pictures were made in different ways' if known else 'the pictures do not say what made them'
+    return {'speaks of': f'the scene when this sheet was made; {why}', 'scene': stamp()}
 
 
 def _in_words(s):
     """The parts of a stamp as they are printed."""
-    parts = [s['speaks of']] if s.get('speaks of') else []
+    parts = [s['speaks of']] if s.get('speaks of') else []; s = s.get('scene', s)
     parts += [f'Blender {s["blender"]}', s['engine'] + ('' if s['device'] == 'unknown' else f' on the {s["device"]}')]
     if s['driver'] != 'none needed': parts.append(f'driver: {s["driver"]}')
     look = f', {s["look"]}' if s['look'] not in ('', 'None') else ''
@@ -195,11 +197,12 @@ def caption(text, width, size=13):
     return .12 + .8 * np.clip(a.reshape(high, width, 4)[::-1, :, :3], 0, 1)
 
 
-def write(path, *results, scene=None):
-    """The findings, worst first, and the stamp, as JSON beside the render or the sheet. Returns the path."""
+def write(path, *results, scene=None, said=None):
+    """The findings, worst first, and the stamp, as JSON beside the render or the sheet. said: the stamp of the picture they speak of, when it
+    is not the scene (stamp_of). Returns the path."""
     path = os.path.abspath(path); os.makedirs(os.path.dirname(path), exist_ok=True); fs = first(*results)
     with open(path, 'w', encoding='utf-8') as f:
-        json.dump({'stamp': stamp(scene), 'counts': {s: sum(x.severity == s for x in fs) for s in ORDER}, 'findings': [x.record() for x in fs]}, f, indent=1, ensure_ascii=False)
+        json.dump({'stamp': said or stamp(scene), 'counts': {s: sum(x.severity == s for x in fs) for s in ORDER}, 'findings': [x.record() for x in fs]}, f, indent=1, ensure_ascii=False)
     return path
 
 
@@ -210,11 +213,14 @@ def read(path):
     return d['stamp'], [Finding(x['severity'], x['seen'], x['fix'], x['object'], x['check']) for x in d['findings']]
 
 
-def _chunks(b):
-    """(kind, body, start, end) of every block of a PNG."""
-    at = 8
-    while b[:8] == b'\x89PNG\r\n\x1a\n' and at + 12 <= len(b):
-        n = struct.unpack('>I', b[at:at + 4])[0]; yield b[at + 4:at + 8], b[at + 8:at + 8 + n], at, at + 12 + n; at += 12 + n
+def _chunks(f):
+    """(kind, body, start, end) of every block of an open PNG. Only text blocks are read: a print-size picture has thousands of others."""
+    f.seek(0); at = 8
+    if f.read(8) != b'\x89PNG\r\n\x1a\n': return
+    while len(head := f.read(8)) == 8:
+        n, kind = struct.unpack('>I4s', head); body = f.read(n) if kind == b'iTXt' else b''
+        yield kind, body, at, at + 12 + n
+        at += 12 + n; f.seek(at)
 
 
 def _ours(kind, body): return kind == b'iTXt' and body.startswith(b'blender-art-skills\0')
@@ -223,22 +229,23 @@ def _ours(kind, body): return kind == b'iTXt' and body.startswith(b'blender-art-
 def mark(path, said=None):
     """Put the stamp inside a PNG as text (no pixel changes). A stamp that is there already is replaced; what it said beyond the new one (the
     frame of review.views) is kept. Returns the stamp."""
-    with open(path, 'rb') as f: b = f.read()
-    if b[:8] != b'\x89PNG\r\n\x1a\n': raise ValueError(f'{path} is not a PNG: only a PNG can carry the stamp')
-    said = {**(marked(path) or {}), **(said or stamp())}
+    with open(path, 'rb') as f: b, places = f.read(), [(kind, _ours(kind, body), start, end) for kind, body, start, end in _chunks(f)]
+    if not places: raise ValueError(f'{path} is not a PNG: only a PNG can carry the stamp')
+    said = said or stamp(); whole = 'blender' in said or 'scene' in said                    # a stamp of its own, or a word to add to the one that is there
+    more = {k: v for k, v in (marked(path) or {}).items() if not (whole and k in (*MADE, 'driver', 'date', 'speaks of', 'scene'))}
+    said = {**more, **said}
     text = b'iTXt' + b'blender-art-skills\0\0\0\0\0' + json.dumps(said).encode('utf-8'); new = struct.pack('>I', len(text) - 4) + text + struct.pack('>I', zlib.crc32(text))
-    out = b[:8]
-    for kind, body, start, end in _chunks(b):
-        if not _ours(kind, body): out += b[start:end]
-        if kind == b'IHDR': out += new
-    with open(path, 'wb') as f: f.write(out)
+    view = memoryview(b); out = [view[:8]]
+    for kind, ours, start, end in places:
+        if not ours: out.append(view[start:end])
+        if kind == b'IHDR': out.append(new)
+    with open(path, 'wb') as f: f.writelines(out)
     return said
 
 
 def marked(path):
     """The stamp inside a PNG, or None when it has none."""
-    with open(path, 'rb') as f: b = f.read()
-    return next((json.loads(body.split(b'\0', 5)[5].decode('utf-8')) for kind, body, _, _ in _chunks(b) if _ours(kind, body)), None)
+    with open(path, 'rb') as f: return next((json.loads(body.split(b'\0', 5)[5].decode('utf-8')) for kind, body, _, _ in _chunks(f) if _ours(kind, body)), None)
 
 
 def arguments():
@@ -260,6 +267,11 @@ def run(work):
     """Do the work of a command. Blender ends with exit code 0 after a Python error in a script, so an error is printed and ends it with 2."""
     try: return work()
     except Exception: traceback.print_exc(); print('The check itself failed: nothing is known about the scene'); sys.stdout.flush(); sys.exit(2)
+
+
+def asked(word):
+    """True when this word was given after  --  on the command line (--closed)."""
+    return word in arguments()[0]
 
 
 def command(*checks):

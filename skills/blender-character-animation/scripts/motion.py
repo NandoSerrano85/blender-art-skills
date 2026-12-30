@@ -398,17 +398,25 @@ def follow(rig, bones, loop, start=1, stiff=2.2, damp=0.32, hang=0.35, limit=40,
 
 
 # ------------------------------------------------------------------ checks and output
-def check_loop(target, length, start=1, tolerance=0.02):
-    """The frame after the last must equal the first, in place and in speed. Prints what jumps."""
+def loop_notes(target, length, start=1, tolerance=0.02):
+    """The findings (finding.py) of a loop: the frame after the last must equal the first, in place and in speed. [] when it closes.
+    A should fix, never a must: a walk that travels ends in another place on purpose."""
     bad = []                                                # speed counts only if the join is much rougher than every other frame: a loop that
                                                             # eases out of its first key and into its last is twice as rough there, and is fine
     for c in of(target):
-        a, b = c.evaluate(start), c.evaluate(start + length)
+        a, b = c.evaluate(start), c.evaluate(start + length); what = f'{c.data_path}[{c.array_index}]'
         va, vb = c.evaluate(start + 1) - a, b - c.evaluate(start + length - 1)
         span = max((k.co[1] for k in c.keyframe_points), default=0) - min((k.co[1] for k in c.keyframe_points), default=0)
-        if abs(a - b) > tolerance * max(span, 0.05): bad.append(f'{c.data_path}[{c.array_index}] jumps by {b - a:+.3f} at the join')
-        elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 2.5 * max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length)): bad.append(f'{c.data_path}[{c.array_index}] changes speed at the join')
-    print(f'Loop of {length} frames: ' + ('closes cleanly' if not bad else f'{len(bad)} problems')); [print('  -', b) for b in bad[:12]]
+        rough = lambda: max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length))
+        if abs(a - b) > tolerance * max(span, 0.05): bad.append(should(f'{what} jumps by {b - a:+.3f} at the join', f'Key the first pose again on frame {start + length}, unless it is meant to travel'))
+        elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 2.5 * rough(): bad.append(should(f'{what} changes speed at the join', 'Let the motion rest there (ease), or keep it moving the same way through it'))
+    return finding.about(bad, target.name, 'motion.loop_notes')
+
+
+def check_loop(target, length, start=1, tolerance=0.02):
+    """loop_notes, printed. True when the loop closes; loop_notes gives the findings themselves, for a file or a list of what to fix first."""
+    bad = loop_notes(target, length, start, tolerance)
+    print(f'Loop of {length} frames: ' + ('closes cleanly' if not bad else f'{len(bad)} problems')); finding.show(bad[:12], '  ')
     return not bad
 
 
@@ -535,12 +543,16 @@ def _handover(rig, meshes):
 
 
 def frames(folder, start, count, step=1):
-    """Render frames start, start+step, ... as 0000.png, 0001.png, each with a stamp of what made it. A loop stops one short of the repeat."""
+    """Render frames start, start+step, ... as 0000.png, 0001.png, each with a stamp of what made it. A loop stops one short of the repeat.
+    A stereo scene is rendered with one eye: a contact sheet, a GIF and a WebP have room for one."""
     import os
-    os.makedirs(folder, exist_ok=True); sc = bpy.context.scene; out = []
-    for i in range(0, count, step):
-        sc.frame_set(start + i); sc.render.filepath = os.path.join(folder, f'{i // step:04d}.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
-        if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])
+    os.makedirs(folder, exist_ok=True); sc = bpy.context.scene; out = []; both = sc.render.use_multiview
+    try:
+        sc.render.use_multiview = False
+        for i in range(0, count, step):
+            sc.frame_set(start + i); sc.render.filepath = os.path.join(folder, f'{i // step:04d}.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
+            if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])
+    finally: sc.render.use_multiview = both
     return out
 
 

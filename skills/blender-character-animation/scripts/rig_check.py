@@ -118,12 +118,12 @@ def skin_notes(mesh, rig, game=False):
     total, count, deform = weights(mesh, rig); n = len(total)
     if not n: return finding.about(notes, name, 'rig_check.skin_notes')
     none = int((total < 1e-4).sum())
-    if none: notes.append(must(f'{name}: {none} of {n} points have no weight on any deforming bone. They stay behind when the character moves', 'weight them or the whole mesh to a bone'))
+    if none: notes.append(must(f'{name}: {none} of {n} points have no weight on any deforming bone. They stay behind when the character moves', 'Weight them or the whole mesh to a bone'))
     off = int(((total >= 1e-4) & (abs(total - 1) > 0.02)).sum())
     if off: notes.append(should(f'{name}: {off} points whose weights do not add up to 1', 'Normalize all, or game engines move them differently from Blender'))
     if game:
         many = int((count > 4).sum())
-        if many: notes.append(should(f'{name}: {many} points follow more than four bones. Most engines keep four', 'limit total to 4 and normalize'))
+        if many: notes.append(should(f'{name}: {many} points follow more than four bones. Most engines keep four', 'Limit total to 4 and normalize'))
     names = {g.index: g.name for g in mesh.vertex_groups if g.name in deform}; half = max(mesh.dimensions.x, 1e-6) / 2; wrong = 0
     M = rig.matrix_world.inverted() @ mesh.matrix_world       # sides are the rig's sides, wherever the mesh's own origin and axes are
     for v in mesh.data.vertices:                            # weight that has leaked to the other side of the body
@@ -131,7 +131,7 @@ def skin_notes(mesh, rig, game=False):
         if abs(x) < 0.12 * half: continue
         side = '.L' if x > 0 else '.R'; far = sum(g.weight for g in v.groups if g.group in names and other_side(names[g.group]) and not _is(names[g.group], side))
         if far > 0.35: wrong += 1
-    if wrong: notes.append(must(f'{name}: {wrong} points are weighted to bones of the opposite side. Weights have leaked across the middle (thighs, fingers)', 'repaint, or bind with the legs apart'))
+    if wrong: notes.append(must(f'{name}: {wrong} points are weighted to bones of the opposite side. Weights have leaked across the middle (thighs, fingers)', 'Repaint, or bind with the legs apart'))
     return finding.about(notes, name, 'rig_check.skin_notes')
 
 
@@ -249,7 +249,7 @@ def motion_notes(rig, quiet=False, game=False):
                 if prev and sum(a * b for a, b in zip(v, prev)) < 0:
                     notes.append(should(f'{path}: the key at frame {q[0].keyframe_points[k].co[0]:.0f} is on the far side of the one before, so the bone spins the long way round', 'Run motion.same_way(rig)')); break
                 if prev and Quaternion(prev).normalized().rotation_difference(Quaternion(v).normalized()).angle > math.radians(125):
-                    notes.append(should(f'{path}: {math.degrees(Quaternion(prev).normalized().rotation_difference(Quaternion(v).normalized()).angle):.0f} degrees between the keys at frames {q[0].keyframe_points[k - 1].co[0]:.0f} and {q[0].keyframe_points[k].co[0]:.0f}. Past 120 the turn speeds up and slows unevenly, and at 180 it may go either way', 'add a key in between')); break
+                    notes.append(should(f'{path}: {math.degrees(Quaternion(prev).normalized().rotation_difference(Quaternion(v).normalized()).angle):.0f} degrees between the keys at frames {q[0].keyframe_points[k - 1].co[0]:.0f} and {q[0].keyframe_points[k].co[0]:.0f}. Past 120 the turn speeds up and slows unevenly, and at 180 it may go either way', 'Add a key in between')); break
                 prev = v
         vals = [k.co[1] for c in q.values() for k in c.keyframe_points]
         if len(vals) > len(q) and all(max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) < 1e-6 for c in q.values() if len(c.keyframe_points)): still.append(path.split('"')[1] if '"' in path else path)
@@ -345,8 +345,9 @@ def fbx_report(path):
     if not os.path.exists(path): raise FileNotFoundError(path)
     try: root, _ = parse_fbx.parse(path)
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
-    try: return _fbx_facts(root)
+    try: out = _fbx_facts(root)
     except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
+    finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out
 
 
 def _fbx_facts(root):

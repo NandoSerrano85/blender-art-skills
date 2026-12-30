@@ -136,7 +136,7 @@ def _():
     from PIL import Image
     paths = []
     for i in range(3): paths.append(out(f'f{i}.png')); Image.new('RGBA', (40, 30), (200, 30 * i, 0, 255)).save(paths[-1])
-    dst = motion.strip(paths, out('strip.png'), columns=3, width=120); im = Image.open(dst); expect(im.width == 360 and im.height > 90 + 15 and finding.marked(dst)['blender'] == bpy.app.version_string, f'{im.size} {finding.marked(dst)}')
+    dst = motion.strip(paths, out('strip.png'), columns=3, width=120); im = Image.open(dst); expect(im.width == 360 and im.height > 90 + 15 and finding.marked(dst)['scene']['blender'] == bpy.app.version_string, f'{im.size} {finding.marked(dst)}')
 
 
 # ------------------------------------------------------------------ after the review of pull request 54
@@ -222,7 +222,9 @@ def _():
 def _():
     o = _box('wall'); o.data.uv_layers.new(); [setattr(d, 'uv', (3 * d.uv[0] + i % 2, 2 * d.uv[1] + i % 3)) for i, d in enumerate(o.data.uv_layers[0].data)]
     free, baked = uv_bake.report(o, quiet=True)['notes'], uv_bake.report(o, quiet=True, bake=True)['notes']; says = lambda N: any('0 to 1' in n for n in N); expect(says(free) and not any('0 to 1' in n for n in _musts(free)) and says(_musts(baked)), f'{free} / {baked}')
-    m = _box('mirrored'); m.scale = (-1, 1, 1); bpy.context.view_layer.update(); N = mesh_check.check([m], quiet=True)[0][0][2]; expect(not _musts(N) and any('mirror image' in n and n.severity == 'should fix' for n in N), str(N))
+    m = _box('mirrored'); m.scale = (-1, 1, 1); bpy.context.view_layer.update(); N = [n for n in mesh_check.check([m], quiet=True)[0][0][2] if 'mirror image' in n]; old = bpy.app.version < (5, 1)
+    bpy.context.view_layer.objects.active = m; m.select_set(True); bpy.ops.object.transform_apply(location=False, rotation=False, scale=True); turned = any('inside out' in n for n in _musts(mesh_check.check([m], quiet=True)))
+    expect(turned == old and len(N) == 1 and N[0].severity == ('must fix' if old else 'should fix'), f'applying it turns the faces inside out here: {turned}; it says: {[(n.severity, n) for n in N]}')
     land = _box('land', size=1500, at=(0, 0, 750)); expect(not _musts(intake.report([land], quiet=True)), str(intake.report([land], quiet=True)))
     box = _box('crate'); box.scale = (2, 2, 2); bpy.context.view_layer.update(); grades = {f.severity for f in finding.every(intake.report([box], quiet=True), mesh_check.check([box], quiet=True)) if 'not applied' in f}; expect(grades == {'should fix'}, f'one cube, one grade for its scale: {grades}')
 
@@ -326,6 +328,97 @@ def _():
     expect(finding._lines(['alpha beta gamma', 'delta'], len, 10) == ['alpha beta', 'gamma', 'delta'] and finding._lines(['ab', 'cd'], len, 10) == ['ab  |  cd'], f'{finding._lines(["alpha beta gamma", "delta"], len, 10)}')
     narrow = finding.caption(['one-word-that-is-far-wider-than-this-panel'], 90); expect(len(narrow) >= 3 * 20 and all(narrow[k:k + 20, 6:].max() > .5 for k in (0, 20, 40)), f'a word wider than the panel is cut off: {narrow.shape}')
     before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'tmp*'))); finding.caption('a', 60); _small(); o = _box('b'); review.views(out('t.png'), [o], cell=16, names=('front',), samples=1); left = set(glob.glob(os.path.join(tempfile.gettempdir(), 'tmp*'))) - before; expect(not [d for d in left if os.path.exists(os.path.join(d, 'shot.png')) or os.path.exists(os.path.join(d, 'caption.png'))], f'folders left behind: {left}')
+
+
+@case('closed=: what is meant to be solid may have no hole; without it the same hole is a note that says how to ask')
+def _():
+    sound, holed, sleeve = _box('sound'), _box('holed'), _tube(); bm = __import__('bmesh').new(); bm.from_mesh(holed.data); bm.faces.ensure_lookup_table(); bm.faces.remove(bm.faces[0]); bm.to_mesh(holed.data); bm.free()
+    free = mesh_check.check([sound, holed, sleeve], quiet=True); expect(not _musts(free) and any('closed=True' in n for n in finding.every(free)), str(free))
+    expect([f.object for f in finding.must_fix(mesh_check.check([sound, holed], quiet=True, closed=True))] == ['holed'], 'one of the two has a hole')
+    some = finding.must_fix(mesh_check.check([sound, holed, sleeve], quiet=True, closed=[sound, holed])); expect([f.object for f in some] == ['holed'], f'the sleeve was not on the list: {some}')
+    thick = _box('thick'); thick.data = holed.data.copy(); thick.modifiers.new('s', 'SOLIDIFY').thickness = .05; expect(not _musts(mesh_check.check([thick], quiet=True, closed=True)), 'a shell with thickness is closed')
+
+
+@case('mesh_check as a command: --closed makes a hole stop the build', slow=True)
+def _():
+    make = "import bpy, bmesh; bpy.ops.mesh.primitive_cube_add(); bm = bmesh.new(); bm.from_mesh(bpy.context.object.data); bm.faces.ensure_lookup_table(); bm.faces.remove(bm.faces[0]); bm.to_mesh(bpy.context.object.data)"
+    code, said = _run(os.path.join(SKILLS, 'blender-modeling/scripts/mesh_check.py'), make); expect(code == 0, said[-400:]); code, said = _run(os.path.join(SKILLS, 'blender-modeling/scripts/mesh_check.py'), make, '--closed'); expect(code == 1 and 'meant to be closed' in said, f'{code}: {said[-400:]}')
+
+
+@case('a loop that jumps is a finding like any other; check_loop still answers yes or no')
+def _():
+    o = _box('swing'); motion.key(o, 'rotation_euler', {1: (0, 0, 0), 13: (0, 1, 0), 25: (0, .3, 0)}); N = motion.loop_notes(o, 24)
+    expect([(f.severity, f.object, f.check, bool(f.fix)) for f in N] == [('should fix', 'swing', 'motion.loop_notes', True)] and 'jumps' in N[0] and finding.first(N, [must('m')]) == ['m', N[0]], f'{[f.record() for f in N]}')
+    answer = []; said = _said(lambda: answer.append(motion.check_loop(o, 24))); expect(answer == [False] and 'SHOULD FIX' in said and 'jumps' in said, said)
+    motion.key(o, 'rotation_euler', {25: (0, 0, 0)}); expect(motion.loop_notes(o, 24) == [] and motion.check_loop(o, 24) is True, f'{motion.loop_notes(o, 24)}')
+
+
+def _hidden_lamp():
+    """A cube, a camera, and one lamp inside a closed box: the picture is black."""
+    sc = _small(); o = _box('thing'); _look(); lamp = bpy.data.objects.new('lamp', bpy.data.lights.new('lamp', 'POINT')); sc.collection.objects.link(lamp); lamp.location = (0, 0, 6); lamp.data.energy = 900; _box('lid', at=(0, 0, 6), size=.8)
+    if sc.world: sc.world = None
+    bpy.context.view_layer.update(); return sc, o, lamp
+
+
+@case('a lamp nothing lets out: shot_check says that it does not measure brightness, and the review sheet, which does, stops at a black picture', slow=True)
+def _():
+    sc, o, lamp = _hidden_lamp(); N = shot_check.check([o], quiet=True); expect(any('not from brightness' in n and n.object == 'lamp' for n in N) and any('may come out black' in n for n in N) and not _musts(N), str(N))
+    black = _musts(review.sheet(out('black.png'), [o], cell=48, turns=False, samples=2)); expect(any('the picture is black' in n for n in black), f'{black}')
+    bpy.data.objects.remove(bpy.data.objects['lid']); bpy.context.view_layer.update(); N = shot_check.check([o], quiet=True); expect(not any('may come out black' in n for n in N), str(N))
+    expect(not _musts(review.sheet(out('lit.png'), [o], cell=48, turns=False, samples=2)), 'the lamp is free now')
+
+
+def _same(a, b, rows): x, y = review.load(a)[:rows], review.load(b)[:rows]; return x.shape == y.shape and float(np.abs(x - y).max()) < .02
+
+
+@case('stereo, a compositor and video strips do not reach the clay, the shape and the views, stop no render, and stay as they were set', slow=True)
+def _():
+    def scene():
+        bpy.ops.wm.read_factory_settings(use_empty=True); sc = _small(); o = _box('thing', at=(0, 0, .5)); _look(); sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(sun); sun.rotation_euler = (.6, .3, 0); sun.data.energy = 3; sc.cycles.use_denoising = False
+        sc.render.resolution_x = sc.render.resolution_y = 48; return sc, o
+    def made(name, o): review.sheet(out(f'{name}_s.png'), [o], cell=48, turns=False, samples=2); review.views(out(f'{name}_v.png'), [o], cell=48, names=('front',), samples=2)
+    sc, o = scene(); made('plain', o); first = review.load(out('plain_s.png'))
+    for how in ('INDIVIDUAL', 'STEREO_3D'):
+        sc, o = scene(); sc.render.use_multiview = True; sc.render.image_settings.views_format = how; made('eyes', o); expect(sc.render.use_multiview and sc.render.image_settings.views_format == how, 'the stereo setting was not put back')
+        expect(_same(out('plain_v.png'), out('eyes_v.png'), 48) and _same(out('plain_s.png'), out('eyes_s.png'), 48), f'{how}: the sheet of one eye is another picture')
+    sc.render.image_settings.views_format = 'INDIVIDUAL'; frames = motion.frames(out('eyes'), 1, 2); expect(all(os.path.exists(p) and finding.marked(p) for p in frames) and sc.render.use_multiview, f'frames of a stereo scene: {frames}')
+    def paint(sc, how):
+        if how == 'compositor':
+            t = bpy.data.node_groups.new('c', 'CompositorNodeTree'); t.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor'); red = t.nodes.new('CompositorNodeRGB'); red.outputs[0].default_value = (1, 0, 0, 1)
+            t.links.new(red.outputs[0], t.nodes.new('NodeGroupOutput').inputs[0]); sc.compositing_node_group = t; sc.render.use_compositing = True
+        else: sc.sequence_editor_create().strips.new_effect('c', 'COLOR', 1, 1, length=50).color = (1, 0, 0); sc.render.use_sequencer = True
+    for how in ('compositor', 'strips'):
+        sc, o = scene(); paint(sc, how); made(how, o); got = review.load(out(f'{how}_s.png'))
+        expect(np.ptp(got[4:44, 4:44, :3], (0, 1)).max() < .02 and got[20, 20, 0] > got[20, 20, 1] + .3, f'{how}: the first picture is not what the final render gives'); expect(np.abs(got[:48, 96:192] - first[:48, 96:192]).max() < .02, f'{how}: it painted over the shape or the clay')
+        expect(_same(out('plain_v.png'), out(f'{how}_v.png'), 48) and sc.render.use_compositing and sc.render.use_sequencer, f'{how}: it reached the views, or was not put back')
+
+
+@case('a picture that does not say what made it gives nothing a script could take for its own; the findings file says the same')
+def _():
+    plain = out('bare.png'); review.save(np.zeros((30, 40, 3), np.float32), plain); said = finding.stamp_of([plain]); expect(not set(said) & {*finding.MADE, 'driver', 'date'} and said['scene']['blender'] == bpy.app.version_string, str(said))
+    sheet = out('unknown.png'); review.save(np.zeros((30, 40, 3), np.float32), sheet); finding.mark(sheet, said); expect('blender' not in finding.marked(sheet) and finding.stamp_of([sheet])['speaks of'] == said['speaks of'], 'a sheet of unknown pictures became known when it was read again')
+    expect(finding.read(finding.write(out('unknown.json'), [note('n')], said=said))[0] == said, 'the file names an engine for a picture nobody knows'); finding.mark(sheet); again = finding.marked(sheet); expect('speaks of' not in again and 'scene' not in again and again['blender'], f'the old words were kept beside the new stamp: {again}')
+    finding.mark(sheet, {'frame': 7}); more = finding.marked(sheet); expect(more == {**again, 'frame': 7}, f'a word was added and the stamp lost: {more}')
+
+
+@case('a PNG with very many blocks is stamped and read in a moment')
+def _():
+    import struct, time, zlib
+    def block(kind, body): return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body))
+    path = out('many.png'); empty = block(b'IDAT', b'x' * 3000)
+    with open(path, 'wb') as f: f.write(b'\x89PNG\r\n\x1a\n' + block(b'IHDR', struct.pack('>IIBBBBB', 9000, 9000, 8, 2, 0, 0, 0)) + empty * 30000 + block(b'IEND', b''))
+    size, t = os.path.getsize(path), time.time(); said = finding.mark(path); read = finding.marked(path); took = time.time() - t; grew = os.path.getsize(path) - size; os.remove(path)
+    expect(read == said and 100 < grew < 1500, f'{grew} bytes more'); expect(took < 8, f'{took:.0f} s for {size / 1e6:.0f} MB: the time grows with the square of the size')
+
+
+@case('the test kit itself sees a note that comes back as plain text, or without the name of its check, from any script of the skills')
+def _():
+    import harness
+    if not hasattr(sys, 'monitoring'): return                 # Python 3.11, which Blender 5.0 brings, cannot watch
+    space = {'must': must}; exec(compile("def bare(): return {'notes': ['a hole']}\ndef beside(): return [('a', 1, [must('x', check='c'), 'a hole'])]\ndef nameless(): return [must('a hole')]\ndef sound(): return [('a', 1, [must('x', check='c')])]",
+                                         os.path.join(SKILLS, 'blender-modeling', 'scripts', 'made_up.py'), 'exec'), space)
+    for name, words in (('bare', 'plain text'), ('beside', 'plain text'), ('nameless', 'does not say which check'), ('sound', '')):
+        harness._astray.clear(); space[name](); got = list(harness._astray); harness._astray.clear(); expect(bool(got) == bool(words) and all(words in g and f'made_up.{name}' in g for g in got), f'{name}: {got}')
 
 
 if __name__ == '__main__':

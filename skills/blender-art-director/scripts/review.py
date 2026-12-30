@@ -15,7 +15,7 @@ import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding
-from finding import note, should
+from finding import must, note, should
 
 # the named cameras: (degrees round the subject from its front, degrees up). Front is -Y, where every kit of these skills faces; side is +X,
 # the subject's own left. None for the height: the camera stands on the ground and looks up
@@ -110,16 +110,20 @@ def _override(color, emission):
 def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, findings=(), json=None):
     """findings: what the checks returned, in any shape; they are put in one order with what is measured here. json: a path to write them
     to, with the stamp. Returns what was measured: [(True or False, text)], a fault being a finding (finding.py). picture: a finished
-    render to use. When it carries no stamp of its own, the foot of the sheet says that it speaks of the scene, not of the picture."""
+    render to use. When it carries no stamp of its own, the foot of the sheet says that it speaks of the scene, not of the picture.
+    Only the first picture goes through the compositor and the video strips, as the final render does; the others show the model. A stereo
+    scene is looked at with one eye. The panels start at the top left; the stamp adds a line or more below them."""
     sc = bpy.context.scene; vl = bpy.context.view_layer; cam = _camera(sc); findings = finding.every(findings)
     if cam is None: raise ValueError('the scene has no camera: the review looks through the one that will take the picture (studio.camera(objects) makes one)')
     subject = [o for o in (subject or sc.objects) if _shows(o)]
     others = [o for o in sc.objects if _shows(o) and o not in subject]
     H = round(cell * sc.render.resolution_y / sc.render.resolution_x)
     grey_clay, black = _override((0.55, 0.55, 0.55), False), _override((0, 0, 0), True); own = vl.material_override
-    with _marker_cameras_off(sc), _kept([(sc, 'camera'), (vl, 'material_override')] + [(o, 'hide_render') for o in others]):
+    r = sc.render; after = ('use_compositing', 'use_sequencer')
+    with _marker_cameras_off(sc), _kept([(sc, 'camera'), (vl, 'material_override'), (r, 'use_multiview')] + [(r, k) for k in after] + [(o, 'hide_render') for o in others]):
         try:
-            sc.camera = cam; pic = load(picture) if picture else shoot(cell * 2, samples)
+            sc.camera = cam; r.use_multiview = False; pic = load(picture) if picture else shoot(cell * 2, samples)
+            for k in after: setattr(r, k, False)                # they would paint over the clay and the shape
             vl.material_override = grey_clay; clay = shoot(cell, 24)
             vl.material_override = black
             for o in others: o.hide_render = True
@@ -138,9 +142,9 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     notes = measure(pic, fit(sil[..., None], *pic.shape[1::-1])[..., 0] if sil.shape != g.shape else sil)
     print(f'Review sheet: {path}\n  top: picture, greys, shape, clay. bottom: thumbnails, then turned 90, 180 and 270 degrees')
     for ok, text in notes: ok and print('  ok     ' + text)
-    finding.about([t for ok, t in notes if not ok], '', 'review.measure'); todo = finding.first(findings, notes)
+    todo = finding.first(findings, notes)
     if todo: print('Fix first:'); finding.show(todo, '  ')
-    if json: finding.write(json, todo)
+    if json: finding.write(json, todo, said=said)
     return notes
 
 
@@ -233,7 +237,8 @@ def measure(pic, mask=None):
     def say(ok, seen, fix='', how=should): out.append((bool(ok), seen if ok else how(seen, fix)))
     hot, black = float((rgb.max(-1) > 0.996).mean()), float((rgb.max(-1) < 0.012).mean())
     say(hot < 0.02, f'{hot:.1%} of the picture is burnt out to the maximum', 'lower the exposure or the key, unless it is a plain white backdrop')
-    say(black < 0.05, f'{black:.1%} is pure black', 'lift the shadows with fill or world light')
+    if rgb.max() < 0.02: out.append((False, must(f'the picture is black: its brightest point is {rgb.max():.3f}', 'Nothing lights what the camera sees. Look for a lamp behind a wall or with no strength, and for a camera inside something')))
+    else: say(black < 0.05, f'{black:.1%} is pure black', 'lift the shadows with fill or world light')
     lo, hi = np.percentile(g, 2), np.percentile(g, 98)
     say(hi - lo > 0.45, f'tones run from {lo:.2f} to {hi:.2f}', 'flat, needs a real dark and a real light')
     mx, mn = rgb.max(-1), rgb.min(-1); sat = np.where(mx > 0.02, (mx - mn) / np.maximum(mx, 1e-4), 0)
@@ -250,7 +255,7 @@ def measure(pic, mask=None):
         if outside.any() and inside.any():
             gap = float(np.abs(rgb[inside].mean(0) - rgb[outside].mean(0)).max())
             say(gap > 0.10, f'the subject differs from what is behind it by {gap:.2f}', 'it melts into the background, so change one of them or add a rim light')
-    return out
+    finding.about([t for ok, t in out if not ok], '', 'review.measure'); return out
 
 
 def _command():

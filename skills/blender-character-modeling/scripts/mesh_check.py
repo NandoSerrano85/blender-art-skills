@@ -21,9 +21,12 @@ from mathutils.bvhtree import BVHTree
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
 
 
-def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None):
+def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None):
     """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
-    things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py)."""
+    things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py).
+    closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
+    note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed"""
+    if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render]
     dg = bpy.context.evaluated_depsgraph_get()
     rows, total, seen, where = [], 0, {}, []
@@ -31,7 +34,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         ev = o.evaluated_get(dg); me = ev.to_mesh(); me.calc_loop_triangles()
         tris = len(me.loop_triangles); total += tris
         after = None
-        if o.modifiers and o.data.name not in seen and tris < 400_000:      # what the modifiers leave behind: a mirror with a gap, a failed cut
+        whole = closed is True or bool(closed) and o in closed
+        if o.modifiers and o.data.name not in seen and (whole or tris < 400_000):      # what the modifiers leave behind: a mirror with a gap, a failed cut
             fb = bmesh.new(); fb.from_mesh(me)
             after = (sum(1 for e in fb.edges if e.is_boundary), sum(1 for e in fb.edges if not e.is_manifold and not e.is_boundary and e.link_faces), *_unmet(o, fb)); fb.free()
         ev.to_mesh_clear()
@@ -52,7 +56,9 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         if solid: notes.append(must(f'{len(solid)} edges shared by more than two faces', 'delete the inner face or the fin'))
         loose = sum(1 for v in bm.verts if not v.link_faces) + sum(1 for e in bm.edges if not e.link_faces)
         if loose: notes.append(should(f'{loose} loose points or edges with no face', 'delete loose'))
-        if edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges: fine for a card, a sleeve or a plane, a hole in anything solid', 'Fill it if the thing is meant to be closed'))
+        if whole:
+            if after[0] if after else edge: notes.append(must(f'{after[0] if after else len(edge)} open edges in a thing that is meant to be closed', 'Fill the holes, or leave it out of closed= if it is open on purpose'))
+        elif edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges: fine for a card, a sleeve or a plane, a hole in anything solid', 'Fill it if the thing is meant to be closed; check(objects, closed=True) then holds it to that'))
         elif after and after[0] and (mirrored or 'BOOLEAN' in kinds):
             join = 'Turn on clipping and merge, and put the middle points on the mirror plane'
             if after[2]: notes.append(must(f'{after[2]} open edges are left on the mirror plane after the modifiers: the mirror halves do not meet', join))
@@ -88,7 +94,9 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
             hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
             if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
         s = o.matrix_world.to_scale()
-        if min(s) < 0: notes.append(should('negative scale: the object is a mirror image of its mesh. It renders right, but applying the scale turns every face inside out on Blender 5.0 (5.1 and later put that right)', 'Apply the scale, then recalculate the normals'))
+        if min(s) < 0:                                      # 5.0.0 and 5.0.1 leave the faces reversed when the scale is applied; 5.1.0 and later turn them back (measured)
+            if bpy.app.version < (5, 1): notes.append(must('negative scale: the object is a mirror image of its mesh. It renders right, but applying the scale on this Blender (5.0) turns every face inside out', 'Apply the scale, then recalculate the normals'))
+            else: notes.append(should('negative scale: the object is a mirror image of its mesh. It renders right, but Blender 5.0 turns every face inside out when the scale is applied there', 'Apply the scale here'))
         elif max(s) / max(1e-9, min(s)) > 1.01 and kinds & {'BEVEL', 'SOLIDIFY', 'SUBSURF'}:
             notes.append(should('stretched scale under a bevel or solidify', 'apply the scale or the edges come out uneven'))
         elif max(abs(x - 1) for x in s) > 0.01 and o.data.users == 1:
@@ -99,17 +107,17 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         smeared = sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
         if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(should(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces', 'Shade smooth by angle (build.smooth_by_angle) or bevel'))
         if not o.data.polygons or not any(p.use_smooth for p in o.data.polygons):
-            if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'shade smooth by angle'))
+            if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
         if kinds & BENDS:                                   # what is harmless on a rigid flat part pinches on one that bends
             ngons = sum(1 for f in bm.faces if len(f.verts) > 4)
-            if ngons: notes.append(should(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly', 'cut them into quads'))
+            if ngons: notes.append(should(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly', 'Cut them into quads'))
             stars = sum(1 for v in bm.verts if len(v.link_edges) >= 6 and _curved(v))
-            if stars: notes.append(should(f'{stars} points where six or more edges meet at one point on a curved surface: they pinch', 'move them to a flat place or reroute the loops'))
+            if stars: notes.append(should(f'{stars} points where six or more edges meet at one point on a curved surface: they pinch', 'Move them to a flat place or reroute the loops'))
             tri = sum(1 for f in bm.faces if len(f.verts) == 3)
             if tri > 0.25 * len(bm.faces) and len(bm.faces) > 12 and not stars: notes.append(note(f'{tri} triangles of {len(bm.faces)} faces under subdivision or a rig: quads bend and subdivide more evenly'))
         c = _centre(o)
         if size > 0 and (c - o.matrix_world.translation).length > 3 * size:
-            notes.append(should(f'origin is {(c - o.matrix_world.translation).length:.2f} m from the mesh: it turns and scales about the wrong point', 'set the origin to the geometry or the base'))
+            notes.append(should(f'origin is {(c - o.matrix_world.translation).length:.2f} m from the mesh: it turns and scales about the wrong point', 'Set the origin to the geometry or the base'))
         lo, hi = expect_size or (0.0005, 2000)
         if not lo <= size <= hi: notes.append(should(f'largest side is {size:.4g} metres, expected {lo:g} to {hi:g}', 'one unit is one metre, check the scale'))
         if not o.material_slots or not any(m.material for m in o.material_slots): notes.append(note('no material'))

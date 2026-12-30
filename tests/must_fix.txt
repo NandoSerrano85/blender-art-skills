@@ -1,7 +1,8 @@
 # What may stop a build: a check run as a command ends with exit code 1 on any of these. The module, and the start of the note ({} is a value).
 # Kept by hand on purpose: raising a note to a must fix, or lowering one, is a decision, and test_static.py fails until this list says so too.
 # Before adding one, ask whether it is wrong in every scene. If a sound scene can have it, it is a should fix or a note.
-# Three are a must fix only when the caller says what is meant: uv_bake.report(bake=True), and shot_check.check(objects) for the clip range.
+# Some are a must fix only when the caller says what is meant: uv_bake.report(bake=True), shot_check.check(objects) for the clip range, and
+# mesh_check.check(closed=True) for a hole. A negative scale is one on Blender 5.0 only, where applying it turns the faces inside out.
 cel_check: the background is transparent but the file keeps no alpha
 cel_check: the view transform is {}: it greys and shifts every flat colour, so #e
 cel_check: {} has lost its light: the empty it reads was deleted or renamed, so t
@@ -40,6 +41,7 @@ material_check: {}: a picture goes straight into Normal
 material_check: {}: a {} read as {}
 material_check: {}: the file is missing, it renders pink
 mesh_check: every face points inward, the mesh is inside out
+mesh_check: negative scale: the object is a mirror image of its mesh. It renders r
 mesh_check: once those points are merged, {} edges lie between faces that point op
 mesh_check: the mesh is inside out
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
@@ -49,6 +51,7 @@ mesh_check: {} edges shared by more than two faces
 mesh_check: {} of {} sampled faces sit on a wall thinner than {} mm
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
 mesh_check: {} open edges are left on the mirror plane after the modifiers: the mi
+mesh_check: {} open edges in a thing that is meant to be closed
 motion: names that differ only in capitals ({}): one overwrites the other wher
 motion: the picture "{}" of {} exists only in memory: it cannot be put in the
 motion: the picture "{}" of {} is not there ({}): the file will name a picture
@@ -57,6 +60,7 @@ motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
+review: the picture is black: its brightest point is {}
 rig_check: bones but no skin in the file: the mesh will not follow them
 rig_check: bones with no length: {}. Blender deletes them on leaving edit mode, a
 rig_check: every key holds the same value: nothing moves

@@ -86,6 +86,10 @@ def _sample(img, count=4000):
 
 
 def material_notes(mat, export=False, strict=False):
+    return finding.about(_material_notes(mat, export, strict), mat.name, 'material_check.check')
+
+
+def _material_notes(mat, export, strict):
     notes = []
     nt = mat.node_tree if getattr(mat, 'node_tree', None) else None
     if not nt or not nt.nodes: return [should('no nodes: the material is a plain grey')]

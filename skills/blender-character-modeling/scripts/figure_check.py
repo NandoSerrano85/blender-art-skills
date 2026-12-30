@@ -228,7 +228,7 @@ def fit(light, source, head=None, quiet=False):
     miss, out, mean = max(far) / head, out / head, sum(far) / len(far) / head; gap = max(miss, out); notes = []
     if miss > .12: notes.append(should(f'{source.name} lies up to {miss:.2f} head sizes from {light.name}: the light skin cuts a corner or misses a part', 'Subdivide once more; thick limbs or arms held away from the A-pose need it'))
     if out > .12: notes.append(should(f'a point of {light.name} lies {out:.2f} head sizes off {source.name}: it was moved after the skin was laid, or the body changed', 'Lay the skin again'))
-    if folded: notes.append(should(f'{folded} faces of {light.name} face into the body: rings have crossed each other. Thin limbs, arms close to the body and a coarse source do this', 'build the body nearer its defaults, or mend those faces by hand'))
+    if folded: notes.append(should(f'{folded} faces of {light.name} face into the body: rings have crossed each other. Thin limbs, arms close to the body and a coarse source do this', 'Build the body nearer its defaults, or mend those faces by hand'))
     _say(quiet, notes, f'{light.name}: follows {source.name} within {gap:.2f} head sizes, {mean:.3f} on average', light.name, 'fit')
     return {'gap': gap, 'mean': mean, 'folded': folded, 'notes': notes}
 
