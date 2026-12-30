@@ -440,6 +440,98 @@ def export_gltf(path, rig, meshes=None, check=True):
     return r
 
 
+def export_fbx(path, rig=None, meshes=None, check=True):
+    """Write a character (rig, skinned meshes, every action as a take) or, with rig=None, plain meshes to a binary .fbx set up for
+    a game engine, and return rig_check.fbx_report(path) with notes on what was lost or will arrive wrong.
+
+    The settings, each because the default breaks something (the first one measured in Godot 4.6, tests/test_viewers.py):
+      scale        "FBX Units Scale": the file counts in metres and no node carries a scale. Blender's default writes centimetres and
+                   scale 100 on the rig: it stands at the right size in the engine, and everything attached to the rig node is 100 times off
+      triangles    written as triangles, so the engine and a baked normal map agree on how each quad was cut
+      pictures     copied into the file; a picture that exists only in memory cannot be, and is named in the notes
+      bones        deform bones only when the rig has helpers, and no leaf bones at the tips
+      smoothing    by face, which engines ask for
+    Shape keys: an object that has them is written with its modifiers left out (Blender cannot apply both); the notes say which.
+    Takes are named "<rig>|<action>" by the exporter. A look that Blender works out (cel, procedural) is not in any file: the notes
+    name each such material, as export_gltf does.
+
+    What stands behind this: the file is read back here, opened in Godot 4.6 and opened again in Blender by the tests. Unreal,
+    Unity and Maya were not run. Each has settings of its own on the import side that this file cannot fix (Unity's "Convert
+    Units" and bake-axis switches, Unreal's import scale and what it takes for the root bone, Maya's working unit and up axis):
+    look at the first import there before building on it."""
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise RuntimeError('This Blender has no FBX exporter: enable the add-on "FBX format" (io_scene_fbx).')
+    if rig is None and not meshes: raise ValueError('export_fbx needs a rig, or a list of meshes to write without one')
+    meshes = list(meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
+    notes = _handover(rig, meshes)
+    keyed = [o for o in meshes if o.data.shape_keys]
+    vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
+    for o in vl.objects: o.select_set(o == rig or o in meshes)
+    vl.objects.active = rig or meshes[0]
+    try:
+        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
+                                 use_triangles=True, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
+                                 path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
+                                 bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False)
+    finally:
+        for o, was in before: o.select_set(was)
+        vl.objects.active = active
+    if not check: return path
+    import rig_check
+    try: r = rig_check.fbx_report(path)
+    except RuntimeError as e:                               # the file is written; only the reading back failed
+        r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
+             'notes': notes + [f'the file was written but could not be read back to check it: {e}']}
+        print(f'{path}: written, not checked'); [print('  -', n) for n in r['notes']]; return r
+    r['notes'] = notes + r['notes']
+    left = sorted({m.name for o in keyed for m in o.modifiers if m.type != 'ARMATURE' and m.show_viewport})
+    if left: r['notes'].append(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys. Apply them by hand where the shape keys allow it')
+    if rig:
+        deform = [b.name for b in rig.data.bones if b.use_deform] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]
+        if r['joints'] != len(deform): r['notes'].append(f'{len(deform)} bones were to be written, {r["joints"]} are in the file')
+    print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside'); [print('  -', n) for n in r['notes']]
+    return r
+
+
+def _handover(rig, meshes):
+    """What must be put right before a model is handed to another program, whatever the file format. A list of sentences."""
+    import bmesh, leaving
+    notes = []; bpy.context.view_layer.update()             # a scale set a moment ago is not in matrix_world until the scene is worked out again
+    for o in ([rig] if rig else []) + list(meshes):
+        s = o.matrix_world.to_scale()
+        if any(abs(x - 1) > 1e-3 for x in s): notes.append(f'{o.name} has a scale of {s.x:.3g}, {s.y:.3g}, {s.z:.3g} that is not applied: it is written into the file, and an engine reads sizes, physics and bone lengths wrong. Apply it first (intake.clean does)')
+    for o in meshes:
+        if not o.data.polygons: continue
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        shell = bm.faces.layers.int.get('ink_shell')            # an outline that toon.ink_mesh put in the mesh is a copy turned inside out on purpose
+        if shell: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[shell]], context='FACES')
+        bm.normal_update()
+        mixed = sum(1 for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous); closed = all(e.is_manifold for e in bm.edges)
+        if mixed: notes.append(f'{o.name} has {mixed} edges between faces that point opposite ways: an engine hides back faces, so those faces are holes there. Recalculate the normals')
+        elif closed and bm.calc_volume(signed=True) < 0: notes.append(f'{o.name} is inside out: an engine hides back faces, so only its far side shows. Recalculate the normals outside')
+        bm.free()
+    seen = set()
+    for o in meshes:
+        for sl in o.material_slots:
+            m = sl.material
+            if m is None or m.name in seen: continue
+            seen.add(m.name); said = leaving.note(m)
+            if said: notes.append(f'{m.name}: {said}')
+            for n in (m.node_tree.nodes if m.node_tree else ()):
+                img = getattr(n, 'image', None)
+                if n.type != 'TEX_IMAGE' or img is None or img.name in seen: continue
+                seen.add(img.name)
+                if img.source == 'FILE' and not img.packed_file and not img.size[0]: notes.append(f'the picture "{img.name}" of {m.name} is not there ({img.filepath or "no path"}): the file will name a picture nobody has')
+                elif not img.packed_file and (img.is_dirty or not img.filepath): notes.append(f'the picture "{img.name}" of {m.name} exists only in memory: it cannot be put in the file. Save or pack it first')
+    names = [o.name for o in ([rig] if rig else []) + list(meshes)] + ([b.name for b in rig.data.bones] if rig else []) + sorted(seen)
+    numbered = [n for n in names if len(n) > 4 and n[-4] == '.' and n[-3:].isdigit()]
+    if numbered: notes.append(f'{len(numbered)} names end in a number ({", ".join(numbered[:4])}): Blender\'s mark for a clash. Other programs turn the dot into something else; name each thing for what it is')
+    low = {}
+    for n in names: low.setdefault(n.lower(), set()).add(n)
+    clash = [sorted(v) for v in low.values() if len(v) > 1]
+    if clash: notes.append(f'names that differ only in capitals ({"; ".join(" and ".join(c) for c in clash[:3])}): one overwrites the other where capitals do not count (Windows, Unreal)')
+    return notes
+
+
 def frames(folder, start, count, step=1):
     """Render frames start, start+step, ... as 0000.png, 0001.png. A loop stops one short of the repeat."""
     import os

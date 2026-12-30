@@ -17,6 +17,8 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 6. **Review** with `scripts/review.py` after every pass. Look at the image yourself. Write the three worst faults in order, fix the first, render again. Two or three rounds is normal; stop when the worst fault left is one that the viewer will not see at the real size.
 7. **Deliver** at the real size, with the .blend, and say plainly what was not checked.
 
+**A model that was not made here** (downloaded, generated, exported from another program) goes through `intake.load`, `intake.report` and `intake.clean` of blender-modeling before any other step: its size, turn, split faces and copied materials spoil every later stage. Write its source, author, licence and date into `SOURCES.json` beside the file, as `fetch_textures.py` does for textures; a model without a known licence is not used. For a hand-over as FBX use `motion.export_fbx` of blender-character-animation and read its notes.
+
 ## Which skill for what
 
 | Stage | Skill | Its own check |

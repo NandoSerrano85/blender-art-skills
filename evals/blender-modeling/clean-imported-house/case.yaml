@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: clean-imported-house
+expected_outcome: |
+  house.blend holds the house at its real size (8 to 9.5 m long, under 4.5 m tall), standing upright on the ground, with no scale or rotation left on any object, each part one closed skin with every face outward and no doubled points, and the dozen copied materials reduced to a few. report.md lists the changes and says that the picture the material names (plaster_diffuse.jpg) is missing.
+context:
+  scaffold_script: place-files.sh

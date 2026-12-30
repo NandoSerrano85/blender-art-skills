@@ -15,7 +15,7 @@ CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-modeling': ('face_islands',), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
@@ -87,7 +87,7 @@ def _():
 @case('every script reads as Python, explains itself, and needs nothing from another skill')
 def _():
     if not hasattr(sys, 'stdlib_module_names'): raise Skip('needs Python 3.10 or later to know the standard library')
-    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop'}
+    std = set(sys.stdlib_module_names) | {'bpy', 'bmesh', 'mathutils', 'numpy', 'PIL', 'bpy_extras', 'gpu', 'addon_utils', 'idprop', 'io_scene_fbx'}     # io_scene_fbx: the FBX add-on that ships with Blender; rig_check.fbx_report says what to enable when it is off
     for s in NAMES:
         have = scripts(s)
         for mod in have:
@@ -306,6 +306,16 @@ def _():
         expect(len(yes) >= 5 and len(no) >= 3, f'evals/triggers/{s}.json needs at least 5 requests that should load the skill and 3 that should not')
         expect(len({x['query'] for x in q}) == len(q) and all(s not in x['query'] for x in q), f'evals/triggers/{s}.json: queries must differ and must not name the skill')
     metric('eval cases', n, better='higher')
+
+
+@case('the fault-test runner reads the harness\'s summary line, wherever Blender\'s own output lands around it')
+def _():
+    import mutations
+    failed, passed = '[test] test_intake: 0 passed, 1 failed, 0 skipped on Blender 5.3.1', '[test] test_intake: 1 passed, 0 failed, 0 skipped on Blender 5.3.1'; late = "OBJ import of 'intake_house.obj' took 1.86 ms"
+    for order in ((late, failed), (failed, late)): expect(mutations.verdict(1, '\n'.join(order), 'test_intake')[0], f'a failed test is caught in either order: {order}')      # the second is what CI printed for 31 entries of pull request 53
+    for order in ((late, passed), (passed, late)): expect(not mutations.verdict(0, '\n'.join(order), 'test_intake')[0], f'a passing test is not: {order}')
+    for text, code in (('', 1), ('Traceback: IndentationError', 1), (passed, 1), ('[test] test_intake: 0 passed, 0 failed, 0 skipped', 1), (failed.replace('test_intake', 'test_cel'), 1)):
+        expect(not mutations.verdict(code, text, 'test_intake')[0], f'a crash, a run of nothing or another file\'s summary proves nothing: {text!r}')
 
 
 if __name__ == '__main__':

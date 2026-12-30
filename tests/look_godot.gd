@@ -7,8 +7,9 @@ extends SceneTree
 #   godot --headless --path look --script look_godot.gd -- scene.glb 1       facts only: 1 is the end of every clip, 0 the start
 #   godot --path look --script look_godot.gd -- scene.glb 1 side             with a screen: also saves scene_godot_1.0_side.png in the folder
 #
-# It prints one line of JSON: for every mesh its parts (material, unshaded or lit, which faces are culled, colour, glow), its shape-key values
-# after the clips were applied, whether it is skinned; every clip with its tracks; how far each bone was turned.
+# It prints one line of JSON: for every mesh its size in metres and its parts (material, unshaded or lit, which faces are culled, colour, glow), its shape-key values
+# after the clips were applied, whether it is skinned; every clip with its tracks; how far each bone was turned and where it rests in the world;
+# and every node that carries a scale.
 # Without a screen, a virtual one does: xvfb-run with a software Vulkan driver (Mesa lavapipe) was enough.
 var path := ""; var at := 0.0; var root3: Node3D; var frames := 0; var report := {}; var side := false
 
@@ -41,11 +42,17 @@ func setup() -> void:
 			parts.append(d)
 		var keys := {}
 		for i in mi.get_blend_shape_count(): keys[str(m.get_blend_shape_name(i))] = snappedf(mi.get_blend_shape_value(i), 0.001)
-		meshes.append({"name": mi.name, "parts": parts, "shape_keys": keys, "skinned": mi.skin != null, "bones": mi.skin.get_bind_count() if mi.skin else 0})
-	var bones := {}
+		var bx: AABB = mi.global_transform * mi.get_aabb()
+		meshes.append({"name": mi.name, "parts": parts, "shape_keys": keys, "skinned": mi.skin != null, "bones": mi.skin.get_bind_count() if mi.skin else 0, "size": [snappedf(bx.size.x, 0.001), snappedf(bx.size.y, 0.001), snappedf(bx.size.z, 0.001)]})
+	var bones := {}; var places := {}
 	for sk in scene.find_children("*", "Skeleton3D", true, false):
-		for i in sk.get_bone_count(): bones[sk.get_bone_name(i)] = snappedf(rad_to_deg(sk.get_bone_pose_rotation(i).get_angle()), 0.1)
-	report = {"file": path.get_file(), "loaded": true, "at": at, "meshes": meshes, "clips": clips, "bone_turn_degrees": bones}
+		for i in sk.get_bone_count():
+			bones[sk.get_bone_name(i)] = snappedf(rad_to_deg(sk.get_bone_pose_rotation(i).get_angle()), 0.1)
+			var o: Vector3 = (sk.global_transform * sk.get_bone_global_rest(i)).origin; places[sk.get_bone_name(i)] = [snappedf(o.x, 0.001), snappedf(o.y, 0.001), snappedf(o.z, 0.001)]
+	var scaled := {}
+	for n in scene.find_children("*", "Node3D", true, false):
+		if absf(n.scale.x - 1.0) > 0.001 or absf(n.scale.y - 1.0) > 0.001 or absf(n.scale.z - 1.0) > 0.001: scaled[str(n.name)] = snappedf(n.scale.x, 0.001)
+	report = {"file": path.get_file(), "loaded": true, "at": at, "meshes": meshes, "clips": clips, "bone_turn_degrees": bones, "bone_rest_metres": places, "scaled_nodes": scaled}
 	if DisplayServer.get_name() == "headless":
 		print("RESULT ", JSON.stringify(report)); return
 	var box := AABB(); var first_box := true

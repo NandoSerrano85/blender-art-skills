@@ -382,6 +382,137 @@ def _():
     metric('glTF export: file size', os.path.getsize(path) / 1e6, better='lower', unit='MB')
 
 
+def _pictured(o, name='hide'):
+    """A material that reads a small packed picture, and a UV map to place it."""
+    img = bpy.data.images.new(name + '_px', 32, 32); img.pixels.foreach_set(np.tile(np.array([.8, .5, .3, 1], np.float32), 1024)); img.pack()
+    mat = bpy.data.materials.new(name); t = mat.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; mat.node_tree.links.new(t.outputs['Color'], mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'])
+    o.data.materials.clear(); o.data.materials.append(mat)
+    if not o.data.uv_layers: o.data.uv_layers.new(name='UVMap')
+    return mat, img
+
+
+def _two_clips(rig):
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (60, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False)
+    m.clip(rig, 'lean'); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (0, 30, 0)})
+
+
+@case('every bone of a branching rig, set off from the origin and turned, rests within a millimetre of its place after an FBX export and import')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    reset(); bones = {'hip': ((0, 0, 1), (0, 0, 1.3), None), 'chest': ((0, 0, 1.3), (0, .05, 1.7), 'hip'), 'arm.L': ((.2, 0, 1.6), (.7, .1, 1.5), 'chest'), 'arm.R': ((-.2, 0, 1.6), (-.7, .1, 1.5), 'chest'),
+                      'leg.L': ((.12, 0, 1), (.15, .02, .5), 'hip'), 'shin.L': ((.15, .02, .5), (.15, 0, .05), 'leg.L')}
+    rig = m.rig('Walker', bones); body = pole('body', height=1.8); m.bind(body, rig, 'hip'); rig.location = (.4, -.3, .2); rig.rotation_euler = (0, 0, math.radians(30)); bpy.context.view_layer.update()
+    want = {b.name: (rig.matrix_world @ b.head_local).copy() for b in rig.data.bones}; tall = max(body.dimensions)
+    for name, default in (('walker.fbx', False), ('walker_default.fbx', True)):
+        path = out(name)
+        if default:
+            for x in bpy.context.view_layer.objects: x.select_set(x in (rig, body))
+            bpy.context.view_layer.objects.active = rig; bpy.ops.export_scene.fbx(filepath=path, use_selection=True)
+        else: m.export_fbx(path, rig)
+        before = set(bpy.data.objects); bpy.ops.wm.fbx_import(filepath=path); new = [o for o in bpy.data.objects if o not in before]; back = next(o for o in new if o.type == 'ARMATURE'); bpy.context.view_layer.update()
+        got = {b.name: back.matrix_world @ b.head_local for b in back.data.bones}; worst = max((got[n] - want[n]).length for n in want)
+        expect(set(want) <= set(got), f'{name}: every bone comes back: {sorted(got)}'); metric(f'FBX {"default" if default else "export_fbx"}: furthest a bone rests from its place after export and import (mm)', worst * 1000)
+        expect(worst < .001, f'{name}: a bone rests {worst * 1000:.2f} mm from where it stood')
+        skin = next(o for o in new if o.type == 'MESH'); near(max(skin.dimensions), tall, .002, f'{name}: height of the skinned mesh after the round trip')
+        for o in new: bpy.data.objects.remove(o)
+    # which is why opening the file again in Blender proves the bones and not the scale: the default export passes this case too, with scale 100 on its rig node
+
+
+@case('fault: when the FBX add-on\'s parser no longer answers as it did, fbx_report says so in one sentence and export_fbx still hands back its notes')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    from io_scene_fbx import parse_fbx
+    o, rig = limb(); o.scale = (2, 2, 2); path = out('guarded.fbx'); real = parse_fbx.parse
+    class Other: pass
+    for stand_in, word in ((lambda p: (Other(), 7400), 'no list of objects'), (lambda p: (type('E', (), {'elems': [type('C', (), {'id': b'Objects', 'elems': [type('X', (), {'id': b'Model', 'props': ()})()]})()]})(), 7400), 'Error')):
+        parse_fbx.parse = stand_in
+        try:
+            try: rc.fbx_report(out('limb.fbx') if os.path.exists(out('limb.fbx')) else path); expect(False, 'a parser of another shape must be an error, not a wrong report')
+            except (RuntimeError, FileNotFoundError) as e: expect(isinstance(e, FileNotFoundError) or ('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e)), f'{e}')
+            got = m.export_fbx(path, rig)
+        finally: parse_fbx.parse = real
+        expect(os.path.exists(path) and any('written but could not be read back' in n and 'not a public interface' in n for n in got['notes']), f'the file is written and the failure to read it is a note: {got["notes"]}')
+        expect(any('scale' in n and 'not applied' in n for n in got['notes']), f'what was found before writing is still told: {got["notes"]}')
+    del parse_fbx.parse
+    try:
+        try: rc.fbx_report(path); expect(False, 'a parser without parse() must be an error')
+        except RuntimeError as e: expect('it has no parse()' in str(e), f'{e}')
+    finally: parse_fbx.parse = real
+    try: rc.fbx_report(out('no_such.fbx')); expect(False, 'a file that is not there')
+    except FileNotFoundError: pass
+    expect(rc.fbx_report(path)['bones'], 'and with the parser back, the same file reads')
+
+
+@case('a rigged limb with two clips goes to FBX in metres, as triangles, with its picture inside, and comes back the same size')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    o, rig = limb(); _pictured(o); _two_clips(rig); extra = pole('bystander'); extra.select_set(True); path = out('limb.fbx')
+    r = m.export_fbx(path, rig)
+    expect(r['meshes'] == ['limb'] and sorted(r['bones']) == ['lower', 'root', 'upper'] and r['skins'] == 1, f'only the character is written, with its three bones and its skin: {r["meshes"]}, {r["bones"]}, {r["skins"]} skins')
+    expect(sorted(r['animations']) == ['rig|bend', 'rig|lean'], f'both clips are takes, named <rig>|<action>: {r["animations"]}')
+    expect(r['corners'] == [3], f'every face is a triangle in the file: {r["corners"]}'); expect(r['unit'] == 100 and not r['scaled'], f'the file counts in metres and no node carries a scale: unit {r["unit"]}, scaled {r["scaled"]}')
+    expect(list(r['pictures']) == ['hide_px'] and r['pictures']['hide_px'] > 100, f'the picture is inside the file: {r["pictures"]}'); expect(not r['notes'], f'nothing to say about a clean hand-over: {r["notes"]}')
+    expect(extra.select_get() and not o.select_get(), 'the selection is put back as it was')
+    size = tuple(o.dimensions); reset(); bpy.ops.wm.fbx_import(filepath=path); back = bpy.data.objects['limb']; rig2 = bpy.data.objects['rig']
+    expect(all(abs(a - c) < 1e-4 for a, c in zip(back.dimensions, size)) and all(abs(x - 1) < 1e-5 for x in tuple(back.scale) + tuple(rig2.scale)), f'opened again it has its size and no scale: {tuple(back.dimensions)} for {size}')
+    expect(sorted(a.name for a in bpy.data.actions) == ['rig|bend', 'rig|lean'] and bpy.data.images['hide_px'].packed_file is not None and bpy.data.images['hide_px'].size[0] == 32, 'both clips and the picture come back out of the file')
+    metric('FBX export: file size', os.path.getsize(path) / 1e6, better='lower', unit='MB')
+
+
+@case('fault: an FBX written with Blender\'s defaults is read back and each fault in it is named')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    o, rig = limb(); mat, img = _pictured(o); bpy.data.images.remove(img)
+    lost = bpy.data.images.load(out('never_saved.png'), check_existing=False) if os.path.exists(out('never_saved.png')) else bpy.data.images.new('never_saved', 8, 8)
+    next(n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE').image = lost
+    for x in bpy.context.view_layer.objects: x.select_set(True)
+    bpy.context.view_layer.objects.active = rig; path = out('defaults.fbx'); bpy.ops.export_scene.fbx(filepath=path, use_selection=True)          # as the menu writes it
+    r = rc.fbx_report(path)
+    expect(r['unit'] == 1 and r['scaled'].get('rig', (0,))[0] == 100 and flagged(r['notes'], 'rig (100)', 'FBX Units Scale'), f'the scale the default leaves on the rig: unit {r["unit"]}, {r["scaled"]}, {r["notes"]}')
+    expect(4 in r['corners'] and flagged(r['notes'], 'faces with 4', 'Triangulate'), f'quads in the file: {r["corners"]}')
+    expect(any(x.endswith('_end') for x in r['bones']) and flagged(r['notes'], '*_end', 'Add Leaf Bones'), f'leaf bones: {r["bones"]}')
+    expect(flagged(r['notes'], 'no animation in the file'), f'a skin and no take: {r["notes"]}')
+    expect(r['pictures'] == {'never_saved': 0} and flagged(r['notes'], 'never_saved', 'not inside it'), f'a picture named and not held: {r["pictures"]}, {r["notes"]}')
+    open(out('not.fbx'), 'w').write('; FBX 7.4.0 project file\n')
+    try: rc.fbx_report(out('not.fbx')); expect(False, 'a text FBX must be refused')
+    except ValueError as e: expect('binary' in str(e), str(e))
+
+
+@case('fault: what must be put right before a hand-over is named by export_fbx: scale, inside out, a picture in memory, names, a cel material, shape keys under modifiers')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    o, rig = limb(); mat, img = _pictured(o); _two_clips(rig)
+    clean = m.export_fbx(out('before.fbx'), rig); expect(not clean['notes'], f'the limb is clean before the faults are put in: {clean["notes"]}')
+    rig.scale = (2, 2, 2); o.data.flip_normals(); img.unpack(method='REMOVE') if img.packed_file else None; img.pixels[0] = .1; o.name = 'Limb.001'; mat.name = 'Hide'; second = bpy.data.materials.new('hide')
+    nt = second.node_tree; nt.nodes.clear(); d = nt.nodes.new('ShaderNodeBsdfDiffuse'); s2 = nt.nodes.new('ShaderNodeShaderToRGB'); e = nt.nodes.new('ShaderNodeEmission'); om = nt.nodes.new('ShaderNodeOutputMaterial')
+    nt.links.new(d.outputs[0], s2.inputs[0]); nt.links.new(s2.outputs[0], e.inputs['Color']); nt.links.new(e.outputs[0], om.inputs['Surface']); o.data.materials.append(second)
+    o.shape_key_add(name='Basis'); o.shape_key_add(name='swell'); o.modifiers.new('Bevel', 'BEVEL'); bpy.context.view_layer.update()
+    r = m.export_fbx(out('faulty.fbx'), rig); N = r['notes']
+    for words in (('rig has a scale of 2, 2, 2', 'intake.clean'), ('Limb.001 is inside out', 'Recalculate'), ('hide_px', 'only in memory'), ('names end in a number', 'Limb.001'), ('differ only in capitals', 'Hide and hide'), ('hide: a cel material', 'plain white'), ('has shape keys', 'Bevel', 'were not written')):
+        expect(flagged(N, *words), f'the hand-over must name {" / ".join(words)}: {N}')
+    expect(r['shape_keys'] == 1 and r['pictures'].get('hide_px') == 0 and flagged(N, 'hide_px', 'not inside it'), f'the file keeps the shape key, and the read-back agrees that the picture is missing: {r["shape_keys"]}, {r["pictures"]}')
+    # helper bones stay out, and a model without a rig is written without bones or takes
+    reset(); o, rig = limb(); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); h = rig.data.edit_bones.new('ik_target'); h.head = (.5, 0, 1); h.tail = (.5, 0, 1.2); h.use_deform = False; bpy.ops.object.mode_set(mode='OBJECT')
+    _pictured(o); _two_clips(rig); r = m.export_fbx(out('helper.fbx'), rig); expect(sorted(r['bones']) == ['lower', 'root', 'upper'] and not r['notes'], f'a bone that deforms nothing is left out: {r["bones"]}, {r["notes"]}')
+    crate = b.box('crate', (1, 1, 1)); _pictured(crate, 'wood'); r = m.export_fbx(out('crate.fbx'), None, [crate])
+    expect(r['meshes'] == ['crate'] and not r['bones'] and not r['animations'] and r['corners'] == [3] and r['pictures']['wood_px'] > 0 and not r['notes'], f'a prop without a rig: {r}')
+    try: m.export_fbx(out('none.fbx')); expect(False, 'nothing to write must be an error')
+    except ValueError: pass
+
+
+@case('an outline kept in the mesh is not taken for a mesh turned inside out at the hand-over')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    import bmesh
+    o, rig = limb(); _pictured(o); _two_clips(rig)
+    bm = bmesh.new(); bm.from_mesh(o.data); layer = bm.faces.layers.int.new('ink_shell'); new = bmesh.ops.duplicate(bm, geom=bm.faces[:])['geom']       # what toon.ink_mesh leaves: a larger copy, turned inside out, marked
+    for v in [g for g in new if isinstance(g, bmesh.types.BMVert)]: v.co.x *= 1.3; v.co.y *= 1.3
+    for f in [g for g in new if isinstance(g, bmesh.types.BMFace)]: f[layer] = 1; f.normal_flip()
+    expect(bm.calc_volume(signed=True) < 0, 'counted with its outline the mesh has a negative volume, which is what a mesh turned inside out has'); bm.to_mesh(o.data); bm.free()
+    r = m.export_fbx(out('outlined.fbx'), rig); expect(not flagged(r['notes'], 'inside out') and not flagged(r['notes'], 'opposite ways'), f'the skin is judged without its outline: {r["notes"]}')
+    o.data.flip_normals(); r = m.export_fbx(out('outlined_flipped.fbx'), rig); expect(flagged(r['notes'], 'limb is inside out'), f'and a skin that really is inside out under its outline is still named: {r["notes"]}')
+
+
 # ------------------------------------------------------------------ fault injection: the checker must name each of these
 @case('fault: points with no weight are reported')
 def _():

@@ -7,10 +7,11 @@
     notes = rig_check.motion_notes(rig)                 # keys that spin the long way, bones keyed but never moving, clips without a name
     drift = rig_check.slide(rig, ['foot.L', 'foot.R'], 1, 24)        # how far a planted foot skates over the ground
     info  = rig_check.gltf_report('hero.glb')           # what an exported file really contains: joints, skins, clips, weights
+    info  = rig_check.fbx_report('hero.fbx')            # the same for FBX: bones, takes, pictures inside the file, units, face sizes
 
 Each note names the fault and the cure. What each looks like when the character moves is in references/pitfalls.md.
 """
-import json, math, struct
+import json, math, struct, os
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
@@ -324,6 +325,73 @@ def gltf_report(path):
     scaled = [n.get('name', '?') for n in nodes if 'skin' in n and any(abs(x - 1) > 1e-3 for x in n.get('scale', [1, 1, 1]))]
     scaled += [n.get('name', '?') for i, n in enumerate(nodes) if any(i in sk.get('joints', []) for sk in doc.get('skins', [])) is False and any(nodes[c].get('skin') is not None or c in {j for sk in doc.get('skins', []) for j in sk.get('joints', [])} for c in n.get('children', [])) and any(abs(x - 1) > 1e-3 for x in n.get('scale', [1, 1, 1]))]
     if scaled: N.append(f'{", ".join(sorted(set(scaled))[:4])} is scaled in the file: apply the scale in Blender, or the character arrives the wrong size and physics misbehaves')
+    return out
+
+
+def fbx_report(path):
+    """Read a binary .fbx and say what is really in it: {'meshes': [names], 'bones': [names], 'joints', 'skins', 'influences',
+    'animations': [take names], 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
+    'shape_keys', 'unit' (centimetres in one file unit: 100 means metres), 'scaled': {node: scale written on it}, 'notes'}.
+    It reads the file with the parser of Blender's own FBX add-on and changes nothing in the scene. Blender opens every one of these
+    files at the right size and without a scale, so opening it again in Blender proves little: what an engine will see on the
+    nodes is in 'unit' and 'scaled'."""
+    try: from io_scene_fbx import parse_fbx
+    except ImportError: raise RuntimeError('fbx_report needs the FBX add-on that ships with Blender (io_scene_fbx): enable "FBX format" in the preferences')
+    changed = f'fbx_report reads the file with the parser inside Blender\'s FBX add-on (io_scene_fbx.parse_fbx), which is not a public interface, and in Blender {bpy.app.version_string} it does not answer as it did in 5.0 to 5.3'
+    if not callable(getattr(parse_fbx, 'parse', None)): raise RuntimeError(f'{changed}: it has no parse(). The export itself does not depend on this; check the file in the program it is for')
+    if not os.path.exists(path): raise FileNotFoundError(path)
+    try: root, _ = parse_fbx.parse(path)
+    except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
+    try: return _fbx_facts(root)
+    except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
+
+
+def _fbx_facts(root):
+    """What fbx_report returns, from the tree the add-on's parser gives. Kept apart so that a parser that has changed its shape
+    fails in one place with one message."""
+    if not hasattr(root, 'elems') or not any(c.id == b'Objects' for c in root.elems): raise TypeError('the parsed file has no list of objects where one is expected')
+    def kids(e, name): return [c for c in e.elems if c.id == name]
+    def name(e): return e.props[1].split(b'\x00')[0].decode('utf-8', 'replace') if len(e.props) > 1 and isinstance(e.props[1], bytes) else ''
+    def kind(e): return e.props[2].decode() if len(e.props) > 2 and isinstance(e.props[2], bytes) else ''
+    def props(e): return {q.props[0].decode(): q.props[4:] for p in kids(e, b'Properties70') for q in p.elems}
+    objs = [e for o in kids(root, b'Objects') for e in o.elems]; of = lambda i, k=None: [e for e in objs if e.id == i and (k is None or kind(e) == k)]
+    up = {c.props[1]: c.props[2] for con in kids(root, b'Connections') for c in con.elems if c.props[0] == b'OO'}
+    out = {'meshes': [name(e) for e in of(b'Model', 'Mesh')], 'bones': [name(e) for e in of(b'Model', 'LimbNode')], 'skins': len(of(b'Deformer', 'Skin')),
+           'animations': [name(e) for e in of(b'AnimationStack')], 'materials': [name(e) for e in of(b'Material')], 'pictures': {}, 'corners': [], 'influences': 0,
+           'shape_keys': len(of(b'Deformer', 'BlendShapeChannel')), 'scaled': {}, 'notes': []}
+    out['joints'] = len(out['bones'])
+    for v in of(b'Video'): c = kids(v, b'Content'); out['pictures'][name(v)] = len(c[0].props[0]) if c and c[0].props and isinstance(c[0].props[0], bytes) else 0
+    sizes = set()
+    for g in of(b'Geometry', 'Mesh'):
+        n = 0
+        for i in (kids(g, b'PolygonVertexIndex') or [None])[0].props[0] if kids(g, b'PolygonVertexIndex') else ():
+            n += 1
+            if i < 0: sizes.add(n); n = 0
+    out['corners'] = sorted(sizes)
+    per = {}
+    for c in of(b'Deformer', 'Cluster'):
+        idx = kids(c, b'Indexes'); wts = kids(c, b'Weights')
+        for i, w in zip(idx[0].props[0] if idx else (), wts[0].props[0] if wts else ()):
+            if w > 1e-4: per[(up.get(c.props[0]), i)] = per.get((up.get(c.props[0]), i), 0) + 1
+    out['influences'] = max(per.values(), default=0)
+    gs = kids(root, b'GlobalSettings'); out['unit'] = float(props(gs[0]).get('UnitScaleFactor', [1.0])[0]) if gs else 1.0
+    for m in of(b'Model'):
+        s = props(m).get('Lcl Scaling')
+        if s and any(abs(x - 1) > 1e-3 for x in s[:3]): out['scaled'][name(m)] = tuple(round(x, 4) for x in s[:3])
+    N = out['notes']
+    if out['scaled']:
+        who = ', '.join(f'{k} ({v[0]:g})' for k, v in list(out['scaled'].items())[:4])
+        N.append(f'{who} carries a scale in the file' + (', and the file counts in centimetres: this is what Blender\'s default "Apply Scalings: All Local" writes. Measured in Godot 4.6: the character stands at its right size, but its rig node arrives with scale 100, so whatever is attached to that node, or reads its scale, is a hundred times off. Export with "FBX Units Scale" (motion.export_fbx does)' if abs(out['unit'] - 1) < 1e-6 and any(abs(v[0] - 100) < 1e-3 for v in out['scaled'].values()) else ': apply the scale in Blender before the export, or it arrives the wrong size and physics misbehaves'))
+    empty = [k for k, v in out['pictures'].items() if not v]
+    if empty: N.append(f'the picture {", ".join(empty[:4])} is named in the file but not inside it: it is found only if the same folders exist on the other computer. Save or pack the picture, then export with the pictures embedded (motion.export_fbx does)')
+    if any(c > 3 for c in out['corners']): N.append(f'faces with {", ".join(str(c) for c in out["corners"] if c > 3)} corners are in the file: each program cuts them into triangles its own way, so a baked normal map shades wrong on the other side. Triangulate at the export (motion.export_fbx does)')
+    ends = [b for b in out['bones'] if b.lower().endswith('_end')]
+    if ends: N.append(f'{len(ends)} bones named *_end ({", ".join(ends[:3])}): leaf bones the exporter adds at the tip of every chain. Turn "Add Leaf Bones" off')
+    if out['bones'] and not out['skins']: N.append('bones but no skin in the file: the mesh will not follow them. Export the armature together with the mesh, with the Armature modifier still on it')
+    if out['skins'] and not out['animations']: N.append('no animation in the file: turn on "Bake Animation" with all actions')
+    if out['influences'] > 4: N.append(f'points carry up to {out["influences"]} bone influences: many engines read only four')
+    auto = [n for n in out['animations'] if n.split('|')[-1].split('.')[0].endswith('Action')]
+    if auto: N.append(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])}): name them with motion.clip before the export')
     return out
 
 
