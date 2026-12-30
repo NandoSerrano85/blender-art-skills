@@ -475,7 +475,7 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     each = quads.share(rest, left) if rest else {}
     lows = [given.get(p) or quads.remesh(p, each[p], sharp=sharp, name=p.name + ' low', quiet=True) for p in parts]
     reach = {}
-    for p, l in zip(parts, lows): f = quads.fit(l, p, quiet=True); notes += f['notes']; reach[l] = max(f['reach'] * 1.2, max(l.dimensions) * .004)
+    for p, l in zip(parts, lows): f = quads.fit(l, p, quiet=True); notes += [n.of(l.name) for n in f['notes']]; reach[l] = max(f['reach'] * 1.2, max(l.dimensions) * .004)
     unwrap_together(lows)
     sc, world = bpy.context.scene, bpy.context.scene.world; old = (sc.render.engine, sc.cycles.samples, sc.world); out = os.path.abspath(out); os.makedirs(os.path.dirname(out), exist_ok=True)
     kept = {o: (o.hide_render, o.hide_get()) for o in sc.objects}; own = {p: _ids(l, p) for p, l in zip(parts, lows)}; source = {m for ms, _ in own.values() for m in ms if m and m.node_tree}
@@ -535,7 +535,7 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
             if name not in done: done[name] = _finish(name, files, cavity)
             l.data.materials.append(done[name])
         l.data.polygons.foreach_set('material_index', index); l.data.update(); l['hero'] = mode; l.hide_render = False
-        notes += [n for n in report(l, grid=512, quiet=True, bake=True)['notes'] if n.severity != 'note']
+        notes += [n.of(l.name) for n in report(l, grid=512, quiet=True, bake=True)['notes'] if n.severity != 'note']
     shared, used = overlap(lows, 1024), len(on) / size ** 2
     if shared > .01: notes.append(must(f'{shared:.1%} of the pictures is claimed by more than one face: the bake wrote them over each other', 'Pack the parts again (unwrap_together)', object=lows[0].name))
     if used < .35: notes.append(note(f'only {used:.0%} of the pictures is used', 'Thin and long parts pack badly: join what is made of the same stuff, or bake a larger size', object=lows[0].name))

@@ -65,6 +65,53 @@ def _levels(obj, faces):
     return None
 
 
+def _strips(bm):
+    """Every line of edges that runs straight on through points with four edges, until it closes, meets a border or meets a point with more."""
+    left, out = set(bm.edges), []
+    for e in bm.edges:
+        if e not in left: continue
+        left.discard(e); line, whole = [e], len(e.link_faces) == 2
+        for v in e.verts:
+            now = e
+            while len(v.link_edges) == 4 and not v.is_boundary:
+                on = [x for x in v.link_edges if x is not now and not set(x.link_faces) & set(now.link_faces)]
+                if len(on) != 1 or on[0] not in left: break
+                now = on[0]; left.discard(now); line.append(now); v = now.other_vert(v); whole &= len(now.link_faces) == 2
+        if whole: out.append(line)
+    return out
+
+
+def _thinned(src, faces):
+    """`src` with whole lines of edges taken out, those first that the shape misses least, until it has at most `faces` faces. None when it was not
+    built of such lines, or too few can go. What a person or a kit laid along a lock of hair or round an arm keeps its direction that way."""
+    start = quad_share(src); least = .95 if faces > 300 else start - (.06 if start >= .95 else .2)      # a pupil is a fan of triangles inside rings of quads, and may stay one
+    if len(src.polygons) <= min(faces, 100): return src.copy()
+    if len(src.polygons) > 8 * faces or start < (.95 if faces > 300 else .6): return None
+    bm = bmesh.new(); bm.from_mesh(src); size = _size(src)
+    while len(bm.faces) > faces:
+        def cost(line):                                     # how far the points of this line stand off the straight way between their neighbours on either side
+            on, worst = {v for e in line for v in e.verts}, 0
+            for v in on:
+                side = [e.other_vert(v).co for e in v.link_edges if e not in inline and e.other_vert(v) not in on]
+                if len(side) == 2: d = side[1] - side[0]; worst = max(worst, (v.co - side[0]).cross(d).length / max(d.length, 1e-12) + .02 * d.length)
+            return worst
+        lines = []
+        for line in _strips(bm):
+            inline = set(line); lines.append((cost(line), len(lines), line))
+        used, gone, spare = set(), [], len(bm.faces) - faces
+        for c, _, line in sorted(lines, key=lambda x: x[:2]):   # at most a third of the lines in one go, and never two side by side, so that the loss is spread
+            if spare <= 0 or len(gone) > len(lines) / 3 or c > .1 * size: break
+            near_ = {f for e in line for v in e.verts for f in v.link_faces}
+            if near_ & used: continue
+            used |= near_; gone.append(line); spare -= len(line)
+        before = len(bm.faces)
+        if gone: bmesh.ops.dissolve_edges(bm, edges=[e for line in gone for e in line], use_verts=True, use_face_split=False)
+        if len(bm.faces) >= before: break
+    me = src.copy(); bm.to_mesh(me); bm.free(); got = len(me.polygons)
+    if got <= faces and got >= .4 * faces and quad_share(me) >= least: return me
+    bpy.data.meshes.remove(me); return None
+
+
 def _agree(bm):
     """Turn faces that disagree with their neighbours, each closed piece the way most of it already faced: Blender's own recalculation turns
     the inner wall of a hollow thing outward. Returns True if any had to be turned."""
@@ -119,7 +166,7 @@ def _surface(tree, p, normal, size):
 
 def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
     """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
-    `high` as rendered. method: 'auto', 'levels' (its own cage at a lower level, or an error) or 'quadriflow'. sharp: keep hard edges; a
+    `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
     grown or worn thing is better off without. A model that is light already and all quads is copied as it is. Its materials are left behind."""
     if high.type != 'MESH': raise ValueError(f'{high.name} is a {high.type.lower()}: turn it into a mesh first')
     me = None if method == 'quadriflow' else _levels(high, faces); how = 'its own cage at a lower level'; done = []
@@ -127,6 +174,9 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
         if method == 'levels': raise ValueError(f'{high.name} has no level of its own with quads and at most {faces} faces')
         src = _evaluated(high); how = 'QuadriFlow'
         if len(src.polygons) < 1: raise ValueError(f'{high.name} has no faces')
+        me = None if method == 'quadriflow' else _thinned(src, faces)
+        if me: how = 'its own lines of edges, the least needed left out'; bpy.data.meshes.remove(src)
+    if me is None:
         k = 10 / _size(src); src.transform(Matrix.Scale(k, 4)); done = _sound(src, high.name, faces); tree, size = _tree(src), _size(src); ask, best = faces, None
         open_ = any(n == 1 for n in _edge_faces(src).values())
         for turn in range(6):                               # it lands anywhere from a quarter under the number asked to a tenth over, and now and then fails on one number and not on the next
@@ -184,14 +234,16 @@ def fit(low, high, quiet=False):
 def share(parts, faces=12000, least=24):
     """{part: faces}: one budget over the parts of a model. Small parts get more than their area says, because eyes and buckles are looked at;
     a part that is light and all quads already keeps its own count, and what it leaves over goes to the others."""
-    info = {}
+    info, low = {}, {}
     for o in parts:
-        me = _evaluated(o); info[o] = (sum(p.area for p in me.polygons) ** .5, len(me.polygons) if quad_share(me) >= .95 else math.inf); bpy.data.meshes.remove(me)
+        me = _evaluated(o); n, q = len(me.polygons), quad_share(me); info[o] = (sum(p.area for p in me.polygons) ** .5, n if q >= .8 or q >= .6 and n <= 400 or n <= 100 else math.inf); bpy.data.meshes.remove(me)
+        low[o] = n if n <= 100 else max(least, n // 2) if n <= 400 and q >= .6 else least       # an eye or a button of 240 faces is light already: under half of them it stops being round
+    if sum(low.values()) > .6 * faces: low = dict.fromkeys(low, least)
     if least * len(info) > faces: raise ValueError(f'{len(info)} parts cannot share {faces} faces: that is under {least} each. Raise the budget, or join small parts made of the same stuff')
     out, left, open_ = {}, faces, dict(info)
     while open_:
-        total = sum(w for w, _ in open_.values()) or 1; want = {o: max(least, int(left * w / total)) for o, (w, _) in open_.items()}
-        full = [o for o, (_, own) in open_.items() if own <= want[o]] or [o for o in open_ if want[o] == least and least > left * open_[o][0] / total]
+        total = sum(w for w, _ in open_.values()) or 1; want = {o: max(low[o], int(left * w / total)) for o, (w, _) in open_.items()}
+        full = [o for o, (_, own) in open_.items() if own <= want[o]] or [o for o in open_ if want[o] == low[o] and low[o] > left * open_[o][0] / total]
         if not full: out.update(want); break
         for o in full: out[o] = min(want[o], int(open_[o][1])) if open_[o][1] != math.inf else want[o]; left -= out[o]; del open_[o]
     return {o: out[o] for o in info}

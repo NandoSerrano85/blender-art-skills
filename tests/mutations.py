@@ -951,6 +951,11 @@ FIXES = [
     ('a turned wrist is measured by its girth', [A + 'rig_check.py'], "if r['girth'] < .75:", "if r['girth'] < 0:", 'test_animation', 'whole poses: the light body'),
     ('hero.check puts the worst first', [D + 'hero.py'], "    out = finding.first(out)\n", "    out = out[::-1]\n", 'test_director', 'gathers the checks'),
     ('hero.check names a skill that is missing', [D + 'hero.py'], "    if missing: out.append(", "    if False: out.append(", 'test_director', 'not installed is named'),
+    ('cloth has no even thickness', [C + 'figure.py'], ".use_even_offset = False       #", ".use_even_offset = True       #", 'test_character', 'garment stays near the body'),
+    ('a spike from an even thickness', [M + 'mesh_check.py', C + 'mesh_check.py'], "if d > 6]", "if d > 1e9]", 'test_modeling', 'folds back on itself'),
+    ('quads: parts built of rings lose whole rings', [M + 'quads.py', T + 'quads.py'], "me = None if method == 'quadriflow' else _thinned(src, faces)", "me = None", 'test_modeling', 'keeps the rings of a lock'),
+    ('quads: small round parts keep half of their faces', [M + 'quads.py', T + 'quads.py'], "low[o] = max(least, n // 2) if", "low[o] = least if", 'test_modeling', 'keeps the rings of a lock'),
+    ('an outline is not skin', [C + 'figure_check.py'], "m.use_flip_normals and m.show_viewport]        #", "False]        #", 'test_character', 'drawn outline does not fool'),
 ]
 
 

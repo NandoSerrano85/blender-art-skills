@@ -122,3 +122,4 @@ uv_bake: {} of the pictures is claimed by more than one face: the bake wrote th
 uv_bake: {} of the surface found nothing of {} within reach: flat normals and b
 uv_bake: {} of the unwrap is claimed by more than one face: a bake or a painted
 uv_bake: {} of {} found nothing of the detailed model: those pixels hold a flat
+mesh_check: the thickness modifier throws {} points up to {} times its thickness a

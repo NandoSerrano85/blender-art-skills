@@ -105,6 +105,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
             notes.append(should('stretched scale under a bevel or solidify', 'apply the scale or the edges come out uneven'))
         elif max(abs(x - 1) for x in s) > 0.01 and o.data.users == 1:
             notes.append(should(f'scale is {s.x:.3g}, {s.y:.3g}, {s.z:.3g} and not applied', 'apply it before modifiers, unwrapping, rigging or export'))
+        shot = _shot(o)
+        if shot: notes.append(must(f'the thickness modifier throws {shot[0]} points up to {shot[1]:.0f} times its thickness away: a spike', 'Turn off Even Thickness on it (use_even_offset), or smooth the fold where the skin turns back on itself'))
         sharp = sum(1 for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(60))
         if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200:
             notes.append(should(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light'))
@@ -179,6 +181,23 @@ def over_budget(triangles, budget): return triangles >= budget
 
 HERO_FACES = (5_000, 25_000)                                # quads for a hero asset, all parts together
 PLAIN = ('cube', 'sphere', 'icosphere', 'cylinder', 'cone', 'torus', 'plane', 'circle', 'grid', 'mesh', 'object', 'obj', 'node', 'geometry', 'group', 'default', 'suzanne', 'roundcube', 'part')
+
+
+def _shot(obj):
+    """(points, how many times the thickness) that Even Thickness throws off the skin: it divides by the angle between faces, and where a sheet folds
+    back on itself that is nearly nothing. A right corner moves a point 1.7 times the thickness. None when all stay near."""
+    even = [m for m in obj.modifiers if m.type == 'SOLIDIFY' and m.show_render and m.use_even_offset and m.solidify_mode == 'EXTRUDE' and m.thickness]
+    if not even: return None
+    shown = [(m, m.show_viewport) for m in obj.modifiers]
+    try:
+        for m, _ in shown: m.show_viewport = m == even[0]   # it alone, so that nothing else moves a point
+        bpy.context.view_layer.update(); ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); n = len(obj.data.vertices); t = abs(even[0].thickness)
+        far = [d for d in ((me.vertices[i + k * n].co - obj.data.vertices[i].co).length / t for k in range(min(2, len(me.vertices) // max(n, 1))) for i in range(n)) if d > 6]
+        ev.to_mesh_clear()
+    finally:
+        for m, v in shown: m.show_viewport = v
+        bpy.context.view_layer.update()
+    return (len(far), max(far)) if far else None
 
 
 def _flat_side(f, e):

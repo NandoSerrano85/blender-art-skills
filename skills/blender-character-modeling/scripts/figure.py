@@ -509,5 +509,5 @@ def garment(source, where, gap, name='garment', thickness=None, flare=None, smoo
     for k, i in enumerate(used):                            # a point that slid along a hem can still be under a coarse skin: it goes back to where it grew
         if above(P[k]) < .5 * gap: P[k] = M @ me.vertices[i].co + (R @ me.vertices[i].normal).normalized() * gap
     if flare: P = [Vector(flare(p)) for p in P]
-    o = build.add(name, P, F, material=material); build.solidify(o, thickness or gap * .6, 1)
+    o = build.add(name, P, F, material=material); build.solidify(o, thickness or gap * .6, 1).modifiers['Solidify'].use_even_offset = False       # an even thickness shoots a point metres away where the cloth folds sharply (mesh_check names it)
     return o

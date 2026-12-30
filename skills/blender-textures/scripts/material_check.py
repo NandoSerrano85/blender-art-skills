@@ -281,15 +281,15 @@ def _spread(img, objs, mat):
     """How far apart the low and the high tenth of a grey picture are, where the faces of this material use it."""
     import numpy as np
     if not img.size[0]: return None
-    w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); g = px.reshape(h, w, 4)[..., 1]; out = []
+    w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); g = px.reshape(h, w, 4)[..., 1]; out, area = [], 0.0
     for o in set(objs):
         if not o.data.uv_layers: continue
         uv = o.data.uv_layers.active.data; own = [i for i, s in enumerate(o.material_slots) if s.material is mat]
         for p in o.data.polygons:
             if p.material_index not in own: continue
-            c = [uv[i].uv for i in p.loop_indices]; mid = sum(c, c[0] * 0) / len(c)
+            c = [uv[i].uv for i in p.loop_indices]; area += abs(sum(a.x * b.y - b.x * a.y for a, b in zip(c, c[1:] + c[:1]))) / 2; mid = sum(c, c[0] * 0) / len(c)
             out += [g[int(y % 1 * h) % h, int(x % 1 * w) % w] for x, y in (mid, (mid + c[0]) / 2, (mid + c[1]) / 2)]      # three points in every face
-    return float(np.percentile(out, 90) - np.percentile(out, 10)) if len(out) > 50 else None
+    return float(np.percentile(out, 90) - np.percentile(out, 10)) if len(out) > 50 and area > .005 else None       # a lash or a drawn line is too small to vary
 
 
 def look(mat):

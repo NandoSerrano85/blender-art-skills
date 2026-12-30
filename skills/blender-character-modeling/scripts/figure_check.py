@@ -116,8 +116,11 @@ def sides(mesh, tolerance=None, quiet=False):
 
 
 def _tree(obj):
+    ink = [m for m in obj.modifiers if m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport]        # a drawn outline is a shell turned inside out, not skin
+    for m in ink: m.show_viewport = False
     dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); M = obj.matrix_world
     me.calc_loop_triangles(); t = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(x.vertices) for x in me.loop_triangles]); ev.to_mesh_clear()
+    for m in ink: m.show_viewport = True
     return t
 
 

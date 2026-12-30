@@ -523,4 +523,18 @@ def _():
     L = f.retopo(f.body(1.6, 6)); n = len(L.mesh.data.polygons); expect(all(q.loop_total == 4 for q in L.mesh.data.polygons) and n < mesh_check.HERO_FACES[1] / 4, f'{n} faces: too many to leave room for head, hair and clothes')
 
 
+@case('fault: a garment stays near the body whatever the gap: no point shoots off where the cloth folds')
+def _():
+    body = f.body(height=1.6, heads=6)
+    for gap in (.008, .012, .016):
+        g = f.garment(body.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, gap, name='shirt'); bpy.context.view_layer.update(); expect(max(g.dimensions) < .8, f'a shirt with a gap of {gap} is {max(g.dimensions):.2f} m wide'); expect(not flagged(mesh_check.check([g], quiet=True)[0][0][2], 'a spike'), 'a spike')
+
+@case('a drawn outline does not fool the figure check: joints stay inside the skin and clothes stay above it')
+def _():
+    body = f.body(height=1.6, heads=6); light = f.retopo(body); shirt = f.garment(light.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt')
+    seen = lambda: [str(n) for n in fc.check(light, clothes=[shirt], quiet=True)]
+    before = seen()
+    for o in (light.mesh, shirt): m = o.modifiers.new('ink', 'SOLIDIFY'); m.thickness, m.offset, m.use_flip_normals = .008, 1, True
+    after = seen(); expect(before == after, f'with an outline: {[n for n in after if n not in before]}')
+
 main()

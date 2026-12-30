@@ -177,4 +177,21 @@ def _():
     near(max(abs(((g + .055) / 1.055) ** 2.4 - w) for g, w in zip(got, want)), 0, .03, 'the colour the shadow is worked out from')
 
 
+@case('the comparison tool measures models from files: triangles, parts, maps, doubled UVs, a hole, and one that cannot be read does not stop the rest', slow=True)
+def _():
+    import sys, os, bpy
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools')); import compare
+    at = os.path.dirname(out('compare/ours/a.glb'))
+    for name, holes in (('whole', 0), ('hole', 6)):
+        bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=7); o = bpy.context.object; img = bpy.data.images.new('paint', 64, 64); m = bpy.data.materials.new('m'); o.data.materials.append(m)
+        t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; m.node_tree.links.new(t.outputs[0], m.node_tree.nodes['Principled BSDF'].inputs['Base Color'])
+        if holes:
+            for l in o.data.uv_layers[0].data: l.uv = (l.uv.x % .5 * .9, l.uv.y)
+            import bmesh; bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=bm.faces[60:60 + holes], context='FACES'); bm.to_mesh(o.data); bm.free()
+        bpy.ops.export_scene.gltf(filepath=os.path.join(at, name + '.glb'))
+    open(os.path.join(at, 'zz.glb'), 'w').write('not a model'); rows = {r['model'].split('/')[-1]: r for r in compare.compare(out('compare/result'), [at])}
+    a, h = rows['whole'], rows['hole']; expect(a['faces'] == 24 * 10 * 2 + 48 and a['parts'] == a['shells'] == 1 and a['maps'] == 'color' and a['size'] == '64 x 64', str(a)); expect(a['open'] == 0 < h['open'], f"{a['open']} {h['open']}")
+    expect(a['quads'] > .8, f"only {a['quads']:.0%} paired up again"); expect(a['overlap'] < .02 < .3 < h['overlap'], f"{a['overlap']} {h['overlap']}"); expect('error' in rows['zz'], str(rows['zz']))
+    expect(os.path.getsize(out('compare/result/sheet.png')) > 5000 and 'whole' in open(out('compare/result/table.md')).read(), 'no sheet or table')
+
 main()
