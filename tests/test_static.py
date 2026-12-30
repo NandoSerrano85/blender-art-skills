@@ -308,5 +308,15 @@ def _():
     metric('eval cases', n, better='higher')
 
 
+@case('the fault-test runner reads the harness\'s summary line, wherever Blender\'s own output lands around it')
+def _():
+    import mutations
+    failed, passed = '[test] test_intake: 0 passed, 1 failed, 0 skipped on Blender 5.3.1', '[test] test_intake: 1 passed, 0 failed, 0 skipped on Blender 5.3.1'; late = "OBJ import of 'intake_house.obj' took 1.86 ms"
+    for order in ((late, failed), (failed, late)): expect(mutations.verdict(1, '\n'.join(order), 'test_intake')[0], f'a failed test is caught in either order: {order}')      # the second is what CI printed for 31 entries of pull request 53
+    for order in ((late, passed), (passed, late)): expect(not mutations.verdict(0, '\n'.join(order), 'test_intake')[0], f'a passing test is not: {order}')
+    for text, code in (('', 1), ('Traceback: IndentationError', 1), (passed, 1), ('[test] test_intake: 0 passed, 0 failed, 0 skipped', 1), (failed.replace('test_intake', 'test_cel'), 1)):
+        expect(not mutations.verdict(code, text, 'test_intake')[0], f'a crash, a run of nothing or another file\'s summary proves nothing: {text!r}')
+
+
 if __name__ == '__main__':
     main()

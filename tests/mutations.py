@@ -8,7 +8,7 @@ or if a fix's line can no longer be found (then the entry is out of date: bring 
 
 Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
 """
-import os, shutil, subprocess, sys, tempfile
+import concurrent.futures, os, queue, re, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -586,24 +586,50 @@ FIXES = [
 ]
 
 
+def verdict(code, stdout, test):
+    """(whether the test failed as it should, what it said), from the harness's own summary line. Not from the last line: what Blender's
+    C code prints (an import timer) sits in a buffer of its own and can come out after the summary, when Blender exits."""
+    lines = [l for l in stdout.splitlines() if re.match(rf'\[test\] {re.escape(test)}: \d+ passed, \d+ failed', l)]
+    if not lines: return False, (stdout.strip().splitlines() or ['no output'])[-1] + ' (no summary: the test file did not run to its end)'
+    failed = int(re.search(r'(\d+) failed', lines[-1]).group(1))
+    return code != 0 and failed > 0, lines[-1]
+
+
+def one(entry, copy, env):
+    """Undo one fix in this copy, run the test that guards it, put the fix back. (whether it was caught, the line to print)."""
+    what, files, fixed, broken, test, piece = entry
+    texts = {f: open(os.path.join(copy, f), encoding='utf-8').read() for f in files}
+    missing = [f for f, t in texts.items() if t.count(fixed) != 1]
+    if missing: return False, f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'
+    for f, t in texts.items():
+        with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t.replace(fixed, broken))
+    p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, errors='replace', env=env)
+    for f, t in texts.items():
+        with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
+    caught, says = verdict(p.returncode, p.stdout, test)
+    return caught, f'caught       {what}' if caught else f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {says}'
+
+
 def main():
-    words = [w.lower() for w in sys.argv[1:]]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
-    tmp = tempfile.mkdtemp(prefix='mutations_'); copy = os.path.join(tmp, 'repo'); bad = []
-    shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('.git', 'out', 'dist', '__pycache__', 'research_notes', 'reports', 'images'))
-    env = dict(os.environ); env.setdefault('SKILLS_TEST_EEVEE', '0')
+    args = sys.argv[1:]; jobs = min(4, os.cpu_count() or 1)
+    if '-j' in args: k = args.index('-j'); jobs = max(1, int(args[k + 1])); del args[k:k + 2]
+    words = [w.lower() for w in args]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
+    tmp = tempfile.mkdtemp(prefix='mutations_'); copies = queue.Queue(); bad = 0
+    # no compiled code is written: Python tells a changed file by its size and the whole second, and two entries in one second whose
+    # edits add the same number of letters look the same to it, so the second would run the code of the first
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1'); env.setdefault('SKILLS_TEST_EEVEE', '0')
+    def run(entry):                                         # each worker has a copy of the repository to itself
+        copy = copies.get()
+        try: return one(entry, copy, env)
+        finally: copies.put(copy)
     try:
-        for what, files, fixed, broken, test, piece in todo:
-            texts = {f: open(os.path.join(copy, f), encoding='utf-8').read() for f in files}
-            missing = [f for f, t in texts.items() if t.count(fixed) != 1]
-            if missing: bad.append(what); print(f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'); continue
-            for f, t in texts.items(): open(os.path.join(copy, f), 'w', encoding='utf-8').write(t.replace(fixed, broken))
-            p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, env=env)
-            for f, t in texts.items(): open(os.path.join(copy, f), 'w', encoding='utf-8').write(t)
-            last = (p.stdout.strip().splitlines() or ['no output'])[-1]; ran = ' 0 passed, 0 failed' not in last and 'passed' in last
-            if p.returncode != 0 and ran and ' 0 failed' not in last: print(f'caught       {what}')
-            else: bad.append(what); print(f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {last}')
+        for k in range(jobs):
+            copy = os.path.join(tmp, f'repo{k}'); copies.put(copy)
+            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('.git', 'out', 'dist', '__pycache__', 'research_notes', 'reports', 'images'))
+        with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+            for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
     finally: shutil.rmtree(tmp, ignore_errors=True)
-    print(f'\n{len(todo) - len(bad)} of {len(todo)} fixes are guarded by a test that fails without them.')
+    print(f'\n{len(todo) - bad} of {len(todo)} fixes are guarded by a test that fails without them.')
     sys.exit(1 if bad else 0)
 
 
