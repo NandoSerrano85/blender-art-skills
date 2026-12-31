@@ -12,37 +12,39 @@ _The six patterns as `studio.portrait` sets them, side=-1, on the head in `tests
 
 ### What photographers say
 
-What names a pattern is **the shadow of the nose**, not a number of degrees. The angles are where to begin.
+What names a pattern is **the shadow of the nose**, not a number of degrees. The angles are where to begin. Pages count them from the camera or from the face; the two agree only when the face looks into the camera.
 
 | Pattern | What must be seen | Key, round the face | Key, height | Source |
 |---|---|---|---|---|
-| Loop | A small shadow of the nose on the cheek that does **not** touch the shadow of the cheek | 30 to 45 degrees [1]; 25 to 50 from the butterfly position [2] | slightly above eye level [1]; just above eye level, tilted 45 degrees [4] | 1, 2, 4 |
-| Butterfly | A shadow straight under the nose | in front, behind the camera [1] | above the face | 1, 2 |
+| Loop | A small shadow of the nose on the cheek that does **not** touch the shadow of the cheek | 30 to 45 degrees from the camera [1]; 25 to 50 from the butterfly position [2] | slightly above eye level [1]; just above eye level, tilted 45 degrees [4] | 1, 2, 4 |
+| Butterfly | A shadow straight under the nose | in front, behind the camera [1] | slightly above eye or head level [1], pointing down just slightly [4] | 1, 2 |
 | Clamshell | Butterfly, opened by a second light from below | in front | key 45 degrees down, fill 45 degrees up [3] | 3 |
 | Rembrandt | The shadow of the nose **meets** the shadow of the cheek and leaves a triangle of light on the far cheek | further round than loop: past 45 [2]; often around 45 [3] | higher and steeper than loop [4]; above the head [1] | 1 to 4 |
 | Split | One half lit, the other in shadow | 90 degrees [1, 2], or slightly behind the head [1] | not given | 1, 2 |
 | Back | Only the rim | behind | not given | none of the pages gives numbers; ours are house values |
 
-- **The ranges overlap.** At 45 degrees one page has loop and another Rembrandt. So angles cannot be the test; the shadows must be.
+Our defaults stand higher than these pages say for loop (30) and butterfly (45). They were chosen on the measuring head, where a key just above the eyes throws a very short shadow.
+
+- **The ranges overlap.** At 45 degrees one page has loop and another Rembrandt. So for loop, Rembrandt and split angles cannot be the test; the shadows must be.
 - The light is placed relative to **the nose**, not the camera [5]. A subject who turns toward the light gets a larger triangle, away from it a smaller one [2].
 - A small nose or a flat bridge makes Rembrandt light hard to get [1].
-- Fill: about half the power of the key for Rembrandt [6]; two stops under the key (a quarter) for the clamshell fill [3]. A ratio of 8:1 is contrasty, 4:1 and 3:1 balanced [5]. A strong fill makes Rembrandt look nearly like loop [2].
-- Wikipedia says the triangle should be no wider than the eye and no longer than the nose, and marks that as needing a citation [6]. It is not used as a rule here (see "Tried and dropped").
+- Fill: about half the power of the key for Rembrandt [6]; two stops under the key (a quarter) for the clamshell fill [3]. A ratio of key to fill of 8:1 is contrasty, 4:1 and 3:1 or less balanced [5]. A strong fill makes Rembrandt look nearly like loop [2].
+- Wikipedia says the triangle should be no wider than the eye and no longer than the nose, gives no source for it, and the article as a whole is flagged as short of citations [6]. It is not used as a rule here (see "Tried and dropped").
 
 ### Measured on a head
 
-`shot_check.pattern` follows straight lines from the skin to seven points on each lamp and reads the pattern from the shadows alone. Key at 8 radii, twice as wide as 0.6 head heights, a step of 4 degrees:
+`shot_check.pattern` follows straight lines from the skin to seven points on each lamp. **Loop, Rembrandt and split** it reads from the shadows alone. The rest rests partly on where the lamps stand: butterfly and clamshell need a key within 15 degrees of the nose and a shadow under it, clamshell also a lamp from below with over 15 % of the key; back needs the strongest lamp over 100 degrees round and twice as strong as anything in front; a key from in front under 10 degrees high, or one that leaves no shadow under the nose, is called flat. Key at 8 radii, twice as wide as 0.6 head heights, a step of 4 degrees:
 
 | Height of the key | Butterfly | Loop | Rembrandt | Split |
 |---|---|---|---|---|
 | 15 degrees | 0 to 12 | 16 to 44 | 48 to 56 | from 60 |
 | 30 | 0 to 12 | 16 to 40 | 44 to 60 | from 64 |
-| 45 | 0 to 12 | 16 to 32 | 36 to 60 | from 64 |
-| 60 | 0 to 12 | 16 to 40 | 44 to 60 | 64 to 80, then no named pattern |
+| 45 | 0 to 12 | 16 to 32 | 36 to 60 | 64 to 96, then back |
+| 60 | 0 to 12 | 16 to 40 | 44 to 60 | 64 to 80, then no named pattern, from 100 back |
 
 The line between butterfly and loop (15 degrees) is a choice of this repo, since one shadow slides into the other; the other lines are where the shadows meet or the far cheek goes dark. The defaults stand inside the ranges: loop 35 round and 30 up, butterfly 0 and 45, clamshell 0 and 45, Rembrandt 50 and 45, split 90 and 5, back 150 and 35.
 
-**These ranges belong to one head.** It is a dummy with adult proportions (the nose stands out 18 % of the width of the face). With less nose:
+**These ranges belong to one head.** It is a dummy with adult proportions (the nose stands out 18 % of the width of the face). The same head with less nose, at the default angles only:
 
 | Nose stands out, in face widths | loop | butterfly | rembrandt | split |
 |---|---|---|---|---|
@@ -51,18 +53,18 @@ The line between butterfly and loop (15 degrees) is a choice of this repo, since
 | 8.3 % | yes | yes | **no**, it reads as loop | yes |
 | 6.6 % | yes | yes | **no**, it reads as loop | yes |
 
-An illustrated head from this repo's character kit stands out 6.7 %: an anime face cannot have a Rembrandt triangle. The check says so rather than sending the user round in circles.
+With less nose the window for Rembrandt does not close, it moves outward and narrows: at 8.3 % it lies at about 51 to 66 degrees with the key 30 up, at 6.6 % at 56 to 66, and the patch of light is dim. On the illustrated head of this repo's character kit (6.7 %) none of about 80 positions from 40 to 75 round and 12 to 55 up gave the triangle, so the relief of the nose is not the only thing that decides. The check therefore advises 55 to 65 round and 30 up first, and another pattern if that does not do it.
 
-**Fill** (Rembrandt, light on the lit side against light in the shadows, the weak world included): fill 0.12 gives 6.0 to 1, 0.25 gives 3.6, 0.3 gives 3.1, 0.5 gives 2.2, 0.7 gives 1.8. From there on the triangle is still in the geometry and no longer in the picture, so the check calls anything under 2 to 1 washed out (house line). The half-power fill of [6] sits just above it.
+**Fill.** The check does not measure key to fill, the ratio of [5], but the light on the lit side against the light in the shadows, both lamps and the weak world included. For Rembrandt: fill 0.12 gives 6.0 to 1, 0.25 gives 3.6, 0.3 gives 3.1, 0.5 gives 2.2, 0.7 gives 1.8. There is no step where the triangle vanishes: it fades, and at 0.7 it is faint but visible. The line at 2 to 1 is ours, by taste, for light that is meant to show a pattern; photographers choose flatter light on purpose. The half-power fill of [6] sits just above it. Our own Rembrandt default, 0.12, is three stops under the key and so a quarter of what [6] gives: darker, so that the pattern is plain.
 
-**Softness.** The pattern survives a key up to 12 face-halves wide in the check, but the triangle grows (19 % of a face width high at the default, 32 % at six times the size) and its edge melts. The docstring says over 2.
+**Softness.** The default key is 1.8 face widths across. At six times that size the check still reads Rembrandt and the triangle has grown from 19 to 32 % of a face width in height, while its edge has melted. The check does not see the melting; that is for the eye. The docstring warns over `soft=2`.
 
 ## 2. How far the camera stands from a face
 
 - The shape of a face in a picture depends on the **distance**, not on the lens; a longer lens only makes the photographer step back [7].
-- At 12 inches a nose comes out 30 % (men) and 29 % (women) wider against the breadth of the face than with no perspective at all. At 5 feet (1.5 m), which the authors call a standard portrait distance, there is essentially no difference [8]. This is a model calculated from average measurements, not photographs of people.
+- At 12 inches a nose comes out 30 % (men) and 29 % (women) wider against the breadth of the face than with no perspective at all. At 5 feet (1.5 m), which the authors call a standard portrait distance, there is essentially no difference [8] (their own formula still gives about 6 %, by our reckoning). This is a model calculated from average measurements, not photographs of people.
 
-So `lens='face'` works backward: it wants the camera 6.5 head heights away (1.5 m for a head of 23 cm) and takes the lens that fills the frame from there, between 50 and 135 mm. For a head alone that is 135 mm, for a whole figure 50. The check compares nose and ears at the camera's distance and at 6.5 heads and reports more than 10 % (house line).
+So `lens='face'` works backward: it wants the camera 6.5 head heights away (1.5 m for a head of 23 cm) and takes the lens that fills the frame from there, between 50 and 200 mm. A head alone takes about 130 mm in a wide frame and 170 in an upright one, a whole figure 50, from further away. (The first version stopped at 135 mm, as portrait lenses often do, and stood at 5 heads in upright frames.) The check compares nose and ears at the camera's distance and at 6.5 heads and reports more than 10 % (house line).
 
 The portrait course behind the issue chooses lens and test light **before** sculpting. The numbers above are the reason: a face corrected through a near, wide camera is corrected for a nose that is not that large.
 
@@ -70,8 +72,8 @@ The portrait course behind the issue chooses lens and test light **before** scul
 
 ### What the manual and the tutorials say
 
-- Multiple Scattering is the most accurate of the four sky kinds on Blender 5; the sun disc is for Cycles only; the sky is very bright by default and its strength or the exposure is meant to be lowered; altitude, air, aerosol and ozone are its settings, 1 being a city, and ozone makes the sky bluer [9].
-- "Golden hour" has no one definition: the sun from 0 to 6 degrees, 0 to 10, or -4 to 6 [10].
+- Multiple Scattering is the most accurate of the four sky kinds on Blender 5; the sun disc is for Cycles only; the sky is very bright by default and the exposure is meant to be lowered; altitude is metres above the sea, and air, aerosol and ozone are densities, 1 being a city; ozone makes the sky bluer [9].
+- "Golden hour" has no one definition: the sun from 0 to 6 degrees, 0 to 10, -4 to 6 or -6 to 6 [10].
 - Height of the sun from hour, latitude and day: the standard formula [11], with the usual cosine approximation for the declination.
 - Tutorial: lower the strength first; altitude 2,000 m for mountain air; more ozone; 26 to 28 degrees for late afternoon; then turn the sun until the shadows are interesting.
 
@@ -83,7 +85,7 @@ Light that a white card facing the sun sends back (red, green, blue), Multiple S
 |---|---|---|
 | 3 degrees | 0.81, 0.32, 0.03 | 0.83, 1.09, 1.53 |
 | 30 | 23.8, 19.5, 13.9 | 2.2, 3.7, 6.5 |
-| 60 | 44.5, 38.3, 30.2 | not noted |
+| 60 | 44.5, 38.3, 30.2 | 2.70, 4.69, 8.32 |
 
 So one strength cannot suit all hours: the light changes about thirtyfold between 3 and 60 degrees. `daylight` therefore renders 8 by 8 pixels of that card twice (sky alone, sky with its disc), and sets the strength so that the card always gets the same light. The difference between the two is the sun, and a sun lamp of that strength and colour takes the place of the disc: Eevee has no disc, and `shot_check` can follow a lamp and not a disc. A ball under the lamp is within 5 % of a ball under the disc (test "daylight").
 
@@ -95,7 +97,9 @@ Blue against red in the light of the sky, sun at 30 degrees:
 | ozone 0, 3, 7.9 | 2.72, 3.55, 5.62 |
 | haze (aerosol) 0, 4, 7 | 3.88, 1.96, 1.59 |
 
-The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On the shaded side of an upright thing it does not: there the light comes from near the horizon (1.37 at sea level, 1.30 at 2,000 m). Ozone colours both.
+The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On the shaded side of an upright thing it does not: there the light comes from near the horizon (1.37 at sea level, 1.30 at 2,000 m; only at 5,000 m does it rise, to 1.6). Ozone colours both.
+
+**What one level means.** The light is as strong at six in the evening as at noon, as a camera on automatic would make it. For the darkness of evening lower `expose`. The hour is solar time and sets only the height of the sun; where it stands round the subject is `azimuth`.
 
 **Sunset.** At the exposure of the day the sky round a low sun burns out to white under AgX and the disc cannot be seen in it. Two stops down it stands out. The real disc, half a degree, is a dot at normal lenses; 2.5 degrees reads as a sun (house value, by eye).
 
@@ -103,20 +107,20 @@ The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On th
 
 **Blockers.** A noise crushed to black and clear gives dappled light. The share in shade does not follow the threshold in a straight line, so the curve was measured on renders with three seeds each, equal on 5.0.1 and 5.3.1; the test holds it within 13 points. Light linking keeps the blocker off the other lamps, in Cycles and in Eevee. The world cannot be linked, so the sky is shaded a little as well.
 
-**Transparent bounces.** The manual: they limit how many see-through surfaces a ray passes [12]. Twenty clear cards in a row render exactly black at 16 and clear at 24. `settings` sets 64 when there are alpha cards.
+**Transparent bounces.** The manual: they limit how many see-through surfaces a ray passes [12]. Light has to come in through the cards and out again, and both passes count. Behind twenty clear cards: exactly black at 16 and 20, a sixteenth of the light at 24, all but a little at 40, no more at 64. So it takes twice the number of layers. `settings` sets 64 when there are alpha cards, which by that rule serves 32 layers; the check counts the layers and asks for twice as many.
 
-**Animation.** A noise limit is said to flicker because every pixel stops at another point. Over five frames of a still scene the mean change was 0.00117 with the limit and 0.00104 without: about a tenth less. True, and far weaker than it is told. It is behind `animation=True` and is not made a finding.
+**Animation.** A noise limit is said to flicker because every pixel stops at another point. Over five frames of a still scene the mean change was 0.00117 with the limit and 0.00104 without: about a tenth less, in one small denoised test. A rerun at 16 bits gave the same tenth and also showed that the fixed run took 30 % longer, so more samples explain it as well as the usual reason does. It is offered as `animation=True` and is not made a finding.
 
 ## 4. Upright walls
 
-- Vertical lines stay parallel in the picture only when the camera is level: pitch zero. A tilt gives a third vanishing point, to be used sparingly and never by accident [13]. Correcting it afterwards costs part of the width of the picture [14]. A lens that shifts frames the building without tilting.
+- Vertical lines stay parallel in the picture only when the camera is level: pitch zero. A tilt gives a third vanishing point, to be used sparingly and never by accident [13]. Correcting it afterwards costs part of the width of the picture [14], though the author finds one corrected picture the better crop. A lens that shifts frames the building without tilting.
 - Tutorial only: eye height 1.4 to 1.9 m, 22 to 35 mm. The opened pages give neither. They are offered in the documentation as a place to begin.
-- The check reports a lean of more than 1.5 degrees between two upright edges, for things over 2.5 m that are mostly made of upright edges, and only while the camera is tilted under 25 degrees: beyond that, looking up or down is taken for a decision. It is a note, not a fault. All three lines are house values.
+- The check works out how far apart upright lines lean in the picture at up to 200 points of the subject and notes more than 1.5 degrees. It takes something for a building when it is over 2.5 m high and has straight upright edges that make up 12 % of the length of all its edges or three times its height (a plain box has 26 %; boards bring the share down and not the length). Edges shorter than a twentieth of the height are not counted, so a wall that is finely divided all over is missed. Past a tilt of 25 degrees, looking up or down is taken for a decision. It is a note, not a fault. All of these are house values.
 
 ## 5. Tried and dropped
 
-- **"The triangle is too large" as a finding** [6]. No light on the measuring head that still read as Rembrandt made it larger than nose and eye by a clear margin, so the finding could not be tested, and its source is itself unsourced.
-- **Judging the pattern from the angle of the lamp.** The published ranges overlap and the result depends on the nose.
+- **"The triangle is too large" as a finding** [6]. The rule has no source behind it. The largest triangle seen on the measuring head was 0.27 by 0.38 face widths (key at 36 round, 40 up) and in the render it is a longer patch on its way to loop, still closed all round: a softer Rembrandt and not a fault.
+- **Telling loop, Rembrandt and split by the angle of the lamp.** The published ranges overlap and the result depends on the nose.
 - **The sky's own sun disc.** Cycles only, invisible to the checks.
 - **Cross light** (named in the course's outline): no opened page defines it as a portrait pattern.
 - **Sun lined up with a photographed sky** (an HDRI): not built. `hdri(rotate=)` and `sun(azimuth, ...)` are there; finding the sun in the picture is left for another issue.
@@ -146,5 +150,6 @@ Opened and read on 31 December 2026:
 ## How far to trust this
 
 - The sources for the patterns are teaching pages by photographers. They agree on what the shadow must do and differ on degrees.
-- The ranges in degrees come from **one** dummy head and three kinds of nose. No scan of a real face was used.
+- The ranges in degrees come from **one** dummy head with **one** nose; three flatter noses were tried at the default angles and round the Rembrandt window. No scan of a real face was used.
+- A fill as strong as the key or stronger is taken for the key, and the light is then called by the pattern that lamp makes, usually flat.
 - "Washed out", "too near", "leans" and the size of the evening sun are lines drawn by eye in this repo, not taken from a study.

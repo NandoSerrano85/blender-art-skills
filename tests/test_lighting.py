@@ -247,7 +247,7 @@ def _():
 def _():
     o = head(); s.portrait([o], 'rembrandt', side=-1); s.camera([o], azimuth=0, elevation=0, lens='face', size=(150, 200)); g = lum(shot('rembrandt', size=(150, 200))); f = sc.frame([o])
     w, h = f['right'] - f['left'], f['top'] - f['bottom']; at = lambda x, z: float(g[int(200 * (1 - (f['bottom'] + z * h))) - 2:][:5, int(150 * (f['left'] + x * w)) - 2:][:, :5].mean())      # x from the left edge of the face, z from the chin
-    patch, nose, cheek, jaw = at(.74, .47), at(.62, .44), at(.92, .45), at(.72, .27)
+    patch, nose, cheek, jaw = at(.74, .47), at(.57, .44), at(.92, .45), at(.72, .27)
     expect(patch > 1.4 * max(nose, cheek, jaw), f'light on the far cheek {patch:.2f}, shadow of the nose {nose:.2f}, of the cheek {cheek:.2f}, of the jaw {jaw:.2f}: no triangle in the picture')
     s.portrait([o], 'split', side=-1); g = lum(shot('split', size=(150, 200))); expect(at(.3, .47) > 2 * at(.74, .47), f'split: lit half {at(.3, .47):.2f}, dark half {at(.74, .47):.2f}')
     expect(at(.3, .47) > .25, f'the lit side of the face is only {at(.3, .47):.2f} bright')
@@ -257,11 +257,12 @@ def _():
 def _():
     o = head(); expect(flagged(sc.portrait([o], quiet=True), 'no lamp lights this face'), 'a face with no lamp went unnoticed')
     s.three_point([o], key=-20); s.portrait([o], 'loop'); expect(flagged(sc.portrait([o], 'rembrandt', quiet=True), 'is loop, not rembrandt'), f'loop light passed for rembrandt: {sc.portrait([o], "rembrandt", quiet=True)}')
-    s.portrait([o], 'rembrandt', fill=.7); expect(flagged(sc.portrait([o], 'rembrandt', quiet=True), 'washes out'), 'a fill nearly as strong as the key went unnoticed')
+    for fill in (.7, .8, .9): s.portrait([o], 'rembrandt', fill=fill); expect(flagged(sc.portrait([o], quiet=True), 'washes out') and sc.pattern([o])['key'] == 'key', f'a fill of {fill} of the key went unnoticed: {sc.pattern([o])}')
     s.portrait([o], 'rembrandt'); s.world(strength=2); expect(flagged(sc.portrait([o], quiet=True), 'washes out'), 'a bright world on a portrait went unnoticed')
     s.clear(); s.area('low', Vector((0, 0, 0)), .14, 0, -40, 1, distance=8); s.world(strength=.05); expect(flagged(sc.portrait([o], quiet=True), 'shines up from below'), 'a key from below went unnoticed')
     bpy.data.objects.remove(o); o = head(nose=.3); s.portrait([o], 'rembrandt'); notes = sc.portrait([o], 'rembrandt', quiet=True)
     expect(flagged(notes, 'not rembrandt') and flagged(notes, 'nose stands out'), f'a face too flat for the pattern was not told so: {notes}')
+    s.PATTERNS['far'] = (60, 30, .12); s.portrait([o], 'far'); del s.PATTERNS['far']; expect(sc.pattern([o])['name'] == 'rembrandt', 'the advice for a flat nose, 60 round and 30 up, gives no triangle')
     s.three_point([o]); expect(sc.pattern([o])['name'] != 'back', 'three-point light was called a back light')
 
 
@@ -280,9 +281,9 @@ def _():
 @case("camera(lens='face') stands where a portrait photographer would; fault: a camera so near that the nose swells")
 def _():
     o = head(); s.portrait([o], 'loop'); legs = b.box('body', (.4, .2, 1.4), (0, 0, -.8))
-    for objs, lo, hi in (([o], 135, 135), ([o, legs], 50, 50)):
+    for objs, lo, hi in (([o], 150, 200), ([o, legs], 50, 50)):
         cam = s.camera(objs, azimuth=20, elevation=0, lens='face', head=.23, size=(1200, 1600)); between(cam.data.lens, lo - .5, hi + .5, 'the lens'); f = sc.frame(objs, cam); between(f['fill'], .64, .9, 'the share of the frame')
-        d = (cam.location - Vector()).length; expect(d > 1.0, f'the camera stands {d:.2f} m from the face'); expect(not flagged(sc.portrait(objs, head=.23, quiet=True), 'nose is drawn'), f'{sc.portrait(objs, head=.23, quiet=True)}')
+        d = (cam.location - Vector()).length; expect(d > 1.4, f'the camera stands {d:.2f} m from the face'); expect(not flagged(sc.portrait(objs, head=.23, quiet=True), 'nose is drawn'), f'{sc.portrait(objs, head=.23, quiet=True)}')
     s.camera([o], azimuth=0, elevation=0, lens=35, size=(1200, 1600)); expect(flagged(sc.portrait([o], quiet=True), 'nose is drawn', '% larger'), 'a face taken from 30 cm went unnoticed')
     expect(len([c for c in bpy.data.objects if c.type == 'CAMERA']) == 3, 'the trial camera was left behind')
 
@@ -296,6 +297,7 @@ def _():
                 cam = s.camera(h, azimuth=az, lens=lens, eye_height=1.6, size=size); f = sc.frame(h, cam); near(cam.location.z, 1.6, .001, 'height of the eye'); near(f['bottom'] + f['top'], 1, .06, 'the subject is centred'); between(f['fill'], .7, .9, 'share of the frame')
                 expect(abs((cam.matrix_world.to_3x3() @ Vector((0, 0, -1))).z) < 1e-5, 'the camera is not level'); expect(not flagged(sc.check(h, quiet=True), 'lean'), 'upright walls were reported')
     s.camera(h, azimuth=28, lens=24, eye_height=1.6, keep_verticals=False, margin=1.4); near(bpy.context.scene.camera.location.z, 1.6, .001, 'height of the eye'); expect(flagged(sc.check(h, quiet=True), 'edges of this building lean'), 'a tilted camera on a house went unnoticed'); between(sc.frame(h)['fill'], .6, .8, 'share of the frame')
+    boards = [b.box(f'board {i}', (8.1, 6.1, .1), (0, 0, .2 + i * .4)) for i in range(12)]; expect(flagged(sc.check(h + boards, quiet=True), 'edges of this building lean'), 'a tilted camera on a house of boards went unnoticed'); [bpy.data.objects.remove(x) for x in boards]
     s.camera(h, azimuth=28, elevation=20, keep_verticals=True); expect(not flagged(sc.check(h, quiet=True), 'lean') and bpy.context.scene.camera.location.z > 5, 'level from a height')
     s.camera(h, azimuth=28, elevation=40); expect(not flagged(sc.check(h, quiet=True), 'lean'), 'a view from above is a choice, not a mistake')
     o = ball(3); s.camera([o], azimuth=0, elevation=15, lens=24); expect(not flagged(sc.check([o], quiet=True), 'lean'), 'a ball has no verticals')
@@ -364,6 +366,8 @@ def _():
     with contextlib.redirect_stdout(said): seen = light_on('cards')
     expect(scn.cycles.transparent_max_bounces == 64 and '20 objects with alpha' in said.getvalue(), f'{scn.cycles.transparent_max_bounces} bounces; said: {said.getvalue()[:120]}'); expect(seen[24, 24].mean() > .2, 'the ball behind twenty clear cards is dark'); expect(not flagged(sc.check([o], quiet=True), 'see-through surfaces'), 'enough bounces were reported')
     scn.cycles.transparent_max_bounces = 16; expect(flagged(sc.check([o], quiet=True), '20 see-through surfaces'), f'{sc.check([o], quiet=True)}'); scn.render.filepath = out('black.exr'); bpy.ops.render.render(write_still=True); expect(pixels(out('black.exr'))[24, 24, :3].mean() < .01, 'the picture is not black, so the finding is wrong')
+    scn.cycles.transparent_max_bounces = 24; expect(flagged(sc.check([o], quiet=True), 'in through them and out again'), 'light that gets in and not out went unnoticed'); scn.render.filepath = out('dim.exr'); bpy.ops.render.render(write_still=True); expect(pixels(out('dim.exr'))[24, 24, :3].mean() < .5 * seen[24, 24].mean(), 'the picture is not darker, so the finding is wrong')
+    scn.cycles.transparent_max_bounces = 40; expect(not flagged(sc.check([o], quiet=True), 'see-through surfaces'), 'twice the layers is enough and was reported')
 
 
 @case('sunset: a glowing disc stands where the sun is and shades nothing; the front of the subject is dark, its edge lit', slow=True)

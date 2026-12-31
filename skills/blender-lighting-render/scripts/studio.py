@@ -371,7 +371,7 @@ def _mix(a, b, t):
 def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 0), size=(1600, 1200), ortho=False, focus=None, fstop=None, roll=0, eye_height=None, keep_verticals=None, head=None):
     """Frame the subject exactly. margin 1.2 leaves a fifth of air. thirds moves the subject in the frame: (0.12, 0) puts it right of
     centre, by shifting the lens, so the perspective does not change. lens: 24 to 35 a place, 50 to 85 objects and people, 100+ flat and
-    graphic; 'face' works it out so that the camera stands where a portrait photographer would (1.5 m from an adult head, 50 to 135 mm; head: chin
+    graphic; 'face' works it out so that the camera stands where a portrait photographer would (1.5 m from an adult head, 50 to 200 mm; head: chin
     to crown when the subject is a whole figure). fstop turns on focus blur; focus is an object or a point (default the nearest face of the subject).
     eye_height: metres above the foot of the subject, 1.4 to 1.9 for a building seen by someone who stands there. keep_verticals: hold the camera level and
     frame by shifting the lens, so walls stay upright; on by default with eye_height. For stills: a shift that changes in a moving shot looks like sliding."""
@@ -380,7 +380,7 @@ def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = *size, 100
     if lens == 'face':                                      # the perspective of a face is a matter of distance (research_notes/Portrait and daylight lighting)
         f = face(objs, front=0, head=head); want = 6.5 * f['height']; trial = camera(objs, azimuth, elevation, 85, margin, thirds, size, eye_height=eye_height, keep_verticals=keep_verticals)
-        lens = max(50, min(135, 85 * want / (trial.location - f['centre']).length)); data = trial.data; bpy.data.objects.remove(trial); bpy.data.cameras.remove(data)
+        lens = max(50, min(200, 85 * want / (trial.location - f['centre']).length)); data = trial.data; bpy.data.objects.remove(trial); bpy.data.cameras.remove(data)
     data = bpy.data.cameras.new('camera'); cam = bpy.data.objects.new('camera', data)
     sc.collection.objects.link(cam); sc.camera = cam
     c, r = bounds(objs); P = points(objs); foot = min(p.z for p in P)

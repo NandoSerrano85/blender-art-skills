@@ -50,7 +50,7 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 
 ### A face
 
-`portrait(head, pattern)`: **loop** (friendly, suits most faces), **rembrandt** (serious: a triangle of light on the far cheek), **butterfly** (glamour), **clamshell** (the same, softened from below), **split** (drama), **back** (outline only). Then `shot_check.portrait(head, 'rembrandt')` says whether the pattern is really there: it depends on the nose, so a flat illustrated face has no Rembrandt. Pass a whole figure with `head=` its height from chin to crown.
+`portrait(head, pattern)`: **loop** (friendly, suits most faces), **rembrandt** (serious: a triangle of light on the far cheek), **butterfly** (glamour), **clamshell** (the same, softened from below), **split** (drama), **back** (outline only). Then `shot_check.portrait(head, 'rembrandt')` says whether the pattern is really there: it depends on the nose, so a flat illustrated face may have no Rembrandt. Pass a whole figure with `head=` its height from chin to crown.
 
 Choose the lens and a test light **before** sculpting a face: from close by, the nose is drawn too large, and you would correct a fault that is not there. `camera(..., lens='face')` stands where a portrait photographer would.
 

@@ -53,7 +53,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | Rembrandt light without the triangle, or loop that turned into it | The shadow of the nose does not meet the shadow of the cheek (or does). It depends on the nose and on which way the head looks, not on degrees alone | `studio.portrait(head, 'rembrandt')`; `shot_check.pattern` names what is there, with angles | `shot_check.portrait` |
-| No angle gives the triangle | The nose stands out under a tenth of the width of the face, as on illustrated heads (an adult: about 18 %) | Take loop, butterfly or split | `shot_check.portrait` |
+| The triangle does not come at the usual angles | The nose stands out under a tenth of the width of the face, as on illustrated heads (an adult: about 18 %) | Turn the key to 55 to 65 degrees round, 30 up; if that does not do it, take loop, butterfly or split | `shot_check.portrait` |
 | The pattern is set right and cannot be seen | The fill or the world gives the shadows more than half of what the lit side gets | Fill at most half of the key, world near 0.05 | `shot_check.portrait` |
 | A face as in a horror film | The key stands below the eyes | Raise it, unless that is the story | `shot_check.portrait` |
 | A big nose and small ears on a head that measures right | The camera is too near. The distance does it, not the lens | `studio.camera(head, lens='face')`, about 1.5 m from an adult | `shot_check.portrait` |
@@ -77,7 +77,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Detail turned to smears and blotches | Fewer than 16 samples: too few even for the denoiser | Use at least 24; for blotches double the samples or enlarge the light | `shot_check.check` |
 | The final picture is rough | Fewer than 128 samples is a preview setting (reported with `final=True`) | `studio.settings('final')` | `shot_check.check` |
 | The final picture is smaller than asked | The render size is under 100 %: draft is 50, preview 60 (reported with `final=True`) | `studio.settings('final')`, or `percent=100` in `studio.render` | `shot_check.check` |
-| Leaves, hair cards or what stands behind them render black | More see-through surfaces lie behind one another than the transparent bounces let light pass | `studio.settings` sets 64 when there are alpha cards; call it after they are built | `shot_check.check` |
+| Leaves, hair cards or what stands behind them render black or too dark | Light has to come in through them and out again: it takes twice as many transparent bounces as see-through surfaces lie behind one another | `studio.settings` sets 64 when there are alpha cards; call it after they are built | `shot_check.check` |
 | Single bright dots (fireflies) | A small bright light seen in reflections | Enlarge the light, or lower `sample_clamp_indirect` (`studio.settings` sets 6) | eye |
 | An Eevee render ends the whole program, with no Python error | Eevee needs a graphics context and there is none (no window, no graphics card) | Use Cycles, or on Linux a software driver such as Mesa lavapipe | eye |
 

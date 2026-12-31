@@ -153,7 +153,7 @@ def pattern(objs=None, front=None, head=None):
         k = max(rear, key=lambda i: free[i]); return {**out, 'name': 'back', 'key': lamps[k].name, 'azimuth': turn[k][0], 'elevation': turn[k][1], 'side': 1 if turn[k][0] > 0 else -1}
     fwd, E = _lit_map(objs, f, lamps); n = len(fwd); skin = ~np.isnan(fwd)
     if skin.sum() < 40: return out
-    k = max(range(len(lamps)), key=lambda i: np.nanmean(E[i])); key = np.nan_to_num(E[k]); az, el = turn[k]; side = 1 if az > 0 else -1
+    mean = [float(np.nanmean(e)) for e in E]; k = max((i for i in range(len(lamps)) if mean[i] >= .25 * max(mean)), key=lambda i: free[i]); key = np.nan_to_num(E[k]); az, el = turn[k]; side = 1 if az > 0 else -1
     x = np.tile((np.arange(n) + .5) / n - .5, (n, 1)) * side; z = ((.5 - (np.arange(n) + .5) / n) * f['height'] / w)[:, None].repeat(n, 1)            # both in face widths; x grows toward the key
     top = f['height'] / w / 2; tall = min(f['height'] / w, 1.6); nose = np.where(skin & (abs(x) < .12) & (z < top - .35 * tall) & (z > top - .8 * tall), fwd, -np.inf)
     tj, ti = np.unravel_index(np.argmax(nose), nose.shape); zt = z[tj, ti]; beside = fwd[tj][abs(abs(x[tj]) - .2) < .04]; relief = float((nose[tj, ti] - np.nanmean(beside)) / w) if np.isfinite(nose[tj, ti]) and beside.size else 0.0
@@ -189,7 +189,7 @@ def portrait(objs=None, asked=None, front=None, head=None, quiet=False, json=Non
     if asked is not None and asked not in studio.PATTERNS: raise ValueError(f'portrait: no pattern "{asked}". There are: {", ".join(studio.PATTERNS)}')
     if not r['key']: notes.append(must('no lamp lights this face', 'Start with studio.portrait(objects)'))
     elif asked and r['name'] != asked: notes.append(should(f'the light on this face is {"no named pattern" if r["name"] == "none" else r["name"]}, not {asked}', _asked(asked)))
-    if asked == 'rembrandt' and r['name'] != asked and r['relief'] is not None and r['relief'] < .10: notes.append(note(f'the nose stands out {max(r["relief"], 0):.0%} of the width of the face (an adult: about 18 %): its shadow cannot reach the shadow of the cheek, so no angle gives the triangle', 'Take loop, butterfly or split, which work on a flat face, or give the face more nose'))
+    if asked == 'rembrandt' and r['name'] != asked and r['relief'] is not None and r['relief'] < .10: notes.append(note(f'the nose stands out {max(r["relief"], 0):.0%} of the width of the face (an adult: about 18 %): at the usual angles its shadow falls short of the shadow of the cheek', 'Turn the key further, 55 to 65 degrees round and 30 up. If the triangle still does not come, take loop, butterfly or split, which work on a flat face'))
     if r.get('elevation', 0) < -10 and r['name'] != 'back': notes.append(should('the key shines up from below the face: the shadows stand on their head, as in a horror film', 'Raise the key above the eyes, unless that is the story'))
     if r['contrast'] and r['contrast'] < 2: notes.append(should(f'the shadows of the face get more than half of the light that the lit side gets ({r["contrast"]:.1f} to 1): the pattern washes out', 'Lower the fill or the world: a fill is at most half of the key'))
     cam = sc.camera
@@ -212,7 +212,7 @@ def _leaning(objs, cam):
         ev = o.evaluated_get(dg); me = ev.to_mesh(); n = len(me.vertices); co = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', co); m = np.array(o.matrix_world); co = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
         ed = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', ed); ev.to_mesh_clear(); d = co[ed[1::2]] - co[ed[::2]]; long = np.linalg.norm(d, axis=1); up = abs(d[:, 2]) > .999 * long
         total += float(long.sum()); upright += float(long[up & (long > .05 * high)].sum())
-    if upright < .12 * total: return 0.0
+    if upright < min(.12 * total, 3 * high): return 0.0            # a box has four uprights; boards and tiles add level edges and take none away
     r = bpy.context.scene.render; asp = r.resolution_x * r.pixel_aspect_x / (r.resolution_y * r.pixel_aspect_y); lean = []
     for p in P[::max(1, len(P) // 200)]:
         a, b = (world_to_camera_view(bpy.context.scene, cam, p + Vector((0, 0, z))) for z in (0, high * .05))
@@ -292,7 +292,8 @@ def check(objs=None, final=False, quiet=False, json=None):
         if not cy.use_denoising and cy.samples < 512: notes.append(should(f'{cy.samples} samples with no denoiser: the picture will be grainy', 'Turn denoising on (studio.settings does)'))
         if final and cy.samples < 128: notes.append(should(f'{cy.samples} samples is a preview setting', 'use studio.settings("final")'))
         deep = _layers(cam)
-        if deep > cy.transparent_max_bounces: notes.append(should(f'{deep} see-through surfaces lie behind one another and light passes {cy.transparent_max_bounces}: what is behind them renders black', 'Raise the transparent bounces (studio.settings sets 64 when there are alpha cards)'))
+        if cy.transparent_max_bounces < 2 * deep and deep <= cy.transparent_max_bounces: notes.append(note(f'{deep} see-through surfaces lie behind one another and light passes {cy.transparent_max_bounces}: it has to come in through them and out again, so what is behind them renders too dark', f'Raise the transparent bounces to {2 * deep} or more'))
+        if deep > cy.transparent_max_bounces: notes.append(should(f'{deep} see-through surfaces lie behind one another and light passes {cy.transparent_max_bounces}: what is behind them renders black', f'Raise the transparent bounces to {2 * deep} or more, for the way in and out (studio.settings sets 64 when there are alpha cards)'))
         if cy.use_denoising and cy.samples < 16: notes.append(should(f'{cy.samples} samples is too few even for the denoiser: detail turns to smears', 'Use at least 24'))
     if final and r.resolution_percentage < 100: notes.append(should(f'the render size is at {r.resolution_percentage} %: the picture will be {r.resolution_x * r.resolution_percentage // 100} pixels wide, not {r.resolution_x}'))
     if r.film_transparent and r.image_settings.color_mode != 'RGBA' and r.image_settings.file_format in ('PNG', 'OPEN_EXR', 'TIFF', 'WEBP'): notes.append(must('the background is set transparent but the file keeps no alpha', 'set the colour mode to RGBA, or the background saves as black'))
