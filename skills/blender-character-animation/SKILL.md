@@ -23,11 +23,14 @@ m.carry_weights(cage, light, r)                        # a finer skin of the sam
 m.twist(r, 'forearm.L')                                # after binding: two bones that share the turn of the wrist, or it wrings thin (74% of its girth without, 91% with)
 m.clip(r, 'idle')                                      # before the first pose, because the keys go into the clip that is current; again with a new name before the poses of the next clip
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
-m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)      # loop_notes(r, 24): the same as findings
+m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24, posed=True)      # posed: the skeleton as it stands, not only the curves; loop_notes: the same as findings
 m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
 m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
 m.export_fbx('/tmp/fox.fbx', r)                        # for Unreal, Unity, Maya: metres, triangles, pictures inside the file, and the same kind of report
-paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp', fps=24)
+m.moments(r, 'idle', '/tmp/moments.png')               # the frames that matter on one sheet: first, extremes, take-off and landing, fastest, and the seam of the loop
+m.foot_strip(r, 'shin.L', '/tmp/foot.png', 1, 24)      # the planted foot on every frame: a ring where it is, a line where it first stood
+paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp')      # m.frames('/tmp/f', at=[1, 9, 14]): only those frames
+m.join(paths, '/tmp/look.webp', times=3)               # the file to open and watch
 ```
 
 `pose` turns bones about the world's axes at rest, whichever way they were drawn: for a figure facing -Y, x nods, z turns, y tilts.
@@ -53,7 +56,7 @@ paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(pa
 
 ## Loops
 
-First and last key hold the same value, and the clip is rendered one frame short of the repeat. A clip for a game is the opposite: it keeps the repeated pose as its last key. `check_loop` compares both position and speed at the join. Springs start from rest and so never close by themselves: `follow` runs the clip four times and keeps the last. If a movement truly travels (a wheel, a windmill), end on a turn that looks the same as the start, with linear keys: a quarter turn for four blades.
+First and last key hold the same value, and the clip is rendered one frame short of the repeat. A clip for a game is the opposite: it keeps the repeated pose as its last key. `check_loop` compares both position and speed at the join; with `posed=True` also of the skeleton as constraints, IK and drivers leave it, which is where a loop with sound curves still jumps. Springs start from rest and so never close by themselves: `follow` runs the clip four times and keeps the last. If a movement truly travels (a wheel, a windmill), end on a turn that looks the same as the start, with linear keys: a quarter turn for four blades.
 
 ## Anime timing
 
@@ -63,7 +66,7 @@ First and last key hold the same value, and the clip is rendered one frame short
 
 - Few bones, well placed: hips, spine, chest, neck, head, a collarbone and three bones to an arm, three and a toe to a leg. Joints sit where the body's are, not in the middle of the flesh: the hip joint in the front half of the pelvis, the pelvis bone starting between the hip joints, the ankle over the back third of the foot. `figure.body` gives these; lift the arm past the shoulder's height with the collarbone as well as the upper arm, as a person does.
 - Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`.
-- Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating a contact sheet cannot show. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
+- Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating, and `motion.foot_strip` shows it and adds up a slow creep that stays under the line on each frame. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
 - Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
 - `bind_auto` holds at every joint on the kit's default builds from 3.5 to 8 heads: collarbone, shoulders, hips, trunk, ankles and toes included (ten builds across that range are tested). Other builds hold less well (under 3.5 heads the knee folds; limbs a third thicker fold a little at the hip; arms built far below the A-pose stretch an edge at the shoulder). The light skin subdivided (`figure.retopo(body)`, the default) stretches one edge under the arm in a shrug when bound directly: bind the lightest one (`subdivide=0`) and `carry_weights` onto it instead, which holds everywhere from five heads up. On a rig of five bones or more a point follows at most four, and a bone under 3 % of a point gives its share to its parent; a rig of up to four bones is left as it is, and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
@@ -86,7 +89,14 @@ rig_check.poses(r, body)             # eighteen whole poses, and fists if there 
 rig_check.motion_notes(r)            # keys that spin the long way or sit too far apart, a clip with no slot or no name
 ```
 
-Then look at `strip()`: poses clear, spacing uneven where it should be, no frame where the model breaks. Then play it at real size, at least three times round.
+Then look, in this order:
+
+1. `moments()`: is each extreme clear on its own, and is the picture between last and first black? What glows there jumps. Read its notes too: they say when black means nothing, and how many turns did not fit.
+2. `foot_strip()` for each foot that should stand still: does the ring stay on the red line?
+3. `strip()`: spacing uneven where it should be, no frame where the model breaks.
+4. Open the file that `join(paths, 'look.webp', times=3)` writes: real size, real speed, three times round. If you cannot watch a moving picture, say so and hand the person that file; the three sheets are what you have judged.
+
+Put right everything a batch shows, then render the same batch again. Frames remember the scene they show: `strip` and `join` refuse frames older than the last edit, so a review is always of what is there now. Size, samples and the engine's quality settings do not count as an edit; a picture painted over is not seen, so render again after that. Beginning the next clip leaves the frames of the last one good, unless it keys something that the last one leaves alone, such as the place of the rig: key that in both.
 
 ## Learn and improve
 
