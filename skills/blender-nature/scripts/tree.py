@@ -8,7 +8,7 @@
 
 Leaves are not loose: a leaf sits on a twig, and one twig with its leaves (a "spray") is placed some thousands of times by Geometry Nodes.
 So a crown can have as many leaves as the real one and still be small in memory. realize() makes plain mesh of it for a game."""
-import math, random
+import math
 import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'tree.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -17,29 +17,29 @@ from parts import Kit, frame, turned, unit
 
 # height, trunk (thickness at 1.3 m), width: of the whole crown, all in metres for a grown tree. base: where the crown starts, share of the height.
 # way: 'fill' (limbs fill a crown), 'leader' (one stem with side branches), 'palm'. widest: level of the widest place, share of the crown.
-# n: how thickness adds up at a fork (2 = the cut areas). leaf: outline, length, width, arrangement. lai: leaf area over the ground it shades.
+# tallest: the most that references/botany.md gives. n: how thickness adds up at a fork (2 = the cut areas). leaf: outline, length, width, arrangement. lai: leaf area over the ground it shades.
 SPECIES = {
-    'oak': dict(way='fill', height=17, trunk=1.05, width=17.5, base=.17, widest=.36, low=2.2, high=2.4, lead=.34, crook=.8, up=.02, clumps=26, clump=.20, n=2.25, bark='oak', green='#4a6120',
+    'oak': dict(way='fill', height=17, tallest=20, trunk=1.05, width=17.5, base=.17, widest=.36, low=2.2, high=2.4, lead=.34, crook=.8, up=.02, clumps=26, clump=.20, n=2.25, bark='oak', green='#4a6120',
                 leaf=dict(shape='oak', length=.11, width=.075, stalk=.003, lobes=4, sit='alternate'), lai=5.5, spray=.30),
-    'beech': dict(way='fill', height=20, trunk=1.0, width=16, base=.12, widest=.42, low=2.0, high=1.9, lead=.55, crook=.25, up=.45, clumps=70, clump=.15, n=2.2, bark='beech', green='#4c6a22',
+    'beech': dict(way='fill', height=20, tallest=30, trunk=1.0, width=15, base=.06, widest=.36, low=2.4, high=2.3, lead=.58, crook=.25, up=.45, clumps=70, clump=.15, n=2.2, bark='beech', green='#4c6a22',
                   leaf=dict(shape='ovate', length=.08, width=.052, stalk=.01, sit='alternate'), lai=6.0, spray=.34),
-    'maple': dict(way='fill', height=18, trunk=.75, width=13.5, base=.17, widest=.45, low=2.6, high=2.2, lead=.62, crook=.15, up=.32, clumps=60, clump=.17, n=2.2, bark='maple', green='#526f26',
+    'maple': dict(way='fill', height=18, tallest=30, trunk=.75, width=16.5, base=.21, widest=.50, low=2.0, high=2.0, lead=.60, crook=.15, up=.32, clumps=70, clump=.15, n=2.2, bark='maple', green='#526f26',
                   leaf=dict(shape='palm', length=.12, width=.15, stalk=.11, sit='opposite'), lai=6.5, spray=.30),
-    'cherry': dict(way='fill', height=8, trunk=.42, width=10, base=.22, widest=.62, low=1.25, high=2.6, lead=.20, crook=.35, up=.05, clumps=30, clump=.15, n=1.95, bark='cherry', green='#586f2a',
+    'cherry': dict(way='fill', height=8, tallest=12, trunk=.42, width=10, base=.22, widest=.62, low=1.25, high=2.6, lead=.20, crook=.35, up=.05, clumps=30, clump=.15, n=1.95, bark='cherry', green='#586f2a',
                    leaf=dict(shape='ovate', length=.09, width=.045, stalk=.015, sit='alternate'), lai=4.0, spray=.30),
-    'pine': dict(way='fill', height=24, trunk=.62, width=13, base=.56, widest=.55, low=1.5, high=3.0, lead=.86, crook=.3, up=.0, clumps=15, clump=.21, flat=.40, kill=1.7, n=2.2, bark='pine', green='#35573f',
-                 leaf=dict(shape='needles', length=.045, width=.0016, sit='bundles'), lai=3.4, spray=.34),
-    'birch': dict(way='leader', height=18, trunk=.30, width=7.0, base=.20, widest=.28, low=1.5, high=1.5, angle=(62, 28), bend=-.15, every=.24, crook=.10, hang=(.5, 1.6), n=2.0, bark='birch', green='#5f8a2c',
+    'pine': dict(way='fill', height=24, tallest=35, trunk=.62, width=13, base=.54, widest=.60, low=1.3, high=3.6, lead=.88, crook=.45, up=.0, clumps=11, clump=.21, flat=.30, kill=1.7, n=2.2, bark='pine', green='#35573f',
+                 leaf=dict(shape='needles', length=.045, width=.0016, sit='bundles'), lai=4.2, spray=.34),
+    'birch': dict(way='leader', height=18, tallest=25, trunk=.30, width=7.0, base=.20, widest=.28, low=1.5, high=1.5, angle=(62, 28), bend=-.15, every=.24, crook=.10, hang=(.5, 1.6), n=2.0, bark='birch', green='#5f8a2c',
                   leaf=dict(shape='triangle', length=.055, width=.042, stalk=.02, sit='alternate'), lai=6.5, spray=.28),
-    'poplar': dict(way='leader', height=25, trunk=.75, width=4.2, base=.04, widest=.42, low=4.5, high=1.35, angle=(30, 14), bend=.75, every=.14, crook=.03, n=2.1, bark='poplar', green='#4a7327',
+    'poplar': dict(way='leader', height=25, tallest=30, trunk=.75, width=4.2, base=.04, widest=.42, low=4.5, high=1.35, angle=(30, 14), bend=.75, every=.14, crook=.03, n=2.1, bark='poplar', green='#4a7327',
                    leaf=dict(shape='diamond', length=.065, width=.065, stalk=.045, sit='alternate'), lai=24, spray=.32),
-    'willow': dict(way='fill', height=14, trunk=.85, width=13, base=.30, widest=.55, low=1.6, high=2.4, lead=.26, crook=.35, up=.10, clumps=34, clump=.20, hang=(2.5, 8.0), n=2.1, bark='willow', green='#7c9a35',
+    'willow': dict(way='fill', height=14, tallest=25, trunk=.85, width=13, base=.30, widest=.55, low=1.6, high=2.4, lead=.26, crook=.35, up=.10, clumps=34, clump=.20, hang=(2.5, 8.0), n=2.1, bark='willow', green='#7c9a35',
                    leaf=dict(shape='lance', length=.12, width=.014, stalk=.004, sit='alternate'), lai=4.0, spray=.45),
-    'spruce': dict(way='leader', height=28, trunk=.60, width=10, base=.07, widest=.05, low=2, high=1.12, angle=(98, 50), bend=.75, sag=.55, every=.85, whorl=6, crook=.01, n=2.1, bark='spruce', green='#26482c',
+    'spruce': dict(way='leader', height=28, tallest=55, trunk=.60, width=10, base=.07, widest=.05, low=2, high=1.12, angle=(98, 50), bend=.75, sag=.55, every=.85, whorl=6, crook=.01, n=2.1, bark='spruce', green='#26482c',
                    leaf=dict(shape='needles', length=.022, width=.0015, sit='round'), lai=9.0, spray=.55),
-    'palm': dict(way='palm', height=15, trunk=.32, width=9, base=.9, crook=.12, fronds=26, frond=5.0, n=2, bark='palm', green='#55812f', leaf=dict(shape='leaflet', length=.75, width=.045, sit='alternate'), lai=2, spray=5.0),
+    'palm': dict(way='palm', height=15, tallest=30, trunk=.32, width=9, base=.9, crook=.12, fronds=26, frond=5.0, n=2, bark='palm', green='#55812f', leaf=dict(shape='leaflet', length=.75, width=.045, sit='alternate'), lai=2, spray=5.0),
 }
-FORMS = {('beech', 'wood'): dict(height=30, trunk=.65, width=9, base=.52, lead=.70, up=.3, widest=.6), ('oak', 'wood'): dict(height=26, trunk=.6, width=9, base=.5, lead=.65, up=.2, crook=.3),
+FORMS = {('beech', 'wood'): dict(height=30, trunk=.65, width=9, base=.50, lead=.72, up=.3, widest=.55, clumps=60, kill=1.35, lai=11), ('oak', 'wood'): dict(height=20, trunk=.5, width=8, base=.45, lead=.70, up=.2, crook=.3, clumps=34, lai=10),
          ('pine', 'open'): dict(height=17, base=.40, width=11, lead=.62, clumps=18), ('spruce', 'wood'): dict(base=.55, height=32, width=6)}
 SEASONS = {'autumn': {'oak': '#a8702a', 'beech': '#b9692a', 'maple': '#d9961c', 'cherry': '#c4512a', 'birch': '#d9b02c', 'poplar': '#d6b22f', 'willow': '#c2b03c'}, 'blossom': {'cherry': '#f6c9d6'}}
 
@@ -127,6 +127,14 @@ def _leader(s, rng):
     return np.array(P), np.array(up)
 
 
+def _fit(P, s, main):
+    """The rules say how branches leave the stem, not how wide it all gets: this brings the crown to the width asked for. Hanging twigs and sprays still come on top."""
+    k = [0]
+    while main[k[-1]] >= 0: k.append(int(main[k[-1]]))
+    k = np.array(k); o = np.argsort(P[k, 2]); c = np.stack([np.interp(P[:, 2], P[k, 2][o], P[k, i][o]) for i in (0, 1)], 1) if s['way'] == 'leader' else np.zeros((len(P), 2)); out = P[:, :2] - c; R = s['width'] / 2
+    now = np.quantile(np.hypot(*out.T)[np.setdiff1d(np.arange(len(P)), k)], .985); want = max(R - .55 * s['spray'], .3 * R) * (.86 if 'hang' in s else 1); P = P.copy(); P[:, :2] = c + out * min(1.6, want / now); return P
+
+
 def _smooth(P, up, main, times):
     """Rounds off the zigzag along each axis; forks stay forks."""
     n = len(P); has = main >= 0; inner = has & (up >= 0)
@@ -135,7 +143,7 @@ def _smooth(P, up, main, times):
 
 
 def _load(up):
-    """For every place, the number of ends above it, and the length of the longest way up to an end (in steps)."""
+    """For every place, the number of ends above it."""
     n = len(up); ends = np.zeros(n); kids = np.bincount(up[up >= 0], minlength=n); ends[kids == 0] = 1
     for i in range(n - 1, 0, -1): ends[up[i]] += ends[i]                   # a child always comes after its parent
     return ends
@@ -190,7 +198,7 @@ def spray(leaf, length, size=1.0, upright=False, hang=False, seed=0, name='spray
     for line2, share in twigs:
         m = len(line2); q = np.linspace(0, 1, m); pos = lambda t: np.array([np.interp(t, q, line2[:, i]) for i in range(3)]); way = lambda t: unit(pos(min(1, t + .05)) - pos(max(0, t - .05))); L2 = length * share
         if needles:
-            L, W = leaf['length'] * size ** .5 * rng.uniform(.9, 1.1), leaf['width'] * size ** 1.5; gap = (.0030 if leaf['sit'] == 'round' else .0045) * size; c = max(6, int(L2 / gap)); first = 0 if leaf['sit'] == 'round' else .08
+            L, W = leaf['length'] * size ** .5 * rng.uniform(.9, 1.1), leaf['width'] * size ** 1.5; gap = (.0030 if leaf['sit'] == 'round' else .0045) * size; c = max(6, int(L2 / gap)); first = 0 if leaf['sit'] == 'round' else .52       # a pine keeps its needles at the ends: a brush, not a bottle brush all along
             for i in range(c):
                 t = first + (1 - first) * (i + .5) / c; h = way(t); side = unit(np.cross(h, (0, 0, 1.0))) if abs(h[2]) < .95 else np.array([1.0, 0, 0]); a = i * parts.GOLDEN; out = turned(side, h, a); lean = .55 if leaf['sit'] == 'round' else .62
                 for w in ((0,) if leaf['sit'] == 'round' else (-9, 9)):
@@ -286,10 +294,10 @@ def _straighten(P, r, chains):
 
 
 def _wood(name, P, r, chains, limb, reach, flare, rng, mat):
-    V, F, rad, lm, rc, ax, on, ring, base = [], [], [], [], [], [], [], [], 0; whose = {}; lobes = rng.integers(4, 7); ph = rng.uniform(0, 6.28); joint = []
+    V, F, rad, lm, rc, ax, on, ring, grain, base = [], [], [], [], [], [], [], [], [], 0; whose = {}; lobes = rng.integers(4, 7); ph = rng.uniform(0, 6.28)
     for ci, c in enumerate(chains):
         pts = P[c]; rr = r[c].copy(); own = c[1] if ci else c[0]
-        if ci: rr[0] = min(r[c[0]] * .92, rr[1] * 1.18); joint.append((c[0], c[1]))
+        if ci: rr[0] = min(r[c[0]] * .92, rr[1] * 1.18)
         big = rr[1:].max(); sides = 20 if ci == 0 else 10 if big > .10 else 6 if big > .03 else 4 if big > .012 else 3
         if ci and big < THIN: keep = _kept(len(c)); pts, rr, c = pts[keep], rr[keep], [c[i] for i in keep]
         if ci == 0:                                                                       # finer rings at the foot, for the flare
@@ -298,10 +306,13 @@ def _wood(name, P, r, chains, limb, reach, flare, rng, mat):
         v, f = parts.tube(pts, rr, sides); m = len(pts)
         if ci == 0 and flare:
             a = np.tile(np.arange(sides) * 2 * math.pi / sides, m); lift = np.repeat(np.exp(-np.maximum(pts[:, 2], 0) / (.55 * d)), sides); k = 1 + flare * lift * (.55 + .45 * np.cos(lobes * a + ph + .5 * np.sin(2 * a))); cen = np.repeat(pts, sides, 0); v[:m * sides] = cen + (v[:m * sides] - cen) * np.stack([k, k, np.ones_like(k)], 1)
+        cen = np.concatenate([np.repeat(pts, sides, 0), pts[:1], pts[-1:]]); far = np.linalg.norm(v - cen, axis=1) * np.concatenate([np.ones(m * sides), [0, 0]]); a = np.concatenate([np.tile(np.arange(sides) * 2 * math.pi / sides, m), [0, 0]]); s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]) + (pts[0, 2] if ci == 0 else 20 + 7.3 * ci % 40)
+        grain.append(np.stack([far * np.cos(a), far * np.sin(a), np.concatenate([np.repeat(s, sides), [s[0], s[-1]]])], 1))      # bark is drawn along the branch, and stays on it in the wind; side branches start above any foot
         V.append(v); F += [tuple(i + base for i in q) for q in f]; base += len(v); node = np.concatenate([np.repeat(c, sides), [c[0], c[-1]]]); rad.append(np.concatenate([np.repeat(rr, sides), [rr[0], rr[-1]]])); lm.append(limb[node] if ci == 0 else np.where(node == c[0], limb[c[0]], limb[node])); rc.append(reach[node]); ax.append(np.full(len(v), ci)); on.append(np.full(len(v), whose.get(c[0], -1) if ci else -1)); ring.append(np.concatenate([np.repeat(np.arange(m), sides), [-1, -1]]))
         for i in chains[ci][1 if ci else 0:]: whose[i] = ci
     me = bpy.data.meshes.new(name); me.from_pydata(np.concatenate(V).tolist(), [], F); me.polygons.foreach_set('use_smooth', [True] * len(F))
     for k, v, kind in (('radius', rad, 'FLOAT'), ('limb', lm, 'FLOAT'), ('reach', rc, 'FLOAT'), ('axis', ax, 'INT'), ('parent', on, 'INT'), ('ring', ring, 'INT')): a = me.attributes.new(k, kind, 'POINT'); a.data.foreach_set('value', np.concatenate(v).astype(np.int32 if kind == 'INT' else np.float32))
+    V = np.concatenate(V); parts.vectors(me, 'grain', np.concatenate(grain)); a = me.attributes.new('level', 'FLOAT', 'POINT'); a.data.foreach_set('value', (V[:, 2] / V[:, 2].max()).astype(np.float32))
     if mat: me.materials.append(mat)
     return bpy.data.objects.new(name, me)
 
@@ -325,17 +336,22 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
     if season not in ('summer', 'autumn', 'winter', 'blossom'): raise ValueError(f'no season {season!r}: summer, autumn, winter or blossom')
     if season == 'blossom' and species != 'cherry': raise ValueError('only the cherry has a blossom season')
     if form and (species, form) not in FORMS: raise ValueError(f'no form {form!r} for {species}; there are {", ".join(f"{a} {b}" for a, b in FORMS)}')
-    s = {**SPECIES[species], **FORMS.get((species, form), {})}; bad = set(more) - set(s) - {'flat', 'hang', 'sag', 'whorl'}
+    if height is not None and not height >= .5: raise ValueError(f'height={height}: a tree is at least half a metre high')
+    if not .001 <= detail <= 4: raise ValueError(f'detail={detail}: 1 is the real number of leaves, .1 a tenth of it; from .001 to 4')
+    if int(seed) != seed or seed < 0: raise ValueError(f'seed={seed}: a whole number from 0 up')
+    s = {**SPECIES[species], **FORMS.get((species, form), {})}; bad = set(more) - set(s) - {'flat', 'hang', 'sag', 'whorl', 'kill'}
     if bad: raise ValueError(f'{species} has no setting {", ".join(sorted(bad))}; it has {", ".join(sorted(s))}')
     if height: g = height / s['height']; s = {**s, 'height': height, 'width': s['width'] * g, 'trunk': s['trunk'] * g ** 1.25, **({'every': s['every'] * max(.45, g ** .5)} if 'every' in s else {}), **({'hang': tuple(h * g for h in s['hang'])} if 'hang' in s else {})}
-    s.update(more); rng = np.random.default_rng(seed * 7919 + sum(map(ord, species))); random.seed(seed); name = name or species; leaf = s['leaf']; H = s['height']; evergreen = species in ('pine', 'spruce', 'palm')
+    s.update(more); rng = np.random.default_rng(seed * 7919 + sum(map(ord, species))); name = name or species; leaf = s['leaf']; H = s['height']; evergreen = species in ('pine', 'spruce', 'palm')
     bare = season == 'winter' and not evergreen
-    wood_mat, leaf_mat = materials or (green.bark(s['bark'], f'{name} bark', size=max(.35, min(1, s['trunk'] / .6)), moss=moss), None)
+    thick = round(max(.35, min(1, s['trunk'] / .6)), 2); wood_mat, leaf_mat = materials or (green.bark(s['bark'], f"{name} bark {thick:.2f}{f' moss {moss:g}' if moss else ''}", size=thick, moss=moss), None)      # the name says what it is: a second tree must not repaint the first
     if leaves and leaf_mat is None:
-        col = SEASONS.get(season, {}).get(species, s['green']); leaf_mat = green.leaf(f'{name} leaf', col, back='#fdf0f4' if season == 'blossom' else None, vary=.35 if season == 'blossom' else .55 if evergreen else 1.0 if season == 'autumn' else .6, through=.12 if species in ('pine', 'spruce') else .38)
+        col = SEASONS.get(season, {}).get(species, s['green']); leaf_mat = green.leaf(f'{name} leaf {season} {col}', col, back='#fdf0f4' if season == 'blossom' else None, vary=.35 if season == 'blossom' else .55 if evergreen else 1.0 if season == 'autumn' else .6, through=.12 if species in ('pine', 'spruce') else .38)
     if s['way'] == 'palm': P = _stem(s, rng, H, .35); lean = rng.uniform(0, 6.28); k = P[:, 2] / H; bow = .15 * H * rng.uniform(.5, 1.3) * (1 - (1 - k) ** 2) * .9; P[:, 0] += bow * math.cos(lean); P[:, 1] += bow * math.sin(lean); up = np.arange(len(P)) - 1; r = s['trunk'] / 2 * (1 - .32 * k) * (1 + .35 * np.exp(-P[:, 2] / .5)); way = H - P[:, 2]
     else:
-        P, up = (_fill if s['way'] == 'fill' else _leader)(s, rng); load = _load(up); main, _ = _axes(up, None, load); P = _smooth(P, up, main, 3 if s['crook'] > .3 else 5 if s['way'] == 'fill' else 1); P[0, 2] = 0; twig = .0035; r, way = thickness(P, up, s['n'], s['trunk'], twig, taper=1.6 if H > 8 else .2 * H)
+        P, up = (_fill if s['way'] == 'fill' else _leader)(s, rng); load = _load(up); main, _ = _axes(up, None, load); P = _smooth(P, up, main, 3 if s['crook'] > .3 else 5 if s['way'] == 'fill' else 1); P[0, 2] = 0
+        if 'hang' in s or 'flat' in s or s['way'] == 'leader' and s.get('whorl', 1) == 1: P = _fit(P, s, main)
+        twig = .0035; r, way = thickness(P, up, s['n'], s['trunk'], twig, taper=1.6 if H > 8 else .2 * H)
     hung = len(P)
     if 'hang' in s:
         P, up, hung = _hang(P, up, r, s, rng, int(1.5 * s['width'] ** 2 * (4.2 if s['hang'][0] * 18 / H > 1.5 else 15) * (.5 + .5 * detail ** .5))); m = len(P) - hung; r = np.concatenate([r, np.full(m, twig * .9)]); way = np.concatenate([way, np.zeros(m)])
@@ -350,7 +366,7 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
         lab[i] = rng.random() if p in trunk else lab[p]; reach[i] = reach[p] + np.linalg.norm(P[i] - P[p]); limb[i] = lab[i]
     wood = _wood(name, P, r, chains, limb, reach, {'palm': .25}.get(s['way'], .55), rng, wood_mat); (collection or bpy.context.scene.collection).objects.link(wood); wood.location = at
     facts = dict(species=species, height=round(float(P[:, 2].max()), 2), trunk=round(s['trunk'], 3), branches=len(chains), wood_faces=len(wood.data.polygons), seed=seed); t = Tree(wood=wood, leaves=None, sprays=[], facts=facts, species=species, spec=s, P=P, up=up, r=r)
-    wood['species'], wood['nature'], wood['seed'] = species, 'wood', seed
+    wood['species'], wood['nature'], wood['seed'], wood['height'], wood['trunk'], wood['width'] = species, 'wood', seed, float(H), float(s['trunk']), float(s['width'])
     if leaves: _leaf(t, rng, leaf_mat, wood_mat, detail, 'bare' if bare else season, hung, limb, reach, main, collection, chains)
     return t
 
@@ -394,6 +410,34 @@ def copy(t, at, turn=0, scale=1.0):
     return Tree(**{**t.__dict__, 'wood': w, 'leaves': lv})
 
 
-def realize(t):
-    """Leaves as one plain mesh, for a game or an export. Build with a small detail first: an oak at detail 1 has over a million faces. -> object"""
-    o = t.leaves; set_input(o.modifiers['place'], 'Realize', True); bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.remove(o.modifiers['place']); o.data = me; return o
+def of(wood):
+    """The Tree again from its wood object, after a file was opened or when only the objects are at hand. -> Tree (its skeleton P, up, r is gone)"""
+    if wood.get('nature') != 'wood': raise ValueError(f'{wood.name} is not the wood of a tree from tree.grow')
+    sp = wood['species']; lv = next((c for c in wood.children if c.get('nature') in ('leaves', 'twigs', 'crown')), None)
+    return Tree(wood=wood, leaves=lv, sprays=[], facts=dict(species=sp, height=wood['height'], trunk=wood['trunk'], seed=wood['seed'], wood_faces=len(wood.data.polygons)), species=sp, spec={**SPECIES[sp], 'height': wood['height'], 'trunk': wood['trunk'], 'width': wood['width']}, P=None, up=None, r=None)
+
+
+def realize(what):
+    """The leaves of a Tree, or the plants of a cover, as one plain mesh. Build with a small detail first: an oak at detail 1 has over a million
+    faces. It is made at rest: wind that is on goes on bending it afterwards. For a file that leaves Blender use plain(). -> object"""
+    o = what.leaves if hasattr(what, 'wood') else what
+    if o is None or 'place' not in o.modifiers: return o
+    w = o.modifiers.get('wind'); on = w and w.show_viewport
+    if w: w.show_viewport = False                                                                   # else the wind of this frame is in the mesh, and acts a second time on it
+    set_input(o.modifiers['place'], 'Realize', True); bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.remove(o.modifiers['place']); o.data = me
+    if w: w.show_viewport = on
+    return o
+
+
+def plain(*what):
+    """Ready for a game or an export: leaves made real, wind off, and every material one flat colour. A file cannot hold materials built from nodes: it
+    would come out white. The pattern of the bark is lost; for that, unwrap and bake. what: Trees or objects from flora.py. -> list of objects"""
+    out = []
+    for x in what:
+        for o in x.objects if hasattr(x, 'wood') else [x]:
+            realize(o); out.append(o)
+            if 'wind' in o.modifiers: o.modifiers.remove(o.modifiers['wind'])
+            if o.data.users > 1: o.data = o.data.copy()                                             # a copy that stays here keeps its own look
+            for i, m in enumerate(o.data.materials):
+                if m and m.get('plain') is not None: o.data.materials[i] = green.flat(m)
+    return out

@@ -12,8 +12,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | No leaves at all in the render | The collection of twigs that the nodes read is empty | Build the leaves again | `nature_check.leaves` |
 | A lollipop: a green ball on a stick | No gaps between the clumps, so no sky comes through | Lower `lai`, fewer `clumps`; look for limbs through the gaps | `nature_check.habit` |
 | A crown like a rack, or a sick tree | Too few leaves for its size | Raise `lai`, or `detail` nearer to 1 | `nature_check.habit` |
+| A tree squeezed or stretched, so nobody can name it | It was scaled along one axis | Scale evenly, or `width=` when it is grown | `nature_check.habit` |
 | A tree higher than a cathedral | The scene is not in metres, or the object was scaled up | `height=` in metres; move the camera, not the tree | `nature_check.habit` |
-| A sapling with leaves like dust | A grown tree was scaled down as an object | `tree.grow(species, height=4)` keeps the leaves at their real size | eye |
+| A sapling with leaves like dust | A grown tree was scaled down as an object | `tree.grow(species, height=4)` keeps the leaves at their real size | `nature_check.habit` |
 | Leaves as large as plates | A small `detail` close to the camera: each leaf stands for many | `detail=1` near, `.1` in the distance; `t.facts['leaf_size']` says how many times too long | eye |
 | Every tree in the wood is the same | One seed, copied | Four or more seeds, each copy turned and scaled a little | `nature_check.repeats` |
 | A forest that looks like a park | Broad trees that grew alone, set close together | `form='wood'` for those inside, open ones at the edge | eye |
@@ -38,11 +39,15 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A jump each time the clip starts again | The render is not as long as the loop, or a layer makes a broken number of swings | `wind.blow(t, loop=n)` and render frames 1 to n | `nature_check.wind` |
 | A still tree though the wind is on | The wind was put on another copy | `wind.blow` on each Tree; copies made afterwards have it too | `nature_check.wind` |
+| Trees and grass lean different ways | `toward=` differs from call to call | One call for all: `wind.blow([t, copy, grass], toward=(1, .25))` | `nature_check.gusts` |
+| One plant jumps when the clip starts again | Its loop has another length than the others | One `loop=` for all | `nature_check.gusts` |
+| Leaves off their twigs in the wind, after they were made real | The wind of one frame was baked in | `tree.realize` leaves it out; do not apply the modifiers by hand | eye |
+| White trees in the game or the viewer | A file cannot hold materials built from nodes | `tree.plain(t)` before the export; bake if the bark needs its pattern | eye |
 | The whole wood sways in step | One loop for all, and all with the same swings | Give some trees `swings=` of their own, still whole numbers | eye |
 | A drawn tree flickers with specks of shadow | Single leaves under a two-tone material | `drawn.crown` | eye |
-| Memory full, or an export of gigabytes | Every leaf was made real at full detail | `detail=.05` to `.1` before `tree.realize`; `check(faces=...)` | `nature_check.budget` |
+| Memory full, or an export of gigabytes | Every leaf was made real at full detail | `detail=.05` to `.1` before `tree.plain`; `check(faces=...)` | `nature_check.budget` |
 
-`nature_check.check` runs those that need no more to be said: branches, leaves, habit, repeats, budget.
+`nature_check.check` runs those that need no more to be said: branches, leaves, habit, repeats, gusts, budget.
 
 ## Version traps
 

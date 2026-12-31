@@ -8,6 +8,7 @@ import math
 import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'drawn.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+from mathutils import Vector, noise
 import parts
 from parts import frame, unit
 
@@ -23,7 +24,7 @@ def _groups(P, k, rng, turns=12):
 
 def _tiers(P, k, rng):
     """A spruce as a stack of skirts: each a cone with a ragged, drooping hem, wide enough for the branches at its level. -> list of (verts, faces, middle)"""
-    lo, hi = P[:, 2].min(), P[:, 2].max(); out = []; z = lo; gap = (hi - lo) / k * 1.5
+    lo, hi = P[:, 2].min(), P[:, 2].max(); lo += (hi - lo) * .06; out = []; z = lo; gap = (hi - lo) / k * 1.5
     axis = np.median(P[:, :2], axis=0)
     for i in range(k):
         q = P[(P[:, 2] >= z - gap * .5) & (P[:, 2] < z + gap * .6)]; R = np.quantile(np.linalg.norm(q[:, :2] - axis, axis=1), .93) if len(q) > 5 else .1 * (hi - z); top = min(z + gap * 2.0, hi + gap * .35); n = 44; teeth = rng.integers(8, 12); ph = rng.uniform(0, 6.28); V = [(axis[0], axis[1], top)]
@@ -39,7 +40,7 @@ def _bare(t, thinner):
     """Takes the twigs off the wood: what is thinner than this (radius, metres) at its foot would only stick out of a drawn crown."""
     me = t.wood.data; n = len(me.vertices); ax = np.empty(n, np.int32); r = np.empty(n, np.float32); me.attributes['axis'].data.foreach_get('value', ax); me.attributes['radius'].data.foreach_get('value', r); top = np.zeros(ax.max() + 1); np.maximum.at(top, ax, r)
     import bmesh
-    new = me.copy(); bm = bmesh.new(); bm.from_mesh(new); bm.verts.ensure_lookup_table(); gone = (top[ax] < thinner) | (r < thinner * .45); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.where(gone)[0]], context='VERTS'); bm.to_mesh(new); bm.free(); t.wood.data = new; t.facts['wood_faces'] = len(new.polygons)
+    new = me.copy(); bm = bmesh.new(); bm.from_mesh(new); bm.verts.ensure_lookup_table(); gone = (top[ax] < thinner) | (r < thinner * .45); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.where(gone)[0]], context='VERTS'); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0); bm.to_mesh(new); bm.free(); t.wood.data = new; t.facts['wood_faces'] = len(new.polygons)
 
 
 def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
@@ -53,19 +54,19 @@ def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
         kit, normals = parts.Kit(), []
         for V, F, c in _tiers(P, k, rng): kit.add(V, F); normals.append(unit(V - c))
         return _finish(t, kit, normals, name, material, 0)
-    w, C = _groups(P, k, rng)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1); ball = bpy.context.object; V0 = np.array([v.co[:] for v in ball.data.vertices]); F0 = [tuple(p.vertices) for p in ball.data.polygons]; old = ball.data; bpy.data.objects.remove(ball); bpy.data.meshes.remove(old)
+    if t.species != 'poplar': k = round(k * 1.5)
+    w, C = _groups(P, k, rng); V0, F0 = parts.ball()
     for i in range(k):
         q = P[w == i]
         if len(q) < 4: continue
-        r = np.maximum(np.std(q, axis=0) * 1.72, size * .035); flat = {'pine': .62}.get(t.species, .9); bm_parts.add(V0 * r * (1, 1, flat) + C[i], F0)
-    o = bm_parts.object(name, [material]); m = o.modifiers.new('one', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = size / 70; sm = o.modifiers.new('soft', 'SMOOTH'); sm.factor = .5; sm.iterations = 3; dg = bpy.context.evaluated_depsgraph_get(); new = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = new
-    V = np.array([v.co[:] for v in new.vertices]); N = np.array([n.vector[:] for n in new.vertex_normals]); F = [tuple(p.vertices) for p in new.polygons]; mid = V.mean(0); near = np.linalg.norm(V[:, None] - C[None], axis=2).argmin(1) if len(V) * k < 4e6 else np.array([np.linalg.norm(C - v, axis=1).argmin() for v in V])
+        r = np.maximum(np.std(q, axis=0) * (1.85 if t.species == 'poplar' else 1.62) * rng.uniform(.86, 1.16), size * .035); flat = {'pine': .62}.get(t.species, .92); bm_parts.add(V0 * r * (1, 1, flat) + C[i], F0)
+    o = bm_parts.object(name, [material]); m = o.modifiers.new('one', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = size / 70; sm = o.modifiers.new('soft', 'SMOOTH'); sm.factor = .5; sm.iterations = 3 if t.species != 'poplar' else 9; dg = bpy.context.evaluated_depsgraph_get(); new = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = new
+    V = np.array([v.co[:] for v in new.vertices]); N = np.array([n.vector[:] for n in new.vertex_normals]); mid = V.mean(0); near = np.concatenate([np.linalg.norm(V[a:a + 4000, None] - C[None], axis=2).argmin(1) for a in range(0, len(V), 4000)])
     soft = unit(unit(V - C[near]) * .55 + unit(V - mid) * .45 + N * .35)                                       # shaded as big balls, whatever the small bumps say
-    kit = parts.Kit(); kit.add(V, F); normals = [soft]; L = leaf or size / 28; area = sum(p.area for p in new.polygons); n = int(edge * area / (L * L) * .9)
-    pick = rng.choice(len(V), min(n, 30000)); shape = 'lance' if t.species == 'pine' else 'ovate'
-    for i in pick:
-        nrm = N[i]; a = unit(np.cross(nrm, rng.normal(size=3))); d = unit(a * .8 + nrm * rng.uniform(.15, 1.0) + (0, 0, -.2)); l = L * rng.uniform(.7, 1.35); v, f = parts.blade(l, l * (.62 if shape == 'ovate' else .30), shape, stations=3, fold=.1, droop=.2); kit.add(v, f, at=frame(V[i] - nrm * l * .2, d, nrm)); normals.append(np.repeat(soft[i][None], len(v), 0))
+    lump = np.array([noise.noise(Vector(v / size * 9)) + .5 * noise.noise(Vector(v / size * 21)) for v in V]); V = V + N * (lump * size * .022)[:, None]        # the masses are not round
+    kit = parts.Kit(); kit.add(V, [tuple(p.vertices) for p in new.polygons]); normals = [soft]; L = leaf or size / 26; area = sum(p.area for p in new.polygons); n = int(edge * area / (L * L) * 2.6); shape = 'lance' if t.species == 'pine' else 'ovate'; pick = rng.integers(0, len(V), min(n, 40000))
+    for i in pick:                                                                                            # leaves lie like shingles, their tips a little off the mass: seen from the side they make the ragged edge, from the front they vanish in the flat tone
+        nrm = N[i]; a = unit(np.cross(nrm, rng.normal(size=3))); d = unit(a + nrm * rng.uniform(.18, .85)); l = L * rng.uniform(.55, 1.25); v, f = parts.blade(l, l * (.66 if shape == 'ovate' else .34), shape, stations=3, fold=.1, droop=.25); kit.add(v, f, at=frame(V[i] - nrm * l * .10, d, nrm)); normals.append(np.repeat(soft[i][None], len(v), 0))
     bpy.data.meshes.remove(o.data); return _finish(t, kit, normals, name, material, len(pick))
 
 

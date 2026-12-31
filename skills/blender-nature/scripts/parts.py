@@ -29,6 +29,17 @@ def turned(v, axis, degrees):
     v, k, a = np.asarray(v, float), unit(axis), math.radians(degrees); return v * math.cos(a) + np.cross(k, v) * math.sin(a) + k * np.dot(k, v) * (1 - math.cos(a))
 
 
+def vectors(me, name, V):
+    """Three numbers on every point of a mesh, for a material to read."""
+    a = me.attributes.new(name, 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', np.asarray(V, np.float32).ravel())
+
+
+def ball(steps=3):
+    """(verts, faces) of a round ball of radius 1. Made without an operator: those act on whatever the user is editing."""
+    import bmesh
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=steps, radius=1); V = np.array([v.co[:] for v in bm.verts]); F = [tuple(v.index for v in f.verts) for f in bm.faces]; bm.free(); return V, F
+
+
 class Kit:
     """Collects pieces, then makes one mesh. Every piece keeps a material number and, for the wind, how far along the plant it sits."""
     def __init__(self): self.v, self.f, self.m, self.n, self.tag = [], [], [], 0, []
@@ -49,7 +60,7 @@ class Kit:
         for m in materials: me.materials.append(m)
         me.polygons.foreach_set('material_index', self.m)
         a = me.attributes.new('along', 'FLOAT', 'POINT'); a.data.foreach_set('value', np.concatenate(self.tag).astype(np.float32) if self.tag else [])
-        o = bpy.data.objects.new(name, me)
+        vectors(me, 'grain', V); o = bpy.data.objects.new(name, me)
         if link: (collection or bpy.context.scene.collection).objects.link(o)
         return o
 

@@ -129,7 +129,7 @@ Five signs, in the order in which they are seen at the size of a thumbnail [H]: 
 - **Leaves.** 90,000 leaves as instances build in under a second and render at 400 pixels and 16 samples in 5 s with 0.6 GB, on 5.0.1 and 5.3.1 alike (4 processor cores). The real number of leaves is the default.
 - **Limbs.** One pass of space colonisation lets all limbs leave one spot, like a broom. Two passes, first toward the middles of the clumps, give the heavy, separate limbs of an oak.
 - **LAI.** With 4 the crowns looked thin from the side. 4 to 7 reads as summer for broad crowns; a poplar needs 24, because its shadow is tiny for its height, and a spruce 9.
-- **Sky through a crown**, seen level from the side, three seeds of each species: 4 to 10 % for eight of the ten, about 20 % for a birch and 26 % for a palm.
+- **Sky through a crown**, seen level from the side, three seeds of each species: 4 to 10 % for most, up to 15 % for a pine, 13 to 18 % for a birch and about 24 % for a palm. Woodland forms were first grown with the leaves of open trees and showed 20 %; they now have more and show 7 to 17 %.
 - **The golden angle.** Among 480 florets, neighbours are 0.94 of an even spacing apart at 137.508 degrees, 0.67 at 137.3 and 0.63 at 137.6. At 137.4 the measure still calls it even: a head needs the exact angle, and the check only finds what is clearly off.
 - **The tutorials on the issue.** Six branches to a whorl was kept for the spruce. Fifteen blades to a clump looked thin; 22 to 26 are used, and four or five variants. The bark settings (scale 4, detail 15, roughness 0.6) were not used: each bark is built from its own pattern, stretched along the trunk.
 - Still by eye only: every angle, the crown shapes and the amounts of wind.

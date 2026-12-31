@@ -23,7 +23,7 @@ What the builders rest on, for when you change a species or add one. **R**: read
 
 ## Species
 
-Heights and leaves are R, the way of growing and the crown H. The builders use a common grown size inside these ranges.
+Heights and leaves are R, the way of growing and the crown H. The builders start at a size that suits a picture, inside these ranges for most; maple, willow and spruce start below theirs (18, 14 and 28 m). `height=` takes any size, and `nature_check.habit` objects from a quarter over the tallest here.
 
 | Species | Height, trunk | What the page says of the form | Leaf | Way of growing | Crown to try |
 |---|---|---|---|---|---|

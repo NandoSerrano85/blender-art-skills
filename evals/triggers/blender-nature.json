@@ -46,5 +46,17 @@
  {
   "query": "bake a normal map in blender for a brick wall",
   "should_trigger": false
+ },
+ {
+  "query": "a potted plant for the corner of my blender living room",
+  "should_trigger": false
+ },
+ {
+  "query": "mossy boulders and gravel in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "an old oak on a hill with grass blowing in the wind, blender",
+  "should_trigger": true
  }
 ]

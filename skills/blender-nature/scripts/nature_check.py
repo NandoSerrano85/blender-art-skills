@@ -87,6 +87,8 @@ def leaves(tree, slack=.015, quiet=False):
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     o, lv = _wood(tree), _leaves(tree); out = []; bpy.context.view_layer.update()
+    if lv is not None and lv.get('nature') == 'leaves' and 'place' not in lv.modifiers: return finding.done([note('the leaves are one plain mesh, so whether they sit on their twigs was not checked', 'check the tree before tree.realize or tree.plain')], o.name, 'nature_check.leaves', quiet)
+    if lv is not None and not lv.visible_get(): return finding.done([note('the leaves are hidden, so they were not checked', 'show them in the viewport and check again')], lv.name, 'nature_check.leaves', quiet)
     if lv is None or 'place' not in lv.modifiers: return finding.done(out, o.name, 'nature_check.leaves', quiet, f'{o.name}: no placed leaves to look at')
     P = _spray_places(lv); dg = bpy.context.evaluated_depsgraph_get(); ring = _attr(o.data, 'ring', np.int32); W = o.matrix_world.inverted(); far, worst, k = 0, 0.0, o.matrix_world.median_scale; e = o.evaluated_get(dg).data
     bvh = BVHTree.FromPolygons([v.co for v in e.vertices], [tuple(p.vertices) for p in e.polygons if ring is None or len(ring) != len(e.vertices) or min(ring[i] for i in p.vertices) >= 0])      # without the caps: the foot of a branch lies inside another
@@ -109,7 +111,9 @@ def _cloud(me, gap, rng, most=20000):
 
 def outline(tree, turn=0.0, rows=360):
     """The tree as a black shape from the side: (picture, metres to a cell). turn: degrees round it. Row 0 is the ground. No render needed."""
-    o, lv = _wood(tree), _leaves(tree); rng = np.random.default_rng(0); V = _places(o.data); H = V[:, 2].max() * 1.12 + .02; cell = H / rows; c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn)); half = int(max(np.abs(V[:, :2]).max() + H * .12, 7 if o.get('species') == 'palm' else 0) / cell) + 2; pic = np.zeros((rows, half * 2), bool)
+    o, lv = _wood(tree), _leaves(tree); rng = np.random.default_rng(0); V = _places(o.data); H = V[:, 2].max() * 1.12 + .02
+    if lv is not None: far = max((max(v.co.length for v in p.data.vertices) for p in _sprays(lv)), default=0) if 'place' in lv.modifiers else 0; H = max(H, _places(lv.data)[:, 2].max(initial=0) + far * 1.05)      # a palm's fronds rise over its stem
+    cell = H / rows; c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn)); half = int(max(np.abs(V[:, :2]).max() + H * .12, 7 if o.get('species') == 'palm' else 0) / cell) + 2; pic = np.zeros((rows, half * 2), bool)
     def draw(p): x = ((p[:, 0] * c + p[:, 1] * s) / cell + half).astype(int); z = (p[:, 2] / cell).astype(int); ok = (x >= 0) & (x < half * 2) & (z >= 0) & (z < rows); pic[z[ok], x[ok]] = True
     draw(_cloud(o.data, cell, rng, 400000))
     if lv is not None:
@@ -144,13 +148,16 @@ def crown(tree, turn=0.0):
     return dict(height=top * cell, width=most * cell, base=base / top, widest=float(np.argmax(soft[base:]) / max(1, top - base)), sky=1 - float(pic[inside].mean()) if inside.any() else 1.0)
 
 
-def habit(tree, quiet=False):
-    """Does the crown read as its species? Its outline against the species' own numbers, and how much sky comes through."""
+def habit(tree, quiet=False, c=None):
+    """Does the tree read as its species? Its height against the tallest that is published, its width against its height as it was grown, how much sky comes through
+    the crown, and whether it was scaled as an object, which scales its leaves."""
     from tree import SPECIES
     o = _wood(tree); sp = o.get('species'); out = []
     if sp not in SPECIES: return finding.done([note('this object does not say which species it is, so its outline cannot be judged', 'only trees from tree.grow do')], o.name, 'nature_check.habit', quiet)
-    c = crown(tree); s = SPECIES[sp]; k = o.matrix_world.median_scale; H = c['height'] * k
-    if H > s['height'] * 1.8: out.append(should(f'{H:.0f} m high: a grown {sp} is about {s["height"]:.0f} m', 'check that the scene is in metres; for a bigger look move the camera closer'))
+    c = c or crown(tree); s = SPECIES[sp]; sx, sy, sz = (abs(x) for x in o.matrix_world.to_scale()); k = (sx + sy) / 2; H = c['height'] * sz; slim = c['width'] * k / H; own = o['width'] / o['height'] if o.get('width') else s['width'] / s['height']
+    if H > s['tallest'] * 1.25: out.append(should(f'{H:.0f} m high: the tallest {sp} is about {s["tallest"]:.0f} m', 'check that the scene is in metres; for a bigger look move the camera closer'))
+    if not .6 <= sz <= 1.7 and _leaves(tree) is not None: out.append(should(f'scaled to {sz:.2f} of the size it was grown at, and its leaves with it', 'tree.grow(species, height=...) gives a smaller or larger tree with leaves of the real size'))
+    if _leaves(tree) is not None and not own * .6 <= slim <= own * 1.6: out.append(should(f'{slim:.2f} times as wide as high: this {sp} was grown at {own:.2f}', 'the outline is what a tree is recognised by: scale it evenly, or grow it again'))
     if _leaves(tree) is None or _leaves(tree).get('nature') == 'twigs': return finding.done(out, o.name, 'nature_check.habit', quiet, f'{o.name}: bare, {H:.1f} m high')
     if c['sky'] < .02 and _leaves(tree).get('nature') != 'crown': out.append(should(f'no sky comes through the crown ({c["sky"] * 100:.0f} %): it reads as a solid ball', 'fewer leaves (lai), or fewer clumps so that gaps open between them'))
     if c['sky'] > SKY.get(sp, .18): out.append(should(f'{c["sky"] * 100:.0f} % of the crown is sky: it reads as a sick or a spring tree', 'raise lai, or use a detail nearer to 1; season="winter" if it is meant to be bare'))
@@ -171,6 +178,24 @@ def repeats(objects=None, most=5, quiet=False):
         turns = sorted(o.matrix_world.to_euler().z % (2 * math.pi) for o in os_); alike = max((sum(abs(a - b) < .09 for b in turns) for a in turns), default=0)
         if alike >= 3: out.append(should(f'{alike} copies of one tree stand the same way round', 'turn each by another angle: tree.copy(t, at, turn=...)', object=os_[0].name))
     return finding.done(out, '', 'nature_check.repeats', quiet, 'no tree or tuft repeats too often')
+
+
+def _gust(o):
+    """(direction, loop, strength) of the wind on an object, or None."""
+    m = o.modifiers.get('wind')
+    if m is None or not m.show_viewport or m.node_group is None: return None
+    v = {i.name: _input(m, i.identifier) for i in m.node_group.interface.items_tree if getattr(i, 'in_out', '') == 'INPUT' and i.name in ('Toward', 'Loop', 'Trunk', 'Leaf')}
+    return (round(math.degrees(math.atan2(v['Toward'][1], v['Toward'][0]))), int(v['Loop']), round(v['Trunk'], 4), round(v['Leaf'], 4)) if len(v) == 4 else None
+
+
+def gusts(objects=None, quiet=False):
+    """One wind for the whole picture: every plant must lean the same way, and all loops must be of one length."""
+    G = [(o, g) for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and (g := _gust(o))]; out = []
+    if G:
+        a = G[0][1][0]; off = [o.name for o, g in G if abs((g[0] - a + 180) % 360 - 180) > 40]; loops = sorted({g[1] for _, g in G})
+        if off: out.append(should(f'the wind blows {len(off)} of {len(G)} plants another way than {G[0][0].name}', 'give one toward= to all: wind.blow([tree, copy, grass], toward=(1, .25))', object=off[0]))
+        if len(loops) > 1: out.append(should(f'loops of different length in one picture: {", ".join(map(str, loops))} frames', 'one of them jumps when the clip starts again: give one loop= to all'))
+    return finding.done(out, '', 'nature_check.gusts', quiet, f'{len(G)} plants in one wind')
 
 
 def budget(objects=None, faces=None, quiet=False):
@@ -215,14 +240,18 @@ def wind(tree, loop=96, start=1, quiet=False):
 
 
 def check(what=None, faces=None, quiet=False):
-    """Everything above that needs no more to be said: branches, leaves, habit, repeats, budget. what: a Tree, objects, or nothing for the scene."""
-    trees = [what] if hasattr(what, 'wood') else [o for o in ([what] if isinstance(what, bpy.types.Object) else what or bpy.context.scene.objects) if hasattr(o, 'wood') or o.get('nature') == 'wood']; out = []; seen = set()
+    """Everything above that needs no more to be said: branches, leaves, habit, repeats, gusts, budget. what: a Tree, objects, or nothing for the scene."""
+    bpy.context.view_layer.update(); trees = [what] if hasattr(what, 'wood') else [o for o in ([what] if isinstance(what, bpy.types.Object) else what or bpy.context.scene.objects) if hasattr(o, 'wood') or o.get('nature') == 'wood']; out = []; seen, sat, shape = set(), set(), {}
     if what is None and not any(o.get('nature') for o in bpy.context.scene.objects): return finding.done([note('there is no plant made by this skill in the scene', 'nothing was checked')], '', 'nature_check.check', quiet)
     for t in trees:
         o = _wood(t)
-        if o.data.name in seen: continue                                                     # a copy shares its mesh
-        seen.add(o.data.name); out += branches(t, quiet) + leaves(t, quiet=quiet) + habit(t, quiet)
-    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + budget(objs, faces, quiet)
+        lv = _leaves(t); key = (o.data.name, lv and lv.data.name)
+        if o.data.name not in seen: seen.add(o.data.name); out += branches(t, quiet)                     # a copy shares its mesh, so its branches too; but not its size or the place of its leaves
+        way = (*key, lv and lv.visible_get(), str([round(x, 3) for r in (o.matrix_world.inverted() @ lv.matrix_world if lv else o.matrix_world) for x in r]) if lv else '', tuple(_gust(x) for x in (o, lv) if x))
+        if way not in sat: sat.add(way); out += leaves(t, quiet=quiet)
+        if o.get('species') and key not in shape: shape[key] = crown(t)
+        out += habit(t, quiet, shape.get(key))
+    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + gusts(objs, quiet) + budget(objs, faces, quiet)
 
 
 if __name__ == '__main__':

@@ -3,7 +3,7 @@ A leaf is a sheet: light comes through it, and that is what makes a crown glow a
 is cut to its outline in the mesh, so shadows are right in Cycles and Eevee without a blend mode."""
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'green.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-from nodes import Nodes
+from nodes import Nodes, lin
 
 # (light, dark, kind): the colour of the plates and of the cracks between them
 BARK = {'oak': ('#7c7061', '#2f2820', 'plates'), 'beech': ('#8f8f88', '#6b6c66', 'smooth'), 'maple': ('#7b7065', '#40372e', 'plates'), 'cherry': ('#6d4a3c', '#3c251e', 'bands'),
@@ -13,8 +13,9 @@ BARK = {'oak': ('#7c7061', '#2f2820', 'plates'), 'beech': ('#8f8f88', '#6b6c66',
 
 def bark(kind='oak', name=None, size=1.0, moss=0.0):
     """Plates and cracks stretched along the trunk (oak, pine), smooth skin (beech), level bands (cherry), white with dark scars (birch), rings
-    (palm). size: 1 for a grown tree, smaller for a small one. moss: 0 to 1, green on the sides that face up and in broad patches."""
-    light, dark, how = BARK[kind]; n = Nodes(name or f'bark {kind}'); broad = n.noise(.9 / size, 4); fine = n.noise(38 / size, 5, .65)
+    (palm). It reads 'grain' from the points (x and y across the branch, z along it), which tree.py and parts.Kit store: so the pattern follows the
+    branch and stays on it in the wind. size: 1 for a grown tree, smaller for a small one. moss: 0 to 1, green on the sides that face up and in broad patches."""
+    light, dark, how = BARK[kind]; n = Nodes(name or f'bark {kind}'); n._co = n.add('Attribute', attribute_name='grain').outputs['Vector']; broad = n.noise(.9 / size, 4); fine = n.noise(38 / size, 5, .65)
     if how == 'plates':
         warp = n.add('VectorMath', operation='ADD'); n.put(warp, 0, n.scaled(1, 1, .22)); soft = n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 6 / size, 'Detail': 3.0}).outputs[1], 'Scale': .05 * size}, operation='SCALE'); n.put(warp, 1, soft.outputs[0])
         crack = n.ramp(n.cells(15 / size, 'DISTANCE_TO_EDGE', co=warp.outputs[0]), .02, .22); h = [(crack, .018 * size), (fine, .004 * size)]
@@ -28,11 +29,22 @@ def bark(kind='oak', name=None, size=1.0, moss=0.0):
         base = n.mix(mark, n.mix(n.ramp(broad, .4, .7), light, '#c9bfb0'), n.mix(thin, dark, '#5b3f33')); h = [(scar, -.003 * size), (fine, .0008 * size)]; rough = n.ramp(fine, .3, .7, .5, .75)
     else:
         z = n.scaled(.25, .25, 1); band = n.wave(9 / size if how == 'rings' else 14 / size, 1.2, 3, 1.5, 'Z', co=z); base = n.mix(n.ramp(band, .55, .85), light, dark); h = [(band, -.006 * size if how == 'rings' else .002 * size), (fine, .001 * size)]; rough = n.ramp(fine, .3, .7, .62, .86)
+    if kind == 'pine': base = n.mix(n.ramp(n.math('ADD', n.add('Attribute', attribute_name='level').outputs['Fac'], n.math('MULTIPLY', n.math('SUBTRACT', broad, .5), .3)), .28, .55, 1, 0), base, n.mix(crack, '#2f2822', n.mix(n.ramp(fine, .3, .7), '#7d6a5b', '#54473d')))      # grey-brown below, orange only high up
     base = n.mix(n.ramp(broad, .5, .8, 0, .35), base, dark)
     if moss:
         up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']; m = n.ramp(n.math('ADD', n.math('MULTIPLY', up, .5), n.noise(2.2 / size, 5)), 1 - .75 * moss, 1.12 - .75 * moss)
         base = n.mix(m, base, n.mix(n.ramp(fine, .3, .7), '#3f5320', '#7d8b36')); h.append((m, .006 * size))
-    return n.bsdf(base, rough=rough, bump=h)
+    n.mat['plain'] = _mean((light, .7), (dark, .3)) if kind != 'pine' else _mean(('#7d6a5b', .7), ('#2f2822', .3)); return n.bsdf(base, rough=rough, bump=h)
+
+
+def _mean(*parts): return [sum(lin(c)[i] * w for c, w in parts) for i in range(3)]
+
+
+def flat(mat):
+    """One plain colour in place of a material from here, for a file that leaves Blender. -> material"""
+    name = f'{mat.name} plain'; m = bpy.data.materials.get(name)
+    if m: return m
+    n = Nodes(name); n.bsdf((*mat['plain'], 1.0), rough=.8); n.mat.diffuse_color = (*mat['plain'], 1.0); return n.mat
 
 
 def leaf(name, color, back=None, vary=.5, through=.38, gloss=.45, spot=None):
@@ -45,4 +57,4 @@ def leaf(name, color, back=None, vary=.5, through=.38, gloss=.45, spot=None):
     n.bsdf(n.mix(n.math('MULTIPLY', n.add('NewGeometry').outputs['Backfacing'], .45), hue, back or '#a9bd84'), rough=n.math('ADD', gloss, n.math('MULTIPLY', r2, .15)), specular=.35)
     glow = n.add('BsdfTranslucent', {'Color': n.mix(.35, hue, '#c4d23a') if not spot and through > .3 else hue})
     m = n.add('MixShader', {'Fac': through}); n.nt.links.new(n.shader.outputs[0], m.inputs[1]); n.nt.links.new(glow.outputs[0], m.inputs[2]); n.nt.links.new(m.outputs[0], n.out.inputs['Surface'])
-    return n.mat
+    n.mat['plain'] = _mean((color, 1.0)); return n.mat

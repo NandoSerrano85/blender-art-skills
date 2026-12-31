@@ -19,6 +19,8 @@ FLOWERS = {'daisy': dict(height=.07, head=.025, color='#f7f5f0', centre='#eab51c
 CLUMPS = {'lawn': dict(height=.055, spread=.035, blades=22, color='#4f8a2c'), 'meadow': dict(height=.32, spread=.05, blades=26, color='#6b8f35'), 'clover': dict(height=.07, spread=.06, blades=12, color='#3f7a34'),
           'moss': dict(height=.045, spread=.03, blades=20, color='#5d7a25'), 'litter': dict(height=.02, spread=.16, blades=7, color='#a9672c')}
 
+FALLEN = {'oak': '#85592c', 'beech': '#97592a', 'maple': '#bf8325', 'cherry': '#9c4a2a', 'birch': '#b8952f', 'poplar': '#b0912f', 'willow': '#998a3a'}      # on the ground: browner than on the tree
+
 
 def _mats(name, *colors):
     """One material for each (part, colour, more), by name, made once in a file."""
@@ -27,7 +29,7 @@ def _mats(name, *colors):
     return out
 
 
-def _cup(k, height, rad, width, at, turn, mat, stations=7, across=5, ruffle=0.0, rng=None, point=0.0):
+def _cup(k, height, rad, width, at, turn, mat, stations=11, across=10, ruffle=0.0, rng=None, point=0.0):
     """A petal bent round the flower's middle: rad(u) is its distance from the middle line at u, width(u) its half width in metres."""
     V, F, tag = [], [], []; p1, p2 = (rng.uniform(0, 6.28, 2) if rng is not None else (0, 0))
     for i in range(stations + 1):
@@ -104,7 +106,10 @@ def clump(kind='lawn', height=None, seed=1, color=None, name=None, collection=No
     """One tuft for cover(): lawn, meadow, clover, moss or litter (fallen leaves; species='oak' and so on). more: blades, spread. Not meant to be
     looked at alone. Make four or more with different seeds: with one, the eye finds the repeat. -> object"""
     if kind not in CLUMPS: raise ValueError(f'no clump {kind!r}; there are {", ".join(sorted(CLUMPS))}')
-    species = more.pop('species', 'oak'); s = {**CLUMPS[kind], **more}; g = (height or s['height']) / s['height']; H = s['height'] * g; R = s['spread'] * g ** .5; n = s['blades']; rng = np.random.default_rng(seed * 103 + len(kind)); k = Kit(); col = color or (tree.SEASONS['autumn'].get(species, s['color']) if kind == 'litter' else s['color'])
+    species = more.pop('species', 'oak'); bad = set(more) - {'blades', 'spread'}
+    if bad: raise ValueError(f'a clump has no setting {", ".join(sorted(bad))}; it has blades, spread and, for litter, species')
+    if kind == 'litter' and species not in FALLEN: raise ValueError(f'no fallen leaves of {species!r}; there are {", ".join(sorted(FALLEN))}')
+    s = {**CLUMPS[kind], **more}; g = (height or s['height']) / s['height']; H = s['height'] * g; R = s['spread'] * g ** .5; n = s['blades']; rng = np.random.default_rng(seed * 103 + len(kind)); k = Kit(); col = color or (FALLEN[species] if kind == 'litter' else s['color'])
     if kind in ('lawn', 'meadow'):
         mats = materials or _mats(kind, ('blade', col, dict(through=.30, vary=.9, back='#8fae62')), ('dry', '#b9a35e', dict(through=.25, vary=.6))); shoots = max(3, n // 4); wide = .0027 if kind == 'lawn' else .0045
         for t in range(shoots):                                                            # a shoot (tiller) has its blades left and right, in one plane
@@ -130,9 +135,9 @@ def clump(kind='lawn', height=None, seed=1, color=None, name=None, collection=No
             a = math.radians(GOLDEN) * i; r = R * math.sqrt((i + .5) / n); foot = np.array([r * math.cos(a), r * math.sin(a), 0]); L = H * rng.uniform(.7, 1.1) * (1 - .35 * r / R); d = unit((foot[0] * 5, foot[1] * 5, 1)); m = int(16 + 14 * L / .045); k.tube([foot, foot + d * L], [.0005, .0003], 3)
             for j in range(m): t = .15 + .85 * j / (m - 1); q = turned(unit(np.cross(d, (1, .2, 0))), d, j * GOLDEN); l = .0068 * g ** .5; p = foot + d * L * t; w = q * (1 - .75 * t ** 3) + d * (.35 + .9 * t ** 3); e = unit(np.cross(w, d)) * l * .11; k.add([p - e, p + e, p + unit(w) * l], [(0, 1, 2)])
     else:
-        leaf = tree.SPECIES[species]['leaf']; mats = materials or _mats(kind, (f'{species} leaf', col, dict(vary=.8, through=.12, gloss=.7, back='#b98c5a')))
+        leaf = tree.SPECIES[species]['leaf']; mats = materials or _mats(kind, (f'{species} leaf', col, dict(vary=.35, through=.06, gloss=.7, back='#8d6a45')))
         for i in range(n):
-            a = rng.uniform(0, 6.28); r = R * math.sqrt(rng.random()); v, f = tree._one_leaf(leaf, g * rng.uniform(.75, 1.1), rng); v[:, 2] = abs(v[:, 0]) * rng.uniform(-.1, .25) + (v[:, 1] - v[:, 1].mean()) ** 2 / (np.ptp(v[:, 1]) or 1) * rng.uniform(-.2, .8); v[:, 2] -= v[:, 2].min(); v[:, 2] = v[:, 2] if rng.random() < .5 else v[:, 2].max() - v[:, 2]; q = rng.uniform(0, 6.28); k.add(v, f, at=frame((r * math.cos(a), r * math.sin(a), .001 + .003 * i * rng.random()), (math.cos(q), math.sin(q), 0)))
+            a = rng.uniform(0, 6.28); r = R * math.sqrt(rng.random()); v, f = tree._one_leaf(leaf, g * rng.uniform(.75, 1.1), rng); v[:, 2] = abs(v[:, 0]) * rng.uniform(.1, .65) + (v[:, 1] - v[:, 1].mean()) ** 2 / (np.ptp(v[:, 1]) or 1) * rng.uniform(.2, 1.5); v[:, 2] -= v[:, 2].min(); v[:, 2] = v[:, 2] if rng.random() < .5 else v[:, 2].max() - v[:, 2]; q = rng.uniform(0, 6.28); k.add(v, f, at=frame((r * math.cos(a), r * math.sin(a), .001 + .003 * i * rng.random()), (math.cos(q), math.sin(q), 0)))
     o = k.object(name or f'{kind} {seed}', mats, collection, link); o['nature'] = kind; return o
 
 
@@ -146,8 +151,11 @@ def cover(on, sources, per_m2=40, patch=1.5, contrast=.6, bare=.0, slope=50, avo
     """Spreads plants over an object, in patches as they grow. on: the ground. sources: objects from clump() or flower(). per_m2: how many on a full
     square metre. patch: metres from one thick place to the next; contrast: 0 even, 1 thick places and nothing between them. bare: share of the
     ground left empty. slope: nothing on ground steeper than this, in degrees. avoid: (x, y, radius) where nothing grows, such as trunks and
-    paths. upright: 1 grows straight up, 0 square to the ground. -> object; o['count'] says how many."""
-    sources = list(sources); T, A, N = _surface(on); ok = N[:, 2] > math.cos(math.radians(slope)); T, A, N = T[ok], A[ok], N[ok]
+    paths. A source that still lies where it was made, at the origin, is taken out of the scene; one that was given a place stays. upright: 1 grows straight up, 0 square to the ground. -> object; o['count'] says how many."""
+    sources = list(sources); bpy.context.view_layer.update()
+    if not sources: raise ValueError('cover needs at least one plant to spread: flora.clump(...) or flora.flower(...)')
+    if patch <= 0 or per_m2 <= 0: raise ValueError(f'patch={patch} and per_m2={per_m2} must both be more than 0')
+    T, A, N = _surface(on); ok = N[:, 2] > math.cos(math.radians(slope)); T, A, N = T[ok], A[ok], N[ok]
     if not len(A): raise ValueError(f'{on.name} has no face that looks up within {slope} degrees: nothing can grow on it')
     rng = np.random.default_rng(seed); n = int(A.sum() * per_m2)
     if n > limit: raise ValueError(f'{n:,} plants on {A.sum():.0f} m2 is more than the limit of {limit:,}: lower per_m2, or cover only what the camera sees')
@@ -160,7 +168,7 @@ def cover(on, sources, per_m2=40, patch=1.5, contrast=.6, bare=.0, slope=50, avo
     s = rng.uniform(size[0], size[1], m) * (.8 + .3 * thick); o = tree._points(name, P, M, s, rng.integers(0, len(sources), m), {'limb': rng.random(m), 'reach': np.zeros(m)}, sources); (collection or bpy.context.scene.collection).objects.link(o)
     for p in sources:
         for c in [bpy.context.scene.collection, *bpy.context.scene.collection.children_recursive]:
-            if p.name in c.objects: c.objects.unlink(p)                                      # the tuft itself lies at the origin: only its copies are shown
+            if p.name in c.objects and p.matrix_world.translation.length < 1e-6 and not p.parent: c.objects.unlink(p)      # a plant still where it was made is only a pattern; one that was given a place stays there
     o['nature'] = 'cover'; o['count'] = m; o['faces'] = int(sum(len(p.data.polygons) for p in sources) / len(sources) * m); return o
 
 
