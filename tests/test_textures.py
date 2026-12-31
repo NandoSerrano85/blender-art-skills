@@ -685,6 +685,19 @@ def _():
         else: raise AssertionError(f'{bad.name} was aged ({word})')
 
 
+@case('varnished_wood: streaks run along the grain it is told, every loose board in a part is its own piece, and only the varnish shines', slow=True)
+def _():
+    def boards(along):                                      # two boards in one object, one a hair above the other, side by side in the same picture
+        o = b.add('boards ' + along, [(x, y, .002 * k) for k in (0, 1) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))], [(0, 1, 2, 3), (4, 5, 6, 7)], material=p.varnished_wood('v' + along, along=along)); uv = o.data.uv_layers.new(name='UVMap')
+        for i, l in enumerate(o.data.loops): x, y, _ = o.data.vertices[l.vertex_index].co; uv.data[i].uv = (x / 2 + (l.vertex_index > 3) / 2, y)
+        c = pixels(u.bake_set(o, None, out('varnish/' + along), size=256, maps=('color',))['color']).reshape(256, 256, -1)[:, :, :3].mean(2); bpy.data.objects.remove(o); return c
+    for along, far in (('X', 1), ('Y', 0)):
+        c = boards(along); one, two = c[8:-8, 8:120], c[8:-8, 136:248]; run, across = (float(np.abs(np.diff(one if a else one[::2], axis=a)).mean()) for a in (far, 1 - far))
+        expect(across > 2 * run, f'along {along}: the colour changes {across:.4f} a step across the grain and {run:.4f} along it'); expect(one.std() > .02, f'along {along}: no streaks ({one.std():.3f})')
+        same = float(np.corrcoef(one.ravel(), two.ravel())[0, 1]); expect(abs(same) < .6, f'along {along}: two loose boards show the same grain ({same:.2f})')
+    m = principled(p.varnished_wood('new')); near(m.inputs['Coat Weight'].default_value, 1, 1e-6, 'the coat'); expect(m.inputs['Specular IOR Level'].default_value < .2, 'the wood under the varnish shines as well, which turns a dark stain grey')
+
+
 @case('thin bars and plates come out of the hero unwrap unsquashed')
 def _():
     import quads

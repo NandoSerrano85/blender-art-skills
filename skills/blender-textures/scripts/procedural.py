@@ -6,9 +6,9 @@ makes a render look like plastic. Glass and liquid are the two exceptions: clean
 
     p.age(p.wood(), 0.5)                 # any of them with years on it: dirt in the gaps, rubbed edges, stains
 
-    ceramic clay wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground
+    ceramic clay wood varnished_wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground
 """
-from nodes import Nodes
+from nodes import Nodes, lin
 
 
 def ceramic(name='ceramic', color='#e9e2d3', speckle='#6b5a48', size=1.0, speckles=1.0):
@@ -53,6 +53,37 @@ def wood(name='wood', light='#b98350', dark='#6f4526', size=1.0, along='X', glos
     base = n.mix(n.ramp(fibre, 0.52, 0.72, 0, 0.45), base, _shade(dark, 0.72))
     base = n.mix(n.math('MULTIPLY', r2, 0.30), base, _shade(dark, 1.15))
     return n.bsdf(base, rough=n.ramp(fibre, 0.3, 0.75, gloss - 0.06, gloss + 0.16), bump=[(rings, 0.00012 * size), (fibre, -0.00022 * size)])
+
+
+def varnished_wood(name='varnished wood', light='#c98a3c', dark='#4a1d0d', size=1.0, along='X', streaks=0.7, figure=0.3, gloss=0.30, coat=1.0, flaws=0.3):
+    """Old furniture wood under varnish: long streaks from pale to nearly black along the grain, and a clear coat over it that stays smooth where the wood is not.
+    streaks: how strong they are (0.4 a quiet panel, 0.9 a wild board). figure: the clouds and curls of burl and crotch veneer across the grain (0 none, 0.9 a dark
+    mottled rail). flaws: small dark knots and pin holes. gloss: the roughness of the wood under the coat. Grain runs along the given axis of the object; give each
+    direction its own material. Every object, and every loose piece in it, is a board of its own, so a frame joined from rails does not look sawn from one block."""
+    n = Nodes(name)
+    rot = {'X': (0, 0, 0), 'Y': (0, 0, 1.5708), 'Z': (0, 1.5708, 0)}[along]
+    rnd = n.math('FRACT', n.math('ADD', n.math('MULTIPLY', n.add('NewGeometry').outputs['Random Per Island'], 7.13), n.math('MULTIPLY', n.add('ObjectInfo').outputs['Random'], 3.71)))
+    def moved(co, *by): a = n.add('VectorMath', operation='ADD'); n.put(a, 0, co); n.put(a, 1, n.add('CombineXYZ', dict(zip('XYZ', by)))); return a.outputs[0]
+    co = moved(n.scaled(rot=rot), *(n.math('MULTIPLY', rnd, k * size) for k in (31.0, 17.0, 23.0)))
+    bend = n.scaled(0.45, 1, 1, co=co)                                                # no grain is ruled with a ruler
+    co = moved(co, 0.0, *(n.math('MULTIPLY', n.math('SUBTRACT', n.noise(k / size, 2, co=bend), 0.5), 0.07 * size) for k in (5, 6)))
+    broad, fine = n.noise(17 / size, 4, 0.6, co=n.scaled(0.13, 1, 1, co=co)), n.noise(75 / size, 4, 0.65, co=n.scaled(0.05, 1, 1, co=co))
+    pores = n.noise(520 / size, 3, 0.65, co=n.scaled(0.03, 1, 1, co=co))
+    cloud = n.noise(30 / size, 5, 0.66, 0.8, co=n.scaled(0.40, 1, 1, co=co)); curl = n.noise(60 / size, 2, 0.5, 0.6, co=n.scaled(1, 0.22, 0.22, co=co))      # curl: bands across the grain, where fibres rise and dip
+    line = n.ramp(n.math('ADD', n.math('MULTIPLY', broad, 0.6), n.math('MULTIPLY', fine, 0.4)), 0.40, 0.63)
+    burl = n.ramp(n.math('ADD', n.math('MULTIPLY', cloud, 0.75), n.math('MULTIPLY', curl, 0.25)), 0.33, 0.67)
+    tone = n.math('ADD', n.math('MULTIPLY', line, streaks), n.math('MULTIPLY', burl, figure), clamp=True)
+    tone = n.math('ADD', tone, n.math('MULTIPLY', n.math('SUBTRACT', rnd, 0.5), 0.16), clamp=True)
+    middle = _between(light, dark, 0.45, 1.06)                                        # half way the stain is redder, not greyer
+    base = n.mix(n.ramp(tone, 0.45, 1.0), n.mix(n.ramp(tone, 0.0, 0.55), light, middle), dark)
+    base = n.mix(n.ramp(pores, 0.50, 0.68, 0, 0.55), base, n.mix(1.0, base, (0.55, 0.42, 0.34, 1), 'MULTIPLY'))
+    base = n.mix(n.ramp(curl, 0.52, 0.72, 0, 0.22), base, n.mix(1.0, base, (1.5, 1.45, 1.3, 1), 'MULTIPLY'))
+    if flaws:
+        spot = n.math('MULTIPLY', n.ramp(n.cells(26 / size, co=n.scaled(0.5, 1, 1, co=co)), 0.20, 0.10), n.ramp(n.noise(9 / size, 2, co=co), 0.50, 0.62))
+        base = n.mix(n.math('MULTIPLY', spot, flaws, clamp=True), base, _shade(dark, 0.5))
+    worn = n.noise(11 / size, 4, 0.6, co=co)                                          # hands and cloths leave the varnish duller in patches
+    rough = n.math('ADD', n.ramp(worn, 0.35, 0.70, gloss - 0.06, gloss + 0.08), n.ramp(pores, 0.45, 0.72, 0, 0.12), clamp=True)
+    return n.bsdf(base, rough=rough, bump=[(n.noise(14 / size, 2, co=co), 0.0016 * size), (pores, -0.00016 * size)], coat=coat, coat_rough=0.09, specular=0.5 - 0.35 * coat)      # under varnish the wood itself hardly shines: two white films over a dark stain turn it grey
 
 
 def painted_metal(name='painted metal', color='#3f7f86', bare='#b9b4aa', size=1.0, wear=0.5):
@@ -242,6 +273,12 @@ def age(mat, amount=0.5, dirt='#23170d', worn=None, size=1.0):
     c = n.mix(times(pits, .9 * a), c, dirt); c = n.mix(times(gap, min(1, 1.5 * a)), c, dirt)
     r = n.math('ADD', rough, n.math('ADD', n.math('MULTIPLY', stain, .30 * a), n.math('MULTIPLY', gap, .7 * a))); r = n.math('ADD', r, n.math('MULTIPLY', n.math('SUBTRACT', mid, .5), .35 * a), clamp=True)
     n.put(b, 'Base Color', c); n.put(b, 'Roughness', r); mat['aged'] = a; return mat
+
+
+def _between(a, b, t, sat=1.0):
+    """The colour a share t of the way from a to b, as light mixes, more or less saturated (hex in, hex out)."""
+    m = [x + (y - x) * t for x, y in zip(lin(a), lin(b))][:3]
+    return _shade('#%02x%02x%02x' % tuple(round(255 * (x * 12.92 if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055)) for x in m), 1.0, sat)
 
 
 def _shade(c, value=1.0, sat=1.0):

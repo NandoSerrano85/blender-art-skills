@@ -624,6 +624,19 @@ def _():
     big = three(b.add('big', *grid(8, 1.0))); big.data.materials.append(mat()); expect(flagged(mesh_check.hero([board, big], (100, 25000), quiet=True)['notes'], 'are quads'), 'a board of triangles went unnoticed')
 
 
+@case('tufts grow real shape inside the budget: five quads a face, one closed skin, never back into what they grow on')
+def _():
+    from mathutils import Vector
+    o = b.box('block', (1, 1, 1), round=0); n = len(o.data.polygons); t = b.tufts(o, .3, tip=.5, jitter=0)
+    expect(len(t.data.polygons) == 5 * n and len(b.tufts(o, .3, segments=2).data.polygons) == 9 * n, f'{len(t.data.polygons)} faces from {n}'); near(max(v.co.z for v in t.data.vertices), .8, 1e-5, 'the top of a tuft 0.3 long on a block 1 high')
+    bare = b.tufts(o, .3, where=lambda c, m: m.z > .5, jitter=0); expect(len(bare.data.polygons) == n + 4 and min(v.co.z for v in bare.data.vertices) > -.51, 'a face told to stay bare grew a tuft')
+    down = b.tufts(o, .3, lean=(0, 0, -5), where=lambda c, m: m.z > .5, jitter=0); expect(max(v.co.z for v in down.data.vertices) > .55, 'a tuft told to lie down went into the block')
+    p = b.pompom('bobble', .5, count=600, at=(0, 0, 2), seed=1); ps = p.data.polygons; r = [v.co.length for v in p.data.vertices]
+    expect(len(ps) == 3000 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.45 < max(r) < .60 and min(r) > .25, f'radius {min(r):.2f} to {max(r):.2f}')
+    expect(not mesh_check.self_hits(p, quiet=True)['inside'], 'tufts pass through each other'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
+    root = b.pompom('even', .5, count=600, jitter=0); caps = [f.area for f in root.data.polygons if f.index % 5 == 4]; expect(max(caps) < 1.6 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
+
+
 @case('remesh of a thing with strands or ribs all over takes seconds, and lays its quads on the form under them')
 def _():
     import quads, time

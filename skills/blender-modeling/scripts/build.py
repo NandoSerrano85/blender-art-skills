@@ -258,6 +258,45 @@ def leaf(name, length, width, bend=0.25, cup=0.15, segments=10, material=None):
     return solidify(obj, length * 0.006, 0)
 
 
+def tufts(obj, length, tip=0.6, lean=None, where=None, segments=1, jitter=0.25, seed=0, name=None, material=None):
+    """Wool, fur or feathers as real shape, so that the outline is woolly too: every face of `obj` is drawn out into one blunt tuft. The mesh it grows on is
+    the budget: a face becomes 4 * segments + 1 quads, all in one closed skin without loose cards or hidden faces. length: in metres. tip: how
+    wide the end is against its root (0.8 cut wool, 0.3 pointed fur). lean: a direction to lie toward, longer = flatter ((0, 0, -0.8) hangs a little), or a function of the
+    middle of a face. where: a function of (middle, normal) of a face that gives 0 (stays bare) to 1 (full length). jitter: how unlike each other they are; over 0.25 neighbours begin to pass through each other.
+    Subdivide a copy for the detailed model and keep this as its light one: a normal map alone cannot change an outline. Returns a new object."""
+    me, rnd = obj.data, random.Random(seed); verts, faces = [v.co.copy() for v in me.vertices], []
+    for p in me.polygons:
+        mid, n = p.center.copy(), p.normal.copy(); k = 1.0 if where is None else max(0.0, min(1.0, where(mid, n))); ring = list(p.vertices)
+        if k * length <= 1e-9: faces.append(tuple(ring)); continue
+        way = n + Vector(lean(mid) if callable(lean) else lean or (0, 0, 0)) + Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))) * jitter * 0.15
+        if way.dot(n) < 0.25: way += n * (0.25 - way.dot(n))                  # never back into the skin it grows from
+        way = way.normalized() * length * k * (1 + jitter * rnd.uniform(-1, 1)); end = 1 + (tip - 1) * k
+        for s in range(1, segments + 1):
+            t = s / segments; wide = 1 + (end - 1) * t; new = [len(verts) + i for i in range(len(ring))]
+            verts += [mid + (me.vertices[i].co - mid) * wide + way * t for i in p.vertices]
+            faces += [(ring[i], ring[i - len(ring) + 1], new[i - len(ring) + 1], new[i]) for i in range(len(ring))]; ring = new
+        faces.append(tuple(ring))
+    out = add(name or obj.name + ' tufts', verts, faces, material=material or (me.materials[0] if len(me.materials) else None)); out.matrix_world = obj.matrix_world.copy(); return out
+
+
+def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=0.75, jitter=0.2, segments=1, seed=0, material=None):
+    """A bobble of cut wool: about `count` tufts on a ball, 4 * segments + 1 quads each. radius: to the ends of the tufts. length: of the tufts
+    (default: two fifths of the radius). For the detailed model subdivide a copy (see tufts)."""
+    k = max(2, round(math.sqrt(count / 6))); length = length or radius * 0.4; r = radius - length; rnd = random.Random(seed); of, verts, faces = {}, [], []
+    for axis in range(3):
+        for side in (-1, 1):
+            def point(i, j):
+                p = [0, 0, 0]; p[axis] = side * k; p[(axis + 1) % 3], p[(axis + 2) % 3] = 2 * i - k, 2 * j - k; key = tuple(p)
+                if key not in of:                             # equal steps of angle, not of the cube, or the tufts at its corners come out half as wide
+                    of[key] = len(verts); q = Vector([math.tan(x / k * math.pi / 4) for x in p]).normalized()
+                    verts.append((q + Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))) * jitter * 0.4 / k).normalized() * r)
+                return of[key]
+            for i in range(k):
+                for j in range(k): f = (point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)); faces.append(f if side > 0 else f[::-1])
+    ball = add(name + ' core', verts, faces); out = tufts(ball, length, tip, segments=segments, jitter=jitter, seed=seed, name=name, material=material); out.location = at
+    me = ball.data; bpy.data.objects.remove(ball); bpy.data.meshes.remove(me); return out
+
+
 # ------------------------------------------------------------------ life
 def roughen(obj, amount, scale=1.0, seed=0, octaves=3):
     """Push the surface in and out with smooth noise. Tiny amounts (0.5 to 2 % of the size) take the computer-perfect look off."""

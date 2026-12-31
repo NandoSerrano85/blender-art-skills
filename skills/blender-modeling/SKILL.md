@@ -24,6 +24,7 @@ Before writing code, say how the real object is made, then use the matching buil
 | Bent or drawn out | `tube(name, points, radii, flat=, face=)` | handles, cables, stems, straps, forks, piping |
 | Pressed or grown | `blob(name, [(centre, radius), ...])` | dough, rocks, animals, clouds, bodies |
 | Sewn or hung | `cloth_ring(name, [(height, radius), ...])` | skirts, curtains, tablecloths |
+| Tufted: wool, fur, down | `pompom(name, radius, count=)`, `tufts(obj, length, lean=, where=)` | bobbles, fur hems, wings, rugs |
 | Leaf, petal, feather | `leaf(name, length, width, bend=, cup=)` | plants, flowers |
 | Assembled | separate parts, then `group(name, parts)` | nearly everything |
 

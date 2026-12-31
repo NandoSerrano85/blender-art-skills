@@ -1,106 +1,159 @@
-"""The chest of the comparison, built from its input picture with the kit. python3 chest.py draws a preview."""
+"""The chest of the comparison, built from its input picture with the kit. python3 chest.py draws a preview. Sizes: about 1 m wide at the foot."""
 from kit import *
-def model():
-    red=p.wood('mahogany','#94461f','#3f160b',size=.6,gloss=.24,contrast=.65); redz=p.wood('mahogany up','#94461f','#3f160b',size=.6,gloss=.24,contrast=.5,along='Z'); redy=p.wood('mahogany across','#94461f','#3f160b',size=.6,gloss=.24,contrast=.5,along='Y'); gold=p.wood('golden panel','#c08a45','#7d4a1c',size=.4,gloss=.28,contrast=.45); iron=p.metal('old iron','steel',rough=.42,tarnish=.6)
-    n=iron.node_tree.nodes; q=next(x for x in n if x.type=='BSDF_PRINCIPLED'); 
+HX, HY = .463, .238                                         # half width and half depth of the box
+Z0, Z1, ZL, ZV = .165, .645, .722, .788                     # top of the base, the gap under the lid, top of the lid's rim, foot of the vault
+RY, RISE = .214, .182                                       # half width and height of the vault
+
+
+def woods():
+    v = p.varnished_wood
+    dark = dict(light='#ac5a28', dark='#5a210f', size=.48, streaks=.55, figure=.72, gloss=.30); side = dict(light='#dc8a38', dark='#6e2810', size=.5, streaks=1.1, figure=.30, gloss=.28)
+    m = {'rail': v('mahogany', **dark), 'post': v('mahogany up', along='Z', **dark), 'across': v('mahogany across', along='Y', **dark), 'end': v('end board', along='Y', **side),
+         'panel': v('golden panel', light='#dda04e', dark='#a5642c', size=.36, streaks=.62, figure=.40, gloss=.36, coat=.5, flaws=.9), 'lid': v('lid boards', light='#e59c44', dark='#984418', size=.5, streaks=.90, figure=.18, gloss=.24)}
+    iron = p.metal('old iron', 'steel', rough=.42, tarnish=.6); q = next(x for x in iron.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')
     for l in list(q.inputs['Base Color'].links): iron.node_tree.links.remove(l)
-    q.inputs['Base Color'].default_value=(.085,.09,.075,1)
-    q.inputs['Roughness'].default_value=.45
-    for x,a in((red,.85),(redz,.85),(redy,.85),(gold,.7),(iron,.4)): p.age(x,a)
-    W,D,Z0,Z1,ZL=.94,.56,.2,.70,.79; hx,hy=W/2,D/2; parts=[]
-    # base: a moulding that runs round the box, its lower edge cut into feet and a scallop
-    ox,oy=hx+.012,hy+.012; per=[]
-    def side(a,c,k,L):
-        m=int(L/.0125)
-        for i in range(m): t=i/m; per.append((a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t,t*L,L))
-    side((-ox,-oy),(ox,-oy),0,2*ox); side((ox,-oy),(ox,oy),1,2*oy); side((ox,oy),(-ox,oy),2,2*ox); side((-ox,oy),(-ox,-oy),3,2*oy)
-    def low(s,L):
-        e=min(s,L-s); foot=.13
-        if e<foot-.02: return 0
-        if e<foot+.03: k=(e-foot+.02)/.05; return .085*(3*k*k-2*k**3)
-        k=(e-foot-.03)/(L/2-foot-.03); return .088-.048*k**1.6+.009*math.cos(k*math.pi*4)-.009
-    prof=[(0,.026),(.10,.034),(.22,.024),(.42,.008),(.55,.022),(.68,.040),(.80,.046),(.90,.036),(1,.012)]
-    vs=[];N=len(per)
-    for t,d in prof:
-        for x,y,s,L in per:
-            zb=low(s,L); z=zb+(Z0-zb)*t; e=min(s,L-s); fd=d+.012*max(0,1-e/.13)*(1-t)
-            nx=(1 if x>=ox-1e-6 else -1 if x<=-ox+1e-6 else 0); ny=(1 if y>=oy-1e-6 else -1 if y<=-oy+1e-6 else 0)
-            vs.append((x+nx*fd,y+ny*fd,z))
-    f=[(r*N+i,r*N+(i+1)%N,(r+1)*N+(i+1)%N,(r+1)*N+i) for r in range(len(prof)-1) for i in range(N)]
-    base=b.add('base moulding',vs,f,material=red); so=b.solidify(base,.03,-1).modifiers[0]; b.bevel(base,.004,2); b.smooth_by_angle(base,40); parts.append(base)
-    parts.append(b.box('base top',(W+.05,D+.05,.02),(0,0,Z0),round=.006,material=red))
-    # box: back panels sunk in a frame of rails and stiles
-    parts.append(b.box('front panel',(W-.06,.02,Z1-Z0-.02),(0,-hy+.026,(Z0+Z1)/2),material=gold)); parts.append(b.box('back panel',(W-.06,.02,Z1-Z0-.02),(0,hy-.026,(Z0+Z1)/2),material=gold))
-    for s in(-1,1): parts.append(b.box(f'end board {s}',(.02,D-.06,Z1-Z0-.02),(s*(hx-.02),0,(Z0+Z1)/2),material=redy))
-    parts.append(b.box('floor',(W-.05,D-.05,.02),(0,0,Z0+.02),material=red))
-    fr=[]
-    for sy in(-1,1):
-        for sx in(-1,1): fr.append(b.box('st',(.06,.05,Z1-Z0),(sx*(hx-.03),sy*(hy-.025),(Z0+Z1)/2),round=.006,material=redz))
-    parts.append(join('corner posts',fr)); fr=[]
-    for sy in(-1,1):
-        for z,h in((Z0+.028,.045),(Z1-.03,.055)): fr.append(b.box('r',(W-.12,.045,h),(0,sy*(hy-.0245),z),round=.006,material=red))
-        for z in(Z0+.056,Z1-.062): fr.append(b.tube('bead',[(-hx+.06,sy*(hy-.013),z),(hx-.06,sy*(hy-.013),z)],[.006,.006],segments=10,material=red))
-        for sx in(-1,1): fr.append(b.tube('bead',[(sx*(hx-.064),sy*(hy-.013),Z0+.05),(sx*(hx-.064),sy*(hy-.013),Z1-.055)],[.006,.006],segments=10,material=red))
-    parts.append(join('rails and beads',fr))
-    parts.append(b.box('end rails L',(.03,D-.1,.05),(-hx+.016,0,Z1-.03),round=.005,material=redy)); parts.append(b.box('end rails R',(.03,D-.1,.05),(hx-.016,0,Z1-.03),round=.005,material=redy))
-    # lid
-    parts.append(b.box('lid rim',(W+.004,D+.004,ZL-Z1-.012),(0,0,(Z1+ZL)/2+.002),round=.008,material=red))
-    m=[(1,0),(1.045,.004),(1.05,.014),(1.02,.024),(.99,.032)]; vs=[];
-    for k,z in m: 
-        g=(k-1); vs+=[(sx*(hx+g*.6),sy*(hy+g*.6),ZL-.004+z) for sx,sy in((-1,-1),(1,-1),(1,1),(-1,1))]
-    f=[(r*4+i,r*4+(i+1)%4,r*4+4+(i+1)%4,r*4+4+i) for r in range(4) for i in range(4)]+[(3,2,1,0),(16,17,18,19)]
-    o=b.add('lid moulding',vs,f,material=red); b.bevel(o,.003,2); parts.append(o)
-    zt=ZL+.022; H=.27; K=28
-    def arc(a,g=0): 
-        c,s=math.cos(a),math.sin(a); e=.80
-        return ((hy-.022+g)*math.copysign(abs(c)**e,c),zt+(H+g)*abs(s)**e)
-    A=[math.pi*i/K for i in range(K+1)]
-    def vault(name,x0,x1,g,th,mat,nx=1):
-        vs=[(x0+(x1-x0)*j/nx,*arc(a,g)) for j in range(nx+1) for a in A]; f=[(j*(K+1)+i,(j+1)*(K+1)+i,(j+1)*(K+1)+i+1,j*(K+1)+i+1) for j in range(nx) for i in range(K)]
-        o=b.add(name,vs,f,material=mat); b._outward(o)
-        if sum(q.normal.z for q in o.data.polygons)<0: o.data.flip_normals()
-        b.solidify(o,th,-1); b.bevel(o,min(.004,th*.3),2); return o
-    parts.append(vault('lid skin',-hx+.02,hx-.02,0,.014,gold))
-    for s in(-1,1):
-        parts.append(outline(f'lid end {s}',[(y,z) for y,z in(arc(a,-.012) for a in A)],.012,(s*(hx-.045),0,0),'X' if s>0 else '-X',redy))
-        x=s*(hx-.03); parts.append(vault(f'lid arch {s}',x-.03,x+.03,.012,.034,red))
-    st=[]
-    for x in(-.24,.24): st.append(vault('s',x-.011,x+.011,.008,.012,iron))
-    for x in(-hx+.064,hx-.064): st.append(vault('s',x-.006,x+.006,.018,.01,iron))
-    parts.append(join('lid straps',st))
-    # iron
-    iro=[]; nail=[]
-    def plate(cx,z,w,h,s,sy):
-        k=.014; iro.append(outline('pl',[(-w+k,-h),(w-k,-h),(w,-h+k),(w,h-k),(w-k,h),(-w+k,h),(-w,h-k),(-w,-h+k)],.006,(cx,sy*(hy+.001),z),'-Y' if sy<0 else 'Y',iron))
-    for sx in(-1,1):
-        for sy in(-1,1):
-            f1='-Y' if sy<0 else 'Y'; f2='X' if sx>0 else '-X'
-            for z,h in((ZL-.045,.043),(Z1-.045,.043)):
-                iro.append(b.box('c',(.075,.075,2*h),(sx*(hx-.0315),sy*(hy-.0315),z),round=.005,material=iron))
-                nail.append(dome('n',.0095,(sx*(hx-.036),sy*(hy+.006),z),f1,iron)); nail.append(dome('n',.0095,(sx*(hx+.006),sy*(hy-.036),z),f2,iron))
-            z=Z1-.03; iro.append(outline('tongue',[(0,-.02),(-sx*.05,-.012),(-sx*.062,-.02),(-sx*.075,0),(-sx*.062,.02),(-sx*.05,.012),(0,.02)],.005,(sx*(hx-.066),sy*(hy+.0005),z),f1,iron)); nail.append(dome('n',.005,(sx*(hx-.125),sy*(hy+.0055),z),f1,iron))
-            iro.append(outline('foot',[(0,0),(-sx*.07,0),(-sx*.05,.018),(-sx*.022,.024),(-sx*.018,.05),(0,.07)],.005,(sx*(hx-.002),sy*(hy+.0005),Z0+.014),f1,iron)); iro.append(outline('foot',[(0,0),(-sy*.07,0),(-sy*.05,.018),(-sy*.022,.024),(-sy*.018,.05),(0,.07)],.005,(sx*(hx+.0005),sy*(hy-.002),Z0+.014),f2,iron)); nail.append(dome('n',.006,(sx*(hx-.012),sy*(hy+.006),Z0+.03),f1,iron))
-    for x in(-.24,0,.24):
-        for sy in(-1,1):
-            f1='-Y' if sy<0 else 'Y'; nail.append(dome('n',.009,(x if x else 0,sy*(hy+.001),Z0+.03),f1,iron))
-            nail.append(dome('n',.009,(x if x else .1,sy*(hy+.002),ZL+.0-.03),f1,iron))
-    for x in(-hx+.064,-.24,.24,hx-.064):
-        for sy in(-1,1):
-            y,z=arc(.12,.012); nail.append(dome('n',.008,(x,sy*(y+.002),z),'-Y' if sy<0 else 'Y',iron))
-            y,z=arc(.75,.016); o=dome('n',.007,(x,sy*(y-.003),z-.003),'Z',iron); o.rotation_euler=(sy*-.75,0,0); nail.append(o)
-    parts.append(join('corner irons',iro)); parts.append(join('nails',nail))
-    ha=[]; hz=(Z1+ZL)/2-.03; pts=[]
-    for i in range(24):
-        a=2*math.pi*i/24; c,s=math.cos(a),math.sin(a); pts.append((.040*c*(1 if s>-.6 else .75),.045*s+(.05 if s>0 else -.05)-(.022*max(0,-s-.75)/.25)))
-    ha.append(outline('hasp plate',pts,.007,(0,-hy-.003,hz),'-Y',iron)); ha.append(outline('hasp tongue',[(x*.55,z*.72+.008) for x,z in pts],.008,(0,-hy-.0105,hz),'-Y',iron))
-    ha.append(b.tube('staple',[(0,-hy-.014,hz+.03),(0,-hy-.034,hz+.018),(0,-hy-.036,hz-.004),(0,-hy-.014,hz-.018)],[.007]*4,segments=12,material=iron)); ha.append(b.tube('pin',[(-.02,-hy-.03,hz+.008),(.02,-hy-.03,hz+.008)],[.0055]*2,segments=12,material=iron)); ha.append(b.tube('drop',[(0,-hy-.03,hz+.004),(.003,-hy-.028,hz-.03),(0,-hy-.022,hz-.055)],[.005,.007,.009],segments=12,material=iron))
-    for z in(.075,-.07): ha.append(dome('n',.006,(0,-hy-.0185 if z<0 else -hy-.0095,hz+z),'-Y',iron))
-    parts.append(join('hasp',ha))
-    for s in(-1,1):
-        x=s*(hx-.009); fc='X' if s>0 else '-X'; g=[]
-        g.append(outline('esc',[(0,.085),(.018,.07),(.012,.05),(.03,.035),(.05,.012),(.045,-.012),(.02,-.02),(0,-.03),(-.02,-.02),(-.045,-.012),(-.05,.012),(-.03,.035),(-.012,.05),(-.018,.07)],.006,(x,0,.555),fc,iron))
-        for y in(-.055,.055): g.append(outline('ear',[(.02*math.cos(a),.02*math.sin(a)) for a in(2*math.pi*i/16 for i in range(16))],.006,(x,y,.51),fc,iron)); g.append(dome('n',.012,(x+s*.006,y,.51),fc,iron))
-        g.append(b.tube('bail',[(x+s*.016,-.055,.51),(x+s*.026,-.075,.49),(x+s*.03,-.072,.455),(x+s*.03,-.04,.435),(x+s*.03,0,.43),(x+s*.03,.04,.435),(x+s*.03,.072,.455),(x+s*.026,.075,.49),(x+s*.016,.055,.51)],[.006,.0075,.008,.009,.012,.009,.008,.0075,.006],segments=14,material=iron)); g.append(dome('n',.007,(x+s*.006,0,.60),fc,iron)); g.append(dome('n',.01,(x+s*.006,0,.557),fc,iron))
-        parts.append(join('handle '+('right' if s>0 else 'left'),g))
-    return parts
-if __name__=='__main__': P=model(); print(len(P),'parts'); preview('chest')
+    q.inputs['Base Color'].default_value = (.115, .12, .10, 1); m['iron'] = iron; m['nail'] = p.metal('nail iron', '#6f6d62', rough=.34, tarnish=.6)
+    for k, a in (('rail', .32), ('post', .32), ('across', .32), ('end', .22), ('panel', .25), ('lid', .18), ('iron', .6)): p.age(m[k], a, size=.7, worn='#e09a58' if a == .32 else None)
+    return m
+
+
+def by_side(o, along_x, along_y):
+    """Boards run along the side they are on: another material on the faces of the two ends."""
+    o.data.materials.clear(); o.data.materials.append(along_x); o.data.materials.append(along_y)
+    for f in o.data.polygons: f.material_index = int(abs(f.normal.x) > abs(f.normal.y))
+    return o
+
+
+def ring(name, hx, hy, prof, mat, across, only=None):
+    """A moulding round a box: prof is (how far out, height), from below to above. only: metres from each corner to keep, for the irons that wrap it."""
+    vs, fs = [], []; n = len(prof)
+    if only is None:
+        for d, z in prof: vs += [(sx * (hx + d), sy * (hy + d), z) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        fs = [(r * 4 + i, r * 4 + (i + 1) % 4, r * 4 + 4 + (i + 1) % 4, r * 4 + 4 + i) for r in range(n - 1) for i in range(4)] + [(3, 2, 1, 0), tuple(4 * n - 4 + i for i in range(4))]
+    else:
+        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            k = len(vs)
+            for i, (d, z) in enumerate(prof): w = only * (1 - .45 * i / (n - 1)); vs += [(sx * (hx + d - w), sy * (hy + d), z), (sx * (hx + d), sy * (hy + d), z), (sx * (hx + d), sy * (hy + d - w), z)]
+            f = [(k + r * 3 + i, k + r * 3 + i + 1, k + r * 3 + 4 + i, k + r * 3 + 3 + i) for r in range(n - 1) for i in range(2)]; fs += f if sx * sy < 0 else [x[::-1] for x in f]
+    o = b.add(name, vs, fs, material=mat); return by_side(o, mat, across) if across else o
+
+
+def base(m):
+    """Bracket feet that swell, draw in and flare out again, and a scalloped apron between them. One grid of quads: above the opening every column runs
+    from the cut to the top, and the columns of a foot go on down to the floor."""
+    OUT = [(0, .041), (.016, .041), (.021, .036), (.032, .024), (.050, .014), (.070, .018), (.088, .031), (.106, .039), (.124, .040), (.138, .033), (.146, .022), (.150, .026), (.156, .030), (Z0, .030)]
+    WIDE = [(0, .133), (.018, .133), (.032, .112), (.052, .098), (.072, .101), (.090, .118), (.10, .128), (1, .128)]
+    CUT = [(0, .10), (.03, .118), (.08, .124), (.15, .122), (.24, .110), (.32, .092), (.37, .078), (.395, .076), (.41, .086), (.46, .077), (.51, .066), (.55, .062), (.58, .065), (.595, .076), (.65, .062), (.72, .049), (.82, .040), (1, .035)]
+    def at(T, x):
+        i = next((i for i in range(1, len(T)) if x <= T[i][0]), len(T) - 1); (a, u), (c, v) = T[i - 1], T[i]; return u + (v - u) * max(0, min(1, (x - a) / (c - a)))
+    zf = .10; W0 = .128; up = [0, .13, .27, .40, .52, .66, .76, .84, .92, 1]; down = [0, .016, .021, .032, .050, .070, .088, zf]; vs, fs, of = [], [], {}
+    def put(k, p):
+        if k not in of: of[k] = len(vs); vs.append(p)
+        return of[k]
+    corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    for s in range(4):
+        (ax, ay), (cx, cy) = corners[s], corners[(s + 1) % 4]; along = V((cx - ax, cy - ay, 0)).normalized(); L = 2 * (HX if along.x else HY); out = V((along.y, -along.x, 0)); h = L / 2
+        foot = [W0 * i / 6 for i in range(7)]; mid = [W0 + (h - W0) * k for k, _ in CUT[1:]]; U = foot + mid; U = U + [L - u for u in U[-2::-1]]; n = len(U)
+        def point(i, z):
+            left = U[i] <= h; e = min(U[i], L - U[i]); foot_ = e <= W0 + 1e-9; d = at(OUT, z if foot_ else max(z, .105))      # the apron hangs straight down, it does not draw in as the feet do
+            x = e * at(WIDE, z) / W0 if foot_ else e; way = along if left else -along; start = V((ax * HX, ay * HY, z)) if left else V((cx * HX, cy * HY, z))
+            return start + way * (x - (d * (1 - e / W0) if foot_ else 0)) + out * d                  # at the corner both sides stand out as far
+        for i in range(n):
+            e = min(U[i], L - U[i]); lo = zf if e <= W0 + 1e-9 else at(CUT, (e - W0) / (h - W0)); key = lambda r: ((s, i, r) if 0 < i < n - 1 else ('c', (s + (i > 0)) % 4, r))
+            for r, t in enumerate(up): put(key(r), point(i, lo + (Z0 - lo) * t))
+            if e <= W0 + 1e-9:
+                for r, z in enumerate(down[:-1]): put(key(r - 7), point(i, z))
+        key = lambda i, r: of[(s, i, r) if 0 < i < n - 1 else ('c', (s + (i > 0)) % 4, r)]
+        for i in range(n - 1):
+            a, c = min(U[i], L - U[i]), min(U[i + 1], L - U[i + 1])
+            for r in range(-7 if max(a, c) <= W0 + 1e-9 else 0, len(up) - 1): fs.append((key(i, r), key(i + 1, r), key(i + 1, r + 1), key(i, r + 1)))
+    o = b.add('base moulding', vs, fs, material=m['rail']); by_side(o, m['rail'], m['across']); b.solidify(o, .026, -1); b.bevel(o, .0025, 2, 40); return o
+
+
+def arc(a, g=0): c, s = math.cos(a), math.sin(a); return ((RY + g) * math.copysign(abs(c) ** .94, c), ZV - .004 + (RISE + g) * abs(s) ** .94)
+
+
+def vault(name, x0, x1, g, th, mat, round=.003, nx=1, K=28):
+    A = [math.pi * i / K for i in range(K + 1)]; vs = [(x0 + (x1 - x0) * j / nx, *arc(a, g)) for j in range(nx + 1) for a in A]
+    o = b.add(name, vs, [(j * (K + 1) + i, (j + 1) * (K + 1) + i, (j + 1) * (K + 1) + i + 1, j * (K + 1) + i + 1) for j in range(nx) for i in range(K)], material=mat)
+    if sum(q.normal.z for q in o.data.polygons) < 0: o.data.flip_normals()
+    b.solidify(o, th, -1); b.bevel(o, round, 2); return o
+
+
+def box(name, size, at, mat, round=.004): return b.box(name, size, at, round=round, segments=2, material=mat)
+
+
+def model():
+    m = woods(); P = [base(m)]; F = ((-1, '-Y'), (1, 'Y')); S = ((-1, '-X'), (1, 'X')); iron = m['iron']
+    P.append(box('base top', (2 * HX + .046, 2 * HY + .046, .012), (0, 0, Z0 + .002), m['rail'], .005))
+    # the box: panels sunk in a frame of posts and rails, a thin bead round each panel
+    for sy, _ in F: P.append(box('front panel' if sy < 0 else 'back panel', (2 * HX - .06, .02, Z1 - Z0 - .02), (0, sy * (HY - .024), (Z0 + Z1) / 2), m['panel']))
+    for sx, f in S: P.append(box('end board ' + 'LR'[sx > 0], (.02, 2 * HY - .06, Z1 - Z0 - .02), (sx * (HX - .017), 0, (Z0 + Z1) / 2), m['end']))
+    P.append(box('floor', (2 * HX - .05, 2 * HY - .05, .02), (0, 0, Z0 + .02), m['rail']))
+    P.append(join('corner posts', [box('post', (.052, .046, Z1 - Z0 - .006), (sx * (HX - .026), sy * (HY - .023), (Z0 + Z1) / 2 + .003), m['post'], .005) for sx, _ in S for sy, _ in F]))
+    rails, beads, ends = [], [], []
+    for sy, _ in F:
+        for z, h in ((Z0 + .033, .050), (Z1 - .032, .056)): rails.append(box('rail', (2 * HX - .10, .040, h), (0, sy * (HY - .0215), z), m['rail']))
+        y = sy * (HY - .010); x = HX - .060; lo, hi = Z0 + .063, Z1 - .064
+        for z in (lo, hi): beads.append(b.tube('bead', [(-x - .003, y, z), (0, y, z), (x + .003, y, z)], [.0055] * 3, segments=8, steps=1, material=m['rail']))
+        for sx in (-1, 1): beads.append(b.tube('bead', [(sx * x, y, lo), (sx * x, y, (lo + hi) / 2), (sx * x, y, hi)], [.0055] * 3, segments=8, steps=1, material=m['rail']))
+    for sx, _ in S:
+        for z, h in ((Z0 + .024, .032), (Z1 - .024, .040)): ends.append(box('end rail', (.030, 2 * HY - .085, h), (sx * (HX - .016), 0, z), m['across']))
+    P += [join('rails', rails), join('beads', beads), join('end rails', ends)]
+    # the lid: a rim, a moulding that leans in, boards over the vault between two arches
+    rim = [box('rim', (2 * HX + .004, .05, ZL - Z1 - .006), (0, sy * (HY - .022), (Z1 + ZL) / 2 + .002), m['rail'], .005) for sy, _ in F]; P.append(join('lid rim', rim))
+    P.append(join('lid rim ends', [box('rim end', (.05, 2 * HY - .09, ZL - Z1 - .006), (sx * (HX - .023), 0, (Z1 + ZL) / 2 + .002), m['across'], .004) for sx, _ in S]))
+    prof = [(.000, ZL - .006), (.018, ZL - .004), (.022, ZL + .002), (.022, ZL + .012), (.014, ZL + .018), (.000, ZL + .026), (-.013, ZL + .040), (-.021, ZL + .058), (-.030, ZV + .002)]
+    P.append(ring('lid moulding', HX, HY, prof, m['rail'], m['across'])); b.bevel(P[-1], .002, 2, 50)
+    P.append(vault('lid boards', -HX + .05, HX - .05, 0, .014, m['lid']))
+    for sx, f in S:
+        A = [math.pi * i / 28 for i in range(29)]; h = [arc(a, -.03) for a in A]
+        P.append(rows_plate(f'lid end {"LR"[sx > 0]}', [(z, y, -y) for y, z in h[:14]], .012, (sx * (HX - .062), 0, 0), f, m['end']))
+    P.append(join('lid arches', [vault('arch', sx * (HX - .058) - .026, sx * (HX - .058) + .026, .010, .040, m['post'], .004) for sx, _ in S]))
+    P.append(join('lid end beads', [vault('bead', sx * (HX - .036) - .005, sx * (HX - .036) + .005, .001, .010, m['post'], .003) for sx, _ in S]))
+    xs = (-.185, .185); P.append(join('lid battens', [vault('batten', x - .015, x + .015, .006, .012, m['post'], .003) for x in xs]))
+    P.append(join('lid straps', [vault('strap', x - .006, x + .006, .011, .010, iron, .003) for x in xs] + [vault('strap', sx * (HX - .086) - .006, sx * (HX - .086) + .006, .015, .012, iron, .003) for sx, _ in S]))
+    irons(m, P, xs); return P
+
+
+def irons(m, P, xs):
+    iron = m['iron']; F = ((-1, '-Y'), (1, 'Y')); S = ((-1, '-X'), (1, 'X')); I, N = [], []
+    def nail(r, x, y, z, f): N.append(stud('nail', r, (x, y, z), f, m['nail']))
+    for sx, fx in S:
+        for sy, fy in F:
+            for z, h, d in ((ZL - .036, .066, .0035), (Z1 - .035, .066, .002)):
+                I.append(b.box('corner', (.078, .078, h), (sx * (HX + d - .039), sy * (HY + d - .039), z), round=.004, segments=2, material=iron))
+                nail(.0115, sx * (HX - .034), sy * (HY + d), z, fy); nail(.0115, sx * (HX + d), sy * (HY - .034), z, fx)
+            # an ear beside the lower iron, waisted, with a round end; and a foot iron at the bottom of each post
+            ear = [(0, .026), (.010, .020), (.020, .011), (.027, .013), (.034, .020), (.042, .020), (.049, .013), (.052, .005)]
+            for s, f, at in ((sx, fy, (sx * (HX - .074), sy * (HY - .0015), Z1 - .035)), (sy, fx, (sx * (HX - .0015), sy * (HY - .074), Z1 - .035))):
+                I.append(rows_plate('ear', [(-s * u, -h, h) for u, h in ear], .006, at, f, iron, turned=True))
+            nail(.007, sx * (HX - .112), sy * (HY + .004), Z1 - .035, fy); nail(.007, sx * (HX + .004), sy * (HY - .112), Z1 - .035, fx)
+            shoe = [(0, .066), (.012, .060), (.022, .036), (.034, .030), (.050, .028), (.062, .016), (.066, .008)]
+            for s, f, at in ((sx, fy, (sx * (HX + .001), sy * (HY - .001), Z0 + .009)), (sy, fx, (sx * (HX - .001), sy * (HY + .001), Z0 + .009))): I.append(rows_plate('shoe', [(-s * u, 0, h) for u, h in shoe], .005, at, f, iron, turned=True))
+            nail(.007, sx * (HX - .014), sy * (HY + .003), Z0 + .026, fy); nail(.007, sx * (HX + .003), sy * (HY - .014), Z0 + .026, fx)
+    wrap = ring('lid corner', HX, HY, [(.025, ZL + .000), (.025, ZL + .013), (.017, ZL + .020), (.003, ZL + .028), (-.010, ZL + .042), (-.018, ZL + .060)], iron, None, only=.075); b.solidify(wrap, .006, -1); b.bevel(wrap, .0015, 2); I.append(wrap)
+    for sy, f in F:
+        for x in (*xs, 0, HX - .086, -HX + .086): nail(.0125, x, sy * (HY + .004), ZL + .024, f); N[-1].rotation_euler.x += -sy * math.radians(48)
+        for x in (-HX + .115, HX - .115): nail(.0105, x, sy * (HY + .001), ZL - .036, f)
+        nail(.011, 0, sy * (HY - .002), Z0 + .034, f)
+        for x in xs:
+            for a in (.62, 1.2): y, z = arc(a, .0145); nail(.0075, x, sy * y, z, 'Z'); N[-1].rotation_euler = (-sy * (math.pi / 2 - a), 0, 0)
+    P += [join('corner irons', I), join('nails', N)]
+    # the hasp: a shield with a pointed foot, a hinge strap on it, a staple with its pin
+    y = -HY - .004; hz = .628; H = [(-.128, .003), (-.118, .009), (-.108, .020), (-.090, .031), (-.066, .036), (0, .037), (.060, .037), (.080, .034), (.096, .025), (.104, .013)]
+    g = [rows_plate('shield', [(z, -w * 1.15, w * 1.15) for z, w in H], .007, (0, y + .004, hz), '-Y', iron, .002), rows_plate('strap', [(z * .80 + .010, -w * .62, w * .62) for z, w in H[2:]], .007, (0, y - .002, hz), '-Y', iron, .002)]
+    g += [b.tube('staple', [(0, y - .008, hz + .052), (0, y - .030, hz + .042), (0, y - .034, hz + .010), (0, y - .028, hz - .020), (0, y - .008, hz - .030)], [.009, .010, .010, .010, .009], segments=10, steps=3, material=iron),
+          b.tube('pin', [(-.024, y - .024, hz + .020), (0, y - .024, hz + .020), (.024, y - .024, hz + .020)], [.0065] * 3, segments=10, steps=1, material=iron), b.tube('peg', [(0, y - .030, hz + .014), (.002, y - .030, hz - .040), (0, y - .022, hz - .074)], [.006, .009, .011], segments=10, steps=3, material=iron)]
+    for x, z in ((0, .085), (-.024, -.066), (.024, -.066), (0, -.098)): g.append(stud('n', .0055, (x, y - (.010 if z > 0 else .003), hz + z), '-Y', iron))
+    P.append(join('hasp', g))
+    E = [(-.052, .004), (-.044, .016), (-.030, .030), (-.012, .036), (.006, .032), (.018, .018), (.028, .015), (.040, .024), (.054, .025), (.066, .015), (.076, .010), (.090, .013), (.100, .005)]
+    for sx, f in S:
+        x = sx * (HX - .006); g = [rows_plate('scutcheon', [(z, -w, w) for z, w in E], .008, (x, 0, .468), f, iron, .002)]
+        for sy in (-1, 1): g += [rows_plate('ear', [(z, -math.sqrt(.0225 ** 2 - z * z), math.sqrt(.0225 ** 2 - z * z)) for z in (-.022, -.017, -.009, 0, .009, .017, .022)], .008, (x, sy * .052, .415), f, iron, .002), stud('n', .012, (x + sx * .008, sy * .052, .415), f, iron)]
+        B = [(.012, .052, .415), (.024, .066, .404), (.030, .070, .380), (.031, .060, .352), (.033, .036, .338), (.034, 0, .333)]; B += [(a, -c, z) for a, c, z in B[-2::-1]]; R = [.007, .0085, .009, .0095, .011, .0135]
+        g += [b.tube('bail', [(x + sx * a, c, z) for a, c, z in B], R + R[-2::-1], segments=10, steps=3, material=iron), stud('n', .0085, (x + sx * .008, 0, .468), f, iron), stud('n', .006, (x + sx * .008, 0, .522), f, iron)]
+        P.append(join('handle ' + 'LR'[sx > 0], g))
+
+
+if __name__ == '__main__': P = model(); print(len(P), 'parts'); preview('chest', (-30, 30))

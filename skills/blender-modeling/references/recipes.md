@@ -21,6 +21,8 @@ Thickness everywhere: walls 0.2, window reveals 0.1, floors 0.25. Add skirting, 
 ## Fabric things
 A cushion is a box pushed out in the middle and pinched at the corners, with a seam. A tablecloth has folds that grow toward the hem and are deepest at the corners. For true drape run a cloth simulation on an evenly divided grid (more than a hundred divisions a side for a napkin), keep a frame you like, and apply it.
 
+Wool and fur show at the outline, where a normal map does nothing: grow real tufts there (`tufts`, `pompom`; 5 quads each) and leave the flat front to the texture. Subdivide a copy for the detailed model and pass the tufts themselves as its light mesh: `bake_hero_asset(parts, out, low={high: tufts})`. 600 tufts make a bobble, 3,000 quads. Do the same with ribbing: two points for each rib keep its wavy edge.
+
 ## For games
 Set the budget first: a hand prop 500 to 3,000 triangles, a hero prop 10,000, a main character 30,000 to 80,000. Keep the outline round and spend nothing on flat areas. Model the detailed version, make the light one, then bake (see blender-textures). Origin at the base or the hand grip, -Y forward, transforms applied, one material where possible. Export glTF for the web and Godot, FBX for Unity and Unreal.
 

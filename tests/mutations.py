@@ -1001,6 +1001,11 @@ FIXES = [
     ('drape: the solver leaves points under the skin', [C + 'figure.py'], "        for i, p in enumerate(got):\n            w = M @ p", "        for i, p in enumerate([]):\n            w = M @ p", 'test_character', 'drape: cloth pinched'),
     ('drape without gravity', [C + 'figure.py'], "    if not sc.use_gravity: raise", "    if False: raise", 'test_character', 'drape without gravity'),
     ('express refuses a key that is not there', [C + 'figure.py'], "    if odd: raise ValueError(f'express:", "    if False: raise ValueError(f'express:", 'test_character', 'expressions: the drawn'),
+    ('varnished_wood: the grain runs along the axis it is told', [T + 'procedural.py'], "co = moved(n.scaled(rot=rot), ", "co = moved(n.scaled(), ", 'test_textures', 'varnished_wood'),
+    ('varnished_wood: every loose board is its own piece', [T + 'procedural.py'], "n.add('NewGeometry').outputs['Random Per Island'], 7.13)", "0.5, 7.13)", 'test_textures', 'varnished_wood'),
+    ('varnished_wood: the wood under the coat hardly shines', [T + 'procedural.py'], "specular=0.5 - 0.35 * coat)", "specular=0.5)", 'test_textures', 'varnished_wood'),
+    ('tufts never grow back into the skin', [M + 'build.py', C + 'build.py'], "        if way.dot(n) < 0.25: way +=", "        if False: way +=", 'test_modeling', 'tufts grow real shape'),
+    ('pompom: tufts of one width all round', [M + 'build.py', C + 'build.py'], "math.tan(x / k * math.pi / 4)", "x / k", 'test_modeling', 'tufts grow real shape'),
     ('quads: detail finer than the quads is smoothed away first', [M + 'quads.py', T + 'quads.py'], "calm = _calmed(src, faces)", "calm = False", 'test_modeling', 'strands or ribs'),
 ]
 
