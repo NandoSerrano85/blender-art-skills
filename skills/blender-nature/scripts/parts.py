@@ -114,14 +114,6 @@ def palm_leaf(length, width, tips=((0, 1.0), (52, .85), (108, .55)), bay=.52, st
     return np.array(V), F
 
 
-def area(verts, faces):
-    """Square metres of a leaf, one side."""
-    V = np.asarray(verts, float); A = 0.0
-    for f in faces:
-        for i in range(1, len(f) - 1): A += np.linalg.norm(np.cross(V[f[i]] - V[f[0]], V[f[i + 1]] - V[f[0]])) / 2
-    return A
-
-
 def spiral(n, c, turn=GOLDEN):
     """Vogel's flat head: n places, each a golden angle on, at c times the root of its number. -> (n, 2)"""
     k = np.arange(n) + .5; a = np.radians(turn) * k; r = c * np.sqrt(k); return np.stack([r * np.cos(a), r * np.sin(a)], 1)
