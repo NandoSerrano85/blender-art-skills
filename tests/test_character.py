@@ -613,6 +613,15 @@ def _():
                 L = f.retopo(B, subdivide=level, fingers=hand); n = mesh_check.self_hits(L.mesh, quiet=True)['inside']; expect(n == 0, f'{heads} heads, limbs {limbs}, level {level}, fingers {hand}: {n} faces pass through the skin'); expect(not flagged(fc.check(L, quiet=True), 'face into the body'), f'{heads} heads, level {level}: rings crossed'); bpy.data.objects.remove(L.mesh)
 
 
+@case('the grid of the hands is sound as it is laid, before the last crossed faces are pulled apart')
+def _():
+    keep, seen = mesh_check.untangle, []; mesh_check.untangle = lambda me: seen.append(len(mesh_check.crossing(me)))
+    try:
+        for heads in (6, 8): f.retopo(f.body(1.6, heads, name=f'raw{heads}'), subdivide=1, fingers=True)
+    finally: mesh_check.untangle = keep
+    expect(seen and max(seen) == 0, f'faces that cross before the repair: {seen}')
+
+
 def _tube(name, r=.13, z0=.45, z1=.75, group=None):
     k, rows = 24, 12; o = b.add(name, [(r * math.cos(2 * math.pi * i / k), r * math.sin(2 * math.pi * i / k), z0 + (z1 - z0) * j / rows) for j in range(rows + 1) for i in range(k)], [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(rows) for i in range(k)])
     if group: o.vertex_groups.new(name=group).add([0, 1, 2], .7, 'REPLACE')
@@ -623,7 +632,7 @@ def _tube(name, r=.13, z0=.45, z1=.75, group=None):
 def _():
     post = b.box('post', (.2, .2, 1), round=.02, at=(0, 0, .5)); c = post.modifiers.new('mine', 'COLLISION'); post.collision.thickness_outer, post.collision.cloth_friction = .03, 5
     s = _tube('skirt', group='held'); s.modifiers.new('drape', 'SUBSURF'); twin = bpy.data.objects.new('twin', s.data); bpy.context.scene.collection.objects.link(twin); twin.location.x = 3; was = [v.co.copy() for v in twin.data.vertices]
-    f.drape(s, [post], frames=6); expect([g.name for g in s.vertex_groups] == ['held'] and [round(x.weight, 2) for x in s.data.vertices[0].groups] == [.7], f'its own group: {[g.name for g in s.vertex_groups]}')
+    f.drape(s, [post], frames=6, hold=lambda p: p.z > .74); expect(max((v.co - w).length for v, w in zip(s.data.vertices, was) if w.z > .74) < .002, 'what was held fell: the garment\'s own group "held" was used'); expect([g.name for g in s.vertex_groups] == ['held'] and [round(x.weight, 2) for x in s.data.vertices[0].groups] == [.7], f'its own group: {[g.name for g in s.vertex_groups]}')
     near(post.collision.thickness_outer, .03, 1e-6, 'thickness'); near(post.collision.cloth_friction, 5, 1e-6, 'friction'); expect(c.name in post.modifiers and [m.type for m in s.modifiers] == ['SUBSURF'], 'modifiers')
     expect(all((v.co - w).length < 1e-9 for v, w in zip(twin.data.vertices, was)) and s.data != twin.data, 'the twin fell along'); expect(max((v.co - w).length for v, w in zip(s.data.vertices, was)) > .005, 'nothing moved')
     k = _tube('keyed'); k.shape_key_add(name='Basis'); wide = k.shape_key_add(name='wide')

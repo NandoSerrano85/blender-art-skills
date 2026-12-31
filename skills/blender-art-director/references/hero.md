@@ -19,7 +19,8 @@ For the one thing a game, a shop page or a picture is about. Props round it do n
 | Quads | 95 % or more of the faces, or 85 % when nearly all of the surface is quads | one published pipeline asks 97 %; a few triangles where nothing bends do no harm |
 | Overlap of UVs | under 1 % of the used picture | anything baked there is written twice |
 | Pictures | 2048 pixels | common for a main character; 4096 for close-ups |
-| Light in the colour | under a third of the differences in brightness, or under 1.25 times from side to side | measured on this kit's materials, clean and lit; no published limit exists |
+| Light in the colour | a should fix when the way the surface faces explains over 35 % of the differences in brightness and the bright side is over 1.25 times the dark one | the share alone cries wolf: on nearly even paint a few percent of light explain most of very little. It is no must fix because a pale belly under a dark back measures the same as light from below; only you can tell. No published limit exists |
+| Missed rays | a should fix over 2 % of a part, a must fix over 10 % | MISSED |
 | Arms | level (T), or 20 to 60 degrees under it (A) | VRM asks for a T pose; Unreal and Mixamo take an A pose, and no maker publishes an exact angle |
 | Stretch, volume, girth in a pose | 3.5 times, 85 %, 75 % | our own starting values: they part the kit's sound bindings from broken ones |
 
@@ -27,5 +28,7 @@ For the one thing a game, a shop page or a picture is about. Props round it do n
 
 - It does not make a likeness. Scripts give clean parts, clean quads and honest pictures; the shape is as good as the detailed model.
 - Muscles and faces with character come from hand sculpting or from a scan. Displacement gives a surface, not a design. Folds of cloth can be had from `figure.drape`.
+- Two heroes in one file are two assets: `hero.mark(parts, 'pbr_ultra', asset='fox')` names them, and each has its own budget. `hero.build` names its asset after the file.
+- A stone or a coin is one piece in life: `hero.check(least=1)`. Another budget: `faces=(500, 3000)`. A face the names do not give away: `face=[object]`. Hair called something else: `kinds={'hair': [object]}`.
 - A bake carries no shape keys: a face that moves (`figure.expressions`) stays out of it.
 - Fingers need `figure.retopo(b, fingers=True)` for both the detailed and the light body; the plain body has mittens.
