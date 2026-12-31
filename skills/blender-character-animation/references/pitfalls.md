@@ -69,6 +69,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop`, `loop_notes` |
 | The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop`, `loop_notes` |
 | `check_loop` passes but the loop still jumps | Without `posed=True` it reads the curves, not the posed skeleton, so a seam made by an IK target, a constraint or a driver passes | `check_loop(rig, 24, posed=True)`, then make whatever moves the bone end where it began. The seam panel of `motion.moments` shows where | `motion.check_loop` (posed=True), `motion.moments`, `rig_check.gltf_report` |
+| The skeleton closes, and the face or a light jumps at the join | A shape key, a material or another object does not come back; no check of the bones sees it | Look at what glows in the seam panel and key its first value again at the end | `motion.moments` |
 | A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
 | A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop", new=False)` | eye |
 
@@ -77,6 +78,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | A sheet shows a fault that was put right, or misses a new one | Its frames were rendered before the last edit | Render again: `motion.strip` and `motion.join` refuse such frames and say since when the scene is as it is | `motion.strip`, `motion.join` |
+| The seam panel is black although the loop jumps | Nothing is lit or in view, or the camera looks along the jump | Light it, point the camera at what moves, look from another side | `motion.moments` |
 | `strip` or `join` refuses frames that belong to another scene | Another scene is open than the one the frames show | Open the right one, or pass `stale=True` when old pictures are what you want | eye |
 
 ## Export to glTF and game engines

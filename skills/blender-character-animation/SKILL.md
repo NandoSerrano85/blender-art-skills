@@ -27,8 +27,8 @@ m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24, posed
 m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
 m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
 m.export_fbx('/tmp/fox.fbx', r)                        # for Unreal, Unity, Maya: metres, triangles, pictures inside the file, and the same kind of report
-m.moments(r, 'idle', '/tmp/moments.png')               # the frames that matter on one sheet: first, extremes, fastest, and the seam of the loop
-m.foot_strip(r, 'shin.L', '/tmp/foot.png', 1, 24)      # the planted foot on every frame, against the line where it first stood
+m.moments(r, 'idle', '/tmp/moments.png')               # the frames that matter on one sheet: first, extremes, take-off and landing, fastest, and the seam of the loop
+m.foot_strip(r, 'shin.L', '/tmp/foot.png', 1, 24)      # the planted foot on every frame: a ring where it is, a line where it first stood
 paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp')      # m.frames('/tmp/f', at=[1, 9, 14]): only those frames
 m.join(paths, '/tmp/look.webp', times=3)               # the file to open and watch
 ```
@@ -91,12 +91,12 @@ rig_check.motion_notes(r)            # keys that spin the long way or sit too fa
 
 Then look, in this order:
 
-1. `moments()`: is each extreme clear on its own, and is the picture between last and first black? What glows there jumps.
-2. `foot_strip()` for each foot that should stand still: does it stay on the red line?
+1. `moments()`: is each extreme clear on its own, and is the picture between last and first black? What glows there jumps. Read its notes too: they say when black means nothing, and how many turns did not fit.
+2. `foot_strip()` for each foot that should stand still: does the ring stay on the red line?
 3. `strip()`: spacing uneven where it should be, no frame where the model breaks.
 4. Open the file that `join(paths, 'look.webp', times=3)` writes: real size, real speed, three times round. If you cannot watch a moving picture, say so and hand the person that file; the three sheets are what you have judged.
 
-Put right everything a batch shows, then render the same batch again. Frames remember the scene they show: `strip` and `join` refuse frames older than the last edit, so a review is always of what is there now.
+Put right everything a batch shows, then render the same batch again. Frames remember the scene they show: `strip` and `join` refuse frames older than the last edit, so a review is always of what is there now. Size, samples and the engine's quality settings do not count as an edit; a picture or a file changed on the disk is not seen, so render again after one. Beginning the next clip leaves the frames of the last one good.
 
 ## Learn and improve
 

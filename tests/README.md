@@ -79,9 +79,10 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
-| `motion.check_loop(posed=True)`: jump at the join | over 2 % of what the bone moves in the loop, taken as at least 5 % of the rig's size | House: the 2 % is the line for curves; the floor keeps a bone that hardly moves from being held to nothing |
-| `motion.foot_strip`: a planted foot | more than 10 mm from where it first stood | House: two frames at the limit of `slide` |
-| `motion.moments`: a movement turns back | by 10 % of the pose's largest change, or 4 % of the rig's size for the whole | House; it chooses pictures and reports nothing |
+| `motion.check_loop(posed=True)`: jump at the join | over 2 % of what the bone moves in the loop, taken as at least 5 % of the rig's size, or over 1 % of the rig's size | House: the 2 % is the line for curves; the floor keeps a bone that hardly moves from being held to nothing, the ceiling keeps a wide swing from hiding a jump |
+| `motion.foot_strip`: a planted foot | within 1 cm of the ground, more than 1 cm from where it first stood, for a figure of 1.7 m; in proportion for others | House: two frames at the limit of `slide` |
+| `motion.moments`: a movement turns back | by 10 % of the pose's largest change, or 4 % of the rig's size for the whole; it leaves the ground at 5 % | House; it chooses pictures |
+| `motion.moments`: the picture at the join | over 0.5 % of it differs while the skeleton closes; under 0.1 % while it jumps; nothing to see under 8 of 255 levels | House |
 | `nature_check.branches`: a branch against its parent | over 1.05 times as thick; more than 5 mm outside it | House: no plant has either; the margin is for the corners of a thin tube |
 | `nature_check.leaves`: twigs in the air | over 0.2 % of them more than 15 mm off any wood (30 mm in the wind) | House: 40 trees of ten species stay under it |
 | `nature_check.habit`: sky through a crown, height | under 2 % or over 18 % (birch 50, palm 45); over 1.25 times the tallest that is published; width to height under 0.6 or over 1.6 of what it was grown at; scaled as an object to under 0.6 or over 1.7, or one way under 0.7 of the other; wider limits under 3 m | House, no source gives it for one tree: eight seeds of most species show 4 to 11 %, pine 3 to 6, birch 13 to 17, palm 22 to 26; under 8 m the limit rises, to 43 % for a sapling; woodland forms 4 to 9 |
