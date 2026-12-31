@@ -79,7 +79,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A sheet shows a fault that was put right, or misses a new one | Its frames were rendered before the last edit | Render again: `motion.strip` and `motion.join` refuse such frames and say since when the scene is as it is | `motion.strip`, `motion.join` |
 | The seam panel is black although the loop jumps | Nothing is lit or in view, or the camera looks along the jump | Light it, point the camera at what moves, look from another side | `motion.moments` |
-| `strip` or `join` refuses frames that belong to another scene | Another scene is open than the one the frames show | Open the right one, or pass `stale=True` when old pictures are what you want | eye |
+| `strip` or `join` refuses frames though nothing was edited | Another scene or Blender version is open than the frames were made in, an object has a new name, or the next clip keys something the last one leaves alone | Open the right one, key that in both clips, or pass `stale=True` when old pictures are what you want | eye |
 
 ## Export to glTF and game engines
 

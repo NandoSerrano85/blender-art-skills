@@ -96,7 +96,7 @@ Then look, in this order:
 3. `strip()`: spacing uneven where it should be, no frame where the model breaks.
 4. Open the file that `join(paths, 'look.webp', times=3)` writes: real size, real speed, three times round. If you cannot watch a moving picture, say so and hand the person that file; the three sheets are what you have judged.
 
-Put right everything a batch shows, then render the same batch again. Frames remember the scene they show: `strip` and `join` refuse frames older than the last edit, so a review is always of what is there now. Size, samples and the engine's quality settings do not count as an edit; a picture or a file changed on the disk is not seen, so render again after one. Beginning the next clip leaves the frames of the last one good.
+Put right everything a batch shows, then render the same batch again. Frames remember the scene they show: `strip` and `join` refuse frames older than the last edit, so a review is always of what is there now. Size, samples and the engine's quality settings do not count as an edit; a picture painted over is not seen, so render again after that. Beginning the next clip leaves the frames of the last one good, unless it keys something that the last one leaves alone, such as the place of the rig: key that in both.
 
 ## Learn and improve
 
