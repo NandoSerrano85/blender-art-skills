@@ -291,9 +291,12 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
             g = _grow(me, co, plan, bare, length, tip, segments, jitter, seed)
             if not clear: break
             hits, near = set(), set()
-            for q in sorted({g['of'][i] for i in _crossing(g['verts'], g['faces'])} - bare):      # one of two neighbours is enough
+            found = {g['of'][i] for i in _crossing(g['verts'], g['faces'])}
+            for q in sorted(found - bare):      # one of two neighbours is enough
                 if not near & set(me.polygons[q].vertices): hits.add(q); near |= set(me.polygons[q].vertices)
-            if not hits: break
+            if not hits:
+                if found: print(f'{name or obj.name}: {len(found)} bare faces of the skin itself still pass through each other. Smooth it there first: no tuft is to blame')
+                break
             bare |= hits
         return _dressed(obj, me, M, g, rigs, name or obj.name + ' tufts', material, segments)
     finally:

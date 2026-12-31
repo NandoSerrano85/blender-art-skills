@@ -677,6 +677,11 @@ def _():
     expect(X(wild) > 0 and X(tidy) == 0, f'{X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(set(pts(tidy)) < set(pts(wild)) and len(tidy.data.polygons) > .8 * len(wild.data.polygons), 'clear= moved or lost the sound ones')
     ball.data.flip_normals(); k = dict(where=lambda c, m: float(abs(c.z) < .8), tip=.8, jitter=.4, segments=1); wild, tidy = b.tufts(ball, .2, **k), b.tufts(ball, .2, clear=True, **k)      # inside a hollow they all lean into each other
     expect(X(wild) > 500 and X(tidy) == 0, f'in a hollow {X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(len(tidy.data.polygons) > .4 * len(wild.data.polygons), 'clear= took out more than one of two neighbours')
+    import contextlib, io
+    prism = b.add('wrung', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, .2, .5), (1, 0, -.5), (1, 1, .5), (0, 1, .5)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
+    for o_, said in ((prism, True), (o, False)):
+        with contextlib.redirect_stdout(io.StringIO()) as log: b.tufts(o_, .3, where=lambda c, m: 0, clear=True)
+        expect(('skin itself' in log.getvalue()) == said, f'a skin that passes through itself: {log.getvalue()!r}')
     # a posed rig: tufts grow on the shape at rest, and its switch is as it was
     r = b.tube('limb', [(0, 0, 0), (0, 0, .5), (0, 0, 1)], [.1] * 3, segments=8, steps=1); arm = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig
     bpy.ops.object.mode_set(mode='EDIT'); e = arm.edit_bones.new('bone'); e.head, e.tail = (0, 0, 0), (0, 0, 1); bpy.ops.object.mode_set(mode='OBJECT'); g = r.vertex_groups.new(name='bone'); g.add(range(len(r.data.vertices)), 1, 'REPLACE')

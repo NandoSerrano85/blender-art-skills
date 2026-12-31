@@ -81,7 +81,16 @@ def shuffled(o, much):
     for x in me.edges:
         for i in x.vertices: near[i] = min(near[i], (me.vertices[x.vertices[0]].co - me.vertices[x.vertices[1]].co).length)
     for v, n, r in zip(me.vertices, [v.normal.copy() for v in me.vertices], near): j = V([random.gauss(0, much) for _ in 'xyz']); j -= n * j.dot(n); v.co += j * min(1, r / 3 / max(j.length, 1e-9))
-    mesh_check.untangle(me); return o
+    mesh_check.untangle(me)
+    for _ in range(40):                                      # untangle looks along one diagonal of a bent quad, the exported file is cut along the other
+        bad = {i for f in b._crossing([v.co for v in me.vertices], [tuple(q.vertices) for q in me.polygons]) for i in me.polygons[f].vertices}
+        if not bad: break
+        beside = {i: [] for i in bad}
+        for x in me.edges:
+            for i, j in (x.vertices, x.vertices[::-1]):
+                if i in bad: beside[i].append(me.vertices[j].co.copy())
+        for i, c in beside.items(): me.vertices[i].co = me.vertices[i].co.lerp(sum(c, V()) / len(c), .5)
+    return o
 
 
 def soft(k): k = max(0, min(1, k)); return k * k * (3 - 2 * k)
