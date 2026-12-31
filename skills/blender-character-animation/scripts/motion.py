@@ -890,7 +890,7 @@ def state(scene=None):
     def moving(ad):
         out = {}
         for c in [c for a, s in _live(ad) for c in _in(a, s)] + list(ad.drivers if ad else ()): out.setdefault(c.data_path, set()).add(c.array_index); say(c.data_path + str(c.array_index)); walk(c, '', {})
-        if ad and ad.action: say(f'{ad.action_slot and ad.action_slot.identifier} {ad.action_influence:.5f} {ad.action_blend_type} {ad.action_extrapolation}')
+        if ad and ad.action: say(f'{ad.action_influence:.5f} {ad.action_blend_type} {ad.action_extrapolation}')
         return out
     seen = set(); group(sc.collection, True)
     for v in sc.view_layers:

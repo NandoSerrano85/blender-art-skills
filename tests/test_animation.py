@@ -682,7 +682,7 @@ def _():
     path = {1: (0, 0, 0), 8: (0, 0, 0), 15: (0, .1, .2), 24: (0, .3, .2)}; reset(); far = {**LEG, 'pole': ((0, -8, .5), (0, -8, .6), None)}; rig = m.rig('rig', far, helpers=['pole']); m.pose(rig, 'hips', move=path); m.ease(rig, 'LINEAR'); s.three_point([b.box('q', (.1, .1, .1))]); s.settings('draft'); bpy.context.scene.cycles.samples = 1
     r = m.foot_strip(rig, 'shin', out('step.png'), 1, 24, width=32); expect(flagged(r['notes'], 'also rests 200 mm higher'), f'a slide on a step passes: {r["notes"]}'); up = m.foot_strip(rig, 'shin', out('step.png'), 15, 24, width=32); expect(flagged(up['notes'], 'drifts 200 mm') and not flagged(up['notes'], 'also rests'), str(up['notes']))
     m.clip(rig, 'slip'); m.pose(rig, 'hips', move={1: (0, 0, 0), 9: (0, .0095, 0)}); expect(flagged(m.foot_strip(rig, 'shin', out('step.png'), 1, 9, width=32)['notes'], 'drifts'), 'a pole target makes the limits wider')
-    m.clip(rig, 'swing'); m.pose(rig, 'hips', move={1: (0, 0, 0), 5: (0, 0, 0), 17: (0, .2, .12), 29: (0, .4, 0), 33: (0, .4, 0)}); expect(not flagged(m.foot_strip(rig, 'shin', out('step.png'), 1, 33, width=32)['notes'], 'also rests'), 'the top of a swing is taken for a step')
+    m.clip(rig, 'swing'); m.pose(rig, 'hips', move={1: (0, 0, 0), 5: (0, 0, 0), 53: (0, .2, .12), 101: (0, .4, 0), 105: (0, .4, 0)}); expect(not flagged(m.foot_strip(rig, 'shin', out('step.png'), 1, 105, width=32)['notes'], 'also rests'), 'the top of a swing is taken for a step')
 
 
 @case('a scene that is played, exported, or saved and opened again is still the same scene')
