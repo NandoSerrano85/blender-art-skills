@@ -391,7 +391,8 @@ def _fbx_facts(root):
     if any(c > 3 for c in out['corners']): N.append(should(f'faces with {", ".join(str(c) for c in out["corners"] if c > 3)} corners are in the file: each program cuts them into triangles its own way, so a baked normal map shades wrong on the other side', 'Triangulate at the export (motion.export_fbx does)'))
     ends = [b for b in out['bones'] if b.lower().endswith('_end')]
     if ends: N.append(should(f'{len(ends)} bones named *_end ({", ".join(ends[:3])}): leaf bones the exporter adds at the tip of every chain', 'Turn "Add Leaf Bones" off'))
-    if out['bones'] and not out['skins']: N.append(must('bones but no skin in the file: the mesh will not follow them', 'Export the armature together with the mesh, with the Armature modifier still on it'))
+    if out['bones'] and not out['meshes']: N.append(note('a skeleton and no mesh in the file', 'right for a file of clips; for the character itself, export the meshes as well'))
+    elif out['bones'] and not out['skins']: N.append(must('bones but no skin in the file: the mesh will not follow them', 'Export the armature together with the mesh, with the Armature modifier still on it'))
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'turn on "Bake Animation" with all actions'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
     auto = [n for n in out['animations'] if n.split('|')[-1].split('.')[0].endswith('Action')]

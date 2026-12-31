@@ -452,7 +452,8 @@ def export_gltf(path, rig, meshes=None, check=True):
 
 def export_fbx(path, rig=None, meshes=None, check=True):
     """Write a character (rig, skinned meshes, every action as a take) or, with rig=None, plain meshes to a binary .fbx set up for
-    a game engine, and return rig_check.fbx_report(path) with notes on what was lost or will arrive wrong.
+    a game engine, and return rig_check.fbx_report(path) with notes on what was lost or will arrive wrong. meshes=() writes the skeleton and
+    its clips alone: a file of animations for a character that is already in the engine.
 
     The settings, each because the default breaks something (the first one measured in Godot 4.6, tests/test_viewers.py):
       scale        "FBX Units Scale": the file counts in metres and no node carries a scale. Blender's default writes centimetres and
@@ -471,7 +472,7 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     look at the first import there before building on it."""
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise RuntimeError('This Blender has no FBX exporter: enable the add-on "FBX format" (io_scene_fbx).')
     if rig is None and not meshes: raise ValueError('export_fbx needs a rig, or a list of meshes to write without one')
-    meshes = list(meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
+    meshes = list(meshes if meshes is not None else [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
     notes = _handover(rig, meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active

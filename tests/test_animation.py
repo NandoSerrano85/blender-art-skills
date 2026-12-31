@@ -478,6 +478,14 @@ def _():
     except ValueError as e: expect('binary' in str(e), str(e))
 
 
+@case('a file of clips alone: the skeleton and every take, no mesh, and no complaint that one is missing')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    o, rig = limb(); _pictured(o); _two_clips(rig); full = m.export_fbx(out('whole.fbx'), rig); r = m.export_fbx(out('clips.fbx'), rig, meshes=())
+    expect(full['meshes'] and not r['meshes'] and not r['materials'], f'meshes=() still wrote {r["meshes"]}'); expect(r['bones'] == full['bones'] and sorted(r['animations']) == sorted(full['animations']) and len(r['animations']) == 2, f'the clips file differs from the whole one: {r["bones"]}, {r["animations"]}')
+    expect([n for n in r['notes'] if 'no mesh' in str(n)] and not [n for n in r['notes'] if 'no skin' in str(n)], f'notes: {r["notes"]}'); expect(os.path.getsize(out('clips.fbx')) < os.path.getsize(out('whole.fbx')), 'the file is no smaller')
+
+
 @case('fault: what must be put right before a hand-over is named by export_fbx: scale, inside out, a picture in memory, names, a cel material, shape keys under modifiers')
 def _():
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
