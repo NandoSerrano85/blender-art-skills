@@ -44,7 +44,7 @@ def mark(objects, mode='pbr_ultra', asset=None):
     heroes in a scene are counted apart. mode None takes the mark off."""
     objects = list(objects)
     for o in objects:
-        if mode is None: [o.pop(k, None) for k in ('hero', 'hero asset')]
+        if mode is None: [o.pop(k, None) for k in ('hero', 'hero asset', 'hero files')]
         elif o.type == 'MESH': o['hero'] = _mode(mode); o['hero asset'] = asset or objects[0].name
     return objects
 
@@ -56,12 +56,13 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, **more):
     more goes to bake_hero_asset (faces, size, low, delight ...). Returns what it returns, with the light parts under 'parts'."""
     _mode(mode); bake = _skill('uv_bake'); t = _skill('toon') if mode == 'stylized_toon' else None
     if not bake or mode == 'stylized_toon' and not t: raise RuntimeError('this needs the skill ' + (HOME['toon'] if bake else HOME['uv_bake']) + ' beside this one')
-    if colors: _unused(colors, parts if isinstance(parts, (list, tuple, set)) else [parts])
+    parts = list(parts) if isinstance(parts, (list, tuple, set)) else [parts]             # a set keeps no order: put it in one, once
+    if colors: _unused(colors, parts)
     r = bake.bake_hero_asset(parts, out, mode=mode, **more)
     if not t: return r
     import numpy as np
     img = bpy.data.images.load(r['files']['color'], check_existing=True); w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(h, w, 4); made = {}
-    cam = bpy.context.scene.camera; whole = max(max(l.dimensions) for l in r['parts']); light = dict(zip(parts if isinstance(parts, (list, tuple)) else [parts], r['parts'])); faces = _faces(r['parts']) if face is None else [light.get(o, o) for o in face]
+    cam = bpy.context.scene.camera; whole = max(max(l.dimensions) for l in r['parts']); light = dict(zip(parts, r['parts'])); faces = _faces(r['parts']) if face is None else [light.get(o, o) for o in face]
     for l in r['parts']:
         uv = l.data.uv_layers.active.data
         for i, s in enumerate(l.material_slots):
@@ -124,7 +125,7 @@ def _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces
     def meshes(s):
         budget = {'faces': faces} if faces else {}
         yield s.hero(objects, least=least, quiet=True, **budget)['notes']
-        shown = [o for o in objects if not o.hide_render]; yield [n.of(name) for name, _, notes in s.check(shown, quiet=True, hero=False)[0] for n in notes if n.severity != 'note'] if shown else []
+        yield [n.of(name) for name, _, notes in s.check(objects, quiet=True, hero=False, hidden=True)[0] for n in notes if n.severity != 'note']
         for o in objects: yield [n.of(o.name) for n in s.self_hits(o, quiet=True)['notes'] if n.severity != 'note']
     ask('mesh_check', lambda s: list(meshes(s)))
     ask('material_check', lambda s: s.hero(objects, mode, quiet=True)['notes'])

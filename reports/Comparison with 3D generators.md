@@ -35,9 +35,9 @@
 | picture used; pixels per size | 51%; 1,001 | 66%; 664 | 59%; 700 | 91%; 1,375 |
 | light in the colour | 1.46 | 1.07 | 1.60 | 1.01 |
 
-Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and still read 1.22 and 1.46, from stains on the panels and a pale front under a dark crown. So differences of this size say nothing about any of the four, and the direction explains at most 7 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
+Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and still read 1.22 and 1.46, from stains on the panels and a pale front under a dark crown. So differences of this size say nothing about any of the four, and the direction explains at most 7 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. The chest's figure moves between 1.15 and 1.22 from build to build, because Blender's QuadriFlow does not lay its base moulding out the same way twice. By eye, Hunyuan's penguin has darker folds painted into its trousers.
 
-A .glb file holds triangles only, so quads are counted by pairing triangles back up. In Blender, `hero.check` passes our teapot and our penguin. It refuses the chest by a hair: 94.8 percent of its faces are quads against the 95 asked for, the rest being caps of nails and corners of irons. None of the twelve files has bones. Every row that was measured is in `research_notes/Comparison with 3D generators/trial/tables.md`.
+A .glb file holds triangles only, so quads are counted by pairing triangles back up. In Blender, `hero.check` has no must fix for our teapot and our penguin, but it still lists things to improve: razor-sharp edges on the teapot's knob and the hat's crown, and small parts whose origin is far away. It refuses the chest by a hair: 94.8 percent of its faces are quads against the 95 asked for, the rest being caps of nails and corners of irons. Seven or eight of the chest's 19,000 faces pass through their own skin. None of the twelve files has bones. Every row that was measured is in `research_notes/Comparison with 3D generators/trial/tables.md`.
 
 ## Where each is ahead
 
@@ -95,6 +95,8 @@ mkdir -p ours
 python3 go.py teapot ours/teapot.glb 12000
 python3 go.py chest ours/chest.glb 20000
 python3 go.py penguin ours/penguin.glb 24000
-A=arena/an_antique_chest
-python3 ../../../tools/compare.py out/chest ours/chest.glb $A/Meshy-7.glb $A/Hunyuan3D-2.1.glb $A/TRELLIS.2-4B.glb
+compare() { python3 ../../../tools/compare.py out/$1 ours/$1.glb arena/$2/Meshy-7.glb arena/$2/Hunyuan3D-2.1.glb arena/$2/TRELLIS.2-4B.glb; }
+compare teapot an_illustration_of_a_teapot
+compare chest an_antique_chest
+compare penguin a_baby_penguin_wearing_a_blue_hat
 ```

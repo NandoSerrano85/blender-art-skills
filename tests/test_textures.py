@@ -635,7 +635,7 @@ def painted_ball(light):
 def _():
     o, clean = painted_ball(lambda n: 1); r = u.baked_light(o, clean); expect(not r['lit'], f'clean paint was called lit: {r}')
     o, sunny = painted_ball(lambda n: .25 + .75 * max(0, n.dot((.4, -.5, .77)))); r = u.baked_light(o, sunny); expect(r['lit'] and r['ratio'] > 2, f'sunlight in the paint went unnoticed: {r}')
-    finished(o); o.data.materials[0].node_tree.nodes['Image Texture'].image = sunny; expect(flagged(mc.hero([o], size=64, quiet=True)['notes'], 'light is baked into it'), 'material_check.hero did not say it')
+    finished(o); o.data.materials[0].node_tree.nodes['Image Texture'].image = sunny; expect(flagged(mc.hero([o], size=64, quiet=True)['notes'], 'is light baked into it'), 'material_check.hero did not say it')
     sheet = b.box('sheet', (1, 1, .01)); u.unwrap(sheet); expect(u.baked_light(sheet, sunny) is None, 'six faces cannot tell light from paint')
 
 
@@ -815,6 +815,8 @@ def _():
     for x, at in ((small, 0), (big, .5)):
         for l in x.data.uv_layers.active.data: l.uv.x = l.uv.x / 2 + at
     part, r = mc.worst_light(mix, {m_: [big, small]}); expect(part == small and r['lit'], f'{part}: {r}')
+    small.scale = (.3,) * 3; bpy.context.view_layer.update(); part, r = mc.worst_light(mix, {m_: [big, small]}); expect(not r['lit'], f'a small part whose stains happen to lie on one side condemned the asset: {part}, {r}')
+    big.scale = (.1,) * 3; bpy.context.view_layer.update(); part, r = mc.worst_light(mix, {m_: [big, small]}); expect(r['lit'], f'light over nearly the whole asset went unnoticed: {part}, {r}')
 
 
 @case('a light mesh that was given comes back with its own points and its modifiers counted; a mirrored part and one with a parent bake whole')
@@ -857,6 +859,84 @@ def _():
     o.data.update(); r = u.bake_hero_asset(o, out('tuft/x'), faces=600, size=512, ao_samples=2, quiet=True); l = r['parts'][0]; expect(l.get('smoothed'), 'the tufts were not smoothed away: the test shows nothing')
     a = pixels(r['files']['normal']).reshape(512, 512, 4)[::-1].reshape(-1, 4)[u._where(l, 512)][:, :3] * 2 - 1; lean = np.degrees(np.arccos(np.clip(a[:, 2] / np.linalg.norm(a, axis=1), -1, 1)))
     expect(lean.max() < 47 and np.percentile(lean, 90) > 25, f'normals lean {np.percentile(lean, 90):.0f} and at most {lean.max():.0f} degrees')
+@case('fault: a bake that breaks gives a light mesh that was passed in back, with its materials; objects in an excluded collection keep their render switch')
+def _():
+    high = b.box('body', (1, 1, 1), round=.1, material=_green('skin')); light = b.box('cage', (1, 1, 1), round=.08, segments=1); b.bake(light); m_ = _green('own'); light.data.materials.append(None); light.material_slots[0].link = 'OBJECT'; light.material_slots[0].material = m_
+    group = light.vertex_groups.new(name='bone'); group.add([0, 1], 1, 'REPLACE'); me = light.data; aside = bpy.data.collections.new('aside'); bpy.context.scene.collection.children.link(aside); far = b.box('far', (1, 1, 1)); far.users_collection[0].objects.unlink(far); aside.objects.link(far)
+    bpy.context.view_layer.layer_collection.children['aside'].exclude = True; was = _scene_state(); keep = u._saved
+    def broken(img, path): raise OSError('the disk is full')
+    u._saved = broken
+    try: u.bake_hero_asset([high], out('given/x'), low={high: light}, faces=1000, size=32, ao_samples=2, quiet=True); expect(False, 'nothing was raised')
+    except OSError: pass
+    finally: u._saved = keep
+    expect('cage' in bpy.data.objects, 'the light mesh that was passed in is gone from the file'); now = _scene_state(); expect(light.data == me and now == was, f'changed: {[(k, was[k], now[k]) for k in was if was[k] != now[k]]}')
+    expect(light.material_slots[0].link == 'OBJECT' and light.material_slots[0].material == m_ and len(light.vertex_groups) == 1, 'its material or its weights are gone'); expect(not far.hide_render, 'a bake that broke left an object in an excluded collection switched off')
+    u.bake_hero_asset([high], out('given/x'), low={high: light}, faces=1000, size=32, ao_samples=2, quiet=True); expect(not far.hide_render, 'a bake that worked left an object in an excluded collection switched off')
+
+
+@case('fault: a part in a hidden collection is refused by the name of the collection, before anything is made; one that is open another way is not')
+def _():
+    o = b.box('ball', (1, 1, 1), round=.1); o.users_collection[0].objects.unlink(o); c = bpy.data.collections.new('Details'); bpy.context.scene.collection.children.link(c); c.objects.link(o); layer = bpy.context.view_layer.layer_collection.children['Details']; was = _scene_state()
+    for thing, switch in ((layer, 'hide_viewport'), (c, 'hide_viewport'), (c, 'hide_render')):
+        setattr(thing, switch, True)
+        try: u.bake_hero_asset([o], out('shut/x'), faces=500, size=32, quiet=True); expect(False, f'{switch}: nothing was raised')
+        except ValueError as e: expect('Details' in str(e) and 'hidden' in str(e), f'{switch}: {e}')
+        finally: setattr(thing, switch, False)
+    expect(_scene_state() == was, 'the refusal left something behind'); c.hide_render = True; bpy.context.scene.collection.objects.link(o); expect(u._shut(o, bpy.context.view_layer.layer_collection) is None, 'an object that is also in an open collection was refused')
+
+
+@case('built again to the same files: the old light parts step aside, the new pictures are shown; a build that breaks leaves the pictures of the one before')
+def _():
+    m_ = _green('stuff'); parts = [b.box('box', (1, 1, 1), round=.1, material=m_), b.box('lid', (1, 1, .2), round=.05, material=m_)]; parts[1].location.z = .7; at = out('again/x'); more = dict(faces=1000, size=32, ao_samples=2, quiet=True)
+    one = u.bake_hero_asset(parts, at, **more); principled(m_).inputs['Base Color'].default_value = (.8, .05, .05, 1); two = u.bake_hero_asset(parts, at, **more)
+    expect(all(o.hide_render and not o.get('hero') for o in one['parts']) and flagged(two['notes'], '2 light parts of the last build'), f"the old parts are still in the asset: {two['notes']}")
+    marked = [o for o in bpy.context.scene.objects if o.get('hero')]; expect(sorted(o.name for o in marked) == sorted(o.name for o in two['parts']), f'{marked}')
+    img = next(n.image for n in two['parts'][0].data.materials[0].node_tree.nodes if n.type == 'TEX_IMAGE' and n.image.filepath.endswith('_color.png')); px = np.array(img.pixels[:]).reshape(-1, 4).mean(0); expect(px[0] > 3 * px[1], f'the picture of the build before is still shown: {px}')
+    open_ = bpy.data.images.load(two['files']['ao'], check_existing=True); first = open_.pixels[0]
+    with u._new_pictures(at) as (draft, put):
+        i = bpy.data.images.new('black', 8, 8); u._saved(i, draft + '_ao.png'); put({'ao': draft + '_ao.png'})
+    expect(first > .3 and open_.pixels[0] < .01, f'a picture that was open still shows what it was: {first} and {open_.pixels[0]}')
+    read_ = lambda: {f: open(f, 'rb').read() for f in two['files'].values()}; was = read_(); keep = u._saved; done = []
+    def third(img, path):
+        done.append(path)
+        if len(done) == 3: raise OSError('the disk is full')
+        return keep(img, path)
+    u._saved = third; principled(m_).inputs['Roughness'].default_value = .1
+    try: u.bake_hero_asset(parts, at, **more); expect(False, 'nothing was raised')
+    except OSError: pass
+    finally: u._saved = keep
+    expect(read_() == was, 'a build that broke replaced pictures of the one before'); expect(sorted(f for f in os.listdir(out('again')) if f != 'sub') == sorted(os.path.basename(f) for f in two['files'].values()), f"left behind: {os.listdir(out('again'))}")
+    q = b.box('urn', (1, 1, 1), round=.1); other = u.bake_hero_asset([q], out('again/sub/x'), **more); names = {o['hero asset'] for r_ in (two, other) for o in r_['parts']}; expect(len(names) == 2, f'two assets with the same file name count as one: {names}')
+    q['hero'] = 'pbr_ultra'; q['hero asset'] = 'the urn'; third_ = u.bake_hero_asset([q], out('again/sub/y'), **more); expect(third_['parts'][0]['hero asset'] == 'the urn', third_['parts'][0]['hero asset'])
+
+
+@case('light parts hang where the detailed ones hang: on a hinge, on a slanted parent, on the light part of their parent')
+def _():
+    body = b.box('body', (1, 1, 1), round=.1); lid = b.box('lid', (1, 1, .2), round=.05); knob = b.box('knob', (.2, .2, .2), round=.03); hinge = bpy.data.objects.new('hinge', None); bpy.context.scene.collection.objects.link(hinge)
+    body.rotation_euler = (.2, .3, .1); body.scale = (1, 1.4, .8); hinge.parent = body; hinge.location = (0, .5, .5); hinge.rotation_euler.x = .4; lid.parent = hinge; lid.location = (0, -.5, .1); knob.parent = lid; knob.location = (0, 0, .2); bpy.context.view_layer.update()
+    mids = lambda o: [sum((o.matrix_world @ v.co for v in o.data.vertices), o.location * 0) / len(o.data.vertices)][0]; was = [mids(o) for o in (body, lid, knob)]
+    r = u.bake_hero_asset([body, lid, knob], out('hang/x'), faces=2000, size=32, ao_samples=2, quiet=True); bl, ll, kl = r['parts']; expect(bl.parent is None and ll.parent == hinge and kl.parent == ll, f'{[o.parent for o in r["parts"]]}')
+    expect(max((mids(o) - w).length for o, w in zip(r['parts'], was)) < .02, f'a part moved: {[(mids(o) - w).length for o, w in zip(r["parts"], was)]}'); expect(flagged(r['notes'], 'hinge still hangs on the detailed body'), f"{r['notes']}")
+    at = mids(kl); hinge.rotation_euler.x = 1.2; bpy.context.view_layer.update(); expect((mids(kl) - at).length > .2 and (mids(kl) - mids(knob)).length < .02, 'opening the lid leaves its knob behind')
+
+
+@case('fault: tinted glass is named, glass keeps its own bending; a number that comes from a node is a number, whatever group or reroute it passes')
+def _():
+    m_ = _green('tinted'); nt = m_.node_tree; v = nt.nodes.new('ShaderNodeVolumeAbsorption'); nt.links.new(v.outputs[0], nt.get_output_node('CYCLES').inputs['Volume']); notes = []; u._left_out({m_}, notes); expect(flagged(notes, 'filled with', 'Absorption'), f'{notes}')
+    g = bpy.data.materials.new('gem'); x = g.node_tree.nodes.new('ShaderNodeBsdfGlass'); x.inputs['IOR'].default_value = 2.4; g.node_tree.links.new(x.outputs[0], g.node_tree.get_output_node('CYCLES').inputs['Surface']); expect(abs(channels.read(g, 'IOR') - 2.4) < 1e-6, f"{channels.read(g, 'IOR')}")
+    def fed(name, value, how):
+        k = _green('fed'); nt = k.node_tree; s = principled(k).inputs[name]; n = nt.nodes.new('ShaderNodeValue'); n.outputs[0].default_value = value; src = n.outputs[0]
+        if how == 'reroute': q = nt.nodes.new('NodeReroute'); nt.links.new(src, q.inputs[0]); src = q.outputs[0]
+        if how == 'group':
+            t = bpy.data.node_groups.new('kit', 'ShaderNodeTree'); t.interface.new_socket('in', in_out='INPUT', socket_type='NodeSocketFloat'); t.interface.new_socket('out', in_out='OUTPUT', socket_type='NodeSocketFloat'); a, z = t.nodes.new('NodeGroupInput'), t.nodes.new('NodeGroupOutput'); t.links.new(a.outputs[0], z.inputs[0])
+            q = nt.nodes.new('ShaderNodeGroup'); q.node_tree = t; nt.links.new(src, q.inputs[0]); src = q.outputs[0]
+        nt.links.new(src, s); return k
+    for how in ('direct', 'reroute', 'group'):
+        for name, kind, value in (('Alpha', 'alpha', 1.0), ('Coat Weight', 'Coat Weight', 0.0), ('Transmission Weight', 'transmission', .25)): got = channels.read(fed(name, value, how), kind); expect(got == value, f'{name} {value} {how}: read as {got}')
+    k = _green('rgb'); n = k.node_tree.nodes.new('ShaderNodeRGB'); n.outputs[0].default_value = (.2, .4, .6, 1); k.node_tree.links.new(n.outputs[0], principled(k).inputs['Base Color']); expect(np.allclose(channels.read(k, 'color'), (.2, .4, .6)), f"{channels.read(k, 'color')}")
+    k.node_tree.links.new(n.outputs[0], principled(k).inputs['Roughness']); expect(abs(channels.read(k, 'roughness') - .37196) < 1e-4, f"a colour as a number: {channels.read(k, 'roughness')}")
+    k = _green('worked out'); x = k.node_tree.nodes.new('ShaderNodeMath'); x.operation = 'MAXIMUM'; x.inputs[0].default_value = 1; x.inputs[1].default_value = .3; k.node_tree.links.new(x.outputs[0], principled(k).inputs['Alpha']); expect(channels.read(k, 'alpha') == channels.VARIES, 'a Math node is a sum, not a number')
+    r = u.bake_hero_asset([b.box('solid', (1, 1, 1), round=.1, material=k)], out('even/x'), faces=500, size=32, ao_samples=2, quiet=True); expect('alpha' not in r['files'], 'a picture that is white all over was kept'); expect(principled(r['parts'][0].data.materials[0]).inputs['Alpha'].default_value == 1 and not principled(r['parts'][0].data.materials[0]).inputs['Alpha'].is_linked, 'the solid thing is not solid')
 
 
 main()
