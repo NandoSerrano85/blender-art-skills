@@ -276,7 +276,8 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=1, jitter=0.25, 
             verts += [mid + (me.vertices[i].co - mid) * wide + way * t for i in p.vertices]
             faces += [(ring[i], ring[i - len(ring) + 1], new[i - len(ring) + 1], new[i]) for i in range(len(ring))]; ring = new
         faces.append(tuple(ring))
-    out = add(name or obj.name + ' tufts', verts, faces, material=material or (me.materials[0] if len(me.materials) else None)); out.matrix_world = obj.matrix_world.copy(); return out
+    out = add(name or obj.name + ' tufts', verts, faces, material=material or (me.materials[0] if len(me.materials) else None)); out.matrix_world = obj.matrix_world.copy()
+    crease = out.data.attributes.new('crease_edge', 'FLOAT', 'EDGE'); crease.data.foreach_set('value', [1.0] * len(crease.data)); return out      # a subdivided copy then lies exactly on this one: shrunk by a hair, a bake misses it in 8 pixels of 100
 
 
 def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=0.75, jitter=0.2, segments=1, seed=0, material=None):

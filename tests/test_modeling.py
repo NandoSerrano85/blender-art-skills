@@ -634,6 +634,7 @@ def _():
     p = b.pompom('bobble', .5, count=600, at=(0, 0, 2), seed=1); ps = p.data.polygons; r = [v.co.length for v in p.data.vertices]
     expect(len(ps) == 3000 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.45 < max(r) < .60 and min(r) > .25, f'radius {min(r):.2f} to {max(r):.2f}')
     expect(not mesh_check.self_hits(p, quiet=True)['inside'], 'tufts pass through each other'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
+    fine = p.copy(); fine.data = p.data.copy(); bpy.context.scene.collection.objects.link(fine); b.subdivide(fine, 2, 2); b.bake(fine); off = max((fine.closest_point_on_mesh(v.co)[1] - v.co).length for v in p.data.vertices); expect(off < 2e-5, f'the detailed copy lies {off:.5f} m from the light one: a bake misses it')
     root = b.pompom('even', .5, count=600, jitter=0); caps = [f.area for f in root.data.polygons if f.index % 5 == 4]; expect(max(caps) < 1.6 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
 
 

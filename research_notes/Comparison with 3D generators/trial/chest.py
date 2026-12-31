@@ -5,6 +5,9 @@ Z0, Z1, ZL, ZV = .165, .645, .722, .788                     # top of the base, t
 RY, RISE = .214, .182                                       # half width and height of the vault
 
 
+LOW = {}                                                    # {part: its light mesh}
+
+
 def woods():
     v = p.varnished_wood
     dark = dict(light='#ac5a28', dark='#5a210f', size=.48, streaks=.55, figure=.72, gloss=.30); side = dict(light='#dc8a38', dark='#6e2810', size=.5, streaks=1.1, figure=.30, gloss=.28)
@@ -46,10 +49,9 @@ def base(m):
     CUT = [(0, .10), (.03, .118), (.08, .124), (.15, .122), (.24, .110), (.32, .092), (.37, .078), (.395, .076), (.41, .086), (.46, .077), (.51, .066), (.55, .062), (.58, .065), (.595, .076), (.65, .062), (.72, .049), (.82, .040), (1, .035)]
     def at(T, x):
         i = next((i for i in range(1, len(T)) if x <= T[i][0]), len(T) - 1); (a, u), (c, v) = T[i - 1], T[i]; return u + (v - u) * max(0, min(1, (x - a) / (c - a)))
-    zf = .10; W0 = .128; up = [0, .13, .27, .40, .52, .66, .76, .84, .92, 1]; down = [0, .016, .021, .032, .050, .070, .088, zf]; vs, fs, of = [], [], {}
+    zf = .10; W0 = .128; part = [0, .25, .5, .75, 1]; lines = [.132, .139, .146, .150, .156, Z0]; up = part + lines[1:]; down = [0, .016, .021, .032, .050, .070, .088, zf]; vs, back, fs, of = [], [], [], {}                        # the front, and the back of the board .026 behind it, mitred at the corners like the front
     def put(k, p):
-        if k not in of: of[k] = len(vs); vs.append(p)
-        return of[k]
+        if k not in of: of[k] = len(vs); vs.append(p[0]); back.append(p[1])
     corners = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
     for s in range(4):
         (ax, ay), (cx, cy) = corners[s], corners[(s + 1) % 4]; along = V((cx - ax, cy - ay, 0)).normalized(); L = 2 * (HX if along.x else HY); out = V((along.y, -along.x, 0)); h = L / 2
@@ -57,17 +59,23 @@ def base(m):
         def point(i, z):
             left = U[i] <= h; e = min(U[i], L - U[i]); foot_ = e <= W0 + 1e-9; d = at(OUT, z if foot_ else max(z, .105))      # the apron hangs straight down, it does not draw in as the feet do
             x = e * at(WIDE, z) / W0 if foot_ else e; way = along if left else -along; start = V((ax * HX, ay * HY, z)) if left else V((cx * HX, cy * HY, z))
-            return start + way * (x - (d * (1 - e / W0) if foot_ else 0)) + out * d                  # at the corner both sides stand out as far
+            return [start + way * (x - (q * (1 - e / W0) if foot_ else 0)) + out * q for q in (d, d - .026)]                  # at the corner both sides stand out as far
         for i in range(n):
             e = min(U[i], L - U[i]); lo = zf if e <= W0 + 1e-9 else at(CUT, (e - W0) / (h - W0)); key = lambda r: ((s, i, r) if 0 < i < n - 1 else ('c', (s + (i > 0)) % 4, r))
-            for r, t in enumerate(up): put(key(r), point(i, lo + (Z0 - lo) * t))
+            for r, t in enumerate(up): put(key(r), point(i, lo + (lines[0] - lo) * t if r < len(part) else t))      # the mouldings on top run level, whatever the cut below does
             if e <= W0 + 1e-9:
                 for r, z in enumerate(down[:-1]): put(key(r - 7), point(i, z))
         key = lambda i, r: of[(s, i, r) if 0 < i < n - 1 else ('c', (s + (i > 0)) % 4, r)]
         for i in range(n - 1):
             a, c = min(U[i], L - U[i]), min(U[i + 1], L - U[i + 1])
             for r in range(-7 if max(a, c) <= W0 + 1e-9 else 0, len(up) - 1): fs.append((key(i, r), key(i + 1, r), key(i + 1, r + 1), key(i, r + 1)))
-    o = b.add('base moulding', vs, fs, material=m['rail']); by_side(o, m['rail'], m['across']); b.solidify(o, .026, -1); b.bevel(o, .0025, 2, 40); return o
+    n = len(vs); rim = {}
+    for q in fs:
+        for i in range(4): k = (q[i], q[i - 3]); rim.pop(k[::-1], None) or rim.update({k: 1})
+    fs += [tuple(i + n for i in q[::-1]) for q in fs] + [(c, a, a + n, c + n) for a, c in rim]
+    o = by_side(b.add('base moulding', vs + back, fs, material=m['rail']), m['rail'], m['across']); b.smooth_by_angle(o, 40); low = o.copy(); low.data = o.data.copy(); low.name = 'base moulding light'
+    bpy.context.scene.collection.objects.link(low); low.hide_render = True; low.hide_set(True); LOW[o.name] = low      # its own grid: one laid over it anew tore holes in the scallops
+    b.bevel(o, .0025, 2, 40); return o
 
 
 def arc(a, g=0): c, s = math.cos(a), math.sin(a); return ((RY + g) * math.copysign(abs(c) ** .94, c), ZV - .004 + (RISE + g) * abs(s) ** .94)
