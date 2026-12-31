@@ -361,7 +361,7 @@ def motion_notes(rig, quiet=False, game=False):
     return finding.done(notes, rig.name, 'rig_check.motion_notes', quiet, f'{rig.name}: keys are sound ({len(rows)} channels)')
 
 
-def _naming(name): return f'Name it before the export: motion.clip(rig, "idle", new=False) if it is the current clip, bpy.data.actions["{name}"].name = "idle" if it is not'
+def _naming(name): return f'Name it before the export. motion.clip(rig, "idle", new=False) names the current clip or, when that one is empty, the unnamed one put away before it; bpy.data.actions["{name}"].name = "idle" names any other (make a linked one local first)'
 
 
 def _pose_only(names): return note(f'{", ".join(names[:4])} holds one pose on one key and has no length: right for a pose to hold or blend to, if the engine takes it, wrong for anything that should move', 'Key the pose on two frames to give it a length')
@@ -430,7 +430,7 @@ def gltf_report(path, held=()):
     auto = [n for n in out['animations'] if _automatic(n)]
     if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', _naming(auto[0])))
     flat = [n for n, t in out['animations'].items() if t - out['starts'][n] < 1e-4]; empty = [n for n in flat if n not in held]; one = [n for n in flat if n in held]
-    if empty: N.append(must(f'{", ".join(empty[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it; a pose that is only held needs keys on two frames'))
+    if empty: N.append(must(f'{", ".join(empty[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it, or clip(rig, name, new=False) after them; a pose that is only held needs keys on two frames'))
     if one: N.append(_pose_only(one))
     cut = [n for n, ok in out['closed'].items() if ok is False and 'loop' in n.lower()]
     if cut: N.append(should(f'{", ".join(cut[:4])} is named as a loop but does not end on the pose it starts with: a game clip keeps the repeated pose as its last key (only rendered frames stop one short)'))
@@ -513,7 +513,7 @@ def _fbx_facts(root, held=()):
     auto = [n for n in out['animations'] if _automatic(n)]
     if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', _naming(auto[0].split('|')[-1])))
     flat = [n for n, t in out['lengths'].items() if t < 1e-4]; short = [n for n in flat if n not in held]; one = [n for n in flat if n in held]
-    if short: N.append(must(f'the take {", ".join(short[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it; a pose that is only held needs keys on two frames'))
+    if short: N.append(must(f'the take {", ".join(short[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it, or clip(rig, name, new=False) after them; a pose that is only held needs keys on two frames'))
     if one: N.append(_pose_only(one))
     return out
 
