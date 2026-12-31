@@ -288,3 +288,16 @@ def _shade(c, value=1.0, sat=1.0):
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
     r, g, b = colorsys.hsv_to_rgb(h, min(1, s * sat), min(1, v * value))
     return '#%02x%02x%02x' % tuple(round(x * 255) for x in (r, g, b))
+
+
+def portable_sheen(objs):
+    """Call before a glTF export, on the materials you export. Blender's exporter writes the tint of a sheen and forgets its weight, so a breath of 0.05 on
+    fur or cloth arrives as a full white veil. This puts the strength into the tint, which is exported, and sets the weight to 1. Returns the materials changed."""
+    done = []
+    for m in dict.fromkeys(s.material for o in objs for s in o.material_slots if s.material and s.material.node_tree):
+        for n in m.node_tree.nodes:
+            if n.type != 'BSDF_PRINCIPLED': continue
+            weight, tint = n.inputs['Sheen Weight'], n.inputs['Sheen Tint']; w = weight.default_value
+            if weight.is_linked or tint.is_linked or not 0 < w < 1: continue
+            tint.default_value = [c * w for c in tint.default_value[:3]] + [1]; weight.default_value = 1; done.append(m)
+    return done

@@ -10,7 +10,7 @@ import build as b, channels, procedural as p, pbr, uv_bake as u, material_check 
 from mathutils import Vector
 from nodes import Nodes
 
-MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_') and n != 'age']      # age works on a material made before
+MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_') and n not in ('age', 'portable_sheen')]      # these two work on materials made before
 
 # what each site calls its files; the asset names are chosen to contain map words, which is where naive matching breaks
 SITES = {
@@ -696,6 +696,19 @@ def _():
         expect(across > 2 * run, f'along {along}: the colour changes {across:.4f} a step across the grain and {run:.4f} along it'); expect(one.std() > .02, f'along {along}: no streaks ({one.std():.3f})')
         same = float(np.corrcoef(one.ravel(), two.ravel())[0, 1]); expect(abs(same) < .6, f'along {along}: two loose boards show the same grain ({same:.2f})')
     m = principled(p.varnished_wood('new')); near(m.inputs['Coat Weight'].default_value, 1, 1e-6, 'the coat'); expect(m.inputs['Specular IOR Level'].default_value < .2, 'the wood under the varnish shines as well, which turns a dark stain grey')
+
+
+@case('portable_sheen: the exported glTF holds a sheen as strong as the one in Blender, and changes nothing it should not')
+def _():
+    import json, struct
+    def exported(o, name):                                  # the sheen colour as the file has it
+        f = out(name + '.glb'); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.ops.export_scene.gltf(filepath=f, use_selection=True)
+        with open(f, 'rb') as h: d = h.read()
+        return json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]])['materials'][0].get('extensions', {}).get('KHR_materials_sheen', {}).get('sheenColorFactor')
+    o = b.box('cloth', (1, 1, 1)); n = Nodes('faint sheen'); m = n.bsdf((.2, .2, .2, 1), sheen=.05, sheen_tint=(1, .5, .2, 1)); o.data.materials.clear(); o.data.materials.append(m)
+    expect(p.portable_sheen([o, o]) == [m], 'the material was not changed once'); got = exported(o, 'sheen')
+    expect(got and all(abs(g - w) < 1e-4 for g, w in zip(got, (.05, .025, .01))), f'the file says {got}'); expect(p.portable_sheen([o]) == [], 'a second call dims the sheen again')
+    bare = Nodes('no sheen').bsdf((.2, .2, .2, 1)); o.data.materials[0] = bare; expect(p.portable_sheen([o]) == [] and principled(bare).inputs['Sheen Weight'].default_value == 0, 'a material without sheen was changed')
 
 
 @case('thin bars and plates come out of the hero unwrap unsquashed')
