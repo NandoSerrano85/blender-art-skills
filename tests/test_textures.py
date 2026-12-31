@@ -651,4 +651,31 @@ def _():
         near(float(np.abs(c - (.8, .4, .2)).max()), 0, .01, f'the baked colour under full {name}'); near(bs.inputs[name].default_value, 1, 1e-6, f'{name} after the bake')
 
 
+@case('age puts dirt in the hollows and rubs the edges, more with a higher amount, and leaves the flat parts near their colour', slow=True)
+def _():
+    def look(amount):
+        o = b.box('block', (.3, .3, .3), round=0); lid = b.box('lid', (.3, .3, .02), at=(0, 0, .175), round=0); o.data.materials.append(p.plastic(f'paint {amount}', '#8a9a70', rough=.4)); u.unwrap(o)
+        if amount: p.age(o.data.materials[0], amount)
+        fs = u.bake_set(o, None, out(f'age/{amount}'), size=96, maps=('color', 'roughness')); bpy.data.objects.remove(lid); bpy.data.objects.remove(o); c, q = (pixels(fs[k]).reshape(-1, 4)[:, :3].mean(1) for k in ('color', 'roughness')); on = c > .02; return c[on], q[on]
+    (new, r0), (half, r1), (old, r2) = look(0), look(.5), look(1.0); spread = lambda a: float(np.percentile(a, 95) - np.percentile(a, 5)); expect(spread(new) < .02 < .05 < spread(half) < spread(old), f'spread of the colour: {spread(new):.3f}, {spread(half):.3f}, {spread(old):.3f}')
+    expect(spread(r1) > spread(r0) + .03, f'the roughness did not follow: {spread(r0):.3f}, {spread(r1):.3f}'); near(float(np.median(half)), float(np.median(new)), .08, 'the middle colour of the aged block')
+
+
+@case('fault: age refuses to age twice and a material without a surface to age')
+def _():
+    m = p.age(p.wood('oak'), .4); near(m['aged'], .4, 1e-6, 'the mark'); glow = Nodes('glow'); glow.mat.node_tree.nodes.clear()
+    for bad, word in ((m, 'already'), (glow.mat, 'no Principled')):
+        try: p.age(bad)
+        except ValueError as e: expect(word in str(e), f'{e}')
+        else: raise AssertionError(f'{bad.name} was aged ({word})')
+
+
+@case('thin bars and plates come out of the hero unwrap unsquashed')
+def _():
+    import quads
+    for size in ((.03, .46, .05), (1, .6, .02), (.06, .05, .5)):
+        o = quads.remesh(b.box('bar', size, round=min(size) * .15), 98, quiet=True); o.name = 'bar low'; u.unwrap_together([o]); r = u.report(o, quiet=True)
+        expect(r['squash'] < 1.7 and not r['collapsed'], f'a bar of {size}: squashed {r["squash"]:.1f} to 1, {r["collapsed"]} faces collapsed'); expect(u.overlap([o]) < .005, f'{u.overlap([o]):.1%} overlap')
+
+
 main()

@@ -956,6 +956,22 @@ FIXES = [
     ('quads: parts built of rings lose whole rings', [M + 'quads.py', T + 'quads.py'], "me = None if method == 'quadriflow' else _thinned(src, faces)", "me = None", 'test_modeling', 'keeps the rings of a lock'),
     ('quads: small round parts keep half of their faces', [M + 'quads.py', T + 'quads.py'], "low[o] = max(least, n // 2) if", "low[o] = least if", 'test_modeling', 'keeps the rings of a lock'),
     ('an outline is not skin', [C + 'figure_check.py'], "m.use_flip_normals and m.show_viewport]        #", "False]        #", 'test_character', 'drawn outline does not fool'),
+    ('quads: loose pieces melt together', [M + 'quads.py', T + 'quads.py'], "    if not 1 < len(pieces) <= faces // 12:", "    if True:", 'test_modeling', 'loose pieces apart'),
+    ('the hero quad rule counts skin as well as faces', [M + 'mesh_check.py', C + 'mesh_check.py'], "and (share < .85 or square < .97 * whole)", "and True", 'test_modeling', 'hero quad rule'),
+    ('the hero quad rule still finds triangles', [M + 'mesh_check.py', C + 'mesh_check.py'], "and (share < .85 or square < .97 * whole)", "and False", 'test_modeling', 'hero quad rule'),
+    ('thin parts are cut again when the unwrap squashes them', [T + 'uv_bake.py'], "    for turn in (.5, .8) if cut else ():", "    for turn in ():", 'test_textures', 'thin bars and plates'),
+    ('age: dirt in the gaps', [T + 'procedural.py'], "c = n.mix(times(gap, min(1, 1.5 * a)), c, dirt)", "c = c", 'test_textures', 'age puts dirt'),
+    ('age: a second layer of years', [T + 'procedural.py'], "    if 'aged' in mat: raise", "    if False: raise", 'test_textures', 'age refuses'),
+    ('fingers keep the weights they were built with', [A + 'motion.py'], "    at &= W.sum(1) > .5;", "    at[:] = False;", 'test_animation', 'close into a fist'),
+    ('fists are tried when there are fingers', [A + 'rig_check.py'], "if label != 'fists' or _find(rig, ('index1',)): out", "if label != 'fists': out", 'test_animation', 'close into a fist'),
+    ('twist bones share the turn', [A + 'motion.py'], "c.influence = (k + 1) / count ", "c.influence = 0 ", 'test_animation', 'twist bones keep'),
+    ('twist bones are not posed by the stress check', [A + 'rig_check.py'], "and b.parent and 'twist' not in b]", "and b.parent]", 'test_animation', 'twist bones keep'),
+    ('a second set of twist bones', [A + 'motion.py'], "    if any(c.get('twist') == of for c in b.children): raise", "    if False: raise", 'test_animation', 'twist refuses'),
+    ('the fit leaves hands with fingers out', [C + 'figure_check.py'], "hand = {i for i, x in enumerate(own.data) if x.value} if own else set()", "hand = set()", 'test_character', 'hands with fingers'),
+    ('drape: the solver leaves points under the skin', [C + 'figure.py'], "        for i, p in enumerate(got):\n            w = M @ p", "        for i, p in enumerate([]):\n            w = M @ p", 'test_character', 'drape: cloth hangs'),
+    ('drape without gravity', [C + 'figure.py'], "    if not sc.use_gravity: raise", "    if False: raise", 'test_character', 'drape without gravity'),
+    ('express refuses a key that is not there', [C + 'figure.py'], "    if odd: raise ValueError(f'express:", "    if False: raise ValueError(f'express:", 'test_character', 'expressions: the drawn'),
+    ('quads: detail finer than the quads is smoothed away first', [M + 'quads.py', T + 'quads.py'], "calm = _calmed(src, faces)", "calm = False", 'test_modeling', 'strands or ribs'),
 ]
 
 

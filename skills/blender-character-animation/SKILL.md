@@ -20,6 +20,7 @@ m.bind(eye, r, 'head')                                 # rigid parts: eyes, helm
 m.bind_chain(tail, r, ['tail.1', 'tail.2', 'tail.3'])  # tubes: tails, sleeves, hair
 m.bind_auto(body, r);  m.copy_weights(body, shirt, r)  # one-skin figures, then the clothes on them
 m.carry_weights(cage, light, r)                        # a finer skin of the same shape takes the weights of a coarser, bound one
+m.twist(r, 'forearm.L')                                # after binding: two bones that share the turn of the wrist, or it wrings thin (74% of its girth without, 91% with)
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
 m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)      # loop_notes(r, 24): the same as findings
 m.clip(r, 'idle')                                      # name the clip; call it again with a new name to start the next one
@@ -80,7 +81,7 @@ Where FBX is asked for, `export_fbx(path, r)` (or `export_fbx(path, None, meshes
 import rig_check
 rig_check.check(r, game=True)        # skeleton, weights, modifier order; game=True adds what engines require
 rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears; it says which bones it bent as a person's joints
-rig_check.poses(r, body)             # eighteen whole poses: arms overhead, sitting, deep squat, wrists turned ... two joints together fail where one alone holds
+rig_check.poses(r, body)             # eighteen whole poses, and fists if there are fingers: arms overhead, sitting, deep squat, wrists turned ... two joints together fail where one alone holds
 # not a person (a horse, a robot arm)? natural=False bends every bone both ways; natural={'L_UpArm': 'upper arm'} names the joints instead of reading names
 rig_check.motion_notes(r)            # keys that spin the long way or sit too far apart, a clip with no slot or no name
 ```

@@ -206,6 +206,29 @@ def _surface(tree, p, normal, size):
     return min(same, key=lambda h: h[0])[1] if same else co
 
 
+def _calmed(me, faces):
+    """Ribs of a knit, strands of a pompom, fur: detail finer than the quads to come. Quads laid over it land on crests and
+    valleys by chance, while the normal map carries that detail anyway. So it is smoothed away first, over the width of one quad,
+    and only where there is much of it: when that takes more than a sixteenth of the surface away. Returns whether it did."""
+    import numpy as np
+    n = len(me.vertices); E = np.empty(2 * len(me.edges), np.int64); me.edges.foreach_get('vertices', E); a, b = E.reshape(-1, 2).T; times = round(len(me.polygons) / max(faces, 1))
+    if times < 8: return False
+    P = np.empty(3 * n); me.vertices.foreach_get('co', P); old = P.copy(); P = P.reshape(-1, 3); many = np.maximum(np.bincount(np.r_[a, b], minlength=n), 1)[:, None]; before = sum(p.area for p in me.polygons)
+    for k in range(times):
+        for pull in (.6, -.61):                             # a push back after every pull, or it shrinks
+            to = np.stack([np.bincount(np.r_[a, b], np.r_[P[b, i], P[a, i]], n) for i in range(3)], 1) / many; P = P + pull * (to - P)
+    me.vertices.foreach_set('co', P.ravel()); me.update()
+    if sum(p.area for p in me.polygons) < .94 * before: return True
+    me.vertices.foreach_set('co', old); me.update(); return False
+
+
+def _hard_lines(me, faces):
+    """Length of the hard edges of a mesh, in sides of the quads to come, for each of those quads. Over a half there are more lines than quads
+    could follow (every rib of a knit is one), and QuadriFlow, told to keep them, runs for minutes without an end."""
+    bm = bmesh.new(); bm.from_mesh(me); side = math.sqrt(sum(f.calc_area() for f in bm.faces) / max(faces, 1)); n = sum(e.calc_length() for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(30)); bm.free()
+    return n / max(side, 1e-12) / max(faces, 1)
+
+
 def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
     """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
     `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else its loose pieces one at a time; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
@@ -222,7 +245,7 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
             me = _apart(src, faces, sharp)
             if me: how = 'its loose pieces, one at a time'; bpy.data.meshes.remove(src)
     if me is None:
-        k = 10 / _size(src); src.transform(Matrix.Scale(k, 4)); was_open = any(n == 1 for n in _edge_faces(src).values()); done = _sound(src, high.name, faces); tree, size = _tree(src), _size(src); ask, best = faces, None
+        k = 10 / _size(src); src.transform(Matrix.Scale(k, 4)); calm = _calmed(src, faces); was_open = any(n == 1 for n in _edge_faces(src).values()); done = _sound(src, high.name, faces); tree, size = _tree(src), _size(src); done += ['detail finer than its quads was smoothed away first: bake it'] * calm; keep = sharp and (len(src.polygons) < 8 * faces or _hard_lines(src, faces) < .5); ask, best = faces, None
         open_ = any(n == 1 for n in _edge_faces(src).values())
         for close in (False, True):
             if best: break
@@ -233,7 +256,7 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
                 if best and turn > 2 and len(best.polygons) >= .8 * faces: break
                 tmp = bpy.data.objects.new('quads tmp', src.copy()); bpy.context.scene.collection.objects.link(tmp); _only(tmp)
                 edge = open_
-                try: state = bpy.ops.object.quadriflow_remesh(mode='FACES', target_faces=max(8, int(ask)), use_preserve_sharp=sharp, use_preserve_boundary=edge, use_mesh_symmetry=False, seed=0)
+                try: state = bpy.ops.object.quadriflow_remesh(mode='FACES', target_faces=max(8, int(ask)), use_preserve_sharp=keep, use_preserve_boundary=edge, use_mesh_symmetry=False, seed=0)
                 except RuntimeError: state = None
                 new = tmp.data; bpy.data.objects.remove(tmp); got = len(new.polygons)
                 if state is None: bpy.data.meshes.remove(new); ask *= .97; continue

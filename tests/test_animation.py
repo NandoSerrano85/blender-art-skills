@@ -946,7 +946,7 @@ def _():
 @case('whole poses: the light body bound as the docs say holds in all eighteen but the turned wrist, which needs a twist bone')
 def _():
     B = f.body(1.6, 6); L = f.retopo(B); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); r = rc.poses(rig, L.mesh, quiet=True)
-    expect(len(r['poses']) == len(rc.RANGE) == 18 and not r['skipped'], f'{len(r["poses"])} poses, skipped {r["skipped"]}'); expect(len(r['notes']) == 1 and flagged(r['notes'], 'wrists turned', 'sweet wrapper'), f'{r["notes"]}')
+    expect(len(r['poses']) == len(rc.RANGE) - 1 == 18 and not r['skipped'], f'{len(r["poses"])} poses, skipped {r["skipped"]}'); expect(len(r['notes']) == 1 and flagged(r['notes'], 'wrists turned', 'sweet wrapper'), f'{r["notes"]}')
     expect(all(tuple(round(x, 6) for x in pb.rotation_quaternion) == (1, 0, 0, 0) for pb in rig.pose.bones), 'the rig was left in a pose'); metric('poses.worst_volume', min(v['volume'] for v in r['poses'].values()), 'higher'); metric('poses.worst_stretch', max(v['stretch'] for v in r['poses'].values()), 'lower'); metric('poses.wrist_girth', r['poses']['wrists turned']['girth'], 'higher')
 
 
@@ -962,6 +962,41 @@ def _():
 @case('whole poses need the names of joints, and say when there are none')
 def _():
     o, rig = limb(); r = rc.poses(rig, o, quiet=True); expect(not r['poses'] and len(r['skipped']) == 18 and flagged(r['notes'], 'no pose could be tested'), f'{r}')
+
+
+def fingers(heads=6.5):
+    """A light body with five fingers on each hand, bound the way the docs say."""
+    B = f.body(1.6, heads); low = f.retopo(B, subdivide=0, fingers=True, name='low'); L = f.retopo(B, subdivide=1, fingers=True, name='light'); rig = m.rig('rig', L.bones)
+    m.bind_auto(low.mesh, rig); m.carry_weights(low.mesh, L.mesh, rig); return L, rig
+
+
+@case('hands with fingers close into a fist: the pose is tried, nothing tears, and each point follows its own finger')
+def _():
+    L, rig = fingers(); r = rc.poses(rig, L.mesh, only=['fists', 'arms overhead'], quiet=True); expect(set(r['poses']) == {'fists', 'arms overhead'} and not r['notes'], f'{r}')
+    names = {g.index: g.name for g in L.mesh.vertex_groups}; stray = 0
+    for v, own in zip(L.mesh.data.vertices, L.mesh.data.attributes['own weights'].data):
+        got = {names[g.group].split()[0] for g in v.groups if g.weight > .4 and names[g.group][-3:-2] in '123'}; stray += len(got) > 1 and max(g.weight for g in v.groups) > .5 or bool(got) and not own.value
+    expect(stray == 0, f'{stray} points follow two fingers at once, or a finger from outside the hand'); z = rc.stress(rig, L.mesh, ['thumb 1.L', 'index 1.L', 'middle 2.L', 'little 1.R'], quiet=True)
+    expect(z['stretch'] < 3, f'a finger tears the skin: {z}'); metric('fingers.stretch', z['stretch'], 'lower')
+    palm = rc._palm(rig, rig.data.bones['index 1.L']); expect(palm.z < .3 or abs(palm.y) > .3, f'the palm faces {tuple(palm)}')
+
+
+@case('twist bones keep a turned wrist round: 74% without, over 88% with two, and the elbow bends as before')
+def _():
+    B = f.body(1.6, 6.5); L = f.retopo(B, subdivide=1); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); turn = lambda: rc.poses(rig, L.mesh, only=['wrists turned'], quiet=True)
+    a = turn(); expect(flagged(a['notes'], 'sweet wrapper', 'motion.twist'), f'{a}'); made = [n for s_ in 'LR' for n in m.twist(rig, 'forearm.' + s_)]; c = turn(); expect(len(made) == 4 and not c['notes'], f'{made}: {c}')
+    girth = c['poses']['wrists turned']['girth']; expect(girth > .88, f'only {girth:.0%} of the wrist is left'); metric('twist.wrist_girth', girth, 'higher')
+    sums = [sum(g.weight for g in v.groups) for v in L.mesh.data.vertices]; near(min(sums), 1, .002, 'smallest sum of weights'); near(max(sums), 1, .002, 'largest sum of weights'); expect(max(len(v.groups) for v in L.mesh.data.vertices) <= 4, 'a point follows more than four bones')
+    expect(not rc.check(rig, quiet=True, game=True), f'{rc.check(rig, quiet=True, game=True)}'); expect(not any('twist' in n for n, _q in rc.bends(rig)), 'stress bends the twist bones, which nobody poses')
+
+
+@case('fault: twist refuses a second set, a count of none and a limb whose turn it cannot guess')
+def _():
+    B, rig = figure(); m.twist(rig, 'forearm.L')
+    for args, kw, word in ((('forearm.L',), {}, 'already'), (('forearm.R',), {'count': 0}, 'at least 1'), (('hand.L',), {}, 'of='), (('no such bone',), {}, 'no such bone')):
+        try: m.twist(rig, *args, **kw)
+        except (ValueError, KeyError) as e: expect(word in str(e), f"{args}: {e}")
+        else: raise AssertionError(f'twist{args} {kw} went ahead')
 
 
 main()

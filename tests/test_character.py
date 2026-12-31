@@ -537,4 +537,59 @@ def _():
     for o in (light.mesh, shirt): m = o.modifiers.new('ink', 'SOLIDIFY'); m.thickness, m.offset, m.use_flip_normals = .008, 1, True
     after = seen(); expect(before == after, f'with an outline: {[n for n in after if n not in before]}')
 
+
+@case('hands with fingers: all quads, closed, no point of six edges, three bones a finger with weights of their own, and no finding')
+def _():
+    for heads in (4, 7):
+        B = f.body(1.6, heads, name=f'hands{heads}'); plain = f.retopo(B, subdivide=0); L = f.retopo(B, subdivide=1, fingers=True, name='with fingers'); me = L.mesh.data; holes, volume = closed(L.mesh)
+        expect(holes == 0 and volume > 0 and all(len(p.vertices) == 4 for p in me.polygons), f'{heads} heads: {holes} open edges, {sum(len(p.vertices) != 4 for p in me.polygons)} faces are not quads')
+        most = max(Counter(i for e in me.edges for i in e.vertices).values()); expect(most <= 5, f'{heads} heads: a point with {most} edges, which pinches')
+        new = set(L.bones) - set(plain.bones); expect(new == {f'{n} {k}.{s}' for n in ('thumb', 'index', 'middle', 'ring', 'little') for k in (1, 2, 3) for s in 'LR'}, f'{heads} heads: the bones added are {sorted(new)}')
+        notes = fc.check(L, quiet=True) + fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)['notes']; expect(not notes, f'{heads} heads: {notes}')
+        own = [v for v in me.vertices if me.attributes['own weights'].data[v.index].value]; expect(len(own) > 200 and all(abs(sum(g.weight for g in v.groups) - 1) < .01 for v in own), f'{heads} heads: {len(own)} points with weights of their own')
+        tip = lambda n, s='L': Vector(L.bones[f'{n} 3.{s}'][1]); expect(tip('index').x > 0 and (tip('thumb') - tip('index')).length > .3 * (tip('index') - Vector(L.bones['hand.L'][0])).length, f'{heads} heads: the thumb does not stand off the fingers')
+        expect((tip('index') - Vector((-tip('index', 'R').x, *tip('index', 'R')[1:]))).length < 1e-4, f'{heads} heads: the hands do not mirror')
+    expect(not plain.mesh.data.attributes.get('own weights'), 'a mitten was given weights of its own')
+
+
+def stand_and_cloth():
+    """A closed post and a wide tube of cloth round it, open above and below: 26 cm of it hang free."""
+    post = b.lathe('post', [(0, 0), (.10, 0), (.10, .5), (.13, .55), (.13, .6), (0, .62)], segments=40); n, k = 64, 26
+    V = [(.16 * math.cos(6.28318 * i / n), .16 * math.sin(6.28318 * i / n), .64 - .02 * j) for j in range(k) for i in range(n)]
+    return post, b.add('cloth', V, [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(k - 1) for i in range(n)])
+
+
+@case('drape: cloth hangs in folds of its own, stays off the body and fast where it is held, and leaves the scene as it was')
+def _():
+    post, cloth = stand_and_cloth(); before = [v.co.copy() for v in cloth.data.vertices]; cloth.modifiers.new('sub', 'SUBSURF'); sc = bpy.context.scene; sc.frame_set(7); was = (sc.frame_current, sc.frame_start, sc.frame_end)
+    f.drape(cloth, post, frames=24, loose=.15); now = [v.co for v in cloth.data.vertices]; low = [math.hypot(p.x, p.y) for p in now if p.z < .4]
+    expect(len(now) == len(before) and max((a - c).length for a, c in zip(before[:64], now[:64])) < 1e-4, 'the edge it hangs from moved'); spread = max(low) - min(low); expect(spread > .02, f'the hem is still a circle: it varies by {spread * 1000:.0f} mm')
+    expect(min(low) > .099, f'the cloth lies {(.1 - min(low)) * 1000:.0f} mm inside the post'); expect([x.type for x in cloth.modifiers] == ['SUBSURF'] and not post.modifiers and not cloth.vertex_groups and (sc.frame_current, sc.frame_start, sc.frame_end) == was, 'drape left something behind')
+    metric('drape: how far the folds stand out', spread * 1000, better='higher', unit='mm')
+
+
+@case('fault: drape without gravity, with nothing held, or with no open edge says so')
+def _():
+    post, cloth = stand_and_cloth(); sc = bpy.context.scene
+    def refused(word, **kw):
+        try: f.drape(kw.pop('cloth', cloth), post, frames=2, **kw)
+        except ValueError as e: expect(word in str(e), f'{e}'); return
+        raise AssertionError(f'drape went ahead ({word})')
+    sc.use_gravity = False; refused('gravity'); sc.use_gravity = True; refused('no point', hold=lambda p: False); refused('no open edge', cloth=b.lathe('ball', [(0, 0), (.2, .1), (0, .2)]))
+
+
+@case('expressions: the drawn face moves by shape keys, a closed eye meets its lower line, and a wrong name is refused')
+def _():
+    flat = lambda name: bpy.data.materials.new(name); h = f.Head(.24, (0, 0, 1.4)); mats = {k: flat(k) for k in ('white', 'iris', 'iris_low', 'pupil', 'glint', 'lash', 'brow', 'line', 'inside', 'tongue', 'fold')}
+    P = f.expressions(h, mats); keys = {k.name for o in P if o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]}; expect(keys == set(f.EXPRESSIONS), f'the keys are {sorted(keys)}')
+    expect(all(k.value == 0 for o in P if o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]), 'the face does not start at rest')
+    def at(part, side): dg = bpy.context.evaluated_depsgraph_get(); return [o.matrix_world @ v.co for o in P if o.name.split('.')[0] == part and (o.matrix_world @ o.data.vertices[0].co).x * side > 0 for v in o.evaluated_get(dg).data.vertices]
+    tall = lambda c: max(p.z for p in c) - min(p.z for p in c); eye = [(tall(at('eye white', s)) if at('eye white', s) else 0) for s in (1, -1)]; expect(min(eye) > .02, f'no eye white was found: {[o.name for o in P]}')
+    f.express(P, {'blink.L': 1}); expect(tall(at('eye white', 1)) < .35 * eye[0], 'the left eye did not close'); near(tall(at('eye white', -1)), eye[1], 1e-5, 'the right eye while the left one closes')
+    f.express(P, {'open': 1}, frame=5); expect(any(o.data.shape_keys and o.data.shape_keys.animation_data for o in P), 'frame= set no key'); near(tall(at('eye white', 1)), eye[0], 1e-5, 'the left eye afterwards')
+    try: f.express(P, {'grin': 1})
+    except ValueError as e: expect('grin' in str(e) and 'smile' in str(e), f'{e}')
+    else: raise AssertionError('a key that does not exist was accepted')
+
+
 main()

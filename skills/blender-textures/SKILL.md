@@ -76,7 +76,7 @@ r = u.bake_hero_asset(parts, 'textures/fox', faces=12000, size=2048, mode='pbr_u
 material_check.hero(r['parts'])                 # pictures complete, no procedural node left, under 1% overlap, roughness that varies, no light in the colour
 ```
 
-The colour picture holds no shadow: occlusion is multiplied in by the material (`cavity=`) and handed to glTF as its own map. Light that was baked into a source picture is found and divided out (`delight='auto'`); soft light goes, hard shadow edges and highlights stay, so look at the picture. `mode='stylized_toon'` bakes the same set; `toon.toon(picture=r['files']['color'])` of blender-cel-shading then draws it in steps. Four parts at 2048 take a few minutes without a graphics card.
+The colour picture holds no shadow: occlusion is multiplied in by the material (`cavity=`) and handed to glTF as its own map. Light that was baked into a source picture is found and divided out (`delight='auto'`); soft light goes, hard shadow edges and highlights stay, so look at the picture. `mode='stylized_toon'` bakes the same set; `toon.toon(picture=r['files']['color'])` of blender-cel-shading then draws it in steps. Without a graphics card a chest of 24 parts at 2048 takes about five minutes and a character of 57 about seven.
 
 Hide seams under arms, behind ears, along real stitching, inside legs. Give important parts such as faces more area. `references/baking.md` lists what each failed bake looks like and its cause.
 
@@ -84,7 +84,7 @@ Hide seams under arms, behind ears, along real stitching, inside legs. Give impo
 
 `material_check.check(objs)` reports what a render hides until late: a data map read as colour, a normal map wired wrong, a missing file, colours and metals no real surface has. `export=True` adds what does not survive leaving Blender (procedural nodes, box projection, unsaved pictures) and tells a cel, ink or glow material from a procedural one by its wiring: those are never baked, and the note says what a file holds of them; `strict=True` adds flat, even surfaces, for the object the eye lands on.
 
-Then put the material on a ball and on the object, under the real light, beside a neighbour made of something else. If the two could be the same stuff, push their roughness apart first.
+Then put the material on a ball and on the object, under the real light, beside a neighbour made of something else. If the two could be the same stuff, push their roughness apart first. Anything old or used: `procedural.age(mat, .5)` adds dirt in the gaps, rubbed edges and stains to any material, before the bake.
 
 ## Learn and improve
 

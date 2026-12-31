@@ -602,4 +602,35 @@ def _():
     disc = b.add('pupil', P, F); body = b.blob('body', [((0, 0, 0), 1.5)]); each = quads.share([disc, body], 3000); between(each[disc], 60, 120, 'faces given to a pupil of 120')
     low = quads.remesh(disc, 60, quiet=True); near(min((p.co.length for p in low.data.vertices if p.co.length > .8), default=0), 1, .01, 'rim of the pupil'); expect(quads.fit(low, disc, quiet=True)['wrong'] == 0 and len(low.data.polygons) <= 60, 'the pupil was turned or is too heavy')
 
+
+@case('remesh keeps a part made of loose pieces apart: eight studs stay eight round studs')
+def _():
+    import quads
+    bm = bmesh.new()
+    for i in range(8): s = b.blob('stud', [((i * .05, 0, 0), .02)], voxel=.0025); bm.from_mesh(s.data); bpy.data.objects.remove(s)
+    me = bpy.data.meshes.new('studs'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('studs', me); bpy.context.scene.collection.objects.link(o)
+    low = quads.remesh(o, 640, quiet=True); r = quads.fit(low, o, quiet=True); expect(len(quads._pieces(low.data)) == 8 and not r['notes'], f'{len(quads._pieces(low.data))} pieces, {r["notes"]}'); expect(len(low.data.polygons) <= 660 and quads.quad_share(low.data) > .95, f'{len(low.data.polygons)} faces')
+    expect(quads.share([o, b.box('lid', (1, 1, .1))], 800)[o] >= 8 * 24, 'eight pieces were given the faces of one')
+
+
+@case('the hero quad rule looks past the tiny corners of rounded boxes, and still finds a mesh of triangles')
+def _():
+    def three(obj): bm = bmesh.new(); bm.from_mesh(obj.data); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(obj.data); bm.free(); return obj
+    board = b.add('board', *grid(30, 1.0)); bead = three(ball('bead', .004)); [o.data.materials.append(mat()) for o in (board, bead)]; few = (bead.data, len(bead.data.polygons)); bm = bmesh.new(); bm.from_mesh(few[0]); bmesh.ops.delete(bm, geom=list(bm.faces)[100:], context='FACES'); bm.to_mesh(few[0]); bm.free()
+    r = mesh_check.hero([board, bead], (100, 25000), quiet=True); expect(r['quads'] < .92 and not flagged(r['notes'], 'are quads'), f'{r["quads"]:.0%} quads: {r["notes"]}')
+    big = three(b.add('big', *grid(8, 1.0))); big.data.materials.append(mat()); expect(flagged(mesh_check.hero([board, big], (100, 25000), quiet=True)['notes'], 'are quads'), 'a board of triangles went unnoticed')
+
+
+@case('remesh of a thing with strands or ribs all over takes seconds, and lays its quads on the form under them')
+def _():
+    import quads, time
+    from mathutils import Vector
+    from mathutils.kdtree import KDTree
+    o = ball('pompom', 1.0, detail=6); P = [Vector(v.co) for v in ball('ends', 1.0, detail=4).data.vertices]
+    k = KDTree(len(P)); [k.insert(p, i) for i, p in enumerate(P)]; k.balance()
+    for v in o.data.vertices: v.co = v.co.normalized() * (1 + .22 * max(0, 1 - k.find(v.co.normalized())[2] / .05))
+    expect(quads._hard_lines(o.data, 600) > .5, 'the strands were not counted as hard lines'); smooth = ball('smooth', 1.0, detail=5); expect(not quads._calmed(smooth.data, 600) and quads._hard_lines(smooth.data, 600) == 0, 'a smooth ball was taken for a rough one')
+    t = time.time(); low = quads.remesh(o, 600, quiet=True); t = time.time() - t; r = [v.co.length for v in low.data.vertices]; expect(quads.quad_share(low.data) == 1 and max(r) - min(r) < .12, f'the light mesh follows the strands: radius {min(r):.2f} to {max(r):.2f}'); expect(t < 40, f'it took {t:.0f} s')
+
+
 main()

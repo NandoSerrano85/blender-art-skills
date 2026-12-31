@@ -69,7 +69,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | The scene is too heavy for the engine | The triangle count is over the budget | Set `budget=` in the check; lower `segments` and subdivision levels until it passes | `mesh_check.check`, `mesh_check.over_budget` |
 | The main asset cannot be rigged, repainted or taken apart | It is one blob, its parts share a material, borders are only painted on, or it is triangles or over its budget | Build it from named parts; `build.split`, `quads.remesh` | `mesh_check.hero` |
-| A light mesh cuts corners off, or thin walls grow spikes | QuadriFlow got too few faces, or a wall is thinner than its quads | More faces for that part, or make what sticks out its own part | `quads.fit` |
+| A light mesh cuts corners off, or thin walls grow spikes | QuadriFlow got too few faces, or a wall is thinner than its quads. One grid over many loose pieces (nails, irons) melts neighbours together: `quads.remesh` takes them one at a time | More faces for that part, or make what sticks out its own part | `quads.fit` |
 | Faces split in odd ways after import | The engine triangulates n-gons its own way | Add a Triangulate modifier last and apply modifiers on export (Godot asks for this); glTF export triangulates by itself | eye |
 | The model is 100 times too big or too small in Unity | Unity's FBX importer scales by 0.01 by default (reported by users) | Reported cure: set Apply Scalings to FBX Units Scale in Blender's FBX export | eye |
 

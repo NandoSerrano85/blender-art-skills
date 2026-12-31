@@ -218,7 +218,7 @@ def hero(objects, faces=HERO_FACES, least=2, quiet=False):
         ev = o.evaluated_get(dg); me = ev.to_mesh(); mats = [s.material for s in ev.material_slots]
         ink = {i for i, m in enumerate(mats) if m and m.name.startswith('ink ')}
         bm = bmesh.new(); bm.from_mesh(me); shell = bm.faces.layers.int.get('ink_shell'); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in ink or shell and f[shell]], context='FACES')
-        n = len(bm.faces); q = sum(1 for f in bm.faces if len(f.verts) == 4); total += n; quads += q; A = [f.calc_area() / max(1e-12, max(o.dimensions) ** 2) for f in bm.faces]; cover = sum(a for a, f in zip(A, bm.faces) if len(f.verts) == 4) / max(1e-12, sum(A)); whole += sum(A); square += cover * sum(A)
+        n = len(bm.faces); q = sum(1 for f in bm.faces if len(f.verts) == 4); total += n; quads += q; k = abs(o.matrix_world.determinant()) ** (2 / 3); A = [k * f.calc_area() for f in bm.faces]; whole += sum(A); square += sum(a for a, f in zip(A, bm.faces) if len(f.verts) == 4)
         if n and q < .95 * n: bent.append((n - q, o.name, n))
         own = {f.material_index for f in bm.faces}; names = {mats[i].name for i in own if i < len(mats) and mats[i]}; used |= names
         if not names or any(i >= len(mats) or not mats[i] for i in own): bare.append(o.name)

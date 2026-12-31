@@ -39,6 +39,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Greyish sheen, neither metal nor paint | Metallic is set between 0.1 and 0.9 | Make it 0 or 1; values between belong only inside a mask | `material_check.check` |
 | The same sheen from a texture | A third or more of the metal map is grey | Use a black and white mask, grey only on thin edges | `material_check.check` |
 | Looks like plastic, too clean | One flat colour, one roughness, no relief | Vary the roughness first, or start from a `procedural` material; found with `strict=True` | `material_check.check` |
+| An old thing looks bought yesterday | Every gap is clean, every edge has its full colour | `procedural.age(mat, .5)` before the bake. It reads the shape, so it works in Cycles and in bakes, not in Eevee | eye |
 
 ## UVs and texel density
 
