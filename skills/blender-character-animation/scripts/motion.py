@@ -905,7 +905,7 @@ def _extremes(P):
     A = P.reshape(len(P), -1, 3); mid = A.mean(1); size = _size(P); shape = (A - mid[:, None]).reshape(len(P), -1); shape = shape - shape.mean(0); found = []
     pace = np.sqrt((np.diff(A, axis=0) ** 2).sum(-1).mean(1)); slow = lambda f: pace[max(f - 1, 0):f + 1].mean() < .5 * pace.max()
     U, s, _ = np.linalg.svd(shape, full_matrices=False); T = U * s / math.sqrt(A.shape[1]); reach = float(np.ptp(T, axis=0).max())
-    if reach > .005 * size: found += [(f, by, k == 0 or slow(f)) for k in range(min(4, T.shape[1])) for f, by in _turns(T[:, k], .1 * reach)]
+    if reach > .0003 * size: found += [(f, by, k == 0 or slow(f)) for k in range(min(4, T.shape[1])) for f, by in _turns(T[:, k], .1 * reach)]
     found += [(f, by, True) for k in range(3) for f, by in _turns(mid[:, k], .04 * size)]
     out = []
     for f, _, top in sorted(found, key=lambda t: (not t[2], -t[1])):

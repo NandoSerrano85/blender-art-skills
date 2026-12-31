@@ -423,6 +423,8 @@ def _():
     expect(any(abs(f - 13) <= 1 and top for f, top in got.items()), f'the contact on frame 13 is not an extreme: {got}'); expect(any(abs(f - 7) <= 1 for f in got) and any(abs(f - 19) <= 1 for f in got), f'the passing poses are missing: {got}')
     rig2 = m.rig('rig2', ARM); m.pose(rig2, 'upper', {1: (0, 0, 0), 9: (40, 0, 0), 17: (40, 0, 0), 25: (0, 0, 0)}); got = [f + 1 for f, top in m._extremes(m._track(rig2, 1, 25)[1]) if top]
     expect(len(got) == 1 and 12 <= got[0] <= 14, f'a pose held from 9 to 17 gives {got}')
+    body = f.body(1.6, 6); rig3 = m.rig('rig3', body.bones); m.pose(rig3, 'head', {1: (0, 0, 0), 9: (12, 0, 0), 14: (-6, 0, 0), 25: (0, 0, 0)}); got = sorted(k + 1 for k, top in m._extremes(m._track(rig3, 1, 25)[1]) if top)
+    expect(len(got) == 2 and abs(got[0] - 9) <= 1 and abs(got[1] - 14) <= 1, f'a nod of the head alone, on a whole figure, gives {got}'); expect(not m._extremes(m._track(m.rig('rig4', ARM), 1, 25)[1]), 'a rig that does not move has extremes')
 
 
 @case('frames takes a list of times in one batch, beside a full run, and says which frame each picture is', needs='pillow', slow=True)

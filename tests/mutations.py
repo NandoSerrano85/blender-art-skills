@@ -58,6 +58,8 @@ FIXES = [
      '            ad.action = act; fit', '            fit', 'test_animation', 'moments picks the first'),
     ('moments puts the clip and the pose back', [A + 'motion.py'],
      '        if self.keep is None: return', '        return', 'test_animation', 'moments picks the first'),
+    ('a small movement of one part is still a movement', [A + 'motion.py'],
+     'if reach > .0003 * size', 'if reach > .005 * size', 'test_animation', 'contacts are extremes'),
     ('a hold counts once, in its middle', [A + 'motion.py'],
      'out.append((middle(high, 1), x[high]))', 'out.append((high, x[high]))', 'test_animation', 'contacts are extremes'),
     ('a list of times does not write over a full run', [A + 'motion.py'],
