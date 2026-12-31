@@ -1123,6 +1123,7 @@ def main():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1'); env.setdefault('SKILLS_TEST_EEVEE', '0')
     def run(entry):                                         # each worker has a copy of the repository to itself
         copy = copies.get()
+        shutil.rmtree(os.path.join(copy, 'tests', 'out'), ignore_errors=True)      # what an earlier entry wrote would make a missing file look present
         try: return one(entry, copy, env)
         finally: copies.put(copy)
     try:
