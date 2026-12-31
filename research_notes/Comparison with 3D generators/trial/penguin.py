@@ -31,7 +31,7 @@ def face(n, a):
     s = n.add('SeparateXYZ', {'Vector': n.co}); x, y, z = n.math('ABSOLUTE', s.outputs[0]), s.outputs[1], s.outputs[2]
     def oval(cx, cz, rx, rz): u, w = (n.math('DIVIDE', n.math('SUBTRACT', p, c), r) for p, c, r in ((x, cx, rx), (z, cz, rz))); return n.math('ADD', n.math('MULTIPLY', u, u), n.math('MULTIPLY', w, w))
     d = n.math('MINIMUM', n.math('MINIMUM', oval(.093, .698, .055, .070), oval(.120, .622, .096, .072)), n.math('MINIMUM', oval(0, .556, .150, .058), oval(.165, .690, .062, .085)))
-    return n.math('MULTIPLY', n.ramp(n.math('ADD', d, n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .30)), 1.10, 1.0), n.ramp(n.math('ADD', y, n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .07)), .012, -.010))
+    return n.math('MULTIPLY', n.ramp(n.math('ADD', d, n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .30)), 1.10, 1.0), n.ramp(n.math('ADD', n.math('ADD', y, n.math('MULTIPLY', n.math('SUBTRACT', z, .600), .45)), n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .07)), -.050, -.066))
 
 
 # --- shapes
@@ -106,7 +106,7 @@ def eyes(skin):
 def beak(m, inside):
     def half(name, rows, z0, up):
         def at(k, a):
-            t, w, h, drop = rows[k]; c, s = math.cos(a), math.sin(a); y = -.158 - t * (.066 if up else .046); smile = (.012 * abs(c) ** 2 - .010 * (1 - abs(c)) * max(0, -s) if up else .034 * abs(c) ** 1.8) * max(0, 1 - max(0, t) * (.4 if up else 1))      # the upper edge hangs in the middle, the lower one rises to the corners
+            t, w, h, drop = rows[k]; c, s = math.cos(a), math.sin(a); y = -.158 - t * (.066 if up else .046); smile = (.022 * abs(c) ** 2 - .010 * (1 - abs(c)) * max(0, -s) if up else .044 * abs(c) ** 1.8) * max(0, 1 - max(0, t) * (.4 if up else 1))      # the upper edge hangs in the middle, the lower one rises to the corners
             z = z0 - drop + smile + (h * max(0, s) ** 1.5 + h * .10 * min(0, s) if up else h * min(0, s) + h * .15 * max(0, s)); return V((w * c, y + .006 * abs(c) ** 2 * (1 - t), z))
         o = rings(name, (len(rows), at), 24, mat=m); b.subdivide(o, 2, 2); return o
     up = half('beak upper', [(-.5, .054, .048, 0), (0, .062, .052, 0), (.3, .051, .043, -.001), (.6, .031, .029, .001), (.85, .014, .017, .005), (1, .004, .006, .008)], .628, True)
@@ -150,15 +150,15 @@ def clothes(shirt, green):
 
 
 def limbs(red):
-    down = fur('yellow fluff', '#ffe02a', '#f0c21c', .0030, (75, 75, 22)); plume = fur('flipper feathers', '#f0e0e2', '#dccacd', .0022, (90, 90, 26)); out = []
+    down = fur('yellow fluff', '#ffe02a', '#f0c21c', .0030, (75, 75, 22), sheen=.05); plume = fur('flipper feathers', '#f0e0e2', '#e2cfd2', .0022, (90, 90, 26), sheen=.05); out = []
     T = b.blob('form', [((0, -.036, .190), (.156, .160, .066)), ((.078, -.036, .138), (.084, .106, .066)), ((-.078, -.036, .138), (.084, .106, .066)), ((.079, -.036, .098), (.075, .092, .040)), ((-.079, -.036, .098), (.075, .092, .040))], voxel=.005, material=down)
-    skin = quads.remesh(T, 1250, sharp=False, quiet=True); fluff = b.tufts(skin, .019, tip=.16, lean=lambda c: V((c.x * 1.2, (c.y + .036) * 1.2, -2.0)), where=lambda c, n: 0 if n.z < -.6 or abs(c.x) < .024 or c.z > .14 - .02 * n.y * n.y + .015 * N.noise(c * 60) else .35 + .65 * soft((.135 - c.z) / .05), jitter=.45, seed=2, name='trousers', material=down)
+    skin = quads.remesh(T, 1900, sharp=False, quiet=True); fluff = b.tufts(skin, .0125, tip=.12, lean=lambda c: V((c.x * 1.2, (c.y + .036) * 1.2, -2.0)), where=lambda c, n: 0 if n.z < -.6 or abs(c.x) < .024 or c.z > .112 + .012 * N.noise(c * 60) else .45 + .55 * soft((.110 - c.z) / .03), jitter=.45, seed=2, name='trousers', material=down)
     bpy.data.objects.remove(T); bpy.data.objects.remove(skin); out.append(woolly(fluff))
     for s, k in ((1, 'L'), (-1, 'R')):
         a, e = V((.172 * s, -.040, .388)), V((.266 * s, -.036, .196)); d = (e - a).normalized(); wide = V((.72 * s, .62, 0)); wide = (wide - d * wide.dot(d)).normalized(); flat = d.cross(wide).normalized() * -s; face_ = V((-.45 * s, -.9, 0)).normalized()                # the flat inner side looks to the front
         R = [(0, .038, .028), (.10, .042, .030), (.22, .046, .031), (.34, .0475, .031), (.46, .047, .030), (.58, .0445, .028), (.70, .040, .0255), (.80, .0345, .0225), (.88, .0275, .0190), (.945, .0195, .0140), (.985, .0110, .0085), (1.0, .0045, .0035)]; R = [tuple(x) for x in b.spline([V(r) for r in R], 2)]
         f = rings('f', (len(R), lambda j, t: a + (e - a) * R[j][0] + wide * R[j][1] * math.cos(t) + flat * R[j][2] * math.sin(t)), 28, mat=plume)
-        fl = b.tufts(f, .015, tip=.35, lean=d * 1.8, where=lambda c, n: 0 if (c - a).dot(d) < .030 or n.dot(face_) > .45 else (.5 + .5 * soft((.45 - n.dot(face_)) / .5)) * (1 - soft(((c - a).dot(d) / (e - a).length - .80) / .16)), jitter=.25, seed=s + 5, name='flipper.' + k, material=plume); bpy.data.objects.remove(f); out.append(woolly(fl))
+        fl = b.tufts(f, .0105, tip=.25, lean=d * 2.4, where=lambda c, n: 0 if (c - a).dot(d) < .030 or abs(n.dot(face_) + .10) > .50 else (.5 + .5 * soft((.50 - abs(n.dot(face_) + .10)) / .3)) * (1 - soft(((c - a).dot(d) / (e - a).length - .80) / .16)), jitter=.25, seed=s + 5, name='flipper.' + k, material=plume); bpy.data.objects.remove(f); out.append(woolly(fl))
         foot = V((.082 * s, -.034, 0)); balls = [(foot + V((0, 0, .075)), (.041, .043, .040)), (foot + V((0, -.004, .045)), (.045, .050, .034)), (foot + V((.004 * s, -.018, .024)), (.052, .056, .026))]
         for turn, long in ((-20, .070), (14, .086), (48, .076)):
             w = V((math.sin(math.radians(turn)) * s, -math.cos(math.radians(turn)), 0))
