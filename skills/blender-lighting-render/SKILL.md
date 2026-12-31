@@ -50,7 +50,7 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 - **See one sky, light with another:** `sky_override('#0b0f1a')` or a picture, after the light is set. A dark one shows off fur and pale subjects.
 - **Take light away.** `blocker('leaves')` dapples the ground, `'cloud'` puts the surroundings in shade and leaves the subject in light, `'card'` keeps one lamp off a wall. Only the lamp it stands before is blocked.
 - **Light for one thing:** `rooms.only(lamp, [vase])`, `rooms.spare(lamp, [wall])` leaves it out, `rooms.past(lamp, [bulb])` lets the light through it.
-- **Light that lives:** `rooms.flicker(lamps, 'candle', 96)` loops; `rooms.dusk(objs, 240, lamps=...)` goes from day to night. Fog, lamps in shot, rooms and their pitfalls: `references/air_and_rooms.md`.
+- **Light that lives:** `rooms.flicker(lamps, 'candle', 96)` loops; `rooms.dusk(objs, 240, lamps=...)` goes from day to night under one exposure. Fog, lamps in shot, rooms and their pitfalls: `references/air_and_rooms.md`.
 - For metal and glass, place bright cards for them to mirror, and dark ones to draw their edges.
 
 ### A face

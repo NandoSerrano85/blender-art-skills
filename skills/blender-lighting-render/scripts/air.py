@@ -18,8 +18,40 @@ SEEN = .02          # contrast that an eye can just make out (Koschmieder): visi
 
 
 def clear():
-    """Take away the fog, mist and shafts of this scene."""
-    studio._drop([o for o in bpy.context.scene.objects if o.get('air')])
+    """Take away the fog, mist and shafts of this scene, and give the render settings back that they changed."""
+    sc = bpy.context.scene; studio._drop([o for o in sc.objects if o.get('air')])
+    if sc.get('before the air'):
+        for k, v in json.loads(sc['before the air']).items(): setattr(sc.cycles if k == 'volume_biased' else sc.eevee, k, v)
+        del sc['before the air']
+
+
+def _keep():
+    """Remember the settings that air changes, as they were before the first of it."""
+    sc = bpy.context.scene
+    if not sc.get('before the air'): sc['before the air'] = json.dumps({'volume_biased': sc.cycles.volume_biased, **{k: getattr(sc.eevee, k) for k in ('use_volume_custom_range', 'volumetric_start', 'volumetric_end', 'use_volumetric_shadows', 'volumetric_samples')}})
+
+
+def _plain(**given):
+    """Numbers and colours as plain Python has them, whether they came from numpy, from mathutils or from a node: checked before anything in the scene is touched."""
+    out = {}
+    for k, v in given.items():
+        if v is None or isinstance(v, str): out[k] = v
+        elif hasattr(v, '__len__'): out[k] = [float(x) for x in v][:3]
+        else: out[k] = float(v)
+        if k == 'color' and v is not None and (len(studio._lin(out[k])) != 3): raise ValueError(f'{v} is no colour. Write "#rrggbb" or (r, g, b)')
+    return out.values()
+
+
+def _indoors(at):
+    """In a room lit by rooms.windows the view outside is far brighter than the room, and air in the room has the light of the room: (r, g, b) of the light that dust at this place sends to the eye, or None when the sky lights the scene."""
+    w = bpy.context.scene.world; seen = w.node_tree.nodes.get('sky override seen') if w and w.node_tree else None
+    if not seen: return None
+    import shot_check
+    if any(picture in ('TEX_SKY', 'TEX_ENVIRONMENT') for _, picture in shot_check._backgrounds(w)) or shot_check._sky(w)[1] > .25 * seen.inputs[1].default_value: return None
+    got = Vector((0, 0, 0)); grey = lambda c: sum(a * b for a, b in zip(c, (.2126, .7152, .0722)))
+    for o in studio.lamps():
+        if o.data.type != 'SUN' and not o.get('air'): got += Vector(o.data.color) * shot_check._arrives(o, at, None, None, 0) / max(grey(o.data.color), 1e-6)
+    return tuple(got / (4 * math.pi))
 
 
 def _camera(name):
@@ -106,37 +138,48 @@ def _follow(nt, color, glow):
     sc.frame_set(now)
 
 
-def _reach(end):
+def _reach(end, start=0.0):
     """Eevee keeps its air between two distances, 0.1 and 100 m unless told otherwise, and thins out what is beyond."""
     ev = bpy.context.scene.eevee; cam = bpy.context.scene.camera; have = [o for o in bpy.context.scene.objects if o.get('air')]
-    bpy.context.scene.cycles.volume_biased = True            # patchy air in equal steps: a tenth of the grain in a quarter of the time, and as bright
-    ev.use_volume_custom_range = True; ev.volumetric_end = max(end, ev.volumetric_end if len(have) > 1 else 0); ev.volumetric_start = max(cam.data.clip_start if cam else .01, ev.volumetric_end / 2000)
+    _keep(); bpy.context.scene.cycles.volume_biased = True            # patchy air in equal steps: a tenth of the grain in a quarter of the time, and as bright
+    ev.use_volume_custom_range = True; ev.volumetric_end = max(end, ev.volumetric_end if len(have) > 1 else 0); ev.volumetric_start = max(cam.data.clip_start if cam else .01, ev.volumetric_end / 2000, start if len(have) < 2 else 0)
 
 
 def _sun():
-    on = [o for o in studio.lamps() if o.data.type == 'SUN' and not o.get('air')]; return max(on, key=lambda o: o.data.energy, default=None)
+    """The strongest sun, at its best over the whole shot: on a morning it has no strength yet at the first frame."""
+    import rooms
+    on = studio.shown(); best = lambda o: max([o.data.energy] + [k.co[1] for c in rooms.curves(o.data) if c.data_path == 'energy' for k in c.keyframe_points]); on = [o for o in bpy.context.scene.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and o.name in on and not o.get('air') and best(o) > 0]; return max(on, key=best, default=None)
 
 
 def fog(objs=None, visibility=None, clear=None, color=None, height=None, patches=0, glow=1.0, seed=1):
-    """Fog or haze over the whole scene. visibility: the distance in metres at which things are just lost (2 % of their contrast left): under 1000 is fog, 2000 to 5000 haze. Or
+    """Fog or haze over the whole scene. Metres are units of Blender: in a scene drawn in centimetres 100 is one metre. visibility: the distance at which things are just lost (2 % of their contrast left): under 1000 is fog, 2000 to 5000 haze. Or
     clear: the share of its contrast that the subject keeps, .8 when neither is given; .4 is moody. color: that of the sky at the horizon when not given, so that ground and sky run into
-    each other. height: the fog lies low and thins to about a third (1/e) at so many metres over the lowest point of the subject. patches: how large thin and thick places are, in metres (0: none).
+    each other, and in a room lit by rooms.windows that of the light in the room. height: the fog lies low and thins to about a third (1/e) at so many metres over the lowest point of the subject. Haze, from a visibility of 1000 on, lies low by itself, at a thirtieth of the visibility, or it would wash out the blue of the sky; height=0 lets it reach up. patches: how large thin and thick places are, in metres (0: none).
     glow: how much the air lights up toward the sun. Under a sky that changes (rooms.dusk) it changes with it. Replaces the fog that was there. Returns the box, which must stay round the camera: for a camera that travels call it at the far end too, or scale the box."""
+    visibility, clear, color, height, patches, glow = _plain(visibility=visibility, clear=clear, color=color, height=height, patches=patches, glow=glow)
+    if height is not None and height < 0 or patches < 0: raise ValueError('fog: height and patches are lengths and cannot be under 0')
     cam = _camera('fog'); c, r = studio.bounds(objs); eye = cam.matrix_world.translation; far = max((c - eye).length, 1e-6)
     if visibility is not None and visibility <= 0 or clear is not None and not 0 < clear < 1: raise ValueError('fog: visibility is a distance in metres over 0, and clear a share between 0 and 1')
     density = -math.log(SEEN) / visibility if visibility else -math.log(clear or .8) / far
-    low = min(p.z for p in studio.points(objs)); base = density
+    low = min(p.z for p in studio.points(objs)); base = density; floor = min([low, eye.z] + [p.z for p in studio.points()])             # a valley under the subject is in the fog too
+    if height is None and visibility and visibility >= 1000: height = visibility / 30
     if height and not visibility: base = density / max(_mean(eye, c, low, height), 1e-3)
-    col = tuple(studio._lin(color)) if color else horizon(cam); lamp = _sun(); light = None
-    if lamp and glow > 0:
+    room = _indoors(c); col = tuple(studio._lin(color)) if color else room or horizon(cam); lamp = _sun(); light = None
+    if lamp and glow > 0 and not room:
         way = (lamp.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized(); look = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1))
         if way.dot(look) > 0: light = way, [x * lamp.data.energy * glow for x in lamp.data.color]                     # behind the camera it would change nothing and cost time
     studio._drop([o for o in bpy.context.scene.objects if o.get('air') == 'fog'])
-    half = max(r + far, min(4.2 / density, 30 * (r + far))) * 1.05; o, nt = _box('fog', (eye.x - half, eye.y - half, low - half * .1), (eye.x + half, eye.y + half, max(eye.z, low) + half * .5), 'fog'); do = _maths(nt); k = base
+    wide = max([math.hypot(p.x - eye.x, p.y - eye.y) for p in studio.points()], default=0); full = 4.2 / density * (max(1, (eye.z - low) / height) if height else 1)          # as far as anything shows: from above one looks through a low layer on a slant
+    half = max(r + far, min(full, wide if height and wide > 2 * (r + far) else max(30 * (r + far), wide))) * 1.05; top = low + 8 * height if height else max(eye.z, low) + half * .5; lo, hi = (eye.x - half, eye.y - half, floor - (height or half * .1)), (eye.x + half, eye.y + half, top)
+    if room: lo, hi = [[f(p[i] for p in studio.points() + [eye]) for i in range(3)] for f in (min, max)]          # it ends at the walls, or it would hide the view outside
+    o, nt = _box('fog', lo, hi, 'fog'); do = _maths(nt); k = base
     if height: xyz = nt.nodes.new('ShaderNodeSeparateXYZ'); geo = nt.nodes.new('ShaderNodeNewGeometry'); nt.links.new(geo.outputs['Position'], xyz.inputs[0]); k = do('MULTIPLY', do('EXPONENT', do('DIVIDE', do('MAXIMUM', do('SUBTRACT', xyz.outputs['Z'], low), 0.0), -height)), base)
     if patches: k = do('MULTIPLY', _patches(nt, patches, seed), k)
-    _veil(nt, k, col, light); o['density'], o['low'], o['height'] = base, low, height or 0.0; o['asked'] = json.dumps(['fog', dict(objs=[x.name for x in objs] if objs else None, visibility=visibility, clear=clear, color=color, height=height, patches=patches, glow=glow, seed=seed)])
-    _reach(half * 1.5); _follow(nt, color, glow); bpy.context.view_layer.update(); return o
+    _veil(nt, k, col, light); o['density'], o['low'], o['height'] = base, low, height or 0.0; o['light'] = sum(a * b for a, b in zip(col, (.2126, .7152, .0722))); o['asked'] = json.dumps(['fog', dict(objs=[x.name for x in objs] if objs else None, visibility=visibility, clear=clear, color=color, height=height, patches=patches, glow=glow, seed=seed)])
+    _reach(half * (1.1 if height else 1.5), .9 * (eye.z - top) if height else 0)                    # seen from above, the air begins well under the camera: the slices of Eevee go where it is
+    if height:                                              # steps as long as the layer is high: Cycles goes by the size of the box and would step over it, and Eevee needs more slices
+        o.material_slots[0].material.cycles.volume_step_rate = min(1.0, height / (sum(o.dimensions) / 30)); ev = bpy.context.scene.eevee; ev.volumetric_samples = max(ev.volumetric_samples, 128)
+    _follow(nt, color, glow); bpy.context.view_layer.update(); return o
 
 
 def _mean(a, b, low, height, n=64):
@@ -147,17 +190,17 @@ def _mean(a, b, low, height, n=64):
 def mist(at, size, thick=.6, color=None, patches=None, seed=1):
     """A bank of mist with soft edges: before a row of hills, over a pond, across a path. at: the middle of its foot; size: (x, y, z) in metres. thick: how much it hides where one looks
     straight through its middle. patches: the size of its thin and thick places (default a fifth of its longest side, 0 for none). Banks add up; air.clear() takes them away."""
-    cam = _camera('mist'); at, size = Vector(at), Vector(size)
+    at, size, thick, color, patches = _plain(at=at, size=size, thick=thick, color=color, patches=patches); cam = _camera('mist'); at, size = Vector(at), Vector(size)
     if not 0 < thick < 1: raise ValueError(f'mist: thick is the share that it hides, between 0 and 1, not {thick:g}')
     if min(size) <= 0: raise ValueError('mist: size is (x, y, z) in metres, each over 0')
-    col = tuple(studio._lin(color)) if color else horizon(cam); lo = at - Vector((size.x / 2, size.y / 2, 0)); o, nt = _box('mist', lo, lo + size, 'mist'); do = _maths(nt)
+    col = tuple(studio._lin(color)) if color else _indoors(at) or horizon(cam); lo = at - Vector((size.x / 2, size.y / 2, 0)); o, nt = _box('mist', lo, lo + size, 'mist'); do = _maths(nt)
     way = at + Vector((0, 0, size.z * .4)) - cam.matrix_world.translation; way.z = 0; way = way.normalized() if way.length > 1e-6 else Vector((0, 1, 0)); deep = min(size[i] / max(abs(way[i]), 1e-6) for i in (0, 1))
     co, xyz = nt.nodes.new('ShaderNodeTexCoord'), nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(co.outputs['Object'], xyz.inputs[0]); soft = 1.0
     for i in (0, 1): soft = do('MULTIPLY', soft, do('SMOOTH_MIN', do('MAXIMUM', do('MULTIPLY', do('SUBTRACT', 1.0, do('ABSOLUTE', do('DIVIDE', xyz.outputs[i], size[i] / 2))), 2.0), 0.0), 1.0, .3))
     soft = do('MULTIPLY', soft, do('MINIMUM', do('MAXIMUM', do('MULTIPLY', do('SUBTRACT', .5, do('DIVIDE', xyz.outputs[2], size.z)), 1.8), 0.0), 1.0)); mean = .75           # full in the middle, nothing at the sides and the top
     base = -math.log(1 - thick) / (deep * mean); k = do('MULTIPLY', soft, base); patches = max(size) / 5 if patches is None else patches
     if patches: k = do('MULTIPLY', _patches(nt, patches, seed), k)
-    _veil(nt, k, col); _follow(nt, color, 0); o['asked'] = json.dumps(['mist', dict(at=list(at), size=list(size), thick=thick, color=color, patches=patches, seed=seed)]); o['density'] = base * mean; far = max((Vector((x, y, z)) - cam.matrix_world.translation).length for x in (lo.x, lo.x + size.x) for y in (lo.y, lo.y + size.y) for z in (lo.z, lo.z + size.z)); _reach(far); bpy.context.view_layer.update(); return o
+    _veil(nt, k, col); _follow(nt, color, 0); o['asked'] = json.dumps(['mist', dict(at=list(at), size=list(size), thick=thick, color=color, patches=patches, seed=seed)]); o['density'] = base * mean; o['light'] = sum(a * b for a, b in zip(col, (.2126, .7152, .0722))); far = max((Vector((x, y, z)) - cam.matrix_world.translation).length for x in (lo.x, lo.x + size.x) for y in (lo.y, lo.y + size.y) for z in (lo.z, lo.z + size.z)); _reach(far); bpy.context.view_layer.update(); return o
 
 
 def shafts(objs=None, light=None, strength=1.0, dust=.15, patches=0, seed=1):
@@ -172,9 +215,9 @@ def shafts(objs=None, light=None, strength=1.0, dust=.15, patches=0, seed=1):
     studio._drop([o for o in sc.objects if o.get('air') in ('dust', 'beam')]); P = studio.points(objs); lo, hi = [Vector(f(p[i] for p in P) for i in range(3)) for f in (min, max)]; size = (hi - lo).length; o, nt = _box('dust', lo, hi, 'dust')
     n, out = nt.nodes.new('ShaderNodeVolumePrincipled'), nt.nodes.new('ShaderNodeOutputMaterial'); density = -math.log(1 - dust) / size; n.inputs['Color'].default_value = (1, 1, 1, 1); n.inputs['Density'].default_value, n.inputs['Anisotropy'].default_value = density, .3; nt.links.new(n.outputs[0], out.inputs['Volume'])
     if patches: nt.links.new(_maths(nt)('MULTIPLY', _patches(nt, patches, seed), density), n.inputs['Density'])
-    beam = light.copy(); beam.data = light.data.copy(); beam.name = f'{light.name} in the air'; beam['studio'] = 1; beam['air'] = 'beam'; sc.collection.objects.link(beam); beam.matrix_world = light.matrix_world.copy(); L = beam.data; much = strength * 1.8 / -math.log(1 - dust); L.energy = light.data.energy * much
+    beam = light.copy(); beam.data = light.data.copy(); beam.light_linking.receiver_collection = None; beam.name = f'{light.name} in the air'; beam['studio'] = 1; beam['air'] = 'beam'; sc.collection.objects.link(beam); beam.matrix_world = light.matrix_world.copy(); L = beam.data; much = strength * 1.8 / -math.log(1 - dust); L.energy = light.data.energy * much
     if light.data.animation_data and light.data.animation_data.action:                      # the copy plays the same curve: it follows the lamp, that much stronger
         d = L.driver_add('energy').driver; v = d.variables.new(); v.name = 'lamp'; v.targets[0].id_type = 'LIGHT'; v.targets[0].id = light.data; v.targets[0].data_path = 'energy'; d.type = 'SCRIPTED'; d.expression = f'lamp * {much:.6g}'
     L.diffuse_factor = L.specular_factor = L.transmission_factor = 0                       # Eevee reads these, Cycles the switches of the object
     for k in ('camera', 'diffuse', 'glossy', 'transmission'): setattr(beam, 'visible_' + k, False)
-    o['density'] = density; ev = sc.eevee; ev.use_volumetric_shadows = True; cam = sc.camera.matrix_world.translation; _reach(max((p - cam).length for p in P)); bpy.context.view_layer.update(); return o, beam
+    o['density'] = density; ev = sc.eevee; _keep(); ev.use_volumetric_shadows = True; cam = sc.camera.matrix_world.translation; _reach(max((p - cam).length for p in P)); bpy.context.view_layer.update(); return o, beam

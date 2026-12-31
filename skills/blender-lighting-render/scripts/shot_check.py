@@ -29,8 +29,9 @@ def _points(objs):
 
 
 def _subject(objs):
-    sc = bpy.context.scene
-    return list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and not o.get('studio') and o.name not in ('sweep', 'ground', 'floor', 'backdrop')]
+    sc = bpy.context.scene; air = lambda o: bool(o.material_slots) and all(s.material and any(n.type == 'OUTPUT_MATERIAL' and n.is_active_output and n.inputs['Volume'].links and not n.inputs['Surface'].links for n in s.material.node_tree.nodes) for s in o.material_slots)
+    some = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and not o.get('studio') and o.name not in ('sweep', 'ground', 'floor', 'backdrop')]
+    return some if objs else [o for o in some if not air(o)] or some          # fog in a box is no subject, unless there is nothing else
 
 
 def frame(objs=None, cam=None):
@@ -402,8 +403,8 @@ def _layers(cam, sure=False):
     return most
 
 
-def _thick(m, o=None):
-    """(density per metre, does it also take light from the lamps) of the air in a material or a world; None when it holds none or a node tree that cannot be worked out."""
+def _thick(m, o=None, ask=False):
+    """(density per metre, does it also take light from the lamps) of the air in a material or a world; None when it holds none or a node tree that cannot be worked out. ask: True for the latter."""
     if o and o.get('air'): return o.get('density', 0.0), o['air'] == 'dust'
     nt = getattr(m, 'node_tree', None); out = next((n for n in nt.nodes if n.type in ('OUTPUT_MATERIAL', 'OUTPUT_WORLD') and n.is_active_output and n.inputs['Volume'].links), None) if nt else None
     if not out: return None
@@ -411,7 +412,7 @@ def _thick(m, o=None):
     for _ in range(64):
         if not todo: break
         n, w = todo.pop(); d = n.inputs.get('Density')
-        if d and d.links: return None
+        if d and d.links: return True if ask else None
         if n.type == 'VOLUME_SCATTER': total += w * d.default_value * grey(n.inputs['Color'].default_value)
         elif n.type == 'VOLUME_ABSORPTION': total += w * d.default_value * (1 - min(grey(n.inputs['Color'].default_value), 1))
         elif n.type == 'PRINCIPLED_VOLUME': c, a = min(grey(n.inputs['Color'].default_value), 1), max(grey(n.inputs['Absorption Color'].default_value), 0); total += w * d.default_value * (c + (1 - c) * max(0, 1 - math.sqrt(a)))
@@ -419,7 +420,7 @@ def _thick(m, o=None):
         elif n.type in ('ADD_SHADER', 'MIX_SHADER'):
             f = n.inputs[0]; k = [.5, .5] if n.type == 'MIX_SHADER' and f.links else [1 - f.default_value, f.default_value] if n.type == 'MIX_SHADER' else [1, 1]
             todo += [(l.from_node, w * x) for i, x in zip([i for i in n.inputs if i.type == 'SHADER'], k) for l in i.links]
-    return (total, True) if total > 0 else None
+    return None if ask else (total, True) if total > 0 else None
 
 
 def _airs(but=()):
@@ -480,15 +481,21 @@ def _crossed(o, p, v):
 
 def _haze(cam, subject, lights):
     """Air that hides the subject, or takes its light away. What the subject holds itself, a drink or wax, is not air."""
+    import studio
     notes = []; eye = cam.matrix_world.translation; w = _thick(bpy.context.scene.world); airs = _airs({o.name for o in subject})
     if w and any(o.data.type == 'SUN' and o.data.energy > 0 for o in lights): notes.append(must('the world is filled with air that has no end, and a sun shines from infinitely far: none of its light arrives', 'Take the volume off the world and put it in a box round the scene: air.fog(objects) does'))
+    on = studio.shown(); mine = {o.name for o in subject}; dark = ['the world'] * bool(_thick(bpy.context.scene.world, ask=True)) + [o.name for o in bpy.context.scene.objects if o.type == 'MESH' and o.name in on and o.name not in mine and not o.get('air') and any(s.material and _thick(s.material, ask=True) for s in o.material_slots)]
+    if dark: notes.append(note(f'the air of {", ".join(dark[:3])} could not be read, for a pattern sets its density: how much it hides, and whether light gets through, was not checked', 'Render it small and look. air.fog(objects, patches=...) makes patchy fog that can be checked'))
     if not airs and not w: return notes
     C = _points(subject); P = _faces(subject, eye) or C[::max(1, len(C) // 24)]; got = [_air(eye, p, airs=airs) for p in P]; keep = sum(k for k, _ in got) / len(got); lost = sum(k < .05 for k, _ in got) / len(got); by = min(got, key=lambda x: x[0])[1]
     cure = 'Thin it: air.fog(objects, clear=.8) keeps 80 % of the contrast of the subject'
     if keep < .05: notes.append(must(f'the air hides the subject: {keep:.1%} of its contrast is left at this distance ({by})', cure))
     elif keep < .2: notes.append(should(f'the subject nearly drowns in the air: {keep:.0%} of its contrast is left ({by})', cure))
     elif lost > .4: notes.append(should(f'{by} hides {lost:.0%} of the subject', 'Move it, make it thinner, or show the subject from another side'))
-    mid = sum(P, Vector()) / len(P)
+    mid = sum(P, Vector()) / len(P); own = [x[0] for x in airs if x[0].get('light')]; sky = bpy.context.scene.world; plain = not (sky and sky.node_tree and any(p for _, p in _backgrounds(sky)))
+    if own and plain and keep < .9:                         # under a sky model or a picture the light of the world is not known here
+        white = _sky(sky)[0] * 2 + sum(_arrives(l, mid, None, None, 0) for l in lights if not l.get('air')) / math.pi; much = max(o['light'] for o in own)
+        if much * (1 - keep) > .5 * white: notes.append(should(f'the air shines {much / max(white, 1e-6):.1f} times as bright as a white card in this light and washes the picture out', 'Give it a darker colour, air.fog(objects, color=...), or make it again after the light: it takes the colour of the sky, or of the room'))
     for o in lights:
         if o.data.energy <= 0 or w or o.get('air'): continue
         got, by = _air(mid, mid + (o.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized() * 1e5 if o.data.type == 'SUN' else o.matrix_world.translation.copy(), True, airs)
@@ -500,8 +507,14 @@ def _haze(cam, subject, lights):
     return notes
 
 
+def _lets(o):
+    """Does light come through it: paper, wax, glass?"""
+    import studio
+    return any(k.type in ('BSDF_TRANSLUCENT', 'BSDF_GLASS', 'BSDF_REFRACTION', 'BSDF_TRANSPARENT', 'SUBSURFACE_SCATTERING') for s in o.material_slots if s.material for k, *_ in studio.shaders(s.material))
+
+
 def _shut_in(lamp, others, sure=True):
-    """The name of the closed thing that a lamp sits in, so that no light gets out: a bulb, a wall. A room that others (points) stand in too does not count, nor paper, wax and milk glass.
+    """The name of the closed thing (or things, a bulb on its socket) that a lamp sits in, so that no light gets out: a bulb, a wall. A room that others (points) stand in too does not count, nor paper, wax and milk glass.
     sure: others holds the subject. When it does not, only what closes tightly round the lamp counts."""
     import studio
     sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); m = lamp.matrix_world; p = m.translation; names = set(); L = lamp.data; far = 0.0; turn = m.to_3x3().normalized()
@@ -516,10 +529,13 @@ def _shut_in(lamp, others, sure=True):
             at = where + v * max((where - p).length, 1e-3) * 1e-4
         if not name: return None
         names.add(name)
-        if len(names) > 1: return None
+    if len(names) > 1:                                      # a bulb on its socket: two things that together close tightly round the lamp
+        some = [sc.objects.get(n) for n in sorted(names)]
+        if len(names) > 4 or not others or far <= L.shadow_soft_size and L.type in ('POINT', 'SPOT') or any(far > .2 * (x - p).length for x in others) or any(not o or _lets(o) for o in some): return None
+        return ', '.join(o.name for o in some)
     o = sc.objects.get(names.pop())
     if not o or L.type in ('POINT', 'SPOT') and far <= L.shadow_soft_size: return None                                                       # a lamp larger than the thing in its middle
-    if any(k.type in ('BSDF_TRANSLUCENT', 'BSDF_GLASS', 'BSDF_REFRACTION', 'BSDF_TRANSPARENT', 'SUBSURFACE_SCATTERING') for s in o.material_slots if s.material for k, *_ in studio.shaders(s.material)): return None
+    if _lets(o): return None
     inv = o.matrix_world.inverted() if abs(o.matrix_world.determinant()) > 1e-18 else None
     if not inv or not o.visible_get(): return None
     q = inv @ p
@@ -563,9 +579,9 @@ def _glowing(cam, subject, lights, own):
                 left -= (where - at).length + left * 1e-4; at = where + v.normalized() * left * 1e-4
             if seen: break
         if not seen: continue
-        room = (hi - lo) * .5 + Vector((1, 1, 1)) * (hi - lo).length * .1
+        room = (hi - lo) * .5 + Vector((1, 1, 1)) * ((hi - lo).length * .1 + min((hi - lo).length * 1.5, .1)); Q = [world_to_camera_view(sc, cam, x) for x in box]; tiny = max(max(q[i] for q in Q) - min(q[i] for q in Q) for i in (0, 1)) < .015          # a flame has its lamp a little above it
         if lit * ex > 10 and sc.view_settings.view_transform == 'AgX': notes.append(note(f'{o.name} glows with strength {lit:.3g} and comes out flat white: its colour and form are lost', 'Between 1 and 4 it keeps its colour. Let a lamp in it do the lighting: rooms.practical(object, kind, [subject])', object=o.name))
-        if own and o.name in mine: continue
+        if own and o.name in mine or tiny: continue           # a status light, or lit windows far away, are not there to light the scene
         if any(all(abs((l.matrix_world.translation - c)[i]) <= room[i] for i in range(3)) for l in lights if l.data.type != 'SUN' and l.data.energy > 0): continue         # a lamp in it, or at it, does the lighting
         if there is None: there = math.pi * _sky(sc.world)[1] * .5 + sum(_arrives(l, mid, None, None, 0) for l in lights if l.data.energy > 0 and not l.get('air'))
         size = (hi - lo).length; d = 3 * size if o.name in mine else max((mid - c).length, size); gives = 0.0 if sc.render.engine != 'CYCLES' or not o.visible_diffuse else min(lit * size * size / 4 * math.pi / 4 / d ** 2 * 2, math.pi * lit)
@@ -583,17 +599,9 @@ def _flashes(lights):
             try: at = mats and next(m for m, n in mats.items() if n == name and c in list(rooms.curves(m.node_tree))).node_tree.path_resolve(c.data_path.rsplit('.', 1)[0])
             except (StopIteration, ValueError): continue
             if at.name not in ('Emission Strength', 'Strength'): continue
-        a, b = (int(x) for x in c.range()); a, b = (min(a, sc.frame_start), max(b, sc.frame_end)) if c.modifiers else (a, b); V = [c.evaluate(f) for f in range(a, min(b, a + 5000) + 1)]; top = max(V)
-        if top <= 0 or name in said: continue
-        dark, high, low = [], V[0], None                    # the frames at which it has fallen by so much, after having been up again
-        for i, v in enumerate(V):
-            if low is None:
-                high = max(high, v)
-                if high - v >= .2 * top: dark.append(i); low = v
-            else:
-                low = min(low, v)
-                if v - low >= .2 * top: high = v; low = None
-        most = max((sum(0 <= y - x < fps for y in dark) for x in dark), default=0)
+        a, b = (int(x) for x in c.range()); a, b = (min(a, sc.frame_start), max(b, sc.frame_end)) if c.modifiers else (a, b); V = [c.evaluate(f) for f in range(a, min(b, a + 5000) + 1)]
+        if name in said: continue
+        most = rooms.blinks(V, fps)
         if most > 3: said.add(name); notes.append(must(f'{name} flashes {most} times in one second: more than three can set off a seizure in people with photosensitive epilepsy', 'Slow it down, or let it waver instead of going out: rooms.flicker(lamp, "neon") stays under it', object=name))
     return notes
 
@@ -662,7 +670,7 @@ def check(objs=None, final=False, quiet=False, json=None):
         if L.type in ('POINT', 'SPOT') and L.shadow_soft_size < 1e-4: notes.append(should(f'{o.name} has size 0: shadows come out razor sharp, which no real lamp gives', 'Give it a radius', object=o.name))
         if max(abs(s) for s in o.matrix_world.to_scale()) > 1.001 and L.type == 'AREA': notes.append(should(f'{o.name} is an area light enlarged by scale', 'set its size instead, or the strength no longer matches', object=o.name))
     if shut and shut == sum(o.data.energy > 0 for o in lights) and glow < 0.1 and not shining: notes.append(should('no lamp reaches the subject in a straight line and nothing else gives light: the picture may come out black', 'Render it small and look at the brightness before the final render'))
-    many = len({o.get('practical') or o.name for o in lights if o.data.energy > 0 and o.data.use_shadow and not o.get('air')})           # the lamps in one neon pipe are one light
+    many = len({(o.parent or o).name if o.get('practical') else o.name for o in lights if o.data.energy > 0 and o.data.use_shadow and not o.get('air')})           # the lamps in one neon pipe are one light
     if many > 6: notes.append(note(f'{many} lights cast shadows: several shadows from one object look staged', 'Three lights are enough for most subjects'))
     if loud > 3 and lights: notes.append(should(f'the world shines with strength {loud:.2g}: it washes out every shadow the lights make', 'Keep it under 1 when lamps do the work'))
     r = sc.render; v = sc.view_settings

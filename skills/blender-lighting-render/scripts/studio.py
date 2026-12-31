@@ -65,7 +65,12 @@ def _drop(objs):
         if data and not data.users: (bpy.data.lights if isinstance(data, bpy.types.Light) else bpy.data.meshes).remove(data)
         for m in mats:
             if m.name in bpy.data.materials and not m.users: bpy.data.materials.remove(m)
-    for c in [c for c in bpy.data.collections if c.name.startswith('shines past') and not c.objects]: bpy.data.collections.remove(c)
+    _sweep()
+
+
+def _sweep():
+    """Take away the lists of rooms.only, spare and past that no lamp uses any more. They carry a mark, so that a collection of yours is never touched."""
+    for c in [c for c in bpy.data.collections if c.get('for') and not c.users]: bpy.data.collections.remove(c)
 
 
 def shown():
