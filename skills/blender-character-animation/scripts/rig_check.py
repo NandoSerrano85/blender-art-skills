@@ -11,7 +11,7 @@
 
 Each note names the fault and the cure. What each looks like when the character moves is in references/pitfalls.md.
 """
-import json as _json, math, struct, os, sys
+import json as _json, math, re, struct, os, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
@@ -29,6 +29,11 @@ def other_side(name):
             if name.endswith(x): return name[:-len(x)] + y
             if x[0] in '._' and x + '.' in name: return name.replace(x + '.', y + '.', 1)       # arm.L.001
     return None
+
+
+def _automatic(name):
+    """Is this a name Blender gives a clip by itself: foxAction, foxAction.001, fox.001Action?"""
+    return re.sub(r'\.\d+$', '', name).endswith('Action')
 
 
 def skins(rig):
@@ -335,7 +340,7 @@ def motion_notes(rig, quiet=False, game=False):
     ad = rig.animation_data
     if ad and ad.action and ad.action_slot is None:
         notes.append(must(f'{rig.name} has the action {ad.action.name} but no slot in it, so nothing moves', 'Assign it with motion.clip, which picks or makes the slot'))
-    if game and ad and ad.action and ad.action.name.split('.')[0].endswith('Action'):
+    if game and ad and ad.action and _automatic(ad.action.name):
         notes.append(should(f'the clip is still called {ad.action.name}: that is the name an engine lists', 'Name it with motion.clip(rig, "idle", new=False)'))
     for c in motion.of(rig):
         rows.setdefault(c.data_path, {})[c.array_index] = c
@@ -356,6 +361,12 @@ def motion_notes(rig, quiet=False, game=False):
     return finding.done(notes, rig.name, 'rig_check.motion_notes', quiet, f'{rig.name}: keys are sound ({len(rows)} channels)')
 
 
+def _naming(name): return f'Name it before the export: motion.clip(rig, "idle", new=False) if it is the current clip, bpy.data.actions["{name}"].name = "idle" if it is not'
+
+
+def _pose_only(names): return note(f'{", ".join(names[:4])} holds one pose on one key and has no length: right for a pose to hold or blend to, if the engine takes it, wrong for anything that should move', 'Key the pose on two frames to give it a length')
+
+
 def _packed(acc, views, i):
     """Are this accessor's numbers compressed, or in another buffer than the file's own? meshopt compression (as Blender 5.3 writes it)
     points every view at an empty stand-in buffer and keeps the real bytes, compressed, under the view's extension."""
@@ -372,12 +383,13 @@ def _ends(acc, views, blob, i):
     return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
 
 
-def gltf_report(path):
+def gltf_report(path, held=()):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose, or None when the keys are compressed and cannot be read},
     'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
     'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one): leaving.arrives, the
     detector that material_check and cel_check.leaving use before the export. A sun's intensity is in lux, Blender's W/m2 times 683.
+    held: clips known to hold one pose on one key, which motion.export_gltf looks up; without it a clip with no length counts as empty.
     Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin, with one merged clip, or with none of its look."""
     with open(path, 'rb') as f: data = f.read()
     if data[:4] == b'glTF':
@@ -415,10 +427,11 @@ def gltf_report(path):
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'push the action to an NLA track or turn on animation export'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
     if any(not n for n in out['animations']): N.append(should('an animation has no name', 'name the action, engines list clips by it'))
-    auto = [n for n in out['animations'] if n.split('.')[0].endswith('Action')]
-    if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'Name each with motion.clip(rig, "name", new=False) before the export'))
-    empty = [n for n, t in out['animations'].items() if t < 1e-4]
+    auto = [n for n in out['animations'] if _automatic(n)]
+    if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', _naming(auto[0])))
+    flat = [n for n, t in out['animations'].items() if t - out['starts'][n] < 1e-4]; empty = [n for n in flat if n not in held]; one = [n for n in flat if n in held]
     if empty: N.append(must(f'{", ".join(empty[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it; a pose that is only held needs keys on two frames'))
+    if one: N.append(_pose_only(one))
     cut = [n for n, ok in out['closed'].items() if ok is False and 'loop' in n.lower()]
     if cut: N.append(should(f'{", ".join(cut[:4])} is named as a loop but does not end on the pose it starts with: a game clip keeps the repeated pose as its last key (only rendered frames stop one short)'))
     unread = [n for n, ok in out['closed'].items() if ok is None]
@@ -432,13 +445,13 @@ def gltf_report(path):
     finding.about(N, os.path.basename(path), 'rig_check.gltf_report'); return out
 
 
-def fbx_report(path):
+def fbx_report(path, held=()):
     """Read a binary .fbx and say what is really in it: {'meshes': [names], 'bones': [names], 'joints', 'skins', 'influences',
     'animations': [take names], 'lengths': {take: seconds}, 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
     'shape_keys', 'unit' (centimetres in one file unit: 100 means metres), 'scaled': {node: scale written on it}, 'notes'}.
     It reads the file with the parser of Blender's own FBX add-on and changes nothing in the scene. Blender opens every one of these
     files at the right size and without a scale, so opening it again in Blender proves little: what an engine will see on the
-    nodes is in 'unit' and 'scaled'."""
+    nodes is in 'unit' and 'scaled'. held: as for gltf_report, with the names of the takes."""
     try: from io_scene_fbx import parse_fbx
     except ImportError: raise RuntimeError('fbx_report needs the FBX add-on that ships with Blender (io_scene_fbx): enable "FBX format" in the preferences')
     changed = f'fbx_report reads the file with the parser inside Blender\'s FBX add-on (io_scene_fbx.parse_fbx), which is not a public interface, and in Blender {bpy.app.version_string} it does not answer as it did in 5.0 to 5.3'
@@ -446,12 +459,12 @@ def fbx_report(path):
     if not os.path.exists(path): raise FileNotFoundError(path)
     try: root, _ = parse_fbx.parse(path)
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
-    try: out = _fbx_facts(root)
+    try: out = _fbx_facts(root, held)
     except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
     finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out
 
 
-def _fbx_facts(root):
+def _fbx_facts(root, held=()):
     """What fbx_report returns, from the tree the add-on's parser gives. Kept apart so that a parser that has changed its shape
     fails in one place with one message."""
     if not hasattr(root, 'elems') or not any(c.id == b'Objects' for c in root.elems): raise TypeError('the parsed file has no list of objects where one is expected')
@@ -497,10 +510,11 @@ def _fbx_facts(root):
     if out['bones'] and not out['skins']: N.append(must('bones but no skin in the file: the mesh will not follow them', 'Export the armature together with the mesh, with the Armature modifier still on it'))
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'turn on "Bake Animation" with all actions'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
-    auto = [n for n in out['animations'] if n.split('|')[-1].split('.')[0].endswith('Action')]
-    if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'Name each with motion.clip(rig, "name", new=False) before the export'))
-    short = [n for n, t in out['lengths'].items() if t < 1e-4]
+    auto = [n for n in out['animations'] if _automatic(n)]
+    if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', _naming(auto[0].split('|')[-1])))
+    flat = [n for n, t in out['lengths'].items() if t < 1e-4]; short = [n for n in flat if n not in held]; one = [n for n in flat if n in held]
     if short: N.append(must(f'the take {", ".join(short[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it; a pose that is only held needs keys on two frames'))
+    if one: N.append(_pose_only(one))
     return out
 
 

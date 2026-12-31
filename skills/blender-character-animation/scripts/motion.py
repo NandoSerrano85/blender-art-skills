@@ -8,7 +8,7 @@
     m.follow(rig, ['tail.1', 'tail.2'], loop=48);  m.check_loop(rig, 48, posed=True)
     m.moments(rig, 'idle', 'moments.png')          # first, extremes, fastest, and the seam; m.foot_strip(rig, 'foot.L', 'foot.png', 1, 24) for a planted foot
 """
-import math, os, re
+import math, os
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
@@ -35,34 +35,33 @@ def of(obj):
     return []
 
 
-def clip(target, name, new=None):
+def clip(target, name, new=True):
     """Start a named clip (action) on an object or rig. Call it before the first pose of each clip: the keys go into the clip that is
     current. Without it the clip is called '<object>Action' and that is the name a game engine shows. The clip before it is kept on a muted
     track, so an export writes every clip under its name. Also gives the object its slot: an action assigned without one moves nothing.
-    Called late, after the poses, it names them: a current clip that holds keys and still has the name Blender gave it by itself takes
-    `name`, and nothing new is started. new=True starts a new clip even then; new=False names the current clip whatever it is called."""
-    ad = target.animation_data or target.animation_data_create()
-    if new is None: new = not (ad.action and _automatic(target, ad.action) and any(len(c.keyframe_points) for c in of(target)))
-    if not new and ad.action:
-        ad.action.name = name
-        if ad.action.name != name: print(f'clip: another clip is called {name} already, so this one is now {ad.action.name}')
-        return ad.action
-    old = ad.action
+    new=False starts nothing and names the clip it has: for poses that were keyed before anyone named them. It never guesses which of the two is
+    meant: keys that were there already would be written over. A clip of this object that has the name is taken up again; one that belongs to
+    another object is left alone, and the new clip gets a number, which is said."""
+    import rig_check
+    ad = target.animation_data or target.animation_data_create(); old = ad.action
+    def said(act):
+        if act.name != name and name in bpy.data.actions: print(f'clip: {name} is the name of another clip already, so the one of {target.name} is called {act.name}. Give each character its own names, such as {target.name}_{name}')
+        return act
+    if not new and old:
+        if not old.is_editable: raise ValueError(f'clip: {old.name} is linked from another file, so it cannot be named here. Make it local first, or start a new clip')
+        old.name = name; return said(old)
+    own = [s.action for t in ad.nla_tracks for s in t.strips if s.action] + ([old] if old else [])
     if old:
+        if rig_check._automatic(old.name) and any(len(c.keyframe_points) for c in of(target)): print(f'clip: {old.name} is put away with its keys and {name} starts empty. If those poses are meant to be {name}, call clip(..., "{name}", new=False) instead')
         tr = ad.nla_tracks.new(); tr.name = old.name; st = tr.strips.new(old.name, int(old.frame_range[0]), old); tr.mute = True
         if st.action_slot is None and len(old.slots): st.action_slot = old.slots[0]
         if target.type == 'ARMATURE':
             for b in target.pose.bones: b.location, b.rotation_quaternion, b.scale = (0, 0, 0), (1, 0, 0, 0), (1, 1, 1)
-    act = bpy.data.actions.get(name) or bpy.data.actions.new(name); ad.action = act
+    act = next((a for a in own if a.name == name), None) or bpy.data.actions.new(name); ad.action = act
     if ad.action_slot is None:
         fit = ad.action_suitable_slots
         ad.action_slot = fit[0] if len(fit) else act.slots.new(id_type='OBJECT', name=target.name)
-    return act
-
-
-def _automatic(target, action):
-    """Does this action still have the name Blender gives by itself: foxAction, foxAction.001?"""
-    return re.fullmatch(re.escape(target.name) + r'Action(\.\d+)?', action.name) is not None
+    return said(act)
 
 
 def key(target, path, frames, index=-1, ease='BEZIER'):
@@ -580,7 +579,7 @@ def export_gltf(path, rig, meshes=None, check=True):
         vl.objects.active = active
     if not check: return path
     import rig_check
-    r = rig_check.gltf_report(path)
+    r = rig_check.gltf_report(path, held=_held(rig))
     keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
     lines = [o.name for o in meshes if any(m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport for m in o.modifiers)]
     if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
@@ -626,7 +625,7 @@ def export_fbx(path, rig=None, meshes=None, check=True):
         vl.objects.active = active
     if not check: return path
     import rig_check
-    try: r = rig_check.fbx_report(path)
+    try: r = rig_check.fbx_report(path, held=[f'{rig.name}|{n}' for n in _held(rig)] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'lengths': {}, 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
              'notes': notes + [should(f'the file was written but could not be read back to check it: {e}')]}
@@ -635,13 +634,32 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     left = sorted({m.name for o in keyed for m in o.modifiers if m.type != 'ARMATURE' and m.show_viewport})
     if left: r['notes'].append(should(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys', 'Apply them by hand where the shape keys allow it'))
     if rig:
-        ad = rig.animation_data; clips = {a.name for a in [ad.action, *(s.action for t in ad.nla_tracks for s in t.strips)] if a} if ad else set()
-        lost = sorted(clips - {n.split('|', 1)[-1] for n in r['animations']})
-        if lost: r['notes'].append(must(f'the clip {", ".join(lost[:4])} is not in the file: the exporter leaves out a clip without keys', 'Call motion.clip before the poses of each clip, so that its keys go into it, or delete the empty clip'))
+        for a in _clips(rig):
+            if f'{rig.name}|{a.name}' in r['animations']: continue
+            paths = sorted({c.data_path for c in curves(a) if len(c.keyframe_points)}); gone = [q for q in paths if not _there(rig, q)]
+            if not paths: r['notes'].append(must(f'the clip {a.name} is not in the file: the exporter leaves out a clip without keys', 'Call motion.clip before the poses of each clip, so that its keys go into it, or delete the empty clip'))
+            elif gone: r['notes'].append(must(f'the clip {a.name} is not in the file: it has keys for {", ".join(gone[:3])}, which {rig.name} does not have, and the exporter then leaves out the whole clip', 'Give the bone its old name back, or remove those curves from the clip, and export again'))
+            else: r['notes'].append(must(f'the clip {a.name} is not in the file, though it holds keys', 'Make it the current clip with motion.clip and export again'))
         deform = [b.name for b in rig.data.bones if b.use_deform] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]
         if r['joints'] != len(deform): r['notes'].append(must(f'{len(deform)} bones were to be written, {r["joints"]} are in the file', 'Look for bones that are hidden or on a disabled collection, and export again'))
     print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
+
+
+def _clips(rig):
+    """The clips of this object: the current one and those on its tracks."""
+    ad = rig.animation_data
+    return list(dict.fromkeys(a for a in [ad.action, *(s.action for t in ad.nla_tracks for s in t.strips)] if a)) if ad else []
+
+
+def _held(rig):
+    """The clips with a single key on each curve: one pose. In a file nobody can tell such a clip from an empty one."""
+    return [a.name for a in _clips(rig) if curves(a) and a.frame_range[0] == a.frame_range[1] and any(len(c.keyframe_points) for c in curves(a))]
+
+
+def _there(thing, path):
+    try: thing.path_resolve(path); return True
+    except ValueError: return False
 
 
 def _handover(rig, meshes):

@@ -82,6 +82,8 @@ motion: names that differ only in capitals ({}): one overwrites the other wher
 motion: the picture "{}" of {} exists only in memory: it cannot be put in the
 motion: the picture "{}" of {} is not there ({}): the file will name a picture
 motion: the clip {} is not in the file: the exporter leaves out a clip without
+motion: the clip {} is not in the file, though it holds keys
+motion: the clip {} is not in the file: it has keys for {}, which {} does not
 motion: {} bones were to be written, {} are in the file
 motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
