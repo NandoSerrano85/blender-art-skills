@@ -163,6 +163,8 @@ FIXES = [
      '(b.head, b.tail, *(b.head + b.matrix.col[k].xyz * b', '(b.head, b.tail, *(b.head + b.matrix.col[k].xyz.normalized() * b', 'test_animation', 'left out of a long clip'),
     ('squash and stretch of an object are seen', [A + 'motion.py'],
      'M.translation + M.col[k].xyz * half', 'M.translation + M.col[k].xyz.normalized() * half', 'test_animation', 'left out of a long clip'),
+    ('bones that only steer are not looked at', [A + 'motion.py'],
+     'for b in target.pose.bones if b.bone.use_deform] or list(', 'for b in target.pose.bones] or list(', 'test_animation', 'left out of a long clip'),
     ('a wide swing does not hide a jump', [A + 'motion.py'],
      'min(tolerance * span[i], .01 * size)', 'tolerance * span[i]', 'test_animation', 'left out of a long clip'),
     ('a modifier switched off for the render is an edit', [A + 'motion.py'],
