@@ -454,6 +454,18 @@ def _around(solid, me):
     return out
 
 
+def _cut(bm):
+    """Cut the faces into the triangles that Blender draws and that the glTF and STL exports write (OBJ cuts in its own way, FBX leaves it to the reader). A bent quad is another surface along its other diagonal,
+    and the operator left to itself takes the one that looks better, so what it finds crossing is not what crosses in the file."""
+    kinds = {}; bm.normal_update()
+    for a, b in zip(tris := bm.calc_loop_triangles(), tris[1:]):
+        f = a[0].face
+        if f is b[0].face and len(f.verts) == 4: first = f.loops[0]; kinds.setdefault('FIXED' if first in a and first in b else 'ALTERNATE', []).append(f)
+    many = [f for f in bm.faces if len(f.verts) > 4]
+    for how, faces in kinds.items(): bmesh.ops.triangulate(bm, faces=faces, quad_method=how)
+    if many: bmesh.ops.triangulate(bm, faces=many, ngon_method='EAR_CLIP')
+
+
 def self_hits(obj, quiet=False):
     """Where a mesh passes through itself. {'inside': faces that cross another face of the same connected skin, 'between': faces that cross
     another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
@@ -466,7 +478,7 @@ def self_hits(obj, quiet=False):
         bm.faces.ensure_lookup_table(); same = {}
         for f in bm.faces: same.setdefault(tuple(sorted(tuple(round(x, 2) + 0.0 for x in v.co) for v in f.verts)), []).append(f)
         twice = [f for fs in same.values() for f in fs[1:]]; out['double'] = len(twice); bmesh.ops.delete(bm, geom=twice, context='FACES')      # a weld would swallow them unseen
-        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-3); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        _cut(bm); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-3); bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
         bm.faces.ensure_lookup_table(); bm.faces.index_update(); bm.normal_update(); shells = face_islands(bm); of = {f.index: i for i, fs in enumerate(shells) for f in fs}; out['shells'] = len(shells)
         tree = BVHTree.FromBMesh(bm, epsilon=1e-6); inside, between, flat = set(), set(), set()
         for i, j in {tuple(sorted(p)) for p in tree.overlap(tree)}:
@@ -503,7 +515,7 @@ def crossing(me):
     for a mesh fresh from a remesher."""
     bm = bmesh.new(); bm.from_mesh(me); k = 1000 / max(1e-12, max((v.co.length for v in bm.verts), default=1)); bm.transform(Matrix.Scale(k, 4)); was = bm.faces.layers.int.new('was')
     for f in bm.faces: f[was] = f.index
-    bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.faces.index_update()
+    _cut(bm); bm.faces.index_update()
     of = {f.index: i for i, fs in enumerate(face_islands(bm)) for f in fs}; bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
     out = {bm.faces[i][was] for pair in tree.overlap(tree) if of[pair[0]] == of[pair[1]] for i in pair}; bm.free(); return out
 

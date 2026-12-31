@@ -573,6 +573,23 @@ def _():
     expect(mesh_check.self_hits(joined(ball('h'), ball('i', at=(.06, 0, 0), inward=True)), quiet=True)['inverted'] == 1, 'one of two balls inside out went unnoticed')
 
 
+@case('a bent quad is cut as the export cuts it: what crosses in the .glb is found before, and nothing else is')
+def _():
+    import random, tempfile; R = random.Random(3); key = lambda faces: sorted(tuple(sorted(f)) for f in faces)
+    V = [(0, 0, -1), (1, 0, -1), (1, 1, -1), (0, 1, -1), (0, 0, 1), (1, 0, 0), (1, 1, 1), (0, 1, 0), (.45, .45, -1), (.55, .45, -1), (.55, .55, -1), (.45, .55, -1), (.5, .5, .5)]          # a box with a bent top, and a spike from its floor to between the two ways to cut the top
+    F = [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (0, 8, 9, 1), (1, 9, 10, 2), (2, 10, 11, 3), (3, 11, 8, 0), (8, 12, 9), (9, 12, 10), (10, 12, 11), (11, 12, 8)]
+    for swap in (0, 1):
+        for roll in (0, 1):
+            me = bpy.data.meshes.new('spike'); me.from_pydata([(x, y, 1 - z if swap and 3 < i < 8 else z) for i, (x, y, z) in enumerate(V)], [], [F[0][roll:] + F[0][:roll]] + F[1:]); o = bpy.data.objects.new('spike', me); bpy.context.collection.objects.link(o); bpy.context.view_layer.update()
+            got = len(mesh_check.crossing(me)), mesh_check.self_hits(o, quiet=True)['inside']; path = tempfile.mkdtemp() + '/spike.glb'; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.ops.export_scene.gltf(filepath=path, use_selection=True); was = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=path); g = next(x for x in bpy.data.objects if x not in was)
+            there = mesh_check.self_hits(g, quiet=True)['inside']; expect(got == ((5, 6) if swap == roll else (0, 0)) and there == got[1], f'top {swap}, first corner {roll}: {got[0]} faces and {got[1]} triangles cross here, {there} in the file')
+    for n in range(40):                                     # bent, hollow and many-sided faces: the same triangles as Blender's own
+        bm = bmesh.new()
+        for k in range(12):
+            turns = sorted(R.random() * 6.283 for _ in range(R.randint(3, 8))); bm.faces.new([bm.verts.new((4 * k + (r := R.uniform(.2, 1)) * math.cos(t), r * math.sin(t), R.gauss(0, .1))) for t in turns])
+        me = bpy.data.meshes.new('bent'); bm.to_mesh(me); me.calc_loop_triangles(); mesh_check._cut(bm); expect(key([v.index for v in f.verts] for f in bm.faces) == key(t.vertices for t in me.loop_triangles), f'set {n} of faces is cut in another way'); bm.free()
+
+
 @case('the print check tells shells that cross from shells apart, finds a wedge that thins out, and keeps a hollow')
 def _():
     cross = joined(ball('a'), ball('c', at=(.02, 0, 0))); apart = joined(ball('d'), ball('e', at=(.06, 0, 0)))
