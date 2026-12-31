@@ -267,13 +267,28 @@ def set_input(modifier, name, value):
 
 
 # --- the wood as one mesh
+THIN = .02                                                  # an axis thinner than this (radius, metres) is drawn with every second ring
+
+
+def _kept(n): return list(range(n)) if n < 5 else sorted({0, 1, *range(1, n, 2), n - 1})
+
+
+def _straighten(P, r, chains):
+    """Where a thin axis leaves out a ring, its place moves onto the straight line that is drawn: else the leaves there would float beside it."""
+    for c in chains[1:]:
+        if r[c[1:]].max() >= THIN: continue
+        k = _kept(len(c))
+        for a, b in zip(k, k[1:]):
+            if b - a == 2: P[c[a + 1]] = (P[c[a]] + P[c[b]]) / 2; r[c[a + 1]] = min(r[c[a]], (r[c[a]] + r[c[b]]) / 2)
+
+
 def _wood(name, P, r, chains, limb, reach, flare, rng, mat):
     V, F, rad, lm, rc, ax, base = [], [], [], [], [], [], 0; lobes = rng.integers(4, 7); ph = rng.uniform(0, 6.28); joint = []
     for ci, c in enumerate(chains):
         pts = P[c]; rr = r[c].copy(); own = c[1] if ci else c[0]
         if ci: rr[0] = min(r[c[0]] * .92, rr[1] * 1.18); joint.append((c[0], c[1]))
-        big = rr.max(); sides = 20 if ci == 0 else 10 if big > .10 else 6 if big > .03 else 4 if big > .012 else 3
-        if ci and len(c) > 3 and big < .02: keep = sorted({0, 1, *range(1, len(c), 2), len(c) - 1}); pts, rr, c = pts[keep], rr[keep], [c[i] for i in keep]
+        big = rr[1:].max(); sides = 20 if ci == 0 else 10 if big > .10 else 6 if big > .03 else 4 if big > .012 else 3
+        if ci and big < THIN: keep = _kept(len(c)); pts, rr, c = pts[keep], rr[keep], [c[i] for i in keep]
         if ci == 0:                                                                       # finer rings at the foot, for the flare
             h = pts[:, 2]; d = 2 * r[0]; z = np.unique(np.concatenate([[-.12 * d], np.linspace(0, min(1.6 * d, h[-2]), 9), h[h > 1.6 * d]])); idx = np.interp(z, h, np.arange(len(h))); pts = np.stack([np.interp(idx, np.arange(len(h)), pts[:, i]) for i in range(3)], 1); pts[:, 2] = z; rr = np.interp(idx, np.arange(len(h)), rr); c = [c[int(round(i))] for i in idx]
         v, f = parts.tube(pts, rr, sides); m = len(pts)
@@ -321,7 +336,7 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
         P, up, hung = _hang(P, up, r, s, rng, int(1.5 * s['width'] ** 2 * (4.2 if s['hang'][0] * 18 / H > 1.5 else 15) * (.5 + .5 * detail ** .5))); m = len(P) - hung; r = np.concatenate([r, np.full(m, twig * .9)]); way = np.concatenate([way, np.zeros(m)])
     load = _load(up) if s['way'] != 'palm' else np.ones(len(P))
     if hung < len(P): load = np.where(np.arange(len(P)) >= hung, load * 1e-6, load)              # a hanging twig never takes over the axis of a branch
-    main, chains = _axes(up, r, load); trunk = set(chains[0]); n = len(P); limb = np.zeros(n); reach = np.zeros(n); lab = np.zeros(n)
+    main, chains = _axes(up, r, load); _straighten(P, r, chains); trunk = set(chains[0]); n = len(P); limb = np.zeros(n); reach = np.zeros(n); lab = np.zeros(n)
     for i in range(1, n):
         p = up[i]
         if i in trunk: continue
