@@ -8,9 +8,9 @@
 
 **What this does not show.** It holds no output of Tripo's picture-to-3D model. No free file of it on the same subjects was found, and nothing was bought. It is three subjects, chosen by us, judged by the owner of this repository, who knew which entry was whose. No person, no furniture with cloth folds, no knight in armour was built by us; the generators did those, and there they are clearly ahead of what this kit can make today.
 
-![Chest and penguin: the input picture, ours before, ours now, Meshy 7](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
+![Chest and penguin: the input picture, ours before, ours now](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
 
-*Before and after. The first pair was pictured from the other side, so compare surface and shape there, not the angle.*
+*Before and after, with one camera and one light. "Before" is the round the owner judged, built again from its own scripts (commit 885c23c); `trial/sheet.py before` makes the pictures.*
 
 ## What was measured
 
@@ -25,21 +25,21 @@
 
 | Chest | Ours | Meshy 7 | Hunyuan3D 2.1 | TRELLIS.2 |
 |---|---|---|---|---|
-| triangles | 36,152 | 1,922,672 | 40,000 | 289,182 |
-| triangles that pair up to quads | 81% | 39% | 30% | 28% |
+| triangles | 44,046 | 1,922,672 | 40,000 | 289,182 |
+| triangles that pair up to quads | 79% | 39% | 30% | 28% |
 | separate objects, materials | 26, 8 | 1, 1 | 1, 1 | 1, 1 |
-| picture used; pixels per size | 47%; 428 | 72%; 455 | 68%; 430 | 62%; 421 |
-| light in the colour | 1.31 | 1.19 | 1.29 | 1.14 |
+| picture used; pixels per size | 48%; 432 | 72%; 455 | 68%; 430 | 62%; 421 |
+| light in the colour | 1.34 | 1.19 | 1.29 | 1.14 |
 
 | Penguin | Ours | Meshy 7 | Hunyuan3D 2.1 | TRELLIS.2 |
 |---|---|---|---|---|
-| triangles | 49,035 | 1,944,830 | 40,000 | 297,397 |
-| triangles that pair up to quads | 87% | 41% | 48% | 53% |
+| triangles | 48,019 | 1,944,830 | 40,000 | 297,397 |
+| triangles that pair up to quads | 74% | 41% | 48% | 53% |
 | separate objects, materials | 25, 14 | 1, 1 | 1, 1 | 1, 1 |
-| picture used; pixels per size | 34%; 735 | 66%; 664 | 59%; 700 | 91%; 1,375 |
-| light in the colour | 1.03 | 1.07 | 1.60 | 1.01 |
+| picture used; pixels per size | 31%; 714 | 66%; 664 | 59%; 700 | 91%; 1,375 |
+| light in the colour | 1.32 | 1.07 | 1.60 | 1.01 |
 
-Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and the chest still reads 1.31, from pale panels in front and dark wood round them. So differences of this size say nothing about any of the four, and the direction explains at most 7 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
+Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and the chest still reads 1.34 and the penguin 1.32, from what is painted pale or dark on which side. So differences of this size say nothing about any of the four, and the direction explains at most 8 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
 
 A .glb file holds triangles only, so quads are counted by pairing triangles back up. In Blender, `hero.check` passes all three of ours with nothing listed: more than 99 percent of the chest's faces are quads there. None of the twelve files has bones. Every row that was measured is in `research_notes/Comparison with 3D generators/trial/tables.md`.
 
@@ -48,15 +48,15 @@ A .glb file holds triangles only, so quads are counted by pairing triangles back
 | Question | Verdict |
 |---|---|
 | Can the lid be opened, the hat taken off, one material repainted? | Ours. Every generator file here is one object with one material |
-| Does it fit a game or a web page? | Ours (25,000 to 49,000 triangles) and Hunyuan (40,000). Meshy as downloaded has 1.9 million and needs a remesh first |
+| Does it fit a game or a web page? | Ours (25,000 to 48,000 triangles) and Hunyuan (40,000). Meshy as downloaded has 1.9 million and needs a remesh first |
 | Does it react to light as its materials should? | Ours, by its files: Meshy's have a colour picture and nothing else, so gloss and metal are missing; the others have no normal picture. These are the files of the public set; an export from Meshy itself may hold more |
 | Is it like the photo? | Ours on the teapot, Meshy on the chest and the penguin, as the owner judged the first round. The new chest and penguin wait for their judgement. Where they still fall short is listed below the table. On the teapot ours still differs in a flared foot and a thicker spout |
-| Fine surface: grain, tufts of fur | Meshy, by less than before. Its grain and fur are finer. Ours now has real tufts on the bobble, the flippers and the trouser legs, and a varnish that shines, which Meshy's file cannot |
-| Use of the picture | The generators, by less than before: 59 to 91 percent against our 34 to 57. The penguin got worse, from 51 to 34: its tufts come apart into many small pieces. Pixels per size are about level all the same |
-| Does it always work? | None. TRELLIS.2 turned the penguin into a flat panel, Hunyuan set the teapot on a floor. Our checks refused three penguin bakes in a row for a bad brim and pompom before one passed, and then passed a bobble full of pale specks, which was only seen by looking |
-| Time | The generators, by far, counting the writing. The bake alone took four to eleven minutes for each, two at a time on four processor cores |
+| Fine surface: grain, tufts of fur | Meshy, by less than before. Its grain and fur are finer. Ours now has real tufts on the bobble, the flippers and all over the trousers, and a varnish that shines, which Meshy's file cannot |
+| Use of the picture | The generators, by less than before: 59 to 91 percent against our 31 to 57. The penguin got worse, from 51 to 31: its tufts come apart into many small pieces. Pixels per size are about level all the same |
+| Does it always work? | None. TRELLIS.2 turned the penguin into a flat panel, Hunyuan set the teapot on a floor. Our checks refused three penguin bakes in a row for a bad brim and pompom before one passed, and then passed a bobble full of pale specks, which was only seen by looking. They also passed a pair of trousers with 12 faces that cross in the exported file: a bent quad is cut in two along one diagonal by the check and along the other by the export. The comparison tool saw it, and the trial script now tests both |
+| Time | The generators, by far, counting the writing. The bake alone took three to twelve minutes for each, with other work running on four processor cores |
 
-**Where the rebuilt two still lose to Meshy 7, by our own eyes.** Chest: Meshy's burl on the rails is finer and curlier, its panel has a weave and pin holes that ours only hints at, and its ears, hasp and side handles follow the picture more closely. Penguin: Meshy's beak is a wide open smile where ours is small and round, its eyes have the pointed corners of the picture, its trousers and flippers carry finer fur, and its scarf has a better knot. **Where ours is nearer to the picture:** the gloss of the varnish, the shirt and the boots, the warm colour of the wood, and the wavy ribs of the hat.
+**Where the rebuilt two still lose to Meshy 7, by our own eyes.** Chest: Meshy's grain is finer, above all on the end boards, where ours still shows broad streaks. Its lid sweeps out over the rim in one curve where ours keeps a small shoulder, its corner irons on the lid lie flatter, and its side plates and handles follow the picture more closely. Penguin: Meshy's head is nearer to the picture in its proportions, with a slimmer hat and a lower scarf. Its beak is finer: ours smiles now, but the corners of the mouth do not close. The black round our eyes has corners, but no lids. Its fur is finer and softer, where ours reads as thick pointed locks, and the knot of its scarf is a plain fold like the one in the picture. **Where ours is nearer to the picture:** the gloss of the varnish, the shirt and the boots, the warm colour of the wood, and the round strands of the bobble.
 
 ## What the comparison changed in the skills
 
@@ -72,9 +72,10 @@ Each of these was a fault that only showed when our model stood beside another.
 | Our many-part models got a third of the pixels the others did | The space between the pieces of the unwrap was a share of each piece, and grew with their number | Packing leaves a fixed margin: 20% of the picture used became 52% on the chest, 18% became 51% on the first penguin |
 | Pale specks on the bobble | The sides of tufts, laid on a smooth ball, are lit as nothing in the wool is | Normals of smoothed tufts lean 45 degrees at most |
 | Wood looked like painted board, one grain through a whole frame | The old wood had growth rings and one shine | `procedural.varnished_wood`: streaks, burl, a clear coat, and every loose board its own piece |
-| The bobble was a smooth ball | A normal map cannot change an outline | `build.pompom` and `build.tufts`: five quads for each tuft, one closed skin |
-| A white veil over fur and wool in the exported file, though Blender showed none | The glTF export writes a sheen's tint and forgets its strength | `procedural.portable_sheen(objs)` before the export puts the strength into the tint |
-| Holes torn in the scalloped base, and no check said so | One quad grid laid over a thin board with a cut edge | The part hands over its own grid as the light mesh (`low=`). The check is still blind to it: `quads.fit` finds nothing wrong |
+| The bobble was a smooth ball | A normal map cannot change an outline | `build.pompom` and `build.tufts`: nine quads for each tuft, one closed skin, and `build.round_tufts` for the round strands it is baked from |
+| A white veil over fur and wool in the exported file, though Blender showed none | The glTF export writes a sheen's tint and forgets its strength | `procedural.portable_sheen(objs)` puts the strength into the tint; `hero.build` and `motion.export_gltf` do it by themselves |
+| Holes torn in the scalloped base, and no check said so | One quad grid laid over a thin board with a cut edge | The part hands over its own grid as the light mesh (`low=`). The check is still blind to it ([issue 108](https://github.com/NandoSerrano85/blender-art-skills/issues/108)) |
+| Fur came out as rubber pegs, in rows | Tufts with four flat sides, baked from a copy with the same sides, on a mesh made of rings | Round strands in the detailed copy; the skin is remeshed and its points shuffled before anything grows on it |
 | Mittens, a wrung wrist, one fixed face | The kit had no more | `retopo(fingers=True)`, `motion.twist`, `figure.expressions` |
 
 ## How far from Tripo

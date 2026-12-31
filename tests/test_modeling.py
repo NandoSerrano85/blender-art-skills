@@ -624,18 +624,63 @@ def _():
     big = three(b.add('big', *grid(8, 1.0))); big.data.materials.append(mat()); expect(flagged(mesh_check.hero([board, big], (100, 25000), quiet=True)['notes'], 'are quads'), 'a board of triangles went unnoticed')
 
 
-@case('tufts grow real shape inside the budget: five quads a face, one closed skin, never back into what they grow on')
+@case('tufts grow real shape inside the budget: 4 quads a segment and an end, one closed skin, never back into what they grow on')
 def _():
     from mathutils import Vector
-    o = b.box('block', (1, 1, 1), round=0); n = len(o.data.polygons); t = b.tufts(o, .3, tip=.5, jitter=0)
-    expect(len(t.data.polygons) == 5 * n and len(b.tufts(o, .3, segments=2).data.polygons) == 9 * n, f'{len(t.data.polygons)} faces from {n}'); near(max(v.co.z for v in t.data.vertices), .8, 1e-5, 'the top of a tuft 0.3 long on a block 1 high')
-    bare = b.tufts(o, .3, where=lambda c, m: m.z > .5, jitter=0); expect(len(bare.data.polygons) == n + 4 and min(v.co.z for v in bare.data.vertices) > -.51, 'a face told to stay bare grew a tuft')
-    down = b.tufts(o, .3, lean=(0, 0, -5), where=lambda c, m: m.z > .5, jitter=0); expect(max(v.co.z for v in down.data.vertices) > .55, 'a tuft told to lie down went into the block')
+    o = b.box('block', (1, 1, 1), round=0); n = len(o.data.polygons); t = b.tufts(o, .3, tip=.5, jitter=0, segments=1); top = lambda x: max((x.matrix_world @ v.co).z for v in x.data.vertices); up = lambda c, m: m.z > .5
+    expect(len(t.data.polygons) == 5 * n and len(b.tufts(o, .3).data.polygons) == 9 * n, f'{len(t.data.polygons)} faces from {n}'); near(top(t), .8, 1e-5, 'the top of a tuft 0.3 long on a block 1 high')
+    wide = lambda x: (lambda p: (max(p, key=lambda v: v.x) - min(p, key=lambda v: v.x)).x)([v.co for v in x.data.vertices if v.co.z > .799]); near(wide(t), .5, 1e-5, 'the end of a tuft with tip .5'); near(wide(b.tufts(o, .3, tip=.8, jitter=0, segments=1)), .8, 1e-5, 'the end of a tuft with tip .8')
+    expect(wide(b.tufts(o, .3, tip=.8, jitter=0)) < .5, 'two segments do not round the end off')
+    bare = b.tufts(o, .3, where=up, jitter=0, segments=1); expect(len(bare.data.polygons) == n + 4 and min(v.co.z for v in bare.data.vertices) > -.51, 'a face told to stay bare grew a tuft'); near(top(b.tufts(o, .3, where=lambda c, m: .5 * up(c, m), jitter=0)), .65, 1e-5, 'half a length by where=')
+    near(top(b.tufts(o, .3, lean=(3, 0, -5), where=up, jitter=0, segments=1)), .5 + .3 * .25 / (9 + .0625) ** .5, 1e-4, 'a tuft pressed into the block has to lie flat on it'); near(top(b.tufts(o, .3, lean=(0, 0, -5), where=up, jitter=0)), .8, 1e-5, 'a tuft pressed straight down has no side to lie to: it stands')
+    side = b.tufts(o, .3, lean=lambda c: (2, 0, 0), where=up, jitter=0, segments=1); end = [v.co for v in side.data.vertices if v.co.z > .55]; near(sum(v.x for v in end) / len(end), .3 * 2 / 5 ** .5, 1e-4, 'how far it leans over'); near(top(side), .5 + .3 / 5 ** .5, 1e-4, 'how high it then is')
+    keep = lambda c, m: m.z < .5; one = {tuple(round(x, 5) for x in v.co) for v in b.tufts(o, .3, where=keep).data.vertices}; every = {tuple(round(x, 5) for x in v.co) for v in b.tufts(o, .3).data.vertices}; expect(one < every, 'one tuft less reshuffled the others')
+    for bad in (dict(length=0), dict(length=-.1), dict(length=.1, segments=0), dict(length=.1, tip=0)):
+        try: b.tufts(o, **bad); raise AssertionError(f'{bad} was accepted')
+        except ValueError: pass
+
+
+@case('tufts measure in the world, start from the shape the modifiers give, and carry slots, UVs, weights and rig along')
+def _():
+    import math
+    from mathutils import Vector
+    o = b.box('slab', (1, 1, 1), round=0); o.scale = (10, 1, .1); o.rotation_euler = (0, 0, .5); o.location = (5, 0, 0); t = b.tufts(o, .3, jitter=0, segments=1); w = [t.matrix_world @ v.co for v in t.data.vertices]      # just moved, and Blender not told yet
+    R = o.matrix_world.to_3x3().normalized().transposed(); q = [R @ (v - Vector((5, 0, 0))) for v in w]
+    for axis, half in enumerate((5, .5, .05)): near(max(v[axis] for v in q), half + .3, 1e-4, f'the tuft along {"xyz"[axis]} of a scaled block')
+    r = b.box('rounded', (1, 1, 1), round=.05); full = b.tufts(r, .1, jitter=0); plain = b.box('plain', (1, 1, 1), round=0); expect(len(full.data.polygons) > 3 * len(b.tufts(plain, .1).data.polygons), 'the bevel was left out'); expect(len(r.modifiers) > 0, 'the modifiers of the source were touched')
+    o = b.box('two', (1, 1, 1), round=0); red, blue = bpy.data.materials.new('red'), bpy.data.materials.new('blue'); o.data.materials.clear(); o.data.materials.append(red); o.data.materials.append(None); o.material_slots[1].link = 'OBJECT'; o.material_slots[1].material = blue
+    for f in o.data.polygons: f.material_index = int(f.normal.z > .5)
+    g = o.vertex_groups.new(name='top'); g.add([v.index for v in o.data.vertices if v.co.z > 0], .7, 'REPLACE'); uv = o.data.uv_layers.new(name='map') if not o.data.uv_layers else o.data.uv_layers[0]
+    for l in o.data.loops: v = o.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (v.x + .5, v.y + .5)
+    rig = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(rig); o.modifiers.new('rig', 'ARMATURE').object = rig; o.parent = rig
+    t = b.tufts(o, .3, jitter=0); expect([s.material for s in t.material_slots] == [red, blue], f'slots {[s.material and s.material.name for s in t.material_slots]}')
+    expect(all((f.center.z > .5) == (f.material_index == 1) for f in t.data.polygons), 'faces changed their slot'); expect(all(abs(sum(g.weight for g in v.groups) - .7 * (v.co.z > 0)) < 1e-6 for v in t.data.vertices if abs(v.co.z) > .45), 'weights were lost')
+    expect(any(m.type == 'ARMATURE' and m.object == rig for m in t.modifiers) and t.parent == rig, 'the rig was lost'); d = t.data.uv_layers[uv.name].data; cap = [f for f in t.data.polygons if f.center.z > .79]
+    expect(len(cap) == 1 and all((d[l].uv - Vector((.5, .5))).length < .5 and abs(d[l].uv.x - .5 - t.data.vertices[t.data.loops[l].vertex_index].co.x) < 1e-5 for l in cap[0].loop_indices), 'the UVs do not follow the tuft')
+    only = b.tufts(o, .3, material=blue); expect([s.material for s in only.material_slots] == [blue] and {f.material_index for f in only.data.polygons} == {0}, 'material= does not cover everything')
+    o.scale = (1, 1, 0)
+    try: b.tufts(o, .1); raise AssertionError('an object scaled to nothing was accepted')
+    except ValueError: pass
+
+
+@case('pompom: inside its radius, of even tufts that never cross however many; round_tufts rounds the strands and a bake still finds them')
+def _():
     p = b.pompom('bobble', .5, count=600, at=(0, 0, 2), seed=1); ps = p.data.polygons; r = [v.co.length for v in p.data.vertices]
-    expect(len(ps) == 3000 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.45 < max(r) < .60 and min(r) > .25, f'radius {min(r):.2f} to {max(r):.2f}')
-    expect(not mesh_check.self_hits(p, quiet=True)['inside'], 'tufts pass through each other'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
-    fine = p.copy(); fine.data = p.data.copy(); bpy.context.scene.collection.objects.link(fine); b.subdivide(fine, 2, 2); b.bake(fine); off = max((fine.closest_point_on_mesh(v.co)[1] - v.co).length for v in p.data.vertices); expect(off < 2e-5, f'the detailed copy lies {off:.5f} m from the light one: a bake misses it')
-    root = b.pompom('even', .5, count=600, jitter=0); caps = [f.area for f in root.data.polygons if f.index % 5 == 4]; expect(max(caps) < 1.6 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
+    expect(len(ps) == 5400 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.47 < max(r) < .502 and min(r) > .25, f'radius {min(r):.2f} to {max(r):.3f}'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
+    for n in (600, 1500, 3000): hits = mesh_check.self_hits(b.pompom('many', .5, count=n, seed=1), quiet=True)['inside']; expect(not hits, f'{hits} faces of {n} tufts pass through each other')
+    even = b.pompom('even', .5, count=600, jitter=0, segments=1); caps = [f.area for f in even.data.polygons if f.index % 5 == 4]; expect(max(caps) < 1.6 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
+    expect(not flagged(mesh_check.hero([p], least=1, quiet=True)['notes'], 'razor-sharp'), 'the hero check blames the light mesh for the edges of its tufts')
+    fine = b.round_tufts(p); hits = mesh_check.self_hits(fine, quiet=True)['inside']; expect(not hits, f'{hits} faces of the round strands cross')
+    def facts(o):                                           # metres of edge that turn by more than 50 degrees, and the volume
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(o.data); r_ = sum(e.calc_length() for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > .87), bm.calc_volume(); bm.free(); return r_
+    (sharp, full), (left, kept) = facts(p), facts(fine); expect(left < .5 * sharp, f'{sharp:.1f} m of sharp edge in the light mesh, {left:.1f} m left on the round strands'); expect(.91 < kept / full < 1.1, f'the round strands fill {kept / full:.2f} of the light mesh: a bake misses thinner ones')
+    expect(max(v.co.length for v in fine.data.vertices) > .97 * max(r), 'the round strands are shorter: a bake misses their ends')
+    for bad in (dict(radius=-1), dict(radius=.5, length=.6), dict(radius=.5, count=1)):
+        try: b.pompom('bad', **bad); raise AssertionError(f'{bad} was accepted')
+        except ValueError: pass
+    try: b.round_tufts(b.box('no tufts', (1, 1, 1))); raise AssertionError('a box was rounded as if it had tufts')
+    except ValueError: pass
 
 
 @case('remesh of a thing with strands or ribs all over takes seconds, and lays its quads on the form under them')

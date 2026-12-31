@@ -30,42 +30,42 @@ Ours were built with the code of this commit. All three were built twice and the
 
 | | Ours | Meshy-7 | Hunyuan3D-2.1 | TRELLIS.2-4B |
 |---|---|---|---|---|
-| triangles | 36,152 | 1,922,672 | 40,000 | 289,182 |
-| quads (in the file, or that its triangles pair up to) | 81% | 39% | 30% | 28% |
+| triangles | 44,046 | 1,922,672 | 40,000 | 289,182 |
+| quads (in the file, or that its triangles pair up to) | 79% | 39% | 30% | 28% |
 | separate objects | 26 | 1 | 1 | 1 |
-| loose pieces | 154 | 1 | 1 | 197 |
+| loose pieces | 159 | 1 | 1 | 197 |
 | materials | 8 | 1 | 1 | 1 |
-| open edges | 1.5% | 0.0% | 0.0% | 0.4% |
+| open edges | 1.3% | 0.0% | 0.0% | 0.4% |
 | faces that pass through their own skin | 0 | - | 0 | 146 |
 | points without four edges | 20% | 65% | 72% | 72% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
 | UVs claimed twice | 0.0% | 0.0% | 0.0% | 0.0% |
-| picture used | 47% | 72% | 68% | 62% |
-| pixels of colour per size | 428 | 455 | 430 | 421 |
+| picture used | 48% | 72% | 68% | 62% |
+| pixels of colour per size | 432 | 455 | 430 | 421 |
 | spread of roughness | 0.47 | - | 0.35 | 0.02 |
-| light in the colour, whole model: bright side to dark side | 1.31 | 1.19 | 1.29 | 1.14 |
-| how much of the brightness that light explains | 7% | 2% | 2% | 2% |
+| light in the colour, whole model: bright side to dark side | 1.34 | 1.19 | 1.29 | 1.14 |
+| how much of the brightness that light explains | 8% | 2% | 2% | 2% |
 | bones | 0 | 0 | 0 | 0 |
 
 ## Penguin
 
 | | Ours | Meshy-7 | Hunyuan3D-2.1 | TRELLIS.2-4B |
 |---|---|---|---|---|
-| triangles | 49,035 | 1,944,830 | 40,000 | 297,397 |
-| quads (in the file, or that its triangles pair up to) | 87% | 41% | 48% | 53% |
+| triangles | 48,019 | 1,944,830 | 40,000 | 297,397 |
+| quads (in the file, or that its triangles pair up to) | 74% | 41% | 48% | 53% |
 | separate objects | 25 | 1 | 1 | 1 |
 | loose pieces | 25 | 1 | 1 | 1 |
 | materials | 14 | 1 | 1 | 1 |
 | open edges | 0.8% | 0.0% | 0.0% | 0.0% |
 | faces that pass through their own skin | 0 | - | 0 | 0 |
-| points without four edges | 23% | 63% | 59% | 55% |
+| points without four edges | 27% | 63% | 59% | 55% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
 | UVs claimed twice | 0.0% | 0.0% | 0.0% | 0.0% |
-| picture used | 34% | 66% | 59% | 91% |
-| pixels of colour per size | 735 | 664 | 700 | 1,375 |
+| picture used | 31% | 66% | 59% | 91% |
+| pixels of colour per size | 714 | 664 | 700 | 1,375 |
 | spread of roughness | 0.14 | - | 0.02 | 0.17 |
-| light in the colour, whole model: bright side to dark side | 1.03 | 1.07 | 1.60 | 1.01 |
-| how much of the brightness that light explains | 0% | 0% | 3% | 0% |
+| light in the colour, whole model: bright side to dark side | 1.32 | 1.07 | 1.60 | 1.01 |
+| how much of the brightness that light explains | 3% | 0% | 3% | 0% |
 | bones | 0 | 0 | 0 | 0 |

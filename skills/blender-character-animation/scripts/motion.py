@@ -543,7 +543,11 @@ def export_gltf(path, rig, meshes=None, check=True):
     meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     for o in vl.objects: o.select_set(o == rig or o in meshes)
-    vl.objects.active = rig
+    vl.objects.active = rig; faint = []                      # the exporter writes the tint of a sheen and forgets its weight: for as long as it runs, the tint is as faint as the sheen
+    for m in {s.material for o in meshes for s in o.material_slots if s.material and s.material.node_tree}:
+        for n in m.node_tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED' and not n.inputs['Sheen Weight'].is_linked and not n.inputs['Sheen Tint'].is_linked and 0 < (w := n.inputs['Sheen Weight'].default_value) < 1:
+                t = n.inputs['Sheen Tint']; faint.append((t, was := tuple(t.default_value))); t.default_value = [c * w for c in was[:3]] + [1]
     try:
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
                                   export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True)
@@ -552,6 +556,7 @@ def export_gltf(path, rig, meshes=None, check=True):
         if bare: raise RuntimeError(f'the glTF exporter stopped, and the clip {", ".join(bare[:3])} has no slot on its strip. Give the strip its slot: strip.action_slot = strip.action_suitable_slots[0]') from e
         raise
     finally:
+        for t, was in faint: t.default_value = was
         for o, was in before: o.select_set(was)
         vl.objects.active = active
     if not check: return path

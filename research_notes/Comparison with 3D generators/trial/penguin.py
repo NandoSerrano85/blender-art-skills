@@ -1,5 +1,5 @@
 """The penguin of the comparison, built from its input picture with the kit. python3 penguin.py draws a preview. It stands 1 m tall and looks along -Y."""
-from kit import *; import random, quads
+from kit import *; import random, quads, mesh_check
 from mathutils import Matrix, noise as N
 from mathutils.bvhtree import BVHTree
 from nodes import Nodes
@@ -17,7 +17,7 @@ def fur(name, color, shade, length=.006, grain=(60, 60, 14), color2=None, mask=N
 
 def wool(name, color, deep, reach=.014):
     """Tufts that are real shape: only the depths between them are darker, and each strand a little unlike the next."""
-    n = Nodes(name); t = n.noise(55, 3); f = n.noise(420, 3, .7); c = n.mix(n.ramp(t, .35, .7, 0, .35), color, deep); c = n.mix(n.math('MULTIPLY', n.crevices(reach), .75), c, deep)
+    n = Nodes(name); t = n.noise(55, 3); f = n.noise(420, 3, .7); c = n.mix(n.ramp(t, .35, .7, 0, .35), color, deep); c = n.mix(n.math('MULTIPLY', n.crevices(reach), .55), c, deep)
     return n.bsdf(c, rough=n.ramp(f, .3, .7, .74, .94), bump=[(f, .0010)], sheen=.35, sheen_rough=.45)
 
 
@@ -31,7 +31,7 @@ def face(n, a):
     s = n.add('SeparateXYZ', {'Vector': n.co}); x, y, z = n.math('ABSOLUTE', s.outputs[0]), s.outputs[1], s.outputs[2]
     def oval(cx, cz, rx, rz): u, w = (n.math('DIVIDE', n.math('SUBTRACT', p, c), r) for p, c, r in ((x, cx, rx), (z, cz, rz))); return n.math('ADD', n.math('MULTIPLY', u, u), n.math('MULTIPLY', w, w))
     d = n.math('MINIMUM', n.math('MINIMUM', oval(.093, .698, .055, .070), oval(.120, .622, .096, .072)), n.math('MINIMUM', oval(0, .556, .150, .058), oval(.165, .690, .062, .085)))
-    return n.math('MULTIPLY', n.ramp(n.math('ADD', d, n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .30)), 1.10, 1.0), n.ramp(n.math('ADD', n.math('ADD', y, n.math('MULTIPLY', n.math('SUBTRACT', z, .600), .45)), n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .07)), -.050, -.066))
+    return n.math('MULTIPLY', n.ramp(n.math('ADD', d, n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .16)), 1.07, 1.0), n.ramp(n.math('ADD', n.math('ADD', y, n.math('MULTIPLY', n.math('SUBTRACT', z, .600), .45)), n.math('MULTIPLY', n.math('SUBTRACT', a, .5), .025)), -.048, -.062))
 
 
 # --- shapes
@@ -53,10 +53,30 @@ def fuse(name, objs, voxel, smooth, mat):
     o = join(name, objs); m = o.modifiers.new('f', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = voxel; m.use_smooth_shade = True; s = o.modifiers.new('s', 'SMOOTH'); s.factor = .5; s.iterations = smooth; b.bake(o); o.data.materials.clear(); o.data.materials.append(mat); return o
 
 
-def woolly(o):
-    """o is a mesh with tufts: it stays as the light one, and a rounded copy becomes the part the pictures are baked from."""
-    high = o.copy(); high.data = o.data.copy(); bpy.context.scene.collection.objects.link(high)
-    b.subdivide(high, 2, 2); b.bake(high); return light(high, o)
+def woolly(o, strands=True):
+    """o is a mesh with tufts: it stays as the light one, and a copy with round strands becomes the part the pictures are baked from. Without strands the copy is
+    left as it is: a round one is slimmer than thin points, and one ray in a hundred would miss it."""
+    if strands: return light(b.round_tufts(o), o)
+    high = o.copy(); high.data = o.data.copy(); bpy.context.scene.collection.objects.link(high); return light(high, o)
+
+
+def crossing(me):
+    """mesh_check.crossing, for both ways to cut a bent quad in two: the check's, and that of the renderers and of exported files."""
+    me.calc_loop_triangles(); T = list(me.loop_triangles); t = bpy.data.meshes.new('cut'); t.from_pydata([v.co[:] for v in me.vertices], [], [x.vertices[:] for x in T])
+    out = mesh_check.crossing(me) | {T[i].polygon_index for i in mesh_check.crossing(t)}; bpy.data.meshes.remove(t); return out
+
+
+def combed(skin, length, where, **more):
+    """tufts(), and then again without the tufts that pass through a neighbour, until none does."""
+    faces = skin.data.polygons; usual = sorted(q.area for q in faces)[len(faces) // 2]; bare = {q.index for q in faces if q.area < .15 * usual}      # nothing grows on a sliver
+    for turn in range(30):
+        k = [0 if q.index in bare or (w := where(q.center, q.normal)) < .1 else w for q in faces]; it = iter(k); o = b.tufts(skin, length, where=lambda c, n: next(it), segments=1, **more)
+        of = [i for i, w in enumerate(k) for _ in range(5 if w else 1)]; hits, near = set(), set()
+        for q in sorted({of[i] for i in crossing(o.data)} - bare):               # one of two neighbours is enough
+            if k[q] and not near & set(faces[q].vertices): hits.add(q); near |= set(faces[q].vertices)
+        if not hits: print(more.get('name'), len(bare), 'left out,', sum(w > 0 for w in k), 'tufts'); return o
+        bare |= hits; bpy.data.objects.remove(o)
+    raise RuntimeError(f'{more.get("name")}: tufts still cross')
 
 
 def light(high, low): name = low.name; low.name = name + ' light'; high.name = name; LOW[name] = low; low.hide_render = True; low.hide_set(True); return high
@@ -71,6 +91,15 @@ def centred(o):
     mid = sum((V(c) for c in o.bound_box), V()) / 8
     for x in (o, LOW.get(o.name)):
         if x: x.data.transform(Matrix.Translation(-mid)); x.matrix_world = x.matrix_world @ Matrix.Translation(mid)
+
+
+def shuffled(o, much):
+    """Its points moved along the skin by about `much` metres, never more than a third of the way to a neighbour, so that what grows on them does not stand in rows."""
+    me = o.data; near = [1.0] * len(me.vertices)
+    for x in me.edges:
+        for i in x.vertices: near[i] = min(near[i], (me.vertices[x.vertices[0]].co - me.vertices[x.vertices[1]].co).length)
+    for v, n, r in zip(me.vertices, [v.normal.copy() for v in me.vertices], near): j = V([random.gauss(0, much) for _ in 'xyz']); j -= n * j.dot(n); v.co += j * min(1, r / 3 / max(j.length, 1e-9))
+    mesh_check.untangle(me); return o
 
 
 def soft(k): k = max(0, min(1, k)); return k * k * (3 - 2 * k)
@@ -95,23 +124,23 @@ def eyes(skin):
     ink = p.plastic('eye ink', '#0b0b0e', rough=.05); iris = p.plastic('iris', '#6f8b9d', rough=.08); white = p.plastic('glint', '#ffffff', rough=.1); out = []
     for s, x in (('L', .083), ('R', -.083)):
         c, nrm, _, _ = skin.ray_cast(V((x, -1, .682)), V((0, 1, 0))); d = (nrm + V((0, -.9, 0))).normalized(); q = d.to_track_quat('-Y', 'Z')
-        def disc(name, r, h, off, m, side=0, up=0, tall=1.0):
+        def disc(name, r, h, off, m, side=0, up=0, tall=1.0, corners=()):
             n = 32; prof = [(1, -.012), (1, 0), (.93, h * .42), (.74, h * .74), (.45, h * .94), (.18, h)]
-            o = rings(name + '.' + s, (len(prof), lambda k, a: V((prof[k][0] * r * math.cos(a), -prof[k][1], prof[k][0] * r * tall * math.sin(a)))), n, mat=m, ends=(False, True)); o.data.transform(Matrix.Translation(c + d * off) @ q.to_matrix().to_4x4() @ Matrix.Translation((side, 0, up))); return o
+            o = rings(name + '.' + s, (len(prof), lambda k, a: V((prof[k][0] * r * math.cos(a), -prof[k][1], prof[k][0] * r * tall * math.sin(a))) * (1 + sum(q * max(0, math.cos(a - at)) ** 14 for at, q in corners) * (k < 3))), n, mat=m, ends=(False, True)); o.data.transform(Matrix.Translation(c + d * off) @ q.to_matrix().to_4x4() @ Matrix.Translation((side, 0, up))); return o
         t = 1 if x > 0 else -1
-        out += [disc('eye', .0285, .0120, .0000, ink, tall=1.26), disc('iris', .0180, .0060, .0084, iris, -t * .001, -.002, 1.12), disc('pupil', .0130, .0045, .0122, ink, -t * .001, -.0005, 1.12), disc('glint', .0060, .0030, .0142, white, -.006, .010), disc('low glint', .0032, .0020, .0142, white, .007, -.008)]
+        out += [disc('eye', .0285, .0120, .0000, ink, tall=1.22, corners=((math.pi / 2 + t * (math.pi / 2 + .62), .24), (math.pi / 2 - t * (math.pi / 2 - .30), .14))), disc('iris', .0180, .0060, .0084, iris, -t * .001, -.002, 1.12), disc('pupil', .0130, .0045, .0122, ink, -t * .001, -.0005, 1.12), disc('glint', .0060, .0030, .0142, white, -.006, .010), disc('second glint', .0032, .0020, .0142, white, .007, -.008)]
     return out
 
 
 def beak(m, inside):
     def half(name, rows, z0, up):
         def at(k, a):
-            t, w, h, drop = rows[k]; c, s = math.cos(a), math.sin(a); y = -.158 - t * (.066 if up else .046); smile = (.022 * abs(c) ** 2 - .010 * (1 - abs(c)) * max(0, -s) if up else .044 * abs(c) ** 1.8) * max(0, 1 - max(0, t) * (.4 if up else 1))      # the upper edge hangs in the middle, the lower one rises to the corners
+            t, w, h, drop = rows[k]; c, s = math.cos(a), math.sin(a); y = -.158 - t * (.066 if up else .046); smile = (.022 * abs(c) ** 2 - .010 * (1 - abs(c)) * max(0, -s) if up else .046 * abs(c) ** 1.7) * max(0, 1 - max(0, t) * (.4 if up else 1))      # the upper edge hangs in the middle, the lower one rises to the corners
             z = z0 - drop + smile + (h * max(0, s) ** 1.5 + h * .10 * min(0, s) if up else h * min(0, s) + h * .15 * max(0, s)); return V((w * c, y + .006 * abs(c) ** 2 * (1 - t), z))
         o = rings(name, (len(rows), at), 24, mat=m); b.subdivide(o, 2, 2); return o
-    up = half('beak upper', [(-.5, .054, .048, 0), (0, .062, .052, 0), (.3, .051, .043, -.001), (.6, .031, .029, .001), (.85, .014, .017, .005), (1, .004, .006, .008)], .628, True)
-    lo = half('beak lower', [(-.5, .054, .024, 0), (0, .064, .027, 0), (.35, .052, .023, .001), (.7, .025, .016, .000), (.92, .010, .008, -.003), (1, .003, .003, -.004)], .601, False)
-    return [up, lo, b.blob('tongue', [((0, -.156, .617), (.051, .038, .017))], voxel=.003, material=inside)]
+    up = half('beak upper', [(-.5, .066, .046, 0), (0, .074, .050, 0), (.3, .058, .043, -.001), (.6, .034, .030, .001), (.85, .014, .017, .005), (1, .004, .006, .008)], .628, True)
+    lo = half('beak lower', [(-.5, .064, .026, 0), (0, .074, .028, 0), (.35, .058, .024, .001), (.7, .028, .016, .000), (.92, .010, .008, -.003), (1, .003, .003, -.004)], .601, False)
+    return [up, lo, b.blob('tongue', [((0, -.162, .616), (.038, .036, .016)), ((.026, -.160, .627), (.020, .024, .008)), ((-.026, -.160, .627), (.020, .024, .008))], voxel=.003, material=inside)]
 
 
 def hat():
@@ -124,7 +153,7 @@ def hat():
         hi = rings(name, (len(S), at), ribs * 8, mat=mat, ends=ends); lo = rings(name, (len(S), at), ribs * 2, mat=mat, ends=ends); hi.name = 'h'; lo.name = name; return light(hi, lo)
     out.append(band('hat brim', [(.050, .158), (.012, .160), (-.004, .170), (-.002, .181), (.018, .1895), (.050, .1915), (.080, .1870), (.094, .1770), (.090, .1660)], .0105, yarn, 1, (False, False)))
     out.append(band('hat crown', [(.060, .1690), (.100, .1700), (.135, .1580), (.168, .1330), (.200, .1010), (.228, .0680), (.250, .0380), (.262, .0150)], .0095, blue, 1, (False, True)))
-    pom = b.pompom('pompom', .084, count=600, length=.036, tip=.72, jitter=.25, seed=3, material=bob); pom.data.transform(put @ Matrix.Translation((0, .030, .278))); out.append(woolly(pom)); return out
+    pom = b.pompom('pompom', .088, count=486, length=.041, tip=.80, jitter=.20, seed=3, material=bob); pom.data.transform(put @ Matrix.Translation((0, .030, .278))); out.append(woolly(pom)); return out
 
 
 def clothes(shirt, green):
@@ -141,10 +170,10 @@ def clothes(shirt, green):
         else: v.co += nrm * (crease + wave - .0022 * hem - .0016 * seam)
     n, m = 144, 32
     def scarf(k, a):
-        t, q = 2 * math.pi * k / n, a; c = V((.134 * math.cos(t), -.036 + .134 * math.sin(t), .540 + .010 * math.sin(t))); out = V((math.cos(t), math.sin(t), 0)); fold = 1 + .12 * math.sin(3 * q + 2.2 * math.sin(2 * t) + t) + .07 * math.sin(6 * q - 2 * t + math.sin(3 * t)); pinch = 1 - .38 * math.exp(-((t - math.pi * 1.5) / .20) ** 2)
-        return c + out * (.036 * fold * math.cos(q)) + V((0, 0, .043 * fold * pinch * math.sin(q)))
+        t, q = 2 * math.pi * k / n, a; c = V((.134 * math.cos(t), -.036 + .134 * math.sin(t), .530 + .012 * math.sin(t))); out = V((math.cos(t), math.sin(t), 0)); fold = 1 + .12 * math.sin(3 * q + 2.2 * math.sin(2 * t) + t) + .07 * math.sin(6 * q - 2 * t + math.sin(3 * t)); pinch = 1 - .38 * math.exp(-((t - math.pi * 1.5) / .20) ** 2)
+        return c + out * (.034 * fold * math.cos(q)) + V((0, 0, .035 * fold * pinch * math.sin(q)))
     vs = [scarf(k, 2 * math.pi * j / m) for k in range(n) for j in range(m)]; sc = outward(b.add('scarf', vs, [(i * m + j, ((i + 1) % n) * m + j, ((i + 1) % n) * m + (j + 1) % m, i * m + (j + 1) % m) for i in range(n) for j in range(m)], material=green))
-    kn = b.blob('scarf knot', [((-.012, -.203, .534), (.030, .024, .043)), ((.022, -.200, .526), (.026, .022, .038)), ((.050, -.188, .520), (.022, .018, .026))], voxel=.0024, smooth=4, material=green)
+    kn = b.blob('scarf knot', [((0, -.206, .522), (.021, .020, .034)), ((-.034, -.192, .528), (.030, .018, .026)), ((.034, -.192, .528), (.030, .018, .026)), ((-.017, -.197, .492), (.017, .012, .032)), ((.020, -.196, .496), (.016, .012, .028))], voxel=.0024, smooth=3, material=green)
     for v, nrm in zip(kn.data.vertices, [v.normal.copy() for v in kn.data.vertices]): v.co += nrm * .0017 * math.sin(v.co.x * 230 + v.co.z * 70)
     return [sh, sc, kn]
 
@@ -152,13 +181,13 @@ def clothes(shirt, green):
 def limbs(red):
     down = fur('yellow fluff', '#ffe02a', '#f0c21c', .0030, (75, 75, 22), sheen=.05); plume = fur('flipper feathers', '#f0e0e2', '#e2cfd2', .0022, (90, 90, 26), sheen=.05); out = []
     T = b.blob('form', [((0, -.036, .190), (.156, .160, .066)), ((.078, -.036, .138), (.084, .106, .066)), ((-.078, -.036, .138), (.084, .106, .066)), ((.079, -.036, .098), (.075, .092, .040)), ((-.079, -.036, .098), (.075, .092, .040))], voxel=.005, material=down)
-    skin = quads.remesh(T, 1900, sharp=False, quiet=True); fluff = b.tufts(skin, .0125, tip=.12, lean=lambda c: V((c.x * 1.2, (c.y + .036) * 1.2, -2.0)), where=lambda c, n: 0 if n.z < -.6 or abs(c.x) < .024 or c.z > .112 + .012 * N.noise(c * 60) else .45 + .55 * soft((.110 - c.z) / .03), jitter=.45, seed=2, name='trousers', material=down)
+    skin = shuffled(quads.remesh(T, 1700, sharp=False, quiet=True), .0018); fluff = combed(skin, .0125, tip=.12, lean=lambda c: V((c.x * 1.2, (c.y + .036) * 1.2, -2.0 - 2.4 * soft((c.z - .100) / .03))), where=lambda c, n: 0 if n.z < -.6 or abs(c.x) < .024 or c.z > .222 else .70 + .15 * N.noise(c * 70) + .30 * soft((.110 - c.z) / .03), jitter=.45, seed=2, name='trousers', material=down)
     bpy.data.objects.remove(T); bpy.data.objects.remove(skin); out.append(woolly(fluff))
     for s, k in ((1, 'L'), (-1, 'R')):
         a, e = V((.172 * s, -.040, .388)), V((.266 * s, -.036, .196)); d = (e - a).normalized(); wide = V((.72 * s, .62, 0)); wide = (wide - d * wide.dot(d)).normalized(); flat = d.cross(wide).normalized() * -s; face_ = V((-.45 * s, -.9, 0)).normalized()                # the flat inner side looks to the front
         R = [(0, .038, .028), (.10, .042, .030), (.22, .046, .031), (.34, .0475, .031), (.46, .047, .030), (.58, .0445, .028), (.70, .040, .0255), (.80, .0345, .0225), (.88, .0275, .0190), (.945, .0195, .0140), (.985, .0110, .0085), (1.0, .0045, .0035)]; R = [tuple(x) for x in b.spline([V(r) for r in R], 2)]
-        f = rings('f', (len(R), lambda j, t: a + (e - a) * R[j][0] + wide * R[j][1] * math.cos(t) + flat * R[j][2] * math.sin(t)), 28, mat=plume)
-        fl = b.tufts(f, .0105, tip=.25, lean=d * 2.4, where=lambda c, n: 0 if (c - a).dot(d) < .030 or abs(n.dot(face_) + .10) > .50 else (.5 + .5 * soft((.50 - abs(n.dot(face_) + .10)) / .3)) * (1 - soft(((c - a).dot(d) / (e - a).length - .80) / .16)), jitter=.25, seed=s + 5, name='flipper.' + k, material=plume); bpy.data.objects.remove(f); out.append(woolly(fl))
+        f = rings('f', (len(R), lambda j, t: a + (e - a) * R[j][0] + wide * R[j][1] * math.cos(t) + flat * R[j][2] * math.sin(t)), 28, mat=plume); g = quads.remesh(f, 900, sharp=False, quiet=True); bpy.data.objects.remove(f); f = shuffled(g, .0014)
+        fl = combed(f, .0105, tip=.25, lean=d * 2.4, where=lambda c, n: 0 if (c - a).dot(d) < .030 or abs(n.dot(face_) + .10) > .50 else (.5 + .5 * soft((.50 - abs(n.dot(face_) + .10)) / .3)) * (1 - soft(((c - a).dot(d) / (e - a).length - .80) / .16)), jitter=.40, seed=s + 5, name='flipper.' + k, material=plume); bpy.data.objects.remove(f); out.append(woolly(fl, False))
         foot = V((.082 * s, -.034, 0)); balls = [(foot + V((0, 0, .075)), (.041, .043, .040)), (foot + V((0, -.004, .045)), (.045, .050, .034)), (foot + V((.004 * s, -.018, .024)), (.052, .056, .026))]
         for turn, long in ((-20, .070), (14, .086), (48, .076)):
             w = V((math.sin(math.radians(turn)) * s, -math.cos(math.radians(turn)), 0))

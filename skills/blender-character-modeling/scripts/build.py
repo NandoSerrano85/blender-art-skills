@@ -259,32 +259,77 @@ def leaf(name, length, width, bend=0.25, cup=0.15, segments=10, material=None):
     return solidify(obj, length * 0.006, 0)
 
 
-def tufts(obj, length, tip=0.6, lean=None, where=None, segments=1, jitter=0.25, seed=0, name=None, material=None):
-    """Wool, fur or feathers as real shape, so that the outline is woolly too: every face of `obj` is drawn out into one blunt tuft. The mesh it grows on is
-    the budget: a face becomes 4 * segments + 1 quads, all in one closed skin without loose cards or hidden faces. length: in metres. tip: how
-    wide the end is against its root (0.8 cut wool, 0.3 pointed fur). lean: a direction to lie toward, longer = flatter ((0, 0, -0.8) hangs a little), or a function of the
-    middle of a face. where: a function of (middle, normal) of a face that gives 0 (stays bare) to 1 (full length). jitter: how unlike each other they are; over 0.25 neighbours begin to pass through each other.
-    Subdivide a copy for the detailed model and keep this as its light one: a normal map alone cannot change an outline. Returns a new object."""
-    me, rnd = obj.data, random.Random(seed); verts, faces = [v.co.copy() for v in me.vertices], []
+def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, seed=0, name=None, material=None):
+    """Wool, fur or feathers as real shape, so that the outline is woolly too: every face of `obj`, as its modifiers leave it, is drawn out into one tuft. The mesh it
+    grows on is the budget: a face becomes 4 * segments + 1 quads, all in one closed skin without loose cards or hidden faces; the last of two or more segments
+    rounds the end off, and 1 makes a square peg, for far away or for tips drawn to a point. length: in metres in the world, whatever
+    the object's scale. tip: how wide the end is against its root (0.8 cut wool, 0.3 pointed fur). lean: a direction to lie toward, longer = flatter ((0, 0, -0.8) hangs a
+    little), or a function of the middle of a face. where: a function of (middle, normal) of a face that gives 0 (stays bare) to 1 (full length). Directions, middles
+    and normals are the world's. jitter: how unlike each other they are; the narrower a tuft is for its length the less it may turn, or it would pass through its neighbour.
+    Material slots, UV maps and vertex groups come along (material= puts one material on everything), and so do an Armature modifier and the parent; shape keys do not.
+    Keep this as the light mesh and bake it from round_tufts(it): a normal map alone cannot change an outline. Returns a new object."""
+    if not length > 0 or segments < 1 or not tip > 0 or jitter < 0: raise ValueError(f'tufts needs a length and a tip above 0, one segment or more and no negative jitter (got length {length}, tip {tip}, segments {segments}, jitter {jitter})')
+    rigs = [(m, m.show_viewport) for m in obj.modifiers if m.type == 'ARMATURE']
+    for m, _ in rigs: m.show_viewport = False                                     # the pose is not part of the shape: the modifier goes along instead
+    dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)      # this also tells Blender where a freshly moved object is
+    for m, on in rigs: m.show_viewport = on
+    M = obj.matrix_world.copy()
+    if abs(M.determinant()) < 1e-18: bpy.data.meshes.remove(me); raise ValueError(f'{obj.name} is scaled to nothing along one axis: no tuft can grow on it')
+    back = M.inverted(); turn = back.to_3x3().transposed(); rnd = random.Random(seed); co = [M @ v.co for v in me.vertices]; verts, faces = [c.copy() for c in co], []
+    slots, root, out_of, roots = [], list(range(len(co))), [Vector()] * len(co), set(); ends = set(); layers = [(l.name, [d.uv.copy() for d in l.data], []) for l in me.uv_layers]
     for p in me.polygons:
-        mid, n = p.center.copy(), p.normal.copy(); k = 1.0 if where is None else max(0.0, min(1.0, where(mid, n))); ring = list(p.vertices)
-        if k * length <= 1e-9: faces.append(tuple(ring)); continue
-        way = n + Vector(lean(mid) if callable(lean) else lean or (0, 0, 0)) + Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))) * jitter * 0.15
+        ring = list(p.vertices); mid, n = sum((co[i] for i in ring), Vector()) / len(ring), (turn @ p.normal).normalized(); k = 1.0 if where is None else max(0.0, min(1.0, where(mid, n)))
+        for _, was, now in layers: here = [was[l] for l in p.loop_indices]; now.append([here, sum(here, Vector((0, 0))) / len(here)])
+        roots.update(tuple(sorted((ring[i - 1], ring[i]))) for i in range(len(ring)))
+        turned, longer = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))), rnd.uniform(-1, 1)      # drawn for bare faces too: one tuft less leaves the others as they are
+        if k * length <= 1e-9: faces.append(tuple(ring)); slots.append(p.material_index); [now.__setitem__(-1, [now[-1][0]]) for *_, now in layers]; continue
+        wide = min((co[ring[i]] - co[ring[i - 1]]).length for i in range(len(ring))); loose = jitter * 0.15 * min(1.0, 4.2 * wide / (length * k))
+        way = n + Vector(lean(mid) if callable(lean) else lean or (0, 0, 0)) + turned * loose
         if way.dot(n) < 0.25: way += n * (0.25 - way.dot(n))                  # never back into the skin it grows from
-        way = way.normalized() * length * k * (1 + jitter * rnd.uniform(-1, 1)); end = 1 + (tip - 1) * k
+        way = way.normalized() * length * k * (1 + jitter * longer); end = 1 + (tip - 1) * k; flat = [[] for _ in layers]; shares = [1.0]
         for s in range(1, segments + 1):
-            t = s / segments; wide = 1 + (end - 1) * t; new = [len(verts) + i for i in range(len(ring))]
-            verts += [mid + (me.vertices[i].co - mid) * wide + way * t for i in p.vertices]
-            faces += [(ring[i], ring[i - len(ring) + 1], new[i - len(ring) + 1], new[i]) for i in range(len(ring))]; ring = new
-        faces.append(tuple(ring))
-    out = add(name or obj.name + ' tufts', verts, faces, material=material or (me.materials[0] if len(me.materials) else None)); out.matrix_world = obj.matrix_world.copy()
-    crease = out.data.attributes.new('crease_edge', 'FLOAT', 'EDGE'); crease.data.foreach_set('value', [1.0] * len(crease.data)); return out      # a subdivided copy then lies exactly on this one: shrunk by a hair, a bake misses it in 8 pixels of 100
+            t = s / segments if segments == 1 else 1.0 if s == segments else 0.86 * s / (segments - 1)      # with two or more, the last one rounds the end off
+            shares.append((1 + (end - 1) * t) * (1 - 0.45 * k * (s == segments > 1))); new = [len(verts) + i for i in range(len(ring))]
+            for i in p.vertices: arm = (co[i] - mid) * shares[-1]; verts.append(mid + arm + way * t); out_of.append(arm + way.normalized() * arm.length * 0.5 * (s == segments)); root.append(i)
+            faces += [(ring[i], ring[i - len(ring) + 1], new[i - len(ring) + 1], new[i]) for i in range(len(ring))]; slots += [p.material_index] * len(ring); ring = new
+        faces.append(tuple(ring)); slots.append(p.material_index); c = len(ring); ends.update(tuple(sorted((ring[i - 1], ring[i]))) for i in range(c))
+        for *_, now in layers:                                                 # seen from above: rings round the middle of the face, so nothing overlaps
+            here, m_ = now.pop(); at = lambda i, w: m_ + (here[i] - m_) * w
+            now += [[at(i, a), at(i - c + 1, a), at(i - c + 1, z), at(i, z)] for a, z in zip(shares, shares[1:]) for i in range(c)] + [[at(i, shares[-1]) for i in range(c)]]
+    out = add(name or obj.name + ' tufts', [back @ v for v in verts], faces); mats = [material] if material else [s.material for s in obj.material_slots] or list(me.materials)
+    for m in mats: out.data.materials.append(m)
+    if not material: out.data.polygons.foreach_set('material_index', slots)
+    for nm, _, now in layers: out.data.uv_layers.new(name=nm).data.foreach_set('uv', [x for f in now for uv in f for x in uv])
+    for g in obj.vertex_groups: out.vertex_groups.new(name=g.name)
+    if len(obj.vertex_groups):
+        for i, r in enumerate(root):
+            for g in me.vertices[r].groups: out.vertex_groups[g.group].add([i], g.weight, 'REPLACE')
+    bpy.data.meshes.remove(me); out.parent, out.parent_type, out.parent_bone = obj.parent, obj.parent_type, obj.parent_bone; out.matrix_world = M
+    for m, on in rigs: c = out.modifiers.new(m.name, 'ARMATURE'); c.object, c.use_vertex_groups, c.use_bone_envelopes, c.use_deform_preserve_volume, c.show_viewport = m.object, m.use_vertex_groups, m.use_bone_envelopes, m.use_deform_preserve_volume, on
+    arms = out.data.attributes.new('tuft arm', 'FLOAT_VECTOR', 'POINT'); arms.data.foreach_set('vector', [x for a in out_of for x in back.to_3x3() @ a])      # from the middle of the tuft to each of its points: round_tufts reads it
+    out.data.attributes.new('crease_edge', 'FLOAT', 'EDGE').data.foreach_set('value', [1.0] * len(out.data.edges))      # the light mesh has these edges on purpose; a round copy lets go of all but the roots
+    held = out.data.attributes.new('tuft edge', 'FLOAT', 'EDGE'); held.data.foreach_set('value', [1.0 if (key := tuple(sorted(e.vertices))) in roots else 0.6 if segments == 1 and key in ends else 0.0 for e in out.data.edges]); out.data.update(); return out
 
 
-def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=0.75, jitter=0.2, segments=1, seed=0, material=None):
-    """A bobble of cut wool: about `count` tufts on a ball, 4 * segments + 1 quads each. radius: to the ends of the tufts. length: of the tufts
-    (default: two fifths of the radius). For the detailed model subdivide a copy (see tufts)."""
-    k = max(2, round(math.sqrt(count / 6))); length = length or radius * 0.4; r = radius - length; rnd = random.Random(seed); of, verts, faces = {}, [], []
+def round_tufts(obj, levels=2, swell=0.3, name=None):
+    """The detailed copy of what tufts() or pompom() made: every tuft a round strand with a soft end, for bake_hero_asset(parts, out, low={this: obj}). The light mesh
+    has four sides to a tuft; rounding alone would shrink the strand inside them and the bake would miss it, so it is swelled first: swell is how much. More, and
+    neighbours touch; square pegs (segments=1) with wide ends still miss 2 rays of 100, so bake those from a plain copy."""
+    arms = obj.data.attributes.get('tuft arm')
+    if arms is None: raise ValueError(f'{obj.name} was not made by tufts() or pompom(), or its tufts were lost on the way')
+    out = obj.copy(); out.data = obj.data.copy(); out.name = name or obj.name + ' round'; out.modifiers.clear(); bpy.context.scene.collection.objects.link(out)
+    for v, a in zip(out.data.vertices, out.data.attributes['tuft arm'].data): v.co += a.vector * swell
+    for c, held in zip(out.data.attributes['crease_edge'].data, [x.value for x in out.data.attributes['tuft edge'].data]): c.value = held
+    subdivide(out, levels, levels); return bake(out)
+
+
+def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=0.75, jitter=0.2, segments=2, seed=0, material=None):
+    """A bobble of cut wool: about `count` tufts on a ball (6 * k * k of them: 24, 54, 96 ... 600), 4 * segments + 1 quads each. radius: to the ends of the longest
+    tufts. length: of those (default: two fifths of the radius). The detailed model is round_tufts(it)."""
+    if length is None: length = radius * 0.4
+    if not 0 < length < radius: raise ValueError(f'a pompom needs a radius above 0 and tufts shorter than it (got radius {radius}, length {length})')
+    if count < 24: raise ValueError(f'a pompom has 24 tufts or more, not {count}: fewer do not make a ball')
+    k = max(2, round(math.sqrt(count / 6))); r = radius - length; rnd = random.Random(seed); of, verts, faces = {}, [], []
     for axis in range(3):
         for side in (-1, 1):
             def point(i, j):
@@ -295,7 +340,7 @@ def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=0.75, jitter=
                 return of[key]
             for i in range(k):
                 for j in range(k): f = (point(i, j), point(i + 1, j), point(i + 1, j + 1), point(i, j + 1)); faces.append(f if side > 0 else f[::-1])
-    ball = add(name + ' core', verts, faces); out = tufts(ball, length, tip, segments=segments, jitter=jitter, seed=seed, name=name, material=material); out.location = at
+    ball = add(name + ' core', verts, faces); out = tufts(ball, length / (1 + jitter), tip, segments=segments, jitter=jitter, seed=seed, name=name, material=material); out.location = at
     me = ball.data; bpy.data.objects.remove(ball); bpy.data.meshes.remove(me); return out
 
 

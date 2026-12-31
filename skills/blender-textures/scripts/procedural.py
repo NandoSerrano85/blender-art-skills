@@ -8,6 +8,7 @@ makes a render look like plastic. Glass and liquid are the two exceptions: clean
 
     ceramic clay wood varnished_wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground
 """
+import finding
 from nodes import Nodes, lin
 
 
@@ -55,12 +56,14 @@ def wood(name='wood', light='#b98350', dark='#6f4526', size=1.0, along='X', glos
     return n.bsdf(base, rough=n.ramp(fibre, 0.3, 0.75, gloss - 0.06, gloss + 0.16), bump=[(rings, 0.00012 * size), (fibre, -0.00022 * size)])
 
 
-def varnished_wood(name='varnished wood', light='#c98a3c', dark='#4a1d0d', size=1.0, along='X', streaks=0.7, figure=0.3, gloss=0.30, coat=1.0, flaws=0.3):
+def varnished_wood(name='varnished wood', light='#c98a3c', dark='#4a1d0d', size=1.0, along='X', streaks=0.7, figure=0.3, gloss=0.30, coat=1.0, flaws=0.3, cross=0.0):
     """Old furniture wood under varnish: long streaks from pale to nearly black along the grain, and a clear coat over it that stays smooth where the wood is not.
     streaks: how strong they are (0.4 a quiet panel, 0.9 a wild board). figure: the clouds and curls of burl and crotch veneer across the grain (0 none, 0.9 a dark
-    mottled rail). flaws: small dark knots and pin holes. gloss: the roughness of the wood under the coat. Grain runs along the given axis of the object; give each
-    direction its own material. Every object, and every loose piece in it, is a board of its own, so a frame joined from rails does not look sawn from one block."""
-    n = Nodes(name)
+    mottled rail). cross: stains and pores across the grain, as in a panel that has a weave to it (0.5 plain to see). flaws: small dark knots and pin holes. gloss: the roughness of the wood under the coat. Grain runs along the given axis of the object; give each
+    direction its own material. Every object is a board of its own (by Blender's random number for it, which hangs on its name: rename before you bake, not after).
+    So is every loose piece in it, in Cycles and in bakes only: Eevee gives them all one number, and a frame joined from rails looks sawn from one block there."""
+    if along not in ('X', 'Y', 'Z') or not size > 0 or not 0 <= coat <= 1: raise ValueError(f'varnished_wood: along is X, Y or Z, size is above 0 and coat goes from 0 to 1 (got {along}, {size}, {coat})')
+    n = Nodes(name); light, dark = _hex(light), _hex(dark)
     rot = {'X': (0, 0, 0), 'Y': (0, 0, 1.5708), 'Z': (0, 1.5708, 0)}[along]
     rnd = n.math('FRACT', n.math('ADD', n.math('MULTIPLY', n.add('NewGeometry').outputs['Random Per Island'], 7.13), n.math('MULTIPLY', n.add('ObjectInfo').outputs['Random'], 3.71)))
     def moved(co, *by): a = n.add('VectorMath', operation='ADD'); n.put(a, 0, co); n.put(a, 1, n.add('CombineXYZ', dict(zip('XYZ', by)))); return a.outputs[0]
@@ -69,11 +72,12 @@ def varnished_wood(name='varnished wood', light='#c98a3c', dark='#4a1d0d', size=
     co = moved(co, 0.0, *(n.math('MULTIPLY', n.math('SUBTRACT', n.noise(k / size, 2, co=bend), 0.5), 0.07 * size) for k in (5, 6)))
     broad, fine = n.noise(17 / size, 4, 0.6, co=n.scaled(0.13, 1, 1, co=co)), n.noise(75 / size, 4, 0.65, co=n.scaled(0.05, 1, 1, co=co))
     pores = n.noise(520 / size, 3, 0.65, co=n.scaled(0.03, 1, 1, co=co))
-    cloud = n.noise(30 / size, 5, 0.66, 0.8, co=n.scaled(0.40, 1, 1, co=co)); curl = n.noise(60 / size, 2, 0.5, 0.6, co=n.scaled(1, 0.22, 0.22, co=co))      # curl: bands across the grain, where fibres rise and dip
+    cloud = n.noise(24 / size, 5, 0.66, 1.6, co=n.scaled(0.62, 1, 1, co=co)); curl = n.noise(38 / size, 4, 0.6, 2.6, co=n.scaled(0.8, 0.7, 0.7, co=co))      # both are bent by their own noise: ruled along two axes they look like plaid cloth
     line = n.ramp(n.math('ADD', n.math('MULTIPLY', broad, 0.6), n.math('MULTIPLY', fine, 0.4)), 0.40, 0.63)
     burl = n.ramp(n.math('ADD', n.math('MULTIPLY', cloud, 0.75), n.math('MULTIPLY', curl, 0.25)), 0.33, 0.67)
     tone = n.math('ADD', n.math('MULTIPLY', line, streaks), n.math('MULTIPLY', burl, figure), clamp=True)
     tone = n.math('ADD', tone, n.math('MULTIPLY', n.math('SUBTRACT', rnd, 0.5), 0.16), clamp=True)
+    if cross: weft = n.scaled(1, 0.10, 0.10, co=co); tone = n.math('ADD', tone, n.math('MULTIPLY', n.math('SUBTRACT', n.math('ADD', n.math('MULTIPLY', n.noise(30 / size, 4, 0.6, co=weft), 0.55), n.math('MULTIPLY', n.noise(190 / size, 3, 0.7, co=weft), 0.45)), 0.5), 2.2 * cross), clamp=True)
     middle = _between(light, dark, 0.45, 1.06)                                        # half way the stain is redder, not greyer
     base = n.mix(n.ramp(tone, 0.45, 1.0), n.mix(n.ramp(tone, 0.0, 0.55), light, middle), dark)
     base = n.mix(n.ramp(pores, 0.50, 0.68, 0, 0.55), base, n.mix(1.0, base, (0.55, 0.42, 0.34, 1), 'MULTIPLY'))
@@ -275,6 +279,12 @@ def age(mat, amount=0.5, dirt='#23170d', worn=None, size=1.0):
     n.put(b, 'Base Color', c); n.put(b, 'Roughness', r); mat['aged'] = a; return mat
 
 
+def _hex(c):
+    """Any colour the kit takes, as '#rrggbb': tuples are linear, as in lin()."""
+    if isinstance(c, str): return c
+    return '#%02x%02x%02x' % tuple(round(255 * max(0, min(1, x * 12.92 if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055))) for x in tuple(c)[:3])
+
+
 def _between(a, b, t, sat=1.0):
     """The colour a share t of the way from a to b, as light mixes, more or less saturated (hex in, hex out)."""
     m = [x + (y - x) * t for x, y in zip(lin(a), lin(b))][:3]
@@ -292,12 +302,18 @@ def _shade(c, value=1.0, sat=1.0):
 
 def portable_sheen(objs):
     """Call before a glTF export, on the materials you export. Blender's exporter writes the tint of a sheen and forgets its weight, so a breath of 0.05 on
-    fur or cloth arrives as a full white veil. This puts the strength into the tint, which is exported, and sets the weight to 1. Returns the materials changed."""
-    done = []
+    fur or cloth arrives as a full white veil. This puts the strength into the tint, which is exported, and sets the weight to 1. A strength or tint that is
+    wired to other nodes, or a shader inside a node group, cannot be moved: each such material is named on the screen. Returns the materials changed, each once."""
+    done, left = [], []
+    def shaders(tree, deep=False, seen=()):
+        for n in tree.nodes:
+            if n.type == 'BSDF_PRINCIPLED': yield n, deep
+            elif n.type == 'GROUP' and n.node_tree and n.node_tree not in seen: yield from shaders(n.node_tree, True, (*seen, n.node_tree))
     for m in dict.fromkeys(s.material for o in objs for s in o.material_slots if s.material and s.material.node_tree):
-        for n in m.node_tree.nodes:
-            if n.type != 'BSDF_PRINCIPLED': continue
+        for n, deep in shaders(m.node_tree):
             weight, tint = n.inputs['Sheen Weight'], n.inputs['Sheen Tint']; w = weight.default_value
-            if weight.is_linked or tint.is_linked or not 0 < w < 1: continue
+            if not weight.is_linked and not 0 < w < 1: continue
+            if deep or weight.is_linked or tint.is_linked: left.append(m.name); continue
             tint.default_value = [c * w for c in tint.default_value[:3]] + [1]; weight.default_value = 1; done.append(m)
-    return done
+    if left: finding.show([finding.should(f'the sheen of {", ".join(dict.fromkeys(left))} is wired to other nodes or sits in a node group: a glTF file would hold it at full strength', 'Bake the material (hero.build), or give the sheen one plain strength')])
+    return list(dict.fromkeys(done))
