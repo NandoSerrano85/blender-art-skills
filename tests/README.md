@@ -94,6 +94,10 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |
 | `cel_check`: outline width; share between tones; bands of a gradient | under 0.6 or over 9 pixels; over 15 %; a neighbour half its size within 8 levels of 255 | House |
+| `shot_check.pattern`: which pattern of portrait light | the shadows of nose and cheek on 48 by 48 points of the skin, lit from 30 % of full light; the triangle at least 0.12 by 0.08 face widths; butterfly within 15 degrees of the nose | Teaching pages by photographers, then measured on one dummy head: `research_notes/Portrait and daylight lighting` |
+| `shot_check.portrait`: washed out, too near, flat nose | under 2 to 1, nose over 10 % larger than from 6.5 heads away, nose under 10 % of the width of the face; light sent back by the lit side under 0.07; skin under 12 % with no light from behind; other glow that gives over 0.3 watts per square metre is light | House, by eye and on the dummy; the distance rests on a model published in a medical journal |
+| `shot_check`: leaning walls | over 1.5 degrees between uprights, over 2.5 m high, tilted under 25 degrees; upright edges are 12 % of all edge length or three times the height | House |
+| `shot_check`: see-through layers | transparent bounces under twice the layers (note), under the layers (should fix); under the layers where a picture sets the alpha (note) | Measured: twenty clear cards are black at 20, a sixteenth at 24, right at 40 |
 | `shot_check`: samples, shadow lights, sun strength | under 16 (128 for a final), more than 6, over 20 | House |
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
 | `tests/run.py`: a number has moved | more than 10 % | House |

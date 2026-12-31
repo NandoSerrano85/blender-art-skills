@@ -414,6 +414,11 @@
   "better": "higher",
   "unit": ""
  },
+ "test_evals / portrait-patterns: the skill's way passes the check and the plain way fails it / portrait_patterns: faults found in plain work": {
+  "value": 11.0,
+  "better": "higher",
+  "unit": ""
+ },
  "test_evals / product-shot: the skill's way passes the check and the plain way fails it / product_shot: faults found in plain work": {
   "value": 6.0,
   "better": "higher",
@@ -436,6 +441,11 @@
  },
  "test_lighting / Eevee renders the same scene to a comparable exposure / Eevee against Cycles: difference in tone": {
   "value": 0.1162,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_lighting / blocker: shades the share it is asked for, spares the middle, stops one lamp only, and is not reported as in the way / blocker: farthest the shade is from what was asked": {
+  "value": 0.0616,
   "better": "lower",
   "unit": ""
  },
