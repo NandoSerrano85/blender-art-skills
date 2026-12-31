@@ -124,7 +124,7 @@ class _Double:
         return x.outputs[0]
 
     # ---- the stand-in
-    def show(self, kind, vary=0.0, size=None):
+    def show(self, kind, vary=0.0):
         """Wire the output of the copy to what was found. Light and occlusion have no value of their own: they see a white, solid surface."""
         nt = self.mat.node_tree
         if not self.end: self.end = nt.nodes.new('ShaderNodeOutputMaterial')
@@ -135,7 +135,7 @@ class _Double:
             if isinstance(self.value, bpy.types.NodeSocket): nt.links.new(self.value, x.inputs['Normal'])
         else:
             x = nt.nodes.new('ShaderNodeEmission'); v = NEUTRAL[self.kind] if self.value is None else self.value
-            if kind == 'roughness' and vary and isinstance(v, float): v = _uneven(nt, v, vary, size)
+            if kind == 'roughness' and vary and isinstance(v, float): v = _uneven(nt, v, vary)
             _put(nt, x.inputs['Color'], 1.0 if kind == 'hit' else v)
         nt.links.new(x.outputs[0], self.end.inputs['Surface'])
         return self.mat
@@ -160,13 +160,11 @@ def _put(nt, sock, v):
     else: n = len(sock.default_value); sock.default_value = ((v,) * 3 if isinstance(v, float) else v) + (1.0,) * (n - 3)
 
 
-def _uneven(nt, value, amount, size=None):
-    """One number made fine and uneven: hands, dust and wear leave no surface even. Patches of some centimetres, and grain of some millimetres; finer on a
-    thing smaller than a hand."""
-    finer = max(1.0, .3 / size) if size else 1.0
+def _uneven(nt, value, amount):
+    """One number made fine and uneven: hands, dust and wear leave no surface even. Patches of some centimetres, and grain of some millimetres."""
     co = nt.nodes.new('ShaderNodeTexCoord'); total = value
     for scale, part in ((14, .6), (160, .4)):
-        x = nt.nodes.new('ShaderNodeTexNoise'); x.inputs['Scale'].default_value = scale * finer; x.inputs['Detail'].default_value = 3
+        x = nt.nodes.new('ShaderNodeTexNoise'); x.inputs['Scale'].default_value = scale; x.inputs['Detail'].default_value = 3
         nt.links.new(co.outputs['Object'], x.inputs['Vector'])
         y = nt.nodes.new('ShaderNodeMath'); y.operation = 'MULTIPLY_ADD'; nt.links.new(x.outputs[0], y.inputs[0])
         y.inputs[1].default_value = amount * 4 * part; y.inputs[2].default_value = -amount * 2 * part
@@ -191,14 +189,13 @@ def unread(mat):
 
 
 @contextlib.contextmanager
-def doubles(materials, kind, vary=0.0, sizes=None):
+def doubles(materials, kind, vary=0.0):
     """{material: its stand-in} for the time of a bake. kind: a key of NEUTRAL, 'ao' (white and solid, with its bumps) or 'hit' (all white: where
-    rays arrive). vary: how much a roughness that is one number is made uneven. sizes: {material: size in metres of the smallest thing
-    that wears it}: patches of hand size leave an eye as even as before."""
+    rays arrive). vary: how much a roughness that is one number is made uneven."""
     made = {}
     try:
         for m in materials:
-            made[m] = _Double(m, {'ao': 'normal', 'hit': 'color'}.get(kind, kind)); made[m].show(kind, vary, (sizes or {}).get(m))
+            made[m] = _Double(m, {'ao': 'normal', 'hit': 'color'}.get(kind, kind)); made[m].show(kind, vary)
         yield {m: d.mat for m, d in made.items()}
     finally:
         for d in made.values(): d.remove()

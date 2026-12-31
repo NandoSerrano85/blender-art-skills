@@ -65,7 +65,7 @@ def measure(objs):
         lit = [x for i in groups if (x := uv_bake.baked_light(sorted(set(groups[i]), key=lambda o: o.name), i, materials=set(worn[i])))]; r['light'], r['explained'] = (max((x[k] for x in lit), default=None) for k in ('ratio', 'share'))
         r['lit parts'] = sum(bool((x := uv_bake.baked_light(o, i, materials=set(worn[i]))) and x['lit']) for i in groups for o in set(groups[i]))
     rough = [x for m, p in pics.items() if p.get('roughness') for x in [material_check._spread(p['roughness'], [o for o in mapped if m in [s.material for s in o.material_slots]], m)] if x is not None]
-    r['roughness'] = max(rough, default=None); return r
+    r['roughness'] = max((x for x, _ in rough), default=None); return r
 
 
 def fit(objs):

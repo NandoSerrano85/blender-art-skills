@@ -608,7 +608,6 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
     sc = bpy.context.scene; plain = bpy.data.materials.new('bake plain'); target = bpy.data.materials.new('bake target'); files, light = {}, None
     kinds = {p: _ids(l, p) for p, l in zip(parts, lows)}; source = {m for ms, _ in kinds.values() for m in ms if m} | {plain}; extra = _extra(source); alike = {}
     for m in source: alike[m] = {k: v[m] for k, v in extra.items()}
-    sizes = {m: min(max(p.dimensions) for p in parts if m in kinds[p][0] or m is plain and None in kinds[p][0]) for m in source if m is not plain or any(None in ms for ms, _ in kinds.values())}
     maps = HERO_MAPS + tuple(k for k, v in extra.items() if channels.VARIES in v.values()); _left_out(source, notes)
     corner = [[f((p.matrix_world @ Vector(c))[i] for p in parts for c in p.bound_box) for i in range(3)] for f in (min, max)]; whole = max(b - a for a, b in zip(*corner))
     sc.render.engine = 'CYCLES'; sc.world = world = bpy.data.worlds.new('bake'); world.light_settings.distance = whole / 2         # how far the occlusion looks: half the model, not Blender's ten metres
@@ -620,7 +619,7 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
             exact = k in ('normal', 'way', 'place', 'color', 'emission'); img = bpy.data.images.new('bake ' + k, px, px, alpha=False, float_buffer=exact); made.append(img)
             img.colorspace_settings.name = 'Non-Color' if k in ('way', 'place', 'color', 'emission') else MAPS.get(k, 'Non-Color')
             img.generated_color = (*fill, 1); node.image = img; sc.cycles.samples = ao_samples if k == 'ao' else 4
-            with channels.doubles(source, {'way': 'ao', 'place': 'ao'}.get(k, k), vary=micro if mode == 'pbr_ultra' else 0, sizes=sizes) as of:
+            with channels.doubles(source, {'way': 'ao', 'place': 'ao'}.get(k, k), vary=micro if mode == 'pbr_ultra' else 0) as of:
                 dress(of)
                 for p, l in zip(parts, lows): _shot(k, l, p, img, reach[l], 0 if k in ('hit', 'way', 'place') else max(2, size // 256) * px // size, clear=False, **more)
             return img

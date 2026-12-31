@@ -285,8 +285,8 @@ def hero(objects, mode='pbr_ultra', size=2048, quiet=False, general=True):
     twice, notes = _unwrap_shared(objects, mats, pics); N += notes
     if mode == 'pbr_ultra':
         for m, f in pics.items():
-            spread = _spread(f['roughness'], mats[m], m) if f.get('roughness') else None
-            if spread is not None and spread < .02: N.append(must(f'{f["roughness"].name}: the roughness hardly varies ({spread:.3f} between its low and high tenth)', 'Vary it: hands, dust and wear leave no surface even (uv_bake.bake_hero_asset, micro=.06)', object=m.name))
+            spread, usual = _spread(f['roughness'], mats[m], m) or (None, None) if f.get('roughness') else (None, None)
+            if spread is not None and spread < min(.02, .2 * usual): N.append(must(f'{f["roughness"].name}: the roughness hardly varies ({spread:.3f} between its low and high tenth)', 'Vary it: hands, dust and wear leave no surface even (uv_bake.bake_hero_asset, micro=.06)', object=m.name))
     for i in dict.fromkeys(f['color'] for f in pics.values() if f.get('color')):
         o, lit = worst_light(i, {m: mats[m] for m, f in pics.items() if f.get('color') == i})
         if lit and lit['lit']: N.append(should(f'{i.name}: on {o.name} the colour follows the way the surface faces (the bright side is {lit["ratio"]:.1f} times the dark one): light is baked into it', 'Take it out (bake_hero_asset with delight=True). A change of colour from top to bottom painted on purpose looks the same to this check', object=o.name))
@@ -333,7 +333,8 @@ def _unwrap_shared(objects, mats, pics):
 
 
 def _spread(img, objs, mat):
-    """How far apart the low and the high tenth of a grey picture are, where the faces of this material use it."""
+    """(how far apart the low and the high tenth of a grey picture are, its usual value), where the faces of this material use it. The two belong together: on
+    a polished eye of 0.05 a hundredth more or less shows, on cloth it does not."""
     import numpy as np
     if not img.size[0]: return None
     w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); g = px.reshape(h, w, 4)[..., 1]; out, area = [], 0.0
@@ -344,7 +345,7 @@ def _spread(img, objs, mat):
             if p.material_index not in own: continue
             c = [uv[i].uv for i in p.loop_indices]; area += abs(sum(a.x * b.y - b.x * a.y for a, b in zip(c, c[1:] + c[:1]))) / 2; mid = sum(c, c[0] * 0) / len(c)
             out += [g[int(y % 1 * h) % h, int(x % 1 * w) % w] for x, y in (mid, (mid + c[0]) / 2, (mid + c[1]) / 2)]      # three points in every face
-    return float(np.percentile(out, 90) - np.percentile(out, 10)) if len(out) > 50 and area > .005 else None       # a lash or a drawn line is too small to vary
+    return (float(np.percentile(out, 90) - np.percentile(out, 10)), float(np.median(out))) if len(out) > 50 and area > .005 else None       # a lash or a drawn line is too small to vary
 
 
 def look(mat):

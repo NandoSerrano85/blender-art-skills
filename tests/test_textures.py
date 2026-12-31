@@ -834,16 +834,15 @@ def _():
     low = quads.remesh(b.box('leaf', (1, 1, 1), round=.1), 600, quiet=True); t = time.time(); u.unwrap_together([low]); t = time.time() - t; expect(t < 60, f'{t:.0f} seconds'); used = (u._cover([low], 512) > 0).mean(); expect(used > .4, f'only {used:.0%} of the picture is used')
 
 
-@case('a small part gets a grain as fine as itself, so an eye passes its own roughness check; light is measured over a whole model')
+@case('a polished eye with a little unevenness passes, one that is a single grey does not; light is measured over a whole model')
 def _():
-    big = b.box('body', (.4, .4, .4), round=.05, material=_green('skin')); eye = b.box('eye', (.03, .03, .03), round=.01, at=(0, -.22, 0), material=_green('gloss')); eye.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .2
-    r = u.bake_hero_asset([big, eye], out('grain/x'), faces=3000, size=512, ao_samples=2, quiet=True); a = pixels(r['files']['roughness']).reshape(-1, 4)[:, 1]
-    for l in r['parts']: s = a.reshape(512, 512)[::-1].ravel()[u._where(l, 512)]; expect(np.percentile(s, 90) - np.percentile(s, 10) > .03, f'{l.name}: roughness spreads {np.percentile(s, 90) - np.percentile(s, 10):.3f}')
+    g = np.random.default_rng(3).random((64, 64)).astype(np.float32); o = round_one(); h = lambda: mc.hero([o], size=64, quiet=True)['notes']
+    finished(o, rough=.043 + .015 * g); expect(not flagged(h(), 'hardly varies'), f'a quarter of its value up and down: {h()}'); finished(o, rough=.05 + .001 * g); expect(flagged(h(), 'hardly varies'), 'one grey'); finished(o, rough=.6 + .015 * g); expect(flagged(h(), 'hardly varies'), 'a rough thing with the same spread shows nothing')
     sun = lambda n: .25 + .75 * max(0, n.dot((.4, -.5, .77))); small, lit = painted_ball(sun); small.scale = (.1,) * 3; bpy.context.view_layer.update(); large, clean = painted_ball(lambda n: 1); expect(u.baked_light(small, lit)['lit'], 'a sunlit ball')
     side = lit.size[0]; both = bpy.data.images.new('both', 2 * side, side); both.pixels.foreach_set(np.concatenate([np.array(i.pixels[:], np.float32).reshape(side, side, 4) for i in (lit, clean)], 1).ravel())
     for o, at in ((small, 0), (large, .5)):
         for l in o.data.uv_layers.active.data: l.uv.x = l.uv.x / 2 + at
-    expect(u.baked_light(small, both)['lit'] and not u.baked_light([small, large], both)['lit'], f'one hundredth of the surface decides over the whole: {u.baked_light([small, large], both)}'); small.scale = (1,) * 3; bpy.context.view_layer.update(); expect(u.baked_light([small, large], both)['ratio'] > 1.3, 'half the surface in sunlight counts')
+    few = u.baked_light([small, large], both); expect(u.baked_light(small, both)['lit'] and few['share'] < .1, f'one hundredth of the surface decides over the whole: {few}'); small.scale = (1,) * 3; bpy.context.view_layer.update(); expect(u.baked_light([small, large], both)['ratio'] > 1.3, 'half the surface in sunlight counts')
 
 
 main()
