@@ -24,6 +24,14 @@
   "should_trigger": true
  },
  {
+  "query": "give this head Rembrandt lighting",
+  "should_trigger": true
+ },
+ {
+  "query": "the walls of my house lean inward in the render",
+  "should_trigger": true
+ },
+ {
   "query": "make the render look like anime",
   "should_trigger": false
  },
