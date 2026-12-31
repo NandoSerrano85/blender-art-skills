@@ -1,6 +1,6 @@
 # Levitation, flight and telekinesis
 
-Three ways to show a power that has no visible cause, taken on 31 December 2026 from videos chosen by likes, likes per view and comments, and looked at frame by frame or sampled. Times are to about a tenth of a second. Nothing from the videos is copied. Lines marked (own) are this skill's advice and were not seen in a video. There is no builder for these: key them with `motion.pose` and `motion.follow`.
+Three ways to show a power that has no visible cause, taken on 31 December 2026 from videos chosen by likes, likes per view and comments, and looked at frame by frame or sampled. Times are to about a tenth of a second. Nothing from the videos is copied. Lines marked (own) are this skill's advice and were not seen in a video. There is no builder for these in this skill: key them with `motion.pose` and `motion.follow`.
 
 **The one idea:** nothing pushes the character, so something else has to show the force. In levitation it is the hanging limbs, in flight the line of the body and the cloth, in telekinesis the caster's own weight.
 
@@ -12,23 +12,29 @@ Three ways to show a power that has no visible cause, taken on 31 December 2026 
 - **Coming down is a choice.** Gentle: toes first, then the knees take the weight. As an attack: in the game stepped through, the drop from hover to impact takes about half a second, against a much slower rise.
 - **Shadow:** without one on the ground nobody can tell how high the character is.
 
-## Flight without wings
+## Flight without wings: magic and superheroes
 
-- **One line from the fists to the toes,** slightly arched, head up. One fist or both ahead, or arms swept back for speed (own).
-- **Bank before the turn.** The body rolls toward the inside, then the path bends.
-- **Cloth and hair carry the speed.** The body hardly moves, so a cape that ripples does the work.
-- **Add a little turbulence.** Commenters single out small shakes and corrections as what makes it real. A perfectly smooth path looks like a model on a wire.
-- **Pass close to the camera** once. Speed is only seen against something near.
-- **Hover to flight (own):** gather, tilt until the head points where it is going, then go. The tilt comes before the travel, or it looks pulled.
+This is the usual case for a hero, so it comes first. **The body flies itself, so the body is the whole performance:** one clear line in the air, and a clear change of shape between hanging, going and landing.
 
-## Flight with wings
+| Part | Time | What is seen |
+|---|---|---|
+| Gather on the ground | 0.3 s or longer | A deep crouch, arms drawn back, eyes already on the sky. In a film shot it is held for seconds |
+| Leave | a few frames | Everything straightens at once, toes last. Fastest at the first moment, then slowing |
+| Hover | loop | Upright, one knee higher, toes down, arms a little away. The chest is proud: a hero stands on air |
+| Start | 0.4 s | A tuck with the knees up and the arms back, then the whole body snaps out into a line. The tuck is the wind-up |
+| Fly | loop | Head up, one fist or both ahead, or both arms back. Legs together or one knee slightly bent |
+| Turn | with the path | Lean: the body rolls into the turn, the trunk bends the same way, the legs swing out behind |
+| Stop (own) | about 0.5 s | Chest up, legs swing under and ahead, arms out like a brake, then the hover |
+| Land hard | 0.2 s down, 0.8 to 1 s held, 0.6 s up | One knee and one fist or hand on the ground, the other arm up behind. The held crouch is the point of it |
 
-- **Four poses: up, halfway down, down, halfway up.** On the way down the wing is spread and flat. On the way up it folds and slips through the air.
-- **The tip arrives late.** The root of the wing turns first and the feathers follow, bending up on the way down and down on the way up. `motion.follow` along the wing does this.
-- **From the side the wing goes round, not up and down:** a slanted loop or a figure of eight.
-- **The body moves against the wings:** up on the downstroke, down on the upstroke.
-- **Small wings beat faster than large ones.** The best-liked clip here shows a child and an adult side by side, and a top comment is about exactly that.
-- **Glides follow curves:** down and forward, then up and slower.
+- **Fist forward:** bring it past the shoulder in front, as a punch goes. Swung straight from behind the back to overhead, the elbow whips round in two frames.
+- **One timing, many styles.** The five in the reference below start and land together; the arms and the bent knee are what change. The arms say who the character is.
+- **Steering is leaning.** Make four leans (left, right, up, down) of the flying loop and blend them by the turn. One well-made flight system seen here does exactly this.
+- **Cloth and hair carry the speed,** since the body hardly moves. A long scarf or a cape is praised in the comments more than any pose.
+- **A little turbulence.** Small shakes and corrections make it real. A perfectly smooth path looks like a model on a wire.
+- **Pass close to the camera** once, and show a burst (a ring, a cone of mist) as the speed jumps.
+- **How magic differs from strength.** A superhero pushes: straight lines, fists, sudden starts. A character carried by magic is *taken*: in the gravity-magic game sampled here she lifts first, limbs loose, then falls toward wherever she looks, turning over on the way. Mix the two on purpose: a trained mage flies like the hero, a beginner tumbles.
+- **Where the magic shows (own):** around the hands and feet, brighter as speed rises, a ring on the ground at take-off and landing. Keep it out of the body's mesh.
 
 ## Telekinesis
 
@@ -51,10 +57,24 @@ Stepped through in a game whose heroine throws furniture:
 
 In Blender, give the object its own bone or an empty that the clip moves. In a game, leave the object out of the character's clip: the game moves it, and the clip gives the ticks at which it is caught and released.
 
+## Flight with wings
+
+- **Four poses: up, halfway down, down, halfway up.** On the way down the wing is spread and flat. On the way up it folds and slips through the air.
+- **The tip arrives late.** The root of the wing turns first and the feathers follow, bending up on the way down and down on the way up. `motion.follow` along the wing does this.
+- **From the side the wing goes round, not up and down:** a slanted loop or a figure of eight.
+- **The body moves against the wings:** up on the downstroke, down on the upstroke.
+- **Small wings beat faster than large ones.** The best-liked clip here shows a child and an adult side by side, and a top comment is about exactly that.
+- **Glides follow curves:** down and forward, then up and slower.
+
 ## Videos
 
 | Video | Channel | Likes | Per view | Used for |
 |---|---|---|---|---|
+| ["invincible 3d Animation"](https://www.youtube.com/watch?v=P-9HOsBmdwg) | vyrent (a top comment credits Damien Sanchez) | 4.0K | 5.9 % | Superhero hover and flight, fist ahead (3D, sampled) |
+| [Superman 2025, Flight (Blender)](https://www.youtube.com/watch?v=4e0ZAgaDxQE) | INKXO3D | 411 | 4.0 % | Kneeling start, burst, cape (3D, made in Blender, sampled) |
+| [Superhero Flight Animations](https://www.youtube.com/watch?v=nmRzelo_HLc) | Indie-us Games | 1.8K | 2.8 % | **The best single reference:** five styles side by side of hover, start, fly, turn and land (3D, stepped) |
+| [Kat Animation Comparison, Gravity Rush 1 and 2](https://www.youtube.com/watch?v=NFj5Ougjkw4) | Ziex Cee | 1.3K | 2.3 % | Flight by magic: loose, tumbling, a scarf that sells it (3D, sampled) |
+| [Superhero Flight with GASP](https://www.youtube.com/watch?v=lhCjW4Ps5xM) | Haez | 399 | 2.0 % | Leaning in four directions, and the change from running to flying (3D, sampled) |
 | [How to animate FLIGHT](https://www.youtube.com/watch?v=yRwpCkQzd4U) | Kuzillon | 9.3K | 9.2 % | Wings: the poses and the late tip (2D lesson) |
 | [Flight Practice](https://www.youtube.com/watch?v=i2C6iGjM9ZU) | Hyperventilating | 100K | 9.2 % | Winged people, two sizes of wing (2D) |
 | [Mage VS Psychic 2](https://www.youtube.com/watch?v=u726fCGpidE) | Grimazure | 21.2K | 6.7 % | Telekinesis as character (2D, sampled) |
