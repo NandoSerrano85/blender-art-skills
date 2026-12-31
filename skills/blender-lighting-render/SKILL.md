@@ -1,6 +1,6 @@
 ---
 name: blender-lighting-render
-description: Light, frame and render Blender scenes so they look photographed - ready light setups that scale to any subject (window light with bar shadows, softbox, three-point, golden hour, moonlight, overcast, lamp at night, HDRI), named portrait patterns (Rembrandt, loop, butterfly, split), real daylight and sunset by the hour, a camera that frames by itself and keeps walls upright, focus blur, noise-free Cycles and Eevee settings, colour management and subtle finishing. Use for any request about lighting, mood, camera, composition, product shots, render settings, noise, fireflies, slow renders, washed-out or dark pictures, transparent backgrounds, or when a decent model still looks flat or fake.
+description: Light, frame and render Blender scenes so they look photographed - ready light setups that scale to any subject (window light with bar shadows, softbox, three-point, golden hour, moonlight, overcast, lamp at night, HDRI), fog, mist and light shafts, lamps and screens that are seen and really light, rooms lit through windows, dusk, named portrait patterns (Rembrandt, loop, butterfly, split), real daylight and sunset by the hour, a camera that frames by itself and keeps walls upright, focus blur, noise-free Cycles and Eevee settings, colour management and subtle finishing. Use for any request about lighting, mood, camera, composition, product shots, render settings, noise, fireflies, slow renders, washed-out or dark pictures, transparent backgrounds, or when a decent model still looks flat or fake.
 ---
 
 # Blender lighting and rendering
@@ -37,6 +37,9 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 | Warm outdoors | `golden_hour` | low sun, long shadows, blue fill from the sky |
 | Night | `moonlight`, `night_lamp` | dim and blue everywhere, one warm source |
 | Neutral outdoors | `overcast` | for checking forms and materials |
+| A room by day | `rooms.windows(panes, objs, sun=(75, 32))` | a soft lamp in every opening, the sun through it |
+| A lamp, candle, screen or neon in the picture | `rooms.practical(bulb, 'bulb', objs)` | what glows is for the eye, a lamp in it does the lighting |
+| Fog, haze, light shafts | `air.fog(objs, visibility=300)`, `air.mist`, `air.shafts(room)` | set by how far one sees; after light and camera |
 | Metal, glass, cars | `hdri(path)` | they show only what they reflect, so give them a world |
 
 - **Size makes softness.** A light as wide as the subject is soft, a tenth of that is hard. Distance only matters because it changes how large the light looks.
@@ -46,6 +49,8 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 - Shadows are never empty: some world light, around a tenth of the key, keeps detail in them.
 - **See one sky, light with another:** `sky_override('#0b0f1a')` or a picture, after the light is set. A dark one shows off fur and pale subjects.
 - **Take light away.** `blocker('leaves')` dapples the ground, `'cloud'` puts the surroundings in shade and leaves the subject in light, `'card'` keeps one lamp off a wall. Only the lamp it stands before is blocked.
+- **Light for one thing:** `rooms.only(lamp, [vase])`, `rooms.spare(lamp, [wall])` leaves it out, `rooms.past(lamp, [bulb])` lets the light through it.
+- **Light that lives:** `rooms.flicker(lamps, 'candle', 96)` loops; `rooms.dusk(objs, 240, lamps=...)` goes from day to night. Fog, lamps in shot, rooms and their pitfalls: `references/air_and_rooms.md`.
 - For metal and glass, place bright cards for them to mirror, and dark ones to draw their edges.
 
 ### A face
@@ -86,7 +91,7 @@ Choose the lens and a test light **before** sculpting a face: from close by, the
 
 ## Check
 
-`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, a sunset without its sun, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
+`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, a sunset without its sun, air that hides the subject, a lamp shut in by its bulb, a bulb that glows and lights nothing, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
 
 Then turn the picture grey. The subject must still stand out from its background; if it does not, change the light behind it, not its colour. Then look at the shadow side: can you still read the form? Then at the brightest spot: is it where you want the eye?
 
