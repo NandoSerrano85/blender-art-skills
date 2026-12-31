@@ -554,24 +554,23 @@ def _face_out(bm, inside, nest, order):
     stands in it, and so does a piece inside a skin with a hole. An open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
     of its area decides and the rest follow, and where they agree it is left facing the way it came."""
     fixed = flipped = sheets = walls = 0; parts, shut, around, poke, loose = nest; back = []
+    wrong = [sum(1 for e in {e for f in part for e in f.edges} if len(e.link_faces) == 2 and not e.is_contiguous) for part in parts]
+    was = {f: f.normal.copy() for i, part in enumerate(parts) if wrong[i] and not shut[i] for f in part}
+    if any(wrong): bmesh.ops.recalc_face_normals(bm, faces=[f for i, part in enumerate(parts) if wrong[i] for f in part]); bm.normal_update()       # all pieces at once, like the turning below: each call goes through the whole mesh
     for i, part in enumerate(parts):
-        edges = {e for f in part for e in f.edges}
-        wrong = sum(1 for e in edges if len(e.link_faces) == 2 and not e.is_contiguous)
+        fixed += wrong[i]
         if shut[i]:
-            before = i in order.inward; held = around[i] | poke[i]
-            if wrong: bmesh.ops.recalc_face_normals(bm, faces=part); fixed += wrong
-            now = _volume(part) < 0
+            before = i in order.inward; held = around[i] | poke[i]; now = _volume(part) < 0 if wrong[i] else before
             if order.apart(i): want = before
             elif inside == 'hollow' and around[i] and not poke[i] and _in_line(around[i], around): want = len(order.depth(i)) % 2 == 1
             elif held: want = before and not order.turns(i)
             else: want = before and bool(loose[i])
             if now != want: back += part
-            if before != want and not wrong: flipped += not held; walls += bool(held)
-        elif wrong:
-            was = {f: f.normal.copy() for f in part}; bmesh.ops.recalc_face_normals(bm, faces=part); bm.normal_update()
+            if before != want and not wrong[i]: flipped += not held; walls += bool(held)
+        elif wrong[i]:
             if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: back += part
-            fixed += wrong; sheets += 1
-    if back: bmesh.ops.reverse_faces(bm, faces=back)         # all at once: each call goes through the whole mesh
+            sheets += 1
+    if back: bmesh.ops.reverse_faces(bm, faces=back)
     if not (fixed or flipped or walls): return None
     bm.normal_update()
     return 'turned its faces the same way' + (f' ({fixed} edges lay between faces that disagreed' + (f'; on {sheets} open pieces, which have no outside, the larger part decided the side' if sheets else '') + ')' if fixed else '') + (f' ({flipped} closed pieces were inside out)' if flipped else '') + (f' (turned {walls} that lie inside another)' if walls else '')
@@ -658,7 +657,7 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
             if inside != 'keep' and me not in told and any(map(any, _enclosed(*_closed(me)[::2]))): done.append(f'{o.name}: inside="{inside}" did nothing here, because {bar}')
             told.add(me)
             continue
-        bm = bmesh.new(); bm.from_mesh(me); side = max(o.dimensions) or 1; said = []
+        bm = bmesh.new(); bm.from_mesh(me); side = mesh_check._span(bm); said = []
         merge, _, _ = mesh_check.merge_map(bm, side * 1e-5)          # two-sided cards and parts that only touch keep their doubled points: see mesh_check.merge_map
         if merge: bmesh.ops.weld_verts(bm, targetmap=merge); said.append(f'merged {len(merge)} points that lay on each other')
         flat = len(bm.faces)

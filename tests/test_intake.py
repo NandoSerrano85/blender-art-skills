@@ -571,6 +571,100 @@ def _():
     o = _skin(6); o.modifiers.new('soft', 'SUBSURF'); expect(_says(o, 'open edges'), 'under a subdivision the seams do gape')
 
 
+def _split(*boxes, uv=True):
+    """Boxes of six loose sides in one mesh, each side with its own piece of the texture. A box: dict(at, flip (that many sides turned round), drop, shift (of the texture), split)."""
+    bm = bmesh.new(); L = bm.loops.layers.uv.verify() if uv else None
+    for b in boxes:
+        vs = bmesh.ops.create_cube(bm, size=2, matrix=Matrix.Translation(b.get('at', (0, 0, 0))))['verts']; fs = sorted({f for v in vs for f in v.link_faces}, key=lambda f: tuple(f.calc_center_median()))
+        if b.get('split', True): bmesh.ops.split_edges(bm, edges=list({e for f in fs for e in f.edges}))
+        if uv:
+            for k, f in enumerate(fs):
+                for j, l in enumerate(f.loops): l[L].uv = (.15 * k + .1 * (j in (1, 2)) + b.get('shift', 0), .1 * (j in (2, 3)))
+        bmesh.ops.reverse_faces(bm, faces=fs[:b.get('flip', 0)]); bmesh.ops.delete(bm, geom=fs[:b.get('drop', 0)], context='FACES')
+    return _placed(bm)
+
+
+def _loose(o): bm = bmesh.new(); bm.from_mesh(o.data); [bm.verts.new((.5, .5, .5)) for _ in range(5)]; bm.to_mesh(o.data); bm.free()
+
+
+def _placed(bm):
+    me = bpy.data.meshes.new('it'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('it', me); bpy.context.collection.objects.link(o); bpy.context.view_layer.update(); return o
+
+
+@case('a split skin with some sides turned round is told as that, and not as inside out')
+def _():
+    for n, edges in ((0, 0), (1, 4), (3, 6), (4, 6), (5, 4), (6, 0)):
+        o = _split(dict(flip=n)); t = _says(o, 'once those points are merged'); expect(len(t) == bool(edges) and all(f'{edges} edges' in x for x in t), f'{n} sides turned: {t}'); expect(len(_says(o, 'inside out')) == (n == 6), f'{n} sides turned: {_says(o, "inside out")}')
+
+
+@case('modifiers: a hole is told as a hole, a seam only where they pull it apart, and the sides of a skin are never told as stray')
+def _():
+    def with_(*kinds, **k):
+        o = _split(dict(**k))
+        for kind in kinds: o.modifiers.new(kind, kind)
+        bpy.context.view_layer.update(); return o
+    for kind in ('WEIGHTED_NORMAL', 'TRIANGULATE', 'WELD', 'EDGE_SPLIT', 'DECIMATE', 'NODES', 'SOLIDIFY', 'ARMATURE', 'BEVEL', 'ARRAY'):
+        o = with_(kind); expect(not _says(o, 'open edges') and not _says(o, 'open edges', closed=True) and not _says(o, 'stray') and not _says(o, 'pull'), f'{kind} on a closed skin: {_says(o, "")}')
+        if kind != 'SOLIDIFY': o = with_(kind, drop=1); expect(_says(o, '4 open edges: fine') and not _says(o, 'stray') and not _says(o, 'pull'), f'{kind} on a skin with a hole: {_says(o, "")}')
+    for kind in ('SUBSURF', 'DISPLACE'):
+        for drop in (0, 1): o = with_(kind, drop=drop); expect(_says(o, 'pull the texture seams apart') and len(_says(o, '4 open edges: fine')) == drop and not _says(o, 'stray'), f'{kind}, {drop} sides missing: {_says(o, "")}')
+        t = _says(with_(kind), 'meant to be closed', closed=True); expect(len(t) == 1 and 'Merge by distance' in t[0], f'{kind}: the hole is a seam, so the advice is not to fill it: {t}')
+        expect(not _says(with_('WELD', kind), 'pull'), f'a Weld before {kind} closes the seams')
+    o = with_('SUBSURF'); m = o.modifiers[0]; m.show_viewport = False; bpy.context.view_layer.update(); expect(_says(o, 'SUBSURF: the modifiers pull'), 'one that is on in renders only is told too'); m.show_render = False; bpy.context.view_layer.update(); expect(not _says(o, 'pull'), 'one that is off is not')
+    o = _split(dict(drop=1, split=False)); o.data.transform(Matrix.Translation((1, 0, 0))); m = o.modifiers.new('half', 'MIRROR'); m.use_mirror_merge = False; bpy.context.view_layer.update(); expect(_says(o, 'meant to be closed', closed=True), 'the halves of a mirror lie on each other and are not merged'); m.use_mirror_merge = True; bpy.context.view_layer.update(); expect(not _says(o, 'meant to be closed', closed=True), f'merged they are closed: {_says(o, "", closed=True)}')
+    t = _says(with_('BEVEL'), 'texture seam'); expect(len(t) == 1 and t[0].severity == 'should fix' and 'bevel passes over' in t[0], f'a bevel does nothing on a split edge: {t}')
+    t = mesh_check.printable(_split({}), quiet=True); expect(any('texture seams' in n for n in t) and not any('Fill the holes' in n for n in t), f'a print of a split skin: merge first: {t}')
+
+
+@case('modifiers: a hole under a subdivision is one hole at every level, and a Weld before a subdivision closes the seams also where it runs in renders only')
+def _():
+    for levels in (1, 2, 3):
+        o = _split(dict(drop=1)); o.modifiers.new('weld', 'WELD'); m = o.modifiers.new('soft', 'SUBSURF'); m.levels = levels; expect(_says(o, '4 open edges: fine') and not _says(o, 'pull'), f'level {levels}, with the seams welded: {_says(o, "")}')
+        o = _split(dict(drop=1, split=False)); _loose(o); m = o.modifiers.new('soft', 'SUBSURF'); m.levels = levels; expect(_says(o, '4 open edges: fine') and not _says(o, 'pull'), f'level {levels}, a skin without a seam and some doubled points: {_says(o, "")}')
+    o = _split(dict(drop=1)); o.modifiers.new('weld', 'WELD'); m = o.modifiers.new('soft', 'SUBSURF'); m.show_viewport = False; expect(not _says(o, 'pull'), 'on in renders only, after a Weld')
+    m.show_viewport = True; m.show_render = True; o.modifiers.remove(o.modifiers[0]); expect(_says(o, 'pull'), 'without the Weld it does pull')
+
+
+@case('what lies on an open edge closes it only if it goes on from there: a second skin, a fin, a leaf do not')
+def _():
+    def twice():
+        bm = bmesh.new()
+        for k in (0, 1):
+            fs = {f for v in bmesh.ops.create_cube(bm, size=2)['verts'] for f in v.link_faces}; bmesh.ops.delete(bm, geom=[f for f in fs if f.normal.z > .5 or f.calc_center_median().z > .5], context='FACES_ONLY')
+            if k: bmesh.ops.triangulate(bm, faces=[f for f in fs if f.is_valid])
+        return _placed(bm)
+    expect(_says(twice(), '8 open edges in a thing', closed=True), f'an open box and its triangulated copy in one place: {_says(twice(), "", closed=True)}')
+    for n in (1, 4):
+        for first in (True, False):
+            bm = bmesh.new()
+            def fins(): return [bm.faces.new([bm.verts.new(p) for p in ((1, 1, -1), (1, 1, 1), (1.5 + .1 * k, 1.5 - .2 * k, 0))]) for k in range(n)]
+            if first: fins()
+            vs = bmesh.ops.create_cube(bm, size=2)['verts']; bmesh.ops.split_edges(bm, edges=list({e for v in vs for e in v.link_edges}))
+            if not first: fins()
+            o = _placed(bm); expect(_says(o, f'{n} stray') and _says(o, f'{3 * n} open edges'), f'{n} fins on an edge, {"first" if first else "last"} in the mesh: {_says(o, "")}')
+    import random; R = random.Random(1)
+    for name, at in (('an edge', (2, 2, 0)), ('a wall', (2, 0, 0))):
+        for noise in (0, 1e-7):
+            o = _split({}, dict(at=at), uv=False)
+            for v in o.data.vertices: v.co += Vector([R.uniform(-noise, noise) for _ in range(3)])
+            expect(not _says(o, 'open edges', closed=True) and not _says(o, 'stray'), f'two closed boxes that share {name}, points {noise} apart: {_says(o, "", closed=True)}')
+    o = _split({}, *(dict(at=at) for at in ((2, 0, 2), (-2, 0, 2), (0, 2, 2), (0, -2, 2))), uv=False); expect(not _says(o, 'stray') and not _says(o, 'open edges', closed=True), f'a lid whose four edges touch four other boxes: {_says(o, "", closed=True)}')
+    leaves = _mesh('leaves', [(x, y, 0) for k in range(4) for x, y in ((k % 2, 0), (k % 2 + 1, 0), (k % 2 + 1, 1), (k % 2, 1))], [(0, 1, 2, 3), (4, 5, 6, 7), (11, 10, 9, 8), (15, 14, 13, 12)]); expect(_says(leaves, '16 open edges', closed=True), f'two leaves in a row stay open: {_says(leaves, "", closed=True)}')
+
+
+@case('points on each other are judged by the size of the mesh itself, and a second skin or loose points are no texture seam')
+def _():
+    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=120, v_segments=60, radius=1); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[3000]], context='FACES'); o = _placed(bm); o.scale = (1000,) * 3; bpy.context.view_layer.update(); expect(_says(o, '4 open edges in a thing', closed=True) and not _says(o, 'on top of each other'), f'a hole in a ball at scale 1000: {_says(o, "", closed=True)}')
+    import random; R = random.Random(1); o = _split({}); o.scale = (.01,) * 3
+    for v in o.data.vertices: v.co += Vector([R.uniform(-1e-6, 1e-6) for _ in range(3)])
+    bpy.context.view_layer.update(); expect(not _says(o, 'open edges') and not _says(o, 'stray'), f'a split box at scale 0.01: {_says(o, "")}')
+    o = _split(dict(split=False), dict(split=False, shift=.05)); expect(not _says(o, 'texture seam') and _says(o, '6 faces lie on another face') and _says(o, '8 points on top'), f'a second skin with another texture: {_says(o, "")}')
+    o = _split(dict(split=False)); _loose(o); expect(not _says(o, 'texture seam') and _says(o, '4 points on top'), f'loose points: {_says(o, "")}')
+    o = _split({}); two = o.data.uv_layers.new(name='second'); first = o.data.uv_layers[0]
+    for i, l in enumerate(first.data): two.data[i].uv = l.uv; l.uv = (0, 0)
+    expect(_says(o, 'texture seam') and not _says(o, 'on top of each other'), f'seams in the second texture layout only: {_says(o, "")}')
+
+
 @case('a skin that touches itself is not open there, and a two-sided card is not counted as a hole')
 def _():
     bm = bmesh.new()
@@ -589,12 +683,36 @@ def _():
     bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=200, y_segments=200, size=1); far = [f for k in range(4) for f in bmesh.ops.create_grid(bm, x_segments=60, y_segments=60, size=1, matrix=Matrix.Translation((3 * k + 3, 0, 0)))['verts']]
     bmesh.ops.split_edges(bm, edges=list({e for v in far for e in v.link_edges})); bm.normal_update(); t = time.time(); merge, _, _ = mesh_check.merge_map(bm, 1e-5); took = time.time() - t; bm.free()
     metric('points merged', len(merge)); metric('seconds', round(took, 2)); expect(len(merge) > 35_000, f'{len(merge)} points to merge'); between(took, 0, 10, 'seconds, beside forty thousand faces that need no merge')
+    bm = bmesh.new(); uv = bm.loops.layers.uv.new('UVMap'); bmesh.ops.create_grid(bm, x_segments=170, y_segments=170, size=1); bmesh.ops.split_edges(bm, edges=bm.edges[:])
+    for k, f in enumerate(bm.faces):
+        for j, l in enumerate(f.loops): l[uv].uv = (k * .001, j)
+    o = _placed(bm); n = len(o.data.vertices); t = time.time(); told = _says(o, 'texture seam'); took = time.time() - t; metric('seconds for 115,600 seam points', round(took, 2)); expect(n > 100_000 and len(told) == 1 and not _says(o, 'stray'), f'{n} points: {told}'); between(took, 0, 20, 'seconds for the whole check')
+    calls = [0, 0]; real = bmesh.ops.reverse_faces, bmesh.ops.recalc_face_normals; bm = bmesh.new()
+    for k in range(30): fs = list({f for v in bmesh.ops.create_grid(bm, x_segments=3, y_segments=3, size=.4, matrix=Matrix.Translation((k, 0, 0)))['verts'] for f in v.link_faces}); bmesh.ops.reverse_faces(bm, faces=fs[:3] if k % 2 else fs[:6])
+    o = _placed(bm)
+    def count(i):
+        def f(*a, **k): calls[i] += 1; return real[i](*a, **k)
+        return f
+    class Ops:
+        reverse_faces, recalc_face_normals = staticmethod(count(0)), staticmethod(count(1))
+        def __getattr__(self, name): return getattr(bmesh.ops, name)
+    class Mesh:
+        ops = Ops()
+        def __getattr__(self, name): return getattr(bmesh, name)
+    intake.bmesh = Mesh()
+    try: intake.clean([o], quiet=True)
+    finally: intake.bmesh = bmesh
+    expect(calls[1] == 1 and calls[0] <= 1, f'thirty sheets that disagree take one call each, not one for every sheet: {calls}')
 
-@case('hard edges are splits with a reason too: a box without a texture, written to .glb with a normal for each side')
+@case('hard edges are splits with a reason too: a box without a texture, written to .glb with a normal for each side, also with an outline in the mesh')
 def _():
     bpy.ops.mesh.primitive_cube_add(); o = bpy.context.object; o.data.uv_layers.remove(o.data.uv_layers[0]); path = os.path.join(HERE, 'out', 'hard_edges.glb'); os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, use_selection=True); o = next(x for x in intake.load(path) if x.type == 'MESH'); expect(len(o.data.vertices) == 24 and not o.data.uv_layers, 'the file holds each corner three times')
     expect(_says(o, 'hard edge') and not _says(o, 'open edges') and not _says(o, 'on top of each other'), f'{_says(o, "")}')
+    bm = bmesh.new(); bm.from_mesh(o.data); L = bm.faces.layers.int.new('ink_shell'); f = bm.faces.new([bm.verts.new(p) for p in ((3, 0, 0), (4, 0, 0), (3, 1, 0))]); f[L] = 1; bm.to_mesh(o.data); bm.free(); normals = [(0, 0, 0)] * len(o.data.loops)
+    for p in o.data.polygons:
+        for i in p.loop_indices: normals[i] = tuple(p.normal)
+    o.data.normals_split_custom_set(normals); expect(_says(o, 'hard edge') and not _says(o, 'on top of each other'), f'with one face of an outline: {_says(o, "")}')
 
 
 @case('a room keeps its furniture and a sky dome its scene: what faces inward or has a camera in it hides nothing')
