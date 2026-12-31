@@ -1,0 +1,407 @@
+"""Models that arrive from outside: tests/fixtures/intake_* are deliberately broken files (tests/make_intake_fixtures.py writes them
+and lists their faults). intake.report must name every seeded fault, intake.clean must repair the safe ones, list each change and
+leave the rest reported.   python tests/test_intake.py   (with bpy)   or   blender -b --factory-startup -P tests/test_intake.py"""
+import math, os
+from harness import case, expect, near, between, metric, flagged, main, use
+use('blender-modeling')
+import bpy, bmesh
+from mathutils import Vector
+import build as b, intake, mesh_check
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+def fixture(name): return os.path.join(HERE, 'fixtures', name)
+def notes(rows, name): return dict(rows)[name]
+def said(rows, name, *words): return any(all(w in n for w in words) for n in notes(rows, name))
+def must(rows, name, *words): expect(said(rows, name, *words), f'{name} must be told about {" / ".join(words)}; it was told: {notes(rows, name)}')
+def world(objs): return sorted(tuple(round(c, 4) for c in o.matrix_world @ v.co) for o in objs if o.type == 'MESH' for v in o.data.vertices)
+def spread(objs): lo, hi = intake._box(objs); return hi - lo, lo
+
+
+@case('a Collada file is refused with the reason, and an unknown ending names what Blender 5 reads')
+def _():
+    for path, words in (('model.dae', ('Collada', 'removed in 5.0', 'glTF or FBX')), ('model.3ds', ('no importer', '.fbx', '.obj', '.glb'))):
+        try: intake.load(path); expect(False, f'{path} must be refused')
+        except ValueError as e: expect(all(w in str(e) for w in words), f'the refusal of {path} must say {words}: {e}')
+    for gone in ('no_such_file.obj', 'no_such_file.blend'):
+        try: intake.load(gone); expect(False, 'a file that is not there must be an error')
+        except FileNotFoundError: pass
+    objs = intake.load(fixture('intake_props.glb')); expect(sorted(o.name for o in objs) == ['crate', 'crate_again', 'crate_big'] and all(o.users_collection for o in objs), f'load returns the new objects, all in the scene: {[o.name for o in objs]}')
+
+
+@case('the house from an OBJ in centimetres: every seeded fault is named, the safe ones are repaired, each change is listed')
+def _():
+    objs = intake.load(fixture('intake_house.obj')); rows = intake.report(objs, size=(6, 15), quiet=True)
+    must(rows, intake.THE_SET, '860 m', 'centimetres', 'by 0.01')
+    for name in ('house', 'roof'):
+        must(rows, name, 'turned 90, 0, 0 degrees'); must(rows, name, 'points on top of each other'); must(rows, name, 'faces are triangles'); must(rows, name, 'copies of one another'); must(rows, name, 'its own normals')
+    must(rows, 'house', 'once those points are merged', 'point opposite ways'); expect(not said(rows, 'roof', 'point opposite ways'), 'only the house has a wall turned inside out')
+    must(rows, 'house', 'plaster_diffuse.jpg', 'is not there'); must(rows, 'house', 'no UV map')
+    counts = {o.name: len(o.data.vertices) for o in objs}
+    done, left = intake.clean(objs, size=(6, 15), quiet=True); text = ' | '.join(done)
+    size, low = spread(objs); near(max(size), 8.6, 1e-3, 'largest side after the unit was put right'); near(size.z, 3.4, 1e-3, 'height: the house stands up after its turn was applied')
+    for o in objs:
+        expect(max(abs(x - 1) for x in o.scale) < 1e-6 and max(abs(a) for a in o.rotation_euler) < 1e-6, f'{o.name} must have no scale or turn left: {tuple(o.scale)}, {tuple(o.rotation_euler)}')
+        bm = bmesh.new(); bm.from_mesh(o.data); bm.normal_update()
+        expect(all(e.is_manifold for e in bm.edges) and all(e.is_contiguous for e in bm.edges) and bm.calc_volume(signed=True) > 0, f'{o.name} must be one closed skin with every face outward'); bm.free()
+        want = 2 if o.name == 'house' else 1          # the house keeps "plaster", which names a picture, beside the one its five plain copies became
+        expect(len(o.material_slots) == want, f'{o.name}: the copies must be merged, leaving {want}; it has {[s.material.name for s in o.material_slots]}')
+        expect(bpy.data.meshes[o.data.name + '.as_imported'].use_fake_user and len(bpy.data.meshes[o.data.name + '.as_imported'].vertices) == counts[o.name], f'{o.name} must be kept as it arrived')
+    for words in ('scaled by 0.01', 'house: applied its turn', 'roof: applied its turn', 'merged 268 points', 'turned its faces the same way', 'copies into 1', 'as they arrived'): expect(words in text, f'the change "{words}" was made and is not listed: {done}')
+    for name in ('house', 'roof'):
+        expect(not said(left, name, 'on top of each other') and not said(left, name, 'copies') and not said(left, name, 'turned'), f'{name}: what was repaired must not be reported again: {notes(left, name)}')
+        must(left, name, 'faces are triangles'); must(left, name, 'its own normals')
+    must(left, 'house', 'is not there'); expect(notes(left, intake.THE_SET) == [], f'the set is in order: {notes(left, intake.THE_SET)}')
+    done2, _ = intake.clean(objs, size=(6, 15), keep=False, quiet=True); expect(done2 == [], f'a second clean has nothing to do, it did: {done2}')
+    metric('intake: notes left on the house after clean', sum(len(n) for _, n in left), better='lower')
+
+
+@case('a part from an STL in millimetres, and a set no unit explains')
+def _():
+    objs = intake.load(fixture('intake_part.stl')); rows = intake.report(objs, size=(.01, .2), quiet=True)
+    must(rows, intake.THE_SET, 'millimetres', 'by 0.001'); done, left = intake.clean(objs, size=(.01, .2), quiet=True)
+    near(max(spread(objs)[0]), .04, 1e-6, 'the bracket after clean'); expect(any('scaled by 0.001' in d for d in done) and notes(left, intake.THE_SET) == [], f'{done} / {left}')
+    for largest, size, want in ((860, (6, 15), (.01, 'centimetres')), (40, (.01, .2), (.001, 'millimetres')), (70, (1.5, 2), (.0254, 'inches')), (.0018, (1.5, 2), (1000, 'metres taken for millimetres')), (1.8, (1.5, 2), None), (33, (1.5, 2), None)):
+        expect(intake.unit(largest, size) == want, f'{largest} m against {size} is {want}, the rule said {intake.unit(largest, size)}')
+    expect(intake.units(300, (1, 10)) == [(.01, 'centimetres'), (.0254, 'inches')] and intake.unit(300, (1, 10)) is None, f'two units that fit are both named and neither is chosen: {intake.units(300, (1, 10))}')
+    wide = b.box('wide', (300, 200, 100), round=0); rows = intake.report([wide], size=(1, 10), quiet=True); must(rows, intake.THE_SET, 'centimetres (3 m) or inches (7.62 m)', 'too wide to tell')
+    done, left = intake.clean([wide], size=(1, 10), quiet=True); near(max(wide.dimensions), 300, 1e-3, 'a size two units explain is left alone'); expect(not any('scaled' in d for d in done) and said(left, intake.THE_SET, 'too wide to tell'), f'{done}')
+    done, _ = intake.clean([wide], size=(2, 4), quiet=True); near(max(wide.dimensions), 3, 1e-4, 'and with a narrower size it is put right, metres')
+    cube = b.box('odd', (33, 33, 33), round=0); rows = intake.report([cube], size=(1.5, 2), quiet=True); must(rows, intake.THE_SET, 'no common unit', 'by hand')
+    done, _ = intake.clean([cube], size=(1.5, 2), quiet=True); near(max(cube.dimensions), 33, 1e-4, 'a size no unit explains is left alone'); expect(not any('scaled' in d for d in done), f'{done}')
+    rows = intake.report([cube], quiet=True); expect(not said(rows, intake.THE_SET, 'largest side'), 'without a size only absurd sizes are reported, and 33 m is not absurd')
+    cube.scale = (30, 30, 30); bpy.context.view_layer.update(); must(intake.report([cube], quiet=True), intake.THE_SET, 'another unit')
+
+
+@case('an animal from an FBX: the rig is scaled, has leaf bones and stands below the ground; after clean the mesh still follows its bones')
+def _():
+    objs = intake.load(fixture('intake_animal.fbx')); body, rig = (next(o for o in objs if o.type == t) for t in ('MESH', 'ARMATURE'))
+    rows = intake.report(objs, quiet=True); must(rows, rig.name, 'scale is 0.01', 'on the rig'); must(rows, rig.name, 'neck_end', 'deform nothing'); must(rows, intake.THE_SET, 'lowest point is at z = -0.3')
+    before = world([body]); done, left = intake.clean(objs, quiet=True)
+    expect(world([body]) == before, 'applying the scale must leave every point where it was'); expect(max(abs(x - 1) for x in rig.scale) < 1e-6 and max(abs(x - 1) for x in body.scale) < 1e-6, 'no scale left on rig or mesh')
+    expect([bn.name for bn in rig.data.bones] == ['spine', 'neck'], f'the leaf bone must be gone and the others kept: {[bn.name for bn in rig.data.bones]}'); near(rig.data.bones['spine'].length, .4, 1e-4, 'the spine bone, now in metres')
+    must(left, intake.THE_SET, 'lowest point'); expect(not said(left, rig.name, 'scale') and not said(left, rig.name, '_end'), f'{notes(left, rig.name)}')
+    done, left = intake.clean(objs, ground=True, quiet=True); near(spread(objs)[1].z, 0, 1e-6, 'lowest point after ground=True'); expect(any('stands on z = 0' in d for d in done) and notes(left, intake.THE_SET) == [], f'{done} / {left}')
+    rest = {v.index: (body.matrix_world @ v.co).copy() for v in body.data.vertices}
+    rig.pose.bones['neck'].rotation_mode = 'XYZ'; rig.pose.bones['neck'].rotation_euler.x = math.radians(40); bpy.context.view_layer.update()
+    ev = body.evaluated_get(bpy.context.evaluated_depsgraph_get()); moved = {v.index: (ev.matrix_world @ v.co - rest[v.index]).length for v in ev.data.vertices}
+    front = [i for i, p in rest.items() if p.y < 0]; back = [i for i, p in rest.items() if p.y > 0]
+    expect(min(moved[i] for i in front) > .05 and max(moved[i] for i in back) < 1e-5, f'the neck must still move the front half and only it: front {min(moved[i] for i in front):.3f} m, back {max(moved[i] for i in back):.5f} m')
+    between(max(moved.values()), .1, .5, 'how far a 40 degree neck bend moves a point, in metres: a rig left 100 times too big or small would be far off')
+
+
+@case('props from a glTF: a copy in the same place and a 16 pixel picture are reported and left, copied materials are merged')
+def _():
+    objs = intake.load(fixture('intake_props.glb')); rows = intake.report(objs, quiet=True)
+    must(rows, 'crate', 'same place as crate_again'); must(rows, 'crate_big', '16 x 16', '8 pixels a metre'); must(rows, 'crate_big', 'copies of one another', 'wood')
+    expect(sum('16 x 16' in n for n in notes(rows, 'crate_big')) == 1, f'one picture, one note, however many materials use it: {notes(rows, "crate_big")}')
+    done, left = intake.clean(objs, quiet=True); big = bpy.data.objects['crate_big']
+    expect(len(big.material_slots) == 1 and {p.material_index for p in big.data.polygons} == {0}, 'the copy is merged and every face points at the one that is left')
+    expect(len([o for o in objs if o.name in bpy.data.objects]) == 3, 'no object is deleted'); must(left, 'crate', 'same place'); must(left, 'crate_big', '16 x 16')
+    sharp = bpy.data.images.new('sharp', 1024, 1024); sharp.pack(); big.material_slots[0].material.node_tree.nodes['Image Texture'].image = sharp
+    expect(not said(intake.report(objs, quiet=True), 'crate_big', 'pixels a metre'), '1024 pixels on a 2 m crate is 512 a metre: enough')
+
+
+@case('a file saved by Blender 3.6: Auto Smooth, bone layers, an action from before slots and converted shader values are each named')
+def _():
+    objs = intake.load(fixture('intake_old_36.blend')); expect(sorted(o.name for o in objs) == ['old_rig', 'old_statue'] and all(tuple(o['intake_saved_by']) == (3, 6) for o in objs), f'{[(o.name, tuple(o.get("intake_saved_by", ()))) for o in objs]}')
+    rows = intake.report(objs, quiet=True)
+    must(rows, 'old_statue', 'Auto Smooth', 'older than Blender 4.1'); must(rows, 'old_statue', 'made in Blender 3.6', 'Subsurface Weight')
+    must(rows, 'old_rig', 'Layer 1, Layer 4', 'older than Blender 4.0'); must(rows, 'old_rig', 'old_nod', 'Legacy Slot')
+    p = bpy.data.materials['old_marble'].node_tree.nodes['Principled BSDF'].inputs      # the numbers the note quotes, measured here on this Blender
+    near(p['Subsurface Weight'].default_value, 1.0, 1e-4, 'Subsurface 0.3 of Blender 3.6, as it arrives'); near(p['Coat Weight'].default_value, .125, 1e-4, 'Clearcoat 0.5, as it arrives'); near(p['Sheen Weight'].default_value, .08, 1e-4, 'Sheen 0.4, as it arrives')
+    done, left = intake.clean(objs, quiet=True); rig = bpy.data.objects['old_rig']
+    for name, word in (('old_statue', 'Auto Smooth'), ('old_statue', 'made in Blender 3.6'), ('old_rig', 'Layer 1'), ('old_rig', 'Legacy Slot')): must(left, name, word)
+    expect(not any('old_' in d and ('Smooth' in d or 'Layer' in d or 'slot' in d) for d in done), f'none of the four is repaired by itself, each is a decision: {done}')
+    bpy.context.scene.frame_set(24); near(rig.pose.bones['top'].rotation_euler.x, .5, 1e-4, 'the old action still plays after clean, radians at frame 24')
+    new = _dented('made today'); new.data.materials.append(bpy.data.materials.new('today')); b.smooth_by_angle(new)
+    expect(notes(intake.report([new], quiet=True), 'made today') == [], f'a thing made on this Blender has none of them: {notes(intake.report([new], quiet=True), "made today")}')
+
+
+def _dented(name='thing'):
+    """A closed, rounded box with one fault to be added by the case."""
+    return b.box(name, (1, .8, .6), round=0)
+
+
+@case('seeded faults, one rule each: scale, a parent empty, negative scale, loose points, faces without area, inside out')
+def _():
+    o = _dented(); o.scale = (2, 1, .5); bpy.context.view_layer.update(); before = world([o])
+    must(intake.report([o], quiet=True), 'thing', 'scale is 2, 1, 0.5', 'not applied'); done, left = intake.clean([o], quiet=True)
+    expect(world([o]) == before and tuple(o.scale) == (1, 1, 1) and any('thing: applied' in d for d in done) and not said(left, 'thing', 'scale'), f'scale applied in place and listed: {done}')
+    # an empty with a scale, and children under it: the children take the scale over and stay where they are
+    hub = bpy.data.objects.new('hub', None); bpy.context.scene.collection.objects.link(hub); hub.scale = (.01,) * 3; hub.rotation_euler.x = math.radians(90)
+    kids = [_dented('kid_a'), _dented('kid_b')]; kids[1].location = (150, 0, 0)
+    for k in kids: k.data.transform(__import__('mathutils').Matrix.Scale(100, 4)); k.parent = hub
+    bpy.context.view_layer.update(); before = world(kids); rows = intake.report([hub] + kids, quiet=True); must(rows, 'hub', 'scale is 0.01', 'an empty that other things hang from'); must(rows, 'hub', 'turned 90')
+    done, left = intake.clean([hub] + kids, quiet=True); after = world(kids)
+    expect(all((Vector(p) - Vector(q)).length < 1e-4 for p, q in zip(before, after)), 'the children of a scaled, turned empty must stay exactly where they were')
+    expect(all(max(abs(x - 1) for x in k.scale) < 1e-6 and max(abs(a) for a in k.rotation_euler) < 1e-6 for k in kids + [hub]), 'no scale or turn left on the empty or its children'); near(max(kids[0].dimensions), 1.0, 1e-4, 'a child, now truly one metre')
+    # negative scale: applying it would turn the faces inside out unless they are flipped back
+    m = _dented('mirrored'); m.scale = (-1, 1, 1); bpy.context.view_layer.update(); done, left = intake.clean([m], quiet=True)
+    bm = bmesh.new(); bm.from_mesh(m.data); expect(bm.calc_volume(signed=True) > 0 and tuple(m.scale) == (1, 1, 1), 'a mirrored object must come out with its faces outward'); bm.free(); expect(not said(left, 'mirrored', 'inside out') and not said(left, 'mirrored', 'negative'), f'{notes(left, "mirrored")}')
+    # loose points and a face without area
+    l = _dented('litter'); bm = bmesh.new(); bm.from_mesh(l.data); bm.verts.new((3, 0, 0)); bm.verts.new((3, 1, 0)); v = bm.verts.new((4, 0, 0)); w = bm.verts.new((4, 1, 0)); x = bm.verts.new((4, .5, 0)); bm.faces.new((v, w, x)); bm.to_mesh(l.data); bm.free()
+    rows = intake.report([l], quiet=True); must(rows, 'litter', 'loose points'); must(rows, 'litter', 'no area'); n = len(l.data.vertices); done, left = intake.clean([l], quiet=True)
+    expect(len(l.data.vertices) == n - 5 and any('loose points' in d and 'without area' in d for d in done), f'the litter must go and be listed: {done}, {len(l.data.vertices)} points of {n}')
+    expect(not said(left, 'litter', 'loose') and not said(left, 'litter', 'no area'), f'{notes(left, "litter")}')
+    # inside out as a whole: no edge disagrees, so only the volume tells
+    i = _dented('inside'); i.data.flip_normals(); must(intake.report([i], quiet=True), 'inside', 'inside out'); done, left = intake.clean([i], quiet=True)
+    expect(any('1 closed pieces were inside out' in d for d in done) and not said(left, 'inside', 'inside out'), f'{done}')
+    # and a clean thing beside them is not touched and not mentioned
+    c = _dented('clean one'); c.data.materials.append(bpy.data.materials.new('paint')); was = [tuple(v.co) for v in c.data.vertices]; done, left = intake.clean([c], keep=False, quiet=True)
+    expect(done == [] and [tuple(v.co) for v in c.data.vertices] == was and notes(left, 'clean one') == [], f'a clean object must come through untouched and unlisted: {done}, {notes(left, "clean one")}')
+
+
+@case('seeded faults, one rule each: materials and pictures')
+def _():
+    o = _dented('walls'); paint = [bpy.data.materials.new(f'paint {k}') for k in range(10)]
+    for k, m in enumerate(paint): m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (k / 10, .5, .5, 1); o.data.materials.append(m)
+    for k, p in enumerate(o.data.polygons): p.material_index = k % 10
+    rows = intake.report([o], quiet=True); must(rows, 'walls', '10 materials on one object', 'material_check.merge'); expect(not said(rows, 'walls', 'copies of one another'), 'ten different colours are not copies of each other')
+    done, left = intake.clean([o], quiet=True); expect(len(o.material_slots) == 10 and said(left, 'walls', '10 materials'), 'different materials are never merged by clean, only reported')
+    # copies under other names, and an empty slot in the middle: faces keep the look they had
+    s = _dented('shed'); red, blue = bpy.data.materials.new('red'), bpy.data.materials.new('blue')
+    red.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (1, 0, 0, 1); blue.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0, 0, 1, 1); red2 = red.copy(); red2.name = 'red.001'
+    for m in (blue, None, red, red2): s.data.materials.append(m)          # the copy and the one it becomes are not in the first slot: a face sent to slot 0 would turn blue
+    for k, p in enumerate(s.data.polygons): p.material_index = (0, 2, 3)[k % 3]
+    look = [s.material_slots[p.material_index].material.name[:3] for p in s.data.polygons]
+    rows = intake.report([s], quiet=True); must(rows, 'shed', '2 materials are copies', 'red'); must(rows, 'shed', '1 empty material slots'); done, left = intake.clean([s], quiet=True)
+    expect([sl.material.name for sl in s.material_slots] == ['blue', 'red'], f'slots after clean: {[sl.material and sl.material.name for sl in s.material_slots]}')
+    expect([s.material_slots[p.material_index].material.name[:3] for p in s.data.polygons] == look, 'every face must keep the colour it had'); expect(any('copies into 1' in d and 'empty material slots' in d for d in done), f'{done}')
+    # pictures: one that was only painted in memory, one without a UV map to place it
+    t = _dented('painted'); img = bpy.data.images.new('hand painted', 64, 64); img.pixels = [.5] * (64 * 64 * 4); m = bpy.data.materials.new('pic'); n = m.node_tree.nodes.new('ShaderNodeTexImage'); n.image = img; t.data.materials.append(m)
+    while t.data.uv_layers: t.data.uv_layers.remove(t.data.uv_layers[0])
+    rows = intake.report([t], quiet=True); must(rows, 'painted', 'hand painted', 'only in memory'); must(rows, 'painted', 'no UV map')
+    img.pack(); t.data.uv_layers.new(name='UVMap'); rows = intake.report([t], quiet=True); expect(not said(rows, 'painted', 'only in memory') and not said(rows, 'painted', 'no UV map'), f'packed and unwrapped, nothing to say: {notes(rows, "painted")}')
+
+
+@case('seeded faults, one rule each: rigs, actions, empties, names, and what clean must leave alone')
+def _():
+    arm = bpy.data.armatures.new('lattice'); rig = bpy.data.objects.new('face rig', arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
+    for k in range(160): e = arm.edit_bones.new(f'face.{k:03d}'); e.head = (k * .01, 0, 0); e.tail = (k * .01, 0, .01)
+    bpy.ops.object.mode_set(mode='OBJECT'); must(intake.report([rig], quiet=True), 'face rig', '160 bones', 'face bones')
+    # an action and no slot: nothing plays. With exactly one slot that fits, clean chooses it
+    o = _dented('mover'); o.keyframe_insert('location', frame=1); o.location.x = 2; o.keyframe_insert('location', frame=20); act = o.animation_data.action; o.animation_data.action_slot = None
+    must(intake.report([o], quiet=True), 'mover', 'no slot', 'nothing will play'); done, left = intake.clean([o], quiet=True)
+    expect(o.animation_data.action_slot is not None and any('chose the only slot' in d for d in done) and not said(left, 'mover', 'no slot'), f'{done}')
+    # animated things keep their turn and scale: applying them under keys would move the animation
+    o.scale = (2, 2, 2); bpy.context.view_layer.update(); done, left = intake.clean([o], quiet=True); expect(tuple(o.scale) == (2, 2, 2) and not any('applied' in d for d in done) and said(left, 'mover', 'scale is 2'), f'an animated object is reported, not changed: {done}')
+    must(left, intake.THE_SET, 'mover is animated', 'export again'); done, left = intake.clean([o], size=(.01, .1), ground=True, quiet=True); expect(not any('scaled by' in d or 'stands on' in d for d in done) and tuple(o.scale) == (2, 2, 2), f'nor is an animated set scaled by a unit or moved to the ground: {done}')
+    # shape keys and shared mesh data are left too
+    k = _dented('keyed'); k.shape_key_add(name='Basis'); k.shape_key_add(name='smile'); k.scale = (3, 3, 3); twin_a = _dented('twin a'); twin_b = bpy.data.objects.new('twin b', twin_a.data); bpy.context.scene.collection.objects.link(twin_b); twin_a.scale = twin_b.scale = (2, 2, 2)
+    bpy.context.view_layer.update(); done, left = intake.clean([k, twin_a, twin_b], keep=False, quiet=True)
+    expect(tuple(k.scale) == (3, 3, 3) and tuple(twin_a.scale) == (2, 2, 2) and not any('applied' in d for d in done), f'shape keys and shared meshes are left: {done}'); must(left, 'keyed', 'scale is 3'); must(left, 'twin a', 'scale is 2')
+    # an empty with nothing under it, and names that end in numbers
+    e = bpy.data.objects.new('leftover', None); bpy.context.scene.collection.objects.link(e); things = [_dented(f'part.{n:03d}') for n in (1, 2, 3)]
+    rows = intake.report([e] + things, quiet=True); must(rows, 'leftover', 'nothing under it'); must(rows, intake.THE_SET, '3 names end in a number', 'part.001')
+    expect('leftover' in bpy.data.objects and intake.clean([e], quiet=True)[0] == [], 'an empty is reported and never deleted')
+    # triangles to quads only when asked
+    g = _dented('tris'); bm = bmesh.new(); bm.from_mesh(g.data); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(g.data); bm.free(); n = len(g.data.polygons)
+    must(intake.report([g], quiet=True), 'tris', f'all {n} faces are triangles'); intake.clean([g], quiet=True); expect(len(g.data.polygons) == n, 'triangles are left as they are unless quads=True')
+    done, left = intake.clean([g], quads=True, quiet=True); expect(len(g.data.polygons) == n // 2 and all(len(p.vertices) == 4 for p in g.data.polygons) and any('joined triangles' in d for d in done), f'quads=True must join the flat pairs: {len(g.data.polygons)} faces of {n}, {done}')
+    expect('tris.as_imported' in bpy.data.meshes and len(bpy.data.meshes['tris.as_imported'].polygons) == n, 'the mesh as it arrived is still there')
+
+
+@case('a leaf bone that carries weights is kept, and a mirrored sheet keeps facing the way it did')
+def _():
+    arm = bpy.data.armatures.new('tail'); rig = bpy.data.objects.new('tail rig', arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
+    a = arm.edit_bones.new('tail'); a.head = (0, 0, 0); a.tail = (0, 0, .5); e = arm.edit_bones.new('tail_end'); e.head = (0, 0, .5); e.tail = (0, 0, 1); e.parent = a
+    f = arm.edit_bones.new('spare_end'); f.head = (0, .2, .5); f.tail = (0, .2, 1); f.parent = a; bpy.ops.object.mode_set(mode='OBJECT')
+    o = _dented('fur'); o.data.materials.append(bpy.data.materials.new('fur')); o.modifiers.new('Armature', 'ARMATURE').object = rig; o.parent = rig
+    for name in ('tail', 'tail_end'): o.vertex_groups.new(name=name).add([v.index for v in o.data.vertices], .5, 'REPLACE')
+    rows = intake.report([rig, o], quiet=True); must(rows, 'tail rig', '1 bones named *_end', 'spare_end'); done, _ = intake.clean([rig, o], quiet=True)
+    expect(sorted(bn.name for bn in rig.data.bones) == ['tail', 'tail_end'], f'a bone named *_end that carries weights is a real bone and stays; the one that deforms nothing goes: {[bn.name for bn in rig.data.bones]}')
+    # an open sheet under a mirror: only applying the scale with the faces turned back keeps it facing up (there is no volume to tell by)
+    me = bpy.data.meshes.new('sheet'); me.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (2, 0, 0), (2, 1, 0)], [], [(0, 1, 2, 3), (1, 4, 5, 2)]); me.update()
+    s = bpy.data.objects.new('sheet', me); bpy.context.scene.collection.objects.link(s); s.scale = (-1, 1, 1); bpy.context.view_layer.update()
+    ev = s.evaluated_get(bpy.context.evaluated_depsgraph_get()); up = [(ev.matrix_world.to_3x3().inverted().transposed() @ p.normal).normalized().z for p in ev.data.polygons]
+    expect(all(z > .99 for z in up), f'as it arrives the sheet faces up: Blender carries the normal through the mirror and reads the winding of a mirrored object the other way round. {up}')
+    intake.clean([s], quiet=True); expect(tuple(s.scale) == (1, 1, 1) and all(p.normal.z > .99 for p in s.data.polygons), f'after the scale is applied it must still face up: {[tuple(p.normal) for p in s.data.polygons]}')
+    near(min(v.co.x for v in s.data.vertices), -2, 1e-6, 'the sheet stays on the side the mirror put it, x of its far edge')
+
+
+def outside(name): return fixture(os.path.join('outside', name))
+def largest(objs): return max(spread(objs)[0])
+
+
+@case('files written by other programs (Maya, the FBX SDK, 3ds Max, MilkShape 3D, LightWave, MeshLab): each loads, what is wrong with it is named, and the repairs hold')
+def _():
+    from harness import reset
+    # Maya 2017, a binary FBX that counts in centimetres: a 1 cm cube arrives with scale 0.01 and a turn on the object
+    reset(); objs = intake.load(outside('maya_phong_cube.fbx')); o = objs[0]; rows = intake.report(objs, quiet=True)
+    expect([x.name for x in objs] == ['pCube1'] and len(o.data.polygons) == 6, f'{[(x.name, x.type) for x in objs]}')
+    must(rows, 'pCube1', 'scale is 0.01, 0.01, 0.01'); must(rows, 'pCube1', 'turned 90, 0, 0 degrees'); must(rows, 'pCube1', 'its own normals')
+    before = world(objs); done, left = intake.clean(objs, quiet=True); expect(world(objs) == before and tuple(round(s, 6) for s in o.scale) == (1, 1, 1) and not said(left, 'pCube1', 'scale is') and not said(left, 'pCube1', 'turned'), f'{done}')
+    near(max(o.dimensions), .01, 1e-5, 'side of the Maya cube after clean, metres')
+    # the FBX SDK's own box: every side is cut off from the others
+    reset(); objs = intake.load(outside('fbxsdk_box.fbx')); o = objs[0]; rows = intake.report(objs, quiet=True); must(rows, 'root', '16 points on top of each other'); must(rows, 'root', '24 open edges')
+    intake.clean(objs, quiet=True); bm = bmesh.new(); bm.from_mesh(o.data); expect(len(bm.verts) == 8 and all(e.is_manifold and e.is_contiguous for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the box must come out closed, with its faces outward'); bm.free()
+    # 3ds Max, a text FBX (version 7.7): Blender 5 reads it, and the six pictures its material names were never sent along
+    reset(); objs = intake.load(outside('max_pbr_text.fbx')); rows = intake.report(objs, quiet=True); expect([x.name for x in objs if x.type == 'MESH'] == ['Box001'], f'{[x.name for x in objs]}')
+    for pic in ('albedo', 'roughness', 'metalness', 'emission', 'opacity', 'normal'): must(rows, 'Box001', f'"{pic}.png"', 'is not there')
+    # MilkShape 3D: a spider in centimetres, with faces turned, slivers, and its pictures named the Windows way (.\\name.jpg)
+    reset(); objs = intake.load(outside('spider.obj')); rows = intake.report(objs, size=(1, 2.5), quiet=True)
+    for words in (('10 edges between faces that point opposite ways',), ('56 faces with no area',), ('40 points on top of each other',), ('"drkwood2.jpg"', 'is not there')): must(rows, 'spider', *words)
+    must(rows, intake.THE_SET, 'drawn in centimetres'); expect(not any(said(rows, 'spider', f'"{p}"', 'is not there') for p in ('SpiderTex.jpg', 'engineflare1.jpg', 'wal67ar_small.jpg')), 'the pictures that are there are found through a path written with a backslash')
+    done, left = intake.clean(objs, size=(1, 2.5), quiet=True); near(largest(objs), 1.934, .002, 'largest side of the MilkShape spider after clean, metres')
+    for gone in ('point opposite ways', 'no area', 'on top of each other', 'scale is', 'turned'): expect(not said(left, 'spider', gone), f'"{gone}" must be repaired: {notes(left, "spider")}')
+    expect(any('on 2 open pieces' in d for d in done), f'its open pieces follow their larger part: {done}')
+    # Max2Obj: a house of many parts that touch, with walls drawn twice, back to back, and twelve materials
+    reset(); objs = intake.load(outside('regr01.obj')); o = objs[0]; rows = intake.report(objs, size=(10, 25), quiet=True); twins = _cards(o)
+    for words in (('faces lie on another face that points the other way',), ('points on top of each other', 'cards are not counted'), ('where separate parts touch',), ('12 materials on one object',), ('copies of one another (Base, Sill)',)): must(rows, 'regr01', *words)
+    must(rows, intake.THE_SET, 'drawn in centimetres'); edges3 = lambda: _three(o)
+    was3 = edges3(); done, left = intake.clean(objs, size=(10, 25), quiet=True); near(largest(objs), 16.363, .01, 'largest side of the Max2Obj house after clean, metres')
+    expect(edges3() <= was3, f'merging must not join parts along an edge of three faces: {was3} such edges before, {edges3()} after'); expect(not said(left, 'regr01', 'shared by more than two faces') and not said(left, 'regr01', 'no area'), f'{notes(left, "regr01")}')
+    expect(_cards(o) >= twins and len(o.material_slots) == 10, f'the walls drawn twice keep both sides ({twins} faces before, {_cards(o)} after) and the copied materials are merged: {len(o.material_slots)} slots')
+    # LightWave: two concave polygons, of 33 and 35 corners
+    reset(); objs = intake.load(outside('concave_polygon.obj')); expect(len(objs) == 1 and sorted(len(p.vertices) for p in objs[0].data.polygons) == [33, 35], f'{[len(p.vertices) for p in objs[0].data.polygons]}')
+    # a point cloud: nothing to repair, and its points are not "loose points" to delete
+    reset(); objs = intake.load(outside('points.ply')); rows = intake.report(objs, quiet=True); must(rows, 'points', '4 points and no faces', 'point cloud'); expect(not said(rows, 'points', 'delete loose'), f'{notes(rows, "points")}')
+    intake.clean(objs, quiet=True); expect(len(objs[0].data.vertices) == 4, 'clean must leave a point cloud as it is')
+    # MeshLab's library (VCGLIB): one triangle with colours as decimals
+    reset(); objs = intake.load(outside('float-color.ply')); expect(len(objs[0].data.polygons) == 1 and len(objs[0].data.color_attributes) == 1, f'{len(objs[0].data.polygons)} faces, {len(objs[0].data.color_attributes)} colour layers')
+    # 3ds Max, a binary STL: fins where three faces share an edge
+    reset(); objs = intake.load(outside('3DSMaxExport.STL')); rows = intake.report(objs, quiet=True); expect(len(objs[0].data.polygons) == 2000, f'{len(objs[0].data.polygons)}'); must(rows, '3DSMaxExport', '16 edges shared by more than two faces')
+    # a text file saved two bytes a letter: Blender reads it as six faces without area and says nothing
+    try: intake.load(outside('box_UTF16BE.obj')); expect(False, 'a UTF-16 OBJ must be refused')
+    except ValueError as e: expect('UTF-16' in str(e) and 'plain text' in str(e), f'{e}')
+
+
+@case('USD from Pixar\'s own library, PLY from trimesh, Alembic: each seeded fault is named and repaired, and what a cache drives is left alone')
+def _():
+    from harness import reset
+    # the shed: centimetres and y up arrive as a scale and a turn on the parent, not on the meshes
+    reset(); objs = intake.load(outside('pixar_shed.usda')); by = {o.name: o for o in objs}; rows = intake.report(objs, size=(3, 6), quiet=True)
+    expect(sorted(by) == ['roof', 'shed', 'walls'] and by['shed'].type == 'EMPTY' and by['walls'].parent == by['shed'], f'{[(o.name, o.type) for o in objs]}')
+    must(rows, 'shed', 'scale is 0.01, 0.01, 0.01', 'an empty that other things hang from'); must(rows, 'shed', 'turned 90, 0, 0 degrees')
+    must(rows, 'walls', '16 points on top of each other'); must(rows, 'walls', 'once those points are merged', '4 edges'); must(rows, 'walls', 'copies of one another (wood, wood_1)')
+    must(rows, 'walls', 'material "planks" has a picture node with no picture in it', 'Base Color'); expect(not said(rows, 'roof', 'point opposite ways') and not said(rows, 'roof', 'on top of each other'), f'the roof sheet is right as it is: {notes(rows, "roof")}')
+    expect(not notes(rows, intake.THE_SET), f'at 4.4 m it is the size it should be: {notes(rows, intake.THE_SET)}')
+    up = round((by['roof'].matrix_world.to_3x3() @ by['roof'].data.polygons[0].normal).normalized().z)
+    before = set(world(objs)); done, left = intake.clean(objs, size=(3, 6), quiet=True); expect(set(world(objs)) == before, 'no corner may move (the merged points are the same places, held once)'); expect(all(tuple(round(s, 6) for s in o.scale) == (1, 1, 1) and not intake._turned(o) for o in objs), 'turn and scale are applied all the way down')
+    bm = bmesh.new(); bm.from_mesh(by['walls'].data); expect(len(bm.verts) == 8 and all(e.is_manifold and e.is_contiguous for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the walls come out closed and outward'); bm.free()
+    expect(up == 1 and round(by['roof'].data.polygons[0].normal.z) == 1, f'the roof faced up ({up}) and still does'); expect([s.material.name for s in by['walls'].material_slots] == ['wood', 'planks'], f'{[s.material.name for s in by["walls"].material_slots]}')
+    must(left, 'walls', 'picture node with no picture')
+    # the bracket: millimetres, every triangle on its own, one side wound the other way
+    reset(); objs = intake.load(outside('trimesh_bracket.ply')); o = objs[0]; rows = intake.report(objs, size=(.05, .2), quiet=True)
+    must(rows, 'trimesh_bracket', '28 points on top of each other'); must(rows, 'trimesh_bracket', 'once those points are merged', '4 edges'); must(rows, intake.THE_SET, 'drawn in millimetres')
+    done, left = intake.clean(objs, size=(.05, .2), quiet=True); near(largest(objs), .08, 1e-5, 'largest side of the trimesh bracket after clean, metres')
+    bm = bmesh.new(); bm.from_mesh(o.data); expect(len(bm.verts) == 8 and all(e.is_manifold and e.is_contiguous for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the bracket comes out closed and outward'); bm.free()
+    # the tank: a lid that moves and a flag that changes shape arrive with no keys, driven by the file; the set must not be torn apart
+    reset(); objs = intake.load(fixture('intake_tank.abc')); by = {o.name: o for o in objs}; rows = intake.report(objs, size=(1.5, 4), quiet=True)
+    expect(sorted(by) == ['flag', 'lid', 'tank'] and not any(o.animation_data for o in objs), f'{sorted(by)}'); must(rows, 'lid', 'its place is read from the file at every frame'); must(rows, 'flag', 'its shape is read from the file at every frame')
+    must(rows, 'tank', '16 points on top of each other'); must(rows, 'tank', 'once those points are merged'); must(rows, intake.THE_SET, 'drawn in centimetres'); must(rows, intake.THE_SET, 'the scene reads intake_tank.abc at every frame')
+    before = set(world(objs)); points = len(by['flag'].data.vertices); done, left = intake.clean(objs, size=(1.5, 4), quiet=True)
+    expect(not any('scaled by' in d for d in done) and set(world(objs)) == before, f'with a lid and a flag on a cache the set is not scaled, or the tank would shrink away from them: {done}')
+    must(left, intake.THE_SET, 'lid', 'is animated or read from a cache'); expect(len(by['flag'].data.vertices) == points and not any(d.startswith(('flag:', 'lid:')) for d in done), f'what a cache drives is not edited: {done}')
+    expect(any(d.startswith('tank: merged 16 points') and 'turned its faces the same way' in d for d in done), f'the tank itself, which nothing drives, is repaired: {done}')
+    bpy.context.scene.frame_set(10); near(by['lid'].matrix_world.translation.z, 180, .01, 'height of the lid at frame 10, still in the file\'s centimetres'); bpy.context.scene.frame_set(1)
+
+
+def _cards(o):
+    """How many faces lie on another face that points the other way."""
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.normal_update(); n = len(mesh_check.merge_map(bm, (max(o.dimensions) or 1) * 1e-5)[1]); bm.free(); return n
+
+
+def _three(o):
+    """Edges that more than two faces share."""
+    bm = bmesh.new(); bm.from_mesh(o.data); n = sum(1 for e in bm.edges if len(e.link_faces) > 2); bm.free(); return n
+
+
+def _mesh(name, verts, faces):
+    me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces); me.update(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+
+
+def _from_bm(name, bm):
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+
+
+@case('a repair must not spoil: a two-sided card keeps both its faces, a floor keeps facing up beside a box that needed turning, an open sheet follows its larger part')
+def _():
+    from harness import reset
+    from mathutils import Matrix
+    reset(); q = [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]
+    # a leaf as engines want it: two faces on the same four places, wound opposite ways, each with its own points
+    card = _mesh('leaf', q + q, [(0, 1, 2, 3), (7, 6, 5, 4)]); rows = intake.report([card], quiet=True)
+    must(rows, 'leaf', '2 faces lie on another face that points the other way', 'two-sided cards'); expect(not said(rows, 'leaf', 'merge by distance') or said(rows, 'leaf', 'would remove one side'), f'a card must not be sent to merge by distance: {notes(rows, "leaf")}')
+    expect(not said(rows, 'leaf', 'points on top of each other') and not said(rows, 'leaf', 'stray pieces'), f'its doubled points and its two pieces are what it is made of: {notes(rows, "leaf")}')
+    done, left = intake.clean([card], quiet=True); expect(len(card.data.polygons) == 2 and len(card.data.vertices) == 8 and sorted(round(p.normal.y) for p in card.data.polygons) == [-1, 1], f'both sides must survive: {len(card.data.polygons)} faces, {done}')
+    # the same card twice, facing the same way, is a plain duplicate and is merged
+    dup = _mesh('twice', q + q, [(0, 1, 2, 3), (4, 5, 6, 7)]); must(intake.report([dup], quiet=True), 'twice', 'points on top of each other'); intake.clean([dup], quiet=True); expect(len(dup.data.polygons) == 1, 'a face drawn twice the same way round is one face')
+    # a card that shares its place with nothing else, among split faces that do need merging
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.split_edges(bm, edges=bm.edges)
+    for k in range(2):
+        vs = [bm.verts.new((x, 3, z)) for x, z in ((0, 0), (1, 0), (1, 1), (0, 1))]; bm.faces.new(vs if k == 0 else vs[::-1])
+    both = _from_bm('both', bm); done, left = intake.clean([both], quiet=True); expect(len(both.data.polygons) == 8 and len(both.data.vertices) == 16 and any('merged 16 points' in d for d in done), f'the box is closed (8 points) and the card keeps its 8: {len(both.data.vertices)} points, {done}')
+    # a floor of one layer facing up, in one mesh with a box that has a face turned: only the box is touched
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bm.faces.ensure_lookup_table(); bm.faces[0].normal_flip()
+    g = bmesh.ops.create_grid(bm, x_segments=3, y_segments=3, size=4); bmesh.ops.translate(bm, verts=g['verts'], vec=(0, 0, -.5)); room = _from_bm('room', bm)
+    floor = lambda: {round(p.normal.z) for p in room.data.polygons if abs(p.center.z + .5) < 1e-4 and abs(p.center.x) > .6}
+    expect(floor() == {1}, 'the floor starts facing up'); done, left = intake.clean([room], quiet=True); expect(floor() == {1}, f'the floor must go on facing up: {floor()}, {done}')
+    b2 = bmesh.new(); b2.from_mesh(room.data); box = [f for f in b2.faces if abs(f.calc_center_median().z + .5) > 1e-4 or abs(f.calc_center_median().x) < .6]; expect(all(f.normal.dot(f.calc_center_median()) > 0 for f in box if len(f.edges) == 4 and max(abs(c) for c in f.calc_center_median()) <= .5001 and f.calc_area() < 1.01), 'the box faces outward'); b2.free()
+    expect(any('4 edges lay between faces that disagreed' in d for d in done) and not any('open pieces' in d for d in done), f'{done}')
+    # a curtain with one face of sixteen turned: the fifteen decide, wherever it hangs (recalculating alone follows where the origin is)
+    for off in ((0, 0, 0), (5, 3, 2), (-4, 7, 1)):
+        bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=4, y_segments=4, size=1); bmesh.ops.rotate(bm, verts=bm.verts, cent=(0, 0, 0), matrix=Matrix.Rotation(math.pi / 2, 3, 'X')); bmesh.ops.translate(bm, verts=bm.verts, vec=off)
+        bm.faces.ensure_lookup_table(); bm.normal_update(); front = bm.faces[1].normal.copy(); bm.faces[5].normal_flip(); c = _from_bm('curtain', bm)
+        done, left = intake.clean([c], quiet=True); expect({round(p.normal.dot(front)) for p in c.data.polygons} == {1}, f'at {off} the curtain must face the way fifteen of its sixteen faces did')
+        expect(any('on 1 open pieces, which have no outside, the larger part decided the side' in d for d in done), f'{done}'); bpy.data.objects.remove(c)
+    # a curtain whose faces agree is not touched at all, whichever way it faces
+    bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=4, y_segments=4, size=1); bmesh.ops.reverse_faces(bm, faces=bm.faces); c = _from_bm('agreed', bm); done, left = intake.clean([c], keep=False, quiet=True)
+    expect(not done and {round(p.normal.z) for p in c.data.polygons} == {-1}, f'an open sheet that agrees with itself has no fault: {done}')
+
+
+@case('the meshes kept as they arrived: listed with what they weigh, never exported, left alone by a merge, removed by discard')
+def _():
+    import json, struct
+    from harness import reset, out
+    use('blender-textures'); import material_check
+    reset(); a = _mesh('a', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)]); a.rotation_euler.x = 1
+    m1 = bpy.data.materials.new('paint'); m2 = bpy.data.materials.new('paint.001'); a.data.materials.append(m1); a.data.materials.append(m2)
+    done, left = intake.clean([a], quiet=True); expect(any('kept 1 meshes as they arrived (1 faces)' in d and 'discard()' in d and 'double' in d for d in done), f'{done}')
+    kept = bpy.data.meshes['a.as_imported']; expect(kept.users == 1 and kept.use_fake_user and not any(o.data == kept for o in bpy.data.objects), 'the kept mesh is on no object')
+    done2, _ = intake.clean([a], quiet=True); expect(len([m for m in bpy.data.meshes if m.name.startswith('a')]) == 2 and not any('kept' in d for d in done2), f'a second clean keeps the first copy and makes no other: {[m.name for m in bpy.data.meshes]}, {done2}')
+    expect([s.name for s in kept.materials] == ['paint', 'paint.001'] and material_check.merge([a], quiet=True) == [] and [s.name for s in kept.materials] == ['paint', 'paint.001'], 'a merge reads objects: the kept mesh keeps what it came with')
+    path = out('kept.glb'); bpy.ops.export_scene.gltf(filepath=path, export_format='GLB')
+    with open(path, 'rb') as f: f.read(12); n, _ = struct.unpack('<II', f.read(8)); doc = json.loads(f.read(n))
+    expect([m['name'] for m in doc['meshes']] == ['a'], f'only the mesh in use is exported: {[m["name"] for m in doc["meshes"]]}')
+    long = _mesh('n' * 250, [(0, 0, 0), (1, 0, 0), (1, 1, 0)], [(0, 1, 2)]); long.rotation_euler.x = 1; intake.clean([long], quiet=True); long.rotation_euler.x = 1; intake.clean([long], quiet=True)
+    expect(len([m for m in bpy.data.meshes if m.name.startswith('nnn')]) == 2, f'a name at the limit still gets one copy, not one for each clean: {len([m for m in bpy.data.meshes if m.name.startswith("nnn")])}')
+    on = bpy.data.objects.new('user', bpy.data.meshes[intake._kept_name(long.data)]); bpy.context.scene.collection.objects.link(on)
+    expect(intake.discard([a]) == 1 and 'a.as_imported' not in bpy.data.meshes, 'discard for one object removes its copy'); expect(intake.discard() == 0 and intake._kept_name(long.data) in bpy.data.meshes, 'a kept mesh that an object now uses is not removed')
+    bpy.data.objects.remove(on); expect(intake.discard() == 1, 'and it goes once nothing uses it')
+    b3 = _mesh('b', [(0, 0, 0), (1, 0, 0), (1, 1, 0)], [(0, 1, 2)]); b3.rotation_euler.x = 1; done, _ = intake.clean([b3], keep=False, quiet=True); expect('b.as_imported' not in bpy.data.meshes and not any('kept' in d for d in done), 'keep=False keeps nothing')
+
+
+@case('pictures that are there are not called missing: generated, packed with its file gone, tiles; a tile whose file is gone is named')
+def _():
+    import tempfile
+    from harness import reset
+    reset(); tmp = tempfile.mkdtemp()
+    def saved(name, px=64):
+        im = bpy.data.images.new('tmp', px, px); im.filepath_raw = os.path.join(tmp, name); im.file_format = 'PNG'; im.save(); bpy.data.images.remove(im); return os.path.join(tmp, name)
+    def wearing(name, img):
+        o = _mesh(name, [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3)]); o.data.uv_layers.new(); m = bpy.data.materials.new(name); m.use_nodes = True
+        t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; o.data.materials.append(m); return o
+    gen = wearing('generated', bpy.data.images.new('gen', 64, 64))
+    p = saved('pic.png'); im = bpy.data.images.load(p); im.pack(); os.remove(p); packed = wearing('packed', im)
+    fresh = wearing('unread', bpy.data.images.load(saved('late.png')))                      # loaded lazily: nothing has read its pixels yet
+    for t in (1001, 1002): saved(f'tile.{t}.png')
+    u = bpy.data.images.load(os.path.join(tmp, 'tile.1001.png')); u.source = 'TILED'; u.filepath = os.path.join(tmp, 'tile.<UDIM>.png'); u.tiles.new(tile_number=1002); tiles = wearing('tiles', u)
+    rows = intake.report([gen, packed, fresh, tiles], quiet=True)
+    for name in ('generated', 'packed', 'unread', 'tiles'): expect(not said(rows, name, 'not there'), f'{name} has its picture: {notes(rows, name)}')
+    os.remove(os.path.join(tmp, 'tile.1002.png')); rows = intake.report([tiles], quiet=True); must(rows, 'tiles', 'made of tiles', '1002', 'not there'); expect(not said(rows, 'tiles', '1001,'), '1001 is still there')
+    gone = bpy.data.images.load(saved('gone.png')); os.remove(os.path.join(tmp, 'gone.png')); must(intake.report([wearing('lost', gone)], quiet=True), 'lost', 'is not there')
+
+
+@case('mesh_check sees a wall turned inside out even when every face is split from its neighbours')
+def _():
+    o = _dented('split'); bm = bmesh.new(); bm.from_mesh(o.data)
+    for f in bm.faces:
+        if f.normal.x > .9: f.normal_flip()
+    bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(o.data); bm.free(); o.data.materials.append(bpy.data.materials.new('m'))
+    rows, _ = mesh_check.check([o], quiet=True); got = {r[0]: r[2] for r in rows}['split']
+    expect(flagged(got, 'once those points are merged', 'point opposite ways') and flagged(got, 'on top of each other'), f'a flipped wall behind split edges must be named: {got}')
+    whole = _dented('whole'); bm = bmesh.new(); bm.from_mesh(whole.data); bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(whole.data); bm.free()
+    rows, _ = mesh_check.check([whole], quiet=True); expect(not flagged({r[0]: r[2] for r in rows}['whole'], 'once those points'), 'split faces that all point outward hide no flip')
+
+main()

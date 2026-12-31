@@ -17,6 +17,8 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 6. **Review** with `scripts/review.py` after every pass. Look at the image yourself. Write the three worst faults in order, fix the first, render again. Two or three rounds is normal; stop when the worst fault left is one that the viewer will not see at the real size.
 7. **Deliver** at the real size, with the .blend, and say plainly what was not checked.
 
+**A model that was not made here** (downloaded, generated, exported from another program) goes through `intake.load`, `intake.report` and `intake.clean` of blender-modeling before any other step: its size, turn, split faces and copied materials spoil every later stage. Write its source, author, licence and date into `SOURCES.json` beside the file, as `fetch_textures.py` does for textures; a model without a known licence is not used. For a hand-over as FBX use `motion.export_fbx` of blender-character-animation and read its notes.
+
 ## Which skill for what
 
 | Stage | Skill | Its own check |
@@ -28,7 +30,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
 | Rigs, weights, keys, loops, follow-through, export | `blender-character-animation` | rig_check |
 
-Run a stage's own check before the review: it reports in a second what the picture hides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
+Run a stage's own check before the review: it reports in a second what the picture hides. Every note says how bad it is: **must fix** (the result is wrong or a later step fails), **should fix**, or a note that a person decides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
 
 ## Running the scripts
 
@@ -44,10 +46,13 @@ Run `scripts/doctor.py` first. It prints the version, the engine names, the grap
 
 ```python
 import review
-review.sheet('/tmp/review.png', subject=objs, picture='/tmp/final.png')      # picture= reuses a finished render
+review.sheet('/tmp/review.png', subject=objs, picture='/tmp/final.png',      # picture= reuses a finished render
+             findings=[mesh_check.check(objs), material_check.check(objs)], json='/tmp/review.json')     # one list, worst first
+review.views('/tmp/before.png', objs)                                        # front, side, three-quarter, top, low
+review.views('/tmp/after.png', objs, like='/tmp/before.png')                 # the same cameras after a change
 ```
 
-One sheet, eight panels, and a list of measured faults. What each panel is for:
+One sheet, eight panels, and what to fix first. The foot of a sheet, and the .json, say which Blender, engine, device and view made them: compare two only when those agree. In a build script, run a check as a command, `blender -b scene.blend --python-exit-code 2 -P mesh_check.py -- --json out.json`: exit code 1 means a must fix stands, 2 that the check or its file failed (the switch also catches a script that cannot start, which Blender hides). What each panel is for:
 
 - **Picture.** Where does the eye land first? It must be the subject. One focal point gets the strongest contrast, the purest colour and the finest detail.
 - **Greys.** Squint. There should be three clear groups: dark, middle, light, in unequal amounts. If everything is middle grey, fix the light before touching colour.

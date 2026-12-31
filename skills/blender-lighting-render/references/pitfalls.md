@@ -28,7 +28,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| A black or nearly black render | No lamp, no bright world, no glowing material | Start with `studio.three_point(objects)` or `studio.softbox(objects)` | `shot_check.check` |
+| A black or nearly black render | No lamp, no bright world, no glowing material, or something shuts every lamp in. The check follows straight lines and does not measure brightness | Start with `studio.three_point(objects)` or `studio.softbox(objects)`; render small and look | `shot_check.check` |
 | The picture is burnt white | A sun given a lamp's number: sun strength is in watts per square metre, and 2 to 6 is daylight | `studio.sun(azimuth, elevation, strength=3)` | `shot_check.check` |
 | A lamp adds nothing you can see | Lamps are in watts and need tens to thousands, growing with the square of the distance | `studio.area` works the watts out from the distance: strength 1 is a normal key | `shot_check.check` |
 | A light does nothing at all | Its strength is 0 | Give it a strength, or delete it | `shot_check.check` |

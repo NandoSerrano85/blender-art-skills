@@ -74,6 +74,32 @@ def flagged(notes, *words):
     return False
 
 
+_astray = []                                                # what a script gave back that no list of findings can hold
+
+
+def watch():
+    """Look at everything the skills' scripts return while the cases run: a note as plain text, or a finding that does not say which check it
+    comes from, fails the case. A rule on the source (test_static.py) cannot see every way a list is filled. Needs Python 3.12, so it runs
+    on Blender 5.1 and later."""
+    mon = getattr(sys, 'monitoring', None)
+    if mon is None: return False
+    def look(v, where, public, depth=0):
+        if isinstance(v, dict):
+            for k, x in v.items(): look(x, where, public, depth + 1) if k != 'notes' or not isinstance(x, list) else notes(x, where, public)
+        elif isinstance(v, (list, tuple)) and depth < 5:
+            if isinstance(v, list) and any(hasattr(x, 'severity') for x in v): notes(v, where, public)
+            else: [look(x, where, public, depth + 1) for x in v[:400] if isinstance(x, (list, tuple, dict)) or hasattr(x, 'severity')]
+        elif hasattr(v, 'severity'): notes([v], where, public)
+    def notes(fs, where, public):
+        for f in fs:
+            if not hasattr(f, 'severity'): _astray.append(f'{where} returns a note as plain text: {str(f)[:80]}')
+            elif public and not f.check: _astray.append(f'{where} returns a finding that does not say which check found it: {f[:80]}')
+    def left(code, _, value):
+        if os.path.join('scripts', '') not in code.co_filename or not code.co_filename.startswith(SKILLS) or code.co_filename.endswith('finding.py'): return mon.DISABLE
+        if isinstance(value, (list, tuple, dict)): look(value, f'{os.path.basename(code.co_filename)[:-3]}.{code.co_name}', code.co_name[0] not in '_<')
+    mon.use_tool_id(4, 'findings'); mon.register_callback(4, mon.events.PY_RETURN, left); mon.set_events(4, mon.events.PY_RETURN); return True
+
+
 def reset():
     """An empty scene with factory settings, so no case sees what another left behind."""
     import bpy
@@ -170,7 +196,7 @@ def _args():
 
 def main():
     global _current
-    words, fast = _args(); results = []; uses_bpy = 'bpy' in sys.modules
+    words, fast = _args(); results = []; uses_bpy = 'bpy' in sys.modules; uses_bpy and watch()
     for c in _cases:
         if words and words not in c['name'].lower(): continue
         _current = r = {'name': c['name'], 'status': 'pass', 'seconds': 0.0, 'message': '', 'metrics': {}}
@@ -181,7 +207,8 @@ def main():
             t = time.time()
             try:
                 if uses_bpy: reset()
-                c['fn']()
+                _astray.clear(); c['fn']()
+                expect(not _astray, '; '.join(dict.fromkeys(_astray)))
             except Skip as e: r.update(status='skip', message=str(e))
             except Exception as e:
                 r.update(status='fail', message=f'{type(e).__name__}: {e}')

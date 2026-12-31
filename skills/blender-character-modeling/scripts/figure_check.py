@@ -21,6 +21,8 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'figure_check.py needs Blender 
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
+import finding
+from finding import must, note, should
 
 SIDES = (('.L', '.R'), ('.l', '.r'), ('_L', '_R'), ('_l', '_r'), ('Left', 'Right'))
 
@@ -32,37 +34,35 @@ def other_side(name):
     return None
 
 
-def _say(quiet, notes, good):
-    if not quiet: [print('  -', n) for n in notes] or print(good)
-    return notes
+def _say(quiet, notes, good, name, check): return finding.done(notes, name, 'figure_check.' + check, quiet, good)
 
 
 def skeleton(bones, quiet=False):
     """bones: {name: (head, tail, parent)} as figure.body().bones and motion.rig take it. Checks what a rig cannot repair afterwards."""
     notes = []; B = {k: (Vector(h), Vector(t), p) for k, (h, t, p) in bones.items()}
-    if not B: return ['no bones']
+    if not B: return _say(quiet, [must('no bones', 'Pass the bones of figure.body or a dictionary of them')], '', '', 'skeleton')
     size = max(max(max(h.z, t.z) for h, t, _ in B.values()) - min(min(h.z, t.z) for h, t, _ in B.values()), 1e-6)
     seen = set()
     for n, (h, t, p) in B.items():
-        if p is not None and p not in seen: notes.append(f'{n} names its parent {p} before {p} is listed: list parents first' if p in B else f'{n} names a parent that does not exist: {p}')
+        if p is not None and p not in seen: notes.append(must(f'{n} names its parent {p} before {p} is listed' if p in B else f'{n} names a parent that does not exist: {p}', 'List parents first' if p in B else 'Add that bone, or correct the name'))
         seen.add(n)
     roots = [n for n, (_, _, p) in B.items() if p is None]
-    if len(roots) > 1: notes.append(f'{len(roots)} bones have no parent ({", ".join(roots[:6])}): give the skeleton one root, so one bone moves the whole character and engines accept it')
+    if len(roots) > 1: notes.append(must(f'{len(roots)} bones have no parent ({", ".join(roots[:6])})', 'give the skeleton one root, so one bone moves the whole character and engines accept it'))
     short = [n for n, (h, t, _) in B.items() if (t - h).length < 1e-4 * size]
-    if short: notes.append(f'bones with no length: {", ".join(short[:6])}. Blender deletes them, and everything parented to them is lost')
+    if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them, and everything parented to them is lost', 'Move the tail of each away from its head'))
     lone = sorted(n for n in B if other_side(n) and other_side(n) not in B)
-    if lone: notes.append(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R')
+    if lone: notes.append(should(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R'))
     wrong = sorted(n for n, (h, t, _) in B.items() if n.endswith(('.L', '_L', 'Left')) and (h.x + t.x) < -0.02 * size)
-    if wrong: notes.append(f'{", ".join(wrong[:6])} lie on -X. The character\'s own left is +X when it faces -Y (toward the front view): swap the names, or pose mirroring and engine retargeting work backwards')
+    if wrong: notes.append(must(f'{", ".join(wrong[:6])} lie on -X. The character\'s own left is +X when it faces -Y (toward the front view)', 'swap the names, or pose mirroring and engine retargeting work backwards'))
     crooked = []
     for n, (h, t, _) in B.items():
         o = other_side(n)
         if o in B and h.x > 0:
             oh, ot, _ = B[o]
             if (Vector((-h.x, h.y, h.z)) - oh).length > 0.01 * size or (Vector((-t.x, t.y, t.z)) - ot).length > 0.01 * size: crooked.append(n)
-    if crooked: notes.append(f'left and right do not mirror each other: {", ".join(crooked[:6])}. Build one side and mirror it, or the same pose bends the two sides differently')
+    if crooked: notes.append(should(f'left and right do not mirror each other: {", ".join(crooked[:6])}', 'Build one side and mirror it, or the same pose bends the two sides differently'))
     off = sorted(n for n, (h, t, _) in B.items() if not other_side(n) and max(abs(h.x), abs(t.x)) > 0.01 * size and any(k for k in B if other_side(k)))
-    if off: notes.append(f'{", ".join(off[:6])} carry no side in the name but sit off the centre line: name them .L or .R, or move them onto x = 0')
+    if off: notes.append(should(f'{", ".join(off[:6])} carry no side in the name but sit off the centre line', 'name them .L or .R, or move them onto x = 0'))
     child = {}
     for n, (_, _, p) in B.items(): child.setdefault(p, []).append(n)
     straight = []
@@ -70,10 +70,10 @@ def skeleton(bones, quiet=False):
         if p in B and any(w in n.lower() for w in ('shin', 'forearm', 'calf', 'lower')):
             a, b = (B[p][1] - B[p][0]).normalized(), (t - h).normalized()
             if a.angle(b, 0) < math.radians(0.5): straight.append(f'{p} and {n}')
-    if straight: notes.append(f'perfectly straight limbs: {"; ".join(straight[:4])}. Move the knee a little forward and the elbow a little back: IK needs the hint, and a straight limb also looks stiff')
+    if straight: notes.append(should(f'perfectly straight limbs: {"; ".join(straight[:4])}', 'Move the knee a little forward and the elbow a little back: IK needs the hint, and a straight limb also looks stiff'))
     gap = sorted(n for n, (h, t, p) in B.items() if p in B and B[p][2] is not None and (h - B[p][1]).length > 0.25 * size)
-    if gap: notes.append(f'{", ".join(gap[:6])} start far from the end of their parent: check the points were not swapped')
-    return _say(quiet, notes, f'skeleton is sound ({len(B)} bones)')
+    if gap: notes.append(should(f'{", ".join(gap[:6])} start far from the end of their parent', 'check the points were not swapped'))
+    return _say(quiet, notes, f'skeleton is sound ({len(B)} bones)', '', 'skeleton')
 
 
 def _points(objects, skin_only=False):
@@ -91,15 +91,15 @@ def _points(objects, skin_only=False):
 def stance(objects, ground=0.0, quiet=False):
     """Does the figure stand on the ground, upright and on the centre line?"""
     bpy.context.view_layer.update(); pts = _points(objects); notes = []
-    if not pts: return ['nothing to measure']
+    if not pts: return _say(quiet, [must('nothing to measure', 'Pass the meshes of the figure')], '', '', 'stance')
     lo, hi = min(p.z for p in pts), max(p.z for p in pts); h = max(hi - lo, 1e-6)
-    if lo - ground > 0.01 * h: notes.append(f'the figure floats {lo - ground:.3f} m above the ground: lower it, or shadows and contact give it away at once')
-    if ground - lo > 0.01 * h: notes.append(f'the figure is sunk {ground - lo:.3f} m into the ground: raise it so the soles rest on z = {ground:g}')
+    if lo - ground > 0.01 * h: notes.append(should(f'the figure floats {lo - ground:.3f} m above the ground', 'lower it, or shadows and contact give it away at once'))
+    if ground - lo > 0.01 * h: notes.append(should(f'the figure is sunk {ground - lo:.3f} m into the ground', f'raise it so the soles rest on z = {ground:g}'))
     cx = (min(p.x for p in pts) + max(p.x for p in pts)) / 2
-    if abs(cx) > 0.02 * h: notes.append(f'the figure stands {cx:+.3f} m off the centre line: keep it on x = 0 so mirror tools and the rig\'s .L and .R work')
+    if abs(cx) > 0.02 * h: notes.append(should(f'the figure stands {cx:+.3f} m off the centre line', 'keep it on x = 0 so mirror tools and the rig\'s .L and .R work'))
     wide, deep = max(p.x for p in pts) - min(p.x for p in pts), max(p.y for p in pts) - min(p.y for p in pts)
-    if h < max(wide, deep) * 0.5: notes.append('the figure is wider than it is tall: is it lying down, or is Y up instead of Z?')
-    return _say(quiet, notes, f'stands on the ground, {h:.2f} m tall')
+    if h < max(wide, deep) * 0.5: notes.append(should('the figure is wider than it is tall: is it lying down, or is Y up instead of Z?', 'Stand it up along Z, unless it is a long, low creature'))
+    return _say(quiet, notes, f'stands on the ground, {h:.2f} m tall', '', 'stance')
 
 
 def sides(mesh, tolerance=None, quiet=False):
@@ -110,8 +110,8 @@ def sides(mesh, tolerance=None, quiet=False):
     tree = KDTree(len(P)); [tree.insert(p, i) for i, p in enumerate(P)]; tree.balance()
     step = max(1, len(P) // 8000); S = P[::step]
     ok = sum(tree.find(Vector((-p.x, p.y, p.z)))[2] <= tol for p in S); share = ok / len(S); notes = []
-    if share < 0.97: notes.append(f'{mesh.name}: only {share:.0%} of the points match their mirror image. If the character is meant to be symmetric, model one half with a Mirror modifier; weights and poses then mirror too')
-    _say(quiet, notes, f'{mesh.name}: {share:.0%} symmetric')
+    if share < 0.97: notes.append(should(f'{mesh.name}: only {share:.0%} of the points match their mirror image', 'If the character is meant to be symmetric, model one half with a Mirror modifier; weights and poses then mirror too'))
+    _say(quiet, notes, f'{mesh.name}: {share:.0%} symmetric', mesh.name, 'sides')
     return {'share': share, 'notes': notes}
 
 
@@ -141,8 +141,8 @@ def through(garment, body, quiet=False):
         if _within(tree, p):
             under += 1; near = tree.find_nearest(p); deep = max(deep, (near[0] - p).length if near[0] is not None else 0)
     share = under / max(len(pts), 1); notes = []
-    if share > 0.02 and deep > 0.0005: notes.append(f'{share:.0%} of {garment.name} lies under the skin, up to {deep * 1000:.0f} mm deep: the body will show through. Grow the garment with a larger gap, or hide the skin beneath with a Mask modifier')
-    _say(quiet, notes, f'{garment.name}: clear of the skin')
+    if share > 0.02 and deep > 0.0005: notes.append(should(f'{share:.0%} of {garment.name} lies under the skin, up to {deep * 1000:.0f} mm deep: the body will show through', 'Grow the garment with a larger gap, or hide the skin beneath with a Mask modifier'))
+    _say(quiet, notes, f'{garment.name}: clear of the skin', garment.name, 'through')
     return {'share': share, 'depth': deep, 'notes': notes}
 
 
@@ -150,8 +150,8 @@ def inside(mesh, joints, quiet=False):
     """Joints must sit inside the flesh they bend. joints: {name: point}. A joint outside the skin (or a mesh that is not closed) bends badly."""
     bpy.context.view_layer.update(); tree = _tree(mesh)
     out = sorted(n for n, p in joints.items() if not _within(tree, p)); notes = []
-    if out: notes.append(f'joints outside the skin of {mesh.name}: {", ".join(out[:8])}. Move them to the middle of the limb, where a real joint is, or the skin swings round them instead of bending')
-    return _say(quiet, notes, f'{mesh.name}: all {len(joints)} joints lie inside the skin')
+    if out: notes.append(must(f'joints outside the skin of {mesh.name}: {", ".join(out[:8])}', 'Move them to the middle of the limb, where a real joint is, or the skin swings round them instead of bending'))
+    return _say(quiet, notes, f'{mesh.name}: all {len(joints)} joints lie inside the skin', mesh.name, 'inside')
 
 
 def parted(mesh, joints, quiet=False):
@@ -170,8 +170,8 @@ def parted(mesh, joints, quiet=False):
     side = (P - (a + c) / 2) @ (across / width); hip = (a[2] + c[2]) / 2
     low = np.minimum(P[E[:, 0], 2], P[E[:, 1], 2]); over = (side[E[:, 0]] * side[E[:, 1]] <= 0) & (low < hip)
     joined = max(0.0, (hip - float(low[over].min())) / width) if over.any() else 0.0; notes = []
-    if joined > 0.5: notes.append(f'the legs of {mesh.name} are one skin for {joined:.1f} hip widths below the hip joints (a crotch sits at about a quarter): they cannot move apart, and a step tears the strip between them. Model them with a gap between them (figure.body keeps one) before the skins are fused')
-    _say(quiet, notes, f'{mesh.name}: the legs part {joined:.2f} hip widths below the hip joints')
+    if joined > 0.5: notes.append(must(f'the legs of {mesh.name} are one skin for {joined:.1f} hip widths below the hip joints (a crotch sits at about a quarter): they cannot move apart, and a step tears the strip between them', 'Model them with a gap between them (figure.body keeps one) before the skins are fused'))
+    _say(quiet, notes, f'{mesh.name}: the legs part {joined:.2f} hip widths below the hip joints', mesh.name, 'parted')
     return {'joined': float(joined), 'notes': notes}
 
 
@@ -184,8 +184,8 @@ def loops(mesh, bones, parts=('upper arm', 'forearm', 'thigh', 'shin'), quiet=Fa
     bpy.context.view_layer.update(); M = mesh.matrix_world; me = mesh.data; P = [M @ v.co for v in me.vertices]; rings = {}; notes = []; tree = _tree(mesh)
     out = sorted(name for name, (head, tail, parent) in bones.items() if name.split('.')[0] in parts and not _within(tree, Vector(head).lerp(Vector(tail), .3)))
     if out:                                                 # one bone outside means the count for the others would be of the wrong place too
-        notes.append(f'{", ".join(out[:8])} does not lie inside {mesh.name}: the mesh was moved, turned or scaled away from its bones, and rings cannot be counted. Apply the transform and move the bones with it')
-        _say(quiet, notes, ''); return {'rings': {}, 'notes': notes}
+        notes.append(must(f'{", ".join(out[:8])} does not lie inside {mesh.name}: the mesh was moved, turned or scaled away from its bones, and rings cannot be counted', 'Apply the transform and move the bones with it'))
+        _say(quiet, notes, '', mesh.name, 'loops'); return {'rings': {}, 'notes': notes}
     for name, (head, tail, parent) in bones.items():
         if name.split('.')[0] not in parts: continue
         h = Vector(head); a = (Vector(tail) - h).normalized(); u = a.orthogonal().normalized(); w = a.cross(u)
@@ -209,8 +209,8 @@ def loops(mesh, bones, parts=('upper arm', 'forearm', 'thigh', 'shin'), quiet=Fa
                     elif abs(seen[i] + turn - seen[j]) > math.pi: closed = True
             n += closed
         rings[name] = n
-        if n < 3: notes.append(f'{n} rings of edges round the joint at the head of {name} on {mesh.name}: it has nothing to fold along, and creases in close-up. Lay a skin with loops over it (figure.retopo), or keep this one for stills and soft bends')
-    _say(quiet, notes, f'{mesh.name}: at least {min(rings.values()) if rings else 0} rings of edges round each of {len(rings)} joints')
+        if n < 3: notes.append(should(f'{n} rings of edges round the joint at the head of {name} on {mesh.name}: it has nothing to fold along, and creases in close-up', 'Lay a skin with loops over it (figure.retopo), or keep this one for stills and soft bends'))
+    _say(quiet, notes, f'{mesh.name}: at least {min(rings.values()) if rings else 0} rings of edges round each of {len(rings)} joints', mesh.name, 'loops')
     return {'rings': rings, 'notes': notes}
 
 
@@ -226,10 +226,10 @@ def fit(light, source, head=None, quiet=False):
         c = L @ p.center; n = (R @ p.normal).normalized(); hit = back.find_nearest(c)
         if hit[0] is not None and hit[1].dot(n) < -.2: folded += 1
     miss, out, mean = max(far) / head, out / head, sum(far) / len(far) / head; gap = max(miss, out); notes = []
-    if miss > .12: notes.append(f'{source.name} lies up to {miss:.2f} head sizes from {light.name}: the light skin cuts a corner or misses a part. Subdivide once more; thick limbs or arms held away from the A-pose need it')
-    if out > .12: notes.append(f'a point of {light.name} lies {out:.2f} head sizes off {source.name}: it was moved after the skin was laid, or the body changed. Lay the skin again')
-    if folded: notes.append(f'{folded} faces of {light.name} face into the body: rings have crossed each other. Thin limbs, arms close to the body and a coarse source do this: build the body nearer its defaults, or mend those faces by hand')
-    _say(quiet, notes, f'{light.name}: follows {source.name} within {gap:.2f} head sizes, {mean:.3f} on average')
+    if miss > .12: notes.append(should(f'{source.name} lies up to {miss:.2f} head sizes from {light.name}: the light skin cuts a corner or misses a part', 'Subdivide once more; thick limbs or arms held away from the A-pose need it'))
+    if out > .12: notes.append(should(f'a point of {light.name} lies {out:.2f} head sizes off {source.name}: it was moved after the skin was laid, or the body changed', 'Lay the skin again'))
+    if folded: notes.append(should(f'{folded} faces of {light.name} face into the body: rings have crossed each other. Thin limbs, arms close to the body and a coarse source do this', 'Build the body nearer its defaults, or mend those faces by hand'))
+    _say(quiet, notes, f'{light.name}: follows {source.name} within {gap:.2f} head sizes, {mean:.3f} on average', light.name, 'fit')
     return {'gap': gap, 'mean': mean, 'folded': folded, 'notes': notes}
 
 
@@ -305,7 +305,7 @@ def anatomy(body, adult=None, quiet=False):
     move of its object is found at any distance. On any other figure, or when points were moved inside the mesh, only a shift large enough
     to put a joint outside the skin or against it is found: about 3 % of the height."""
     import numpy as np
-    none = lambda why: {'height': None, 'heads': None, 'adult': False, 'build': False, 'measures': {}, 'off': {}, 'notes': _say(quiet, ['no anatomy check: ' + why], '')}
+    none = lambda why: {'height': None, 'heads': None, 'adult': False, 'build': False, 'measures': {}, 'off': {}, 'notes': _say(quiet, [note('no anatomy check: ' + why)], '', getattr(getattr(body, 'mesh', None), 'name', ''), 'anatomy')}
     mesh = getattr(body, 'mesh', None); J = {k: np.array(v, float) for k, v in (getattr(body, 'joints', None) or {}).items()}
     if mesh is None or not len(mesh.data.vertices): return none('the figure has no skin to measure')
     need = [k + '.L' for k in ('shoulder', 'elbow', 'wrist', 'hand', 'hip', 'knee', 'ankle')] + ['hip.R', 'shoulder.R']; name = mesh.name
@@ -353,25 +353,25 @@ def anatomy(body, adult=None, quiet=False):
     m['ribs breadth over depth'] = ratio(span(ribs, 0), span(ribs, 1)); m['seat behind the waist'] = back(seat) - back(at_waist)        # measured on the skin's own outline, not from a joint
     off = {k: (min(0.0, m[k] / a - 1) or max(0.0, m[k] / c - 1)) for k, (a, c) in ADULT.items()}; off.update({k: min(0.0, m[k] / (.8 * g) - 1) for k, g in GIRTH.items()})
     notes = []
-    if m['forearm'] > 1.05 * m['upper arm']: notes.append(f'the forearm of {name} is longer than the upper arm ({m["forearm"]:.3f} against {m["upper arm"]:.3f} of the height): on a person the upper arm is about an eighth longer. Move the elbow down the arm')
-    if not .75 < m['thigh'] / max(m['shin'], 1e-6) < 1.3: notes.append(f'thigh {m["thigh"]:.3f} and shin {m["shin"]:.3f} of the height on {name}: the knee sits near the middle of the leg on any build. Move the knee')
-    if m['foot'] < .10: notes.append(f'the foot of {name} is {m["foot"]:.3f} of the height long: a person\'s is about 0.15, as long as the forearm. A figure on stubs looks as if it will tip over')
-    if sx < 1.3 * hx: notes.append(f'the shoulder joints of {name} are {sx:.3f} of the height apart and the hip joints {hx:.3f}: shoulders are about twice as far apart as hips. Arms hung from the ribs instead of outside them make a tube')
-    if m['heel behind the ankle'] < .012: notes.append(f'the foot of {name} has no heel behind the ankle: the shin stands on the back end of the foot. On a person a quarter of the foot lies behind the ankle')
-    if m['calf over ankle'] < 1.1: notes.append(f'the lower leg of {name} is as thick at the ankle as at the calf ({m["calf over ankle"]:.2f} times): a leg is a tube without the swell of the calf. On a person the calf is over one and a half times the ankle')
-    if m['ribs breadth over depth'] < 1.15: notes.append(f'the trunk of {name} is as deep as it is wide under the arms ({m["ribs breadth over depth"]:.2f} times): a round trunk is a tube. A rib cage is about a third wider than deep')
+    if m['forearm'] > 1.05 * m['upper arm']: notes.append(should(f'the forearm of {name} is longer than the upper arm ({m["forearm"]:.3f} against {m["upper arm"]:.3f} of the height): on a person the upper arm is about an eighth longer', 'Move the elbow down the arm'))
+    if not .75 < m['thigh'] / max(m['shin'], 1e-6) < 1.3: notes.append(should(f'thigh {m["thigh"]:.3f} and shin {m["shin"]:.3f} of the height on {name}: the knee sits near the middle of the leg on any build', 'Move the knee'))
+    if m['foot'] < .10: notes.append(should(f'the foot of {name} is {m["foot"]:.3f} of the height long: a person\'s is about 0.15, as long as the forearm. A figure on stubs looks as if it will tip over'))
+    if sx < 1.3 * hx: notes.append(should(f'the shoulder joints of {name} are {sx:.3f} of the height apart and the hip joints {hx:.3f}: shoulders are about twice as far apart as hips. Arms hung from the ribs instead of outside them make a tube'))
+    if m['heel behind the ankle'] < .012: notes.append(should(f'the foot of {name} has no heel behind the ankle: the shin stands on the back end of the foot. On a person a quarter of the foot lies behind the ankle'))
+    if m['calf over ankle'] < 1.1: notes.append(should(f'the lower leg of {name} is as thick at the ankle as at the calf ({m["calf over ankle"]:.2f} times): a leg is a tube without the swell of the calf. On a person the calf is over one and a half times the ankle'))
+    if m['ribs breadth over depth'] < 1.15: notes.append(should(f'the trunk of {name} is as deep as it is wide under the arms ({m["ribs breadth over depth"]:.2f} times): a round trunk is a tube. A rib cage is about a third wider than deep'))
     grown = adult if adult is not None else bool(heads and heads >= ADULT_FROM); built = adult if adult is not None else bool(heads and heads >= BUILD_FROM)
     if grown:
         for k, (a, c) in ADULT.items():
-            if off[k]: notes.append(f'{k} of {name} is {m[k]:.3f} of the height, {"under" if off[k] < 0 else "over"} the {a} to {c} of measured adults. {_NORM[k]}')
+            if off[k]: notes.append(should(f'{k} of {name} is {m[k]:.3f} of the height, {"under" if off[k] < 0 else "over"} the {a} to {c} of measured adults. {_NORM[k]}'))
     if built:
         for k, g in GIRTH.items():
-            if off[k]: notes.append(f'{k} of {name} is {m[k]:.3f} of the height, more than a fifth under a measured adult ({g}): thin for a person. On a kit body limbs= thickens arms and legs, shoulders= and hips= widen the trunk')
-        if m['seat behind the waist'] < .007: notes.append(f'the back of {name} runs straight down from the waist to the seat ({m["seat behind the waist"]:.3f} of the height further back): a body seen from the side is not the same front and back. The seat lies behind the small of the back')
-        if m['chest depth'] < 1.02 * m['waist depth']: notes.append(f'the chest of {name} is no deeper than its waist ({m["chest depth"]:.3f} against {m["waist depth"]:.3f}): the ribcage is the deepest part of the trunk')
+            if off[k]: notes.append(should(f'{k} of {name} is {m[k]:.3f} of the height, more than a fifth under a measured adult ({g}): thin for a person. On a kit body limbs= thickens arms and legs, shoulders= and hips= widen the trunk'))
+        if m['seat behind the waist'] < .007: notes.append(should(f'the back of {name} runs straight down from the waist to the seat ({m["seat behind the waist"]:.3f} of the height further back): a body seen from the side is not the same front and back. The seat lies behind the small of the back'))
+        if m['chest depth'] < 1.02 * m['waist depth']: notes.append(should(f'the chest of {name} is no deeper than its waist ({m["chest depth"]:.3f} against {m["waist depth"]:.3f}): the ribcage is the deepest part of the trunk'))
     if adult is None and heads is None:
-        notes.append(f'the adult ranges were not checked on {name}: its head size is not known, so nothing says whether it is meant as an adult. Pass adult=True for a person\'s proportions, adult=False for a stylised figure')
-    _say(quiet, notes, f'{name}: reads as a body' + (f' of {heads:.1f} heads' if heads else '') + f' (shoulder {sh:.2f}, hip {hip:.2f}, knee {knee:.2f} of the height)')
+        notes.append(note(f'the adult ranges were not checked on {name}: its head size is not known, so nothing says whether it is meant as an adult', 'Pass adult=True for a person\'s proportions, adult=False for a stylised figure'))
+    _say(quiet, notes, f'{name}: reads as a body' + (f' of {heads:.1f} heads' if heads else '') + f' (shoulder {sh:.2f}, hip {hip:.2f}, knee {knee:.2f} of the height)', name, 'anatomy')
     return {'height': H, 'heads': heads, 'adult': bool(grown), 'build': bool(built), 'measures': m, 'off': off, 'notes': notes}
 
 
@@ -398,23 +398,23 @@ def proportions(bones, head=None, quiet=False):
         out['arms'] = (B[hand][1] - B[upper][0]).length / H; tip = B[upper][0].z - (B[hand][1] - B[upper][0]).length
         if thigh and shin:
             hip, knee = B[thigh][0].z, B[shin][0].z
-            if tip > hip + 0.03 * H: notes.append(f'arms end {tip - hip:.2f} m above the hip joint when hanging: too short for anything but a toy build. Fingertips reach mid-thigh on a person')
-            elif tip < knee: notes.append('arms reach below the knee when hanging: too long, unless that is the design')
+            if tip > hip + 0.03 * H: notes.append(should(f'arms end {tip - hip:.2f} m above the hip joint when hanging: too short for anything but a toy build. Fingertips reach mid-thigh on a person'))
+            elif tip < knee: notes.append(should('arms reach below the knee when hanging: too long, unless that is the design'))
     if out['heads'] and out['legs'] is not None:
-        if out['heads'] >= 7 and out['legs'] < 0.44: notes.append(f'{out["heads"]:.1f} heads tall but the legs are {out["legs"]:.0%} of the height: an adult\'s hip joint sits near the middle (47 to 50 %). Short legs on an adult head count read as a mistake, not a style')
-        if out['heads'] <= 4 and out['legs'] > 0.46: notes.append(f'{out["heads"]:.1f} heads tall with legs {out["legs"]:.0%} of the height: a small or chibi figure reads better with a long body and short legs (30 to 40 %)')
+        if out['heads'] >= 7 and out['legs'] < 0.44: notes.append(should(f'{out["heads"]:.1f} heads tall but the legs are {out["legs"]:.0%} of the height: an adult\'s hip joint sits near the middle (47 to 50 %). Short legs on an adult head count read as a mistake, not a style'))
+        if out['heads'] <= 4 and out['legs'] > 0.46: notes.append(note(f'{out["heads"]:.1f} heads tall with legs {out["legs"]:.0%} of the height: a small or chibi figure reads better with a long body and short legs (30 to 40 %)'))
     for n in B:
         o = other_side(n)
         if o in B and n.endswith(('.L', '_L', 'Left')):
             a, b = (B[n][1] - B[n][0]).length, (B[o][1] - B[o][0]).length
-            if abs(a - b) > 0.02 * max(a, b): notes.append(f'{n} is {a:.3f} m and {o} is {b:.3f} m: limbs of different length'); break
+            if abs(a - b) > 0.02 * max(a, b): notes.append(should(f'{n} is {a:.3f} m and {o} is {b:.3f} m: limbs of different length')); break
     if not quiet:
-        print('  ' + ', '.join(f'{k} {v:.2f}' for k, v in out.items() if isinstance(v, float))); [print('  -', n) for n in notes]
-    out['notes'] = notes
+        print('  ' + ', '.join(f'{k} {v:.2f}' for k, v in out.items() if isinstance(v, float)))
+    out['notes'] = _say(quiet, notes, '', '', 'proportions')
     return out
 
 
-def check(body, clothes=(), parts=(), quiet=False, adult=None):
+def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
     skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges. Returns all notes."""
     notes = []
@@ -426,4 +426,6 @@ def check(body, clothes=(), parts=(), quiet=False, adult=None):
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
-    return _say(quiet, notes, f'{body.mesh.name}: the figure is sound')
+    _say(quiet, notes, f'{body.mesh.name}: the figure is sound', body.mesh.name, 'check')
+    if json: finding.write(json, notes)                     # with the stamp (finding.py)
+    return notes

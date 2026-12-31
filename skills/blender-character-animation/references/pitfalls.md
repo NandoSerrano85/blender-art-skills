@@ -7,6 +7,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The check says "no armature in the scene" | No rig was passed, and the active scene holds none | Pass the rig: `rig_check.check(rig)` | `rig_check.check` |
+| A second character in the file does not move and the check said all was sound | Only the first armature was looked at | Run `rig_check.every_rig()`, which the command does: every armature that moves a mesh, and a note on one that moves none | `rig_check.every_rig` |
 | Constraints, physics or the exported size misbehave | The armature object is scaled and the scale is not applied | Apply the scale (Ctrl+A, Scale) before binding | `rig_check.check` |
 | A bone is gone after leaving edit mode | It has no length, so it has no direction and Blender deletes it | Give its head and tail different points in `motion.rig` | `rig_check.check` |
 | Mirroring a pose or weights skips one side | A side bone has no partner: `hand.L` without `hand.R` | Add the partner bone, with the same name and the other ending | `rig_check.check` |
@@ -63,8 +64,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop` |
-| The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop` |
+| The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop`, `loop_notes` |
+| The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop`, `loop_notes` |
 | `check_loop` passes but the loop still jumps | It reads the curves, not the posed skeleton, so a seam made by IK or constraints passes | Export and read 'closed' in the report, which is taken from the exported result | `rig_check.gltf_report` |
 | A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
 | A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop")` | eye |
@@ -89,6 +90,13 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A sun arrives at tens of thousands and the scene is burnt out | A change of unit, not a fault: W/m2 in Blender, lux in the file, times 683 | Leave lights out of the export (the default), or set the exposure in the engine | `rig_check.gltf_report` |
 | A validator warns that a skinned mesh is not a root node | Blender writes the mesh as a child of its armature; a reader ignores the mesh node's own transform | Nothing, as long as the mesh carries no transform of its own: apply it in Blender | eye (the Khronos validator) |
 | A Rigify rig arrives as many loose skeletons | It is not made for direct export: the human rig has 706 bones and 98 separate deform roots | Export a flattened deform skeleton: one tree of deform bones | `rig_check.check` (game=True), `rig_check.gltf_report` |
+| An FBX character looks right in the engine, but its root shows Scale 100, and a prop attached to it is a hundred times too big | Blender's default ("Apply Scalings: All Local") writes centimetres and puts scale 100 on the armature node. Measured in Godot 4.6: bones and skin stand at the right size under a rig node of scale 100 | Export with "FBX Units Scale": `motion.export_fbx` | `rig_check.fbx_report` |
+| The FBX opens perfectly in Blender, and is still wrong in the engine | Blender's importer undoes the unit and the node scale, so every such file looks right there | Read the file itself, not the re-import | `rig_check.fbx_report` |
+| Extra bones named `hand_end`, `head_end` in the engine | "Add Leaf Bones" is on by default | Turn it off; `motion.export_fbx` does | `rig_check.fbx_report` |
+| A baked normal map shades in diagonal streaks in the engine | The file holds quads, and the engine cuts them into triangles another way than the baker did | Triangulate at the export; `motion.export_fbx` does | `rig_check.fbx_report` |
+| Textures are missing on the other computer | The file names pictures by path, or a picture existed only in memory and could not be written | Save or pack pictures, export with them embedded; `motion.export_fbx` does and names the ones it could not | `rig_check.fbx_report` |
+| FBX clips are listed under the rig's name, an upright bar and the clip's name, and after a round trip through Blender's old importer (`import_scene.fbx`) the rig's name is there twice | The exporter names a take after the object and the action, and the old importer adds the object again | Expect the prefix in the engine; import with `wm.fbx_import`, which keeps the name as it is | `rig_check.fbx_report` |
+| The FBX was right in Godot and is 100 times off, lying down or without its root in Unity, Unreal or Maya | Each importer has switches of its own for units, axes and the root bone. Only Godot 4.6 was run against `export_fbx` | Look at the first import in the program the file is for, before building on it | `rig_check.fbx_report` |
 
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 

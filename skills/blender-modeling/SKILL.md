@@ -53,11 +53,25 @@ Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside
 
 `references/recipes.md` has worked constructions for wood, stone, food, foliage and architecture, and what to change for games and for 3D printing.
 
+## A model from outside
+
+A downloaded, generated or exported model arrives at the wrong size, turned, in pieces and with materials nobody would make by hand. Measure it before anything else touches it; never judge it by eye.
+
+```python
+import intake
+objs = intake.load('house.obj')                    # FBX, OBJ, STL, PLY, glTF, USD, Alembic, .blend. Collada is gone in Blender 5: the error says what to do
+intake.report(objs, size=(6, 15))                  # size: the range in metres its largest side should be in. Names the unit it was drawn in
+done, left = intake.clean(objs, size=(6, 15), ground=True)     # the safe repairs, each one listed; `left` is what a person must decide
+```
+
+`clean` scales by the unit, applies turn and scale, merges doubled points, turns faces the same way piece by piece, merges copied materials and removes leaf bones. It leaves and reports what a script must not decide: anything animated or read from a cache (Alembic and USD bring motion that way), shape keys, two-sided cards (leaves and hair drawn back to back), parts that only touch, an open sheet whose faces agree, a point cloud, missing or poor pictures, the file's own normals, two objects in one place. It keeps every mesh as it arrived (`<mesh>.as_imported`), which doubles the mesh data: call `intake.discard()` once the result is accepted. The rules were tried on files from Maya, 3ds Max, MilkShape, LightWave, MeshLab, Pixar's USD library and trimesh as well as Blender's own; a file from anything else may carry what no rule looks for, so read the report as what was found. Work on what it returns, and write down where the model came from and its licence.
+
 ## Check
 
 ```python
 import mesh_check
 mesh_check.check(objs, expect_size=(0.05, 0.3))   # each object: holes, flipped faces, doubles, scale, shading, modifier order, faces that will pinch, size in metres
+mesh_check.check([box], closed=True)               # for what is meant to be solid: a hole is then a must fix, not a note
 mesh_check.contact(objs)                           # parts that float instead of touching another part or the ground
 mesh_check.printable(obj)                          # for 3D printing: one closed skin, wall thickness, overhangs
 ```

@@ -8,7 +8,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A bevel wide along one side and thin along another | The object's scale is stretched, and bevel and solidify widths are multiplied by it | Apply the scale (Ctrl+A, Scale) before adding modifiers | `mesh_check.check` |
 | Sizes come out wrong in modifiers, in a rig or after export | Scale is not 1, 1, 1 | Apply the scale before modifiers, unwrapping, rigging or export | `mesh_check.check` |
-| Faces shade as if inside out after mirroring by scale | Negative scale turns the normals (the way each face points) inward | Apply the scale, then recalculate normals | `mesh_check.check` |
+| Faces shade as if inside out after mirroring by scale | On Blender 5.0, applying a negative scale leaves the normals (the way each face points) turned inward; 5.1 and later turn them back | Apply the scale, on 5.0 recalculate the normals after it | `mesh_check.check` |
 | A mug as large as a house, or as small as a grain | One unit is one metre, and the numbers were meant in another unit | Build in metres, and pass `expect_size=(.02, 3)` so the check knows the range | `mesh_check.check` |
 | The object swings in a wide arc when turned or scaled | Its origin (the point it turns about) lies far from the mesh | Set the origin to the geometry or to the base | `mesh_check.check` |
 | A turned object mirrors or exports at an odd angle | Rotation was not applied, and the check reads scale only | Apply rotation as well as scale before modifiers and export | eye |
@@ -81,6 +81,30 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A wall does not print, or snaps | It is thinner than `wall`: 1.2 mm is safe for filament at a 0.4 mm nozzle, 0.5 mm for resin | Thicken it, or set `wall=` for your printer | `mesh_check.printable` |
 | Undersides droop or need supports | Over 2 % of the surface overhangs by more than 45 degrees | Turn the model, split it at a flat base, or chamfer the undersides; some printers allow `overhang=60` | `mesh_check.printable` |
 | The model does not fit the printer | Largest side over 0.5 m; most printers take 0.2 to 0.3 m | Check that the export unit is millimetres | `mesh_check.printable` |
+
+## Models that arrive from outside
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A downloaded model fills the sky, or cannot be found at all | It was drawn in centimetres, millimetres or inches, and an importer reads the numbers as metres | Say its real size: `intake.clean(objs, size=(lo, hi))` finds the unit and scales the whole set | `intake.report` |
+| It lies on its back, and its own "up" is not up | OBJ import stands a model up by turning the object a quarter turn and leaves that turn on it | Apply the rotation | `intake.report` |
+| Bevels do nothing, smooth shading stays faceted, a boolean fails | Every face is split from its neighbours: exporters split at UV seams and hard edges, and STL has no shared points at all | Merge by distance | `mesh_check.check`, `intake.clean` |
+| One wall is black or see-through, and Recalculate Normals changes nothing | With every face split, no edge joins two faces, so there is nothing to compare: the flip hides until the points are merged | Merge by distance first, then recalculate | `mesh_check.check` |
+| Smooth by angle, Weighted Normal or a bevel shows no effect on an imported mesh | The file brought its own normals, and they win | Clear them (`mesh.customdata_custom_splitnormals_clear`) | `intake.report` |
+| A dozen materials named plaster.001, plaster.002 | Each part in the file carried its own copy | Merge the copies: `intake.clean`, or `material_check.merge` across objects | `intake.report` |
+| A surface renders pink | The picture is not where the file says. On Blender 5.0 `image.has_data` stays True for it; a size of 0 is the sign on every release | Find the picture, or give the material a colour | `intake.report` |
+| A rig from FBX has a scale of 0.01 and bones named `*_end` | A centimetre program wrote it, and its exporter added a leaf bone at every tip | `intake.clean` applies the scale and deletes leaf bones that deform nothing | `intake.report` |
+| After applying the scale the animation flies apart | Keys hold positions measured in the old scale | Leave animated things as they are (`intake.clean` does, and says so); export again from the source in metres | `intake.report` |
+| Two crates flicker, and their shadow is doubled | The file held the same object twice in one place | Delete one; which is the copy is for a person to say | `intake.report` |
+| Leaves or hair vanish from one side after merging by distance | A card is two faces on the same places, back to back, for an engine that draws one side of a face; merging their points removes one | Leave their points doubled: `intake.clean` does, and `mesh_check.merge_map` gives a merge that keeps them | `mesh_check.check` |
+| After merging points, a bevel or a boolean fails where a rafter meets the roof | Separate parts that touch were welded along an edge that three faces share | Leave those points apart (`intake.clean` does). Join parts on purpose with a boolean union | `mesh_check.check` |
+| A floor or a curtain faces the other way after Recalculate Normals | An open sheet has no outside, so the operator guesses, and the guess depends on where the sheet lies | Turn only a piece whose faces disagree, and let the larger part decide (`intake.clean` does) | `intake.clean` |
+| A scan arrives as dots, and "delete loose" empties it | It is a point cloud: points and no faces | A surface has to be built over it; nothing here repairs it | `intake.report` |
+| A repaired Alembic or USD model snaps back, or its lid stays huge while the rest shrinks | Motion arrives as a cache: a constraint or a modifier reads the file at every frame and overrides the change. There are no keys to see | Leave it (`intake.clean` does). Put it right at the source, or apply the cache at one frame | `intake.report` |
+| An OBJ opens as a few faces without area | Its text was saved two bytes a letter (UTF-16), and Blender's reader says nothing | Save it as plain text (UTF-8) | `intake.load` |
+| A model from USD is black where a picture should be | The picture was missing at import: Blender leaves the node, puts no picture in it and says nothing | Load the picture into the node | `intake.report` |
+| A `.dae` file will not open | Collada was removed in Blender 5.0 | Convert it to glTF or FBX in the program it came from, or in Blender 4.5 | `intake.load` |
+| A file saved by Blender 3 looks different: skin is waxy, shading is undone by a new modifier | Blender converts at load: Subsurface 0.3 arrives as weight 1.0, Clearcoat 0.5 as 0.125, Auto Smooth as a modifier at the end of the stack, bone layers as collections "Layer 1", actions with a "Legacy Slot" | Look at each material again, apply or replace the Auto Smooth modifier, name the collections and slots | `intake.report` |
 
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
 
