@@ -409,6 +409,11 @@
   "better": "higher",
   "unit": ""
  },
+ "test_evals / oak-in-the-open: the skill's way passes the check and the plain way fails it / oak_in_the_open: faults found in plain work": {
+  "value": 3.0,
+  "better": "higher",
+  "unit": ""
+ },
  "test_evals / product-shot: the skill's way passes the check and the plain way fails it / product_shot: faults found in plain work": {
   "value": 6.0,
   "better": "higher",
@@ -487,6 +492,136 @@
  "test_modeling / the triangle budget is enforced / blob: triangles for one ball": {
   "value": 33692.0,
   "better": "lower",
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / beech: sky through the crown": {
+  "value": 0.10731,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / beech: width against height": {
+  "value": 0.82844,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / birch: sky through the crown": {
+  "value": 0.25418,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / birch: width against height": {
+  "value": 0.48033,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / cherry: sky through the crown": {
+  "value": 0.07675,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / cherry: width against height": {
+  "value": 1.21726,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / maple: sky through the crown": {
+  "value": 0.09305,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / maple: width against height": {
+  "value": 0.82215,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / oak: sky through the crown": {
+  "value": 0.08521,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / oak: width against height": {
+  "value": 1.07922,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / palm: sky through the crown": {
+  "value": 0.25599,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / palm: width against height": {
+  "value": 0.48981,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / pine: sky through the crown": {
+  "value": 0.10117,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / pine: width against height": {
+  "value": 0.46183,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / poplar: sky through the crown": {
+  "value": 0.10035,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / poplar: width against height": {
+  "value": 0.24805,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / spruce: sky through the crown": {
+  "value": 0.09405,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / spruce: width against height": {
+  "value": 0.32367,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / willow: sky through the crown": {
+  "value": 0.13077,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / willow: width against height": {
+  "value": 1.00033,
+  "better": null,
+  "unit": ""
+ },
+ "test_nature / flowers have their parts: six tepals in two rings, four petals, rays round a packed disc, at their real height / daisy: faces": {
+  "value": 1120.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_nature / flowers have their parts: six tepals in two rings, four petals, rays round a packed disc, at their real height / oxeye: faces": {
+  "value": 1396.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_nature / flowers have their parts: six tepals in two rings, four petals, rays round a packed disc, at their real height / poppy: faces": {
+  "value": 1841.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_nature / flowers have their parts: six tepals in two rings, four petals, rays round a packed disc, at their real height / sunflower: faces": {
+  "value": 2788.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_nature / flowers have their parts: six tepals in two rings, four petals, rays round a packed disc, at their real height / tulip: faces": {
+  "value": 426.0,
+  "better": "lower",
+  "unit": ""
+ },
+ "test_nature / light comes through a leaf: lit from behind it is far brighter than one that lets nothing through / leaf lit from behind: green": {
+  "value": 0.51271,
+  "better": "higher",
   "unit": ""
  },
  "test_static / SKILL.md stays short: detail belongs in references / SKILL.md lines, all skills": {
