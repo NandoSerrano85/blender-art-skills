@@ -260,9 +260,8 @@ def _():
     for fill in (.7, .8, .9): s.portrait([o], 'rembrandt', fill=fill); expect(flagged(sc.portrait([o], quiet=True), 'washes out') and sc.pattern([o])['key'] == 'key', f'a fill of {fill} of the key went unnoticed: {sc.pattern([o])}')
     s.portrait([o], 'rembrandt'); s.world(strength=2); expect(flagged(sc.portrait([o], quiet=True), 'washes out'), 'a bright world on a portrait went unnoticed')
     s.clear(); s.area('low', Vector((0, 0, 0)), .14, 0, -40, 1, distance=8); s.world(strength=.05); expect(flagged(sc.portrait([o], quiet=True), 'shines up from below'), 'a key from below went unnoticed')
-    bpy.data.objects.remove(o); o = head(nose=.3); s.portrait([o], 'rembrandt'); notes = sc.portrait([o], 'rembrandt', quiet=True)
+    bpy.data.objects.remove(o); o = head(nose=.1); s.portrait([o], 'rembrandt'); notes = sc.portrait([o], 'rembrandt', quiet=True)
     expect(flagged(notes, 'not rembrandt') and flagged(notes, 'nose stands out'), f'a face too flat for the pattern was not told so: {notes}')
-    s.PATTERNS['far'] = (60, 30, .12); s.portrait([o], 'far'); del s.PATTERNS['far']; expect(sc.pattern([o])['name'] == 'rembrandt', 'the advice for a flat nose, 60 round and 30 up, gives no triangle')
     s.three_point([o]); expect(sc.pattern([o])['name'] != 'back', 'three-point light was called a back light')
 
 
@@ -296,8 +295,8 @@ def _():
             for lens in (24, 35):
                 cam = s.camera(h, azimuth=az, lens=lens, eye_height=1.6, size=size); f = sc.frame(h, cam); near(cam.location.z, 1.6, .001, 'height of the eye'); near(f['bottom'] + f['top'], 1, .06, 'the subject is centred'); between(f['fill'], .7, .9, 'share of the frame')
                 expect(abs((cam.matrix_world.to_3x3() @ Vector((0, 0, -1))).z) < 1e-5, 'the camera is not level'); expect(not flagged(sc.check(h, quiet=True), 'lean'), 'upright walls were reported')
-    s.camera(h, azimuth=28, lens=24, eye_height=1.6, keep_verticals=False, margin=1.4); near(bpy.context.scene.camera.location.z, 1.6, .001, 'height of the eye'); expect(flagged(sc.check(h, quiet=True), 'edges of this building lean'), 'a tilted camera on a house went unnoticed'); between(sc.frame(h)['fill'], .6, .8, 'share of the frame')
-    boards = [b.box(f'board {i}', (8.1, 6.1, .1), (0, 0, .2 + i * .4)) for i in range(12)]; expect(flagged(sc.check(h + boards, quiet=True), 'edges of this building lean'), 'a tilted camera on a house of boards went unnoticed'); [bpy.data.objects.remove(x) for x in boards]
+    s.camera(h, azimuth=28, lens=24, eye_height=1.6, keep_verticals=False, margin=1.4); near(bpy.context.scene.camera.location.z, 1.6, .001, 'height of the eye'); expect(flagged(sc.check(h, quiet=True), 'upright edges of this subject lean'), 'a tilted camera on a house went unnoticed'); between(sc.frame(h)['fill'], .6, .8, 'share of the frame')
+    boards = [b.box(f'board {i}', (8.1, 6.1, .1), (0, 0, .2 + i * .4)) for i in range(12)]; expect(flagged(sc.check(h + boards, quiet=True), 'upright edges of this subject lean'), 'a tilted camera on a house of boards went unnoticed'); [bpy.data.objects.remove(x) for x in boards]
     s.camera(h, azimuth=28, elevation=20, keep_verticals=True); expect(not flagged(sc.check(h, quiet=True), 'lean') and bpy.context.scene.camera.location.z > 5, 'level from a height')
     s.camera(h, azimuth=28, elevation=40); expect(not flagged(sc.check(h, quiet=True), 'lean'), 'a view from above is a choice, not a mistake')
     o = ball(3); s.camera([o], azimuth=0, elevation=15, lens=24); expect(not flagged(sc.check([o], quiet=True), 'lean'), 'a ball has no verticals')
@@ -305,7 +304,7 @@ def _():
 
 @case('daylight: one brightness at every hour, the lamp gives what the sky model gives its sun, and the scene is left alone', slow=True)
 def _():
-    o = paint(ball(), .5); g = paint(b.box('ground', (60, 60, .1), (0, 0, -.55)), .5); before = {k: len(getattr(bpy.data, k)) for k in ('scenes', 'worlds', 'materials', 'meshes')}; scene = bpy.context.scene
+    o = paint(ball(), .5); g = paint(b.box('ground', (60, 60, .1), (0, 0, -.55)), .5); s.daylight([o]); s.clear(); before = {k: len(getattr(bpy.data, k)) for k in ('scenes', 'worlds', 'materials', 'meshes')}; scene = bpy.context.scene
     for hour in (8, 12, 18):
         d = s.daylight([o], hour=hour); s.camera([o], azimuth=-50, elevation=10, size=(128, 96)); peak = float(np.percentile(lum(light_on('day'))[30:66, 44:84], 95)); between(peak, .5, .95, f'light on a grey ball at {hour} o\'clock'); expect(2 < d['sun'].data.energy < 8, f'the sun lamp has strength {d["sun"].data.energy:.1f}')
         expect(not sc.check([o], quiet=True), f'{sc.check([o], quiet=True)}')
@@ -315,7 +314,13 @@ def _():
     for kw in ({}, {'altitude': 2000}, {'ozone': 6}):           # the sky alone on something that faces up, which is what lights a shadow on the ground
         bpy.data.objects.remove(s.daylight([o], elevation=30, **kw)['sun']); s.camera([o], azimuth=0, elevation=89, size=(64, 48)); a = light_on('shade')[20:28, 28:36].mean((0, 1)); shade.append(float(a[2] / a[0]))
     expect(shade[1] > shade[0] * 1.1 and shade[2] > shade[0] * 1.1, f'blue against red in the shade: sea level {shade[0]:.2f}, 2000 m {shade[1]:.2f}, more ozone {shade[2]:.2f}')
-    expect(s.daylight([o], elevation=-3)['sun'] is None, 'a sun below the horizon still shines')
+    low = []                                                    # after sunset the light falls, and night is refused
+    for el in (0, -3): expect(el == 0 or s.daylight([o], elevation=el)['sun'] is None, 'a sun below the horizon still shines'); s.daylight([o], elevation=el); s.camera([o], azimuth=-50, elevation=10, size=(64, 48)); low.append(float(lum(light_on('dusk'))[15:33, 22:42].mean()))
+    expect(.03 < low[1] / low[0] < .4, f'three degrees below the horizon gives {low[1] / low[0]:.2f} of the light of sunset')
+    try: s.daylight([o], hour=0); said = ''
+    except ValueError as e: said = str(e)
+    expect('that is night' in said, 'midnight was lit like a day')
+    own = bpy.data.worlds.new('mine'); own.node_tree.nodes.new('ShaderNodeTexSky').name = 'my sky'; scene.world = own; s.daylight([o]); s.portrait([head()]) ; expect(scene.world != own and 'my sky' in own.node_tree.nodes and own.use_fake_user, 'the world that was set was wiped')
     near(s.sun_height(12, 45, 80), 45, 1, 'noon in spring at 45 degrees north'); near(s.sun_height(6, 0, 80), 0, 1, 'six in the morning on the equator'); near(s.sun_height(12, 45, 355), 21.6, 1, 'noon in midwinter')
 
 
@@ -388,6 +393,10 @@ def _():
             z = sum(v.z for v in q) / len(q); melt = 70 ** 2 / 2 / (far * 1000 - 70) * (far - z) / z / 27; between(melt, .04, .22, f'blur of a card in shares of the frame, subject {k} m')
         expect(not [n for n in sc.check([o], quiet=True) if 'light' not in n], f'{sc.check([o], quiet=True)}')
     cam.data.dof.use_dof = False
+    empty(); o = head(); card = b.leaf('leaf', .1, .05); b.solidify(card, .004); s.portrait([o], 'butterfly'); cam = s.camera([o], azimuth=0, elevation=0, lens=85, fstop=2, size=(64, 80)); a = lum(light_on('open'))[34:46, 27:37].mean()
+    made = s.foreground([card], cam); f_ = lum(light_on('leaves'))[34:46, 27:37].mean(); near(float(f_ / a), 1, .06, 'light on the face with leaves near the lens'); expect(len(made[0].data.polygons) > len(card.data.polygons), 'the copies lost the modifiers of the leaf')
+    s.portrait([o], 'loop'); expect(len([x for x in bpy.data.objects if x.name.startswith('foreground')]) == 22, 'a new light took the leaves away'); s.foreground([card], cam); expect(len([x for x in bpy.data.objects if x.name.startswith('foreground')]) == 22, 'a second call added to the first')
+    cam.data.dof.use_dof = False
     try: s.foreground([card], cam); said = ''
     except ValueError as e: said = str(e)
     expect('no focus blur' in said, 'sharp cards in front of the lens were allowed')
@@ -400,7 +409,124 @@ def _():
         for f in range(1, 26): scn.frame_set(f); p = cam.matrix_world.translation.copy(); v = cam.matrix_world.to_3x3() @ Vector((0, 0, 1)); at.append((math.degrees(math.atan2(v.x, -v.y)), key.matrix_world.translation.copy(), (key.matrix_world.translation - p).length))
         steps = [(y[0] - x[0] + 180) % 360 - 180 for x, y in zip(at, at[1:])]; expect(max(steps) - min(steps) < .01 and abs(abs(steps[0]) - 15) < .01, f'degrees from frame to frame: {min(steps):.2f} to {max(steps):.2f}'); expect((scn.frame_start, scn.frame_end) == (1, 24), 'the last frame repeats the first')
         moved = max((p[1] - at[0][1]).length for p in at); held = max(abs(p[2] - at[0][2]) for p in at); expect(held < 1e-4 if along else moved < 1e-6, f'rig_lights={along}: the key moved {moved:.3f} m, and {held:.3f} m against the camera'); expect((o.matrix_world.translation).length < 1e-6, 'the subject moved')
+    empty(); o = head(); s.portrait([o], 'loop'); rig = bpy.data.objects.new('rig', None); bpy.context.scene.collection.objects.link(rig); rig.location = (1, 2, 0); cam = s.camera([o], azimuth=0, elevation=0); key = bpy.data.objects['key']; bpy.context.view_layer.update()
+    for x in (cam, key): at = x.matrix_world.copy(); x.parent = rig; x.matrix_world = at
+    bpy.context.view_layer.update(); before = [x.matrix_world.translation.copy() for x in (cam, key)]; gap = (before[0] - before[1]).length
+    s.turntable([o], 24); s.turntable([o], 48); scn.frame_set(1); expect(max((x.matrix_world.translation - p).length for x, p in zip((cam, key), before)) < 1e-4, 'a camera or a lamp on a rig jumped'); expect(len([x for x in bpy.data.objects if x.get('turntable')]) == 1, 'the first turntable is still there')
+    for f in (13, 25, 37): scn.frame_set(f); near((cam.matrix_world.translation - key.matrix_world.translation).length, gap, 1e-3, f'from the camera to the key in frame {f}')
     scn = s.settings('final', animation=True); expect(not scn.cycles.use_adaptive_sampling and scn.cycles.use_animated_seed, 'animation=True keeps the noise limit'); scn = s.settings('final'); expect(scn.cycles.use_adaptive_sampling and not scn.cycles.use_animated_seed, 'the next still keeps the settings of the animation')
+
+
+def one(name, *parts):
+    """These objects as one mesh, which is how a sculpt or a finished figure comes."""
+    v, f = [], []; bpy.context.view_layer.update()
+    for o in parts: n = len(v); v += [o.matrix_world @ p.co for p in o.data.vertices]; f += [[n + i for i in p.vertices] for p in o.data.polygons]
+    for o in parts: bpy.data.objects.remove(o)
+    return b.add(name, v, f)
+
+
+@case('portrait: hair is not skin, a figure and a bust are not heads, a bone turns the light, an eye does not lead')
+def _():
+    use('blender-character-modeling'); import figure
+    H = figure.Head(size=.23); skin = H.mesh; hair = figure.hair(H, None); hair = list(hair) if isinstance(hair, (list, tuple)) else [hair]; s.portrait([*hair, skin], 'rembrandt'); r = sc.pattern([*hair, skin]); expect(s.face([*hair, skin])['skin'] == skin and r['name'] != 'rembrandt', f'light between locks of hair passed for a triangle: {r}')
+    s.PATTERNS['x'] = (40, 55, .12); s.portrait([skin], 'x'); del s.PATTERNS['x']; expect(sc.pattern([skin])['name'] != 'rembrandt', 'a graze on the cheek of a flat face passed for a triangle')
+    def body(): return b.box('body', (.4, .22, 1.3), (0, 0, -.78))
+    def arms(): return b.box('arms', (1.7, .1, .1), (0, 0, -.25))
+    for what, make in (('T pose in one mesh', lambda: [one('figure', head(), body(), arms())]), ('T pose in parts', lambda: [head(), body(), arms()]), ('bust in one mesh', lambda: [one('bust', head(), b.box('shoulders', (.42, .2, .2), (0, 0, -.22)))])):
+        empty(); objs = make()
+        try: s.face(objs); said = ''
+        except ValueError as e: said = str(e)
+        expect('more than a head' in said, f'a {what} was taken for a head'); s.portrait(objs, 'rembrandt', head=.23); r = sc.pattern(objs, head=.23); expect(r['name'] == 'rembrandt', f'{what} with head=: {r}')
+    empty(); o = head(); eye = ball(.02, (.03, -.1, .02)); eye.name = 'eye.L'; eye.rotation_euler.z = math.radians(30); s.portrait([eye, o], 'loop'); expect(s.face([eye, o])['forward'].y < -.999 and sc.pattern([o])['name'] == 'loop', 'the axes of an eye led the light')
+    arm = bpy.data.objects.new('arm', bpy.data.armatures.new('arm')); bpy.context.scene.collection.objects.link(arm); bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT'); e = arm.data.edit_bones.new('head'); e.head, e.tail = (0, 0, -.1), (0, 0, .1); bpy.ops.object.mode_set(mode='OBJECT')
+    o.vertex_groups.new(name='head').add(range(len(o.data.vertices)), 1, 'REPLACE'); o.modifiers.new('arm', 'ARMATURE').object = arm; p = arm.pose.bones['head']; p.rotation_mode = 'XYZ'; p.rotation_euler.y = math.radians(50); bpy.context.view_layer.update()
+    way = s.face([o])['forward']; near(abs(math.degrees(math.atan2(way.x, -way.y))), 50, 1, 'degrees the bone has turned the face'); s.portrait([o], 'loop'); expect(sc.pattern([o])['name'] == 'loop', 'loop on a head turned by a bone')
+
+
+@case('fault: a face whose lamp is blocked, aimed away or hidden; glass and lamps without shadow are read as they render')
+def _():
+    o = head(); s.portrait([o], 'rembrandt', fill=0); bpy.context.view_layer.update(); key = bpy.data.objects['key']; at = key.matrix_world.translation.copy(); wall = b.box('wall', (3, 3, .02)); wall.location = at * .5; wall.rotation_euler = at.to_track_quat('Z', 'Y').to_euler(); bpy.context.view_layer.update()
+    notes = sc.portrait([o], quiet=True); expect(flagged(notes, 'no lamp lights this face', 'wall stands between key'), f'a key behind a wall went unnoticed: {notes}')
+    m = bpy.data.materials.new('glass'); n = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); n.inputs['Transmission Weight'].default_value = 1; wall.data.materials.append(m); expect(sc.pattern([o])['name'] == 'rembrandt', 'a pane of glass was taken for a wall'); bpy.data.objects.remove(wall)
+    s.portrait([o], 'rembrandt'); bpy.context.view_layer.update(); at = bpy.data.objects['key'].matrix_world.translation.copy(); wall = b.box('wall', (.6, .6, .02)); wall.location = at * .7; wall.rotation_euler = at.to_track_quat('Z', 'Y').to_euler(); bpy.context.view_layer.update(); notes = sc.portrait([o], quiet=True); expect(flagged(notes, 'key does not reach this face', 'wall is in the way'), f'with a fill left, a blocked key went unnoticed: {notes}'); bpy.data.objects.remove(wall)
+    s.clear(); s.area('low side', Vector((0, 0, 0)), .14, 135, 10, 1, distance=8); expect(flagged(sc.portrait([o], quiet=True), 'hardly any of this face') or sc.pattern([o])['name'] == 'back', f'{sc.pattern([o])}')
+    s.portrait([o], 'rembrandt', fill=0); key = bpy.data.objects['key']; key.rotation_euler.rotate_axis('X', math.pi); expect(flagged(sc.portrait([o], quiet=True), 'no lamp lights this face', 'key points away'), f'a key that points away went unnoticed: {sc.portrait([o], quiet=True)}')
+    s.portrait([o], 'rembrandt'); key = bpy.data.objects['key']; key.data.use_shadow = False; expect(flagged(sc.portrait([o], quiet=True), 'throws no shadow'), 'a key without its shadow went unnoticed'); w2 = b.box('wall 2', (.6, .6, .02)); w2.location = at * .7; w2.rotation_euler = at.to_track_quat('Z', 'Y').to_euler(); bpy.context.view_layer.update(); expect(sc.pattern([o])['key'] == 'key', 'a lamp without shadow was called blocked'); bpy.data.objects.remove(w2); key.data.use_shadow = True
+    c = bpy.data.collections.new('off'); bpy.context.scene.collection.children.link(c); c.objects.link(key); bpy.context.scene.collection.objects.unlink(key); expect(sc.pattern([o])['key'] == 'key', 'a lamp in a collection that shows'); c.hide_render = True; expect(sc.pattern([o])['key'] != 'key', 'a lamp in a collection that is off for renders was counted')
+
+
+@case('portrait: light from the world or a glowing panel is not called no light, and a sky that only the camera sees is not light')
+def _():
+    o = head(); s.world(strength=1); notes = sc.portrait([o], quiet=True); expect(flagged(notes, 'comes from the world') and not flagged(notes, 'no lamp'), f'{notes}')
+    s.world(strength=0); p = b.box('panel', (1, .02, 1), (-1, -1, .5)); m = bpy.data.materials.new('glow'); n = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); n.inputs['Emission Strength'].default_value = 5; p.data.materials.append(m); expect(flagged(sc.portrait([o], quiet=True), 'something that glows'), 'a glowing panel'); bpy.data.objects.remove(p)
+    s.portrait([o], 'rembrandt'); was = sc.pattern([o])['contrast']; s.sky_override('#e9e4dc'); near(sc.pattern([o])['contrast'], was, .01, 'contrast with a backdrop that only the camera sees'); expect(not sc.portrait([o], 'rembrandt', quiet=True), 'a backdrop was counted as light')
+    s.clear(); s.world(strength=0); s.sky_override('#ffffff'); expect(flagged(sc.check([o], quiet=True), 'no light to speak of'), 'a white backdrop passed for light')
+    for word in ('red', 'nowhere.png'):
+        try: s.sky_override(word); said = ''
+        except ValueError as e: said = str(e)
+        expect('neither a colour' in said, f'{word}: {said}')
+
+
+@case('portrait: the camera behind the head and dark skin without a rim are told; a rim keeps the pattern')
+def _():
+    o = head(turn=180); s.portrait([o], 'loop'); s.camera([o], azimuth=0, elevation=0, lens='face'); expect(flagged(sc.portrait([o], 'loop', quiet=True), 'back of this head'), 'a camera behind the head went unnoticed'); s.camera([o], azimuth=180, elevation=0, lens='face'); expect(not flagged(sc.portrait([o], 'loop', quiet=True), 'back of this head'), 'a camera before the face was reported')
+    empty(); o = head(tone=.04); s.portrait([o], 'rembrandt'); expect(flagged(sc.portrait([o], 'rembrandt', quiet=True), 'this skin is dark'), f'{sc.portrait([o], "rembrandt", quiet=True)}')
+    for name in s.PATTERNS: s.portrait([o], name, rim=1); notes = sc.portrait([o], name, quiet=True); expect(not notes, f'{name} with a rim: {notes}')
+
+
+@case('every kind of lamp gives a card the light that the check works out', slow=True)
+def _():
+    g = paint(b.box('g', (1, 1, .01), (0, 0, -.005)), 1); s.world(strength=0); s.camera([g], azimuth=0, elevation=89.9, ortho=True, margin=1, size=(48, 36))
+    for kind, power in (('POINT', 1000), ('SPOT', 1000), ('AREA', 300), ('SUN', 3)):
+        o = bpy.data.objects.new('l', bpy.data.lights.new('l', kind)); o.data.energy = power; bpy.context.scene.collection.objects.link(o); o.location = (0, 0, 10); seen = float(lum(light_on('lamp'))[14:22, 20:28].mean()) * math.pi; bpy.context.view_layer.update()
+        near(sc._arrives(o, Vector((0, 0, .001)), Vector((0, 0, 1)), bpy.context.evaluated_depsgraph_get(), 1e-3) / seen, 1, .02, f'{kind}: worked out against rendered'); bpy.data.objects.remove(o)
+
+
+@case('settings keep weak lamps in Eevee, and not by the 0 at which lamps shine through walls')
+def _(): ev = s.settings('draft', engine='EEVEE').eevee; expect(0 < ev.light_threshold < 2e-4, f'light threshold {ev.light_threshold}')
+
+
+@case('Eevee keeps the weak fill of a portrait', needs='eevee', slow=True)
+def _():
+    o = head()
+    for name, share in (('split', .04), ('rembrandt', .12)):
+        got = []
+        for engine in ('CYCLES', 'EEVEE'): s.portrait([o], name); s.world(strength=0); bpy.data.objects.remove(bpy.data.objects['key']); s.camera([o], azimuth=0, elevation=0, size=(64, 64)); got.append(float(lum(light_on('fill', engine=engine))[28:44, 26:38].mean()))
+        near(got[1] / got[0], 1, .15, f'{name}: the fill in Eevee against Cycles')
+
+
+@case('sunset: a sun outside the picture or behind the subject is told')
+def _():
+    h, g = house(); s.sunset(h); s.camera(h); expect(flagged(sc.check(h, quiet=True), 'sun of this sunset is outside'), 'a sunset without its sun went unnoticed')
+    s.camera(h, azimuth=-15, margin=1.6, eye_height=1.6); expect(flagged(sc.check(h, quiet=True), 'hides the sun'), f'a house before the sun went unnoticed: {sc.check(h, quiet=True)}')
+    s.camera(h, azimuth=0, margin=2.4, thirds=(-.18, 0), eye_height=1.6); expect(not sc.check(h, quiet=True), f'the camera of the advice: {sc.check(h, quiet=True)}')
+
+
+@case('alpha cards in collection instances and geometry nodes are found, a higher limit stays, and what may be clear is a note')
+def _():
+    o = ball(); s.world(strength=1); m = bpy.data.materials.new('leaf'); n = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); n.inputs['Alpha'].default_value = 0; card = b.add('card', [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)], [(0, 1, 2, 3)], smooth=False, material=m)
+    c = bpy.data.collections.new('leaves'); c.objects.link(card); bpy.context.scene.collection.objects.unlink(card)
+    for i in range(20): e = bpy.data.objects.new(f'copy {i}', None); e.instance_type, e.instance_collection = 'COLLECTION', c; bpy.context.scene.collection.objects.link(e); e.location.y = -1 - i * .01
+    s.camera([o], azimuth=0, elevation=0, size=(48, 48)); scn = bpy.context.scene; scn.cycles.transparent_max_bounces = 8; expect(s.see_through() == ['card'], f'instanced cards: {s.see_through()}'); s.settings('draft'); expect(scn.cycles.transparent_max_bounces == 64, 'the bounces were not raised for instanced cards')
+    scn.cycles.transparent_max_bounces = 16; expect(flagged(sc.check([o], quiet=True), '20 see-through surfaces'), f'{sc.check([o], quiet=True)}')
+    scn.cycles.transparent_max_bounces = 128; s.settings('draft'); expect(scn.cycles.transparent_max_bounces == 128, 'a higher limit was lowered')
+    img = bpy.data.images.new('cut', 4, 4); tex = m.node_tree.nodes.new('ShaderNodeTexImage'); tex.image = img; m.node_tree.links.new(tex.outputs['Alpha'], n.inputs['Alpha']); scn.cycles.transparent_max_bounces = 16; notes = sc.check([o], quiet=True); expect(flagged(notes, 'may render black') and not flagged(notes, 'renders black'), f'{notes}')
+    for e in [e for e in bpy.data.objects if e.name.startswith('copy')]: bpy.data.objects.remove(e)
+    g = bpy.data.node_groups.new('spread', 'GeometryNodeTree'); g.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry'); info, line, put, end = (g.nodes.new(k) for k in ('GeometryNodeObjectInfo', 'GeometryNodeMeshLine', 'GeometryNodeInstanceOnPoints', 'NodeGroupOutput')); info.inputs[0].default_value = card
+    for a, z in ((line.outputs[0], put.inputs[0]), (info.outputs['Geometry'], put.inputs['Instance']), (put.outputs[0], end.inputs[0])): g.links.new(a, z)
+    holder = b.box('holder', (.1, .1, .1)); holder.modifiers.new('spread', 'NODES').node_group = g; bpy.context.view_layer.update(); expect('card' in s.see_through() or 'holder' in s.see_through(), f'cards from geometry nodes: {s.see_through()}')
+
+
+@case('setups clean up after themselves, name the lamps that stay on, and a second blocker replaces the first')
+def _():
+    import contextlib, io
+    o = ball(); s.portrait([head()]) ; s.clear(); s.daylight([o]); n = [len(getattr(bpy.data, k)) for k in ('meshes', 'materials', 'lights', 'worlds', 'collections')]
+    for i in range(3): s.blocker('leaves', [o], cover=.5, seed=i); s.blocker('cloud', [o])
+    expect(len([x for x in bpy.data.objects if x.name.startswith('blocker')]) == 2, 'blockers of one kind pile up'); expect(s.see_through() == [], 'the leaves of the blocker were called alpha cards')
+    s.daylight([o]); now = [len(getattr(bpy.data, k)) for k in ('meshes', 'materials', 'lights', 'worlds', 'collections')]; expect(now == n, f'left in the file: {n} before, {now} after')
+    lamp = bpy.data.objects.new('Light', bpy.data.lights.new('Light', 'POINT')); lamp.data.energy = 1000; bpy.context.scene.collection.objects.link(lamp); said = io.StringIO()
+    with contextlib.redirect_stdout(said): s.daylight([o])
+    expect('stays on' in said.getvalue() and 'Light' in said.getvalue(), f'a lamp that was left on was not named: {said.getvalue()[:200]}')
 
 
 main()

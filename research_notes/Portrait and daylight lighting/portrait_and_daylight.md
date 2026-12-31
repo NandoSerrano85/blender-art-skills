@@ -23,7 +23,7 @@ What names a pattern is **the shadow of the nose**, not a number of degrees. The
 | Split | One half lit, the other in shadow | 90 degrees [1, 2], or slightly behind the head [1] | not given | 1, 2 |
 | Back | Only the rim | behind | not given | none of the pages gives numbers; ours are house values |
 
-Our defaults stand higher than these pages say for loop (30) and butterfly (45). They were chosen on the measuring head, where a key just above the eyes throws a very short shadow.
+Our defaults stand higher than these pages say for loop (25) and butterfly (45). They were chosen on the measuring head, where a key just above the eyes throws a very short shadow. Loop also stands nearer the nose than the pages say (25 and not 30 to 45): from 28 on, with the key 30 up, the two shadows meet on this head. The first version had 35 and 30, which the check called loop and a render showed to be closed: it counted skin as lit from 12 % of full light, and the eye loses it at about 30.
 
 - **The ranges overlap.** At 45 degrees one page has loop and another Rembrandt. So for loop, Rembrandt and split angles cannot be the test; the shadows must be.
 - The light is placed relative to **the nose**, not the camera [5]. A subject who turns toward the light gets a larger triangle, away from it a smaller one [2].
@@ -37,12 +37,12 @@ Our defaults stand higher than these pages say for loop (30) and butterfly (45).
 
 | Height of the key | Butterfly | Loop | Rembrandt | Split |
 |---|---|---|---|---|
-| 15 degrees | 0 to 12 | 16 to 44 | 48 to 56 | from 60 |
-| 30 | 0 to 12 | 16 to 40 | 44 to 60 | from 64 |
-| 45 | 0 to 12 | 16 to 32 | 36 to 60 | 64 to 96, then back |
-| 60 | 0 to 12 | 16 to 40 | 44 to 60 | 64 to 80, then no named pattern, from 100 back |
+| 15 degrees | 0 to 12 | 16 to 32 | 36 to 48 | 52 to 96, then no named pattern |
+| 30 | 0 to 12 | 16 to 24 | 28 to 52 | 56 to 92, then no named pattern |
+| 45 | 0 to 12 | 16 | 20 to 52 | 56 to 80, then no named pattern, from 100 back |
+| 60 | 8 to 12 | 16 and 48 | 20 to 44 | none: from 52 no named pattern |
 
-The line between butterfly and loop (15 degrees) is a choice of this repo, since one shadow slides into the other; the other lines are where the shadows meet or the far cheek goes dark. The defaults stand inside the ranges: loop 35 round and 30 up, butterfly 0 and 45, clamshell 0 and 45, Rembrandt 50 and 45, split 90 and 5, back 150 and 35.
+The line between butterfly and loop (15 degrees) is a choice of this repo, since one shadow slides into the other; the other lines are where the shadows meet or the far cheek goes dark. The defaults stand inside the ranges: loop 25 round and 25 up, butterfly 0 and 45, clamshell 0 and 45, Rembrandt 45 and 45, split 90 and 5, back 150 and 35.
 
 **These ranges belong to one head.** It is a dummy with adult proportions (the nose stands out 18 % of the width of the face). The same head with less nose, at the default angles only:
 
@@ -50,14 +50,18 @@ The line between butterfly and loop (15 degrees) is a choice of this repo, since
 |---|---|---|---|---|
 | 18 % | yes | yes | yes | yes |
 | 11.5 % | yes | yes | yes | yes |
-| 8.3 % | yes | yes | **no**, it reads as loop | yes |
-| 6.6 % | yes | yes | **no**, it reads as loop | yes |
+| 8.3 % | yes | yes | yes | yes |
+| 6.6 % | yes | yes | yes | yes |
+| 5.1 % | yes | yes | **no**, it reads as loop (50 round gives it) | yes |
+| 1.9 % | yes | yes | **no**, it reads as loop | yes |
 
-With less nose the window for Rembrandt does not close, it moves outward and narrows: at 8.3 % it lies at about 51 to 66 degrees with the key 30 up, at 6.6 % at 56 to 66, and the patch of light is dim. On the illustrated head of this repo's character kit (6.7 %) none of about 80 positions from 40 to 75 round and 12 to 55 up gave the triangle, so the relief of the nose is not the only thing that decides. The check therefore advises 55 to 65 round and 30 up first, and another pattern if that does not do it.
+On the illustrated head of this repo's character kit (6.7 %) none of 78 positions from 10 to 70 round and 15 to 55 up gave a triangle that can be seen; the best was a graze of 0.10 by 0.08 face widths at 40 round and 55 up, which in the render is no triangle, and the check wants more than 0.12 by 0.08. So the relief of the nose is not the only thing that decides. The check advises to move the key a few degrees, and another pattern if that does not do it.
 
-**Fill.** The check does not measure key to fill, the ratio of [5], but the light on the lit side against the light in the shadows, both lamps and the weak world included. For Rembrandt: fill 0.12 gives 6.0 to 1, 0.25 gives 3.6, 0.3 gives 3.1, 0.5 gives 2.2, 0.7 gives 1.8. There is no step where the triangle vanishes: it fades, and at 0.7 it is faint but visible. The line at 2 to 1 is ours, by taste, for light that is meant to show a pattern; photographers choose flatter light on purpose. The half-power fill of [6] sits just above it. Our own Rembrandt default, 0.12, is three stops under the key and so a quarter of what [6] gives: darker, so that the pattern is plain.
+**What is judged.** The skin only: the object with the most volume, hair, hats and eyes told by their names. They still throw their shadows. Judged with its hair the kit's head passed for Rembrandt, on light between two locks. A key with its shadow switched off still shades the far side of the nose, and the triangle can be there (at 45 up, 50 round), but nothing falls on the cheek or the lip: that is reported by itself.
 
-**Softness.** The default key is 1.8 face widths across. At six times that size the check still reads Rembrandt and the triangle has grown from 19 to 32 % of a face width in height, while its edge has melted. The check does not see the melting; that is for the eye. The docstring warns over `soft=2`.
+**Fill.** The check does not measure key to fill, the ratio of [5], but the light on the lit side against the light in the shadows, both lamps and the weak world included. For Rembrandt: fill 0.12 gives 6.2 to 1, 0.25 gives 3.7, 0.3 gives 3.3, 0.5 gives 2.3, 0.7 gives 1.9. There is no step where the triangle vanishes: it fades, and at 0.7 it is faint but visible. The line at 2 to 1 is ours, by taste, for light that is meant to show a pattern; photographers choose flatter light on purpose. The half-power fill of [6] sits just above it. Our own Rembrandt default, 0.12, is three stops under the key and so a quarter of what [6] gives: darker, so that the pattern is plain.
+
+**Softness.** The default key is 1.8 face widths across. At six times that size the check still reads Rembrandt and the triangle measures 21 by 19 % of a face width instead of 19 by 13, while its edge has melted. The check does not see the melting; that is for the eye. The docstring warns over `soft=2`.
 
 ## 2. How far the camera stands from a face
 
@@ -99,7 +103,11 @@ Blue against red in the light of the sky, sun at 30 degrees:
 
 The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On the shaded side of an upright thing it does not: there the light comes from near the horizon (1.37 at sea level, 1.30 at 2,000 m; only at 5,000 m does it rise, to 1.6). Ozone colours both.
 
-**What one level means.** The light is as strong at six in the evening as at noon, as a camera on automatic would make it. For the darkness of evening lower `expose`. The hour is solar time and sets only the height of the sun; where it stands round the subject is `azimuth`.
+**What one level means.** The light is as strong at six in the evening as at noon, as a camera on automatic would make it. For the darkness of evening lower `expose`. Below the horizon the strength stays that of sunset and the sky itself falls: against a card in the light of sunset about a fifth at -2 degrees and a twentieth at -4. Under -6 `daylight` refuses; the first version multiplied a midnight sky until it was as bright as noon.
+
+**Eevee.** Sunlit sides agree with Cycles within 2 %. The shaded side of a ball that lies on open ground, Eevee against Cycles, red: 0.72 with the sun at 60 degrees, 0.97 at 30, 1.62 at 10, 1.73 at 3, and 2.46 in `sunset`; blue stays within 0.86 to 1.24. In Eevee the ground neither hides the lower half of the sky nor throws sunlight back, and the two errors cancel near 30. Without the ground the engines are closer (0.78 to 0.86).
+
+**A weak fill in Eevee.** Blender's light threshold, 0.01, drops it: the fill of 0.12 alone gave 0.0246 in Cycles and 0.0001 in Eevee. From 0.0001 down to 0.000001 Eevee gives 0.0241. At exactly 0 a lamp shone through the card before it on 5.3.1, and gave no picture to measure on 5.0.1, so `settings` uses 0.00001. The hour is solar time and sets only the height of the sun; where it stands round the subject is `azimuth`.
 
 **Sunset.** At the exposure of the day the sky round a low sun burns out to white under AgX and the disc cannot be seen in it. Two stops down it stands out. The real disc, half a degree, is a dot at normal lenses; 2.5 degrees reads as a sun (house value, by eye).
 
@@ -107,7 +115,7 @@ The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On th
 
 **Blockers.** A noise crushed to black and clear gives dappled light. The share in shade does not follow the threshold in a straight line, so the curve was measured on renders with three seeds each, equal on 5.0.1 and 5.3.1; the test holds it within 13 points. Light linking keeps the blocker off the other lamps, in Cycles and in Eevee. The world cannot be linked, so the sky is shaded a little as well.
 
-**Transparent bounces.** The manual: they limit how many see-through surfaces a ray passes [12]. Light has to come in through the cards and out again, and both passes count. Behind twenty clear cards: exactly black at 16 and 20, a sixteenth of the light at 24, all but a little at 40, no more at 64. So it takes twice the number of layers. `settings` sets 64 when there are alpha cards, which by that rule serves 32 layers; the check counts the layers and asks for twice as many.
+**Transparent bounces.** The manual: they limit how many see-through surfaces a ray passes [12]. Light has to come in through the cards and out again, and both passes count. Cards in collection instances and geometry nodes count too. Behind twenty clear cards: exactly black at 16 and 20, a sixteenth of the light at 24, all but a little at 40, no more at 64. So it takes twice the number of layers. `settings` sets 64 when there are alpha cards, which by that rule serves 32 layers; the check counts the layers and asks for twice as many.
 
 **Animation.** A noise limit is said to flicker because every pixel stops at another point. Over five frames of a still scene the mean change was 0.00117 with the limit and 0.00104 without: about a tenth less, in one small denoised test. A rerun at 16 bits gave the same tenth and also showed that the fixed run took 30 % longer, so more samples explain it as well as the usual reason does. It is offered as `animation=True` and is not made a finding.
 
@@ -119,7 +127,7 @@ The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On th
 
 ## 5. Tried and dropped
 
-- **"The triangle is too large" as a finding** [6]. The rule has no source behind it. The largest triangle seen on the measuring head was 0.27 by 0.38 face widths (key at 36 round, 40 up) and in the render it is a longer patch on its way to loop, still closed all round: a softer Rembrandt and not a fault.
+- **"The triangle is too large" as a finding** [6]. The rule has no source behind it. The largest triangle seen on the measuring head is 0.25 by 0.32 face widths (key at 28 round, 33 up), a longer patch on its way to loop, still closed all round: a softer Rembrandt and not a fault.
 - **Telling loop, Rembrandt and split by the angle of the lamp.** The published ranges overlap and the result depends on the nose.
 - **The sky's own sun disc.** Cycles only, invisible to the checks.
 - **Cross light** (named in the course's outline): no opened page defines it as a portrait pattern.

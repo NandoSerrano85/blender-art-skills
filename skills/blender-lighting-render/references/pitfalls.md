@@ -53,11 +53,17 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | Rembrandt light without the triangle, or loop that turned into it | The shadow of the nose does not meet the shadow of the cheek (or does). It depends on the nose and on which way the head looks, not on degrees alone | `studio.portrait(head, 'rembrandt')`; `shot_check.pattern` names what is there, with angles | `shot_check.portrait` |
-| The triangle does not come at the usual angles | The nose stands out under a tenth of the width of the face, as on illustrated heads (an adult: about 18 %) | Turn the key to 55 to 65 degrees round, 30 up; if that does not do it, take loop, butterfly or split | `shot_check.portrait` |
+| The triangle does not come at the usual angles | The nose stands out under a tenth of the width of the face, as on illustrated heads (an adult: about 18 %) | Turn the key a few degrees either way; if that does not do it, take loop, butterfly or split | `shot_check.portrait` |
 | The pattern is set right and cannot be seen | The fill or the world gives the shadows more than half of what the lit side gets | Fill at most half of the key, world near 0.05 | `shot_check.portrait` |
 | A face as in a horror film | The key stands below the eyes | Raise it, unless that is the story | `shot_check.portrait` |
 | A big nose and small ears on a head that measures right | The camera is too near. The distance does it, not the lens | `studio.camera(head, lens='face')`, about 1.5 m from an adult | `shot_check.portrait` |
-| A dark face | No lamp reaches it, or none is there | `studio.portrait(head)` | `shot_check.portrait` |
+| A dark face | No lamp reaches it: something stands in the way, the lamp points away, or none is there | The check names what is in the way; else `studio.portrait(head)` | `shot_check.portrait` |
+| The key adds nothing and the face is lit by the fill | Something stands between the key and the face | Move one of them | `shot_check.portrait` |
+| Nose and brow throw no shadow | The shadow of the key is switched off | Turn `use_shadow` on | `shot_check.portrait` |
+| Dark skin melts into a dark backdrop | It sends back under 6 % of the light, and nothing lights its outline | `studio.portrait(head, rim=1)`, a lighter `sky_override`, or one stop more exposure | `shot_check.portrait` |
+| The picture shows the back of the head | The camera counts its azimuth from -Y, and the head looks elsewhere | `azimuth=` to the side the face looks to | `shot_check.portrait` |
+| The check cannot name the pattern | The light comes from the world or from something that glows, and it follows lamps only | Look at the shadow of the nose in a small render | `shot_check.portrait` |
+| "More than a head" | A figure or a bust was passed, whose middle is not the face | `head=` its height from chin to crown, or the head alone | `studio.face` |
 | The light comes from the wrong side of the head | The head was turned and the turn applied, or it was imported lying on its back, so its own axes no longer say where it looks | `front=` in `studio.portrait` (0 is toward -Y, 90 toward +X). A head on its back is refused with that advice | eye |
 
 ## Daylight and skies
@@ -66,7 +72,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A sky texture burns the picture white | The model is as bright as the real sky, and thirty times brighter at noon than at sunset | `studio.daylight(objects, hour=16)` measures it and sets one level at every hour | eye |
 | The sun of the sky texture is missing in Eevee | Its disc is for Cycles only | `studio.daylight` puts a sun lamp of the same strength and colour in its place | eye |
-| A sunset without a sun | At the exposure of the day the sky round it burns out to the same white | `studio.sunset(objects)`, two stops darker, or lower `expose=` | eye |
+| A sunset without a sun | The camera looks elsewhere or the subject covers it | `studio.camera(objects, azimuth=0, margin=2.4, thirds=(-.18, 0), eye_height=1.6)` | `shot_check.check` |
+| The sun is in the picture and cannot be seen | At the exposure of the day the sky round it burns out to the same white | `studio.sunset(objects)`, two stops darker, or lower `expose=` | eye |
+| Night as bright as noon | A sky brought to one level at every hour | `studio.daylight` falls with the sun and refuses under -6 degrees: `studio.moonlight` | `studio.daylight` |
+| Daylight on the shaded side differs between Eevee and Cycles | In Eevee the ground neither hides the sky nor throws sunlight back | Render in Cycles where that side matters: at sunset it is up to 2.5 times redder in Eevee | eye |
+| An old lamp shines into the new light | Setting up a light removes only what `studio` made | Delete or hide the lamps that `studio.clear` names | `studio.clear` |
 | Mountain air makes walls no bluer | Altitude makes the sky overhead bluer and leaves the horizon as it was, and the horizon is what lights an upright wall | `ozone=3` or more colours both | eye |
 
 ## Render settings and noise
@@ -77,7 +87,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Detail turned to smears and blotches | Fewer than 16 samples: too few even for the denoiser | Use at least 24; for blotches double the samples or enlarge the light | `shot_check.check` |
 | The final picture is rough | Fewer than 128 samples is a preview setting (reported with `final=True`) | `studio.settings('final')` | `shot_check.check` |
 | The final picture is smaller than asked | The render size is under 100 %: draft is 50, preview 60 (reported with `final=True`) | `studio.settings('final')`, or `percent=100` in `studio.render` | `shot_check.check` |
-| Leaves, hair cards or what stands behind them render black or too dark | Light has to come in through them and out again: it takes twice as many transparent bounces as see-through surfaces lie behind one another | `studio.settings` sets 64 when there are alpha cards; call it after they are built | `shot_check.check` |
+| Leaves, hair cards or what stands behind them render black or too dark | Light has to come in through them and out again: it takes twice as many transparent bounces as see-through surfaces lie behind one another | `studio.settings` sets 64 when there are alpha cards and leaves a higher number alone; call it after they are built. Where a picture sets the alpha the check says "may" | `shot_check.check` |
+| Shadows go black in Eevee and not in Cycles | Eevee drops lamps under a threshold of 0.01, and a weak fill is under it. At exactly 0 lamps shine through walls on 5.3 | `studio.settings` sets 0.00001 | `studio.settings` |
 | Single bright dots (fireflies) | A small bright light seen in reflections | Enlarge the light, or lower `sample_clamp_indirect` (`studio.settings` sets 6) | eye |
 | An Eevee render ends the whole program, with no Python error | Eevee needs a graphics context and there is none (no window, no graphics card) | Use Cycles, or on Linux a software driver such as Mesa lavapipe | eye |
 

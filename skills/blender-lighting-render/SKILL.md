@@ -33,7 +33,7 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 | Shop picture | `softbox` | large top light and tall side strips draw long clean highlights |
 | Character, anything on its own | `three_point` | the rim light cuts it out of the background |
 | A face | `portrait(head, 'rembrandt')` | one of six named patterns, placed from the head's own axes |
-| Real daylight, by the hour | `daylight(objs, hour=16)` | Blender's sky model, brought to one brightness by measuring; `sunset` puts the sun in the picture |
+| Real daylight, by the hour | `daylight(objs, hour=16)` | Blender's sky model, brought to one brightness by measuring; night is for `moonlight`. `sunset` hangs a sun in the sky: look toward it with `camera(objs, azimuth=0, margin=2.4, thirds=(-.18, 0), eye_height=1.6)` |
 | Warm outdoors | `golden_hour` | low sun, long shadows, blue fill from the sky |
 | Night | `moonlight`, `night_lamp` | dim and blue everywhere, one warm source |
 | Neutral outdoors | `overcast` | for checking forms and materials |
@@ -50,7 +50,7 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 
 ### A face
 
-`portrait(head, pattern)`: **loop** (friendly, suits most faces), **rembrandt** (serious: a triangle of light on the far cheek), **butterfly** (glamour), **clamshell** (the same, softened from below), **split** (drama), **back** (outline only). Then `shot_check.portrait(head, 'rembrandt')` says whether the pattern is really there: it depends on the nose, so a flat illustrated face may have no Rembrandt. Pass a whole figure with `head=` its height from chin to crown.
+`portrait(head, pattern)`: **loop** (friendly, suits most faces), **rembrandt** (serious: a triangle of light on the far cheek), **butterfly** (glamour), **clamshell** (the same, softened from below), **split** (drama), **back** (outline only). Then `shot_check.portrait(head, 'rembrandt')` says whether the pattern is really there: it depends on the nose, so a flat illustrated face may have no Rembrandt. Pass a whole figure or a bust with `head=` its height from chin to crown. Dark skin or hair on a dark backdrop needs `rim=1`.
 
 Choose the lens and a test light **before** sculpting a face: from close by, the nose is drawn too large, and you would correct a fault that is not there. `camera(..., lens='face')` stands where a portrait photographer would.
 
@@ -76,7 +76,7 @@ Choose the lens and a test light **before** sculpting a face: from close by, the
 - With no graphics card, render at half size first. Time grows with the number of pixels: twice the width is four times the wait.
 - Blotches after denoising mean too few samples, not a bad denoiser. Double the samples or enlarge the light.
 - Bright single dots (fireflies) come from small bright lights seen in reflections: enlarge the light, or lower `sample_clamp_indirect`.
-- Leaves, hair cards and fences with alpha: `settings` raises the transparent bounces when it finds them and says so. With too few they render black.
+- Leaves, hair cards and fences with alpha: `settings` raises the transparent bounces when it finds them and says so; a higher number of yours stays. With too few they render black.
 - Moving pictures: `animation=True` in `settings` or `render`. `turntable(objs, 120)` turns the camera once round, the lights with it.
 - Cut-outs: `transparent=True` saves RGBA. Check the result on both a light and a dark background.
 
@@ -86,7 +86,7 @@ Choose the lens and a test light **before** sculpting a face: from close by, the
 
 ## Check
 
-`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
+`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, a sunset without its sun, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
 
 Then turn the picture grey. The subject must still stand out from its background; if it does not, change the light behind it, not its colour. Then look at the shadow side: can you still read the form? Then at the brightest spot: is it where you want the eye?
 

@@ -55,35 +55,89 @@ def _blocked(light, subject):
         else: way = light.matrix_world.translation - p; reach = way.length
         way = way.normalized(); at = p + way * size * 1e-3
         for _ in range(8):                                  # walk through the subject's own far side: only something else counts as in the way
-            ok, where, _, _, obj, _ = sc.ray_cast(dg, at, way, distance=max(reach - (at - p).length, 0))
+            ok, where, _, face, obj, _ = sc.ray_cast(dg, at, way, distance=max(reach - (at - p).length, 0))
             if not ok: return None
-            if obj.name not in names and not _through(obj): hit_by[obj.name] = hit_by.get(obj.name, 0) + 1; break
+            if obj.name not in names and not _through(obj) and not _clear(obj, face): hit_by[obj.name] = hit_by.get(obj.name, 0) + 1; break
             at = where + way * size * 1e-3
     return max(hit_by, key=hit_by.get) if hit_by else None
+
+
+def _backgrounds(world):
+    """The backgrounds of a world that give light, each with whether a sky or a picture feeds it: what only the camera sees (studio.sky_override) is left out."""
+    out = next((n for n in world.node_tree.nodes if n.type == 'OUTPUT_WORLD' and n.is_active_output), None) or next((n for n in world.node_tree.nodes if n.type == 'OUTPUT_WORLD'), None)
+    todo = [l.from_node for l in out.inputs[0].links] if out else []; seen = set(); found = []
+    while todo:
+        n = todo.pop()
+        if n.name in seen: continue
+        seen.add(n.name); ins = list(n.inputs)
+        if n.type == 'MIX_SHADER' and any(l.from_node.type == 'LIGHT_PATH' and l.from_socket.name == 'Is Camera Ray' for l in n.inputs[0].links): ins = [n.inputs[1]]
+        if n.type == 'BACKGROUND':
+            up = [l.from_node for i in ins for l in i.links]; fed = set()
+            while up:
+                x = up.pop()
+                if x.name not in fed: fed.add(x.name); up += [l.from_node for i in x.inputs for l in i.links]
+            found.append((n, any(world.node_tree.nodes[x].type in ('TEX_SKY', 'TEX_ENVIRONMENT', 'TEX_IMAGE') for x in fed)))
+        else: todo += [l.from_node for i in ins for l in i.links]
+    return found
 
 
 def _sky(world):
     """(light on a wall from a plain world, its strength as the checks read it). A sky or a picture has a brightness of its own that is not known here: 0 for the first."""
     if not world: return 0.0, 0.0
     if not world.node_tree: return max(world.color[:3]) / 2, max(world.color[:3])
-    glow = plain = 0.0; seen = {l.from_node for l in world.node_tree.links}
-    for n in world.node_tree.nodes:
-        if n.type == 'BACKGROUND' and n.outputs[0].is_linked:
-            s = n.inputs[1].default_value; glow = max(glow, s * (1 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3])))
-            if not any(x.type in ('TEX_SKY', 'TEX_ENVIRONMENT', 'TEX_IMAGE') for x in seen): plain = max(plain, s * (.5 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3])))
+    glow = plain = 0.0
+    for n, picture in _backgrounds(world):
+        s = n.inputs[1].default_value; c = 1 if n.inputs[0].is_linked else max(n.inputs[0].default_value[:3]); glow = max(glow, s * c)
+        if not picture: plain = max(plain, s * (.5 if n.inputs[0].is_linked else c))
     return plain / 2, glow
 
 
-def _through(o): return bool(o.get('studio')) and not o.get('card') or not o.visible_shadow or o.hide_render      # throws no shadow, or a dappled one that is meant
+def _shining():
+    """Does something that is no lamp and no world give light: a glowing material on an object that lights others?"""
+    def glows(m):
+        for n in m.node_tree.nodes if m and m.node_tree else ():
+            if n.type in ('EMISSION', 'BACKGROUND'): return True
+            if n.type == 'BSDF_PRINCIPLED' and n.outputs[0].is_linked and (n.inputs['Emission Strength'].is_linked or n.inputs['Emission Strength'].default_value > 0) and (n.inputs['Emission Color'].is_linked or max(n.inputs['Emission Color'].default_value[:3]) > 0): return True
+        return False
+    import studio
+    on = studio.shown(); return any(glows(s.material) for o in bpy.context.scene.objects if o.type == 'MESH' and o.name in on and o.visible_diffuse for s in o.material_slots)
+
+
+_seen = {'hidden': set(), 'glass': {}}                      # what the rays look up at every hit: gathered anew by each check
+
+
+def _look():
+    import studio
+    on = studio.shown(); _seen['hidden'] = {o.name for o in bpy.context.view_layer.objects if o.name not in on}; _seen['glass'] = {}
+
+
+def _through(o): return bool(o.get('through')) or not o.visible_shadow or o.name in _seen['hidden']      # throws no shadow, or a dappled one that is meant
+
+
+def _clear(o, face):
+    """Is the material at this face of the object clear glass, or nearly without substance? The light goes on through a pane or a pair of spectacles."""
+    def glass(m):
+        for n in m.node_tree.nodes if m and m.node_tree else ():
+            if n.type in ('BSDF_GLASS', 'BSDF_REFRACTION') and n.outputs[0].is_linked: return True
+            if n.type == 'BSDF_TRANSPARENT' and any(l.to_node.type == 'OUTPUT_MATERIAL' for l in n.outputs[0].links): return True
+            if n.type == 'BSDF_PRINCIPLED' and n.outputs[0].is_linked:
+                a, t = n.inputs['Alpha'], n.inputs['Transmission Weight']
+                if not a.is_linked and a.default_value < .5 or not t.is_linked and t.default_value > .5: return True
+        return False
+    slots = [s.material for s in o.material_slots]; clear = [bool(m) and _seen['glass'].setdefault(m.name, glass(m)) for m in slots]
+    if not any(clear): return False
+    if all(clear): return True
+    me = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; k = me.polygons[face].material_index if 0 <= face < len(getattr(me, 'polygons', ())) else 0
+    return clear[min(k, len(clear) - 1)]
 
 
 def _open(dg, a, way, reach, step):
     """True when nothing that throws a shadow stands between a and the light."""
     at, left = a + way * step, reach - step
     for _ in range(12):
-        ok, where, _, _, obj, _ = bpy.context.scene.ray_cast(dg, at, way, distance=max(left, 0))
+        ok, where, _, face, obj, _ = bpy.context.scene.ray_cast(dg, at, way, distance=max(left, 0))
         if not ok: return True
-        if not _through(obj): return False
+        if not _through(obj) and not _clear(obj, face): return False
         left -= (where - at).length + step; at = where + way * step
     return True
 
@@ -105,20 +159,20 @@ def _arrives(o, p, n, dg, step):
         if cos <= 0: continue
         if L.type == 'SUN': e = k
         elif L.type == 'AREA': e = k / (math.pi * d * d) * max(0.0, (m.to_3x3().normalized() @ Vector((0, 0, 1))).dot(way))
-        else: e = k / (4 * math.pi ** 2 * d * d) * (L.type != 'SPOT' or (m.to_3x3().normalized() @ Vector((0, 0, 1))).dot(way) > math.cos(L.spot_size / 2))
-        if e and (n is None or _open(dg, p, way, 1e6 if at is None else d, step)): total += e * cos
+        else: e = k / (4 * math.pi * d * d) * (L.type != 'SPOT' or (m.to_3x3().normalized() @ Vector((0, 0, 1))).dot(way) > math.cos(L.spot_size / 2))
+        if e and (n is None or not L.use_shadow or _open(dg, p, way, 1e6 if at is None else d, step)): total += e * cos
     return total / (len(spots) if n else 1)
 
 
 def _lit_map(objs, f, lamps, n=48):
     """The face from the front as n by n points (row 0 at the crown), and what each lamp gives there: (place forward, [light per lamp]). nan: no face there."""
-    dg = bpy.context.evaluated_depsgraph_get(); sc = bpy.context.scene; names = {o.name for o in objs}; step = f['height'] * 1e-3
+    dg = bpy.context.evaluated_depsgraph_get(); sc = bpy.context.scene; names = {f['skin'].name} | {o.name for o in objs if finding.named(o.name, 'nose', 'ear', 'lip')}; step = f['height'] * 1e-3
     fwd = np.full((n, n), np.nan); E = np.full((len(lamps), n, n), np.nan)
     for j in range(n):
         for i in range(n):
             a = f['centre'] + f['left'] * ((i + .5) / n - .5) * f['width'] + f['up'] * (.5 - (j + .5) / n) * f['height'] + f['forward'] * f['depth']
             ok, p, nor, _, o, _ = sc.ray_cast(dg, a, -f['forward'], distance=f['depth'] * 2)
-            if not ok or o.name not in names: continue                     # hair, a hat or glasses in front: no skin to judge here, though they still throw their shadow
+            if not ok or o.name not in names: continue                     # hair, a hat or glasses in front, or an eye: no skin to judge here, though they still throw their shadow
             fwd[j, i] = (p - f['centre']).dot(f['forward'])
             for k, l in enumerate(lamps): E[k, j, i] = _arrives(l, p, nor, dg, step)
     return fwd, E
@@ -141,31 +195,38 @@ def pattern(objs=None, front=None, head=None):
     """Which named pattern of portrait light is on this face: {'name', 'key', 'side', 'azimuth', 'elevation', 'contrast', 'triangle', ...}. Read from
     straight lines between the skin and the lamps, before anything is rendered. name is loop, rembrandt, butterfly, clamshell, split, back,
     flat (from the front and no shadow under the nose) or none. azimuth and elevation: the key, from the nose and above the eyes. triangle: width and height of the light on the far
-    cheek, in face widths. contrast: light on the lit side against light in the shadows. front and head are those of studio.face."""
+    cheek, in face widths. contrast: light on the lit side against light in the shadows; a sky or a picture in the world is not
+    counted, nor what a glowing object gives. lost: lamps before the face that do not reach it, with what stands in the way. front and head are those of studio.face."""
     import studio
-    sc = bpy.context.scene; bpy.context.view_layer.update(); objs = [o for o in _subject(objs) if o.type == 'MESH']; f = studio.face(objs, front, head); c, w = f['centre'], f['width']
-    lamps = [o for o in sc.objects if o.type == 'LIGHT' and not o.hide_render and o.data.energy > 0]; out = {'name': 'none', 'key': None, 'triangle': None, 'contrast': None, 'relief': None}
+    sc = bpy.context.scene; bpy.context.view_layer.update(); _look(); objs = [o for o in _subject(objs) if o.type == 'MESH']; f = studio.face(objs, front, head); c, w = f['centre'], f['width']
+    lamps = studio.lamps(); out = {'name': 'none', 'key': None, 'triangle': None, 'contrast': None, 'relief': None, 'lost': []}
     if not lamps: return out
     free = [_arrives(o, c, None, None, 0) for o in lamps]; toward = [_spots(o)[0][1] or (o.matrix_world.translation - c).normalized() for o in lamps]
     turn = [(math.degrees(math.atan2(d.dot(f['left']), d.dot(f['forward']))), math.degrees(math.asin(max(-1, min(1, d.dot(f['up'])))))) for d in toward]
     fore = [k for k, (a, _) in enumerate(turn) if abs(a) <= 100]; rear = [k for k in range(len(lamps)) if k not in fore]; best = lambda ks: max((free[k] for k in ks), default=0.0)
     if best(rear) > 2 * best(fore):
-        k = max(rear, key=lambda i: free[i]); return {**out, 'name': 'back', 'key': lamps[k].name, 'azimuth': turn[k][0], 'elevation': turn[k][1], 'side': 1 if turn[k][0] > 0 else -1}
+        k = max(rear, key=lambda i: free[i]); by = _blocked(lamps[k], [f['skin']]) if lamps[k].data.use_shadow else None
+        if by: return {**out, 'lost': [(lamps[k].name, by)]}
+        return {**out, 'name': 'back', 'key': lamps[k].name, 'azimuth': turn[k][0], 'elevation': turn[k][1], 'side': 1 if turn[k][0] > 0 else -1}
     fwd, E = _lit_map(objs, f, lamps); n = len(fwd); skin = ~np.isnan(fwd)
     if skin.sum() < 40: return out
-    mean = [float(np.nanmean(e)) for e in E]; k = max((i for i in range(len(lamps)) if mean[i] >= .25 * max(mean)), key=lambda i: free[i]); key = np.nan_to_num(E[k]); az, el = turn[k]; side = 1 if az > 0 else -1
+    mean = [float(np.nanmean(e)) for e in E]
+    out['lost'] = [(lamps[i].name, (_blocked(lamps[i], [f['skin']]) or 'the head itself') if free[i] else None) for i in fore if mean[i] <= .02 * max(free) and (free[i] > .5 * max(free) or not free[i])]
+    if max(mean) < .02 * max(free) or not max(free): return out
+    k = max((i for i in range(len(lamps)) if mean[i] >= .25 * max(mean)), key=lambda i: free[i]); key = np.nan_to_num(E[k]); az, el = turn[k]; side = 1 if az > 0 else -1
     x = np.tile((np.arange(n) + .5) / n - .5, (n, 1)) * side; z = ((.5 - (np.arange(n) + .5) / n) * f['height'] / w)[:, None].repeat(n, 1)            # both in face widths; x grows toward the key
     top = f['height'] / w / 2; tall = min(f['height'] / w, 1.6); nose = np.where(skin & (abs(x) < .12) & (z < top - .35 * tall) & (z > top - .8 * tall), fwd, -np.inf)
     tj, ti = np.unravel_index(np.argmax(nose), nose.shape); zt = z[tj, ti]; beside = fwd[tj][abs(abs(x[tj]) - .2) < .04]; relief = float((nose[tj, ti] - np.nanmean(beside)) / w) if np.isfinite(nose[tj, ti]) and beside.size else 0.0
-    lit = skin & (key > .12 * np.percentile(key[skin], 98)); band = skin & (z < zt + .30) & (z > zt - .55)          # from the eyes down to the chin
+    full = np.percentile(key[skin], 98); lit, some = skin & (key > .30 * full), skin & (key > .12 * full)       # under about 30 % of full light a patch is lost to the eye; under 12 % is what counts as shadow for the contrast
+    band = skin & (z < zt + .30) & (z > zt - .55)          # from the eyes down to the chin
     cheek = lambda s: skin & (abs(x * s - .24) < .13) & (abs(z - zt - .08) < .22); share = lambda m: float(lit[m].mean()) if m.any() else 0.0
     near, far = share(cheek(1)), share(cheek(-1)); under = band & ~lit & (abs(x) < .22) & (z < zt + .04) & (z > zt - .24)
-    rest = np.nansum(np.delete(E, k, 0), 0) + math.pi * _sky(sc.world)[0]; dark = band & ~lit
-    out.update(key=lamps[k].name, azimuth=az, elevation=el, side=side, relief=relief, near=near, far=far, contrast=float((key + rest)[band & lit].mean() / max(rest[dark].mean(), 1e-9)) if dark.any() and (band & lit).any() else None)
+    rest = np.nansum(np.delete(E, k, 0), 0) + math.pi * _sky(sc.world)[0]; dark = band & ~some
+    out.update(key=lamps[k].name, azimuth=az, elevation=el, side=side, relief=relief, near=near, far=far, contrast=float((key + rest)[band & some].mean() / max(rest[dark].mean(), 1e-9)) if dark.any() and (band & some).any() else None)
     P = _patches(lit & band); names, counts = np.unique(P[cheek(-1) & (P > 0)], return_counts=True); alone = False
     if len(names):
         big = names[np.argmax(counts)]; alone = not (P[cheek(1)] == big).any()                         # the light on the far cheek does not touch the lit side: an island
-        J, I = np.nonzero(P == big); tri = ((I.max() - I.min() + 1) / n, (J.max() - J.min() + 1) / n * f['height'] / w)
+        J, I = np.nonzero(P == big); tri = ((I.max() - I.min() + 1) / n, (J.max() - J.min() + 1) / n * f['height'] / w); alone = alone and tri[0] > .12 and tri[1] > .08          # a smaller patch is a graze on the cheek that no one sees
     if near < .4 and far < .4: return out
     if abs(az) <= 15:
         low = [i for i in fore if i != k and turn[i][1] < -15 and abs(turn[i][0]) < 40]
@@ -176,24 +237,39 @@ def pattern(objs=None, front=None, head=None):
     return out
 
 
-def _asked(p): return {'loop': 'Move the key to 30 to 40 degrees from the nose and a little above the eyes', 'rembrandt': 'Move the key to 45 to 55 degrees from the nose and 45 above the eyes, until the shadow of the nose meets the shadow of the cheek',
+def _asked(p): return {'loop': 'Move the key to about 25 degrees from the nose and a little above the eyes, until the shadow of the nose stands free of the shadow of the cheek', 'rembrandt': 'Move the key to about 45 degrees from the nose and 45 above the eyes, until the shadow of the nose meets the shadow of the cheek',
                        'butterfly': 'Put the key straight in front and raise it to 45 degrees', 'clamshell': 'Put the key straight in front and 45 degrees up, and a light a quarter as strong below the chin',
                        'split': 'Move the key to 90 degrees from the nose', 'back': 'Put the strong light behind the head and leave under half of it in front'}[p]
+
+
+def _tone(o):
+    """The share of light that the skin sends back, where one colour is set and no picture, else None."""
+    for s in o.material_slots:
+        for n in s.material.node_tree.nodes if s.material and s.material.node_tree else ():
+            if n.type == 'BSDF_PRINCIPLED' and n.outputs[0].is_linked: c = n.inputs['Base Color']; return None if c.is_linked else sum(a * w for a, w in zip(c.default_value, (.2126, .7152, .0722)))
+    return None
 
 
 def portrait(objs=None, asked=None, front=None, head=None, quiet=False, json=None):
     """Look at the light on a face, and at the camera's distance from it. asked: the pattern that was wanted (studio.PATTERNS); without it the check only says what
     spoils any portrait. Name the pattern that is there with pattern(objs), which gives the angles and the numbers behind this."""
     import studio
-    sc = bpy.context.scene; r = pattern(objs, front, head); f = studio.face([o for o in _subject(objs) if o.type == 'MESH'], front, head); notes = []
+    sc = bpy.context.scene; r = pattern(objs, front, head); f = studio.face([o for o in _subject(objs) if o.type == 'MESH'], front, head); notes = []; lost = [(l, by) for l, by in r['lost'] if by]
     if asked is not None and asked not in studio.PATTERNS: raise ValueError(f'portrait: no pattern "{asked}". There are: {", ".join(studio.PATTERNS)}')
-    if not r['key']: notes.append(must('no lamp lights this face', 'Start with studio.portrait(objects)'))
+    if not r['key'] and (_sky(sc.world)[1] > .3 or _shining()): notes.append(note('the light on this face comes from the world or from something that glows, not from a lamp: which pattern it makes cannot be read here', 'Render it small and look at the shadow of the nose'))
+    elif not r['key']: notes.append(must('no lamp lights this face', f'{lost[0][1]} stands between {lost[0][0]} and the face: move one of them' if lost else f'{r["lost"][0][0]} points away from the face: aim it there' if r['lost'] else 'Start with studio.portrait(objects)'))
+    elif r['name'] == 'none' and max(r['near'], r['far']) < .1: notes.append(should(f'{r["key"]} reaches hardly any of this face: something stands in its way, or it stands behind the cheek', 'Move it toward the side the face looks to, and clear the way'))
+    elif lost: notes.append(should(f'{lost[0][0]} does not reach this face: {lost[0][1]} is in the way', 'Move one of them', object=lost[0][0]))
     elif asked and r['name'] != asked: notes.append(should(f'the light on this face is {"no named pattern" if r["name"] == "none" else r["name"]}, not {asked}', _asked(asked)))
-    if asked == 'rembrandt' and r['name'] != asked and r['relief'] is not None and r['relief'] < .10: notes.append(note(f'the nose stands out {max(r["relief"], 0):.0%} of the width of the face (an adult: about 18 %): at the usual angles its shadow falls short of the shadow of the cheek', 'Turn the key further, 55 to 65 degrees round and 30 up. If the triangle still does not come, take loop, butterfly or split, which work on a flat face'))
+    if r['key'] and not sc.objects[r['key']].data.use_shadow: notes.append(should(f'{r["key"]} throws no shadow: nose and brow shade themselves and nothing falls on the cheek or the lip', 'Turn its shadow on', object=r['key']))
+    if asked == 'rembrandt' and r['name'] != asked and r['relief'] is not None and r['relief'] < .10: notes.append(note(f'the nose stands out {max(r["relief"], 0):.0%} of the width of the face (an adult: about 18 %): its shadow falls short of the shadow of the cheek', 'Move the key a few degrees either way. If the triangle still does not come, take loop, butterfly or split, which work on a flat face'))
     if r.get('elevation', 0) < -10 and r['name'] != 'back': notes.append(should('the key shines up from below the face: the shadows stand on their head, as in a horror film', 'Raise the key above the eyes, unless that is the story'))
     if r['contrast'] and r['contrast'] < 2: notes.append(should(f'the shadows of the face get more than half of the light that the lit side gets ({r["contrast"]:.1f} to 1): the pattern washes out', 'Lower the fill or the world: a fill is at most half of the key'))
+    tone = _tone(f['skin']); behind = max((l for l in (_arrives(o, f['centre'], None, None, 0) for o in studio.lamps() if (o.matrix_world.to_3x3() @ Vector((0, 0, 1)) if o.data.type == 'SUN' else o.matrix_world.translation - f['centre']).dot(f['forward']) < 0)), default=0)
+    if tone is not None and tone < .06 and r['key'] and r['name'] != 'back' and behind < .3 * _arrives(sc.objects[r['key']], f['centre'], None, None, 0): notes.append(note(f'this skin is dark (it sends back {tone:.0%} of the light) and no light comes from behind: the shadow side runs into a dark backdrop and the pattern hardly shows', 'Add a rim, studio.portrait(objects, rim=1), show a lighter backdrop with studio.sky_override, or raise the exposure by one stop'))
     cam = sc.camera
-    if cam and cam.data.type == 'PERSP':
+    if cam and (cam.matrix_world.translation - f['centre'] if cam.data.type != 'ORTHO' else cam.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized().dot(f['forward']) < -.17: notes.append(should('the camera looks at the back of this head: the light is on a face that the picture does not show', 'Turn the camera to the side the face looks to (azimuth= counts from -Y), or say where the face looks with front='))
+    elif cam and cam.data.type == 'PERSP':
         eye = cam.matrix_world.translation; mid = (eye - f['centre']).length; near = f['depth'] / 2; fair = 6.5 * f['height']; swell = lambda d: d / max(d - near, 1e-6)
         if mid > near and swell(mid) / swell(fair) > 1.10: notes.append(should(f'the camera is {mid:.2g} m from this face: the nose is drawn {swell(mid) / swell(fair) - 1:.0%} larger against the ears than from the usual {fair:.2g} m of a portrait', "Step back and use a longer lens: studio.camera(objects, lens='face')"))
     finding.done(notes, '', 'shot_check.portrait', quiet, f'The light on this face is {r["name"]}.')
@@ -220,10 +296,10 @@ def _leaning(objs, cam):
     return max(lean) - min(lean) if lean else 0.0
 
 
-def _layers(cam):
+def _layers(cam, sure=False):
     """The most see-through surfaces that lie behind one another in the picture, on a grid of 24 by 18 lines of sight."""
     import studio
-    names = set(studio.see_through())
+    names = set(studio.see_through(sure))
     if not names or cam is None: return 0
     sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); m = cam.matrix_world; v = cam.data.view_frame(scene=sc); most = 0; x0, x1, y0, y1 = (f(p[i] for p in v) for i in (0, 1) for f in (min, max)); flat = cam.data.type == 'ORTHO'
     for j in range(18):
@@ -240,11 +316,24 @@ def _layers(cam):
     return most
 
 
+def _sunset(cam):
+    """The sun disc of studio.sunset, when the picture does not show it."""
+    import studio
+    from bpy_extras.object_utils import world_to_camera_view
+    on = studio.shown(); o = next((o for o in bpy.context.scene.objects if 'sun disc' in o and o.name in on), None)
+    if o is None: return []
+    at = o.matrix_world.translation; p = world_to_camera_view(bpy.context.scene, cam, at); aim = f'studio.camera(objects, azimuth={(o["sun disc"] - 165) % 360:.0f}, margin=2.4, thirds=(-.18, 0), eye_height=1.6)'
+    if p.z < 0 or not (0 < p.x < 1 and 0 < p.y < 1): return [note('the sun of this sunset is outside the picture', f'Look toward it, past the subject: {aim}')]
+    eye = cam.matrix_world.translation; way = at - eye; ok, _, _, _, hit, _ = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), eye, way.normalized(), distance=way.length * .999)
+    return [note(f'{hit.name} hides the sun of this sunset', f'Move the subject aside: {aim}. Leave it when the glow round the outline is the point')] if ok and hit != o and hit.visible_camera else []
+
+
 def check(objs=None, final=False, quiet=False, json=None):
     """objs: the subject. Without it everything visible is taken for the subject, walls included, so what depends on where the subject is
     can only be a guess: a wall behind the camera is then a note, not a must fix.
     final=True: also what only matters for the finished picture (full size, enough samples)."""
-    sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); cam = sc.camera
+    import studio
+    sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); cam = sc.camera; _look()
     subject = _subject(objs); sure = must if objs else note
     if not subject: notes.append(must('nothing to render: no visible mesh in the scene', 'Turn on the camera icon of the objects that should show'))
     if cam is None: notes.append(must('no camera', 'add one with studio.camera(objects), which frames the subject by itself'))
@@ -265,10 +354,11 @@ def check(objs=None, final=False, quiet=False, json=None):
             elif d.dof.aperture_fstop < 1.0 and d.type == 'PERSP': notes.append(note(f'f/{d.dof.aperture_fstop:g} is wider than real lenses: the subject looks like a miniature', 'Use f/2 to f/8'))
         if d.type == 'PERSP' and d.lens < 20: notes.append(should(f'a {d.lens:g} mm lens stretches whatever is near the edge', 'Use 50 to 85 mm for objects and people, 24 to 35 for rooms'))
         lean = _leaning(subject, cam) if not f['behind'] else 0
-        if lean > 1.5: notes.append(note(f'the upright edges of this building lean {lean:.0f} degrees toward each other: the camera is tilted', 'Hold it level and shift the lens: studio.camera(objects, eye_height=1.6). Leave it when the tilt is the point of the picture'))
-    lights = [o for o in sc.objects if o.type == 'LIGHT' and not o.hide_render]
+        if lean > 1.5: notes.append(note(f'the upright edges of this subject lean {lean:.0f} degrees toward each other: the camera is tilted', 'Hold it level and shift the lens: studio.camera(objects, eye_height=1.6). Leave it when the tilt is the point of the picture'))
+        notes += _sunset(cam)
+    on = studio.shown(); lights = [o for o in sc.objects if o.type == 'LIGHT' and o.name in on]
     glow = _sky(sc.world)[1]
-    shining = any(s.material and s.material.node_tree and any(n.type in ('EMISSION', 'BACKGROUND') for n in s.material.node_tree.nodes) for o in sc.objects if o.type == 'MESH' for s in o.material_slots)
+    shining = _shining()
     if not any(o.data.energy > 0 for o in lights) and glow < 0.1 and not shining: notes.append(must('no light to speak of: the render will be black or nearly', 'Start with studio.three_point(objects) or studio.softbox(objects)'))
     shut = 0                                                # lamps that something keeps from the subject
     for o in lights:
@@ -291,8 +381,9 @@ def check(objs=None, final=False, quiet=False, json=None):
         cy = sc.cycles
         if not cy.use_denoising and cy.samples < 512: notes.append(should(f'{cy.samples} samples with no denoiser: the picture will be grainy', 'Turn denoising on (studio.settings does)'))
         if final and cy.samples < 128: notes.append(should(f'{cy.samples} samples is a preview setting', 'use studio.settings("final")'))
-        deep = _layers(cam)
-        if cy.transparent_max_bounces < 2 * deep and deep <= cy.transparent_max_bounces: notes.append(note(f'{deep} see-through surfaces lie behind one another and light passes {cy.transparent_max_bounces}: it has to come in through them and out again, so what is behind them renders too dark', f'Raise the transparent bounces to {2 * deep} or more'))
+        deep, may = _layers(cam, True), _layers(cam)
+        if deep <= cy.transparent_max_bounces < may: notes.append(note(f'{may} surfaces with a see-through material lie behind one another and light passes {cy.transparent_max_bounces}: where a picture leaves them clear, what is behind them may render black', f'Raise the transparent bounces to {2 * may} if you see black patches between leaves'))
+        elif cy.transparent_max_bounces < 2 * deep and deep <= cy.transparent_max_bounces: notes.append(note(f'{deep} see-through surfaces lie behind one another and light passes {cy.transparent_max_bounces}: it has to come in through them and out again, so what is behind them renders too dark', f'Raise the transparent bounces to {2 * deep} or more'))
         if deep > cy.transparent_max_bounces: notes.append(should(f'{deep} see-through surfaces lie behind one another and light passes {cy.transparent_max_bounces}: what is behind them renders black', f'Raise the transparent bounces to {2 * deep} or more, for the way in and out (studio.settings sets 64 when there are alpha cards)'))
         if cy.use_denoising and cy.samples < 16: notes.append(should(f'{cy.samples} samples is too few even for the denoiser: detail turns to smears', 'Use at least 24'))
     if final and r.resolution_percentage < 100: notes.append(should(f'the render size is at {r.resolution_percentage} %: the picture will be {r.resolution_x * r.resolution_percentage // 100} pixels wide, not {r.resolution_x}'))
