@@ -57,10 +57,11 @@ def measure(objs):
         for s in o.material_slots:
             if s.material and pics[s.material].get('color'): groups.setdefault(pics[s.material]['color'], []).append(o)
     if groups:
-        r['overlap'] = max(uv_bake.overlap(sorted(set(g), key=lambda o: o.name)) for g in groups.values()); w = max(groups, key=lambda i: i.size[0]); r['size'] = f'{w.size[0]} x {w.size[1]}'
-        on = {i: float((uv_bake._cover(sorted(set(g), key=lambda o: o.name), 512) > 0).mean()) for i, g in groups.items()}; r['used'] = sum(on.values()) / len(on)
+        r['overlap'] = max(uv_bake.overlap(sorted(set(g), key=lambda o: o.name), materials={m for m in mats if pics[m].get('color') == i}) for i, g in groups.items()); w = max(groups, key=lambda i: i.size[0]); r['size'] = f'{w.size[0]} x {w.size[1]}'
+        on = {i: float((uv_bake._cover(sorted(set(g), key=lambda o: o.name), 512, {m for m in mats if pics[m].get('color') == i}) > 0).mean()) for i, g in groups.items()}; r['used'] = sum(on.values()) / len(on)
         area = sum(p.area for o in mapped for p in o.data.polygons); r['texels'] = int(math.sqrt(sum(i.size[0] * i.size[1] * s for i, s in on.items()) / max(area, 1e-9)))
-        lit = [x for i, g in groups.items() for x in [uv_bake.baked_light(max(g, key=lambda o: len(o.data.polygons)), i)] if x]; r['light'] = max((x['ratio'] for x in lit), default=None)
+        worn = {i: {m: [o for o in mapped if m in [s.material for s in o.material_slots]] for m in mats if pics[m].get('color') == i} for i in groups}
+        lit = [x for i in groups for _, x in [material_check.worst_light(i, worn[i])] if x]; r['light'] = max((x['ratio'] for x in lit), default=None)      # of every part, and the worst counts
     rough = [x for m, p in pics.items() if p.get('roughness') for x in [material_check._spread(p['roughness'], [o for o in mapped if m in [s.material for s in o.material_slots]], m)] if x is not None]
     r['roughness'] = max(rough, default=None); return r
 

@@ -254,7 +254,7 @@ def _face_out(bm):
     piece is turned outward, but the inner wall of a hollow, which lies inside another closed piece, faces inward and stays so (turned out, a
     slicer fills the hollow); an open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
     of its area decides and the rest follow, and where they agree it is left facing the way it came."""
-    fixed = inside = sheets = 0; bm.faces.ensure_lookup_table(); bm.faces.index_update(); parts = mesh_check.face_islands(bm); turned = {}
+    fixed = inside = sheets = kept = 0; bm.faces.ensure_lookup_table(); bm.faces.index_update(); parts = mesh_check.face_islands(bm); turned = {}
     shut = [all(len(e.link_faces) == 2 for f in p for e in f.edges) for p in parts]; of = {f.index: i for i, p in enumerate(parts) for f in p}
     tree = BVHTree.FromBMesh(bm) if sum(shut) > 1 else None; out = {i: {s for s in mesh_check._around(tree, of, i, p) if shut[s]} if tree and shut[i] else set() for i, p in enumerate(parts)}
     for i in sorted(range(len(parts)), key=lambda i: len(out[i])):             # what encloses comes before what it encloses
@@ -267,14 +267,17 @@ def _face_out(bm):
             if wrong: bmesh.ops.recalc_face_normals(bm, faces=part); fixed += wrong
             flip = _volume(part) < 0 if not out[i] else (_volume(part) < 0) != (before < 0) if wrong else any(turned.get(s) for s in out[i])        # inside another it keeps its side, or turns along with what is around it
             if flip: bmesh.ops.reverse_faces(bm, faces=part); inside += not wrong
+            kept += bool(out[i]) and _volume(part) < 0
             turned[i] = flip and not wrong
         elif wrong:
             was = {f: f.normal.copy() for f in part}; bmesh.ops.recalc_face_normals(bm, faces=part); bm.normal_update()
             if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: bmesh.ops.reverse_faces(bm, faces=part)
             fixed += wrong; sheets += 1
-    if not (fixed or inside): return None
+    if not (fixed or inside or kept): return None
     bm.normal_update()
-    return 'turned its faces the same way' + (f' ({fixed} edges lay between faces that disagreed' + (f'; on {sheets} open pieces, which have no outside, the larger part decided the side' if sheets else '') + ')' if fixed else '') + (f' ({inside} closed pieces were inside out)' if inside else '')
+    left = f'left {kept} closed piece{"s" * (kept > 1)} facing inward, because {"they lie" if kept > 1 else "it lies"} inside another: the inner wall of a hollow. If it is a solid core, turn it outward by hand' if kept else ''
+    if not (fixed or inside): return left
+    return 'turned its faces the same way' + (f' ({fixed} edges lay between faces that disagreed' + (f'; on {sheets} open pieces, which have no outside, the larger part decided the side' if sheets else '') + ')' if fixed else '') + (f' ({inside} closed pieces were inside out)' if inside else '') + (f'; {left}' if left else '')
 
 
 def _local(o):

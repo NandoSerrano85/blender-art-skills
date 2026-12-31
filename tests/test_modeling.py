@@ -577,7 +577,7 @@ def _():
     cross = joined(ball('a'), ball('c', at=(.02, 0, 0))); apart = joined(ball('d'), ball('e', at=(.06, 0, 0)))
     expect(flagged(mesh_check.printable(cross, quiet=True), 'cross each other') and flagged(mesh_check.printable(apart, quiet=True), 'do not cross'), 'the two cases read the same')
     wedge = b.add('wedge', [(0, 0, 0), (.05, 0, 0), (.05, .03, 0), (0, .03, 0), (0, 0, .02), (0, .03, .02)], [(3, 2, 1, 0), (0, 1, 4), (1, 2, 5, 4), (2, 3, 5), (3, 0, 4, 5)])
-    expect(flagged(mesh_check.printable(wedge, quiet=True), 'thinner', 'mm at ('), 'a wedge that thins to nothing went unnoticed, or without the place')
+    expect(flagged(mesh_check.printable(wedge, quiet=True), 'thinner', 'place at ('), 'a wedge that thins to nothing went unnoticed, or without the place')
     slab = b.box('slab', (.05, .05, .002)); expect(not flagged(mesh_check.printable(slab, quiet=True), 'thinner'), 'a slab of 2 mm was called thin at its edges')
     expect(flagged(mesh_check.printable(slab, wall='binder jet', quiet=True), 'thinner'), 'the limit of a named process was not used')
     hollow = joined(ball('f'), ball('g', .015, inward=True)); expect(not flagged(mesh_check.printable(hollow, quiet=True), 'inside out'), 'the inner wall of a hollow was called inside out')

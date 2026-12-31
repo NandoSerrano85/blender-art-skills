@@ -11,7 +11,7 @@
 Every note names a fault and its cure, and says how bad it is: must fix, should fix or a note (finding.py). As a command it ends with exit
 code 1 while a must fix stands, and  -- --json out.json  writes the list to a file. What each one looks like in a render, and why it matters, is in references/pitfalls.md.
 """
-import math, os, sys
+import contextlib, math, os, sys
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
@@ -29,7 +29,7 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
     closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
     note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed
     hero: True, or the list of objects that make up a hero asset: they are then also held to hero(). Left alone it is every object that says so
-    itself (obj['hero'], which uv_bake.bake_hero_asset writes); False leaves it out. Its findings come as a row of their own, "hero asset"."""
+    itself (obj['hero'], which uv_bake.bake_hero_asset writes), each asset by itself; False leaves it out. Its findings come as a row of their own, "hero asset"."""
     if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
     objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render]
     dg = bpy.context.evaluated_depsgraph_get()
@@ -136,13 +136,13 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
                 for x, y in ((a, b), (b, a)):
                     if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
     for name, _, notes in rows: finding.about(notes, name, 'mesh_check.check')
-    asset = [] if hero is False else [o for o in objects if o.get('hero')] if hero is None else list(objects) if hero is True else [o for o in hero if o.type == 'MESH']
-    if asset: rows.append(('hero asset', 0, globals()['hero'](asset, quiet=True)['notes']))
+    marked = {} if hero is False else finding.heroes(objects) if hero is None else {'': list(objects) if hero is True else [o for o in hero if o.type == 'MESH']}
+    assets = [(f'hero asset {name}'.strip() if len(marked) > 1 else 'hero asset', 0, _as_hero(parts, quiet=True)['notes']) for name, parts in marked.items() if parts]; rows += assets
     if json: finding.write(json, rows)
     if not quiet:
         for name, tris, notes in rows:
             if notes: print(f'  {name}' + (f' ({tris:,} triangles)' if tris else '')); finding.show(notes)
-        own = rows[:-1] if asset else rows; clean = sum(1 for r in own if not r[2])
+        own = rows[:len(rows) - len(assets)]; clean = sum(1 for r in own if not r[2])
         print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
     return rows, total
 
@@ -208,47 +208,119 @@ def _flat_side(f, e):
     return t < math.radians(8) or t > math.radians(60)
 
 
+@contextlib.contextmanager
+def as_rendered(objects):
+    """The objects with the subdivision and the modifiers of the final render, for as long as this lasts: what the viewport shows may be a lighter one."""
+    was = [(m, m.show_viewport, getattr(m, 'levels', None)) for o in objects for m in o.modifiers]
+    for m, _, level in was:
+        m.show_viewport = m.show_render
+        if level is not None and hasattr(m, 'render_levels'): m.levels = m.render_levels
+    bpy.context.view_layer.update()
+    try: yield
+    finally:
+        for m, show, level in was:
+            m.show_viewport = show
+            if level is not None: m.levels = level
+        bpy.context.view_layer.update()
+
+
+def _finer(o):
+    """How many times more faces the render has than the viewport."""
+    k = 1
+    for m in o.modifiers:
+        if m.type in ('SUBSURF', 'MULTIRES') and m.show_render: k *= 4 ** (m.render_levels - (m.levels if m.show_viewport else 0))
+    return k
+
+
+def _without_ink(bm, mats):
+    """Take the outline off: a copy of the skin turned inside out on purpose (toon.ink, toon.ink_mesh)."""
+    ink = {i for i, m in enumerate(mats) if m and m.name.startswith('ink ')}; shell = bm.faces.layers.int.get('ink_shell')
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in ink or shell and f[shell]], context='FACES')
+
+
+def _part(o):
+    """What hero() has to know of one part: its counts, its materials, and where they meet."""
+    dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); me = ev.to_mesh()
+    mats = [s.material for s in ev.material_slots]; bm = bmesh.new(); bm.from_mesh(me); ev.to_mesh_clear(); _without_ink(bm, mats)
+    k = abs(o.matrix_world.determinant()) ** (2 / 3); own = {f.material_index for f in bm.faces}; pieces = face_islands(bm)
+    p = {'object': o, 'faces': len(bm.faces), 'quads': sum(len(f.verts) == 4 for f in bm.faces)}
+    p['area'] = k * sum(f.calc_area() for f in bm.faces); p['square'] = k * sum(f.calc_area() for f in bm.faces if len(f.verts) == 4)
+    p['materials'] = {mats[i].name for i in own if i < len(mats) and mats[i]}; p['bare'] = not p['materials'] or any(i >= len(mats) or not mats[i] for i in own)
+    p['pieces'] = len(pieces); p['kinds'] = len({frozenset(f.material_index for f in piece) for piece in pieces})
+    p['painted'] = [[mats[i].name if mats[i] else 'nothing' for i in pair] for pair in _soft_borders(bm) if max(pair) < len(mats)]
+    p['razor'] = _razor(bm); bm.free(); return p
+
+
+def _made(bm, e):
+    """An edge that somebody put there: marked sharp, or creased."""
+    crease = bm.edges.layers.float.get('crease_edge'); return not e.smooth or bool(crease) and e[crease] > .3
+
+
+def _soft_borders(bm):
+    """Pairs of material numbers that meet mostly in the middle of a smooth skin."""
+    at = {}
+    for e in bm.edges:
+        if len(e.link_faces) != 2: continue
+        a, b = (f.material_index for f in e.link_faces)
+        if a == b: continue
+        n = at.setdefault(tuple(sorted((a, b))), [0, 0]); n[1] += 1
+        n[0] += not _made(bm, e) and e.calc_face_angle(0) < math.radians(20)
+    return [pair for pair, (flat, whole) in at.items() if flat > .5 * whole]
+
+
+def _razor(bm):
+    """How many hard edges stand between flat faces with nothing to soften them, or 0 when they are few. Measured by their length against the size of
+    the part, because a raw box cut into a thousand faces is as raw as one of six."""
+    cut = [e for e in bm.edges if len(e.link_faces) == 2 and not _made(bm, e) and e.calc_face_angle(0) > math.radians(60) and all(_flat_side(f, e) for f in e.link_faces)]
+    if not cut: return 0
+    size = max(max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)); return len(cut) if sum(e.calc_length() for e in cut) > RAZOR * size else 0
+
+
+RAZOR = 1.5                                                 # a tip and a fold are shorter than this many times the size; the rim of a raw disc is six times
+
+
 def hero(objects, faces=HERO_FACES, least=2, quiet=False):
     """Is this built the way an asset that others will rig, dress and repaint has to be? Separate things as separate parts (eyes, brows, locks
-    of hair, layers of clothing, straps, trims), each with a name and a material of its own, edges between them that are made and not painted,
-    clean quads, and a face budget. objects: all the parts together. faces: (fewest, most) after the modifiers, outlines left out.
+    of hair, layers of clothing, straps, trims), each an object with a name and a material of its own, edges between them that are made and not painted,
+    clean quads, and a face budget. objects: all the parts together. faces: (fewest, most) as it is rendered, outlines left out.
     least: the fewest parts (1 for a thing that is one piece in life, a stone or a coin). Returns {'parts', 'materials', 'faces', 'quads', 'notes'}."""
-    objects = [o for o in objects if o.type == 'MESH']; dg = bpy.context.evaluated_depsgraph_get(); total = quads = pieces = 0; whole = square = 0.0; used, bare, plain, loose, painted, razor, bent = set(), [], [], [], [], [], []
-    for o in objects:
-        ev = o.evaluated_get(dg); me = ev.to_mesh(); mats = [s.material for s in ev.material_slots]
-        ink = {i for i, m in enumerate(mats) if m and m.name.startswith('ink ')}
-        bm = bmesh.new(); bm.from_mesh(me); shell = bm.faces.layers.int.get('ink_shell'); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in ink or shell and f[shell]], context='FACES')
-        n = len(bm.faces); q = sum(1 for f in bm.faces if len(f.verts) == 4); total += n; quads += q; k = abs(o.matrix_world.determinant()) ** (2 / 3); A = [k * f.calc_area() for f in bm.faces]; whole += sum(A); square += sum(a for a, f in zip(A, bm.faces) if len(f.verts) == 4)
-        if n and q < .95 * n: bent.append((n - q, o.name, n))
-        own = {f.material_index for f in bm.faces}; names = {mats[i].name for i in own if i < len(mats) and mats[i]}; used |= names
-        if not names or any(i >= len(mats) or not mats[i] for i in own): bare.append(o.name)
-        if o.name.lower().rstrip('0123456789._- ') in PLAIN: plain.append(o.name)
-        islands = _islands(bm); pieces += len(islands)
-        if len(islands) > 1 and len(names) < 2 and len(objects) == 1: loose.append((o.name, len(islands)))
-        crease = bm.edges.layers.float.get('crease_edge'); soft = {}; cut = 0
-        for e in bm.edges:
-            if len(e.link_faces) != 2: continue
-            a, b = e.link_faces; made = not e.smooth or crease and e[crease] > .3
-            if a.material_index != b.material_index: k = tuple(sorted((a.material_index, b.material_index))); s = soft.setdefault(k, [0, 0]); s[1] += 1; s[0] += not made and e.calc_face_angle(0) < math.radians(20)
-            if not made and e.calc_face_angle(0) > math.radians(60) and all(_flat_side(f, e) for f in (a, b)): cut += 1
-        if cut > .04 * len(bm.edges): razor.append((o.name, cut))          # a few are tips and folds; a part made of them is a raw box
-        for (i, j), (flat, all_) in soft.items():
-            if flat > .5 * all_ and max(i, j) < len(mats): painted.append((o.name, *(mats[k].name if mats[k] else 'nothing' for k in (i, j))))
-        bm.free(); ev.to_mesh_clear()
-    N = []; some = lambda names: ', '.join(list(dict.fromkeys(names))[:6]) + (' ...' if len(set(names)) > 6 else '')
-    if pieces < least: N.append(must('the hero asset is one single skin: nothing in it can be chosen, moved, rigged or repainted by itself', 'Build what is separate in life as its own part: eyes, brows, locks of hair, layers of clothing, straps, trims (least=1 for a thing that is one piece)'))
-    elif loose: N.append(should(f'{loose[0][0]} holds {loose[0][1]} loose pieces in one object with one material: they cannot be told apart', 'Split it into named parts (build.split)'))
-    if len(objects) and pieces >= max(2, least) and len(used) < 2 and not bare: N.append(must(f'all parts share the one material {next(iter(used), "")}: nothing says which face is what', 'Give each kind of stuff its own material (skin, cloth, metal)'))
-    if bare: N.append(must(f'faces without a material in {some(bare)}', 'Give every part a material: it is the ID that texturing programs and engines sort by'))
-    if plain: N.append(should(f'parts named after what they were made from: {some(plain)}', 'Name each after what it is (strap.L, lid, lock.03)'))
+    objects = [o for o in objects if o.type == 'MESH']; heavy = [o for o in objects if len(o.data.polygons) * _finer(o) > 20 * faces[1]]      # only counted: a hundred times the budget is not worth building
+    with as_rendered([o for o in objects if o not in heavy]): P = [_part(o) for o in objects]
+    for p in P:
+        if p['object'] in heavy: k = _finer(p['object']); p['faces'] *= k; p['quads'] *= k
+    total, quads = (sum(p[k] for p in P) for k in ('faces', 'quads')); pieces = sum(p['pieces'] for p in P); used = set().union(*(p['materials'] for p in P))
+    N = _parts_told_apart(P, pieces, used, least)
+    painted = [(p['object'].name, *pair) for p in P for pair in p['painted']]; razor = [p for p in P if p['razor']]
     if painted: N.append(should(f'{painted[0][0]}: {painted[0][1]} and {painted[0][2]} meet in the middle of a smooth skin, as if painted on' + (f', and {len(painted) - 1} more borders like it' if len(painted) > 1 else ''), 'Make the border: a part of its own, or a bevel or crease along it (skin and lips may stay as they are)'))
-    if razor: N.append(should(f'{sum(n for _, n in razor)} razor-sharp edges without a bevel or a crease in {some([n for n, _ in razor])}', 'Bevel them (build.bevel), or mark them sharp where the bake holds the edge'))
-    share = quads / max(1, total)      # the corners of a rounded box are triangles: they are many and tiny, so the skin that quads cover counts too
-    if total and share < .95 and (share < .85 or square < .97 * whole): worst = sorted(bent, reverse=True); N.append(must(f'only {share:.0%} of the faces are quads' + (f' (most of the rest in {some([n for _, n, _ in worst])})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
+    if razor: N.append(should(f'{sum(p["razor"] for p in razor)} razor-sharp edges without a bevel or a crease in {_some(p["object"].name for p in razor)}', 'Bevel them (build.bevel), or mark them sharp where the bake holds the edge'))
+    share = quads / max(1, total); whole = sum(p['area'] for p in P); square = sum(p['square'] for p in P)      # the corners of a rounded box are triangles: they are many and tiny, so the skin that quads cover counts too
+    if total and share < .95 and (share < .85 or square < .97 * whole):
+        worst = sorted((p for p in P if p['quads'] < .95 * p['faces']), key=lambda p: p['quads'] - p['faces'])
+        N.append(must(f'only {share:.0%} of the faces are quads' + (f' (most of the rest in {_some(p["object"].name for p in worst)})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
     if total > faces[1]: N.append(must(f'{total:,} faces, over the hero budget of {faces[1]:,}', 'Lay a lighter mesh over it and bake the detail (uv_bake.bake_hero_asset), or set faces='))
     elif 0 < total < faces[0]: N.append(note(f'{total:,} faces, under the {faces[0]:,} a hero asset usually has', 'Right for a simple thing; look at its outline close up'))
     finding.done(N, 'hero asset', 'mesh_check.hero', quiet, f'hero asset: {pieces} pieces in {len(objects)} parts, {len(used)} materials, {total:,} faces, {share:.0%} quads')
     return {'parts': len(objects), 'pieces': pieces, 'materials': sorted(used), 'faces': total, 'quads': share, 'notes': N}
+
+
+_as_hero = hero                                             # check() has an argument of that name
+
+
+def _some(names, most=6): names = list(dict.fromkeys(names)); return ', '.join(names[:most]) + (' ...' if len(names) > most else '')
+
+
+def _parts_told_apart(P, pieces, used, least):
+    """Can each thing be chosen, moved, rigged and repainted by itself?"""
+    N = []; loose = [p for p in P if p['pieces'] > 1 and (p['kinds'] > 1 or len(P) == 1)]; bare = [p['object'].name for p in P if p['bare']]; plain = [p['object'].name for p in P if p['object'].name.lower().rstrip('0123456789._- ') in PLAIN]
+    if len(P) < least:
+        cure = 'Build what is separate in life as its own part: eyes, brows, locks of hair, layers of clothing, straps, trims (least=1 for a thing that is one piece)'
+        if pieces < 2: N.append(must('the hero asset is one single skin: nothing in it can be chosen, moved, rigged or repainted by itself', cure))
+        else: N.append(must(f'{pieces} loose pieces are joined in {len(P)} object{"s" * (len(P) > 1)}: none can be chosen, moved or rigged by its name', 'Split it into named parts (build.split)' + ('' if least < 3 else '. ' + cure)))
+    elif loose: N.append(should(f'{loose[0]["object"].name} holds {loose[0]["pieces"]} loose pieces in one object' + (' of different materials' if loose[0]['kinds'] > 1 else '') + ': they cannot be told apart by name' + (f', and so do {_some(p["object"].name for p in loose[1:])}' if loose[1:] else ''), 'Split it into named parts (build.split)'))
+    if P and pieces >= max(2, least) and len(used) < 2 and not bare: N.append(must(f'all parts share the one material {next(iter(used), "")}: nothing says which face is what', 'Give each kind of stuff its own material (skin, cloth, metal)'))
+    if bare: N.append(must(f'faces without a material in {_some(bare)}', 'Give every part a material: it is the ID that texturing programs and engines sort by'))
+    if plain: N.append(should(f'parts named after what they were made from: {_some(plain)}', 'Name each after what it is (strap.L, lid, lock.03)'))
+    return N
 
 
 def contact(objects=None, quiet=False, slack=0.01):
@@ -297,7 +369,7 @@ def self_hits(obj, quiet=False):
     another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
     that face inward and are not a hollow inside another, 'shells', 'where': the middle of the first crossing in the world, 'notes'}.
     Crossings between shells are how hair, buttons and handles are built and slicers merge them; inside one skin they break bakes, cloth and prints."""
-    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); ev.to_mesh_clear(); out = {'inside': 0, 'between': 0, 'flat': 0, 'double': 0, 'inverted': 0, 'shells': 0, 'where': None}; notes = []
+    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); _without_ink(bm, [s.material for s in ev.material_slots]); ev.to_mesh_clear(); out = {'inside': 0, 'between': 0, 'flat': 0, 'double': 0, 'inverted': 0, 'shells': 0, 'where': None}; notes = []
     if len(bm.faces):
         c = [v.co for v in bm.verts]; lo, hi = [min(p[i] for p in c) for i in range(3)], [max(p[i] for p in c) for i in range(3)]; mid = (Vector(lo) + Vector(hi)) / 2; k = 1000 / max((Vector(hi) - Vector(lo)).length, 1e-12)
         bm.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-mid))                                     # at a fixed size, so that the tolerances mean the same on a ring and on a ship
@@ -334,25 +406,48 @@ def self_hits(obj, quiet=False):
 WALLS = {'filament': .0012, 'resin': .0006, 'nylon powder': .001, 'binder jet': .003}      # metres, the advised wall; services and printer makers disagree by a factor of two
 
 
+def crossing(me):
+    """The numbers of the faces of a mesh that pass through another face of the same connected skin. Quicker than self_hits(), and without its welding:
+    for a mesh fresh from a remesher."""
+    bm = bmesh.new(); bm.from_mesh(me); k = 1000 / max(1e-12, max((v.co.length for v in bm.verts), default=1)); bm.transform(Matrix.Scale(k, 4)); bm.faces.index_update()
+    of = {f.index: i for i, fs in enumerate(face_islands(bm)) for f in fs}; bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
+    out = {i for pair in tree.overlap(tree) if of[pair[0]] == of[pair[1]] for i in pair}; bm.free(); return out
+
+
 def _thin(bm, tree, wall, most=3000):
-    """[(thickness, point)] of the places on a wall thinner than `wall`, over points spread evenly by area. Both must say so: the ray straight
-    inward, and the largest ball that fits inside there. A ray alone is fooled by slopes, a ball alone by every edge."""
+    """The places on a wall thinner than `wall`, each a dictionary: 'area' of its skin, 'wall' at its thinnest, 'at'. At least one point of every face is
+    asked, and more of the large ones, so that a small pin on a large body is not passed over. Two things must say so: the ray straight inward, and
+    the largest ball that fits inside there. A ray alone is fooled by slopes, a ball alone by every edge."""
     import random
-    r = random.Random(1); faces = [f for f in bm.faces if f.calc_area() > 0]; pick = r.choices(faces, [f.calc_area() for f in faces], k=min(most, 40 * len(faces))); out = []; eps = 1e-6 * max(1e-9, max((v.co.length for v in bm.verts), default=1))
-    for f in pick:
-        t = f.verts[:1] + (lambda i: [f.verts[i], f.verts[i + 1]])(r.randrange(1, len(f.verts) - 1)); a, b = r.random(), r.random()
+    r = random.Random(1); faces = [f for f in bm.faces if f.calc_area() > 0]; whole = sum(f.calc_area() for f in faces) or 1; eps = 1e-6 * max(1e-9, max((v.co.length for v in bm.verts), default=1)); hit_ = {}
+    def spot(f, middle):
+        if middle: return f.calc_center_median()
+        k = r.randrange(1, len(f.verts) - 1); a, b = r.random(), r.random(); p, q, s = f.verts[0].co, f.verts[k].co, f.verts[k + 1].co
         if a + b > 1: a, b = 1 - a, 1 - b
-        p = t[0].co + (t[1].co - t[0].co) * a + (t[2].co - t[0].co) * b; hit = tree.ray_cast(p - f.normal * eps, -f.normal)
-        if hit[0] is None or hit[3] >= wall * .98 or f.normal.dot(hit[1]) > -.5: continue                      # the wall behind must face away: at a sharp edge it stands across
-        ball = hit[3] / 2; near = tree.find_nearest(p - f.normal * ball)
-        if near[0] is not None and near[3] > ball * .7: out.append((hit[3], p))
-    return out, len(pick)
+        return p + (q - p) * a + (s - p) * b
+    for f in faces:
+        times = 1 + min(200, int(most * f.calc_area() / whole)); got = []
+        for t in range(times):
+            p = spot(f, t == 0); hit = tree.ray_cast(p - f.normal * eps, -f.normal)
+            if hit[0] is None or hit[3] >= wall * .98 or f.normal.dot(hit[1]) > -.5: continue                  # the wall behind must face away: at a sharp edge it stands across
+            ball = hit[3] / 2; near = tree.find_nearest(p - f.normal * ball)
+            if near[0] is not None and near[3] > ball * .7: got.append((hit[3], p))
+        if got: d, p = min(got, key=lambda g: g[0]); hit_[f] = (f.calc_area() * len(got) / times, d, p)
+    out = []
+    while hit_:                                             # thin faces that touch are one place
+        todo, place = [next(iter(hit_))], []; place.append(hit_.pop(todo[0]))
+        while todo:
+            for v in todo.pop().verts:
+                for g in v.link_faces:
+                    if g in hit_: place.append(hit_.pop(g)); todo.append(g)
+        d, p = min((x[1:] for x in place), key=lambda x: x[0]); out.append({'area': sum(x[0] for x in place), 'wall': d, 'at': p})
+    return sorted(out, key=lambda x: -x['area'])
 
 
 def printable(obj, wall=0.0012, overhang=45, quiet=False):
     """What a slicer will refuse or print badly, for one object with its modifiers applied in thought. wall: thinnest wall in metres
     (0.0012 is safe for filament at a 0.4 mm nozzle, 0.0006 for resin), or a name from WALLS ('resin'). overhang: degrees from vertical that print without support (45 is
-    the usual limit). Returns notes."""
+    the usual limit). It looks at every face, and for faces that cross each other: some 20 seconds for 200,000 faces. Returns notes."""
     if isinstance(wall, str):
         if wall not in WALLS: raise ValueError(f'wall is a thickness in metres or one of {", ".join(WALLS)}, not {wall!r}')
         wall = WALLS[wall]
@@ -360,14 +455,16 @@ def printable(obj, wall=0.0012, overhang=45, quiet=False):
     bm = bmesh.new(); bm.from_mesh(me); bm.transform(M); bm.normal_update(); notes = []; hits = self_hits(obj, quiet=True)
     hole = sum(1 for e in bm.edges if not e.is_manifold)
     if hole: notes.append(must(f'{hole} edges are open or shared by more than two faces: a print needs one closed skin', 'Fill the holes; fuse separate parts with a union'))
-    parts = _islands(bm)
+    parts = face_islands(bm)
     if len(parts) > 1: notes.append(note(f'{len(parts)} separate shells' + (' that cross each other' if hits['between'] else ' that do not cross'), 'Filament slicers merge shells that cross; join them with a boolean union for resin and powder' if hits['between'] else 'What floats free prints as a loose piece, and a sealed hollow keeps its resin or powder unless it has a drain hole of 3.5 mm'))
     notes += [n for n in hits['notes'] if n.severity == 'must fix' and 'facing inward' not in n]
     if not hole:
         if hits['inverted']: notes.append(must('the mesh is inside out' if len(parts) == 1 else f'{hits["inverted"]} of {len(parts)} shells are inside out', 'recalculate normals outside'))
         else:
-            thin, asked = _thin(bm, BVHTree.FromBMesh(bm), wall)
-            if len(thin) > .002 * asked: worst, at = min(thin, key=lambda t: t[0]); notes.append((must if len(thin) > .05 * asked else should)(f'{len(thin) / asked:.1%} of the surface sits on a wall thinner than {wall * 1000:g} mm: down to about {worst * 1000:.2g} mm at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
+            thin = [t for t in _thin(bm, BVHTree.FromBMesh(bm), wall) if t['area'] > .5 * wall ** 2]      # less is the last grain of a tip
+            if thin:
+                t = thin[0]; worst = min(x['wall'] for x in thin); at = t['at']; area = sum(x['area'] for x in thin)
+                notes.append((must if t['area'] > 6 * wall ** 2 else should)(f'{area * 1e6:.3g} mm² of its skin sit on a wall thinner than {wall * 1000:g} mm, in {len(thin)} place{"s" * (len(thin) > 1)}: down to about {worst * 1000:.2g} mm, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
     low = min(v.co.z for v in bm.verts) if bm.verts else 0; limit = -math.cos(math.radians(90 - overhang)); area = sum(f.calc_area() for f in bm.faces) or 1
     hang = sum(f.calc_area() for f in bm.faces if f.normal.z < limit and f.calc_center_median().z > low + 1e-4 * max(obj.dimensions))
     if hang / area > 0.02: notes.append(should(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports', 'Turn the model, split it at a flat base, or chamfer the undersides'))
@@ -421,8 +518,8 @@ def merge_map(bm, dist):
     return merge, cards, apart
 
 
-def face_islands(bm):
-    """The connected pieces, each as a list of faces."""
+def face_islands(bm, same=None):
+    """The connected pieces, each as a list of faces. same(f, g): whether two neighbours may be in one piece (default: always)."""
     left, out = set(bm.faces), []
     while left:
         stack, part = [left.pop()], []
@@ -430,22 +527,8 @@ def face_islands(bm):
             f = stack.pop(); part.append(f)
             for e in f.edges:
                 for g in e.link_faces:
-                    if g in left: left.discard(g); stack.append(g)
+                    if g in left and (same is None or same(f, g)): left.discard(g); stack.append(g)
         out.append(part)
-    return out
-
-
-def _islands(bm):
-    """Face counts of the connected pieces."""
-    left, out = set(bm.faces), []
-    while left:
-        stack, n = [left.pop()], 0
-        while stack:
-            f = stack.pop(); n += 1
-            for e in f.edges:
-                for g in e.link_faces:
-                    if g in left: left.discard(g); stack.append(g)
-        out.append(n)
     return out
 
 

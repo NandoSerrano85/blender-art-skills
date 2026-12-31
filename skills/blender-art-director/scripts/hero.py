@@ -2,8 +2,8 @@
 
     import hero
     hero.mark(parts, 'pbr_ultra')                      # from now on every check of the kit holds these parts to it, also as a command on the .blend
-    r = hero.build(parts, 'out/fox', 'stylized_toon')  # light quads, shared UVs, five pictures, and the look on top
-    hero.check(parts)                                  # all checks that apply, in one list, the worst first
+    r = hero.build(parts, 'out/fox', 'stylized_toon')  # light quads, shared UVs, five pictures, and the look on top. The mark goes over to the light parts
+    hero.check(r['parts'])                             # all checks that apply, in one list, the worst first (the detailed parts do as well: their light ones are checked)
 
 The checks and builders live in the companion skills; this finds them beside this one. A skill that is not there is named as not checked, never
 passed over in silence.
@@ -39,63 +39,100 @@ def _mode(mode):
     return mode
 
 
-def mark(objects, mode='pbr_ultra'):
-    """Write on the objects which look they are held to. mode None takes the mark off."""
+def mark(objects, mode='pbr_ultra', asset=None):
+    """Write on the objects which look they are held to, and that they are one asset. asset: its name (default: that of the first object), so that two
+    heroes in a scene are counted apart. mode None takes the mark off."""
+    objects = list(objects)
     for o in objects:
-        if mode is None:
-            if 'hero' in o: del o['hero']
-        elif o.type == 'MESH': o['hero'] = _mode(mode)
+        if mode is None: [o.pop(k, None) for k in ('hero', 'hero asset')]
+        elif o.type == 'MESH': o['hero'] = _mode(mode); o['hero asset'] = asset or objects[0].name
     return objects
 
 
-def build(parts, out, mode='pbr_ultra', colors=None, line=3, **more):
+def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, **more):
     """bake_hero_asset, then the look. parts: the detailed model, part by part. For stylized_toon every material becomes a toon one that reads the
     baked colour, parts with a face are shaded like an egg, and each part gets an outline of `line` pixels (it needs a camera; without one a
-    two-hundredth of the size). colors: {material name: '#rrggbb'}, the colour its shadow is worked out from; the mean of the picture otherwise.
+    two-hundredth of the size). face: the parts that show a face (default: those with the word head or face in their name). colors: {material name: '#rrggbb'}, the colour its shadow is worked out from; the mean of the picture otherwise.
     more goes to bake_hero_asset (faces, size, low, delight ...). Returns what it returns, with the light parts under 'parts'."""
     _mode(mode); bake = _skill('uv_bake'); t = _skill('toon') if mode == 'stylized_toon' else None
     if not bake or mode == 'stylized_toon' and not t: raise RuntimeError('this needs the skill ' + (HOME['toon'] if bake else HOME['uv_bake']) + ' beside this one')
+    if colors: _unused(colors, parts if isinstance(parts, (list, tuple, set)) else [parts])
     r = bake.bake_hero_asset(parts, out, mode=mode, **more)
     if not t: return r
     import numpy as np
     img = bpy.data.images.load(r['files']['color'], check_existing=True); w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(h, w, 4); made = {}
-    cam = bpy.context.scene.camera; whole = max(max(l.dimensions) for l in r['parts'])
+    cam = bpy.context.scene.camera; whole = max(max(l.dimensions) for l in r['parts']); light = dict(zip(parts if isinstance(parts, (list, tuple)) else [parts], r['parts'])); faces = _faces(r['parts']) if face is None else [light.get(o, o) for o in face]
     for l in r['parts']:
         uv = l.data.uv_layers.active.data
         for i, s in enumerate(l.material_slots):
-            name = s.material.name.removesuffix(' baked')
+            name = s.material.get('source') or s.material.name
             if name not in made:
                 mids = [sum((uv[k].uv for k in p.loop_indices), uv[0].uv * 0) / p.loop_total for p in l.data.polygons if p.material_index == i] or [uv[0].uv]
                 c = np.median([px[int(v[1] % 1 * h) % h, int(v[0] % 1 * w) % w, :3] for v in mids], axis=0)
                 made[name] = t.toon(name + ' toon', (colors or {}).get(name) or '#%02x%02x%02x' % tuple(int(round(float(x) * 255)) for x in c), picture=img)
             s.material = made[name]
-        if any(w_ in l.name.lower() for w_ in ('head', 'face')): t.round_normals(l)
+        if l in faces: t.round_normals(l)
         if line: t.ink(l, t.px(line, l) if cam else whole / 200)
     return r
 
 
-def check(objects=None, mode=None, figure=None, clothes=(), needs=None, quiet=False, json=None):
-    """Hold the asset to its mode with every check that applies. objects: its parts (default: everything marked). mode: default the one marked.
-    figure: what figure.body() or figure.retopo() returned, when it is a character; clothes and needs go to figure_check. Returns the findings, the worst first."""
-    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and (objects or o.get('hero'))]; marks = {o.get('hero') for o in objects} - {None}
+def _faces(objects): return [o for o in objects if finding.named(o.name, 'head', 'face')]
+
+
+def _unused(colors, parts):
+    """A colour for a material that is not there is a slip of the pen: say so."""
+    there = {s.material.name if s.material else o.name for o in parts for s in o.material_slots} | {o.name for o in parts if not len(o.material_slots)}; odd = sorted(set(colors) - there)
+    if odd: raise ValueError(f'colors names materials that no part has: {", ".join(odd)}. There are: {", ".join(sorted(there))}')
+
+
+def _asked(objects):
+    """The parts to check: what was given, a detailed part standing for the light one that was made of it, or else what is marked."""
+    if objects is None: return [o for o in bpy.context.scene.objects if o.type == 'MESH' and o.get('hero')]
+    return list(dict.fromkeys(o.get('hero light') or o for o in objects if o.type == 'MESH'))
+
+
+def check(objects=None, mode=None, figure=None, clothes=(), needs=None, face=None, least=2, faces=None, quiet=False, json=None):
+    """Hold the asset to its mode with every check that applies: how it is built, whether its meshes are sound and cross themselves, its unwrap, its
+    materials and pictures, and its look. objects: its parts (default: everything marked; several assets are then checked one after the other). mode: default the one marked.
+    figure: what figure.body() or figure.retopo() returned, when it is a character; clothes and needs go to figure_check. face: the parts that show a
+    face. least: the fewest parts (1 for a stone or a coin). faces: (fewest, most) in place of the usual budget. Returns the findings, the worst first."""
+    objects = _asked(objects)
     if not objects: raise ValueError('nothing to check: pass the parts, or mark them first (hero.mark)')
-    if mode is None:
-        if len(marks) != 1: raise ValueError(f'the parts are marked {", ".join(sorted(marks)) or "with no mode"}: say which with mode=')
-        mode = marks.pop()
-    _mode(mode); out = []; missing = []
-    def ask(name, work):
-        s = _skill(name)
-        if s: out.extend(finding.every(work(s)))
-        else: missing.append(f'{name} ({HOME[name]})')
-    ask('mesh_check', lambda s: s.hero(objects, quiet=True)['notes'])
-    ask('material_check', lambda s: s.hero(objects, mode, quiet=True)['notes'])
-    if mode == 'stylized_toon': ask('cel_check', lambda s: s.hero(objects, quiet=True)['notes'])
-    if figure is not None: ask('figure_check', lambda s: s.check(figure, clothes, [o for o in objects if o is not figure.mesh and o not in clothes], quiet=True, hero=True, **({'needs': needs} if needs is not None else {})))
-    if missing: out.append(should(f'not checked, because the skill is not installed: {", ".join(missing)}', 'Install it, or go through its list by eye'))
+    assets = finding.heroes(objects); out = []
+    if len(assets) > 1 and figure is None:
+        for name, parts in assets.items(): out += [f.of(name) if name and not f.object else f for f in check(parts, mode, None, clothes, needs, face, least, faces, quiet=True)]
+        good = f'{len(assets)} hero assets'
+    else:
+        marks = {o.get('hero') for o in objects} - {None}
+        if mode is None:
+            if len(marks) != 1: raise ValueError(f'the parts are marked {", ".join(sorted(marks)) or "with no mode"}: say which with mode=')
+            mode = marks.pop()
+        _mode(mode); good = f'hero asset, {mode}'; out, asked = _all_checks(objects, mode, figure, clothes, needs, face, least, faces); good += f' ({", ".join(asked)})'
     out = finding.first(out)
-    finding.done(out, 'hero asset', 'hero.check', quiet, f'hero asset, {mode}: everything that can be measured is in order. Now look at it (review.sheet)')
+    finding.done(out, 'hero asset', 'hero.check', quiet, good + ': nothing found. Now look at it (review.sheet): whether it is a good likeness, no check can say')
     if json: finding.write(json, out)
     return out
+
+
+def _all_checks(objects, mode, figure, clothes, needs, face, least, faces):
+    """(findings, names of the checks that ran)."""
+    out, missing, ran = [], [], []
+    def ask(name, work):
+        s = _skill(name)
+        if not s: missing.append(f'{name} ({HOME[name]})'); return
+        ran.append(name); out.extend(finding.every(work(s)))
+    def meshes(s):
+        budget = {'faces': faces} if faces else {}
+        yield s.hero(objects, least=least, quiet=True, **budget)['notes']
+        shown = [o for o in objects if not o.hide_render]; yield [n.of(name) for name, _, notes in s.check(shown, quiet=True, hero=False)[0] for n in notes if n.severity != 'note'] if shown else []
+        for o in objects: yield [n.of(o.name) for n in s.self_hits(o, quiet=True)['notes'] if n.severity != 'note']
+    ask('mesh_check', lambda s: list(meshes(s)))
+    ask('material_check', lambda s: s.hero(objects, mode, quiet=True)['notes'])
+    ask('uv_bake', lambda s: [[n.of(o.name) for n in s.report(o, quiet=True, bake=True)['notes'] if n.severity != 'note'] for o in objects if o.data.uv_layers])
+    if mode == 'stylized_toon': ask('cel_check', lambda s: s.hero(objects, faces=face, quiet=True)['notes'])
+    if figure is not None: ask('figure_check', lambda s: s.check(figure, clothes, [o for o in objects if o is not figure.mesh and o not in clothes], quiet=True, hero=True, **({'needs': needs} if needs is not None else {})))
+    if missing: out.append(should(f'not checked, because the skill is not installed: {", ".join(missing)}', 'Install it, or go through its list by eye'))
+    return out, ran
 
 
 if __name__ == '__main__':

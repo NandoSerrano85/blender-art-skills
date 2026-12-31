@@ -10,15 +10,11 @@ import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'uv_bake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
-import channels, finding, quads
+import channels, finding, mesh_check, quads
 from finding import must, note, should
 
 
-def _only(obj, *more):
-    bpy.context.view_layer.update()
-    for o in bpy.context.view_layer.objects: o.select_set(False)
-    for o in more: o.hide_set(False); o.select_set(True)
-    obj.hide_set(False); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+_only = quads._only
 
 
 def unwrap(obj, angle=66, margin=0.008, seams=False, layer='UVMap'):
@@ -56,13 +52,20 @@ def stretch(obj):
     return worst
 
 
-def _cover(objs, grid):
-    """How many faces lie over the middle of each pixel of a grid x grid picture, over all the objects together."""
+def _wearing(obj, materials):
+    """Which faces of obj have one of these materials (None: all), as a row of True and False."""
+    slot = np.empty(len(obj.data.polygons), np.int32); obj.data.polygons.foreach_get('material_index', slot)
+    return np.ones(len(slot), bool) if materials is None else np.isin(slot, [i for i, s in enumerate(obj.material_slots) if s.material in materials])
+
+
+def _cover(objs, grid, materials=None):
+    """How many faces lie over the middle of each pixel of a grid x grid picture, over all the objects together. materials: only faces that have one of these."""
     hits = np.zeros((grid, grid), np.int32); c = (np.arange(grid) + 0.5) / grid
     for obj in objs:
         me = obj.data
         if not me.uv_layers: continue
         uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype(np.float64); me.calc_loop_triangles(); L = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(-1, 3)]
+        if materials is not None: of = np.empty(len(me.loop_triangles), np.int32); me.loop_triangles.foreach_get('polygon_index', of); T = T[_wearing(obj, materials)[of]]
         area = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2
         for a, b, d in T[area > 1e-12]:
             x0, x1 = int(max(0, np.floor(min(a[0], b[0], d[0]) * grid))), int(min(grid, np.ceil(max(a[0], b[0], d[0]) * grid)))
@@ -74,10 +77,10 @@ def _cover(objs, grid):
     return hits
 
 
-def overlap(objs, grid=1024):
+def overlap(objs, grid=1024, materials=None):
     """The share of the covered picture that more than one face claims, over all the objects together: parts that share pictures must not
-    share pixels either."""
-    hits = _cover(objs, grid); on = int((hits > 0).sum()); return float((hits > 1).sum() / on) if on else 0.0
+    share pixels either. materials: count only the faces that have one of these, for objects with more than one set of pictures."""
+    hits = _cover(objs, grid, materials); on = int((hits > 0).sum()); return float((hits > 1).sum() / on) if on else 0.0
 
 
 def report(obj, grid=256, quiet=False, bake=False):
@@ -470,14 +473,14 @@ SURE = .15                                                  # light explains thi
 LIT_SHARE, LIT_RATIO = .35, 1.25                            # above both, a colour map has light in it: set by tests on clean and lit surfaces, tests/test_textures.py
 
 
-def baked_light(obj, image, samples=6000):
+def baked_light(obj, image, samples=6000, materials=None):
     """light_in() for a picture on an object, read at the middle of its faces: {'share', 'ratio', 'lit'}. lit: True when both say so. None
-    when the object has too few faces or all face one way, where light and paint cannot be told apart."""
-    me = obj.data; n = len(me.polygons)
-    if not me.uv_layers or n < 60 or not image.size[0]: return None
+    when the object has too few faces or all face one way, where light and paint cannot be told apart. materials: only the faces that have one of these."""
+    me = obj.data; n = len(me.polygons); own = _wearing(obj, materials)
+    if not me.uv_layers or own.sum() < 60 or not image.size[0]: return None
     w, h = image.size; px = _pixels(image)[:, :3]; uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
     total = np.empty(n, np.int32); me.polygons.foreach_get('loop_total', total); start = np.empty(n, np.int32); me.polygons.foreach_get('loop_start', start); mid = np.add.reduceat(uv, start) / total[:, None]
-    N = np.empty(n * 3, np.float32); me.polygons.foreach_get('normal', N); N = N.reshape(-1, 3) @ np.array(obj.matrix_world.to_quaternion().to_matrix()).T
+    N = np.empty(n * 3, np.float32); me.polygons.foreach_get('normal', N); N = N.reshape(-1, 3) @ np.array(obj.matrix_world.to_quaternion().to_matrix()).T; N, mid = N[own], mid[own]
     if np.abs(N.mean(0)).max() > .8: return None
     at = (np.clip((mid[:, 1] % 1 * h).astype(int), 0, h - 1) * w + np.clip((mid[:, 0] % 1 * w).astype(int), 0, w - 1)); c = px[at]
     if not image.colorspace_settings.is_data and not image.is_float: c = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
@@ -547,7 +550,9 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     except BaseException:
         for l, me in were.items(): l.data = me
         raise
-    for p in parts: p.hide_render = True; p.hide_set(True)
+    for p, l in zip(parts, lows):                           # the light part is the hero now, and the detailed one says which it became
+        p.hide_render = True; p.hide_set(True); p['hero light'] = l
+        for k in ('hero', 'hero asset'): p.pop(k, None)
     for l in lows: l.hide_render = False; l.hide_set(False)
     _judge(lows, size, notes); total = sum(len(l.data.polygons) for l in lows); finding.about(notes, lows[0].name, 'uv_bake.bake_hero_asset')
     if not quiet:
@@ -575,7 +580,6 @@ def _light_meshes(parts, given, budget, sharp, notes):
     lows = [given.get(p) or quads.remesh(p, budget[p], sharp=sharp, name=p.name + ' low', quiet=True) for p in parts]
     for p, l in zip(parts, lows):
         if p in given: l.data = l.data.copy()               # so that a failure can give it back
-        elif l.get('crossed'): notes.append(should(f'{l["crossed"]} faces of its light mesh pass through each other', 'Give the part more faces, or thicken its thin walls', object=l.name))
     return lows
 
 
@@ -683,7 +687,9 @@ def _dress(parts, lows, files, looks, cavity, mode, asset):
 
 def _judge(lows, size, notes):
     """Measure the finished unwrap."""
-    for l in lows: notes += [n.of(l.name) for n in report(l, grid=512, quiet=True, bake=True)['notes'] if n.severity != 'note']
+    for l in lows:
+        notes += [n.of(l.name) for n in report(l, grid=512, quiet=True, bake=True)['notes'] if n.severity != 'note']
+        notes += [n.of(l.name) for n in mesh_check.self_hits(l, quiet=True)['notes'] if n.severity != 'note']
     shared, used = overlap(lows, 1024), sum(len(_where(l, 1024)) for l in lows) / 1024 ** 2
     if shared > .01: notes.append(must(f'{shared:.1%} of the pictures is claimed by more than one face: the bake wrote them over each other', 'Pack the parts again (unwrap_together)', object=lows[0].name))
     if used < .35: notes.append(note(f'only {used:.0%} of the pictures is used', 'Thin and long parts pack badly: join what is made of the same stuff, or bake a larger size', object=lows[0].name))

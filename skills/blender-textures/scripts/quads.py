@@ -14,14 +14,16 @@ import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'quads.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
-import finding
+import finding, mesh_check
 from finding import must, note, should
 
 
-def _only(obj):
+def _only(obj, *more):
+    """Select these and no others, the first one active."""
     bpy.context.view_layer.update()                         # until then the list still holds an empty place for what was just removed
     for o in bpy.context.view_layer.objects: o.select_set(False)
-    obj.hide_set(False); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    for o in (obj, *more): o.hide_set(False); o.select_set(True)
+    bpy.context.view_layer.objects.active = obj
 
 
 def _evaluated(obj, level=None, cage=False):
@@ -34,15 +36,16 @@ def _evaluated(obj, level=None, cage=False):
         elif cage and m.type in ('DISPLACE', 'REMESH'): c.modifiers.remove(m)
     bpy.context.view_layer.update()
     ev = c.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get())
-    s = obj.matrix_world.to_scale(); me.transform(Matrix.Diagonal((*s, 1)))
-    if s.x * s.y * s.z < 0: me.flip_normals()
+    rest = obj.matrix_world.to_quaternion().to_matrix().inverted() @ obj.matrix_world.to_3x3()      # scale, and the slant that a turned part has under a stretched parent
+    me.transform(rest.to_4x4())
+    if rest.determinant() < 0: me.flip_normals()
     bpy.data.objects.remove(c); return me
 
 
 def _placed(name, me, obj):
-    """A new object with this mesh where obj stands. The scale is already in the mesh."""
+    """A new object with this mesh where obj stands. Scale and slant are already in the mesh."""
     o = bpy.data.objects.new(name, me); (obj.users_collection or [bpy.context.scene.collection])[0].objects.link(o)
-    loc, rot, _ = obj.matrix_world.decompose(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
+    loc, rot = obj.matrix_world.translation, obj.matrix_world.to_quaternion(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
 
 
 def count(obj):
@@ -163,13 +166,8 @@ def _agree(bm):
     """Turn faces that disagree with their neighbours, each closed piece the way most of it already faced: Blender's own recalculation turns
     the inner wall of a hollow thing outward. Returns True if any had to be turned."""
     if not any(len(e.link_faces) == 2 and not e.is_contiguous for e in bm.edges): return False
-    bm.normal_update(); was = {f: f.normal.copy() for f in bm.faces}; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.normal_update(); seen = set()
-    for f in bm.faces:
-        if f in seen: continue
-        piece, todo = [], [f]; seen.add(f)
-        while todo:
-            g = todo.pop(); piece.append(g)
-            for h in {x for e in g.edges for x in e.link_faces} - seen: seen.add(h); todo.append(h)
+    bm.normal_update(); was = {f: f.normal.copy() for f in bm.faces}; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.normal_update()
+    for piece in mesh_check.face_islands(bm):
         if sum(g.calc_area() * was[g].dot(g.normal) for g in piece) < 0: bmesh.ops.reverse_faces(bm, faces=piece)
     return True
 
@@ -237,6 +235,26 @@ def _hard_lines(me, faces):
     return n / max(side, 1e-12) / max(faces, 1)
 
 
+def _untangled(me):
+    """Pull apart the places where a mesh passes through itself, which a grid laid over a tight fold often does: the points there are drawn towards
+    their neighbours, in a circle that widens as long as it does not help. The shape gives way a little and only there. Returns how many faces still cross."""
+    bad = mesh_check.crossing(me)
+    if not bad: return 0
+    first = len(bad); start = [v.co.copy() for v in me.vertices]; best = (first, start); near = [[] for _ in me.vertices]
+    for e in me.edges: a, b = e.vertices; near[a].append(b); near[b].append(a)
+    rim = {i for k, n in _edge_faces(me).items() if n == 1 for i in k}
+    for turn in range(12):
+        points = {i for f in bad for i in me.polygons[f].vertices}
+        for _ in range(turn // 3): points |= {j for i in points for j in near[i]}
+        for _ in range(2):
+            to = {i: sum((me.vertices[j].co for j in near[i]), Vector()) / len(near[i]) for i in points - rim if near[i]}
+            for i, p in to.items(): me.vertices[i].co = me.vertices[i].co.lerp(p, .5)
+        me.update(); bad = mesh_check.crossing(me)
+        if len(bad) < best[0]: best = (len(bad), [v.co.copy() for v in me.vertices])
+        if not bad: break
+    me.vertices.foreach_set('co', [x for p in best[1] for x in p]); me.update(); return best[0]
+
+
 def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
     """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
     `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else its loose pieces one at a time; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
@@ -282,9 +300,11 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
             if co is not None: v.co = co
         me.transform(Matrix.Scale(1 / k, 4))
         bpy.data.meshes.remove(src)
+    crossed = _untangled(me) if how != 'its own cage at a lower level' else len(mesh_check.crossing(me))      # a cage is somebody's own work: say it, leave it
     me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
     low = _placed(me.name, me, high); low['quads'] = how
     if calm: low['smoothed'] = True
+    if crossed: low['crossed'] = crossed; done.append(f'{crossed} faces pass through each other (mesh_check.self_hits says where)')
     if not quiet: print(f'{low.name}: {len(me.polygons):,} faces, {quad_share(me):.0%} quads, from {how}' + ''.join(f'. {d[0].upper()}{d[1:]}' for d in done))
     return low
 
