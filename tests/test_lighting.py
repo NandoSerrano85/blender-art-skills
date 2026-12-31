@@ -593,7 +593,8 @@ def _():
             try: s.face(objs); said = ''
             except ValueError as e: said = str(e)
             expect('head=' in said, f'a chest of {wide} by {deep} m {"in parts " * parts}was taken for a part of the head'); s.portrait(objs, 'rembrandt', head=.23); expect(sc.pattern(objs, head=.23)['name'] == 'rembrandt', f'with head=, {wide} by {deep}: {sc.pattern(objs, head=.23)}')
-    try: s.face(objs, head=.35); said = ''
+    empty(); bust = one('bust', head(), b.box('chest', (.42, .20, .4), (0, 0, -.33)))
+    try: s.face([bust], head=.35); said = ''
     except ValueError as e: said = str(e)
     expect('smaller head=' in said, f'a head= that takes in the shoulders: {said}')
     empty(); expect(s.face([one('knot', head(), b.box('bun', (.08, .08, .08), (0, 0, .17)))])['height'] > .28, 'a head with a knot of hair')
