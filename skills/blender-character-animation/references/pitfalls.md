@@ -33,7 +33,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Points stay behind when the character moves | No weight on any deforming bone; Blender's own automatic weights can fail with only a warning | Weight them, or bind again with `motion.bind_auto` | `rig_check.check` |
 | An engine moves some points differently from Blender | Their weights do not add up to 1; Blender hides it, and its automatic weights leave it so | Normalize All (from a script pass `lock_active=False`) | `rig_check.check` |
 | Skin moves differently in the engine | A point follows more than four bones, and most engines keep four | Limit Total to 4, then Normalize All; `motion.bind_auto` keeps four | `rig_check.check` (game=True), `rig_check.gltf_report` |
-| One leg pulls the other thigh, or a finger pulls its neighbour | Weights have leaked across the middle of the body | Repaint, or bind with the legs apart; `motion.bind_auto` cuts weight from the other side | `rig_check.check` |
+| One leg pulls the other thigh, or a finger pulls its neighbour | Weights have leaked across the middle of the body | Repaint, or bind with the legs apart; `motion.bind_auto` cuts weight from the other side and leaves the hands of `figure.retopo(fingers=True)` with the weights they were built with | `rig_check.check` |
 | A mesh lands at twice the offset after a bind in a script | `matrix_world` is out of date until Blender updates the scene | Call `bpy.context.view_layer.update()` after moving things; the bind helpers do | eye |
 
 ## Deformation
@@ -46,8 +46,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Shoulder or hip folds when the arm is raised or the thigh comes forward | The blend at a ball joint is too narrow for the flesh round it: a face on the inside shrinks to a few percent | `motion.bind_auto` blends as wide as the bone lies deep (`blend=1.3`); raise it for a heavier build, or repaint, or add a helper bone | `rig_check.stress` |
 | A limb drags a strip of the body or of the other leg with it, however the weights are set | The two are one skin: a voxel remesh fused them where they touch (short, thick builds) | Model the limbs with a gap between them before binding (`figure.body` keeps one; `figure_check.parted` in the character skill measures it); weights cannot part one skin | `rig_check.stress` |
 | Skin on one limb follows the bone of a limb beside it | Nearest-bone weights: a hand hanging by the thigh is nearer to the thigh's skin than the thigh's own bone | `motion.bind_auto` counts a bone only where a straight line to it stays inside the body | `rig_check.stress` |
-| A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | Add a twist bone that takes half the turn; Preserve Volume fixes it only inside Blender | eye (`rig_check.stress` bends joints, it does not twist them) |
+| A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | `motion.twist(rig, 'forearm.L')` after binding: a wrist turned a quarter keeps 74% of its girth without, 78% with one twist bone, 91% with two, 95% with three. Preserve Volume fixes it only inside Blender | `rig_check.poses` |
 | The child of a stretched bone goes skewed | `motion.pose` with `stretch=` passes the stretch to child bones, and a rotated child then shears | Use stretch on end bones or for a whole-body squash | eye |
+| Every joint passes alone, and the skin tears when both arms go up or the figure sits | Two joints bend together; or a limb twists, which `stress` never does | Bind the light skin with `carry_weights`; `motion.twist` in the forearm; a corrective shape for the pose | `rig_check.poses` |
 
 ## Keys and timing
 

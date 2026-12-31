@@ -34,13 +34,17 @@ f.eyes(h, m, look=(.1, 0), open=1);  f.nose(h, dark);  f.mouth(h, m, open=.6);  
 f.hair(h, hair_mat, fringe=9, part=-.25, length=.1)
 b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones (with collarbones and toes)
 # for a rig seen close, or a game: light = f.retopo(b) lays quads with rings at every joint over it; run fc.check(light), then use light.mesh from here on and hide b.mesh
+# hands with five fingers, three bones each: retopo(b, fingers=True), in the cage and in the light one
 # to bind it: cage = f.retopo(b, subdivide=0); m.bind_auto(cage.mesh, rig); m.carry_weights(cage.mesh, light.mesh, rig); then remove cage.mesh
 shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt', material=cloth)
+f.drape(f.garment(b.mesh, where, .03, name='coat'), b)     # wide clothes: let them fall on the body, and keep the folds as shape
+# a hero with fingers: the detailed body is retopo(b, subdivide=2, fingers=True), the light one retopo(b, fingers=True); b itself has mittens and its bake would miss the fingers
+parts = f.expressions(h, mats);  f.express(parts, {'smile': 1, 'blink.L': 1})       # instead of eyes() and mouth(): a face that moves, by shape keys
 ```
 
-The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. It is still a base: no muscles, face or fingers. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
+The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. It is still a base: no muscles and no face, and mittens until `retopo(fingers=True)`. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
 
-Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. Rebuild the eyes with other numbers for each expression, or keep several sets and switch between them.
+Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. For a face that moves use `expressions()`: ten keys (blinks, brows, smile, open mouth ...) that glTF and FBX carry as morph targets. They live on the drawn parts, and a hero bake does not carry them over: bake the body, keep the face parts as they are.
 
 The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
 
@@ -59,7 +63,7 @@ Volume first: hair stands off the skull by a twentieth to a tenth of the head. T
 
 ## Clothes
 
-- Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: build rings and folds, or simulate.
+- Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt; shape keys hang along). About a second a frame for 10,000 points.
 - Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
 - Folds start at points of tension (armpit, elbow, crotch, belt) and fade out. A few long ones are better than many small ones.
 - Delete or mask the skin that is fully covered, so that it can never poke through.
@@ -75,9 +79,13 @@ import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
 fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
+fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes'); names are read word by word, kinds={'hair': [quiff]} for the rest) and standing in an A or T pose
+fc.pose(body.joints)                                 # that pose alone, in degrees
 ```
 
 `mesh_check.check` is here too, the same as in `blender-modeling`. Then render the black shape, the clay and a full turn. Look for floating features from the side and hair through the forehead. Then hand `b.bones` to `blender-character-animation` and bend each joint to its limit before calling the model finished.
+
+**A main character is made of parts.** Eyes, brows, locks of hair, each layer of clothing, straps and trims are separate objects with materials of their own, named for what they are: eyes must turn, hair must swing, a coat must come off. Never sculpt them into the skin. Stand it with the arms 30 to 50 degrees under level (`arms=38`, for Unreal, Mixamo) or level (`arms=0`, a T pose, for VRM and Unity). All parts together: 5,000 to 25,000 faces. For the light body take `figure.retopo`, whose rings bend, and give it to `uv_bake.bake_hero_asset(low={body.mesh: light.mesh})` of blender-textures.
 
 ## Learn and improve
 

@@ -22,6 +22,12 @@ class Nodes:
         self.out = self.nt.nodes.new('ShaderNodeOutputMaterial')
         self._co = None
 
+    @classmethod
+    def on(cls, mat):
+        """Go on with a material that is there already, without clearing it. `shader` is its Principled BSDF, or None."""
+        n = cls.__new__(cls); n.mat, n.nt, n._co = mat, mat.node_tree, None
+        n.out = next((x for x in n.nt.nodes if x.type == 'OUTPUT_MATERIAL'), None); n.shader = next((x for x in n.nt.nodes if x.type == 'BSDF_PRINCIPLED'), None); return n
+
     def add(self, kind, inputs=None, **props):
         n = self.nt.nodes.new('ShaderNode' + kind)
         for k, v in props.items(): setattr(n, k, v)
@@ -91,6 +97,13 @@ class Nodes:
         """1 on exposed edges and corners, 0 on flat areas and in the dents. Cycles only: Eevee gives a flat value."""
         p = self.add('NewGeometry').outputs['Pointiness']
         return self.ramp(p, 0.50, 0.56)
+
+    def corners(self, width=0.004):
+        """1 where an edge or corner sticks out, within `width` metres of it, 0 on flat areas and in dents. Unlike edges() it does not depend on
+        how dense the mesh is. Cycles only (it bakes): Eevee gives 0."""
+        geo = self.add('NewGeometry'); off = self.math('SUBTRACT', 1.0, self.add('VectorMath', {0: self.add('Bevel', {'Radius': width}, samples=8), 1: geo.outputs['Normal']}, operation='DOT_PRODUCT').outputs['Value'])
+        open_ = self.ramp(self.add('AmbientOcclusion', {'Distance': width * 3}, samples=8).outputs['AO'], 0.55, 0.85)
+        return self.math('MULTIPLY', self.ramp(off, 0.01, 0.10), open_)
 
     def crevices(self, distance=0.05):
         """1 in corners and gaps, 0 in the open. Works in both engines."""

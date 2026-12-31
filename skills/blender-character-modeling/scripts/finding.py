@@ -19,7 +19,7 @@ when the check itself, or writing the file, failed. A fault that is only sometim
 Two findings are equal when their sentences are, whatever their severity: a set, or dict.fromkeys, keeps the first of the two.
 Each skill is installed by itself, so every skill with a check has a copy of this file; the source is in blender-art-director.
 """
-import datetime, json, os, struct, sys, tempfile, traceback, zlib
+import datetime, json, os, re, struct, sys, tempfile, traceback, zlib
 try: import bpy
 except ImportError: bpy = None                          # the findings are plain Python; only the stamp asks Blender
 if bpy and bpy.app.version < (5, 0): raise RuntimeError(f'finding.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -53,6 +53,21 @@ def should(seen, fix='', **k): return Finding('should fix', seen, fix, **k)
 
 
 def note(seen, fix='', **k): return Finding('note', seen, fix, **k)
+
+
+def named(name, *words):
+    """Is one of these words a word of this name? 'eye' is in eye.L and LeftEye, not in eyebrow; 'face' is not in 'work surface'. The plural counts too."""
+    own = re.findall('[a-z]+', re.sub('([a-z])([A-Z])', r'\1 \2', name).lower()); own += [x for w in own for x in re.findall('^(?:left|right)(.+)', w)]      # lefteye
+    return any(w in own or w + 's' in own for w in words)
+
+
+def heroes(objects):
+    """{asset: its objects} of the objects marked as parts of a hero asset. obj['hero'] holds the look, obj['hero asset'] which asset it belongs to:
+    two of them in one scene are two, each with a budget of its own."""
+    out = {}
+    for o in objects:
+        if o.get('hero'): out.setdefault(str(o.get('hero asset', '')), []).append(o)
+    return out
 
 
 def about(findings, object='', check=''):

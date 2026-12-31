@@ -4,6 +4,8 @@ makes a render look like plastic. Glass and liquid are the two exceptions: clean
 
     import procedural as p;  obj.data.materials.append(p.wood('oak', '#a9713f', '#6d4324'))
 
+    p.age(p.wood(), 0.5)                 # any of them with years on it: dirt in the gaps, rubbed edges, stains
+
     ceramic clay wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground
 """
 from nodes import Nodes
@@ -220,6 +222,26 @@ def ground(name='ground', color='#7a5c3c', dark='#4b3725', size=1.0):
     base = n.mix(n.ramp(b, 0.3, 0.7), dark, color)
     base = n.mix(n.ramp(a, 0.45, 0.8, 0, 0.5), base, _shade(color, 1.3, 0.8))
     return n.bsdf(base, rough=n.math('SUBTRACT', n.ramp(b, 0.3, 0.7, 0.84, 0.99), n.ramp(a, 0.45, 0.8, 0, 0.08)), bump=[(b, 0.02 * size), (c, 0.004 * size)])      # packed, paler earth is smoother than loose clods
+
+
+def age(mat, amount=0.5, dirt='#23170d', worn=None, size=1.0):
+    """Put years on any material with a Principled BSDF, in place: dirt in corners and gaps, edges rubbed pale (or to the colour `worn`, such as bare
+    wood under paint), stains some centimetres wide and small dark pits, and a roughness that follows all of them. amount 0 to 1: 0.3 cared for, 0.5 an antique,
+    0.9 from a shipwreck. size: 1 for a thing about a metre large. It reads the shape, so it needs Cycles or a bake; in Eevee the edges stay as they are."""
+    n = Nodes.on(mat); b = n.shader
+    if b is None: raise ValueError(f'{mat.name} has no Principled BSDF to age')
+    if 'aged' in mat: raise ValueError(f'{mat.name} is aged already: a second layer would only make it black')
+    def now(name): s = b.inputs[name]; return s.links[0].from_socket if s.links else s.default_value if name == 'Roughness' else tuple(s.default_value)
+    base, rough = now('Base Color'), now('Roughness'); a = max(0.0, min(1.0, amount))
+    def times(v, k): return n.math('MULTIPLY', v, k, clamp=True)
+    big, mid = n.noise(6 / size, 5, .65), n.noise(38 / size, 4, .7)
+    stain = times(n.ramp(big, .42, .70), n.math('ADD', .35, mid)); pits = times(n.ramp(n.noise(150 / size, 2, .5), .66, .74), n.ramp(big, .40, .62))
+    gap = times(n.crevices(.035 * size), n.ramp(mid, .25, .60, .45, 1)); rub = times(n.corners(.005 * size), n.ramp(n.noise(55 / size, 4, .7), .38, .62))
+    pale = worn or n.add('HueSaturation', {'Saturation': .8, 'Value': 1.9, 'Color': base}).outputs[0]
+    c = n.mix(times(stain, .9 * a), base, n.mix(1.0, base, (.42, .36, .32, 1), 'MULTIPLY')); c = n.mix(times(rub, min(1, 1.3 * a)), c, pale)
+    c = n.mix(times(pits, .9 * a), c, dirt); c = n.mix(times(gap, min(1, 1.5 * a)), c, dirt)
+    r = n.math('ADD', rough, n.math('ADD', n.math('MULTIPLY', stain, .30 * a), n.math('MULTIPLY', gap, .7 * a))); r = n.math('ADD', r, n.math('MULTIPLY', n.math('SUBTRACT', mid, .5), .35 * a), clamp=True)
+    n.put(b, 'Base Color', c); n.put(b, 'Roughness', r); mat['aged'] = a; return mat
 
 
 def _shade(c, value=1.0, sat=1.0):

@@ -82,8 +82,8 @@ def _run(script, make, *args):
 FLIPPED = '''me = bpy.data.meshes.new("crate"); me.from_pydata([(0,0,0),(1,0,0),(1,1,0),(0,1,0),(2,0,0),(2,1,0)], [], [(0,1,2,3),(1,2,5,4)]); o = bpy.data.objects.new("crate", me); bpy.context.scene.collection.objects.link(o)
 m = bpy.data.materials.new("lost"); me.materials.append(m); t = m.node_tree.nodes.new("ShaderNodeTexImage"); m.node_tree.links.new(t.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs[0]); me.uv_layers.new()'''
 SOUND = FLIPPED.replace('(1,2,5,4)', '(1,4,5,2)').split('; t = ')[0]
-COMMANDS = {'blender-modeling/mesh_check': 'opposite ways', 'blender-character-modeling/mesh_check': 'opposite ways', 'blender-modeling/intake': 'opposite ways', 'blender-textures/material_check': 'no picture',
-            'blender-character-animation/rig_check': 'no armature', 'blender-cel-shading/cel_check': 'view transform', 'blender-lighting-render/shot_check': 'no camera'}
+COMMANDS = {'blender-modeling/mesh_check': 'opposite ways', 'blender-character-modeling/mesh_check': 'opposite ways', 'blender-modeling/intake': 'opposite ways', 'blender-textures/mesh_check': 'opposite ways', 'blender-textures/material_check': 'no picture',
+            'blender-character-animation/rig_check': 'no armature', 'blender-cel-shading/cel_check': 'view transform', 'blender-lighting-render/shot_check': 'no camera', 'blender-art-director/hero': 'no picture for'}
 
 
 @case('every check run as a command ends with exit code 1 while a must fix stands, writes the file asked for, and finds the scripts beside it', slow=True)
@@ -92,7 +92,7 @@ def _():
     expect(have == set(COMMANDS), f'commands that this case does not try, or that are gone: {have ^ set(COMMANDS)}')
     for name, said in COMMANDS.items():
         s, f = name.split('/'); path = out(f'{s}_{f}.json'); os.path.exists(path) and os.remove(path)
-        code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), FLIPPED, '--json', path)
+        code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), FLIPPED + ('\no["hero"] = "pbr_ultra"' if f == 'hero' else ''), '--json', path)
         expect(code == 1 and 'must be fixed' in text and said in text and 'Traceback' not in text, f'{name}: exit code {code}: {text[-600:]}'); expect(any(x.severity == 'must fix' and said in x for x in finding.read(path)[1]), f'{name}: the file does not hold it')
 
 

@@ -1,0 +1,590 @@
+"""Find the modelling faults that make renders look wrong or break later stages. Run on a file, or call check() inside Blender.
+
+    blender -b scene.blend -P mesh_check.py            (or)            import mesh_check; mesh_check.check()
+
+    rows, triangles = mesh_check.check(objs, expect_size=(.02, 3))     # rows: [(object name, triangles, [notes])]
+    mesh_check.contact(objs)                                           # parts that touch nothing: they float
+    mesh_check.printable(obj)                                          # holes, thin walls and overhangs, before 3D printing
+    mesh_check.self_hits(obj)                                          # where the skin passes through itself, doubled faces, shells facing inward
+    mesh_check.hero(parts)                                             # a hero asset: built of parts, each with its own material, quads, a budget
+
+Every note names a fault and its cure, and says how bad it is: must fix, should fix or a note (finding.py). As a command it ends with exit
+code 1 while a must fix stands, and  -- --json out.json  writes the list to a file. What each one looks like in a render, and why it matters, is in references/pitfalls.md.
+"""
+import contextlib, math, os, sys
+import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
+import finding
+from finding import must, note, should
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
+
+
+def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None, hero=None, hidden=False):
+    """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
+    things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py).
+    closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
+    note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed
+    hero: True, or the list of objects that make up a hero asset: they are then also held to hero(). Left alone it is every object that says so
+    itself (obj['hero'], which uv_bake.bake_hero_asset writes), each asset by itself; False leaves it out. Its findings come as a row of their own, "hero asset".
+    hidden: True looks at objects that are switched off in renders too."""
+    if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
+    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and (hidden or not o.hide_render)]
+    dg = bpy.context.evaluated_depsgraph_get()
+    rows, total, seen, where = [], 0, {}, []
+    for o in objects:
+        ev = o.evaluated_get(dg); me = ev.to_mesh(); me.calc_loop_triangles()
+        tris = len(me.loop_triangles); total += tris
+        after = None
+        whole = closed is True or bool(closed) and o in closed
+        if o.modifiers and o.data.name not in seen and (whole or tris < 400_000):      # what the modifiers leave behind: a mirror with a gap, a failed cut
+            fb = bmesh.new(); fb.from_mesh(me)
+            after = (sum(1 for e in fb.edges if e.is_boundary), sum(1 for e in fb.edges if not e.is_manifold and not e.is_boundary and e.link_faces), *_unmet(o, fb)); fb.free()
+        ev.to_mesh_clear()
+        M = o.matrix_world; step = max(1, len(o.data.vertices) // 24)
+        where.append((o, [M @ o.data.vertices[k].co for k in range(0, len(o.data.vertices), step)], max(o.dimensions), len(o.data.vertices)))
+        if o.data.name in seen: continue
+        seen[o.data.name] = 1
+        bm = bmesh.new(); bm.from_mesh(o.data)
+        shell = bm.faces.layers.int.get('ink_shell')         # an outline that toon.ink_mesh put in the mesh is a copy turned inside out on purpose: the skin is judged without it
+        if shell: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f[shell]], context='FACES')
+        bm.normal_update()
+        notes = []
+        size = max(o.dimensions) or 1
+        kinds = {m.type for m in o.modifiers}
+        thin, mirrored = 'SOLIDIFY' in kinds, 'MIRROR' in kinds
+        solid = [e for e in bm.edges if not e.is_manifold and not e.is_boundary and e.link_faces]
+        edge = [e for e in bm.edges if e.is_boundary]
+        if solid: notes.append(must(f'{len(solid)} edges shared by more than two faces', 'delete the inner face or the fin'))
+        loose = sum(1 for v in bm.verts if not v.link_faces) + sum(1 for e in bm.edges if not e.link_faces)
+        if loose: notes.append(should(f'{loose} loose points or edges with no face', 'delete loose'))
+        if whole:
+            if after[0] if after else edge: notes.append(must(f'{after[0] if after else len(edge)} open edges in a thing that is meant to be closed', 'Fill the holes, or leave it out of closed= if it is open on purpose'))
+        elif edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges: fine for a card, a sleeve or a plane, a hole in anything solid', 'Fill it if the thing is meant to be closed; check(objects, closed=True) then holds it to that'))
+        elif after and after[0] and (mirrored or 'BOOLEAN' in kinds):
+            join = 'Turn on clipping and merge, and put the middle points on the mirror plane'
+            if after[2]: notes.append(must(f'{after[2]} open edges are left on the mirror plane after the modifiers: the mirror halves do not meet', join))
+            elif after[3]: notes.append(should(f'{after[3]} open edges are left close to the mirror plane after the modifiers: the mirror halves do not meet, or this is an opening down the middle', join + ', unless it is meant to be open there'))
+            elif 'BOOLEAN' in kinds and (not edge or mirrored and sum(_unmet(o, bm)) == len(edge)): notes.append(must(f'{after[0]} open edges are left after the modifiers: a cut did not go through', 'Close the cutter, let it reach past the surface, and turn its faces outward'))
+            else: notes.append(note(f'{after[0]} open edges are left after the modifiers, none where the mirror halves meet: fine for clothes and other things open on purpose, a hole in anything solid', 'Fill it if the thing is meant to be closed'))
+        if after and after[1] and not solid: notes.append(must(f'{after[1]} edges are shared by more than two faces after the modifiers', 'a boolean or mirror overlapped itself'))
+        bow = sum(1 for v in bm.verts if not v.is_manifold and v.link_faces and all(e.is_manifold or e.is_boundary for e in v.link_edges) and not any(e.is_boundary for e in v.link_edges))
+        if bow: notes.append(should(f'{bow} points where two surfaces touch at a single point', 'split them apart or join them with faces, slicers and booleans fail there'))
+        order = [m.type for m in o.modifiers]
+        def before(a, b): return a in order and b in order and order.index(a) < order.index(b)
+        if before('BEVEL', 'BOOLEAN'): notes.append(should('Bevel comes before Boolean: the cut edge stays razor sharp', 'Order: mirror, solidify, boolean, bevel, subdivision, deformers'))
+        if before('SUBSURF', 'MIRROR'): notes.append(should('Subdivision comes before Mirror: a crease shows down the middle', 'Put Mirror first'))
+        if before('SUBSURF', 'BOOLEAN'): notes.append(should('Subdivision comes before Boolean: the cut is made in the dense mesh and comes out ragged and slow'))
+        if before('WEIGHTED_NORMAL', 'BEVEL'): notes.append(should('Weighted Normal comes before Bevel', 'it must come last to keep the big faces flat'))
+        merge, cards, apart = merge_map(bm, size * 1e-5); doubles = len(merge)
+        parts = face_islands(bm)
+        stray = [p for p in parts if len(p) <= 2 and not all(f in cards for f in p)]
+        if len(parts) > 1 and stray: notes.append(should(f'{len(stray)} stray pieces of one or two faces, separate from the rest', 'delete them, or they render as specks and break booleans' + (' (unless they are cards: leaves, grass, strips of hair)' if len(stray) >= 12 else '')))
+        flat = [f for f in bm.faces if f.calc_area() < (size * 1e-6) ** 2]
+        if flat: notes.append(should(f'{len(flat)} faces with no area', 'dissolve degenerate'))
+        flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
+        if flipped: notes.append(must(f'{len(flipped)} edges between faces that point opposite ways', 'recalculate normals'))
+        elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0:
+            if _room(o): notes.append(note('every face points inward: right for a room seen from inside, and the camera or other things are inside it', 'Recalculate normals outside if it is seen from outside too'))
+            else: notes.append(must('every face points inward, the mesh is inside out', 'recalculate normals outside'))
+        if cards: notes.append(note(f'{len(cards)} faces lie on another face that points the other way: two-sided cards (leaves, hair, cloth for an engine that draws one side of a face)', 'Their points are meant to lie on each other: merging by distance would remove one side'))
+        if doubles: notes.append(should(f'{doubles} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
+        if apart: notes.append(note(f'{apart} points lie on each other where separate parts touch', 'leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead'))
+        if doubles and not flipped:                         # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
+            bm.verts.index_update(); mb = bm.copy(); mb.verts.ensure_lookup_table()
+            bmesh.ops.weld_verts(mb, targetmap={mb.verts[a.index]: mb.verts[b.index] for a, b in merge.items()}); mb.normal_update()
+            hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
+            if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
+        s = o.matrix_world.to_scale()
+        if min(s) < 0:                                      # 5.0.0 and 5.0.1 leave the faces reversed when the scale is applied; 5.1.0 and later turn them back (measured)
+            if bpy.app.version < (5, 1): notes.append(must('negative scale: the object is a mirror image of its mesh. It renders right, but applying the scale on this Blender (5.0) turns every face inside out', 'Apply the scale, then recalculate the normals'))
+            else: notes.append(should('negative scale: the object is a mirror image of its mesh. It renders right, but Blender 5.0 turns every face inside out when the scale is applied there', 'Apply the scale here'))
+        elif max(s) / max(1e-9, min(s)) > 1.01 and kinds & {'BEVEL', 'SOLIDIFY', 'SUBSURF'}:
+            notes.append(should('stretched scale under a bevel or solidify', 'apply the scale or the edges come out uneven'))
+        elif max(abs(x - 1) for x in s) > 0.01 and o.data.users == 1:
+            notes.append(should(f'scale is {s.x:.3g}, {s.y:.3g}, {s.z:.3g} and not applied', 'apply it before modifiers, unwrapping, rigging or export'))
+        shot = _shot(o)
+        if shot: notes.append(must(f'the thickness modifier throws {shot[0]} points up to {shot[1]:.0f} times its thickness away: a spike', 'Turn off Even Thickness on it (use_even_offset), or smooth the fold where the skin turns back on itself'))
+        sharp = sum(1 for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(60))
+        if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200:
+            notes.append(should(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light'))
+        baked = bool(o.data.materials) and all(m and 'source' in m for m in o.data.materials)      # uv_bake.bake_hero_asset: the normal map was baked against this very shading and takes the smears out
+        smeared = 0 if baked else sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
+        if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(should(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces', 'Shade smooth by angle (build.smooth_by_angle) or bevel'))
+        if not o.data.polygons or not any(p.use_smooth for p in o.data.polygons):
+            if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
+        if kinds & BENDS:                                   # what is harmless on a rigid flat part pinches on one that bends
+            ngons = sum(1 for f in bm.faces if len(f.verts) > 4)
+            if ngons: notes.append(should(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly', 'Cut them into quads'))
+            stars = sum(1 for v in bm.verts if len(v.link_edges) >= 6 and _curved(v))
+            if stars: notes.append(should(f'{stars} points where six or more edges meet at one point on a curved surface: they pinch', 'Move them to a flat place or reroute the loops'))
+            tri = sum(1 for f in bm.faces if len(f.verts) == 3)
+            if tri > 0.25 * len(bm.faces) and len(bm.faces) > 12 and not stars: notes.append(note(f'{tri} triangles of {len(bm.faces)} faces under subdivision or a rig: quads bend and subdivide more evenly'))
+        c = _centre(o)
+        if size > 0 and (c - o.matrix_world.translation).length > 3 * size:
+            notes.append(should(f'origin is {(c - o.matrix_world.translation).length:.2f} m from the mesh: it turns and scales about the wrong point', 'Set the origin to the geometry or the base'))
+        lo, hi = expect_size or (0.0005, 2000)
+        if not lo <= size <= hi: notes.append(should(f'largest side is {size:.4g} metres, expected {lo:g} to {hi:g}', 'one unit is one metre, check the scale'))
+        if not o.material_slots or not any(m.material for m in o.material_slots): notes.append(note('no material'))
+        bm.free()
+        rows.append((o.name, tris, notes))
+    by = {r[0]: r for r in rows}
+    for i, (a, pa, da, na) in enumerate(where):             # a copy left exactly on its original: the same points in the same places
+        for b, pb, db, nb in where[i + 1:]:
+            if na == nb and da > 0 and len(pa) == len(pb) and all((x - y).length < 1e-4 * da for x, y in zip(pa, pb)):
+                for x, y in ((a, b), (b, a)):
+                    if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
+    for name, _, notes in rows: finding.about(notes, name, 'mesh_check.check')
+    marked = {} if hero is False else finding.heroes(objects) if hero is None else {'': list(objects) if hero is True else [o for o in hero if o.type == 'MESH']}
+    assets = [(f'hero asset {name}'.strip() if len(marked) > 1 else 'hero asset', 0, _as_hero(parts, quiet=True)['notes']) for name, parts in marked.items() if parts]; rows += assets
+    if json: finding.write(json, rows)
+    if not quiet:
+        for name, tris, notes in rows:
+            if notes: print(f'  {name}' + (f' ({tris:,} triangles)' if tris else '')); finding.show(notes)
+        own = rows[:len(rows) - len(assets)]; clean = sum(1 for r in own if not r[2])
+        print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
+    return rows, total
+
+
+def _unmet(o, bm):
+    """(on, near): open edges that run along a mirror plane of o with their face on the far side of them, where a mirror leaves its seam when
+    the halves do not join. on: within 0.5 % of the mesh's size of the plane; near: within 3 %. The hem of a sleeve crosses the plane, and the
+    rim of a narrow strip has its face between itself and the plane, so neither is counted."""
+    on = near = 0; open_ = [e for e in bm.edges if e.is_boundary]
+    for m in o.modifiers:
+        if m.type != 'MIRROR' or not open_: continue
+        T = m.mirror_object.matrix_world.inverted() @ o.matrix_world if m.mirror_object else Matrix()
+        P = {v: T @ v.co for v in bm.verts}; size = max(max(p[i] for p in P.values()) - min(p[i] for p in P.values()) for i in range(3)) or 1
+        for axis in (i for i in range(3) if m.use_axis[i]):
+            for e in open_:
+                a, b = P[e.verts[0]], P[e.verts[1]]; far = max(abs(a[axis]), abs(b[axis])); f = e.link_faces[0]
+                if far > .03 * size or abs(a[axis] - b[axis]) > .5 * (a - b).length: continue
+                if abs(sum(P[v][axis] for v in f.verts)) / len(f.verts) <= abs(a[axis] + b[axis]) / 2: continue
+                if far <= .005 * size: on += 1
+                else: near += 1
+    return on, near
+
+
+def _room(o):
+    """True when the camera, or another whole mesh, is inside the bounds of o: a chair that stands on its floor counts, a copy of o does not."""
+    C = [o.matrix_world @ Vector(c) for c in o.bound_box]; lo, hi = [min(c[i] for c in C) for i in range(3)], [max(c[i] for c in C) for i in range(3)]
+    slack = 1e-3 * max(o.dimensions)
+    def inside(p): return all(lo[i] - slack <= p[i] <= hi[i] + slack for i in range(3))
+    sc = bpy.context.scene
+    if sc.camera and inside(sc.camera.matrix_world.translation): return True
+    return any(x is not o and x.type == 'MESH' and not x.hide_render and max(x.dimensions) < .9 * max(o.dimensions) and all(inside(x.matrix_world @ Vector(c)) for c in x.bound_box) for x in sc.objects)
+
+
+def over_budget(triangles, budget): return triangles >= budget
+
+
+HERO_FACES = (5_000, 25_000)                                # quads for a hero asset, all parts together
+PLAIN = ('cube', 'sphere', 'icosphere', 'cylinder', 'cone', 'torus', 'plane', 'circle', 'grid', 'mesh', 'object', 'obj', 'node', 'geometry', 'group', 'default', 'suzanne', 'roundcube', 'part')
+
+
+def _shot(obj):
+    """(points, how many times the thickness) that Even Thickness throws off the skin: it divides by the angle between faces, and where a sheet folds
+    back on itself that is nearly nothing. A right corner moves a point 1.7 times the thickness. None when all stay near."""
+    even = [m for m in obj.modifiers if m.type == 'SOLIDIFY' and m.show_render and m.use_even_offset and m.solidify_mode == 'EXTRUDE' and m.thickness]
+    if not even: return None
+    shown = [(m, m.show_viewport) for m in obj.modifiers]
+    try:
+        for m, _ in shown: m.show_viewport = m == even[0]   # it alone, so that nothing else moves a point
+        bpy.context.view_layer.update(); ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); n = len(obj.data.vertices); t = abs(even[0].thickness)
+        far = [d for d in ((me.vertices[i + k * n].co - obj.data.vertices[i].co).length / t for k in range(min(2, len(me.vertices) // max(n, 1))) for i in range(n)) if d > 6]
+        ev.to_mesh_clear()
+    finally:
+        for m, v in shown: m.show_viewport = v
+        bpy.context.view_layer.update()
+    return (len(far), max(far)) if far else None
+
+
+def _flat_side(f, e):
+    """Is this side of the edge a flat side of something hard? The next edge over then hardly turns, or turns as sharply. Round things that
+    fold (a lock of hair, a lid) turn a little everywhere, and their folds are meant."""
+    if len(f.verts) != 4: return True
+    far = next((x for x in f.edges if not set(x.verts) & set(e.verts)), None); t = far.calc_face_angle(0) if far and len(far.link_faces) == 2 else 0
+    return t < math.radians(8) or t > math.radians(60)
+
+
+@contextlib.contextmanager
+def as_rendered(objects):
+    """The objects with the subdivision and the modifiers of the final render, for as long as this lasts: what the viewport shows may be a lighter one."""
+    was = [(m, m.show_viewport, getattr(m, 'levels', None)) for o in objects for m in o.modifiers]
+    for m, _, level in was:
+        m.show_viewport = m.show_render
+        if level is not None and hasattr(m, 'render_levels'): m.levels = m.render_levels
+    bpy.context.view_layer.update()
+    try: yield
+    finally:
+        for m, show, level in was:
+            m.show_viewport = show
+            if level is not None: m.levels = level
+        bpy.context.view_layer.update()
+
+
+def _finer(o):
+    """How many times more faces the render has than the viewport."""
+    k = 1
+    for m in o.modifiers:
+        if m.type in ('SUBSURF', 'MULTIRES') and m.show_render: k *= 4 ** (m.render_levels - (m.levels if m.show_viewport else 0))
+    return k
+
+
+def _without_ink(bm, mats):
+    """Take the outline off: a copy of the skin turned inside out on purpose (toon.ink, toon.ink_mesh)."""
+    ink = {i for i, m in enumerate(mats) if m and m.name.startswith('ink ')}; shell = bm.faces.layers.int.get('ink_shell')
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in ink or shell and f[shell]], context='FACES')
+
+
+def _part(o):
+    """What hero() has to know of one part: its counts, its materials, and where they meet."""
+    dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); me = ev.to_mesh()
+    mats = [s.material for s in ev.material_slots]; bm = bmesh.new(); bm.from_mesh(me); ev.to_mesh_clear(); _without_ink(bm, mats)
+    k = abs(o.matrix_world.determinant()) ** (2 / 3); own = {f.material_index for f in bm.faces}; pieces = face_islands(bm)
+    p = {'object': o, 'faces': len(bm.faces), 'quads': sum(len(f.verts) == 4 for f in bm.faces)}
+    p['area'] = k * sum(f.calc_area() for f in bm.faces); p['square'] = k * sum(f.calc_area() for f in bm.faces if len(f.verts) == 4)
+    p['materials'] = {mats[i].name for i in own if i < len(mats) and mats[i]}; p['bare'] = not p['materials'] or any(i >= len(mats) or not mats[i] for i in own)
+    p['pieces'] = len(pieces); p['kinds'] = len({frozenset(f.material_index for f in piece) for piece in pieces})
+    p['painted'] = [[mats[i].name if mats[i] else 'nothing' for i in pair] for pair in _soft_borders(bm) if max(pair) < len(mats)]
+    p['razor'] = _razor(bm); bm.free(); return p
+
+
+def _made(bm, e):
+    """An edge that somebody put there: marked sharp, or creased."""
+    crease = bm.edges.layers.float.get('crease_edge'); return not e.smooth or bool(crease) and e[crease] > .3
+
+
+def _soft_borders(bm):
+    """Pairs of material numbers that meet mostly in the middle of a smooth skin."""
+    at = {}
+    for e in bm.edges:
+        if len(e.link_faces) != 2: continue
+        a, b = (f.material_index for f in e.link_faces)
+        if a == b: continue
+        n = at.setdefault(tuple(sorted((a, b))), [0, 0]); n[1] += 1
+        n[0] += not _made(bm, e) and e.calc_face_angle(0) < math.radians(20)
+    return [pair for pair, (flat, whole) in at.items() if flat > .5 * whole]
+
+
+def _razor(bm):
+    """How many hard edges stand between flat faces with nothing to soften them, or 0 when they are few. Measured by their length against the size of
+    the part, because a raw box cut into a thousand faces is as raw as one of six."""
+    cut = [e for e in bm.edges if len(e.link_faces) == 2 and not _made(bm, e) and e.calc_face_angle(0) > math.radians(60) and all(_flat_side(f, e) for f in e.link_faces)]
+    if not cut: return 0
+    size = max(max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)); return len(cut) if sum(e.calc_length() for e in cut) > RAZOR * size else 0
+
+
+RAZOR = 1.5                                                 # a tip and a fold are shorter than this many times the size; the rim of a raw disc is six times
+
+
+def hero(objects, faces=HERO_FACES, least=2, quiet=False):
+    """Is this built the way an asset that others will rig, dress and repaint has to be? Separate things as separate parts (eyes, brows, locks
+    of hair, layers of clothing, straps, trims), each an object with a name and a material of its own, edges between them that are made and not painted,
+    clean quads, and a face budget. objects: all the parts together. faces: (fewest, most) as it is rendered, outlines left out.
+    least: the fewest parts (1 for a thing that is one piece in life, a stone or a coin). Returns {'parts', 'materials', 'faces', 'quads', 'notes'}."""
+    objects = [o for o in objects if o.type == 'MESH']; heavy = [o for o in objects if len(o.data.polygons) * _finer(o) > 20 * faces[1]]      # only counted: a hundred times the budget is not worth building
+    with as_rendered([o for o in objects if o not in heavy]): P = [_part(o) for o in objects]
+    for p in P:
+        if p['object'] in heavy: k = _finer(p['object']); p['faces'] *= k; p['quads'] *= k
+    total, quads = (sum(p[k] for p in P) for k in ('faces', 'quads')); pieces = sum(p['pieces'] for p in P); used = set().union(*(p['materials'] for p in P))
+    N = _parts_told_apart(P, pieces, used, least)
+    painted = [(p['object'].name, *pair) for p in P for pair in p['painted']]; razor = [p for p in P if p['razor']]
+    if painted: N.append(should(f'{painted[0][0]}: {painted[0][1]} and {painted[0][2]} meet in the middle of a smooth skin, as if painted on' + (f', and {len(painted) - 1} more borders like it' if len(painted) > 1 else ''), 'Make the border: a part of its own, or a bevel or crease along it (skin and lips may stay as they are)'))
+    if razor: N.append(should(f'{sum(p["razor"] for p in razor)} razor-sharp edges without a bevel or a crease in {_some(p["object"].name for p in razor)}', 'Bevel them (build.bevel), or mark them sharp where the bake holds the edge'))
+    share = quads / max(1, total); whole = sum(p['area'] for p in P); square = sum(p['square'] for p in P)      # the corners of a rounded box are triangles: they are many and tiny, so the skin that quads cover counts too
+    if total and share < .95 and (share < .85 or square < .97 * whole):
+        worst = sorted((p for p in P if p['quads'] < .95 * p['faces']), key=lambda p: p['quads'] - p['faces'])
+        N.append(must(f'only {share:.1%} of the faces are quads' + (f' (most of the rest in {_some(p["object"].name for p in worst)})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
+    if total > faces[1]: N.append(must(f'{total:,} faces, over the hero budget of {faces[1]:,}', 'Lay a lighter mesh over it and bake the detail (uv_bake.bake_hero_asset), or set faces='))
+    elif 0 < total < faces[0]: N.append(note(f'{total:,} faces, under the {faces[0]:,} a hero asset usually has', 'Right for a simple thing; look at its outline close up'))
+    finding.done(N, 'hero asset', 'mesh_check.hero', quiet, f'hero asset: {pieces} pieces in {len(objects)} parts, {len(used)} materials, {total:,} faces, {share:.0%} quads')
+    return {'parts': len(objects), 'pieces': pieces, 'materials': sorted(used), 'faces': total, 'quads': share, 'notes': N}
+
+
+_as_hero = hero                                             # check() has an argument of that name
+
+
+def _some(names, most=6): names = list(dict.fromkeys(names)); return ', '.join(names[:most]) + (' ...' if len(names) > most else '')
+
+
+def _parts_told_apart(P, pieces, used, least):
+    """Can each thing be chosen, moved, rigged and repainted by itself?"""
+    N = []; loose = [p for p in P if p['pieces'] > 1 and (p['kinds'] > 1 or len(P) == 1)]; bare = [p['object'].name for p in P if p['bare']]; plain = [p['object'].name for p in P if p['object'].name.lower().rstrip('0123456789._- ') in PLAIN]
+    if len(P) < least:
+        cure = 'Build what is separate in life as its own part: eyes, brows, locks of hair, layers of clothing, straps, trims (least=1 for a thing that is one piece)'
+        if pieces < 2: N.append(must('the hero asset is one single skin: nothing in it can be chosen, moved, rigged or repainted by itself', cure))
+        else: N.append(must(f'{pieces} loose pieces are joined in {len(P)} object{"s" * (len(P) > 1)}: none can be chosen, moved or rigged by its name', 'Split it into named parts (build.split)' + ('' if least < 3 else '. ' + cure)))
+    elif loose: N.append(should(f'{loose[0]["object"].name} holds {loose[0]["pieces"]} loose pieces in one object' + (' of different materials' if loose[0]['kinds'] > 1 else '') + ': they cannot be told apart by name' + (f', and so do {_some(p["object"].name for p in loose[1:])}' if loose[1:] else ''), 'Split it into named parts (build.split)'))
+    if P and pieces >= max(2, least) and len(used) < 2 and not bare: N.append(must(f'all parts share the one material {next(iter(used), "")}: nothing says which face is what', 'Give each kind of stuff its own material (skin, cloth, metal)'))
+    if bare: N.append(must(f'faces without a material in {_some(bare)}', 'Give every part a material: it is the ID that texturing programs and engines sort by'))
+    if plain: N.append(should(f'parts named after what they were made from: {_some(plain)}', 'Name each after what it is (strap.L, lid, lock.03)'))
+    return N
+
+
+def contact(objects=None, quiet=False, slack=0.01):
+    """Parts that touch nothing. Each object must touch or overlap another, or be the lowest thing in the set (it stands on the ground).
+    slack: the gap still counted as touching, as a share of the smaller object's size. Returns one line per floating object."""
+    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render and len(o.data.polygons)]
+    if len(objects) < 2: return []
+    dg = bpy.context.evaluated_depsgraph_get(); T = []
+    for o in objects:
+        ev = o.evaluated_get(dg); me = ev.to_mesh(); M = o.matrix_world
+        V = [M @ v.co for v in me.vertices]; me.calc_loop_triangles()
+        T.append((o, V, BVHTree.FromPolygons(V, [tuple(t.vertices) for t in me.loop_triangles]), min(v.z for v in V), max(o.dimensions)))
+        ev.to_mesh_clear()
+    floor = min(t[3] for t in T); out = []
+    for o, V, tree, low, size in T:
+        if low - floor <= slack * size: continue             # it stands on the ground
+        best, name = 1e18, None
+        for p, W, other, _, osize in T:
+            if p is o: continue
+            if tree.overlap(other): best, name = 0, p.name; break
+            step = max(1, len(V) // 400)
+            d = min((other.find_nearest(v)[3] or 1e18) for v in V[::step])
+            if d < best: best, name = d, p.name
+            if best <= slack * min(size, osize): break
+        if best > slack * size: out.append(should(f'{o.name} floats: the nearest thing ({name}) is {best:.3f} m away', 'Things rest on, press into or hang from something', object=o.name, check='mesh_check.contact'))
+    if not quiet: finding.show(out, '  ') if out else print('every part touches something')
+    return out
+
+
+def _solid(shells):
+    """The triangles and the box of every shell (lists of faces), as _around() wants them."""
+    import numpy as np
+    out = []
+    for fs in shells:
+        T = np.array([[f.verts[0].co, f.verts[k].co, f.verts[k + 1].co] for f in fs for k in range(1, len(f.verts) - 1)], np.float64); out.append((T, T.min((0, 1)), T.max((0, 1)), np.array([f.calc_center_median() for f in fs[:: max(1, len(fs) // 8)][:8]], np.float64)))
+    return out
+
+
+def _around(solid, me):
+    """The shells that enclose shell number `me` whole. solid: from _solid(). From up to eight places on it three rays go out: a shell whose wall is
+    crossed an odd number of times by two of the three, at every place, is around it. The crossings are counted among all its triangles at once,
+    in double precision: a ray that is sent on from wall to wall meets the same wall twice when the step is lost in rounding."""
+    import numpy as np
+    out = {i for i, (_, lo, hi, _) in enumerate(solid) if i != me and all((lo <= p).all() and (p <= hi).all() for p in solid[me][3])}
+    for i in sorted(out):
+        A = solid[i][0]; a, b = A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]
+        for p in solid[me][3]:
+            odd = 0
+            for way in ((.4327, .2911, .8532), (-.6181, .7413, .2614), (.2236, -.5477, -.8062)):
+                h = np.cross(way, b); d = (a * h).sum(1); d = np.where(d == 0, np.inf, d); t = p - A[:, 0]; u = (t * h).sum(1) / d; q = np.cross(t, a); v = q @ np.array(way) / d
+                odd += np.count_nonzero((u >= 0) & (v >= 0) & (u + v < 1) & ((b * q).sum(1) / d > 0)) % 2
+            if odd < 2: out.discard(i); break
+    return out
+
+
+def self_hits(obj, quiet=False):
+    """Where a mesh passes through itself. {'inside': faces that cross another face of the same connected skin, 'between': faces that cross
+    another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
+    that face inward and are not a hollow inside another, 'shells', 'where': the middle of the first crossing in the world, 'notes'}.
+    Crossings between shells are how hair, buttons and handles are built and slicers merge them; inside one skin they break bakes, cloth and prints."""
+    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); _without_ink(bm, [s.material for s in ev.material_slots]); ev.to_mesh_clear(); out = {'inside': 0, 'between': 0, 'flat': 0, 'double': 0, 'inverted': 0, 'shells': 0, 'where': None}; notes = []
+    if len(bm.faces):
+        c = [v.co for v in bm.verts]; lo, hi = [min(p[i] for p in c) for i in range(3)], [max(p[i] for p in c) for i in range(3)]; mid = (Vector(lo) + Vector(hi)) / 2; k = 1000 / max((Vector(hi) - Vector(lo)).length, 1e-12)
+        bm.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-mid))                                     # at a fixed size, so that the tolerances mean the same on a ring and on a ship
+        bm.faces.ensure_lookup_table(); same = {}
+        for f in bm.faces: same.setdefault(tuple(sorted(tuple(round(x, 2) + 0.0 for x in v.co) for v in f.verts)), []).append(f)
+        twice = [f for fs in same.values() for f in fs[1:]]; out['double'] = len(twice); bmesh.ops.delete(bm, geom=twice, context='FACES')      # a weld would swallow them unseen
+        bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-3); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bm.faces.ensure_lookup_table(); bm.faces.index_update(); bm.normal_update(); shells = face_islands(bm); of = {f.index: i for i, fs in enumerate(shells) for f in fs}; out['shells'] = len(shells)
+        tree = BVHTree.FromBMesh(bm, epsilon=1e-6); inside, between, flat = set(), set(), set()
+        for i, j in {tuple(sorted(p)) for p in tree.overlap(tree)}:
+            a, b = bm.faces[i], bm.faces[j]
+            if a.normal.length < .5 or b.normal.length < .5: continue
+            (inside if of[i] == of[j] else between).update((i, j))
+        for f in bm.faces:                                  # the crossing test is blind to faces in one plane
+            m = f.calc_center_median()
+            for _, n, j, _ in tree.find_nearest_range(m, 1e-3):
+                g = bm.faces[j]
+                if j != f.index and abs(n.dot(f.normal)) > .9999 and not set(f.verts) & set(g.verts): flat.add(f.index); break
+        out['inside'], out['between'], out['flat'] = len(inside), len(between), len(flat); first_ = next(iter(sorted(inside) or sorted(flat) or sorted(between)), None)
+        if first_ is not None: out['where'] = tuple(round(x, 4) for x in obj.matrix_world @ (bm.faces[first_].calc_center_median() / k + mid))
+        solid = None
+        for i, fs in enumerate(shells):
+            if any(f.index in inside for f in fs) or any(not e.is_manifold for f in fs for e in f.edges): continue        # a skin that crosses itself has no clear inside
+            if sum(f.verts[0].co.dot(f.verts[1].co.cross(f.verts[2].co)) for f in fs) >= 0: continue
+            solid = solid or _solid(shells)
+            if not _around(solid, i): out['inverted'] += 1                 # facing inward is right for the inner wall of a hollow
+    bm.free(); spot = f' (first at {", ".join(f"{x:.3g}" for x in out["where"])})' if out['where'] else ''
+    if out['inside']: notes.append(must(f'{out["inside"]} faces pass through the same skin{spot}', 'Pull the folds apart, or fuse them (build.fuse) and lay quads over the result: bakes, cloth and slicers all go wrong there'))
+    if out['double'] or out['flat']: notes.append(must(f'{out["double"] + out["flat"]} faces lie exactly on top of others' + ('' if out['inside'] or not out['flat'] else spot), 'Delete the copies, or move one part off by a hair: two faces in one place flicker'))
+    if out['inverted']: notes.append(must(f'{out["inverted"]} closed shell{"s" * (out["inverted"] > 1)} facing inward and not inside another', 'Recalculate normals outside, shell by shell'))
+    if out['between']: notes.append(note(f'{out["between"]} faces cross into another shell', 'Fine for a picture, a game and most slicers, which merge them; for resin and for glass join them with a boolean union'))
+    finding.done(notes, obj.name, 'mesh_check.self_hits', quiet, f'{obj.name}: the skin never crosses itself')
+    out['notes'] = notes; return out
+
+
+WALLS = {'filament': .0012, 'resin': .0006, 'nylon powder': .001, 'binder jet': .003}      # metres, the advised wall; services and printer makers disagree by a factor of two
+
+
+def crossing(me):
+    """The numbers of the faces of a mesh that pass through another face of the same connected skin. Quicker than self_hits(), and without its welding:
+    for a mesh fresh from a remesher."""
+    bm = bmesh.new(); bm.from_mesh(me); k = 1000 / max(1e-12, max((v.co.length for v in bm.verts), default=1)); bm.transform(Matrix.Scale(k, 4)); was = bm.faces.layers.int.new('was')
+    for f in bm.faces: f[was] = f.index
+    bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.faces.index_update()
+    of = {f.index: i for i, fs in enumerate(face_islands(bm)) for f in fs}; bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
+    out = {bm.faces[i][was] for pair in tree.overlap(tree) if of[pair[0]] == of[pair[1]] for i in pair}; bm.free(); return out
+
+
+def untangle(me):
+    """Pull apart the places where a mesh passes through itself, which a grid laid over a tight fold often does: the points there are drawn towards
+    their neighbours, in a circle that widens as long as it does not help. The shape gives way a little and only there; open rims stay. Returns how many faces still cross."""
+    bad = crossing(me)
+    if not bad: return 0
+    best = (len(bad), [v.co.copy() for v in me.vertices]); near = [[] for _ in me.vertices]
+    for e in me.edges: a, b = e.vertices; near[a].append(b); near[b].append(a)
+    held = {}
+    for p in me.polygons:
+        for k in p.edge_keys: held[k] = held.get(k, 0) + 1
+    rim = {i for k, n in held.items() if n == 1 for i in k}
+    for turn in range(24):
+        points = {i for f in bad for i in me.polygons[f].vertices}
+        for _ in range(turn // 3): points |= {j for i in points for j in near[i]}
+        for _ in range(2):
+            to = {i: sum((me.vertices[j].co for j in near[i]), Vector()) / len(near[i]) for i in points - rim if near[i]}
+            for i, p in to.items(): me.vertices[i].co = me.vertices[i].co.lerp(p, .5)
+        me.update(); bad = crossing(me)
+        if len(bad) < best[0]: best = (len(bad), [v.co.copy() for v in me.vertices])
+        if not bad: break
+    me.vertices.foreach_set('co', [x for p in best[1] for x in p]); me.update(); return best[0]
+
+
+LEVEL = math.cos(math.radians(15))                          # two sides that lean together by less are a wall; by more, the last of a sharp edge, which every roof, cone and blade has
+
+
+def _thin(bm, tree, wall, most=3000):
+    """The places on a wall thinner than `wall`, each a dictionary: 'area' of its skin, 'level' the part of it whose two sides are nearly parallel, 'wall' at its thinnest, 'at'. At least one point of every face is
+    asked, and more of the large ones, so that a small pin on a large body is not passed over. Two things must say so: the ray straight inward, and
+    the largest ball that fits inside there. A ray alone is fooled by slopes, a ball alone by every edge."""
+    import random
+    r = random.Random(1); faces = [f for f in bm.faces if f.calc_area() > 0]; whole = sum(f.calc_area() for f in faces) or 1; eps = 1e-6 * max(1e-9, max((v.co.length for v in bm.verts), default=1)); hit_ = {}
+    def spot(f, middle):
+        if middle: return f.calc_center_median()
+        k = r.randrange(1, len(f.verts) - 1); a, b = r.random(), r.random(); p, q, s = f.verts[0].co, f.verts[k].co, f.verts[k + 1].co
+        if a + b > 1: a, b = 1 - a, 1 - b
+        return p + (q - p) * a + (s - p) * b
+    for f in faces:
+        times = 1 + min(200, int(most * f.calc_area() / whole)); got = []
+        for t in range(times):
+            p = spot(f, t == 0); hit = tree.ray_cast(p - f.normal * eps, -f.normal)
+            if hit[0] is None or hit[3] >= wall * .98 or f.normal.dot(hit[1]) > -.5: continue                  # the wall behind must face away: at a sharp edge it stands across
+            ball = hit[3] / 2; near = tree.find_nearest(p - f.normal * ball)
+            if near[0] is not None and near[3] > ball * .7: got.append((hit[3], p, f.normal.dot(hit[1]) < -LEVEL))
+        if got: d, p, _ = min(got, key=lambda g: g[0]); a = f.calc_area() / times; hit_[f] = (a * len(got), d, p, a * sum(g[2] for g in got))
+    out = []
+    while hit_:                                             # thin faces that touch are one place
+        todo, place = [next(iter(hit_))], []; place.append(hit_.pop(todo[0]))
+        while todo:
+            for v in todo.pop().verts:
+                for g in v.link_faces:
+                    if g in hit_: place.append(hit_.pop(g)); todo.append(g)
+        d, p = min((x[1:3] for x in place), key=lambda x: x[0]); out.append({'area': sum(x[0] for x in place), 'wall': d, 'at': p, 'level': sum(x[3] for x in place)})
+    return sorted(out, key=lambda x: (-x['level'], -x['area']))
+
+
+def printable(obj, wall=0.0012, overhang=45, quiet=False):
+    """What a slicer will refuse or print badly, for one object with its modifiers applied in thought. wall: thinnest wall in metres
+    (0.0012 is safe for filament at a 0.4 mm nozzle, 0.0006 for resin), or a name from WALLS ('resin'). overhang: degrees from vertical that print without support (45 is
+    the usual limit). It looks at every face, and for faces that cross each other: some 20 seconds for 200,000 faces. Returns notes."""
+    if isinstance(wall, str):
+        if wall not in WALLS: raise ValueError(f'wall is a thickness in metres or one of {", ".join(WALLS)}, not {wall!r}')
+        wall = WALLS[wall]
+    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); M = obj.matrix_world
+    bm = bmesh.new(); bm.from_mesh(me); bm.transform(M); bm.normal_update(); notes = []; hits = self_hits(obj, quiet=True)
+    hole = sum(1 for e in bm.edges if not e.is_manifold)
+    if hole: notes.append(must(f'{hole} edges are open or shared by more than two faces: a print needs one closed skin', 'Fill the holes; fuse separate parts with a union'))
+    parts = face_islands(bm)
+    if len(parts) > 1: notes.append(note(f'{len(parts)} separate shells' + (' that cross each other' if hits['between'] else ' that do not cross'), 'Filament slicers merge shells that cross; join them with a boolean union for resin and powder' if hits['between'] else 'What floats free prints as a loose piece, and a sealed hollow keeps its resin or powder unless it has a drain hole of 3.5 mm'))
+    notes += [n for n in hits['notes'] if n.severity == 'must fix' and 'facing inward' not in n]
+    if not hole:
+        if hits['inverted']: notes.append(must('the mesh is inside out' if len(parts) == 1 else f'{hits["inverted"]} of {len(parts)} shells are inside out', 'recalculate normals outside'))
+        else:
+            places = _thin(bm, BVHTree.FromBMesh(bm), wall); thin = [t for t in places if t['level'] > .5 * wall ** 2]      # less is the last grain of a tip
+            keen = [t for t in places if t not in thin and t['area'] > 4 * wall ** 2]
+            if thin:
+                t = thin[0]; worst = min(x['wall'] for x in thin); at = t['at']; area = sum(x['level'] for x in thin)
+                notes.append((must if t['level'] > 4 * wall ** 2 else should)(f'{area * 1e6:.3g} mm² of its skin sit on a wall thinner than {wall * 1000:g} mm, in {len(thin)} place{"s" * (len(thin) > 1)}: down to about {worst * 1000:.2g} mm, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
+            if keen:
+                at = keen[0]['at']; notes.append(note(f'it thins out to a sharp edge or tip in {len(keen)} place{"s" * (len(keen) > 1)}, thinner than {wall * 1000:g} mm at the very end, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'The printer rounds it off; bevel it where the edge has to hold'))
+    low = min(v.co.z for v in bm.verts) if bm.verts else 0; limit = -math.cos(math.radians(90 - overhang)); area = sum(f.calc_area() for f in bm.faces) or 1
+    hang = sum(f.calc_area() for f in bm.faces if f.normal.z < limit and f.calc_center_median().z > low + 1e-4 * max(obj.dimensions))
+    if hang / area > 0.02: notes.append(should(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports', 'Turn the model, split it at a flat base, or chamfer the undersides'))
+    size = max(obj.dimensions)
+    if size > 0.5: notes.append(note(f'largest side is {size:.3g} m: most printers take 0.2 to 0.3 m', 'Check that the export unit is millimetres'))
+    bm.free(); ev.to_mesh_clear(); finding.about(notes, obj.name, 'mesh_check.printable')
+    if not quiet: finding.show(notes, '  ') if notes else print(f'{obj.name}: ready to print')
+    return notes
+
+
+def _centre(o):
+    c = Vector()
+    for p in o.bound_box: c += o.matrix_world @ Vector(p)
+    return c / 8
+
+
+def merge_map(bm, dist):
+    """({point: the point it would merge into}, the set of card faces, points left apart) for a merge by distance that does no harm.
+
+    Two faces on the same places that point opposite ways are a card made to be seen from both sides where only one side of a face
+    is drawn; welding their points removes one of the two, so their points are left out. Two faces on the same places that point
+    the same way are plain duplicates and are merged. Which side an edge is wound decides this; nothing is ray-cast, so an open
+    sheet, a curtain or a roof of one layer is never taken for a fault.
+
+    Separate parts that touch (a rafter on a roof, a sill in a wall) have points on each other too. Welding those joins the parts
+    along an edge that three or more faces share, which bevels, booleans and slicers cannot work with, so they are left apart and
+    counted."""
+    tm = bmesh.ops.find_doubles(bm, verts=bm.verts, dist=dist)['targetmap']
+    if not tm: return {}, set(), 0
+    at = lambda v: tm.get(v, v); by = {}
+    for f in bm.faces:
+        if any(v in tm for v in f.verts) or any(v in tm.values() for v in f.verts): by.setdefault(frozenset(at(v) for v in f.verts), []).append(f)
+    cards = set()
+    for key, fs in by.items():
+        if len(fs) > 1 and len(key) == len(fs[0].verts):
+            for f in fs:
+                if any(f.normal.dot(g.normal) < 0 for g in fs if g is not f): cards.add(f)
+    keep = {v for f in cards for v in f.verts}
+    merge = {a: b for a, b in tm.items() if a not in keep and b not in keep}; apart = 0
+    for _ in range(4):                                      # leave apart whatever would make an edge of three faces; taking those out can only take welds away
+        if not merge: break
+        bm.verts.index_update(); cb = bm.copy(); cb.verts.ensure_lookup_table(); tag = cb.verts.layers.int.new('was'); cb.verts.ensure_lookup_table()
+        for v in cb.verts: v[tag] = v.index
+        was = {frozenset(v.index for v in e.verts) for e in bm.edges if len(e.link_faces) > 2}
+        bmesh.ops.weld_verts(cb, targetmap={cb.verts[a.index]: cb.verts[b.index] for a, b in merge.items()})
+        bad = {v[tag] for e in cb.edges if len(e.link_faces) > 2 and frozenset(v[tag] for v in e.verts) not in was for v in e.verts}; cb.free()
+        drop = [a for a, b in merge.items() if b.index in bad]
+        if not drop: break
+        apart += len(drop)
+        for a in drop: del merge[a]
+    return merge, cards, apart
+
+
+def face_islands(bm, same=None):
+    """The connected pieces, each as a list of faces. same(f, g): whether two neighbours may be in one piece (default: always). In the
+    order of the faces, so that two runs say the same."""
+    left, out = set(bm.faces), []
+    for first in bm.faces:
+        if first not in left: continue
+        left.discard(first); stack, part = [first], []
+        while stack:
+            f = stack.pop(); part.append(f)
+            for e in f.edges:
+                for g in e.link_faces:
+                    if g in left and (same is None or same(f, g)): left.discard(g); stack.append(g)
+        out.append(part)
+    return out
+
+
+def _curved(v, degrees=12):
+    n = [f.normal for f in v.link_faces if f.normal.length > 0]
+    return any(a.angle(b) > math.radians(degrees) for i, a in enumerate(n) for b in n[i + 1:])
+
+
+if __name__ == '__main__':
+    finding.command(check, contact)

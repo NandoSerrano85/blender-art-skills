@@ -422,13 +422,13 @@ def _():
 def _():
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
     from io_scene_fbx import parse_fbx
-    o, rig = limb(); o.scale = (2, 2, 2); path = out('guarded.fbx'); real = parse_fbx.parse
+    o, rig = limb(); path = out('guarded.fbx'); real = parse_fbx.parse; m.export_fbx(path, rig); expect(os.path.exists(path), 'no file to read'); o.scale = (2, 2, 2)      # set last: nothing may refresh the scene for it
     class Other: pass
     for stand_in, word in ((lambda p: (Other(), 7400), 'no list of objects'), (lambda p: (type('E', (), {'elems': [type('C', (), {'id': b'Objects', 'elems': [type('X', (), {'id': b'Model', 'props': ()})()]})()]})(), 7400), 'Error')):
         parse_fbx.parse = stand_in
         try:
-            try: rc.fbx_report(out('limb.fbx') if os.path.exists(out('limb.fbx')) else path); expect(False, 'a parser of another shape must be an error, not a wrong report')
-            except (RuntimeError, FileNotFoundError) as e: expect(isinstance(e, FileNotFoundError) or ('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e)), f'{e}')
+            try: rc.fbx_report(path); expect(False, 'a parser of another shape must be an error, not a wrong report')
+            except RuntimeError as e: expect('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e), f'{e}')
             got = m.export_fbx(path, rig)
         finally: parse_fbx.parse = real
         expect(os.path.exists(path) and any('written but could not be read back' in n and 'not a public interface' in n for n in got['notes']), f'the file is written and the failure to read it is a note: {got["notes"]}')
@@ -941,6 +941,100 @@ def _():
         if abs(v.co.x) > wide and sum(g.weight for g in v.groups if names[g.group].endswith('.R' if v.co.x > 0 else '.L')) > .02: leak += 1
     expect(off == 0, f'{off} points whose weights do not add up to 1')
     expect(leak == 0, f'{leak} points away from the middle follow bones of the other side')
+
+
+@case('whole poses: the light body bound as the docs say holds in all eighteen but the turned wrist, which needs a twist bone')
+def _():
+    B = f.body(1.6, 6); L = f.retopo(B); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); r = rc.poses(rig, L.mesh, quiet=True)
+    expect(len(r['poses']) == len(rc.RANGE) - 1 == 18 and not r['skipped'], f'{len(r["poses"])} poses, skipped {r["skipped"]}'); expect(len(r['notes']) == 1 and flagged(r['notes'], 'wrists turned', 'sweet wrapper'), f'{r["notes"]}')
+    expect(all(tuple(round(x, 6) for x in pb.rotation_quaternion) == (1, 0, 0, 0) for pb in rig.pose.bones), 'the rig was left in a pose'); metric('poses.worst_volume', min(v['volume'] for v in r['poses'].values()), 'higher'); metric('poses.worst_stretch', max(v['stretch'] for v in r['poses'].values()), 'lower'); metric('poses.wrist_girth', r['poses']['wrists turned']['girth'], 'higher')
+
+
+@case('fault: whole poses find weights that tear, joints that cave in and skin that passes through itself')
+def _():
+    B, rig = figure(); g = B.mesh.vertex_groups; far = [v.index for v in B.mesh.data.vertices if v.co.x > .1 and .9 < v.co.z < 1.1][:40]
+    for x in g: x.remove(far)
+    g['hand.L'].add(far, 1, 'REPLACE'); expect(flagged(rc.poses(rig, B.mesh, only=['arms overhead'], quiet=True)['notes'], 'drawn out'), 'points that follow the wrong bone went unnoticed')
+    C = f.body(1.6, 3, name='chibi'); R = m.rig('rig3', C.bones); m.bind_auto(C.mesh, R); r = rc.poses(R, C.mesh, only=['deep squat', 'arms down'], quiet=True)
+    expect(flagged(r['notes'], 'deep squat', 'of the volume is left') or r['poses']['deep squat']['volume'] < .9, f'a three-head body in a deep squat: {r}'); expect(r['poses']['arms down']['crossed'] > .02, f'arms pressed into a chibi body: {r["poses"]["arms down"]}')
+
+
+@case('whole poses need the names of joints, and say when there are none')
+def _():
+    o, rig = limb(); r = rc.poses(rig, o, quiet=True); expect(not r['poses'] and len(r['skipped']) == 18 and flagged(r['notes'], 'no pose could be tested'), f'{r}')
+
+
+def fingers(heads=6.5):
+    """A light body with five fingers on each hand, bound the way the docs say."""
+    B = f.body(1.6, heads); low = f.retopo(B, subdivide=0, fingers=True, name='low'); L = f.retopo(B, subdivide=1, fingers=True, name='light'); rig = m.rig('rig', L.bones)
+    m.bind_auto(low.mesh, rig); m.carry_weights(low.mesh, L.mesh, rig); return L, rig
+
+
+@case('hands with fingers close into a fist: the pose is tried, nothing tears, and each point follows its own finger')
+def _():
+    L, rig = fingers(); r = rc.poses(rig, L.mesh, only=['fists', 'arms overhead'], quiet=True); expect(set(r['poses']) == {'fists', 'arms overhead'} and not r['notes'], f'{r}')
+    names = {g.index: g.name for g in L.mesh.vertex_groups}; stray = 0
+    for v, own in zip(L.mesh.data.vertices, L.mesh.data.attributes['own weights'].data):
+        got = {names[g.group].split()[0] for g in v.groups if g.weight > .4 and names[g.group][-3:-2] in '123'}; stray += len(got) > 1 and max(g.weight for g in v.groups) > .5 or bool(got) and not own.value
+    expect(stray == 0, f'{stray} points follow two fingers at once, or a finger from outside the hand'); z = rc.stress(rig, L.mesh, ['thumb 1.L', 'index 1.L', 'middle 2.L', 'little 1.R'], quiet=True)
+    expect(z['stretch'] < 3, f'a finger tears the skin: {z}'); metric('fingers.stretch', z['stretch'], 'lower')
+    palm = rc._palm(rig, rig.data.bones['index 1.L']); expect(palm.z < .3 or abs(palm.y) > .3, f'the palm faces {tuple(palm)}')
+
+
+@case('twist bones keep a turned wrist round: 74% without, over 88% with two, and the elbow bends as before')
+def _():
+    B = f.body(1.6, 6.5); L = f.retopo(B, subdivide=1); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); turn = lambda: rc.poses(rig, L.mesh, only=['wrists turned'], quiet=True)
+    a = turn(); expect(flagged(a['notes'], 'sweet wrapper', 'motion.twist'), f'{a}'); made = [n for s_ in 'LR' for n in m.twist(rig, 'forearm.' + s_)]; c = turn(); expect(len(made) == 4 and not c['notes'], f'{made}: {c}')
+    girth = c['poses']['wrists turned']['girth']; expect(girth > .88, f'only {girth:.0%} of the wrist is left'); metric('twist.wrist_girth', girth, 'higher')
+    sums = [sum(g.weight for g in v.groups) for v in L.mesh.data.vertices]; near(min(sums), 1, .002, 'smallest sum of weights'); near(max(sums), 1, .002, 'largest sum of weights'); expect(max(len(v.groups) for v in L.mesh.data.vertices) <= 4, 'a point follows more than four bones')
+    expect(not rc.check(rig, quiet=True, game=True), f'{rc.check(rig, quiet=True, game=True)}'); expect(not any('twist' in n for n, _q in rc.bends(rig)), 'stress bends the twist bones, which nobody poses')
+
+
+@case('fault: twist refuses a second set, a count of none and a limb whose turn it cannot guess')
+def _():
+    B, rig = figure(); m.twist(rig, 'forearm.L')
+    for args, kw, word in ((('forearm.L',), {}, 'already'), (('forearm.R',), {'count': 0}, 'at least 1'), (('hand.L',), {}, 'of='), (('no such bone',), {}, 'no such bone')):
+        try: m.twist(rig, *args, **kw)
+        except (ValueError, KeyError) as e: expect(word in str(e), f"{args}: {e}")
+        else: raise AssertionError(f'twist{args} {kw} went ahead')
+
+
+# ------------------------------------------------------------------ first review of the hero upgrades
+def _light(arms=38):
+    import figure as f
+    B = f.body(1.6, 6.5, arms=arms, name=f'arms{arms}'); L = f.retopo(B, subdivide=1, name=f'light{arms}'); rig = m.rig(f'rig{arms}', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); return B, L, rig
+
+
+def _sums(o, rig):
+    own = {g.index for g in o.vertex_groups if g.name in rig.data.bones}; w = [[x.weight for x in v.groups if x.group in own and x.weight] for v in o.data.vertices]; return max(abs(sum(x) - 1) for x in w), max(map(len, w))
+
+
+@case('twist bones: one and three hold the wrist as said, an upper arm shares its own turn, and binding or carrying again keeps them')
+def _():
+    turn = lambda rig, o: rc.poses(rig, o, only=['wrists turned'], quiet=True)['poses']['wrists turned']['girth']; got = {}
+    for count in (0, 1, 3):
+        B, L, rig = _light(); [m.twist(rig, 'forearm' + s, count=count) for s in ('.L', '.R') if count]; got[count] = turn(rig, L.mesh); metric(f'twist.girth_{count}', got[count], 'higher')
+    expect(got[0] < got[1] - .02 and got[1] < got[3] and got[3] > .93, f'{got}'); off, most = _sums(L.mesh, rig); expect(off < .01 and most <= 4, f'weights sum off by {off:.3f}, {most} bones on a point')
+    m.bind_auto(L.mesh, rig); g = turn(rig, L.mesh); expect(g > .9, f'bound again, {g:.0%} of the wrist is left'); off, most = _sums(L.mesh, rig); expect(off < .01 and most <= 4, f'bound again: off by {off:.3f}, {most} bones')
+    C = L.mesh.copy(); C.data = L.mesh.data.copy(); C.modifiers.clear(); C.vertex_groups.clear(); bpy.context.scene.collection.objects.link(C); m.carry_weights(L.mesh, C, rig); g = turn(rig, C); expect(g > .9, f'carried on, {g:.0%} is left')
+    B, L, rig = _light(); names = m.twist(rig, 'upper arm.L', of='upper arm.L'); pb = rig.pose.bones['upper arm.L']; pb.rotation_quaternion = Quaternion((0, 1, 0), math.radians(90)); bpy.context.view_layer.update()
+    y = [math.degrees(2 * math.atan2((q := (pb.matrix.inverted() @ rig.pose.bones[n].matrix).to_quaternion()).y, q.w)) for n in names]; expect(abs(y[-1]) > 80 and y[-1] < 0, f'the skin at the shoulder should stay behind by the whole turn: {y}')
+
+
+@case('arms overhead and arms forward are places in the room: arms at rest at 0, 38 and 55 degrees end up alike')
+def _():
+    where = {}
+    for arms in (0, 38, 55):
+        B, L, rig = _light(arms); b_ = rig.data.bones['upper arm.L']; seen = []
+        import bmesh; real = bmesh.new
+        def new(*a, **k): M = rig.pose.bones['upper arm.L']; d = (M.tail - M.head).normalized(); seen.append((d.x, d.y, d.z)); return real(*a, **k)
+        bmesh.new = new
+        try: rc.poses(rig, L.mesh, only=['arms overhead', 'arms forward'], quiet=True)
+        finally: bmesh.new = real
+        where[arms] = [Vector(x) for x in seen[1:]]
+    for i, name in enumerate(('overhead', 'forward')):
+        for arms in (0, 55): a = math.degrees(where[arms][i].angle(where[38][i])); expect(a < 3, f'{name}: arms built at {arms} end {a:.0f} degrees from those built at 38')
+    expect(where[38][0].z > .9 and where[38][1].y < -.9, f'{where[38]}')
 
 
 main()

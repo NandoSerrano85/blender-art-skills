@@ -73,10 +73,22 @@ import mesh_check
 mesh_check.check(objs, expect_size=(0.05, 0.3))   # each object: holes, flipped faces, doubles, scale, shading, modifier order, faces that will pinch, size in metres
 mesh_check.check([box], closed=True)               # for what is meant to be solid: a hole is then a must fix, not a note
 mesh_check.contact(objs)                           # parts that float instead of touching another part or the ground
-mesh_check.printable(obj)                          # for 3D printing: one closed skin, wall thickness, overhangs
+mesh_check.printable(obj, wall='resin')            # for 3D printing: one closed skin, wall thickness and where, overhangs
+mesh_check.self_hits(obj)                          # a skin that passes through itself, doubled faces, shells inside out
+mesh_check.hero(parts)                             # the main asset: see below
 ```
 
 Each note names the fault and the cure. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render: numbers do not see an ugly curve.
+
+## The main asset
+
+A hero (the thing a game, a shop page or a picture is about) is built of **parts**, not extruded from one block: what is separate in life is its own named object with its own material, and where two parts meet there is a bevel, a crease or a gap. `mesh_check.hero` asks for that, for at least 95 % quads, and for 5,000 to 25,000 faces in all. Ordinary props are not held to it; `obj['hero']` marks what is.
+
+```python
+parts = build.split(model)                         # a joined model: one object per material and loose piece. One seamless skin stays one: give its parts materials first
+low = quads.remesh(part, 6000)                     # clean quads over any detailed part (not for a body that bends: figure.retopo knows its joints)
+quads.fit(low, part)                               # what the light mesh misses. blender-textures: uv_bake.bake_hero_asset does all of this and bakes the detail
+```
 
 ## Learn and improve
 

@@ -116,8 +116,11 @@ def sides(mesh, tolerance=None, quiet=False):
 
 
 def _tree(obj):
+    ink = [m for m in obj.modifiers if m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport]        # a drawn outline is a shell turned inside out, not skin
+    for m in ink: m.show_viewport = False
     dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); M = obj.matrix_world
     me.calc_loop_triangles(); t = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(x.vertices) for x in me.loop_triangles]); ev.to_mesh_clear()
+    for m in ink: m.show_viewport = True
     return t
 
 
@@ -218,11 +221,16 @@ def fit(light, source, head=None, quiet=False):
     """How well does a light skin follow the skin it was laid over? Returns {'gap': the furthest the two lie apart, in head sizes, measured
     both ways (a part of the source the light skin misses, and a point of the light skin that has left the source), 'mean': how far the
     source lies from the light skin on average, 'folded': faces of the light skin that face into the body, 'notes'}. head: the head size
-    (body.head_size); a seventh of the height if not given."""
-    bpy.context.view_layer.update(); tree = _tree(light); M = source.matrix_world; me = source.data; step = max(1, len(me.vertices) // 6000)
-    pts = [M @ me.vertices[i].co for i in range(0, len(me.vertices), step)]; far = [tree.find_nearest(p)[3] for p in pts]; head = head or (max(p.z for p in pts) - min(p.z for p in pts)) / 7
-    back = _tree(source); L = light.matrix_world; R = L.to_3x3(); folded = 0; out = max((back.find_nearest(L @ v.co)[3] for v in light.data.vertices), default=0.0)
+    (body.head_size); a seventh of the height if not given. Hands with fingers (retopo(fingers=True)) are left out: the source has a mitten there."""
+    bpy.context.view_layer.update(); tree = _tree(light); M = source.matrix_world; me = source.data; step = max(1, len(me.vertices) // 6000); L = light.matrix_world
+    own = light.data.attributes.get('own weights'); hand = {i for i, x in enumerate(own.data) if x.value} if own else set(); pts = [M @ me.vertices[i].co for i in range(0, len(me.vertices), step)]
+    if hand:
+        from mathutils.kdtree import KDTree
+        k = KDTree(len(light.data.vertices)); [k.insert(L @ v.co, v.index) for v in light.data.vertices]; k.balance(); pts = [p for p in pts if k.find(p)[1] not in hand]
+    far = [tree.find_nearest(p)[3] for p in pts]; head = head or (max(p.z for p in pts) - min(p.z for p in pts)) / 7
+    back = _tree(source); R = L.to_3x3(); folded = 0; out = max((back.find_nearest(L @ v.co)[3] for v in light.data.vertices if v.index not in hand), default=0.0)
     for p in light.data.polygons:
+        if hand and any(i in hand for i in p.vertices): continue
         c = L @ p.center; n = (R @ p.normal).normalized(); hit = back.find_nearest(c)
         if hit[0] is not None and hit[1].dot(n) < -.2: folded += 1
     miss, out, mean = max(far) / head, out / head, sum(far) / len(far) / head; gap = max(miss, out); notes = []
@@ -414,9 +422,71 @@ def proportions(bones, head=None, quiet=False):
     return out
 
 
-def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None):
+# whole words of a name (finding.named), so that a clock is not a lock of hair and an eyebrow not an eye. What a name does not say, kinds= does
+KINDS = {'eyes': ('eye', 'eyeball', 'iris', 'irises', 'pupil'), 'brows': ('brow', 'eyebrow'),
+         'hair': ('hair', 'haircap', 'lock', 'fringe', 'bangs', 'strand', 'beard', 'moustache', 'mustache', 'braid', 'ponytail', 'pigtail', 'curl', 'fur', 'mane'),
+         'clothes': ('shirt', 'tshirt', 'top', 'blouse', 'sweater', 'jumper', 'hoodie', 'vest', 'coat', 'jacket', 'robe', 'dress', 'dresses', 'skirt', 'trouser', 'pants', 'jeans', 'shorts', 'shoe', 'boot', 'sandal', 'sneaker', 'sock',
+                     'belt', 'strap', 'glove', 'scarf', 'scarves', 'hat', 'cap', 'hood', 'helmet', 'cape', 'cloak', 'apron', 'armour', 'armor', 'suit', 'uniform', 'garment', 'cloth', 'clothes', 'clothing', 'undershirt', 'sweatshirt', 'waistcoat', 'raincoat', 'overcoat', 'tunic', 'gown', 'kimono', 'poncho', 'shawl', 'overalls', 'leggings', 'tights',
+                     'stocking', 'slipper', 'mitten', 'necktie', 'tie', 'sash', 'swimsuit', 'spacesuit', 'underwear')}
+
+
+def segments(body, clothes=(), parts=(), needs=('eyes', 'brows', 'hair', 'clothes'), quiet=False, kinds={}):
+    """Is the character built of parts that mean something, so that eyes can turn, hair can swing and clothes can be changed? Goes by the names
+    of the objects (KINDS); kinds={'hair': [objects]} says it for those whose names do not. needs: what this design must have; leave out what it has not (a robot without hair). Returns {'found', 'notes'}."""
+    notes = []; objs = [o for o in (*parts, *clothes) if o is not body.mesh]; found = {k: [o for o in objs if o in kinds.get(k, ()) or finding.named(o.name, *words)] for k, words in KINDS.items()}
+    found['clothes'] += [c for c in clothes if c not in found['clothes']]
+    gone = [k for k in needs if not found.get(k)]
+    if gone: notes.append(must(f'no part of its own for {", ".join(gone)}: a hero character is built of parts, not grown from one skin', 'Build each as an object and pass it in parts= or clothes= (figure.eyes, hair, garment), name it after what it is or say it with kinds=, or leave it out of needs= if the design has none'))
+    skins = {s.material for s in body.mesh.material_slots if s.material}
+    for k in ('hair', 'clothes', 'brows'):
+        same = [o.name for o in found[k] if o.material_slots and all(s.material in skins for s in o.material_slots)]
+        if same: notes.append(should(f'{", ".join(same[:4])} has the material of the skin', 'Give it its own, so that it can be told apart and repainted'))
+    if found['hair']:
+        locks = 0
+        for o in found['hair']:
+            near = {i: i for i in range(len(o.data.vertices))}
+            def root(i):
+                while near[i] != i: near[i] = near[near[i]]; i = near[i]
+                return i
+            for e in o.data.edges: near[root(e.vertices[0])] = root(e.vertices[1])
+            locks += len({root(i) for i in near})
+        if locks < 5: notes.append(should(f'the hair is {locks} piece{"s" * (locks > 1)}: a helmet that cannot swing or part', 'Build it from locks in three sizes (figure.hair, figure.lock)'))
+    _say(quiet, notes, f'{body.mesh.name}: ' + ', '.join(f'{len(v)} for {k}' for k, v in found.items() if v), body.mesh.name, 'segments')
+    return {'found': {k: [o.name for o in v] for k, v in found.items()}, 'notes': notes}
+
+
+def pose(joints, quiet=False):
+    """Does the figure stand as a rig needs it: an A pose (arms 20 to 60 degrees under level) or a T pose (arms level), arms and legs nearly
+    straight, each arm on its own side, both sides alike? Between 10 and 20 degrees it is neither, which is said. joints: body.joints, or a dictionary with shoulder, elbow, wrist, hip, knee and ankle, each .L and .R.
+    Returns {'pose': 'A', 'T' or None, 'arms': degrees under level, 'notes'}. VRM and HumanIK ask for a T pose, Unreal and MetaHuman for an A
+    pose, Mixamo and AccuRIG take either; no vendor publishes an exact angle for the A pose."""
+    J = {k: Vector(v) for k, v in joints.items()}; notes = []; arms, r = [], {'pose': None, 'arms': None, 'notes': notes}
+    missing = [k + s for k in ('shoulder', 'elbow', 'wrist', 'hip', 'knee', 'ankle') for s in ('.L', '.R') if k + s not in J]
+    if missing: notes.append(must(f'joints that a pose is measured by are missing: {", ".join(missing[:6])}', 'Pass body.joints')); _say(quiet, notes, '', '', 'pose'); return r
+    crossed = False
+    def bend(a, b, c): return math.degrees((J[b] - J[a]).angle(J[c] - J[b], 0))
+    for s in ('.L', '.R'):
+        d = J['wrist' + s] - J['shoulder' + s]; out = d.x * (1 if s == '.L' else -1); arms.append(math.degrees(math.atan2(-d.z, math.hypot(d.x, d.y)))); ahead = math.degrees(math.atan2(abs(d.y), max(out, 1e-9)))
+        if out < 0 and -out > .1 * d.length: notes.append(must(f'the arm{s} crosses the body: its wrist lies on the other side of its shoulder', 'Open the arms to the sides. If left and right are only exchanged: the character\'s left (.L) is +X when it faces -Y')); crossed = True
+        elif ahead > 20: notes.append(should(f'the arm{s} reaches {ahead:.0f} degrees forward or back of the body', 'Bring it into the plane of the body: automatic weights and mirroring expect it there'))
+        if bend('shoulder' + s, 'elbow' + s, 'wrist' + s) > 20: notes.append(should(f'the elbow{s} is bent by {bend("shoulder" + s, "elbow" + s, "wrist" + s):.0f} degrees in the rest pose', 'Straighten it to a few degrees: a bend in the rest pose is a bend in every clip'))
+        if bend('hip' + s, 'knee' + s, 'ankle' + s) > 15: notes.append(should(f'the knee{s} is bent by {bend("hip" + s, "knee" + s, "ankle" + s):.0f} degrees in the rest pose', 'Straighten it to a few degrees'))
+        leg = J['ankle' + s] - J['hip' + s]; wide = math.degrees(math.atan2(math.hypot(leg.x, leg.y), -leg.z))
+        if wide > 20: notes.append(should(f'the leg{s} stands {wide:.0f} degrees from upright', 'Stand it under the hips, a little apart'))
+    r['arms'] = sum(arms) / 2
+    if abs(arms[0] - arms[1]) > 5: notes.append(should(f'the arms hang differently: {arms[0]:.0f} and {arms[1]:.0f} degrees under level', 'Build one side and mirror it'))
+    if r['arms'] > 60: notes.append(must(f'the arms hang {r["arms"]:.0f} degrees under level, almost against the body: armpit and side cannot be told apart when it is skinned', 'Raise them to an A pose, 30 to 50 degrees under level (figure.body(arms=38))'))
+    elif r['arms'] < -10: notes.append(must(f'the arms are raised {-r["arms"]:.0f} degrees over level: the shoulder is skinned in a shape it seldom has', 'Lower them to a T pose or an A pose'))
+    elif 10 <= r['arms'] < 20: notes.append(should(f'the arms hang {r["arms"]:.0f} degrees under level: neither a T pose (level) nor an A pose (20 to 60)', 'Lower them to 30 to 50, or raise them level: retargeting takes either, and guesses at this'))
+    elif not crossed: r['pose'] = 'T' if r['arms'] < 10 else 'A'
+    _say(quiet, notes, f'{r["pose"]} pose, arms {r["arms"]:.0f} degrees under level', '', 'pose')
+    return r
+
+
+def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes'), kinds={}):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
-    skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges. Returns all notes."""
+    skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges.
+    hero: True for a character that others will rig, dress and repaint: it is then also held to segments (needs= says which parts the design has, kinds= which object is what) and pose. Returns all notes."""
     notes = []
     if getattr(body, 'bones', None):
         notes += skeleton(body.bones, quiet=True); notes += proportions(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
@@ -426,6 +496,9 @@ def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None):
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
+    if hero:
+        notes += segments(body, clothes, parts, needs, quiet=True, kinds=kinds)['notes']
+        if getattr(body, 'joints', None): notes += pose(body.joints, quiet=True)['notes']
     _say(quiet, notes, f'{body.mesh.name}: the figure is sound', body.mesh.name, 'check')
     if json: finding.write(json, notes)                     # with the stamp (finding.py)
     return notes

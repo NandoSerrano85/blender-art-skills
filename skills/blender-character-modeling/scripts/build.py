@@ -9,6 +9,7 @@ import math, random
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'build.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, noise
+from mathutils.bvhtree import BVHTree
 
 
 def add(name, verts, faces, smooth=True, material=None, collection=None):
@@ -335,6 +336,31 @@ def group(name, objects, at=None):
         if o.parent is None:
             o.parent = e; o.matrix_parent_inverse = e.matrix_world.inverted()
     return e
+
+
+def split(obj, names=None):
+    """Take a model that was joined, or arrived as one object, apart: every material, and inside it every loose piece, becomes an object of its
+    own, called after the object, its material and a number. names: {material name: part name} for better ones. The object is replaced; its
+    modifiers go with every part, and what was parented to it goes to the nearest one. Returns the parts, the largest first. A skin that is one piece with one material stays whole: where an
+    eye or a sleeve ends in it is a thing to see, not to compute, so give those faces their material first."""
+    import mesh_check
+    bm = bmesh.new(); bm.from_mesh(obj.data); out = []; groups = {}; bpy.context.view_layer.update()
+    for piece in mesh_check.face_islands(bm, same=lambda f, g: f.material_index == g.material_index): groups.setdefault(piece[0].material_index, []).append([f.index for f in piece])
+    bm.free()
+    if sum(map(len, groups.values())) < 2: return [obj]
+    for i, pieces in groups.items():
+        m = obj.material_slots[i].material if i < len(obj.material_slots) else None; kind = (names or {}).get(m.name if m else '') or (m.name if m else 'plain')
+        for k, piece in enumerate(sorted(pieces, key=len, reverse=True)):
+            keep = set(piece); c = obj.copy(); c.data = obj.data.copy(); c.name = f'{obj.name} {kind}' + (f'.{k:02}' if len(pieces) > 1 else '')
+            for col in obj.users_collection or [bpy.context.scene.collection]: col.objects.link(c)
+            b = bmesh.new(); b.from_mesh(c.data); bmesh.ops.delete(b, geom=[f for f in b.faces if f.index not in keep], context='FACES'); b.to_mesh(c.data); b.free()
+            c.data.materials.clear(); c.data.materials.append(m); c.data.polygons.foreach_set('material_index', [0] * len(c.data.polygons)); out.append(c)
+    out.sort(key=lambda o: -len(o.data.polygons)); bpy.context.view_layer.update()
+    trees = [BVHTree.FromPolygons([v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for o in out] if obj.children else []       # of the mesh itself: a hidden object has no evaluated one
+    for child in list(obj.children):                        # what hangs on it goes to the part that is nearest, and stays where it is
+        place = child.matrix_world.copy(); at = obj.matrix_world.inverted() @ place.translation; near = min(range(len(out)), key=lambda i: trees[i].find_nearest(at)[3])
+        child.parent, child.parent_type = out[near], 'OBJECT'; child.matrix_world = place
+    bpy.data.objects.remove(obj); return out
 
 
 # ------------------------------------------------------------------ node groups that ship with Blender

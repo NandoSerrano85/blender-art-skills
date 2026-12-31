@@ -12,7 +12,8 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 # file: (the skill that owns it, the skills that carry a copy)
 SHARED = {'finding.py': ('blender-art-director', ('blender-cel-shading', 'blender-character-animation', 'blender-character-modeling', 'blender-lighting-render', 'blender-modeling', 'blender-textures')),
           'build.py': ('blender-modeling', ('blender-character-modeling',)),
-          'mesh_check.py': ('blender-modeling', ('blender-character-modeling',)),
+          'mesh_check.py': ('blender-modeling', ('blender-character-modeling', 'blender-textures')),
+          'quads.py': ('blender-modeling', ('blender-textures',)),
           'finish.py': ('blender-lighting-render', ('blender-cel-shading',)),
           'leaving.py': ('blender-cel-shading', ('blender-textures', 'blender-character-animation'))}
 
