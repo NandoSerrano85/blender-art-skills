@@ -603,14 +603,15 @@ def _():
     low = quads.remesh(disc, 60, quiet=True); near(min((p.co.length for p in low.data.vertices if p.co.length > .8), default=0), 1, .01, 'rim of the pupil'); expect(quads.fit(low, disc, quiet=True)['wrong'] == 0 and len(low.data.polygons) <= 60, 'the pupil was turned or is too heavy')
 
 
-@case('remesh keeps a part made of loose pieces apart: eight studs stay eight round studs')
+@case('remesh keeps a part made of loose pieces apart: a shield with eight nails keeps all eight')
 def _():
     import quads
     bm = bmesh.new()
-    for i in range(8): s = b.blob('stud', [((i * .05, 0, 0), .02)], voxel=.0025); bm.from_mesh(s.data); bpy.data.objects.remove(s)
-    me = bpy.data.meshes.new('studs'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('studs', me); bpy.context.scene.collection.objects.link(o)
-    low = quads.remesh(o, 640, quiet=True); r = quads.fit(low, o, quiet=True); expect(len(quads._pieces(low.data)) == 8 and not r['notes'], f'{len(quads._pieces(low.data))} pieces, {r["notes"]}'); expect(len(low.data.polygons) <= 660 and quads.quad_share(low.data) > .95, f'{len(low.data.polygons)} faces')
-    expect(quads.share([o, b.box('lid', (1, 1, .1))], 800)[o] >= 8 * 24, 'eight pieces were given the faces of one')
+    for c, q in [((0, 0, 0), (.3, .3, .09))] + [((.24 * math.cos(math.tau * k / 8), .24 * math.sin(math.tau * k / 8), .075), (.02, .02, .02)) for k in range(8)]:
+        s = b.blob('piece', [(c, q)], voxel=max(q) / 14); bm.from_mesh(s.data); bpy.data.objects.remove(s)
+    me = bpy.data.meshes.new('shield'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('shield', me); bpy.context.scene.collection.objects.link(o)
+    low = quads.remesh(o, 600, quiet=True); r = quads.fit(low, o, quiet=True); expect(len(quads._pieces(low.data)) == 9 and not r['notes'], f'{len(quads._pieces(low.data))} pieces, {r["notes"]}'); expect(len(low.data.polygons) <= 600 and quads.quad_share(low.data) > .95, f'{len(low.data.polygons)} faces')
+    expect(quads.share([o, b.box('lid', (1, 1, .1))], 800)[o] >= 9 * 24, 'nine pieces were given the faces of one')
 
 
 @case('the hero quad rule looks past the tiny corners of rounded boxes, and still finds a mesh of triangles')
@@ -631,6 +632,7 @@ def _():
     for v in o.data.vertices: v.co = v.co.normalized() * (1 + .22 * max(0, 1 - k.find(v.co.normalized())[2] / .05))
     expect(quads._hard_lines(o.data, 600) > .5, 'the strands were not counted as hard lines'); smooth = ball('smooth', 1.0, detail=5); expect(not quads._calmed(smooth.data, 600) and quads._hard_lines(smooth.data, 600) == 0, 'a smooth ball was taken for a rough one')
     t = time.time(); low = quads.remesh(o, 600, quiet=True); t = time.time() - t; r = [v.co.length for v in low.data.vertices]; expect(quads.quad_share(low.data) == 1 and max(r) - min(r) < .12, f'the light mesh follows the strands: radius {min(r):.2f} to {max(r):.2f}'); expect(t < 40, f'it took {t:.0f} s')
+    r = quads.fit(low, o, quiet=True); expect(r['reach'] > .1 and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'finer than its quads'), f'{r}')
 
 
 main()

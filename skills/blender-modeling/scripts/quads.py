@@ -214,12 +214,15 @@ def _calmed(me, faces):
     n = len(me.vertices); E = np.empty(2 * len(me.edges), np.int64); me.edges.foreach_get('vertices', E); a, b = E.reshape(-1, 2).T; times = round(len(me.polygons) / max(faces, 1))
     if times < 8: return False
     P = np.empty(3 * n); me.vertices.foreach_get('co', P); old = P.copy(); P = P.reshape(-1, 3); many = np.maximum(np.bincount(np.r_[a, b], minlength=n), 1)[:, None]; before = sum(p.area for p in me.polygons)
-    for k in range(times):
-        for pull in (.6, -.61):                             # a push back after every pull, or it shrinks
-            to = np.stack([np.bincount(np.r_[a, b], np.r_[P[b, i], P[a, i]], n) for i in range(3)], 1) / many; P = P + pull * (to - P)
-    me.vertices.foreach_set('co', P.ravel()); me.update()
-    if sum(p.area for p in me.polygons) < .94 * before: return True
-    me.vertices.foreach_set('co', old); me.update(); return False
+    size = before
+    for turn in range(8):
+        for k in range(times):
+            for pull in (.6, -.61):                         # a push back after every pull, or it shrinks
+                to = np.stack([np.bincount(np.r_[a, b], np.r_[P[b, i], P[a, i]], n) for i in range(3)], 1) / many; P = P + pull * (to - P)
+        me.vertices.foreach_set('co', P.ravel()); me.update(); last, size = size, sum(p.area for p in me.polygons)
+        if turn == 0 and size > .94 * before: me.vertices.foreach_set('co', old); me.update(); return False
+        if size > .97 * last: break                         # long strands take several rounds to go down
+    return True
 
 
 def _hard_lines(me, faces):
@@ -234,7 +237,7 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
     `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else its loose pieces one at a time; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
     grown or worn thing is better off without. A model that is light already and all quads is copied as it is. Its materials are left behind."""
     if high.type != 'MESH': raise ValueError(f'{high.name} is a {high.type.lower()}: turn it into a mesh first')
-    me = None if method == 'quadriflow' else _levels(high, faces); how = 'its own cage at a lower level'; done = []
+    me = None if method == 'quadriflow' else _levels(high, faces); how = 'its own cage at a lower level'; done = []; calm = False
     if me is None:
         if method == 'levels': raise ValueError(f'{high.name} has no level of its own with quads and at most {faces} faces')
         src = _evaluated(high); how = 'QuadriFlow'
@@ -276,6 +279,7 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
         bpy.data.meshes.remove(src)
     me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
     low = _placed(me.name, me, high); low['quads'] = how
+    if calm: low['smoothed'] = True
     if not quiet: print(f'{low.name}: {len(me.polygons):,} faces, {quad_share(me):.0%} quads, from {how}' + ''.join(f'. {d[0].upper()}{d[1:]}' for d in done))
     return low
 
@@ -292,16 +296,20 @@ def fit(low, high, quiet=False):
     lost: how far the farthest hundredth of the detailed surface is from it (a part it does not reach), both as a share of the size. wrong: the
     share of its faces that lie on the far side of a thin wall. reach: the farthest point of all, in metres (a bake must look that far). A normal map can stand in for lost shape of about one hundredth, not for more."""
     a, b = _evaluated(low), _evaluated(high); to = high.matrix_world.to_quaternion().inverted() @ low.matrix_world.to_quaternion(); move = high.matrix_world.to_quaternion().inverted() @ (low.matrix_world.translation - high.matrix_world.translation)
-    a.transform(Matrix.Translation(move) @ to.to_matrix().to_4x4()); size = _size(b); bm = bmesh.new(); bm.from_mesh(b); _agree(bm); bm.to_mesh(b); bm.free(); ta, tb = _tree(a), _tree(b); wrong = 0; stray = []
+    a.transform(Matrix.Translation(move) @ to.to_matrix().to_4x4()); size = _size(b); bm = bmesh.new(); bm.from_mesh(b); _agree(bm); bm.to_mesh(b); bm.free(); ta = _tree(a); wrong = 0; stray = []; far = 0
+    if low.get('smoothed') and len(a.polygons):             # it was laid on the form under the strands, so that is what it is held to; only the bake has to reach their tips
+        far = max(ta.find_nearest(v.co)[3] for v in b.vertices); _calmed(b, len(a.polygons))
+    tb = _tree(b)
     for p in a.polygons:
         co, n, _, d = tb.find_nearest(p.center); stray.append(d)
         if n is not None and n.dot(p.normal) < -.2:          # two pieces that touch have faces back to back: right when one that looks the same way is there too
             wrong += not any(h[1].dot(p.normal) > .2 for h in tb.find_nearest_range(p.center, d + size * .002))
     step = max(1, len(b.vertices) // 8000); lost = sorted(ta.find_nearest(b.vertices[i].co)[3] for i in range(0, len(b.vertices), step))
-    r = {'reach': lost[-1] if lost else 0, 'stray': max(stray, default=0) / size, 'lost': lost[int(.99 * (len(lost) - 1))] / size if lost else 0, 'wrong': wrong / max(1, len(a.polygons)), 'notes': []}; N = r['notes']
+    r = {'reach': max(far, lost[-1] if lost else 0), 'stray': max(stray, default=0) / size, 'lost': lost[int(.99 * (len(lost) - 1))] / size if lost else 0, 'wrong': wrong / max(1, len(a.polygons)), 'notes': []}; N = r['notes']
     if r['wrong'] > .01: N.append(must(f'{r["wrong"]:.1%} of the light mesh lies on the wrong side of a thin wall: the bake reads the other side there', 'Give this part more faces, or make the light mesh from its cage'))
     if r['lost'] > .02: N.append(should(f'parts of the detailed model are {r["lost"]:.1%} of its size away from the light mesh: a normal map cannot bring back lost shape', 'Give this part more faces, or make what sticks out a part of its own'))
     if r['stray'] > .04: N.append(should(f'the light mesh leaves the detailed one by up to {r["stray"]:.1%} of its size', 'Give this part more faces, or close the holes in the detailed model'))
+    if far: N.append(note('strands or ribs finer than its quads are in the bake only: up close its outline is smooth', 'Leave it, or give this part its strands as cards or a mesh of their own'))
     bpy.data.meshes.remove(a); bpy.data.meshes.remove(b)
     return r if finding.done(N, low.name, 'quads.fit', quiet, f'{low.name}: follows {high.name} (strays {r["stray"]:.2%}, loses {r["lost"]:.2%} of its size)') is N else r
 

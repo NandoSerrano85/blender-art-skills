@@ -568,6 +568,17 @@ def _():
     metric('drape: how far the folds stand out', spread * 1000, better='higher', unit='mm')
 
 
+@case('drape: cloth pinched between two bodies stays on the outside of both')
+def _():
+    from mathutils.bvhtree import BVHTree
+    pair = [b.lathe('post', [(0, 0), (.1, 0), (.1, .6), (0, .62)], at=(x, 0, 0), segments=40) for x in (0, .206)]; n, k = 64, 26
+    V = [(.112 * math.cos(math.tau * i / n), .112 * math.sin(math.tau * i / n), .64 - .02 * j) for j in range(k) for i in range(n)]; cloth = b.add('cloth', V, [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(k - 1) for i in range(n)])
+    f.drape(cloth, pair, frames=24, loose=.15); bpy.context.view_layer.update()
+    for p in pair:
+        tree = BVHTree.FromPolygons([p.matrix_world @ v.co for v in p.data.vertices], [tuple(q.vertices) for q in p.data.polygons]); near_ = [(v.co, tree.find_nearest(v.co)) for v in cloth.data.vertices]
+        low = min((c - h[0]).dot(h[1]) for c, h in near_); expect(low > .001, f'the cloth lies {-low * 1000:.1f} mm under the skin')
+
+
 @case('fault: drape without gravity, with nothing held, or with no open edge says so')
 def _():
     post, cloth = stand_and_cloth(); sc = bpy.context.scene
