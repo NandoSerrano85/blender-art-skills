@@ -744,6 +744,30 @@ def _():
             expect([fs[0].index for fs in shells] == [0, len(bm.faces) // 2], 'the pieces do not come in the order of the faces'); wrong = 0
             for _ in range(25): fs = shells[1][:]; random.shuffle(fs); wrong += mesh_check._around(mesh_check._solid([shells[0], fs]), 1) != ({0} if inside else set())
             expect(not wrong and not mesh_check._around(mesh_check._solid(shells), 0), f'size {size}, a shell of {small} at {aside}: wrong {wrong} times in 25')
+@case('sound models with sharp edges print: a roof, prisms and cones get a note at most, a blade as thin as paper does not')
+def _():
+    def prism(name, points, long): n = len(points); return b.add(name, [(x, y, z) for y in (0, long) for x, z in points], [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))] + [((i + 1) % n, i, i + n, (i + 1) % n + n) for i in range(n)])
+    T = lambda deg: math.tan(math.radians(deg)); models = [prism('house', [(-.02, .02), (-.015, .02), (-.015, 0), (.015, 0), (.015, .02), (.02, .02), (0, .04)], .04)]
+    models += [prism(f'prism {a}', [(0, 0), (.03, 0), (.03, .03 * T(a))], .03) for a in (30, 45, 60)]
+    for i, (r_, h) in enumerate(((.02, .02), (.02, .08))): bpy.ops.mesh.primitive_cone_add(vertices=48, radius1=r_, depth=h); models.append(bpy.context.object)
+    for o in models: n = mesh_check.printable(o, quiet=True); expect(not [x for x in n if x.severity == 'must fix'] and not [x for x in n if x.severity != 'note' and 'thinner' in x], f'{o.name}: {n}')
+    blade = prism('blade', [(0, 0), (.03, 0), (.03, .03 * T(3))], .03); n = [x for x in mesh_check.printable(blade, quiet=True) if 'thinner' in x]; expect(n and n[0].severity == 'must fix', f'a blade of 3 degrees: {n}')
+
+
+@case('fault: taking a hidden object apart works, and what hung on it goes to the nearest part')
+def _():
+    o = b.box('chest', (.2, .2, .2), at=(0, 0, 0)); k = b.box('strap', (.05, .05, .4), at=(1, 0, 0)); one = joined(o, k); bell = bpy.data.objects.new('bell', None); bpy.context.scene.collection.objects.link(bell); bell.location = (1, 0, .3); bell.parent = one; bpy.context.view_layer.update(); one.hide_viewport = True
+    parts = b.split(one); bpy.context.view_layer.update(); expect(len(parts) == 2 and 'chest' not in [x.name for x in bpy.data.objects if x not in parts], f'{list(bpy.data.objects)}'); at = lambda p: sum(v.co.x for v in p.data.vertices) / len(p.data.vertices); expect(at(bell.parent) > .5, 'the bell went to the far part')
+@case('the same model gives the same mesh every time, point by point, wherever it lies in memory')
+def _():
+    import quads
+    n = 24; v = [(math.cos(math.tau * i / n), math.sin(math.tau * i / n), j * .2 + k) for j in range(5) for k in (0, 1e-7) for i in range(n)]      # a tube with every ring twice: the doubles are merged
+    o = b.add('tube', v, [(j * n + i, j * n + (i + 1) % n, (j + 1) * n + (i + 1) % n, (j + 1) * n + i) for j in range(9) for i in range(n)]); seen = set(); kept = []
+    for turn in range(6):
+        kept.append(bmesh.new()); bmesh.ops.create_grid(kept[-1], x_segments=37 * turn + 5, y_segments=53, size=1)      # so that the next mesh does not get the same places
+        me = o.data.copy(); expect(quads._welded(me) == n * 5, 'the doubles were not merged'); seen.add((tuple(round(x, 9) for p in me.vertices for x in p.co), tuple(i for p in me.polygons for i in p.vertices)))
+    for x in kept: x.free()
+    expect(len(seen) == 1, f'{len(seen)} different meshes in six turns')
 
 
 

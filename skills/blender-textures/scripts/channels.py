@@ -36,6 +36,8 @@ SHADERS = {                                                 # what each shader s
     'EMISSION': {'metallic': 0.0, 'transmission': 0.0},
 }
 
+GLASS = ('BSDF_GLASS', 'BSDF_REFRACTION')
+
 
 class _Double:
     """A copy of a material on which one property is worked out. gone: the copies of node groups made on the way. unknown: shaders it cannot read."""
@@ -59,24 +61,24 @@ class _Double:
     def of(self, nt, n, out, path):
         shaders = [s for s in n.inputs if s.type == 'SHADER']
         if n.mute or n.type == 'REROUTE': return next((self.through(nt, s, path) for s in shaders or n.inputs[:1] if s.links), None)
-        if n.type == 'MIX_SHADER': return self.mixed(nt, _value(n.inputs[0]), *(self.through(nt, s, path) for s in shaders))
+        if n.type == 'MIX_SHADER': return self.mixed(nt, _value(n.inputs[0], path), *(self.through(nt, s, path) for s in shaders))
         if n.type == 'ADD_SHADER': return self.added(nt, *(self.through(nt, s, path) for s in shaders))
         if n.type == 'GROUP' and n.node_tree: return self.inside(n, out, path)
         if n.type == 'GROUP_INPUT' and path: return self.outside(nt, n, out, path)
-        return self.leaf(nt, n)
+        return self.leaf(nt, n, path)
 
-    def leaf(self, nt, n):
+    def leaf(self, nt, n, path):
         k = self.kind
         if n.type not in SHADERS: self.unknown.add(n.bl_label); return None
         if k == 'emission':
-            if n.type == 'BSDF_PRINCIPLED': return self.scaled(nt, _value(n.inputs['Emission Color']), _value(n.inputs['Emission Strength']))
-            return self.scaled(nt, _value(n.inputs['Color']), _value(n.inputs['Strength'])) if n.type == 'EMISSION' else None
-        if k not in NEUTRAL:                                # an input of the Principled shader by its own name
-            return _value(n.inputs[k]) if n.type == 'BSDF_PRINCIPLED' and k in n.inputs else None
+            if n.type == 'BSDF_PRINCIPLED': return self.scaled(nt, _value(n.inputs['Emission Color'], path), _value(n.inputs['Emission Strength'], path))
+            return self.scaled(nt, _value(n.inputs['Color'], path), _value(n.inputs['Strength'], path)) if n.type == 'EMISSION' else None
+        if k not in NEUTRAL:                                # an input of the Principled shader by its own name; how glass bends light is asked of glass too
+            return _value(n.inputs[k], path) if k in n.inputs and (n.type == 'BSDF_PRINCIPLED' or k == 'IOR' and n.type in GLASS) else None
         says = SHADERS[n.type].get(k)
         if not isinstance(says, str): return says
         s = n.inputs[says]
-        return FACING if k == 'normal' and not s.links else _value(s)
+        return FACING if k == 'normal' and not s.links else _value(s, path if k != 'normal' else None)
 
     def inside(self, n, out, path):
         """The property at an output of a node group: worked out in a copy of the group and led out through a socket of its own."""
@@ -141,12 +143,38 @@ class _Double:
         return self.mat
 
 
-def _value(sock):
-    """What an input holds: the socket that feeds it, or its own value as a number or a colour."""
+def _value(sock, path=None):
+    """What an input holds: its own value as a number or a colour, or the socket that feeds it. With path (the groups it lies in) one number that comes
+    from a Value or RGB node, through reroutes and in and out of groups, is that number and not a socket: it does not vary."""
     for l in sock.links:
-        if l.is_valid and not l.is_muted: return l.from_socket
-    v = sock.default_value
-    return float(v) if isinstance(v, (int, float)) else tuple(float(x) for x in v)[:3]
+        if l.is_valid and not l.is_muted:
+            v = _constant(l, path) if path is not None else None
+            return l.from_socket if v is None else _as(sock, v)
+    return _plain(sock.default_value)
+
+
+def _constant(link, path):
+    """The one number or colour that comes down this link, or None when it is worked out."""
+    n, out = link.from_node, link.from_socket
+    if n.mute: return None
+    if n.type in ('VALUE', 'RGB'): return _plain(out.default_value)
+    if n.type == 'REROUTE': into, path = n.inputs[0], path
+    elif n.type == 'GROUP_INPUT' and path: into, path = next((s for s in path[-1][0].inputs if s.identifier == out.identifier), None), path[:-1]
+    elif n.type == 'GROUP' and n.node_tree:
+        end = next((x for x in n.node_tree.nodes if x.type == 'GROUP_OUTPUT' and x.is_active_output), None)
+        into, path = next((s for s in end.inputs if s.identifier == out.identifier), None) if end else None, path + ((n, n.id_data),)
+    else: return None
+    if into is None or n.type == 'REROUTE' and not into.links: return None
+    v = _value(into, path); return None if isinstance(v, bpy.types.NodeSocket) else v
+
+
+def _plain(v): return float(v) if isinstance(v, (int, float)) else tuple(float(x) for x in v)[:3]
+
+
+def _as(sock, v):
+    """A number for a colour input, or a colour for a number input, the way Blender turns one into the other."""
+    if sock.type in ('VALUE', 'INT', 'BOOLEAN'): return v if isinstance(v, float) else .2126 * v[0] + .7152 * v[1] + .0722 * v[2]
+    return (v,) * 3 if isinstance(v, float) else v
 
 
 def _wide(*values): return any(isinstance(v, tuple) or isinstance(v, bpy.types.NodeSocket) and v.type in ('RGBA', 'VECTOR') for v in values)
@@ -186,6 +214,13 @@ def unread(mat):
     d = _Double(mat, 'color')
     try: return sorted(d.unknown)
     finally: d.remove()
+
+
+def filled(mat):
+    """The name of the shader that fills the inside of this material (smoke, tinted glass), or None. No picture can hold it."""
+    end = mat.node_tree.get_output_node('CYCLES') if mat.node_tree else None
+    link = next((l for l in end.inputs['Volume'].links if l.is_valid and not l.is_muted), None) if end else None
+    return link.from_node.bl_label if link else None
 
 
 @contextlib.contextmanager

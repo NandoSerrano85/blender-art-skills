@@ -59,7 +59,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A bone spins the long way round between two keys | The two keys sit on opposite sides: a quaternion and its negative are the same pose | Run `motion.same_way(rig)`; `motion.pose` runs it for you | `rig_check.motion_notes` |
 | A big turn speeds up and slows unevenly, or a full spin does nothing | Over 120 degrees between two keys: a bone takes the short way, and at 180 it may go either way | Add keys in between: 0, 120, 240, 360 | `rig_check.motion_notes` |
 | A planted foot skates over the ground | It moves more than 5 mm in a frame while it is down: the stride does not match the travel of the body | Pin it with `motion.ik` and key the handle still, or match the stride to the travel | `rig_check.slide` |
-| Keying a second character changes the first one's clip | `motion.clip` reuses an action that already has that name | Give each character's clip its own name, such as `fox_idle` | eye |
+| An engine lists the second character's clip as `idle.001` | Another character in the scene has a clip called `idle`. `motion.clip` leaves that one alone, gives the new one a number and says so | Give each character's clip its own name, such as `fox_idle` | eye (`motion.clip` prints it) |
 
 ## Loops
 
@@ -69,7 +69,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop`, `loop_notes` |
 | `check_loop` passes but the loop still jumps | It reads the curves, not the posed skeleton, so a seam made by IK or constraints passes | Export and read 'closed' in the report, which is taken from the exported result | `rig_check.gltf_report` |
 | A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
-| A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop")` | eye |
+| A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop", new=False)` | eye |
 
 ## Export to glTF and game engines
 
@@ -78,6 +78,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The mesh arrives but does not follow the bones | No skin in the file | Export armature and mesh together, with the Armature modifier still on; `motion.export_gltf` does | `rig_check.gltf_report` |
 | The character arrives with no clips | No animation in the file | Make clips with `motion.clip`, which keeps each on an NLA track, and export with `motion.export_gltf` | `rig_check.gltf_report` |
 | An engine lists a clip as `heroAction`, or with no name | Blender names an action after its object unless told otherwise | Name it with `motion.clip(rig, "idle", new=False)` before the export | `rig_check.motion_notes` (game=True), `rig_check.gltf_report` |
+| An engine lists a clip that is 0 seconds long, or an FBX lacks a clip | The clip was started after the poses and holds no keys: glTF writes it with no length, FBX does so for the current clip and leaves the others out. Or it holds one key: a pose. FBX also leaves out a whole clip when one curve is for a bone that is gone, and has no takes for shape keys | Call `motion.clip` before the poses of each clip, or `clip(rig, name, new=False)` after them; key a pose that needs a length on two frames; remove the curves of a bone that is gone | `rig_check.gltf_report`, `rig_check.fbx_report`, `motion.export_fbx` |
 | A looping clip holds its first pose a moment each time round | Blender writes frame 1 at 1/24 second, not at 0 | Export with `motion.export_gltf`, which slides clips to zero | `rig_check.gltf_report` |
 | The character arrives the wrong size, or physics misbehaves | A scaled armature or mesh is written as a scaled node | Apply the scale in Blender and export again | `rig_check.gltf_report` |
 | Face shapes are missing in the engine | A modifier other than Armature stops shape keys (blend shapes) from being written | Apply or remove that modifier first | `motion.export_gltf` |

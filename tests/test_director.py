@@ -234,6 +234,15 @@ def _():
     expect(not hero._faces([o, k]) and not hero._faces(r['parts']), 'a work surface or a headlight was taken for a face'); o.name = 'Head.L'; expect(hero._faces([o]), 'a head was not')
     try: hero.build([o, k], out('twice/c'), 'stylized_toon', colors={'skim': '#112233'}, quiet=True); expect(False, 'a colour for no material was accepted')
     except ValueError as e: expect('skim' in str(e), str(e))
+@case('fault: a toon asset can be built from a set of parts; a part that is switched off is checked like the others; built twice it is still one asset')
+def _():
+    use('blender-modeling', 'blender-textures', 'blender-cel-shading'); import build as b, bmesh
+    import hero
+    parts = [b.box('pot', (1, 1, 1), round=.1), b.box('lid', (1, 1, .2), round=.05, at=(0, 0, .7))]
+    for o, c in zip(parts, ((.6, .3, .2, 1), (.2, .3, .6, 1))): m = bpy.data.materials.new(o.name + ' stuff'); m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = c; o.data.materials.append(m)
+    more = dict(faces=1000, size=128, ao_samples=2, quiet=True); r = hero.build(set(parts), out('set/a'), 'stylized_toon', **more); expect(len(r['parts']) == 2, str(r))
+    hero.build(parts, out('set/b'), **more); hero.mark(r['parts'], None); r = hero.build(parts, out('set/b'), **more); n = [f for f in hero.check(quiet=True) if 'under the' not in f]; expect(not n, f'after building twice: {n}')
+    lid = r['parts'][1]; bm = bmesh.new(); bm.from_mesh(lid.data); bm.faces.ensure_lookup_table(); bmesh.ops.reverse_faces(bm, faces=bm.faces[:1]); bm.to_mesh(lid.data); bm.free(); lid.hide_render = True; expect(flagged(hero.check(quiet=True), 'point opposite ways'), 'a part that is switched off was passed over in silence')
 
 
 main()

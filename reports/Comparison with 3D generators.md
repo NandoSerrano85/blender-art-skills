@@ -98,10 +98,12 @@ Tripo's owner also publishes free models under the name Tripo-Simready-Assets. T
 cd "research_notes/Comparison with 3D generators/trial"
 python3 get_arena.py
 mkdir -p ours
-python3 go.py teapot ours/teapot.glb 12000
+python3 go.py teapot ours/teapot.glb 13500
 python3 go.py chest ours/chest.glb 21500
 python3 go.py penguin ours/penguin.glb 24800
-A=arena/an_antique_chest
-python3 ../../../tools/compare.py out/chest ours/chest.glb $A/Meshy-7.glb $A/Hunyuan3D-2.1.glb $A/TRELLIS.2-4B.glb
+compare() { python3 ../../../tools/compare.py out/$1 ours/$1.glb arena/$2/Meshy-7.glb arena/$2/Hunyuan3D-2.1.glb arena/$2/TRELLIS.2-4B.glb; }
+compare teapot an_illustration_of_a_teapot
+compare chest an_antique_chest
+compare penguin a_baby_penguin_wearing_a_blue_hat
 for s in teapot chest penguin; do python3 sheet.py $s; done; python3 sheet.py all sheet.jpg      # the picture at the top
 ```
