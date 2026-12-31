@@ -5,7 +5,8 @@
     m.bind(mesh, rig, 'head')                      m.bind_chain(tail, rig, ['tail.1', 'tail.2'])
     m.clip(rig, 'idle')                            # before the first pose: it starts the clip that the keys go into
     m.pose(rig, 'head', {1: (0,0,0), 9: (18,0,0), 14: (-6,0,0), 20: (0,0,0)})          # degrees, turning about the world axes
-    m.follow(rig, ['tail.1', 'tail.2'], loop=48);  m.check_loop(rig, 48)
+    m.follow(rig, ['tail.1', 'tail.2'], loop=48);  m.check_loop(rig, 48, posed=True)
+    m.moments(rig, 'idle', 'moments.png')          # first, extremes, fastest, and the seam; m.foot_strip(rig, 'foot.L', 'foot.png', 1, 24) for a planted foot
 """
 import math, os, re
 import bpy
@@ -482,9 +483,46 @@ def follow(rig, bones, loop, start=1, stiff=2.2, damp=0.32, hang=0.35, limit=40,
 
 
 # ------------------------------------------------------------------ checks and output
-def loop_notes(target, length, start=1, tolerance=0.02):
+def _track(target, first, last):
+    """Where the posed thing is on every frame from first to last, constraints, IK and drivers included: (names, frames x names x 3 points x 3).
+    Of a bone: its head, its tail and a point off to its side, which shows a turn about its own length. Bones that only steer are left
+    out. Of any other object: the same three points on its axes, half its size away."""
+    import numpy as np
+    sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; rows = []
+    bones = [b for b in target.pose.bones if b.bone.use_deform] or list(target.pose.bones) if target.type == 'ARMATURE' else []
+    half = max(target.dimensions) / 2 or .5
+    try:
+        for f in range(first, last + 1):
+            sc.frame_set(f); M = target.evaluated_get(bpy.context.evaluated_depsgraph_get()).matrix_world
+            rows.append([[M @ p for p in (b.head, b.tail, b.head + b.matrix.col[0].xyz.normalized() * b.bone.length / 2)] for b in bones]
+                        or [[M.translation, M.translation + M.col[2].xyz.normalized() * half, M.translation + M.col[0].xyz.normalized() * half]])
+    finally: sc.frame_set(now[0], subframe=now[1])
+    return [b.name for b in bones] or [target.name], np.array([[[tuple(p) for p in b] for b in r] for r in rows], float)
+
+
+def _size(P):
+    """How large the thing is on its first frame, in metres: what a jump or a movement is held against."""
+    A = P[0].reshape(-1, 3); return float((A.max(0) - A.min(0)).max()) or 1.0
+
+
+def _seam(names, P, tolerance=0.02):
+    """(the largest jump of the posed skeleton from the last frame to the first in metres, the bone that makes it, the findings)."""
+    import numpy as np
+    far = lambda A: np.linalg.norm(A, axis=-1).max(-1)      # of a bone's three points, the one that moves most
+    least = .05 * _size(P); span = np.maximum(np.linalg.norm(P.max(0) - P.min(0), axis=-1).max(-1), least); jump = far(P[-1] - P[0]); worst = int(jump.argmax()); bad = []
+    off = [i for i in np.argsort(-jump) if jump[i] > tolerance * span[i]]; rest = lambda k: f' and {len(k) - 1} more' if len(k) > 1 else ''
+    if off: bad.append(should(f'the posed skeleton jumps {jump[off[0]] * 1000:.0f} mm at the join: {names[off[0]]}{rest(off)}', 'Unless it is meant to travel: where the keys close, look at what else moves the bone (an IK target, a constraint, a driver) and make that end where it began'))
+    elif len(P) > 3:
+        turn = far((P[1] - P[0]) - (P[-1] - P[-2])); rough = far(P[2:] - 2 * P[1:-1] + P[:-2]).max(0)
+        off = [i for i in np.argsort(-turn) if turn[i] > .05 * span[i] and turn[i] > 2.5 * rough[i]]
+        if off: bad.append(should(f'the posed skeleton changes speed at the join: {names[off[0]]}{rest(off)}', 'Let what moves it rest there, or keep it moving the same way through it; a leg on IK that is all but straight there snaps, so keep the knee a little bent'))
+    return float(jump[worst]), names[worst], bad
+
+
+def loop_notes(target, length, start=1, tolerance=0.02, posed=False):
     """The findings (finding.py) of a loop: the frame after the last must equal the first, in place and in speed. [] when it closes.
-    A should fix, never a must: a walk that travels ends in another place on purpose."""
+    A should fix, never a must: a walk that travels ends in another place on purpose. posed=True also compares the skeleton as it is posed
+    on the two frames: a foot that reaches for a stone which has moved on jumps, though every curve of the rig closes."""
     bad = []                                                # speed counts only if the join is much rougher than every other frame: a loop that
                                                             # eases out of its first key and into its last is twice as rough there, and is fine
     for c in of(target):
@@ -494,12 +532,13 @@ def loop_notes(target, length, start=1, tolerance=0.02):
         rough = lambda: max(abs(c.evaluate(f + 1) - 2 * c.evaluate(f) + c.evaluate(f - 1)) for f in range(start + 1, start + length))
         if abs(a - b) > tolerance * max(span, 0.05): bad.append(should(f'{what} jumps by {b - a:+.3f} at the join', f'Key the first pose again on frame {start + length}, unless it is meant to travel'))
         elif abs(va - vb) > 0.05 * max(span, 0.05) and abs(va - vb) > 2.5 * rough(): bad.append(should(f'{what} changes speed at the join', 'Let the motion rest there (ease), or keep it moving the same way through it'))
+    if posed: bad += _seam(*_track(target, start, start + length), tolerance)[2]
     return finding.about(bad, target.name, 'motion.loop_notes')
 
 
-def check_loop(target, length, start=1, tolerance=0.02):
+def check_loop(target, length, start=1, tolerance=0.02, posed=False):
     """loop_notes, printed. True when the loop closes; loop_notes gives the findings themselves, for a file or a list of what to fix first."""
-    bad = loop_notes(target, length, start, tolerance)
+    bad = loop_notes(target, length, start, tolerance, posed)
     print(f'Loop of {length} frames: ' + ('closes cleanly' if not bad else f'{len(bad)} problems')); finding.show(bad[:12], '  ')
     return not bad
 
@@ -629,44 +668,352 @@ def _handover(rig, meshes):
     return notes
 
 
-def frames(folder, start, count, step=1):
+# ------------------------------------------------------------------ seeing the motion
+# What the state of a scene leaves out: what is worked out from the rest, what only a window shows, and what does not change what is seen in a frame.
+_ASIDE = {'rna_type', 'name_full', 'session_uid', 'users', 'tag', 'use_fake_user', 'use_extra_user', 'asset_data', 'preview', 'library', 'original', 'override_library', 'animation_data', 'matrix_world',
+          'matrix_local', 'matrix_basis', 'matrix', 'matrix_channel', 'bound_box', 'dimensions', 'mode', 'select', 'hide', 'hide_select', 'hide_viewport', 'pixels', 'packed_file', 'packed_files', 'users_collection', 'users_scene',
+          'vertices', 'edges', 'loops', 'polygons', 'attributes', 'color_attributes', 'uv_layers', 'vertex_colors', 'loop_triangles', 'loop_triangle_polygons', 'corner_normals', 'vertex_normals', 'polygon_normals', 'texts', 'warnings', 'location_absolute', 'width', 'height', 'execution_time', 'persistent_uid'}
+_seen = {}                                                  # the state of each scene when last looked at, and since when it has been so
+
+
+def _content(d, say):
+    """The large tables of a mesh or a shape key, which are read whole."""
+    import numpy as np
+    def table(rows, name, wide, kind=np.float32):
+        a = np.empty(len(rows) * wide, kind); rows.foreach_get(name, a); say(a.tobytes())
+    if isinstance(d, bpy.types.Mesh):
+        table(d.vertices, 'co', 3); table(d.loops, 'vertex_index', 1, np.int32); table(d.polygons, 'loop_start', 1, np.int32); table(d.polygons, 'material_index', 1, np.int32); table(d.polygons, 'use_smooth', 1, bool)
+        for a in d.attributes:
+            how = {'FLOAT': ('value', 1), 'FLOAT_VECTOR': ('vector', 3), 'FLOAT2': ('vector', 2), 'FLOAT_COLOR': ('color', 4), 'BYTE_COLOR': ('color', 4)}.get(a.data_type)
+            if how and not a.name.startswith('.'): say(a.name); table(a.data, *how)
+        if any(len(v.groups) for v in d.vertices): say(str([[(g.group, round(g.weight, 5)) for g in v.groups] for v in d.vertices]))
+    elif isinstance(d, bpy.types.ShapeKey): table(d.data, 'co', 3)
+    elif isinstance(d, bpy.types.FCurve): table(d.keyframe_points, 'co', 2); table(d.keyframe_points, 'handle_left', 2); table(d.keyframe_points, 'handle_right', 2); say(''.join(k.interpolation[:3] for k in d.keyframe_points))
+
+
+def state(scene=None):
+    """(a short code for what the scene holds, since when it has been so): keys, poses, rigs, meshes, weights, materials, lights, camera and world.
+    The current frame, what is selected and the settings of the render do not count (the stamp speaks of those), nor does the value of
+    anything that keys or a driver move, since that is another one on every frame. frames() puts both in each picture, and a sheet made of
+    pictures from another state is refused. The time is when the state was first looked at, which is at or after the change. Pixels painted
+    into a picture are not seen, nor a simulation's own cache."""
+    import hashlib, datetime
+    sc = scene or bpy.context.scene; h = hashlib.blake2b(digest_size=8); done, todo = set(), []
+    def say(x): h.update(x if isinstance(x, bytes) else x.encode('utf-8', 'surrogatepass')); h.update(b'\0')
+    def value(v): return repr(round(v, 5) + 0.0) if isinstance(v, float) else repr([value(x) for x in v]) if hasattr(v, '__len__') and not isinstance(v, (str, bytes, set)) else repr(sorted(v)) if isinstance(v, set) else repr(v)
+    def walk(d, path, moved):
+        k = (d.as_pointer(), d.bl_rna.identifier)
+        if k in done: return
+        done.add(k); say(d.bl_rna.identifier); _content(d, say)
+        for p in d.bl_rna.properties:
+            n = p.identifier; at = f'{path}.{n}' if path else n
+            if n in _ASIDE or n.startswith(('active', 'select', 'show_', 'display', 'is_', 'bl_')) or at in moved: continue
+            if p.type in ('POINTER', 'COLLECTION'):
+                try: v = getattr(d, n)
+                except (AttributeError, RuntimeError): continue
+                if v is None: continue
+                if p.type == 'POINTER': follow(v, n, at, moved)
+                elif n == 'keyframe_points': continue
+                else:
+                    for i, x in enumerate(v):
+                        name = getattr(x, 'name', None); follow(x, n, f'{at}[{i}]' if n in ('inputs', 'outputs') or not isinstance(name, str) else f'{at}["{bpy.utils.escape_identifier(name)}"]', moved)
+            elif not p.is_readonly and not (getattr(p, 'is_array', False) and p.array_length > 64):
+                try: say(n + value(getattr(d, n)))
+                except (AttributeError, RuntimeError, ValueError): pass
+        try: own = [(n, d[n]) for n in sorted(d.keys()) if f'{path}["{bpy.utils.escape_identifier(n)}"]' not in moved]
+        except (TypeError, AttributeError): own = []        # most things in Blender carry no properties of their own
+        for n, v in own:
+            if isinstance(v, (int, float, str, bool)): say(n + value(v))
+            elif hasattr(v, 'to_list'): say(n + value(v.to_list()))
+    def follow(x, n, at, moved):
+        if not hasattr(x, 'bl_rna'): return
+        if isinstance(x, bpy.types.ID) and not x.is_embedded_data: say(n + x.name); isinstance(x, (bpy.types.Scene, bpy.types.Collection, bpy.types.Screen)) or todo.append(x)
+        elif isinstance(x, bpy.types.ID): todo.append(x)
+        else: walk(x, at, moved)
+    todo += [x for o in sorted((o for o in sc.objects if not o.hide_render), key=lambda o: o.name) for x in [o]] + [x for x in (sc.world, getattr(sc, 'compositing_node_group', None)) if x]
+    say(sc.camera.name if sc.camera else ''); seen = set()
+    while todo:
+        d = todo.pop(0)
+        if d.as_pointer() in seen: continue
+        seen.add(d.as_pointer()); ad = getattr(d, 'animation_data', None); moved = set()
+        if ad:
+            live = [ad.action] + [s.action for t in ad.nla_tracks if not t.mute for s in t.strips]
+            moved = {c.data_path for a in live for c in curves(a)} | {c.data_path for c in ad.drivers}
+            for a in live:
+                for c in curves(a): say(c.data_path + str(c.array_index)); walk(c, '', set())
+            for c in ad.drivers: walk(c, '', set())
+            for t in ad.nla_tracks:
+                if not t.mute: walk(t, '', set())
+        walk(d, '', moved)
+    code = h.hexdigest()
+    if _seen.get(sc.name, ('',))[0] != code: _seen[sc.name] = code, datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+    return _seen[sc.name]
+
+
+def _fresh(paths, what):
+    """Refuse frames that no longer show the scene. Frames without a state (made elsewhere, or not PNG) cannot be judged, and a file with nothing in
+    it to compare them with says nothing about them."""
+    said = [finding.marked(p) if str(p).lower().endswith('.png') else None for p in paths]; codes = {s['state']: s for s in said if s and 'state' in s}
+    again = f'Render them again with motion.frames, or pass stale=True to {what} if old pictures are what you want'
+    if len(codes) > 1: raise ValueError(f'{what}: these frames show {len(codes)} different states of the scene, so part of them is older than the last edit. {again}')
+    if codes and any(o.type in ('MESH', 'ARMATURE', 'CURVE', 'CURVES', 'SURFACE', 'FONT', 'META') for o in bpy.context.scene.objects):
+        now, since = state()
+        for code, s in codes.items():
+            if code != now: raise ValueError(f'{what}: these frames are older than the last edit. They show the scene as it was at {s["since"]}; it has changed since (seen at {since}), so they prove nothing about it. {again}')
+    return said
+
+
+def frames(folder, start=None, count=None, step=1, at=None):
     """Render frames start, start+step, ... as 0000.png, 0001.png, each with a stamp of what made it. A loop stops one short of the repeat.
+    Or only the frames that matter, in one batch: at=[1, 9, 14] writes at_0001.png, at_0009.png ... (9.5 is halfway to frame 10). Put right
+    everything the batch shows, then render the same batch again, not one still for each change. Each picture also carries its frame, the
+    speed of the scene and the state of the scene, by which strip, join and moments know a picture that is older than the last edit.
     A stereo scene is rendered with one eye: a contact sheet, a GIF and a WebP have room for one."""
-    import os
+    if (at is None) == (count is None): raise ValueError('frames: say which frames, either start and count or at=[1, 9, 14]')
+    if at is None: jobs = [((1 if start is None else start) + i, f'{i // step:04d}') for i in range(0, count, step)]
+    else: jobs = [(f, f'at_{f:04d}' if f == int(f) else f'at_{f:07.2f}') for f in at]
     os.makedirs(folder, exist_ok=True); sc = bpy.context.scene; out = []; both = sc.render.use_multiview
+    code, since = state(); fps = round(sc.render.fps / sc.render.fps_base, 4)
     try:
         sc.render.use_multiview = False
-        for i in range(0, count, step):
-            sc.frame_set(start + i); sc.render.filepath = os.path.join(folder, f'{i // step:04d}.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
-            if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1])
+        for f, name in jobs:
+            sc.frame_set(math.floor(f), subframe=f - math.floor(f)); sc.render.filepath = os.path.join(folder, name + '.png'); bpy.ops.render.render(write_still=True); out.append(sc.render.filepath)
+            if sc.render.image_settings.file_format == 'PNG': finding.mark(out[-1], {**finding.stamp(), 'frame': f, 'fps': fps, 'state': code, 'since': since})
     finally: sc.render.use_multiview = both
     return out
 
 
-def join(paths, dst, fps=24, scale=1.0):
-    """PNG frames -> looping .webp, .gif or .mp4 (needs Pillow, or ffmpeg for mp4). Transparent frames stay transparent in WebP."""
+def _pace(said):
+    """Pictures a second at which these frames play as fast as the scene does: every second frame of 24 a second makes 12. The scene's own
+    speed when the frames do not say, or are not evenly spaced."""
+    r = bpy.context.scene.render; at = [s.get('frame') for s in said if s and 'fps' in s]; gaps = {round(b - a, 4) for a, b in zip(at, at[1:])}
+    if len(at) == len(said) and len(gaps) == 1 and min(gaps) > 0: return said[0]['fps'] / gaps.pop()
+    return r.fps / r.fps_base
+
+
+def join(paths, dst, fps=None, scale=1.0, times=1, stale=False):
+    """PNG frames -> looping .webp, .gif or .mp4 (needs Pillow, or ffmpeg for mp4). Transparent frames stay transparent in WebP.
+    fps: pictures a second; left out, it plays as fast as the scene does, also when only every second frame was rendered. times=3 writes the
+    loop three times over: the file to open and watch, since a jump at the join shows at the join and an mp4 stops at its end. Frames that are
+    older than the last edit are refused (stale=True takes them)."""
+    said = [None] * len(paths) if stale else _fresh(paths, 'join')
+    if fps is None: fps = _pace([finding.marked(p) if str(p).lower().endswith('.png') else None for p in paths] if stale else said)
+    paths = list(paths) * times
     if dst.endswith('.mp4'):
-        import subprocess, os
-        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps), '-i', os.path.join(os.path.dirname(paths[0]), '%04d.png'), '-pix_fmt', 'yuv420p', '-crf', '16', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', dst], check=True); return dst
+        import shutil, subprocess, tempfile
+        size = [] if scale == 1 else [f'scale=iw*{scale}:ih*{scale}:flags=lanczos']
+        with tempfile.TemporaryDirectory() as d:            # numbered copies: whatever the frames are called, in the order given, and no left-over of a longer run
+            for i, p in enumerate(paths): shutil.copyfile(p, os.path.join(d, f'{i:05d}.png'))
+            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps), '-i', os.path.join(d, '%05d.png'), '-pix_fmt', 'yuv420p', '-crf', '16', '-vf', ','.join(size + ['pad=ceil(iw/2)*2:ceil(ih/2)*2']), dst], check=True)
+        return dst
     from PIL import Image
     ims = [Image.open(p) for p in paths]
     if scale != 1: ims = [i.resize((round(i.width * scale), round(i.height * scale)), Image.LANCZOS) for i in ims]
-    if dst.endswith('.webp'): ims[0].save(dst, save_all=True, append_images=ims[1:], duration=round(1000 / fps), loop=0, quality=88, method=4)
+    unit = 1 if dst.endswith('.webp') else 10               # a GIF counts in hundredths of a second
+    ends = [round(1000 * k / fps / unit) * unit for k in range(len(ims) + 1)]; last = [b - a for a, b in zip(ends, ends[1:])]        # rounded where each ends, so that the whole is as long as it should be
+    if dst.endswith('.webp'): ims[0].save(dst, save_all=True, append_images=ims[1:], duration=last, loop=0, quality=88, method=4)
     else:
         q = [i.convert('RGB').quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for i in ims]
-        q[0].save(dst, save_all=True, append_images=q[1:], duration=round(1000 / fps), loop=0)
+        q[0].save(dst, save_all=True, append_images=q[1:], duration=last, loop=0)
     return dst
 
 
-def strip(paths, dst, columns=8, width=240):
-    """All frames on one sheet: the quickest way to see spacing, pops and dead poses without playing it. The foot says what
-    made the frames when they carry it (frames() puts it in), and otherwise that it speaks of the scene. A PNG has the same inside (finding.marked)."""
+def _finish(W, dst, said):
+    """Put the stamp at the foot of a sheet, and inside it when it is a PNG."""
     from PIL import Image
     import numpy as np
-    said = finding.stamp_of(paths); ims = [Image.open(p).convert('RGBA') for p in paths]; h = round(width * ims[0].height / ims[0].width)
-    W = Image.new('RGB', (columns * width, -(-len(ims) // columns) * h), (225, 230, 230))
-    for i, im in enumerate(ims): im = im.resize((width, h), Image.BOX); W.paste(im, ((i % columns) * width, i // columns * h), im)
     foot = Image.fromarray((finding.caption(said, W.width) * 255).astype(np.uint8))
     S = Image.new('RGB', (W.width, W.height + foot.height)); S.paste(W, (0, 0)); S.paste(foot, (0, W.height)); S.save(dst)
     if str(dst).lower().endswith('.png'): finding.mark(dst, said)
     return dst
+
+
+def strip(paths, dst, columns=8, width=240, stale=False):
+    """All frames on one sheet: the quickest way to see spacing, pops and dead poses without playing it. The foot says what
+    made the frames when they carry it (frames() puts it in), and otherwise that it speaks of the scene. A PNG has the same inside (finding.marked).
+    Frames that are older than the last edit are refused: a sheet of them shows a scene that is gone. stale=True takes them, to compare."""
+    from PIL import Image
+    if not stale: _fresh(paths, 'strip')
+    said = {k: v for k, v in finding.stamp_of(paths).items() if k != 'frame'}; ims = [Image.open(p).convert('RGBA') for p in paths]; h = round(width * ims[0].height / ims[0].width)
+    W = Image.new('RGB', (columns * width, -(-len(ims) // columns) * h), (225, 230, 230))
+    for i, im in enumerate(ims): im = im.resize((width, h), Image.BOX); W.paste(im, ((i % columns) * width, i // columns * h), im)
+    return _finish(W, dst, said)
+
+
+def _shoot(at, width, camera=None, height=None):
+    """Render these frames small, for a sheet: ({frame: picture on grey}, the stamp). camera: another than the scene's own, with square pictures."""
+    import tempfile
+    from PIL import Image
+    sc = bpy.context.scene; r = sc.render; code, since = state(); keep = [(r, n, getattr(r, n)) for n in ('resolution_x', 'resolution_y', 'resolution_percentage', 'filepath', 'use_border')]
+    keep += [(sc, 'camera', sc.camera), (r.image_settings, 'file_format', r.image_settings.file_format)]; marks = [(k, k.camera) for k in sc.timeline_markers if k.camera]
+    now = sc.frame_current, sc.frame_subframe
+    try:
+        if camera:
+            for k, _ in marks: k.camera = None              # a marker would put its own camera in place of this one
+            sc.camera = camera; r.resolution_x, r.resolution_y, r.resolution_percentage, r.use_border = width, height or width, 100, False
+        elif sc.camera is None and not marks: raise ValueError('there is no camera in the scene to look through: studio.camera([body]) in blender-lighting-render places one')
+        else: r.resolution_percentage = max(1, min(r.resolution_percentage, math.ceil(100 * width / r.resolution_x)))
+        r.image_settings.file_format = 'PNG'
+        with tempfile.TemporaryDirectory() as d:
+            paths = frames(d, at=sorted(set(at))); said = finding.stamp_of(paths); out = {}
+            for f, p in zip(sorted(set(at)), paths):
+                im = Image.open(p).convert('RGBA'); W = Image.new('RGBA', im.size, (225, 230, 230, 255)); W.alpha_composite(im); out[f] = W.convert('RGB').resize((width, round(width * im.height / im.width)), Image.LANCZOS)
+    finally:
+        for o, n, v in keep: setattr(o, n, v)
+        for k, c in marks: k.camera = c
+        sc.frame_set(now[0], subframe=now[1])
+    return out, {**{k: v for k, v in said.items() if k != 'frame'}, 'state': code, 'since': since}
+
+
+def _panels(rows, width):
+    """Pictures with a line of words over each, in rows: [[(words, picture)]]."""
+    from PIL import Image
+    import numpy as np
+    made = []
+    for row in rows:
+        heads = [Image.fromarray((finding.caption(words, width - 4) * 255).astype(np.uint8)) for words, _ in row]; top = max(h.height for h in heads)
+        R = Image.new('RGB', (width * len(row), top + max(im.height for _, im in row) + 4), (30, 30, 30))
+        for i, (h, (_, im)) in enumerate(zip(heads, row)): R.paste(h, (i * width + 2, 0)); R.paste(im.resize((width - 4, round(im.height * (width - 4) / im.width))), (i * width + 2, top))
+        made.append(R)
+    W = Image.new('RGB', (max(R.width for R in made), sum(R.height for R in made)), (30, 30, 30)); y = 0
+    for R in made: W.paste(R, (0, y)); y += R.height
+    return W
+
+
+def _turns(x, least):
+    """The frames on which a value turns back, each by at least `least` on both sides: [(index, by how much)]. A hold counts once, in its middle."""
+    out = []; way = 0; low = high = 0                       # the frames of the lowest and the highest value since the last turn
+    middle = lambda i, sign: i + next((k for k in range(1, len(x) - i) if (x[i] - x[i + k]) * sign > .02 * least), len(x) - i) // 2
+    for i in range(1, len(x)):
+        if x[i] > x[high]: high = i
+        if x[i] < x[low]: low = i
+        if way >= 0 and x[high] - x[i] >= least:
+            if high: out.append((middle(high, 1), x[high]))
+            way, low = -1, i
+        elif way <= 0 and x[i] - x[low] >= least:
+            if low: out.append((middle(low, -1), x[low]))
+            way, high = 1, i
+    ends = [x[0]] + [v for _, v in out] + [x[-1]]
+    return [(i, by) for (i, v), a, b in zip(out, ends, ends[2:]) if (by := min(abs(v - a), abs(v - b))) >= least]
+
+
+def _extremes(P):
+    """The frames (from 0) on which the pose, or the height and place of the whole, turns back: the drawings that carry the action, as
+    [(frame, True for an extreme, False for a passing pose)], the largest first. The pose is read from its main directions of change. A
+    lesser one that turns while the whole is moving fast is the pose halfway between two extremes: the passing pose of a walk, the top of an arc."""
+    import numpy as np
+    A = P.reshape(len(P), -1, 3); mid = A.mean(1); size = _size(P); shape = (A - mid[:, None]).reshape(len(P), -1); shape = shape - shape.mean(0); found = []
+    pace = np.sqrt((np.diff(A, axis=0) ** 2).sum(-1).mean(1)); slow = lambda f: pace[max(f - 1, 0):f + 1].mean() < .5 * pace.max()
+    U, s, _ = np.linalg.svd(shape, full_matrices=False); T = U * s / math.sqrt(A.shape[1]); reach = float(np.ptp(T, axis=0).max())
+    if reach > .005 * size: found += [(f, by, k == 0 or slow(f)) for k in range(min(4, T.shape[1])) for f, by in _turns(T[:, k], .1 * reach)]
+    found += [(f, by, True) for k in range(3) for f, by in _turns(mid[:, k], .04 * size)]
+    out = []
+    for f, _, top in sorted(found, key=lambda t: (not t[2], -t[1])):
+        if 1 < f < len(P) - 2 and all(abs(f - g) > 2 for g, _ in out): out.append((f, top))
+    return out
+
+
+class _Showing:
+    """With this clip as the only one that moves the target; everything is put back afterwards. None: the clip it has."""
+    def __init__(self, target, name): self.target, self.name = target, name
+
+    def __enter__(self):
+        t, ad = self.target, self.target.animation_data; act = ad.action if ad else None
+        if self.name is not None: act = bpy.data.actions.get(self.name)
+        if act is None: raise ValueError(f'{t.name} has no clip' + (f' called {self.name}. There are: {", ".join(a.name for a in bpy.data.actions) or "none"}' if self.name else ': key it first'))
+        if not any(len(c.keyframe_points) for c in curves(act)): raise ValueError(f'the clip {act.name} holds no keys: call motion.clip before the poses, so that they go into it')
+        ad = ad or t.animation_data_create(); self.ad, self.act, self.slot, self.keep = ad, ad.action, ad.action_slot, None
+        if act != ad.action:
+            things = list(t.pose.bones) if t.type == 'ARMATURE' else [t]
+            self.keep = [(b, b.location.copy(), b.rotation_quaternion.copy(), b.rotation_euler.copy(), b.scale.copy()) for b in things]
+            if t.type == 'ARMATURE':
+                for b in things: b.location, b.rotation_quaternion, b.rotation_euler, b.scale = (0, 0, 0), (1, 0, 0, 0), (0, 0, 0), (1, 1, 1)
+            ad.action = act; fit = ad.action_suitable_slots
+            if ad.action_slot is None and len(fit): ad.action_slot = fit[0]
+        return act
+
+    def __exit__(self, *_):
+        if self.keep is None: return
+        self.ad.action = self.act
+        if self.act and self.slot: self.ad.action_slot = self.slot
+        for b, l, q, e, s in self.keep: b.location, b.rotation_quaternion, b.rotation_euler, b.scale = l, q, e, s
+        bpy.context.scene.frame_set(bpy.context.scene.frame_current)
+
+
+def moments(target, clip=None, dst='moments.png', width=320, most=8, loop=None):
+    """One sheet of the frames that carry a clip, instead of every frame evenly: the first, each extreme pose (where the movement turns back), the
+    passing poses between them, the fastest, and under them the seam: the last frame and the first side by side, with a picture of their difference between them. Black there means
+    that the loop closes; what glows is what jumps. target: a rig or an object. clip: the name of the clip, or None for the one it has now.
+    loop: whether the clip is meant to repeat (None: its name says loop or cycle); then a seam that does not close is among the notes.
+    most: how many extremes and passing poses at the most, the largest first. Looks through the scene's camera, with its own light and settings, `width` pixels a panel.
+    Returns {'sheet', 'first', 'extremes', 'passing', 'fastest', 'last', 'left_out' (those beyond `most`), 'jump' (metres the posed skeleton is off at the join),
+    'changed' (share of the picture that differs between last and first), 'notes'}. The frames are chosen by the bones, so a clip that moves only
+    shape keys or materials has no extremes here."""
+    from PIL import Image
+    import numpy as np
+    with _Showing(target, clip) as act:
+        first, last = math.floor(act.frame_range[0]), math.ceil(act.frame_range[1])
+        if last <= first: raise ValueError(f'the clip {act.name} is one frame long: there is no motion to look at')
+        names, P = _track(target, first, last); every = _extremes(P); far = sorted(first + f for f, top in every[:most] if top); between = sorted(first + f for f, top in every[:most] if not top)
+        speed = np.sqrt((np.diff(P, axis=0) ** 2).sum(-1).mean((1, 2))); fast = first + 1 + int(speed.argmax())
+        jump, bone, bad = _seam(names, P); rate = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base
+        pics, said = _shoot([first, last, fast, *far, *between], width)
+        if loop is None: loop = any(w in act.name.lower() for w in ('loop', 'cycle'))
+        notes = loop_notes(target, last - first, first) + bad if loop else []
+    a, b = (np.asarray(pics[f], np.int16) for f in (last, first)); d = np.abs(a - b).max(-1); changed = float((d > 12).mean())
+    words = lambda f: ', '.join([w for w, on in (('first', f == first), ('extreme', f in far), ('passing', f in between), (f'fastest: {speed.max() * rate:.2g} m a second', f == fast)) if on])
+    row = [(f'{f}: {words(f)}', pics[f]) for f in sorted({first, fast, *far, *between})]; columns = 5
+    rows = [row[i:i + columns] for i in range(0, len(row), columns)]
+    glow = Image.fromarray(np.clip(d * 4, 0, 255).astype(np.uint8)).convert('RGB')
+    rows.append([(f'the seam. {last}: last', pics[last]), (f'difference: {changed:.1%} of the picture; {bone} is {jump * 1000:.0f} mm off', glow), (f'{first}: first', pics[first])])
+    _finish(_panels(rows, width), dst, said); finding.about(notes, target.name, 'motion.moments')
+    print(f'{act.name}: first {first}, extremes {", ".join(map(str, far)) or "none"}, fastest {fast}, last {last}; at the join {bone} is {jump * 1000:.0f} mm off -> {dst}'); finding.show(notes, '  ')
+    return {'sheet': dst, 'first': first, 'extremes': far, 'passing': between, 'fastest': fast, 'last': last, 'left_out': sorted(first + f for f, _ in every[most:]), 'jump': jump, 'changed': changed, 'notes': notes}
+
+
+def foot_strip(rig, bone, dst, start, end, ground=None, size=None, width=160, columns=12, drift=0.01):
+    """The planted foot on every frame of each contact, side by side, seen level from the side by a camera that does not move, with a red line
+    where it first stood: a foot that slides walks off the line. It shows what rig_check.slide measures, and catches one case that does not: a creep of
+    a few millimetres on each frame, which adds up. A contact is a run of frames on which the same end of the bone stays within 1 cm of the
+    ground (ground=None: the lowest the bone comes in the range). size: metres across one panel (default: a quarter of the rig's height).
+    drift: metres a foot may stray in one contact before it is reported. Returns {'sheet', 'contacts': [{'end', 'first', 'last', 'drift',
+    'by_frame': [metres from where it first stood]}], 'notes'}. An in-place walk slides by design: look at it with the travel put in."""
+    from PIL import Image, ImageDraw
+    _known(rig, [bone]); sc = bpy.context.scene; now = sc.frame_current; at = []
+    try:
+        for f in range(start, end + 1): sc.frame_set(f); pb = rig.pose.bones[bone]; at.append(((rig.matrix_world @ pb.head).copy(), (rig.matrix_world @ pb.tail).copy()))
+        middle = rig.matrix_world @ (sum((b.head_local for b in rig.data.bones), Vector()) / len(rig.data.bones))
+    finally: sc.frame_set(now)
+    floor = min(p.z for pair in at for p in pair) if ground is None else ground; runs = []
+    for k, what in enumerate(('head', 'tail')):
+        run = []
+        for i in range(len(at) + 1):
+            if i < len(at) and at[i][k].z - floor < .01: run.append(i); continue
+            if len(run) > 1: runs.append((k, what, run))
+            run = []
+    runs.sort(key=lambda r: r[2][0]); high = rig.matrix_world.to_scale().z * (max(max(b.head_local.z, b.tail_local.z) for b in rig.data.bones) - min(min(b.head_local.z, b.tail_local.z) for b in rig.data.bones))
+    out = {'sheet': None, 'contacts': [], 'notes': []}; size = size or .25 * (high or 1.0); rows = []; said = None
+    for k, what, run in runs:
+        p0 = at[run[0]][k]; off = [math.hypot(at[i][k].x - p0.x, at[i][k].y - p0.y) for i in run]; j = off.index(max(off)); frm, to = start + run[0], start + run[-1]
+        out['contacts'].append({'end': what, 'first': frm, 'last': to, 'drift': off[j], 'by_frame': off})
+        if off[j] > drift: out['notes'].append(should(f'the {what} of {bone} drifts {off[j] * 1000:.0f} mm while it is on the ground, frames {frm} to {to}', 'Pin it with motion.ik and key the handle still, or match the stride to the distance the body travels'))
+        way = Vector((at[run[j]][k].x - p0.x, at[run[j]][k].y - p0.y, 0))        # look across the way it slides, or across the foot when it does not
+        if way.length < .001: way = Vector((*(at[run[0]][1] - at[run[0]][0]).xy, 0))
+        if way.length < .001: way = Vector((0, 1, 0))
+        side = way.normalized().cross(Vector((0, 0, 1)))
+        if side.dot(p0 - middle) < 0: side.negate()         # from the outside, so that the other leg is behind
+        look = (side * math.cos(math.radians(15)) + Vector((0, 0, math.sin(math.radians(15))))).normalized()       # a little from above, so that a floor hides nothing
+        cam = bpy.data.objects.new('foot strip', bpy.data.cameras.new('foot strip')); cam.data.type, cam.data.ortho_scale, cam.data.clip_start = 'ORTHO', size, .001
+        cam.rotation_euler = look.to_track_quat('Z', 'Y').to_euler(); cam.location = p0 + Vector((0, 0, .3 * size)) + look * 1.5 * size
+        code = state(); sc.collection.objects.link(cam)
+        try: pics, said = _shoot([start + i for i in run], width, cam); said.update(state=code[0], since=code[1])
+        finally: data = cam.data; bpy.data.objects.remove(cam); bpy.data.cameras.remove(data); _seen[sc.name] = code       # the camera came and went: not an edit
+        cells = []
+        for i, o in zip(run, off):
+            im = pics[start + i]; ImageDraw.Draw(im).line([(im.width // 2, 0), (im.width // 2, im.height)], fill=(220, 30, 30)); cells.append((f'{start + i}: {o * 1000:.0f} mm', im))
+        rows += [cells[i:i + columns] for i in range(0, len(cells), columns)]
+    if not runs: out['notes'].append(note(f'{bone} is never on the ground for two frames together between {start} and {end}', 'Give ground= if the floor is not the lowest point it reaches'))
+    else: out['sheet'] = _finish(_panels(rows, width), dst, said)
+    worst = max((c['drift'] for c in out['contacts']), default=0)
+    finding.done(out['notes'], rig.name, 'motion.foot_strip', good=f'{bone}: {len(runs)} contacts, it stays within {worst * 1000:.0f} mm of where it stood -> {dst}')
+    return out
