@@ -61,7 +61,7 @@ FIXES = [
     ('a small movement of one part is still a movement', [A + 'motion.py'],
      'if reach > .0003 * size', 'if reach > .005 * size', 'test_animation', 'contacts are extremes'),
     ('a hold counts once, in its middle', [A + 'motion.py'],
-     'out.append((middle(high, 1), x[high]))', 'out.append((high, x[high]))', 'test_animation', 'contacts are extremes'),
+     'len(x) - i) // 2', 'len(x) - i) * 0', 'test_animation', 'contacts are extremes'),
     ('a list of times does not write over a full run', [A + 'motion.py'],
      "f'at_{f:04d}' if f == int(f)", "f'{f:04d}' if f == int(f)", 'test_animation', 'takes a list of times'),
     ('frames older than the last edit are refused', [A + 'motion.py'],

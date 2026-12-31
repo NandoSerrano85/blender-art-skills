@@ -423,7 +423,7 @@ def _():
     expect(any(abs(f - 13) <= 1 and top for f, top in got.items()), f'the contact on frame 13 is not an extreme: {got}'); expect(any(abs(f - 7) <= 1 for f in got) and any(abs(f - 19) <= 1 for f in got), f'the passing poses are missing: {got}')
     rig2 = m.rig('rig2', ARM); m.pose(rig2, 'upper', {1: (0, 0, 0), 9: (40, 0, 0), 17: (40, 0, 0), 25: (0, 0, 0)}); got = [f + 1 for f, top in m._extremes(m._track(rig2, 1, 25)[1]) if top]
     expect(len(got) == 1 and 12 <= got[0] <= 14, f'a pose held from 9 to 17 gives {got}')
-    body = f.body(1.6, 6); rig3 = m.rig('rig3', body.bones); m.pose(rig3, 'head', {1: (0, 0, 0), 9: (12, 0, 0), 14: (-6, 0, 0), 25: (0, 0, 0)}); got = sorted(k + 1 for k, top in m._extremes(m._track(rig3, 1, 25)[1]) if top)
+    body = f.body(1.6, 6); rig3 = m.rig('rig3', body.bones); m.pose(rig3, 'head', {1: (0, 0, 0), 9: (6, 0, 0), 14: (-3, 0, 0), 25: (0, 0, 0)}); got = sorted(k + 1 for k, top in m._extremes(m._track(rig3, 1, 25)[1]) if top)
     expect(len(got) == 2 and abs(got[0] - 9) <= 1 and abs(got[1] - 14) <= 1, f'a nod of the head alone, on a whole figure, gives {got}'); expect(not m._extremes(m._track(m.rig('rig4', ARM), 1, 25)[1]), 'a rig that does not move has extremes')
 
 
@@ -447,7 +447,10 @@ def _():
     g.add([most], .3, 'REPLACE'); _refuses('weights', sheet, 'older'); g.add([most], 1, 'REPLACE')
     con = rig.pose.bones['lower'].constraints.new('LIMIT_ROTATION'); _refuses('a constraint', sheet, 'older'); m.strip(paths, out('old.png'), columns=3, width=32, stale=True); m.join(paths, out('old.webp'), stale=True)
     new = m.frames(out('new'), at=[2]); _refuses('half of them new', lambda: m.strip(paths[:1] + new + paths[2:], out('old.png'), columns=3, width=32), '2 different states')
-    paths = new; sheet(); reset(); sheet()                  # an empty file holds nothing to compare them with
+    lamp.hide_render = False; lamp.keyframe_insert('hide_render', frame=1); lamp.hide_render = True; lamp.keyframe_insert('hide_render', frame=9); second = bpy.data.objects.new('second', bpy.data.cameras.new('second')); sc.collection.objects.link(second); second.matrix_world = sc.camera.matrix_world
+    for f, cam in ((1, sc.camera), (9, second)): sc.timeline_markers.new(f'cut {f}', frame=f).camera = cam
+    cut = m.frames(out('cut'), at=[2, 10]); sc.frame_set(3); m.strip(cut, out('cut.png'), columns=2, width=32)      # a lamp that goes out and a cut to another camera are part of the clip, not an edit
+    paths = new; reset(); sheet()                  # an empty file holds nothing to compare them with
 
 
 @case('join plays at the scene\'s own speed, three times round, in every format', needs='pillow', slow=True)

@@ -730,8 +730,8 @@ def state(scene=None):
         if isinstance(x, bpy.types.ID) and not x.is_embedded_data: say(n + x.name); isinstance(x, (bpy.types.Scene, bpy.types.Collection, bpy.types.Screen)) or todo.append(x)
         elif isinstance(x, bpy.types.ID): todo.append(x)
         else: walk(x, at, moved)
-    todo += [x for o in sorted((o for o in sc.objects if not o.hide_render), key=lambda o: o.name) for x in [o]] + [x for x in (sc.world, getattr(sc, 'compositing_node_group', None)) if x]
-    say(sc.camera.name if sc.camera else ''); seen = set()
+    todo += sorted(sc.objects, key=lambda o: o.name) + [x for x in (sc.world, getattr(sc, 'compositing_node_group', None)) if x]
+    cuts = sorted((k.frame, k.camera.name) for k in sc.timeline_markers if k.camera); say(str(cuts) if cuts else sc.camera.name if sc.camera else ''); seen = set()       # with cameras on markers the scene's camera is another one from frame to frame
     while todo:
         d = todo.pop(0)
         if d.as_pointer() in seen: continue
@@ -885,8 +885,8 @@ def _turns(x, least):
     out = []; way = 0; low = high = 0                       # the frames of the lowest and the highest value since the last turn
     middle = lambda i, sign: i + next((k for k in range(1, len(x) - i) if (x[i] - x[i + k]) * sign > .02 * least), len(x) - i) // 2
     for i in range(1, len(x)):
-        if x[i] > x[high]: high = i
-        if x[i] < x[low]: low = i
+        if x[i] > x[high] + .02 * least: high = i
+        if x[i] < x[low] - .02 * least: low = i
         if way >= 0 and x[high] - x[i] >= least:
             if high: out.append((middle(high, 1), x[high]))
             way, low = -1, i
