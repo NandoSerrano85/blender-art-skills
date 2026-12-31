@@ -87,7 +87,6 @@ def model():
     P += limbs(red); bpy.context.view_layer.update()
     import pbr
     for o in P: b.bake(o); (pbr.box_uv(o) if o.name.split('.')[0] in ('scarf', 'scarf knot') else None); (centred(o) if o is not head else None)      # the head's paint is placed by its own coordinates
-    p.portable_sheen(P)
     for o in LOW.values(): o.hide_render = True; o.hide_set(True)
     bpy.context.view_layer.update(); return P
 

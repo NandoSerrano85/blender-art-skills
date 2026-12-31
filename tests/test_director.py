@@ -212,6 +212,19 @@ def _():
     names = [row[0] for row in mesh_check.check(quiet=True)[0] if row[0].startswith('hero asset')]; expect(len(names) == 2, f'two heroes in a scene were counted as {names}'); n = small(hero.check(quiet=True)); expect(not n, f'{n}')
 
 
+@case('hero.build: a faint sheen on the detailed part is as faint in the exported glTF, and the detailed material stays as it was')
+def _():
+    use('blender-modeling', 'blender-textures'); import build as b, json, struct
+    import hero
+    o = b.box('cushion', (.5, .5, .3), round=.05); m = bpy.data.materials.new('velvet'); n = m.node_tree.nodes['Principled BSDF']; n.inputs['Sheen Weight'].default_value = .05; o.data.materials.append(m)
+    r = hero.build([o], out('sheen/a'), faces=500, size=32, ao_samples=2, quiet=True); f = out('sheen.glb'); bpy.ops.object.select_all(action='DESELECT')
+    for l in r['parts']: l.hide_set(False); l.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=f, use_selection=True)
+    with open(f, 'rb') as h: d = h.read()
+    got = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]])['materials'][0].get('extensions', {}).get('KHR_materials_sheen', {}).get('sheenColorFactor')
+    expect(got and max(abs(c - .05) for c in got) < 1e-3, f'the file says {got}'); expect(abs(n.inputs['Sheen Weight'].default_value - .05) < 1e-6, 'the material of the detailed part was changed')
+
+
 @case('fault: hero.check sees turned faces, a skin that crosses itself and a normal map read as colour; least= and faces= reach the checks')
 def _():
     use('blender-modeling', 'blender-textures'); import build as b, bmesh

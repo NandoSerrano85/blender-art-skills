@@ -1072,6 +1072,7 @@ FIXES = [
     ('varnished_wood: every loose board is its own piece', [T + 'procedural.py'], "n.add('NewGeometry').outputs['Random Per Island'], 7.13)", "0.5, 7.13)", 'test_textures', 'varnished_wood'),
     ('varnished_wood: the wood under the coat hardly shines', [T + 'procedural.py'], "specular=0.5 - 0.35 * coat)", "specular=0.5)", 'test_textures', 'varnished_wood'),
     ('portable_sheen: the strength goes into the tint that glTF carries', [T + 'procedural.py'], "[c * w for c in tint.default_value[:3]]", "[c for c in tint.default_value[:3]]", 'test_textures', 'portable_sheen'),
+    ('hero.build hands over a sheen as strong as it was', [D + 'hero.py'], "_skill('procedural').portable_sheen(r['parts']); return r", "return r", 'test_director', 'faint sheen on the detailed'),
     ('tufts never grow back into the skin', [M + 'build.py', C + 'build.py'], "        if way.dot(n) < 0.25: way +=", "        if False: way +=", 'test_modeling', 'tufts grow real shape'),
     ('tufts: a subdivided copy lies on the light mesh', [M + 'build.py', C + 'build.py'], "[1.0] * len(crease.data)", "[0.8] * len(crease.data)", 'test_modeling', 'tufts grow real shape'),
     ('pompom: tufts of one width all round', [M + 'build.py', C + 'build.py'], "math.tan(x / k * math.pi / 4)", "x / k", 'test_modeling', 'tufts grow real shape'),
