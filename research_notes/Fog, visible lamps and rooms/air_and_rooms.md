@@ -24,7 +24,7 @@ _Cycles, draft quality. Top: `air.fog(visibility=300)`, `air.fog(visibility=90, 
 
 - In real proportions a beam is hardly there: with a sun of 8 and dust that dims 15 %, the beam region went from 0.064 to 0.076, beside a patch of 0.36 on the floor.
 - Raising the density hides the room as well. `volume_factor` of the lamp does it in Eevee and **does nothing in Cycles** (0.076 with 1 and with 20). A second lamp that only the air sees works in both: at 20 times 0.487 in Cycles and 0.492 in Eevee.
-- `strength=1` is about 11 times, chosen by eye. In a small closed room Eevee showed 60 % of the light that Cycles added in the whole picture: in Cycles the beam goes on to the walls.
+- `strength=1` is about 11 times, chosen by eye. In a small closed room Eevee showed 60 % (42 % in Blender 5.0 and 5.1) of the light that Cycles added in the whole picture: in Cycles the beam goes on to the walls.
 - Shadows in air are off by default in Eevee, and it scatters light once [3].
 
 ## 3. Lamps that are seen

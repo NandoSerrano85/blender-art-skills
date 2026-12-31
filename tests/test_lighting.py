@@ -693,7 +693,7 @@ def _():
     beams = []
     for engine in engines():
         bpy.context.scene.eevee.volumetric_tile_size = '2'; walls = hall(); bare = lum(linear((64, 48), 128, engine)); box_, beam = air.shafts(walls); a = lum(linear((64, 48), 128, engine)); d = a - bare; expect(float(np.percentile(d, 97)) > 6 * abs(float(np.median(d))) and float(np.percentile(d, 97)) > .012, f'{engine}: no beam: {np.percentile(d, 97):.3f} against {np.median(d):.3f} in the middle'); patch = bare >= np.percentile(bare, 99.5); near(float(a[patch].mean() / bare[patch].mean()), 1, .3, f'{engine}: the patch of sun with the beam against without'); beams.append(float(d.mean()))
-    between(beams[-1] / beams[0], .45, 1.3, 'the light in the air, the last engine against Cycles, where it goes on to the walls')
+    between(beams[-1] / beams[0], .35, 1.3, 'the light in the air, the last engine against Cycles, where it goes on to the walls: .42 in 5.0 and 5.1, .60 since 5.2')
     expect(not flagged(sc.check(walls, quiet=True), 'in the air'), 'the lamp for the air was judged like a lamp'); air.shafts(walls); expect(len([o for o in bpy.data.objects if o.get('air')]) == 2, 'shafts were added to shafts')
 
 

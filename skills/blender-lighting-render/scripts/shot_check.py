@@ -650,7 +650,7 @@ def check(objs=None, final=False, quiet=False, json=None):
         if o.get('air'): continue                           # it lights the air only
         if L.energy <= 0 and not rooms.curves(L): notes.append(should(f'{o.name} has strength 0: it does nothing', 'Give it strength or delete it', object=o.name))
         inside = _shut_in(o, eyes, bool(objs)) if L.energy > 0 and eyes else None
-        if inside: shut += 1; notes.append(must(f'{o.name} is shut in by {inside}: none of its light gets out', f'Move it out, or let its light pass: rooms.past(lamp, [{inside}]). For a bulb that shows: rooms.practical(bulb, "bulb", [subject])', object=o.name)); continue
+        if inside: shut += 1; notes.append(should(f'{o.name} is shut in by {inside}: no straight line leads out. This is read from geometry, not from brightness, but unless the material lets light through none gets out', f'Move it out, or let its light pass: rooms.past(lamp, [{inside}]). For a bulb that shows: rooms.practical(bulb, "bulb", [subject])', object=o.name)); continue
         if L.type == 'SUN' and L.energy > 20: notes.append(must(f'{o.name} is a sun with strength {L.energy:g}. A sun is measured in watts per square metre, not watts: {L.energy:g} burns the picture white', 'Give it 2 to 6, which is daylight', object=o.name))
         if L.type in ('POINT', 'SPOT', 'AREA') and subject:
             dist = min((o.matrix_world.translation - p).length for p in _points(subject)[::8] or [Vector()])

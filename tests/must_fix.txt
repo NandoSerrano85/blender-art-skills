@@ -129,7 +129,6 @@ shot_check: the subject is outside the frame: the picture will show only backgro
 shot_check: the world is filled with air that has no end, and a sun shines from in
 shot_check: {} flashes {} times in one second: more than three can set off a seizu
 shot_check: {} is a sun with strength {}. A sun is measured in watts per square me
-shot_check: {} is shut in by {}: none of its light gets out
 uv_bake: no UV layer: nothing can be baked or painted
 uv_bake: {} faces have no area in the unwrap: they get one smeared pixel
 uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other

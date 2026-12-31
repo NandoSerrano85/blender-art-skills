@@ -7,7 +7,7 @@ The scripts are `air.py` and `rooms.py`. Order: light, camera, then air. A new l
 - **Set fog by distance, not by density.** `air.fog(objs, visibility=300)`: things are just lost at 300 m. Fog is under 1000 m, haze 2000 to 5000. `clear=.8` instead keeps 80 % of the contrast of the subject, whatever the size of the scene; `.4` is moody, under `.2` it drowns.
 - `height=4` lets it lie low. `patches=15` makes thin and thick places. It takes the colour of the sky at the horizon, so the edge of the ground disappears, and glows toward the sun when the camera looks that way.
 - `air.mist(at, size, thick=.6)` is one bank: before a row of hills, over a pond, across a path. Three thin ones at different depths say more than one thick fog.
-- `air.shafts(room)` needs an opening that cuts the light, a dark wall behind the beam, and a camera that looks toward the light. `strength=.4` is a hint.
+- `air.shafts(room)` needs an opening that cuts the light, a dark wall behind the beam, and a camera that looks toward the light. `strength=.4` is a hint. In Eevee the beam is weaker, most of all in Blender 5.0 and 5.1: raise it by eye.
 - **Fog from this module takes no light from the scene.** Fog made of a Volume Scatter does, in Cycles: a sun at 25 degrees through a box 700 m wide left an eighth of the light on the ground, while Eevee left it all.
 
 ## Lamps that are seen
