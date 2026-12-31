@@ -81,6 +81,12 @@ mesh_check: {} open edges in a thing that is meant to be closed
 motion: names that differ only in capitals ({}): one overwrites the other wher
 motion: the picture "{}" of {} exists only in memory: it cannot be put in the
 motion: the picture "{}" of {} is not there ({}): the file will name a picture
+motion: the clip {} is not in the file: the exporter leaves out a clip without
+motion: the clip {} is not in the file, though it holds keys
+motion: the clip {} is not in the file: its strip on a track of {} has no slot
+motion: the clip {} moves nothing: all its keys are for {}, which {} does not
+motion: the clip {} of the shape keys of {} is not in the file: FBX has takes
+motion: the clip {} is not in the file: it has keys for {}, which {} does not
 motion: {} bones were to be written, {} are in the file
 motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
@@ -96,8 +102,10 @@ rig_check: no mesh is bound to this armature with an Armature modifier
 rig_check: no skin in the file: the mesh will not follow the bones
 rig_check: the armature is scaled {}, {}, {}
 rig_check: the skeleton has {} separate roots in the file
+rig_check: the take {} has no length: an engine lists the clip and nothing plays
 rig_check: {} deforming bones have no deforming parent ({})
 rig_check: {} has the action {} but no slot in it, so nothing moves
+rig_check: {} has no length: an engine lists the clip and nothing plays
 rig_check: {} is scaled in the file
 rig_check: {}: mirrored, but there is no vertex group for the other side of {}: t
 rig_check: {}: no Armature modifier, so it does not deform
