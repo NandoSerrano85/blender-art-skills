@@ -1190,7 +1190,7 @@ FIXES = [
     ('what glows lets the light of its lamp out', [L + 'rooms.py'], '    for o in made: past(o, [obj])', '    pass', 'test_lighting', 'every kind glows'),
     ('the light of a practical grows with the distance', [L + 'rooms.py'], 'E * 4 * math.pi * away ** 2 /', 'E * 4 * math.pi * away /', 'test_lighting', 'every kind glows'),
     ('a second practical replaces the first', [L + 'rooms.py'], "for o in obj.children if o.get('practical')]); _glow", 'for o in ()]); _glow', 'test_lighting', 'every kind glows'),
-    ('a shared material does not light up elsewhere', [L + 'rooms.py'], 'm = m.copy() ', 'pass ', 'test_lighting', 'every kind glows'),
+    ('a shared material does not light up elsewhere', [L + 'rooms.py'], 'm = m.copy() ', 'm = m ', 'test_lighting', 'every kind glows'),
     ('the openings of a room share the light', [L + 'rooms.py'], 'strength / sum(give)', 'strength / give[0]', 'test_lighting', 'the openings together'),
     ('the sun passes a pane', [L + 'rooms.py'], 'x.visible_shadow = False;', '', 'test_lighting', 'the openings together'),
     ('a sun behind every window is refused', [L + 'rooms.py'], '    if sun and not any(', '    if False and not any(', 'test_lighting', 'the openings together'),
