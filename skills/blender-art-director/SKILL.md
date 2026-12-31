@@ -23,7 +23,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 
 | Stage | Skill | Its own check |
 |---|---|---|
-| Props, furniture, buildings, food, plants, scattering | `blender-modeling` | mesh_check |
+| Props, furniture, buildings, food, potted plants, shrubs, rocks, scattering | `blender-modeling` | mesh_check |
 | Trees by species, flowers, grass, moss, ivy, wind in plants | `blender-nature` | nature_check |
 | Heads, faces, hair, bodies, clothes, sculpting, retopology | `blender-character-modeling` | figure_check |
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
