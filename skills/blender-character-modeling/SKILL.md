@@ -48,6 +48,7 @@ h = face3d.Face(size=.24, at=(0, 0, 1.36), material=skin, inside=mouth_red, open
 h.eyeballs(face3d.eye_material('eye', iris='#7a4d30'), look=(.3, 0)); h.glints(white); h.lashes(dark); h.brows(brown); h.ears(skin); h.teeth(ivory); h.tongue(pink)
 h.shape('laugh', open=0, mouth='laugh')                                             # a shape key on the same points, so it can be animated
 h.masks_to()                                                                        # attributes for painting: lip, lid, edge, shade (folds), nostril
+g = face3d.Face(size=.24, detail=.2, rings=dict(eye=(1, 4, 4), mouth=(1, 5, 5)))     # the same face for a game: about 6,500 triangles. Build each expression with the same numbers: the points match, so each is a shape key
 ```
 
 For an anime or storybook face pass `style='anime'`: smooth planes with no folds, a round jaw, a small nose, and eyes that turn to the side so they show in profile. Draw the rest: `h.brows(flat_brown, strands=0, thick=.22, lift=.006)`, `h.mouth_line(flat_brown)`, `eye_material(shade=None, fibre=None, glints=((-.34, .36, .24, .24),))`. Blush goes in a picture: `h.uv_to()`, then `h.texture('base', '#f3c8a0', ((.20, .32, .085, .05, '#e98d6c', .4),))`, used by `toon.skin(image=)` in `blender-cel-shading`. Two things make the light fall in one clean shape: `toon.round_normals` on the head, and `visible_shadow = False` on the face with a plain hidden head inside it to shade the neck.

@@ -35,7 +35,8 @@ class Face(figure.Head):
     nose: tip how far it stands out, z its height, wing the half width at the nostrils, bridge the half width between the eyes.
     eye slant: how far the opening turns to the side of the head, so that it still shows in profile. nose wings: 1 modelled, 0 none.
     lips: fullness. cheek, brow, chin, socket: how strongly each plane is cut. fold: the creases of lids and cheeks. short: how much the chin is
-    drawn up. style: a name in STYLES, defaults for all of these: 'natural', or 'anime' for smooth, simple planes. open: 1 awake, 0 shut. mouth: a name in MOUTHS or a dict."""
+    drawn up. style: a name in STYLES, defaults for all of these: 'natural', or 'anime' for smooth, simple planes. open: 1 awake, 0 shut. mouth: a name in MOUTHS or a dict.
+    detail, rings: for a game, detail=.2 with rings=dict(eye=(1, 4, 4), mouth=(1, 5, 5)) is about 6,500 triangles and keeps every expression."""
     EYE = dict(x=.173, z=.432, w=.080, h=.058, ball=.112, lid=.013, low=.62, tilt=0.0, slant=0.0)
     NOSE = dict(tip=.078, z=.300, wing=.050, bridge=.022, turn=.010, wings=1.0, pit=1.0)
     STYLES = dict(natural=dict(lips=1.0, cheek=1.0, brow=1.0, chin=1.0, socket=1.0, fold=1.0, short=0.0),
@@ -43,15 +44,16 @@ class Face(figure.Head):
                              front=[(0, -.262), (.012, -.304), (.045, -.334), (.10, -.346), (.16, -.362), (.24, -.380), (.33, -.390), (.42, -.392), (.52, -.410), (.66, -.420), (.76, -.396), (.84, -.340), (.91, -.258), (.96, -.165), (.99, -.070), (1, .035)],
                              back=[(0, -.215), (.015, -.18), (.05, -.10), (.12, .01), (.22, .15), (.33, .29), (.46, .385), (.60, .43), (.74, .405), (.84, .340), (.91, .265), (.96, .185), (.99, .105), (1, .055)],
                              w=[(0, .018), (.005, .046), (.014, .076), (.045, .122), (.10, .182), (.16, .234), (.26, .284), (.36, .298), (.46, .302), (.56, .320), (.66, .335), (.75, .327), (.84, .288), (.92, .212), (.97, .132), (.993, .062), (1, .012)]))
+    RINGS = dict(eye=(7, 13, 5), mouth=(6, 16, 7))                                                      # rings out to the window, over the lid or lip, and inward past the edge
     W = [(0, .004), (.012, .050), (.045, .098), (.10, .168), (.16, .228), (.26, .280), (.36, .296), (.46, .302), (.56, .320), (.66, .335), (.75, .327), (.84, .288), (.92, .212), (.97, .132), (.993, .062), (1, .012)]
     FRONT = [(0, -.318), (.012, -.352), (.045, -.374), (.10, -.372), (.16, -.384), (.24, -.394), (.33, -.398), (.42, -.394), (.52, -.414), (.66, -.420), (.76, -.396), (.84, -.340), (.91, -.258), (.96, -.165), (.99, -.070), (1, .035)]
     BACK = [(0, -.310), (.015, -.27), (.05, -.18), (.12, -.03), (.22, .14), (.33, .29), (.46, .385), (.60, .43), (.74, .405), (.84, .340), (.91, .265), (.96, .185), (.99, .105), (1, .055)]
 
-    def __init__(self, size=.24, at=(0, 0, 0), material=None, inside=None, w=None, front=None, back=None, eye=None, nose=None, lips=None, cheek=None, brow=None, chin=None, socket=None, fold=None, short=None, open=1.0, mouth='calm', name='head', detail=1.0, style='natural'):
+    def __init__(self, size=.24, at=(0, 0, 0), material=None, inside=None, w=None, front=None, back=None, eye=None, nose=None, lips=None, cheek=None, brow=None, chin=None, socket=None, fold=None, short=None, open=1.0, mouth='calm', name='head', detail=1.0, style='natural', rings=None):
         self.size, self.at, self.name = size, Vector(at), name; D = self.STYLES[style]; w, front, back = w or D.get('w'), front or D.get('front'), back or D.get('back')
         self.w, self.front, self.back = (_pick(k or d) for k, d in ((w, self.W), (front, self.FRONT), (back, self.BACK)))
         self.eye, self.nose3 = {**self.EYE, **D.get('eye', {}), **(eye or {})}, {**self.NOSE, **D.get('nose', {}), **(nose or {})}; self.k = {n: D[n] if v is None else v for n, v in dict(lips=lips, cheek=cheek, brow=brow, chin=chin, socket=socket, fold=fold, short=short).items()}; self.expr = dict(open=open, mouth=mouth)
-        self._grid(detail); P = self.points = self._points(**self.expr); self.masks = self._last
+        self.RINGS = {**self.RINGS, **(rings or {})}; self._grid(detail); P = self.points = self._points(**self.expr); self.masks = self._last
         self.mesh = build.add(name, self._world(P), self.faces, material=material)
         if inside: self.mesh.data.materials.append(inside); self.mesh.data.polygons.foreach_set('material_index', self.in_mouth)
         build._outward(self.mesh) if self._volume(P) < 0 else None
@@ -124,7 +126,6 @@ class Face(figure.Head):
         for r0, r1, a0, a1 in self.win.values(): hole[r0:r1, a0:a1] = True; keep[(np.arange(r0 + 1, r1)[:, None] * na + np.arange(a0 + 1, a1)[None]).ravel()] = False
         new = np.cumsum(keep) - 1; self.keep = keep; F += [tuple(int(new[i]) for i in (idx(r, a), idx(r, a + 1), idx(r + 1, a + 1), idx(r + 1, a))) for r in range(nr - 1) for a in range(na) if not hole[r, a]]
         F += [tuple(int(new[a]) for a in range(na))[::-1], tuple(int(new[idx(nr - 1, a)]) for a in range(na))]; inside += [0] * len(F); at = int(keep.sum())
-        self.RINGS = dict(eye=(7, 13, 5), mouth=(6, 16, 7))                                             # rings out to the window, over the lid or lip, and inward past the edge
         for nm, (r0, r1, a0, a1) in self.win.items():
             rim = [(r0, a) for a in range(a0, a1)] + [(r, a1) for r in range(r0, r1)] + [(r1, a) for a in range(a1, a0, -1)] + [(r, a0) for r in range(r1, r0, -1)]; n = len(rim); first = [int(new[idx(*q)]) for q in rim]
             k = sum(self.RINGS[nm.split()[0]]); self.loops[nm] = (np.array([idx(*q) for q in rim]), at, k); prev = first

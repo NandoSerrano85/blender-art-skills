@@ -385,6 +385,16 @@ def _():
             out = [v.co for v in g.data.vertices if v.co.z < lip and (lambda q: q[0] is None or q[0].y > v.co.y)(skin.ray_cast(Vector((v.co.x, -1, v.co.z)), Vector((0, 1, 0))))]; expect(not out, f'{style} {mouth}: {len(out)} points of the tongue come through the lower lip')
 
 
+@case('a face for a game: few triangles, the same points in every expression, and lids and lips that still open and shut')
+def _():
+    tris = lambda o: sum(len(p.vertices) - 2 for p in o.data.polygons); light = dict(detail=.2, rings=dict(eye=(1, 4, 4), mouth=(1, 5, 5))); full = tris(face3d.Face(.24, (0, 0, 0)).mesh)
+    for style in ('natural', 'anime'):
+        h = face3d.Face(.24, (0, 0, 0), style=style, **light); me = h.mesh.data; n = tris(h.mesh); F = [tuple(p.vertices) for p in me.polygons]; metric(f'triangles in a light face, {style}', n); expect(n < 8000 and n < full / 4, f'{style}: a light face has {n} triangles, a full one {full}')
+        for open_, mouth in ((0, 'laugh'), (1, 'shout'), (.9, 'firm')):
+            o = face3d.Face(.24, (0, 0, 0), style=style, open=open_, mouth=mouth, **light).mesh.data; expect([tuple(p.vertices) for p in o.polygons] == F, f'{style}, {mouth}: other faces than at rest, so it cannot be a shape key'); expect(max((a.co - c.co).length for a, c in zip(o.vertices, me.vertices)) > .002, f'{style}: {mouth} moves nothing')
+    expect(face3d.Face.RINGS == dict(eye=(7, 13, 5), mouth=(6, 16, 7)), 'a light face changed the rings of every later one')
+
+
 @case('eyeballs show only between the lids, from the front and from the side, and shut lids cover them')
 def _():
     for open_, style in ((1.05, 'natural'), (1, 'natural'), (.6, 'natural'), (0, 'natural'), (1, 'anime'), (0, 'anime')):
