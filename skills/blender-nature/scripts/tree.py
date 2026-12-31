@@ -127,12 +127,12 @@ def _leader(s, rng):
     return np.array(P), np.array(up)
 
 
-def _fit(P, s, main):
+def _fit(P, s, main, twig):
     """The rules say how branches leave the stem, not how wide it all gets: this brings the crown to the width asked for. Hanging twigs and sprays still come on top."""
     k = [0]
     while main[k[-1]] >= 0: k.append(int(main[k[-1]]))
     k = np.array(k); o = np.argsort(P[k, 2]); c = np.stack([np.interp(P[:, 2], P[k, 2][o], P[k, i][o]) for i in (0, 1)], 1) if s['way'] == 'leader' else np.zeros((len(P), 2)); out = P[:, :2] - c; R = s['width'] / 2
-    now = np.quantile(np.hypot(*out.T)[np.setdiff1d(np.arange(len(P)), k)], .985); want = max(R - .55 * s['spray'], .3 * R) * (.86 if 'hang' in s else 1); P = P.copy(); P[:, :2] = c + out * min(1.6, want / now); return P
+    now = np.quantile(np.hypot(*out.T)[np.setdiff1d(np.arange(len(P)), k)], .985); want = max(R - .55 * twig, .3 * R) * (.86 if 'hang' in s else 1); P = P.copy(); P[:, :2] = c + out * min(1.6, want / now); return P
 
 
 def _smooth(P, up, main, times):
@@ -361,7 +361,7 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
     if s['way'] == 'palm': P = _stem(s, rng, H, .35); lean = rng.uniform(0, 6.28); k = P[:, 2] / H; bow = .15 * H * rng.uniform(.5, 1.3) * (1 - (1 - k) ** 2) * .9; P[:, 0] += bow * math.cos(lean); P[:, 1] += bow * math.sin(lean); up = np.arange(len(P)) - 1; r = s['trunk'] / 2 * (1 - .32 * k) * (1 + .35 * np.exp(-P[:, 2] / .5)); way = H - P[:, 2]
     else:
         P, up = (_fill if s['way'] == 'fill' else _leader)(s, rng); load = _load(up); main, _ = _axes(up, None, load); P = _smooth(P, up, main, 3 if s['crook'] > .3 else 5 if s['way'] == 'fill' else 1); P[0, 2] = 0; P[:, 2] *= 1 - max(0, .7 * _twig(s, species) / H - .03)      # room for the twigs on top
-        if 'hang' in s or 'flat' in s or s['way'] == 'leader' and s.get('whorl', 1) == 1: P = _fit(P, s, main)
+        if 'hang' in s or 'flat' in s or s['way'] == 'leader' and s.get('whorl', 1) == 1: P = _fit(P, s, main, _twig(s, species))
         twig = .0035; r, way = thickness(P, up, s['n'], s['trunk'], twig, taper=1.6 if H > 8 else .2 * H)
     hung = len(P)
     if 'hang' in s:

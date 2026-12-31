@@ -254,7 +254,7 @@ def check(what=None, faces=None, quiet=False):
         o = _wood(t)
         lv = _leaves(t); key = (o.data.name, lv and lv.data.name)
         if o.data.name not in seen: seen.add(o.data.name); out += branches(t, quiet)                     # a copy shares its mesh, so its branches too; but not its size or the place of its leaves
-        way = (*key, lv and lv.visible_get(), str([round(x, 3) for r in (o.matrix_world.inverted() @ lv.matrix_world if lv else o.matrix_world) for x in r]) if lv else '', tuple(_gust(x) for x in (o, lv) if x))
+        way = (*key, lv and lv.visible_get(), str([round(x, 3) + 0.0 for r in (o.matrix_world.inverted() @ lv.matrix_world if lv else o.matrix_world) for x in r]) if lv else '', tuple(_gust(x) for x in (o, lv) if x))
         if way not in sat: sat.add(way); held = _all_places() if held is None else held; out += leaves(t, quiet=quiet, held=held)
         if o.get('species') and key not in shape: shape[key] = crown(t)
         out += habit(t, quiet, shape.get(key))

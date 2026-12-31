@@ -352,8 +352,8 @@ def _():
 
 @case('small trees grow, are as high as asked, and pass the check; sizes that make no sense are refused')
 def _():
-    for sp, h in (('birch', .5), ('willow', .5), ('birch', 1), ('maple', 1), ('poplar', 1), ('spruce', 3), ('willow', 3)):
-        t = tree.grow(sp, height=h, detail=.1); expect(not nc.habit(t, quiet=True), f'{sp} of {h} m: {nc.habit(t, quiet=True)}'); near(t.facts['top'], nc.crown(t)['height'], .06, 'height with leaves')
+    for sp, h in (('birch', .5), ('willow', .5), ('birch', 1), ('maple', 1), ('poplar', 1), ('spruce', 3), ('willow', 3), ('birch', 1.5), ('poplar', 3), ('poplar', .5)):
+        t = tree.grow(sp, height=h, detail=1 if h == 1.5 or sp == 'poplar' else .1); expect(nc.crown(t)['width'] > .7 * t.spec['width'], f'{sp} of {h} m is a pole'); expect(not nc.habit(t, quiet=True), f'{sp} of {h} m: {nc.habit(t, quiet=True)}'); near(t.facts['top'], nc.crown(t)['height'], .06, 'height with leaves')
         if h == 1 and sp != 'poplar': near(t.facts['top'], 1, .3, f'{sp} of 1 m')
     near(tree._twig({**tree.SPECIES['oak'], 'height': 4}, 'oak') / tree.SPECIES['oak']['spray'], .485, .02, 'twigs of an oak of 4 m')
     for k in ('width', 'lead', 'spray', 'lai'): raises(lambda: tree.grow('oak', height=5, detail=.05, **{k: 0}), k)

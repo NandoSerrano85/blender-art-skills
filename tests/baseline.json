@@ -495,52 +495,52 @@
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / beech: sky through the crown": {
-  "value": 0.1193,
+  "value": 0.13174,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / beech: width against height": {
-  "value": 0.77442,
+  "value": 0.76224,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / birch: sky through the crown": {
-  "value": 0.23006,
+  "value": 0.23016,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / birch: width against height": {
-  "value": 0.42462,
+  "value": 0.42277,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / cherry: sky through the crown": {
-  "value": 0.07675,
+  "value": 0.09771,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / cherry: width against height": {
-  "value": 1.21726,
+  "value": 1.17916,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / maple: sky through the crown": {
-  "value": 0.0736,
+  "value": 0.12266,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / maple: width against height": {
-  "value": 0.95295,
+  "value": 0.94209,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / oak: sky through the crown": {
-  "value": 0.08521,
+  "value": 0.08718,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / oak: width against height": {
-  "value": 1.07922,
+  "value": 1.00471,
   "better": null,
   "unit": ""
  },
@@ -555,22 +555,22 @@
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / pine: sky through the crown": {
-  "value": 0.15658,
+  "value": 0.06894,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / pine: width against height": {
-  "value": 0.47103,
+  "value": 0.51077,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / poplar: sky through the crown": {
-  "value": 0.05696,
+  "value": 0.07054,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / poplar: width against height": {
-  "value": 0.15829,
+  "value": 0.16121,
   "better": null,
   "unit": ""
  },
@@ -585,12 +585,12 @@
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / willow: sky through the crown": {
-  "value": 0.11571,
+  "value": 0.11769,
   "better": null,
   "unit": ""
  },
  "test_nature / each of the ten species has its real height and trunk, an outline of its own, and nothing for the check to object to / willow: width against height": {
-  "value": 0.85331,
+  "value": 0.8581,
   "better": null,
   "unit": ""
  },
