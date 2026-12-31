@@ -59,6 +59,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A bone spins the long way round between two keys | The two keys sit on opposite sides: a quaternion and its negative are the same pose | Run `motion.same_way(rig)`; `motion.pose` runs it for you | `rig_check.motion_notes` |
 | A big turn speeds up and slows unevenly, or a full spin does nothing | Over 120 degrees between two keys: a bone takes the short way, and at 180 it may go either way | Add keys in between: 0, 120, 240, 360 | `rig_check.motion_notes` |
 | A planted foot skates over the ground | It moves more than 5 mm in a frame while it is down: the stride does not match the travel of the body | Pin it with `motion.ik` and key the handle still, or match the stride to the travel | `rig_check.slide` |
+| A foot creeps over the ground, and `slide` says it stays put | A few millimetres on each frame are under its line and add up over the contact | As above; `motion.foot_strip` holds every frame of a contact against the first | `motion.foot_strip` |
 | An engine lists the second character's clip as `idle.001` | Another character in the scene has a clip called `idle`. `motion.clip` leaves that one alone, gives the new one a number and says so | Give each character's clip its own name, such as `fox_idle` | eye (`motion.clip` prints it) |
 
 ## Loops
@@ -67,9 +68,18 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop`, `loop_notes` |
 | The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop`, `loop_notes` |
-| `check_loop` passes but the loop still jumps | It reads the curves, not the posed skeleton, so a seam made by IK or constraints passes | Export and read 'closed' in the report, which is taken from the exported result | `rig_check.gltf_report` |
+| `check_loop` passes but the loop still jumps | Without `posed=True` it reads the curves, not the posed skeleton, so a seam made by an IK target, a constraint or a driver passes | `check_loop(rig, 24, posed=True)`, then make whatever moves the bone end where it began. The seam panel of `motion.moments` shows where | `motion.check_loop` (posed=True), `motion.moments`, `rig_check.gltf_report` |
+| The skeleton closes, and the face or a light jumps at the join | A shape key, a material or another object does not come back; no check of the bones sees it | Look at what glows in the seam panel and key its first value again at the end | `motion.moments` |
 | A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
 | A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop", new=False)` | eye |
+
+## Looking at the motion
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A sheet shows a fault that was put right, or misses a new one | Its frames were rendered before the last edit | Render again: `motion.strip` and `motion.join` refuse such frames and say since when the scene is as it is | `motion.strip`, `motion.join` |
+| The seam panel is black although the loop jumps | Nothing is lit or in view, or the camera looks along the jump | Light it, point the camera at what moves, look from another side | `motion.moments` |
+| `strip` or `join` refuses frames though nothing was edited | Another scene or Blender version is open than the frames were made in, an object has a new name, or the next clip keys something the last one leaves alone | Open the right one, key that in both clips, or pass `stale=True` when old pictures are what you want | eye |
 
 ## Export to glTF and game engines
 
