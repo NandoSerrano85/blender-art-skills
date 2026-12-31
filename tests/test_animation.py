@@ -546,7 +546,7 @@ def _():
 def _():
     rig = m.rig('rig', LEG); path = {1: 0, 9: -.15, 13: 0, 19: .5, 25: 0, 28: -.12, 37: 0}; m.pose(rig, 'hips', move={f: (0, .02 * (f - 1), z) for f, z in path.items()})
     P = m._track(rig, 1, 37)[1]; on = m._landings(P - np.minimum(P[:, :, :, 2:3].min((1, 2, 3), keepdims=True), 0) * np.array([0, 0, 1])); expect(list(on.values()) == ['last on the ground', 'lands'] and abs(list(on)[0] + 1 - 13) <= 1 and abs(list(on)[1] + 1 - 25) <= 1, f'the ground of a jump: {on}')
-    expect(any(top and abs(f + 1 - 19) <= 1 for f, top, _ in m._extremes(P)), f'the top of the jump: {m._extremes(P)}')
+    expect(any(top and f + 1 == 19 for f, top, _ in m._extremes(P)), f'the top of the jump: {m._extremes(P)}')
     reset(); rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 3: (-20, 0, 0), 46: (100, 0, 0), 49: (80, 0, 0)}); m.ease(rig, 'LINEAR'); got = {f + 1 for f, top, _ in m._extremes(m._track(rig, 1, 49)[1]) if top}; expect(got == {3, 46}, f'anticipation on 3, overshoot on 46: {got}')
     line = [(k, 1) for k in range(20)]; got = m._choose(line, 5); expect(got == [0, 5, 10, 14, 19] or (got[0] == 0 and got[-1] == 19 and len(got) == 5), f'of twenty alike, five from the whole length: {got}'); expect(m._choose([(1, 1), (5, 9), (9, 1), (13, 1)], 2)[-1] in (5, 13) and 5 in m._choose([(1, 1), (5, 9), (9, 1), (13, 1)], 2), 'the largest was left out')
 
@@ -624,12 +624,12 @@ def _():
     def spots(path, k, wide=100):                         # the columns of the red line and of the yellow ring in a panel
         a = np.asarray(Image.open(path).convert('RGB'), int)[:120, k * wide + 2:(k + 1) * wide - 2]; red = (a[..., 0] > 150) & (a[..., 1] < 90) & (a[..., 2] < 90); ring = (a[..., 0] > 200) & (a[..., 1] > 150) & (a[..., 2] < 90)
         return [float(np.nonzero(x)[1].mean()) if x.any() else None for x in (red, ring)]
-    rig, sc = stand(moves={1: (0, 0, 0), 13: (0, .6, 0)}); cut = bpy.data.objects.new('cut', bpy.data.cameras.new('cut')); sc.collection.objects.link(cut); sc.timeline_markers.new('cut', frame=1).camera = cut
+    rig, sc = stand(moves={1: (0, 0, 0), 13: (0, .6, 0)}); picture = lambda p: np.asarray(Image.open(p).convert('RGB'), int)[:120]; alone = picture(m.foot_strip(rig, 'shin', out('alone.png'), 1, 13, width=100)['sheet']); cut = bpy.data.objects.new('cut', bpy.data.cameras.new('cut')); sc.collection.objects.link(cut); sc.timeline_markers.new('cut', frame=1).camera = cut
     seen = []; shoot = m._shoot; m._shoot = lambda at, width, code, camera=None: (seen.append((camera.matrix_world.copy() if camera.matrix_world.translation.length else camera.matrix_basis.copy(), camera.data.ortho_scale)), shoot(at, width, code, camera))[1]
     try: r = m.foot_strip(rig, 'shin', out('far.png'), 1, 13, width=100)
     finally: m._shoot = shoot
-    first, last = spots(r['sheet'], 0), spots(r['sheet'], 11); near(first[0], 48, 2, 'column of the red line'); near(first[1], 48, 2, 'column of the ring where the foot first stood'); expect(last[1] is not None and 30 < abs(last[1] - 48) < 48, f'a foot that slides 0.6 m has left its panel: {last}'); expect(seen[0][1] > 1.4, f'the panel is {seen[0][1]:.2f} m wide')
-    expect(sc.timeline_markers[0].camera == cut, 'the camera of the marker was not put back')
+    first, last = spots(r['sheet'], 0), spots(r['sheet'], 11); near(first[0], 48, 2, 'column of the red line'); near(first[1], 48, 2, 'column of the ring where the foot first stood'); expect(last[1] is not None and 0 < last[1] < 96, f'a foot that slides 0.6 m has left its panel: {last}'); near(last[1], 48 + seen[0][0].col[0].y * .55 / seen[0][1] * 100, 2, 'column of the ring after 0.55 m'); expect(seen[0][1] > 1.4, f'the panel is {seen[0][1]:.2f} m wide')
+    expect(np.abs(picture(r['sheet']) - alone).max() < 40, 'the strip looks through the camera of a marker'); expect(sc.timeline_markers[0].camera == cut, 'the camera of the marker was not put back')
     # the camera stands on the outside: a leg on the left is seen from the left
     for x in (.3, -.3):
         reset(); bones = {'hips': ((0, 0, 1), (0, 0, 1.2), None), 'shin': ((x, 0, .5), (x, 0, 0), 'hips')}; rig = m.rig('rig', bones); s.three_point([b.box('q', (.1, .1, .1))]); s.settings('draft'); bpy.context.scene.cycles.samples = 1; at = []

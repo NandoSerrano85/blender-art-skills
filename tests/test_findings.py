@@ -311,8 +311,8 @@ def _():
 @case('the stamp of a contact sheet is that of the frames; of frames that do not say, it is the scene, and the sheet says so', slow=True)
 def _():
     sc = _small(); _box('body', at=(0, 0, .5)); _look(); paths = motion.frames(os.path.join(os.path.dirname(out('x')), 'stamped'), 1, 2); expect(all(finding.marked(p)['engine'] == 'CYCLES' for p in paths), 'the frames do not carry a stamp')
-    sc.render.engine = 'BLENDER_WORKBENCH'; sc.view_settings.view_transform = 'AgX'; said = finding.marked(motion.strip(paths, out('strip.png'), columns=2, width=120)); expect(said['engine'] == 'CYCLES' and said['view transform'] == 'Standard' and 'speaks of' not in said, f'the scene was changed after the frames were made: {said}')
-    finding.mark(paths[1], finding.stamp()); said = finding.marked(motion.strip(paths, out('strip.png'), columns=2, width=120)); expect('made in different ways' in said['speaks of'], str(said))
+    sc.render.engine = 'BLENDER_WORKBENCH'; sc.view_settings.view_transform = 'AgX'; said = finding.marked(motion.strip(paths, out('strip.png'), columns=2, width=120, stale=True)); expect(said['engine'] == 'CYCLES' and said['view transform'] == 'Standard' and 'speaks of' not in said, f'the scene was changed after the frames were made: {said}')
+    finding.mark(paths[1], finding.stamp()); said = finding.marked(motion.strip(paths, out('strip.png'), columns=2, width=120, stale=True)); expect('made in different ways' in said['speaks of'], str(said))
     plain = out('bare.png'); review.save(np.zeros((30, 40, 3), np.float32), plain); said = finding.stamp_of([plain]); expect('do not say what made them' in said['speaks of'] and finding._in_words(said)[0] == said['speaks of'], str(said))
 
 
