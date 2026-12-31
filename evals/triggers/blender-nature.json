@@ -1,0 +1,50 @@
+[
+ {
+  "query": "grow a realistic oak tree in blender with python",
+  "should_trigger": true
+ },
+ {
+  "query": "I need a birch forest background for my blender scene, the trees look like lollipops",
+  "should_trigger": true
+ },
+ {
+  "query": "make a field of poppies and grass in blender that is not a flat carpet",
+  "should_trigger": true
+ },
+ {
+  "query": "my blender tree has branches thicker than the trunk and leaves floating in the air",
+  "should_trigger": true
+ },
+ {
+  "query": "animate wind in the leaves of my blender tree so it loops",
+  "should_trigger": true
+ },
+ {
+  "query": "anime style background trees in blender, big soft green masses",
+  "should_trigger": true
+ },
+ {
+  "query": "ivy climbing up a stone wall in blender",
+  "should_trigger": true
+ },
+ {
+  "query": "model a sunflower in blender with the right seed spiral",
+  "should_trigger": true
+ },
+ {
+  "query": "model a wooden garden bench in blender",
+  "should_trigger": false
+ },
+ {
+  "query": "make my blender character wave its hand",
+  "should_trigger": false
+ },
+ {
+  "query": "what is the best fertiliser for tomatoes",
+  "should_trigger": false
+ },
+ {
+  "query": "bake a normal map in blender for a brick wall",
+  "should_trigger": false
+ }
+]

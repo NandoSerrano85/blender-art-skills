@@ -36,7 +36,7 @@ SPECIES = {
     'willow': dict(way='fill', height=14, trunk=.85, width=13, base=.30, widest=.55, low=1.6, high=2.4, lead=.26, crook=.35, up=.10, clumps=34, clump=.20, hang=(2.5, 8.0), n=2.1, bark='willow', green='#7c9a35',
                    leaf=dict(shape='lance', length=.12, width=.014, stalk=.004, sit='alternate'), lai=4.0, spray=.45),
     'spruce': dict(way='leader', height=28, trunk=.60, width=10, base=.07, widest=.05, low=2, high=1.12, angle=(98, 50), bend=.75, sag=.55, every=.85, whorl=6, crook=.01, n=2.1, bark='spruce', green='#26482c',
-                   leaf=dict(shape='needles', length=.022, width=.0015, sit='round'), lai=6.0, spray=.55),
+                   leaf=dict(shape='needles', length=.022, width=.0015, sit='round'), lai=9.0, spray=.55),
     'palm': dict(way='palm', height=15, trunk=.32, width=9, base=.9, crook=.12, fronds=26, frond=5.0, n=2, bark='palm', green='#55812f', leaf=dict(shape='leaflet', length=.75, width=.045, sit='alternate'), lai=2, spray=5.0),
 }
 FORMS = {('beech', 'wood'): dict(height=30, trunk=.65, width=9, base=.52, lead=.70, up=.3, widest=.6), ('oak', 'wood'): dict(height=26, trunk=.6, width=9, base=.5, lead=.65, up=.2, crook=.3),
@@ -359,11 +359,11 @@ def _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, c
         F = s['frond'] * H / SPECIES['palm']['height'] if s['frond'] == SPECIES['palm']['frond'] and H < 10 else s['frond']; made = [_frond(F, leaf, 1.0, i, f'{name} frond {i}', mats) for i in range(3)]; n = s['fronds']; top = P[-1]; T, S = [], []; places = []
         for i in range(n):
             a = math.radians(parts.GOLDEN) * i; age = (i + .5) / n; el = math.radians(82 - 118 * age ** .9 + rng.normal() * 4); d = np.array([math.cos(a) * math.cos(el), math.sin(a) * math.cos(el), math.sin(el)]); T.append(frame((0, 0, 0), d)[:3, :3]); S.append(.7 + .3 * min(1, age * 4)); places.append(top - np.array([0, 0, 1.1 * s['trunk'] * age]) + d * s['trunk'] * .19)
-        lv = _points(f'{name} leaves', places, T, S, rng.integers(0, 3, n), {'limb': rng.random(n), 'reach': np.zeros(n)}, [m[0] for m in made]); total = sum(m[1] for m in made) / 3 * n
+        lv = _points(f'{name} leaves', places, T, S, (pick := rng.integers(0, 3, n)), {'limb': rng.random(n), 'reach': np.zeros(n)}, [m[0] for m in made])
     else:
         hang = 'hang' in s; blossom = season == 'blossom'; kinds = [dict(upright=False), dict(upright=False), dict(upright=False), dict(upright=True), dict(hang=True), dict(hang=True)] if hang else [dict(upright=False)] * 3 + [dict(upright=True)] * 2
         made = [_blossom(L, 1.35 * size, i, f'{name} spray {i}', mats) if blossom else spray(leaf, L, size, seed=i + 10 * t.facts['seed'], name=f'{name} spray {i}', materials=mats, **k) for i, k in enumerate(kinds)]
-        one = np.mean([m[1] for m in made]); me = made[0][0].data; leafy = sum(p.area for p in me.polygons if p.material_index == 1 and (leaf['shape'] != 'needles' or p.loop_total == 3)) or 1; shade = math.pi * s['width'] ** 2 / 4; want = int(min(60000, max(40, s['lai'] * shade * (.55 if blossom else 1) / leafy)))
+        me = made[0][0].data; leafy = sum(p.area for p in me.polygons if p.material_index == 1 and (leaf['shape'] != 'needles' or p.loop_total == 3)) or 1; shade = math.pi * s['width'] ** 2 / 4; want = int(min(60000, max(40, s['lai'] * shade * (.55 if blossom else 1) / leafy)))
         i = np.arange(1, len(P)); seg = np.linalg.norm(P[i] - P[up[i]], axis=1); thin = (r[i] < max(.012, .035 * small)) | (i >= hung); hangs = i >= hung
         if hang: thin &= hangs | (rng.random(len(i)) < .5)
         i = i[thin]; seg = seg[thin]; w = seg * (1.0 + 1.5 * (main[i] < 0)); c = np.cumsum(w) / w.sum(); u = (np.arange(want) + rng.random(want)) / want; k = np.minimum(np.searchsorted(c, u), len(i) - 1); node = i[k]; f = rng.random(want); a, b = P[up[node]], P[node]
@@ -374,9 +374,9 @@ def _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, c
             elif t.species == 'spruce': d = unit(h[q] * .8 + unit(np.cross(h[q], (0, 0, 1.0))) * (1 if q % 2 else -1) * rng.uniform(.3, .8) + (0, 0, -.35))
             else: d = unit(turned(unit(np.cross(h[q], (.1, .2, 1.0))), h[q], (0 if q % 2 else 180) + rng.normal() * 28 if level[q] else side[q]) * .85 + h[q] * .6 + out[q] * .35 + np.array([0, 0, .10]))
             stand = d[2] > .72 or t.species == 'pine'; face = np.array([0, 0, 1.0]) * (1 if t.species == 'spruce' else .75) + out[q] * .45 + rng.normal(size=3) * (.15 if t.species == 'spruce' else .38); M.append(frame((0, 0, 0), d, face)[:3, :3]); pick.append(3 + int(rng.integers(0, len(kinds) - 3)) if stand and not hang else 3 if stand else int(rng.integers(0, 3)))
-        lv = _points(f'{name} leaves', place, M, rng.uniform(.78, 1.15, want) * np.clip((H * 1.01 - place[:, 2]) / (L * 5), .35, 1) if t.species == 'spruce' else rng.uniform(.78, 1.15, want), pick, {'limb': limb[node], 'reach': reach[up[node]] + (reach[node] - reach[up[node]]) * f}, [m[0] for m in made]); total = want * one
+        lv = _points(f'{name} leaves', place, M, rng.uniform(.78, 1.15, want) * np.clip((H * 1.01 - place[:, 2]) / (L * 5), .35, 1) if t.species == 'spruce' else rng.uniform(.78, 1.15, want), pick, {'limb': limb[node], 'reach': reach[up[node]] + (reach[node] - reach[up[node]]) * f}, [m[0] for m in made])
     (collection or bpy.context.scene.collection).objects.link(lv); lv.parent = t.wood; t.leaves = lv; t.sprays = [m[0] for m in made]; lv['nature'] = 'leaves'
-    t.facts.update(sprays=len(lv.data.vertices), leaves=int(total), leaf_size=round(size, 2), leaf_faces=int(sum(len(m[0].data.polygons) for m in made) / len(made) * len(lv.data.vertices)))
+    used = np.bincount(pick, minlength=len(made)); t.facts.update(sprays=len(pick), leaves=int(sum(k * m[1] for k, m in zip(used, made))), leaf_size=round(size, 2), leaf_faces=int(sum(k * len(m[0].data.polygons) for k, m in zip(used, made))))
 
 
 def copy(t, at, turn=0, scale=1.0):

@@ -162,7 +162,7 @@ SKY = {'birch': .5, 'palm': .45}                              # the most sky a l
 
 def repeats(objects=None, most=5, quiet=False):
     """The same tree too many times in a scene, or standing the same way round, and ground cover made of too few tufts."""
-    objs = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH']; same = {}; out = []
+    bpy.context.view_layer.update(); objs = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH']; same = {}; out = []
     for o in objs:
         if o.get('nature') == 'wood': same.setdefault(o.data.name, []).append(o)
         if o.get('nature') == 'cover' and 'place' in o.modifiers and len(_sprays(o)) < 3 and len(o.data.vertices) > 60: out.append(should(f'{len(o.data.vertices):,} plants from {len(_sprays(o))} tuft', 'make at least four with other seeds: the eye finds one shape at once', object=o.name))
