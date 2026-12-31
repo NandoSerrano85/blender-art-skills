@@ -5,7 +5,7 @@
     u.bake_set(low, high, 'textures/crate', size=2048)      # colour, normal, roughness, ao; high=None bakes low's own procedural material
     a = u.bake_hero_asset(parts, 'textures/fox', faces=12000)      # a whole model, part by part: light quads, one unwrap, every map
 """
-import contextlib, heapq, math, os
+import contextlib, heapq, math, os, tempfile
 import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'uv_bake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -146,29 +146,49 @@ MATTER = ('Coat Weight', 'Sheen Weight', 'Subsurface Weight', 'Anisotropic')    
 
 
 @contextlib.contextmanager
-def _workshop(parts=()):
+def _workshop(parts=(), given=()):
     """A scene to bake in, and the user's own back afterwards: renderer, samples, world, what is selected, active, hidden. `parts` are shown for
-    the time of it. When the work inside fails, everything it had made is thrown away too."""
+    the time of it. When the work inside fails, everything it had made is thrown away too, and the objects in `given` get their own mesh back first:
+    Blender deletes an object together with the mesh it uses."""
     sc, vl = bpy.context.scene, bpy.context.view_layer
     if vl.objects.active and vl.objects.active.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
     owned = (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.worlds, bpy.data.node_groups)
     before = [{x.session_uid for x in kind} for kind in owned]
     was = (sc.render.engine, sc.cycles.samples, sc.world); chosen, active = [o for o in vl.objects if o.select_get()], vl.objects.active
-    seen = {o: (o.hide_viewport, o.hide_render, o.hide_get()) for o in vl.objects}
+    seen = {o: (o.hide_viewport, o.hide_render) for o in sc.objects}; eyes = {o: o.hide_get() for o in vl.objects}      # an excluded collection is in the scene and not in the view layer
+    own = {o: (o.data, [(s.link, s.material) for s in o.material_slots]) for o in given}
     try:
         for o in parts: o.hide_viewport = False; o.hide_set(False)
         yield
     except BaseException:
         sc.world = was[2]
+        for o, (me, slots) in own.items():
+            o.data = me
+            for s, (link, m) in zip(o.material_slots, slots): s.link = link; s.material = m
         for kind, old in zip(owned, before):
             for x in [x for x in kind if x.session_uid not in old]: kind.remove(x)
         raise
     finally:
         sc.render.engine, sc.cycles.samples, sc.world = was
-        for o, (view, render, eye) in seen.items(): o.hide_viewport, o.hide_render = view, render; o.hide_set(eye)
+        for o, (view, render) in seen.items(): o.hide_viewport, o.hide_render = view, render
+        for o, eye in eyes.items(): o.hide_set(eye)
         vl.update()
         for o in vl.objects: o.select_set(o in chosen)
         vl.objects.active = active
+
+
+@contextlib.contextmanager
+def _new_pictures(out):
+    """A folder beside `out` to write pictures to: yields ('<folder>/<name of out>', a function that puts {map: path} where they belong and returns the
+    new paths). A bake that fails has then not touched the pictures of the one before."""
+    folder = os.path.dirname(os.path.abspath(out)); os.makedirs(folder, exist_ok=True)
+    def keep(files):
+        kept = {k: os.path.join(folder, os.path.basename(f)) for k, f in files.items()}
+        for k, f in files.items(): os.replace(f, kept[k])
+        for i in bpy.data.images:                           # one that is open already still shows the old picture
+            if i.source == 'FILE' and not i.packed_file and os.path.abspath(bpy.path.abspath(i.filepath)) in kept.values(): i.reload()
+        return kept
+    with tempfile.TemporaryDirectory(prefix='.bake ', dir=folder) as d: yield os.path.join(d, os.path.basename(out)), keep
 
 
 @contextlib.contextmanager
@@ -223,9 +243,9 @@ def bake_set(low, high=None, out='baked', size=2048, maps=('color', 'normal', 'r
     through node groups and mixes (channels.py), because Blender has no pass for them.
     The normal map is saved with 16 bits a channel: 8 bits show as steps on smooth, shiny surfaces.
     Where a ray finds nothing of the high model Blender writes a flat normal and black, and the picture looks clean: that is measured and said."""
-    _reachable([low] + [high] * bool(high)); os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    _reachable([low] + [high] * bool(high))
     reach = reach or max(low.dimensions) * .035; margin = margin or max(4, size // 64); files, glow = {}, 1.0
-    with _workshop([low] + [high] * bool(high)):
+    with _workshop([low] + [high] * bool(high)), _new_pictures(out) as (draft, keep):
         sc = bpy.context.scene; sc.render.engine = 'CYCLES'; plain = bpy.data.materials.new('bake plain'); shown = high or low
         if not low.data.uv_layers: unwrap(low)
         source = _sources([shown]) | {plain}; maps = tuple(maps) + tuple(k for k in _extra(source) if k not in maps)
@@ -242,13 +262,27 @@ def bake_set(low, high=None, out='baked', size=2048, maps=('color', 'normal', 'r
                         dress(of)
                     _shot(k, low, high, img, reach, margin)
                 if k == 'emission': glow = _dimmed(img)
-                files[k] = _saved(img, os.path.abspath(f'{out}_{k}.png'))
+                files[k] = _saved(img, f'{draft}_{k}.png')
         for m in (plain, target): bpy.data.materials.remove(m)
+        files = keep(files)
     m = _finish(low.name + ' baked', files, 0, {'emission': glow}); low.data.materials.clear(); low.data.materials.append(m)
     if high:
         miss = missed(low, high, reach)
         if miss > MISS: finding.done([(must if miss > .1 else should)(f'{miss:.1%} of the surface found nothing of {high.name} within reach: flat normals and black there, in a picture that looks clean', 'Close the holes in the high model, put both in the same place, or raise reach=')], low.name, 'uv_bake.bake_set')
     return files
+
+
+def _shut(obj, layer, over=()):
+    """Which collection keeps obj out of sight or out of the render, and by which switch; None when at least one way to it is open."""
+    why = []
+    def walk(at, over):
+        if at.exclude: return False
+        c = at.collection; over = over + [f'{c.name} ({w})' for on, w in ((at.hide_viewport, 'open its eye'), (c.hide_viewport, 'switch it on in viewports'), (c.hide_render, 'switch it on in renders')) if on]
+        if obj.name in c.objects:
+            if not over: return True
+            why.append(over)
+        return any(walk(x, over) for x in at.children)
+    return None if walk(layer, list(over)) or not why else ', '.join(min(why, key=len))
 
 
 def _reachable(objs):
@@ -258,6 +292,9 @@ def _reachable(objs):
     if odd: raise ValueError(f'these are not meshes: {", ".join(odd)}')
     away = [o.name for o in objs if o.name not in vl.objects]
     if away: raise ValueError(f'not in this view layer, so they cannot be baked: {", ".join(away)}. Put them in the scene, or tick their collection (exclude) in the outliner')
+    for o in objs:
+        shut = _shut(o, vl.layer_collection)
+        if shut: raise ValueError(f'{o.name} cannot be baked while its collection is hidden: {shut}')
     empty = [o.name for o in objs if not len(o.data.polygons) and not o.modifiers]
     if empty: raise ValueError(f'these have no faces: {", ".join(empty)}')
 
@@ -550,18 +587,17 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     roughness is varied. mode: 'pbr_ultra' or 'stylized_toon', written on the objects, so that every check knows what to hold them to; for a toon
     asset give color to toon.toon(picture=).
 
-    The detailed parts are hidden, not changed. If anything fails, the scene is left as it was. Returns {'parts': [light objects], 'files': {map: path},
+    A light part hangs on what its detailed one hung on, or on the light part of that; its own keyframes, constraints and bone weights are not carried over.
+    Built again to the same files, the light parts of the time before are hidden and lose their mark, because their pictures are gone.
+    The detailed parts are hidden, not changed. If anything fails, the scene and the pictures are left as they were. Returns {'parts': [light objects], 'files': {map: path},
     'faces', 'notes': findings, 'light'}."""
-    parts, given, budget = _asked(high, low, faces, mode); out = os.path.abspath(out); notes = []; world = None
-    os.makedirs(os.path.dirname(out), exist_ok=True); were = {l: l.data for l in given.values()}
-    try:
-        with _workshop(parts + list(given.values())):
-            lows = _light_meshes(parts, given, budget, sharp, notes); reach = _reaches_far(parts, lows, notes); unwrap_together(lows)
-            files, light, looks = _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, notes)
-            _dress(parts, lows, files, looks, cavity, mode, os.path.basename(out))
-    except BaseException:
-        for l, me in were.items(): l.data = me
-        raise
+    parts, given, budget = _asked(high, low, faces, mode); out = os.path.abspath(out); notes = []
+    with _workshop(parts + list(given.values()), given.values()), _new_pictures(out) as (draft, keep):
+        lows = _light_meshes(parts, given, budget, sharp, notes); reach = _reaches_far(parts, lows, notes); unwrap_together(lows)
+        files, light, looks = _pictures(parts, lows, reach, draft, size, mode, delight, micro, ao_samples, notes); files = keep(files)
+        _dress(parts, lows, files, looks, cavity)
+    _hang(parts, lows, given, notes); name = _retire(parts, lows, out, notes)
+    for l in lows: l['hero'] = mode; l['hero asset'] = name; l['hero files'] = out
     for p, l in zip(parts, lows):                           # the light part is the hero now, and the detailed one says which it became
         p.hide_render = True; p.hide_set(True); p['hero light'] = l
         for k in ('hero', 'hero asset'): p.pop(k, None)
@@ -570,6 +606,34 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     if not quiet:
         print(f'{len(lows)} parts, {total:,} faces, {len({s.material for l in lows for s in l.material_slots})} materials, {len(files)} pictures of {size}: {out}_*.png'); finding.show(notes)
     return {'parts': lows, 'files': files, 'faces': total, 'notes': notes, 'light': light}
+
+
+def _hang(parts, lows, given, notes):
+    """Hang the new light parts where the detailed ones hang, without moving them: a lid stays on its box, a door on its hinge."""
+    light = dict(zip(parts, lows)); vl = bpy.context.view_layer; vl.update()
+    for p, l in light.items():
+        if p in given or not p.parent: continue
+        l.parent = light.get(p.parent, p.parent); l.matrix_parent_inverse.identity()
+        l.parent_type = p.parent_type if p.parent_type == 'BONE' and p.parent not in light else 'OBJECT'; l.parent_bone = p.parent_bone if l.parent_type == 'BONE' else ''
+        vl.update(); above = l.matrix_world @ l.matrix_basis.inverted()
+        if abs(above.determinant()) > 1e-12: l.matrix_parent_inverse = above.inverted()
+        over = p.parent.parent if p.parent not in light else None
+        while over and over not in light: over = over.parent
+        if over: notes.append(note(f'{p.parent.name} still hangs on the detailed {over.name}', f'Parent it to {light[over].name}, so that both move together', object=l.name))
+    vl.update()
+
+
+def _retire(parts, lows, out, notes):
+    """Take the light parts that an earlier build made with the same files out of the asset, and return the name of the asset: the one the parts were
+    marked with (hero.mark), else the one it had, else that of the files, with the folder before it where another asset has it already."""
+    marked = [o for o in bpy.data.objects if o.get('hero files') and o not in lows]; old = [o for o in marked if o['hero files'] == out]
+    given = {p.get('hero asset') for p in parts if p.get('hero')}; had = {o.get('hero asset') for o in old}; taken = {o.get('hero asset') for o in marked if o not in old}
+    names = [*(given if len(given) == 1 else ()), *(had if len(had) == 1 else ()), os.path.basename(out), os.path.join(os.path.basename(os.path.dirname(out)), os.path.basename(out)), out]
+    for o in old:
+        o.hide_render = True; o.hide_viewport = True
+        for k in ('hero', 'hero asset', 'hero files'): o.pop(k, None)
+    if old: notes.append(note(f'{len(old)} light part{"s" * (len(old) > 1)} of the last build with these files {"are" if len(old) > 1 else "is"} hidden now and no longer part of the asset: {", ".join(o.name for o in old[:4])}{" ..." * (len(old) > 4)}', 'Move what you hung on them to the new ones, then delete them'))
+    return next(n for n in names if n and n not in taken or n == out)
 
 
 def _asked(high, low, faces, mode):
@@ -623,11 +687,15 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
                 dress(of)
                 for p, l in zip(parts, lows): _shot(k, l, p, img, reach[l], 0 if k in ('hit', 'way', 'place') else max(2, size // 256) * px // size, clear=False, **more)
             return img
+        def settled(k, v):                                  # worked out by nodes, and the same everywhere all the same: a value says it, and a solid thing is not drawn as see-through
+            for has in alike.values(): has[k] = v if has.get(k) == channels.VARIES else has.get(k, channels.NEUTRAL[k])
         _missed(lows, _pixels(shoot('hit', min(size, 1024), (0, 0, 0)))[:, 0], min(size, 1024), notes)
         for k in maps:
             img = shoot(k, size, {'normal': (.5, .5, 1), 'ao': (1, 1, 1), 'alpha': (1, 1, 1), 'roughness': (.5, .5, .5), 'color': (EMPTY,) * 3}.get(k, (0, 0, 0)))
+            if k == 'emission' and (same := _even(img, lows, size)): settled(k, same); continue
             if k in ('color', 'emission'): files[k] = img; continue
             if k == 'normal': _leaned([l for l in lows if l.get('smoothed')], img)
+            if k in ('alpha', 'transmission') and (same := _even(img, lows, size)): settled(k, same[0]); continue
             files[k] = _saved(img, f'{out}_{k}.png')
             if k == 'ao': ao = _pixels(img)[:, 0]
         on = np.concatenate([_where(l, size) for l in lows]); c = _pixels(files['color'])
@@ -642,7 +710,13 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
     for img in made: bpy.data.images.remove(img)
     for m in (plain, target): bpy.data.materials.remove(m)
     sc.world = None; bpy.data.worlds.remove(world); alike.pop(plain, None)
-    return {k: files[k] for k in maps}, light, {p: (*kinds[p], alike) for p in parts}
+    return {k: files[k] for k in maps if k in files}, light, {p: (*kinds[p], alike) for p in parts}
+
+
+def _even(img, lows, size):
+    """The one colour that a picture has all over the parts, or None when it varies."""
+    c = _pixels(img)[np.concatenate([_where(l, size) for l in lows]), :3]
+    return tuple(float(x) for x in np.median(c, axis=0)) if len(c) and np.ptp(c, axis=0).max() < .005 else None
 
 
 def _leaned(lows, img, most=45):
@@ -659,8 +733,9 @@ def _leaned(lows, img, most=45):
 def _left_out(source, notes):
     """Say what of these materials no picture and no value of a finished material can hold."""
     for m in sorted(source, key=lambda m: m.name):
-        odd = channels.unread(m); lost = [k for k in MATTER if channels.read(m, k) == channels.VARIES]
+        odd = channels.unread(m); lost = [k for k in MATTER if channels.read(m, k) == channels.VARIES]; inside = channels.filled(m)
         if odd: notes.append(must(f'{m.name} is made with {", ".join(odd)}, which cannot be read into pictures: that part of its look is gone', 'Build it from a Principled shader, or give the part its own finished material', object=m.name))
+        if inside: notes.append(should(f'{m.name} is filled with {inside}, and no picture holds what is inside a thing: smoke is gone, and tinted glass comes out clear', 'Give tinted glass its tint as Base Color, or keep the original material for a render in Blender', object=m.name))
         if lost: notes.append(should(f'{m.name}: its {", ".join(k.lower() for k in lost)} varies over the surface and no picture is made of it: it is left out', 'Set it to one value, or bake that one by hand', object=m.name))
 
 
@@ -695,7 +770,7 @@ def _srgb_picture(c, on, size, made):
     img = bpy.data.images.new('bake picture', size, size, alpha=False); made.append(img); img.colorspace_settings.name = 'sRGB'; img.pixels.foreach_set(s.ravel()); return img
 
 
-def _dress(parts, lows, files, looks, cavity, mode, asset):
+def _dress(parts, lows, files, looks, cavity):
     """Give every light part finished materials, one for each material of its detailed one."""
     done = {}
     for p, l in zip(parts, lows):
@@ -709,7 +784,7 @@ def _dress(parts, lows, files, looks, cavity, mode, asset):
                 if m: values |= {k: v for k in KEPT if (v := channels.read(m, k)) not in (None, channels.VARIES)}
                 x = done[m or p] = _finish((m or p).name + ' baked', own, cavity, values); x['source'] = (m or p).name
             l.data.materials.append(done[m or p])
-        l.data.polygons.foreach_set('material_index', index); l.data.update(); l['hero'] = mode; l['hero asset'] = asset
+        l.data.polygons.foreach_set('material_index', index); l.data.update()
 
 
 def _judge(lows, size, notes):

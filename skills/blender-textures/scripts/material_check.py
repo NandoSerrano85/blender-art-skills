@@ -249,11 +249,13 @@ def _feeds(mat):
     return out
 
 
-def worst_light(image, wearers):
-    """uv_bake.baked_light for every part that shows this picture, and of those the one with the most light: (part, what was found), or (None, None).
-    wearers: {material: objects}. The largest part alone may be clean while a small one is not."""
+def worst_light(image, wearers, least=.2):
+    """uv_bake.baked_light for everything that shows this picture, measured as one thing, and for each part with at least `least` of its surface: (part, or
+    None for the whole, what was found) for the one with the most light, or (None, None). Smaller parts are not asked: on a chest baked
+    without any light a panel with 7 % of the surface read 2.2, by the chance of its stains. wearers: {material: objects}."""
     import uv_bake
-    got = [(o, r) for o in dict.fromkeys(o for objs in wearers.values() for o in objs) if (r := uv_bake.baked_light(o, image, materials=set(wearers)))]
+    objs = list(dict.fromkeys(o for own in wearers.values() for o in own)); mats = set(wearers); size = {o: sum(p.area for p in o.data.polygons) * abs(o.matrix_world.determinant()) ** (2 / 3) for o in objs}; whole = sum(size.values())
+    got = [(o, r) for o, r in [(None, uv_bake.baked_light(objs, image, mats))] * bool(objs) + [(o, uv_bake.baked_light([o], image, mats)) for o in objs if len(objs) > 1 and size[o] >= least * whole] if r]
     return max(got, key=lambda x: (x[1]['lit'], x[1]['ratio']), default=(None, None))
 
 
@@ -289,7 +291,7 @@ def hero(objects, mode='pbr_ultra', size=2048, quiet=False, general=True):
             if spread is not None and spread < min(.02, .2 * usual): N.append(must(f'{f["roughness"].name}: the roughness hardly varies ({spread:.3f} between its low and high tenth)', 'Vary it: hands, dust and wear leave no surface even (uv_bake.bake_hero_asset, micro=.06)', object=m.name))
     for i in dict.fromkeys(f['color'] for f in pics.values() if f.get('color')):
         o, lit = worst_light(i, {m: mats[m] for m, f in pics.items() if f.get('color') == i})
-        if lit and lit['lit']: N.append(should(f'{i.name}: on {o.name} the colour follows the way the surface faces (the bright side is {lit["ratio"]:.1f} times the dark one): light is baked into it', 'Take it out (bake_hero_asset with delight=True). A change of colour from top to bottom painted on purpose looks the same to this check', object=o.name))
+        if lit and lit['lit']: N.append(should(f'{i.name}: {"on " + o.name if o else "over the whole asset"} the colour is brighter on the side that faces one way ({lit["ratio"]:.1f} times the dark side): is light baked into it, or is it painted that way?', 'Look at the colour picture. If it is light, bake again with delight=True; paint that changes from top to bottom is damaged by that, so leave it'))
     finding.done(N, 'hero asset', 'material_check.hero', quiet, f'hero asset, {mode}: {len(mats)} materials, pictures complete, {twice:.1%} claimed twice')
     return {'overlap': twice, 'pictures': {m.name: {k: i.name for k, i in f.items()} for m, f in pics.items()}, 'notes': N}
 
@@ -379,8 +381,7 @@ def unbakeable(mat):
     nodes = mat.node_tree.nodes
     missing = [n.image.name for n in nodes if n.type == 'TEX_IMAGE' and n.image and n.image.source == 'FILE' and not n.image.packed_file and not n.image.size[0]]
     lost = [f'it uses {name}' for name in channels.unread(mat)]
-    end = mat.node_tree.get_output_node('CYCLES')
-    if end and end.inputs['Volume'].is_linked: lost.append(f'it is filled with {end.inputs["Volume"].links[0].from_node.bl_label} (a volume)')
+    if channels.filled(mat): lost.append(f'it is filled with {channels.filled(mat)} (a volume)')
     return missing, lost
 
 

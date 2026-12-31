@@ -2,6 +2,8 @@
 
 Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a picture the file does not have, or a check left out on a mesh of over a million faces.
 
+Ours were built with the code of this commit. The teapot and the penguin come out the same every time. The chest does not: the walls of its base moulding cross, and Blender's voxel remesh and QuadriFlow give that part a few faces more or less, which moves the whole unwrap. In four builds it had 37,656 to 37,660 triangles, 7 or 8 faces through their own skin, light between 1.15 and 1.22, and 2 to 7% explained by it.
+
 ## Teapot
 
 | | Ours | Meshy-7 | Hunyuan3D-2.1 | TRELLIS.2-4B |
@@ -22,7 +24,6 @@ Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a pictu
 | spread of roughness | 0.04 | - | 0.44 | 0.02 |
 | light in the colour, whole model: bright side to dark side | 1.00 | 20.08 | 1.19 | 1.48 |
 | how much of the brightness that light explains | 0% | 16% | 5% | 1% |
-| parts whose colour has light in it | 0 | 0 | 0 | 0 |
 | bones | 0 | 0 | 0 | 0 |
 
 ## Chest
@@ -35,7 +36,7 @@ Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a pictu
 | loose pieces | 131 | 1 | 1 | 197 |
 | materials | 5 | 1 | 1 | 1 |
 | open edges | 1.3% | 0.0% | 0.0% | 0.4% |
-| faces that pass through their own skin | 8 | - | 0 | 146 |
+| faces that pass through their own skin | 7 | - | 0 | 146 |
 | points without four edges | 12% | 65% | 72% | 72% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
@@ -43,9 +44,8 @@ Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a pictu
 | picture used | 52% | 72% | 68% | 62% |
 | pixels of colour per size | 406 | 455 | 430 | 421 |
 | spread of roughness | 0.58 | - | 0.35 | 0.02 |
-| light in the colour, whole model: bright side to dark side | 1.15 | 1.19 | 1.29 | 1.14 |
-| how much of the brightness that light explains | 2% | 2% | 2% | 2% |
-| parts whose colour has light in it | 1 | 0 | 0 | 0 |
+| light in the colour, whole model: bright side to dark side | 1.22 | 1.19 | 1.29 | 1.14 |
+| how much of the brightness that light explains | 7% | 2% | 2% | 2% |
 | bones | 0 | 0 | 0 | 0 |
 
 ## Penguin
@@ -68,5 +68,4 @@ Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a pictu
 | spread of roughness | 0.19 | - | 0.02 | 0.17 |
 | light in the colour, whole model: bright side to dark side | 1.46 | 1.07 | 1.60 | 1.01 |
 | how much of the brightness that light explains | 4% | 0% | 3% | 0% |
-| parts whose colour has light in it | 0 | 0 | 0 | 0 |
 | bones | 0 | 0 | 0 | 0 |

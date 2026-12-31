@@ -57,7 +57,7 @@ def note(seen, fix='', **k): return Finding('note', seen, fix, **k)
 
 def named(name, *words):
     """Is one of these words a word of this name? 'eye' is in eye.L and LeftEye, not in eyebrow; 'face' is not in 'work surface'. The plural counts too."""
-    own = re.findall('[a-z]+', re.sub('([a-z])([A-Z])', r'\1 \2', name).lower())
+    own = re.findall('[a-z]+', re.sub('([a-z])([A-Z])', r'\1 \2', name).lower()); own += [x for w in own for x in re.findall('^(?:left|right)(.+)', w)]      # lefteye
     return any(w in own or w + 's' in own for w in words)
 
 
