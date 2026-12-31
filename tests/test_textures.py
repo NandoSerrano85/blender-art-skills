@@ -416,6 +416,16 @@ def _():
     metric('bake: normal map blue', float(n[2]), better='higher'); metric('bake: black share of the colour map', empty, better='lower')
 
 
+@case('a sliver too small to see may collapse in the unwrap without a word')
+def _():
+    V = [(x, y, 0) for y in range(3) for x in range(3)] + [(1, -1e-5, 0)]; o = b.add('sheet', V, [(j * 3 + i, j * 3 + i + 1, j * 3 + i + 4, j * 3 + i + 3) for j in range(2) for i in range(2)] + [(0, 9, 2)])
+    lay = o.data.uv_layers.new(name='UVMap').data
+    for l in o.data.loops: lay[l.index].uv = (.1 + .4 * V[l.vertex_index][0], .1 + .4 * max(0, V[l.vertex_index][1]))
+    r = u.report(o, quiet=True); expect(r['collapsed'] == 0, f'{r["collapsed"]} faces reported')
+    for i in o.data.polygons[0].loop_indices: lay[i].uv = (.5, .5)
+    expect(u.report(o, quiet=True)['collapsed'] == 2, 'a real face that collapsed went unnoticed')
+
+
 @case('an object bakes its own procedural material, and a metal keeps its colour and its metal map', slow=True)
 def _():
     o = b.lathe('own', [(0, 0), (.1, 0), (.1, .2), (0, .2)], material=p.metal('mm'))

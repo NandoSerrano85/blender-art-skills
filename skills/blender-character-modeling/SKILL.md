@@ -38,6 +38,7 @@ b = f.body(height=1.6, heads=6, material=skin)                                  
 # to bind it: cage = f.retopo(b, subdivide=0); m.bind_auto(cage.mesh, rig); m.carry_weights(cage.mesh, light.mesh, rig); then remove cage.mesh
 shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt', material=cloth)
 f.drape(f.garment(b.mesh, where, .03, name='coat'), b)     # wide clothes: let them fall on the body, and keep the folds as shape
+# a hero with fingers: the detailed body is retopo(b, subdivide=2, fingers=True), the light one retopo(b, fingers=True); b itself has mittens and its bake would miss the fingers
 parts = f.expressions(h, mats);  f.express(parts, {'smile': 1, 'blink.L': 1})       # instead of eyes() and mouth(): a face that moves, by shape keys
 ```
 

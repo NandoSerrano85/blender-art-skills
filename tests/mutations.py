@@ -960,6 +960,7 @@ FIXES = [
     ('the hero quad rule counts skin as well as faces', [M + 'mesh_check.py', C + 'mesh_check.py'], "and (share < .85 or square < .97 * whole)", "and True", 'test_modeling', 'hero quad rule'),
     ('the hero quad rule still finds triangles', [M + 'mesh_check.py', C + 'mesh_check.py'], "and (share < .85 or square < .97 * whole)", "and False", 'test_modeling', 'hero quad rule'),
     ('thin parts are cut again when the unwrap squashes them', [T + 'uv_bake.py'], "    for turn in (.5, .8) if cut else ():", "    for turn in ():", 'test_textures', 'thin bars and plates'),
+    ('a sliver too small to see is no collapsed face', [T + 'uv_bake.py'], " & (A3 > 1e-3 * (np.median(A3) if n else 0))", "", 'test_textures', 'sliver too small'),
     ('age: dirt in the gaps', [T + 'procedural.py'], "c = n.mix(times(gap, min(1, 1.5 * a)), c, dirt)", "c = c", 'test_textures', 'age puts dirt'),
     ('age: a second layer of years', [T + 'procedural.py'], "    if 'aged' in mat: raise", "    if False: raise", 'test_textures', 'age refuses'),
     ('fingers keep the weights they were built with', [A + 'motion.py'], "    at &= W.sum(1) > .5;", "    at[:] = False;", 'test_animation', 'close into a fist'),

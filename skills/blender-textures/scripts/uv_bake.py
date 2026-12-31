@@ -99,7 +99,7 @@ def report(obj, grid=256, quiet=False, bake=False):
     A3 = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / 2
     A2 = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2
     real = A3 > 1e-12
-    r['collapsed'] = int((real & (A2 < 1e-12)).sum())
+    r['collapsed'] = int((real & (A2 < 1e-12) & (A3 > 1e-3 * (np.median(A3) if n else 0))).sum())      # a sliver a thousandth the size of its neighbours is never seen
     r['outside'] = float(((T.min((1, 2)) < -1e-4) | (T.max((1, 2)) > 1 + 1e-4)).mean()) if n else 0.0
     hits = _cover([obj], grid)
     covered = int((hits > 0).sum())
