@@ -65,12 +65,12 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check.motion_notes`: turn between two keys | more than 125 degrees | The hard limit is 180 (the short way round flips); 125 is a house margin |
 | `mesh_check.printable`: overhang, wall | 45 degrees; `WALLS`: 1.2 mm for filament, 0.6 for resin, 1.0 for nylon powder, 3.0 for binder jet | Common practice; makers and print services differ by a factor of two |
 | `mesh_check.hero`: faces, share of quads | 5,000 to 25,000; under 95 % (down to 85 % when quads cover 97 % of the skin: rounded corners are tiny triangles) | The range asked for, close to what quad generators sell; one published pipeline asks 97 % quads. The 95 is house |
-| `mesh_check.hero`: razor edges, painted-on borders | over 4 % of an object's edges; half of a border | House: folds of hair and lids of eyes in the kit stay under it |
+| `mesh_check.hero`: razor edges, painted-on borders | hard edges between flat faces longer than 1.5 times the size of the part in all; half of a border | House: a tip or a fold is shorter, the rim of a raw disc is six times. By length, because a raw box cut into a thousand faces is as raw as one of six |
 | `quads.fit`: missed, stray, wrong side of a wall | over 2 %, 4 %, 1 % of the points | House |
-| `figure_check.pose`: arms under level | must fix over 60 degrees under level or over 10 above it; elbows bent or arms forward by more than 20 | House: VRM asks for a T, Unreal and Mixamo take an A, and none publishes an angle |
-| `material_check.hero`: overlap; roughness; picture | over 1 % of the used picture; under 0.02 between low and high tenth; under 2048 | The first and last were asked for; the middle is house |
+| `figure_check.pose`: arms under level | must fix over 60 degrees under level, over 10 above it, or across the body; should fix between 10 and 20 (neither T nor A), elbows bent or arms forward by more than 20 | House: VRM asks for a T, Unreal and Mixamo take an A, and none publishes an angle |
+| `material_check.hero`: overlap; roughness; picture | over 1 % of the used picture; under 0.02 between low and high tenth, or a fifth of its usual value where that is less (a polished eye); under 2048 | The first and last were asked for; the middle is house |
 | `uv_bake.baked_light`: light in a colour picture | over 35 % of the differences in brightness and over 1.25 times from side to side | House: the kit's clean materials reach 17 %, sunlit ones 72 to 95 %. Paint that fades from top to bottom is a known false alarm, and light without a direction is mostly missed, so it is never a must fix |
-| `uv_bake.bake_set`: rays that find nothing | over 2 % (must fix over 10 %) | House |
+| `uv_bake.bake_set`: rays that find nothing | over 0.5 % (must fix over 10 %) | Measured: of 58 sound parts in the comparison the worst misses 0.18 % |
 | `cel_check.hero`: patches of shadow on a face | more than 3 | House: one clean edge gives 2 |
 | `rig_check.poses`: volume, stretch, crossed, girth | under 0.85, over 3.5, over 5 %, under 0.75 | House: they part the kit's sound bindings (3.04 with the arms overhead) from a plain one on the light body (4.1 to 5.3) |
 | `uv_bake.report`: stretch, squash | above 2 | House |

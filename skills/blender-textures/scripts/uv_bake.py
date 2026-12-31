@@ -247,7 +247,7 @@ def bake_set(low, high=None, out='baked', size=2048, maps=('color', 'normal', 'r
     m = _finish(low.name + ' baked', files, 0, {'emission': glow}); low.data.materials.clear(); low.data.materials.append(m)
     if high:
         miss = missed(low, high, reach)
-        if miss > .02: finding.done([(must if miss > .1 else should)(f'{miss:.0%} of the surface found nothing of {high.name} within reach: flat normals and black there, in a picture that looks clean', 'Close the holes in the high model, put both in the same place, or raise reach=')], low.name, 'uv_bake.bake_set')
+        if miss > MISS: finding.done([(must if miss > .1 else should)(f'{miss:.1%} of the surface found nothing of {high.name} within reach: flat normals and black there, in a picture that looks clean', 'Close the holes in the high model, put both in the same place, or raise reach=')], low.name, 'uv_bake.bake_set')
     return files
 
 
@@ -627,6 +627,7 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
         for k in maps:
             img = shoot(k, size, {'normal': (.5, .5, 1), 'ao': (1, 1, 1), 'alpha': (1, 1, 1), 'roughness': (.5, .5, .5), 'color': (EMPTY,) * 3}.get(k, (0, 0, 0)))
             if k in ('color', 'emission'): files[k] = img; continue
+            if k == 'normal': _leaned([l for l in lows if l.get('smoothed')], img)
             files[k] = _saved(img, f'{out}_{k}.png')
             if k == 'ao': ao = _pixels(img)[:, 0]
         on = np.concatenate([_where(l, size) for l in lows]); c = _pixels(files['color'])
@@ -644,6 +645,17 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
     return {k: files[k] for k in maps}, light, {p: (*kinds[p], alike) for p in parts}
 
 
+def _leaned(lows, img, most=45):
+    """Hold the normals of parts whose strands were smoothed away under `most` degrees. The side of a real tuft is in the shade of the next one; on the
+    smooth mesh nothing shades it, and a normal that lies almost flat catches the light as a pale speck."""
+    if not lows: return
+    c = _pixels(img).copy(); T = math.tan(math.radians(most))
+    for l in lows:
+        i = _where(l, img.size[0]); n = c[i, :3] * 2 - 1; t = np.hypot(n[:, 0], n[:, 1]) / np.maximum(n[:, 2], 1e-3); k = T / np.sqrt(t * t + T * T) / np.maximum(n[:, 2], 1e-3)
+        n = np.c_[n[:, 0] * k, n[:, 1] * k, np.ones(len(i))]; c[i, :3] = n / np.linalg.norm(n, axis=1)[:, None] * .5 + .5
+    img.pixels.foreach_set(c.astype(np.float32).ravel()); img.update()
+
+
 def _left_out(source, notes):
     """Say what of these materials no picture and no value of a finished material can hold."""
     for m in sorted(source, key=lambda m: m.name):
@@ -652,11 +664,14 @@ def _left_out(source, notes):
         if lost: notes.append(should(f'{m.name}: its {", ".join(k.lower() for k in lost)} varies over the surface and no picture is made of it: it is left out', 'Set it to one value, or bake that one by hand', object=m.name))
 
 
+MISS = .005                                                 # of 58 sound parts (a teapot, a chest, a dressed penguin) the worst misses 0.18 % of its rays
+
+
 def _missed(lows, hit, px, notes):
     """A ray that finds nothing is painted as a flat normal: the picture looks clean and is wrong."""
     for l in lows:
         seen = _where(l, px); miss = float((hit[seen] < .5).mean()) if len(seen) else 0
-        if miss > .02: notes.append((must if miss > .1 else should)(f'{miss:.0%} of {l.name} found nothing of the detailed model: those pixels hold a flat normal and a black colour', 'Give the part more faces, or close the holes in the detailed part', object=l.name))
+        if miss > MISS: notes.append((must if miss > .1 else should)(f'{miss:.1%} of {l.name} found nothing of the detailed model: those pixels hold a flat normal and a black colour', 'Give the part more faces, or close the holes in the detailed part', object=l.name))
 
 
 def _delighted(c, on, way, place, ao, delight, notes, name):

@@ -20,7 +20,7 @@ For the one thing a game, a shop page or a picture is about. Props round it do n
 | Overlap of UVs | under 1 % of the used picture | anything baked there is written twice |
 | Pictures | 2048 pixels | common for a main character; 4096 for close-ups |
 | Light in the colour | a should fix when the way the surface faces explains over 35 % of the differences in brightness and the bright side is over 1.25 times the dark one | the share alone cries wolf: on nearly even paint a few percent of light explain most of very little. It is no must fix because a pale belly under a dark back measures the same as light from below; only you can tell. No published limit exists |
-| Missed rays | a should fix over 2 % of a part, a must fix over 10 % | MISSED |
+| Missed rays | a should fix over 0.5 % of a part, a must fix over 10 % | of the 58 sound parts of a teapot, a chest and a dressed penguin the worst misses 0.18 % |
 | Arms | level (T), or 20 to 60 degrees under it (A) | VRM asks for a T pose; Unreal and Mixamo take an A pose, and no maker publishes an exact angle |
 | Stretch, volume, girth in a pose | 3.5 times, 85 %, 75 % | our own starting values: they part the kit's sound bindings from broken ones |
 

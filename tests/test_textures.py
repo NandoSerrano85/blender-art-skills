@@ -845,4 +845,18 @@ def _():
     few = u.baked_light([small, large], both); expect(u.baked_light(small, both)['lit'] and few['share'] < .1, f'one hundredth of the surface decides over the whole: {few}'); small.scale = (1,) * 3; bpy.context.view_layer.update(); expect(u.baked_light([small, large], both)['ratio'] > 1.3, 'half the surface in sunlight counts')
 
 
+@case('tufts that were smoothed away leave no normal lying almost flat, which would catch the light as a speck')
+def _():
+    import bmesh
+    from mathutils import Vector
+    from mathutils.kdtree import KDTree
+    balls = []
+    for d in (4, 6): bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=d, radius=1); balls.append(bpy.data.meshes.new('ball')); bm.to_mesh(balls[-1]); bm.free()
+    ends = [Vector(v.co) for v in balls[0].vertices]; k = KDTree(len(ends)); [k.insert(p, i) for i, p in enumerate(ends)]; k.balance(); o = bpy.data.objects.new('bobble', balls[1]); bpy.context.collection.objects.link(o); o.data.materials.append(_green('wool'))
+    for v in o.data.vertices: v.co = v.co.normalized() * .07 * (1 + .22 * max(0, 1 - k.find(v.co.normalized())[2] / .05))
+    o.data.update(); r = u.bake_hero_asset(o, out('tuft/x'), faces=600, size=512, ao_samples=2, quiet=True); l = r['parts'][0]; expect(l.get('smoothed'), 'the tufts were not smoothed away: the test shows nothing')
+    a = pixels(r['files']['normal']).reshape(512, 512, 4)[::-1].reshape(-1, 4)[u._where(l, 512)][:, :3] * 2 - 1; lean = np.degrees(np.arccos(np.clip(a[:, 2] / np.linalg.norm(a, axis=1), -1, 1)))
+    expect(lean.max() < 47 and np.percentile(lean, 90) > 25, f'normals lean {np.percentile(lean, 90):.0f} and at most {lean.max():.0f} degrees')
+
+
 main()
