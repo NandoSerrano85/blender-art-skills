@@ -87,7 +87,7 @@ def flower(kind='daisy', height=None, seed=1, open=1.0, color=None, at=(0, 0, 0)
             for i in range(3):
                 out = 1.0 + .10 * (1 - ring) ; o = open * rng.uniform(.85, 1.1); _cup(k, hd * rng.uniform(.95, 1.05), lambda u: R * out * (math.sin(min(1, u * 1.75) * math.pi / 2) ** .7) * (1 - (.38 - .62 * o) * max(0, u - .45) / .55), lambda u: hd * .44 * (math.sin(math.pi * min(.97, .12 + .80 * u)) ** .8), M, turn + 2 * math.pi * (i / 3 + ring / 6), 2, rng=rng, ruffle=.012, point=.10)
         k.tube([P[-1], P[-1] + M[:3, 2] * hd * .42], [.004 * g, .0032 * g], 6, mat=0)
-        for i in range(6): a = i * math.pi / 3; q = M[:3, 0] * math.cos(a) + M[:3, 1] * math.sin(a); b = P[-1] + q * .006 * g; k.tube([b, b + (M[:3, 2] + q * .25) * hd * .22, b + (M[:3, 2] + q * .3) * hd * .40], [.0006 * g, .0013 * g, .0012 * g], 4, mat=3)
+        for i in range(6): a = i * math.pi / 3; q = M[:3, 0] * math.cos(a) + M[:3, 1] * math.sin(a); b = P[-1] + q * .003 * g + M[:3, 2] * hd * .07; k.tube([b, b + (M[:3, 2] + q * .25) * hd * .22, b + (M[:3, 2] + q * .3) * hd * .40], [.0006 * g, .0013 * g, .0012 * g], 4, mat=3)
         for i in range(3): a = turn + math.pi * i + rng.normal() * .3; L = H * (.62 - .11 * i); k.add(*blade(L, L * .20, 'strap', stations=9, fold=.42, droop=rng.uniform(.16, .42)), mat=1, at=frame((0, 0, .004 * i), (math.cos(a) * .42, math.sin(a) * .42, 1.0), (-math.cos(a), -math.sin(a), .4)))
     else:
         P = _stem(k, H, .0013 * g, rng, .10); M = frame(P[-1], (0, 1, 0), unit(P[-1] - P[-2] + rng.normal(size=3) * .02 * g)); R = hd * .5; turn = rng.uniform(0, 6.28); wide = .35 + .65 * open

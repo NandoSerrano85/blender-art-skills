@@ -103,6 +103,9 @@ def _():
 @case('flowers have their parts: six tepals in two rings, four petals, rays round a packed disc, at their real height')
 def _():
     f = flora.flower('tulip', seed=1); P = islands(f, 2); expect(len(P) == 6, f'a tulip has {len(P)} tepals'); a = np.sort([math.degrees(math.atan2(*(p.mean(0)[:2] - np.mean([q.mean(0) for q in P], axis=0)[:2])[::-1])) % 360 for p in P]); between(np.diff(a).min(), 35, 85, 'degrees between two tepals')
+    for open_ in (0, .5, 1):                                                            # the feet of the stamens stand in the cup and do not hang out under it
+        f = flora.flower('tulip', seed=3, open=open_); cup, st = (np.concatenate(islands(f, m)) for m in (2, 3)); foot = cup[cup[:, 2] < cup[:, 2].min() + .001].mean(0); R, Q = (np.hypot(*(x[:, :2] - foot[:2]).T) for x in (cup, st))
+        k = cup[:, 2] < foot[2] + .012; o = np.argsort(R[k]); under = np.interp(Q, R[k][o], cup[k][o, 2]) - st[:, 2]; expect(under.max() < 0, f'tulip open {open_}: a stamen hangs {under.max() * 1000:.1f} mm out under the cup')
     p = flora.flower('poppy', seed=1); expect(len(islands(p, 2)) == 4, f'a poppy has {len(islands(p, 2))} petals')
     d = flora.flower('oxeye', seed=1); n = len(islands(d, 2)); between(n, 15, 40, 'rays of an ox-eye daisy')
     for k, s in flora.FLOWERS.items(): o = flora.flower(k, seed=4); near(max(v.co.z for v in o.data.vertices) / s['height'], 1, .16, f'{k}: height'); metric(f'{k}: faces', len(o.data.polygons), 'lower')
