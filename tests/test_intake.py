@@ -5,7 +5,7 @@ import math, os
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-modeling')
 import bpy, bmesh
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import build as b, intake, mesh_check
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -413,6 +413,70 @@ def _():
         a, c = ball(.03, whole), ball(.025, not whole)
         for o in bpy.context.view_layer.objects: o.select_set(o in (a, c))
         bpy.context.view_layer.objects.active = a; bpy.ops.object.join(); want = abs(volume(a)); intake.clean([a], quiet=True); near(volume(a) / want, 1, 1e-3, f'share of the material kept{", from inside out" if whole else ""}')
+
+def _ball(r, inward=False, at=(0, 0, 0)):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=r); o = bpy.context.object; o.data.transform(Matrix.Translation(at))
+    if inward: o.data.flip_normals()
+    return o
+def _one(*objs):
+    for o in bpy.context.view_layer.objects: o.select_set(o in objs)
+    bpy.context.view_layer.objects.active = objs[0]; bpy.ops.object.join(); return objs[0]
+def _faces_in(o):
+    """'out' or 'in' for each connected piece, the largest first."""
+    bm = bmesh.new(); bm.from_mesh(o.data); v = sorted((intake._volume(p) for p in mesh_check.face_islands(bm)), key=abs, reverse=True); bm.free(); return ['in' if x < 0 else 'out' for x in v]
+def _told(o): return [n for n in dict(intake.report([o], quiet=True))[o.name] if 'inside another' in n]
+
+
+@case('a ball in a ball: a hollow is named and left, a lump is named, and inside="hollow" turns pieces by how many are around them')
+def _():
+    o = _one(_ball(.05), _ball(.03, True)); t = _told(o); expect(len(t) == 1 and '1 closed piece lies whole' in t[0] and 'faces inward: a hollow' in t[0] and '320 faces, 22 %' in t[0], f'a hollow is told with its size: {t}')
+    done, _ = intake.clean([o], quiet=True); expect(_faces_in(o) == ['out', 'in'] and not any('turned' in d for d in done), f'a hollow is left alone: {done}')
+    for word, want in (('keep', ['out', 'out']), ('hollow', ['out', 'in'])):
+        o = _one(_ball(.05), _ball(.03)); t = _told(o); expect(len(t) == 1 and 'the way a solid does' in t[0], f'a lump is told: {t}')
+        intake.clean([o], quiet=True, inside=word); expect(_faces_in(o) == want, f'inside={word}: {_faces_in(o)}')
+    o = _one(_ball(.05), _ball(.04), _ball(.03)); t = _told(o); expect(len(t) == 1 and '1 closed piece lies' in t[0] and 'the way a solid does' in t[0], f'of three solids in each other only the middle one faces the wrong way: {t}')
+    intake.clean([o], quiet=True, inside='hollow'); expect(_faces_in(o) == ['out', 'in', 'out'], f'outward and inward by turns: {_faces_in(o)}'); t = _told(o); expect(len(t) == 1 and 'a hollow' in t[0], f'and now only the hollow is told: {t}')
+    o = _one(_ball(.05), _ball(.03, True, (.2, 0, 0))); intake.clean([o], quiet=True); expect(_faces_in(o) == ['out', 'out'], 'beside each other, the one that is inside out is turned')
+
+
+@case('a ball half out of another is not inside it, and one that breaks through the wall is told and left')
+def _():
+    for word in intake.INSIDE:
+        o = _one(_ball(.05), _ball(.03, False, (.05, 0, 0))); expect(not _told(o), f'half out is not inside: {_told(o)}'); intake.clean([o], quiet=True, inside=word); expect(_faces_in(o) == ['out', 'out'], f'half out stays as it is with inside={word}')
+        o = _one(_ball(.05), _ball(.03, True, (.0205, 0, 0))); t = _told(o); expect(len(t) == 1 and 'through its wall' in t[0], f'a piece through the wall is told, and not as a hollow: {t}')
+        intake.clean([o], quiet=True, inside=word); expect(_faces_in(o) == ['out', 'in'], f'through the wall: left with inside={word}, got {_faces_in(o)}')
+    for k in (.029, -.029): o = _one(_ball(.05), _ball(.014, at=(k, k, k))); expect(not _told(o), f'a small ball half out on the diagonal, where it is still inside the box of the large one, on whichever side its first face lies: {_told(o)}')
+    o = _one(_ball(.05), _ball(.03, True, (.05, 0, 0))); expect(not _told(o), 'half out and inside out'); intake.clean([o], quiet=True); expect(_faces_in(o) == ['out', 'out'], 'a button that is inside out and half in the coat is turned outward')
+
+
+@case('texture seams and leaves of two faces: a hollow is found in a mesh cut open along its seams, and a leaf inside is no hollow')
+def _():
+    o = _one(_ball(.05), _ball(.03, True)); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if e.index % 3 == 0]); bm.to_mesh(o.data); bm.free()
+    t = _told(o); expect(len(t) == 1 and 'a hollow' in t[0] and '320 faces' in t[0], f'found before anything is merged: {t}')
+    bm = bmesh.new(); q = [bm.verts.new(p) for p in ((0, 0, 0), (.01, 0, 0), (.01, .01, 0), (0, .01, 0))]; bm.faces.new(q); bm.faces.new([bm.verts.new(v.co) for v in reversed(q)]); me = bpy.data.meshes.new('leaf'); bm.to_mesh(me); bm.free()
+    leaf = bpy.data.objects.new('leaf', me); bpy.context.collection.objects.link(leaf); o = _one(_ball(.05), leaf); expect(not _told(o), f'a leaf holds no room: {_told(o)}')
+    me = bpy.data.meshes.new('speck'); me.from_pydata([(0, 0, 0)] * 3, [], [(0, 1, 2)]); expect(intake._within(me) == [], 'a mesh of one face without size is no error')
+
+
+@case('inside="remove" deletes what is never seen, and leaves what glass, a modifier or a doubt may show')
+def _():
+    def mat(kind):
+        m = bpy.data.materials.new(kind); m.use_nodes = True; t = m.node_tree; p = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED')
+        if kind == 'glass': p.inputs['Transmission Weight'].default_value = 1
+        if kind == 'cut out': t.links.new(t.nodes.new('ShaderNodeTexImage').outputs['Alpha'], p.inputs['Alpha'])
+        if kind == 'group':
+            g = bpy.data.node_groups.new('shade', 'ShaderNodeTree'); g.nodes.new('ShaderNodeBsdfGlass'); n = t.nodes.new('ShaderNodeGroup'); n.node_tree = g
+        return m
+    def nested(*kinds):
+        objs = [_ball(.05 - .01 * i) for i in range(len(kinds))]
+        for o, k in zip(objs, kinds): o.data.materials.append(mat(k))
+        return _one(*objs)
+    for kinds, left in ((('plain', 'plain'), 1), (('glass', 'plain'), 2), (('cut out', 'plain'), 2), (('group', 'plain'), 2), (('glass', 'plain', 'plain'), 2), (('plain', 'glass', 'plain'), 1)):
+        o = nested(*kinds); done, _ = intake.clean([o], quiet=True, inside='remove'); n = len(_faces_in(o)); expect(n == left and len({v for p in o.data.polygons for v in p.vertices}) == len(o.data.vertices), f'{kinds}: {left} pieces are left, not {n}: {done}')
+        expect(any('never seen' in d for d in done) == (left < len(kinds)) and any('see-through' in d for d in done) == (kinds[0] != 'plain'), f'{kinds}: what was deleted and what was left is said: {done}')
+    o = nested('plain', 'plain'); o.modifiers.new('mouth', 'ARMATURE'); done, _ = intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2 and any('mouth' in d for d in done), f'a modifier may open it: {done}')
+    try: intake.clean([o], quiet=True, inside='delete'); expect(False, 'an unknown word must be refused')
+    except ValueError as e: expect('keep, hollow, remove' in str(e), str(e))
 
 
 main()
