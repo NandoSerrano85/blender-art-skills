@@ -2,7 +2,7 @@
 fault it claims to catch.
 """
 import math, os
-from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems
+from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems, SKILLS
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
 import bpy
 import numpy as np
@@ -699,7 +699,7 @@ def _():
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     import json, struct
-    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False)
     path = out('draco.glb'); bpy.ops.export_scene.gltf(filepath=path, export_draco_mesh_compression_enable=True)
     with open(path, 'rb') as fh: d = fh.read()
     doc = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]]); r = rc.gltf_report(path)          # the read-back must not stumble over a compressed file
@@ -717,7 +717,7 @@ def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     import json, struct
     use('blender-cel-shading'); import toon as t
-    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False)
     r = m.export_gltf(out('plain_limb.glb'), rig); expect(not flagged(r['notes'], 'ink line'), f'no outline, yet: {r["notes"]}')
     expect(flagged(r['notes'], 'skin arrives as a plain white glow'), f'the cel material of an exported character went unnoticed: {r["notes"]}')
     t.ink(o, .01); r = m.export_gltf(out('ink_limb.glb'), rig)
@@ -756,7 +756,7 @@ def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     use('blender-cel-shading'); import toon as t
     o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); o.shape_key_add(name='Basis'); o.shape_key_add(name='fat')
-    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend'); t.ink_mesh(o, .01)
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False); t.ink_mesh(o, .01)
     paths = [out('valid_ink_mesh.glb'), out('valid_plain.gltf')]; m.export_gltf(paths[0], rig)
     t.ink_mesh(o, 0); m.export_gltf(paths[1], rig)
     bad = gltf_problems(*paths); expect(bad == [], f'the validator objects: {bad}')
@@ -797,6 +797,172 @@ def _():
     near(r['animations']['idle'], 1.0, 1e-3, 'length of idle'); near(r['animations']['wave'], 0.5, 1e-3, 'length of wave')
     expect(r['joints'] == 3, f'{r["joints"]} joints: the handle should stay behind and the three limb bones go')
     expect(not r['notes'], f'{r["notes"]}')
+
+
+@case('the first example of the skill page, run as it is printed, exports one clip: idle, one second long', needs='pillow', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    import re
+    with open(os.path.join(SKILLS, 'blender-character-animation', 'SKILL.md'), encoding='utf-8') as fh: page = fh.read()
+    code = next(c for c in re.findall(r'```python\n(.*?)```', page, re.S) if 'import motion as m' in c)
+    expect(code.index('m.clip(') < code.index('m.pose('), 'the page poses before it starts the clip')
+    fig = f.body(1.6, 6); body, light = (f.retopo(fig, subdivide=k).mesh for k in (0, 1)); cage = body; bones = dict(fig.bones); parent = next(n for n in bones if n in ('hips', 'pelvis', 'spine'))
+    for i in (1, 2, 3): bones[f'tail.{i}'] = ((0, .1 + .1 * i, .8), (0, .2 + .1 * i, .8), f'tail.{i - 1}' if i > 1 else parent)
+    eye = b.lathe('eye', [(0, -.02), (.02, 0), (0, .02)], segments=8)
+    tail = b.tube('tail', [(0, .2 + .03 * i, .8) for i in range(11)], [.03] * 11, segments=8); shirt = body.copy(); shirt.data = body.data.copy(); shirt.name = 'shirt'; bpy.context.scene.collection.objects.link(shirt)
+    s.three_point([body]); s.camera([body], size=(32, 48)); s.settings('draft'); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 1
+    space = {'bones': bones, 'eye': eye, 'tail': tail, 'body': body, 'shirt': shirt, 'cage': cage, 'light': light}
+    folder = out('page'); os.makedirs(folder, exist_ok=True)
+    exec(compile(code.replace("'/tmp/", f"'{folder}/"), 'SKILL.md', 'exec'), space)
+    r = rc.gltf_report(os.path.join(folder, 'fox.glb')); expect(list(r['animations']) == ['idle'], f'clips in the file: {r["animations"]}'); near(r['animations']['idle'], 1.0, 1e-3, 'length of idle')
+    r = rc.fbx_report(os.path.join(folder, 'fox.fbx')); expect(r['lengths'] == {'fox|idle': 1.0}, f'takes in the FBX: {r["lengths"]}')
+    expect(os.path.exists(os.path.join(folder, 'idle.webp')), 'the page writes no picture that plays')
+
+
+@case('clip starts a clip and leaves the keys of every other clip alone; new=False names the poses it has; each character keeps its own')
+def _():
+    keys = {1: (0, 0, 0), 13: (30, 0, 0), 25: (0, 0, 0)}; span = lambda n: tuple(bpy.data.actions[n].frame_range)
+    for late in (True, False):
+        reset(); rig = m.rig('fox', ARM)
+        if not late: m.clip(rig, 'idle')
+        m.pose(rig, 'upper', keys)
+        if late: m.clip(rig, 'idle', new=False)
+        expect([a.name for a in bpy.data.actions] == ['idle'] and rig.animation_data.action.name == 'idle' and span('idle') == (1, 25), f'{"late" if late else "first"}: the clips are {[a.name for a in bpy.data.actions]}')
+        m.clip(rig, 'wave'); expect(not m.of(rig) and rig.animation_data.action.name == 'wave', 'the second clip does not start empty')
+        m.pose(rig, 'upper', {1: (0, 0, 0), 13: (9, 0, 0)}); expect(span('idle') == (1, 25) and span('wave') == (1, 13), 'the keys of the second clip went into the first')
+        m.clip(rig, 'idle'); expect(rig.animation_data.action.name == 'idle' and len(bpy.data.actions) == 2, 'a clip of its own is not taken up again under its name')
+    reset(); rig = m.rig('fox', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 13: (80, 0, 0), 40: (0, 0, 0)}); theirs = [tuple(k.co) for c in m.curves(bpy.data.actions['foxAction']) for k in c.keyframe_points]
+    m.clip(rig, 'idle'); m.pose(rig, 'upper', keys)
+    expect([tuple(k.co) for c in m.curves(bpy.data.actions['foxAction']) for k in c.keyframe_points] == theirs and span('idle') == (1, 25), 'keys that were there before the script were written over')
+    reset(); made = []
+    for who, far in (('fox', 25), ('owl', 49)): rig = m.rig(who, ARM); m.clip(rig, 'idle'); m.pose(rig, 'upper', {1: (0, 0, 0), 13: (30, 0, 0), far: (0, 0, 0)}); made.append(rig)
+    acts = [r.animation_data.action for r in made]; expect(acts[0] != acts[1] and [tuple(a.frame_range) for a in acts] == [(1, 25), (1, 49)], f'two characters with a clip of one name share it: {[a.name for a in acts]}'); expect(acts[0].name == 'idle' and acts[1].name == 'idle.001', str(acts))
+    m.clip(made[1], 'walk'); m.clip(made[1], 'idle'); expect(made[1].animation_data.action == acts[1] and len(bpy.data.actions) == 3, f'the second character cannot get back to its own idle: {[a.name for a in bpy.data.actions]}')
+
+
+def heard(do):
+    import contextlib, io
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): do()
+    return said.getvalue()
+
+
+@case('clip says what it did with a clip that was there, and following what it says leads to one good clip')
+def _():
+    keys = {1: (0, 0, 0), 13: (30, 0, 0), 25: (0, 0, 0)}; names = lambda: sorted(a.name for a in bpy.data.actions)
+    rig = m.rig('fox', ARM); m.pose(rig, 'upper', keys); said = heard(lambda: m.clip(rig, 'idle')); expect('foxAction is put away' in said and 'clip(..., "idle", new=False) now' in said, f'a late clip says: {said!r}')
+    m.clip(rig, 'idle', new=False); ad = rig.animation_data
+    expect(names() == ['idle'] and ad.action.name == 'idle' and len(m.of(rig)) == 4 and not ad.nla_tracks, f'following the line leaves {names()}, {len(m.of(rig))} curves, {len(ad.nla_tracks)} tracks')
+    m.clip(rig, 'walk'); m.clip(rig, 'jog', new=False); expect(names() == ['idle', 'jog'] and not m.of(rig), 'a clip with a name of its own was taken for an unnamed one')
+    said = heard(lambda: m.clip(rig, 'idle')); expect('idle is taken up again' in said and '1 to 25' in said, f'taking up a clip with keys says: {said!r}')
+    bpy.data.actions.remove(bpy.data.actions['idle']); said = heard(lambda: m.clip(rig, 'idle')); expect(not said and not m.of(rig), f'after the clip was removed: {said!r}')
+    said = heard(lambda: m.clip(rig, 'jog', new=False)); expect('fox has another clip called jog' in said, f'a name the rig uses twice: {said!r}')
+    owl = m.rig('owl', ARM); said = heard(lambda: m.clip(owl, 'jog')); expect('in use elsewhere' in said and 'owl_jog' in said and 'jog.' in said, f'a name another character uses: {said!r}')
+    expect(not heard(lambda: m.clip(owl, 'hop')), 'a new clip with a free name is talked about')
+    try: m.clip(owl, 'x' * 300); expect(False, 'a name that Blender cuts was taken')
+    except ValueError as e: expect('255' in str(e), str(e))
+
+
+@case('a character that is built again gets its clip under the plain name')
+def _():
+    for i in range(3):
+        for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+        rig = m.rig('fox', ARM); said = heard(lambda: m.clip(rig, 'idle')); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (30, 0, 0)})
+        expect(rig.animation_data.action.name == 'idle' and ('idle.old' in said) == (i > 0), f'build {i + 1}: {rig.animation_data.action.name}, {said!r}')
+
+
+@case('a new clip starts from the rest pose on bones turned by angles too, and new=False gives a clip its slot')
+def _():
+    rig = m.rig('fox', ARM); pb = rig.pose.bones['upper']; pb.rotation_mode = 'XYZ'; pb.rotation_euler = (1, 0, 0); pb.keyframe_insert('rotation_euler', frame=1); m.clip(rig, 'walk'); expect(tuple(pb.rotation_euler) == (0, 0, 0), f'left at {tuple(pb.rotation_euler)}')
+    ad = rig.animation_data; ad.action = bpy.data.actions.new('bare'); expect(ad.action_slot is None, 'Blender gave the slot by itself'); m.clip(rig, 'idle', new=False); expect(ad.action.name == 'idle' and ad.action_slot is not None, 'the clip was named and has no slot')
+
+
+@case('clip puts a clip that is linked from another file away, and says why it cannot be named')
+def _():
+    keys = {1: (0, 0, 0), 25: (30, 0, 0)}; rig = m.rig('fox', ARM); m.pose(rig, 'upper', keys); path = out('linked.blend'); bpy.data.libraries.write(path, {bpy.data.actions['foxAction']})
+    reset(); rig = m.rig('fox', ARM)
+    with bpy.data.libraries.load(path, link=True) as (there, here): here.actions = there.actions
+    ad = rig.animation_data_create(); ad.action = bpy.data.actions['foxAction']; ad.action_slot = ad.action.slots[0]
+    try: m.clip(rig, 'idle', new=False); expect(False, 'a linked clip was renamed')
+    except ValueError as e: expect('linked' in str(e), str(e))
+    m.clip(rig, 'idle'); expect(ad.action.name == 'idle' and ad.nla_tracks[0].strips[0].action.name == 'foxAction', 'the linked clip was not put away')
+    reset(); rig = m.rig('fox', ARM); m.clip(rig, 'idle'); m.pose(rig, 'upper', keys); m.clip(rig, 'walk'); m.pose(rig, 'upper', keys); bpy.data.libraries.write(path, {bpy.data.actions['idle'], bpy.data.actions['walk']}); reset(); o, rig = limb()
+    with bpy.data.libraries.load(path, link=True) as (there, here): here.actions = ['idle', 'walk']
+    ad = rig.animation_data_create(); ad.action = bpy.data.actions['idle']; ad.action_slot = ad.action.slots[0]
+    m.clip(rig, 'idle'); expect(ad.action.is_editable and not m.of(rig), 'a linked clip of that name was taken up, and it cannot be keyed'); m.pose(rig, 'upper', keys)
+    tr = ad.nla_tracks.new(); tr.mute = True; st = tr.strips.new('walk', 1, bpy.data.actions['walk']); st.action_slot = st.action.slots[0]
+    r = m.export_fbx(out('linked.fbx'), rig); expect(len(r['animations']) == 3 and not flagged(r['notes'], 'not in the file'), f'a linked clip that is in the file is missed: {r["animations"]} {r["notes"]}')
+
+
+@case('names that Blender gives a clip by itself are known for what they are, and the note says how to name the clip it means')
+def _():
+    for n, own in (('foxAction', True), ('foxAction.001', True), ('fox.001Action', True), ('Action', True), ('idle', False), ('idle.001', False), ('Action man', False)): expect(rc._automatic(n) == own, f'{n}: {rc._automatic(n)}')
+    rig = m.rig('fox.001', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (30, 0, 0)}); expect(flagged(rc.motion_notes(rig, quiet=True, game=True), 'still called fox.001Action'), 'the automatic name of a numbered rig went unnoticed')
+
+
+@case('fault: a clip with no length is reported by name in glTF and FBX, and a clip the FBX leaves out is missed, each with its own cause', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    said = lambda r, word: [n for n in r['notes'] if word in n]; bend = {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}
+    o, rig = limb(); m.clip(rig, 'bend'); m.pose(rig, 'lower', bend); m.clip(rig, 'aim'); m.pose(rig, 'lower', {7: (20, 0, 0)}); m.clip(rig, 'hold'); m.pose(rig, 'lower', {1: (20, 0, 0), 2: (20, 0, 0)}); m.clip(rig, 'hollow'); m.clip(rig, 'void')
+    g = m.export_gltf(out('hollow.glb'), rig); x = m.export_fbx(out('hollow.fbx'), rig)
+    bad = said(g, 'has no length: an engine'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'hollow, void has' in bad[0], f'glTF: {g["notes"]}')
+    bad = said(x, 'has no length: an engine'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'rig|void has' in bad[0], f'FBX: {x["notes"]}')
+    for r, who in ((g, 'aim'), (x, 'rig|aim')): bad = said(r, 'one pose on one key'); expect(len(bad) == 1 and bad[0].severity == 'note' and bad[0].startswith(who + ' holds'), f'a pose on one key: {r["notes"]}')
+    bad = said(x, 'not in the file'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'clip hollow is' in bad[0] and 'without keys' in bad[0], f'FBX: {x["notes"]}')
+    near(x['lengths']['rig|bend'], 1.0, 1e-3, 'length of the take bend')
+    reset(); o, rig = limb(); m.clip(rig, 'walk'); m.pose(rig, 'lower', bend); m.pose(rig, 'upper', bend); m.clip(rig, 'idle'); m.pose(rig, 'lower', bend)
+    for c in m.curves(bpy.data.actions['walk']): c.data_path = c.data_path.replace('"upper"', '"gone"')
+    bad = said(m.export_fbx(out('gone.fbx'), rig), 'not in the file'); expect(len(bad) == 1 and 'walk' in bad[0] and '"gone"' in bad[0] and 'delete' not in bad[0].lower() and 'without keys' not in bad[0], f'a clip full of keys was called empty: {bad}')
+    reset(); o, rig = limb(); rig.name = 'a|b'; m.clip(rig, 'idle'); m.pose(rig, 'lower', bend); expect(not said(m.export_fbx(out('bar.fbx'), rig), 'not in the file'), 'an upright bar in the name of the rig hides its take')
+    reset(); o, rig = limb(); m.clip(rig, 'late'); m.pose(rig, 'lower', {50: (20, 0, 0)}); bpy.ops.export_scene.gltf(filepath=out('late.glb'), export_format='GLB')
+    expect(said(rc.gltf_report(out('late.glb')), 'late has no length'), 'one key at frame 50, written with the exporter\'s defaults, passes for a clip of two seconds')
+
+
+def grin(o, act, end=25):
+    if not o.data.shape_keys: o.shape_key_add(name='Basis'); o.shape_key_add(name='smile')
+    k = o.data.shape_keys; k.animation_data_create().action = act
+    for f, v in ((1, 0), (end, 1)): k.key_blocks['smile'].value = v; k.key_blocks['smile'].keyframe_insert('value', frame=f)
+    return k
+
+
+@case('fault: a clip that moves nothing or stays behind is named with its own cause: a bone that is gone, a strip without a slot, a face', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    bend = {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}; said = lambda r, word: [n for n in r['notes'] if word in n]
+    def two(): reset(); o, rig = limb(); m.clip(rig, 'walk'); m.pose(rig, 'upper', bend); m.pose(rig, 'lower', bend); return o, rig
+    def lose(*bones):
+        for c in m.curves(bpy.data.actions['walk']):
+            if c.data_path.split('"')[1] in bones: c.data_path = c.data_path.replace('["', '["gone_')
+    for bones, word, how in ((('upper', 'lower'), 'walk moves nothing', 'must fix'), (('upper',), 'they move nothing', 'should fix')):
+        for write, name in ((m.export_gltf, 'gone.glb'), (m.export_fbx, 'gone.fbx')):
+            o, rig = two(); lose(*bones); bad = said(write(out(name), rig), word); expect(len(bad) == 1 and bad[0].severity == how and 'gone_upper' in bad[0], f'{name}, {bones} gone: {bad}')
+    # the face shares the clip of the rig: only the rig's own keys count for the rig
+    o, rig = two(); grin(o, bpy.data.actions['walk']); lose('upper'); m.clip(rig, 'idle'); m.pose(rig, 'lower', bend)
+    bad = said(m.export_fbx(out('shared.fbx'), rig), 'clip walk is not in the file'); expect(len(bad) == 1 and 'gone_upper' in bad[0] and 'key_blocks' not in bad[0], f'the keys of the face are blamed: {bad}')
+    # a strip that has lost its slot: 5.0 stops, later versions leave the clip out
+    o, rig = two(); m.clip(rig, 'idle'); m.pose(rig, 'lower', bend); rig.animation_data.nla_tracks[0].strips[0].action_slot = None
+    try: bad = said(m.export_gltf(out('slot.glb'), rig), 'has no slot')
+    except RuntimeError as e: bad = [str(e)]
+    expect(len(bad) == 1 and 'walk' in bad[0] and 'action_suitable_slots' in bad[0], f'a strip without a slot: {bad}')
+    # clips of the face
+    o, rig = two(); grin(o, bpy.data.actions.new('smile')); k = grin(o, bpy.data.actions.new('laugh')); old = k.animation_data.action; tr = k.animation_data.nla_tracks.new(); tr.mute = True; st = tr.strips.new('smile', 1, bpy.data.actions['smile']); st.action_slot = st.action_suitable_slots[0]
+    r = m.export_gltf(out('face.glb'), rig); expect(sorted(r['animations']) == ['laugh', 'smile', 'walk'] and not said(r, 'clip'), f'{r["animations"]} {r["notes"]}')
+    r = m.export_fbx(out('face.fbx'), rig); bad = said(r, 'shape keys of limb'); expect(sorted((n.severity, n.split()[2]) for n in bad) == [('must fix', 'smile'), ('note', 'laugh')], f'the clips of the face in an FBX: {r["notes"]}')
+    o, rig = two(); k = grin(o, bpy.data.actions.new('aim'), 1); r = m.export_gltf(out('aim.glb'), rig); bad = said(r, 'aim'); expect(len(bad) == 1 and bad[0].severity == 'note', f'one pose of the face on one key: {r["notes"]}')
+
+
+@case('an FBX of one character holds its own clips and no others, and the export leaves every clip as it was', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    bend = {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}; made = []
+    for who in ('fox', 'owl'):
+        o, rig = limb(); rig.name = who; m.clip(rig, 'idle'); m.pose(rig, 'lower', bend); m.clip(rig, who + '_aim'); m.pose(rig, 'lower', {1: (20, 0, 0)}); made.append(rig)
+    a = bpy.data.actions.new('spare'); a.use_fake_user = True; ad = made[0].animation_data; was, slot = ad.action, ad.action_slot; ad.action = a; m.pose(made[0], 'lower', bend); ad.action = was; ad.action_slot = slot
+    state = lambda: {a.name: [(c.data_path, c.array_index, len(c.keyframe_points)) for c in m.curves(a)] for a in bpy.data.actions}; before = state()
+    r = m.export_fbx(out('fox.fbx'), made[0]); expect(sorted(r['animations']) == ['fox|fox_aim', 'fox|idle'], f'takes in the file of the fox: {r["animations"]}')
+    expect(not flagged(r['notes'], 'owl') and flagged(r['notes'], 'spare fits fox but belongs to nothing'), f'{r["notes"]}'); expect(state() == before, 'the export changed a clip')
+    made[0].hide_set(True); r = m.export_fbx(out('hidden.fbx'), made[0]); expect(flagged(r['notes'], 'bones were to be written') and not flagged(r['notes'], 'the clip'), f'a hidden rig: {r["notes"]}')
 
 
 @case('exporting one character leaves the other character\'s clips behind', slow=True)

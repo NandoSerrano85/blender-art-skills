@@ -21,9 +21,9 @@ m.bind_chain(tail, r, ['tail.1', 'tail.2', 'tail.3'])  # tubes: tails, sleeves, 
 m.bind_auto(body, r);  m.copy_weights(body, shirt, r)  # one-skin figures, then the clothes on them
 m.carry_weights(cage, light, r)                        # a finer skin of the same shape takes the weights of a coarser, bound one
 m.twist(r, 'forearm.L')                                # after binding: two bones that share the turn of the wrist, or it wrings thin (74% of its girth without, 91% with)
+m.clip(r, 'idle')                                      # before the first pose, because the keys go into the clip that is current; again with a new name before the poses of the next clip
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
 m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24)      # loop_notes(r, 24): the same as findings
-m.clip(r, 'idle')                                      # name the clip; call it again with a new name to start the next one
 m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
 m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
 m.export_fbx('/tmp/fox.fbx', r)                        # for Unreal, Unity, Maya: metres, triangles, pictures inside the file, and the same kind of report
