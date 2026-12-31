@@ -1,6 +1,6 @@
 # Blender Art Skills
 
-Seven skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
+Eight skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
 
 ![A realistic still life, a cel-shaded windmill on a floating island and a cel-shaded character portrait](examples/images/made-with-the-skills.jpg)
 
@@ -15,8 +15,9 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | Skill | What it does |
 |---|---|
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
-| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, plants, sets |
+| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
+| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind |
 | [blender-textures](skills/blender-textures/SKILL.md) | 19 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
@@ -72,6 +73,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_textures.py`, `test_fetch.py` | Materials, map recognition, unwrapping, baking, the full hero bake and light left in a colour picture; the downloader against a stand-in server |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
+| `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
 | `test_viewers.py` | Exported files opened in three.js (headless browser) and imported by Godot 4: outline, shape keys, skin, flat colours, the scale an FBX leaves on its rig |
 | `test_findings.py` | The one form of every check's report: severity, fix, object and check beside the text; the JSON file and its stamp; exit code 1 while a must fix stands, with each script started as `blender -P` starts it; the stamp on every sheet; the five named views, their direction, and what must not get in their way; sound scenes that must not stop a build |
 | `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail. Graders that need no model are held against the known good result |
@@ -87,7 +89,7 @@ Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAME
 
 Every skill carries three things besides its scripts:
 
-- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
+- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
 - **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what scripts written for Blender 4 and older get wrong on Blender 5.
 - **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
 
@@ -105,7 +107,7 @@ A lesson without a proof that exists (a test case, a number on the scorecard, or
 
 ## Agent evals
 
-`evals/<skill>/<case>/` holds eleven tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
+`evals/<skill>/<case>/` holds twelve tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
 
 ```bash
 claude plugin eval . --allow-tools Write Edit Bash --scaffold --keep-temp --no-publish
@@ -116,7 +118,8 @@ These are billed model runs and have not been run yet. What has been run is each
 
 ## Good to know
 
-- Blender 5.0 and later are supported. Blender 4 and older are not: every script that uses Blender stops with an error there (CI starts each of them under Blender 4.5 to see it refuse), and nothing is tested on them. The whole suite passes on Blender 5.3.1, 5.2.6 LTS, 5.1.2 and 5.0.1 (431 cases each, none skipped, Eevee included), and CI runs all four on every pull request. Blender 5 releases differ among themselves; what differs, and how the scripts cope, is in [tests/README.md](tests/README.md#one-blender-5-is-not-another). Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
+- Blender 5.0 and later are supported. Blender 4 and older are not: every script that uses Blender stops with an error there (CI starts each of them under Blender 4.5 to see it refuse), and nothing is tested on them. The whole suite passes on Blender 5.3.1, 5.2.6 LTS, 5.1.2 and 5.0.1 (475 cases each, none skipped, Eevee included), and CI runs all four on every pull request. Blender 5 releases differ among themselves; what differs, and how the scripts cope, is in [tests/README.md](tests/README.md#one-blender-5-is-not-another). Started from the Blender program on macOS (`blender -b --factory-startup -P tests/run.py`, Blender 5.3.1), 223 cases pass and 2 are skipped because that Blender's Python has no Pillow.
+- `shot_check.portrait` names the pattern of light on a face from the shadows of the nose and cheek, without rendering. Its lines come from photographers' teaching pages and from one dummy head of adult proportions, not from scans of people (`research_notes/Portrait and daylight lighting`). Angle ranges shift with the nose, and a flat illustrated face may have no Rembrandt triangle.
 - The main asset of a piece (`hero.py`, blender-art-director) is held to more than the props round it, in one of two modes, `pbr_ultra` and `stylized_toon`: named parts with their own materials, 5,000 to 25,000 quads, one unwrap without overlaps, and colour, normal, roughness, metallic and occlusion pictures baked from the detailed model, with no light in the colour. The checks measure whether it can be delivered, not whether it is beautiful or like its model; three props set beside Meshy 7, Hunyuan3D 2.1 and TRELLIS.2 are in [reports/Comparison with 3D generators.md](reports/Comparison%20with%203D%20generators.md); no person was compared, and nothing was compared with Tripo. A bake carries no shape keys, so a face that moves stays separate, and sculpted likeness is not in the kit.
 - A model made elsewhere goes through `intake` first (blender-modeling): it names the unit the file was drawn in, split faces, a wall turned inside out, copied materials, missing pictures and what an old Blender file left behind, repairs what is safe and lists every change. It is tested on files written by Maya, 3ds Max, MilkShape, LightWave, MeshLab's library, Pixar's USD library and trimesh as well as Blender's own exporters and Blender 3.6. Not tested: files from Houdini, SketchUp, ZBrush, scanners or AI generators, binary USD, Alembic from another program, and rigs or animation from Maya or 3ds Max. `motion.export_fbx` writes an FBX in metres with no scale on any node; that was checked in Godot 4.6 only, not in Unreal, Unity or Maya.
 - Bodies are laid out on measured people (the US Army survey ANSUR II, 6,068 adults): from six and a half heads up the joint heights, limb lengths, shoulder and hip spacing and foot length lie inside ranges taken from the survey, on a slim build (waist and thighs at the thin edge). Three of those ranges are derived, not measured, because the survey measures the tip of the shoulder and a rig needs the joint under it. `figure_check.anatomy(body)` measures any figure against them: joints, lengths, a floor on thickness, and three things round tubes lack (a calf thicker than the ankle, ribs wider than deep, a seat behind the small of the back). It measures a few sections, not the whole outline, so it does not judge how well a trunk or an arm is shaped, and it refuses a figure whose skin was moved without its joints rather than measure it wrongly (a kit body at any distance; any other figure once a joint leaves the skin). Below six heads the same body is drawn towards a chibi by one curve. The skeleton has a collarbone and a toe bone, and the pelvis turns between the hip joints. How the kit differed before, and the sources, are in [reports/Anatomy for modelling and rigging.md](reports/Anatomy%20for%20modelling%20and%20rigging.md).
