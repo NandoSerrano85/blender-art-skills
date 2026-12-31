@@ -2,7 +2,7 @@
 fault it claims to catch.
 """
 import math, os
-from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems
+from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems, SKILLS
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
 import bpy
 import numpy as np
@@ -797,6 +797,55 @@ def _():
     near(r['animations']['idle'], 1.0, 1e-3, 'length of idle'); near(r['animations']['wave'], 0.5, 1e-3, 'length of wave')
     expect(r['joints'] == 3, f'{r["joints"]} joints: the handle should stay behind and the three limb bones go')
     expect(not r['notes'], f'{r["notes"]}')
+
+
+@case('the first example of the skill page, run as it is printed, exports one clip: idle, one second long', needs='pillow', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    import re
+    with open(os.path.join(SKILLS, 'blender-character-animation', 'SKILL.md'), encoding='utf-8') as fh: page = fh.read()
+    code = next(c for c in re.findall(r'```python\n(.*?)```', page, re.S) if 'import motion as m' in c)
+    fig = f.body(1.6, 6); body, light = (f.retopo(fig, subdivide=k).mesh for k in (0, 1)); cage = body; bones = dict(fig.bones); parent = next(n for n in bones if n in ('hips', 'pelvis', 'spine'))
+    for i in (1, 2, 3): bones[f'tail.{i}'] = ((0, .1 + .1 * i, .8), (0, .2 + .1 * i, .8), f'tail.{i - 1}' if i > 1 else parent)
+    eye = b.lathe('eye', [(0, -.02), (.02, 0), (0, .02)], segments=8)
+    tail = b.tube('tail', [(0, .2 + .03 * i, .8) for i in range(11)], [.03] * 11, segments=8); shirt = body.copy(); shirt.data = body.data.copy(); shirt.name = 'shirt'; bpy.context.scene.collection.objects.link(shirt)
+    s.three_point([body]); s.camera([body], size=(32, 48)); s.settings('draft'); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 1
+    space = {'bones': bones, 'eye': eye, 'tail': tail, 'body': body, 'shirt': shirt, 'cage': cage, 'light': light}
+    folder = out('page'); os.makedirs(folder, exist_ok=True)
+    exec(compile(code.replace("'/tmp/", f"'{folder}/"), 'SKILL.md', 'exec'), space)
+    r = rc.gltf_report(os.path.join(folder, 'fox.glb')); expect(list(r['animations']) == ['idle'], f'clips in the file: {r["animations"]}'); near(r['animations']['idle'], 1.0, 1e-3, 'length of idle')
+    r = rc.fbx_report(os.path.join(folder, 'fox.fbx')); expect(r['lengths'] == {'fox|idle': 1.0}, f'takes in the FBX: {r["lengths"]}')
+    expect(os.path.exists(os.path.join(folder, 'idle.webp')), 'the page writes no picture that plays')
+
+
+@case('clip called after the poses names them, and called before them starts the clip: either way one full clip under its name')
+def _():
+    keys = {1: (0, 0, 0), 13: (30, 0, 0), 25: (0, 0, 0)}
+    for late in (True, False):
+        reset(); rig = m.rig('fox', ARM)
+        if not late: m.clip(rig, 'idle')
+        m.pose(rig, 'upper', keys)
+        if late: m.clip(rig, 'idle')
+        expect([a.name for a in bpy.data.actions] == ['idle'], f'{"late" if late else "first"}: the clips are {[a.name for a in bpy.data.actions]}')
+        expect(rig.animation_data.action.name == 'idle' and tuple(rig.animation_data.action.frame_range) == (1, 25), 'the current clip is not the one with the keys')
+        m.clip(rig, 'wave'); expect(not m.of(rig) and rig.animation_data.action.name == 'wave', 'a clip that has a name was renamed instead of put away')
+        m.pose(rig, 'upper', {1: (0, 0, 0), 13: (9, 0, 0)}); expect(tuple(bpy.data.actions['idle'].frame_range) == (1, 25), 'the keys of the second clip went into the first')
+    rig = m.rig('owl', ARM); m.pose(rig, 'upper', keys); m.clip(rig, 'hop', new=True); expect(not m.of(rig) and 'owlAction' in bpy.data.actions, 'new=True did not start a new clip')
+    rig = m.rig('elk', ARM); m.clip(rig, 'elkAction'); m.clip(rig, 'elk_idle'); expect('elkAction' in bpy.data.actions, 'a clip without keys was taken for one that needs a name')
+    rig = m.rig('hen', ARM); m.clip(rig, 'takeAction'); m.pose(rig, 'upper', keys); m.clip(rig, 'peck'); expect('takeAction' in bpy.data.actions, 'a name that someone chose was overwritten')
+    rig = m.rig('cat', ARM); m.pose(rig, 'upper', keys); m.clip(rig, 'idle'); expect(rig.animation_data.action != bpy.data.actions['idle'] and m.of(rig), 'a taken name put the poses into the clip of another character')
+
+
+@case('fault: a clip with no length is reported by name in glTF and FBX, and a clip the FBX leaves out is missed', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    o, rig = limb(); m.clip(rig, 'bend'); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)})
+    m.clip(rig, 'aim'); m.pose(rig, 'lower', {1: (20, 0, 0), 2: (20, 0, 0)}); m.clip(rig, 'hollow'); m.clip(rig, 'void')
+    g = m.export_gltf(out('hollow.glb'), rig); x = m.export_fbx(out('hollow.fbx'), rig)
+    bad = [n for n in g['notes'] if 'no length' in n]; expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'hollow, void has' in bad[0], f'glTF: {g["notes"]}')
+    bad = [n for n in x['notes'] if 'no length' in n]; expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'rig|void has' in bad[0], f'FBX: {x["notes"]}')
+    bad = [n for n in x['notes'] if 'not in the file' in n]; expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'clip hollow is' in bad[0], f'FBX: {x["notes"]}')
+    near(x['lengths']['rig|bend'], 1.0, 1e-3, 'length of the take bend')
 
 
 @case('exporting one character leaves the other character\'s clips behind', slow=True)

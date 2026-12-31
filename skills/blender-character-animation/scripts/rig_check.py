@@ -413,7 +413,9 @@ def gltf_report(path):
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
     if any(not n for n in out['animations']): N.append(should('an animation has no name', 'name the action, engines list clips by it'))
     auto = [n for n in out['animations'] if n.split('.')[0].endswith('Action')]
-    if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'name them with motion.clip before the export'))
+    if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'Name each with motion.clip(rig, "name", new=False) before the export'))
+    empty = [n for n, t in out['animations'].items() if t < 1e-4]
+    if empty: N.append(must(f'{", ".join(empty[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it; a pose that is only held needs keys on two frames'))
     cut = [n for n, ok in out['closed'].items() if ok is False and 'loop' in n.lower()]
     if cut: N.append(should(f'{", ".join(cut[:4])} is named as a loop but does not end on the pose it starts with: a game clip keeps the repeated pose as its last key (only rendered frames stop one short)'))
     unread = [n for n, ok in out['closed'].items() if ok is None]
@@ -429,7 +431,7 @@ def gltf_report(path):
 
 def fbx_report(path):
     """Read a binary .fbx and say what is really in it: {'meshes': [names], 'bones': [names], 'joints', 'skins', 'influences',
-    'animations': [take names], 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
+    'animations': [take names], 'lengths': {take: seconds}, 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
     'shape_keys', 'unit' (centimetres in one file unit: 100 means metres), 'scaled': {node: scale written on it}, 'notes'}.
     It reads the file with the parser of Blender's own FBX add-on and changes nothing in the scene. Blender opens every one of these
     files at the right size and without a scale, so opening it again in Blender proves little: what an engine will see on the
@@ -459,7 +461,9 @@ def _fbx_facts(root):
     out = {'meshes': [name(e) for e in of(b'Model', 'Mesh')], 'bones': [name(e) for e in of(b'Model', 'LimbNode')], 'skins': len(of(b'Deformer', 'Skin')),
            'animations': [name(e) for e in of(b'AnimationStack')], 'materials': [name(e) for e in of(b'Material')], 'pictures': {}, 'corners': [], 'influences': 0,
            'shape_keys': len(of(b'Deformer', 'BlendShapeChannel')), 'scaled': {}, 'notes': []}
-    out['joints'] = len(out['bones'])
+    out['joints'] = len(out['bones']); out['lengths'] = {}
+    for e in of(b'AnimationStack'):                         # times are counted in 46186158000ths of a second; a value that is not written is 0
+        t = props(e); out['lengths'][name(e)] = round((t.get('LocalStop', [0])[0] - t.get('LocalStart', [0])[0]) / 46186158000, 4)
     for v in of(b'Video'): c = kids(v, b'Content'); out['pictures'][name(v)] = len(c[0].props[0]) if c and c[0].props and isinstance(c[0].props[0], bytes) else 0
     sizes = set()
     for g in of(b'Geometry', 'Mesh'):
@@ -491,7 +495,9 @@ def _fbx_facts(root):
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'turn on "Bake Animation" with all actions'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
     auto = [n for n in out['animations'] if n.split('|')[-1].split('.')[0].endswith('Action')]
-    if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'name them with motion.clip before the export'))
+    if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'Name each with motion.clip(rig, "name", new=False) before the export'))
+    short = [n for n, t in out['lengths'].items() if t < 1e-4]
+    if short: N.append(must(f'the take {", ".join(short[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it; a pose that is only held needs keys on two frames'))
     return out
 
 
