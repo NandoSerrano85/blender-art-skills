@@ -80,7 +80,7 @@ def check(objs=None, quiet=False, json=None, hero=None):
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
         if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(should(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack', 'Add the line last, so it is grown from the final shape', object=o.name))
     asset = [] if hero is False else objs if hero else [o for o in objs if o.get('hero') == 'stylized_toon']
-    if asset: notes += globals()['hero'](asset, quiet=True)['notes']
+    if asset: notes += _as_hero(asset, quiet=True)['notes']
     finding.done(notes, '', 'cel_check.check', quiet, 'The cel scene is ready to render.')
     if json: finding.write(json, notes)                     # with the stamp (finding.py)
     return notes
@@ -106,7 +106,7 @@ def shade_pieces(obj, lights=12, at=0.02):
 
 def hero(objs, faces=None, quiet=False):
     """The hero mode stylized_toon: every surface in stepped tones, one clean shadow edge on the face, an outline round the parts. objs: all
-    parts. faces: the parts that show a face (default: those with head or face in the name). That the colour holds no light is for
+    parts. faces: the parts that show a face (default: those with the word head or face in the name). That the colour holds no light is for
     material_check.hero(mode='stylized_toon') to say. Returns {'materials', 'lined', 'notes'}."""
     import leaving as lv
     objs = [o for o in objs if o.type == 'MESH']; notes = []; mats = {}
@@ -122,12 +122,15 @@ def hero(objs, faces=None, quiet=False):
     bare = sorted((o for o in objs if o not in lined and size[o] > .1 * whole), key=size.get, reverse=True)
     if not lined: notes.append(must('no part has an outline', 'toon.ink(obj, toon.px(3, obj)) on each part that has an edge to draw'))
     elif bare: notes.append(should(f'large parts without an outline beside parts that have one: {", ".join(o.name for o in bare[:4])}', 'Line them too, or the drawing falls apart into two styles'))
-    if faces is None: faces = [o for o in objs if any(w in o.name.lower() for w in ('head', 'face')) and len(o.data.polygons) > 100]
+    if faces is None: faces = [o for o in objs if finding.named(o.name, 'head', 'face') and len(o.data.polygons) > 100]
     for o in faces:
         n = shade_pieces(o)
         if n > 3: notes.append(should(f'{o.name}: light and shadow break into {n} patches: nose, sockets and cheeks crumble the shadow edge', 'toon.round_normals(obj): the face is then shaded like an egg, with one edge', object=o.name))
     finding.done(notes, 'hero asset', 'cel_check.hero', quiet, f'hero asset, stylized_toon: {len(mats)} materials in steps, {len(lined)} of {len(objs)} parts outlined')
     return {'materials': sorted(m.name for m in mats), 'lined': [o.name for o in lined], 'notes': notes}
+
+
+_as_hero = hero                                             # check() has an argument of that name
 
 
 def leaving(objs=None, quiet=False):

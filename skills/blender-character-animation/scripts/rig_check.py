@@ -231,8 +231,10 @@ def _find(rig, words, side=''):
 
 ARM, LOW, LEG, SHIN = ('upperarm', 'uparm'), ('forearm', 'lowerarm', 'lowarm'), ('thigh', 'upperleg', 'upleg'), ('shin', 'calf', 'lowerleg', 'lowleg')
 # What a person does with a body: pose, [(joint, axis, degrees)]. Axes at rest, for the left side: X out to its left, Y back, Z up, T along the
-# bone, B the way the joint folds forward, P the way a finger closes. The right side is the mirror. 'level' and 'down' lay the arm level, or almost against the side.
-RANGE = [('T pose', [(ARM, 'Y', 'level')]), ('arms down', [(ARM, 'Y', 'down')]), ('arms overhead', [(('clavicle', 'collar', 'shoulder'), 'Y', -25), (ARM, 'Y', -100)]), ('arms forward', [(ARM, 'Z', -80)]),
+# bone, B the way the joint folds forward, P the way a finger closes. The right side is the mirror. A word
+# in place of degrees is a place in the room, wherever the arm rests: a figure must not pass because it was built with its arms half way there.
+PLACE = {'level': 0, 'down': -82, 'overhead': 60}         # degrees over level that the arm itself goes; overhead the collarbone adds its 25
+RANGE = [('T pose', [(ARM, 'Y', 'level')]), ('arms down', [(ARM, 'Y', 'down')]), ('arms overhead', [(('clavicle', 'collar', 'shoulder'), 'Y', -25), (ARM, 'Y', 'overhead')]), ('arms forward', [(ARM, 'Z', 'ahead')]),
          ('elbows bent', [(LOW, 'B', 90)]), ('elbows folded', [(LOW, 'B', 140)]), ('wrists turned', [(('hand',), 'T', 90)]), ('wrists bent', [(('hand',), 'Y', 70)]), ('one leg forward', [(LEG, 'X', -90, '.L')]),
          ('sitting', [(LEG, 'X', -90), (SHIN, 'X', 90)]), ('deep squat', [(LEG, 'X', -110), (SHIN, 'X', 130)]), ('legs apart', [(LEG, 'Y', -45)]), ('knees bent', [(SHIN, 'X', 90)]),
          ('body turned', [(('spine',), 'Z', 22, ''), (('chest',), 'Z', 23, '')]), ('bent forward', [(('spine',), 'X', -30, ''), (('chest',), 'X', -30, '')]), ('bent sideways', [(('spine',), 'Y', 15, ''), (('chest',), 'Y', 15, '')]),
@@ -273,8 +275,9 @@ def poses(rig, mesh, only=None, quiet=False):
             rest(); rings = []
             for name, axis, angle, m in work:
                 b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); under = math.degrees(math.asin(max(-1, min(1, -d.z))))
-                if angle == 'level': angle = -under
-                if angle == 'down': angle = 82 - under
+                q = b.matrix_local.to_quaternion(); ahead = angle == 'ahead'
+                if ahead: turn = d.rotation_difference(Vector((m * math.cos(math.radians(80)), -math.sin(math.radians(80)), 0))); rig.pose.bones[name].rotation_quaternion = q.inverted() @ turn @ q; continue
+                if angle in PLACE: angle = -(PLACE[angle] + under)
                 if axis in 'YZ': angle *= m if axis == 'Y' or len(work) > 1 and m < 0 else 1
                 v = {'X': Vector((1, 0, 0)), 'Y': Vector((0, 1, 0)), 'Z': Vector((0, 0, 1)), 'T': d, 'B': d.cross(Vector((0, -1, 0))).normalized(), 'P': d.cross(_palm(rig, b)).normalized()}[axis]; q = b.matrix_local.to_quaternion()
                 rig.pose.bones[name].rotation_quaternion = q.inverted() @ Quaternion(v, math.radians(angle)) @ q

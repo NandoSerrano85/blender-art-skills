@@ -15,7 +15,7 @@ CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-modeling': ('face_islands',), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-modeling': ('face_islands', 'as_rendered', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 

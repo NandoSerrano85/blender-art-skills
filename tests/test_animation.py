@@ -999,4 +999,42 @@ def _():
         else: raise AssertionError(f'twist{args} {kw} went ahead')
 
 
+# ------------------------------------------------------------------ first review of the hero upgrades
+def _light(arms=38):
+    import figure as f
+    B = f.body(1.6, 6.5, arms=arms, name=f'arms{arms}'); L = f.retopo(B, subdivide=1, name=f'light{arms}'); rig = m.rig(f'rig{arms}', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); return B, L, rig
+
+
+def _sums(o, rig):
+    own = {g.index for g in o.vertex_groups if g.name in rig.data.bones}; w = [[x.weight for x in v.groups if x.group in own and x.weight] for v in o.data.vertices]; return max(abs(sum(x) - 1) for x in w), max(map(len, w))
+
+
+@case('twist bones: one and three hold the wrist as said, an upper arm shares its own turn, and binding or carrying again keeps them')
+def _():
+    turn = lambda rig, o: rc.poses(rig, o, only=['wrists turned'], quiet=True)['poses']['wrists turned']['girth']; got = {}
+    for count in (0, 1, 3):
+        B, L, rig = _light(); [m.twist(rig, 'forearm' + s, count=count) for s in ('.L', '.R') if count]; got[count] = turn(rig, L.mesh); metric(f'twist.girth_{count}', got[count], 'higher')
+    expect(got[0] < got[1] - .02 and got[1] < got[3] and got[3] > .93, f'{got}'); off, most = _sums(L.mesh, rig); expect(off < .01 and most <= 4, f'weights sum off by {off:.3f}, {most} bones on a point')
+    m.bind_auto(L.mesh, rig); g = turn(rig, L.mesh); expect(g > .9, f'bound again, {g:.0%} of the wrist is left'); off, most = _sums(L.mesh, rig); expect(off < .01 and most <= 4, f'bound again: off by {off:.3f}, {most} bones')
+    C = L.mesh.copy(); C.data = L.mesh.data.copy(); C.modifiers.clear(); C.vertex_groups.clear(); bpy.context.scene.collection.objects.link(C); m.carry_weights(L.mesh, C, rig); g = turn(rig, C); expect(g > .9, f'carried on, {g:.0%} is left')
+    B, L, rig = _light(); names = m.twist(rig, 'upper arm.L', of='upper arm.L'); pb = rig.pose.bones['upper arm.L']; pb.rotation_quaternion = Quaternion((0, 1, 0), math.radians(90)); bpy.context.view_layer.update()
+    y = [math.degrees(2 * math.atan2((q := (pb.matrix.inverted() @ rig.pose.bones[n].matrix).to_quaternion()).y, q.w)) for n in names]; expect(abs(y[-1]) > 80 and y[-1] < 0, f'the skin at the shoulder should stay behind by the whole turn: {y}')
+
+
+@case('arms overhead and arms forward are places in the room: arms at rest at 0, 38 and 55 degrees end up alike')
+def _():
+    where = {}
+    for arms in (0, 38, 55):
+        B, L, rig = _light(arms); b_ = rig.data.bones['upper arm.L']; seen = []
+        import bmesh; real = bmesh.new
+        def new(*a, **k): M = rig.pose.bones['upper arm.L']; d = (M.tail - M.head).normalized(); seen.append((d.x, d.y, d.z)); return real(*a, **k)
+        bmesh.new = new
+        try: rc.poses(rig, L.mesh, only=['arms overhead', 'arms forward'], quiet=True)
+        finally: bmesh.new = real
+        where[arms] = [Vector(x) for x in seen[1:]]
+    for i, name in enumerate(('overhead', 'forward')):
+        for arms in (0, 55): a = math.degrees(where[arms][i].angle(where[38][i])); expect(a < 3, f'{name}: arms built at {arms} end {a:.0f} degrees from those built at 38')
+    expect(where[38][0].z > .9 and where[38][1].y < -.9, f'{where[38]}')
+
+
 main()

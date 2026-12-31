@@ -82,7 +82,7 @@ def _run(script, make, *args):
 FLIPPED = '''me = bpy.data.meshes.new("crate"); me.from_pydata([(0,0,0),(1,0,0),(1,1,0),(0,1,0),(2,0,0),(2,1,0)], [], [(0,1,2,3),(1,2,5,4)]); o = bpy.data.objects.new("crate", me); bpy.context.scene.collection.objects.link(o)
 m = bpy.data.materials.new("lost"); me.materials.append(m); t = m.node_tree.nodes.new("ShaderNodeTexImage"); m.node_tree.links.new(t.outputs[0], m.node_tree.nodes["Principled BSDF"].inputs[0]); me.uv_layers.new()'''
 SOUND = FLIPPED.replace('(1,2,5,4)', '(1,4,5,2)').split('; t = ')[0]
-COMMANDS = {'blender-modeling/mesh_check': 'opposite ways', 'blender-character-modeling/mesh_check': 'opposite ways', 'blender-modeling/intake': 'opposite ways', 'blender-textures/material_check': 'no picture',
+COMMANDS = {'blender-modeling/mesh_check': 'opposite ways', 'blender-character-modeling/mesh_check': 'opposite ways', 'blender-modeling/intake': 'opposite ways', 'blender-textures/mesh_check': 'opposite ways', 'blender-textures/material_check': 'no picture',
             'blender-character-animation/rig_check': 'no armature', 'blender-cel-shading/cel_check': 'view transform', 'blender-lighting-render/shot_check': 'no camera', 'blender-art-director/hero': 'no picture for', 'blender-nature/nature_check': 'stand in the air'}
 LOOSE = '\nsys.path.insert(0, %r); import tree; t = tree.grow("birch", height=4, detail=.05); t.leaves.location.x += 1' % os.path.join(SKILLS, 'blender-nature', 'scripts')       # a tree whose leaves hang beside it
 

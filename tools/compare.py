@@ -19,7 +19,7 @@ CELL = 420
 ROWS = (('faces', 'triangles', '{:,}'), ('quads', 'quads (in the file, or that its triangles pair up to)', '{:.0%}'), ('parts', 'separate objects', '{}'), ('shells', 'loose pieces', '{:,}'),
         ('materials', 'materials', '{}'), ('open', 'open edges', '{:.1%}'), ('crossing', 'faces that pass through their own skin', '{:,}'), ('uneven', 'points without four edges', '{:.0%}'),
         ('maps', 'pictures', '{}'), ('size', 'colour picture', '{}'), ('overlap', 'UVs claimed twice', '{:.1%}'), ('used', 'picture used', '{:.0%}'), ('texels', 'pixels of colour per size', '{:,}'),
-        ('roughness', 'spread of roughness', '{:.2f}'), ('light', 'light left in the colour: bright side to dark side', '{:.2f}'), ('bones', 'bones', '{}'))
+        ('roughness', 'spread of roughness', '{:.2f}'), ('light', 'light in the colour, whole model: bright side to dark side', '{:.2f}'), ('explained', 'how much of the brightness that light explains', '{:.0%}'), ('lit parts', 'parts whose colour has light in it', '{}'), ('bones', 'bones', '{}'))
 
 
 def _joined(objs):
@@ -57,12 +57,15 @@ def measure(objs):
         for s in o.material_slots:
             if s.material and pics[s.material].get('color'): groups.setdefault(pics[s.material]['color'], []).append(o)
     if groups:
-        r['overlap'] = max(uv_bake.overlap(sorted(set(g), key=lambda o: o.name)) for g in groups.values()); w = max(groups, key=lambda i: i.size[0]); r['size'] = f'{w.size[0]} x {w.size[1]}'
-        on = {i: float((uv_bake._cover(sorted(set(g), key=lambda o: o.name), 512) > 0).mean()) for i, g in groups.items()}; r['used'] = sum(on.values()) / len(on)
+        r['overlap'] = max(uv_bake.overlap(sorted(set(g), key=lambda o: o.name), materials={m for m in mats if pics[m].get('color') == i}) for i, g in groups.items()); w = max(groups, key=lambda i: i.size[0]); r['size'] = f'{w.size[0]} x {w.size[1]}'
+        on = {i: float((uv_bake._cover(sorted(set(g), key=lambda o: o.name), 512, {m for m in mats if pics[m].get('color') == i}) > 0).mean()) for i, g in groups.items()}; r['used'] = sum(on.values()) / len(on)
         area = sum(p.area for o in mapped for p in o.data.polygons); r['texels'] = int(math.sqrt(sum(i.size[0] * i.size[1] * s for i, s in on.items()) / max(area, 1e-9)))
-        lit = [x for i, g in groups.items() for x in [uv_bake.baked_light(max(g, key=lambda o: len(o.data.polygons)), i)] if x]; r['light'] = max((x['ratio'] for x in lit), default=None)
+        worn = {i: {m: [o for o in mapped if m in [s.material for s in o.material_slots]] for m in mats if pics[m].get('color') == i} for i in groups}
+        # a model is measured as one thing, whether it is one object or twenty: the ratio of a small part alone is mostly chance
+        lit = [x for i in groups if (x := uv_bake.baked_light(sorted(set(groups[i]), key=lambda o: o.name), i, materials=set(worn[i])))]; r['light'], r['explained'] = (max((x[k] for x in lit), default=None) for k in ('ratio', 'share'))
+        r['lit parts'] = sum(bool((x := uv_bake.baked_light(o, i, materials=set(worn[i]))) and x['lit']) for i in groups for o in set(groups[i]))
     rough = [x for m, p in pics.items() if p.get('roughness') for x in [material_check._spread(p['roughness'], [o for o in mapped if m in [s.material for s in o.material_slots]], m)] if x is not None]
-    r['roughness'] = max(rough, default=None); return r
+    r['roughness'] = max((x for x, _ in rough), default=None); return r
 
 
 def fit(objs):
