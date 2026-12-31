@@ -24,6 +24,7 @@ figure_check: {} bones have no parent ({})
 figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled away f
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
+figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
 intake: has the action "{}" and no slot of it: nothing will play
 intake: material "{}" has a picture node with no picture in it, wired to {}: t
 intake: material "{}" uses a picture and the mesh has no UV map: the picture c
@@ -56,6 +57,8 @@ material_check: {}: a picture goes straight into Normal
 material_check: {}: a {} read as {}
 material_check: {}: the file is missing, it renders pink
 material_check: {}: the roughness hardly varies ({} between its low and high tenth)
+material_check: faces without a material on {}
+material_check: {}: {} cannot be read: the file is missing or broken
 mesh_check: all parts share the one material {}: nothing says which face is what
 mesh_check: every face points inward, the mesh is inside out
 mesh_check: faces without a material in {}
@@ -72,7 +75,6 @@ mesh_check: {} edges shared by more than two faces
 mesh_check: {} faces lie exactly on top of others
 mesh_check: {} faces pass through the same skin{}
 mesh_check: {} faces, over the hero budget of {}
-mesh_check: {} of the surface sits on a wall thinner than {} mm: down to about {}
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
 mesh_check: {} open edges are left on the mirror plane after the modifiers: the mi
 mesh_check: {} open edges in a thing that is meant to be closed
@@ -122,5 +124,8 @@ uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other
 uv_bake: {} of the pictures is claimed by more than one face: the bake wrote th
 uv_bake: {} of the surface found nothing of {} within reach: flat normals and b
 uv_bake: {} of the unwrap is claimed by more than one face: a bake or a painted
+uv_bake: {} is made with {}, which cannot be read into pictures: that part of i
+mesh_check: {} mm² of its skin sit on a wall thinner than {} mm, in {} place{}: do
+mesh_check: {} loose pieces are joined in {} object{}: none can be chosen, moved o
 uv_bake: {} of {} found nothing of the detailed model: those pixels hold a flat
 mesh_check: the thickness modifier throws {} points up to {} times its thickness a
