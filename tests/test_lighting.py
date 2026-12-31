@@ -267,7 +267,7 @@ def _():
 
 @case('face refuses what it cannot read: a whole figure, a head stored on its back, an unknown pattern')
 def _():
-    o = head(); legs = b.box('body', (.4, .2, 1.4), (0, 0, -.8))
+    o = head(); legs = b.box('body', (.4, .3, 1.4), (0, 0, -.8))
     for words, call in (('more than a head', lambda: s.face([o, legs])), ('away from up', lambda: (setattr(o, 'rotation_euler', (math.radians(90), 0, 0)), bpy.context.view_layer.update(), s.face([o]))), ('no pattern', lambda: s.portrait([o], 'rembrant'))):
         try: call(); said = ''
         except ValueError as e: said = str(e)
@@ -429,6 +429,7 @@ def one(name, *parts):
 def _():
     use('blender-character-modeling'); import figure
     H = figure.Head(size=.23); skin = H.mesh; hair = figure.hair(H, None); hair = list(hair) if isinstance(hair, (list, tuple)) else [hair]; s.portrait([*hair, skin], 'rembrandt'); r = sc.pattern([*hair, skin]); expect(s.face([*hair, skin])['skin'] == skin and r['name'] != 'rembrandt', f'light between locks of hair passed for a triangle: {r}')
+    for x in hair: bpy.data.objects.remove(x)
     s.PATTERNS['x'] = (40, 55, .12); s.portrait([skin], 'x'); del s.PATTERNS['x']; expect(sc.pattern([skin])['name'] != 'rembrandt', 'a graze on the cheek of a flat face passed for a triangle')
     def body(): return b.box('body', (.4, .22, 1.3), (0, 0, -.78))
     def arms(): return b.box('arms', (1.7, .1, .1), (0, 0, -.25))
