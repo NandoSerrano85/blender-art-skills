@@ -886,11 +886,12 @@ def _():
     try: m.clip(rig, 'idle', new=False); expect(False, 'a linked clip was renamed')
     except ValueError as e: expect('linked' in str(e), str(e))
     m.clip(rig, 'idle'); expect(ad.action.name == 'idle' and ad.nla_tracks[0].strips[0].action.name == 'foxAction', 'the linked clip was not put away')
-    reset(); rig = m.rig('fox', ARM); m.clip(rig, 'idle'); m.pose(rig, 'upper', keys); bpy.data.libraries.write(path, {bpy.data.actions['idle']}); reset(); o, rig = limb()
-    with bpy.data.libraries.load(path, link=True) as (there, here): here.actions = ['idle']
+    reset(); rig = m.rig('fox', ARM); m.clip(rig, 'idle'); m.pose(rig, 'upper', keys); m.clip(rig, 'walk'); m.pose(rig, 'upper', keys); bpy.data.libraries.write(path, {bpy.data.actions['idle'], bpy.data.actions['walk']}); reset(); o, rig = limb()
+    with bpy.data.libraries.load(path, link=True) as (there, here): here.actions = ['idle', 'walk']
     ad = rig.animation_data_create(); ad.action = bpy.data.actions['idle']; ad.action_slot = ad.action.slots[0]
     m.clip(rig, 'idle'); expect(ad.action.is_editable and not m.of(rig), 'a linked clip of that name was taken up, and it cannot be keyed'); m.pose(rig, 'upper', keys)
-    r = m.export_fbx(out('linked.fbx'), rig); expect(len(r['animations']) == 2 and not flagged(r['notes'], 'not in the file'), f'a linked clip that is in the file is missed: {r["animations"]} {r["notes"]}')
+    tr = ad.nla_tracks.new(); tr.mute = True; st = tr.strips.new('walk', 1, bpy.data.actions['walk']); st.action_slot = st.action.slots[0]
+    r = m.export_fbx(out('linked.fbx'), rig); expect(len(r['animations']) == 3 and not flagged(r['notes'], 'not in the file'), f'a linked clip that is in the file is missed: {r["animations"]} {r["notes"]}')
 
 
 @case('names that Blender gives a clip by itself are known for what they are, and the note says how to name the clip it means')
