@@ -690,7 +690,7 @@
   "unit": ""
  },
  "test_textures / every procedural material is wired to the output and passes the checker / procedural materials": {
-  "value": 19.0,
+  "value": 20.0,
   "better": "higher",
   "unit": ""
  },

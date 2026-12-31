@@ -1093,6 +1093,20 @@ def _():
         metric('a real Draco file from this Blender was read', 0)
 
 
+@case('export_gltf writes a sheen as faint as it is in Blender, and leaves the material as it was')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    import json, struct
+    o, rig = limb(); mat = bpy.data.materials.new('velvet'); n = mat.node_tree.nodes['Principled BSDF']; n.inputs['Sheen Weight'].default_value = .05; n.inputs['Sheen Tint'].default_value = (1, .5, .2, 1); o.data.materials.append(mat)
+    m.export_gltf(out('velvet.glb'), rig, check=False)
+    with open(out('velvet.glb'), 'rb') as h: d = h.read()
+    got = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]])['materials'][0].get('extensions', {}).get('KHR_materials_sheen', {}).get('sheenColorFactor')
+    expect(got and all(abs(a - b_) < 1e-4 for a, b_ in zip(got, (.05, .025, .01))), f'the file says {got}'); now = [*n.inputs['Sheen Tint'].default_value, n.inputs['Sheen Weight'].default_value]
+    expect(all(abs(a - b_) < 1e-6 for a, b_ in zip(now, (1, .5, .2, 1, .05))), f'the material was left as {now}')
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False); expect(not flagged(m.export_gltf(out('velvet2.glb'), rig)['notes'], 'sheen'), 'a plain sheen is blamed')
+    v = mat.node_tree.nodes.new('ShaderNodeValue'); v.outputs[0].default_value = .05; mat.node_tree.links.new(v.outputs[0], n.inputs['Sheen Weight']); expect(flagged(m.export_gltf(out('velvet3.glb'), rig)['notes'], 'sheen of velvet is wired'), 'a wired sheen goes out as a veil without a word')
+
+
 @case('fault: an outline made by a modifier is not in the exported file, and the export says so', slow=True)
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')

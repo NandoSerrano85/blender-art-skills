@@ -10,7 +10,7 @@ import build as b, channels, procedural as p, pbr, uv_bake as u, material_check 
 from mathutils import Vector
 from nodes import Nodes
 
-MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_') and n != 'age']      # age works on a material made before
+MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_') and n not in ('age', 'portable_sheen')]      # these two work on materials made before
 
 # what each site calls its files; the asset names are chosen to contain map words, which is where naive matching breaks
 SITES = {
@@ -683,6 +683,60 @@ def _():
         try: p.age(bad)
         except ValueError as e: expect(word in str(e), f'{e}')
         else: raise AssertionError(f'{bad.name} was aged ({word})')
+
+
+@case('varnished_wood: streaks run along the grain it is told, every loose board in a part is its own piece, and only the varnish shines', slow=True)
+def _():
+    def boards(along):                                      # two boards in one object, one a hair above the other, side by side in the same picture
+        o = b.add('boards ' + along, [(x, y, .002 * k) if along != 'Z' else (.002 * k, y, x) for k in (0, 1) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))], [(0, 1, 2, 3), (4, 5, 6, 7)], material=p.varnished_wood('v' + along, along=along)); uv = o.data.uv_layers.new(name='UVMap')
+        for i, l in enumerate(o.data.loops): x, y, z = o.data.vertices[l.vertex_index].co; x = z if along == 'Z' else x; uv.data[i].uv = (x / 2 + (l.vertex_index > 3) / 2, y)
+        c = pixels(u.bake_set(o, None, out('varnish/' + along), size=256, maps=('color',))['color']).reshape(256, 256, -1)[:, :, :3].mean(2); bpy.data.objects.remove(o); return c
+    for along, far in (('X', 1), ('Y', 0), ('Z', 1)):
+        c = boards(along); one, two = c[8:-8, 8:120], c[8:-8, 136:248]; run, across = (float(np.abs(np.diff(one if a else one[::2], axis=a)).mean()) for a in (far, 1 - far))
+        expect(across > 2 * run, f'along {along}: the colour changes {across:.4f} a step across the grain and {run:.4f} along it'); expect(one.std() > .02, f'along {along}: no streaks ({one.std():.3f})')
+        same = float(np.corrcoef(one.ravel(), two.ravel())[0, 1]); expect(abs(same) < .6, f'along {along}: two loose boards show the same grain ({same:.2f})')
+    def bake(name, **k):                                     # one board, always under the same name: its number, and so its grain, hangs on it
+        o = b.box('board', (1, 1, .05), round=0); o.name = 'board'; o.data.materials.clear(); o.data.materials.append(p.varnished_wood(name, **k)); uv = o.data.uv_layers[0] if o.data.uv_layers else o.data.uv_layers.new(name='UVMap')
+        for l in o.data.loops: v = o.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (v.x / 2 + .25, v.y + .5) if v.z > 0 and o.data.polygons[l.index // 4].normal.z > .5 else (.99, .99)
+        c = pixels(u.bake_set(o, None, out('varnish/' + name), size=256, maps=('color',))['color']).reshape(256, 256, -1)[8:-8, 72:184, :3].mean(2); bpy.data.objects.remove(o); return c
+    base = bake('quiet', figure=0, flaws=0); ways = {'figure': bake('figured', figure=.9, flaws=0), 'flaws': bake('flawed', figure=0, flaws=1), 'cross': bake('crossed', figure=0, flaws=0, cross=.6)}
+    ways |= {'light': bake('pale', figure=0, flaws=0, light='#fff'), 'dark': bake('deep', figure=0, flaws=0, dark='#fff'), 'streaks': bake('calm', figure=0, flaws=0, streaks=.2)}
+    for k, c in ways.items(): expect(np.abs(c - base).max() > .05, f'{k}= changes nothing')
+    expect(ways['streaks'].mean() > base.mean() + .015, f'fewer streaks= leave the board as dark: {ways["streaks"].mean():.3f}, {base.mean():.3f}')
+    coarse = lambda c: float(np.abs(c[8:] - c[:-8]).mean() / np.abs(c[1:] - c[:-1]).mean()); big = bake('big', figure=0, flaws=0, size=4); expect(coarse(big) > 1.08 * coarse(base), f'size= does not widen the streaks: {coarse(base):.2f}, {coarse(big):.2f}')
+    ups = lambda m: sorted(s.default_value for n in m.node_tree.nodes if n.type == 'MAP_RANGE' for s in n.inputs[3:5] if s.type == 'VALUE'); scales = lambda m: sorted(round(n.inputs['Scale'].default_value, 3) for n in m.node_tree.nodes if n.type == 'TEX_NOISE'); one, two = p.varnished_wood('one', size=1), p.varnished_wood('two', size=2)
+    expect(all(near_ < far * .51 for near_, far in zip(scales(two), scales(one))), f'some of the pattern does not follow size=: {scales(one)}, {scales(two)}')
+    rough = lambda k: float(pixels(u.bake_set(board(k), None, out(f'varnish/gloss{k}'), size=64, maps=('roughness',))['roughness']).reshape(64, 64, -1)[8:-8, 20:44, 0].mean())
+    def board(k): o = b.box('board', (1, 1, .05), round=0); o.data.materials.clear(); o.data.materials.append(p.varnished_wood(f'gloss {k}', gloss=k)); return o
+    dull, bright = rough(.8), rough(.1); expect(dull > bright + .4, f'gloss= is not heard: {bright:.2f}, {dull:.2f}')
+    names = [p.varnished_wood(along=a) for a in 'XYZ']; expect(len(set(names)) == 3, 'without a name, one grain direction repaints the other')
+    lines = lambda c: float(np.abs(np.diff(c, axis=1)).mean() / np.abs(np.diff(c, axis=0)).mean()); expect(lines(ways['cross']) > 1.15 * lines(base), f'cross= lays no lines across the grain: {lines(base):.2f} before, {lines(ways["cross"]):.2f} after')
+    seeds = [n for n in p.varnished_wood('seeds').node_tree.nodes if n.type == 'OBJECT_INFO']; expect(seeds and seeds[0].outputs['Random'].is_linked, 'two objects would show the same grain')
+    tuples = p.varnished_wood('tuples', light=(.6, .3, .1), dark=(.1, .02, .01, 1)); expect(tuples, 'colours as tuples')
+    for bad in (dict(size=0), dict(coat=2), dict(along='x'), dict(streaks=-3), dict(figure=5), dict(gloss=-1)):
+        try: p.varnished_wood('bad', **bad); raise AssertionError(f'{bad} was accepted')
+        except ValueError: pass
+    m = principled(p.varnished_wood('new')); near(m.inputs['Coat Weight'].default_value, 1, 1e-6, 'the coat'); expect(m.inputs['Specular IOR Level'].default_value < .2, 'the wood under the varnish shines as well, which turns a dark stain grey')
+
+
+@case('portable_sheen: the exported glTF holds a sheen as strong as the one in Blender, and changes nothing it should not')
+def _():
+    import json, struct
+    def exported(o, name):                                  # the sheen colour as the file has it
+        f = out(name + '.glb'); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.ops.export_scene.gltf(filepath=f, use_selection=True)
+        with open(f, 'rb') as h: d = h.read()
+        return json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]])['materials'][0].get('extensions', {}).get('KHR_materials_sheen', {}).get('sheenColorFactor')
+    o = b.box('cloth', (1, 1, 1)); n = Nodes('faint sheen'); m = n.bsdf((.2, .2, .2, 1), sheen=.05, sheen_tint=(1, .5, .2, 1)); o.data.materials.clear(); o.data.materials.append(m)
+    expect(p.portable_sheen([o, o]) == [m], 'the material was not changed once'); got = exported(o, 'sheen')
+    expect(got and all(abs(g - w) < 1e-4 for g, w in zip(got, (.05, .025, .01))), f'the file says {got}'); expect(p.portable_sheen([o]) == [], 'a second call dims the sheen again')
+    import contextlib, io
+    wired = Nodes('wired'); w = wired.bsdf((.2, .2, .2, 1), sheen=wired.noise(5)); inside = bpy.data.node_groups.new('look', 'ShaderNodeTree'); inside.nodes.new('ShaderNodeBsdfPrincipled').inputs['Sheen Weight'].default_value = .05; g = bpy.data.materials.new('grouped'); g.node_tree.nodes.new('ShaderNodeGroup').node_tree = inside
+    for mat, what in ((w, 'wired'), (g, 'grouped')):
+        o.data.materials[0] = mat; before = tuple(principled(mat).inputs['Sheen Tint'].default_value) if mat is w else None; said = io.StringIO()
+        with contextlib.redirect_stdout(said): got = p.portable_sheen([o])
+        expect(got == [] and what in said.getvalue(), f'{what}: returned {got} and said {said.getvalue()!r}'); expect(mat is not w or before == tuple(principled(w).inputs['Sheen Tint'].default_value), 'the tint of a wired sheen was changed')
+    two = Nodes('two shaders'); t = two.bsdf((.2, .2, .2, 1), sheen=.3); t.node_tree.nodes.new('ShaderNodeBsdfPrincipled').inputs['Sheen Weight'].default_value = .2; o.data.materials[0] = t; expect(p.portable_sheen([o]) == [t], 'a material with two shaders is not named once')
+    bare = Nodes('no sheen').bsdf((.2, .2, .2, 1)); o.data.materials[0] = bare; expect(p.portable_sheen([o]) == [] and principled(bare).inputs['Sheen Weight'].default_value == 0, 'a material without sheen was changed')
 
 
 @case('thin bars and plates come out of the hero unwrap unsquashed')
