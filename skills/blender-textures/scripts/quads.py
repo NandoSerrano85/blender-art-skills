@@ -183,9 +183,9 @@ def _sound(me, name, faces, close=False):
     def tangled(b): return [e for e in b.edges if len(e.link_faces) > 2]
     weld(bm)
     while True:                                             # a fin: a face on an edge that already has two, ending in the open
-        loose = {f for e in tangled(bm) for f in e.link_faces if any(x.is_boundary for x in f.edges)}
+        loose = list(dict.fromkeys(f for e in tangled(bm) for f in e.link_faces if any(x.is_boundary for x in f.edges)))      # in their order: a set of faces goes by memory, and no two builds are alike
         if not loose: break
-        fins += len(loose); bmesh.ops.delete(bm, geom=list(loose), context='FACES')
+        fins += len(loose); bmesh.ops.delete(bm, geom=loose, context='FACES')
     if fins: done.append(f'{fins} faces standing on an edge that already had two were left out')
     if _agree(bm): done.append('faces that pointed both ways were turned')
     bad, area = len(tangled(bm)), sum(f.calc_area() for f in bm.faces)
@@ -238,7 +238,8 @@ def _hard_lines(me, faces):
 def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
     """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
     `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else its loose pieces one at a time; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
-    grown or worn thing is better off without. A model that is light already and all quads is copied as it is. Its materials are left behind."""
+    grown or worn thing is better off without. A model that is light already and all quads is copied as it is. Its materials are left behind.
+    Two runs give the same mesh, except for a part whose walls cross: Blender's voxel remesh and QuadriFlow then differ by a few faces."""
     if high.type != 'MESH': raise ValueError(f'{high.name} is a {high.type.lower()}: turn it into a mesh first')
     me = None if method == 'quadriflow' else _levels(high, faces); how = 'its own cage at a lower level'; done = []; calm = False
     if me is None:
@@ -296,7 +297,7 @@ def _welded(me):
     """Merge the points that lie on each other inside one loose piece, which a bevel that ran out of room leaves behind, and take out the faces without
     area. Pieces that only touch stay apart. Returns how many points went; a mesh that would lose its soundness by it is left alone."""
     size = _size(me); bm = bmesh.new(); bm.from_mesh(me); n = len(bm.verts); before = _knots(bm)
-    for piece in mesh_check.face_islands(bm): bmesh.ops.remove_doubles(bm, verts=list({v for f in piece if f.is_valid for v in f.verts}), dist=size * 1e-5)
+    for piece in mesh_check.face_islands(bm): bmesh.ops.remove_doubles(bm, verts=list(dict.fromkeys(v for f in piece if f.is_valid for v in f.verts)), dist=size * 1e-5)
     if len(bm.verts) < n: bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=size * 1e-6)
     gone = n - len(bm.verts)
     if gone and _knots(bm) <= before and bm.faces: bm.to_mesh(me); me.update()

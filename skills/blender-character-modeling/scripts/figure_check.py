@@ -426,7 +426,8 @@ def proportions(bones, head=None, quiet=False):
 KINDS = {'eyes': ('eye', 'eyeball', 'iris', 'irises', 'pupil'), 'brows': ('brow', 'eyebrow'),
          'hair': ('hair', 'haircap', 'lock', 'fringe', 'bangs', 'strand', 'beard', 'moustache', 'mustache', 'braid', 'ponytail', 'pigtail', 'curl', 'fur', 'mane'),
          'clothes': ('shirt', 'tshirt', 'top', 'blouse', 'sweater', 'jumper', 'hoodie', 'vest', 'coat', 'jacket', 'robe', 'dress', 'dresses', 'skirt', 'trouser', 'pants', 'jeans', 'shorts', 'shoe', 'boot', 'sandal', 'sneaker', 'sock',
-                     'belt', 'strap', 'glove', 'scarf', 'scarves', 'hat', 'cap', 'hood', 'helmet', 'cape', 'cloak', 'apron', 'armour', 'armor', 'suit', 'uniform', 'garment', 'cloth', 'clothes', 'clothing')}
+                     'belt', 'strap', 'glove', 'scarf', 'scarves', 'hat', 'cap', 'hood', 'helmet', 'cape', 'cloak', 'apron', 'armour', 'armor', 'suit', 'uniform', 'garment', 'cloth', 'clothes', 'clothing', 'undershirt', 'sweatshirt', 'waistcoat', 'raincoat', 'overcoat', 'tunic', 'gown', 'kimono', 'poncho', 'shawl', 'overalls', 'leggings', 'tights',
+                     'stocking', 'slipper', 'mitten', 'necktie', 'tie', 'sash', 'swimsuit', 'spacesuit', 'underwear')}
 
 
 def segments(body, clothes=(), parts=(), needs=('eyes', 'brows', 'hair', 'clothes'), quiet=False, kinds={}):

@@ -9,6 +9,7 @@ import math, random
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'build.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, noise
+from mathutils.bvhtree import BVHTree
 
 
 def add(name, verts, faces, smooth=True, material=None, collection=None):
@@ -355,9 +356,9 @@ def split(obj, names=None):
             b = bmesh.new(); b.from_mesh(c.data); bmesh.ops.delete(b, geom=[f for f in b.faces if f.index not in keep], context='FACES'); b.to_mesh(c.data); b.free()
             c.data.materials.clear(); c.data.materials.append(m); c.data.polygons.foreach_set('material_index', [0] * len(c.data.polygons)); out.append(c)
     out.sort(key=lambda o: -len(o.data.polygons)); bpy.context.view_layer.update()
+    trees = [BVHTree.FromPolygons([v.co for v in o.data.vertices], [p.vertices for p in o.data.polygons]) for o in out] if obj.children else []       # of the mesh itself: a hidden object has no evaluated one
     for child in list(obj.children):                        # what hangs on it goes to the part that is nearest, and stays where it is
-        place = child.matrix_world.copy(); at = obj.matrix_world.inverted() @ place.translation; hit = [o.closest_point_on_mesh(at) for o in out]
-        near = min(range(len(out)), key=lambda i: (hit[i][1] - at).length if hit[i][0] else math.inf)
+        place = child.matrix_world.copy(); at = obj.matrix_world.inverted() @ place.translation; near = min(range(len(out)), key=lambda i: trees[i].find_nearest(at)[3])
         child.parent, child.parent_type = out[near], 'OBJECT'; child.matrix_world = place
     bpy.data.objects.remove(obj); return out
 
