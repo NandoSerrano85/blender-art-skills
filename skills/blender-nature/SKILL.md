@@ -36,7 +36,7 @@ A tree is read by its outline before anything else: height against width, where 
 
 - **Real size.** Everything is in metres. `height=` scales the whole tree, the trunk a little faster than the length. Do not scale the object to make a sapling: its leaves would shrink too.
 - **Neighbours change a tree.** `form='wood'` (beech, oak, spruce) grows it narrow on a long clean trunk; `form='open'` gives a pine a lower crown. A forest of open-grown oaks looks like a park.
-- **Seasons:** `summer`, `autumn`, `winter` (bare; conifers keep their needles), `blossom` for the cherry.
+- **Seasons:** `summer`, `autumn`, `winter` (bare twigs; conifers keep their needles), `blossom` for the cherry.
 - **Number of leaves.** `detail=1` is the real number. It costs little, because one twig with its leaves is placed thousands of times. `detail=.1` has a tenth, each about three times as long: for the far distance or a game, not close up.
 - **A wood** needs four or more seeds of a species, small and large ones, each copy turned. `tree.copy` shares the mesh.
 - Any entry of `tree.SPECIES` can be given: `width=`, `base=` (where the crown starts), `clumps=`, `lai=` (leaf area over the ground it shades), `crook=`. `moss=.4` greens the bark.

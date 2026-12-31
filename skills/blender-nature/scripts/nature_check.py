@@ -31,7 +31,7 @@ def _wood(x): return x.wood if hasattr(x, 'wood') else x
 
 def _leaves(x):
     if hasattr(x, 'wood'): return x.leaves
-    return next((c for c in x.children if c.get('nature') in ('leaves', 'crown')), None)
+    return next((c for c in x.children if c.get('nature') in ('leaves', 'twigs', 'crown')), None)
 
 
 def _rings(me):
@@ -151,7 +151,7 @@ def habit(tree, quiet=False):
     if sp not in SPECIES: return finding.done([note('this object does not say which species it is, so its outline cannot be judged', 'only trees from tree.grow do')], o.name, 'nature_check.habit', quiet)
     c = crown(tree); s = SPECIES[sp]; k = o.matrix_world.median_scale; H = c['height'] * k
     if H > s['height'] * 1.8: out.append(should(f'{H:.0f} m high: a grown {sp} is about {s["height"]:.0f} m', 'check that the scene is in metres; for a bigger look move the camera closer'))
-    if _leaves(tree) is None: return finding.done(out, o.name, 'nature_check.habit', quiet, f'{o.name}: bare, {H:.1f} m high')
+    if _leaves(tree) is None or _leaves(tree).get('nature') == 'twigs': return finding.done(out, o.name, 'nature_check.habit', quiet, f'{o.name}: bare, {H:.1f} m high')
     if c['sky'] < .02 and _leaves(tree).get('nature') != 'crown': out.append(should(f'no sky comes through the crown ({c["sky"] * 100:.0f} %): it reads as a solid ball', 'fewer leaves (lai), or fewer clumps so that gaps open between them'))
     if c['sky'] > SKY.get(sp, .18): out.append(should(f'{c["sky"] * 100:.0f} % of the crown is sky: it reads as a sick or a spring tree', 'raise lai, or use a detail nearer to 1; season="winter" if it is meant to be bare'))
     return finding.done(out, o.name, 'nature_check.habit', quiet, f'{o.name}: {H:.1f} m high, {c["width"] * k:.1f} m wide, crown from {c["base"] * 100:.0f} %, sky {c["sky"] * 100:.0f} %')

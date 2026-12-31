@@ -18,7 +18,7 @@ What the builders rest on, for when you change a species or add one. **R**: read
 
 - Opposite or alternate is a sure sign of a species: maple leaves stand in pairs, each pair a quarter turn on; oak, beech, cherry, birch, poplar and willow have one at a time (R).
 - On an upright shoot they go round by 137.5 degrees. On a level or hanging twig they lie left and right in one plane (R, D), so a beech spray is flat.
-- How many: leaf area over shaded ground (`lai`) times the crown's shadow, over the area of one leaf (D). Values here are 3 to 7 (H), 24 for the poplar, whose shadow is tiny for its height.
+- How many: leaf area over shaded ground (`lai`) times the crown's shadow, over the area of one leaf (D). Values here are 3 to 9 (H), 24 for the poplar, whose shadow is tiny for its height.
 - Fewer leaves must each be larger by the root of the ratio, or the crown goes thin (D). That is what `detail` does.
 
 ## Species

@@ -45,7 +45,7 @@ def _bare(t, thinner):
 def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
     """Replaces the leaves of a Tree by one mesh of masses with leaves on it, and takes off the twigs that would stick out. masses: how many (else from the crown's size and habit). leaf: length
     of a drawn leaf in metres (else a 28th of the crown). edge: how many leaves, 1 is a closed ragged edge, 0 bare masses. -> object"""
-    if not t.leaves: raise ValueError('this tree has no leaves: grow it in summer or autumn')
+    if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
     if t.species in ('palm', 'willow', 'birch'): raise ValueError(f'the crown of a {t.species} is fronds or hanging twigs, not masses: give its own leaves a toon material instead')
     rng = np.random.default_rng(seed * 31); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; s = t.spec; size = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); name = name or f'{t.wood.name} crown'
     k = masses or {'spruce': 9, 'poplar': 12, 'pine': 9}.get(t.species, 15); bm_parts = parts.Kit(); _bare(t, s['trunk'] * .09)

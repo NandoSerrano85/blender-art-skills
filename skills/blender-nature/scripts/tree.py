@@ -45,7 +45,7 @@ SEASONS = {'autumn': {'oak': '#a8702a', 'beech': '#b9692a', 'maple': '#d9961c', 
 
 
 class Tree:
-    """What grow() gives back. wood, leaves: objects (leaves is None in winter). sprays: the twigs that are placed, hidden. facts: numbers for a report."""
+    """What grow() gives back. wood, leaves: objects (in winter leaves holds the bare twigs; None with leaves=False). sprays: the twigs that are placed, hidden. facts: numbers for a report."""
     def __init__(self, **k): self.__dict__.update(k)
     @property
     def objects(self): return [o for o in (self.wood, self.leaves) if o]
@@ -172,18 +172,21 @@ def _one_leaf(leaf, size, rng):
     return parts.blade(L, W, s, stations=4 if s in ('triangle', 'diamond') else 5, fold=rng.uniform(.05, .3), droop=d, lobes=leaf.get('lobes', 0), stalk=st)
 
 
-def spray(leaf, length, size=1.0, upright=False, hang=False, seed=0, name='spray', materials=(), blossom=False):
+def spray(leaf, length, size=1.0, upright=False, hang=False, seed=0, name='spray', materials=(), bare=False):
     """One twig with its leaves, along +Y. Upright twigs carry leaves all round (137.5 degrees on, or crossed pairs), level ones left and right in
     one plane, hanging ones let them hang. -> (object, number of leaves). The object is not in the scene."""
     rng = np.random.default_rng(seed); k = Kit(); n = 7; y = np.linspace(0, 1, n); bow = rng.uniform(-.10, .10, 2) * length
     line = np.stack([bow[0] * np.sin(y * 3), y * length, bow[1] * y ** 2 - (0 if upright or hang else .10 * length * y ** 2)], 1); at = lambda t: np.array([np.interp(t, y, line[:, i]) for i in range(3)]); thin = max(.0011, length * .0055)
     shape = leaf['shape']; needles = shape == 'needles'; k.tube(line, np.linspace(thin * 1.6, thin * .5, n), 3, mat=int(needles)); count = 0      # among needles a young twig is as good as green
     twigs = [(line, 1.0)]
-    if needles or (not hang and not blossom):                                              # side twigs, in the plane
+    if needles or not hang:                                              # side twigs, in the plane
         many = (6 if leaf['sit'] == 'round' else 3) if needles else 2
         for i in range(many):
             t = .18 + .62 * i / max(1, many - 1) if needles else .2 + .3 * i; sd = 1 if i % 2 else -1; L2 = length * (1 - t) * (.62 if needles else .60); d = unit((sd * .85, 1, .5 * rng.uniform(-1, 1) if leaf['sit'] == 'bundles' else -.12)); p = at(t)
             l2 = np.stack([p + d * L2 * q + np.array([0, .12 * L2 * q * q, -.06 * L2 * q * q]) for q in np.linspace(0, 1, 5)]); k.tube(l2, np.linspace(thin, thin * .45, 5), 3, mat=int(needles)); twigs.append((l2, L2 / length))
+    if bare:                                                                                # winter: the twig and its side twigs, a little more of them
+        for i in range(5): t = .15 + .17 * i; d = unit((1 if i % 2 else -1, 1.1, .3 * rng.uniform(-1, 1))); k.tube([at(t), at(t) + d * length * .28 * (1.1 - t)], [thin * .7, thin * .35], 3)
+        return k.object(name, materials, link=False), 0
     for line2, share in twigs:
         m = len(line2); q = np.linspace(0, 1, m); pos = lambda t: np.array([np.interp(t, q, line2[:, i]) for i in range(3)]); way = lambda t: unit(pos(min(1, t + .05)) - pos(max(0, t - .05))); L2 = length * share
         if needles:
@@ -326,7 +329,7 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
     if bad: raise ValueError(f'{species} has no setting {", ".join(sorted(bad))}; it has {", ".join(sorted(s))}')
     if height: g = height / s['height']; s = {**s, 'height': height, 'width': s['width'] * g, 'trunk': s['trunk'] * g ** 1.25, **({'every': s['every'] * max(.45, g ** .5)} if 'every' in s else {}), **({'hang': tuple(h * g for h in s['hang'])} if 'hang' in s else {})}
     s.update(more); rng = np.random.default_rng(seed * 7919 + sum(map(ord, species))); random.seed(seed); name = name or species; leaf = s['leaf']; H = s['height']; evergreen = species in ('pine', 'spruce', 'palm')
-    if season == 'winter' and not evergreen: leaves = False
+    bare = season == 'winter' and not evergreen
     wood_mat, leaf_mat = materials or (green.bark(s['bark'], f'{name} bark', size=max(.35, min(1, s['trunk'] / .6)), moss=moss), None)
     if leaves and leaf_mat is None:
         col = SEASONS.get(season, {}).get(species, s['green']); leaf_mat = green.leaf(f'{name} leaf', col, back='#fdf0f4' if season == 'blossom' else None, vary=.35 if season == 'blossom' else .55 if evergreen else 1.0 if season == 'autumn' else .6, through=.12 if species in ('pine', 'spruce') else .38)
@@ -348,7 +351,7 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
     wood = _wood(name, P, r, chains, limb, reach, {'palm': .25}.get(s['way'], .55), rng, wood_mat); (collection or bpy.context.scene.collection).objects.link(wood); wood.location = at
     facts = dict(species=species, height=round(float(P[:, 2].max()), 2), trunk=round(s['trunk'], 3), branches=len(chains), wood_faces=len(wood.data.polygons), seed=seed); t = Tree(wood=wood, leaves=None, sprays=[], facts=facts, species=species, spec=s, P=P, up=up, r=r)
     wood['species'], wood['nature'], wood['seed'] = species, 'wood', seed
-    if leaves: _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, collection, chains)
+    if leaves: _leaf(t, rng, leaf_mat, wood_mat, detail, 'bare' if bare else season, hung, limb, reach, main, collection, chains)
     return t
 
 
@@ -364,6 +367,7 @@ def _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, c
         hang = 'hang' in s; blossom = season == 'blossom'; kinds = [dict(upright=False), dict(upright=False), dict(upright=False), dict(upright=True), dict(hang=True), dict(hang=True)] if hang else [dict(upright=False)] * 3 + [dict(upright=True)] * 2
         made = [_blossom(L, 1.35 * size, i, f'{name} spray {i}', mats) if blossom else spray(leaf, L, size, seed=i + 10 * t.facts['seed'], name=f'{name} spray {i}', materials=mats, **k) for i, k in enumerate(kinds)]
         me = made[0][0].data; leafy = sum(p.area for p in me.polygons if p.material_index == 1 and (leaf['shape'] != 'needles' or p.loop_total == 3)) or 1; shade = math.pi * s['width'] ** 2 / 4; want = int(min(60000, max(40, s['lai'] * shade * (.55 if blossom else 1) / leafy)))
+        if season == 'bare': [bpy.data.meshes.remove(m[0].data) for m in made]; made = [spray(leaf, L, size, seed=i, name=f'{name} twig {i}', materials=mats[:1], bare=True, **k) for i, k in enumerate(kinds)]
         i = np.arange(1, len(P)); seg = np.linalg.norm(P[i] - P[up[i]], axis=1); thin = (r[i] < max(.012, .035 * small)) | (i >= hung); hangs = i >= hung
         if hang: thin &= hangs | (rng.random(len(i)) < .5)
         i = i[thin]; seg = seg[thin]; w = seg * (1.0 + 1.5 * (main[i] < 0)); c = np.cumsum(w) / w.sum(); u = (np.arange(want) + rng.random(want)) / want; k = np.minimum(np.searchsorted(c, u), len(i) - 1); node = i[k]; f = rng.random(want); a, b = P[up[node]], P[node]
@@ -375,7 +379,7 @@ def _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, c
             else: d = unit(turned(unit(np.cross(h[q], (.1, .2, 1.0))), h[q], (0 if q % 2 else 180) + rng.normal() * 28 if level[q] else side[q]) * .85 + h[q] * .6 + out[q] * .35 + np.array([0, 0, .10]))
             stand = d[2] > .72 or t.species == 'pine'; face = np.array([0, 0, 1.0]) * (1 if t.species == 'spruce' else .75) + out[q] * .45 + rng.normal(size=3) * (.15 if t.species == 'spruce' else .38); M.append(frame((0, 0, 0), d, face)[:3, :3]); pick.append(3 + int(rng.integers(0, len(kinds) - 3)) if stand and not hang else 3 if stand else int(rng.integers(0, 3)))
         lv = _points(f'{name} leaves', place, M, rng.uniform(.78, 1.15, want) * np.clip((H * 1.01 - place[:, 2]) / (L * 5), .35, 1) if t.species == 'spruce' else rng.uniform(.78, 1.15, want), pick, {'limb': limb[node], 'reach': reach[up[node]] + (reach[node] - reach[up[node]]) * f}, [m[0] for m in made])
-    (collection or bpy.context.scene.collection).objects.link(lv); lv.parent = t.wood; t.leaves = lv; t.sprays = [m[0] for m in made]; lv['nature'] = 'leaves'
+    (collection or bpy.context.scene.collection).objects.link(lv); lv.parent = t.wood; t.leaves = lv; t.sprays = [m[0] for m in made]; lv['nature'] = 'twigs' if season == 'bare' else 'leaves'
     used = np.bincount(pick, minlength=len(made)); t.facts.update(sprays=len(pick), leaves=int(sum(k * m[1] for k, m in zip(used, made))), leaf_size=round(size, 2), leaf_faces=int(sum(k * len(m[0].data.polygons) for k, m in zip(used, made))))
 
 

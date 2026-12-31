@@ -58,7 +58,7 @@ def blow(what, strength=.5, loop=96, toward=(1, .25), height=None, swings=None):
     r = bpy.context.scene.render; sec = loop / (r.fps / r.fps_base); is_tree = hasattr(what, 'wood'); objs = what.objects if is_tree else list(what) if isinstance(what, (list, tuple)) else [what]
     for o in objs:
         kind = o.get('nature'); own = o.data.attributes.get('turn') is not None
-        if is_tree: H = what.spec['height']; f = rhythm(H, what.spec['trunk'], not what.leaves)
+        if is_tree: H = what.spec['height']; f = rhythm(H, what.spec['trunk'], not what.leaves or what.leaves.get('nature') == 'twigs')
         else: H = height or max(.02, max((c[2] for c in o.bound_box), default=1)); f = .8 if H < 3 else rhythm(H, H * .03)
         n = swings or (max(1, round(f * sec)), max(1, round(f * 1.9 * sec)), max(2, round(min(3.0, 1.6 + f) * sec))); n = tuple(int(x) for x in n); ground = kind == 'cover'; m = o.modifiers.get('wind') or o.modifiers.new('wind', 'NODES'); m.node_group = _group()
         a = strength * (.045 if is_tree else .22); values = dict(zip([s[0] for s in SETTINGS], (loop, H, *n, 0.0 if ground else a * .8, 0.0 if ground else a, 0.0 if ground else strength * .07, strength * (.45 if not ground else .38), (*toward[:2], 0.0))))

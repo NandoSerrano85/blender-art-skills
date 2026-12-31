@@ -86,7 +86,7 @@ def _():
 
 @case('bare in winter, coloured in autumn, a cherry in blossom; what a species cannot do is refused')
 def _():
-    w = tree.grow('birch', season='winter'); expect(w.leaves is None and not nc.check(w, quiet=True), 'a birch in winter has no leaves and that is no fault'); expect(tree.grow('spruce', height=3, season='winter').leaves is not None, 'a spruce keeps its needles')
+    w = tree.grow('birch', season='winter'); expect(w.facts['leaves'] == 0 and w.facts['sprays'] > 500 and not nc.check(w, quiet=True), 'a birch in winter has twigs, no leaves, and that is no fault'); expect(tree.grow('spruce', height=3, season='winter').leaves is not None, 'a spruce keeps its needles')
     c = tree.grow('cherry', height=4, season='blossom', detail=.2); expect(c.leaves and not musts(nc.check(c, quiet=True)), 'the blossom is not on the twigs')
     for bad in (dict(species='elm'), dict(species='oak', season='blossom'), dict(species='oak', form='bonsai'), dict(species='oak', colour=3), dict(species='oak', season='spring')):
         try: tree.grow(**bad)
