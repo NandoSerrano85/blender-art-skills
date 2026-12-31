@@ -600,6 +600,7 @@ def _():
     k = 40; ring = lambda r: [(r * math.cos(6.28318 * i / k), 0, r * math.sin(6.28318 * i / k)) for i in range(k)]; P = [(0, 0, 0)] + ring(.3) + ring(.7) + ring(1)
     F = [(0, 1 + i, 1 + (i + 1) % k) for i in range(k)] + [(1 + j * k + i, 1 + (j + 1) * k + i, 1 + (j + 1) * k + (i + 1) % k, 1 + j * k + (i + 1) % k) for j in range(2) for i in range(k)]
     disc = b.add('pupil', P, F); body = b.blob('body', [((0, 0, 0), 1.5)]); each = quads.share([disc, body], 3000); between(each[disc], 60, 120, 'faces given to a pupil of 120')
+    tiny = b.add('tiny pupil', [tuple(.02 * x for x in p) for p in P], F); between(quads.share([tiny, body], 3000)[tiny], 60, 120, 'faces given to a tiny pupil of 120')
     low = quads.remesh(disc, 60, quiet=True); near(min((p.co.length for p in low.data.vertices if p.co.length > .8), default=0), 1, .01, 'rim of the pupil'); expect(quads.fit(low, disc, quiet=True)['wrong'] == 0 and len(low.data.polygons) <= 60, 'the pupil was turned or is too heavy')
 
 
