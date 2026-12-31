@@ -340,7 +340,7 @@ def _crossings(tree, p, d):
     return n
 
 
-def retopo(body, subdivide=1, name=None, material=None):
+def retopo(body, subdivide=1, name=None, material=None, fingers=False):
     """A light skin of quads laid over a body from body(), built the way a rigger wants it: rings of edges round every limb, three at each
     elbow, knee, wrist and ankle and three round each shoulder and hip, twelve sides to the trunk and eight to a limb, no point with more
     than five edges. About 650 faces at six heads, or 2,600 with subdivide=1 (each level quarters the faces and is pressed back onto the
@@ -348,7 +348,9 @@ def retopo(body, subdivide=1, name=None, material=None):
     and checks the same way. The fused skin stays for stills; this one is for a rig seen close, and for games.
     Always run figure_check.check(light) on the result: it says where the light skin strays from the body or folds into it. It is sound on
     every default build from chibi to adult; thin limbs (limbs=.75), arms held close to the body (arms=60 and more) and a coarse source
-    (voxel twice the default) make rings cross. The thumb nub is not followed: model fingers on top if the hand must be seen."""
+    (voxel twice the default) make rings cross. The thumb nub is not followed.
+    fingers=True: a hand with a thumb and four fingers instead of the mitten, three bones to each ('index 1.L' ...) and rings at every knuckle. It brings its own weights
+    ('own weights' on the mesh), which motion.bind_auto keeps: distance cannot tell one finger from the next. About 340 faces more, or 1,400 at subdivide=1."""
     import bmesh
     from mathutils.bvhtree import BVHTree
     src = body.mesh; J = body.joints; bpy.context.view_layer.update(); M = src.matrix_world; me = src.data
@@ -380,8 +382,57 @@ def retopo(body, subdivide=1, name=None, material=None):
         u = (u - nrm * u.dot(nrm)).normalized(); w = nrm.cross(u); r = rad(c)
         return [add(cast(c, u * math.cos(2 * math.pi * k / n) + w * math.sin(2 * math.pi * k / n), 2.6 * r)) for k in range(n)], u
 
-    def limb(first, P, start):
-        """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long."""
+    hands, more, ends = {}, {}, {}                                    # {point: {bone: weight}} of every point of a hand, and the bones of its fingers
+
+    def hand(prev, n):
+        """A palm of quads from the last ring of the wrist, and five fingers with rings at every joint."""
+        Wr, Hn = J['wrist.' + n], J['hand.' + n]; L = (Hn - Wr).length; D = (Hn - Wr) / L; m = 1 if n == 'L' else -1
+        f = Vector((0, -1, 0)); f = (f - D * f.dot(D)).normalized(); up = D.cross(f) * -m      # f: toward the thumb, up: the back of the hand
+        wide = lambda x, d: (cast(Wr + D * x * L, d, L) - (Wr + D * x * L)).length / L
+        hw = min(.34, max(.17, .95 * (wide(.42, up) + wide(.42, -up)) / 2)); ht = .40 * hw; ww = min(hw, 1.02 * (wide(.06, f) + wide(.06, -f)) / 2); wt = max(ht, .95 * (wide(.06, up) + wide(.06, -up)) / 2)
+        me_ = 'hand.' + n; root = {me_: .65, 'thumb 1.' + n: .35}; at = lambda x, y, z: Wr + (D * x + f * y + up * z) * L
+        def put(x, y, z, w): i = add(at(x, y, z)); hands[i] = w; return i
+        def quad(*q): F.append(q)
+        free = {}                                           # the first ring is the forearm's as much as the hand's: distance settles it
+        w0 = [add(at(.07, y * ww, wt)) for y in (.8, .3, -.3, -.8)] + [add(at(.07, y * ww, -wt)) for y in (-.8, -.3, .3, .8)]; bridge(prev, w0); T0, B0 = w0[:4], w0[:3:-1]
+        T1 = [put(.27, y * hw, ht, {me_: 1}) for y in (1, .32, -.32, -.96)]; B1 = [put(.27, y * hw, -ht * 1.15, {me_: 1}) for y in (1, .32, -.32, -.96)]; hands[T1[0]] = hands[B1[0]] = root
+        digits = (('index', .46, .94, .05), ('middle', .50, 1.02, .01), ('ring', .47, .96, -.03), ('little', .40, .80, -.09)); K = [(.44, 1), (.52, .5), (.53, 0), (.505, -.5), (.43, -1)]; first = [f'{d[0]} 1.{n}' for d in digits]
+        def split(i): beside = [first[j] for j in (i - 1, i) if 0 <= j < 4]; return {me_: .7, **{b: .3 / len(beside) for b in beside}}
+        T2 = [put(x, y * hw, ht * .92, split(i)) for i, (x, y) in enumerate(K)]; B2 = [put(x + .03, y * hw, -ht, split(i)) for i, (x, y) in enumerate(K)]
+        a2t, a2b = put(.40, hw * 1.12, ht * .75, root), put(.40, hw * 1.12, -ht, root)
+        for A, C, E, a2 in ((T0, T1, T2, a2t), (B0, B1, B2, a2b)):                      # three columns become four at the row before the knuckles, with quads only
+            for i in range(3): quad(A[i], A[i + 1], C[i + 1], C[i])
+            quad(C[2], C[3], E[4], E[3]); quad(C[1], C[2], E[3], E[2]); quad(C[0], C[1], E[2], E[1]); quad(C[0], E[1], E[0], a2)
+        quad(a2t, T2[0], B2[0], a2b); quad(T0[3], B0[3], B1[3], T1[3]); quad(T1[3], B1[3], B2[4], T2[4])
+        def finger(name, ring, signs, base, d, u, r, long, bones, parent, open_):
+            """Rings of four along a finger from the quad `ring`; bones: where each begins, as shares of the visible length. open_: sides of the
+            first ring left for the caller to close. Returns that ring."""
+            v = d.cross(u); v = v if v.dot(up) > 0 else -v; names = [f'{name} {k}.{n}' for k in (1, 2, 3)]; last = ring; web = None; j1, j2 = bones[1], bones[2]
+            def share(t):
+                if t < j1 - .15: s = min(1, .55 + (t - .10) * 2.4); return {parent: 1 - s, names[0]: s} if s < 1 else {names[0]: 1}
+                for j, a, b in ((j1, 0, 1), (j2, 1, 2)):
+                    s = max(0, min(1, (t - j) / .22 + .5))
+                    if s < 1 or j == j2: return {names[a]: 1 - s, names[b]: s} if 0 < s < 1 else {names[b if s else a]: 1}
+            for t in sorted({.10, j1 - .11, j1} | ({(j1 - .01) / 2} if j1 > .4 else set()) | {j1 + .10, j2 - .09, j2, j2 + .08, .95, 1.0}):
+                k = {.95: .82, 1.0: .45}.get(t, 1.06 if t in (j1, j2) else 1 - .10 * t); c = base + d * t * long * L
+                now = [add(c + (u * a * r[0] + v * b * r[1]) * k * L) for a, b in signs]; w = share(t)
+                for i in now: hands[i] = w
+                for i in range(4):
+                    if web or i not in open_: quad(last[i], last[(i + 1) % 4], now[(i + 1) % 4], now[i])
+                last = now; web = web or now
+            quad(*last); ends[name] = base + d * .93 * long * L; tip = base + d * long * L; P = [base + d * b * long * L for b in bones] + [tip]
+            for k, b in enumerate(names): more[b] = (P[k], P[k + 1], names[k - 1] if k else parent)
+            return web
+        fr = hw / 4 * .90; first_ = []
+        for i, (name, x, end, fan) in enumerate(digits):
+            base = (V[T2[i]] + V[T2[i + 1]] + V[B2[i]] + V[B2[i + 1]]) / 4; d = (D + f * fan).normalized(); u = (f - d * f.dot(d)).normalized()
+            first_.append(finger(name, [T2[i], T2[i + 1], B2[i + 1], B2[i]], ((1, 1), (-1, 1), (-1, -1), (1, -1)), base, d, u, (fr, min(fr * 1.05, ht)), end - x, (-.18, .48, .76), me_, [k for k in (1, 3) if (i, k) not in ((3, 1), (0, 3))]))
+        for i in (1, 2, 3): a, b = first_[i - 1], first_[i]; quad(T2[i], a[1], b[3], b[0]); quad(a[1], a[2], B2[i], b[3])      # the web between two fingers, laid so that no point gets a sixth edge
+        ends['hand.' + n] = ends['middle']; base = (V[T1[0]] + V[a2t] + V[a2b] + V[B1[0]]) / 4; d = (D * .72 + f * .62 - up * .30).normalized(); u = (D - d * D.dot(d)).normalized()
+        a = finger('thumb', [T1[0], a2t, a2b, B1[0]], ((-1, 1), (1, 1), (1, -1), (-1, -1)), base, d, u, (fr * 1.12, min(fr * 1.12, ht)), .40, (-.35, .36, .68), me_, [3]); quad(T0[0], T1[0], a[0], a[3]); quad(T0[0], a[3], B1[0], B0[0])
+
+    def limb(first, P, start, side=None):
+        """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long. side: 'L' or 'R' ends it in a hand with fingers."""
         prev, u = first, Vector((0, -1, 0)); S = []
         for i in range(len(P) - 1):
             a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = min(.8 * r, .3 * L); last = i == len(P) - 2; fan = None
@@ -408,8 +459,10 @@ def retopo(body, subdivide=1, name=None, material=None):
             clear = lambda k: min((c - k[0]).dot(k[1]), (c - k[0]).dot(nrm)) > rad(c) * (.25 + 1.1 * math.sqrt(max(0, 1 - k[1].dot(nrm) ** 2)))
             while kept and not clear(kept[-1]) and must and not kept[-1][2]: kept.pop()
             if fanned or not kept or clear(kept[-1]): kept.append((c, nrm, must))
+        if side: kept = [k for k in kept if (k[0] - P[-2]).dot((P[-1] - P[-2]).normalized()) < 1e-6]      # up to the ring of the wrist itself
         for c, nrm, must in kept:
             R, u = ring(c, nrm, u); prev = bridge(prev, R)
+        if side: return hand(prev, side)
         cap(prev, cast(kept[-1][0], kept[-1][1], 10))
 
     hip, sh, xs = J['hip.L'].z, J['shoulder.L'].z, abs(J['shoulder.L'].x); D = (J['elbow.L'] - J['shoulder.L']).normalized()
@@ -444,21 +497,30 @@ def retopo(body, subdivide=1, name=None, material=None):
     front, back = add(cast(under, Vector((0, -1, 0)), 10)), add(cast(under, Vector((0, 1, 0)), 10)); F.extend([(G[0][11], G[0][0], G[0][1], front), (G[0][5], G[0][6], G[0][7], back)])
     for n, cols, s in (('L', (2, 3, 4), 1), ('R', (10, 9, 8), -1)):
         a, c, e = cols; b = G[h0:h0 + 3]
-        limb([b[0][a], b[0][c], b[0][e], b[1][e], b[2][e], b[2][c], b[2][a], b[1][a]], [J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand')], .95 * ra)
+        limb([b[0][a], b[0][c], b[0][e], b[1][e], b[2][e], b[2][c], b[2][a], b[1][a]], [J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand')], .95 * ra, n if fingers else None)
         half = [G[0][k] for k in (range(1, 6) if s > 0 else range(7, 12))] + ([back, crotch, front] if s > 0 else [front, crotch, back]); d = (J['knee.' + n] - J['hip.' + n]).normalized()
         foot = ('ankle', 'ball', 'toe') if 'ball.' + n in J and (J['toe.' + n] - J['ball.' + n]).length > 1.5 * rad(J['ball.' + n]) else ('ankle', 'toe')     # toes shorter than they are thick get no ring of their own
         limb(half, [J[k + '.' + n] for k in ('hip', 'knee') + foot], (hip - V[crotch].z) / abs(d.z) + .35 * rad(J['hip.' + n].lerp(J['knee.' + n], .4)))
     mesh = bpy.data.meshes.new(name or src.name + ' retopo'); mesh.from_pydata([tuple(p) for p in V], [], F)
-    bm = bmesh.new(); bm.from_mesh(mesh); bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    names = sorted({b for w in hands.values() for b in w}); bm = bmesh.new(); bm.from_mesh(mesh); W = bm.verts.layers.deform.new() if hands else None; bm.verts.ensure_lookup_table()
+    for i, w in hands.items():
+        for b, x in w.items(): bm.verts[i][W][names.index(b)] = x
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); whole = lambda v: W is not None and sum(v[W].values()) > .999
     for _ in range(subdivide):
-        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)
-        for v in bm.verts: v.co = near(v.co)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(mesh); bm.free()
+        bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True); to = {}
+        for v in bm.verts:                                  # a finger is rounded by the rule of a subdivision surface: the body it lies on has only a mitten there
+            if W is not None and sum(v[W].values()) > .3: n = len(v.link_faces); to[v] = v.co + (sum((f.calc_center_median() for f in v.link_faces), Vector()) / n - v.co) * 4 / n
+            else: to[v] = near(v.co)
+        for v, p in to.items(): v.co = p
+    ready = [whole(v) for v in bm.verts]; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(mesh); bm.free()
+    if hands: mesh.attributes.new('own weights', 'BOOLEAN', 'POINT').data.foreach_set('value', ready)
     mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
     o = bpy.data.objects.new(mesh.name, mesh); bpy.context.scene.collection.objects.link(o)
+    for g in names: o.vertex_groups.new(name=g)
     if material or me.materials: mesh.materials.append(material or me.materials[0])
     b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
     b.placed = (o.matrix_world.copy(), Vector(J['hips']))
+    if more: b.joints = {**J, **{k: p for k, p in ends.items() if k in J}}; b.bones = {**{k: (h, h.lerp(t, .5), p) if k.startswith('hand.') else (h, t, p) for k, (h, t, p) in b.bones.items()}, **more}      # the hand's bone ends at the knuckles
     return b
 
 
@@ -511,3 +573,108 @@ def garment(source, where, gap, name='garment', thickness=None, flare=None, smoo
     if flare: P = [Vector(flare(p)) for p in P]
     o = build.add(name, P, F, material=material); build.solidify(o, thickness or gap * .6, 1).modifiers['Solidify'].use_even_offset = False       # an even thickness shoots a point metres away where the cloth folds sharply (mesh_check names it)
     return o
+
+
+def drape(cloth, bodies, hold=None, frames=40, loose=.12, stiff=.1, apart=.004):
+    """Let a garment hang: a cloth simulation on the body, whose last moment becomes its shape. This is where real folds come from; a wrinkle painted on
+    falls the same way on every body. Grow the garment first, a little wider than it should end (gap=.03). hold(point) is true for what
+    is sewn or belted fast (default: its highest edge, a collar or a waistband). loose: how much more cloth there is than body, 0 to .2: more gives
+    deeper folds. stiff: .05 silk, .1 cotton, 1 denim, 5 leather. apart: metres kept from the skin. The number and order of its points
+    stay, so weights and UVs do too. It takes about a second a frame for 10,000 points. Fold depth is a job for the detailed model: bake it down after (hero.build)."""
+    sc = bpy.context.scene; bodies = [getattr(b, 'mesh', b) for b in (bodies if isinstance(bodies, (list, tuple)) else [bodies])]; me = cloth.data; M = cloth.matrix_world; bpy.context.view_layer.update()
+    if not sc.use_gravity: raise ValueError('drape: gravity is switched off in this scene, so nothing would hang')
+    ec = {}
+    for p in me.polygons:
+        for k in p.edge_keys: ec[k] = ec.get(k, 0) + 1
+    rim = {}
+    for (a, c), n in ec.items():
+        if n == 1: rim.setdefault(a, []).append(c); rim.setdefault(c, []).append(a)
+    if hold is None:
+        loops, left = [], set(rim)
+        while left:
+            todo = [left.pop()]; one = set(todo)
+            while todo:
+                for j in rim[todo.pop()]:
+                    if j in left: left.discard(j); one.add(j); todo.append(j)
+            loops.append(one)
+        if not loops: raise ValueError(f'drape: {cloth.name} has no open edge to hang from: pass hold=')
+        fast = max(loops, key=lambda l: sum((M @ me.vertices[i].co).z for i in l) / len(l))
+    else: fast = {v.index for v in me.vertices if hold(M @ v.co)}
+    if not fast: raise ValueError(f'drape: hold() is true for no point of {cloth.name}: it would fall to the floor')
+    before = [v.co.copy() for v in me.vertices]; size = max(cloth.dimensions); was = (sc.frame_current, sc.frame_start, sc.frame_end); quiet = [(m, m.show_viewport) for m in cloth.modifiers]; hit = []
+    pin = cloth.vertex_groups.new(name='held'); pin.add(list(fast), 1, 'REPLACE')
+    try:
+        for m, _ in quiet: m.show_viewport = False
+        for b in bodies:
+            if not any(m.type == 'COLLISION' for m in b.modifiers): hit.append((b, b.modifiers.new('drape', 'COLLISION')))
+            b.collision.thickness_outer = apart; b.collision.cloth_friction = 20
+        m = cloth.modifiers.new('drape', 'CLOTH'); cloth.modifiers.move(len(cloth.modifiers) - 1, 0); m = cloth.modifiers['drape']; c = m.settings
+        c.quality, c.mass, c.air_damping, c.vertex_group_mass = 6, .3, 2, 'held'; c.tension_stiffness = c.compression_stiffness = 15; c.shear_stiffness = 5; c.bending_stiffness = stiff; c.shrink_min = -loose
+        m.collision_settings.use_collision = True; m.collision_settings.distance_min = apart; m.collision_settings.use_self_collision = False; m.point_cache.frame_start, m.point_cache.frame_end = 1, frames
+        sc.frame_start, sc.frame_end = 1, frames
+        for i in range(1, frames + 1): sc.frame_set(i)
+        ev = cloth.evaluated_get(bpy.context.evaluated_depsgraph_get()); got = [v.co.copy() for v in ev.data.vertices]
+    finally:
+        if 'drape' in cloth.modifiers: cloth.modifiers.remove(cloth.modifiers['drape'])
+        for b, m in hit: b.modifiers.remove(m)
+        for m, v in quiet: m.show_viewport = v
+        cloth.vertex_groups.remove(cloth.vertex_groups['held']); sc.frame_start, sc.frame_end = was[1:]; sc.frame_set(was[0])
+    far = max((a - b).length for a, b in zip(before, got))
+    if len(got) != len(before) or not far < .5 * size: raise RuntimeError(f'drape: {cloth.name} moved by {far:.2f} m, over half its size: it slid off or burst. Hold more of it, start it closer to the body, or give it less loose=')
+    from mathutils.bvhtree import BVHTree                   # the solver lets a point sink a little under the skin where the cloth is pressed in from both sides
+    for b in bodies:
+        S = b.matrix_world; tree = BVHTree.FromPolygons([S @ v.co for v in b.data.vertices], [tuple(p.vertices) for p in b.data.polygons]); back = M.inverted()
+        for i, p in enumerate(got):
+            w = M @ p; q, n, _, d = tree.find_nearest(w)
+            if (w - q).dot(n) < .5 * apart and d < .05 * size and i not in fast: got[i] = back @ (q + n * .5 * apart)
+    for v, p in zip(me.vertices, got): v.co = p
+    me.update(); return cloth
+
+
+EXPRESSIONS = ('blink.L', 'blink.R', 'brows up', 'brows angry', 'brows sad', 'smile', 'sad', 'open', 'wide', 'round')
+
+
+def expressions(head, m, eye={}, lips={}):
+    """The drawn face again, with shape keys: blink.L, blink.R, brows up, brows angry, brows sad, smile, sad, open, wide and round (an o).
+    Call it instead of eyes() and mouth(), with the same dict of materials; eye and lips are the settings for those two. Every part that a key moves carries that key,
+    so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts."""
+    eye, lips = dict(eye), dict(lips); made = eyes(head, m, **eye); width, high, z = eye.get('width', .165), eye.get('height', .175), eye.get('z', .40); x0, tilt = eye.get('x', .168), math.radians(eye.get('tilt', 4))
+    if eye.get('open', 1) < .3: raise ValueError('expressions: build the eyes open (open=.3 or more); blink closes them')
+    bpy.context.view_layer.update()
+    def key(o, name, to):
+        if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
+        k = o.shape_key_add(name=name, from_mix=False); k.value = 0
+        for i, p in enumerate(to): k.data[i].co = p
+    def face(p): q = (p - head.at) / head.size; return q.x, q.z
+    lifts = {'lash': .012, 'fold': .011}
+    for o in made:
+        kind, side = o.name.split('.')[0].split()[-1], 'L' if '.L' in o.name else 'R'; s = 1 if side == 'L' else -1
+        if kind == 'brow': continue
+        to = []; half = len(o.data.vertices) // 2; low = o.name.startswith('lower lash')
+        for v in o.data.vertices:                           # every layer of the eye is pressed onto the line where the lids meet
+            x, y = face(v.co); u = max(-1.2, min(1.25, (s * x - x0) / (width / 2))); line = z + high / 2 * (.10 - .42 * (1 - min(1, u * u))) + math.sin(tilt) * u * width / 2
+            if kind == 'lash' and not low:                  # the upper lash comes down whole: a pen stroke is two rows of points, and keeps the distance between them
+                other = face(o.data.vertices[(v.index + half) % (2 * half)].co)[1]; to.append(head.on_face(x, line + (y - other) / 2, lifts['lash']))
+            elif kind == 'fold': to.append(head.on_face(x, line + high * .30 + (y - z - high / 2) * .3, lifts['fold']))
+            else: to.append(head.on_face(x, line, -.004))    # and the rest goes just under the skin
+        key(o, 'blink.' + side, to)
+    def swap(parts, name, other):
+        by = {o.name.split('.')[0] + ('.L' if '.L' in o.name else '.R' if '.R' in o.name else ''): o for o in parts}
+        for t in other:
+            o = by.get(t.name.split('.')[0] + ('.L' if '.L' in t.name else '.R' if '.R' in t.name else ''))
+            if o and len(o.data.vertices) == len(t.data.vertices): key(o, name, [v.co for v in t.data.vertices])
+            old = t.data; bpy.data.objects.remove(t); bpy.data.meshes.remove(old)
+    brows = [o for o in made if o.name.startswith('brow')]; bt, up = eye.get('brow_tilt', 6), eye.get('brow', .16)
+    for name, change in (('brows up', {'brow': up + .12}), ('brows angry', {'brow_tilt': bt - 28, 'brow': up - .06}), ('brows sad', {'brow_tilt': bt + 24, 'brow': up + .03})): swap(brows, name, eyes(head, m, **{**eye, **change}))
+    smile, w = lips.pop('smile', .5), lips.pop('width', .075); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made += mm
+    for name, change in (('smile', dict(smile=1.3, width=w * 1.15)), ('sad', dict(smile=-1.1, width=w * .9)), ('open', dict(open=1.4)), ('wide', dict(width=w * 1.6, open=.16)), ('round', dict(width=w * .6, open=1.6, smile=0))): swap(mm, name, mouth(head, m, **{**lips, **shut, **change}))
+    return made
+
+
+def express(parts, face, frame=None):
+    """Set an expression on the parts from expressions(): {'smile': .8, 'open': .3}. Keys not named go to 0. frame: also key it there."""
+    keys = [k for o in parts if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]]; have = {k.name for k in keys}; odd = set(face) - have
+    if odd: raise ValueError(f'express: no key called {", ".join(sorted(odd))} here. There are: {", ".join(sorted(have)) or "none"}')
+    for k in keys:
+        k.value = face.get(k.name, 0)
+        if frame is not None: k.keyframe_insert('value', frame=frame)

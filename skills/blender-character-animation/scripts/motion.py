@@ -165,6 +165,59 @@ def bind_chain(mesh, rig, bones, soft=0.5):
     return _attach(mesh, rig)
 
 
+def twist(rig, bone, meshes=None, count=2, of=None):
+    """Share a turn along a limb, so that it does not wring like a sweet wrapper. Call it after binding. For a forearm the turn is the
+    hand's: twist(rig, 'forearm.L') puts `count` bones in it, the last of which turns with the hand and bends with the arm. For an upper arm or
+    a thigh the turn is its own: twist(rig, 'upper arm.L', of='upper arm.L') holds the skin at the shoulder back. of: whose turn (default: the
+    bone that hangs from this one's tip). meshes: what to split the weights of (default: all that this rig bends). Two bones keep a wrist at
+    over 90 % of its thickness in a quarter turn, three at over 95 %. Returns the names of the new bones; they follow by themselves (a constraint, which exports bake)."""
+    if count < 1: raise ValueError(f'twist: count={count} must be at least 1')
+    _known(rig, [bone] + ([of] if of else [])); b = rig.data.bones[bone]
+    if of is None:
+        kids = [c for c in b.children if c.use_deform and 'twist' not in c and (c.head_local - b.tail_local).length < .1 * b.length]
+        if len(kids) != 1: raise ValueError(f'twist: {bone} has {len(kids)} bones at its tip, so say whose turn to share with of=')
+        of = kids[0].name
+    if any(c.get('twist') == of for c in b.children): raise ValueError(f'twist: {bone} has twist bones already')
+    own = of == bone; stem, dot, side = bone.rpartition('.'); names = [(f'{stem} twist {k}.{side}' if dot else f'{bone} twist {k}') for k in range(1, count + 1)]
+    if meshes is None: meshes = [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
+    vl = bpy.context.view_layer; old = vl.objects.active; vl.objects.active = rig
+    with bpy.context.temp_override(active_object=rig, object=rig, selected_objects=[rig]):
+        bpy.ops.object.mode_set(mode='EDIT'); e = rig.data.edit_bones[bone]; a, d = e.head.copy(), e.tail - e.head
+        for k, n in enumerate(names):
+            t = rig.data.edit_bones.new(n); at = (count - 1 - k if own else k) / count; t.head, t.tail = a + d * at, a + d * (at + 1 / count); t.roll = e.roll; t.parent = e
+        bpy.ops.object.mode_set(mode='OBJECT')
+    vl.objects.active = old
+    for k, n in enumerate(names):
+        rig.data.bones[n]['twist'] = of; pb = rig.pose.bones[n]; pb.rotation_mode = 'QUATERNION'; c = pb.constraints.new('COPY_ROTATION'); c.target, c.subtarget = rig, of
+        c.use_x = c.use_z = False; c.invert_y = own; c.euler_order = 'YXZ'; c.target_space = c.owner_space = 'LOCAL'; c.influence = (k + 1) / count      # Y first: the turn about the bone, whatever way the joint bends after it
+    if 'order' in rig: o = list(rig['order']); i = o.index(bone) + 1 if bone in o else len(o); rig['order'] = o[:i] + names + o[i:]
+    b = rig.data.bones[bone]; a, d = b.head_local.copy(), b.tail_local - b.head_local; vl.update()
+    for o in meshes:
+        g = o.vertex_groups.get(bone)
+        if not g: continue
+        G = [g] + [o.vertex_groups.get(n) or o.vertex_groups.new(name=n) for n in names]; M = rig.matrix_world.inverted() @ o.matrix_world
+        for v in o.data.vertices:
+            w = next((x.weight for x in v.groups if x.group == g.index), 0)
+            if not w: continue
+            t = (M @ v.co - a).dot(d) / d.length_squared; s = max(0, min(1, ((1 - t if own else t) - .1) / .75)) * count; k = min(int(s), count - 1); s -= k
+            for x, y in ((G[k], w * (1 - s)), (G[k + 1], w * s)):
+                if y > .0005: x.add([v.index], y, 'REPLACE')
+            if k or s >= .9995: g.remove([v.index])
+        _at_most(o, rig, 4)
+    vl.update(); return names
+
+
+def _at_most(mesh, rig, many):
+    """Leave each point its `many` largest weights and bring them back to a sum of 1."""
+    names = {g.index for g in mesh.vertex_groups if g.name in rig.data.bones}
+    for v in mesh.data.vertices:
+        w = sorted(((x.weight, x.group) for x in v.groups if x.group in names), reverse=True)
+        if len(w) <= many: continue
+        s = sum(x for x, _ in w[:many])
+        for x, i in w[many:]: mesh.vertex_groups[i].remove([v.index])
+        for x, i in w[:many]: mesh.vertex_groups[i].add([v.index], x / s, 'REPLACE')
+
+
 PASSES = 300      # the most smoothing passes bind_auto makes by itself
 TAIL = 0.03        # a bone that would move a point by less than this share is left out: far tails of the smoothing reach right across the trunk
 
@@ -206,6 +259,18 @@ def _four(W, B):
     return a * V / np.maximum(V.sum(1, keepdims=True), 1e-9) + (1 - a) * four / four.sum(1, keepdims=True)
 
 
+def _own(mesh, B):
+    """The points that came with weights of their own (the hands of figure.retopo(fingers=True)): which they are, and a row of weights for each point."""
+    import numpy as np
+    n = len(mesh.data.vertices); at = np.zeros(n, bool); W = np.zeros((n, len(B))); ready = mesh.data.attributes.get('own weights')
+    if not ready: return at, W
+    ready.data.foreach_get('value', at); own = {g.index: i for i, b in enumerate(B) if (g := mesh.vertex_groups.get(b.name))}
+    for i in np.nonzero(at)[0]:
+        for g in mesh.data.vertices[int(i)].groups:
+            if g.group in own: W[i, own[g.group]] = g.weight
+    at &= W.sum(1) > .5; W[at] /= W[at].sum(1, keepdims=True); W[~at] = 0; return at, W
+
+
 def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     """Weights for a whole figure from the distance to each bone, limited to the nearest few and smoothed over the skin. It needs no closed
     or clean mesh, so it works where Blender's automatic weights fail, and it holds where those fold: on the kit's default bodies from 3.5
@@ -216,7 +281,7 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     mesh, so thin parts (fingers, tails) blend wider for their size than thick ones. smooth=N sets the smoothing passes by hand instead.
     A point follows at most four bones (see _four): on a rig of five bones or more, a bone that would carry under TAIL (3 %) of a point
     is left out and what a bone loses goes to its parent, along its own chain only. A rig of up to four bones is not touched by this.
-    Weights are stored to three decimals.
+    Weights are stored to three decimals. The fingers of figure.retopo(fingers=True) bring their weights with them, and keep them.
     Until this version the defaults were reach=1.7, smooth=12, which give the old, narrower weights. Weights cannot part limbs that are one
     skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
@@ -243,7 +308,11 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
                 elif seen is None: seen = D0[i, j]
             if seen is None: D[i] = D0[i]                   # no bone in sight (deep in a fold, or an open mesh): by distance, as before
         k = D.min(1, keepdims=True) + 1e-5
+    set_, given = _own(mesh, B)
+    if set_.any():                                          # distance cannot tell one finger from the next: such points keep what they were built with
+        have = given.any(0); D[np.ix_(~set_, [i for i in range(len(B)) if have[i] and any(have[j] and x == B[i].parent for j, x in enumerate(B))])] = np.inf; k = D.min(1, keepdims=True) + 1e-5
     W = np.clip((reach - D / k) / (reach - 1), 0, 1) ** 2
+    if set_.any(): W[set_] = given[set_]
     E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2)
     if len(E):
         both = np.concatenate([E, E[:, ::-1]]); both = both[np.argsort(both[:, 0], kind='stable')]; deg = np.bincount(both[:, 0], minlength=n)
@@ -253,7 +322,9 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
             e = float(np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).mean())     # times the usual depth of the bones under the skin, in steps of the usual edge
             smooth = int(np.clip((blend * float(np.median(D0.min(1))) / max(e, 1e-9)) ** 2, 6, PASSES))
         rows = np.nonzero(deg)[0]
-        for _ in range(int(smooth)): W[rows] = (W[rows] + mean(W, rows)) / 2
+        for _ in range(int(smooth)):
+            W[rows] = (W[rows] + mean(W, rows)) / 2
+            if set_.any(): W[set_] = given[set_]
     side = np.array([0 if bpy.utils.flip_name(b.name) == b.name else (1 if (b.head_local.x + b.tail_local.x) > 0 else -1) for b in B])
     wide = 0.05 * max(float(np.ptp(P[:, 2])), float(np.ptp(P[:, 0])), 1e-6)       # distance alone lets a left thigh pull on the right one: a point takes
     for s in (1, -1):                                       # less and less from the bones of the other side as it leaves the middle, and nothing beyond
@@ -306,6 +377,7 @@ def carry_weights(source, mesh, rig):
     for v in mesh.data.vertices:
         p, _, face, _ = tree.find_nearest(mesh.matrix_world @ v.co); corners = faces[face]
         W[v.index] = sum(w * S[i] for w, i in zip(poly_3d_calc([co[i] for i in corners], p), corners))
+    at, given = _own(mesh, B); W[at] = given[at]            # between two fingers the nearest place on the source may be the wrong finger
     total = W.sum(1, keepdims=True); W = _four(W / np.where(total > 1e-9, total, 1), B)      # a face's corners can bring more than four bones between them
     Q = np.round(W, 3); Q[np.arange(n), Q.argmax(1)] += (1 - Q.sum(1)) * (total[:, 0] > 1e-9); Q = np.round(Q, 3)
     for i, b in enumerate(B):

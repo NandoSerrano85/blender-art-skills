@@ -221,11 +221,16 @@ def fit(light, source, head=None, quiet=False):
     """How well does a light skin follow the skin it was laid over? Returns {'gap': the furthest the two lie apart, in head sizes, measured
     both ways (a part of the source the light skin misses, and a point of the light skin that has left the source), 'mean': how far the
     source lies from the light skin on average, 'folded': faces of the light skin that face into the body, 'notes'}. head: the head size
-    (body.head_size); a seventh of the height if not given."""
-    bpy.context.view_layer.update(); tree = _tree(light); M = source.matrix_world; me = source.data; step = max(1, len(me.vertices) // 6000)
-    pts = [M @ me.vertices[i].co for i in range(0, len(me.vertices), step)]; far = [tree.find_nearest(p)[3] for p in pts]; head = head or (max(p.z for p in pts) - min(p.z for p in pts)) / 7
-    back = _tree(source); L = light.matrix_world; R = L.to_3x3(); folded = 0; out = max((back.find_nearest(L @ v.co)[3] for v in light.data.vertices), default=0.0)
+    (body.head_size); a seventh of the height if not given. Hands with fingers (retopo(fingers=True)) are left out: the source has a mitten there."""
+    bpy.context.view_layer.update(); tree = _tree(light); M = source.matrix_world; me = source.data; step = max(1, len(me.vertices) // 6000); L = light.matrix_world
+    own = light.data.attributes.get('own weights'); hand = {i for i, x in enumerate(own.data) if x.value} if own else set(); pts = [M @ me.vertices[i].co for i in range(0, len(me.vertices), step)]
+    if hand:
+        from mathutils.kdtree import KDTree
+        k = KDTree(len(light.data.vertices)); [k.insert(L @ v.co, v.index) for v in light.data.vertices]; k.balance(); pts = [p for p in pts if k.find(p)[1] not in hand]
+    far = [tree.find_nearest(p)[3] for p in pts]; head = head or (max(p.z for p in pts) - min(p.z for p in pts)) / 7
+    back = _tree(source); R = L.to_3x3(); folded = 0; out = max((back.find_nearest(L @ v.co)[3] for v in light.data.vertices if v.index not in hand), default=0.0)
     for p in light.data.polygons:
+        if hand and any(i in hand for i in p.vertices): continue
         c = L @ p.center; n = (R @ p.normal).normalized(); hit = back.find_nearest(c)
         if hit[0] is not None and hit[1].dot(n) < -.2: folded += 1
     miss, out, mean = max(far) / head, out / head, sum(far) / len(far) / head; gap = max(miss, out); notes = []

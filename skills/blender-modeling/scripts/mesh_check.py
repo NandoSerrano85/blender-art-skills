@@ -213,12 +213,12 @@ def hero(objects, faces=HERO_FACES, least=2, quiet=False):
     of hair, layers of clothing, straps, trims), each with a name and a material of its own, edges between them that are made and not painted,
     clean quads, and a face budget. objects: all the parts together. faces: (fewest, most) after the modifiers, outlines left out.
     least: the fewest parts (1 for a thing that is one piece in life, a stone or a coin). Returns {'parts', 'materials', 'faces', 'quads', 'notes'}."""
-    objects = [o for o in objects if o.type == 'MESH']; dg = bpy.context.evaluated_depsgraph_get(); total = quads = pieces = 0; used, bare, plain, loose, painted, razor, bent = set(), [], [], [], [], [], []
+    objects = [o for o in objects if o.type == 'MESH']; dg = bpy.context.evaluated_depsgraph_get(); total = quads = pieces = 0; whole = square = 0.0; used, bare, plain, loose, painted, razor, bent = set(), [], [], [], [], [], []
     for o in objects:
         ev = o.evaluated_get(dg); me = ev.to_mesh(); mats = [s.material for s in ev.material_slots]
         ink = {i for i, m in enumerate(mats) if m and m.name.startswith('ink ')}
         bm = bmesh.new(); bm.from_mesh(me); shell = bm.faces.layers.int.get('ink_shell'); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.material_index in ink or shell and f[shell]], context='FACES')
-        n = len(bm.faces); q = sum(1 for f in bm.faces if len(f.verts) == 4); total += n; quads += q
+        n = len(bm.faces); q = sum(1 for f in bm.faces if len(f.verts) == 4); total += n; quads += q; A = [f.calc_area() / max(1e-12, max(o.dimensions) ** 2) for f in bm.faces]; cover = sum(a for a, f in zip(A, bm.faces) if len(f.verts) == 4) / max(1e-12, sum(A)); whole += sum(A); square += cover * sum(A)
         if n and q < .95 * n: bent.append((n - q, o.name, n))
         own = {f.material_index for f in bm.faces}; names = {mats[i].name for i in own if i < len(mats) and mats[i]}; used |= names
         if not names or any(i >= len(mats) or not mats[i] for i in own): bare.append(o.name)
@@ -243,8 +243,8 @@ def hero(objects, faces=HERO_FACES, least=2, quiet=False):
     if plain: N.append(should(f'parts named after what they were made from: {some(plain)}', 'Name each after what it is (strap.L, lid, lock.03)'))
     if painted: N.append(should(f'{painted[0][0]}: {painted[0][1]} and {painted[0][2]} meet in the middle of a smooth skin, as if painted on' + (f', and {len(painted) - 1} more borders like it' if len(painted) > 1 else ''), 'Make the border: a part of its own, or a bevel or crease along it (skin and lips may stay as they are)'))
     if razor: N.append(should(f'{sum(n for _, n in razor)} razor-sharp edges without a bevel or a crease in {some([n for n, _ in razor])}', 'Bevel them (build.bevel), or mark them sharp where the bake holds the edge'))
-    share = quads / max(1, total)
-    if total and share < .95: worst = sorted(bent, reverse=True); N.append(must(f'only {share:.0%} of the faces are quads' + (f' (most of the rest in {some([n for _, n, _ in worst])})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
+    share = quads / max(1, total)      # the corners of a rounded box are triangles: they are many and tiny, so the skin that quads cover counts too
+    if total and share < .95 and (share < .85 or square < .97 * whole): worst = sorted(bent, reverse=True); N.append(must(f'only {share:.0%} of the faces are quads' + (f' (most of the rest in {some([n for _, n, _ in worst])})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
     if total > faces[1]: N.append(must(f'{total:,} faces, over the hero budget of {faces[1]:,}', 'Lay a lighter mesh over it and bake the detail (uv_bake.bake_hero_asset), or set faces='))
     elif 0 < total < faces[0]: N.append(note(f'{total:,} faces, under the {faces[0]:,} a hero asset usually has', 'Right for a simple thing; look at its outline close up'))
     finding.done(N, 'hero asset', 'mesh_check.hero', quiet, f'hero asset: {pieces} pieces in {len(objects)} parts, {len(used)} materials, {total:,} faces, {share:.0%} quads')

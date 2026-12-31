@@ -64,7 +64,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `material_check`: metallic | neither 0 nor 1 outside a mask | Published guidance for metal and roughness workflows |
 | `rig_check.motion_notes`: turn between two keys | more than 125 degrees | The hard limit is 180 (the short way round flips); 125 is a house margin |
 | `mesh_check.printable`: overhang, wall | 45 degrees; `WALLS`: 1.2 mm for filament, 0.6 for resin, 1.0 for nylon powder, 3.0 for binder jet | Common practice; makers and print services differ by a factor of two |
-| `mesh_check.hero`: faces, share of quads | 5,000 to 25,000; under 95 % | The range asked for, close to what quad generators sell; one published pipeline asks 97 % quads. The 95 is house |
+| `mesh_check.hero`: faces, share of quads | 5,000 to 25,000; under 95 % (down to 85 % when quads cover 97 % of the skin: rounded corners are tiny triangles) | The range asked for, close to what quad generators sell; one published pipeline asks 97 % quads. The 95 is house |
 | `mesh_check.hero`: razor edges, painted-on borders | over 4 % of an object's edges; half of a border | House: folds of hair and lids of eyes in the kit stay under it |
 | `quads.fit`: missed, stray, wrong side of a wall | over 2 %, 4 %, 1 % of the points | House |
 | `figure_check.pose`: arms under level | must fix over 60 degrees under level or over 10 above it; elbows bent or arms forward by more than 20 | House: VRM asks for a T, Unreal and Mixamo take an A, and none publishes an angle |

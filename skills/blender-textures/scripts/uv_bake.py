@@ -253,10 +253,11 @@ def _faces_by_edge(me):
     return e
 
 
-def patches(obj, count=None, rounds=4):
+def patches(obj, count=None, rounds=4, turn=-.3):
     """Mark seams that cut a grown shape into about `count` rounded patches, each of which lies flat with little stretch (default: by the
     number of faces). For rocks, bodies, hair and anything a quad mesh was laid over: cutting such a shape by angle leaves dozens of slivers,
-    and a quarter of the picture is used instead of a half. Returns the number of patches."""
+    and a quarter of the picture is used instead of a half. turn: how far a face may turn away from its patch (the cosine): .5 for things with
+    corners, where one patch folded round a box is pulled out of shape. Returns the number of patches."""
     me = obj.data; F = me.polygons; n = len(F)
     if not n: return 0
     size = max(obj.dimensions) or 1; edges = _faces_by_edge(me); near = [[] for _ in range(n)]
@@ -288,7 +289,7 @@ def patches(obj, count=None, rounds=4):
     def flat(fs):                                           # one rim, no holes, and nothing turned away from the rest: it can be laid down without a cut
         fs_ = set(fs); es = {k for f in fs for k in F[f].edge_keys}; vs = {v for f in fs for v in F[f].vertices}
         if len(vs) - len(es) + len(fs) != 1: return False
-        way = sum((N[f] * A[f] for f in fs), Vector()).normalized(); return min(N[f].dot(way) for f in fs) > -.3
+        way = sum((N[f] * A[f] for f in fs), Vector()).normalized(); return min(N[f].dot(way) for f in fs) > turn
     islands, seen = [], set()
     for f in range(n):
         if f in seen: continue
@@ -328,8 +329,16 @@ def unwrap_together(objs, gap=1 / 128, cut=True):
         while len(o.data.uv_layers): o.data.uv_layers.remove(o.data.uv_layers[0])
         o.data.uv_layers.new(name='UVMap')
         if cut: patches(o)
-    _only(objs[0], *objs); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
-    bpy.ops.uv.unwrap(method='MINIMUM_STRETCH', margin=0); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale()
+    def lay(some, how):
+        _only(some[0], *some); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.unwrap(method=how, margin=0); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
+    lay(objs, 'MINIMUM_STRETCH'); left = list(objs)
+    for turn in (.5, .8) if cut else ():                    # a patch that was folded round a corner is pulled out of shape: cut those parts again, nearer to their corners
+        left = [o for o in left if (r := report(o, quiet=True))['squash'] > 1.6 or r['stretch'] > 2 or r['collapsed']]
+        if not left: break
+        for o in left: patches(o, turn=turn)
+        lay(left, 'ANGLE_BASED')                            # on the long thin faces of a bevel the other method stays squashed 4 to 1; flat pieces come out exact with this one
+    _only(objs[0], *objs); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale()
     bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=gap, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
 
 
