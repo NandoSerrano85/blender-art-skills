@@ -7,7 +7,7 @@ use('blender-modeling', 'blender-character-modeling', 'blender-character-animati
 import bpy
 import numpy as np
 from mathutils import Vector, Euler, Quaternion, Matrix
-import build as b, figure as f, motion as m, rig_check as rc, studio as s
+import build as b, figure as f, motion as m, rig_check as rc, runs, studio as s
 
 ARM = {'root': ((0, 0, 0), (0, 0, .2), None), 'upper': ((0, 0, .2), (0, 0, .6), 'root'), 'lower': ((0, 0, .6), (0, 0, 1.0), 'upper')}
 TWO_SIDES = {'root': ((0, 0, 0), (0, 0, .5), None), 'arm.L': ((.1, 0, .5), (.6, 0, .5), 'root'), 'arm.R': ((-.1, 0, .5), (-.6, 0, .5), 'root')}
@@ -941,6 +941,90 @@ def _():
         if abs(v.co.x) > wide and sum(g.weight for g in v.groups if names[g.group].endswith('.R' if v.co.x > 0 else '.L')) > .02: leak += 1
     expect(off == 0, f'{off} points whose weights do not add up to 1')
     expect(leak == 0, f'{leak} points away from the middle follow bones of the other side')
+
+
+def runner(heads=6, height=1.6):
+    return m.rig('hero', runs.with_sword(f.body(height, heads).bones))
+
+
+def posed(rig, frame):
+    """{bone: (head, tail)} in the world on one frame."""
+    bpy.context.scene.frame_set(frame); return {p.name: (rig.matrix_world @ p.head, rig.matrix_world @ p.tail) for p in rig.pose.bones}
+
+
+def apart(a, c):
+    """The gap between two bones, each a (head, tail)."""
+    k = [i / 24 for i in range(25)]; return min((a[0].lerp(a[1], i) - c[0].lerp(c[1], j)).length for i in k for j in k)
+
+
+@case('runs: every carry closes, leaves the ground twice a cycle, and plants its feet at the speed it names')
+def _():
+    worst = 0
+    for heads in (5, 6, 7.5):
+        rig = runner(heads)
+        for style in runs.STYLES:
+            r = runs.run(rig, style, clip=f'{style}{heads}'); n = r['frames']; what = f'{style} at {heads} heads'
+            expect(not m.loop_notes(rig, n), f'{what}: {m.loop_notes(rig, n)}'); expect(not rc.motion_notes(rig, quiet=True), f'{what}: {rc.motion_notes(rig, quiet=True)}')
+            expect(r['reach'] < .01, f'{what}: a limb falls {r["reach"] * 1000:.0f} mm short ({r["short"]})')
+            step = r['speed'] / bpy.context.scene.render.fps; ball = {s: [posed(rig, i)['toe.' + s][0] for i in range(1, n + 2)] for s in 'LR'}; floor = min(q.z for v in ball.values() for q in v)
+            air = [i for i in range(n) if all(v[i].z > floor + .012 for v in ball.values())]; expect(len(air) >= 2, f'{what}: in the air on frames {air}, so it is a walk')
+            for v in ball.values():
+                for a, c in zip(v, v[1:]):
+                    if a.z < floor + .006 and c.z < floor + .006: worst = max(worst, abs((c.y - a.y) - step))
+    expect(worst < .008, f'a planted foot skates {worst * 1000:.1f} mm a frame when the body moves at the speed run() gives'); metric('runs: planted foot against the ground', worst * 1000, better='lower', unit='mm a frame')
+
+
+@case('runs: a drawn sword stays low behind the hip, off the ground and clear of the legs')
+def _():
+    for hand, sign in (('R', -1), ('L', 1)):
+        rig = m.rig('hero', runs.with_sword(f.body(1.6, 6).bones, side='L' if hand == 'R' else 'R')); r = runs.run(rig, 'trail', clip='trail' + hand, hand=hand); seat = []
+        for i in range(1, r['frames'] + 1):
+            q = posed(rig, i); grip, tip = q['sword']; hip = q['hips'][0]
+            expect(tip.z > .04, f'{hand}: the point is {tip.z * 100:.0f} cm off the ground on frame {i}'); expect(tip.z < hip.z and tip.y > hip.y and grip.x * sign > 0, f'{hand}: the blade is not low, behind and on its own side on frame {i}')
+            legs = min(apart(q['sword'], q[f'{b_}.{hand}']) for b_ in ('thigh', 'shin', 'foot')); expect(legs > .05, f'{hand}: the blade comes within {legs * 100:.0f} cm of the leg bones on frame {i}')
+            seat.append(q['hand.' + hand][0] - hip)
+        drift = max((a - c).length for a in seat for c in seat); expect(drift < .05, f'{hand}: the sword hand wanders {drift * 100:.0f} cm against the hips: it should be locked')
+
+
+@case('runs: a sheathed sword never leaves its scabbard, and the hands that hold it stay on it')
+def _():
+    rig = runner()
+    for style in ('ready', 'travel'):
+        r = runs.run(rig, style, clip=style)
+        for i in range(1, r['frames'] + 1):
+            q = posed(rig, i); sw, sc_ = q['sword'], q['scabbard']; line = (sc_[1] - sc_[0]).normalized()
+            expect(max((sw[0] - sc_[0]).length, (sw[1] - sc_[1]).length) < 1e-4, f'{style}: sword and scabbard part on frame {i}')
+            for hand in ('LR' if style == 'ready' else 'L'):
+                palm = q['hand.' + hand][0].lerp(q['hand.' + hand][1], .5) - sc_[0]; off = (palm - line * palm.dot(line)).length
+                expect(off < .03 and abs(palm.dot(line)) < .2, f'{style}: the {hand} hand is {off * 100:.0f} cm off the scabbard on frame {i}')
+            expect((line.z > .5) if style == 'ready' else (line.z < 0), f'{style}: the scabbard points the wrong way on frame {i}')
+
+
+@case('runs: the free arm goes forward with the other side\'s foot')
+def _():
+    rig = runner(); r = runs.run(rig, 'travel', clip='travel'); half = r['frames'] // 2; a, c = posed(rig, 1), posed(rig, 1 + half)
+    expect(a['toe.L'][0].y < a['toe.R'][0].y, 'the left foot should be in front on the first frame')
+    expect(a['hand.R'][0].y < c['hand.R'][0].y - .2, 'the right hand should be well forward as the left foot lands and back half a cycle later')
+
+
+@case('runs: a rig without the sword bones, or a setting that does not exist, is named')
+def _():
+    rig = m.rig('bare', f.body(1.6, 6).bones)
+    try: runs.run(rig); expect(False, 'a rig without a sword was accepted')
+    except KeyError as e: expect('scabbard' in str(e) and 'with_sword' in str(e), str(e))
+    rig = runner()
+    try: runs.run(rig, 'trail', leen=3); expect(False, 'an unknown setting was accepted')
+    except TypeError as e: expect('leen' in str(e), str(e))
+
+
+@case('runs: three clips reach a game file under their own names, each one closed')
+def _():
+    body = f.body(1.6, 6); rig = m.rig('hero', runs.with_sword(body.bones)); m.bind_auto(body.mesh, rig, [k for k in body.bones if k != 'root'])
+    for name in ('sword', 'scabbard'):
+        o = b.box(name + ' part', (.03, .03, .03), at=rig.data.bones[name].head_local); b.bake(o); m.bind(o, rig, name)
+    for style in runs.STYLES: runs.run(rig, style, clip='run_' + style)
+    r = m.export_gltf(out('runs.glb'), rig); print(r['animations'])
+    expect({'run_' + k for k in runs.STYLES} <= set(r['animations']), f'clips in the file: {r["animations"]}'); expect(not flagged(r['notes'], 'loop'), f'{r["notes"]}')
 
 
 main()
