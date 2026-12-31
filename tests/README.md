@@ -65,12 +65,12 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check.motion_notes`: turn between two keys | more than 125 degrees | The hard limit is 180 (the short way round flips); 125 is a house margin |
 | `mesh_check.printable`: overhang, wall | 45 degrees; `WALLS`: 1.2 mm for filament, 0.6 for resin, 1.0 for nylon powder, 3.0 for binder jet | Common practice; makers and print services differ by a factor of two |
 | `mesh_check.hero`: faces, share of quads | 5,000 to 25,000; under 95 % (down to 85 % when quads cover 97 % of the skin: rounded corners are tiny triangles) | The range asked for, close to what quad generators sell; one published pipeline asks 97 % quads. The 95 is house |
-| `mesh_check.hero`: razor edges, painted-on borders | over 4 % of an object's edges; half of a border | House: folds of hair and lids of eyes in the kit stay under it |
+| `mesh_check.hero`: razor edges, painted-on borders | hard edges between flat faces longer than 1.5 times the size of the part in all; half of a border | House: a tip or a fold is shorter, the rim of a raw disc is six times. By length, because a raw box cut into a thousand faces is as raw as one of six |
 | `quads.fit`: missed, stray, wrong side of a wall | over 2 %, 4 %, 1 % of the points | House |
-| `figure_check.pose`: arms under level | must fix over 60 degrees under level or over 10 above it; elbows bent or arms forward by more than 20 | House: VRM asks for a T, Unreal and Mixamo take an A, and none publishes an angle |
-| `material_check.hero`: overlap; roughness; picture | over 1 % of the used picture; under 0.02 between low and high tenth; under 2048 | The first and last were asked for; the middle is house |
+| `figure_check.pose`: arms under level | must fix over 60 degrees under level, over 10 above it, or across the body; should fix between 10 and 20 (neither T nor A), elbows bent or arms forward by more than 20 | House: VRM asks for a T, Unreal and Mixamo take an A, and none publishes an angle |
+| `material_check.hero`: overlap; roughness; picture | over 1 % of the used picture; under 0.02 between low and high tenth, or a fifth of its usual value where that is less (a polished eye); under 2048 | The first and last were asked for; the middle is house |
 | `uv_bake.baked_light`: light in a colour picture | over 35 % of the differences in brightness and over 1.25 times from side to side | House: the kit's clean materials reach 17 %, sunlit ones 72 to 95 %. Paint that fades from top to bottom is a known false alarm, and light without a direction is mostly missed, so it is never a must fix |
-| `uv_bake.bake_set`: rays that find nothing | over 2 % (must fix over 10 %) | House |
+| `uv_bake.bake_set`: rays that find nothing | over 0.5 % (must fix over 10 %) | Measured: of 58 sound parts in the comparison the worst misses 0.18 % |
 | `cel_check.hero`: patches of shadow on a face | more than 3 | House: one clean edge gives 2 |
 | `rig_check.poses`: volume, stretch, crossed, girth | under 0.85, over 3.5, over 5 %, under 0.75 | House: they part the kit's sound bindings (3.04 with the arms overhead) from a plain one on the light body (4.1 to 5.3) |
 | `uv_bake.report`: stretch, squash | above 2 | House |
@@ -208,7 +208,7 @@ What holds the skills to this:
 - **The version-trap rows of the pitfalls pages** that name an API are asked of the running Blender by one case in `test_director.py`, with the range each row states. Rows it does not ask: MPFB as MakeHuman's successor (only that it is not in a stock Blender is checked), and advice about how a picture looks. The Filmic and AgX row carries a measurement from one scene and no more.
 - **Node groups through a modifier** go through `build.bundled`, `group_input`, `set_input`, `get_input`, `input_path` and `ignored_inputs`. They take every name an input has had, refuse a name that fits two inputs, a value of the wrong kind and an unknown menu choice (Blender 5.0 stores an object in a material input and any number in a menu; 5.2 takes True for a number), and say which inputs are set and not read. `test_modeling.py` runs them on every release: wrong values, menus, keyframes, a driver, a copy, and the bundled hair group through a save and a reload. No builder in the skills drives a bundled group yet (issues 13 and 15 will); until then these tests are the only use.
 - **Anything newer than 5.0** goes behind a check that the thing exists, with a test of the other side. Today: the hair groups' `Surface Source` (`set_input(..., optional=True)`; absent on 5.0 and 5.1) and `ignored_inputs` (answers None before 5.2).
-- **Blender 4.5** is not supported, and CI proves the refusal by running it: the `guard` job installs Blender 4.5 as a Python module and starts each of the 20 scripts under it (`tests/guard_blender4.py`), expecting the sentence that names the version needed.
+- **Blender 4.5** is not supported, and CI proves the refusal by running it: the `guard` job installs Blender 4.5 as a Python module and starts each of the 25 scripts under it (`tests/guard_blender4.py`), expecting the sentence that names the version needed.
 
 ## Scripts that two skills share
 

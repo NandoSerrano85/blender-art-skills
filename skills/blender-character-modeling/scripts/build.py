@@ -340,16 +340,11 @@ def group(name, objects, at=None):
 def split(obj, names=None):
     """Take a model that was joined, or arrived as one object, apart: every material, and inside it every loose piece, becomes an object of its
     own, called after the object, its material and a number. names: {material name: part name} for better ones. The object is replaced; its
-    modifiers go with every part. Returns the parts, the largest first. A skin that is one piece with one material stays whole: where an
+    modifiers go with every part, and what was parented to it goes to the nearest one. Returns the parts, the largest first. A skin that is one piece with one material stays whole: where an
     eye or a sleeve ends in it is a thing to see, not to compute, so give those faces their material first."""
-    bm = bmesh.new(); bm.from_mesh(obj.data); out = []; seen = set(); groups = {}
-    for f in bm.faces:
-        if f in seen: continue
-        piece, todo = [], [f]; seen.add(f)
-        while todo:
-            g = todo.pop(); piece.append(g.index)
-            for h in (x for e in g.edges for x in e.link_faces if x not in seen and x.material_index == f.material_index): seen.add(h); todo.append(h)
-        groups.setdefault(f.material_index, []).append(piece)
+    import mesh_check
+    bm = bmesh.new(); bm.from_mesh(obj.data); out = []; groups = {}; bpy.context.view_layer.update()
+    for piece in mesh_check.face_islands(bm, same=lambda f, g: f.material_index == g.material_index): groups.setdefault(piece[0].material_index, []).append([f.index for f in piece])
     bm.free()
     if sum(map(len, groups.values())) < 2: return [obj]
     for i, pieces in groups.items():
@@ -359,7 +354,12 @@ def split(obj, names=None):
             for col in obj.users_collection or [bpy.context.scene.collection]: col.objects.link(c)
             b = bmesh.new(); b.from_mesh(c.data); bmesh.ops.delete(b, geom=[f for f in b.faces if f.index not in keep], context='FACES'); b.to_mesh(c.data); b.free()
             c.data.materials.clear(); c.data.materials.append(m); c.data.polygons.foreach_set('material_index', [0] * len(c.data.polygons)); out.append(c)
-    bpy.data.objects.remove(obj); return sorted(out, key=lambda o: -len(o.data.polygons))
+    out.sort(key=lambda o: -len(o.data.polygons)); bpy.context.view_layer.update()
+    for child in list(obj.children):                        # what hangs on it goes to the part that is nearest, and stays where it is
+        place = child.matrix_world.copy(); at = obj.matrix_world.inverted() @ place.translation; hit = [o.closest_point_on_mesh(at) for o in out]
+        near = min(range(len(out)), key=lambda i: (hit[i][1] - at).length if hit[i][0] else math.inf)
+        child.parent, child.parent_type = out[near], 'OBJECT'; child.matrix_world = place
+    bpy.data.objects.remove(obj); return out
 
 
 # ------------------------------------------------------------------ node groups that ship with Blender

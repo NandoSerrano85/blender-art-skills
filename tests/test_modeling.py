@@ -7,6 +7,7 @@ import math
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-modeling', 'blender-textures')
 import bpy, bmesh
+from mathutils import Vector
 import build as b, mesh_check
 
 MUG = [(0, .004), (.030, .004), (.032, 0), (.036, 0), (.040, .006), (.041, .085), (.0405, .088), (.038, .086), (.0375, .012), (0, .010)]
@@ -577,7 +578,7 @@ def _():
     cross = joined(ball('a'), ball('c', at=(.02, 0, 0))); apart = joined(ball('d'), ball('e', at=(.06, 0, 0)))
     expect(flagged(mesh_check.printable(cross, quiet=True), 'cross each other') and flagged(mesh_check.printable(apart, quiet=True), 'do not cross'), 'the two cases read the same')
     wedge = b.add('wedge', [(0, 0, 0), (.05, 0, 0), (.05, .03, 0), (0, .03, 0), (0, 0, .02), (0, .03, .02)], [(3, 2, 1, 0), (0, 1, 4), (1, 2, 5, 4), (2, 3, 5), (3, 0, 4, 5)])
-    expect(flagged(mesh_check.printable(wedge, quiet=True), 'thinner', 'mm at ('), 'a wedge that thins to nothing went unnoticed, or without the place')
+    expect(flagged(mesh_check.printable(wedge, quiet=True), 'thinner', 'place at ('), 'a wedge that thins to nothing went unnoticed, or without the place')
     slab = b.box('slab', (.05, .05, .002)); expect(not flagged(mesh_check.printable(slab, quiet=True), 'thinner'), 'a slab of 2 mm was called thin at its edges')
     expect(flagged(mesh_check.printable(slab, wall='binder jet', quiet=True), 'thinner'), 'the limit of a named process was not used')
     hollow = joined(ball('f'), ball('g', .015, inward=True)); expect(not flagged(mesh_check.printable(hollow, quiet=True), 'inside out'), 'the inner wall of a hollow was called inside out')
@@ -634,6 +635,102 @@ def _():
     expect(quads._hard_lines(o.data, 600) > .5, 'the strands were not counted as hard lines'); smooth = ball('smooth', 1.0, detail=5); expect(not quads._calmed(smooth.data, 600) and quads._hard_lines(smooth.data, 600) == 0, 'a smooth ball was taken for a rough one')
     t = time.time(); low = quads.remesh(o, 600, quiet=True); t = time.time() - t; r = [v.co.length for v in low.data.vertices]; expect(quads.quad_share(low.data) == 1 and max(r) - min(r) < .12, f'the light mesh follows the strands: radius {min(r):.2f} to {max(r):.2f}'); expect(t < 40, f'it took {t:.0f} s')
     r = quads.fit(low, o, quiet=True); expect(r['reach'] > .1 and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'finer than its quads'), f'{r}')
+
+
+# ------------------------------------------------------------------ first review of the hero upgrades: what passed and should not have
+@case('fault: a small fin on a large block is found by the print check whatever its share of the surface')
+def _():
+    def block(w, h):
+        a = b.box('block', (.05, .05, .05), round=0); f = b.box('fin', (w, .0003, h), round=0, at=(0, 0, .025 + h / 2 - .0005)); m = a.modifiers.new('u', 'BOOLEAN'); m.operation, m.object, m.solver = 'UNION', f, 'EXACT'; b.bake(a); bpy.data.objects.remove(f); return a
+    for w, h in ((.010, .012), (.004, .006), (.003, .003)): n = [x for x in mesh_check.printable(block(w, h), quiet=True) if 'thinner' in x]; expect(n and n[0].severity == 'must fix', f'a fin of {w * 1000:g} by {h * 1000:g} mm: {n}')
+    n = [x for x in mesh_check.printable(block(.0015, .002), quiet=True) if 'thinner' in x]; expect(n, 'the smallest fin went unnoticed')
+    r = b.box('soft', (.05, .05, .05), round=.004); b.bake(r); expect(not flagged(mesh_check.printable(r, quiet=True), 'thinner') and not flagged(mesh_check.printable(ball('b', .03), quiet=True), 'thinner'), 'a rounded box or a ball was called thin')
+
+
+@case('fault: a raw box is raw however finely it is cut, and the budget counts what is rendered')
+def _():
+    for cuts in (0, 9, 30):
+        c = b.box('crate', (1, 1, 1), round=0)
+        if cuts: bm = bmesh.new(); bm.from_mesh(c.data); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True); bm.to_mesh(c.data); bm.free()
+        c.data.materials.append(mat()); expect(flagged(mesh_check.hero([c, *parts()], HERO, quiet=True)['notes'], 'razor-sharp', 'crate'), f'a raw box with {cuts} cuts went unnoticed')
+    o = b.box('stone', (1, 1, 1), round=.1); s = o.modifiers.new('s', 'SUBSURF'); s.levels, s.render_levels = 0, 2; o.data.materials.append(mat()); seen = len(o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.polygons)
+    n = mesh_check.hero([o], HERO, least=1, quiet=True)['faces']; expect(n > 12 * seen, f'{seen} faces in the viewport, counted {n}'); expect(s.levels == 0, 'the viewport level was left changed')
+    s.render_levels = 6; o.data.update(); n = mesh_check.hero([o], (1, 200), least=1, quiet=True)['faces']; expect(n > 4 ** 6 * seen / 2, f'too heavy to build, and counted as {n}')
+
+
+@case('fault: a chest and its lid joined in one object are not two parts, whatever materials they have; split gives them back')
+def _():
+    good = parts(); one = joined(*good); r = mesh_check.hero([one], HERO, quiet=True); expect(flagged(r['notes'], 'loose pieces are joined in 1 object'), f'{r["notes"]}')
+    r = mesh_check.hero([one, *parts()], HERO, quiet=True); expect(flagged(r['notes'], 'of different materials'), f'a part of several stuffs beside sound ones: {r["notes"]}')
+    child = bpy.data.objects.new('hook', None); bpy.context.scene.collection.objects.link(child); one.location = (1, 0, 0); bpy.context.view_layer.update(); child.parent = one; child.location = (0, 0, 5); bpy.context.view_layer.update(); at = child.matrix_world.copy()
+    out_ = b.split(one); bpy.context.view_layer.update(); expect(len(out_) >= 3 and child.parent in out_ and (child.matrix_world.translation - at.translation).length < 1e-5, f'what hung on the object: {child.parent}, {child.matrix_world.translation}')
+
+
+@case('fault: a part slanted by its parent is laid where it stands; a grid that crosses itself is pulled apart')
+def _():
+    import quads
+    p = bpy.data.objects.new('stretched', None); bpy.context.scene.collection.objects.link(p); p.scale = (2, 1, .5); o = b.box('x', (.3, .2, .2), round=.04); b.subdivide(o, 2, 2); o.parent = p; o.rotation_euler = (.3, .5, .7); bpy.context.view_layer.update()
+    low = quads.remesh(o, 300, quiet=True); r = quads.fit(low, o, quiet=True); tree = quads._tree(low.data); ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data; size = max(low.dimensions)
+    far = max(tree.find_nearest(low.matrix_world.inverted() @ (o.matrix_world @ v.co))[3] for v in ev.vertices) / size; expect(far < .03, f'the light mesh is {far:.1%} of the size away'); expect(r['lost'] < .03, f'{r}')
+    k = b.box('fold', (1, 1, 1), round=0); b.subdivide(k, 4, 4); b.bake(k)
+    whole = max(abs(x) for v in k.data.vertices for x in v.co)
+    side = max((k.data.vertices[e.vertices[0]].co - k.data.vertices[e.vertices[1]].co).length for e in k.data.edges); mid = min(k.data.vertices, key=lambda v: (v.co - Vector((0, 0, .5))).length); dip = min(k.data.vertices, key=lambda v: (v.co - Vector((2 * side, 0, .5))).length); mid.co += Vector((2.4 * side, .3 * side, -.3 * side)); dip.co.z -= .8 * side
+    n = len(mesh_check.crossing(k.data)); left = mesh_check.untangle(k.data); expect(n > 0 and left == 0 and mesh_check.self_hits(k, quiet=True)['inside'] == 0, f'{n} faces crossed, {left} still do'); expect(max(abs(x) for v in k.data.vertices for x in v.co) > .99 * whole, 'the whole box shrank')
+    clean = b.box('clean', (1, 1, 1), round=.1); was = [v.co.copy() for v in clean.data.vertices]; mesh_check.untangle(clean.data); expect(all((v.co - w).length == 0 for v, w in zip(clean.data.vertices, was)), 'a sound mesh was moved')
+
+
+@case('clean says which closed pieces it left facing inward')
+def _():
+    import intake
+    o = joined(ball('shell', .05), ball('core', .02, inward=True)); done, _rows = intake.clean([o], keep=False, quiet=True); expect(any('facing inward' in d and 'solid core' in d for d in done), f'{done}')
+
+
+@case('two hero assets in one scene are counted apart, each with its own budget')
+def _():
+    a, c = parts(), parts()
+    for name, group in (('left', a), ('right', c)):
+        for o in group: o['hero'] = 'pbr_ultra'; o['hero asset'] = name
+    names = [r[0] for r in mesh_check.check([*a, *c], quiet=True)[0] if r[0].startswith('hero asset')]; expect(names == ['hero asset left', 'hero asset right'], f'{names}')
+
+
+@case('a word of a name is a whole word')
+def _():
+    import finding
+    for name, word, want in (('eye.L', 'eye', 1), ('LeftEye', 'eye', 1), ('eyes', 'eye', 1), ('eyebrow.L', 'eye', 0), ('clock', 'lock', 0), ('work surface', 'face', 0), ('Head.001', 'head', 1), ('headlight', 'head', 0), ('laptop', 'top', 0)): expect(finding.named(name, word) == bool(want), f'{word} in {name}')
+
+
+@case('fault: a light mesh does not inherit points that lie on each other, faces without area, or a crooked cap')
+def _():
+    import quads
+    o = b.box('strap', (1, .4, .2), round=0); b.subdivide(o, 3, 3); b.bake(o); me = o.data; e = me.edges[len(me.edges) // 2]; me.vertices[e.vertices[0]].co = me.vertices[e.vertices[1]].co; me.update()
+    bad = lambda x: [n for n in mesh_check.check([x], quiet=True, hero=False)[0][0][2] if 'on top of each other' in n or 'no area' in n]; expect(bad(o), 'the fault was not made')
+    low = quads.remesh(o, len(me.polygons) + 10, quiet=True); expect(not bad(low), f'{bad(low)}'); expect(all(n == 2 for n in quads._edge_faces(low.data).values()), 'the merge opened the mesh')
+    k, rows = 40, 5; at = lambda i, j: (math.cos(2 * math.pi * i / k) * (1 - .15 * j), math.sin(2 * math.pi * i / k) * (1 - .15 * j), .12 * j + .2 * math.cos(6 * math.pi * i / k) * (1 - j / (rows - 1)))
+    hat = b.add('hat', [at(i, j) for j in range(rows) for i in range(k)], [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(rows - 1) for i in range(k)] + [tuple(reversed(range(k)))])
+    n = len(mesh_check.crossing(hat.data)); quads._capped(hat.data); left = len(mesh_check.crossing(hat.data)); expect(n > 5 and left == 0, f'a cap over a wavy rim: {n} faces crossed, {left} still do')
+
+
+@case('a baked light mesh is not blamed for smooth shading across its corners: its normal map was made for it')
+def _():
+    o = b.box('crate', (1, 1, 1), round=0); o.data.polygons.foreach_set('use_smooth', [True] * 6); m = mat(); o.data.materials.append(m); notes = lambda: mesh_check.check([o], quiet=True, hero=False)[0][0][2]
+    expect(flagged(notes(), 'smooth shading runs across'), f'{notes()}'); m['source'] = 'wood'; expect(not flagged(notes(), 'smooth shading runs across'), f'{notes()}')
+
+
+@case('a shell inside another is told from one beside it at every size and from every face, in the same order each time')
+def _():
+    import random
+    from mathutils import Vector
+    random.seed(2)
+    for size in (.02, 1, 300):
+        for small, aside, inside in ((.7, (.02, 0, 0), 1), (.05, (.5, 0, 0), 1), (.7, (3, 0, 0), 0), (.05, (.13, -.73, -.79), 0)):          # the last lies in a corner of the other's box, outside the ball
+            bm = bmesh.new(); [bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r) for r in (1, small)]; bm.verts.ensure_lookup_table(); half = len(bm.verts) // 2
+            for v in bm.verts[half:]: v.co += Vector(aside)
+            for v in bm.verts: v.co *= size
+            bm.faces.ensure_lookup_table(); bm.faces.index_update(); shells = mesh_check.face_islands(bm)
+            expect([fs[0].index for fs in shells] == [0, len(bm.faces) // 2], 'the pieces do not come in the order of the faces'); wrong = 0
+            for _ in range(25): fs = shells[1][:]; random.shuffle(fs); wrong += mesh_check._around(mesh_check._solid([shells[0], fs]), 1) != ({0} if inside else set())
+            expect(not wrong and not mesh_check._around(mesh_check._solid(shells), 0), f'size {size}, a shell of {small} at {aside}: wrong {wrong} times in 25')
+
 
 
 main()

@@ -14,14 +14,16 @@ import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'quads.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
-import finding
+import finding, mesh_check
 from finding import must, note, should
 
 
-def _only(obj):
+def _only(obj, *more):
+    """Select these and no others, the first one active."""
     bpy.context.view_layer.update()                         # until then the list still holds an empty place for what was just removed
     for o in bpy.context.view_layer.objects: o.select_set(False)
-    obj.hide_set(False); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    for o in (obj, *more): o.hide_set(False); o.select_set(True)
+    bpy.context.view_layer.objects.active = obj
 
 
 def _evaluated(obj, level=None, cage=False):
@@ -34,15 +36,21 @@ def _evaluated(obj, level=None, cage=False):
         elif cage and m.type in ('DISPLACE', 'REMESH'): c.modifiers.remove(m)
     bpy.context.view_layer.update()
     ev = c.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get())
-    s = obj.matrix_world.to_scale(); me.transform(Matrix.Diagonal((*s, 1)))
-    if s.x * s.y * s.z < 0: me.flip_normals()
+    rest = obj.matrix_world.to_quaternion().to_matrix().inverted() @ obj.matrix_world.to_3x3()      # scale, and the slant that a turned part has under a stretched parent
+    me.transform(rest.to_4x4())
+    if rest.determinant() < 0: me.flip_normals()
     bpy.data.objects.remove(c); return me
 
 
 def _placed(name, me, obj):
-    """A new object with this mesh where obj stands. The scale is already in the mesh."""
+    """A new object with this mesh where obj stands. Scale and slant are already in the mesh."""
     o = bpy.data.objects.new(name, me); (obj.users_collection or [bpy.context.scene.collection])[0].objects.link(o)
-    loc, rot, _ = obj.matrix_world.decompose(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
+    loc, rot = obj.matrix_world.translation, obj.matrix_world.to_quaternion(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
+
+
+def count(obj):
+    """The faces of obj as it is rendered, modifiers and all."""
+    me = _evaluated(obj); n = len(me.polygons); bpy.data.meshes.remove(me); return n
 
 
 def quad_share(me): return sum(p.loop_total == 4 for p in me.polygons) / max(1, len(me.polygons))
@@ -158,13 +166,8 @@ def _agree(bm):
     """Turn faces that disagree with their neighbours, each closed piece the way most of it already faced: Blender's own recalculation turns
     the inner wall of a hollow thing outward. Returns True if any had to be turned."""
     if not any(len(e.link_faces) == 2 and not e.is_contiguous for e in bm.edges): return False
-    bm.normal_update(); was = {f: f.normal.copy() for f in bm.faces}; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.normal_update(); seen = set()
-    for f in bm.faces:
-        if f in seen: continue
-        piece, todo = [], [f]; seen.add(f)
-        while todo:
-            g = todo.pop(); piece.append(g)
-            for h in {x for e in g.edges for x in e.link_faces} - seen: seen.add(h); todo.append(h)
+    bm.normal_update(); was = {f: f.normal.copy() for f in bm.faces}; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.normal_update()
+    for piece in mesh_check.face_islands(bm):
         if sum(g.calc_area() * was[g].dot(g.normal) for g in piece) < 0: bmesh.ops.reverse_faces(bm, faces=piece)
     return True
 
@@ -277,11 +280,38 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
             if co is not None: v.co = co
         me.transform(Matrix.Scale(1 / k, 4))
         bpy.data.meshes.remove(src)
+    welded = _welded(me)
+    if welded: done.append(f'{welded} points that lay on others in {high.name} are merged')
+    _capped(me)
+    crossed = mesh_check.untangle(me) if how != 'its own cage at a lower level' else len(mesh_check.crossing(me))      # a cage is somebody's own work: say it, leave it
     me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
     low = _placed(me.name, me, high); low['quads'] = how
     if calm: low['smoothed'] = True
+    if crossed: low['crossed'] = crossed; done.append(f'{crossed} faces pass through each other (mesh_check.self_hits says where)')
     if not quiet: print(f'{low.name}: {len(me.polygons):,} faces, {quad_share(me):.0%} quads, from {how}' + ''.join(f'. {d[0].upper()}{d[1:]}' for d in done))
     return low
+
+
+def _welded(me):
+    """Merge the points that lie on each other inside one loose piece, which a bevel that ran out of room leaves behind, and take out the faces without
+    area. Pieces that only touch stay apart. Returns how many points went; a mesh that would lose its soundness by it is left alone."""
+    size = _size(me); bm = bmesh.new(); bm.from_mesh(me); n = len(bm.verts); before = _knots(bm)
+    for piece in mesh_check.face_islands(bm): bmesh.ops.remove_doubles(bm, verts=list({v for f in piece if f.is_valid for v in f.verts}), dist=size * 1e-5)
+    if len(bm.verts) < n: bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=size * 1e-6)
+    gone = n - len(bm.verts)
+    if gone and _knots(bm) <= before and bm.faces: bm.to_mesh(me); me.update()
+    else: gone = 0
+    bm.free(); return gone
+
+
+def _capped(me):
+    """A large crooked face that closes an end (the inside of a hat) cuts through the faces beside it: turn such a one into a fan round its middle."""
+    bad = [i for i in mesh_check.crossing(me) if me.polygons[i].loop_total > 6]
+    if not bad: return
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); bmesh.ops.poke(bm, faces=[bm.faces[i] for i in bad]); bm.to_mesh(me); bm.free(); me.update()
+
+
+def _knots(bm): return sum(len(e.link_faces) > 2 for e in bm.edges)
 
 
 def _edge_faces(me):
