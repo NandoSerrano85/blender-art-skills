@@ -60,7 +60,7 @@ First and last key hold the same value, and the clip is rendered one frame short
 
 ## Attacks and spells
 
-Four poses: wind-up, swing, hit, settle. The strike is 1 to 3 frames for every weapon; a heavy one has a longer wind-up and a longer hold, never a slower swing. For timings by weapon, casting, and a sword with magic on it, read `references/combat.md`.
+Four poses: wind-up, swing, hit, settle. The strike is 1 to 3 frames for every weapon; a heavy one has a longer wind-up and a longer hold, never a slower swing. For timings by weapon, casting, and a sword with magic on it, read `references/combat.md`. For hovering, flying and moving things with the mind, read `references/flight-and-telekinesis.md`.
 
 ## Anime timing
 
