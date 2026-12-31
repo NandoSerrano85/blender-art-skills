@@ -189,7 +189,7 @@ def portrait(objs=None, asked=None, front=None, head=None, quiet=False, json=Non
     if asked is not None and asked not in studio.PATTERNS: raise ValueError(f'portrait: no pattern "{asked}". There are: {", ".join(studio.PATTERNS)}')
     if not r['key']: notes.append(must('no lamp lights this face', 'Start with studio.portrait(objects)'))
     elif asked and r['name'] != asked: notes.append(should(f'the light on this face is {"no named pattern" if r["name"] == "none" else r["name"]}, not {asked}', _asked(asked)))
-    if r['relief'] is not None and r['relief'] < .08 and r['name'] != 'split': notes.append(note(f'the nose stands out {max(r["relief"], 0):.0%} of the width of the face (an adult: about 18 %): too little to throw the shadow that makes loop, butterfly or rembrandt', 'Use split or back light, or give the face more nose'))
+    if asked == 'rembrandt' and r['name'] != asked and r['relief'] is not None and r['relief'] < .10: notes.append(note(f'the nose stands out {max(r["relief"], 0):.0%} of the width of the face (an adult: about 18 %): its shadow cannot reach the shadow of the cheek, so no angle gives the triangle', 'Take loop, butterfly or split, which work on a flat face, or give the face more nose'))
     if r.get('elevation', 0) < -10 and r['name'] != 'back': notes.append(should('the key shines up from below the face: the shadows stand on their head, as in a horror film', 'Raise the key above the eyes, unless that is the story'))
     if r['contrast'] and r['contrast'] < 2: notes.append(should(f'the shadows of the face get more than half of the light that the lit side gets ({r["contrast"]:.1f} to 1): the pattern washes out', 'Lower the fill or the world: a fill is at most half of the key'))
     cam = sc.camera

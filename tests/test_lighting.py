@@ -338,14 +338,20 @@ def _():
     s.blocker('card', [o], offset=(0, 1.5)); expect(flagged(sc.check([o], quiet=True), 'cannot reach', 'blocker card'), 'a card over the whole subject went unnoticed')
 
 
-@case('blocker: a card before one lamp lets the other shine past, in Cycles and in Eevee', needs='eevee', slow=True)
-def _():
+def one_of_two(engine):
+    """The light that is left under two equal lamps when a card stands before one of them, as a share. The card is wide enough to stand in the way of both, so only light linking lets the second one through."""
     g = paint(b.box('g', (2, 2, .01), (0, 0, 0)), .6)
     def lamp(n, x): L = bpy.data.lights.new(n, 'POINT'); L.energy, L.shadow_soft_size = 200, .02; o = bpy.data.objects.new(n, L); bpy.context.scene.collection.objects.link(o); o.location = (x, 0, 3); return o
-    left, right = lamp('left', -1.5), lamp('right', 1.5); s.world(strength=0); s.camera([g], azimuth=0, elevation=89.9, size=(64, 64), margin=1, ortho=True)
-    for engine in ('CYCLES', 'EEVEE'):
-        for o in [o for o in bpy.data.objects if o.name.startswith('blocker')]: bpy.data.objects.remove(o)
-        a = float(lum(light_on('two', engine=engine))[24:40, 24:40].mean()); s.blocker('card', [g], light=left, offset=(0, 1.5)); c = float(lum(light_on('one', engine=engine))[24:40, 24:40].mean()); near(c / a, .5, .08, f'{engine}: light left when one of two equal lamps is blocked')
+    left, _ = lamp('left', -.6), lamp('right', .6); s.world(strength=0); s.camera([g], azimuth=0, elevation=89.9, size=(64, 64), margin=1, ortho=True); a = float(lum(light_on('two', engine=engine))[24:40, 24:40].mean())
+    s.blocker('card', [g], light=left, offset=(0, 1.5)); return float(lum(light_on('one', engine=engine))[24:40, 24:40].mean()) / a
+
+
+@case('blocker: a card before one lamp lets the other shine past', slow=True)
+def _(): near(one_of_two('CYCLES'), .5, .08, 'light left when one of two equal lamps is blocked')
+
+
+@case('blocker: the other lamp shines past the card in Eevee too', needs='eevee', slow=True)
+def _(): near(one_of_two('EEVEE'), .5, .08, 'light left when one of two equal lamps is blocked')
 
 
 @case('alpha cards: settings raises the transparent bounces and says so; fault: more layers than light may pass', slow=True)

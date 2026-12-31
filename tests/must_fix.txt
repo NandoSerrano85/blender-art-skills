@@ -108,6 +108,7 @@ rig_check: {}: {} points are weighted to bones of the opposite side. Weights hav
 shot_check: JPEG cannot store a transparent background
 shot_check: focus is set to {} m and the subject lies from {} to {} m: it will be
 shot_check: no camera
+shot_check: no lamp lights this face
 shot_check: no light to speak of: the render will be black or nearly
 shot_check: nothing to render: no visible mesh in the scene
 shot_check: part of the subject is behind the camera: the camera is inside or too
