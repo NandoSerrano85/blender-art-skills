@@ -58,6 +58,10 @@ First and last key hold the same value, and the clip is rendered one frame short
 
 `runs.run(rig, 'trail')` keys a run with the sword drawn, `'ready'` one with it sheathed and both hands on it, `'travel'` one with it sheathed and one arm free, on a `figure.body` rig built with `runs.with_sword(body.bones)`. It returns the speed at which the feet do not skate. The rule behind all three: the legs run, the hand on the weapon stays locked near the hip. Before changing them or keying another carry, read `references/sword-runs.md`.
 
+## Attacks and spells
+
+Four poses: wind-up, swing, hit, settle. The strike is 1 to 3 frames for every weapon; a heavy one has a longer wind-up and a longer hold, never a slower swing. For timings by weapon, casting, and a sword with magic on it, read `references/combat.md`.
+
 ## Anime timing
 
 `on_twos(r)` holds every drawing for two frames. Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter.
