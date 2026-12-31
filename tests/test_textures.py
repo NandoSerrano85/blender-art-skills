@@ -9,7 +9,7 @@ import numpy as np
 import build as b, procedural as p, pbr, uv_bake as u, material_check as mc, studio as s
 from nodes import Nodes
 
-MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_')]
+MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_') and n != 'age']      # age works on a material made before
 
 # what each site calls its files; the asset names are chosen to contain map words, which is where naive matching breaks
 SITES = {

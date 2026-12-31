@@ -1,0 +1,6 @@
+"""python3 go.py chest out.glb 20000: build, bake to one hero asset at 2048, check, export."""
+import sys,time,importlib; from kit import *; import hero
+n,dst,faces=sys.argv[1],sys.argv[2],int(sys.argv[3]); P=importlib.import_module(n).model(); t=time.time()
+r=hero.build(P,f'{n}_maps/a','pbr_ultra',size=2048,faces=faces,ao_samples=16,quiet=True); print(n,'BUILD',round(time.time()-t),r['faces'],len(r['parts'])); print(*[f'  {x.severity}: {x}'[:260] for x in r['notes']],sep='\n')
+c=hero.check(r['parts'],'pbr_ultra',quiet=True); print(n,'CHECK',*[f'  {x.severity} [{x.object}|{x.check}]: {x}'[:300] for x in (c['notes'] if isinstance(c,dict) else c)],sep='\n')
+bpy.ops.object.select_all(action='DESELECT'); [(o.hide_set(False),o.select_set(True)) for o in r['parts']]; bpy.ops.export_scene.gltf(filepath=dst,use_selection=True); bpy.ops.wm.save_as_mainfile(filepath=f'{n}.blend')
