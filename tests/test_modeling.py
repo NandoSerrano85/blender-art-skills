@@ -682,7 +682,7 @@ def _():
 @case('clean says which closed pieces it left facing inward')
 def _():
     import intake
-    o = joined(ball('shell', .05), ball('core', .02, inward=True)); done, _rows = intake.clean([o], keep=False, quiet=True); expect(any('facing inward' in d and 'solid core' in d for d in done), f'{done}')
+    o = joined(ball('shell', .05), ball('core', .02, inward=True)); _, rows = intake.clean([o], keep=False, quiet=True); expect(any('inward: a hollow' in n and 'solid core' in n for n in dict(rows)['shell']), f'{rows}')
 
 
 @case('two hero assets in one scene are counted apart, each with its own budget')
