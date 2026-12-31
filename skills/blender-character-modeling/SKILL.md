@@ -63,7 +63,7 @@ Volume first: hair stands off the skull by a twentieth to a tenth of the head. T
 
 ## Clothes
 
-- Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt). About a second a frame for 10,000 points.
+- Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt; shape keys hang along). About a second a frame for 10,000 points.
 - Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
 - Folds start at points of tension (armpit, elbow, crotch, belt) and fade out. A few long ones are better than many small ones.
 - Delete or mask the skin that is fully covered, so that it can never poke through.
@@ -79,7 +79,7 @@ import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
 fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
-fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes')) and standing in an A or T pose
+fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes'); names are read word by word, kinds={'hair': [quiff]} for the rest) and standing in an A or T pose
 fc.pose(body.joints)                                 # that pose alone, in degrees
 ```
 

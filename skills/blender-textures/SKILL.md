@@ -63,7 +63,7 @@ import uv_bake as u
 u.unwrap(low)                                   # hard objects, cut by angle. seams=True follows marked seams
 u.checker(low)                                  # render it: squares must stay square and equal in size
 u.report(low, bake=True)                        # stretch, squash, overlap, faces outside the square, wasted space
-files = u.bake_set(low, high, 'textures/crate', size=2048)     # colour, roughness, normal (16-bit), and metal when the source has any
+files = u.bake_set(low, high, 'textures/crate', size=2048)     # colour, roughness, normal (16-bit), and metal, glow, alpha, glass when the source has any
 u.pack_orm(files)                               # occlusion, roughness and metal in one picture, as glTF and game engines read them
 material_check.merge(objs)                      # an imported model: copies of one material become one, across all objects
 material_check.merge(objs, bake='tex/house')    # then each object with several materials is baked to one set, on a new UV map "atlas"
@@ -73,10 +73,10 @@ material_check.merge(objs, bake='tex/house')    # then each object with several 
 
 ```python
 r = u.bake_hero_asset(parts, 'textures/fox', faces=12000, size=2048, mode='pbr_ultra')   # light quads, one unwrap for all parts, color, normal, roughness, metallic, ao
-material_check.hero(r['parts'])                 # pictures complete, no procedural node left, under 1% overlap, roughness that varies, no light in the colour
+material_check.hero(r['parts'])                 # pictures complete, no procedural node left, under 1% overlap, roughness that varies, and a word on light in the colour (should fix)
 ```
 
-The colour picture holds no shadow: occlusion is multiplied in by the material (`cavity=`) and handed to glTF as its own map. Light that was baked into a source picture is found and divided out (`delight='auto'`); soft light goes, hard shadow edges and highlights stay, so look at the picture. `mode='stylized_toon'` bakes the same set; `toon.toon(picture=r['files']['color'])` of blender-cel-shading then draws it in steps. Without a graphics card a chest of 24 parts at 2048 takes about five minutes and a character of 57 about seven.
+The colour picture holds no shadow: occlusion is multiplied in by the material (`cavity=`) and handed to glTF as its own map. `delight='auto'` takes light out of the colour where it is light beyond doubt, and only says so where it could be paint that runs from top to bottom (`True` takes it out anyway); hard shadow edges and highlights stay, so look at the picture. Glow, holes and glass get pictures of their own (`channels.py` reads every property out of the shader graph, through groups and mixes); hair and volumes cannot be read, and that is said. `mode='stylized_toon'` bakes the same set; `toon.toon(picture=r['files']['color'])` of blender-cel-shading then draws it in steps. Without a graphics card a chest of 24 parts at 2048 takes about six minutes and a character of 59 parts about six and a half.
 
 Hide seams under arms, behind ears, along real stitching, inside legs. Give important parts such as faces more area. `references/baking.md` lists what each failed bake looks like and its cause.
 

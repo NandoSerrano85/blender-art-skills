@@ -194,4 +194,46 @@ def _():
     expect(a['quads'] > .8, f"only {a['quads']:.0%} paired up again"); expect(a['overlap'] < .02 < .3 < h['overlap'], f"{a['overlap']} {h['overlap']}"); expect('error' in rows['zz'], str(rows['zz']))
     expect(os.path.getsize(out('compare/result/sheet.png')) > 5000 and 'whole' in open(out('compare/result/table.md')).read(), 'no sheet or table')
 
+
+@case('the documented order works: mark, build, check; the mark goes over to the light parts, and two heroes are counted apart')
+def _():
+    use('blender-modeling', 'blender-textures', 'blender-cel-shading'); import build as b
+    import hero
+    def pair(name, x):
+        out = []
+        for part, z, colour in (('body', 0, (.6, .3, .2, 1)), ('lid', .55, (.2, .3, .6, 1))):
+            o = b.box(f'{name} {part}', (.5, .5, .4 if part == 'body' else .1), round=.03, at=(x, 0, z)); m = bpy.data.materials.new(f'{name} {part} stuff'); m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = colour; o.data.materials.append(m); out.append(o)
+        return out
+    parts = pair('jar', 0); hero.mark(parts, 'pbr_ultra'); r = hero.build(parts, out('order/a'), faces=2000, size=128, ao_samples=2, quiet=True)
+    small = lambda fs: [f for f in fs if 'under the' not in f]
+    for what in (r['parts'], parts, None): n = small(hero.check(what, quiet=True)); expect(not n, f'after the documented order: {n}')
+    expect(not any('hero' in p for p in parts) and all(l['hero'] == 'pbr_ultra' for l in r['parts']), 'the mark did not go over')
+    q = hero.build(pair('urn', 2), out('order/b'), faces=2000, size=128, ao_samples=2, quiet=True); import mesh_check
+    names = [row[0] for row in mesh_check.check(quiet=True)[0] if row[0].startswith('hero asset')]; expect(len(names) == 2, f'two heroes in a scene were counted as {names}'); n = small(hero.check(quiet=True)); expect(not n, f'{n}')
+
+
+@case('fault: hero.check sees turned faces, a skin that crosses itself and a normal map read as colour; least= and faces= reach the checks')
+def _():
+    use('blender-modeling', 'blender-textures'); import build as b, bmesh
+    import hero
+    o = b.box('pot', (1, 1, 1), round=.1); o.data.materials.append(bpy.data.materials.new('clay')); nt = o.data.materials[0].node_tree; t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.new('pot_normal', 8, 8); t.image.pack(); n = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(t.outputs[0], n.inputs['Color']); nt.links.new(n.outputs[0], nt.nodes['Principled BSDF'].inputs['Normal'])
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); bmesh.ops.reverse_faces(bm, faces=bm.faces[:3]); bm.to_mesh(o.data); bm.free()
+    k = b.box('knot', (1, 1, 1), round=0, at=(3, 0, 0)); b.subdivide(k, 3, 3); b.bake(k)
+    for v in k.data.vertices: v.co.z -= 1.6 * (v.co.z > .3)
+    got = hero.check([o, k], 'pbr_ultra', quiet=True); expect(flagged(got, 'point opposite ways') and flagged(got, 'pass through the same skin') and flagged(got, 'normal map', 'read as sRGB'), f'{got}')
+    expect(flagged(hero.check([o], 'pbr_ultra', quiet=True), 'single skin') and not flagged(hero.check([o], 'pbr_ultra', least=1, quiet=True), 'single skin'), 'least= does not reach the check'); expect(flagged(hero.check([o], 'pbr_ultra', faces=(1, 5), quiet=True), 'hero budget of 5'), 'faces= does not reach the check')
+
+
+@case('building the toon look twice keeps its colours; a colour for no material is an error; a work surface is not a face')
+def _():
+    use('blender-modeling', 'blender-textures', 'blender-cel-shading'); import build as b
+    import hero
+    o = b.box('work surface', (.6, .6, .6), round=.05); o.data.materials.append(bpy.data.materials.new('skin')); k = b.box('headlight', (.3, .3, .3), round=.05, at=(1, 0, 0)); k.data.materials.append(bpy.data.materials.new('glass'))
+    for turn in 'ab':
+        r = hero.build([o, k], out('twice/' + turn), 'stylized_toon', colors={'skin': '#112233'}, faces=1000, size=32, ao_samples=2, quiet=True); expect(r['parts'][0].data.materials[0]['cel']['base'].lower() == '#112233', f'round {turn}: {r["parts"][0].data.materials[0]["cel"]["base"]}')
+    expect(not hero._faces([o, k]) and not hero._faces(r['parts']), 'a work surface or a headlight was taken for a face'); o.name = 'Head.L'; expect(hero._faces([o]), 'a head was not')
+    try: hero.build([o, k], out('twice/c'), 'stylized_toon', colors={'skim': '#112233'}, quiet=True); expect(False, 'a colour for no material was accepted')
+    except ValueError as e: expect('skim' in str(e), str(e))
+
+
 main()

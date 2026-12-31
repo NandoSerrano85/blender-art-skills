@@ -203,20 +203,33 @@ def twist(rig, bone, meshes=None, count=2, of=None):
         rig.data.bones[n]['twist'] = of; pb = rig.pose.bones[n]; pb.rotation_mode = 'QUATERNION'; c = pb.constraints.new('COPY_ROTATION'); c.target, c.subtarget = rig, of
         c.use_x = c.use_z = False; c.invert_y = own; c.euler_order = 'YXZ'; c.target_space = c.owner_space = 'LOCAL'; c.influence = (k + 1) / count      # Y first: the turn about the bone, whatever way the joint bends after it
     if 'order' in rig: o = list(rig['order']); i = o.index(bone) + 1 if bone in o else len(o); rig['order'] = o[:i] + names + o[i:]
-    b = rig.data.bones[bone]; a, d = b.head_local.copy(), b.tail_local - b.head_local; vl.update()
-    for o in meshes:
-        g = o.vertex_groups.get(bone)
-        if not g: continue
-        G = [g] + [o.vertex_groups.get(n) or o.vertex_groups.new(name=n) for n in names]; M = rig.matrix_world.inverted() @ o.matrix_world
-        for v in o.data.vertices:
-            w = next((x.weight for x in v.groups if x.group == g.index), 0)
-            if not w: continue
-            t = (M @ v.co - a).dot(d) / d.length_squared; s = max(0, min(1, ((1 - t if own else t) - .1) / .75)) * count; k = min(int(s), count - 1); s -= k
-            for x, y in ((G[k], w * (1 - s)), (G[k + 1], w * s)):
-                if y > .0005: x.add([v.index], y, 'REPLACE')
-            if k or s >= .9995: g.remove([v.index])
-        _at_most(o, rig, 4)
+    vl.update()
+    for o in meshes: _share_turn(o, rig, bone)
     vl.update(); return names
+
+
+def _twisters(rig, bone=None):
+    """The twist bones of a bone in the order of how much they turn, or of every bone: {bone: names}."""
+    if bone is None: return {b.name: t for b in rig.data.bones if (t := _twisters(rig, b.name))}
+    share = lambda n: next((c.influence for c in rig.pose.bones[n].constraints if c.type == 'COPY_ROTATION'), 0)
+    return sorted((c.name for c in rig.data.bones[bone].children if c.get('twist')), key=share)
+
+
+def _share_turn(o, rig, bone):
+    """Split the weights that a mesh has for a bone among it and its twist bones, by the place along the bone."""
+    names = _twisters(rig, bone); count = len(names); own = rig.data.bones[names[0]]['twist'] == bone; b = rig.data.bones[bone]; a, d = b.head_local, b.tail_local - b.head_local
+    g = o.vertex_groups.get(bone)
+    if not g: return
+    G = [g] + [o.vertex_groups.get(n) or o.vertex_groups.new(name=n) for n in names]; M = rig.matrix_world.inverted() @ o.matrix_world
+    for x in G[1:]: x.remove(range(len(o.data.vertices)))
+    for v in o.data.vertices:
+        w = next((x.weight for x in v.groups if x.group == g.index), 0)
+        if not w: continue
+        t = (M @ v.co - a).dot(d) / d.length_squared; s = max(0, min(1, ((1 - t if own else t) - .1) / .75)) * count; k = min(int(s), count - 1); s -= k
+        for x, y in ((G[k], w * (1 - s)), (G[k + 1], w * s)):
+            if y > .0005: x.add([v.index], y, 'REPLACE')
+        if k or s >= .9995: g.remove([v.index])
+    _at_most(o, rig, 4)
 
 
 def _at_most(mesh, rig, many):
@@ -294,11 +307,12 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     A point follows at most four bones (see _four): on a rig of five bones or more, a bone that would carry under TAIL (3 %) of a point
     is left out and what a bone loses goes to its parent, along its own chain only. A rig of up to four bones is not touched by this.
     Weights are stored to three decimals. The fingers of figure.retopo(fingers=True) bring their weights with them, and keep them.
+    A rig with twist bones (twist()) can be bound again: they get their share of the new weights.
     Until this version the defaults were reach=1.7, smooth=12, which give the old, narrower weights. Weights cannot part limbs that are one
     skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
     bpy.context.view_layer.update(); _known(rig, bones or [])
-    B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root'])]
+    B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root']) if not rig.data.bones[b].get('twist')]      # a twist bone lies on another one, and gets its share at the end
     me = mesh.data; n = len(me.vertices); M = np.array(rig.matrix_world.inverted() @ mesh.matrix_world)
     P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
     D = np.empty((n, len(B))); Q = []
@@ -349,6 +363,8 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
         g = mesh.vertex_groups.get(b.name) or mesh.vertex_groups.new(name=b.name)
         g.remove(range(n)); q = Q[:, i]                     # equal weights are added together, which is much faster
         for w in np.unique(q[q > 0]): g.add(np.nonzero(q == w)[0].tolist(), float(w), 'REPLACE')
+    for bone in _twisters(rig):
+        if mesh.vertex_groups.get(bone) and any(b.name == bone for b in B): _share_turn(mesh, rig, bone)
     return _attach(mesh, rig)
 
 

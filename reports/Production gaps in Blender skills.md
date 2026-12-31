@@ -107,6 +107,8 @@ Step 6 is late although detail is the largest visual gap, because detail that ca
 
 The limits below are what "done" means. Most are judgement, and saying so matters: **no source gives a pass mark for baked light, girth or silhouette.** Each needs a trial on models that an artist has called good and bad.
 
+These were the limits proposed before anything was built. Some of the ones that shipped differ, because a trial on real models moved them: quads 95 % (85 % when the quads cover 97 % of the skin, since rounded corners end in tiny triangles); missed rays 0.5 % for a warning and 10 % for a refusal (the worst of 58 sound parts misses 0.18 %); light in the colour over 35 % **and** over 1.25 times from side to side, as a warning only, because paint that fades from top to bottom looks the same to the measure. The limits in force, each with its basis, are in `tests/README.md`.
+
 | Gate | Limit | Basis |
 |---|---|---|
 | Parts | Objects match the parts list; no loose piece under 0.1 % of the area | [judgement] |
