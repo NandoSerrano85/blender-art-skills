@@ -553,7 +553,7 @@ def _face_out(bm, inside, nest, order):
     those hold each other. A model that faces inward with all that is in it is turned as a whole. What may be a room, or has a camera in it, keeps its side with all that
     stands in it, and so does a piece inside a skin with a hole. An open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
     of its area decides and the rest follow, and where they agree it is left facing the way it came."""
-    fixed = flipped = sheets = walls = 0; parts, shut, around, poke, loose = nest
+    fixed = flipped = sheets = walls = 0; parts, shut, around, poke, loose = nest; back = []
     for i, part in enumerate(parts):
         edges = {e for f in part for e in f.edges}
         wrong = sum(1 for e in edges if len(e.link_faces) == 2 and not e.is_contiguous)
@@ -565,12 +565,13 @@ def _face_out(bm, inside, nest, order):
             elif inside == 'hollow' and around[i] and not poke[i] and _in_line(around[i], around): want = len(order.depth(i)) % 2 == 1
             elif held: want = before and not order.turns(i)
             else: want = before and bool(loose[i])
-            if now != want: bmesh.ops.reverse_faces(bm, faces=part)
+            if now != want: back += part
             if before != want and not wrong: flipped += not held; walls += bool(held)
         elif wrong:
             was = {f: f.normal.copy() for f in part}; bmesh.ops.recalc_face_normals(bm, faces=part); bm.normal_update()
-            if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: bmesh.ops.reverse_faces(bm, faces=part)
+            if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: back += part
             fixed += wrong; sheets += 1
+    if back: bmesh.ops.reverse_faces(bm, faces=back)         # all at once: each call goes through the whole mesh
     if not (fixed or flipped or walls): return None
     bm.normal_update()
     return 'turned its faces the same way' + (f' ({fixed} edges lay between faces that disagreed' + (f'; on {sheets} open pieces, which have no outside, the larger part decided the side' if sheets else '') + ')' if fixed else '') + (f' ({flipped} closed pieces were inside out)' if flipped else '') + (f' (turned {walls} that lie inside another)' if walls else '')

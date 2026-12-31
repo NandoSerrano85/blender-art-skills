@@ -56,14 +56,17 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         size = max(o.dimensions) or 1
         kinds = {m.type for m in o.modifiers}
         thin, mirrored = 'SOLIDIFY' in kinds, 'MIRROR' in kinds
+        merge, cards, apart = merge_map(bm, size * 1e-5); doubles = len(merge); seams = _seams(o.data, bm, merge) if doubles else 0; joined = _joined(bm, merge, cards) if doubles else None
+        whole_skin, cards_there = joined if doubles and not kinds - {'ARMATURE'} else (bm, cards)          # a hole is what is still open once the seams are closed; under a bevel or a subdivision a seam does gape
         solid = [e for e in bm.edges if not e.is_manifold and not e.is_boundary and e.link_faces]
-        edge = [e for e in bm.edges if e.is_boundary]
+        edge = [e for e in whole_skin.edges if e.is_boundary]; met = _met(edge, cards_there) if apart and not kinds - {'ARMATURE'} else set(); edge = [e for e in edge if e not in met]
         if solid: notes.append(must(f'{len(solid)} edges shared by more than two faces', 'delete the inner face or the fin'))
         loose = sum(1 for v in bm.verts if not v.link_faces) + sum(1 for e in bm.edges if not e.link_faces)
         if loose: notes.append(should(f'{loose} loose points or edges with no face', 'delete loose'))
         if whole:
-            if after[0] if after else edge: notes.append(must(f'{after[0] if after else len(edge)} open edges in a thing that is meant to be closed', 'Fill the holes, or leave it out of closed= if it is open on purpose'))
-        elif edge and not thin and not mirrored: notes.append(note(f'{len(edge)} open edges: fine for a card, a sleeve or a plane, a hole in anything solid', 'Fill it if the thing is meant to be closed; check(objects, closed=True) then holds it to that'))
+            if (gaps := after[0] if after and whole_skin is bm else len(edge)): notes.append(must(f'{gaps} open edges in a thing that is meant to be closed', 'Fill the holes, or leave it out of closed= if it is open on purpose'))
+        elif edge and not thin and not mirrored:
+            if (bare := sum(1 for e in edge if e.link_faces[0] not in cards_there)): notes.append(note(f'{bare} open edges: fine for a card, a sleeve or a plane, a hole in anything solid', 'Fill it if the thing is meant to be closed; check(objects, closed=True) then holds it to that'))
         elif after and after[0] and (mirrored or 'BOOLEAN' in kinds):
             join = 'Turn on clipping and merge, and put the middle points on the mirror plane'
             if after[2]: notes.append(must(f'{after[2]} open edges are left on the mirror plane after the modifiers: the mirror halves do not meet', join))
@@ -79,24 +82,22 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         if before('SUBSURF', 'MIRROR'): notes.append(should('Subdivision comes before Mirror: a crease shows down the middle', 'Put Mirror first'))
         if before('SUBSURF', 'BOOLEAN'): notes.append(should('Subdivision comes before Boolean: the cut is made in the dense mesh and comes out ragged and slow'))
         if before('WEIGHTED_NORMAL', 'BEVEL'): notes.append(should('Weighted Normal comes before Bevel', 'it must come last to keep the big faces flat'))
-        merge, cards, apart = merge_map(bm, size * 1e-5); doubles = len(merge)
-        parts = face_islands(bm)
-        stray = [p for p in parts if len(p) <= 2 and not all(f in cards for f in p)]
+        parts = face_islands(whole_skin)
+        stray = [p for p in parts if len(p) <= 2 and not all(f in cards_there for f in p) and not any(e in met for f in p for e in f.edges)]
         if len(parts) > 1 and stray: notes.append(should(f'{len(stray)} stray pieces of one or two faces, separate from the rest', 'delete them, or they render as specks and break booleans' + (' (unless they are cards: leaves, grass, strips of hair)' if len(stray) >= 12 else '')))
         flat = [f for f in bm.faces if f.calc_area() < (size * 1e-6) ** 2]
         if flat: notes.append(should(f'{len(flat)} faces with no area', 'dissolve degenerate'))
         flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
         if flipped: notes.append(must(f'{len(flipped)} edges between faces that point opposite ways', 'recalculate normals'))
-        elif bm.faces and not edge and not solid and bm.calc_volume(signed=True) < 0:
+        elif bm.faces and not edge and not solid and whole_skin.calc_volume(signed=True) < 0:
             if _room(o): notes.append(note('every face points inward: right for a room seen from inside, and the camera or other things are inside it', 'Recalculate normals outside if it is seen from outside too'))
             else: notes.append(must('every face points inward, the mesh is inside out', 'recalculate normals outside'))
         if cards: notes.append(note(f'{len(cards)} faces lie on another face that points the other way: two-sided cards (leaves, hair, cloth for an engine that draws one side of a face)', 'Their points are meant to lie on each other: merging by distance would remove one side'))
-        if doubles: notes.append(should(f'{doubles} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
+        if seams: notes.append(note(f'{seams} points are split where a texture seam or a hard edge runs, as glTF and every engine store them: no damage', 'Merge by distance before modelling on it (intake.clean does); the texture stays where it is'))
+        if doubles - seams: notes.append(should(f'{doubles - seams} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
         if apart: notes.append(note(f'{apart} points lie on each other where separate parts touch', 'leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead'))
         if doubles and not flipped:                         # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
-            bm.verts.index_update(); mb = bm.copy(); mb.verts.ensure_lookup_table()
-            bmesh.ops.weld_verts(mb, targetmap={mb.verts[a.index]: mb.verts[b.index] for a, b in merge.items()}); mb.normal_update()
-            hidden = sum(1 for e in mb.edges if len(e.link_faces) == 2 and not e.is_contiguous); mb.free()
+            hidden = sum(1 for e in joined[0].edges if len(e.link_faces) == 2 and not e.is_contiguous)
             if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
         s = o.matrix_world.to_scale()
         if min(s) < 0:                                      # 5.0.0 and 5.0.1 leave the faces reversed when the scale is applied; 5.1.0 and later turn them back (measured)
@@ -129,6 +130,7 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         lo, hi = expect_size or (0.0005, 2000)
         if not lo <= size <= hi: notes.append(should(f'largest side is {size:.4g} metres, expected {lo:g} to {hi:g}', 'one unit is one metre, check the scale'))
         if not o.material_slots or not any(m.material for m in o.material_slots): notes.append(note('no material'))
+        if joined: joined[0].free()
         bm.free()
         rows.append((o.name, tris, notes))
     by = {r[0]: r for r in rows}
@@ -541,9 +543,9 @@ def merge_map(bm, dist):
     counted."""
     tm = bmesh.ops.find_doubles(bm, verts=bm.verts, dist=dist)['targetmap']
     if not tm: return {}, set(), 0
-    at = lambda v: tm.get(v, v); by = {}
+    at = lambda v: tm.get(v, v); by = {}; ends = {v for pair in tm.items() for v in pair}      # a set: looked up for every corner, a list would take minutes on a textured model
     for f in bm.faces:
-        if any(v in tm for v in f.verts) or any(v in tm.values() for v in f.verts): by.setdefault(frozenset(at(v) for v in f.verts), []).append(f)
+        if any(v in ends for v in f.verts): by.setdefault(frozenset(at(v) for v in f.verts), []).append(f)
     cards = set()
     for key, fs in by.items():
         if len(fs) > 1 and len(key) == len(fs[0].verts):
@@ -563,6 +565,32 @@ def merge_map(bm, dist):
         apart += len(drop)
         for a in drop: del merge[a]
     return merge, cards, apart
+
+
+def _joined(bm, merge, cards):
+    """(a copy of the mesh with those points merged, the faces of the copy that are cards)"""
+    bm.verts.index_update(); bm.faces.index_update(); numbers = {f.index for f in cards}; mb = bm.copy(); mb.verts.ensure_lookup_table(); mb.faces.ensure_lookup_table(); there = {mb.faces[i] for i in numbers}
+    bmesh.ops.weld_verts(mb, targetmap={mb.verts[a.index]: mb.verts[b.index] for a, b in merge.items()}); mb.normal_update(); return mb, there
+
+
+def _met(edges, cards):
+    """The open edges that lie on another open edge: the skin goes on there, though its points were left apart because it touches itself or another
+    part at that place. Cards do not count: their two sides are open on purpose."""
+    by = {}
+    for e in edges:
+        if e.link_faces[0] not in cards: by.setdefault(frozenset(tuple(v.co) for v in e.verts), []).append(e)
+    return {e for es in by.values() for e in es[:len(es) // 2 * 2]}
+
+
+def _seams(me, bm, merge):
+    """How many of the points to merge were split for a reason: a file format with one texture place and one normal per point writes a point twice where two
+    differ. A pair that agrees in both is a plain double."""
+    maps = list(bm.loops.layers.uv.values()); own = me.has_custom_normals and len(me.loops) == sum(len(f.verts) for f in bm.faces)
+    if own:
+        bm.faces.index_update(); start = [p.loop_start for p in me.polygons]; turn = me.corner_normals
+    def marks(v, k): return {(round(l[maps[k]].uv.x, 5), round(l[maps[k]].uv.y, 5)) for l in v.link_loops}
+    def ways(v): return [turn[start[l.face.index] + l.face.loops[:].index(l)].vector for l in v.link_loops]
+    return sum(1 for a, b in merge.items() if any(not marks(a, k) & marks(b, k) for k in range(len(maps))) or own and not any(x.dot(y) > .9999 for x in ways(a) for y in ways(b)))
 
 
 def face_islands(bm, same=None):
