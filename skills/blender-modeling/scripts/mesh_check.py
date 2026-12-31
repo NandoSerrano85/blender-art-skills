@@ -23,15 +23,16 @@ from mathutils.bvhtree import BVHTree
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
 
 
-def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None, hero=None):
+def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None, hero=None, hidden=False):
     """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
     things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py).
     closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
     note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed
     hero: True, or the list of objects that make up a hero asset: they are then also held to hero(). Left alone it is every object that says so
-    itself (obj['hero'], which uv_bake.bake_hero_asset writes), each asset by itself; False leaves it out. Its findings come as a row of their own, "hero asset"."""
+    itself (obj['hero'], which uv_bake.bake_hero_asset writes), each asset by itself; False leaves it out. Its findings come as a row of their own, "hero asset".
+    hidden: True looks at objects that are switched off in renders too."""
     if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
-    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render]
+    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and (hidden or not o.hide_render)]
     dg = bpy.context.evaluated_depsgraph_get()
     rows, total, seen, where = [], 0, {}, []
     for o in objects:
@@ -454,8 +455,11 @@ def untangle(me):
     me.vertices.foreach_set('co', [x for p in best[1] for x in p]); me.update(); return best[0]
 
 
+LEVEL = math.cos(math.radians(15))                          # two sides that lean together by less are a wall; by more, the last of a sharp edge, which every roof, cone and blade has
+
+
 def _thin(bm, tree, wall, most=3000):
-    """The places on a wall thinner than `wall`, each a dictionary: 'area' of its skin, 'wall' at its thinnest, 'at'. At least one point of every face is
+    """The places on a wall thinner than `wall`, each a dictionary: 'area' of its skin, 'level' the part of it whose two sides are nearly parallel, 'wall' at its thinnest, 'at'. At least one point of every face is
     asked, and more of the large ones, so that a small pin on a large body is not passed over. Two things must say so: the ray straight inward, and
     the largest ball that fits inside there. A ray alone is fooled by slopes, a ball alone by every edge."""
     import random
@@ -471,8 +475,8 @@ def _thin(bm, tree, wall, most=3000):
             p = spot(f, t == 0); hit = tree.ray_cast(p - f.normal * eps, -f.normal)
             if hit[0] is None or hit[3] >= wall * .98 or f.normal.dot(hit[1]) > -.5: continue                  # the wall behind must face away: at a sharp edge it stands across
             ball = hit[3] / 2; near = tree.find_nearest(p - f.normal * ball)
-            if near[0] is not None and near[3] > ball * .7: got.append((hit[3], p))
-        if got: d, p = min(got, key=lambda g: g[0]); hit_[f] = (f.calc_area() * len(got) / times, d, p)
+            if near[0] is not None and near[3] > ball * .7: got.append((hit[3], p, f.normal.dot(hit[1]) < -LEVEL))
+        if got: d, p, _ = min(got, key=lambda g: g[0]); a = f.calc_area() / times; hit_[f] = (a * len(got), d, p, a * sum(g[2] for g in got))
     out = []
     while hit_:                                             # thin faces that touch are one place
         todo, place = [next(iter(hit_))], []; place.append(hit_.pop(todo[0]))
@@ -480,8 +484,8 @@ def _thin(bm, tree, wall, most=3000):
             for v in todo.pop().verts:
                 for g in v.link_faces:
                     if g in hit_: place.append(hit_.pop(g)); todo.append(g)
-        d, p = min((x[1:] for x in place), key=lambda x: x[0]); out.append({'area': sum(x[0] for x in place), 'wall': d, 'at': p})
-    return sorted(out, key=lambda x: -x['area'])
+        d, p = min((x[1:3] for x in place), key=lambda x: x[0]); out.append({'area': sum(x[0] for x in place), 'wall': d, 'at': p, 'level': sum(x[3] for x in place)})
+    return sorted(out, key=lambda x: (-x['level'], -x['area']))
 
 
 def printable(obj, wall=0.0012, overhang=45, quiet=False):
@@ -501,10 +505,13 @@ def printable(obj, wall=0.0012, overhang=45, quiet=False):
     if not hole:
         if hits['inverted']: notes.append(must('the mesh is inside out' if len(parts) == 1 else f'{hits["inverted"]} of {len(parts)} shells are inside out', 'recalculate normals outside'))
         else:
-            thin = [t for t in _thin(bm, BVHTree.FromBMesh(bm), wall) if t['area'] > .5 * wall ** 2]      # less is the last grain of a tip
+            places = _thin(bm, BVHTree.FromBMesh(bm), wall); thin = [t for t in places if t['level'] > .5 * wall ** 2]      # less is the last grain of a tip
+            keen = [t for t in places if t not in thin and t['area'] > 4 * wall ** 2]
             if thin:
-                t = thin[0]; worst = min(x['wall'] for x in thin); at = t['at']; area = sum(x['area'] for x in thin)
-                notes.append((must if t['area'] > 4 * wall ** 2 else should)(f'{area * 1e6:.3g} mm² of its skin sit on a wall thinner than {wall * 1000:g} mm, in {len(thin)} place{"s" * (len(thin) > 1)}: down to about {worst * 1000:.2g} mm, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
+                t = thin[0]; worst = min(x['wall'] for x in thin); at = t['at']; area = sum(x['level'] for x in thin)
+                notes.append((must if t['level'] > 4 * wall ** 2 else should)(f'{area * 1e6:.3g} mm² of its skin sit on a wall thinner than {wall * 1000:g} mm, in {len(thin)} place{"s" * (len(thin) > 1)}: down to about {worst * 1000:.2g} mm, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
+            if keen:
+                at = keen[0]['at']; notes.append(note(f'it thins out to a sharp edge or tip in {len(keen)} place{"s" * (len(keen) > 1)}, thinner than {wall * 1000:g} mm at the very end, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'The printer rounds it off; bevel it where the edge has to hold'))
     low = min(v.co.z for v in bm.verts) if bm.verts else 0; limit = -math.cos(math.radians(90 - overhang)); area = sum(f.calc_area() for f in bm.faces) or 1
     hang = sum(f.calc_area() for f in bm.faces if f.normal.z < limit and f.calc_center_median().z > low + 1e-4 * max(obj.dimensions))
     if hang / area > 0.02: notes.append(should(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports', 'Turn the model, split it at a flat base, or chamfer the undersides'))

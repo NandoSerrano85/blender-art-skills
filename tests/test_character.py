@@ -662,6 +662,11 @@ def _():
     for s, x in (('.L', -.3), ('.R', .3)): crossed['wrist' + s] = Vector((x, J['wrist' + s].y, J['shoulder' + s].z - .25)); crossed['elbow' + s] = (crossed['wrist' + s] + J['shoulder' + s]) / 2
     r = fc.pose(crossed, quiet=True); expect(flagged(r['notes'], 'crosses the body') and r['pose'] is None, f'{r}')
     r = fc.pose(f.body(1.6, 6, arms=15).joints, quiet=True); expect(flagged(r['notes'], 'neither a T pose') and r['pose'] is None, f'{r}')
+@case('names written in one word count as well: lefteye, undershirt, necktie, kimono; an eyebrow is not an eye')
+def _():
+    import finding
+    for name, kind in (('lefteye', 'eyes'), ('RightEye', 'eyes'), ('righteyebrow', 'brows'), ('undershirt', 'clothes'), ('necktie', 'clothes'), ('stockings', 'clothes'), ('kimono', 'clothes'), ('leftboot', 'clothes')): expect(finding.named(name, *fc.KINDS[kind]), f'{name} is not {kind}')
+    for name in ('eyebrow', 'righteyebrow', 'leftover', 'eyelid'): expect(not finding.named(name, *fc.KINDS['eyes']), f'{name} was taken for an eye')
 
 
 main()
