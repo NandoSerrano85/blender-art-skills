@@ -16,7 +16,7 @@ For the one thing a game, a shop page or a picture is about. Props round it do n
 | Limit | Value | Rests on |
 |---|---|---|
 | Faces, all parts | 5,000 to 25,000 quads | what quad generators sell as their range; set `faces=` for your engine |
-| Quads | 95 % or more | one published pipeline asks 97 %; a few triangles where nothing bends do no harm |
+| Quads | 95 % or more of the faces, or 85 % when nearly all of the surface is quads | one published pipeline asks 97 %; a few triangles where nothing bends do no harm |
 | Overlap of UVs | under 1 % of the used picture | anything baked there is written twice |
 | Pictures | 2048 pixels | common for a main character; 4096 for close-ups |
 | Light in the colour | under a third of the differences in brightness, or under 1.25 times from side to side | measured on this kit's materials, clean and lit; no published limit exists |
@@ -26,5 +26,6 @@ For the one thing a game, a shop page or a picture is about. Props round it do n
 ## What this does not do
 
 - It does not make a likeness. Scripts give clean parts, clean quads and honest pictures; the shape is as good as the detailed model.
-- Folds, muscles and faces with character come from hand sculpting or from a scan. Displacement gives a surface, not a design.
-- Fingers and a face that moves are not in the kit yet.
+- Muscles and faces with character come from hand sculpting or from a scan. Displacement gives a surface, not a design. Folds of cloth can be had from `figure.drape`.
+- A bake carries no shape keys: a face that moves (`figure.expressions`) stays out of it.
+- Fingers need `figure.retopo(b, fingers=True)` for both the detailed and the light body; the plain body has mittens.
