@@ -148,7 +148,8 @@ def report(objects=None, size=None, quiet=False, json=None):
     should lie in (a house: (6, 15); a chair: (.7, 1.2)); without it only absurd sizes are reported. The size is asked of the set
     as a whole, so give it for one thing: for a kit of thirty props laid out in a row, pass the objects of one prop, or leave size
     out. A thing that is rightly outside the range (a miniature, a wing of a building) is reported, never scaled, unless exactly
-    one common unit brings it inside: a size that is wrong for the thing is wrong for the answer."""
+    one common unit brings it inside: a size that is wrong for the thing is wrong for the answer. Closed pieces inside others are told;
+    those that only stick into each other are not, since most models are built that way: ask mesh_check.self_hits for them."""
     objects = list(objects or bpy.context.scene.objects); rows = {o.name: [] for o in objects}; whole = []
     meshes = [o for o in objects if o.type == 'MESH']
     cloud = {o.name for o in meshes if len(o.data.vertices) and not o.data.polygons}
@@ -166,7 +167,7 @@ def report(objects=None, size=None, quiet=False, json=None):
             me = o.data
             if o.name in cloud: notes.append(note(f'{len(me.vertices)} points and no faces: a point cloud (a scan, or places to scatter things on), not a surface. It does not render and nothing here repairs it; clean leaves it as it is. A surface has to be built over it (in the scanning program, or by hand over the points)'))
             if me.has_custom_normals: notes.append(note('carries its own normals from the file: smooth by angle, Weighted Normal and a bevel will not show until they are cleared (mesh.customdata_custom_splitnormals_clear), and they are wrong once the mesh is edited'))
-            if me.polygons: notes += _within(me)
+            if me.polygons: notes += _within(o)
             tri = sum(1 for p in me.polygons if len(p.vertices) == 3)
             if me.polygons and tri == len(me.polygons) and tri > 12: notes.append(note(f'all {tri} faces are triangles: fine for a game or a print, but subdivision, loop cuts and bevels need quads. clean(quads=True) joins what it can'))
             slots = [sl.material for sl in o.material_slots]
@@ -254,8 +255,8 @@ def _many(n, verb='lie', past=''): return f'{n} closed piece' + ('s ' + verb if 
 
 
 def _odd(tree, p, reach):
-    """Is this place inside the closed skin of the tree? Three rays, and two of them must cross the skin an odd number of times. A ray meets a triangle
-    once at most, so each is counted once, however short the step past it."""
+    """Is this place inside the skin of the tree? Three rays, and two of them must cross the skin an odd number of times. A ray meets a triangle
+    once at most, so each is counted once, however short the step past it. reach: the largest side of the skin."""
     inside = 0
     for way in ((.4327, .2911, .8532), (-.6181, .7413, .2614), (.2236, -.5477, -.8062)):
         way = Vector(way).normalized(); met = set(); at = 0; step = reach * 1e-6
@@ -267,57 +268,138 @@ def _odd(tree, p, reach):
     return inside > 1
 
 
-def _enclosed(solid):
-    """(around, poke) for closed pieces as mesh_check._solid() gives them: for each its number and the set of pieces that hold it whole, and of those that hold
-    nearly all of it while the two walls cross. Boxes first, then a search tree: a generated model has thousands of pieces and a million faces."""
+def _tree(T):
     import numpy as np
     from mathutils.bvhtree import BVHTree
-    around, poke, trees = [set() for _ in solid], [set() for _ in solid], {}
-    if len(solid) < 2: return around, poke
-    lo, hi = np.array([s[1] for s in solid]), np.array([s[2] for s in solid]); reach = float(max(hi.max(0) - lo.min(0))) or 1
+    return BVHTree.FromPolygons(T.reshape(-1, 3).tolist(), np.arange(3 * len(T)).reshape(-1, 3).tolist(), all_triangles=True)
+
+
+def _box_pairs(low, high, lo, hi):
+    """(piece, box) for every box lo-hi that holds the box low-high of a piece. Halved along the longest side as long as that saves work, so that
+    a heap of ten thousand stones is not compared stone by stone with all the others."""
+    import numpy as np
+    out = []; todo = [(np.arange(len(low)), np.arange(len(lo)))]
+    while todo:
+        p, b = todo.pop(); work = len(p) * len(b)
+        if not work: continue
+        if work > 4096:
+            c = low[p]; axis = int(np.argmax(np.ptp(c, 0))); m = np.median(c[:, axis]); left = c[:, axis] <= m
+            if left.all(): left = c[:, axis] < m
+            two = [(p[left], b[lo[b, axis] <= m]), (p[~left], b[hi[b, axis] >= m])]
+            if sum(len(x) * len(y) for x, y in two) < .9 * work: todo += two; continue
+        for part in np.array_split(p, work // 4_000_000 + 1): x, y = np.nonzero(((lo[b] <= low[part][:, None]) & (hi[b] >= high[part][:, None])).all(2)); out += zip(part[x].tolist(), b[y].tolist())
+    return sorted(out)
+
+
+def _enclosed(solid, skins=()):
+    """(around, poke, loose) for closed pieces as mesh_check._solid() gives them: for each its number and the set of pieces that hold it whole, of those that hold
+    nearly all of it while the two walls cross, and of the skins that hold most of it. skins: pieces with a hole or a fin, which are not closed but may be
+    the wall round a hollow all the same. Boxes first, then a search tree: a generated model has thousands of pieces and a million faces."""
+    import numpy as np
+    around, poke, loose, trees = [set() for _ in solid], [set() for _ in solid], [set() for _ in solid], {}; every = [*solid, *skins]
+    if len(every) < 2 or not solid: return around, poke, loose
+    lo, hi = np.array([s[1] for s in every]), np.array([s[2] for s in every])
     def tree(k):
-        if k not in trees: T = solid[k][0]; trees[k] = BVHTree.FromPolygons(T.reshape(-1, 3).tolist(), np.arange(3 * len(T)).reshape(-1, 3).tolist(), all_triangles=True)
+        if k not in trees: trees[k] = _tree(every[k][0])
         return trees[k]
-    for k, (_, _, _, mid) in enumerate(solid):
-        for j in np.nonzero(((lo <= mid.min(0)) & (hi >= mid.max(0))).all(1))[0]:
-            if j == k: continue
-            j = int(j); cross = bool(tree(k).overlap(tree(j)))
-            if all(_odd(tree(j), Vector(p), reach) for p in (mid if cross else mid[:1])): (poke if cross else around)[k].add(j)          # walls that do not cross: one place answers for the whole piece
-    return around, poke
+    for k, j in _box_pairs(np.array([s[3].min(0) for s in solid]), np.array([s[3].max(0) for s in solid]), lo, hi):
+        if j == k: continue
+        mid = [Vector(p) for p in solid[k][3]]; reach = float((hi[j] - lo[j]).max())
+        if j >= len(solid):
+            if 2 * sum(_odd(tree(j), p, reach) for p in mid) > len(mid): loose[k].add(j - len(solid))
+            continue
+        cross = bool(tree(k).overlap(tree(j)))
+        if all(_odd(tree(j), p, reach) for p in (mid if cross else mid[:1])): (poke if cross else around)[k].add(j)          # walls that do not cross: one place answers for the whole piece
+    return around, poke, loose
 
 
 def _nested(bm):
-    """(parts, shut, around, poke): the connected pieces of a mesh, which of them are closed, and what _enclosed() says of those, by number of the piece."""
+    """(parts, shut, around, poke, loose): the connected pieces of a mesh, which of them are closed, and what _enclosed() says of those, by number of the piece."""
     bm.faces.ensure_lookup_table(); bm.faces.index_update(); parts = mesh_check.face_islands(bm)
-    shut = [all(len(e.link_faces) == 2 for f in p for e in f.edges) for p in parts]; own = [i for i, s in enumerate(shut) if s]
-    around, poke = _enclosed(mesh_check._solid([parts[i] for i in own])) if len(own) > 1 else ([set() for _ in own], [set() for _ in own])
-    return parts, shut, *({i: {own[j] for j in held} for i, held in zip(own, those)} for those in (around, poke))
+    shut = [all(len(e.link_faces) == 2 for f in p for e in f.edges) for p in parts]; own = [i for i, s in enumerate(shut) if s]; torn = [i for i, s in enumerate(shut) if not s and len(parts[i]) > 3]
+    if own and len(own) + len(torn) > 1: found = _enclosed(mesh_check._solid([parts[i] for i in own]), mesh_check._solid([parts[i] for i in torn]))
+    else: found = [[set() for _ in own] for _ in range(3)]
+    return parts, shut, *({i: {of[j] for j in held} for i, held in zip(own, those)} for of, those in zip((own, own, torn), found))
 
 
-def _see_through(m, seen=()):
-    """Can one look through this material? Any doubt is a yes: what lies behind it is then left where it is."""
-    for n in m.node_tree.nodes if m and m.node_tree else ():
-        if n.type in ('BSDF_GLASS', 'BSDF_REFRACTION', 'BSDF_TRANSPARENT') or n.type == 'GROUP' and n.node_tree and n.node_tree not in seen and _see_through(n, (*seen, n.node_tree)): return True
-        if n.type == 'BSDF_PRINCIPLED' and any(n.inputs[k].is_linked or abs(n.inputs[k].default_value - v) > 1e-3 for k, v in (('Transmission Weight', 0), ('Alpha', 1))): return True
-    return False
+def _in_line(held, around):
+    """Do the pieces round one piece hold each other, so that their number is a depth? Two parts that only cross (an arm sunk into a body) do not."""
+    return all(a == b or a in around[b] or b in around[a] for a in held for b in held)
+
+
+def _eyes():
+    """Where the cameras of the scene stand now, in the world."""
+    return [c.matrix_world.translation.copy() for c in bpy.context.scene.objects if c.type == 'CAMERA']
+
+
+def _watched(o, bm_parts, which):
+    """The pieces of `which` that a camera stands in: they are seen from inside."""
+    out = set(); eyes = [o.matrix_world.inverted_safe() @ p for p in _eyes()]
+    for i in which if eyes else ():
+        T, lo, hi, _ = mesh_check._solid([bm_parts[i]])[0]
+        near = [p for p in eyes if all(lo[k] <= p[k] <= hi[k] for k in range(3))]
+        if near:
+            tree = _tree(T)
+            if any(_odd(tree, p, float((hi - lo).max())) for p in near): out.add(i)
+    return out
+
+
+OPAQUE = ('BSDF_DIFFUSE', 'BSDF_GLOSSY', 'BSDF_ANISOTROPIC', 'BSDF_METALLIC', 'BSDF_SHEEN', 'BSDF_TOON', 'SUBSURFACE_SCATTERING', 'EMISSION')
+STILL = ('WEIGHTED_NORMAL', 'NORMAL_EDIT', 'TRIANGULATE', 'EDGE_SPLIT', 'UV_PROJECT', 'UV_WARP', 'DATA_TRANSFER', 'VERTEX_WEIGHT_EDIT', 'VERTEX_WEIGHT_MIX', 'VERTEX_WEIGHT_PROXIMITY')      # modifiers that move no point
+
+
+def _opaque(m):
+    """Is it certain that nothing can be seen through this material? Only what is known to be opaque counts, with nothing keyed or driven: any doubt is
+    a no, and what lies behind it is then left where it is."""
+    def moves(x): a = x.animation_data; return bool(a and (a.action or len(a.drivers) or len(a.nla_tracks)))
+    def shader(socket):
+        if not socket.is_linked or socket.links[0].is_muted: return False
+        n, out = socket.links[0].from_node, socket.links[0].from_socket
+        if n.mute: return False
+        if n.type == 'REROUTE': return shader(n.inputs[0])
+        if n.type in OPAQUE: return True
+        if n.type == 'BSDF_PRINCIPLED': return not any(n.inputs[k].is_linked or abs(n.inputs[k].default_value - v) > 1e-3 for k, v in (('Transmission Weight', 0), ('Alpha', 1)))
+        if n.type in ('MIX_SHADER', 'ADD_SHADER'): return all(shader(s) for s in n.inputs if s.type == 'SHADER')
+        if n.type == 'GROUP' and n.node_tree and not moves(n.node_tree):
+            end = next((q for q in n.node_tree.nodes if q.type == 'GROUP_OUTPUT' and q.is_active_output), None)
+            return bool(end) and any(s.identifier == out.identifier and shader(s) for s in end.inputs)
+        return False
+    if m is None or m.node_tree is None: return True        # nothing given: it renders in plain grey
+    ends = [m.node_tree.get_output_node(e) for e in ('CYCLES', 'EEVEE')]
+    return not moves(m) and not moves(m.node_tree) and all(e and shader(e.inputs['Surface']) for e in ends)
+
+
+def _clear(slots, used, inward):
+    """Can one see into a piece whose faces use these slots? Blender draws a face whose number is past the last slot with the last one. A material that
+    culls the back of its faces shows what is behind it only where the piece faces inward."""
+    those = {slots[min(k, len(slots) - 1)] for k in used} if slots else set()
+    return any(not _opaque(m) or inward and m and m.use_backface_culling for m in those)
+
+
+def _stirs(o):
+    """What may bring to light what lies inside: modifiers that move points, and bones."""
+    return [m.name for m in o.modifiers if m.type not in STILL] + ([f'the rig {o.parent.name}'] if o.parent and o.parent.type == 'ARMATURE' and o.parent_type == 'ARMATURE' else [])
 
 
 def _never_seen(o, bm):
-    """Delete the closed pieces that lie whole inside another closed piece. Those behind glass stay, and so do those of an object with modifiers
-    (a mouth that opens). Returns what was done, in words, or None."""
-    parts, _, around, _ = _nested(bm); held = [i for i in around if around[i]]
+    """Delete the closed pieces that lie whole inside another one that hides them. Left are those behind glass, in a room (the outermost skin faces inward,
+    or a camera stands in it), and those of an object that something moves (a mouth that opens). Returns what was done, in words, or None."""
+    parts, _, around, _, _ = _nested(bm); held = [i for i in around if around[i]]
     if not held: return None
-    if o.modifiers: return f'left what is inside: {_many(len(held))} within another, but its modifiers ({", ".join(m.name for m in o.modifiers)[:60]}) may bring them to light'
-    clear = {k for k, sl in enumerate(o.material_slots) if _see_through(sl.material)}
-    glass = {i for i in around if any(f.material_index in clear for f in parts[i])}; gone = [i for i in held if not around[i] <= glass]; faces = [f for i in gone for f in parts[i]]
+    if stirs := _stirs(o): return f'left what is inside: {_many(len(held))} within another, but {", ".join(stirs)[:60]} may bring them to light'
+    walls = {j for i in held for j in around[i]}; inward = {j for j in walls if _volume(parts[j]) < 0}; slots = [sl.material for sl in o.material_slots]
+    room = {j for j in inward if not around[j]} | _watched(o, parts, walls); glass = {j for j in walls if _clear(slots, {f.material_index for f in parts[j]}, j in inward)}
+    gone = [i for i in held if around[i] - room - glass]; faces = [f for i in gone for f in parts[i]]; left = [i for i in held if i not in set(gone)]; inroom = sum(1 for i in left if around[i] & room)
     text = [f'deleted what is never seen: {_many(len(gone), "lay", "lay")} inside another ({len(faces)} faces)'] if gone else []
-    if len(held) > len(gone): text.append(f'left what glass or another see-through material shows: {_many(len(held) - len(gone))} behind it')
+    if inroom: text.append(f'left what may be a room and the things in it: {_many(inroom)} in a skin that faces inward or has a camera in it')
+    if len(left) > inroom: text.append(f'left what glass or another see-through material shows: {_many(len(left) - inroom)} behind it')
     bmesh.ops.delete(bm, geom=faces, context='FACES'); return '; '.join(text)
 
 
 def _closed(me):
-    """The closed pieces of a mesh: [(triangles, low, high, places)] as mesh_check._solid() gives them, their signed volumes and their faces. Points on exactly
-    one place count as one, since a texture seam splits a closed skin into open sheets. All at once with numpy: a million faces take seconds, not minutes."""
+    """(solid, facts, skins). solid: the closed pieces of a mesh, [(triangles, low, high, places)] as mesh_check._solid() gives them. facts: for each its
+    signed volume, its faces, the numbers of its materials, and how many of its edges lie between faces that disagree. skins: the same as solid for pieces of four faces
+    and more that are not closed. Points on exactly one place count as one, since a texture seam splits a closed skin into open sheets. All at once with numpy: a million faces take seconds."""
     import numpy as np
     V, L, F = len(me.vertices), len(me.loops), len(me.polygons); co = np.empty(3 * V, np.float32); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3).astype(np.float64)
     at = np.empty(L, np.int64); me.loops.foreach_get('vertex_index', at); start, many = np.empty(F, np.int64), np.empty(F, np.int64); me.polygons.foreach_get('loop_start', start); me.polygons.foreach_get('loop_total', many)
@@ -325,7 +407,7 @@ def _closed(me):
     of = np.repeat(np.arange(F), many); first = np.repeat(start, many); a = same[at]; b = same[at[first + (np.arange(L) - first + 1) % np.repeat(many, many)]]
     real = a != b; edge = np.minimum(a, b) * V + np.maximum(a, b)
     if not real.any(): return [], [], []                    # nothing but faces without size
-    order = np.argsort(edge[real], kind='stable'); e, f = edge[real][order], of[real][order]
+    order = np.argsort(edge[real], kind='stable'); e, f, way = edge[real][order], of[real][order], (a < b)[real][order]
     new = np.r_[True, e[1:] != e[:-1]]; count = np.diff(np.r_[np.nonzero(new)[0], len(e)]); alone = np.repeat(count, count) != 2
     p, q = f[:-1][~new[1:]], f[1:][~new[1:]]; root = np.arange(F)
     while True:                                             # neighbours take the lower number of the two, until all of one piece have the same
@@ -333,36 +415,61 @@ def _closed(me):
         if not go.any(): break
         np.minimum.at(root, np.maximum(x, y)[go], np.minimum(x, y)[go])
         while (root[root] != root).any(): root = root[root]
-    shut = np.ones(F, bool); shut[root[f[alone]]] = False
-    me.calc_loop_triangles(); t = np.empty(3 * len(me.loop_triangles), np.int64); me.loop_triangles.foreach_get('vertices', t); own = np.empty(len(me.loop_triangles), np.int64); me.loop_triangles.foreach_get('polygon_index', own)
-    own = root[own]; order = np.argsort(own, kind='stable'); order = order[shut[own[order]]]; T = co[t.reshape(-1, 3)[order]]; own = own[order]; out, size, faces = [], [], np.bincount(root, minlength=F); many = []
+    shut = np.ones(F, bool); shut[root[f[alone]]] = False; faces = np.bincount(root, minlength=F); torn = np.bincount(root[p[(way[1:] == way[:-1])[~new[1:]]]], minlength=F)
+    me.calc_loop_triangles(); t = np.empty(3 * len(me.loop_triangles), np.int64); me.loop_triangles.foreach_get('vertices', t); face = np.empty(len(me.loop_triangles), np.int64); me.loop_triangles.foreach_get('polygon_index', face)
+    look = np.empty(F, np.int64); me.polygons.foreach_get('material_index', look); own = root[face]; order = np.argsort(own, kind='stable'); order = order[shut[own[order]] | (faces[own[order]] > 3)]
+    T, own, look = co[t.reshape(-1, 3)[order]], own[order], look[face[order]]; solid, facts, skins = [], [], []
     for i in np.split(np.arange(len(own)), np.nonzero(np.diff(own))[0] + 1) if len(own) else ():
-        P = T[i]; lo, hi = P.min((0, 1)), P.max((0, 1)); Q = P - (lo + hi) / 2; v = float((Q[:, 0] * np.cross(Q[:, 1], Q[:, 2])).sum() / 6)
-        if abs(v) > 1e-7 * float((hi - lo).max()) ** 3: out.append((P, lo, hi, P[:: max(1, len(P) // 8)][:8].mean(1))); size.append(v); many.append(int(faces[own[i[0]]]))         # a leaf of two faces, back to back, holds nothing
-    return out, size, many
+        P = T[i]; k = own[i[0]]; lo, hi = P.min((0, 1)), P.max((0, 1)); it = (P, lo, hi, P[:: max(1, len(P) // 8)][:8].mean(1))
+        if not shut[k]: skins.append(it); continue
+        Q = P - (lo + hi) / 2; v = float((Q[:, 0] * np.cross(Q[:, 1], Q[:, 2])).sum() / 6)
+        if torn[k] or abs(v) > 1e-12 * float((hi - lo).max()) ** 3: solid.append(it); facts.append((v, int(faces[k]), set(look[i].tolist()), int(torn[k])))         # a leaf of two faces back to back holds nothing: its two halves cancel but for the rounding of the sum
+    return solid, facts, skins
 
 
-def _within(me):
-    """Findings on closed pieces that lie inside others: hollows, solid lumps, and those that stick out a little."""
-    solid, size, many = _closed(me); around, poke = _enclosed(solid); held = [i for i, a in enumerate(around) if a]; out = []
-    inward = [i for i in held if (size[i] < 0) != (size[min(around[i], key=lambda j: len(around[j]))] < 0)]; lump = [i for i in held if (i in inward) != (len(around[i]) % 2 == 1)]
+def _barred(o):
+    """Why clean leaves this mesh as it is, or None."""
+    me = o.data
+    return 'it has shape keys' if me.shape_keys else f'{me.users - me.use_fake_user} objects share it' if me.users > 1 + me.use_fake_user else 'its points come from a cache' if _cached(o) else None
+
+
+def _within(o):
+    """Findings on closed pieces that lie inside others: hollows, solid lumps, those that face the wrong way for their depth, and those of which it cannot be said."""
+    solid, facts, skins = _closed(o.data); around, poke, loose = _enclosed(solid, skins); held = [i for i, a in enumerate(around) if a]; out = []; bar = _barred(o); stirs = _stirs(o)
+    size = [v[0] for v in facts]; slots = [sl.material for sl in o.material_slots]; walls = {j for i in held for j in around[i]}; clear = {j for j in walls if _clear(slots, facts[j][2], size[j] < 0)}
     def told(those):
-        most = max(map(abs, size)); share = sum(abs(size[i]) for i in those) / most if most else 0
-        return f'{_many(len(those))} whole inside another ({sum(many[i] for i in those)} faces, {100 * share:.2g} % of the volume of the largest piece)'
-    hollow = [i for i in inward if i not in lump]
-    if hollow: out.append(note(f'{told(hollow)} and face{"s" * (len(hollow) == 1)} inward: a hollow. No picture shows it, a printer leaves it empty', 'Keep it for a hollow print; if it is a solid core, turn it outward by hand. For a game or a picture clean(inside="remove") deletes it'))
-    if lump: out.append(note(f'{told(lump)} and face{"s" * (len(lump) == 1)} the way a solid does: a core with a purpose, or a hollow turned the wrong way, which spoils a boolean and prints solid', 'clean(inside="hollow") makes hollows of them, clean(inside="remove") deletes them'))
+        most = max(map(abs, size)); share = 100 * sum(abs(size[i]) for i in those) / most if most else 0
+        return f'{_many(len(those))} whole inside another ({sum(facts[i][1] for i in those)} faces, {share:.{0 if share >= 10 else 2}{"f" if share >= 10 else "g"}} % of the volume of the largest piece)'
+    def way(text): return f'clean leaves this mesh as it is, because {bar}. Once it has a mesh of its own without them: {text}' if bar else text
+    def drop(those):
+        n = sum(1 for i in those if around[i] <= clear)
+        if n == len(those): return 'It is seen through the glass round it, so clean(inside="remove") leaves it'
+        return 'For a game or a picture clean(inside="remove") deletes what is hidden' + (f'; {n} of them are seen through glass and stay' if n else '') + (f', once {", ".join(stirs)[:60]} is gone' if stirs else '')
+    room = [i for i in held if any(size[j] < 0 and not around[j] for j in around[i])]; torn = [i for i in held if facts[i][3] and i not in room]
+    cross = [i for i in held if i not in room + torn and not _in_line(around[i], around)]; rest = [i for i in held if i not in set(room + torn + cross)]
+    odd = {i for i in rest if len(around[i]) % 2}; hollow = [i for i in rest if i in odd and size[i] < 0]; lump = [i for i in rest if i in odd and size[i] >= 0]; wrong = [i for i in rest if i not in odd and size[i] < 0]
+    ends = lambda those: 's' * (len(those) == 1)
+    if room: out.append(note(f'{told(room)}, whose skin faces inward: a room with things in it, or a model that is inside out as a whole', way('clean() takes it for the second and turns all of it round, unless a camera stands inside. clean(inside="remove") deletes nothing in there')))
+    if hollow: out.append(note(f'{told(hollow)} and face{ends(hollow)} inward: a hollow. ' + ('A printer leaves it empty' if set(hollow) & {i for i in hollow if around[i] <= clear} else 'No picture shows it, a printer leaves it empty'), way('Keep it for a hollow print; if it is a solid core, turn it outward by hand. ' + drop(hollow))))
+    if lump: out.append(note(f'{told(lump)} and face{ends(lump)} the way a solid does: a core with a purpose, or a hollow turned the wrong way, which spoils a boolean and prints solid', way('clean(inside="hollow") makes hollows of them. ' + drop(lump))))
+    if wrong: out.append(note(f'{told(wrong)} and face{ends(wrong)} inward, though the space round {"it is" if len(wrong) == 1 else "them is"} a hollow already: a solid in a hollow faces outward', way('clean(inside="hollow") turns them outward. ' + drop(wrong))))
+    if cross: out.append(note(f'{told(cross)}, or rather inside parts that cross each other: how deep they lie cannot be told, and clean leaves the way they face', 'Fuse the parts round them first (build.fuse), then look again'))
+    if torn: out.append(note(f'{told(torn)}, whose own faces disagree: hollow or solid cannot be told', way('clean() makes the faces agree and turns the piece outward; look at the report again after it')))
     if any(poke): out.append(note(f'{_many(sum(map(bool, poke)))} nearly whole inside another and through its wall: neither inside nor outside, so clean leaves it as it is', 'Push it in or pull it out, or fuse the two (build.fuse)'))
+    leak = [i for i, l in enumerate(loose) if l and size[i] < 0 and not around[i] and not poke[i]]
+    if leak: out.append(note(f'{_many(len(leak), "face", "faces")} inward inside a skin that has a hole or a fin: the wall of a hollow, or a solid turned inside out. That cannot be told, and clean leaves it as it is', way('Close the skin first (mesh_check names the open edges), then look again')))
     return out
 
 
-def _face_out(bm, inside='keep'):
+def _face_out(bm, inside='keep', o=None):
     """Turn faces the same way, piece by piece, and say what was done (or None). A piece is touched only if it needs it: a closed
     piece is turned outward, but one that lies inside another closed piece may be the wall of a hollow, which faces inward (turned out, a
-    slicer fills the hollow), or a solid core: it keeps its side, or with inside='hollow' faces inward and outward by turns, by how many pieces are around it;
+    slicer fills the hollow), or a solid core: it keeps its side, or with inside='hollow' faces inward and outward by turns, by how many pieces are around it, where
+    those hold each other. So does one that faces inward inside a skin with a hole, and a room with a camera in it (o: whose mesh it is);
     an open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
     of its area decides and the rest follow, and where they agree it is left facing the way it came."""
-    fixed = flipped = sheets = walls = 0; parts, shut, around, poke = _nested(bm); turned = {}
+    fixed = flipped = sheets = walls = 0; parts, shut, around, poke, loose = _nested(bm); turned = {}
+    seen = _watched(o, parts, [i for i in around if not around[i] and _volume(parts[i]) < 0]) if o else ()
     for i in sorted(range(len(parts)), key=lambda i: len(around.get(i, ()))):          # what encloses comes before what it encloses
         part = parts[i]
         edges = {e for f in part for e in f.edges}
@@ -371,12 +478,13 @@ def _face_out(bm, inside='keep'):
             before = _volume(part) < 0; held = around[i] | poke[i]
             if wrong: bmesh.ops.recalc_face_normals(bm, faces=part); fixed += wrong
             now = _volume(part) < 0
-            if inside == 'hollow' and around[i] and not poke[i]: want = len(around[i]) % 2 == 1
-            elif held: want = before != (not wrong and any(turned.get(s) for s in held))         # it keeps its side, or turns along with what is around it
-            else: want = False
+            if i in seen: want = before
+            elif inside == 'hollow' and around[i] and not poke[i] and _in_line(around[i], around): want = len(around[i]) % 2 == 1
+            elif held: want = before != any(turned.get(s) for s in held)         # it keeps its side, or turns along with what is around it
+            else: want = before and bool(loose[i])
             if now != want: bmesh.ops.reverse_faces(bm, faces=part)
             if before != want and not wrong: flipped += not held; walls += bool(held)
-            turned[i] = before != want and not wrong
+            turned[i] = before != want
         elif wrong:
             was = {f: f.normal.copy() for f in part}; bmesh.ops.recalc_face_normals(bm, faces=part); bm.normal_update()
             if sum(f.calc_area() * f.normal.dot(was[f]) for f in part) < 0: bmesh.ops.reverse_faces(bm, faces=part)
@@ -403,8 +511,9 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
     into quads where the result is flat and square enough.
 
     inside: what to do with a closed piece that lies whole inside another one. 'keep' leaves it the way it faces. 'hollow' turns it into the wall
-    of a hollow (and a piece inside that into a solid again). 'remove' deletes it, for a game or a picture, unless the piece round it is see-through
-    or the object has modifiers. A hollow print wants 'keep' or 'hollow'; report() says what is there.
+    of a hollow (and a piece inside that into a solid again). 'remove' deletes it, for a game or a picture, unless the piece round it may be
+    see-through, faces inward (a room, a sky dome) or has a camera in it now, or something moves the mesh. Not for a room or a dome that faces outward with no camera in it: that
+    looks like any other shell, and all that is in it would go. A piece in a skin with a hole is left. A hollow print wants 'keep' or 'hollow'; report() says what is there.
 
     Leaves, and reports: anything animated or keyed (applying a scale under keys moves the animation); meshes with shape keys or
     shared by several objects; the file's own normals; missing and poor pictures; too many materials or bones; two objects in the
@@ -440,7 +549,10 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
     bpy.context.view_layer.update()
     for o in meshes:
         me = o.data
-        if me.shape_keys or me.users > 1 + (1 if me.use_fake_user else 0) or not me.polygons or _cached(o): continue      # no faces: a point cloud, whose points are all "loose"
+        if not me.polygons: continue                        # a point cloud, whose points are all "loose"
+        if bar := _barred(o):
+            if inside != 'keep': done.append(f'{o.name}: inside="{inside}" did nothing here, because {bar}')
+            continue
         bm = bmesh.new(); bm.from_mesh(me); side = max(o.dimensions) or 1; said = []
         merge, _, _ = mesh_check.merge_map(bm, side * 1e-5)          # two-sided cards and parts that only touch keep their doubled points: see mesh_check.merge_map
         if merge: bmesh.ops.weld_verts(bm, targetmap=merge); said.append(f'merged {len(merge)} points that lay on each other')
@@ -453,7 +565,7 @@ def clean(objects=None, size=None, ground=False, quads=False, keep=True, quiet=F
         loose = [v for v in bm.verts if not v.link_faces]                       # after the dissolve: what a face without area leaves behind is loose too
         if loose: bmesh.ops.delete(bm, geom=loose, context='VERTS'); said.append(f'deleted {len(loose)} loose points')
         if inside == 'remove' and (gone := _never_seen(o, bm)): said.append(gone)
-        bm.normal_update(); turned = _face_out(bm, inside)
+        bm.normal_update(); turned = _face_out(bm, inside, o)
         if turned: said.append(turned)
         if quads:
             tri = sum(1 for f in bm.faces if len(f.verts) == 3)

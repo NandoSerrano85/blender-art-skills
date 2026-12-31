@@ -419,12 +419,23 @@ def _ball(r, inward=False, at=(0, 0, 0)):
     if inward: o.data.flip_normals()
     return o
 def _one(*objs):
+    bpy.context.view_layer.update()                        # an object linked by hand is not in the view layer before this, and the join would leave it out
     for o in bpy.context.view_layer.objects: o.select_set(o in objs)
     bpy.context.view_layer.objects.active = objs[0]; bpy.ops.object.join(); return objs[0]
 def _faces_in(o):
     """'out' or 'in' for each connected piece, the largest first."""
     bm = bmesh.new(); bm.from_mesh(o.data); v = sorted((intake._volume(p) for p in mesh_check.face_islands(bm)), key=abs, reverse=True); bm.free(); return ['in' if x < 0 else 'out' for x in v]
-def _told(o): return [n for n in dict(intake.report([o], quiet=True))[o.name] if 'inside another' in n]
+def _told(o, *words): return [n for n in dict(intake.report([o], quiet=True))[o.name] if any(w in n for w in words or ('inside another',))]
+def _cube(lo, hi, inward=False, drop=()):
+    v = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]; f = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    me = bpy.data.meshes.new('cube'); me.from_pydata(v, [], [q for i, q in enumerate(f) if i not in drop]); o = bpy.data.objects.new('cube', me); bpy.context.collection.objects.link(o)
+    if inward: me.flip_normals()
+    return o
+def _mug(wall):
+    """A closed piece one metre wide and open at the top: a wall, a rim and a floor."""
+    w = wall; v = [(x, y, z) for a, z in ((.5, 0), (.5, 1), (.5 - w, 1), (.5 - w, w)) for x, y in ((-a, -a), (a, -a), (a, a), (-a, a))]
+    f = [(3, 2, 1, 0), (12, 13, 14, 15)] + [(4 * k + i, 4 * k + (i + 1) % 4, 4 * k + 4 + (i + 1) % 4, 4 * k + 4 + i) for k in range(3) for i in range(4)]
+    me = bpy.data.meshes.new('mug'); me.from_pydata(v, [], f); o = bpy.data.objects.new('mug', me); bpy.context.collection.objects.link(o); return o
 
 
 @case('a ball in a ball: a hollow is named and left, a lump is named, and inside="hollow" turns pieces by how many are around them')
@@ -446,6 +457,8 @@ def _():
         o = _one(_ball(.05), _ball(.03, True, (.0205, 0, 0))); t = _told(o); expect(len(t) == 1 and 'through its wall' in t[0], f'a piece through the wall is told, and not as a hollow: {t}')
         intake.clean([o], quiet=True, inside=word); expect(_faces_in(o) == ['out', 'in'], f'through the wall: left with inside={word}, got {_faces_in(o)}')
     for k in (.029, -.029): o = _one(_ball(.05), _ball(.014, at=(k, k, k))); expect(not _told(o), f'a small ball half out on the diagonal, where it is still inside the box of the large one, on whichever side its first face lies: {_told(o)}')
+    for word in ('keep', 'hollow'):
+        o = _one(_ball(.05), _ball(.03, False, (.0205, 0, 0))); intake.clean([o], quiet=True, inside=word); expect(_faces_in(o) == ['out', 'out'], f'a solid through the wall is not turned into a hollow by inside={word}')
     o = _one(_ball(.05), _ball(.03, True, (.05, 0, 0))); expect(not _told(o), 'half out and inside out'); intake.clean([o], quiet=True); expect(_faces_in(o) == ['out', 'out'], 'a button that is inside out and half in the coat is turned outward')
 
 
@@ -455,28 +468,117 @@ def _():
     t = _told(o); expect(len(t) == 1 and 'a hollow' in t[0] and '320 faces' in t[0], f'found before anything is merged: {t}')
     bm = bmesh.new(); q = [bm.verts.new(p) for p in ((0, 0, 0), (.01, 0, 0), (.01, .01, 0), (0, .01, 0))]; bm.faces.new(q); bm.faces.new([bm.verts.new(v.co) for v in reversed(q)]); me = bpy.data.meshes.new('leaf'); bm.to_mesh(me); bm.free()
     leaf = bpy.data.objects.new('leaf', me); bpy.context.collection.objects.link(leaf); o = _one(_ball(.05), leaf); expect(not _told(o), f'a leaf holds no room: {_told(o)}')
-    me = bpy.data.meshes.new('speck'); me.from_pydata([(0, 0, 0)] * 3, [], [(0, 1, 2)]); expect(intake._within(me) == [], 'a mesh of one face without size is no error')
+    me = bpy.data.meshes.new('speck'); me.from_pydata([(0, 0, 0)] * 3, [], [(0, 1, 2)]); expect(intake._within(bpy.data.objects.new('speck', me)) == [], 'a mesh of one face without size is no error')
+    o = _one(_ball(.6), _cube((-.5, 0, 0), (.5, .0001, .0001))); t = _told(o); expect(len(t) == 1 and '6 faces' in t[0], f'a hair a tenth of a millimetre thick is no leaf: {t}')
+
+
+def _mat(kind):
+    m = bpy.data.materials.new(kind); t = m.node_tree; p = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED'); end = t.get_output_node('ALL').inputs['Surface']
+    def shader(name, tree=t): return tree.nodes.new(name)
+    if kind == 'glass': p.inputs['Transmission Weight'].default_value = 1
+    if kind == 'cut out': t.links.new(t.nodes.new('ShaderNodeTexImage').outputs['Alpha'], p.inputs['Alpha'])
+    if kind == 'keyed': p.inputs['Alpha'].keyframe_insert('default_value', frame=1); p.inputs['Alpha'].default_value = 0; p.inputs['Alpha'].keyframe_insert('default_value', frame=20); bpy.context.scene.frame_set(1)
+    if kind == 'driven': p.inputs['Alpha'].driver_add('default_value').driver.expression = '1'
+    if kind == 'culled': m.use_backface_culling = True
+    if kind == 'fog': t.links.remove(end.links[0]); t.links.new(shader('ShaderNodeVolumePrincipled').outputs[0], t.get_output_node('ALL').inputs['Volume'])
+    plain = {'transparent': 'ShaderNodeBsdfTransparent', 'refraction': 'ShaderNodeBsdfRefraction', 'glass shader': 'ShaderNodeBsdfGlass', 'portal': 'ShaderNodeBsdfRayPortal', 'specular': 'ShaderNodeEeveeSpecular', 'translucent': 'ShaderNodeBsdfTranslucent',
+             'matt': 'ShaderNodeBsdfDiffuse', 'glow': 'ShaderNodeEmission', 'metal': 'ShaderNodeBsdfMetallic'}
+    if kind in plain: n = shader(plain[kind]); t.links.new(n.outputs[0], end); kind == 'specular' and setattr(n.inputs['Transparency'], 'default_value', .9)
+    if kind.startswith('mix'): n = shader('ShaderNodeMixShader'); t.links.new(p.outputs[0], n.inputs[1]); t.links.new(shader('ShaderNodeBsdfTransparent' if 'clear' in kind else 'ShaderNodeBsdfDiffuse').outputs[0], n.inputs[2]); t.links.new(n.outputs[0], end)
+    if kind.startswith('group'):
+        g = bpy.data.node_groups.new('shade', 'ShaderNodeTree'); g.interface.new_socket('Shader', in_out='OUTPUT', socket_type='NodeSocketShader'); g.links.new(shader('ShaderNodeBsdfTransparent' if 'clear' in kind else 'ShaderNodeBsdfDiffuse', g).outputs[0], shader('NodeGroupOutput', g).inputs[0])
+        n = shader('ShaderNodeGroup'); n.node_tree = g; r = shader('NodeReroute'); t.links.new(n.outputs[0], r.inputs[0]); t.links.new(r.outputs[0], end)
+    if kind == 'unplugged': shader('ShaderNodeBsdfGlass')
+    return m
+def _nest(*kinds, inward=()):
+    objs = [_ball(.05 - .01 * i, i in inward) for i in range(len(kinds))]
+    for o, k in zip(objs, kinds): o.data.materials.append(_mat(k))
+    return _one(*objs)
 
 
 @case('inside="remove" deletes what is never seen, and leaves what glass, a modifier or a doubt may show')
 def _():
-    def mat(kind):
-        m = bpy.data.materials.new(kind); m.use_nodes = True; t = m.node_tree; p = next(n for n in t.nodes if n.type == 'BSDF_PRINCIPLED')
-        if kind == 'glass': p.inputs['Transmission Weight'].default_value = 1
-        if kind == 'cut out': t.links.new(t.nodes.new('ShaderNodeTexImage').outputs['Alpha'], p.inputs['Alpha'])
-        if kind == 'group':
-            g = bpy.data.node_groups.new('shade', 'ShaderNodeTree'); g.nodes.new('ShaderNodeBsdfGlass'); n = t.nodes.new('ShaderNodeGroup'); n.node_tree = g
-        return m
-    def nested(*kinds):
-        objs = [_ball(.05 - .01 * i) for i in range(len(kinds))]
-        for o, k in zip(objs, kinds): o.data.materials.append(mat(k))
-        return _one(*objs)
-    for kinds, left in ((('plain', 'plain'), 1), (('glass', 'plain'), 2), (('cut out', 'plain'), 2), (('group', 'plain'), 2), (('glass', 'plain', 'plain'), 2), (('plain', 'glass', 'plain'), 1)):
+    nested = _nest
+    for kinds, left in ((('plain', 'plain'), 1), (('glass', 'plain'), 2), (('cut out', 'plain'), 2), (('glass', 'plain', 'plain'), 2), (('plain', 'glass', 'plain'), 1)):
         o = nested(*kinds); done, _ = intake.clean([o], quiet=True, inside='remove'); n = len(_faces_in(o)); expect(n == left and len({v for p in o.data.polygons for v in p.vertices}) == len(o.data.vertices), f'{kinds}: {left} pieces are left, not {n}: {done}')
         expect(any('never seen' in d for d in done) == (left < len(kinds)) and any('see-through' in d for d in done) == (kinds[0] != 'plain'), f'{kinds}: what was deleted and what was left is said: {done}')
+    for kind in ('transparent', 'refraction', 'glass shader', 'portal', 'specular', 'translucent', 'fog', 'keyed', 'driven', 'mix clear', 'group clear'): o = nested(kind, 'plain'); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, f'{kind}: one may see through it, so what is inside stays')
+    for kind in ('matt', 'glow', 'metal', 'mix', 'group', 'unplugged', 'culled'): o = nested(kind, 'plain'); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 1, f'{kind}: nothing shows through it, so what is inside goes')
+    for middle, left in (('plain', 2), ('culled', 3)): o = nested('glass', middle, 'plain', inward=(1,)); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == left, f'a {middle} wall that faces inward, in glass: {left} are left, not {len(_faces_in(o))}')
+    o = nested('glass', 'plain'); o.data.materials.pop(); o.data.polygons.foreach_set('material_index', [5] * len(o.data.polygons)); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, 'faces whose number is past the last slot are drawn with the last one, which is glass')
+    o = nested('plain', 'plain'); o.data.materials.append(_mat('glass')); o.data.polygons[7].material_index = 2; intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, 'one window is enough to look in')
+    o = _one(_ball(.05), _ball(.03)); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 1, 'without a material it renders in plain grey')
     o = nested('plain', 'plain'); o.modifiers.new('mouth', 'ARMATURE'); done, _ = intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2 and any('mouth' in d for d in done), f'a modifier may open it: {done}')
+    o = nested('plain', 'plain'); o.modifiers.new('shine', 'WEIGHTED_NORMAL'); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 1, 'a modifier that moves no point shows nothing')
+    o = nested('plain', 'plain'); rig = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.collection.objects.link(rig); o.parent, o.parent_type = rig, 'ARMATURE'; done, _ = intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2 and any('the rig rig' in d for d in done), f'bones may open it: {done}')
     try: intake.clean([o], quiet=True, inside='delete'); expect(False, 'an unknown word must be refused')
     except ValueError as e: expect('keep, hollow, remove' in str(e), str(e))
+
+
+@case('a room keeps its furniture and a sky dome its scene: what faces inward or has a camera in it hides nothing')
+def _():
+    def room(inward, at=(1, 1, .1), to=(2, 2, 1)): return _one(_cube((0, 0, 0), (5, 4, 3), inward), _cube(at, to))
+    def camera(at): c = bpy.data.objects.new('eye', bpy.data.cameras.new('eye')); bpy.context.collection.objects.link(c); c.location = at; bpy.context.view_layer.update(); return c
+    o = room(True); t = _told(o); expect(len(t) == 1 and 'a room with things in it' in t[0] and 'No picture' not in t[0] and 'a hollow' not in t[0], f'a room is told as a room: {t}')
+    done, _ = intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2 and any('may be a room' in d for d in done), f'the chair stays: {done}')
+    o = _one(_ball(500, True), _cube((0, 0, 0), (1, 1, 1))); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, 'the scene in a dome stays')
+    o = _one(room(True), _cube((1.4, 1.4, .4), (1.6, 1.6, .6))); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, 'but what lies whole inside the chair goes')
+    o = room(False); c = camera((4, 3, 2)); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, 'a camera stands in it: the chair stays')
+    o = room(True); intake.clean([o], quiet=True); expect(_faces_in(o) == ['in', 'out'], f'and a room with a camera in it is not turned round: {_faces_in(o)}')
+    o = room(False); o.location = (100, 0, 0); c.location = (104, 3, 2); bpy.context.view_layer.update(); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2, 'the camera is looked for where the object stands')
+    o = room(False); intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 1, 'a camera elsewhere is no reason')
+
+
+@case('a hollow is not filled because the skin round it has a hole, a fin or a face turned the wrong way')
+def _():
+    def edit(o, work): bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table(); work(bm); bm.to_mesh(o.data); bm.free(); return o
+    hole = lambda bm: bmesh.ops.delete(bm, geom=[bm.faces[9]], context='FACES')
+    def fin(bm): e = bm.faces[9].edges[0]; bm.faces.new((*e.verts, bm.verts.new(e.verts[0].co * 1.2)))
+    for name, work in (('a hole', hole), ('a fin', fin)):
+        for word in intake.INSIDE:
+            o = _one(edit(_ball(.05), work), _ball(.03, True)); t = _told(o, 'a hole or a fin'); expect(len(t) == 1 and '1 closed piece faces inward' in t[0], f'{name}: the doubt is told: {t}')
+            intake.clean([o], quiet=True, inside=word); bm = bmesh.new(); bm.from_mesh(o.data); inner = [p for p in mesh_check.face_islands(bm) if len(p) == 320 and all(len(e.link_faces) == 2 for f in p for e in f.edges)]; expect(len(inner) == 1 and intake._volume(inner[0]) < 0, f'{name}, inside={word}: the hollow stays'); bm.free()
+    o = _one(edit(_ball(.05), hole), _ball(.03, True, (.2, 0, 0))); expect(not _told(o, 'a hole or a fin'), 'beside it is not in it')
+    turned = lambda bm: bm.faces[3].normal_flip()
+    for inner in (None, turned):
+        a, c = edit(_ball(.05, True), turned), _ball(.03); inner and edit(c, inner); o = _one(a, c); intake.clean([o], quiet=True); expect(_faces_in(o) == ['out', 'in'], f'inside out as a whole, with a bad face{" in both" if inner else ""}: {_faces_in(o)}')
+    def every(bm): [f.normal_flip() for f in bm.faces if f.index % 2]
+    o = _one(_ball(.05), edit(_ball(.03), every)); t = _told(o); expect(len(t) == 1 and 'disagree' in t[0], f'a piece whose faces disagree is told, and nothing is guessed: {t}')
+
+
+@case('how deep a piece lies is counted along pieces that hold each other, and one that faces the wrong way for it is told as that')
+def _():
+    o = _one(_ball(.05), _ball(.04, True), _ball(.03, True)); t = _told(o); expect(len(t) == 2 and 'a hollow already' in t[1] and not any('the way a solid does' in n for n in t), f'the solid in the hollow faces inward: {t}')
+    intake.clean([o], quiet=True, inside='hollow'); expect(_faces_in(o) == ['out', 'in', 'out'], f'and is turned outward: {_faces_in(o)}')
+    arm = lambda: _one(_ball(.05), _ball(.049, at=(.04, 0, 0)), _ball(.01, True, (.02, 0, 0))); t = _told(arm()); expect(len(t) == 1 and 'cross each other' in t[0], f'a pocket where two parts cross: {t}')
+    for word in ('keep', 'hollow'): o = arm(); intake.clean([o], quiet=True, inside=word); expect(_faces_in(o) == ['out', 'out', 'in'], f'inside={word} leaves the pocket: {_faces_in(o)}')
+    t = _told(_one(_ball(.05), _ball(.0499999, True))); expect('100 % of the volume' in t[0], f'a share in plain digits: {t}')
+    t = _told(_nest('glass', 'plain', inward=(1,))); expect('No picture shows it' not in t[0] and 'glass round it' in t[0], f'the inner wall of a bottle is seen: {t}')
+
+
+@case('a marble in a mug is not inside it, however thin the wall and however far off the next thing stands')
+def _():
+    for wall in (.01, 5e-4): o = _one(_mug(wall), _ball(.1, at=(0, 0, .5))); expect(not _told(o), f'a wall of {wall} m: {_told(o)}')
+    o = _one(_mug(.001), _ball(.1, at=(0, 0, .5)), _cube((3000, 0, 0), (3001, 1, 1))); expect(not [n for n in map(str, intake._within(o)) if 'inside another' in n], 'a cube three kilometres off changes nothing')
+    import numpy as np
+    def sheets(*z): return intake._tree(np.array([[(-1e4, -1e4, h), (1e4, -1e4, h), (0, 2e4, h)] for h in z], np.float64))
+    expect(not intake._odd(sheets(*range(1, 25), 25, 25.001), Vector((0, 0, 0)), 100), 'two walls close together after many others are both counted')
+    expect(not intake._odd(sheets(-1), Vector((0, 0, 0)), 100) and intake._odd(sheets(1), Vector((0, 0, 0)), 100), 'one ray of three is not enough, two are')
+
+
+@case('what clean will not do for a shared mesh or shape keys is said, and not advised; a heap of stones takes no minutes')
+def _():
+    for why, bar in (('objects share it', lambda o: bpy.context.collection.objects.link(o.copy())), ('shape keys', lambda o: o.shape_key_add(name='Basis'))):
+        for word in ('hollow', 'remove'):
+            o = _one(_ball(.05), _ball(.03)); bar(o); done, rows = intake.clean([o], quiet=True, inside=word, keep=False); expect(any(why in d and word in d for d in done), f'inside={word} did nothing, and says why: {done}')
+            t = [n for n in dict(rows)[o.name] if 'inside another' in n]; expect(len(t) == 1 and 'clean leaves this mesh as it is' in t[0], f'the advice says what comes first: {t}')
+    import time; import numpy as np
+    n = 22; g = np.stack(np.meshgrid(*[np.arange(n)] * 3), -1).reshape(-1, 3) * 1.5; c = np.array([(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]); q = np.array([(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+    me = bpy.data.meshes.new('stones'); me.from_pydata((g[:, None] + c).reshape(-1, 3).tolist(), [], (np.arange(len(g))[:, None, None] * 8 + q).reshape(-1, 4).tolist()); o = bpy.data.objects.new('stones', me); solid, _, _ = intake._closed(me); expect(len(solid) == n ** 3, f'{len(solid)} stones')
+    expect(not any(map(any, intake._enclosed(solid))), 'and none is inside another')
+    lo = np.stack(np.meshgrid(*[np.arange(36)] * 3), -1).reshape(-1, 3) * 1.5; t = time.perf_counter(); pairs = intake._box_pairs(lo + .2, lo + .8, lo, lo + 1); t = time.perf_counter() - t
+    expect(pairs == [(i, i) for i in range(len(lo))], 'each stone is in its own box alone'); metric('46,656 separate stones compared, s', t, better='lower'); expect(t < 3, f'{t:.1f} s for {len(lo)} stones')
+    r = np.random.default_rng(4); lo = r.random((3000, 3)); hi = lo + r.random((3000, 3)) ** 4; low = r.random((3000, 3)); high = low + .01 * r.random((3000, 3)); want = sorted(zip(*(x.tolist() for x in np.nonzero(((lo <= low[:, None]) & (hi >= high[:, None])).all(2))))); expect(len(want) > 1000 and intake._box_pairs(low, high, lo, hi) == want, 'and no pair is missed among boxes of all sizes')
 
 
 main()
