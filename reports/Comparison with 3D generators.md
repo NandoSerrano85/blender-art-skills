@@ -1,12 +1,12 @@
-# Better organised files, less faithful looks
+# Better organised files; best kettle, but Meshy's chest and penguin look better
 
 *31 December 2026, Blender 5.3.1. Three things were built with these skills from the same input pictures the generators got, then measured and pictured with `tools/compare.py`: one camera, one light, one size for all.*
 
 ![Teapot, chest and penguin: the input picture, ours, Meshy 7, Hunyuan3D 2.1 and TRELLIS.2](Comparison%20with%203D%20generators.jpg)
 
-**The short answer.** Not on par with Meshy 7 in looks. On a teapot, an old chest and a dressed penguin, Meshy is nearer to the picture every time, with finer surfaces, and it does a new subject from a photo by itself. Ours is a script that somebody (or an agent) writes and corrects by eye. As files to work with ours are better organised than all three: separate named parts with their own materials, a face count that a game can use without a remesh, and five pictures instead of one or three. TRELLIS.2 failed on the penguin and Hunyuan3D 2.1 put a floor under the teapot; on the subjects they got right, they too are nearer to the picture than ours.
+**The short answer.** On par for one subject of three. The owner of this repository compared the four with the input pictures and found our teapot the best, and Meshy 7 the best on the chest and the penguin. Meshy also has finer surfaces, and it does a new subject from a photo by itself. Ours is a script that somebody (or an agent) writes and corrects by eye. As files to work with ours are better organised than all three: separate named parts with their own materials, a face count that a game can use without a remesh, and five pictures instead of one or three. TRELLIS.2 failed on the penguin and Hunyuan3D 2.1 put a floor under the teapot; on the chest, which both got right, they too have richer wood than ours.
 
-**What this does not show.** It holds no output of Tripo's picture-to-3D model. No free file of it on the same subjects was found, and nothing was bought. It is three subjects, chosen by us, judged by the maker of one of the entries. No person, no furniture with cloth folds, no knight in armour was built by us; the generators did those, and there they are clearly ahead of what this kit can make today.
+**What this does not show.** It holds no output of Tripo's picture-to-3D model. No free file of it on the same subjects was found, and nothing was bought. It is three subjects, chosen by us, judged by the owner of this repository, who knew which entry was whose. No person, no furniture with cloth folds, no knight in armour was built by us; the generators did those, and there they are clearly ahead of what this kit can make today.
 
 ## What was measured
 
@@ -46,7 +46,7 @@ A .glb file holds triangles only, so quads are counted by pairing triangles back
 | Can the lid be opened, the hat taken off, one material repainted? | Ours. Every generator file here is one object with one material |
 | Does it fit a game or a web page? | Ours and Hunyuan (about 40,000 triangles). Meshy as downloaded has 1.9 million and needs a remesh first |
 | Does it react to light as its materials should? | Ours, by its files: Meshy's have a colour picture and nothing else, so gloss and metal are missing; the others have no normal picture. These are the files of the public set; an export from Meshy itself may hold more |
-| Is it like the photo? | Meshy, on all three. Our chest has plainer wood, foot and scallop; our penguin's flippers are thinner, its cheeks less full and its bobble a ball; our teapot's foot flares and its spout is thicker |
+| Is it like the photo? | Ours on the teapot, Meshy on the chest and the penguin, as the owner judged them. Our chest has plainer wood, foot and scallop; our penguin's flippers are thinner, its cheeks less full and its bobble a ball. On the teapot ours still differs in a flared foot and a thicker spout |
 | Fine surface: old varnish, tufts of fur | Meshy. Its fur is real shape; ours is a normal map on a smooth outline, worst on the bobble |
 | Use of the picture | The generators, by less than before: 59 to 91 percent against our 51 to 57. Pixels per size are level on the teapot and the chest |
 | Does it always work? | None. TRELLIS.2 turned the penguin into a flat panel, Hunyuan set the teapot on a floor. Our checks refused three penguin bakes in a row for a bad brim and pompom before one passed, and then passed a bobble full of pale specks, which was only seen by looking |
@@ -69,7 +69,7 @@ Each of these was a fault that only showed when our model stood beside another.
 
 ## How far from Tripo
 
-People's blind votes are the best public yardstick. In Rapidata's set of 522,918 votes on single-object picture-to-3D, the set's own page gives these Elo scores (higher is better): Hi3D 1347, Meshy 7.1 1325, Meshy 7 1280, **Tripo H3.1 1237**, Hunyuan3D 3.1 Pro 1127, TRELLIS.2 992 and Hunyuan3D 2.1 762. So the Meshy version beside ours is one that voters put a little above that Tripo version, and the Hunyuan version is an old, weak one. Since voters put Meshy 7 above it and Meshy 7 beats ours in looks, expect Tripo to do so too. That is an inference, not a measurement against Tripo 3.0.
+People's blind votes are the best public yardstick. In Rapidata's set of 522,918 votes on single-object picture-to-3D, the set's own page gives these Elo scores (higher is better): Hi3D 1347, Meshy 7.1 1325, Meshy 7 1280, **Tripo H3.1 1237**, Hunyuan3D 3.1 Pro 1127, TRELLIS.2 992 and Hunyuan3D 2.1 762. So the Meshy version beside ours is one that voters put a little above that Tripo version, and the Hunyuan version is an old, weak one. Voters put Meshy 7 only a little above it, and Meshy 7 beat ours on two subjects of three, so expect Tripo to be ahead on such subjects too. That is an inference, not a measurement against Tripo 3.0.
 
 Tripo's owner also publishes free models under the name Tripo-Simready-Assets. Two were opened: a microscope of 56 parts and a fridge of 162. Their own label reads "ArtiKit procedural generator": they are built by code, as ours are, and say nothing about the picture-to-3D model.
 
@@ -77,8 +77,8 @@ Tripo's owner also publishes free models under the name Tripo-Simready-Assets. T
 
 ## Next, by what it would gain
 
-1. Richer wood, varnish and wear: the plainest difference beside Meshy's chest.
-2. Real tufts for fur, or cards, so that the outline is not smooth.
+1. The chest: richer wood grain and varnish, and a better foot and scalloped base.
+2. The penguin: real tufts on the bobble, so that its outline is not smooth, fuller cheeks and thicker flippers.
 3. A person beside a generator's person. The kit has the parts now; nobody has put them to this test.
 
 ## Sources

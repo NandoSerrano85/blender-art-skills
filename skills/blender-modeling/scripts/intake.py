@@ -21,7 +21,6 @@ import math, os, re, sys
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'intake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding, mesh_check
 from finding import must, note, should
@@ -255,8 +254,8 @@ def _face_out(bm):
     slicer fills the hollow); an open piece (a floor, a curtain, a leaf) has no outside, so where its faces disagree the larger part
     of its area decides and the rest follow, and where they agree it is left facing the way it came."""
     fixed = inside = sheets = kept = 0; bm.faces.ensure_lookup_table(); bm.faces.index_update(); parts = mesh_check.face_islands(bm); turned = {}
-    shut = [all(len(e.link_faces) == 2 for f in p for e in f.edges) for p in parts]; of = {f.index: i for i, p in enumerate(parts) for f in p}
-    tree = BVHTree.FromBMesh(bm) if sum(shut) > 1 else None; out = {i: {s for s in mesh_check._around(tree, of, i, p) if shut[s]} if tree and shut[i] else set() for i, p in enumerate(parts)}
+    shut = [all(len(e.link_faces) == 2 for f in p for e in f.edges) for p in parts]
+    solid = mesh_check._solid(parts) if sum(shut) > 1 else None; out = {i: {s for s in mesh_check._around(solid, i) if shut[s]} if solid and shut[i] else set() for i in range(len(parts))}
     for i in sorted(range(len(parts)), key=lambda i: len(out[i])):             # what encloses comes before what it encloses
         part = parts[i]
         edges = {e for f in part for e in f.edges}

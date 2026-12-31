@@ -716,4 +716,21 @@ def _():
     expect(flagged(notes(), 'smooth shading runs across'), f'{notes()}'); m['source'] = 'wood'; expect(not flagged(notes(), 'smooth shading runs across'), f'{notes()}')
 
 
+@case('a shell inside another is told from one beside it at every size and from every face, in the same order each time')
+def _():
+    import random
+    from mathutils import Vector
+    random.seed(2)
+    for size in (.02, 1, 300):
+        for small, aside, inside in ((.7, (.02, 0, 0), 1), (.05, (.5, 0, 0), 1), (.7, (3, 0, 0), 0), (.05, (.13, -.73, -.79), 0)):          # the last lies in a corner of the other's box, outside the ball
+            bm = bmesh.new(); [bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r) for r in (1, small)]; bm.verts.ensure_lookup_table(); half = len(bm.verts) // 2
+            for v in bm.verts[half:]: v.co += Vector(aside)
+            for v in bm.verts: v.co *= size
+            bm.faces.ensure_lookup_table(); bm.faces.index_update(); shells = mesh_check.face_islands(bm)
+            expect([fs[0].index for fs in shells] == [0, len(bm.faces) // 2], 'the pieces do not come in the order of the faces'); wrong = 0
+            for _ in range(25): fs = shells[1][:]; random.shuffle(fs); wrong += mesh_check._around(mesh_check._solid([shells[0], fs]), 1) != ({0} if inside else set())
+            expect(not wrong and not mesh_check._around(mesh_check._solid(shells), 0), f'size {size}, a shell of {small} at {aside}: wrong {wrong} times in 25')
+
+
+
 main()

@@ -351,18 +351,30 @@ def contact(objects=None, quiet=False, slack=0.01):
     return out
 
 
-def _around(tree, of, me, faces):
-    """The shells that enclose this one whole. tree: BVHTree of all faces, of: {face index: its shell}, me and faces: this shell. From up to eight
-    places on it a ray goes out: a shell whose wall is met an odd number of times from every one of them is around it."""
-    way = Vector((.4327, .2911, .8532)).normalized(); all_ = None; size = max((v.co - faces[0].verts[0].co).length for f in faces for v in f.verts) or 1
-    for f in faces[:: max(1, len(faces) // 8)][:8]:
-        at, met = f.calc_center_median(), {}
-        for _ in range(400):
-            hit = tree.ray_cast(at, way)
-            if hit[0] is None: break
-            met[of[hit[2]]] = met.get(of[hit[2]], 0) + 1; at = hit[0] + way * size * 1e-6
-        odd = {s for s, n in met.items() if s != me and n % 2}; all_ = odd if all_ is None else all_ & odd
-    return all_ or set()
+def _solid(shells):
+    """The triangles and the box of every shell (lists of faces), as _around() wants them."""
+    import numpy as np
+    out = []
+    for fs in shells:
+        T = np.array([[f.verts[0].co, f.verts[k].co, f.verts[k + 1].co] for f in fs for k in range(1, len(f.verts) - 1)], np.float64); out.append((T, T.min((0, 1)), T.max((0, 1)), np.array([f.calc_center_median() for f in fs[:: max(1, len(fs) // 8)][:8]], np.float64)))
+    return out
+
+
+def _around(solid, me):
+    """The shells that enclose shell number `me` whole. solid: from _solid(). From up to eight places on it three rays go out: a shell whose wall is
+    crossed an odd number of times by two of the three, at every place, is around it. The crossings are counted among all its triangles at once,
+    in double precision: a ray that is sent on from wall to wall meets the same wall twice when the step is lost in rounding."""
+    import numpy as np
+    out = {i for i, (_, lo, hi, _) in enumerate(solid) if i != me and all((lo <= p).all() and (p <= hi).all() for p in solid[me][3])}
+    for i in sorted(out):
+        A = solid[i][0]; a, b = A[:, 1] - A[:, 0], A[:, 2] - A[:, 0]
+        for p in solid[me][3]:
+            odd = 0
+            for way in ((.4327, .2911, .8532), (-.6181, .7413, .2614), (.2236, -.5477, -.8062)):
+                h = np.cross(way, b); d = (a * h).sum(1); d = np.where(d == 0, np.inf, d); t = p - A[:, 0]; u = (t * h).sum(1) / d; q = np.cross(t, a); v = q @ np.array(way) / d
+                odd += np.count_nonzero((u >= 0) & (v >= 0) & (u + v < 1) & ((b * q).sum(1) / d > 0)) % 2
+            if odd < 2: out.discard(i); break
+    return out
 
 
 def self_hits(obj, quiet=False):
@@ -391,10 +403,12 @@ def self_hits(obj, quiet=False):
                 if j != f.index and abs(n.dot(f.normal)) > .9999 and not set(f.verts) & set(g.verts): flat.add(f.index); break
         out['inside'], out['between'], out['flat'] = len(inside), len(between), len(flat); first_ = next(iter(sorted(inside) or sorted(flat) or sorted(between)), None)
         if first_ is not None: out['where'] = tuple(round(x, 4) for x in obj.matrix_world @ (bm.faces[first_].calc_center_median() / k + mid))
+        solid = None
         for i, fs in enumerate(shells):
             if any(f.index in inside for f in fs) or any(not e.is_manifold for f in fs for e in f.edges): continue        # a skin that crosses itself has no clear inside
             if sum(f.verts[0].co.dot(f.verts[1].co.cross(f.verts[2].co)) for f in fs) >= 0: continue
-            if not _around(tree, of, i, fs): out['inverted'] += 1                 # facing inward is right for the inner wall of a hollow
+            solid = solid or _solid(shells)
+            if not _around(solid, i): out['inverted'] += 1                 # facing inward is right for the inner wall of a hollow
     bm.free(); spot = f' (first at {", ".join(f"{x:.3g}" for x in out["where"])})' if out['where'] else ''
     if out['inside']: notes.append(must(f'{out["inside"]} faces pass through the same skin{spot}', 'Pull the folds apart, or fuse them (build.fuse) and lay quads over the result: bakes, cloth and slicers all go wrong there'))
     if out['double'] or out['flat']: notes.append(must(f'{out["double"] + out["flat"]} faces lie exactly on top of others' + ('' if out['inside'] or not out['flat'] else spot), 'Delete the copies, or move one part off by a hair: two faces in one place flicker'))
@@ -545,10 +559,12 @@ def merge_map(bm, dist):
 
 
 def face_islands(bm, same=None):
-    """The connected pieces, each as a list of faces. same(f, g): whether two neighbours may be in one piece (default: always)."""
+    """The connected pieces, each as a list of faces. same(f, g): whether two neighbours may be in one piece (default: always). In the
+    order of the faces, so that two runs say the same."""
     left, out = set(bm.faces), []
-    while left:
-        stack, part = [left.pop()], []
+    for first in bm.faces:
+        if first not in left: continue
+        left.discard(first); stack, part = [first], []
         while stack:
             f = stack.pop(); part.append(f)
             for e in f.edges:
