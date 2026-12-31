@@ -774,7 +774,7 @@ def _handover(rig, meshes):
 _ASIDE = {'rna_type', 'name_full', 'session_uid', 'users', 'tag', 'use_fake_user', 'use_extra_user', 'asset_data', 'preview', 'library', 'original', 'override_library', 'animation_data', 'matrix_world',
           'matrix_local', 'matrix_basis', 'matrix', 'matrix_channel', 'bound_box', 'select', 'hide', 'hide_select', 'hide_viewport', 'pixels', 'packed_file', 'packed_files', 'users_collection', 'users_scene',
           'vertices', 'edges', 'loops', 'polygons', 'attributes', 'color_attributes', 'uv_layers', 'vertex_colors', 'loop_triangles', 'loop_triangle_polygons', 'corner_normals', 'vertex_normals', 'polygon_normals', 'texts', 'warnings', 'execution_time', 'persistent_uid',
-          'is_expanded', 'is_active', 'is_editmode', 'is_override_data'}
+          'is_expanded', 'is_active', 'is_editmode', 'is_override_data', 'is_runtime_data', 'is_valid', 'trail_count'}
 _ASIDE_OF = ((bpy.types.Object, {'dimensions', 'mode'}), (bpy.types.Node, {'width', 'height', 'location', 'location_absolute', 'color', 'use_custom_color', 'label', 'parent'}))       # where a node lies in its editor is no picture
 _LOOKS = ('engine', 'film_transparent', 'filter_size', 'fps', 'fps_base', 'use_freestyle', 'use_compositing', 'use_sequencer', 'use_simplify')       # the render settings that change the picture, not only how fine it is
 _seen = {}                                                  # the state of each scene when last looked at, and since when it has been so

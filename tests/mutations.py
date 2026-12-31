@@ -181,6 +181,8 @@ FIXES = [
      'for n in sorted(sc.keys()): ', 'for n in (): ', 'test_animation', 'every edit that changes'),
     ('where a node lies in its editor is no edit', [A + 'motion.py'],
      "(bpy.types.Node, {'width', 'height', 'location',", "(bpy.types.Node, {'height',", 'test_animation', 'every edit that changes'),
+    ('opening the file again is no edit', [A + 'motion.py'],
+     "'is_runtime_data', ", '', 'test_animation', 'saved and opened again'),
     ('frames of one clip outlive the start of the next', [A + 'motion.py'],
      "code != now and code != _with(s.get('clips', {}))", 'code != now', 'test_animation', 'stay good while'),
     ('two times are not written to one file', [A + 'motion.py'],

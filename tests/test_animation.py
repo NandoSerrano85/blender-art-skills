@@ -497,7 +497,7 @@ def _():
     pb = fox.pose.bones['upper']; pb.rotation_mode = 'AXIS_ANGLE'; con = pb.constraints.new('LIMIT_ROTATION'); con.name = 'lim'; fox['glow "x"'] = .25; con.influence = .5
     m.clip(fox, 'go'); m.pose(fox, 'lower', {1: (0, 0, 0), 13: (20, 0, 0), 25: (0, 0, 0)}); sc.frame_set(1)
     for f, v in ((1, 0), (25, .4)):
-        fox.location.x = v; fox.keyframe_insert('location', frame=f); con.influence = v; con.keyframe_insert('influence', frame=f); fox['glow "x"'] = v; fox.keyframe_insert(f'["{bpy.utils.escape_identifier('glow "x"')}"]', frame=f)
+        fox.location.x = v; fox.keyframe_insert('location', frame=f); con.influence = v; con.keyframe_insert('influence', frame=f); fox['glow "x"'] = v; fox.keyframe_insert('["glow \\"x\\""]', frame=f)
     m.clip(fox, 'idle'); fox.location.x = 0; con.influence = .5; fox['glow "x"'] = .25; pb.rotation_axis_angle = (.2, 1, 0, 0); sc.frame_set(3); kept = lambda: (fox.location.x, con.influence, fox['glow "x"'], tuple(pb.rotation_axis_angle)); was = kept(), m.state()
     r = m.moments(fox, 'go', out('m.png'), width=32); expect((kept(), m.state()) == was, f'the look changed the scene: {was} became {kept(), m.state()}'); expect(r['jump'] > .3, 'the other clip was not shown')
     # a clip is looked at without what lies on the tracks, and with unkeyed bones at rest
@@ -586,6 +586,15 @@ def _():
         expect(m.state()[0] == code, f'{what}: put back, and still another scene')
     sc['wind'] = 2.0; expect(m.state()[0] != code, 'a property that a driver may read: not noticed'); sc['wind'] = 1.0; expect(m.state()[0] == code, 'the property put back')
     for thing, name, v in ((sc, 'frame_current', 9), (r, 'resolution_x', 640), (sc.cycles, 'samples', 9), (o, 'show_name', True), (o, 'display_type', 'WIRE'), (second, 'location', (9, 9)), (second, 'width', 300), (mod, 'show_viewport', False), (mod, 'show_expanded', False), (o, 'hide_select', True)): setattr(thing, name, v); expect(m.state()[0] == code, f'{name} is no edit of the picture')
+
+
+@case('a scene that is played, exported, or saved and opened again is still the same scene')
+def _():
+    o, rig, sc = _stage(size=(16, 24)); crate = b.box('crate', (.2, .2, .2)); crate.modifiers.new('dust', 'PARTICLE_SYSTEM'); mat = bpy.data.materials.new('skin'); crate.data.materials.append(mat)
+    for f, v in ((1, 0), (25, 2)): sc.view_settings.exposure = v; sc.keyframe_insert('view_settings.exposure', frame=f); sc['wind'] = float(v); sc.keyframe_insert('["wind"]', frame=f)
+    code = m.state()[0]; same = lambda what: expect(m.state()[0] == code, f'{what} counts as an edit')
+    for f in (9, 25, 1): sc.frame_set(f)
+    same('playing'); m.export_gltf(out('same.glb'), rig, [o]); same('an export'); file = out('same.blend'); bpy.ops.wm.save_as_mainfile(filepath=file); same('saving'); bpy.ops.wm.open_mainfile(filepath=file); same('opening the file again')
 
 
 @case('frames of one clip stay good while the next clip is made, and not when the first one is changed', needs='pillow', slow=True)
