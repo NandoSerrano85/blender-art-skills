@@ -2,7 +2,7 @@
 
 Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a picture the file does not have, or a check left out on a mesh of over a million faces.
 
-Ours were built with the code of this commit. The teapot and the penguin come out the same every time. The chest does not: the walls of its base moulding cross, and Blender's voxel remesh and QuadriFlow give that part a few faces more or less, which moves the whole unwrap. In four builds it had 37,656 to 37,660 triangles, 7 or 8 faces through their own skin, light between 1.15 and 1.22, and 2 to 7% explained by it.
+Ours were built with the code of this commit. All three were built twice and the files are the same byte for byte. (The first chest was not: the walls of its base moulding crossed, and QuadriFlow gave it a few faces more or less each time. The base now brings its own grid.)
 
 ## Teapot
 
@@ -46,7 +46,6 @@ Ours were built with the code of this commit. The teapot and the penguin come ou
 | spread of roughness | 0.47 | - | 0.35 | 0.02 |
 | light in the colour, whole model: bright side to dark side | 1.31 | 1.19 | 1.29 | 1.14 |
 | how much of the brightness that light explains | 7% | 2% | 2% | 2% |
-| parts whose colour has light in it | 0 | 0 | 0 | 0 |
 | bones | 0 | 0 | 0 | 0 |
 
 ## Penguin
@@ -69,5 +68,4 @@ Ours were built with the code of this commit. The teapot and the penguin come ou
 | spread of roughness | 0.14 | - | 0.02 | 0.17 |
 | light in the colour, whole model: bright side to dark side | 1.03 | 1.07 | 1.60 | 1.01 |
 | how much of the brightness that light explains | 0% | 0% | 3% | 0% |
-| parts whose colour has light in it | 0 | 0 | 0 | 0 |
 | bones | 0 | 0 | 0 | 0 |

@@ -8,6 +8,10 @@
 
 **What this does not show.** It holds no output of Tripo's picture-to-3D model. No free file of it on the same subjects was found, and nothing was bought. It is three subjects, chosen by us, judged by the owner of this repository, who knew which entry was whose. No person, no furniture with cloth folds, no knight in armour was built by us; the generators did those, and there they are clearly ahead of what this kit can make today.
 
+![Chest and penguin: the input picture, ours before, ours now, Meshy 7](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
+
+*Before and after. The first pair was pictured from the other side, so compare surface and shape there, not the angle.*
+
 ## What was measured
 
 | Teapot | Ours | Meshy 7 | Hunyuan3D 2.1 | TRELLIS.2 |
