@@ -1,0 +1,229 @@
+"""Faults of plants that a render hides until it is too late: a branch thicker than the one it grows from, leaves in the air beside their twig, a
+crown that is a closed ball or a bare rack, the same tree again and again, wind that jumps at the loop.
+
+    import nature_check
+    nature_check.check(t)                          # a Tree; or objects; or nothing, for every plant in the scene
+    nature_check.wind(t, loop=96)                  # after wind.blow
+    blender -b scene.blend -P nature_check.py -- --json plants.json
+
+It measures the mesh as it is now, so it also sees what was changed by hand after the tree was built."""
+import math, os, sys
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy
+import numpy as np
+if bpy.app.version < (5, 0): raise RuntimeError(f'nature_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+import finding
+from finding import must, should, note
+
+
+def _attr(me, name, kind=np.float32):
+    a = me.attributes.get(name)
+    if a is None: return None
+    v = np.empty(len(a.data), kind); a.data.foreach_get('value', v); return v
+
+
+def _places(me):
+    v = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', v); return v.reshape(-1, 3).astype(float)
+
+
+def _wood(x): return x.wood if hasattr(x, 'wood') else x
+
+
+def _leaves(x):
+    if hasattr(x, 'wood'): return x.leaves
+    return next((c for c in x.children if c.get('nature') in ('leaves', 'crown')), None)
+
+
+def _rings(me):
+    """Middle and measured radius of every ring of the wood, with the axis it is on and the axis that one grows from. None for a mesh without them."""
+    ax, ri, on = (_attr(me, k, np.int32) for k in ('axis', 'ring', 'parent'))
+    if ax is None or ri is None or on is None: return None
+    V = _places(me); ok = ri >= 0; key, inv, n = np.unique(ax[ok].astype(np.int64) * 100000 + ri[ok], return_inverse=True, return_counts=True); inv = inv.ravel(); C = np.stack([np.bincount(inv, V[ok][:, i]) / n for i in range(3)], 1)
+    R = np.bincount(inv, np.linalg.norm(V[ok] - C[inv], axis=1)) / n; own = key // 100000; par = np.full(own.max() + 1, -1); par[ax] = on; return C, R, own, key % 100000, par
+
+
+def _nearest(p, C, R):
+    """Distance from p to a chain of rings, and the chain's radius there."""
+    if len(C) < 2: return float(np.linalg.norm(C[0] - p)), float(R[0])
+    a, d = C[:-1], C[1:] - C[:-1]; t = np.clip(((p - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1); q = np.linalg.norm(a + d * t[:, None] - p, axis=1); i = int(q.argmin()); return float(q[i]), float(R[i] + (R[i + 1] - R[i]) * t[i])
+
+
+def branches(tree, quiet=False):
+    """Every branch against the one it grows from, measured on the mesh: it must be thinner there, and start inside it."""
+    o = _wood(tree); r = _rings(o.data); out = []
+    if r is None: return finding.done([note('this wood has no axis, ring and parent on its points, so branches cannot be compared', 'only wood made by tree.grow carries them')], o.name, 'nature_check.branches', quiet)
+    C, R, own, ring, par = r; first = np.searchsorted(own, np.arange(own.max() + 2)); thick, loose, worst, far = 0, 0, 1.0, 0.0
+    for i in range(1, own.max() + 1):
+        a, b, p = first[i], first[i + 1], par[i]
+        if b - a < 2 or p < 0 or first[p] == first[p + 1]: continue
+        d, rp = _nearest(C[a], C[first[p]:first[p + 1]], R[first[p]:first[p + 1]]); rc = R[a + 1]
+        if rc > rp * 1.05 and rc > .002: thick += 1; worst = max(worst, rc / rp)
+        if d > rp + R[a] + .005: loose += 1; far = max(far, d - rp)
+    if thick: out.append(must(f'{thick} branches are thicker than the branch they grow from, the worst {worst:.1f} times', 'no plant does this; let tree.thickness work it out from the ends down, or scale the branch by hand'))
+    if loose: out.append(must(f'{loose} branches start outside the branch they belong to, the farthest by {far * 100:.0f} cm', 'move their first ring back into the parent'))
+    return finding.done(out, o.name, 'nature_check.branches', quiet, f'{o.name}: {own.max() + 1} axes, each thinner than its parent')
+
+
+def _spray_places(lv):
+    """Where the sprays stand now (after the wind), in the world."""
+    dg = bpy.context.evaluated_depsgraph_get(); return np.array([i.matrix_world.translation[:] for i in dg.object_instances if i.is_instance and i.parent and i.parent.original == lv], float).reshape(-1, 3)
+
+
+def _segments(me):
+    """The wood as thick lines: start, way, radius at both ends."""
+    r = _rings(me)
+    if r is None: return None
+    C, R, own, _, _ = r; i = np.where(own[1:] == own[:-1])[0]; return C[i], C[i + 1] - C[i], R[i], R[i + 1]
+
+
+def _buried(p, segs):
+    """Inside any branch? The nearest face alone cannot say: the foot of one branch lies inside another."""
+    if segs is None: return False
+    a, d, r, s = segs; t = np.clip(((p - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-12), 0, 1); return bool((np.linalg.norm(a + d * t[:, None] - p, axis=1) < r + (s - r) * t + .002).any())
+
+
+def leaves(tree, slack=.015, quiet=False):
+    """Every twig with leaves must sit on wood. Measured at the current frame, so with wind too. slack: metres it may stand off the bark."""
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+    o, lv = _wood(tree), _leaves(tree); out = []; bpy.context.view_layer.update()
+    if lv is None or 'place' not in lv.modifiers: return finding.done(out, o.name, 'nature_check.leaves', quiet, f'{o.name}: no placed leaves to look at')
+    P = _spray_places(lv); dg = bpy.context.evaluated_depsgraph_get(); ring = _attr(o.data, 'ring', np.int32); W = o.matrix_world.inverted(); far, worst, k = 0, 0.0, o.matrix_world.median_scale; e = o.evaluated_get(dg).data
+    bvh = BVHTree.FromPolygons([v.co for v in e.vertices], [tuple(p.vertices) for p in e.polygons if ring is None or len(ring) != len(e.vertices) or min(ring[i] for i in p.vertices) >= 0])      # without the caps: the foot of a branch lies inside another
+    some = P if len(P) <= 6000 else P[np.linspace(0, len(P) - 1, 6000).astype(int)]
+    if not len(P): out.append(must('the leaves object places nothing', 'its Sprays collection is empty or the node group is broken; build the leaves again')); return finding.done(out, lv.name, 'nature_check.leaves', quiet)
+    segs = _segments(e)
+    for p in some:
+        q, nor, _, d = bvh.find_nearest(W @ Vector(p))
+        if q is not None and d * k > slack and (W @ Vector(p) - q).dot(nor) > 0 and not _buried(np.array(W @ Vector(p)), segs): far += 1; worst = max(worst, d * k)
+    if far > len(some) * .002: out.append(must(f'{far * 100 / len(some):.1f} % of the leafy twigs stand in the air, up to {worst * 100:.0f} cm from any wood', 'the wood was changed after the leaves were placed, or only one of the two has the wind; grow the tree again, or put the wind on both'))
+    return finding.done(out, lv.name, 'nature_check.leaves', quiet, f'{lv.name}: {len(P):,} leafy twigs, all on wood')
+
+
+def _cloud(me, gap, rng, most=20000):
+    """Points on the faces of a mesh, about one in gap x gap."""
+    me.calc_loop_triangles(); t = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('vertices', t); T = _places(me)[t.reshape(-1, 3)]
+    if not len(T): return np.zeros((0, 3))
+    a = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1) / 2; n = int(np.clip(a.sum() / gap ** 2 * 2.5, 30, most)); f = rng.choice(len(T), n, p=a / a.sum()); u, v = np.sqrt(rng.random(n)), rng.random(n); return T[f, 0] * (1 - u)[:, None] + T[f, 1] * (u * (1 - v))[:, None] + T[f, 2] * (u * v)[:, None]
+
+
+def outline(tree, turn=0.0, rows=360):
+    """The tree as a black shape from the side: (picture, metres to a cell). turn: degrees round it. Row 0 is the ground. No render needed."""
+    o, lv = _wood(tree), _leaves(tree); rng = np.random.default_rng(0); V = _places(o.data); H = V[:, 2].max() * 1.12 + .02; cell = H / rows; c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn)); half = int(max(np.abs(V[:, :2]).max() + H * .12, 7 if o.get('species') == 'palm' else 0) / cell) + 2; pic = np.zeros((rows, half * 2), bool)
+    def draw(p): x = ((p[:, 0] * c + p[:, 1] * s) / cell + half).astype(int); z = (p[:, 2] / cell).astype(int); ok = (x >= 0) & (x < half * 2) & (z >= 0) & (z < rows); pic[z[ok], x[ok]] = True
+    draw(_cloud(o.data, cell, rng, 400000))
+    if lv is not None:
+        me = lv.data
+        if 'place' in lv.modifiers and me.attributes.get('turn'):
+            P = _places(me); q = np.empty(len(P) * 4, np.float32); me.attributes['turn'].data.foreach_get('value', q); w, x, y, z = q.reshape(-1, 4).T.astype(float); size = _attr(me, 'size'); pick = _attr(me, 'pick', np.int32); parts = _sprays(lv)
+            M = np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], 1).reshape(-1, 3, 3) * size[:, None, None]
+            for i, p in enumerate(parts):
+                pts = _cloud(p.data, cell, rng, 6000); on = np.where(pick % len(parts) == i)[0]
+                for j in range(0, len(on), 400): b = on[j:j + 400]; draw((np.einsum('nij,kj->nki', M[b], pts) + P[b, None]).reshape(-1, 3))
+        else: draw(_cloud(me, cell, rng, 400000))
+    return pic, cell
+
+
+def _sprays(lv):
+    """The twigs that a leaves object places, in the order the nodes pick them (by name)."""
+    m = lv.modifiers['place']; ident = next(i.identifier for i in m.node_group.interface.items_tree if i.name == 'Sprays'); c = _input(m, ident); return sorted(c.objects, key=lambda o: o.name)
+
+
+def _input(m, ident):
+    p = getattr(getattr(m, 'properties', None), 'inputs', None)
+    return getattr(p, ident).value if p is not None and hasattr(p, ident) else m[ident]
+
+
+def crown(tree, turn=0.0):
+    """The numbers by which an outline is read: height, width, base (where the crown starts, share of the height), widest (level of the widest
+    place in the crown, 0 to 1), sky (share of the crown that light comes through)."""
+    pic, cell = outline(tree, turn); rows = np.where(pic.any(1))[0]; top = rows.max() + 1; L = np.array([np.argmax(r) if r.any() else 0 for r in pic]); E = np.array([len(r) - np.argmax(r[::-1]) if r.any() else 0 for r in pic]); wide = (E - L).astype(float); soft = np.convolve(wide, np.ones(9) / 9, 'same')[:top]; most = soft.max(); base = int(np.argmax(soft > most * .28)); inside = np.zeros_like(pic)
+    for z in range(base, top): inside[z, L[z]:E[z]] = True
+    for x in range(pic.shape[1]):
+        z = np.where(pic[base:top, x])[0]; inside[:, x] &= False if not len(z) else (np.arange(len(pic)) >= base + z.min()) & (np.arange(len(pic)) <= base + z.max())
+    return dict(height=top * cell, width=most * cell, base=base / top, widest=float(np.argmax(soft[base:]) / max(1, top - base)), sky=1 - float(pic[inside].mean()) if inside.any() else 1.0)
+
+
+def habit(tree, quiet=False):
+    """Does the crown read as its species? Its outline against the species' own numbers, and how much sky comes through."""
+    from tree import SPECIES
+    o = _wood(tree); sp = o.get('species'); out = []
+    if sp not in SPECIES: return finding.done([note('this object does not say which species it is, so its outline cannot be judged', 'only trees from tree.grow do')], o.name, 'nature_check.habit', quiet)
+    c = crown(tree); s = SPECIES[sp]; k = o.matrix_world.median_scale; H = c['height'] * k
+    if H > s['height'] * 1.8: out.append(should(f'{H:.0f} m high: a grown {sp} is about {s["height"]:.0f} m', 'check that the scene is in metres; for a bigger look move the camera closer'))
+    if _leaves(tree) is None: return finding.done(out, o.name, 'nature_check.habit', quiet, f'{o.name}: bare, {H:.1f} m high')
+    if c['sky'] < .02 and _leaves(tree).get('nature') != 'crown': out.append(should(f'no sky comes through the crown ({c["sky"] * 100:.0f} %): it reads as a solid ball', 'fewer leaves (lai), or fewer clumps so that gaps open between them'))
+    if c['sky'] > SKY.get(sp, .18): out.append(should(f'{c["sky"] * 100:.0f} % of the crown is sky: it reads as a sick or a spring tree', 'raise lai, or use a detail nearer to 1; season="winter" if it is meant to be bare'))
+    return finding.done(out, o.name, 'nature_check.habit', quiet, f'{o.name}: {H:.1f} m high, {c["width"] * k:.1f} m wide, crown from {c["base"] * 100:.0f} %, sky {c["sky"] * 100:.0f} %')
+
+
+SKY = {'birch': .5, 'palm': .45}                              # the most sky a leafy crown shows; measured at three seeds: birch .2 (.42 at 5 m high), palm .27, all others .04 to .1
+
+
+def repeats(objects=None, most=5, quiet=False):
+    """The same tree too many times in a scene, or standing the same way round, and ground cover made of too few tufts."""
+    objs = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH']; same = {}; out = []
+    for o in objs:
+        if o.get('nature') == 'wood': same.setdefault(o.data.name, []).append(o)
+        if o.get('nature') == 'cover' and 'place' in o.modifiers and len(_sprays(o)) < 3 and len(o.data.vertices) > 60: out.append(should(f'{len(o.data.vertices):,} plants from {len(_sprays(o))} tuft', 'make at least four with other seeds: the eye finds one shape at once', object=o.name))
+    for name, os_ in same.items():
+        if len(os_) > most: out.append(should(f'the same tree stands here {len(os_)} times', f'grow {math.ceil(len(os_) / most)} with other seeds and share the places among them', object=os_[0].name))
+        turns = sorted(o.matrix_world.to_euler().z % (2 * math.pi) for o in os_); alike = max((sum(abs(a - b) < .09 for b in turns) for a in turns), default=0)
+        if alike >= 3: out.append(should(f'{alike} copies of one tree stand the same way round', 'turn each by another angle: tree.copy(t, at, turn=...)', object=os_[0].name))
+    return finding.done(out, '', 'nature_check.repeats', quiet, 'no tree or tuft repeats too often')
+
+
+def budget(objects=None, faces=None, quiet=False):
+    """How many faces the plants have: in memory, and as they would be written to a file with every leaf real. faces: the limit, if there is one."""
+    objs = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and o.get('nature')]; real = held = 0; seen = set(); out = []
+    for o in objs:
+        if 'place' in o.modifiers and o.data.attributes.get('pick'):
+            parts = _sprays(o); n = np.bincount(_attr(o.data, 'pick', np.int32) % len(parts), minlength=len(parts)); real += int(sum(k * len(p.data.polygons) for k, p in zip(n, parts)))
+            for p in parts: held += 0 if p.data.name in seen else len(p.data.polygons); seen.add(p.data.name)
+        else: real += len(o.data.polygons); held += 0 if o.data.name in seen else len(o.data.polygons); seen.add(o.data.name)
+    if faces and real > faces: out.append(must(f'{real:,} faces with every leaf real, over the limit of {faces:,}', 'grow with a smaller detail (.1 has a tenth of the leaves, each larger), or drawn.crown'))
+    elif not faces and real > 3e7: out.append(note(f'{real / 1e6:.0f} million faces if the leaves were made real; {held:,} are in memory', 'fine for a render here, not for an export'))
+    return finding.done(out, '', 'nature_check.budget', quiet, f'{len(objs)} plants: {held:,} faces in memory, {real:,} with every leaf real')
+
+
+def packing(points, quiet=False):
+    """Florets of a flat head, (x, y) of each: evenly packed, or fallen apart into spokes as they do when the turn is not 137.5 degrees?"""
+    P = np.asarray(points, float)[:, :2]; n = len(P); P = P - P.mean(0); R = np.quantile(np.linalg.norm(P, axis=1), .98); D = np.linalg.norm(P[:, None] - P[None], axis=2); np.fill_diagonal(D, 9e9); inner = np.linalg.norm(P, axis=1) > R * .35; even = float(np.median(D.min(1)[inner]) / (R * math.sqrt(math.pi / n))); out = []
+    if even < EVEN: out.append(should(f'the florets stand in spokes: neighbours are {even:.2f} of an even spacing apart, a golden spiral has {GOLD:.2f}', 'turn each by 137.508 degrees, to a tenth: parts.spiral'))
+    return finding.done(out, '', 'nature_check.packing', quiet, f'{n} florets, evenly packed ({even:.2f})')
+
+
+EVEN, GOLD = .75, .9
+
+
+def wind(tree, loop=96, start=1, quiet=False):
+    """The wind on a tree or an object: the frame after the loop must equal the first, something must move, and leaves must stay on their twigs."""
+    o = _wood(tree); lv = _leaves(tree); sc = bpy.context.scene; now = sc.frame_current; out = []; things = [x for x in (o, lv) if x is not None]
+    def at(f):
+        sc.frame_set(f); dg = bpy.context.evaluated_depsgraph_get(); r = []
+        for x in things: r.append(_spray_places(x) if 'place' in x.modifiers else _places(x.evaluated_get(dg).data))
+        return np.concatenate(r)
+    try:
+        a, b = at(start), at(start + loop); jump = float(np.linalg.norm(a - b, axis=1).max()); move = max(float(np.linalg.norm(a - at(start + round(loop * k)), axis=1).max()) for k in (.13, .29, .5)); size = max(.02, float(np.ptp(a, axis=0).max()))
+        if jump > size * .0005: out.append(must(f'the wind jumps at the loop: frame {start + loop} is {jump * 100:.1f} cm away from frame {start}', 'every layer needs a whole number of swings and the same loop length: wind.blow(t, loop=...) for all plants in the picture'))
+        if move < size * .0005: out.append(should('nothing moves', 'call wind.blow on the tree itself, not on a copy made before', check='nature_check.wind'))
+        if hasattr(tree, 'wood') or o.get('nature') == 'wood':
+            for k in (.25, .6): sc.frame_set(start + round(loop * k)); f = leaves(tree, slack=.03, quiet=True); out += f
+    finally: sc.frame_set(now)
+    seen = {}; out = [seen.setdefault(f.check + f.severity, f) for f in out if f.check + f.severity not in seen]
+    return finding.done(out, o.name, 'nature_check.wind', quiet, f'{o.name}: the wind closes over {loop} frames and moves up to {move * 100:.0f} cm')
+
+
+def check(what=None, faces=None, quiet=False):
+    """Everything above that needs no more to be said: branches, leaves, habit, repeats, budget. what: a Tree, objects, or nothing for the scene."""
+    trees = [what] if hasattr(what, 'wood') else [o for o in ([what] if isinstance(what, bpy.types.Object) else what or bpy.context.scene.objects) if hasattr(o, 'wood') or o.get('nature') == 'wood']; out = []; seen = set()
+    if what is None and not any(o.get('nature') for o in bpy.context.scene.objects): return finding.done([note('there is no plant made by this skill in the scene', 'nothing was checked')], '', 'nature_check.check', quiet)
+    for t in trees:
+        o = _wood(t)
+        if o.data.name in seen: continue                                                     # a copy shares its mesh
+        seen.add(o.data.name); out += branches(t, quiet) + leaves(t, quiet=quiet) + habit(t, quiet)
+    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + budget(objs, faces, quiet)
+
+
+if __name__ == '__main__':
+    finding.command(check)

@@ -4,7 +4,7 @@
     t = tree.grow('oak', seed=3)                    # t.wood and t.leaves, two objects; t.facts says what was built
     t = tree.grow('birch', height=14, season='autumn'); tree.copy(t, (12, 4, 0), turn=70, scale=.9)
     tree.grow('beech', form='wood')                 # as it grows among others: narrow, on a long clean trunk
-    tree.lumps(t)                                   # the crown as a few drawn masses, for cel shading
+    drawn.crown(t, toon_material)                   # drawn.py: the crown as a few masses with a leafy edge, for cel shading
 
 Leaves are not loose: a leaf sits on a twig, and one twig with its leaves (a "spray") is placed some thousands of times by Geometry Nodes.
 So a crown can have as many leaves as the real one and still be small in memory. realize() makes plain mesh of it for a game."""
@@ -283,20 +283,22 @@ def _straighten(P, r, chains):
 
 
 def _wood(name, P, r, chains, limb, reach, flare, rng, mat):
-    V, F, rad, lm, rc, ax, base = [], [], [], [], [], [], 0; lobes = rng.integers(4, 7); ph = rng.uniform(0, 6.28); joint = []
+    V, F, rad, lm, rc, ax, on, ring, base = [], [], [], [], [], [], [], [], 0; whose = {}; lobes = rng.integers(4, 7); ph = rng.uniform(0, 6.28); joint = []
     for ci, c in enumerate(chains):
         pts = P[c]; rr = r[c].copy(); own = c[1] if ci else c[0]
         if ci: rr[0] = min(r[c[0]] * .92, rr[1] * 1.18); joint.append((c[0], c[1]))
         big = rr[1:].max(); sides = 20 if ci == 0 else 10 if big > .10 else 6 if big > .03 else 4 if big > .012 else 3
         if ci and big < THIN: keep = _kept(len(c)); pts, rr, c = pts[keep], rr[keep], [c[i] for i in keep]
         if ci == 0:                                                                       # finer rings at the foot, for the flare
-            h = pts[:, 2]; d = 2 * r[0]; z = np.unique(np.concatenate([[-.12 * d], np.linspace(0, min(1.6 * d, h[-2]), 9), h[h > 1.6 * d]])); idx = np.interp(z, h, np.arange(len(h))); pts = np.stack([np.interp(idx, np.arange(len(h)), pts[:, i]) for i in range(3)], 1); pts[:, 2] = z; rr = np.interp(idx, np.arange(len(h)), rr); c = [c[int(round(i))] for i in idx]
+            h = pts[:, 2]; d = 2 * r[0]; k = max(2, min(int(np.argmax(np.append(h > 1.6 * d, True))), int(np.argmax(np.append(np.diff(h) <= 0, True))) + 1, len(c) - 1)); z = np.concatenate([[-.12 * d], np.linspace(0, h[k - 1], 9)]); idx = np.interp(z, h[:k], np.arange(k)); low = np.stack([np.interp(idx, np.arange(k), pts[:k, i]) for i in range(3)], 1); low[:, 2] = z   # only the foot: higher up the axis may lean over and dip
+            pts = np.concatenate([low, pts[k:]]); rr = np.concatenate([np.interp(idx, np.arange(k), rr[:k]), rr[k:]]); c = [c[int(round(i))] for i in idx] + c[k:]
         v, f = parts.tube(pts, rr, sides); m = len(pts)
         if ci == 0 and flare:
             a = np.tile(np.arange(sides) * 2 * math.pi / sides, m); lift = np.repeat(np.exp(-np.maximum(pts[:, 2], 0) / (.55 * d)), sides); k = 1 + flare * lift * (.55 + .45 * np.cos(lobes * a + ph + .5 * np.sin(2 * a))); cen = np.repeat(pts, sides, 0); v[:m * sides] = cen + (v[:m * sides] - cen) * np.stack([k, k, np.ones_like(k)], 1)
-        V.append(v); F += [tuple(i + base for i in q) for q in f]; base += len(v); node = np.concatenate([np.repeat(c, sides), [c[0], c[-1]]]); rad.append(np.concatenate([np.repeat(rr, sides), [rr[0], rr[-1]]])); lm.append(limb[node] if ci == 0 else np.where(node == c[0], limb[c[0]], limb[node])); rc.append(reach[node]); ax.append(np.full(len(v), ci))
+        V.append(v); F += [tuple(i + base for i in q) for q in f]; base += len(v); node = np.concatenate([np.repeat(c, sides), [c[0], c[-1]]]); rad.append(np.concatenate([np.repeat(rr, sides), [rr[0], rr[-1]]])); lm.append(limb[node] if ci == 0 else np.where(node == c[0], limb[c[0]], limb[node])); rc.append(reach[node]); ax.append(np.full(len(v), ci)); on.append(np.full(len(v), whose.get(c[0], -1) if ci else -1)); ring.append(np.concatenate([np.repeat(np.arange(m), sides), [-1, -1]]))
+        for i in chains[ci][1 if ci else 0:]: whose[i] = ci
     me = bpy.data.meshes.new(name); me.from_pydata(np.concatenate(V).tolist(), [], F); me.polygons.foreach_set('use_smooth', [True] * len(F))
-    for k, v, kind in (('radius', rad, 'FLOAT'), ('limb', lm, 'FLOAT'), ('reach', rc, 'FLOAT'), ('axis', ax, 'INT')): a = me.attributes.new(k, kind, 'POINT'); a.data.foreach_set('value', np.concatenate(v).astype(np.int32 if kind == 'INT' else np.float32))
+    for k, v, kind in (('radius', rad, 'FLOAT'), ('limb', lm, 'FLOAT'), ('reach', rc, 'FLOAT'), ('axis', ax, 'INT'), ('parent', on, 'INT'), ('ring', ring, 'INT')): a = me.attributes.new(k, kind, 'POINT'); a.data.foreach_set('value', np.concatenate(v).astype(np.int32 if kind == 'INT' else np.float32))
     if mat: me.materials.append(mat)
     return bpy.data.objects.new(name, me)
 
@@ -336,14 +338,16 @@ def grow(species='oak', height=None, seed=1, form=None, season='summer', detail=
         P, up, hung = _hang(P, up, r, s, rng, int(1.5 * s['width'] ** 2 * (4.2 if s['hang'][0] * 18 / H > 1.5 else 15) * (.5 + .5 * detail ** .5))); m = len(P) - hung; r = np.concatenate([r, np.full(m, twig * .9)]); way = np.concatenate([way, np.zeros(m)])
     load = _load(up) if s['way'] != 'palm' else np.ones(len(P))
     if hung < len(P): load = np.where(np.arange(len(P)) >= hung, load * 1e-6, load)              # a hanging twig never takes over the axis of a branch
-    main, chains = _axes(up, r, load); _straighten(P, r, chains); trunk = set(chains[0]); n = len(P); limb = np.zeros(n); reach = np.zeros(n); lab = np.zeros(n)
+    main, chains = _axes(up, r, load); _straighten(P, r, chains); trunk = set(chains[0]); n = len(P)
+    for i in range(1, n): r[i] = min(r[i], r[up[i]] * (1 if main[up[i]] == i else .95))         # thin ends all sit on the same least thickness: keep the order
+    limb = np.zeros(n); reach = np.zeros(n); lab = np.zeros(n)
     for i in range(1, n):
         p = up[i]
         if i in trunk: continue
         lab[i] = rng.random() if p in trunk else lab[p]; reach[i] = reach[p] + np.linalg.norm(P[i] - P[p]); limb[i] = lab[i]
     wood = _wood(name, P, r, chains, limb, reach, {'palm': .25}.get(s['way'], .55), rng, wood_mat); (collection or bpy.context.scene.collection).objects.link(wood); wood.location = at
     facts = dict(species=species, height=round(float(P[:, 2].max()), 2), trunk=round(s['trunk'], 3), branches=len(chains), wood_faces=len(wood.data.polygons), seed=seed); t = Tree(wood=wood, leaves=None, sprays=[], facts=facts, species=species, spec=s, P=P, up=up, r=r)
-    wood['species'] = species
+    wood['species'], wood['nature'], wood['seed'] = species, 'wood', seed
     if leaves: _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, collection, chains)
     return t
 
@@ -354,7 +358,7 @@ def _leaf(t, rng, leaf_mat, wood_mat, detail, season, hung, limb, reach, main, c
     if s['way'] == 'palm':
         F = s['frond'] * H / SPECIES['palm']['height'] if s['frond'] == SPECIES['palm']['frond'] and H < 10 else s['frond']; made = [_frond(F, leaf, 1.0, i, f'{name} frond {i}', mats) for i in range(3)]; n = s['fronds']; top = P[-1]; T, S = [], []; places = []
         for i in range(n):
-            a = math.radians(parts.GOLDEN) * i; age = (i + .5) / n; el = math.radians(82 - 118 * age ** .9 + rng.normal() * 4); d = np.array([math.cos(a) * math.cos(el), math.sin(a) * math.cos(el), math.sin(el)]); T.append(frame((0, 0, 0), d)[:3, :3]); S.append(.7 + .3 * min(1, age * 4)); places.append(top - np.array([0, 0, .35 * age]) + d * .06)
+            a = math.radians(parts.GOLDEN) * i; age = (i + .5) / n; el = math.radians(82 - 118 * age ** .9 + rng.normal() * 4); d = np.array([math.cos(a) * math.cos(el), math.sin(a) * math.cos(el), math.sin(el)]); T.append(frame((0, 0, 0), d)[:3, :3]); S.append(.7 + .3 * min(1, age * 4)); places.append(top - np.array([0, 0, 1.1 * s['trunk'] * age]) + d * s['trunk'] * .19)
         lv = _points(f'{name} leaves', places, T, S, rng.integers(0, 3, n), {'limb': rng.random(n), 'reach': np.zeros(n)}, [m[0] for m in made]); total = sum(m[1] for m in made) / 3 * n
     else:
         hang = 'hang' in s; blossom = season == 'blossom'; kinds = [dict(upright=False), dict(upright=False), dict(upright=False), dict(upright=True), dict(hang=True), dict(hang=True)] if hang else [dict(upright=False)] * 3 + [dict(upright=True)] * 2
