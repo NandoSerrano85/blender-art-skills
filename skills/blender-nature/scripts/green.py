@@ -11,11 +11,21 @@ BARK = {'oak': ('#7c7061', '#2f2820', 'plates'), 'beech': ('#8f8f88', '#6b6c66',
         'spruce': ('#76594a', '#3d2b22', 'plates'), 'palm': ('#97897a', '#655a4e', 'rings')}
 
 
+def _own(name, key):
+    """(material, is it new) for this recipe. One made here before is given back as it is, with whatever was changed on it since. A material of
+    the user that happens to have the name is left alone: the new one gets another."""
+    key = f'{name}|{key}'; m = next((m for m in bpy.data.materials if m.get('nature recipe') == key), None)
+    if m: return m, False
+    m = bpy.data.materials.new(name); m['nature recipe'] = key; return m, True
+
+
 def bark(kind='oak', name=None, size=1.0, moss=0.0):
     """Plates and cracks stretched along the trunk (oak, pine), smooth skin (beech), level bands (cherry), white with dark scars (birch), rings
     (palm). It reads 'grain' from the points (x and y across the branch, z along it), which tree.py and parts.Kit store: so the pattern follows the
     branch and stays on it in the wind. size: 1 for a grown tree, smaller for a small one. moss: 0 to 1, green on the sides that face up and in broad patches."""
-    light, dark, how = BARK[kind]; n = Nodes(name or f'bark {kind}'); n._co = n.add('Attribute', attribute_name='grain').outputs['Vector']; broad = n.noise(.9 / size, 4); fine = n.noise(38 / size, 5, .65)
+    light, dark, how = BARK[kind]; m, new = _own(name or f'bark {kind}', f'{kind} {size:g} {moss:g}')
+    if not new: return m
+    n = Nodes(m.name); n._co = n.add('Attribute', attribute_name='grain').outputs['Vector']; broad = n.noise(.9 / size, 4); fine = n.noise(38 / size, 5, .65)
     if how == 'plates':
         warp = n.add('VectorMath', operation='ADD'); n.put(warp, 0, n.scaled(1, 1, .22)); soft = n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 6 / size, 'Detail': 3.0}).outputs[1], 'Scale': .05 * size}, operation='SCALE'); n.put(warp, 1, soft.outputs[0])
         crack = n.ramp(n.cells(15 / size, 'DISTANCE_TO_EDGE', co=warp.outputs[0]), .02, .22); h = [(crack, .018 * size), (fine, .004 * size)]
@@ -42,18 +52,25 @@ def _mean(*parts): return [sum(lin(c)[i] * w for c, w in parts) for i in range(3
 
 def flat(mat):
     """One plain colour in place of a material from here, for a file that leaves Blender. -> material"""
-    name = f'{mat.name} plain'; m = bpy.data.materials.get(name)
-    if m: return m
-    n = Nodes(name); n.bsdf((*mat['plain'], 1.0), rough=.8); n.mat.diffuse_color = (*mat['plain'], 1.0); return n.mat
+    tint = next((x.inputs['Color'] for x in mat.node_tree.nodes if x.type == 'HUE_SAT'), None); c = [*(tint.default_value if tint and not tint.is_linked else mat['plain'])][:3]      # a leaf painted by hand keeps that colour
+    m, new = _own(f'{mat.name} plain', str([round(x, 4) for x in c]))
+    if new: n = Nodes(m.name); n.bsdf((*c, 1.0), rough=.8); m.diffuse_color = (*c, 1.0)
+    return m
 
 
-def leaf(name, color, back=None, vary=.5, through=.38, gloss=.45, spot=None):
+def leaf(name, color, back=None, vary=.5, through=.38, gloss=.45, spot=None, veins=False):
     """Two things at once: a leaf that reflects, and light that passes. vary: how far single twigs differ (green, yellower, darker).
-    spot: a colour at the foot of the blade (the black mark of a poppy), read from the attribute 'along'."""
-    n = Nodes(name); rnd = n.add('ObjectInfo').outputs['Random']; tone = n.noise(1.1, 2, co=n.add('NewGeometry').outputs['Position'])
+    spot: a colour at the foot of the blade (the black mark of a poppy), read from the attribute 'along'. veins: a mid rib and side ribs,
+    from the attribute 'blade' (across and along one leaf, in its lengths), for leaves that are seen from near by."""
+    m, new = _own(name, str((color, back, vary, through, gloss, spot, veins)))
+    if not new: return m
+    n = Nodes(m.name); rnd = n.add('ObjectInfo').outputs['Random']; tone = n.noise(1.1, 2, co=n.add('NewGeometry').outputs['Position'])
     r2 = n.math('FRACT', n.math('MULTIPLY', rnd, 7.31)); hue = n.add('HueSaturation', {'Hue': n.math('ADD', .5, n.math('MULTIPLY', n.math('SUBTRACT', rnd, .55), .07 * vary)), 'Saturation': n.math('ADD', .92 - .1 * vary, n.math('MULTIPLY', r2, .2 * vary)),
                                                                                          'Value': n.math('ADD', 1 - .32 * vary, n.math('MULTIPLY', n.math('ADD', r2, tone), .36 * vary)), 'Color': color}).outputs[0]
     if spot: hue = n.mix(n.ramp(n.add('Attribute', attribute_name='along').outputs['Fac'], .16, .30, 1, 0), hue, spot)
+    if veins:
+        xyz = n.add('SeparateXYZ', {0: n.add('Attribute', attribute_name='blade').outputs['Vector']}); x = n.math('ABSOLUTE', xyz.outputs[0]); rib = n.ramp(x, .006, .02, 1, 0); near = n.math('ABSOLUTE', n.math('SUBTRACT', n.math('FRACT', n.math('MULTIPLY', n.math('SUBTRACT', xyz.outputs[1], n.math('MULTIPLY', x, .9)), 9)), .5))
+        hue = n.mix(n.math('MULTIPLY', n.noise(60, 3, co=n.add('NewGeometry').outputs['Position']), .5), hue, '#4a2c1a'); hue = n.mix(n.math('MULTIPLY', n.math('MAXIMUM', rib, n.ramp(near, .03, .10, .8, 0)), .6), hue, '#d9ad7c')      # dark blotches, as leaves rot; ribs over them
     n.bsdf(n.mix(n.math('MULTIPLY', n.add('NewGeometry').outputs['Backfacing'], .45), hue, back or '#a9bd84'), rough=n.math('ADD', gloss, n.math('MULTIPLY', r2, .15)), specular=.35)
     glow = n.add('BsdfTranslucent', {'Color': n.mix(.35, hue, '#c4d23a') if not spot and through > .3 else hue})
     m = n.add('MixShader', {'Fac': through}); n.nt.links.new(n.shader.outputs[0], m.inputs[1]); n.nt.links.new(glow.outputs[0], m.inputs[2]); n.nt.links.new(m.outputs[0], n.out.inputs['Surface'])

@@ -12,6 +12,12 @@ import drawn, flora, green, nature_check as nc, parts, tree, wind
 def musts(notes): return [n for n in notes if n.severity == 'must fix']
 
 
+def raises(f, text):
+    try: f()
+    except ValueError as e: expect(text in str(e), f'refused, but it says: {e}'); return
+    raise AssertionError(f'nothing was refused; expected words with {text!r}')
+
+
 def named(notes, text): expect(flagged(notes, text), f'nothing says {text!r}: {notes}')
 
 
@@ -223,7 +229,7 @@ def _():
 @case('fault: leaves that do not sit on wood')
 def _():
     t = birch(); expect(not nc.leaves(t, quiet=True), 'sound leaves were reported'); t.leaves.location.x += .3; expect(flagged(musts(nc.leaves(t, quiet=True)), 'stand in the air'), 'leaves moved by 30 cm were not reported')
-    t.leaves.location.x -= .3; c = nc._input(t.leaves.modifiers['place'], next(i.identifier for i in t.leaves.modifiers['place'].node_group.interface.items_tree if i.name == 'Sprays')); [c.objects.unlink(o) for o in list(c.objects)]; expect(flagged(musts(nc.leaves(t, quiet=True)), 'places nothing'), 'an empty leaves object was not reported')
+    t.leaves.location.x -= .3; c = tree.get_input(t.leaves.modifiers['place'], 'Sprays'); [c.objects.unlink(o) for o in list(c.objects)]; expect(flagged(musts(nc.leaves(t, quiet=True)), 'places nothing'), 'an empty leaves object was not reported')
 
 
 @case('fault: a crown like a rack, a crown like a ball, and an oak of forty metres')
@@ -277,7 +283,7 @@ def _():
 @case('fault: plants of one picture in two winds, or in loops of two lengths')
 def _():
     a, b = tree.grow('birch', height=5, detail=.05), tree.grow('birch', height=5, detail=.05, seed=2, at=(6, 0, 0)); wind.blow([a, b], loop=96); expect(not nc.gusts(quiet=True), 'one wind was reported')
-    wind.blow(b, loop=96, toward=(-1, 0)); named(nc.gusts(quiet=True), 'another way'); wind.blow(b, loop=60); named(nc.check(quiet=True), 'different length')
+    wind.blow(b, loop=96, toward=(-1, 0)); named(nc.gusts(quiet=True), 'another way'); wind.blow(b, loop=48); expect(not nc.gusts(quiet=True), 'a loop of 48 fits in one of 96'); wind.blow(b, loop=60); named(nc.check(quiet=True), 'different length')
 
 
 @case('wind works on a list of trees, and on a file that was opened again')
@@ -297,7 +303,7 @@ def _():
     t = tree.grow('birch', height=8, detail=.1); q = tree.copy(t, (9, 0, 0), turn=70); expect(not nc.check(quiet=True), 'a sound copy was reported'); q.leaves.location.x += 1.5; named(nc.check(quiet=True), 'stand in the air')
     for o in q.objects: bpy.data.objects.remove(o)
     o = tree.grow('oak', detail=.05); tree.copy(o, (40, 0, 0), turn=50, scale=5); named(nc.check(quiet=True), 'the tallest oak')
-    small = tree.grow('oak', detail=.05); small.wood.scale = (.35,) * 3; bpy.context.view_layer.update(); named(nc.habit(small, quiet=True), 'its leaves with it'); small.wood.scale = (.3, .3, 1); bpy.context.view_layer.update(); named(nc.habit(small, quiet=True), 'times as wide as high')
+    small = tree.grow('oak', detail=.05); small.wood.scale = (.35,) * 3; bpy.context.view_layer.update(); named(nc.habit(small, quiet=True), 'its leaves with it'); small.wood.scale = (1, .3, 1); bpy.context.view_layer.update(); named(nc.habit(small, quiet=True), 'squeezed flat'); small.wood.scale = (.3, .3, 1); bpy.context.view_layer.update(); named(nc.habit(small, quiet=True), 'times as wide as high')
     for sp, h in (('spruce', 55), ('willow', 25)): expect(not nc.habit(tree.grow(sp, height=h, detail=.02), quiet=True), f'a {sp} of {h} m is real')
     p = tree.grow('palm'); near(nc.crown(p)['height'], max((i.matrix_world @ v.co).z for i in bpy.context.evaluated_depsgraph_get().object_instances if i.is_instance and i.parent.original == p.leaves for v in i.object.data.vertices), .25, 'height of a palm with its fronds')
 
@@ -309,6 +315,72 @@ def _():
     for f in t.wood.data.polygons:
         for e in f.edge_keys: n[e] = n.get(e, 0) + 1
     expect(min(n.values()) == 2, f'{sum(v == 1 for v in n.values())} open edges on the wood')
+
+
+def moved(o, frames=range(1, 97, 8)):
+    """The points of an object at rest and over the loop, in the world: (rest, one array for each frame)."""
+    w = o.modifiers['wind']; w.show_viewport = False; bpy.context.view_layer.update(); W = np.array(o.matrix_world); see = lambda: places(o.evaluated_get(bpy.context.evaluated_depsgraph_get())) @ W[:3, :3].T + W[:3, 3]; rest = see(); w.show_viewport = True; R = []
+    for f in frames: bpy.context.scene.frame_set(f); R.append(see())
+    bpy.context.scene.frame_set(1); return rest, np.array(R)
+
+
+@case('hidden leaves are not lost when they are made real')
+def _():
+    def eye(t): t.leaves.hide_viewport = True
+    def off(t): t.leaves.modifiers['place'].show_viewport = False
+    def away(t):
+        c = bpy.data.collections.new('away'); bpy.context.scene.collection.children.link(c)
+        for o in t.objects: [x.objects.unlink(o) for x in o.users_collection]; c.objects.link(o)
+        bpy.context.view_layer.layer_collection.children['away'].exclude = True
+    for hide in (eye, off, away): t = tree.grow('birch', height=5, detail=.05); hide(t); tree.plain(t); n = len(t.leaves.data.polygons); expect(n == t.facts['leaf_faces'], f'{hide.__name__}: {n} of {t.facts["leaf_faces"]} faces are left')
+    t = tree.grow('birch', height=5, detail=.05); c = tree.get_input(t.leaves.modifiers['place'], 'Sprays'); [c.objects.unlink(o) for o in list(c.objects)]; raises(lambda: tree.realize(t), 'no leaves'); expect('place' in t.leaves.modifiers, 'refused, and yet the modifier is gone')
+
+
+@case('a second tree leaves the materials of the first, and those of the user, as they are')
+def _():
+    t = tree.grow('oak', height=6, detail=.05); bark = t.wood.data.materials[0]; bark.node_tree.nodes.new('ShaderNodeValue').name = 'mine'; name = bark.name
+    q = tree.grow('oak', height=6, detail=.05, seed=2); expect('mine' in bark.node_tree.nodes, 'what was changed on the bark is gone'); expect(q.wood.data.materials[0] == bark, 'the same bark was made twice')
+    bpy.ops.wm.read_factory_settings(use_empty=True); own = bpy.data.materials.new(name); own.use_nodes = True; own.node_tree.nodes.new('ShaderNodeValue').name = 'mine'; t = tree.grow('oak', height=6, detail=.05); expect('mine' in own.node_tree.nodes and t.wood.data.materials[0] != own, 'a material of the user was taken over')
+    a, b = (tree.grow(s, height=6, detail=.05, name='hero').wood.data.materials[0] for s in ('oak', 'pine')); expect(a != b, 'one name, and a pine gives its bark to the oak')
+
+
+@case('ivy stays on its wall in the wind')
+def _():
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(0, .5, 1.5)); w = bpy.context.object; w.scale = (4, 1, 3); bpy.ops.object.transform_apply(scale=True); i = flora.ivy(w, (0, 0, 0), reach=2)
+    for toward in ((0, 1), (0, -1)): wind.blow(i, strength=1, toward=toward); rest, R = moved(i); d = np.linalg.norm(R - rest, axis=2); expect(.003 < d.max() < .08, f'a point of the ivy moves {d.max():.3f} m'); inside = (R[:, :, 1] > .002).mean(1).max(); expect(inside < (rest[:, 1] > .002).mean() + .01, f'{inside * 100:.0f} % of the ivy is in the wall')
+
+
+@case('small trees grow, are as high as asked, and pass the check; sizes that make no sense are refused')
+def _():
+    for sp, h in (('birch', .5), ('willow', .5), ('birch', 1), ('maple', 1), ('poplar', 1), ('spruce', 3), ('willow', 3)):
+        t = tree.grow(sp, height=h, detail=.1); expect(not nc.habit(t, quiet=True), f'{sp} of {h} m: {nc.habit(t, quiet=True)}'); near(t.facts['top'], nc.crown(t)['height'], .06, 'height with leaves')
+        if h == 1 and sp != 'poplar': near(t.facts['top'], 1, .3, f'{sp} of 1 m')
+    near(tree._twig({**tree.SPECIES['oak'], 'height': 4}, 'oak') / tree.SPECIES['oak']['spray'], .485, .02, 'twigs of an oak of 4 m')
+    for k in ('width', 'lead', 'spray', 'lai'): raises(lambda: tree.grow('oak', height=5, detail=.05, **{k: 0}), k)
+    for f in (lambda: flora.flower(height=0), lambda: flora.flower(height=-1), lambda: flora.clump(height=-1)): raises(f, 'more than 0')
+    raises(lambda: flora.clump('lawn', species='oak'), 'litter'); g = ground(); raises(lambda: flora.cover(g, flora.flower(), per_m2=2, avoid=[(0, 0, 99)]), 'whole ground'); g.scale = (-1, 1, 1); bpy.context.view_layer.update(); expect(len(places(flora.cover(g, flora.flower(), per_m2=2))) > 0, 'nothing grows on a mirrored ground')
+
+
+@case('a palm takes its width, and trees of the greatest height pass')
+def _():
+    for w in (6, 13): near(nc.crown(tree.grow('palm', width=w))['width'], w, w * .15, f'a palm {w} m wide')
+    near(nc.crown(tree.grow('palm', height=30))['width'], nc.crown(tree.grow('palm'))['width'], 1.2, 'fronds are as long on a tall palm'); big = tree.grow('oak', height=20, detail=1, width=26, lai=11); expect(big.facts['sprays'] <= tree.MOST and big.facts['leaf_size'] > 1.05, f'a giant oak was cut off in silence: {big.facts}')
+    for sp, h in (('palm', 30), ('pine', 35)): expect(not nc.habit(tree.grow(sp, height=h, detail=1 if sp == 'pine' else .1), quiet=True), f'a {sp} of {h} m was reported')
+
+
+@case('a mirrored tree and a drawn crown go with the wind; a plant that stands still is reported')
+def _():
+    t = tree.grow('oak', height=6, detail=.05); q = tree.copy(t, (20, 0, 0)); q.wood.scale = (-1, 1, 1); bpy.context.view_layer.update(); wind.blow([t, q], strength=1, toward=(1, 0)); D = []
+    for x in (t, q): rest, R = moved(x.wood); k = rest[:, 2] > rest[:, 2].max() * .9; D.append((R - rest)[:, k, 0].mean())
+    near(D[1], D[0], .02, 'the mirrored tree moves along the wind'); expect(D[0] > .03, 'nothing moves')
+    drawn.crown(t, None); rest, R = moved(t.leaves); k = rest[:, 2] > rest[:, 2].max() * .9; near((R - rest)[:, k, 0].mean(), D[0], .06, 'the drawn crown moves along the wind'); expect(not nc.gusts(quiet=True), 'one wind was reported')
+    flora.cover(ground(), [flora.clump('lawn', seed=i) for i in range(4)], per_m2=5, name='grass'); named(nc.gusts(quiet=True), 'stand still in the wind'); raises(lambda: wind.blow(t, toward=(0, 0)), 'no direction'); raises(lambda: wind.blow(t, loop=95.5), 'whole number')
+
+
+@case('export keeps a leaf painted by hand, and a tree of a species that is not in the table can go with the wind')
+def _():
+    t = tree.grow('maple', height=5, detail=.05); m = t.leaves.data.materials[0] if t.leaves.data.materials else tree.get_input(t.leaves.modifiers['place'], 'Sprays').objects[0].data.materials[1]; next(n for n in m.node_tree.nodes if n.type == 'HUE_SAT').inputs['Color'].default_value = (.8, .01, .01, 1); tree.plain(t)
+    red = [m.diffuse_color[0] for m in t.leaves.data.materials]; expect(max(red) > .7, f'painted red, exported as {red}'); t.wood['species'] = 'lime'; expect(len(wind.blow([t.wood], strength=.5)) == 1, 'no wind')
 
 
 @case('cover takes only plants that were never given a place out of the scene')

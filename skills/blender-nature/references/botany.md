@@ -18,7 +18,7 @@ What the builders rest on, for when you change a species or add one. **R**: read
 
 - Opposite or alternate is a sure sign of a species: maple leaves stand in pairs, each pair a quarter turn on; oak, beech, cherry, birch, poplar and willow have one at a time (R).
 - On an upright shoot they go round by 137.5 degrees. On a level or hanging twig they lie left and right in one plane (R, D), so a beech spray is flat.
-- How many: leaf area over shaded ground (`lai`) times the crown's shadow, over the area of one leaf (D). Values here are 3 to 9 (H), 24 for the poplar, whose shadow is tiny for its height.
+- How many: leaf area over shaded ground (`lai`) times the crown's shadow, over the area of one leaf (D). Values here are 4 to 9 (H), 10 and 11 for the slender woodland forms, 24 for the poplar, whose shadow is tiny for its height, and 2 for the palm.
 - Fewer leaves must each be larger by the root of the ratio, or the crown goes thin (D). That is what `detail` does.
 
 ## Species
@@ -49,7 +49,7 @@ Heights and leaves are R, the way of growing and the crown H. The builders start
 |---|---|---|---|---|
 | Lawn daisy | stalk 2-10 cm, leafless | 2-3 cm | many white rays, yellow disc, two rows of green bracts | flat rosette, spoon-shaped, 2-5 cm |
 | Ox-eye daisy | to 80 cm | 2-7.5 cm | 15-40 white rays of 1-2 cm | largest at the foot, smaller up the stem |
-| Sunflower | about 3 m | 7.5-12.5 cm | rays round spiral florets | mostly alternate, heart-shaped, largest low |
+| Sunflower | about 3 m | 7.5-12.5 cm wild; the builder makes a garden one, 24 cm | rays round spiral florets | mostly alternate, heart-shaped, largest low |
 | Tulip | garden kinds 15-75 cm | cup or star, mostly 6-8 cm | six nearly equal tepals in **two rings of three** | 2-6, 10-25 cm, strap-shaped, alternate, bluish, smaller upward |
 | Common poppy | to 70 cm | 5-10 cm | four red petals that overlap, often a black spot at the base; one flower to a stem, hairs at right angles to it | |
 
@@ -61,4 +61,4 @@ Heights and leaves are R, the way of growing and the crown H. The builders start
 
 ## Adding a species
 
-Copy the nearest entry of `tree.SPECIES`, change height, trunk, width, `base`, `widest` and the leaf, and call `tree.grow` with it. Then look at it black on white beside a photograph of the real one, before you touch its colours. `low` and `high` say how full the outline is under and over its widest place (1 is a straight line, 2 a round one, more is square).
+Copy the nearest entry of `tree.SPECIES`, change height, `tallest` (the tallest that is published: the check needs it), trunk, width, `base`, `widest` and the leaf, and call `tree.grow` with it. Then look at it black on white beside a photograph of the real one, before you touch its colours. In a new session add the entry again before you check the tree; without it wind and export work, and the check says it cannot judge the outline. `low` and `high` say how full the outline is under and over its widest place (1 is a straight line, 2 a round one, more is square).

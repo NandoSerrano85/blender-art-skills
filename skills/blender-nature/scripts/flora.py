@@ -25,7 +25,7 @@ FALLEN = {'oak': '#85592c', 'beech': '#97592a', 'maple': '#bf8325', 'cherry': '#
 def _mats(name, *colors):
     """One material for each (part, colour, more), by name, made once in a file."""
     out = []
-    for part, color, more in colors: full = f'{name} {part} {color}'; out.append(bpy.data.materials.get(full) or green.leaf(full, color, **more))
+    for part, color, more in colors: out.append(green.leaf(f'{name} {part} {color}', color, **more))
     return out
 
 
@@ -68,6 +68,7 @@ def _head(k, M, disc, dome, florets, rays, ray, rows, rng, lift=.12):
 def flower(kind='daisy', height=None, seed=1, open=1.0, color=None, at=(0, 0, 0), name=None, collection=None, link=True, materials=None):
     """One plant in flower. open: 0 a bud, 1 wide open (tulip, poppy). materials: (stem, leaf, petal, centre) to use your own. -> object"""
     if kind not in FLOWERS: raise ValueError(f'no flower {kind!r}; there are {", ".join(sorted(FLOWERS))}')
+    if height is not None and not height > 0: raise ValueError(f'height={height}: metres, more than 0')
     s = FLOWERS[kind]; g = (height or s['height']) / s['height']; H = s['height'] * g; hd = s['head'] * g ** .6; rng = np.random.default_rng(seed * 101 + len(kind)); k = Kit(); col = color or s['color']
     mats = materials or _mats(kind, ('stem', '#6f9440' if kind != 'tulip' else '#7d9c66', dict(through=.05)), ('leaf', s['leaf'], {}), ('petal', col, dict(back=col, vary=.15, through=.34, gloss=.55, spot='#17101a' if kind == 'poppy' else None)), ('centre', s['centre'], dict(back=s['centre'], vary=.15, through=0, gloss=.7)))
     if kind == 'daisy':
@@ -106,6 +107,8 @@ def clump(kind='lawn', height=None, seed=1, color=None, name=None, collection=No
     """One tuft for cover(): lawn, meadow, clover, moss or litter (fallen leaves; species='oak' and so on). more: blades, spread. Not meant to be
     looked at alone. Make four or more with different seeds: with one, the eye finds the repeat. -> object"""
     if kind not in CLUMPS: raise ValueError(f'no clump {kind!r}; there are {", ".join(sorted(CLUMPS))}')
+    if height is not None and not height > 0: raise ValueError(f'height={height}: metres, more than 0')
+    if kind != 'litter' and 'species' in more: raise ValueError(f'species= is for litter; {kind} has none')
     species = more.pop('species', 'oak'); bad = set(more) - {'blades', 'spread'}
     if bad: raise ValueError(f'a clump has no setting {", ".join(sorted(bad))}; it has blades, spread and, for litter, species')
     if kind == 'litter' and species not in FALLEN: raise ValueError(f'no fallen leaves of {species!r}; there are {", ".join(sorted(FALLEN))}')
@@ -135,16 +138,18 @@ def clump(kind='lawn', height=None, seed=1, color=None, name=None, collection=No
             a = math.radians(GOLDEN) * i; r = R * math.sqrt((i + .5) / n); foot = np.array([r * math.cos(a), r * math.sin(a), 0]); L = H * rng.uniform(.7, 1.1) * (1 - .35 * r / R); d = unit((foot[0] * 5, foot[1] * 5, 1)); m = int(16 + 14 * L / .045); k.tube([foot, foot + d * L], [.0005, .0003], 3)
             for j in range(m): t = .15 + .85 * j / (m - 1); q = turned(unit(np.cross(d, (1, .2, 0))), d, j * GOLDEN); l = .0068 * g ** .5; p = foot + d * L * t; w = q * (1 - .75 * t ** 3) + d * (.35 + .9 * t ** 3); e = unit(np.cross(w, d)) * l * .11; k.add([p - e, p + e, p + unit(w) * l], [(0, 1, 2)])
     else:
-        leaf = tree.SPECIES[species]['leaf']; mats = materials or _mats(kind, (f'{species} leaf', col, dict(vary=.35, through=.06, gloss=.7, back='#8d6a45')))
+        leaf = tree.SPECIES[species]['leaf']; mats = materials or _mats(kind, (f'{species} leaf', col, dict(vary=.35, through=.06, gloss=.7, back='#8d6a45', veins=True))); flat = []
         for i in range(n):
-            a = rng.uniform(0, 6.28); r = R * math.sqrt(rng.random()); v, f = tree._one_leaf(leaf, g * rng.uniform(.75, 1.1), rng); v[:, 2] = abs(v[:, 0]) * rng.uniform(.1, .65) + (v[:, 1] - v[:, 1].mean()) ** 2 / (np.ptp(v[:, 1]) or 1) * rng.uniform(.2, 1.5); v[:, 2] -= v[:, 2].min(); v[:, 2] = v[:, 2] if rng.random() < .5 else v[:, 2].max() - v[:, 2]; q = rng.uniform(0, 6.28); k.add(v, f, at=frame((r * math.cos(a), r * math.sin(a), .001 + .003 * i * rng.random()), (math.cos(q), math.sin(q), 0)))
-    o = k.object(name or f'{kind} {seed}', mats, collection, link); o['nature'] = kind; return o
+            a = rng.uniform(0, 6.28); r = R * math.sqrt(rng.random()); v, f = tree._one_leaf(leaf, g * rng.uniform(.75, 1.1), rng); own = v / np.ptp(v[:, 1]); v[:, 2] = abs(v[:, 0]) * rng.uniform(.1, .65) + (v[:, 1] - v[:, 1].mean()) ** 2 / (np.ptp(v[:, 1]) or 1) * rng.uniform(.2, 1.5); v[:, 2] -= v[:, 2].min(); v[:, 2] = v[:, 2] if rng.random() < .5 else v[:, 2].max() - v[:, 2]; q = rng.uniform(0, 6.28); k.add(v, f, at=frame((r * math.cos(a), r * math.sin(a), .001 + .003 * i * rng.random()), (math.cos(q), math.sin(q), 0))); flat.append(own)
+    o = k.object(name or f'{kind} {seed}', mats, collection, link)
+    if kind == 'litter': parts.vectors(o.data, 'blade', np.concatenate(flat))
+    o['nature'] = kind; return o
 
 
 def _surface(o):
     """World-space triangles of an object as it renders, their areas and normals."""
     dg = bpy.context.evaluated_depsgraph_get(); e = o.evaluated_get(dg); me = e.to_mesh(); me.calc_loop_triangles(); n = len(me.vertices); co = np.empty(n * 3); me.vertices.foreach_get('co', co); W = np.array(o.matrix_world); co = co.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]
-    t = np.empty(len(me.loop_triangles) * 3, int); me.loop_triangles.foreach_get('vertices', t); T = co[t.reshape(-1, 3)]; e.to_mesh_clear(); c = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); a = np.linalg.norm(c, axis=1) / 2; return T, a, unit(c)
+    t = np.empty(len(me.loop_triangles) * 3, int); me.loop_triangles.foreach_get('vertices', t); T = co[t.reshape(-1, 3)]; e.to_mesh_clear(); c = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]) * (-1 if np.linalg.det(W[:3, :3]) < 0 else 1); a = np.linalg.norm(c, axis=1) / 2; return T, a, unit(c)
 
 
 def cover(on, sources, per_m2=40, patch=1.5, contrast=.6, bare=.0, slope=50, avoid=(), upright=.8, size=(.7, 1.25), seed=1, name='cover', collection=None, limit=200000):
@@ -152,19 +157,21 @@ def cover(on, sources, per_m2=40, patch=1.5, contrast=.6, bare=.0, slope=50, avo
     square metre. patch: metres from one thick place to the next; contrast: 0 even, 1 thick places and nothing between them. bare: share of the
     ground left empty. slope: nothing on ground steeper than this, in degrees. avoid: (x, y, radius) where nothing grows, such as trunks and
     paths. A source that still lies where it was made, at the origin, is taken out of the scene; one that was given a place stays. upright: 1 grows straight up, 0 square to the ground. -> object; o['count'] says how many."""
-    sources = list(sources); bpy.context.view_layer.update()
+    sources = [sources] if isinstance(sources, bpy.types.Object) else list(sources); bpy.context.view_layer.update()
     if not sources: raise ValueError('cover needs at least one plant to spread: flora.clump(...) or flora.flower(...)')
     if patch <= 0 or per_m2 <= 0: raise ValueError(f'patch={patch} and per_m2={per_m2} must both be more than 0')
     T, A, N = _surface(on); ok = N[:, 2] > math.cos(math.radians(slope)); T, A, N = T[ok], A[ok], N[ok]
     if not len(A): raise ValueError(f'{on.name} has no face that looks up within {slope} degrees: nothing can grow on it')
-    rng = np.random.default_rng(seed); n = int(A.sum() * per_m2)
+    rng = np.random.default_rng(seed); n = max(1, round(A.sum() * per_m2))
     if n > limit: raise ValueError(f'{n:,} plants on {A.sum():.0f} m2 is more than the limit of {limit:,}: lower per_m2, or cover only what the camera sees')
     f = rng.choice(len(A), n, p=A / A.sum()); r1, r2 = np.sqrt(rng.random(n)), rng.random(n); P = T[f, 0] * (1 - r1)[:, None] + T[f, 1] * (r1 * (1 - r2))[:, None] + T[f, 2] * (r1 * r2)[:, None]; N = N[f]
     if contrast or bare:
         off = Vector((seed * 7.3, seed * 3.1, 0)); d = np.array([noise.noise(Vector(p) / patch + off) + .45 * noise.noise(Vector(p) / patch * 2.7 - off) for p in P]); rank = np.argsort(np.argsort(d)) / max(1, n - 1); chance = np.clip((rank - bare) / max(1e-6, 1 - bare), 0, 1); keep = (rank >= bare) & (rng.random(n) < (1 - contrast) + contrast * chance ** 1.5); P, N, thick = P[keep], N[keep], chance[keep]
     else: thick = np.ones(n)
     for x, y, r in avoid: far = np.hypot(P[:, 0] - x, P[:, 1] - y) > r; P, N, thick = P[far], N[far], thick[far]
-    m = len(P); up = unit(np.array([0, 0, 1.0]) * upright + N * (1 - upright) + rng.normal(size=(m, 3)) * .05); a = rng.uniform(0, 2 * math.pi, m); M = [frame((0, 0, 0), (math.cos(q), math.sin(q), 0), u)[:3, :3] for q, u in zip(a, up)]
+    m = len(P)
+    if not m: raise ValueError('nothing is left to grow: avoid= and bare= take the whole ground')
+    up = unit(np.array([0, 0, 1.0]) * upright + N * (1 - upright) + rng.normal(size=(m, 3)) * .05); a = rng.uniform(0, 2 * math.pi, m); M = [frame((0, 0, 0), (math.cos(q), math.sin(q), 0), u)[:3, :3] for q, u in zip(a, up)]
     s = rng.uniform(size[0], size[1], m) * (.8 + .3 * thick); o = tree._points(name, P, M, s, rng.integers(0, len(sources), m), {'limb': rng.random(m), 'reach': np.zeros(m)}, sources); (collection or bpy.context.scene.collection).objects.link(o)
     for p in sources:
         for c in [bpy.context.scene.collection, *bpy.context.scene.collection.children_recursive]:
@@ -177,7 +184,7 @@ def ivy(on, start=(0, 0, 0), reach=2.0, shoots=9, leaf=.065, seed=1, name='ivy',
     Leaves are five-lobed, as on real climbing shoots. on: any object; the shoots stay on its surface. -> object"""
     from mathutils.bvhtree import BVHTree
     T, A, N = _surface(on); V = T.reshape(-1, 3); bvh = BVHTree.FromPolygons([tuple(v) for v in V], [(i * 3, i * 3 + 1, i * 3 + 2) for i in range(len(T))]); rng = np.random.default_rng(seed); k = Kit(); mats = materials or [green.bark('maple', f'{name} stem', size=.2)] + _mats('ivy', ('leaf', '#2f5527', dict(back='#7f9a66', vary=.7, through=.22, gloss=.32)))
-    todo = [(np.array(start, float), unit((rng.normal() * .5, rng.normal() * .5, 1.0)), reach * rng.uniform(.7, 1.0), .006) for _ in range(shoots)]; step = .045; many = 0
+    todo = [(np.array(start, float), unit((rng.normal() * .5, rng.normal() * .5, 1.0)), reach * rng.uniform(.7, 1.0), .006) for _ in range(shoots)]; step = .045; many = 0; give, own = [], []
     while todo:
         p, d, L, thick = todo.pop(); P, Q = [], []; side = 1; total = L
         while L > 0 and many < 6000:
@@ -188,8 +195,10 @@ def ivy(on, start=(0, 0, 0), reach=2.0, shoots=9, leaf=.065, seed=1, name='ivy',
             P.append(q); Q.append(nor); d = unit(d + rng.normal(size=3) * .20 + (0, 0, .07)); d = unit(d - nor * np.dot(d, nor)); p = q + d * step; L -= step
             if len(P) > 3 and L > .25 and rng.random() < .075 and thick > .0018: todo.append((q, unit(d + np.cross(nor, d) * rng.choice([-1, 1]) * rng.uniform(.6, 1.4)), L * rng.uniform(.35, .8), thick * .62))
         if len(P) < 3: continue
-        k.tube(P, np.linspace(thick * .5, .0009, len(P)), 4); m = len(P)
+        k.tube(P, np.linspace(thick * .5, .0009, len(P)), 4); m = len(P); give.append(np.zeros((len(k.v[-1]), 3))); own.append(np.zeros(len(k.v[-1])))
         for i in range(1, m):
             if rng.random() > .92: continue
-            u = i / m; side = -side; h = unit(P[i] - P[i - 1]); nor = Q[i]; across = np.cross(nor, h) * side; size = leaf * rng.uniform(.65, 1.15) * (1.05 - .55 * u ** 2); d = unit(across * .8 + h * .35 + (0, 0, -.28) + nor * .32); face = unit(nor + rng.normal(size=3) * .22 + (0, 0, .25)); k.add(*parts.palm_leaf(size, size * 1.02, tips=((0, 1.0), (50, .78), (112, .50)), bay=.66, stalk=size * .28, droop=.16, fold=.12), mat=1, at=frame(P[i], d, face)); many += 1
-    o = k.object(name, mats, collection); o['nature'] = 'ivy'; o['count'] = many; return o
+            u = i / m; side = -side; h = unit(P[i] - P[i - 1]); nor = Q[i]; across = np.cross(nor, h) * side; size = leaf * rng.uniform(.65, 1.15) * (1.05 - .55 * u ** 2); d = unit(across * .8 + h * .35 + (0, 0, -.28) + nor * .32); face = unit(nor + rng.normal(size=3) * .22 + (0, 0, .25)); k.add(*parts.palm_leaf(size, size * 1.02, tips=((0, 1.0), (50, .78), (112, .50)), bay=.66, stalk=size * .28, droop=.16, fold=.12), mat=1, at=frame(P[i], d, face)); many += 1; give.append(np.linalg.norm(k.v[-1] - P[i], axis=1)[:, None] * nor); own.append(np.full(len(k.v[-1]), rng.random()))
+    if not give: raise ValueError(f'no ivy could start at {tuple(start)}: give a place on the surface of {on.name}')
+    o = k.object(name, mats, collection); parts.vectors(o.data, 'give', np.concatenate(give)); a = o.data.attributes.new('limb', 'FLOAT', 'POINT'); a.data.foreach_set('value', np.concatenate(own).astype(np.float32))       # for the wind: how far each point of a leaf can lift off, and when
+    o['nature'] = 'ivy'; o['count'] = many; return o

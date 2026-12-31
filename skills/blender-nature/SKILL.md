@@ -19,9 +19,9 @@ These scripts call each other. Where files cannot be put on the path, send every
 ```python
 import tree, flora, wind, nature_check
 t = tree.grow('oak', seed=3)                                        # t.wood, t.leaves, t.facts; 17 m high, a quarter of a million leaves, some seconds
-b = tree.grow('birch', height=14, season='autumn', at=(12, 4, 0));  tree.copy(b, (18, 9, 0), turn=80, scale=.9)
-grass = [flora.clump('meadow', seed=i) for i in range(5)];  flora.cover(ground, grass, per_m2=60, patch=2, avoid=[(0, 0, .8)])
-wind.blow([t, b], strength=.5, loop=96);  nature_check.check(t);  nature_check.wind(t, loop=96)
+b = tree.grow('birch', height=14, season='autumn', at=(12, 4, 0));  c = tree.copy(b, (18, 9, 0), turn=80, scale=.9)
+grass = [flora.clump('meadow', seed=i) for i in range(5)];  meadow = flora.cover(ground, grass, per_m2=60, patch=2, avoid=[(0, 0, .8)])
+wind.blow([t, b, c, meadow], strength=.5, loop=96);  nature_check.check(t);  nature_check.wind(t, loop=96)
 ```
 
 ## Trees
@@ -43,7 +43,7 @@ A tree is read by its outline before anything else: height against width, where 
 - **Number of leaves.** `detail=1` is the real number. It costs little, because one twig with its leaves is placed thousands of times. `detail=.1` has a tenth, each about three times as long: for the far distance or a game, not close up.
 - **A wood** needs four or more seeds of a species, small and large ones, each copy turned. `tree.copy` shares the mesh.
 - Any entry of `tree.SPECIES` can be given: `width=`, `base=` (where the crown starts), `clumps=`, `lai=` (leaf area over the ground it shades), `crook=`. `moss=.4` greens the bark.
-- **For a game or an export:** grow with a small `detail`, then `tree.plain(t)`. It makes the leaves real and gives every material one flat colour. Without it a glTF or FBX file has white bark and white or missing leaves, because a file cannot hold materials built from nodes. For patterned bark in a game, unwrap and bake (blender-textures). `tree.realize(t)` only makes the leaves real.
+- **For a game or an export:** grow with a small `detail`, then `tree.plain(t)`. It makes the leaves real and gives every material one flat colour. Without it a glTF or FBX file has white bark and white or missing leaves, because a file cannot hold materials built from nodes. For patterned bark in a game, unwrap and bake (blender-textures). A leaf painted by hand keeps its colour; materials of your own stay as they are, and their names are printed if a file cannot hold them. An oak has about FACES05 faces at `detail=.05` and FACES1 at `.1`; under `.12` its leaves are simple blades, so look at `t.facts['leaf_faces']`. `tree.realize(t)` only makes the leaves real.
 - For your own look: `materials=(bark, leaf)`.
 
 `references/botany.md` says why: how trees fork, how thick a branch may be, how leaves sit, with the source of each number.
@@ -59,7 +59,7 @@ A tree is read by its outline before anything else: height against width, where 
 ## Light and wind
 
 - Light from behind or the side makes leaves glow; light from the camera makes a crown flat. The leaf materials let light through. `golden_hour` of blender-lighting-render suits every plant.
-- `wind.blow(what, strength, loop)`: the trunk bends, limbs swing out of step, leaves flutter. It reads the frame, so there are no keys; render frames 1 to `loop`. Small trees are quick, tall ones slow. Give everything in the picture to one call, `wind.blow([t, copy, grass], loop=96, toward=(1, .25))`, copies too. In a file that was opened again give it the wood objects.
+- `wind.blow(what, strength, loop)`: the trunk bends, limbs swing out of step, leaves flutter. It reads the frame, so there are no keys; render frames 1 to `loop`. Small trees are quick, tall ones slow. Give everything in the picture to one call, `wind.blow([t, copy, grass], loop=96, toward=(1, .25))`, copies too: what is left out stands still, and the check says so. Ivy stays on its wall and only its leaves move. Shorter loops must fit in the longest (48 in 96). In a file that was opened again give it the wood objects.
 
 ## Drawn
 
