@@ -81,7 +81,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
 | `nature_check.branches`: a branch against its parent | over 1.05 times as thick; more than 5 mm outside it | House: no plant has either; the margin is for the corners of a thin tube |
 | `nature_check.leaves`: twigs in the air | over 0.2 % of them more than 15 mm off any wood (30 mm in the wind) | House: 40 trees of ten species stay under it |
-| `nature_check.habit`: sky through a crown, height | under 2 % or over 18 % (birch 50, palm 45); over 1.25 times the tallest that is published; width to height under 0.6 or over 1.6 of what it was grown at; scaled as an object to under 0.6 or over 1.7 | House, no source gives it for one tree: six seeds of each species show 4 to 10 %, pine 15, birch 13 to 18 (more on small ones), palm 24, woodland forms 7 to 17 |
+| `nature_check.habit`: sky through a crown, height | under 2 % or over 18 % (birch 50, palm 45); over 1.25 times the tallest that is published; width to height under 0.6 or over 1.6 of what it was grown at; scaled as an object to under 0.6 or over 1.7 | House, no source gives it for one tree: eight seeds of most species show 4 to 11 %, pine 15, birch 13 to 18 (more on small ones), palm 24, woodland forms 4 to 9 |
 | `nature_check.gusts`: one wind | over 40 degrees between two plants, or two loop lengths | House |
 | `nature_check.packing`: florets | nearest neighbour under 0.75 of an even spacing | House: 137.508 degrees gives 0.94, 137.3 and 137.6 give 0.67 and 0.63 |
 | `nature_check.repeats` | over 5 copies of a tree, 3 the same way round, cover from under 3 tufts | House |
