@@ -1,6 +1,6 @@
 ---
 name: blender-lighting-render
-description: Light, frame and render Blender scenes so they look photographed - ready light setups that scale to any subject (window light with bar shadows, softbox, three-point, golden hour, moonlight, overcast, lamp at night, HDRI), a camera that frames by itself, focus blur, noise-free Cycles and Eevee settings, colour management and subtle finishing. Use for any request about lighting, mood, camera, composition, product shots, render settings, noise, fireflies, slow renders, washed-out or dark pictures, transparent backgrounds, or when a decent model still looks flat or fake.
+description: Light, frame and render Blender scenes so they look photographed - ready light setups that scale to any subject (window light with bar shadows, softbox, three-point, golden hour, moonlight, overcast, lamp at night, HDRI), named portrait patterns (Rembrandt, loop, butterfly, split), real daylight and sunset by the hour, a camera that frames by itself and keeps walls upright, focus blur, noise-free Cycles and Eevee settings, colour management and subtle finishing. Use for any request about lighting, mood, camera, composition, product shots, render settings, noise, fireflies, slow renders, washed-out or dark pictures, transparent backgrounds, or when a decent model still looks flat or fake.
 ---
 
 # Blender lighting and rendering
@@ -32,6 +32,8 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 | The same with a story | `window` + `panes` | patches of sun break up plain walls and tables |
 | Shop picture | `softbox` | large top light and tall side strips draw long clean highlights |
 | Character, anything on its own | `three_point` | the rim light cuts it out of the background |
+| A face | `portrait(head, 'rembrandt')` | one of six named patterns, placed from the head's own axes |
+| Real daylight, by the hour | `daylight(objs, hour=16)` | Blender's sky model, brought to one brightness by measuring; night is for `moonlight`. `sunset` hangs a sun in the sky: look toward it with `camera(objs, azimuth=0, margin=2.4, thirds=(-.18, 0), eye_height=1.6)` (`.4` of its height for something small) |
 | Warm outdoors | `golden_hour` | low sun, long shadows, blue fill from the sky |
 | Night | `moonlight`, `night_lamp` | dim and blue everywhere, one warm source |
 | Neutral outdoors | `overcast` | for checking forms and materials |
@@ -42,14 +44,23 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 - **Warm against cool.** Give the key and the fill slightly different colours. Equal colours look like an office.
 - Raking light shows texture, front light hides it. Light from behind flatters leaves, hair, drinks and steam.
 - Shadows are never empty: some world light, around a tenth of the key, keeps detail in them.
+- **See one sky, light with another:** `sky_override('#0b0f1a')` or a picture, after the light is set. A dark one shows off fur and pale subjects.
+- **Take light away.** `blocker('leaves')` dapples the ground, `'cloud'` puts the surroundings in shade and leaves the subject in light, `'card'` keeps one lamp off a wall. Only the lamp it stands before is blocked.
 - For metal and glass, place bright cards for them to mirror, and dark ones to draw their edges.
+
+### A face
+
+`portrait(head, pattern)`: **loop** (friendly, suits most faces), **rembrandt** (serious: a triangle of light on the far cheek), **butterfly** (glamour), **clamshell** (the same, softened from below), **split** (drama), **back** (outline only). Then `shot_check.portrait(head, 'rembrandt')` says whether the pattern is really there: it depends on the nose, so a flat illustrated face may have no Rembrandt. Pass a whole figure or a bust with `head=` its height from chin to crown. Dark skin needs `strength=4` for the pattern to show, and `rim=.5` to stand out from a dark backdrop.
+
+Choose the lens and a test light **before** sculpting a face: from close by, the nose is drawn too large, and you would correct a fault that is not there. `camera(..., lens='face')` stands where a portrait photographer would.
 
 ## Camera
 
 - **Lens is about distance.** 24 to 35 mm from close by exaggerates, for places and drama. 50 to 85 for objects and people. 100 and more flattens, good for logos and an illustrated look.
 - Look at objects from where a person would, a little above. Look at characters from their chest height. Low makes them grand, high makes them small.
+- **Buildings: hold the camera level.** `camera(house, lens=28, eye_height=1.6)` stands at the height of a person's eyes (1.4 to 1.9 m, 22 to 35 mm) and shifts the lens instead of tilting, so walls stay upright. For stills only.
 - Leave air: `margin=1.1` to `1.3`, more on the side toward which the subject looks. `thirds=(.1, 0)` moves it off centre without changing the perspective.
-- Focus blur follows real scale. f/2.8 to f/5.6 for a tabletop, f/8 for a portrait at one metre. Focus on the front of the main thing or the near eye. If a building looks like a toy, the blur is too strong.
+- Focus blur follows real scale. f/2.8 to f/5.6 for a tabletop, f/8 for a portrait at one metre. Focus on the front of the main thing or the near eye. If a building looks like a toy, the blur is too strong. With blur on, `foreground([leaf])` hangs soft leaves round the edge of the picture, for depth.
 
 ## Render
 
@@ -65,6 +76,8 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 - With no graphics card, render at half size first. Time grows with the number of pixels: twice the width is four times the wait.
 - Blotches after denoising mean too few samples, not a bad denoiser. Double the samples or enlarge the light.
 - Bright single dots (fireflies) come from small bright lights seen in reflections: enlarge the light, or lower `sample_clamp_indirect`.
+- Leaves, hair cards and fences with alpha: `settings` raises the transparent bounces when it finds them and says so; a higher number of yours stays. With too few they render black.
+- Moving pictures: `animation=True` in `settings` or `render`. `turntable(objs, 120)` turns the camera once round, the lights with it.
 - Cut-outs: `transparent=True` saves RGBA. Check the result on both a light and a dark background.
 
 ## Finish
@@ -73,7 +86,7 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 
 ## Check
 
-`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
+`shot_check.check(objs)` takes a second and saves a wasted render: a subject out of frame, cut off or out of focus, a light that something blocks, a sun set in lamp watts, a sunset without its sun, settings that give noise or lose the transparent background. Add `final=True` before the delivery render.
 
 Then turn the picture grey. The subject must still stand out from its background; if it does not, change the light behind it, not its colour. Then look at the shadow side: can you still read the form? Then at the brightest spot: is it where you want the eye?
 
