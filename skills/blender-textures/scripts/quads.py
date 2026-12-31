@@ -235,26 +235,6 @@ def _hard_lines(me, faces):
     return n / max(side, 1e-12) / max(faces, 1)
 
 
-def _untangled(me):
-    """Pull apart the places where a mesh passes through itself, which a grid laid over a tight fold often does: the points there are drawn towards
-    their neighbours, in a circle that widens as long as it does not help. The shape gives way a little and only there. Returns how many faces still cross."""
-    bad = mesh_check.crossing(me)
-    if not bad: return 0
-    first = len(bad); start = [v.co.copy() for v in me.vertices]; best = (first, start); near = [[] for _ in me.vertices]
-    for e in me.edges: a, b = e.vertices; near[a].append(b); near[b].append(a)
-    rim = {i for k, n in _edge_faces(me).items() if n == 1 for i in k}
-    for turn in range(12):
-        points = {i for f in bad for i in me.polygons[f].vertices}
-        for _ in range(turn // 3): points |= {j for i in points for j in near[i]}
-        for _ in range(2):
-            to = {i: sum((me.vertices[j].co for j in near[i]), Vector()) / len(near[i]) for i in points - rim if near[i]}
-            for i, p in to.items(): me.vertices[i].co = me.vertices[i].co.lerp(p, .5)
-        me.update(); bad = mesh_check.crossing(me)
-        if len(bad) < best[0]: best = (len(bad), [v.co.copy() for v in me.vertices])
-        if not bad: break
-    me.vertices.foreach_set('co', [x for p in best[1] for x in p]); me.update(); return best[0]
-
-
 def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
     """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
     `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else its loose pieces one at a time; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
@@ -300,7 +280,7 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
             if co is not None: v.co = co
         me.transform(Matrix.Scale(1 / k, 4))
         bpy.data.meshes.remove(src)
-    crossed = _untangled(me) if how != 'its own cage at a lower level' else len(mesh_check.crossing(me))      # a cage is somebody's own work: say it, leave it
+    crossed = mesh_check.untangle(me) if how != 'its own cage at a lower level' else len(mesh_check.crossing(me))      # a cage is somebody's own work: say it, leave it
     me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
     low = _placed(me.name, me, high); low['quads'] = how
     if calm: low['smoothed'] = True

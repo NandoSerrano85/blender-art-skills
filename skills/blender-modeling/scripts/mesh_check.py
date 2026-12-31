@@ -409,9 +409,34 @@ WALLS = {'filament': .0012, 'resin': .0006, 'nylon powder': .001, 'binder jet': 
 def crossing(me):
     """The numbers of the faces of a mesh that pass through another face of the same connected skin. Quicker than self_hits(), and without its welding:
     for a mesh fresh from a remesher."""
-    bm = bmesh.new(); bm.from_mesh(me); k = 1000 / max(1e-12, max((v.co.length for v in bm.verts), default=1)); bm.transform(Matrix.Scale(k, 4)); bm.faces.index_update()
+    bm = bmesh.new(); bm.from_mesh(me); k = 1000 / max(1e-12, max((v.co.length for v in bm.verts), default=1)); bm.transform(Matrix.Scale(k, 4)); was = bm.faces.layers.int.new('was')
+    for f in bm.faces: f[was] = f.index
+    bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.faces.index_update()
     of = {f.index: i for i, fs in enumerate(face_islands(bm)) for f in fs}; bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
-    out = {i for pair in tree.overlap(tree) if of[pair[0]] == of[pair[1]] for i in pair}; bm.free(); return out
+    out = {bm.faces[i][was] for pair in tree.overlap(tree) if of[pair[0]] == of[pair[1]] for i in pair}; bm.free(); return out
+
+
+def untangle(me):
+    """Pull apart the places where a mesh passes through itself, which a grid laid over a tight fold often does: the points there are drawn towards
+    their neighbours, in a circle that widens as long as it does not help. The shape gives way a little and only there; open rims stay. Returns how many faces still cross."""
+    bad = crossing(me)
+    if not bad: return 0
+    best = (len(bad), [v.co.copy() for v in me.vertices]); near = [[] for _ in me.vertices]
+    for e in me.edges: a, b = e.vertices; near[a].append(b); near[b].append(a)
+    held = {}
+    for p in me.polygons:
+        for k in p.edge_keys: held[k] = held.get(k, 0) + 1
+    rim = {i for k, n in held.items() if n == 1 for i in k}
+    for turn in range(12):
+        points = {i for f in bad for i in me.polygons[f].vertices}
+        for _ in range(turn // 3): points |= {j for i in points for j in near[i]}
+        for _ in range(2):
+            to = {i: sum((me.vertices[j].co for j in near[i]), Vector()) / len(near[i]) for i in points - rim if near[i]}
+            for i, p in to.items(): me.vertices[i].co = me.vertices[i].co.lerp(p, .5)
+        me.update(); bad = crossing(me)
+        if len(bad) < best[0]: best = (len(bad), [v.co.copy() for v in me.vertices])
+        if not bad: break
+    me.vertices.foreach_set('co', [x for p in best[1] for x in p]); me.update(); return best[0]
 
 
 def _thin(bm, tree, wall, most=3000):
@@ -464,7 +489,7 @@ def printable(obj, wall=0.0012, overhang=45, quiet=False):
             thin = [t for t in _thin(bm, BVHTree.FromBMesh(bm), wall) if t['area'] > .5 * wall ** 2]      # less is the last grain of a tip
             if thin:
                 t = thin[0]; worst = min(x['wall'] for x in thin); at = t['at']; area = sum(x['area'] for x in thin)
-                notes.append((must if t['area'] > 6 * wall ** 2 else should)(f'{area * 1e6:.3g} mm² of its skin sit on a wall thinner than {wall * 1000:g} mm, in {len(thin)} place{"s" * (len(thin) > 1)}: down to about {worst * 1000:.2g} mm, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
+                notes.append((must if t['area'] > 4 * wall ** 2 else should)(f'{area * 1e6:.3g} mm² of its skin sit on a wall thinner than {wall * 1000:g} mm, in {len(thin)} place{"s" * (len(thin) > 1)}: down to about {worst * 1000:.2g} mm, the largest place at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})', 'thicken it, it will not print or will snap'))
     low = min(v.co.z for v in bm.verts) if bm.verts else 0; limit = -math.cos(math.radians(90 - overhang)); area = sum(f.calc_area() for f in bm.faces) or 1
     hang = sum(f.calc_area() for f in bm.faces if f.normal.z < limit and f.calc_center_median().z > low + 1e-4 * max(obj.dimensions))
     if hang / area > 0.02: notes.append(should(f'{hang / area:.0%} of the surface overhangs by more than {overhang} degrees: it needs supports', 'Turn the model, split it at a flat base, or chamfer the undersides'))

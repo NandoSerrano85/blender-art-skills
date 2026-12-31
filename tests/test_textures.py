@@ -781,4 +781,53 @@ def _():
     g = lit(lump('dipped'), lambda v: .2 + .8 * (v.co.z + .6) / 1.2); r = u.bake_hero_asset(g, out('dip/x'), faces=2500, size=256, ao_samples=8, quiet=True); expect(not r['light']['removed'], f'paint was taken for light: {r["light"]}')
 
 
+@case('fault: a hero with files that are gone, a bare part, a pattern two groups deep, pointiness, or a normal map as sRGB is refused')
+def _():
+    o = round_one(); h = lambda *objs: mc.hero(list(objs) or [o], size=64, quiet=True)['notes']; tree = lambda: o.data.materials[0].node_tree; q = lambda: tree().nodes['Principled BSDF']; pic = lambda name: principled(o.data.materials[0]).inputs[name].links[0].from_node.image
+    finished(o); expect(not h(), f'{h()}'); bare = b.box('knob', (.1, .1, .1), round=.01); u.unwrap(bare); expect(flagged(h(o, bare), 'without a material', 'knob'), 'a bare part beside a good one passed')
+    lost = bpy.data.images.new('lost', 8, 8); lost.source = 'FILE'; lost.filepath = '/nowhere/lost.png'; lost.reload(); q().inputs['Roughness'].links[0].from_node.image = lost; expect(not lost.size[0] and flagged(h(), 'lost', 'cannot be read'), f'a missing file passed: {h()}')
+    inner = bpy.data.node_groups.new('inner', 'ShaderNodeTree'); inner.interface.new_socket('V', in_out='OUTPUT', socket_type='NodeSocketFloat'); e = inner.nodes.new('NodeGroupOutput'); x = inner.nodes.new('ShaderNodeTexNoise'); inner.links.new(x.outputs[0], e.inputs[0])
+    outer = bpy.data.node_groups.new('outer', 'ShaderNodeTree'); outer.interface.new_socket('V', in_out='OUTPUT', socket_type='NodeSocketFloat'); e = outer.nodes.new('NodeGroupOutput'); x = outer.nodes.new('ShaderNodeGroup'); x.node_tree = inner; outer.links.new(x.outputs[0], e.inputs[0])
+    finished(o); x = tree().nodes.new('ShaderNodeGroup'); x.node_tree = outer; tree().links.new(x.outputs[0], q().inputs['Metallic']); expect(flagged(h(), 'still computes', 'noise'), f'noise two groups deep: {h()}')
+    finished(o); x = tree().nodes.new('ShaderNodeNewGeometry'); tree().links.new(x.outputs['Pointiness'], q().inputs['Metallic']); expect(flagged(h(), 'still computes', 'geometry'), f'pointiness: {h()}')
+    finished(o); x = tree().nodes.new('ShaderNodeFresnel'); tree().links.new(x.outputs[0], q().inputs['Metallic']); expect(flagged(h(), 'still computes', 'fresnel'), f'fresnel: {h()}')
+    finished(o); q().inputs['Metallic'].default_value = .5; expect(flagged(h(), 'metallic is 0.50'), 'half a metal passed')
+    finished(o); n = q().inputs['Normal'].links[0].from_node.inputs['Color'].links[0].from_node.image; n.name = 'vase_normal'; n.colorspace_settings.name = 'sRGB'; expect(flagged(h(), 'read as sRGB'), f'a normal map as sRGB: {h()}')
+
+
+@case('one object with two full sets of pictures has no overlap; light in a small part is found beside a large clean one')
+def _():
+    o = b.box('two', (1, 1, 1), round=.1); u.unwrap(o); ms = [finished(o) for _ in 'ab']; o.data.materials.clear(); [o.data.materials.append(m_) for m_ in ms]
+    for m_ in ms:
+        for n in m_.node_tree.nodes:
+            if n.type == 'TEX_IMAGE': n.image = n.image.copy()
+    half = len(o.data.polygons) // 2; q = b.box('other', (1, 1, 1), round=.1); u.unwrap(q); both = []
+    import bmesh; bm = bmesh.new(); bm.from_mesh(o.data); n0 = len(bm.faces); bm.from_mesh(q.data); bm.faces.ensure_lookup_table()
+    for i, f_ in enumerate(bm.faces): f_.material_index = i >= n0
+    bm.to_mesh(o.data); bm.free(); r = mc.hero([o], size=64, quiet=True); expect(r['overlap'] < .01 and not flagged(r['notes'], 'claimed by more than one'), f'{r}')
+    small, sunny = painted_ball(lambda n: .25 + .75 * max(0, n.dot((.4, -.5, .77)))); big, plain = painted_ball(lambda n: 1); m_ = bpy.data.materials.new('shared'); b.subdivide(big, 1, 1); b.bake(big); part, r = mc.worst_light(sunny, {m_: []}); expect(part is None, 'no wearer')
+    for x in (small, big): x.data.materials.clear(); x.data.materials.append(m_)
+    side = sunny.size[0]; mix = bpy.data.images.new('mix', 2 * side, side); a, c = (np.array(i.pixels[:], np.float32).reshape(side, side, 4) for i in (sunny, plain)); mix.pixels.foreach_set(np.concatenate([a, c], 1).ravel())
+    for x, at in ((small, 0), (big, .5)):
+        for l in x.data.uv_layers.active.data: l.uv.x = l.uv.x / 2 + at
+    part, r = mc.worst_light(mix, {m_: [big, small]}); expect(part == small and r['lit'], f'{part}: {r}')
+
+
+@case('a light mesh that was given comes back with its own points and its modifiers counted; a mirrored part and one with a parent bake whole')
+def _():
+    o = b.box('a', (1, 1, 1), round=.15, material=_green('g')); low = b.box('mine', (1, 1, 1), round=.12, segments=1); b.bake(low); n = len(low.data.vertices); s = low.modifiers.new('s', 'SUBSURF'); s.levels = s.render_levels = 3; count = len(low.data.polygons)
+    try: u.bake_hero_asset(o, out('given/x'), faces=count * 4, low=low, size=32, quiet=True); expect(False, 'its modifiers were not counted')
+    except ValueError as e: expect('the light meshes given have' in str(e), str(e))
+    low.modifiers.clear(); r = u.bake_hero_asset(o, out('given/x'), faces=2000, low=low, size=64, ao_samples=2, quiet=True); expect(r['parts'] == [low] and len(low.data.vertices) == n and low.data.uv_layers and low.data.materials[0]['source'] == 'g', f'{r["parts"]}, {len(low.data.vertices)} of {n} points')
+    p_ = bpy.data.objects.new('p', None); bpy.context.scene.collection.objects.link(p_); p_.scale = (1.5, 1, .7); m_ = b.box('mirrored', (1, .6, .4), round=.08, at=(3, 0, 0), material=_green('m')); m_.scale.x = -1; k = b.box('child', (.6, .5, .5), round=.08, material=_green('k')); k.parent = p_; k.location = (-2, 0, 0); k.rotation_euler = (.4, .5, .3)
+    r = u.bake_hero_asset([m_, k], out('placed/x'), faces=2000, size=128, ao_samples=2, quiet=True); expect(not flagged(r['notes'], 'found nothing'), f'{r["notes"]}'); c = pixels(r['files']['color']).reshape(-1, 4)
+    for l in r['parts']: a = c[u._where(l, 128), 1]; expect(np.percentile(a, 2) > .7, f'{l.name}: black in it ({np.percentile(a, 2):.2f})')
+
+
+@case('unwrapping a plain rounded box packs it in seconds, with the gap that was asked for')
+def _():
+    import time, quads
+    low = quads.remesh(b.box('leaf', (1, 1, 1), round=.1), 600, quiet=True); t = time.time(); u.unwrap_together([low]); t = time.time() - t; expect(t < 60, f'{t:.0f} seconds'); used = (u._cover([low], 512) > 0).mean(); expect(used > .4, f'only {used:.0%} of the picture is used')
+
+
 main()

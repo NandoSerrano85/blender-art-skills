@@ -603,4 +603,56 @@ def _():
     else: raise AssertionError('a key that does not exist was accepted')
 
 
+# ------------------------------------------------------------------ first review of the hero upgrades
+@case('hands and bodies never pass through themselves: chibi to adult, every level, thick and thin limbs', slow=True)
+def _():
+    for heads, limbs, levels in ((3, 1, (1, 2)), (3.5, 1, (2,)), (6, 1, (0, 1, 2)), (6, .75, (2,)), (6, 1.4, (1,)), (8, 1, (1, 2))):
+        B = f.body(1.6, heads, limbs=limbs, name=f'whole{heads}{limbs}')
+        for level in levels:
+            for hand in (True, False) if level == 2 else (True,):
+                L = f.retopo(B, subdivide=level, fingers=hand); n = mesh_check.self_hits(L.mesh, quiet=True)['inside']; expect(n == 0, f'{heads} heads, limbs {limbs}, level {level}, fingers {hand}: {n} faces pass through the skin'); expect(not flagged(fc.check(L, quiet=True), 'face into the body'), f'{heads} heads, level {level}: rings crossed'); bpy.data.objects.remove(L.mesh)
+
+
+def _tube(name, r=.13, z0=.45, z1=.75, group=None):
+    k, rows = 24, 12; o = b.add(name, [(r * math.cos(2 * math.pi * i / k), r * math.sin(2 * math.pi * i / k), z0 + (z1 - z0) * j / rows) for j in range(rows + 1) for i in range(k)], [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(rows) for i in range(k)])
+    if group: o.vertex_groups.new(name=group).add([0, 1, 2], .7, 'REPLACE')
+    return o
+
+
+@case('fault: drape leaves the garment its own groups, the body its collision settings, a twin its shape, and moves every shape key')
+def _():
+    post = b.box('post', (.2, .2, 1), round=.02, at=(0, 0, .5)); c = post.modifiers.new('mine', 'COLLISION'); post.collision.thickness_outer, post.collision.cloth_friction = .03, 5
+    s = _tube('skirt', group='held'); s.modifiers.new('drape', 'SUBSURF'); twin = bpy.data.objects.new('twin', s.data); bpy.context.scene.collection.objects.link(twin); twin.location.x = 3; was = [v.co.copy() for v in twin.data.vertices]
+    f.drape(s, [post], frames=6); expect([g.name for g in s.vertex_groups] == ['held'] and [round(x.weight, 2) for x in s.data.vertices[0].groups] == [.7], f'its own group: {[g.name for g in s.vertex_groups]}')
+    near(post.collision.thickness_outer, .03, 1e-6, 'thickness'); near(post.collision.cloth_friction, 5, 1e-6, 'friction'); expect(c.name in post.modifiers and [m.type for m in s.modifiers] == ['SUBSURF'], 'modifiers')
+    expect(all((v.co - w).length < 1e-9 for v, w in zip(twin.data.vertices, was)) and s.data != twin.data, 'the twin fell along'); expect(max((v.co - w).length for v, w in zip(s.data.vertices, was)) > .005, 'nothing moved')
+    k = _tube('keyed'); k.shape_key_add(name='Basis'); wide = k.shape_key_add(name='wide')
+    for x in wide.data: x.co.x *= 1.2
+    wide.value = .5; gap = [(a.co - q.co).copy() for a, q in zip(wide.data, k.data.shape_keys.key_blocks[0].data)]; shown = lambda: [v.co.copy() for v in k.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices]
+    a = shown(); f.drape(k, [post], frames=6); bpy.context.view_layer.update(); d = max((p - q).length for p, q in zip(a, shown())); expect(d > .005, f'a garment with shape keys shows no change ({d:.4f} m)'); expect(all(((x.co - y.co) - g).length < 1e-5 for x, y, g in zip(wide.data, k.data.shape_keys.key_blocks[0].data, gap)), 'the keys changed against each other')
+
+
+@case('drape: what hold= names stays where it is, and stiff leather folds less than silk')
+def _():
+    post = b.box('post', (.2, .2, 1), round=.02, at=(0, 0, .5)); o = _tube('low'); was = [v.co.copy() for v in o.data.vertices]; f.drape(o, [post], hold=lambda p: p.z < .46, frames=8)
+    expect(max((v.co - w).length for v, w in zip(o.data.vertices, was) if w.z < .46) < .004, 'what was held moved'); expect(max((v.co - w).length for v, w in zip(o.data.vertices, was)) > .01, 'nothing moved')
+    def folds(stiff): o = _tube('cloth'); f.drape(o, [post], frames=14, loose=.2, stiff=stiff); r = [math.hypot(v.co.x, v.co.y) for v in o.data.vertices if v.co.z < .5]; m = sum(r) / len(r); return math.sqrt(sum((x - m) ** 2 for x in r) / len(r))
+    silk, leather = folds(.02), folds(60); expect(silk > 1.3 * leather, f'folds of silk {silk * 1000:.2f} mm, of leather {leather * 1000:.2f} mm')
+
+
+@case('fault: parts are told by whole words, or by kinds=; a clock and an eyebrow are neither hair nor eyes')
+def _():
+    B = f.body(1.6, 6); B.mesh.data.materials.append(bpy.data.materials.new('skin')); wrong = [b.box(n, (.1, .1, .1)) for n in ('clock', 'eyebrow.L', 'laptop', 'furniture')]; r = fc.segments(B, parts=wrong, quiet=True)
+    expect(not r['found']['hair'] and not r['found']['eyes'] and not r['found']['clothes'] and len(r['found']['brows']) == 1, f'{r["found"]}'); expect(flagged(r['notes'], 'no part of its own for eyes, hair, clothes'), f'{r["notes"]}')
+    r = fc.segments(B, parts=wrong, quiet=True, kinds={'hair': [wrong[0]], 'eyes': [wrong[2]]}); expect(r['found']['hair'] == ['clock'] and r['found']['eyes'] == ['laptop'], f'{r["found"]}')
+
+
+@case('fault: arms that cross the body and arms between a T and an A pose are reported')
+def _():
+    J = dict(f.body(1.6, 6).joints); expect(fc.pose(J, quiet=True)['pose'] == 'A', 'the default body'); crossed = dict(J)
+    for s, x in (('.L', -.3), ('.R', .3)): crossed['wrist' + s] = Vector((x, J['wrist' + s].y, J['shoulder' + s].z - .25)); crossed['elbow' + s] = (crossed['wrist' + s] + J['shoulder' + s]) / 2
+    r = fc.pose(crossed, quiet=True); expect(flagged(r['notes'], 'crosses the body') and r['pose'] is None, f'{r}')
+    r = fc.pose(f.body(1.6, 6, arms=15).joints, quiet=True); expect(flagged(r['notes'], 'neither a T pose') and r['pose'] is None, f'{r}')
+
+
 main()
