@@ -57,10 +57,14 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The pattern is set right and cannot be seen | The fill or the world gives the shadows more than half of what the lit side gets | Fill at most half of the key, world near 0.05 | `shot_check.portrait` |
 | A face as in a horror film | The key stands below the eyes | Raise it, unless that is the story | `shot_check.portrait` |
 | A big nose and small ears on a head that measures right | The camera is too near. The distance does it, not the lens | `studio.camera(head, lens='face')`, about 1.5 m from an adult | `shot_check.portrait` |
-| A dark face | No lamp reaches it: something stands in the way, the lamp points away, or none is there | The check names what is in the way; else `studio.portrait(head)` | `shot_check.portrait` |
+| A dark face, perhaps with a lit edge | No lamp reaches it: something stands in the way, the lamp points away or is linked to other things, or none is there | The check names what is in the way; else `studio.portrait(head)` | `shot_check.portrait` |
+| Light through glass, a visor or a window goes out in Eevee | There glass throws the shadow of a wall; in Cycles it lets about half of the light pass | `visible_shadow` off on the glass, or Cycles | `shot_check.portrait` |
+| "Too little of this face can be seen" | A mask, hair or a board covers it, or the face looks elsewhere | Pass the head without it, or `front=` | `shot_check.portrait` |
+| The render has a shadow, or a wall, that the check did not mention | Something is hidden in the viewport only and still renders | Show it and check again, or switch off its camera icon | `shot_check.check` |
 | The key adds nothing and the face is lit by the fill | Something stands between the key and the face | Move one of them | `shot_check.portrait` |
 | Nose and brow throw no shadow | The shadow of the key is switched off | Turn `use_shadow` on | `shot_check.portrait` |
-| Dark skin melts into a dark backdrop | It sends back under 6 % of the light, and nothing lights its outline | `studio.portrait(head, rim=1)`, a lighter `sky_override`, or one stop more exposure | `shot_check.portrait` |
+| The pattern hardly shows on dark skin | It sends back little light, so the lit side comes out dark too. A rim does not change that | `studio.portrait(head, strength=4)`, or more exposure | `shot_check.portrait` |
+| Dark skin melts into a dark backdrop | Nothing lights its outline | `studio.portrait(head, rim=.5)`, or a lighter `sky_override` | `shot_check.portrait` |
 | The picture shows the back of the head | The camera counts its azimuth from -Y, and the head looks elsewhere | `azimuth=` to the side the face looks to | `shot_check.portrait` |
 | The check cannot name the pattern | The light comes from the world or from something that glows, and it follows lamps only | Look at the shadow of the nose in a small render | `shot_check.portrait` |
 | "More than a head" | A figure or a bust was passed, whose middle is not the face | `head=` its height from chin to crown, or the head alone | `studio.face` |
@@ -72,7 +76,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A sky texture burns the picture white | The model is as bright as the real sky, and thirty times brighter at noon than at sunset | `studio.daylight(objects, hour=16)` measures it and sets one level at every hour | eye |
 | The sun of the sky texture is missing in Eevee | Its disc is for Cycles only | `studio.daylight` puts a sun lamp of the same strength and colour in its place | eye |
-| A sunset without a sun | The camera looks elsewhere or the subject covers it | `studio.camera(objects, azimuth=0, margin=2.4, thirds=(-.18, 0), eye_height=1.6)` | `shot_check.check` |
+| A sunset without a sun | The camera looks elsewhere or the subject covers it | `studio.camera(objects, azimuth=0, margin=2.4, thirds=(-.18, 0), eye_height=1.6)`, for something small .4 of its height: the check works it out | `shot_check.check` |
 | The sun is in the picture and cannot be seen | At the exposure of the day the sky round it burns out to the same white | `studio.sunset(objects)`, two stops darker, or lower `expose=` | eye |
 | Night as bright as noon | A sky brought to one level at every hour | `studio.daylight` falls with the sun and refuses under -6 degrees: `studio.moonlight` | `studio.daylight` |
 | Daylight on the shaded side differs between Eevee and Cycles | In Eevee the ground neither hides the sky nor throws sunlight back | Render in Cycles where that side matters: at sunset it is up to 2.5 times redder in Eevee | eye |
@@ -88,6 +92,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The final picture is rough | Fewer than 128 samples is a preview setting (reported with `final=True`) | `studio.settings('final')` | `shot_check.check` |
 | The final picture is smaller than asked | The render size is under 100 %: draft is 50, preview 60 (reported with `final=True`) | `studio.settings('final')`, or `percent=100` in `studio.render` | `shot_check.check` |
 | Leaves, hair cards or what stands behind them render black or too dark | Light has to come in through them and out again: it takes twice as many transparent bounces as see-through surfaces lie behind one another | `studio.settings` sets 64 when there are alpha cards and leaves a higher number alone; call it after they are built. Where a picture sets the alpha the check says "may" | `shot_check.check` |
+| Speckled shadows under hair in Eevee | A draft has 16 samples | `studio.settings('final', engine='EEVEE')` | eye |
 | Shadows go black in Eevee and not in Cycles | Eevee drops lamps under a threshold of 0.01, and a weak fill is under it. At exactly 0 lamps shine through walls on 5.3 | `studio.settings` sets 0.00001 | `studio.settings` |
 | Single bright dots (fireflies) | A small bright light seen in reflections | Enlarge the light, or lower `sample_clamp_indirect` (`studio.settings` sets 6) | eye |
 | An Eevee render ends the whole program, with no Python error | Eevee needs a graphics context and there is none (no window, no graphics card) | Use Cycles, or on Linux a software driver such as Mesa lavapipe | eye |

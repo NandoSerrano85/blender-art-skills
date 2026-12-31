@@ -28,7 +28,7 @@ Our defaults stand higher than these pages say for loop (25) and butterfly (45).
 - **The ranges overlap.** At 45 degrees one page has loop and another Rembrandt. So for loop, Rembrandt and split angles cannot be the test; the shadows must be.
 - The light is placed relative to **the nose**, not the camera [5]. A subject who turns toward the light gets a larger triangle, away from it a smaller one [2].
 - A small nose or a flat bridge makes Rembrandt light hard to get [1].
-- Fill: about half the power of the key for Rembrandt [6]; two stops under the key (a quarter) for the clamshell fill [3]. A ratio of key to fill of 8:1 is contrasty, 4:1 and 3:1 or less balanced [5]. A strong fill makes Rembrandt look nearly like loop [2].
+- Fill: about half the power of the key for Rembrandt [6]; two stops under the key (a quarter) for the clamshell fill [3]. A ratio of key to fill of 8:1 is contrasty (the page ties it to male models, and 4:1 to female ones, which is not followed here), 4:1 and 3:1 or less balanced [5]. A strong fill makes Rembrandt look nearly like loop [2].
 - Wikipedia says the triangle should be no wider than the eye and no longer than the nose, gives no source for it, and the article as a whole is flagged as short of citations [6]. It is not used as a rule here (see "Tried and dropped").
 
 ### Measured on a head
@@ -60,6 +60,12 @@ On the illustrated head of this repo's character kit (6.7 %) none of 78 position
 **What is judged.** The skin only: the object with the most volume, hair, hats and eyes told by their names. They still throw their shadows. Judged with its hair the kit's head passed for Rembrandt, on light between two locks. A key with its shadow switched off still shades the far side of the nose, and the triangle can be there (at 45 up, 50 round), but nothing falls on the cheek or the lip: that is reported by itself.
 
 **Fill.** The check does not measure key to fill, the ratio of [5], but the light on the lit side against the light in the shadows, both lamps and the weak world included. For Rembrandt: fill 0.12 gives 6.2 to 1, 0.25 gives 3.7, 0.3 gives 3.3, 0.5 gives 2.3, 0.7 gives 1.9. There is no step where the triangle vanishes: it fades, and at 0.7 it is faint but visible. The line at 2 to 1 is ours, by taste, for light that is meant to show a pattern; photographers choose flatter light on purpose. The half-power fill of [6] sits just above it. Our own Rembrandt default, 0.12, is three stops under the key and so a quarter of what [6] gives: darker, so that the pattern is plain.
+
+**Dark skin.** A tone of 0.04 comes out at about 0.025 on the lit side under a key of strength 1, and the triangle can hardly be seen. A rim lights the edge of the head and leaves the pattern as it was. At four times the light the triangle is plain and the skin still looks dark; at seven times it looks like a mid tone. The check asks for more light under 0.07 (house, by eye).
+
+**Lamps.** The light of all four kinds agrees with a render within 3 %, with Normalize off and with a narrowed spread too. Eevee takes no notice of the spread. A node tree on a lamp is not read.
+
+**Glass** (Transmission 1) before the key lets about half of the light through in Cycles and none in Eevee, on 5.0.1 and 5.3.1; alpha lets light pass in both. The check reads it for the engine that is set.
 
 **Softness.** The default key is 1.8 face widths across. At six times that size the check still reads Rembrandt and the triangle measures 21 by 19 % of a face width instead of 19 by 13, while its edge has melted. The check does not see the melting; that is for the eye. The docstring warns over `soft=2`.
 
@@ -102,6 +108,8 @@ Blue against red in the light of the sky, sun at 30 degrees:
 | haze (aerosol) 0, 4, 7 | 3.88, 1.96, 1.59 |
 
 The tutorial's 2,000 m does make shadows bluer, **on what faces the sky**. On the shaded side of an upright thing it does not: there the light comes from near the horizon (1.37 at sea level, 1.30 at 2,000 m; only at 5,000 m does it rise, to 1.6). Ozone colours both.
+
+The card has no ground under it, and below the horizon the model is black. For the picture `daylight` fills that half with the colour of the horizon, for the camera and for reflections only: as light it made things without a ground up to 2.5 times too bright at a low sun. Without a ground the card now gets 1.50 to 1.52 from 0 to 60 degrees, with one 1.53 to 1.68 (Cycles); Eevee gives 1.34 at 0 degrees and 1.44 to 1.50 above.
 
 **What one level means.** The light is as strong at six in the evening as at noon, as a camera on automatic would make it. For the darkness of evening lower `expose`. Below the horizon the strength stays that of sunset and the sky itself falls: against a card in the light of sunset about a fifth at -2 degrees and a twentieth at -4. Under -6 `daylight` refuses; the first version multiplied a midnight sky until it was as bright as noon.
 
