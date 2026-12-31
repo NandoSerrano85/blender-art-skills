@@ -18,6 +18,8 @@ _Cycles, draft quality. Top: `air.fog(visibility=300)`, `air.fog(visibility=90, 
 - **Patchy air:** the default, unbiased way of Cycles gave a grain of 0.22 on a post behind a bank of mist, equal steps (`volume_biased`) 0.021, in a quarter of the time and as bright. For fog that thins with height there was no difference.
 - Eevee samples air in tiles of 8 pixels: a picture 48 pixels wide showed a bank of 0.7 as 0.55. With tiles of 2 it was 0.69. At normal sizes this does not show.
 
+- **What a volume shader takes away**, measured in both engines behind 20 m of 0.05: Volume Scatter density times colour (grey 0.5 leaves 0.606), Volume Absorption density times one minus colour (0.607), Principled Volume all of the density while its absorption colour is black (0.37), less when it is not (0.528 at 0.5). The check works with that, so clear water is not called fog.
+
 ## 2. Shafts
 
 - In real proportions a beam is hardly there: with a sun of 8 and dust that dims 15 %, the beam region went from 0.064 to 0.076, beside a patch of 0.36 on the floor.
@@ -27,7 +29,7 @@ _Cycles, draft quality. Top: `air.fog(visibility=300)`, `air.fog(visibility=90, 
 
 ## 3. Lamps that are seen
 
-- **A bulb that keeps its colour lights nothing.** One of 5 cm radius at strength 2, over a floor that a lamp of 10 W brings to 0.171: 0.0034 in Cycles, 0.0001 in Eevee. It needs 100 times that, and is white long before.
+- **A bulb that keeps its colour lights nothing.** One of 5 cm radius at strength 2, over a floor that a lamp of 10 W brings to 0.171: 0.0034 in Cycles, 0.0001 in Eevee. It needs 50 times that, and is white long before.
 - What AgX leaves of a colour (saturation of a warm bulb): 0.28 at 1, 0.19 at 2, 0.13 at 4, 0.08 at 8, 0.03 at 16. Neon pink: 0.64, 0.44, 0.29, 0.18, 0.09. Hence 1 to 4, and a note from 10.
 - **A closed bulb swallows its lamp**: 0.0034 of 0.171 left. With the bulb left out of the shadows it is 0.175 in Cycles and 0.171 in Eevee.
 - No source gave a figure for how bright a lamp in shot should be against the key. That a second, hidden light does its work is common practice in film [5].
@@ -42,10 +44,11 @@ Room of 5 by 6 m, one window of 1.4 by 1.3 m, against a picture with 3000 sample
 | Light from the world | 0.21 | 0.053 | 2.5 s |
 | With path guiding | 0.24 | 0.056 | 3.3 s |
 | With a portal in the window | 0.115 | 0.049 | 3.4 s |
+| An area lamp in the window, the sky for the eye only (against its own picture with 3000 samples) | 0.035 | 0.012 | 1.3 s |
 
-- Portals halve the noise and the manual says as much [7], but they do nothing for Eevee. An area lamp in the opening is as clean and works in both, so `rooms.windows` uses that; the sky is then for the eye only.
+- Portals halve the noise, but they do nothing for Eevee. An area lamp in the opening has a sixth of it and works in both, so `rooms.windows` uses that; the sky is then for the eye only.
 - Bounces: with 2 the room has 93 % of its light, with 4 (the default for diffuse) 97 % and its darkest corner 92 %, with 8 99.6 % and 99 %. So 8.
-- A window that a photographer accepts is a matter of opinion: 1 to 3 stops over the room, in forum threads (snippet). Real ones are 4 to 6: a well lit room has 2 to 5 % of the light outside [8]. The default is 2.
+- A window that a photographer accepts is a matter of opinion: 1 to 3 stops over the room, in forum threads (snippet). Real ones are 4 to 6: under 2 % of the light outside a room counts as too dark, over 5 % as well lit [8], and between the two lie 4.3 to 5.6 stops. The default is 2.
 
 ## 5. Light for one thing
 
@@ -54,7 +57,7 @@ Room of 5 by 6 m, one window of 1.4 by 1.3 m, against a picture with 3000 sample
 ## 6. Flicker and dusk
 
 - One candle in still air does not swing at a steady beat; bundles do, near 10 a second [10]. So the candle is slow waves with dips now and then. How far it wavers (12 %, fire 30 %) is by eye: no measurement was found.
-- More than three flashes in a second can set off a seizure [11]. The check counts falls by half of the best strength; `flicker` stays under it for every kind, in loops of 24, 96 and 240 frames with six seeds each.
+- More than three flashes in a second can set off a seizure [11]. The source counts changes of a tenth of what the screen can show. A lamp's strength is not what the screen shows, so the check counts falls by a fifth of its best, a house value; `flicker` stays under it for every kind, in loops of 24, 96 and 240 frames with six seeds each.
 - Light at sunset is about 400 lux, at the end of civil twilight, 6 degrees under, 3.4 [12]. Switches for street lamps go at some 35 to 70 lux (snippet), which by interpolation is 2 to 3 degrees under the horizon. The lamps in `dusk` come on between 1 and 4.
 
 ## Sources
@@ -71,5 +74,7 @@ Room of 5 by 6 m, one window of 1.4 by 1.3 m, against a picture with 3000 sample
 10. https://arxiv.org/pdf/2207.02019
 11. https://pmc.ncbi.nlm.nih.gov/articles/PMC11872230/
 12. https://en.wikipedia.org/wiki/Lux
+
+A fresh session read this note, the scripts and the checks critically and ran them on scenes of its own; its corrections are in. It could not open the pages of the Blender manual, so sources 2, 3, 7 and 9 were read once, not twice.
 
 Not reached: Blender's own release notes and the text of WCAG at w3.org. What is said about them comes from the manual, from measuring, or from source 11.

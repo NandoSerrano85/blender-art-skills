@@ -52,6 +52,7 @@ def direction(azimuth, elevation):
 # ------------------------------------------------------------------ lights
 def clear():
     """Take away the lights that this module made (leaves from foreground() stay). A lamp that was in the scene before, like the one in Blender's start-up file, is yours and stays on: it is named."""
+    if any(o.get('air') for o in bpy.context.scene.objects): print('studio: the fog, mist or shafts go with the old light, whose colour they have. Call them again after this one')
     _drop([o for o in bpy.context.scene.objects if o.get('studio') and not o.get('foreground')])           # of this scene: another scene in the file keeps its light
     other = lamps()
     if other: print(f'studio: {len(other)} lamp{"s" * (len(other) > 1)} that stood in the scene stay{"s" * (len(other) == 1)} on and shine{"s" * (len(other) == 1)} into this light ({", ".join(o.name for o in other[:4])}): delete or hide what you do not want')

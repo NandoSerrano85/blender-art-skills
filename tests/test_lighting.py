@@ -6,7 +6,7 @@ from harness import case, expect, near, between, metric, flagged, main, use, out
 use('blender-modeling', 'blender-lighting-render', 'blender-art-director')
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Euler, Vector
 import build as b, studio as s, shot_check as sc, finish, air, rooms
 from portrait_head import head
 
@@ -758,7 +758,7 @@ def _():
     empty(); o = ball(); s.three_point([o]); s.camera([o], azimuth=0); expect(not flagged(sc.check([o], quiet=True), 'air'), 'air where there is none')
     for clear, word in ((.8, None), (.15, 'nearly drowns'), (.02, 'hides the subject')):
         air.fog([o], clear=clear); notes = sc.check([o], quiet=True); expect(flagged(notes, word) if word else not notes, f'{clear}: {notes}')
-    air.clear(); box_ = medium('smoke', (30, 30, 30), (0, 0, 0), 1.0); expect(flagged(sc.check([o], quiet=True), 'hides the subject', 'smoke'), 'a box of smoke made by hand'); bpy.data.objects.remove(box_)
+    air.clear(); box_ = medium('smoke', (30, 30, 30), (0, 0, 0), 3.0); expect(flagged(sc.check([o], quiet=True), 'hides the subject', 'smoke'), 'a box of smoke made by hand'); bpy.data.objects.remove(box_)
     s.clear(); s.sun(-40, 5, 3); box_ = medium('mist', (300, 300, 20), (0, 0, 9), .02); notes = sc.check([o], quiet=True); expect(flagged(notes, 'mist lets', 'air.fog') and not flagged(notes, 'hides'), f'a wide box that scatters the low sun away: {notes}'); bpy.data.objects.remove(box_)
     nt = bpy.context.scene.world.node_tree; v = nt.nodes.new('ShaderNodeVolumeScatter'); v.inputs['Density'].default_value = .001; nt.links.new(v.outputs[0], next(n for n in nt.nodes if n.type == 'OUTPUT_WORLD').inputs['Volume']); expect(flagged(sc.check([o], quiet=True), 'the world is filled with air'), 'a world volume under a sun'); nt.nodes.remove(v)
     bpy.context.scene.render.engine = s.eevee(); air.fog([o], clear=.5); ev = bpy.context.scene.eevee; expect(not flagged(sc.check([o], quiet=True), 'Eevee draws air'), 'the range that fog sets'); ev.volumetric_end = 1; expect(flagged(sc.check([o], quiet=True), 'Eevee draws air up to 1 m'), 'air that ends before the subject')
@@ -778,6 +778,92 @@ def _():
     expect(flagged(sc.check([o], quiet=True), 'bulb is seen to glow and lights nothing', 'rooms.practical'), f'{sc.check([o], quiet=True)}'); rooms.practical(lampy, 'bulb', [o]); expect(not flagged(sc.check([o], quiet=True), 'bulb'), f'with a lamp in it: {sc.check([o], quiet=True)}')
     rooms.practical(lampy, 'bulb', [o], shown=40); expect(flagged(sc.check([o], quiet=True), 'flat white'), 'a bulb of 40'); [bpy.data.objects.remove(x) for x in list(bpy.data.objects) if x.get('practical')]; glowing(lampy, 1); expect(not flagged(sc.check([o], quiet=True), 'bulb'), 'a colour drawn with emission was called a lamp'); glowing(lampy, 3); lampy.location.x = 50; bpy.context.view_layer.update(); expect(not flagged(sc.check([o], quiet=True), 'bulb'), 'a glow outside the picture')
     lampy.location.x = 0; panel = glowing(b.box('panel', (4, .05, 4), (0, 3, 0)), 5); bpy.context.view_layer.update(); expect(not flagged(sc.check([o], quiet=True), 'panel is seen'), 'a glowing wall lights the room in Cycles'); scn.render.engine = s.eevee(); expect(flagged(sc.check([o], quiet=True), 'panel is seen', 'practical'), 'in Eevee it does not')
+
+
+def energy(o, frames): c = next(c for c in rooms.curves(o.data) if c.data_path == 'energy'); return [c.evaluate(f) for f in frames]
+
+
+@case('dusk and flicker can follow one another, in either order and again, and a lamp keeps its full strength')
+def _():
+    empty(); c = ball(.5); s.camera([c]); hang = [b.box(f'bulb{i}', (.1, .1, .1), (2 + i, 0, 1)) for i in range(2)]; pipe = b.box('pipe', (1, .02, .02), (0, 2, 2)); L = [rooms.practical(o, 'bulb', [c])[0] for o in hang] + rooms.practical(pipe, 'neon', [c]); full = [o.data.energy for o in L]
+    for _ in range(2): rooms.dusk([c], 100, lamps=L, steps=3)
+    for o, f in zip(L, full): x = energy(o, (1, 101)); expect(x[0] == 0 and abs(x[1] - f) < .01 * f, f'{o.name} after two dusks: {x}, full {f}')
+    glow = next(x for x in rooms.curves(pipe.material_slots[0].material.node_tree)); V = [glow.evaluate(f) for f in range(1, 102)]; expect(all(a <= b + 1e-6 for a, b in zip(V, V[1:])) and V[-1] > 2, f'the neon pipe strobes as its lamps come on: {V}'); expect(len({tuple(energy(o, range(1, 102))) for o in L[2:]}) == 1, 'the lamps of one pipe come on one by one')
+    for order in ('dusk first', 'flicker first'):
+        for o in L: o.data.animation_data_clear(); o.data.energy = 100; [o.data.pop(k) for k in ('full', 'on', 'flicker') if k in o.data]
+        if order == 'flicker first': rooms.flicker(L[:1], 'fire', 48)
+        rooms.dusk([c], 100, lamps=L, steps=3)
+        if order == 'dusk first': rooms.flicker(L[:1], 'fire', 48)
+        x = energy(L[0], range(1, 102)); expect(max(x[:50]) == 0 and min(x[90:]) > 30 and max(x[85:]) - min(x[85:]) > 5, f'{order}: by day {max(x[:50]):.0f}, at night {min(x[90:]):.0f} to {max(x[90:]):.0f}')
+    L[0].data.animation_data_clear(); L[0].data.energy = 100; means = []
+    for i in range(4): rooms.flicker(L[0], 'candle', 96, seed=1); means.append(float(np.mean(energy(L[0], range(1, 97)))))
+    near(means[0], means[-1], .01, 'the mean strength after one call and after four'); rooms.dusk([c], 60, high=8, low=-2, lamps=L[:2], steps=3); x = [energy(o, (1, 61)) for o in L[:2]]; expect(all(a == 0 and z > 0 for a, z in x), f'a dusk that ends at -2: {x}')
+    for k in (dict(high=5, low=5), dict(high=5, low=-9)):
+        try: rooms.dusk([c], **k); said = ''
+        except ValueError as e: said = str(e)
+        expect('dusk:' in said, f'{k}: {said}')
+
+
+@case('fog follows the sky of a dusk in either order, and the beam of an animated lamp stays as much stronger')
+def _():
+    def colours(): t = next(o for o in bpy.data.objects if o.get('air') == 'fog').material_slots[0].material.node_tree; got = []; [(bpy.context.scene.frame_set(f), got.append(sum(t.nodes['sun'].inputs[2].default_value[:3]) if 'sun' in t.nodes else sum(t.nodes['air'].inputs['Color'].default_value[:3]))) for f in (1, 41)]; return got
+    for order in (0, 1):
+        for color in (None, '#a0a8b0'):
+            empty(); c = ball(.5); s.daylight([c], elevation=8); s.camera([c], azimuth=0)
+            if order: air.fog([c], visibility=60, color=color); air.mist((0, 5, 0), (9, 3, 3))
+            rooms.dusk([c], 40, steps=3)
+            if not order: air.fog([c], visibility=60, color=color); air.mist((0, 5, 0), (9, 3, 3))
+            expect(sorted(o['air'] for o in bpy.data.objects if o.get('air')) == ['fog', 'mist'], 'the fog went with the old light'); day, night = colours(); expect(night < .35 * day, f'fog at night {night:.3f}, by day {day:.3f}')
+    empty(); c = ball(.5); s.camera([c]); l = s.sun(40, 40, 4); rooms.flicker(l, 'fire', 48); _, beam = air.shafts([c]); dg = bpy.context.evaluated_depsgraph_get()
+    for f in (1, 9, 20): bpy.context.scene.frame_set(f); dg.update(); near(beam.evaluated_get(dg).data.energy / l.evaluated_get(dg).data.energy, 1.8 / -math.log(.85), .02, f'frame {f}: the beam against its lamp')
+
+
+@case('practical: what shares a mesh or a material stays dark, only the glass glows, and the lamp moves with its bulb')
+def _():
+    empty(); c = ball(.2); one_, two = b.box('one', (.1, .1, .1), (0, -1, 1)), b.box('two', (.1, .1, .1), (1, -1, 1)); two.data = one_.data; glow = lambda o: sc._glows(o); rooms.practical(one_, 'bulb', [c]); expect(glow(one_) > 2 and glow(two) == 0, f'{glow(one_)} {glow(two)}'); rooms.practical(two, 'neon', [c])
+    col = lambda o: tuple(next(n for n in o.material_slots[0].material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Emission Color'].default_value)[:3]; expect(col(one_) != col(two), 'the second practical took the colour of the first')
+    lamp = [o for o in one_.children if o.type == 'LIGHT']; one_.name = 'renamed'; rooms.practical(one_, 'bulb', [c]); expect(len([o for o in one_.children if o.type == 'LIGHT']) == len(lamp) == 1, 'a renamed bulb got a second lamp'); one_.location.x += 3; bpy.context.view_layer.update(); near((one_.children[0].matrix_world.translation - one_.matrix_world.translation).length, 0, 1e-4, 'how far the lamp is from its bulb')
+    v = b.box('lit bulb', (.1, .1, .1), (0, 1, 1)); brass, glass = bpy.data.materials.new('brass'), bpy.data.materials.new('glass'); v.data.materials.append(glass); v.data.materials.append(brass); v.data.polygons[0].material_index = 1; rooms.practical(v, 'bulb', [c]); expect(next(n for n in v.material_slots[1].material.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Emission Strength'].default_value == 0, 'the socket glows as well')
+    globe = ball(.2, (0, 1, 1), 'globe'); lamp = rooms.practical(v, 'bulb', [c], shade=globe); s.camera([c]); expect(not flagged(sc.check([c], quiet=True), 'shut in'), 'a closed globe keeps the light of its lamp')
+    l = s.area('a', Vector((0, 0, 0)), 1, 0, 45); twin = l.copy(); bpy.context.scene.collection.objects.link(twin); rooms.only(l, [c]); twin.light_linking.receiver_collection = l.light_linking.receiver_collection; rooms.spare(twin, [v]); expect(v.name not in l.light_linking.receiver_collection.objects, 'a copied lamp changed the first'); rooms.only(l, [v]); expect([o.name for o in l.light_linking.receiver_collection.objects] == [v.name], 'only() added to what was there')
+
+
+@case('windows and screens are read from their faces: turned with the turn applied')
+def _():
+    for tilt, turn in ((30, 0), (0, 25), (20, 45)):
+        empty(); c = ball(.2, (0, 0, 1)); q = b.box('pane', (1.2, .02, .7)); from_ = Euler((math.radians(tilt), 0, math.radians(turn))).to_matrix().to_4x4(); q.data.transform(q.matrix_world.inverted() @ from_ @ q.matrix_world); q.location = (0, 3, 1); bpy.context.view_layer.update(); want = from_.to_3x3() @ Vector((0, -1, 0))
+        for l in rooms.practical(q, 'screen', [c]) + rooms.windows([q], [c]): bpy.context.view_layer.update(); near(-(l.matrix_world.to_3x3().normalized() @ Vector((0, 0, 1))).dot(want), 1, .002, f'{tilt}, {turn}: the way {l.name} looks'); near(l.data.size, 1.2, .06, f'{tilt}, {turn}: its width')
+
+
+@case('air is read as it renders: colour of the liquid, what the subject holds itself, faces and not corners, and odd objects do not stop the check')
+def _():
+    empty(); o = ball(.5); s.three_point([o]); s.camera([o], azimuth=0); air.mist((0, 20, -1), (30, 4, 5)); expect(not sc.check([o], quiet=True), f'mist behind the subject: {sc.check([o], quiet=True)}'); air.shafts([o]); sc.check([o], quiet=True); air.clear()
+    glass = medium('water', (3, 1, 3), (0, -2, 0), 1, 'ShaderNodeVolumeAbsorption'); n = next(n for n in glass.data.materials[0].node_tree.nodes if n.type == 'VOLUME_ABSORPTION'); n.inputs['Color'].default_value = (.95, .98, .96, 1); expect(not flagged(sc.check([o], quiet=True), 'hides') and not flagged(sc.check([o], quiet=True), 'drowns'), 'clear water was called fog')
+    for kind, k in (('VolumeScatter', dict(Color=(.5, .5, .5, 1))), ('VolumeAbsorption', dict(Color=(.5, .5, .5, 1))), ('VolumePrincipled', {}), ('VolumePrincipled', {'Absorption Color': (.5, .5, .5, 1)})):
+        empty(); s.world(strength=0); glowing(b.box('wall', (.5, .1, .5), (0, 20, 0)), 100); f = medium('air', (80, 60, 60), (0, 0, 0), .05, 'ShaderNode' + kind); n = next(n for n in f.data.materials[0].node_tree.nodes if 'VOLUME' in n.type and 'OUTPUT' not in n.type); [setattr(n.inputs[a], 'default_value', v) for a, v in k.items()]; look((0, 0, 0), (0, 1, 0), 200); near(float(linear()[17:19, 23:25].mean()) / 100, sc._air(Vector((0, 0, 0)), Vector((0, 19.95, 0)))[0], .02, f'{kind} {k}: rendered against worked out')
+    empty(); o = ball(.5); s.three_point([o]); s.camera([o], azimuth=0); m = bpy.data.materials.new('wax'); n = m.node_tree.nodes.new('ShaderNodeVolumeScatter'); n.inputs['Density'].default_value = 50; m.node_tree.links.new(n.outputs[0], next(x for x in m.node_tree.nodes if x.type == 'OUTPUT_MATERIAL').inputs['Volume']); o.data.materials[0] = m; expect(not flagged(sc.check([o], quiet=True), 'lets') and not flagged(sc.check([o], quiet=True), 'hides'), 'the wax of the subject was called air')
+    smoke = medium('smoke', (1, 1, 1), (3, 0, 0), 1); smoke.hide_viewport = True; sc.check([o], quiet=True); smoke.hide_viewport = False; smoke.scale = (0, 0, 0); bpy.context.view_layer.update(); sc.check([o], quiet=True)
+    empty(); h = paint(b.box('house', (8, 1, 6), (0, 60, 3)), .5); look((0, 0, 3), (0, 60, 3)); s.sun(-30, 40, 3); medium('column', (3.2, 2, 9), (0, 40, 3), 3); expect(flagged(sc.check([h], quiet=True), 'column hides'), f'a column before the middle of a house: {sc.check([h], quiet=True)}'); bpy.data.objects.remove(bpy.data.objects['column']); air.mist((0, 20, 0), (30, 4, 6), .5); bpy.context.scene.render.engine = s.eevee(); expect(not flagged(sc.check([h], quiet=True), 'Eevee draws air'), 'the air ends before the house, and so may the range')
+
+
+@case('a lamp behind paper, in a torch or larger than what is in its middle is not shut in; glows that no one sees, or that belong to the subject, are not lamps')
+def _():
+    def lamp(kind='POINT', at=(0, -1.5, 1), r=.02): L = bpy.data.lights.new('inner', kind); L.energy = 100; o = bpy.data.objects.new('inner', L); setattr(L, 'shadow_soft_size', r); bpy.context.scene.collection.objects.link(o); o.location = at; bpy.context.view_layer.update(); return o
+    empty(); o = ball(.3); s.world(strength=.1); s.camera([o], azimuth=30); shut = lambda objs=(o,): flagged(sc.check(list(objs) if objs else None, quiet=True), 'shut in'); l = lamp(); paper = ball(.2, (0, -1.5, 1), 'paper'); expect(shut(), 'a ball round a lamp'); m = bpy.data.materials.new('paper'); nt = m.node_tree; t_ = nt.nodes.new('ShaderNodeBsdfTranslucent'); nt.links.new(t_.outputs[0], next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL').inputs[0]); paper.data.materials.clear(); paper.data.materials.append(m); expect(not shut(), 'a paper lantern')
+    bpy.data.objects.remove(paper); l.data.shadow_soft_size = .3; core = ball(.05, (0, -1.5, 1), 'core'); expect(not shut(), 'a lamp larger than the ball in its middle'); bpy.data.objects.remove(core); bpy.data.objects.remove(l); l = lamp('SPOT'); l.data.spot_size = math.radians(30); bpy.ops.mesh.primitive_cylinder_add(radius=.1, depth=.6, location=(0, -1.5, .9), end_fill_type='NOTHING'); can = bpy.context.object; can.name = 'can'; expect(not shut(), 'a spot in a can that is open below')
+    bpy.data.objects.remove(l); bpy.data.objects.remove(can); l = lamp(); room_ = b.box('set', (6, 6, 5), (0, 0, 1)); bpy.context.scene.camera.location = (8, -14, 3); expect(not shut(()), 'a closed set seen from outside, with no subject named')
+    empty(); robot = ball(.4); eye = glowing(ball(.03, (0, -.4, .1), 'eye'), 4); s.three_point([robot]); s.camera([robot, eye], azimuth=0); expect(not sc.check([robot, eye], quiet=True), f'the eye of a robot: {sc.check([robot, eye], quiet=True)}'); eye.location.y = .6; bpy.context.view_layer.update(); expect(not flagged(sc.check([robot], quiet=True), 'eye'), 'a glow behind the subject'); spare_ = bpy.data.materials.new('unused'); next(n for n in spare_.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Emission Strength'].default_value = 20; robot.data.materials.append(spare_); expect(not sc.check([robot], quiet=True), 'a material that no face has')
+    cu = bpy.data.curves.new('neon', 'CURVE'); cu.dimensions = '3D'; sp = cu.splines.new('POLY'); sp.points.add(1); sp.points[0].co, sp.points[1].co = (-.3, -.6, .2, 1), (.3, -.6, .2, 1); cu.bevel_depth = .02; pipe = bpy.data.objects.new('pipe', cu); bpy.context.scene.collection.objects.link(pipe); cu.materials.append(spare_); s.camera([robot], azimuth=0, margin=2); expect(flagged(sc.check([robot], quiet=True), 'pipe glows', 'flat white') and flagged(sc.check([robot], quiet=True), 'pipe is seen'), 'neon made of a curve'); hollow = bpy.data.objects.new('hollow', bpy.data.meshes.new('hollow')); hollow.data.materials.append(spare_); bpy.context.scene.collection.objects.link(hollow); sc.check([robot], quiet=True)
+
+
+@case('fault: a strobe in three keys that repeat, in a sign that glows, or that only half goes out')
+def _():
+    empty(); o = ball(.3); s.camera([o]); l = s.area('lamp', Vector((0, 0, 0)), 1, 0, 45); d = l.data
+    def keys(thing, path, high, low, step):
+        for i in range(3): setattr(thing, path, high if i % 2 == 0 else low); thing.keyframe_insert(path, frame=1 + i * step)
+        [c.modifiers.new('CYCLES') for c in rooms.curves(thing.id_data if hasattr(thing, 'id_data') else thing)]
+    keys(d, 'energy', 100, 0, 1); expect(flagged(sc.check([o], quiet=True), 'lamp flashes'), 'three keys that repeat'); d.animation_data_clear(); keys(d, 'energy', 100, 55, 1); expect(flagged(sc.check([o], quiet=True), 'lamp flashes'), 'a lamp that goes down to 55 %'); d.animation_data_clear(); keys(d, 'energy', 100, 0, 24); expect(not flagged(sc.check([o], quiet=True), 'flashes'), 'one flash in two seconds'); d.animation_data_clear()
+    sign = glowing(b.box('sign', (.5, .1, .2), (0, 1, .5)), 2); n = next(n for n in sign.data.materials[0].node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); keys(n.inputs['Emission Strength'], 'default_value', 2, 0, 2); expect(flagged(sc.check([o], quiet=True), 'sign flashes'), 'a sign that glows at 6 Hz')
 
 
 main()

@@ -8,7 +8,7 @@
 
 Fog and mist here dim what the camera sees and leave the light in the scene alone, so they cost little, give hardly any noise and look the same in Cycles and
 Eevee. Fog that really scatters light takes it away from the ground in Cycles and not in Eevee."""
-import math
+import json, math
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'air.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
@@ -53,10 +53,10 @@ def _veil(nt, density, color, light=None):
     N, L, do = nt.nodes.new, nt.links.new, _maths(nt)
     path = N('ShaderNodeLightPath'); seen = do('SUBTRACT', 1.0, do('MAXIMUM', path.outputs['Is Diffuse Ray'], path.outputs['Is Shadow Ray'])); k = do('MULTIPLY', seen, density)
     hide, glow, both, out = N('ShaderNodeVolumeAbsorption'), N('ShaderNodeEmission'), N('ShaderNodeAddShader'), N('ShaderNodeOutputMaterial')
-    hide.inputs['Color'].default_value = (0, 0, 0, 1); glow.inputs['Color'].default_value = (*color, 1); L(k, hide.inputs['Density']); L(k, glow.inputs['Strength'])
+    glow.name = 'air'; hide.inputs['Color'].default_value = (0, 0, 0, 1); glow.inputs['Color'].default_value = (*color, 1); L(k, hide.inputs['Density']); L(k, glow.inputs['Strength'])
     if light:
         way, beam = light; g = .6; geo, dot, add = N('ShaderNodeNewGeometry'), N('ShaderNodeVectorMath'), N('ShaderNodeVectorMath'); dot.operation, add.operation = 'DOT_PRODUCT', 'MULTIPLY_ADD'
-        L(geo.outputs['Incoming'], dot.inputs[0]); dot.inputs[1].default_value = -way
+        L(geo.outputs['Incoming'], dot.inputs[0]); dot.inputs[1].default_value = -way; dot.name, add.name = 'to the sun', 'sun'
         much = do('MULTIPLY', do('POWER', do('SUBTRACT', 1 + g * g, do('MULTIPLY', dot.outputs['Value'], 2 * g)), -1.5), (1 - g * g) / (4 * math.pi)); all3 = N('ShaderNodeCombineXYZ')
         for i in range(3): L(much, all3.inputs[i])
         L(all3.outputs[0], add.inputs[0]); add.inputs[1].default_value = beam; add.inputs[2].default_value = color; L(add.outputs[0], glow.inputs['Color'])
@@ -89,6 +89,23 @@ def horizon(cam=None):
         if img: bpy.data.images.remove(img)
 
 
+def _follow(nt, color, glow):
+    """Under a sky that changes over the shot the air changes too: its colour is set at every step of the sky. A colour of your own keeps its hue and gets darker with it."""
+    import rooms
+    sc = bpy.context.scene; w = sc.world; sun = _sun(); times = sorted({k.co[0] for c in rooms.curves(w.node_tree) for k in c.keyframe_points}) if w and w.node_tree else []
+    if len(times) < 2: return
+    now = sc.frame_current; own = studio._lin(color) if color else None; got = []
+    for f in times:
+        sc.frame_set(int(f), subframe=f - int(f)); c = horizon(); got.append((f, c, [x * sun.data.energy * glow for x in sun.data.color] if sun else None, (sun.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized() if sun else None))
+    best = max(sum(c) for _, c, *_ in got) or 1; air, add, dot = (nt.nodes.get(n) for n in ('air', 'sun', 'to the sun'))
+    for f, c, beam, way in got:
+        c = [x * sum(c) / best for x in own] if own else c; keys = [(add.inputs[2], c), (add.inputs[1], beam), (dot.inputs[1], -way)] if add and beam else [(air.inputs['Color'], (*c, 1))]
+        for at, x in keys: at.default_value = x; at.keyframe_insert('default_value', frame=f)
+    for c in rooms.curves(nt):
+        for k in c.keyframe_points: k.interpolation = 'LINEAR'
+    sc.frame_set(now)
+
+
 def _reach(end):
     """Eevee keeps its air between two distances, 0.1 and 100 m unless told otherwise, and thins out what is beyond."""
     ev = bpy.context.scene.eevee; cam = bpy.context.scene.camera; have = [o for o in bpy.context.scene.objects if o.get('air')]
@@ -104,7 +121,7 @@ def fog(objs=None, visibility=None, clear=None, color=None, height=None, patches
     """Fog or haze over the whole scene. visibility: the distance in metres at which things are just lost (2 % of their contrast left): under 1000 is fog, 2000 to 5000 haze. Or
     clear: the share of its contrast that the subject keeps, .8 when neither is given; .4 is moody. color: that of the sky at the horizon when not given, so that ground and sky run into
     each other. height: the fog lies low and thins to about a third (1/e) at so many metres over the lowest point of the subject. patches: how large thin and thick places are, in metres (0: none).
-    glow: how much the air lights up toward the sun. Replaces the fog that was there. Returns the box, which must stay round the camera: for a camera that travels call it at the far end too, or scale the box."""
+    glow: how much the air lights up toward the sun. Under a sky that changes (rooms.dusk) it changes with it. Replaces the fog that was there. Returns the box, which must stay round the camera: for a camera that travels call it at the far end too, or scale the box."""
     cam = _camera('fog'); c, r = studio.bounds(objs); eye = cam.matrix_world.translation; far = max((c - eye).length, 1e-6)
     if visibility is not None and visibility <= 0 or clear is not None and not 0 < clear < 1: raise ValueError('fog: visibility is a distance in metres over 0, and clear a share between 0 and 1')
     density = -math.log(SEEN) / visibility if visibility else -math.log(clear or .8) / far
@@ -118,7 +135,8 @@ def fog(objs=None, visibility=None, clear=None, color=None, height=None, patches
     half = max(r + far, min(4.2 / density, 30 * (r + far))) * 1.05; o, nt = _box('fog', (eye.x - half, eye.y - half, low - half * .1), (eye.x + half, eye.y + half, max(eye.z, low) + half * .5), 'fog'); do = _maths(nt); k = base
     if height: xyz = nt.nodes.new('ShaderNodeSeparateXYZ'); geo = nt.nodes.new('ShaderNodeNewGeometry'); nt.links.new(geo.outputs['Position'], xyz.inputs[0]); k = do('MULTIPLY', do('EXPONENT', do('DIVIDE', do('MAXIMUM', do('SUBTRACT', xyz.outputs['Z'], low), 0.0), -height)), base)
     if patches: k = do('MULTIPLY', _patches(nt, patches, seed), k)
-    _veil(nt, k, col, light); o['density'], o['low'], o['height'] = base, low, height or 0.0; _reach(half * 1.5); bpy.context.view_layer.update(); return o
+    _veil(nt, k, col, light); o['density'], o['low'], o['height'] = base, low, height or 0.0; o['asked'] = json.dumps(['fog', dict(objs=[x.name for x in objs] if objs else None, visibility=visibility, clear=clear, color=color, height=height, patches=patches, glow=glow, seed=seed)])
+    _reach(half * 1.5); _follow(nt, color, glow); bpy.context.view_layer.update(); return o
 
 
 def _mean(a, b, low, height, n=64):
@@ -139,7 +157,7 @@ def mist(at, size, thick=.6, color=None, patches=None, seed=1):
     soft = do('MULTIPLY', soft, do('MINIMUM', do('MAXIMUM', do('MULTIPLY', do('SUBTRACT', .5, do('DIVIDE', xyz.outputs[2], size.z)), 1.8), 0.0), 1.0)); mean = .75           # full in the middle, nothing at the sides and the top
     base = -math.log(1 - thick) / (deep * mean); k = do('MULTIPLY', soft, base); patches = max(size) / 5 if patches is None else patches
     if patches: k = do('MULTIPLY', _patches(nt, patches, seed), k)
-    _veil(nt, k, col); o['density'] = base * mean; far = max((Vector((x, y, z)) - cam.matrix_world.translation).length for x in (lo.x, lo.x + size.x) for y in (lo.y, lo.y + size.y) for z in (lo.z, lo.z + size.z)); _reach(far); bpy.context.view_layer.update(); return o
+    _veil(nt, k, col); _follow(nt, color, 0); o['asked'] = json.dumps(['mist', dict(at=list(at), size=list(size), thick=thick, color=color, patches=patches, seed=seed)]); o['density'] = base * mean; far = max((Vector((x, y, z)) - cam.matrix_world.translation).length for x in (lo.x, lo.x + size.x) for y in (lo.y, lo.y + size.y) for z in (lo.z, lo.z + size.z)); _reach(far); bpy.context.view_layer.update(); return o
 
 
 def shafts(objs=None, light=None, strength=1.0, dust=.15, patches=0, seed=1):
@@ -154,7 +172,9 @@ def shafts(objs=None, light=None, strength=1.0, dust=.15, patches=0, seed=1):
     studio._drop([o for o in sc.objects if o.get('air') in ('dust', 'beam')]); P = studio.points(objs); lo, hi = [Vector(f(p[i] for p in P) for i in range(3)) for f in (min, max)]; size = (hi - lo).length; o, nt = _box('dust', lo, hi, 'dust')
     n, out = nt.nodes.new('ShaderNodeVolumePrincipled'), nt.nodes.new('ShaderNodeOutputMaterial'); density = -math.log(1 - dust) / size; n.inputs['Color'].default_value = (1, 1, 1, 1); n.inputs['Density'].default_value, n.inputs['Anisotropy'].default_value = density, .3; nt.links.new(n.outputs[0], out.inputs['Volume'])
     if patches: nt.links.new(_maths(nt)('MULTIPLY', _patches(nt, patches, seed), density), n.inputs['Density'])
-    beam = light.copy(); beam.data = light.data.copy(); beam.name = f'{light.name} in the air'; beam['studio'] = 1; beam['air'] = 'beam'; sc.collection.objects.link(beam); beam.matrix_world = light.matrix_world.copy(); L = beam.data; L.energy = light.data.energy * strength * 1.8 / -math.log(1 - dust)
+    beam = light.copy(); beam.data = light.data.copy(); beam.name = f'{light.name} in the air'; beam['studio'] = 1; beam['air'] = 'beam'; sc.collection.objects.link(beam); beam.matrix_world = light.matrix_world.copy(); L = beam.data; much = strength * 1.8 / -math.log(1 - dust); L.energy = light.data.energy * much
+    if light.data.animation_data and light.data.animation_data.action:                      # the copy plays the same curve: it follows the lamp, that much stronger
+        d = L.driver_add('energy').driver; v = d.variables.new(); v.name = 'lamp'; v.targets[0].id_type = 'LIGHT'; v.targets[0].id = light.data; v.targets[0].data_path = 'energy'; d.type = 'SCRIPTED'; d.expression = f'lamp * {much:.6g}'
     L.diffuse_factor = L.specular_factor = L.transmission_factor = 0                       # Eevee reads these, Cycles the switches of the object
     for k in ('camera', 'diffuse', 'glossy', 'transmission'): setattr(beam, 'visible_' + k, False)
     o['density'] = density; ev = sc.eevee; ev.use_volumetric_shadows = True; cam = sc.camera.matrix_world.translation; _reach(max((p - cam).length for p in P)); bpy.context.view_layer.update(); return o, beam
