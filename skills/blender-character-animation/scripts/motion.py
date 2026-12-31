@@ -543,11 +543,12 @@ def export_gltf(path, rig, meshes=None, check=True):
     meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     for o in vl.objects: o.select_set(o == rig or o in meshes)
-    vl.objects.active = rig; faint = []                      # the exporter writes the tint of a sheen and forgets its weight: for as long as it runs, the tint is as faint as the sheen
+    vl.objects.active = rig; faint, veiled = [], set()                      # the exporter writes the tint of a sheen and forgets its weight: for as long as it runs, the tint is as faint as the sheen
     for m in {s.material for o in meshes for s in o.material_slots if s.material and s.material.node_tree}:
         for n in m.node_tree.nodes:
             if n.type == 'BSDF_PRINCIPLED' and not n.inputs['Sheen Weight'].is_linked and not n.inputs['Sheen Tint'].is_linked and 0 < (w := n.inputs['Sheen Weight'].default_value) < 1:
                 t = n.inputs['Sheen Tint']; faint.append((t, was := tuple(t.default_value))); t.default_value = [c * w for c in was[:3]] + [1]
+            elif n.type == 'BSDF_PRINCIPLED' and (n.inputs['Sheen Weight'].is_linked or 0 < n.inputs['Sheen Weight'].default_value < 1) or n.type == 'GROUP' and n.node_tree and any(x.type == 'BSDF_PRINCIPLED' and 0 < x.inputs['Sheen Weight'].default_value < 1 for x in n.node_tree.nodes): veiled.add(m.name)
     try:
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
                                   export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True)
@@ -567,6 +568,7 @@ def export_gltf(path, rig, meshes=None, check=True):
         for owner, who in [(rig, rig.name), *((o.data.shape_keys, o.name) for o in meshes if o.data.shape_keys)]: r['notes'] += _compare(owner, who, {a: a.name in r['animations'] for a in _clips(owner)})
     lines = [o.name for o in meshes if any(m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport for m in o.modifiers)]
     if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
+    if veiled: r['notes'].append(should(f'the sheen of {", ".join(sorted(veiled)[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material (hero.build), or give the sheen one plain strength'))
     if keys > r['shape_keys']: r['notes'].append(must(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written', 'Apply or remove it first'))
     print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r

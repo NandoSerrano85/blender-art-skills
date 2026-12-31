@@ -56,24 +56,26 @@ def wood(name='wood', light='#b98350', dark='#6f4526', size=1.0, along='X', glos
     return n.bsdf(base, rough=n.ramp(fibre, 0.3, 0.75, gloss - 0.06, gloss + 0.16), bump=[(rings, 0.00012 * size), (fibre, -0.00022 * size)])
 
 
-def varnished_wood(name='varnished wood', light='#c98a3c', dark='#4a1d0d', size=1.0, along='X', streaks=0.7, figure=0.3, gloss=0.30, coat=1.0, flaws=0.3, cross=0.0):
+def varnished_wood(name=None, light='#c98a3c', dark='#4a1d0d', size=1.0, along='X', streaks=0.7, figure=0.3, gloss=0.30, coat=1.0, flaws=0.3, cross=0.0):
     """Old furniture wood under varnish: long streaks from pale to nearly black along the grain, and a clear coat over it that stays smooth where the wood is not.
     streaks: how strong they are (0.4 a quiet panel, 0.9 a wild board). figure: the clouds and curls of burl and crotch veneer across the grain (0 none, 0.9 a dark
     mottled rail). cross: stains and pores across the grain, as in a panel that has a weave to it (0.5 plain to see). flaws: small dark knots and pin holes. gloss: the roughness of the wood under the coat. Grain runs along the given axis of the object; give each
-    direction its own material. Every object is a board of its own (by Blender's random number for it, which hangs on its name: rename before you bake, not after).
+    direction its own material and its own name: a second call with the same name repaints the first (without a name it is 'varnished wood X', 'Y' or 'Z').
+    streaks, figure, coat, flaws, cross and gloss go from 0 to 1. Every object is a board of its own (by Blender's random number for it, which hangs on its name: rename before you bake, not after).
     So is every loose piece in it, in Cycles and in bakes only: Eevee gives them all one number, and a frame joined from rails looks sawn from one block there."""
-    if along not in ('X', 'Y', 'Z') or not size > 0 or not 0 <= coat <= 1: raise ValueError(f'varnished_wood: along is X, Y or Z, size is above 0 and coat goes from 0 to 1 (got {along}, {size}, {coat})')
-    n = Nodes(name); light, dark = _hex(light), _hex(dark)
+    if along not in ('X', 'Y', 'Z') or not size > 0: raise ValueError(f'varnished_wood: along is X, Y or Z and size is above 0 (got {along}, {size})')
+    if off := {k: v for k, v in dict(streaks=streaks, figure=figure, gloss=gloss, coat=coat, flaws=flaws, cross=cross).items() if not 0 <= v <= 1}: raise ValueError(f'varnished_wood: {off} is outside 0 to 1')
+    n = Nodes(name or f'varnished wood {along}'); light, dark = _hex(light), _hex(dark)
     rot = {'X': (0, 0, 0), 'Y': (0, 0, 1.5708), 'Z': (0, 1.5708, 0)}[along]
     rnd = n.math('FRACT', n.math('ADD', n.math('MULTIPLY', n.add('NewGeometry').outputs['Random Per Island'], 7.13), n.math('MULTIPLY', n.add('ObjectInfo').outputs['Random'], 3.71)))
     def moved(co, *by): a = n.add('VectorMath', operation='ADD'); n.put(a, 0, co); n.put(a, 1, n.add('CombineXYZ', dict(zip('XYZ', by)))); return a.outputs[0]
     co = moved(n.scaled(rot=rot), *(n.math('MULTIPLY', rnd, k * size) for k in (31.0, 17.0, 23.0)))
     bend = n.scaled(0.45, 1, 1, co=co)                                                # no grain is ruled with a ruler
     co = moved(co, 0.0, *(n.math('MULTIPLY', n.math('SUBTRACT', n.noise(k / size, 2, co=bend), 0.5), 0.07 * size) for k in (5, 6)))
-    broad, fine = n.noise(17 / size, 4, 0.6, co=n.scaled(0.13, 1, 1, co=co)), n.noise(75 / size, 4, 0.65, co=n.scaled(0.05, 1, 1, co=co))
+    broad, fine = n.noise(15 / size, 5, 0.62, co=n.scaled(0.055, 1, 1, co=co)), n.noise(80 / size, 5, 0.7, co=n.scaled(0.016, 1, 1, co=co))
     pores = n.noise(520 / size, 3, 0.65, co=n.scaled(0.03, 1, 1, co=co))
     cloud = n.noise(24 / size, 5, 0.66, 1.6, co=n.scaled(0.62, 1, 1, co=co)); curl = n.noise(38 / size, 4, 0.6, 2.6, co=n.scaled(0.8, 0.7, 0.7, co=co))      # both are bent by their own noise: ruled along two axes they look like plaid cloth
-    line = n.ramp(n.math('ADD', n.math('MULTIPLY', broad, 0.6), n.math('MULTIPLY', fine, 0.4)), 0.40, 0.63)
+    line = n.ramp(n.math('ADD', n.math('MULTIPLY', broad, 0.5), n.math('MULTIPLY', fine, 0.5)), 0.36, 0.66)
     burl = n.ramp(n.math('ADD', n.math('MULTIPLY', cloud, 0.75), n.math('MULTIPLY', curl, 0.25)), 0.33, 0.67)
     tone = n.math('ADD', n.math('MULTIPLY', line, streaks), n.math('MULTIPLY', burl, figure), clamp=True)
     tone = n.math('ADD', tone, n.math('MULTIPLY', n.math('SUBTRACT', rnd, 0.5), 0.16), clamp=True)
@@ -83,7 +85,7 @@ def varnished_wood(name='varnished wood', light='#c98a3c', dark='#4a1d0d', size=
     base = n.mix(n.ramp(pores, 0.50, 0.68, 0, 0.55), base, n.mix(1.0, base, (0.55, 0.42, 0.34, 1), 'MULTIPLY'))
     base = n.mix(n.ramp(curl, 0.52, 0.72, 0, 0.22), base, n.mix(1.0, base, (1.5, 1.45, 1.3, 1), 'MULTIPLY'))
     if flaws:
-        spot = n.math('MULTIPLY', n.ramp(n.cells(26 / size, co=n.scaled(0.5, 1, 1, co=co)), 0.20, 0.10), n.ramp(n.noise(9 / size, 2, co=co), 0.50, 0.62))
+        spot = n.math('MULTIPLY', n.ramp(n.cells(26 / size, co=n.scaled(0.5, 1, 1, co=co)), 0.20, 0.10), n.ramp(n.noise(5 / size, 2, co=co), 0.56, 0.66))      # in a few clusters, as worms leave them
         base = n.mix(n.math('MULTIPLY', spot, flaws, clamp=True), base, _shade(dark, 0.5))
     worn = n.noise(11 / size, 4, 0.6, co=co)                                          # hands and cloths leave the varnish duller in patches
     rough = n.math('ADD', n.ramp(worn, 0.35, 0.70, gloss - 0.06, gloss + 0.08), n.ramp(pores, 0.45, 0.72, 0, 0.12), clamp=True)
@@ -281,7 +283,7 @@ def age(mat, amount=0.5, dirt='#23170d', worn=None, size=1.0):
 
 def _hex(c):
     """Any colour the kit takes, as '#rrggbb': tuples are linear, as in lin()."""
-    if isinstance(c, str): return c
+    if isinstance(c, str): c = c.lstrip('#'); return '#' + (''.join(x * 2 for x in c) if len(c) == 3 else c)
     return '#%02x%02x%02x' % tuple(round(255 * max(0, min(1, x * 12.92 if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055))) for x in tuple(c)[:3])
 
 

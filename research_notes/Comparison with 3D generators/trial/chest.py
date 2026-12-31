@@ -1,11 +1,12 @@
 """The chest of the comparison, built from its input picture with the kit. python3 chest.py draws a preview. Sizes: about 1 m wide at the foot."""
-from kit import *
+from kit import *; from mathutils import Matrix
 HX, HY = .463, .238                                         # half width and half depth of the box
 Z0, Z1, ZL, ZV = .165, .645, .722, .742                     # top of the base, the gap under the lid, top of the lid's rim, foot of the vault
 RY, RISE = .206, .216                                       # half width and height of the vault
 
 
 LOW = {}                                                    # {part: its light mesh}
+GROUPS = {'lid': ((0, HY, Z1), ('lid ',))}                  # {what moves as one: (its turning point, how the names of its parts begin)}
 
 
 def woods():
@@ -49,7 +50,7 @@ def base(m):
     CUT = [(0, .10), (.03, .118), (.08, .124), (.15, .122), (.24, .110), (.32, .092), (.37, .078), (.395, .076), (.41, .086), (.46, .077), (.51, .066), (.55, .062), (.58, .065), (.595, .076), (.65, .062), (.72, .049), (.82, .040), (1, .035)]
     smooth = [CUT[0]]
     for piece in (CUT[:9], CUT[8:14], CUT[13:]): smooth += [(q.x, q.y) for q in b.spline([V((u, v, 0)) for u, v in piece], 2)][1:]
-    CUT = smooth
+    CUT = smooth; SHORT = [(q.x, q.y) for q in b.spline([V((u, v, 0)) for u, v in [(0, .10), (.12, .118), (.30, .121), (.50, .110), (.68, .092), (.84, .080), (1, .076)]], 3)]      # an end is a third as wide: one bow, where the front has four
     def at(T, x):
         i = next((i for i in range(1, len(T)) if x <= T[i][0]), len(T) - 1); (a, u), (c, v) = T[i - 1], T[i]; return u + (v - u) * max(0, min(1, (x - a) / (c - a)))
     zf = .10; W0 = .128; part = [0, .25, .5, .75, 1]; lines = [.132, .139, .146, .150, .156, Z0]; up = part + lines[1:]; down = [0, .016, .021, .032, .050, .070, .088, zf]; vs, back, fs, of = [], [], [], {}                        # the front, and the back of the board .026 behind it, mitred at the corners like the front
@@ -60,11 +61,11 @@ def base(m):
         (ax, ay), (cx, cy) = corners[s], corners[(s + 1) % 4]; along = V((cx - ax, cy - ay, 0)).normalized(); L = 2 * (HX if along.x else HY); out = V((along.y, -along.x, 0)); h = L / 2
         foot = [W0 * i / 6 for i in range(7)]; mid = [W0 + (h - W0) * k for k, _ in CUT[1:]]; U = foot + mid; U = U + [L - u for u in U[-2::-1]]; n = len(U)
         def point(i, z):
-            left = U[i] <= h; e = min(U[i], L - U[i]); foot_ = e <= W0 + 1e-9; d = at(OUT, z if foot_ else max(z, .105))      # the apron hangs straight down, it does not draw in as the feet do
+            left = U[i] <= h; e = min(U[i], L - U[i]); foot_ = e <= W0 + 1e-9; d = at(OUT, z if foot_ else max(z, .132))      # the apron is flat below the mouldings: a curve there, met at another height by each column, ripples
             x = e * at(WIDE, z) / W0 if foot_ else e; way = along if left else -along; start = V((ax * HX, ay * HY, z)) if left else V((cx * HX, cy * HY, z))
             return [start + way * (x - (q * (1 - e / W0) if foot_ else 0)) + out * q for q in (d, d - .026)]                  # at the corner both sides stand out as far
         for i in range(n):
-            e = min(U[i], L - U[i]); lo = zf if e <= W0 + 1e-9 else at(CUT, (e - W0) / (h - W0)); key = lambda r: ((s, i, r) if 0 < i < n - 1 else ('c', (s + (i > 0)) % 4, r))
+            e = min(U[i], L - U[i]); lo = zf if e <= W0 + 1e-9 else at(CUT if along.x else SHORT, (e - W0) / (h - W0)); key = lambda r: ((s, i, r) if 0 < i < n - 1 else ('c', (s + (i > 0)) % 4, r))
             for r, t in enumerate(up): put(key(r), point(i, lo + (lines[0] - lo) * t if r < len(part) else t))      # the mouldings on top run level, whatever the cut below does
             if e <= W0 + 1e-9:
                 for r, z in enumerate(down[:-1]): put(key(r - 7), point(i, z))
@@ -116,7 +117,7 @@ def model():
     # the lid: a rim, a moulding that leans in, boards over the vault between two arches
     rim = [box('rim', (2 * HX + .004, .05, ZL - Z1 - .003), (0, sy * (HY - .022), (Z1 + ZL) / 2 + .0005), m['rail'], .005) for sy, _ in F]; P.append(join('lid rim', rim))
     P.append(join('lid rim ends', [box('rim end', (.05, 2 * HY - .09, ZL - Z1 - .003), (sx * (HX - .023), 0, (Z1 + ZL) / 2 + .0005), m['across'], .004) for sx, _ in S]))
-    prof = [(.000, ZL - .006), (.011, ZL - .004), (.015, ZL + .001), (.015, ZL + .010), (.011, ZL + .0155), (.004, ZL + .0195), (-.006, ZL + .025), (-.012, ZL + .034)]
+    prof = [(.000, ZL - .006), (.007, ZL - .005), (.0105, ZL - .001), (.0105, ZL + .007), (.0075, ZL + .0130), (.002, ZL + .0185), (-.006, ZL + .025), (-.012, ZL + .034)]
     P.append(ring('lid moulding', HX, HY, prof, m['rail'], m['across'])); b.bevel(P[-1], .002, 2, 50)
     P.append(vault('lid boards', -HX + .05, HX - .05, 0, .014, m['lid']))
     for sx, f in S:
@@ -126,48 +127,50 @@ def model():
     P.append(join('lid end beads', [vault('bead', sx * (HX - .036) - .005, sx * (HX - .036) + .005, .001, .010, m['post'], .003) for sx, _ in S]))
     xs = (-.185, .185); P.append(join('lid battens', [vault('batten', x - .015, x + .015, .006, .012, m['post'], .003) for x in xs]))
     P.append(join('lid straps', [vault('strap', x - .006, x + .006, .011, .010, iron, .003) for x in xs] + [vault('strap', sx * (HX - .086) - .006, sx * (HX - .086) + .006, .015, .012, iron, .003) for sx, _ in S]))
-    irons(m, P, xs); return P
+    irons(m, P, xs)
+    for o in P:
+        if o.name.startswith(('handle', 'hasp', 'lid hasp')): mid = sum((V(c) for c in o.bound_box), V()) / 8; o.data.transform(Matrix.Translation(-mid)); o.location = mid      # small parts turn about their own middle
+    return P
 
 
 def irons(m, P, xs):
-    iron = m['iron']; F = ((-1, '-Y'), (1, 'Y')); S = ((-1, '-X'), (1, 'X')); I, N = [], []
-    def nail(r, x, y, z, f): N.append(stud('nail', r, (x, y, z), f, m['nail']))
+    iron = m['iron']; F = ((-1, '-Y'), (1, 'Y')); S = ((-1, '-X'), (1, 'X')); I, N = ([], []), ([], [])                      # of the box, of the lid: the lid opens
+    def nail(r, x, y, z, f): k = N[z > Z1]; k.append(stud('nail', r, (x, y, z), f, m['nail'])); return k[-1]
     for sx, fx in S:
         for sy, fy in F:
             for z, h, d in ((ZL - .036, .066, .0035), (Z1 - .035, .066, .002)):
-                I.append(b.box('corner', (.078, .078, h), (sx * (HX + d - .039), sy * (HY + d - .039), z), round=.004, segments=2, material=iron))
+                I[z > Z1].append(b.box('corner', (.078, .078, h), (sx * (HX + d - .039), sy * (HY + d - .039), z), round=.004, segments=2, material=iron))
                 nail(.0115, sx * (HX - .034), sy * (HY + d), z, fy); nail(.0115, sx * (HX + d), sy * (HY - .034), z, fx)
             # an ear beside the lower iron, waisted, with a round end; and a foot iron at the bottom of each post
             ear = [(0, .026), (.010, .020), (.020, .011), (.027, .013), (.034, .020), (.042, .020), (.049, .013), (.052, .005)]
             for s, f, at in ((sx, fy, (sx * (HX - .074), sy * (HY - .0015), Z1 - .035)), (sy, fx, (sx * (HX - .0015), sy * (HY - .074), Z1 - .035))):
-                I.append(rows_plate('ear', [(-s * u, -h, h) for u, h in ear], .006, at, f, iron, turned=True))
+                I[0].append(rows_plate('ear', [(-s * u, -h, h) for u, h in ear], .006, at, f, iron, turned=True))
             nail(.007, sx * (HX - .112), sy * (HY + .004), Z1 - .035, fy); nail(.007, sx * (HX + .004), sy * (HY - .112), Z1 - .035, fx)
             shoe = [(0, .066), (.012, .060), (.022, .036), (.034, .030), (.050, .028), (.062, .016), (.066, .008)]
-            for s, f, at in ((sx, fy, (sx * (HX + .001), sy * (HY - .001), Z0 + .009)), (sy, fx, (sx * (HX - .001), sy * (HY + .001), Z0 + .009))): I.append(rows_plate('shoe', [(-s * u, 0, h) for u, h in shoe], .005, at, f, iron, turned=True))
+            for s, f, at in ((sx, fy, (sx * (HX + .001), sy * (HY - .001), Z0 + .009)), (sy, fx, (sx * (HX - .001), sy * (HY + .001), Z0 + .009))): I[0].append(rows_plate('shoe', [(-s * u, 0, h) for u, h in shoe], .005, at, f, iron, turned=True))
             nail(.007, sx * (HX - .014), sy * (HY + .003), Z0 + .026, fy); nail(.007, sx * (HX + .003), sy * (HY - .014), Z0 + .026, fx)
-    wrap = ring('lid corner', HX, HY, [(.0175, ZL - .001), (.0175, ZL + .011), (.0125, ZL + .0185), (.004, ZL + .0222), (-.003, ZL + .026)], iron, None, only=.085); b.solidify(wrap, .006, -1); b.bevel(wrap, .0015, 2); I.append(wrap)
+    wrap = ring('lid corner', HX, HY, [(.0042, ZL - .0078), (.0084, ZL - .0070), (.0124, ZL - .0020), (.0124, ZL + .0078), (.0090, ZL + .0146), (.0030, ZL + .0203), (-.0055, ZL + .0262)], iron, None, only=.080); b.solidify(wrap, .0035, -1); b.bevel(wrap, .0010, 2); I[1].append(wrap)      # a thin plate that follows the moulding, over its edge and under it
     for sy, f in F:
-        for x in (*xs, 0, HX - .086, -HX + .086): nail(.0115, x, sy * (HY + .005), ZL + .0180, f); N[-1].rotation_euler.x += sy * math.radians(62)
+        for x in (*xs, 0, HX - .086, -HX + .086): nail(.0115, x, sy * (HY + .0045), ZL + .0180, f).rotation_euler.x += sy * math.radians(58)
         for x in (-HX + .115, HX - .115): nail(.0105, x, sy * (HY + .001), ZL - .036, f)
         nail(.011, 0, sy * (HY - .002), Z0 + .034, f)
         for x in xs:
-            for a in (.62, 1.2): y, z = arc(a, .0105); nail(.0075, x, sy * y, z, 'Z'); N[-1].rotation_euler = (-sy * (math.pi / 2 - a), 0, 0)
-    P += [join('corner irons', I), join('nails', N)]
-    # the hasp: a shield with a pointed foot, a hinge strap on it, a staple with its pin
-    y = -HY - .004; hz = .628; curve = lambda T, n=3: [(q.x, max(.0015, q.y)) for q in b.spline([V((u, w, 0)) for u, w in T], n)]
-    H = curve([(-.130, .002), (-.120, .007), (-.106, .013), (-.092, .026), (-.070, .036), (-.040, .039), (.040, .039), (.066, .037), (.086, .028), (.098, .015), (.104, .004)], 2)
-    g = [rows_plate('shield', [(z, -w, w) for z, w in H], .008, (0, y + .004, hz), '-Y', iron, .002), box('hinge', (.050, .012, .016), (0, y - .008, hz + .062), iron, .003)]
-    g += [b.lathe('swivel', [(0, -.076), (.004, -.075), (.0075, -.068), (.005, -.060), (.0065, -.050), (.011, -.036), (.0125, -.024), (.009, -.010), (.006, 0), (.0105, .008), (.0105, .014), (.006, .020), (.0075, .034), (.0095, .046), (.007, .056), (0, .060)], at=(0, y - .020, hz), segments=14, material=iron),
-          b.tube('ring', [(.019 * math.sin(t), y - .006 - .010, hz - .004 + .021 * math.cos(t)) for t in [math.pi * (.12 + 1.76 * i / 12) for i in range(13)]], [.0048] * 13, segments=8, steps=1, material=iron), box('staple', (.030, .016, .010), (0, y - .009, hz + .017), iron, .003)]
-    for x, z in ((-.024, .078), (.024, .078), (-.024, -.066), (.024, -.066), (0, -.098)): g.append(stud('n', .0055, (x, y - .003, hz + z), '-Y', iron))
-    P.append(join('hasp', g))
-    E = curve([(-.030, .010), (-.022, .026), (-.008, .034), (.008, .030), (.020, .016), (.032, .013), (.046, .022), (.060, .026), (.074, .019), (.084, .009), (.094, .011), (.104, .003)]); L = curve([(-.034, .010), (-.026, .023), (-.012, .031), (.004, .031), (.018, .024), (.028, .013), (.032, .009)])
+            for a in (.62, 1.2): y, z = arc(a, .0105); nail(.0075, x, sy * y, z, 'Z').rotation_euler = (-sy * (math.pi / 2 - a), 0, 0)
+    P += [join('box irons', I[0]), join('lid irons', I[1]), join('box nails', N[0]), join('lid nails', N[1])]
+    # the hasp: a plate on the lid and one with a pointed foot on the box, with the gap between them, and a swivel on the lower one that turns up over a staple
+    y = -HY - .004; hz = .628; curve = lambda T, n=4: [(q.x, max(.0015, q.y)) for q in b.spline([V((u, w, 0)) for u, w in T], n)]; plate = lambda n, T, r=.0015: rows_plate(n, [(z, -w, w) for z, w in T], .007, (0, y + .004, hz), '-Y', iron, r)
+    g = [plate('upper', curve([(.0225, .036), (.040, .036), (.060, .036), (.076, .033), (.088, .026), (.095, .018)], 3)), box('staple', (.030, .018, .008), (0, y - .008, hz + .058), iron, .002)]
+    g += [stud('n', .0055, (x, y - .002, hz + z), '-Y', iron) for x, z in ((-.024, .070), (.024, .070), (-.024, .034), (.024, .034))]; P.append(join('lid hasp', g))
+    g = [plate('lower', curve([(-.118, .002), (-.108, .008), (-.094, .020), (-.074, .031), (-.050, .036), (-.020, .037), (.0125, .037)])), stud('n', .0055, (-.025, y - .002, hz + .002), '-Y', iron), stud('n', .0055, (.025, y - .002, hz + .002), '-Y', iron), stud('n', .0055, (0, y - .002, hz - .096), '-Y', iron)]
+    g += [b.lathe('swivel', [(0, -.074), (.0045, -.072), (.0075, -.065), (.0050, -.057), (.0065, -.048), (.0115, -.034), (.0130, -.022), (.0090, -.008), (.0060, .002), (.0100, .010), (.0100, .016), (.0060, .022), (.0065, .034), (.0085, .044), (.0100, .050), (.0085, .056), (0, .060)], at=(0, y - .018, hz - .002), segments=14, material=iron),
+          stud('boss', .0135, (0, y - .002, hz - .022), '-Y', iron, .9)]; P.append(join('hasp', g))
+    # each end: one plate, narrow above and broad below, and a bail that hangs from both sides of it
+    E = curve([(-.050, .006), (-.044, .022), (-.034, .040), (-.020, .058), (-.006, .066), (.006, .060), (.016, .040), (.026, .023), (.036, .019), (.048, .027), (.060, .030), (.072, .023), (.082, .011), (.092, .011), (.101, .004)])
     for sx, f in S:
-        x = sx * (HX - .0075); g = [rows_plate('scutcheon', [(z, -w, w) for z, w in E], .008, (x, 0, .462), f, iron, .0012)]
-        for sy in (-1, 1): g += [rows_plate('lobe', [(z, sy * .040 - w, sy * .040 + w) for z, w in L], .0100, (x, 0, .428), f, iron, .002), stud('n', .0115, (x + sx * .008, sy * .052, .424), f, iron), stud('n', .005, (x + sx * .008, sy * .026, .440), f, iron)]
-        B = [(.013, .052, .424), (.024, .060, .418), (.030, .072, .402), (.031, .073, .380), (.032, .062, .360), (.034, .046, .347), (.036, .024, .345), (.037, 0, .340)]; B += [(a, -c, z) for a, c, z in B[-2::-1]]; R = [.0065, .007, .0085, .009, .0085, .008, .0095, .0135]
-        g += [b.tube('bail', [(x + sx * a, c, z) for a, c, z in B], R + R[-2::-1], segments=10, steps=3, material=iron), stud('n', .0085, (x + sx * .008, 0, .462), f, iron), stud('n', .006, (x + sx * .008, 0, .520), f, iron)]
+        x = sx * (HX - .0075); g = [rows_plate('plate', [(z, -w, w) for z, w in E], .008, (x, 0, .455), f, iron, .0012)]
+        for sy in (-1, 1): g += [stud('n', .0110, (x + sx * .007, sy * .050, .444), f, iron), stud('n', .0045, (x + sx * .007, sy * .026, .434), f, iron), stud('n', .0045, (x + sx * .007, sy * .018, .512), f, iron)]
+        B = [(.012, .050, .444), (.024, .058, .438), (.030, .072, .420), (.031, .075, .396), (.032, .064, .374), (.034, .047, .360), (.036, .024, .357), (.037, 0, .352)]; B += [(a, -c, z) for a, c, z in B[-2::-1]]; R = [.0065, .007, .0085, .009, .0085, .008, .0095, .0135]
+        g += [b.tube('bail', [(x + sx * a, c, z) for a, c, z in B], R + R[-2::-1], segments=10, steps=3, material=iron), stud('n', .0080, (x + sx * .007, 0, .468), f, iron), stud('n', .0060, (x + sx * .007, 0, .536), f, iron)]
         P.append(join('handle ' + 'LR'[sx > 0], g))
-
 
 if __name__ == '__main__': P = model(); print(len(P), 'parts'); preview('chest', (-30, 30))

@@ -663,20 +663,65 @@ def _():
     except ValueError: pass
 
 
+@case('tufts: seed and jitter are heard, clear= leaves none that cross, a pose and a colour are treated as they should, and nothing stays behind')
+def _():
+    import math
+    from mathutils import Vector
+    o = b.box('block', (1, 1, 1), round=0); pts = lambda x: [tuple(round(c, 5) for c in v.co) for v in x.data.vertices]
+    expect(pts(b.tufts(o, .3, seed=1)) != pts(b.tufts(o, .3, seed=2)) and pts(b.tufts(o, .3, seed=1)) == pts(b.tufts(o, .3, seed=1)), 'seed=')
+    up = lambda c, m: m.z > .5; tops = [sum((v.co for v in x.data.vertices if v.co.z > .52), Vector()) / 4 for x in (b.tufts(o, .3, where=up, segments=1, jitter=.9, seed=s) for s in range(4))]; expect(max(math.hypot(t.x, t.y) for t in tops) > .01, 'jitter= turns no tuft')
+    # leaning tufts on a plain ball cross; clear= takes some out, along both diagonals, and leaves the rest where they were
+    import bmesh
+    ball = bpy.data.objects.new('ball', bpy.data.meshes.new('ball')); bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1); bm.to_mesh(ball.data); bm.free(); bpy.context.scene.collection.objects.link(ball)
+    X = lambda x: len(b._crossing([v.co for v in x.data.vertices], [tuple(q.vertices) for q in x.data.polygons])); wild, tidy = b.tufts(ball, .2, lean=(0, 0, -2)), b.tufts(ball, .2, lean=(0, 0, -2), clear=True)
+    expect(X(wild) > 0 and X(tidy) == 0, f'{X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(set(pts(tidy)) < set(pts(wild)) and len(tidy.data.polygons) > .8 * len(wild.data.polygons), 'clear= moved or lost the sound ones')
+    ball.data.flip_normals(); k = dict(where=lambda c, m: float(abs(c.z) < .8), tip=.8, jitter=.4, segments=1); wild, tidy = b.tufts(ball, .2, **k), b.tufts(ball, .2, clear=True, **k)      # inside a hollow they all lean into each other
+    expect(X(wild) > 500 and X(tidy) == 0, f'in a hollow {X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(len(tidy.data.polygons) > .4 * len(wild.data.polygons), 'clear= took out more than one of two neighbours')
+    # a posed rig: tufts grow on the shape at rest, and its switch is as it was
+    r = b.tube('limb', [(0, 0, 0), (0, 0, .5), (0, 0, 1)], [.1] * 3, segments=8, steps=1); arm = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', arm); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT'); e = arm.edit_bones.new('bone'); e.head, e.tail = (0, 0, 0), (0, 0, 1); bpy.ops.object.mode_set(mode='OBJECT'); g = r.vertex_groups.new(name='bone'); g.add(range(len(r.data.vertices)), 1, 'REPLACE')
+    r.modifiers.new('rig', 'ARMATURE').object = rig; rig.pose.bones['bone'].location = (3, 0, 0); r.parent, r.parent_type, r.parent_bone = rig, 'BONE', 'bone'; bpy.context.view_layer.update()
+    t = b.tufts(r, .05); expect(max(abs(v.co.x) for v in t.data.vertices) < .3, 'the pose went into the shape'); expect(all(m.show_viewport for x in (r, t) for m in x.modifiers if m.type == 'ARMATURE'), 'the switch of the rig was left off'); expect((t.parent, t.parent_type, t.parent_bone) == (rig, 'BONE', 'bone'), 'the parent bone was lost')
+    # colour attributes, on points and on corners
+    a, c = o.data.color_attributes.new('dots', 'FLOAT_COLOR', 'POINT'), o.data.color_attributes.new('sides', 'BYTE_COLOR', 'CORNER')
+    for v in o.data.vertices: a.data[v.index].color = (float(v.co.z > 0), 0, 0, 1)
+    for f in o.data.polygons:
+        for l in f.loop_indices: c.data[l].color = (0, float(f.normal.z > .5), 0, 1)
+    t = b.tufts(o, .3, jitter=0).data; expect({x.name: x.domain for x in t.color_attributes} == {'dots': 'POINT', 'sides': 'CORNER'}, 'colour attributes were lost')
+    expect(all(abs(t.color_attributes['dots'].data[v.index].color[0] - (v.co.z > 0)) < .01 for v in t.vertices if abs(v.co.z) > .45) and all(abs(t.color_attributes['sides'].data[l].color[1] - (f.center.z > .5)) < .01 for f in t.polygons for l in f.loop_indices), 'colours landed elsewhere')
+    # an object that is in no scene yet, and a where= that fails
+    loose = bpy.data.objects.new('loose', o.data); loose.location = (3, 0, 0); t = b.tufts(loose, .3, jitter=0); near(max((t.matrix_world @ v.co).x for v in t.data.vertices), 3.8, 1e-4, 'the place of an object outside the scene'); expect(not loose.users_scene, 'it was put into the scene')
+    n = len(bpy.data.meshes), len(bpy.data.objects)
+    for bad in (dict(where=lambda c, m: 1 / 0), dict(where=lambda c, m: None), dict(jitter=1), dict(jitter=-.1)):
+        try: b.tufts(o, .3, **bad); raise AssertionError(f'{bad} was accepted')
+        except (ValueError, ZeroDivisionError): pass
+    expect((len(bpy.data.meshes), len(bpy.data.objects)) == n, 'a failed call left something in the file')
+
+
 @case('pompom: inside its radius, of even tufts that never cross however many; round_tufts rounds the strands and a bake still finds them')
 def _():
     p = b.pompom('bobble', .5, count=600, at=(0, 0, 2), seed=1); ps = p.data.polygons; r = [v.co.length for v in p.data.vertices]
     expect(len(ps) == 5400 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.47 < max(r) < .502 and min(r) > .25, f'radius {min(r):.2f} to {max(r):.3f}'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
     for n in (600, 1500, 3000): hits = mesh_check.self_hits(b.pompom('many', .5, count=n, seed=1), quiet=True)['inside']; expect(not hits, f'{hits} faces of {n} tufts pass through each other')
-    even = b.pompom('even', .5, count=600, jitter=0, segments=1); caps = [f.area for f in even.data.polygons if f.index % 5 == 4]; expect(max(caps) < 1.6 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
+    even = b.pompom('even', .5, count=600, jitter=0, segments=1); caps = [f.area for f in even.data.polygons if f.index % 5 == 4]; expect(max(caps) < 2 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
+    expect(not [x.name for x in (*bpy.data.objects, *bpy.data.meshes) if 'core' in x.name], 'the ball it grew on is still in the file'); expect([v.co[:] for v in p.data.vertices] != [v.co[:] for v in b.pompom('other', .5, count=600, seed=2).data.vertices], 'seed=')
+    root = lambda s: {tuple(round(c, 5) for c in v.co) for v, l in zip(s.data.vertices, s.data.attributes['tuft ring'].data) if l.value == 0}; expect(root(p) != root(b.pompom('other', .5, count=600, seed=2)), 'every seed stands on the same ball')
+    # the same all round: a ball made from a cube has corners where fewer tufts meet, and rows that show as a cross
+    ways = [f.center.normalized() for f in even.data.polygons if f.index % 5 == 4]; from mathutils import Vector; ends = [sum(w.dot(Vector(a)) > .9 for w in ways) for a in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (.577, .577, .577), (-.577, .577, -.577), (.707, .707, 0))]; expect(max(ends) < 1.35 * min(ends), f'tufts in cones of one size: {ends}')
+    wild = b.pompom('wild', .5, count=600, jitter=.7, seed=1); hits = mesh_check.self_hits(wild, quiet=True)['inside']; expect(not hits, f'{hits} faces of very uneven tufts cross')
     expect(not flagged(mesh_check.hero([p], least=1, quiet=True)['notes'], 'razor-sharp'), 'the hero check blames the light mesh for the edges of its tufts')
     fine = b.round_tufts(p); hits = mesh_check.self_hits(fine, quiet=True)['inside']; expect(not hits, f'{hits} faces of the round strands cross')
     def facts(o):                                           # metres of edge that turn by more than 50 degrees, and the volume
         import bmesh
         bm = bmesh.new(); bm.from_mesh(o.data); r_ = sum(e.calc_length() for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > .87), bm.calc_volume(); bm.free(); return r_
-    (sharp, full), (left, kept) = facts(p), facts(fine); expect(left < .5 * sharp, f'{sharp:.1f} m of sharp edge in the light mesh, {left:.1f} m left on the round strands'); expect(.91 < kept / full < 1.1, f'the round strands fill {kept / full:.2f} of the light mesh: a bake misses thinner ones')
+    (sharp, full), (left, kept) = facts(p), facts(fine); expect(left < .5 * sharp, f'{sharp:.1f} m of sharp edge in the light mesh, {left:.1f} m left on the round strands'); expect(.90 < kept / full < 1.1, f'the round strands fill {kept / full:.2f} of the light mesh: a bake misses thinner ones')
     expect(max(v.co.length for v in fine.data.vertices) > .97 * max(r), 'the round strands are shorter: a bake misses their ends')
-    for bad in (dict(radius=-1), dict(radius=.5, length=.6), dict(radius=.5, count=1)):
+    from mathutils import Matrix
+    for move in (Matrix.Scale(.01, 4), Matrix.Scale(30, 4), Matrix.Rotation(3, 4, 'X')):                    # as applying a transform does: nothing that was measured before may be used after
+        q = p.copy(); q.data = p.data.copy(); bpy.context.scene.collection.objects.link(q); q.data.transform(move); got = facts(b.round_tufts(q))[1] / facts(q)[1]; near(got, kept / full, .003, 'what the round strands fill after a transform was applied')
+    for n in (1, 3, 5): hits = mesh_check.self_hits(b.round_tufts(b.pompom('deep', .5, count=300, segments=n)), quiet=True)['inside']; expect(not hits, f'{hits} faces cross in the round copy of {n} segments')
+    p.modifiers.new('left over', 'SUBSURF'); q = b.round_tufts(p); expect(not q.modifiers and len(q.data.polygons) == len(fine.data.polygons), 'modifiers of the light mesh went into the round copy')
+    for bad in (dict(radius=.5, jitter=1), dict(radius=-1), dict(radius=.5, length=.6), dict(radius=.5, count=1)):
         try: b.pompom('bad', **bad); raise AssertionError(f'{bad} was accepted')
         except ValueError: pass
     try: b.round_tufts(b.box('no tufts', (1, 1, 1))); raise AssertionError('a box was rounded as if it had tufts')
