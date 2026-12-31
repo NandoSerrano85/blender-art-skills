@@ -45,6 +45,11 @@ def _placed(name, me, obj):
     loc, rot, _ = obj.matrix_world.decompose(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
 
 
+def count(obj):
+    """The faces of obj as it is rendered, modifiers and all."""
+    me = _evaluated(obj); n = len(me.polygons); bpy.data.meshes.remove(me); return n
+
+
 def quad_share(me): return sum(p.loop_total == 4 for p in me.polygons) / max(1, len(me.polygons))
 
 
