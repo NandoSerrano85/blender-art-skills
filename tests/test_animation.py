@@ -422,13 +422,13 @@ def _():
 def _():
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
     from io_scene_fbx import parse_fbx
-    o, rig = limb(); o.scale = (2, 2, 2); path = out('guarded.fbx'); real = parse_fbx.parse
+    o, rig = limb(); path = out('guarded.fbx'); real = parse_fbx.parse; m.export_fbx(path, rig); expect(os.path.exists(path), 'no file to read'); o.scale = (2, 2, 2)      # set last: nothing may refresh the scene for it
     class Other: pass
     for stand_in, word in ((lambda p: (Other(), 7400), 'no list of objects'), (lambda p: (type('E', (), {'elems': [type('C', (), {'id': b'Objects', 'elems': [type('X', (), {'id': b'Model', 'props': ()})()]})()]})(), 7400), 'Error')):
         parse_fbx.parse = stand_in
         try:
-            try: rc.fbx_report(out('limb.fbx') if os.path.exists(out('limb.fbx')) else path); expect(False, 'a parser of another shape must be an error, not a wrong report')
-            except (RuntimeError, FileNotFoundError) as e: expect(isinstance(e, FileNotFoundError) or ('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e)), f'{e}')
+            try: rc.fbx_report(path); expect(False, 'a parser of another shape must be an error, not a wrong report')
+            except RuntimeError as e: expect('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e), f'{e}')
             got = m.export_fbx(path, rig)
         finally: parse_fbx.parse = real
         expect(os.path.exists(path) and any('written but could not be read back' in n and 'not a public interface' in n for n in got['notes']), f'the file is written and the failure to read it is a note: {got["notes"]}')
