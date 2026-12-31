@@ -110,7 +110,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         sharp = sum(1 for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(60))
         if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200:
             notes.append(should(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light'))
-        smeared = sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
+        baked = bool(o.data.materials) and all(m and 'source' in m for m in o.data.materials)      # uv_bake.bake_hero_asset: the normal map was baked against this very shading and takes the smears out
+        smeared = 0 if baked else sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
         if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(should(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces', 'Shade smooth by angle (build.smooth_by_angle) or bevel'))
         if not o.data.polygons or not any(p.use_smooth for p in o.data.polygons):
             if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
@@ -296,7 +297,7 @@ def hero(objects, faces=HERO_FACES, least=2, quiet=False):
     share = quads / max(1, total); whole = sum(p['area'] for p in P); square = sum(p['square'] for p in P)      # the corners of a rounded box are triangles: they are many and tiny, so the skin that quads cover counts too
     if total and share < .95 and (share < .85 or square < .97 * whole):
         worst = sorted((p for p in P if p['quads'] < .95 * p['faces']), key=lambda p: p['quads'] - p['faces'])
-        N.append(must(f'only {share:.0%} of the faces are quads' + (f' (most of the rest in {_some(p["object"].name for p in worst)})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
+        N.append(must(f'only {share:.1%} of the faces are quads' + (f' (most of the rest in {_some(p["object"].name for p in worst)})' if worst else ''), 'Lay quads over it (quads.remesh, or figure.retopo for a body)'))
     if total > faces[1]: N.append(must(f'{total:,} faces, over the hero budget of {faces[1]:,}', 'Lay a lighter mesh over it and bake the detail (uv_bake.bake_hero_asset), or set faces='))
     elif 0 < total < faces[0]: N.append(note(f'{total:,} faces, under the {faces[0]:,} a hero asset usually has', 'Right for a simple thing; look at its outline close up'))
     finding.done(N, 'hero asset', 'mesh_check.hero', quiet, f'hero asset: {pieces} pieces in {len(objects)} parts, {len(used)} materials, {total:,} faces, {share:.0%} quads')
@@ -427,7 +428,7 @@ def untangle(me):
     for p in me.polygons:
         for k in p.edge_keys: held[k] = held.get(k, 0) + 1
     rim = {i for k, n in held.items() if n == 1 for i in k}
-    for turn in range(12):
+    for turn in range(24):
         points = {i for f in bad for i in me.polygons[f].vertices}
         for _ in range(turn // 3): points |= {j for i in points for j in near[i]}
         for _ in range(2):

@@ -473,18 +473,30 @@ SURE = .15                                                  # light explains thi
 LIT_SHARE, LIT_RATIO = .35, 1.25                            # above both, a colour map has light in it: set by tests on clean and lit surfaces, tests/test_textures.py
 
 
-def baked_light(obj, image, samples=6000, materials=None):
+def baked_light(obj, image, materials=None):
     """light_in() for a picture on an object, read at the middle of its faces: {'share', 'ratio', 'lit'}. lit: True when both say so. None
-    when the object has too few faces or all face one way, where light and paint cannot be told apart. materials: only the faces that have one of these."""
-    me = obj.data; n = len(me.polygons); own = _wearing(obj, materials)
-    if not me.uv_layers or own.sum() < 60 or not image.size[0]: return None
-    w, h = image.size; px = _pixels(image)[:, :3]; uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
-    total = np.empty(n, np.int32); me.polygons.foreach_get('loop_total', total); start = np.empty(n, np.int32); me.polygons.foreach_get('loop_start', start); mid = np.add.reduceat(uv, start) / total[:, None]
-    N = np.empty(n * 3, np.float32); me.polygons.foreach_get('normal', N); N = N.reshape(-1, 3) @ np.array(obj.matrix_world.to_quaternion().to_matrix()).T; N, mid = N[own], mid[own]
-    if np.abs(N.mean(0)).max() > .8: return None
-    at = (np.clip((mid[:, 1] % 1 * h).astype(int), 0, h - 1) * w + np.clip((mid[:, 0] % 1 * w).astype(int), 0, w - 1)); c = px[at]
+    when the object has too few faces or all face one way, where light and paint cannot be told apart. materials: only the faces that have one of these.
+    A list of objects is measured as one thing, by area: the ratio of a small part alone is mostly chance."""
+    whole = isinstance(obj, (list, tuple)); objs = list(obj) if whole else [obj]
+    if not image.size[0]: return None
+    w, h = image.size; px = _pixels(image)[:, :3]; got = [x for o in objs if (x := _face_colours(o, px, w, h, materials))]
+    if not got: return None
+    c, N, area = (np.concatenate(x) for x in zip(*got))
+    if len(c) < 60 or np.abs(N.mean(0)).max() > .8: return None
+    if whole: k = np.random.default_rng(0).choice(len(c), 40000, p=area / area.sum()); c, N = c[k], N[k]
     if not image.colorspace_settings.is_data and not image.is_float: c = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
     r = light_in(c, N); return {'share': r['share'], 'ratio': r['ratio'], 'lit': r['share'] > LIT_SHARE and r['ratio'] > LIT_RATIO}
+
+
+def _face_colours(obj, px, w, h, materials):
+    """(the colour at the middle of every face, the way it faces in the room, its area), or None for an object without UVs or faces of these materials."""
+    me = obj.data; n = len(me.polygons); own = _wearing(obj, materials)
+    if not me.uv_layers or not own.any(): return None
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); area = np.empty(n, np.float32); me.polygons.foreach_get('area', area)
+    total = np.empty(n, np.int32); me.polygons.foreach_get('loop_total', total); start = np.empty(n, np.int32); me.polygons.foreach_get('loop_start', start); mid = np.add.reduceat(uv, start) / total[:, None]
+    N = np.empty(n * 3, np.float32); me.polygons.foreach_get('normal', N); N = N.reshape(-1, 3) @ np.array(obj.matrix_world.to_quaternion().to_matrix()).T
+    at = np.clip((mid[:, 1] % 1 * h).astype(int), 0, h - 1) * w + np.clip((mid[:, 0] % 1 * w).astype(int), 0, w - 1)
+    return px[at][own], N[own], area[own] * abs(obj.matrix_world.determinant()) ** (2 / 3) + 1e-12
 
 
 INPUTS = {'roughness': 'Roughness', 'metallic': 'Metallic', 'alpha': 'Alpha', 'transmission': 'Transmission Weight', 'emission': 'Emission Color'}
@@ -596,6 +608,7 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
     sc = bpy.context.scene; plain = bpy.data.materials.new('bake plain'); target = bpy.data.materials.new('bake target'); files, light = {}, None
     kinds = {p: _ids(l, p) for p, l in zip(parts, lows)}; source = {m for ms, _ in kinds.values() for m in ms if m} | {plain}; extra = _extra(source); alike = {}
     for m in source: alike[m] = {k: v[m] for k, v in extra.items()}
+    sizes = {m: min(max(p.dimensions) for p in parts if m in kinds[p][0] or m is plain and None in kinds[p][0]) for m in source if m is not plain or any(None in ms for ms, _ in kinds.values())}
     maps = HERO_MAPS + tuple(k for k, v in extra.items() if channels.VARIES in v.values()); _left_out(source, notes)
     corner = [[f((p.matrix_world @ Vector(c))[i] for p in parts for c in p.bound_box) for i in range(3)] for f in (min, max)]; whole = max(b - a for a, b in zip(*corner))
     sc.render.engine = 'CYCLES'; sc.world = world = bpy.data.worlds.new('bake'); world.light_settings.distance = whole / 2         # how far the occlusion looks: half the model, not Blender's ten metres
@@ -607,7 +620,7 @@ def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, n
             exact = k in ('normal', 'way', 'place', 'color', 'emission'); img = bpy.data.images.new('bake ' + k, px, px, alpha=False, float_buffer=exact); made.append(img)
             img.colorspace_settings.name = 'Non-Color' if k in ('way', 'place', 'color', 'emission') else MAPS.get(k, 'Non-Color')
             img.generated_color = (*fill, 1); node.image = img; sc.cycles.samples = ao_samples if k == 'ao' else 4
-            with channels.doubles(source, {'way': 'ao', 'place': 'ao'}.get(k, k), vary=micro if mode == 'pbr_ultra' else 0) as of:
+            with channels.doubles(source, {'way': 'ao', 'place': 'ao'}.get(k, k), vary=micro if mode == 'pbr_ultra' else 0, sizes=sizes) as of:
                 dress(of)
                 for p, l in zip(parts, lows): _shot(k, l, p, img, reach[l], 0 if k in ('hit', 'way', 'place') else max(2, size // 256) * px // size, clear=False, **more)
             return img

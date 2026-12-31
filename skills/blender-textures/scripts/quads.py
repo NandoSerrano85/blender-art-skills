@@ -280,6 +280,9 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
             if co is not None: v.co = co
         me.transform(Matrix.Scale(1 / k, 4))
         bpy.data.meshes.remove(src)
+    welded = _welded(me)
+    if welded: done.append(f'{welded} points that lay on others in {high.name} are merged')
+    _capped(me)
     crossed = mesh_check.untangle(me) if how != 'its own cage at a lower level' else len(mesh_check.crossing(me))      # a cage is somebody's own work: say it, leave it
     me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
     low = _placed(me.name, me, high); low['quads'] = how
@@ -287,6 +290,28 @@ def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False)
     if crossed: low['crossed'] = crossed; done.append(f'{crossed} faces pass through each other (mesh_check.self_hits says where)')
     if not quiet: print(f'{low.name}: {len(me.polygons):,} faces, {quad_share(me):.0%} quads, from {how}' + ''.join(f'. {d[0].upper()}{d[1:]}' for d in done))
     return low
+
+
+def _welded(me):
+    """Merge the points that lie on each other inside one loose piece, which a bevel that ran out of room leaves behind, and take out the faces without
+    area. Pieces that only touch stay apart. Returns how many points went; a mesh that would lose its soundness by it is left alone."""
+    size = _size(me); bm = bmesh.new(); bm.from_mesh(me); n = len(bm.verts); before = _knots(bm)
+    for piece in mesh_check.face_islands(bm): bmesh.ops.remove_doubles(bm, verts=list({v for f in piece if f.is_valid for v in f.verts}), dist=size * 1e-5)
+    if len(bm.verts) < n: bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=size * 1e-6)
+    gone = n - len(bm.verts)
+    if gone and _knots(bm) <= before and bm.faces: bm.to_mesh(me); me.update()
+    else: gone = 0
+    bm.free(); return gone
+
+
+def _capped(me):
+    """A large crooked face that closes an end (the inside of a hat) cuts through the faces beside it: turn such a one into a fan round its middle."""
+    bad = [i for i in mesh_check.crossing(me) if me.polygons[i].loop_total > 6]
+    if not bad: return
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); bmesh.ops.poke(bm, faces=[bm.faces[i] for i in bad]); bm.to_mesh(me); bm.free(); me.update()
+
+
+def _knots(bm): return sum(len(e.link_faces) > 2 for e in bm.edges)
 
 
 def _edge_faces(me):

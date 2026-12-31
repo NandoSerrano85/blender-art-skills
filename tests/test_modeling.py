@@ -699,4 +699,21 @@ def _():
     for name, word, want in (('eye.L', 'eye', 1), ('LeftEye', 'eye', 1), ('eyes', 'eye', 1), ('eyebrow.L', 'eye', 0), ('clock', 'lock', 0), ('work surface', 'face', 0), ('Head.001', 'head', 1), ('headlight', 'head', 0), ('laptop', 'top', 0)): expect(finding.named(name, word) == bool(want), f'{word} in {name}')
 
 
+@case('fault: a light mesh does not inherit points that lie on each other, faces without area, or a crooked cap')
+def _():
+    import quads
+    o = b.box('strap', (1, .4, .2), round=0); b.subdivide(o, 3, 3); b.bake(o); me = o.data; e = me.edges[len(me.edges) // 2]; me.vertices[e.vertices[0]].co = me.vertices[e.vertices[1]].co; me.update()
+    bad = lambda x: [n for n in mesh_check.check([x], quiet=True, hero=False)[0][0][2] if 'on top of each other' in n or 'no area' in n]; expect(bad(o), 'the fault was not made')
+    low = quads.remesh(o, len(me.polygons) + 10, quiet=True); expect(not bad(low), f'{bad(low)}'); expect(all(n == 2 for n in quads._edge_faces(low.data).values()), 'the merge opened the mesh')
+    k, rows = 40, 5; at = lambda i, j: (math.cos(2 * math.pi * i / k) * (1 - .15 * j), math.sin(2 * math.pi * i / k) * (1 - .15 * j), .12 * j + .2 * math.cos(6 * math.pi * i / k) * (1 - j / (rows - 1)))
+    hat = b.add('hat', [at(i, j) for j in range(rows) for i in range(k)], [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(rows - 1) for i in range(k)] + [tuple(reversed(range(k)))])
+    n = len(mesh_check.crossing(hat.data)); quads._capped(hat.data); left = len(mesh_check.crossing(hat.data)); expect(n > 5 and left == 0, f'a cap over a wavy rim: {n} faces crossed, {left} still do')
+
+
+@case('a baked light mesh is not blamed for smooth shading across its corners: its normal map was made for it')
+def _():
+    o = b.box('crate', (1, 1, 1), round=0); o.data.polygons.foreach_set('use_smooth', [True] * 6); m = mat(); o.data.materials.append(m); notes = lambda: mesh_check.check([o], quiet=True, hero=False)[0][0][2]
+    expect(flagged(notes(), 'smooth shading runs across'), f'{notes()}'); m['source'] = 'wood'; expect(not flagged(notes(), 'smooth shading runs across'), f'{notes()}')
+
+
 main()
