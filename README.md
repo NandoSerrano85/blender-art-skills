@@ -1,6 +1,6 @@
 # Blender Art Skills
 
-Seven skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
+Eight skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
 
 ![A realistic still life, a cel-shaded windmill on a floating island and a cel-shaded character portrait](examples/images/made-with-the-skills.jpg)
 
@@ -15,8 +15,9 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | Skill | What it does |
 |---|---|
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
-| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, plants, sets |
+| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
+| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind |
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
@@ -72,6 +73,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_textures.py`, `test_fetch.py` | Materials, map recognition, unwrapping, baking, the full hero bake and light left in a colour picture; the downloader against a stand-in server |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
+| `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
 | `test_viewers.py` | Exported files opened in three.js (headless browser) and imported by Godot 4: outline, shape keys, skin, flat colours, the scale an FBX leaves on its rig |
 | `test_findings.py` | The one form of every check's report: severity, fix, object and check beside the text; the JSON file and its stamp; exit code 1 while a must fix stands, with each script started as `blender -P` starts it; the stamp on every sheet; the five named views, their direction, and what must not get in their way; sound scenes that must not stop a build |
 | `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail. Graders that need no model are held against the known good result |
@@ -87,7 +89,7 @@ Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAME
 
 Every skill carries three things besides its scripts:
 
-- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
+- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
 - **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what scripts written for Blender 4 and older get wrong on Blender 5.
 - **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
 
