@@ -90,12 +90,8 @@ def world(top='#8fb4d8', horizon='#f2e6d4', ground='#8a7a68', strength=0.4, show
     e[0].position, e[0].color = 0.42, (*_lin(ground), 1); e[1].position, e[1].color = 0.95, (*_lin(top), 1)
     x = e.new(0.52); x.color = (*_lin(horizon), 1)
     nt.links.new(ramp.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = strength
-    if show:
-        path, plain, mix = N('ShaderNodeLightPath'), N('ShaderNodeBackground'), N('ShaderNodeMixShader')
-        plain.inputs[0].default_value = (*_lin(show), 1)
-        nt.links.new(path.outputs['Is Camera Ray'], mix.inputs[0]); nt.links.new(bg.outputs[0], mix.inputs[1]); nt.links.new(plain.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
-    else: nt.links.new(bg.outputs[0], out.inputs[0])
-    return w
+    nt.links.new(bg.outputs[0], out.inputs[0])
+    return sky_override(show) if show else w
 
 
 def hdri(path, strength=1.0, rotate=0):
@@ -118,6 +114,52 @@ def three_point(objs=None, key=-40, warm=0.5, contrast=0.6):
     area('fill', c, r, key + 95, 12, 0.42 * (1 - contrast) + 0.06, _mix('#ffffff', '#bcd4ff', warm), 2.4)
     area('rim', c, r, key + 200, 42, 1.3, '#ffffff', 0.7)
     world('#8f9fb5', '#a8a4a0', '#6a625c', 0.18)
+
+
+# ------------------------------------------------------------------ a face
+def face(objs=None, front=None, head=None):
+    """Where the face is and how it is turned: {'centre', 'width', 'height', 'forward', 'left', 'up'}. The axes are those of the first object:
+    it looks along its own -Y and its crown is at its own +Z, so a head that was turned or tilted takes its light with it.
+    front: the direction it looks in instead, in degrees as in direction() (0 is -Y, 90 is +X), for a head whose turn was applied to the mesh.
+    head: chin to crown in metres, when the objects are a whole figure: the head is then the top of them."""
+    objs = [o for o in (objs or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render and not o.get('studio')]
+    if not objs: raise ValueError('face: no mesh to look at')
+    P = surface(objs)
+    if front is None:
+        m = objs[0].matrix_world.to_3x3().normalized(); fwd, up = (m @ Vector((0, -1, 0))).normalized(), (m @ Vector((0, 0, 1))).normalized()
+        if up.z < .5: raise ValueError(f'face: the crown of {objs[0].name} (its own +Z) points {math.degrees(up.angle(Vector((0, 0, 1)))):.0f} degrees away from up. Imported heads are often stored on their back: say where the face looks with front= (0 is toward -Y)')
+    else: fwd, up = direction(front, 0), Vector((0, 0, 1))
+    left = up.cross(fwd).normalized(); top = max(p.dot(up) for p in P)
+    if head: P = [p for p in P if p.dot(up) >= top - head]
+    lo, hi = ([f(p.dot(a) for p in P) for a in (left, fwd, up)] for f in (min, max)); size = [b - a for a, b in zip(lo, hi)]
+    if size[2] > 2.2 * max(size[0], size[1]): raise ValueError(f'face: {size[2]:.2f} m tall and {size[0]:.2f} m wide is more than a head. Pass the head alone, or head= its height from chin to crown')
+    c = sum((a * (l + h) / 2 for a, l, h in zip((left, fwd, up), lo, hi)), Vector())
+    return {'centre': c, 'width': size[0], 'depth': size[1], 'height': size[2], 'forward': fwd, 'left': left, 'up': up}
+
+
+# pattern: (key round the face from the nose, key above the eyes, fill in shares of the key). Angles from the note in research_notes/Portrait and daylight lighting,
+# then moved to the middle of the range in which shot_check.pattern finds the pattern on an adult head
+PATTERNS = {'loop': (35, 30, .25), 'butterfly': (0, 45, .12), 'clamshell': (0, 45, .25), 'rembrandt': (50, 45, .12), 'split': (90, 5, .04), 'back': (150, 35, .10)}
+
+
+def portrait(objs=None, pattern='rembrandt', side=-1, fill=None, soft=1.0, warm=0.4, front=None, head=None):
+    """Light a head in one of the named patterns of portrait photography, placed from the head's own axes (face()), so it follows a turned
+    head: loop (a small nose shadow that stops on the cheek), rembrandt (it meets the shadow of the cheek and leaves a triangle of light), butterfly
+    (a shadow straight under the nose), clamshell (the same, opened by a light from below), split (half the face), back (the rim only).
+    side: -1 lights the face from the left of the picture, 1 from the right. fill: the share of the key that reaches the shadows; each pattern
+    has its own. soft: the size of the key; over 2 the shadows that make the pattern melt. Is it really there? shot_check.portrait(objs, pattern)."""
+    if pattern not in PATTERNS: raise ValueError(f'portrait: no pattern "{pattern}". There are: {", ".join(PATTERNS)}')
+    clear(); f = face(objs, front, head); c, r = f['centre'], f['height'] * .6; az, el, share = PATTERNS[pattern]; fill = share if fill is None else fill
+    way = lambda a, e: (f['forward'] * math.cos(math.radians(a)) + f['left'] * math.sin(math.radians(a))) * math.cos(math.radians(e)) + f['up'] * math.sin(math.radians(e))
+    def lamp(name, a, e, strength, color, size):
+        d = way(a, e); return area(name, c, r, math.degrees(math.atan2(d.x, -d.y)), math.degrees(math.asin(max(-1, min(1, d.z)))), strength, color, size * soft, 8.0)
+    key, cool = _mix('#ffffff', '#ffd9b0', warm), _mix('#ffffff', '#bcd4ff', warm)
+    if pattern == 'back': lamp('rim', side * az, el, 1.6, '#ffffff', 1.6); lamp('rim 2', -side * az, el, 1.0, '#ffffff', 1.6)
+    else: lamp('key', side * az, el, 1.0, key, 2.0)
+    if pattern == 'clamshell': lamp('fill', 0, -45, fill, '#ffffff', 2.6)
+    elif fill: lamp('fill', -side * 20, 0, fill, cool, 4.0)
+    world('#8f9fb5', '#a8a4a0', '#6a625c', 0.05)
+    return f
 
 
 def softbox(objs=None, backdrop='#e9e4dc'):
@@ -166,6 +208,151 @@ def moonlight(objs=None, azimuth=140):
     clear(); sun(azimuth, 42, 0.9, '#9fbcff', 2); world('#0f1b3a', '#223358', '#0a0f1c', 0.5)
 
 
+# ------------------------------------------------------------------ daylight
+def sun_height(hour, latitude=45, day=172):
+    """How high the sun stands, in degrees: by solar time (12 is when it is highest), latitude and day of the year (172 midsummer, 80 spring, 355 midwinter)."""
+    dec = math.radians(-23.44 * math.cos(2 * math.pi * (day + 10) / 365)); lat, h = math.radians(latitude), math.radians(15 * (hour - 12))
+    return math.degrees(math.asin(math.sin(lat) * math.sin(dec) + math.cos(lat) * math.cos(dec) * math.cos(h)))
+
+
+def _measured(sky, azimuth, elevation):
+    """What Blender's sky gives a white card that faces the sun: ((r, g, b) from the sky, the same from the sun), measured by rendering 8 by 8 pixels of it twice."""
+    import os, tempfile
+    import numpy as np
+    sc = bpy.data.scenes.new('measure'); w = bpy.data.worlds.new('measure'); sc.world = w; nt = w.node_tree; made = [w]
+    s = nt.nodes.new('ShaderNodeTexSky'); bg = next(n for n in nt.nodes if n.type == 'BACKGROUND'); nt.links.new(s.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1
+    for k in ('sky_type', 'sun_elevation', 'sun_rotation', 'sun_size', 'altitude', 'air_density', 'aerosol_density', 'ozone_density'): setattr(s, k, getattr(sky, k))
+    me = bpy.data.meshes.new('measure'); me.from_pydata([(-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0)], [], [(0, 1, 2, 3)]); o = bpy.data.objects.new('measure', me); sc.collection.objects.link(o)
+    m = bpy.data.materials.new('measure'); m.node_tree.nodes.clear(); d, u = m.node_tree.nodes.new('ShaderNodeBsdfDiffuse'), m.node_tree.nodes.new('ShaderNodeOutputMaterial'); d.inputs[0].default_value = (1, 1, 1, 1); m.node_tree.links.new(d.outputs[0], u.inputs[0]); me.materials.append(m)
+    q = direction(azimuth, max(elevation, 0)).to_track_quat('Z', 'Y'); o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = q
+    data = bpy.data.cameras.new('measure'); cam = bpy.data.objects.new('measure', data); sc.collection.objects.link(cam); sc.camera = cam; data.type, data.ortho_scale = 'ORTHO', .02
+    cam.location = q @ Vector((0, 0, .5)); cam.rotation_mode = 'QUATERNION'; cam.rotation_quaternion = q; made += [m, me, data]
+    r = sc.render; r.engine = 'CYCLES'; r.resolution_x = r.resolution_y = 8; r.resolution_percentage = 100; r.image_settings.file_format, r.image_settings.color_depth = 'OPEN_EXR', '32'
+    sc.cycles.samples, sc.cycles.use_denoising, sc.cycles.use_adaptive_sampling, sc.cycles.max_bounces = 256, False, False, 0; got = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for disc in (False, True):
+            s.sun_disc = disc; r.filepath = os.path.join(tmp, f'{disc}.exr'); bpy.ops.render.render(write_still=True, scene=sc.name)
+            img = bpy.data.images.load(r.filepath); a = np.empty(256, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); got.append(np.nanmean(a.reshape(-1, 4)[:, :3], 0))      # nanmean: Blender 5.0 gives a broken pixel now and then with the disc on
+    for x in (o, cam): bpy.data.objects.remove(x)
+    bpy.data.scenes.remove(sc)
+    for x in made: getattr(bpy.data, {'World': 'worlds', 'Material': 'materials', 'Mesh': 'meshes', 'Camera': 'cameras'}[type(x).__name__]).remove(x)
+    return got[0], np.maximum(got[1] - got[0], 0)
+
+
+def daylight(objs=None, hour=16, azimuth=-50, altitude=0, ozone=1.0, haze=1.0, air=1.0, latitude=45, day=172, elevation=None, expose=0.0):
+    """Real daylight: Blender's sky model for the blue and the shadows, and a sun lamp of the strength and colour that the same model gives its sun, so that it works in
+    Eevee too and shot_check can see what stands in its way. hour is solar time (12 noon) and only sets the height; or give elevation, in degrees: 26 to 28 is a late
+    afternoon. azimuth: where the sun stands round the subject; turn it until the shadows are worth looking at, before anything else. altitude in metres: 2000 is clear mountain air with
+    bluer shadows. ozone: 3 for a deeper blue sky, up to 8. haze: 0 clean, 4 a milky day with a pale sky.
+    The model is as bright as the real sky, some twenty times too bright for a render, so the light on a card that faces the sun is measured and brought to one level at every hour.
+    expose: stops brighter or darker than that (dusk: -1). Returns {'sun', 'elevation', 'strength'}."""
+    clear(); sc = bpy.context.scene; el = sun_height(hour, latitude, day) if elevation is None else elevation
+    w = sc.world or bpy.data.worlds.new('World'); sc.world = w
+    if hasattr(w, 'use_nodes') and not w.use_nodes: w.use_nodes = True
+    nt = w.node_tree; nt.nodes.clear(); N = nt.nodes.new; sky, bg, out = N('ShaderNodeTexSky'), N('ShaderNodeBackground'), N('ShaderNodeOutputWorld')
+    nt.links.new(sky.outputs[0], bg.inputs[0]); nt.links.new(bg.outputs[0], out.inputs[0])
+    co, high = N('ShaderNodeTexCoord'), N('ShaderNodeVectorMath'); high.operation = 'MAXIMUM'; high.inputs[1].default_value = (-1, -1, .002)       # below the horizon the model is black, which shows as a line where the ground ends
+    nt.links.new(co.outputs['Generated'], high.inputs[0]); nt.links.new(high.outputs[0], sky.inputs[0])
+    sky.sky_type = 'MULTIPLE_SCATTERING'; sky.sun_elevation, sky.sun_rotation = math.radians(min(el, 89)), math.radians(180 - azimuth)
+    sky.altitude, sky.air_density, sky.aerosol_density, sky.ozone_density = altitude, air, haze, ozone
+    blue, beam = _measured(sky, azimuth, el); sky.sun_disc = False                           # the disc is for Cycles only: the lamp takes its place
+    k = 1.5 / max(float((blue + beam) @ (.2126, .7152, .0722)), 1e-6) * 2 ** expose; bg.inputs[1].default_value = k
+    lamp = None
+    if beam.max() * k > 1e-3:
+        lamp = sun(azimuth, el, float(beam.max()) * k * math.pi, tuple(float(x) for x in beam / beam.max()), math.degrees(sky.sun_size))
+    return {'sun': lamp, 'elevation': el, 'strength': k}
+
+
+def sky_override(what, strength=1.0, rotate=0):
+    """Show one sky and light with another: the camera sees `what` (a colour, or the path of a picture), everything else still gets the light and the reflections of
+    the world that is set now. A picture twice as wide as high is wrapped round as a panorama (rotate turns it, in degrees); any other is laid flat behind the frame.
+    Call it after the light. A second call replaces the first. what=None takes it away."""
+    w = bpy.context.scene.world
+    if not w or not w.node_tree: raise ValueError('sky_override: there is no world to light with. Set the light first: daylight(), hdri() or world()')
+    nt = w.node_tree; N = nt.nodes.new; out = next((n for n in nt.nodes if n.type == 'OUTPUT_WORLD' and n.is_active_output), None) or next(n for n in nt.nodes if n.type == 'OUTPUT_WORLD')
+    old = next((n for n in nt.nodes if n.name == 'sky override'), None)
+    if old:
+        src = old.inputs[1].links[0].from_socket; [nt.nodes.remove(n) for n in [n for n in nt.nodes if n.name.startswith('sky override')]]; nt.links.new(src, out.inputs[0])
+    if what is None: return w
+    if not out.inputs[0].links: raise ValueError('sky_override: the world has no light of its own to keep')
+    src = out.inputs[0].links[0].from_socket; mix, path, seen = N('ShaderNodeMixShader'), N('ShaderNodeLightPath'), N('ShaderNodeBackground'); seen.inputs[1].default_value = strength
+    mix.name, path.name, seen.name = 'sky override', 'sky override path', 'sky override seen'
+    if isinstance(what, str) and not what.startswith('#') or hasattr(what, 'size'):
+        img = bpy.data.images.load(what, check_existing=True) if isinstance(what, str) else what; co = N('ShaderNodeTexCoord'); co.name = 'sky override place'
+        if abs(img.size[0] / max(img.size[1], 1) - 2) < .02:
+            tex, turn = N('ShaderNodeTexEnvironment'), N('ShaderNodeMapping'); turn.name = 'sky override turn'; turn.inputs['Rotation'].default_value[2] = math.radians(rotate); nt.links.new(co.outputs['Generated'], turn.inputs[0]); nt.links.new(turn.outputs[0], tex.inputs[0])
+        else: tex = N('ShaderNodeTexImage'); tex.extension = 'EXTEND'; nt.links.new(co.outputs['Window'], tex.inputs[0])
+        tex.name, tex.image = 'sky override picture', img; nt.links.new(tex.outputs[0], seen.inputs[0])
+    else: seen.inputs[0].default_value = (*_lin(what), 1)
+    nt.links.new(path.outputs['Is Camera Ray'], mix.inputs[0]); nt.links.new(src, mix.inputs[1]); nt.links.new(seen.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs[0])
+    return w
+
+
+def sunset(objs=None, azimuth=165, elevation=2.5, haze=2.0, ozone=3.0, disc=2.5, glow=40.0, expose=-2.0):
+    """The sun going down behind the subject: the sky model gives the gradient, a low sun lamp edges things with light, and a mottled glowing disc stands in the
+    sky for the camera and for reflections on water. disc: how wide it looks, in degrees (the real sun is half a degree, which reads as a dot); 0 leaves it out. glow: how
+    strongly the disc shines; it has to beat the sky round it, which is brightest there.
+    expose: two stops under daylight, because at the exposure of the day the sky round the sun burns out to white and the disc is lost in it.
+    The front of the subject is dark, as it is at dusk: point the camera so that the outline tells the story, or add a weak area light. Glow round the sun comes from finish.apply(glow=)."""
+    d = daylight(objs, azimuth=azimuth, elevation=elevation, haze=haze, ozone=ozone, expose=expose)
+    if not disc: return d
+    c, r = bounds(objs); far = r * 60; R = far * math.tan(math.radians(disc / 2)); n = 64; way = direction(azimuth, elevation)
+    me = bpy.data.meshes.new('sun disc'); me.from_pydata([(R * math.cos(6.283185 * i / n), R * math.sin(6.283185 * i / n), 0) for i in range(n)], [], [tuple(range(n))])
+    o = bpy.data.objects.new('sun disc', me); o['studio'] = 1; bpy.context.scene.collection.objects.link(o); o.location = c + way * far; o.rotation_euler = (-way).to_track_quat('Z', 'Y').to_euler()
+    m = bpy.data.materials.new('sun disc'); nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; co, noise, mul, em, out = N('ShaderNodeTexCoord'), N('ShaderNodeTexNoise'), N('ShaderNodeMath'), N('ShaderNodeEmission'), N('ShaderNodeOutputMaterial')
+    mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = glow * 2; noise.inputs['Scale'].default_value = 3.0 / R; noise.inputs['Detail'].default_value = 8; em.inputs[0].default_value = (1, .36, .07, 1)
+    for a, b in ((co.outputs['Object'], noise.inputs['Vector']), (noise.outputs[0], mul.inputs[0]), (mul.outputs[0], em.inputs[1]), (em.outputs[0], out.inputs[0])): nt.links.new(a, b)
+    me.materials.append(m)
+    for k in ('diffuse', 'shadow', 'volume_scatter'): setattr(o, 'visible_' + k, False)
+    d['disc'] = o; return d
+
+
+def blocker(kind='leaves', objs=None, light=None, cover=.5, spare=None, offset=(0, 0), scale=1.0, seed=1):
+    """Take light away on purpose. Something the camera never sees stands between the light and the scene:
+    leaves: a sheet with a crushed noise for holes, which dapples ground and walls with sun and shade. cover: the share in shade. scale: the size of the patches.
+    cloud: the same, large, high up and soft, so that part of a landscape lies in shade.
+    card: a black card, for keeping light off a wall or a lap. Its edge runs through the middle of the subject and shades what is below; offset moves it (right, up) in subject radii as the light sees it.
+    Only this lamp is kept off; the others that stand in the scene now shine past it (light linking, in Cycles and in Eevee). The sky is shaded a little too, as under a tree.
+    spare: radius round the middle of the subject, in subject radii, that stays in light (default: none for leaves, 1.5 for a cloud, which is there to shade the rest). light: the lamp to stand before (default the sun, or else the strongest)."""
+    if kind not in ('leaves', 'cloud', 'card'): raise ValueError(f'blocker: no kind "{kind}". There are: leaves, cloud, card')
+    sc = bpy.context.scene; c, r = bounds(objs); bpy.context.view_layer.update(); lamps = [o for o in sc.objects if o.type == 'LIGHT' and not o.hide_render and o.data.energy > 0]
+    light = light or max(lamps, key=lambda o: (o.data.type == 'SUN', o.data.energy), default=None)
+    if not light: raise ValueError('blocker: there is no light to block. Set the light first')
+    spare = (1.5 if kind == 'cloud' else 0) if spare is None else spare
+    if light.data.type == 'SUN': way, d = (light.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized(), r * {'cloud': 30, 'leaves': 5, 'card': 4}[kind]
+    else: way = light.matrix_world.translation - c; d = way.length * .5; way.normalize()
+    half = r * {'leaves': 12, 'cloud': 60, 'card': 1.5}[kind]; me = bpy.data.meshes.new(kind); me.from_pydata([(-half, -half, 0), (half, -half, 0), (half, half, 0), (-half, half, 0)], [], [(0, 1, 2, 3)])
+    o = bpy.data.objects.new('blocker ' + kind, me); o['studio'] = 1; sc.collection.objects.link(o); q = way.to_track_quat('Z', 'Y'); o.rotation_euler = q.to_euler()
+    x, y = offset if kind != 'card' else (offset[0], offset[1] - 1.5); o.location = c + way * d + q @ Vector((x * r, y * r, 0))
+    if kind == 'card': o['card'] = 1
+    m = bpy.data.materials.new('blocker ' + kind); nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; black, out = N('ShaderNodeBsdfDiffuse'), N('ShaderNodeOutputMaterial'); black.inputs[0].default_value = (0, 0, 0, 1)
+    if kind == 'card': nt.links.new(black.outputs[0], out.inputs[0])
+    else:
+        co, move, noise, ramp, clear_, mix = N('ShaderNodeTexCoord'), N('ShaderNodeMapping'), N('ShaderNodeTexNoise'), N('ShaderNodeMapRange'), N('ShaderNodeBsdfTransparent'), N('ShaderNodeMixShader')
+        move.inputs['Location'].default_value = (seed * 17.3, seed * 9.1, 0); noise.inputs['Scale'].default_value = (2.2 if kind == 'leaves' else .16) / (r * scale); noise.inputs['Detail'].default_value = 3 if kind == 'leaves' else 5
+        edge, width = _level(cover), .02 if kind == 'leaves' else .10; ramp.inputs['From Min'].default_value, ramp.inputs['From Max'].default_value = edge - width / 2, edge + width / 2
+        for a, b in ((co.outputs['Object'], move.inputs[0]), (move.outputs[0], noise.inputs['Vector']), (noise.outputs[0], ramp.inputs[0]), (black.outputs[0], mix.inputs[1]), (clear_.outputs[0], mix.inputs[2]), (mix.outputs[0], out.inputs[0])): nt.links.new(a, b)
+        fac = ramp.outputs[0]
+        if spare:
+            far, hole, top = N('ShaderNodeVectorMath'), N('ShaderNodeMapRange'), N('ShaderNodeMath'); far.operation = 'DISTANCE'; far.inputs[1].default_value = (-x * r, -y * r, 0); top.operation = 'ADD'
+            hole.inputs['From Min'].default_value, hole.inputs['From Max'].default_value = spare * r * 2.6, 0; hole.inputs['To Max'].default_value = .55            # lifts the noise toward the middle, so that the opening has the ragged edge of the rest
+            for a, b in ((co.outputs['Object'], far.inputs[0]), (far.outputs['Value'], hole.inputs[0]), (hole.outputs[0], top.inputs[0]), (noise.outputs[0], top.inputs[1]), (top.outputs[0], ramp.inputs[0])): nt.links.new(a, b)
+        nt.links.new(fac, mix.inputs[0])
+    me.materials.append(m)
+    for k in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter'): setattr(o, 'visible_' + k, False)
+    for other in lamps:
+        if other == light: continue
+        past = other.light_linking.blocker_collection or bpy.data.collections.new('shines past'); past.objects.link(o); other.light_linking.blocker_collection = past
+        next(l for x, l in zip(past.objects, past.collection_objects) if x == o).light_linking.link_state = 'EXCLUDE'
+    bpy.context.view_layer.update(); return o
+
+
+def _level(cover):
+    """The value of the noise under which this share of it lies: measured on renders of the blockers' own noise, three seeds each, the same on Blender 5.0 and 5.3."""
+    import numpy as np
+    return float(np.interp(cover, (0, .04, .17, .28, .42, .57, .71, .91, 1), (.2, .38, .44, .47, .50, .53, .56, .62, .85)))
+
+
 def night_lamp(at, objs=None, color='#ffb45e', strength=1.0, size=0.04):
     """A lit lamp inside the picture, over a dim blue room. at: where the bulb is."""
     clear(); c, r = bounds(objs)
@@ -181,19 +368,27 @@ def _mix(a, b, t):
 
 
 # ------------------------------------------------------------------ camera
-def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 0), size=(1600, 1200), ortho=False, focus=None, fstop=None, roll=0):
+def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 0), size=(1600, 1200), ortho=False, focus=None, fstop=None, roll=0, eye_height=None, keep_verticals=None, head=None):
     """Frame the subject exactly. margin 1.2 leaves a fifth of air. thirds moves the subject in the frame: (0.12, 0) puts it right of
     centre, by shifting the lens, so the perspective does not change. lens: 24 to 35 a place, 50 to 85 objects and people, 100+ flat and
-    graphic. fstop turns on focus blur; focus is an object or a point (default the nearest face of the subject)."""
-    sc = bpy.context.scene
+    graphic; 'face' works it out so that the camera stands where a portrait photographer would (1.5 m from an adult head, 50 to 135 mm; head: chin
+    to crown when the subject is a whole figure). fstop turns on focus blur; focus is an object or a point (default the nearest face of the subject).
+    eye_height: metres above the foot of the subject, 1.4 to 1.9 for a building seen by someone who stands there. keep_verticals: hold the camera level and
+    frame by shifting the lens, so walls stay upright; on by default with eye_height. For stills: a shift that changes in a moving shot looks like sliding."""
+    sc = bpy.context.scene; level = eye_height is not None if keep_verticals is None else keep_verticals
+    if ortho and (eye_height is not None or keep_verticals): raise ValueError('camera: ortho has no vanishing point to correct: leave eye_height and keep_verticals out')
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = *size, 100
+    if lens == 'face':                                      # the perspective of a face is a matter of distance (research_notes/Portrait and daylight lighting)
+        f = face(objs, front=0, head=head); want = 6.5 * f['height']; trial = camera(objs, azimuth, elevation, 85, margin, thirds, size, eye_height=eye_height, keep_verticals=keep_verticals)
+        lens = max(50, min(135, 85 * want / (trial.location - f['centre']).length)); data = trial.data; bpy.data.objects.remove(trial); bpy.data.cameras.remove(data)
     data = bpy.data.cameras.new('camera'); cam = bpy.data.objects.new('camera', data)
     sc.collection.objects.link(cam); sc.camera = cam
-    c, r = bounds(objs); P = points(objs)
+    c, r = bounds(objs); P = points(objs); foot = min(p.z for p in P)
     d = direction(azimuth, elevation)
-    q = (-d).to_track_quat('-Z', 'Y')
+    back = direction(azimuth, 0) if level else d            # the way the camera's back points
+    q = (-back).to_track_quat('-Z', 'Y')
     right, up = q @ Vector((1, 0, 0)), q @ Vector((0, 1, 0))
-    asp = size[0] / size[1]
+    asp = size[0] / size[1]; rise = 0.0
     data.lens, data.sensor_width = lens, 36
     if ortho:
         data.type = 'ORTHO'
@@ -201,27 +396,76 @@ def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 
         w, h = max(xs) - min(xs), max(ys) - min(ys)
         c = c + right * (max(xs) + min(xs)) / 2 + up * (max(ys) + min(ys)) / 2
         data.ortho_scale = max(w, h * asp) * margin if asp >= 1 else max(w / asp, h) * margin
-        dist = r * 6
+        dist = r * 6; eye = c + d * dist
     else:
         tx = 18 / lens * (1 if asp >= 1 else asp); ty = tx / asp
         dist = r * 4
-        for _ in range(12):                           # settle distance and centring together
+        for _ in range(12 if eye_height is None else 40):   # settle distance and centring together
             eye = c + d * dist
-            s = [((p - eye).dot(right) / -(p - eye).dot(d), (p - eye).dot(up) / -(p - eye).dot(d)) for p in P]
+            if eye_height is not None:
+                eye.z = foot + eye_height
+                if not level: back = (eye - c).normalized(); q = (-back).to_track_quat('-Z', 'Y'); right, up = q @ Vector((1, 0, 0)), q @ Vector((0, 1, 0))
+            s = [((p - eye).dot(right) / -(p - eye).dot(back), (p - eye).dot(up) / -(p - eye).dot(back)) for p in P]
             x0, x1, y0, y1 = min(a for a, _ in s), max(a for a, _ in s), min(b for _, b in s), max(b for _, b in s)
-            c = c + right * (x0 + x1) / 2 * dist + up * (y0 + y1) / 2 * dist
+            c = c + right * (x0 + x1) / 2 * dist
+            if level: rise = (y0 + y1) / 2
+            else: c = c + up * (y0 + y1) / 2 * dist
             dist *= max((x1 - x0) / 2 / tx, (y1 - y0) / 2 / ty) * margin
-    cam.location = c + d * dist
+        eye = c + d * dist
+        if eye_height is not None: eye.z = foot + eye_height
+    cam.location = eye
     from mathutils import Quaternion
     cam.rotation_mode = 'QUATERNION'; cam.rotation_quaternion = q @ Quaternion((0, 0, 1), math.radians(roll))
-    data.shift_x, data.shift_y = -thirds[0], -thirds[1]
+    data.shift_x, data.shift_y = -thirds[0], rise * lens / 36 - thirds[1]
     data.clip_start, data.clip_end = max(dist / 1000, 1e-4), dist * 100 + r * 200
     if fstop:
         data.dof.use_dof, data.dof.aperture_fstop = True, fstop
-        S = surface(objs); near, far = min((cam.location - p).dot(d) for p in S), max((cam.location - p).dot(d) for p in S)      # the surface itself: the box round a ball
-        data.dof.focus_distance = near + (far - near) * 0.2 if focus is None else (cam.location - (focus.matrix_world.translation if hasattr(focus, 'matrix_world') else Vector(focus))).dot(d)
+        S = surface(objs); near, far = min((cam.location - p).dot(back) for p in S), max((cam.location - p).dot(back) for p in S)      # the surface itself: the box round a ball
+        data.dof.focus_distance = near + (far - near) * 0.2 if focus is None else (cam.location - (focus.matrix_world.translation if hasattr(focus, 'matrix_world') else Vector(focus))).dot(back)
     bpy.context.view_layer.update()
     return cam
+
+
+def foreground(cards, cam=None, count=22, clear=.45, blur=(.05, .18), size=.5, seed=1):
+    """Soft shapes near the lens round the edge of the picture: copies of `cards` (leaves, grass, anything flat or small) stand between the camera and what it is
+    focused on, and leave the middle open. Needs focus blur: camera(..., fstop=2). clear: the share of the frame, in width and height, that stays free.
+    blur: how far they melt, from the least to the most, in shares of the frame's height: it sets how near the lens each one stands, so a ring and a house get the same look. size: how much of the frame's height one copy takes. Returns the copies."""
+    import random
+    cam = cam or bpy.context.scene.camera; d = cam.data; rnd = random.Random(seed); bpy.context.view_layer.update()
+    if not d.dof.use_dof: raise ValueError('foreground: the camera has no focus blur, so the cards would stand sharp in the way. Use camera(..., fstop=2)')
+    far = d.dof.focus_distance if d.dof.focus_object is None else (cam.matrix_world.inverted() @ d.dof.focus_object.matrix_world.translation).length
+    disc = d.lens ** 2 / d.dof.aperture_fstop / max(far * 1000 - d.lens, 1)      # what a point at the horizon spreads to, in mm on the sensor
+    frame = d.view_frame(scene=bpy.context.scene); x0, x1, y0, y1 = (f(v[i] / -v.z for v in frame) for i in (0, 1) for f in (min, max)); made = []; cards = list(cards)
+    for i in range(count):
+        src = cards[i % len(cards)]; z = far / (1 + rnd.uniform(*blur) * (y1 - y0) * d.lens / disc); big = max(src.dimensions) or 1.0; k = size * (y1 - y0) * z / big; half = .5 * size * (y1 - y0)
+        o = bpy.data.objects.new('foreground', src.data); bpy.context.scene.collection.objects.link(o); made.append(o); o['studio'] = 1
+        t = (i + rnd.random() * .6) / count * 2 * math.pi; u, v = math.cos(t), math.sin(t); m = max(abs(u), abs(v)); u, v = u / m, v / m         # round the edge of a square
+        w, h = (x1 - x0) / 2, (y1 - y0) / 2; x = (x0 + x1) / 2 + u * (w * clear + half + rnd.random() * .1 * w); y = (y0 + y1) / 2 + v * (h * clear + half + rnd.random() * .1 * h)
+        mid = sum((Vector(c) for c in src.bound_box), Vector()) / 8; turn = cam.matrix_world.to_quaternion().to_matrix().to_4x4()
+        from mathutils import Euler, Matrix
+        turn = turn @ Euler((rnd.uniform(.9, 1.9), rnd.uniform(-.6, .6), rnd.uniform(0, 6.28))).to_matrix().to_4x4()
+        o.matrix_world = Matrix.Translation(cam.matrix_world @ Vector((x * z, y * z, -z))) @ turn @ Matrix.Scale(k, 4) @ Matrix.Translation(-mid)
+        for s, m_ in enumerate(src.material_slots):
+            if m_.link == 'OBJECT' and s < len(o.material_slots): o.material_slots[s].link = 'OBJECT'; o.material_slots[s].material = m_.material
+    bpy.context.view_layer.update(); return made
+
+
+def turntable(objs=None, frames=120, rig_lights=True):
+    """Turn the camera once round the subject in `frames` frames, without a pause where the loop closes: the second key sits one frame after the last.
+    rig_lights: the lights and the sweep turn with the camera, so the light on the picture stays the same (a presentation); False leaves them standing, and
+    the light runs over the form. The world does not turn. Returns the empty that carries them."""
+    sc = bpy.context.scene; c, _ = bounds(objs); keep = {o.name for o in objs or ()}
+    if not sc.camera: raise ValueError('turntable: no camera to turn. Call camera(objects) first')
+    e = bpy.data.objects.new('turntable', None); sc.collection.objects.link(e); e.location = c; bpy.context.view_layer.update()
+    riders = [sc.camera] + [o for o in sc.objects if rig_lights and o.parent is None and o.name not in keep and (o.type == 'LIGHT' or o.get('studio') or o.name.split('.')[0] == 'sweep')]
+    for o in riders: o.parent = e; o.matrix_parent_inverse = e.matrix_world.inverted()
+    sc.frame_start, sc.frame_end = 1, frames
+    for f, a in ((1, 0.0), (frames + 1, -2 * math.pi)): e.rotation_euler.z = a; e.keyframe_insert('rotation_euler', index=2, frame=f)
+    act = e.animation_data.action
+    for bag in act.layers[0].strips[0].channelbags:
+        for cu in bag.fcurves:
+            for k in cu.keyframe_points: k.interpolation = 'LINEAR'
+    sc.frame_set(1); return e
 
 
 def sweep(objs=None, color='#e6ddd0', rough=0.9, scale=9.0):
@@ -264,20 +508,32 @@ def gpu():
 QUALITY = {'draft': (24, 0.1, 50), 'preview': (64, 0.05, 60), 'final': (256, 0.015, 100), 'hero': (1024, 0.006, 100)}
 
 
-def settings(quality='preview', engine='CYCLES', transparent=False, look='AgX', contrast='Medium High Contrast', exposure=0.0):
-    """look 'AgX' for realistic light (bright areas roll off to white like film), 'Standard' for flat, cel and pixel-exact colours."""
+def see_through():
+    """The names of the visible objects with a material that lets light straight through (alpha cards: leaves, hair, fences)."""
+    def alpha(m):
+        for n in m.node_tree.nodes if m and m.node_tree else ():
+            if n.type == 'BSDF_TRANSPARENT' and n.outputs[0].is_linked: return True
+            if n.type == 'BSDF_PRINCIPLED' and n.outputs[0].is_linked and (n.inputs['Alpha'].is_linked or n.inputs['Alpha'].default_value < 1): return True
+        return False
+    return [o.name for o in bpy.context.scene.objects if not o.hide_render and any(alpha(s.material) for s in o.material_slots)]
+
+
+def settings(quality='preview', engine='CYCLES', transparent=False, look='AgX', contrast='Medium High Contrast', exposure=0.0, animation=False):
+    """look 'AgX' for realistic light (bright areas roll off to white like film), 'Standard' for flat, cel and pixel-exact colours.
+    animation=True gives every frame the same number of samples: a noise limit stops each pixel at another point from frame to frame."""
     sc = bpy.context.scene
     samples, noise, pct = QUALITY[quality]
     sc.render.resolution_percentage = pct
     sc.render.film_transparent = transparent
     if engine == 'CYCLES':
         sc.render.engine = 'CYCLES'; cy = sc.cycles
-        cy.samples, cy.use_adaptive_sampling, cy.adaptive_threshold = samples, True, noise
+        cy.samples, cy.use_adaptive_sampling, cy.adaptive_threshold = samples, not animation, noise; cy.use_animated_seed = animation
         cy.use_denoising = True
         try: cy.denoiser = 'OPENIMAGEDENOISE'
         except TypeError: pass
         cy.sample_clamp_indirect, cy.blur_glossy = 6.0, 0.5              # fewer fireflies
-        cy.max_bounces, cy.transmission_bounces, cy.transparent_max_bounces = 10, 10, 16
+        cards = see_through(); cy.max_bounces, cy.transmission_bounces, cy.transparent_max_bounces = 10, 10, 64 if cards else 16
+        if cards: print(f'settings: transparent bounces raised from 16 to 64 for {len(cards)} object{"s" * (len(cards) > 1)} with alpha ({", ".join(cards[:3])}{" ..." * (len(cards) > 3)}): with fewer, stacked leaves and hair cards render black')
         cy.device = 'GPU' if gpu() else 'CPU'
     else:
         sc.render.engine = eevee(); ev = sc.eevee
