@@ -30,6 +30,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
+| Turntables, camera moves, shots cut into a film, titles, sound | `blender-presentation` | show_check |
 | Rigs, weights, keys, loops, follow-through, export | `blender-character-animation` | rig_check |
 | Props and scenes to glTF, FBX or USD for an engine or the web | `blender-export` | export.report |
 
@@ -49,6 +50,8 @@ import hero
 r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000)      # from the detailed parts to finished ones, with blender-textures (and blender-cel-shading for toon)
 hero.check(r['parts'], figure=light)                            # every check that applies, the worst first
 ```
+
+A face or an eye blurred beside big plain parts: `weight={'eye': 8}` on `hero.build` gives it more of the pictures (blender-textures).
 
 The checks measure whether it can be delivered, not whether it is beautiful or like its model: review it as below. `references/hero.md` has the order of work and what each limit rests on.
 

@@ -80,6 +80,10 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `uv_bake.report(size=)`: space between islands | under two pixels a should fix, under four a note | Two pixels of margin was asked for (issue 83); a note, because ordinary unwraps come that close |
 | `uv_bake.unwrap`: what may join | islands under ten faces, every face within 40 degrees of the way the piece is laid, a rim of 400 edges at most | Ten was asked for (issue 83). House: 40 degrees stretches 1.3 times at most; the rim keeps it quick |
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
+| `show_check.turntable`: burnt out, small in the frame, steps | over 2 % of the subject white; under .35 of the frame; a step more than 2 % off | The first is `review.measure`'s line; the others are house |
+| `show_check.move`: jolt, jerk, horizon | an end at over 35 % of the fastest speed; third difference over max(.25, 100 / n²) of it; over 0.5 degrees | House, set so that `show.ease` passes and a linear or stitched move does not |
+| `show_check.film`: contrast of a title | must fix under 3 to 1, should fix under 4.5 | Published: WCAG 2 contrast ratios; the 5th percentile round the letters is house |
+| `show_check.film`: reading time, shot length | 1.5 s or one second for 12 characters; a note under 1 s or over 12 s | House, see `research_notes/Presentation` |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
 | `motion.check_loop(posed=True)`: jump at the join | over 2 % of what the bone moves in the loop, taken as at least 5 % of the rig's size, or over 1 % of the rig's size | House: the 2 % is the line for curves; the floor keeps a bone that hardly moves from being held to nothing, the ceiling keeps a wide swing from hiding a jump |
