@@ -2,7 +2,7 @@
 
 Dress children plainly. Do not cut clothes by widths that suit an adult: a small child's hips are wider than its shoulder joints are apart, so a cut by width takes the outer thighs off the shorts. Tell arm from trunk by the distance to the arm's joints.
 
-For a rigged child use `garment.tshirt` and `garment.trousers` (see "Clothes" in SKILL.md): they read the body's joints and weights. For a still, `b` is a body from `figure.body(age=...)`. This makes a shirt with short sleeves, and shorts; `sleeve` is how far down the upper arm the shirt goes.
+For a rigged child use `garment.tshirt` and `garment.trousers` (`references/clothes.md`): they read the body's joints and weights. For a still, `b` is a body from `figure.body(age=...)`. This makes a shirt with short sleeves, and shorts; `sleeve` is how far down the upper arm the shirt goes.
 
 ```python
 J = b.joints; H = max(max(h.z, t.z) for h, t, _ in b.bones.values())
