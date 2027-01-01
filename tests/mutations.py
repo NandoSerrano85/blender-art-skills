@@ -2137,7 +2137,7 @@ FIXES = [
     ('portable_sheen: a material is named once', [T + 'procedural.py'], '    return list(dict.fromkeys(done))', '    return done', 'test_textures', 'portable_sheen'),
     ('export_gltf writes a faint sheen faint', [A + 'motion.py'], "t.default_value = [c * w for c in was[:3]] + [1]", "pass", 'test_animation', 'writes a sheen as faint'),
     ('export_gltf puts the tint of a sheen back', [A + 'motion.py'], "        for t, was in faint: t.default_value = was\n", "", 'test_animation', 'writes a sheen as faint'),
-    ('quads: detail finer than the quads is smoothed away first', [M + 'quads.py', T + 'quads.py'], "calm = _calmed(src, faces)", "calm = False", 'test_modeling', 'strands or ribs'),
+    ('quads: detail finer than the quads is smoothed away first', [M + 'quads.py', T + 'quads.py'], "calm = calm_asked and _calmed(src, faces)", "calm = False", 'test_modeling', 'strands or ribs'),
     ('uv_bake: a light mesh that was passed in gets its own mesh back before the cleanup', [T + 'uv_bake.py'], "            o.data = me\n", "            pass\n", 'test_textures', 'gives a light mesh that was passed in back'),
     ('uv_bake: ... and the materials that hang on the object', [T + 'uv_bake.py'], "s.link = link; s.material = m", "pass", 'test_textures', 'gives a light mesh that was passed in back'),
     ('uv_bake: the render switch is remembered for excluded collections too', [T + 'uv_bake.py'], "for o in sc.objects}; eyes", "for o in vl.objects}; eyes", 'test_textures', 'gives a light mesh that was passed in back'),
