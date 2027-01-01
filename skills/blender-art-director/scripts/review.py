@@ -8,7 +8,7 @@ the top. The foot of the sheet says which Blender, engine, device and view made 
     review.views('/tmp/after.png', objs, like='/tmp/before.png')            # the same five cameras again, so the two sheets line up
     blender -b scene.blend -P review.py -- /tmp/review.png --json /tmp/review.json                  # from a terminal
 """
-import colorsys, contextlib, math, os, sys, tempfile
+import colorsys, contextlib, math, os, re, sys, tempfile
 import bmesh, bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'review.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
@@ -128,15 +128,16 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     clay, dark = _clay(sc, cell, 24)
     with _through(sc) as (lens, paint):
         paint((0, 0, 0), True); sil = _alpha(sc, subject, cell)
+    left = list(ground or ()) if ground != 'auto' else _set_pieces(sc, subject if given else []) if len(_shown(sc)) > 1 else []
     with _marker_cameras_off(sc), _kept([(sc, 'camera'), (r, 'use_multiview')] + [(r, k) for k in after]):
         sc.camera = cam; r.use_multiview = False
         for k in after: setattr(r, k, False)                # they would paint over the turned views
-        try: around = _turned(subject, cam, cell, H, _set_pieces(sc, subject) if turns and len(_shown(sc)) > 1 else []) if turns else []
+        try: around = _turned(subject, cam, cell, H, left) if turns else []
         finally: bpy.context.view_layer.update()
     g = grey(pic); three = lambda a: np.repeat(a, 3, 2)
     panels = [fit(pic, cell, H)[..., :3], three(fit(g[..., None], cell, H)), three(1 - fit(sil[..., None], cell, H) * 0.92), fit(clay, cell, H)[..., :3], _thumbnails(pic, cell, H), *around]
     while len(panels) % 4: panels.append(np.full((H, cell, 3), 0.5, np.float32))
-    more, words, extra = _narrow(sc, subject if given else [], cell, H, ground, regions, masks)
+    more, words, extra = _narrow(sc, subject if given else [], cell, H, left, regions, masks)
     rows = [np.hstack(panels[i:i + 4]) for i in range(0, len(panels), 4)]
     if more:
         while len(more) % 4: more.append(np.full((H, cell, 3), 0.5, np.float32)); words.append('')
@@ -160,10 +161,9 @@ def _inside(a, w, h, back=0.5):
     return out
 
 
-def _narrow(sc, subject, cell, H, ground, named, masks):
+def _narrow(sc, subject, cell, H, left, named, masks):
     """The views of the sheet that are there only when they have something to answer: (panels, their words, findings)."""
     panels, words, found = [], [], []; shown = _shown(sc)
-    left = (_set_pieces(sc, subject) if ground == 'auto' else list(ground or ())) if len(shown) > 1 else []
     layout = len([o for o in shown if o not in left]) > 1
     if layout:
         a, _, f = _blackout(sc, cell, subject, left); panels.append(fit(a, cell, H)); words.append('blackout'); found += f
@@ -341,7 +341,15 @@ def _through(sc):
             for m in made: bpy.data.materials.remove(m)
 
 
-def _shown(sc): return [o for o in sc.objects if _shows(o)]
+def _shown(sc):
+    """What the camera will see in a render of this view layer: not what is switched off, in a collection that is off or left out, or invisible
+    to the camera (a card that only blocks light)."""
+    def walk(c):
+        if c.exclude or c.collection.hide_render: return
+        yield from c.collection.objects
+        for k in c.children: yield from walk(k)
+    there = set(walk(bpy.context.view_layer.layer_collection))
+    return [o for o in sc.objects if _shows(o) and o in there and getattr(o, 'visible_camera', True)]
 
 
 def _alpha(sc, these, width, hold=()):
@@ -490,6 +498,8 @@ def _twin(wanted):
     to give (hair curves, point clouds, volumes). name: the object the geometry is of; owner: the object of the scene that brings it. Instances
     share their mesh. The meshes are new in bpy.data: the caller discards them. The materials are the scene's own."""
     mine = {o.name_full for o in wanted}; out, missed, shared = [], set(), {}
+    for o in wanted:
+        if o.mode == 'EDIT': o.update_from_editmode()
     with _as_rendered():
         dg = bpy.context.evaluated_depsgraph_get()
         for i in dg.object_instances:
@@ -567,22 +577,25 @@ def _regions(sc, width, named, by, min_share, legend=None):
         lens = _lens(sc); parts, missed = _twin(_shown(sc))
         def region(me_material, src, owner):
             if by == 'material': return me_material.name if me_material else 'no material'
-            return src if by == 'object' else owner.users_collection[0].name
+            if by == 'collection': return owner.users_collection[0].name
+            return re.sub(r'\.\d{3,}$', '', src) if src in scattered else src      # a scatter is one region, not one for each copy
+        scattered = {o.name_full for o in sc.objects if o.type == 'MESH' and sum(x.data == o.data for x in sc.objects if x.type == 'MESH') >= 10}
         with _stage(sc, w, h) as st:
             st.render.pixel_aspect_x, st.render.pixel_aspect_y = 1, 1; st.render.filter_size = 0.01
             if st.render.engine == 'CYCLES': st.cycles.filter_width = 0.01
-            st.collection.objects.link(lens); st.camera = lens; flat, done = {}, {}
+            st.collection.objects.link(lens); st.camera = lens; flat, done, own = {}, {}, {}
             for me, M, src, owner in parts:
-                names = [region(m, src, owner) for m in list(me.materials) or [None]]
-                names += [region(None, src, owner)] if not me.materials else []
-                if (me, tuple(names)) not in done:
+                mats = own.setdefault(me, list(me.materials))       # as they were, before this mesh is painted for a first region
+                names = tuple(region(m, src, owner) for m in mats or [None])
+                if (me, names) not in done:
                     twin = me.copy() if any(k[0] == me for k in done) else me
                     for k, n in enumerate(names):
-                        if n not in flat: keys.append(n); flat[n] = _override(tuple(_linear(np.array(_colour(len(keys) - 1)))), True)
+                        if n not in flat: keys.append(n); flat[n] = _override(tuple(float(x) for x in _linear(np.array(_colour(len(keys) - 1)))), True)
                         if k < len(twin.materials): twin.materials[k] = flat[n]
-                        elif k == 0: twin.materials.append(flat[n])
-                    done[me, tuple(names)] = twin
-                _place(st, done[me, tuple(names)], M)
+                        else: twin.materials.append(flat[n])
+                    done[me, names] = twin
+                _place(st, done[me, names], M)
+            if len(keys) > 80: raise ValueError(f'{len(keys)} regions are more than flat colours can tell apart: use by="collection" or by="material"')
             pic, al = _draw(st, 1, behind=0.5)
         counts = {n: float(((np.abs(pic - np.array(_colour(k), np.float32)).max(-1) < 0.02) & (al > 0.5)).mean()) for k, n in enumerate(keys)}
     finally: _discard(before)
@@ -745,6 +758,8 @@ def _top(sc, width, ground):
             lens.location = (cx, cy, top_z + span); lens.rotation_quaternion = (1, 0, 0, 0); d.clip_start, d.clip_end = span / 1000, (top_z - lo.z) + span * 10
             r.resolution_x = r.resolution_y = width; r.pixel_aspect_x = r.pixel_aspect_y = 1
             paint((0.55, 0.55, 0.55), False); bpy.context.view_layer.update()
+            for o in left:                                    # a ceiling or a sky would hide all of it
+                if o.name_full in boxes and _box(boxes[o.name_full])[0].z > max(p.z for p in every): o.hide_render = True
             a = shoot(width, 16)[..., :3].copy()
             if left:                                          # the set darker, so that what stands on it reads
                 on = _alpha(sc, [o for o in _shown(sc) if o not in left], width)[..., None]; a *= 0.45 + 0.55 * np.clip(on, 0, 1)

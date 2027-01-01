@@ -258,4 +258,235 @@ def _():
     lid = r['parts'][1]; bm = bmesh.new(); bm.from_mesh(lid.data); bm.faces.ensure_lookup_table(); bmesh.ops.reverse_faces(bm, faces=bm.faces[:1]); bm.to_mesh(lid.data); bm.free(); lid.hide_render = True; expect(flagged(hero.check(quiet=True), 'point opposite ways'), 'a part that is switched off was passed over in silence')
 
 
+# ------------------------------------------------------------------ the narrow views (issue 32)
+from mathutils import Matrix, Vector
+
+
+def raises(kind, fn, words):
+    try: fn()
+    except kind as e: expect(words in str(e), f'the error does not say "{words}": {e}')
+    else: expect(False, f'no {kind.__name__} was raised: {words}')
+
+
+def stage(size=(160, 120), lit=True):
+    "A scene with a camera that looks along +Y at the origin, and a sun."
+    sc = bpy.context.scene; sc.world = bpy.data.worlds.new('w'); sc.render.engine = 'CYCLES'; sc.cycles.samples = 2
+    sc.render.resolution_x, sc.render.resolution_y = size; sc.render.resolution_percentage = 100
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.location = (0, -10, 0); cam.rotation_euler = (math.pi / 2, 0, 0); cam.data.lens = 50
+    if lit: sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(sun); sun.rotation_euler = (.8, 0, .4); sun.data.energy = 3
+    return sc
+
+
+def cube(name, at=(0, 0, 0), dims=(1, 1, 1), colour=None, mats=()):
+    o = b.box(name, dims, at=at, round=0)
+    if colour: m = bpy.data.materials.new(name + ' paint'); m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (*colour, 1); o.data.materials.append(m)
+    for m in mats: o.data.materials.append(m)
+    return o
+
+
+def state():
+    "Everything a view could leave changed."
+    sc, vl = bpy.context.scene, bpy.context.view_layer; vl.update(); r = sc.render
+    data = {k: sorted(x.name for x in getattr(bpy.data, k) if x.name != 'Render Result') for k in ('objects', 'meshes', 'materials', 'cameras', 'lights', 'worlds', 'scenes', 'images', 'node_groups', 'collections')}
+    objs = [(o.name, o.hide_render, o.hide_viewport, o.hide_get(), o.is_holdout, o.select_get(), o.instance_type, [(m.name, m.show_render, m.show_viewport, getattr(m, 'levels', 0)) for m in o.modifiers], [s.material and s.material.name for s in o.material_slots], [round(x, 5) for v in o.matrix_world for x in v]) for o in sc.objects]
+    return (data, objs, sc.camera and sc.camera.name, vl.material_override, vl.objects.active and vl.objects.active.name, sc.world and sc.world.name, r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.filepath, r.film_transparent, r.use_compositing, r.use_border, r.use_motion_blur,
+            r.image_settings.file_format, sc.view_settings.view_transform, sc.view_settings.look, sc.view_settings.exposure, sc.cycles.samples)
+
+
+def untouched(fn):
+    before = state(); got = fn(); after = state()
+    expect(before == after, f'the scene was left changed: {[(a, b_) for a, b_ in zip(before, after) if a != b_]}'); return got
+
+
+def sound(view, *words):
+    "The findings of a view, as text; the picture is there and carries its stamp."
+    expect(os.path.getsize(view) > 200 and finding.marked(view) and finding.marked(view)['blender'] == bpy.app.version_string, f'no stamped picture at {view}')
+    return view.findings
+
+
+def grid(name='land', size=4.0, n=8):
+    me = bpy.data.meshes.new(name); V = [(size * (i / n - .5), size * (j / n - .5), 0) for j in range(n + 1) for i in range(n + 1)]
+    me.from_pydata(V, [], [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(n) for i in range(n)])
+    o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); return o
+
+
+def paint(o, name, values, kind='FLOAT', domain='POINT'):
+    a = o.data.attributes.new(name, kind, domain)
+    for d, v in zip(a.data, values): setattr(d, 'color' if 'COLOR' in kind else 'value', (v, v, v, 1) if 'COLOR' in kind else v)
+
+
+@case('fault: a mask that is all black, all white, one grey or out of range is found, and a sound one is not', slow=True)
+def _():
+    stage(); o = grid(); P = len(o.data.vertices)
+    paint(o, 'none', [0.0] * P); paint(o, 'all', [1.0] * P); paint(o, 'flat', [.5] * P); paint(o, 'wild', [v.co.x for v in o.data.vertices]); paint(o, 'half', [float(v.co.x > 0) for v in o.data.vertices]); paint(o, 'faint', [.01 * (v.co.x > 0) for v in o.data.vertices])
+    def got(name): return sound(untouched(lambda: review.mask(o, name, out(f'mask_{name}.png'), cell=64)))
+    for name, word, how in (('none', 'all black', 'must fix'), ('faint', 'all black', 'must fix'), ('all', 'all white', 'must fix'), ('flat', 'one even grey', 'should fix'), ('wild', 'outside 0 to 1', 'should fix')):
+        f = got(name); expect([x.severity for x in f] == [how] and word in f[0] and name in f[0], f'{name}: {[(x.severity, str(x)) for x in f]}')
+    expect(got('half') == [], 'a sound mask was faulted')
+
+
+@case('a mask is read from vertex groups, point, face, corner and colour attributes, at any size and turn, and a pixel shows the value', slow=True)
+def _():
+    stage(); o = grid(size=4); vg = o.vertex_groups.new(name='east'); vg.add([v.index for v in o.data.vertices if v.co.x > .1], 1.0, 'REPLACE')
+    paint(o, 'faces', [float(p.center.x > 0) for p in o.data.polygons], domain='FACE'); paint(o, 'tint', [.25] * len(o.data.loops), 'FLOAT_COLOR', 'CORNER'); paint(o, 'flag', [v.co.y > 0 for v in o.data.vertices], 'BOOLEAN')
+    v = untouched(lambda: review.mask(o, 'east', out('m_vg.png'), names=('top',), cell=96)); near(v.share, .4375, .01, 'the share of a vertex group: 3.5 of 8 columns of squares')
+    near(review.mask(o, 'faces', out('m_f.png'), names=('top',), cell=64).share, .5, 1e-4, 'a face attribute'); near(review.mask(o, 'flag', out('m_b.png'), names=('top',), cell=64).share, .5, .07, 'a boolean')
+    t = review.load(review.mask(o, 'tint', out('m_c.png'), names=('top',), cell=96)); head = len(finding.caption('top', 96)); near(float(t[head + 48, 48, 0]), .25, .02, 'a pixel of a mask of 0.25')
+    for scale in (.001, 1000): o.scale = (scale,) * 3; o.rotation_euler = (.3, .2, 2.0); bpy.context.view_layer.update(); near(review.mask(o, 'faces', out('m_s.png'), cell=48).share, .5, 1e-3, f'the share at scale {scale}')
+    raises(ValueError, lambda: review.mask(o, 'nope', out('x.png')), 'east'); raises(ValueError, lambda: review.mask(o, 'faces', out('x.png'), names=('back',)), 'no view is named back')
+
+
+@case('a mask is seen on the mesh the modifiers make, in edit mode too, and the object stays as it was', slow=True)
+def _():
+    stage(); o = cube('c'); o.vertex_groups.new(name='top').add([v.index for v in o.data.vertices if v.co.z > 0], 1.0, 'REPLACE'); m = o.modifiers.new('s', 'SUBSURF'); m.subdivision_type = 'SIMPLE'; m.levels, m.render_levels = 0, 2
+    o.hide_viewport = True; v = untouched(lambda: review.mask(o, 'top', out('m_mod.png'), cell=64)); near(v.share, .5, .02, 'the top half of a subdivided cube')
+    o.hide_viewport = False; bpy.context.view_layer.objects.active = o; bpy.ops.object.mode_set(mode='EDIT')
+    try: near(review.mask(o, 'top', out('m_edit.png'), names=('front',), cell=48).share, .5, .02, 'in edit mode'); expect(o.mode == 'EDIT', 'edit mode was left')
+    finally: bpy.ops.object.mode_set(mode='OBJECT')
+
+
+@case('fault: a region the brief names that is missing or too small is a must fix; the colours and shares are those of the picture', slow=True)
+def _():
+    sc = stage((200, 150)); big = cube('big', at=(-1, 0, 0), dims=(1.5, 1, 1.5), colour=(.5, .1, .1)); small = cube('tiny', at=(2, 0, 0), dims=(.15, .15, .15), colour=(.1, .5, .1))
+    two = cube('two', at=(1, 0, 0), colour=(.2, .2, .6)); two.data.materials.append(bpy.data.materials.new('second'))
+    for p in two.data.polygons: p.material_index = int(p.normal.y < -.5)
+    own = [[m.name for m in o.data.materials] for o in (big, small, two)]
+    v = untouched(lambda: review.regions(path=out('reg.png'), named=['big paint', 'tiny paint', 'water'], min_share=.02, width=200)); f = sound(v)
+    expect([x.severity for x in f] == ['must fix'] * 2 and flagged(f, '"tiny paint"', 'covers') and flagged(f, '"water"', 'not in the picture') and not flagged(f, '"big paint"'), f'{f}')
+    expect(own == [[m.name for m in o.data.materials] for o in (big, small, two)], 'materials were changed'); expect(v.shares['second'] > .01 and v.shares['second'] > 8 * v.shares.get('two paint', 0), f'the face the camera sees has the second material: {v.shares}')
+    a = review.load(v)[:150, 200:, :3]; colours = {tuple(np.round(c, 2)) for c in a.reshape(-1, 3)}; expect(len(colours) <= len(v.shares) + 1, f'the flat half has {len(colours)} colours for {len(v.shares)} regions')
+    big_share = float((np.abs(a - a[75, 50]).max(-1) < .02).mean()); near(big_share, v.shares['big paint'], .005, 'the share against the pixels of that colour')
+    by_obj = review.regions(path=out('reg_o.png'), by='object', named={'big': .05, 'tiny': .0005}, width=200); expect(by_obj.findings == [] and set(by_obj.shares) >= {'big', 'two'}, f'{by_obj.findings} {by_obj.shares}')
+    raises(ValueError, lambda: review.regions(path=out('x.png'), by='colour'), 'material, object or collection')
+
+
+@case('regions and blackout count what the render shows: collection and geometry-nodes instances, not what is off, left out or unseen by the camera', slow=True)
+def _():
+    sc = stage(); kit = bpy.data.collections.new('kit'); part = bpy.data.objects.new('part', cube('proto', colour=(.5, .5, .1)).data); kit.objects.link(part); bpy.data.objects.remove(bpy.data.objects['proto'])
+    e = bpy.data.objects.new('placed', None); sc.collection.objects.link(e); e.instance_type, e.instance_collection = 'COLLECTION', kit; e.location.x = -1.5
+    off = cube('off', at=(1.5, 0, 0), colour=(.1, .1, .9)); away = bpy.data.collections.new('away'); sc.collection.children.link(away); sc.collection.objects.unlink(off); away.objects.link(off); bpy.context.view_layer.layer_collection.children['away'].exclude = True
+    card = cube('card', at=(0, -2, 0), dims=(3, .05, 3), colour=(1, 1, 1)); card.visible_camera = False
+    v = untouched(lambda: review.regions(path=out('inst.png'), by='object', width=160)); expect(v.shares.get('part', 0) > .02 and 'off' not in v.shares and 'card' not in v.shares, f'{v.shares}')
+    v = review.regions(path=out('inst_m.png'), width=160); expect(v.shares.get('proto paint', 0) > .02 and 'card paint' not in v.shares, f'{v.shares}')
+
+
+@case('fault: a subject merged with what is around it in the blackout is found; a free one, and one on a sweep, are not', slow=True)
+def _():
+    sc = stage(); o = cube('hero', dims=(1, 1, 1)); rock = cube('rock', at=(0, 1.5, 0), dims=(2.4, .5, 2.4))
+    f = sound(untouched(lambda: review.blackout(path=out('bk_merged.png'), subject=[o], ground=None, width=240))); expect(flagged(f, 'merges with') and f[0].severity == 'should fix', f'{f}')
+    rock.location.x = 3.5; bpy.context.view_layer.update(); v = review.blackout(path=out('bk_free.png'), subject=[o], ground=None, width=240); expect(v.findings == [], f'{v.findings}')
+    a = review.load(v)[:120, :, 0]; expect(a.shape[1] == 160 and abs(float(a[60, 80])) < .02 and abs(float(a[5, 5]) - .5) < .02, f'black on grey: {a[60, 80]}, {a[5, 5]}')
+    floor = cube('floor', at=(0, 0, -.55), dims=(40, 40, .1)); sc.camera.location = (0, -10, 3); sc.camera.rotation_euler = (math.pi / 2 - .29, 0, 0); bpy.context.view_layer.update()
+    v = untouched(lambda: review.blackout(path=out('bk_floor.png'), subject=[o], width=240)); expect(v.findings == [] and float(review.load(v)[110, 5, 0]) > .45, f'the floor is the set and stays grey: {v.findings}')
+    v = review.blackout(path=out('bk_all.png'), subject=[o], ground=[], width=240); expect(flagged(v.findings, 'merges with'), f'with the floor blacked too the cube stands in it: {v.findings}')
+
+
+@case('fault: blackout says when nothing of the subject shows, when black covers the frame, and when there is nothing to see', slow=True)
+def _():
+    stage(); o = cube('hero'); wall = cube('wall', at=(0, -2, 0), dims=(3, .2, 3))
+    f = review.blackout(path=out('bk_hid.png'), subject=[o], ground=None).findings; expect(flagged(f, 'nothing of the subject'), f'{f}')
+    wall.scale = (10, 1, 10); bpy.context.view_layer.update(); f = review.blackout(path=out('bk_full.png'), ground=None).findings; expect(flagged(f, 'black covers'), f'{f}')
+    o.location.x = wall.location.x = 50; bpy.context.view_layer.update(); f = review.blackout(path=out('bk_empty.png'), ground=None).findings; expect(flagged(f, 'blackout view is empty'), f'{f}')
+
+
+@case('fault: a clay view with no light says so; the scatter can be left out; the scene stays', slow=True)
+def _():
+    sc = stage(lit=False); next(n for n in sc.world.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = 0; cube('a'); f = sound(untouched(lambda: review.clay(path=out('clay_dark.png'), width=160))); expect(flagged(f, 'clay view is black'), f'{f}')
+    sc.world = bpy.data.worlds.new('lit'); g = cube('ground', at=(0, 0, -1), dims=(6, 6, .2)); src = cube('pebble', at=(90, 0, 0), dims=(.5, .5, 1.2)); b.scatter('pebbles', [src], g, 20, seed=2, up=1); src.hide_render = True
+    sc.camera.location = (0, -10, 4); sc.camera.rotation_euler = (math.pi / 2 - .38, 0, 0)
+    on = review.load(untouched(lambda: review.clay(path=out('clay_on.png'), width=160))); none = review.load(untouched(lambda: review.clay(path=out('clay_off.png'), width=160, scatter=False)))
+    changed = float((np.abs(on[:120] - none[:120]).max(-1) > .05).mean()); expect(changed > .01, f'the scatter was not left out: {changed:.3f} of the picture differs')
+
+
+@case('the top view draws the camera and its wedge, and names what the camera does not see', slow=True)
+def _():
+    sc = stage(); cube('in'); cube('behind', at=(0, -30, 0)); cube('beside', at=(25, 0, 0))
+    v = untouched(lambda: review.top_with_camera(path=out('top.png'), width=240, ground=None)); f = sound(v)
+    expect(v.outside == ['behind', 'beside'] and len(f) == 1 and f[0].severity == 'note' and '2 of 3' in f[0], f'{v.outside} {f}')
+    a = review.load(v)[:240]; orange = (a[..., 0] > .9) & (np.abs(a[..., 1] - .45) < .05) & (a[..., 2] < .05); expect(orange.sum() > 300, f'no wedge was drawn: {orange.sum()} pixels')
+    sc.camera.data.type = 'ORTHO'; sc.camera.data.ortho_scale = 4; got = review.top_with_camera(path=out('top_o.png'), width=160, ground=None).outside; expect(got == ['behind', 'beside'], f'an orthographic camera: {got}')
+    sc.camera = None; raises(ValueError, lambda: review.top_with_camera(path=out('x.png')), 'no camera')
+
+
+@case('stages are built, shown at one scale in one row, and removed again, also when the builder fails', slow=True)
+def _():
+    stage(); cube('mine')
+    def build(n):
+        k = {'blocks': .5, 'finished': 1.0}[n]; return [cube(n, dims=(k, k, k), colour=(.5, .5, .5))]
+    v = untouched(lambda: review.stages(build, out('stages.png'), names=('blocks', 'finished'), cell=96)); sound(v); a = review.load(v); head = len(finding.caption('blocks', 96))
+    def wide(k): p = a[head:head + 96, k * 96:(k + 1) * 96, :3]; return int((np.abs(p - p[2, 2]).max(-1) > .03).any(0).sum())
+    expect(a.shape[1] == 192 and 1.7 < wide(1) / wide(0) < 2.3, f'one scale: the finished one is twice the blocks, {wide(0)} and {wide(1)} pixels')
+    def broken(n):
+        cube('half done')
+        if n == 'b': raise RuntimeError('the builder failed')
+    before = state(); raises(RuntimeError, lambda: review.stages(broken, out('x.png'), names=('a', 'b')), 'the builder failed'); expect(state() == before, 'a failed build left things behind')
+    kept = [[cube('one')], [cube('two')]]; untouched(lambda: review.stages(kept, out('st_kept.png'), names=('one', 'two'), cell=48)); raises(ValueError, lambda: review.stages(kept, out('x.png')), 'one name to each')
+
+
+@case('a line-up shows real relative size beside a person, with each height, and notes a model that is far off', slow=True)
+def _():
+    stage(); a = cube('crate', at=(5, 5, 7), dims=(.5, .5, .5)); c = cube('post', at=(-4, 0, -2), dims=(.2, .2, 1.0)); c.rotation_euler = (0, 0, .7); bpy.context.view_layer.update()
+    v = untouched(lambda: review.lineup([a, c], out('line.png'), height=240)); expect(sound(v) == [], f'{v.findings}')
+    strip = review.load(v); head = len(finding.caption('a', 130)); panels = strip[head:head + 240, :, :3]
+    def tall(x0, x1):                                       # from the topmost pixel that is not background down to the ground line, in this panel
+        p = panels[:, x0:x1]; floor = int(np.where(p[:, 1, 0] < .1)[0][0]); rows = np.where((np.abs(p[:floor - 1] - p[2, 2]).max(-1) > .06).any(1))[0]; return floor - int(rows[0])
+    near(tall(strip.shape[1] - 130, strip.shape[1]) / tall(0, 130), 1.0 / 1.75, .03, 'a post of 1 m beside a person of 1.75 m')
+    tiny = cube('speck', dims=(.01, .01, .01)); f = review.lineup({'speck': tiny, 'post': c}, out('line2.png'), figure=False, height=120).findings; expect(len(f) == 1 and f[0].severity == 'note' and '100 times' in f[0], f'{f}')
+    raises(ValueError, lambda: review.lineup([], out('x.png')), 'nothing to line up')
+
+
+@case('fault: a material that burns out or stays black under the three lights is found, and a sound one is not', slow=True)
+def _():
+    sc = stage(); sc.view_settings.view_transform = 'Standard'
+    def mat(name, colour, glow=0):
+        m = bpy.data.materials.new(name); n = m.node_tree.nodes['Principled BSDF']; n.inputs['Base Color'].default_value = (colour,) * 3 + (1,); n.inputs['Specular IOR Level'].default_value = 0
+        n.inputs['Emission Color'].default_value = (1, 1, 1, 1); n.inputs['Emission Strength'].default_value = glow; return m
+    good, hot, dark = mat('good', .18), mat('lamp', .5, 5), mat('soot', 0)
+    o = cube('thing', mats=[good]); v = untouched(lambda: review.three_lights(o, out('l_good.png'), cell=64)); expect(sound(v) == [], f'{v.findings}')
+    f = untouched(lambda: review.three_lights(hot, out('l_hot.png'), cell=64)).findings; expect(flagged(f, 'lamp', 'burns out') and {x.severity for x in f} == {'should fix'} and flagged(f, 'trunk') and flagged(f, 'ball'), f'{f}')
+    f = review.three_lights(dark, out('l_dark.png'), cell=64).findings; expect(flagged(f, 'soot', 'is black under the soft light'), f'{f}')
+
+
+@case('the sheet adds the views that apply, with what they find in its list, and none of them for one thing alone', slow=True)
+def _():
+    sc = stage((160, 120)); o = cube('hero', colour=(.4, .2, .1)); n = 80
+    alone = untouched(lambda: review.sheet(out('sh_one.png'), [o], cell=n, turns=False, samples=1)); one = review.load(out('sh_one.png')).shape
+    cube('post', at=(2, 0, 0), dims=(.3, .3, 1.5), colour=(.1, .4, .1)); cube('ball', at=(-2, 0, 0), colour=(.1, .1, .5)); o.vertex_groups.new(name='none')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): notes = untouched(lambda: review.sheet(out('sh_many.png'), [o], cell=n, turns=False, samples=1, regions=['water'], masks=[(o, 'none')], json=out('sh.json')))
+    many = review.load(out('sh_many.png')).shape; text = said.getvalue()
+    expect(many[0] > one[0] + 60 and many[1] == one[1], f'{one} {many}'); expect(all(w in text for w in ('blackout', 'colour regions', 'from above', 'mask "none"')), text)
+    todo = text.split('Fix first:')[1]; expect(todo.index('"water"') < todo.index('SHOULD') if 'SHOULD' in todo else '"water"' in todo, todo); expect(flagged(notes, 'all black') and flagged(notes, '"water"'), f'{notes}')
+    expect({f.check for f in finding.read(out('sh.json'))[1] if 'water' in f or 'all black' in f} <= {'review.sheet', 'review.regions', 'review.mask'}, 'the checks are named')
+
+
+@case('the views work on a scene the window does not show', slow=True)
+def _():
+    stage(); other = bpy.data.scenes.new('other')
+    with bpy.context.temp_override(scene=other, view_layer=other.view_layers[0]): sc = stage((80, 60)); cube('there')
+    v = untouched(lambda: review.blackout(other, out('other.png'), ground=None, width=80)); expect(v.findings == [] and float(review.load(v)[30, 40, 0]) < .02, f'{v.findings}')
+    v = review.regions(other, out('other_r.png'), named=['water'], width=80); expect(flagged(v.findings, '"water"'), f'{v.findings}')
+
+
+@case('after a render that fails, every view leaves the scene as it was', slow=True)
+def _():
+    sc = stage((64, 48)); o = cube('a', colour=(.5, .5, .5)); cube('b', at=(2, 0, 0)); o.vertex_groups.new(name='g').add([0, 1, 2, 3], 1.0, 'REPLACE'); real, calls = review.load, []
+    works = {'clay': lambda: review.clay(path=out('f.png'), width=64, scatter=False), 'blackout': lambda: review.blackout(path=out('f.png'), subject=[o], width=64), 'regions': lambda: review.regions(path=out('f.png'), width=64),
+             'mask': lambda: review.mask(o, 'g', out('f.png'), cell=32), 'top': lambda: review.top_with_camera(path=out('f.png'), width=64), 'stages': lambda: review.stages([[o]], out('f.png'), names=('x',), cell=32),
+             'lineup': lambda: review.lineup([o], out('f.png'), height=64), 'lights': lambda: review.three_lights(o, out('f.png'), cell=32)}
+    try:
+        for name, work in works.items():
+            for k in (1, 2):
+                calls.clear()
+                def load(path):
+                    calls.append(path)
+                    if len(calls) >= k: raise RuntimeError('the render failed')
+                    return real(path)
+                review.load = load; before = state()
+                try: work(); ran = True
+                except RuntimeError as e: ran = False; expect('the render failed' in str(e), str(e))
+                expect(state() == before, f'{name}, failing at load {k}: {[(a, b_) for a, b_ in zip(before, state()) if a != b_]}'); expect(not (ran and k == 1), f'{name} did not render at all')
+    finally: review.load = real
+
+
 main()
