@@ -234,7 +234,9 @@ def run(rig, style='trail', clip=None, start=1, hand='R', quiet=False, **change)
         def arm(s, wrist, elbow, palm):
             l1, l2 = B['upper arm.' + s].length, B['forearm.' + s].length; e, at = _two(P['upper arm.' + s], wrist, l1, l2, elbow)
             short['hand.' + s] = max(short.get('hand.' + s, 0), _over(P['upper arm.' + s], wrist, l1, l2))
-            D['upper arm.' + s] = _aim(T['upper arm.' + s] - H['upper arm.' + s], e - P['upper arm.' + s])
+            u = (e - P['upper arm.' + s]).normalized(); q = _aim(T['upper arm.' + s] - H['upper arm.' + s], u)
+            square = lambda v: v - u * v.dot(u); have, want = square(q @ -Y), square(at - e)      # an elbow folds ahead at rest, and here along the forearm (never quite straight: _two)
+            D['upper arm.' + s] = Quaternion(u, math.atan2(u.dot(have.cross(want)), have.dot(want))) @ q      # so the arm is turned about its own length until the two agree
             D['forearm.' + s] = _aim(T['forearm.' + s] - H['forearm.' + s], at - e)
             P['forearm.' + s], P['hand.' + s] = e, at; D['hand.' + s] = _aim(T['hand.' + s] - H['hand.' + s], palm if palm is not None else at - e)
         sw = -out                                           # the sword hand's side
