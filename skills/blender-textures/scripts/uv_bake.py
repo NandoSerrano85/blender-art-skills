@@ -275,6 +275,14 @@ def _crowded(objs, size=None, used=True, hits=None, shared=False):
     return out
 
 
+def seams_by_angle(obj, degrees=28):
+    me = obj.data; f = {}
+    for p in me.polygons:
+        for k in p.edge_keys: f.setdefault(k, []).append(p.normal)
+    for e in me.edges:
+        n = f.get(tuple(sorted(e.vertices)), []); e.use_seam = len(n) == 2 and n[0].length > 0 and n[1].length > 0 and n[0].angle(n[1]) > math.radians(degrees)
+
+
 def stretch(obj):
     """How uneven the unwrap is, as one number: the larger of how much the texture density varies across the object and how far faces are
     squashed in one direction. 1 is perfect; above about 2 it shows."""
