@@ -26,6 +26,8 @@ figure_check: {} lie on -X. The character's own left is +X when it faces -Y (tow
 figure_check: {} names its parent {} before {} is listed
 figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
 garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
+garment: the cloth is not whole: {}
+garment: too tight to be let out: the clothes are as they were grown
 intake: has the action "{}" and no slot of it: nothing will play
 intake: material "{}" has a picture node with no picture in it, wired to {}: t
 intake: material "{}" uses a picture and the mesh has no UV map: the picture c
@@ -139,6 +141,33 @@ shot_check: the subject is outside the frame: the picture will show only backgro
 shot_check: the world is filled with air that has no end, and a sun shines from in
 shot_check: {} flashes {} times in one second: more than three can set off a seizu
 shot_check: {} is a sun with strength {}. A sun is measured in watts per square me
+show_check: shot {} starts at frame {}, which leaves a gap or an overlap that no c
+show_check: sound and picture differ in length: {} samples at {} where the picture
+show_check: the camera goes under the floor on frames {}
+show_check: the edit has sound and no sound track was written
+show_check: the edit says {} frames and the frames do not: {} missing, {} over
+show_check: the film cannot be opened ({})
+show_check: the film has {} s of sound for {} s of picture
+show_check: the film holds {} frames and the edit says {}
+show_check: the film is gone ({})
+show_check: the film is {} x {} and the edit says {} x {}
+show_check: the film lasts {} s and the edit says {} s
+show_check: the film plays at {} pictures a second and the edit says {}
+show_check: the film's pictures are not the ones of the edit (frames {})
+show_check: the film's sound is silent and the sound track is not
+show_check: the frames of shot {} are gone ({})
+show_check: the last frame is the first one again, so the loop stops for a frame a
+show_check: the last picture is the first one over again
+show_check: the shots end at frame {} and the edit says {}
+show_check: the sound track is gone ({})
+show_check: the sound {} is never heard: it starts at sample {} of {}
+show_check: the steps of the turn are not equal: {} degrees after frame {} where {
+show_check: the subject leaves the picture on frames {}
+show_check: the turntable should have {} frames and has {}
+show_check: {} cannot be read on frame {}: contrast {} to 1 against the picture be
+show_check: {} does not fit the picture even at its smallest size
+show_check: {} draws nothing
+show_check: {} on frames {}
 uv_bake: no UV layer: nothing can be baked or painted
 uv_bake: {} faces have no area in the unwrap: they get one smeared pixel
 uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other
@@ -150,6 +179,9 @@ mesh_check: {} mm² of its skin sit on a wall thinner than {} mm, in {} place{}:
 mesh_check: {} loose pieces are joined in {} object{}: none can be chosen, moved o
 uv_bake: {} of {} found nothing of the detailed model: those pixels hold a flat
 mesh_check: the thickness modifier throws {} points up to {} times its thickness a
+mesh_check: {} and {} face opposite ways: the faces of one of them point inward, s
+mesh_check: {}: no faces, so no layer to hold anything against
+mesh_check: {}: the faces point inward, so nothing can be said of what pokes throu
 nature_check: the leaves object places nothing
 nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
 nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood
@@ -184,3 +216,30 @@ look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "{}" is {}, not {}
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
+drawing: marks={} are not two rows of the picture or its box, the upper one fir
+drawing: much of the outline fades into the paper without a step (a glow, a sha
+drawing: nearly everything differs from the edge of the picture: the background
+drawing: no figure: nothing but a frame differs from the paper
+drawing: no figure: nothing differs from the paper
+drawing: nothing is drawn at the marked row(s) {}
+drawing: nothing is left to compare
+drawing: only lines are drawn and they close nothing in: neither the inside nor
+drawing: something narrower than a neck stands highest (a line, a spike, a rais
+drawing: the box {} holds nothing of this {} x {} picture
+drawing: the drawing is measured between marks, and nothing says which rows of
+drawing: the edge of the picture is not paper (a frame, a border, a patterned g
+drawing: the figure is cut off at the {}: its height cannot be found
+drawing: the figure is only {} pixels high
+drawing: the figure reaches the {} side of the picture: it is cut off, or the b
+drawing: the ground of the drawing is nearly black: dark lines and clothes cann
+drawing: the left and right edges of the picture are not the same paper: the fi
+drawing: the model is {} mm {} than the drawn figure
+drawing: the render shows the {} view and is laid over the drawing as the {} vi
+drawing: two tall things are joined by something thin: two figures whose hands
+drawing: {} figures stand in the picture, and it does not say which one is mean
+drawing: {}: the drawing is {} mm wide and the model is not there
+drawing: {}: {}{} mm too {} ({})
+hero: made from drawings, and an overlay of the drawn {} view has no score
+hero: made from drawings, and no overlay of the drawn {} view has a score
+hero: the overlay of the {} view was laid over another drawing ({})
+hero: the {} overlay is not of the model as it is now ({} changed or was not

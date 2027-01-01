@@ -53,7 +53,7 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, **more):
     """bake_hero_asset, then the look. parts: the detailed model, part by part. For stylized_toon every material becomes a toon one that reads the
     baked colour, parts with a face are shaded like an egg, and each part gets an outline of `line` pixels (it needs a camera; without one a
     two-hundredth of the size). face: the parts that show a face (default: those with the word head or face in their name). colors: {material name: '#rrggbb'}, the colour its shadow is worked out from; the mean of the picture otherwise.
-    more goes to bake_hero_asset (faces, size, low, delight ...). Returns what it returns, with the light parts under 'parts'."""
+    more goes to bake_hero_asset (faces, size, low, delight, and weight: {part or material: how many times the pixels it gets}, more for a face or an eye ...). Returns what it returns, with the light parts under 'parts'."""
     _mode(mode); bake = _skill('uv_bake'); t = _skill('toon') if mode == 'stylized_toon' else None
     if not bake or mode == 'stylized_toon' and not t: raise RuntimeError('this needs the skill ' + (HOME['toon'] if bake else HOME['uv_bake']) + ' beside this one')
     parts = list(parts) if isinstance(parts, (list, tuple, set)) else [parts]             # a set keeps no order: put it in one, once
@@ -92,11 +92,12 @@ def _asked(objects):
     return list(dict.fromkeys(o.get('hero light') or o for o in objects if o.type == 'MESH'))
 
 
-def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=None, face=None, least=2, faces=None, quiet=False, json=None):
+def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=None, face=None, least=2, faces=None, quiet=False, json=None, drawn=(), overlays=()):
     """Hold the asset to its mode with every check that applies: how it is built, whether its meshes are sound and cross themselves, its unwrap, its
     materials and pictures, and its look. objects: its parts (default: everything marked; several assets are then checked one after the other). mode: default the one marked.
     figure: what figure.body() or figure.retopo() returned, when it is a character; clothes, needs and kinds go to figure_check. face: the parts that show a
-    face. least: the fewest parts (1 for a stone or a coin). faces: (fewest, most) in place of the usual budget. Returns the findings, the worst first."""
+    face. least: the fewest parts (1 for a stone or a coin). faces: (fewest, most) in place of the usual budget. drawn: the views there are drawings of,
+    for a character made from them; overlays: what drawing.overlay(view=...) returned, one for each. Returns the findings, the worst first."""
     objects = _asked(objects)
     if not objects: raise ValueError('nothing to check: pass the parts, or mark them first (hero.mark)')
     assets = finding.heroes(objects); out = []
@@ -109,10 +110,44 @@ def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=No
             if len(marks) != 1: raise ValueError(f'the parts are marked {", ".join(sorted(marks)) or "with no mode"}: say which with mode=')
             mode = marks.pop()
         _mode(mode); good = f'hero asset, {mode}'; out, asked = _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces); good += f' ({", ".join(asked)})'
-    out = finding.first(out)
+    out = finding.first(out + _unlaid(drawn, overlays, objects))
     finding.done(out, 'hero asset', 'hero.check', quiet, good + ': nothing found. Now look at it (review.sheet): whether it is a good likeness, no check can say')
     if json: finding.write(json, out)
     return out
+
+
+def _unlaid(drawn, overlays, objects):
+    """A character made from drawings is not done until every drawn view has been laid over them, as the model is now, and what those
+    overlays found is put right. drawn: the views, or {view: the drawing's file}."""
+    same = lambda v: 'left' if v == 'side' else v
+    files = {same(k): v for k, v in drawn.items()} if isinstance(drawn, dict) else {}
+    views = [drawn] if isinstance(drawn, str) else list(drawn) or [o['view'] for o in overlays]
+    out = []
+    for v in {same(v): v for v in views}.values():
+        laid = [o for o in overlays if same(o['view']) == same(v)]
+        if not laid: out.append(must(f'made from drawings, and no overlay of the drawn {v} view has a score', "Render it with drawing.studio and lay it over with drawing.overlay(view=...); pass the results as overlays="))
+        for o in laid: out += _one_overlay(v, o, files, objects)          # every one counts: a bust sheet and a full figure, this round and the last
+    return out
+
+
+def _one_overlay(v, o, files, objects):
+    if o.get('agree') is None: return [must(f'made from drawings, and an overlay of the drawn {v} view has no score', 'Put right what it says and lay it over again')]
+    import drawing
+    out = []
+    v_ = 'left' if v == 'side' else v
+    if v_ in files and (os.path.basename(files[v_]) != o.get('drawing') or drawing.digest(files[v_]) not in (None, o.get('digest'))):
+        out.append(must(f'the overlay of the {v} view was laid over another drawing ({o.get("drawing")})', 'Lay it over the one that was given for this view'))
+    parts = o.get('parts')
+    if not parts: out.append(should(f'the {v} overlay is of a render that studio did not make: nothing ties it to this model', 'Render with drawing.studio'))
+    else:
+        now = drawing.prints(objects, o.get('frame'))
+        changed = [x for x in now if parts.get(x) != now[x]]
+        if changed: out.append(must(f'the {v} overlay is not of the model as it is now ({", ".join(changed[:4])} changed or was not in it)', 'Render and lay it over again'))
+    score = f'the {v} view agrees {o["agree"]:.1%} with its drawing'
+    unread = 1 - o.get('judged', 1)
+    if unread > .2: out.append(should(f'{unread:.0%} of the heights of the {v} view could not be judged', 'Read why in its overlay; name the gaps (holes=) or pose the model as drawn'))
+    out.append(should(score, 'Put right what its overlay names') if o['agree'] < .9 else note(score))
+    return out + [finding.Finding(f.severity, f'{v} view: {f.seen}', f.fix) for f in o.get('notes', []) if f.severity != 'note']
 
 
 def _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces):

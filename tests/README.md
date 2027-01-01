@@ -80,6 +80,10 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `uv_bake.report(size=)`: space between islands | under two pixels a should fix, under four a note | Two pixels of margin was asked for (issue 83); a note, because ordinary unwraps come that close |
 | `uv_bake.unwrap`: what may join | islands under ten faces, every face within 40 degrees of the way the piece is laid, a rim of 400 edges at most | Ten was asked for (issue 83). House: 40 degrees stretches 1.3 times at most; the rim keeps it quick |
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
+| `show_check.turntable`: burnt out, small in the frame, steps | over 2 % of the subject white; under .35 of the frame; a step more than 2 % off | The first is `review.measure`'s line; the others are house |
+| `show_check.move`: jolt, jerk, horizon | an end at over 35 % of the fastest speed; third difference over max(.25, 100 / n²) of it; over 0.5 degrees | House, set so that `show.ease` passes and a linear or stitched move does not |
+| `show_check.film`: contrast of a title | must fix under 3 to 1, should fix under 4.5 | Published: WCAG 2 contrast ratios; the 5th percentile round the letters is house |
+| `show_check.film`: reading time, shot length | 1.5 s or one second for 12 characters; a note under 1 s or over 12 s | House, see `research_notes/Presentation` |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
 | `motion.check_loop(posed=True)`: jump at the join | over 2 % of what the bone moves in the loop, taken as at least 5 % of the rig's size, or over 1 % of the rig's size | House: the 2 % is the line for curves; the floor keeps a bone that hardly moves from being held to nothing, the ceiling keeps a wide swing from hiding a jump |
@@ -121,6 +125,12 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `shot_check`: see-through layers | transparent bounces under twice the layers (note), under the layers (should fix); under the layers where a picture sets the alpha (note) | Measured: twenty clear cards are black at 20, a sixteenth at 24, right at 40 |
 | `shot_check`: samples, shadow lights, sun strength | under 16 (128 for a final), more than 6, over 20 | House |
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
+| `drawing.overlay`: a width against the drawing | over half a percent of the height (at least two pixels) is a should fix; over 10 % of the drawn width and 1 % of the height a must fix | House: the case it was made from had 13 to 46 % too wide |
+| `drawing.overlay`: silhouettes agree | under 90 % | House: the rejected hero of issue 129 agreed 75.0 %; its pictures are not in the repository, so that figure was not repeated |
+| `drawing.trace`: a thin upright line; a glow | a few pixels wide for 30 % of the height; over 15 % of the side edges without a step | House, on drawn figures |
+| `drawing.trace`: figure against paper; noise | 8 % of full scale, at least 5 times the noise read at the edges | House, on drawn figures with noise, JPEG and gradients |
+| `drawing.overlay`: heights not judged; lean | over a fifth of the height is a should fix (`hero.check`); a lean of over 2 % of the height is a should fix, and no side is named | House, on drawn figures |
+| `drawing.trace`: a ground too dark | mean of the paper under 0.2 of full scale is a must fix | House: on 8 % grey the drawn figures agreed 90 to 94 % and one width was 48 mm out |
 | `tests/run.py`: a number has moved | more than 10 % | House |
 
 Floors held by a test under an advisory number: the subject within 8 % of the centre of the frame. Shoulders and hips used to have floors of their own (0.015 and 0.10 of a face kept); since `bind_auto` blends them wider they are held to the same line as every joint, a fifth.

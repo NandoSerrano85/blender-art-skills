@@ -594,7 +594,7 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
     bone_of = [max(((g.weight, names[g.group]) for g in v.groups if g.group in names), default=(0, '?'))[1] for v in o.data.vertices]
     out = {}; notes = []
     for c in garments:
-        for said in holes(c): notes.append(must(said, 'Grow it again; a hole is not seen by the pose test', object=c.name))
+        for said in holes(c): notes.append(must(f'the cloth is not whole: {said}', 'Grow it again; a hole is not seen by the pose test', object=c.name))
     with _Posed(rig) as posed:
         posed.set({}); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
         P, F, _ = _evaluated(o, dg, rig)
@@ -739,7 +739,7 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
         put(was)
         for c in garments: c['let_out'] = 0.0
         res = clip_test(body, garments, poses, quiet=True); far = 0.0
-        res['notes'].append(finding.Finding('must fix', 'too tight to be let out: the clothes are as they were grown', 'Grow them with a larger offset', garments[0].name, 'garment.let_out'))
+        res['notes'].append(must('too tight to be let out: the clothes are as they were grown', 'Grow them with a larger offset', object=garments[0].name, check='garment.let_out'))
         res['clean'] = False
     if not quiet:
         print(f'{o.name}: let_out moved points up to {far * 1000:.0f} mm'); finding.show(res['notes'], '  ')
