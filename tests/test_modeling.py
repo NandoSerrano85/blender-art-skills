@@ -591,28 +591,71 @@ def _there_and_back(o, kind='glb'):
     return n
 
 
-@case('a bent quad is cut as the file will have it: what crosses in the .glb and .stl is a must, what may cross in an .fbx is told too')
+@case('a bent quad is cut as the file will have it: what crosses in the .glb and .stl is a must, what crosses in the .fbx is told too, and as_drawn mends it')
 def _():
     import random; R = random.Random(3); told = 0
     for swap in (0, 1):
         for roll in (0, 1):
-            o = _spike(f'spike{swap}{roll}', swap, roll); r = mesh_check.self_hits(o, quiet=True); files = {k: _there_and_back(o, k) for k in ('glb', 'stl', 'fbx')}; told += files['fbx'] > 0 == r['inside']
-            expect((r['inside'], r['other']) == ((6, 0) if swap == roll else (0, 5)) and files['glb'] == files['stl'] == r['inside'] and len(mesh_check.crossing(o.data)) == 5, f'top {swap}, first corner {roll}: {r["inside"]} triangles and {r["other"]} faces here, {files} in the files')
-            expect(flagged(r['notes'], 'pass through the same skin') if r['inside'] else [n.severity for n in r['notes']] == ['should fix'] and 'other diagonal' in r['notes'][0], f'{r["notes"]}')
-    expect(told, 'the mesh has no case in which only the .fbx crosses itself')
-    uneven = 0
-    for n in range(60):                                     # crumpled sheets: the count itself is the same in the file, which takes the corners of each triangle in the same order
+            o = _spike(f'spike{swap}{roll}', swap, roll); r = mesh_check.self_hits(o, quiet=True); files = {k: _there_and_back(o, k) for k in ('glb', 'stl', 'fbx')}; only = files['fbx'] > 0 == r['inside']; told += only
+            expect((r['inside'], r['other']) == ((6, 0) if swap == roll else (0, 6)) and files['glb'] == files['stl'] == r['inside'] and len(mesh_check.crossing(o.data)) == 5, f'top {swap}, first corner {roll}: {r["inside"]} triangles and {r["other"]} another way here, {files} in the files')
+            expect(flagged(r['notes'], 'pass through the same skin') if r['inside'] else [n.severity for n in r['notes']] == ['should fix'] and 'cut as an .fbx' in r['notes'][0] and 'first at 0.' in r['notes'][0] and r['where'], f'{r["notes"]}')
+            if only:
+                keep = o.data.copy(); mesh_check.as_drawn(o); files = {k: _there_and_back(o, k) for k in ('glb', 'stl', 'fbx')}; r = mesh_check.self_hits(o, quiet=True); expect(not r['notes'] and not any(files.values()), f'after as_drawn: {r["notes"]}, {files}')
+                o.data = keep; bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.quads_convert_to_tris(); bpy.ops.object.mode_set(mode='OBJECT'); expect(mesh_check.self_hits(o, quiet=True)['inside'] == 6, 'Ctrl+T does no harm any more: say so in the guide')
+    expect(told == 2, 'the mesh has no case in which only the .fbx crosses itself')
+    wild = fbx = 0
+    for n in range(80):                                     # crumpled sheets of strongly bent and hollow quads
         o = b.add(f'sheet{n}', [(x + R.gauss(0, .45), y + R.gauss(0, .45), R.gauss(0, .45)) for y in range(5) for x in range(5)], [(5 * y + x, 5 * y + x + 1, 5 * y + x + 6, 5 * y + x + 5) for y in range(4) for x in range(4)])
-        here, there = mesh_check.self_hits(o, quiet=True)['inside'], _there_and_back(o); uneven += here > 0; expect(here == there, f'sheet {n}: {here} here, {there} in the file')
-    expect(uneven > 20, f'only {uneven} of the sheets cross themselves')
-    for n in range(40):                                     # bent, hollow and many-sided faces: the triangles are Blender's own, and nothing is laid outside a hollow quad
-        at = bpy.data.meshes.new('bent'); V, F = [], []
-        for k in range(12):
-            c = R.randint(3, 8); turns = sorted(R.random() * 6.283 for _ in range(c)); F.append(tuple(range(len(V), len(V) + c))); V += [(4 * k + (q := R.uniform(.2, 1)) * math.cos(t), q * math.sin(t), R.gauss(0, .1)) for t in turns]
-        at.from_pydata(V, [], F); _, T, of = mesh_check._cuts(at); own = [tuple(t) for t, f in zip(T.tolist(), of) if f >= 0]; expect(own == [tuple(t.vertices) for t in at.loop_triangles], f'set {n} of faces is cut in another way')
-        for f in {-1 - f for f in of.tolist() if f < 0}:
-            two = [set(t) for t, g in zip(T.tolist(), of) if g == -1 - f]; mine = [set(t) for t, g in zip(T.tolist(), of) if g == f]; N = at.polygons[f].normal; expect(len(two) == 2 and two[0] | two[1] == set(F[f]) and not any(t in mine for t in two), f'set {n}, face {f}: {two} against {mine}')
-            expect(all((Vector(V[t[1]]) - Vector(V[t[0]])).cross(Vector(V[t[2]]) - Vector(V[t[0]])).dot(N) > 0 for t, g in zip(T.tolist(), of) if g == -1 - f), f'set {n}, face {f}: cut outside itself')
+        r = mesh_check.self_hits(o, quiet=True); there, other = _there_and_back(o), _there_and_back(o, 'fbx'); wild += there > 0; expect(r['inside'] == there and not (there and r['other']), f'sheet {n}: {r["inside"]} here and {r["other"]} another way, {there} in the .glb')
+        if other and not there: fbx += 1; expect(r['other'] >= other, f'sheet {n}: {other} triangles cross in the .fbx, {r["other"]} are told')
+        bpy.data.objects.remove(o)
+    lids = 0
+    for n in range(60):                                     # a crooked lid of many sides over a spike
+        c = 5 + n % 4; V = [(math.cos(6.283 * i / c), math.sin(6.283 * i / c), z + (R.gauss(0, .5) if z else -1)) for z in (0, 1) for i in range(c)] + [(.1, 0, -.8), (0, .1, -.8), (-.1, 0, -.8), (0, 0, 1)]; k = 2 * c
+        o = b.add(f'lid{n}', V, [tuple(range(c, 2 * c))] + [(i, (i + 1) % c, c + (i + 1) % c, c + i) for i in range(c)] + [(k, k + 1, k + 3), (k + 1, k + 2, k + 3), (k + 2, k, k + 3)] + [(0, i + 1, i) for i in range(1, c - 1)] + [(0, 1, k), (1, k, k + 1)])
+        r = mesh_check.self_hits(o, quiet=True); there, other = _there_and_back(o), _there_and_back(o, 'fbx'); expect(r['inside'] == there, f'lid {n}: {r["inside"]} here, {there} in the .glb')
+        if other and not there: lids += 1; expect(r['other'] >= other, f'lid {n} of {c} sides: {other} triangles cross in the .fbx, {r["other"]} are told')
+        bpy.data.objects.remove(o)
+    expect(wild > 20 and fbx and lids > 2, f'{wild} sheets cross in the .glb, {fbx} and {lids} lids only in the .fbx: too few to show anything')
+
+
+@case('a thin wall of bent quads is sound: no cut of one side is held against another cut of the other side, and a repair leaves it alone')
+def _():
+    import quads
+    o = b.cloth_ring('skirt', [(1, .2), (.5, .4), (0, .5)]); r = mesh_check.self_hits(o, quiet=True); expect(not r['notes'], f'{r["notes"]}'); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); was = [v.co.copy() for v in me.vertices]
+    expect(not mesh_check.crossing(me) and mesh_check.untangle(me) == 0 and all((v.co - w).length == 0 for v, w in zip(me.vertices, was)), 'a sound skirt was moved'); big = o.dimensions.copy()
+    low = quads.remesh(o, 400); expect(all(abs(a / c - 1) < .01 for a, c in zip(low.dimensions, big)) and not low.get('crossed') and not mesh_check.self_hits(low, quiet=True)['notes'], f'{tuple(big)} became {tuple(low.dimensions)}')
+    # the light mesh as it comes from its lines of edges: each side is cut another way, so that they cross as drawn. Its quads are turned to agree, with what their corners carry, and no point moves
+    keep, raw = mesh_check.untangle, []; mesh_check.untangle = lambda me: raw.append(me.copy()) or keep(me)
+    try: quads.remesh(o, 400)
+    finally: mesh_check.untangle = keep
+    me = raw[0]; n = len(mesh_check.crossing(me)); me.uv_layers.new(name='map').data.foreach_set('uv', [x for i in range(len(me.loops)) for x in (i, 1)]); me.attributes.new('worn', 'BOOLEAN', 'CORNER').data.foreach_set('value', [i % 3 == 0 for i in range(len(me.loops))]); paint = me.color_attributes.new('paint', 'BYTE_COLOR', 'CORNER'); paint.data.foreach_set('color', [x for i in range(len(me.loops)) for x in (i % 2, 0, 0, 1)])
+    sides = lambda: sorted((round(u.uv.x), l.vertex_index, l.edge_index, w.value, round(c.color[0])) for l, u, w, c in zip(me.loops, me.uv_layers['map'].data, me.attributes['worn'].data, me.color_attributes['paint'].data)); before, was = sides(), [v.co.copy() for v in me.vertices]; left = mesh_check.untangle(me)
+    expect(n > 10 and left == 0 and all((v.co - w).length == 0 for v, w in zip(me.vertices, was)) and sides() == before and not me.validate(), f'{n} faces crossed, {left} still do; points moved or corners lost what they carry')
+    bad = raw[1] if len(raw) > 1 else me.copy(); ins = [v for v in bad.vertices if v.index % 3 == 0]
+    for v in ins: v.co += v.normal * -.03
+    bad.update(); whole = sum(q.area for q in bad.polygons); n = len(mesh_check.crossing(bad)); left = mesh_check.untangle(bad); now = sum(q.area for q in bad.polygons); expect(n > 10 and now > .95 * whole and left == len(mesh_check.crossing(bad)), f'a wall folded into itself all over: {n} faces crossed, {left} still do, {now / whole:.0%} of its skin is left')
+    plate = b.add('plate', [(x / 4 - 1, y / 4 - 1, (x / 4 - 1) * (y / 4 - 1) * .6) for y in range(9) for x in range(9)], [(9 * y + x, 9 * y + x + 1, 9 * y + x + 10, 9 * y + x + 9) for y in range(8) for x in range(8)]); m = plate.modifiers.new('s', 'SOLIDIFY'); m.thickness = .003; r = mesh_check.self_hits(plate, quiet=True); expect(not r['notes'], f'a saddle: {r["notes"]}')
+
+
+@case('the other cuts: split seams, an ink line, two shells, the place, and as_drawn keeps what the mesh carries')
+def _():
+    def only(o): r = mesh_check.self_hits(o, quiet=True); return r['inside'], r['other']
+    o = _spike('split', 0, 1); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(o.data); bm.free(); expect(only(o) == (0, 6), f'split at its seams: {only(o)}')
+    o = _spike('inked', 0, 1); mark = o.data.attributes.new('ink_shell', 'INT', 'FACE'); mark.data.foreach_set('value', [1] * len(o.data.polygons)); ground = b.box('ground', (1, 1, 1), at=(5, 0, 0), round=0); two = joined(ground, o); expect(only(two) == (0, 0), f'an ink line was judged: {only(two)}')
+    balls = []
+    for k, x in enumerate((0, .06)): R = .05; balls.append(b.add(f'ball{k}', [(x + R * math.sin(a) * math.cos(t) * (1 + .1 * math.sin(5 * t)), R * math.sin(a) * math.sin(t), R * math.cos(a)) for a in (.3, .8, 1.3, 1.8, 2.3, 2.8) for t in [math.pi * i / 6 for i in range(12)]], [(12 * i + j, 12 * (i + 1) + j, 12 * (i + 1) + (j + 1) % 12, 12 * i + (j + 1) % 12) for i in range(5) for j in range(12)]))
+    two = joined(*balls); r = mesh_check.self_hits(two, quiet=True); expect(r['between'] and not r['inside'] and not r['other'] and not mesh_check.crossing(two.data), f'two balls that cross: {r}')
+    o = _spike('moved', 0, 1); o.location = (10, 20, 30); bpy.context.view_layer.update(); w = mesh_check.self_hits(o, quiet=True)['where']; expect(w and all(abs(a - c) <= 1.01 for a, c in zip(w, (10, 20, 30))), f'the place: {w}')
+    o = _spike('rich', 0, 1); me = o.data; uv = me.uv_layers.new(name='map'); uv.data.foreach_set('uv', [x for l in me.loops for x in (l.index, 0)]); me.polygons[0].material_index = 1; o.shape_key_add(name='Basis'); o.shape_key_add(name='up').data[12].co.z += .2
+    me.normals_split_custom_set([(Vector((l.index % 3 - 1, .3, 1)) + 2 * me.polygons[next(p.index for p in me.polygons if l.index in p.loop_indices)].normal).normalized() for l in me.loops])
+    corner = lambda: {(l.vertex_index, tuple(round(x, 3) for x in uv_.uv)): me.corner_normals[l.index].vector.copy() for l, uv_ in zip(me.loops, me.uv_layers['map'].data)}
+    before, n = corner(), len(me.polygons); cut = mesh_check.as_drawn(o); after = corner(); expect(cut == 9 and len(me.polygons) == n + 9 and all(len(p.vertices) == 3 for p in me.polygons), f'{cut} faces cut, {len(me.polygons)} now')
+    expect(set(before) == set(after) and max((before[k] - after[k]).length for k in before) < .02, f'UVs {len(set(before) ^ set(after))} apart, normals {max((before[k] - after[k]).length for k in before if k in after):.3f}'); expect(sum(p.material_index for p in me.polygons) == 2 and abs(o.data.shape_keys.key_blocks['up'].data[12].co.z - .7) < 1e-5 and 'as drawn' not in me.attributes, 'a material, a shape key or a leftover'); expect(mesh_check.as_drawn(o) == 0, 'a second time')
+    o.modifiers.new('s', 'SUBSURF')
+    try: mesh_check.as_drawn(o)
+    except ValueError as e: expect('modifiers (s)' in str(e), f'{e}')
+    else: raise AssertionError('cut below a modifier that comes after it')
 
 
 @case('the print check tells shells that cross from shells apart, finds a wedge that thins out, and keeps a hollow')
@@ -720,8 +763,7 @@ def _():
     expect(X(wild) > 0 and X(tidy) == 0, f'{X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(set(pts(tidy)) < set(pts(wild)) and len(tidy.data.polygons) > .8 * len(wild.data.polygons), 'clear= moved or lost the sound ones')
     ball.data.flip_normals(); k = dict(where=lambda c, m: float(abs(c.z) < .8), tip=.8, jitter=.4, segments=1); wild, tidy = b.tufts(ball, .2, **k), b.tufts(ball, .2, clear=True, **k)      # inside a hollow they all lean into each other
     expect(X(wild) > 500 and X(tidy) == 0, f'in a hollow {X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(len(tidy.data.polygons) > .4 * len(wild.data.polygons), 'clear= took out more than one of two neighbours')
-    V = [v.co[:] for v in tidy.data.vertices]; F = [tuple(p.vertices) for p in tidy.data.polygons]; way = {'first': [(0, 1, 2), (0, 2, 3)], 'second': [(0, 1, 3), (1, 2, 3)]}      # seen without b._crossing: every quad cut one way, and the other
-    for w, two in way.items(): n = mesh_check.self_hits(b.add(w, V, [t for f in F for t in ([tuple(f[i] for i in t) for t in two] if len(f) == 4 else [f])]), quiet=True)['inside']; expect(not n, f'cut from the {w} corner, {n} triangles cross after clear=')
+    r = mesh_check.self_hits(tidy, quiet=True); expect(not r['inside'] and not r['other'], f'seen without b._crossing: {r["inside"]} triangles cross as drawn and {r["other"]} cut another way after clear=')
     import contextlib, io
     prism = b.add('wrung', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, .2, .5), (1, 0, -.5), (1, 1, .5), (0, 1, .5)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
     for o_, said in ((prism, True), (o, False)):
