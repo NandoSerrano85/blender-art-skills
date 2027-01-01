@@ -3,6 +3,7 @@
 The second half is fault injection: every case builds one deliberately broken mesh - the mistakes beginners and generated scripts make -
 and fails unless the checker names the fault. A checker that stays silent on a broken model is worse than no checker.
 """
+SECONDS = 110
 import contextlib, io, math
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-modeling', 'blender-textures')

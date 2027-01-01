@@ -5,6 +5,8 @@ of a light mesh (mesh_check.topology, corners, middle; figure_check.loops on any
 """
 import math, os
 
+SECONDS = 60                                                   # about what this file takes on CI, for run.py --share
+
 from harness import OUT, case, expect, flagged, main, metric, use
 
 use('blender-textures', 'blender-modeling', 'blender-character-animation', 'blender-character-modeling')
