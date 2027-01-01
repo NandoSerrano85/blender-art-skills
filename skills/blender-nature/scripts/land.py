@@ -15,16 +15,16 @@ import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'land.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
-import green, parts
+import green, parts, tree
 from parts import unit
 from nodes import Nodes, lin
 
-SUN, SHADE = '#fff3dc', '#8093c4'                           # what the lit and the shaded paint are multiplied by, everywhere in one picture
+SUN, SHADE = '#fff3dc', '#8a98bb'                           # what the lit and the shaded paint are multiplied by, everywhere in one picture
 PAINT = {'turf': ('#6cad42', '#aad152', '#bf9f68', '#dac388', '#ecdaa2'),            # two greens; damp, plain and bleached earth
          'rock': ('#9b9f9f', '#cdc3ad', '#4b8033', '#88b64c'),                       # shaded and lit stone, two mosses
          'grass': ('#4f8f33', '#b9dc5c', '#e3d25a'),                                 # foot, tip, and the tip of the few dry blades
          'leaf': ('#3f8f38', '#5fae3e', '#b4d95a'),                                  # two greens that clusters vary between, and the leaves the sun is full on
-         'bark': ('#6e5a48', '#9e866b')}                                             # furrow and ridge
+         'bark': ('#4b3a30', '#7b5f49', '#a98a68')}                                  # furrow, plate and the edge of a plate
 
 
 def _hash(i, j, seed):
@@ -130,22 +130,28 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
         way = n.add('CombineXYZ')
         for i in range(3):
             d = way.inputs[i].driver_add('default_value').driver; d.type, d.expression = 'SCRIPTED', 'v'; v = d.variables.new(); v.name, v.type = 'v', 'SINGLE_PROP'; v.targets[0].id, v.targets[0].data_path = lamp, f'matrix_world[2][{i}]'
-        unit_way = n.add('VectorMath', {0: way.outputs[0]}, operation='NORMALIZE').outputs['Vector']; facing = n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: unit_way}, operation='DOT_PRODUCT').outputs['Value']; l = n.math('ADD', facing, off(attr('open'), .9))
-        half, full = n.ramp(l, -.14, .0), n.ramp(l, .40, .54); between = _hex([.42 * a + .58 * b for a, b in zip(lin(shade), lin(sun))]); deep = _hex([.8 * a for a in lin(shade)])
+        unit_way = n.add('VectorMath', {0: way.outputs[0]}, operation='NORMALIZE').outputs['Vector']; facing = n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: unit_way}, operation='DOT_PRODUCT').outputs['Value']; l = n.math('ADD', facing, off(attr('open'), 1.1))
+        half, full = n.ramp(l, -.32, .16), n.ramp(l, .22, .78); between = _hex([.42 * a + .58 * b for a, b in zip(lin(shade), lin(sun))]); deep = _hex([.8 * a for a in lin(shade)])
         paint = n.mix(n.math('MULTIPLY', full, .8), n.mix(attr('tint'), c[0], c[1]), c[2]); col = n.mix(1.0, paint, n.mix(half, deep, n.mix(full, between, sun)), 'MULTIPLY')
         out = n.add('Emission', {'Color': col}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
     if kind == 'turf':
-        soil = n.math('ADD', attr('soil'), off(n.noise(2.3, 4), .55)); path = n.ramp(soil, .47, .53)                    # the border is torn, not drawn with a ruler
+        soil = n.math('ADD', n.math('ADD', attr('soil'), off(n.noise(2.3, 4), .22)), off(n.noise(8, 2), .12)); path = n.ramp(soil, .47, .53)      # the border is torn at two sizes, and leaves islands
         grass = n.mix(n.math('ADD', n.math('MULTIPLY', n.ramp(n.noise(.22, 2), .35, .65), .65), n.math('MULTIPLY', brush(.55, .6, .40, .60), .35)), c[0], c[1])      # large soft blotches with brush strokes across them
         grass = n.mix(n.math('MULTIPLY', n.ramp(n.noise(42, 1), .70, .76), .45), grass, '#d4e67c')                                                   # specks of light on the turf
         earth = n.mix(n.ramp(n.noise(.45, 3), .30, .70), c[3], c[4]); earth = n.mix(n.math('MULTIPLY', brush(.9, 1.1, .56, .64), .6), earth, c[4])   # blotches, then bleached streaks
         earth = n.mix(n.math('MULTIPLY', n.ramp(n.math('ADD', attr('damp'), off(n.noise(1.3, 3), .6)), .42, .72), .6), earth, c[2])               # darker where it lies low: the ruts read as ruts
         earth = n.mix(n.math('MULTIPLY', n.ramp(n.noise(70, 1), .62, .80), .30), earth, c[2]); earth = n.mix(n.math('MULTIPLY', n.ramp(n.cells(1.1), .075, .06), .8), earth, '#cfc8b6')      # grit, and a few pale pebbles
-        rim = n.math('MULTIPLY', path, n.math('SUBTRACT', 1.0, n.ramp(soil, .58, .80))); paint = n.mix(path, grass, n.mix(n.math('MULTIPLY', rim, .55), earth, '#8f8a4e'))      # a damp, greenish edge under the grass
+        grass = n.mix(n.math('MULTIPLY', n.ramp(soil, .10, .44), .85), grass, '#5c963a')                                                         # toward the path the turf is the dark foot of the grass: the verge stands on it
+        rim = n.math('MULTIPLY', path, n.math('SUBTRACT', 1.0, n.ramp(soil, .56, .72))); paint = n.mix(path, grass, n.mix(n.math('MULTIPLY', rim, .35), earth, '#9a9552'))      # a little damp right under its edge
     elif kind == 'rock':
-        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(3.5, 2), .25)), .15, .85), c[0], c[1])
-        moss = n.ramp(n.math('ADD', attr('moss'), off(n.noise(9, 3), .5)), .47, .53); paint = n.mix(moss, stone, n.mix(brush(2.5, .4), c[2], c[3]))
-    elif kind == 'bark': paint = n.mix(n.ramp(n.noise(1, 2, co=n.scaled(9, 9, .6, co=n.add('Attribute', attribute_name='grain').outputs['Vector'])), .42, .58), c[0], c[1])
+        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3), .55)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75), .30), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
+        stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .6), stone, '#8b97a6')                                                    # cool grey where the stone is weathered
+        stone = n.mix(n.math('MULTIPLY', n.ramp(n.add('SeparateXYZ', {'Vector': n.co}).outputs['Z'], .22, .0), .55), stone, '#7b8390')                # and darker toward the ground it stands in
+        warp = n.add('VectorMath', {0: n.co, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.5, 'Detail': 2.0}).outputs[1], 'Scale': .35}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+        crack = n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)); stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
+        m0 = n.math('ADD', attr('moss'), off(n.noise(2.4, 3), 1.0)); moss = n.ramp(m0, .50, .60); paint = n.mix(moss, stone, n.mix(n.ramp(m0, .55, 1.0), c[2], n.mix(brush(3, .4), c[3], '#a6cf58')))      # moss in soft patches, darker at their rim
+    elif kind == 'bark':                                    # plates that run along the branch, from the attribute 'grain' of tree.py
+        g = n.add('Attribute', attribute_name='grain').outputs['Vector']; strip = n.noise(1, 2, .5, co=n.scaled(16, 16, .55, co=g)); paint = n.mix(n.ramp(strip, .40, .45), c[0], n.mix(n.ramp(strip, .60, .64), c[1], c[2]))
     else:
         dry = n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
     seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)})}); lit = n.ramp(n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0], 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
@@ -228,10 +234,10 @@ def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), full=None, num
         for v in own: v.co.x, v.co.y, v.co.z = (v.co.x - (lo[0] + hi[0]) / 2) * full[0] / (hi[0] - lo[0]) + at[0], (v.co.y - (lo[1] + hi[1]) / 2) * full[1] / (hi[1] - lo[1]) + at[1], v.co.z * full[2] / hi[2]
 
 
-def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='rock', material=None, detail=4, on=None):
+def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='rock', material=None, detail=4, on=None, soft=1.0, tufts=True):
     """A boulder as a painter blocks it in: a rounded block cut by planes into a few flat faces, some flakes broken off, smaller stones at
     its foot. size: width, depth and height of the boulder in metres (the stones at its foot stand out beyond it). cuts: how many planes; chips: 0 none, 1 many flakes. moss: 0 none, 1 thick, on
-    what looks up. turn: degrees about the upright. It stands on z = 0 of `at` with a flat base; on: a ground to stand on instead, then
+    what looks up, with small blades of grass in it (tufts=False leaves them out). soft: how worn the edges are, 0 crisp. turn: degrees about the upright. It stands on z = 0 of `at` with a flat base; on: a ground to stand on instead, then
     only x and y of `at` count and it is sunk until no edge of its base is in the air. Attributes: 'tone' (how light the stone
     of each face is, one value to a cut face) and 'moss'. -> object"""
     import bmesh
@@ -243,22 +249,34 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     for i in range(feet):
         f = rng.uniform(.28, .45); q = rng.uniform(0, 2 * math.pi); _stone(bm, layers, rng, a * f * rng.uniform(.85, 1.25, 3) * (1, 1, .8), max(3, cuts // 2), chips, max(1, detail - 1), (math.cos(q) * a[0] * .88, math.sin(q) * a[1] * .88), number=i + 1)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(min(size)) * 2e-3); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(min(size)) * 2e-3)      # where two cuts all but meet
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-    for f in bm.faces:
-        f.smooth = True
-        if f[layers[0]]:
-            for e in f.edges: e.smooth = False                                                                # a cut face is flat, and its edge is an edge
-    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); m = len(me.polygons); own, which = np.empty(m, np.int32), np.empty(m, np.int32); me.attributes['cut'].data.foreach_get('value', own); me.attributes['stone'].data.foreach_get('value', which)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); hard = list(dict.fromkeys(e for f in bm.faces if f[layers[0]] for e in f.edges))
+    for f in bm.faces: f.smooth = True
+    if soft > 0:                                            # worn edges: a stone that has lain there for an age
+        bmesh.ops.bevel(bm, geom=hard, offset=soft * min(size) * .06, segments=2, profile=.5, affect='EDGES'); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(min(size)) * 2e-3); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(min(size)) * 2e-3)
+        main = list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == 0 for v in f.verts)); lo = np.min([v.co[:] for v in main], 0); hi = np.max([v.co[:] for v in main], 0); k = np.asarray(size) / np.maximum(hi - lo, 1e-9); mid = (lo + hi) / 2
+        for v in bm.verts: v.co = ((v.co.x - mid[0]) * k[0], (v.co.y - mid[1]) * k[1], max(v.co.z - lo[2], 0.0) * k[2])      # rounding takes a little off: the boulder is brought back to its size, in the middle of its place
+    else:
+        for e in hard: e.smooth = False                     # a cut face is flat, and its edge is an edge
+    me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); m = len(me.polygons); me.update()
+    if soft > 0:                                            # the large faces decide the shading: flat faces stay flat, and their edges turn softly
+        area = np.empty(m, np.float32); me.polygons.foreach_get('area', area); fn = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', fn); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); tot = np.empty(m, np.int32); me.polygons.foreach_get('loop_total', tot)
+        acc = np.zeros((len(me.vertices), 3)); np.add.at(acc, lv, np.repeat(fn.reshape(-1, 3) * area[:, None], tot, 0)); me.normals_split_custom_set_from_vertices(unit(acc).tolist())
+    own, which = np.empty(m, np.int32), np.empty(m, np.int32); me.attributes['cut'].data.foreach_get('value', own); me.attributes['stone'].data.foreach_get('value', which)
     N = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', N); key = own + 1000 * which; light = _hash(key.astype(np.int64), key.astype(np.int64) * 7 + 1, seed)
     _value(me, 'tone', np.where(own > 0, np.clip(.5 + (light - .5) + .25 * N.reshape(-1, 3)[:, 2], 0, 1), .6), 'FACE')      # one tone to a cut face, as if each had been painted in one stroke
     for k in ('cut', 'stone'): me.attributes.remove(me.attributes[k])
     V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn); up = vn.reshape(-1, 3)[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35
-    _value(me, 'moss', np.clip((up - (1.08 - .5 * moss)) / .2 + .5, 0, 1) if moss else np.zeros(len(V)))
+    _value(me, 'moss', np.clip((up - .72) / .25, 0, 1) * (.45 + .55 * moss) if moss else np.zeros(len(V)))      # the paint breaks this into patches: at moss=1 the top is covered, at .5 about half of it
     me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'
     if on is not None:
         base = V[V[:, 2] < size[2] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
         try: o.location.z = float(np.min(height(on, at[0] + base[:, 0] * c - base[:, 1] * q, at[1] + base[:, 0] * q + base[:, 1] * c))) - .02 * size[2]
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
+    mv = np.empty(len(V), np.float32); me.attributes['moss'].data.foreach_get('value', mv); grown = np.where((mv > .9 * (.45 + .55 * moss)) & (vn.reshape(-1, 3)[:, 2] > .9))[0]
+    if tufts and len(grown):
+        k = parts.Kit(); up = []
+        for i in grown[rng.permutation(len(grown))[:max(4, round(size[0] * size[1] * 14))]]: _blades(k, up, rng, V[i] - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
+        g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
     return o
 
 
@@ -288,19 +306,42 @@ def pebbles(ground, count=70, size=(.05, .17), seed=1, name='pebbles', material=
     new.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, new); bpy.context.scene.collection.objects.link(o); o['land'] = 'pebbles'; o['count'] = count; return o
 
 
+def _blades(k, up, rng, at, height, blades, spread, width, rows=4):
+    """Adds one tuft to a Kit: blades a golden angle apart, each a strip that ends in a point and bends outward with the square of its height."""
+    for x, y in parts.spiral(blades, spread / math.sqrt(blades)):
+        x, y = (x, y) + rng.uniform(-.35, .35, 2) * spread / math.sqrt(blades)      # or every tuft would stand on the same feet
+        rad = math.hypot(x, y); out = parts.turned(np.array([x, y, 0]) / (rad or 1), (0, 0, 1), math.degrees(rng.normal(0, .5))); side = np.cross((0, 0, 1.0), out)
+        h = height * rng.uniform(.6, 1.1) * (1 - .3 * rad / spread); lean = h * rng.uniform(.18, .6); w = width * rng.uniform(.8, 1.2); V, tag = [], []
+        for i in range(rows + 1):
+            t = i / rows; c = np.asarray(at, float) + (x, y, h * t * (1 - .12 * t)) + out * lean * t * t; b = w * (.55 + 1.5 * min(t, .3)) * (1 - t) ** .75      # widest a third of the way up
+            V += [c] if i == rows else [c - side * b / 2, c + side * b / 2]; tag += [t] * (1 if i == rows else 2)
+        k.add(V, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(rows - 1)] + [(2 * rows - 2, 2 * rows - 1, 2 * rows)], tag=np.array(tag)); up.append(np.tile(unit(np.array([0, 0, 1.0]) + out * .2), (len(V), 1)))
+
+
 def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, material=None, collection=None, link=True):
     """One tuft of drawn grass for flora.cover: a few broad blades that end in a point and bend outward, each blade a strip of four rows.
     They stand a golden angle apart, so none hides another. Every blade is shaded as if it looked straight up: the light then adds no
     noise to a field (its colours still differ, foot to tip), and only cast shadows divide it. Make four or more with different seeds. -> object"""
     height, spread, width = _number('height', height), _number('spread', spread), _number('width', width); blades = _number('blades', blades, whole=True); seed = _number('seed', seed, whole=True)
     if height <= 0 or blades < 1 or spread <= 0 or width <= 0: raise ValueError(f'height={height}, spread={spread} and width={width} in metres above 0, blades={blades} one or more')
-    rng = np.random.default_rng((seed * 57 + 5) % 2**63); k = parts.Kit(); rows = 4; up = []
-    for x, y in parts.spiral(blades, spread / math.sqrt(blades)):
-        x, y = (x, y) + rng.uniform(-.35, .35, 2) * spread / math.sqrt(blades)      # or every tuft would stand on the same feet
-        rad = math.hypot(x, y); out = parts.turned(np.array([x, y, 0]) / (rad or 1), (0, 0, 1), math.degrees(rng.normal(0, .5))); side = np.cross((0, 0, 1.0), out)
-        h = height * rng.uniform(.6, 1.1) * (1 - .3 * rad / spread); lean = h * rng.uniform(.18, .6); w = width * rng.uniform(.8, 1.2); V, tag = [], []
-        for i in range(rows + 1):
-            t = i / rows; c = np.array([x, y, h * t * (1 - .12 * t)]) + out * lean * t * t; b = w * (.55 + 1.5 * min(t, .3)) * (1 - t) ** .75      # the bend grows with the square of the height; widest a third of the way up
-            V += [c] if i == rows else [c - side * b / 2, c + side * b / 2]; tag += [t] * (1 if i == rows else 2)
-        k.add(V, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(rows - 1)] + [(2 * rows - 2, 2 * rows - 1, 2 * rows)], tag=np.array(tag)); up.append(np.tile(unit(np.array([0, 0, 1.0]) + out * .2), (len(V), 1)))
+    rng = np.random.default_rng((seed * 57 + 5) % 2**63); k = parts.Kit(); up = []; _blades(k, up, rng, (0, 0, 0), height, blades, spread, width)
     o = k.object(name or f'tuft {seed}', [material or painted('grass')], collection, link); o.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); o['nature'] = 'tuft'; return o
+
+
+def verge(ground, per_m2=110, height=.22, seed=1, name='verge', material=None):
+    """Where grass meets a path it does not stop on a line: it gets shorter, thinner and paler, and a few tufts stand out on the earth.
+    This is that strip for a ground from land.ground: short tufts, many and tall by the turf, few and low on the path. Use it with
+    flora.cover(avoid=land.keep_off(ground)), which ends the tall grass at the border. per_m2: tufts on a square metre
+    where they stand thickest. -> object; o['count'] says how many."""
+    a = ground.data.attributes.get('soil')
+    if a is None: raise ValueError(f'{ground.name} has no attribute "soil": it is not a ground from land.ground')
+    if per_m2 <= 0 or height <= 0: raise ValueError(f'per_m2={per_m2} and height={height} must both be more than 0')
+    me = ground.data; s = np.empty(len(me.vertices), np.float32); a.data.foreach_get('value', s); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); cell = float(ground.get('cell', .2))
+    rng = np.random.default_rng(seed * 263 + 11); band = np.where((s > .02) & (s < .97))[0]
+    if not len(band): raise ValueError(f'{ground.name} has no path, so no verge')
+    want = np.clip(1.1 - s[band], 0, 1) ** 1.6 * (.35 + .65 * _noise(P[band, :2] / .6, seed + 6)); n = rng.poisson(per_m2 * cell * cell * want); i = np.repeat(band, n)      # thinner toward the path, and in patches
+    if not len(i): raise ValueError('no tuft grew: raise per_m2')
+    Q = P[i] + np.column_stack([rng.uniform(-cell / 2, cell / 2, (len(i), 2)), np.full(len(i), -.008)]); q = rng.uniform(0, 2 * math.pi, len(i)); M = [parts.frame((0, 0, 0), (math.cos(x), math.sin(x), 0), (0, 0, 1))[:3, :3] for x in q]
+    pale = material or painted('grass', colors=('#69a83b', '#c4de63', '#e3d25a'), name='painted verge'); src = [tuft(height, 7, .07, .02, seed * 10 + j, f'{name} tuft {j}', pale, link=False) for j in range(4)]
+    o = tree._points(name, Q, M, rng.uniform(.75, 1.15, len(i)) * (1 - .6 * s[i]), rng.integers(0, 4, len(i)), {'limb': rng.random(len(i)), 'reach': np.zeros(len(i))}, src); bpy.context.scene.collection.objects.link(o)
+    o.matrix_world = ground.matrix_world.copy(); o['nature'] = 'cover'; o['count'] = len(i); o['faces'] = len(i) * len(src[0].data.polygons); return o

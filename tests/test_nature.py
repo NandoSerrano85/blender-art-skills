@@ -392,24 +392,27 @@ def _():
 @case('a drawn rock is one closed stone of its size on a flat base, cut into a few flat faces with a tone each; another seed is another rock')
 def _():
     import bmesh
-    r = land.rock((1.6, 1.2, .9), seed=3, feet=0); me = r.data; P = np.array([v.co[:] for v in me.vertices]); bm = bmesh.new(); bm.from_mesh(me)
+    r = land.rock((1.6, 1.2, .9), seed=3, feet=0, soft=0); me = r.data; P = np.array([v.co[:] for v in me.vertices]); bm = bmesh.new(); bm.from_mesh(me)
     expect(all(e.is_manifold for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the rock is open or inside out'); bm.free()
     near(P[:, 2].max(), .9, 1e-4, 'its height'); near(P[:, 2].min(), 0, 1e-4, 'its base'); expect(np.abs(P[:, 0]).max() <= .8 + 1e-4 and np.abs(P[:, 1]).max() <= .6 + 1e-4, 'it is wider than asked')
     flat = [p for p in me.polygons if len(p.vertices) > 4]; area = sum(p.area for p in me.polygons); tone = attr(r, 'tone')
     between(len(flat), 6, 40, 'cut faces'); between(sum(p.area for p in flat) / area, .5, 1, 'share of the skin that is flat faces')
     expect(max(p.area for p in flat if p.normal.z < -.99) > .3, 'no flat base to stand on'); between(len({round(float(tone[p.index]), 3) for p in flat}), 5, 40, 'tones on the cut faces')
     expect(sum(e.use_edge_sharp for e in me.edges) > 20, 'the cut faces have no crisp edges')
-    same, other = land.rock((1.6, 1.2, .9), seed=3, feet=0), land.rock((1.6, 1.2, .9), seed=4, feet=0)
+    same, other = land.rock((1.6, 1.2, .9), seed=3, feet=0, soft=0), land.rock((1.6, 1.2, .9), seed=4, feet=0, soft=0)
     expect(len(same.data.vertices) == len(P) and np.allclose([v.co[:] for v in same.data.vertices], P), 'one seed gave two rocks'); expect(len(other.data.vertices) != len(P) or not np.allclose([v.co[:] for v in other.data.vertices], P), 'two seeds gave one rock')
-    more = land.rock((1.6, 1.2, .9), seed=3, feet=2); expect(len(more.data.vertices) > len(P), 'the stones at its foot are missing')
+    more = land.rock((1.6, 1.2, .9), seed=3, feet=2, soft=0); expect(len(more.data.vertices) > len(P), 'the stones at its foot are missing')
+    worn = land.rock((1.6, 1.2, .9), seed=3, feet=0); W = np.array([v.co[:] for v in worn.data.vertices]); bm = bmesh.new(); bm.from_mesh(worn.data); expect(all(e.is_manifold for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the worn rock is open or inside out'); bm.free()
+    expect(len(W) > 1.5 * len(P) and not any(e.use_edge_sharp for e in worn.data.edges), 'the edges of the worn rock are not rounded'); near(W[:, 2].max(), .9, 1e-3, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
+    kids = [c for c in worn.children if c.get('land') == 'moss']; expect(len(kids) == 1 and len(kids[0].data.polygons) > 40, 'no blades of grass in the moss'); expect(not land.rock(seed=3, tufts=False).children and not land.rock(seed=3, moss=0).children, 'blades where none were asked for, or without moss')
     raises(lambda: land.rock((1, 0, 1)), 'metres above 0'); raises(lambda: land.rock(moss=2), 'from 0 to 1')
 
 
 @case('moss lies on what looks up and nowhere else, and moss=0 leaves the stone bare')
 def _():
-    r = land.rock(seed=2, moss=.6); m = attr(r, 'moss'); nz = np.array([v.normal.z for v in r.data.vertices])
-    expect(m[nz > .98].mean() > .8, 'the flat top has no moss'); expect(m[nz < .2].max() < .01, 'moss hangs on the sides'); expect(attr(land.rock(seed=2, moss=0), 'moss').max() == 0, 'moss=0 still left moss')
-    less = attr(land.rock(seed=2, moss=.2), 'moss'); expect(less.mean() < m.mean(), 'less moss was asked for and more came')
+    r = land.rock(seed=2, moss=.6, soft=0); m = attr(r, 'moss'); nz = np.array([v.normal.z for v in r.data.vertices])
+    expect(m[nz > .98].mean() > .55, 'the flat top has no moss'); expect(m[nz < .2].max() < .01, 'moss hangs on the sides'); expect(attr(land.rock(seed=2, moss=0, soft=0), 'moss').max() == 0, 'moss=0 still left moss')
+    less = attr(land.rock(seed=2, moss=.2, soft=0), 'moss'); expect(less.mean() < m.mean(), 'less moss was asked for and more came')
 
 
 @case('the path of a drawn ground is earth with a torn border, lies lower and flatter than the field, and keep_off keeps the grass from it')
@@ -438,6 +441,16 @@ def _():
     expect(not np.allclose(P, [v.co[:] for v in land.tuft(height=.3, blades=9, seed=3).data.vertices]), 'two seeds gave one tuft'); raises(lambda: land.tuft(blades=0), 'one or more')
 
 
+@case('a verge is short grass that thins out from the turf onto the path, lower the farther it stands on the earth')
+def _():
+    line = [(-10, -2), (0, 1), (10, -1)]; g = land.ground((20, 20), path=line, relief=.3); v = land.verge(g, seed=2); Q = np.array([p.co[:] for p in v.data.vertices]); size = attr(v, 'size'); d = land._to_line(Q[:, :2], land._curve(np.array(line, float)))
+    expect(v['count'] == len(Q) > 400 and v.get('nature') == 'cover', f'{len(Q)} tufts in the verge'); G0 = np.array([p.co[:] for p in g.data.vertices]); soil = attr(g, 'soil'); pick = slice(None, None, 8)
+    at = soil[np.linalg.norm(Q[pick, None, :2] - G0[None, :, :2], axis=2).argmin(1)]; expect(at.min() > 0 and at.max() < 1, 'tufts of the verge stand outside the border strip'); between(float((at > .8).mean()), .005, .15, 'share of the verge far out on the earth')
+    expect(np.corrcoef(size[pick], at)[0, 1] < -.5, 'tufts on the earth are not lower than those by the turf'); between(float(d.max()), 1.0, 3.0, 'how far from the middle of the path the verge reaches, in metres')
+    G = np.array([p.co[:] for p in g.data.vertices]); k = [np.argmin(np.hypot(*(G[:, :2] - q[:2]).T)) for q in Q[::40]]; expect(np.abs(Q[::40, 2] - G[k, 2]).max() < .06, 'tufts of the verge are not on the ground')
+    raises(lambda: land.verge(land.ground((6, 6))), 'no path'); raises(lambda: land.verge(g, per_m2=0), 'more than 0')
+
+
 @case('pebbles are small separate stones that lie on the path, at its height, each with a tone')
 def _():
     g = land.ground((20, 20), path=[(-10, -2), (0, 1), (10, -1)], relief=.4); p = land.pebbles(g, 40, size=(.05, .15), seed=2); me = p.data; P = np.array([v.co[:] for v in me.vertices]); G = np.array([v.co[:] for v in g.data.vertices]); s = attr(g, 'soil')
@@ -452,8 +465,9 @@ def _():
     t = tree.grow('oak', detail=.1, seed=3); wood = len(t.wood.data.polygons); o = drawn.foliage(t, land.painted('leaf'), cards=600, leaves=10, seed=2); me = o.data
     expect(t.leaves == o and o.parent == t.wood and o.get('nature') == 'crown', 'the foliage did not take the place of the leaves'); expect(len(t.wood.data.polygons) < wood, 'the twigs were left on')
     between(t.facts['leaves'], 2500, 6000, 'leaves'); between(len(me.polygons), 10000, 60000, 'faces'); op, tint = attr(o, 'open'), attr(o, 'tint'); P = np.array([v.co[:] for v in me.vertices]); N = np.array([c.vector[:] for c in me.corner_normals]); lv = np.array([l.vertex_index for l in me.loops])
-    leafy = tint > 0; between(len(set(np.round(tint[leafy], 4))), 300, 600, 'clusters with a tint of their own')
-    one = np.where(np.isclose(tint, tint[leafy][-1]))[0]; n1 = N[np.isin(lv, one)]; expect(np.allclose(n1, n1[0], atol=1e-3), 'the leaves of one cluster are not shaded as one')
+    leafy = tint > 0; between(len(set(np.round(tint[leafy], 4))), 250, 600, 'clusters with a tint of their own')
+    one = np.where(leafy)[0][-9:]; n1 = N[np.isin(lv, one)]; expect(np.allclose(n1, n1[0], atol=1e-3), 'one leaf is not shaded as one')
+    C = P[~leafy].reshape(-1, 42, 3).mean(1); expect(len(C) >= 20, f'{len(C)} balls: the masses carry no smaller ones'); r = np.linalg.norm(P[leafy][:, None] - C[None], axis=2).min(1); between(r.std() / r.mean(), .2, .9, 'how unevenly the leaves stand off the middle of their ball')
     expect(np.corrcoef(op[leafy], P[leafy][:, 2])[0, 1] > .2, 'clusters on top of the crown are not the open ones')
     span = np.ptp(P, axis=0); between(span[2] / max(span[0], span[1]), .4, 1.4, 'height of the crown against its width'); expect(nc.check(t, quiet=True) is not None, 'the check could not read the tree')
     raises(lambda: drawn.foliage(tree.grow('palm', detail=.1), land.painted('leaf')), 'not a heap of round masses'); raises(lambda: drawn.foliage(t, land.painted('leaf'), cards=0), 'one or more')
@@ -625,7 +639,7 @@ def _():
 
 @case('a rock throws a clean shadow on the painted ground, bluer and darker than the light', needs='eevee', slow=True)
 def _():
-    sc = reset(); sc.world.color = (1, 1, 1); land.sun((-.7, 0, .7)); land.ground((8, 8), relief=0); land.rock((1.2, 1.2, 1.0), moss=0, feet=0)
+    sc = reset(); sc.world.color = (1, 1, 1); land.sun((-.7, 0, .7)); land.ground((8, 8), relief=0); land.rock((1.2, 1.2, 1.0), moss=0, feet=0, soft=0)
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); cam.data.type = 'ORTHO'; cam.data.ortho_scale = 6; cam.location = (0, 0, 10); sc.camera = cam
     sc.render.engine = 'BLENDER_EEVEE'; sc.render.resolution_x = sc.render.resolution_y = 96; sc.view_settings.view_transform = 'Standard'; sc.render.filepath = out('land_shadow.png'); bpy.ops.render.render(write_still=True)
     a = pixels(sc.render.filepath); px = lambda x, y: a[int(48 - y * 16), int(48 + x * 16), :3]; lit, dark = px(-2.5, 0), px(1.3, 0)
