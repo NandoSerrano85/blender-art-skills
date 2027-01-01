@@ -11,7 +11,7 @@ hero.check(parts, drawn=('front',), overlays=[r])                        # must 
 drawing.sweep((eye.scale, 'x'), [.8, .9, 1, 1.1, 1.2], 'out/eyes.png')   # matters of taste: five values of one number side by side
 ```
 
-From a terminal, one view: `blender -b model.blend --python-exit-code 2 -P drawing.py -- front.png 1.70 out [--view left] [--box x0,y0,x1,y1] [--marks crown,soles] [--leave-out x0,y0,x1,y1] [--holes fill|gap] [--crown metres] [--json out.json]` (exit code 1 while a must fix stands).
+From a terminal, one view: `blender -b model.blend --python-exit-code 2 -P drawing.py -- front.png 1.70 out [--view left] [--box x0,y0,x1,y1] [--marks crown,soles] [--leave-out x0,y0,x1,y1] [--belongs x,y] [--holes fill|gap] [--crown metres] [--json out.json]` (exit code 1 while a must fix stands).
 
 ## The order of work
 
@@ -27,7 +27,7 @@ Coloured art, and line art of closed outlines 2 px or wider (wobbling and hatche
 | no outline; noise and JPEG 40; drawn at 2 px and halved | 7 of 7 | 99.6 to 100 % | 4 mm | 0.1 % |
 | nearly black ground | refused | | | |
 
-Refused, with a must fix and no number: a wobbling line 1 px wide with breaks in it, outlines with gaps, several searching lines that close nothing in. Not tried: real scans and painted art.
+Refused, with a must fix and no number: a wobbling line 1 px wide with breaks in it, outlines with gaps, several searching lines that close nothing in. Tried by the maintainer on 21 coloured figures drawn with curves: scale within .1 %, silhouettes 98.6 to 100 %, one painted figure with a pale arm on a pale ground lost the arm (said). Not tried: real scans and art by a real hand.
 
 ## What the drawing has to be told
 
@@ -37,6 +37,7 @@ Refused, with a must fix and no number: a wobbling line 1 px wide with breaks in
 | A sword, cape, banner, height line or stand that is not the body; a floor or shadow under the feet | `leave_out=[(x0, y0, x1, y1), ...]` |
 | A bust, a hat, hair spikes or a raised arm | `marks=(crown row, chin or soles row)` and the metres between them |
 | For a bust: how high the drawn crown is on the model | `crown=` metres above its soles, to `overlay` (or the model's highest point is laid there) |
+| A part lost to a ground of its own tone, "left out" beside the figure (its heights are not judged until said) | `belongs=[(x, y)]` on it, or `leave_out=` if it is not the figure, or a cut-out picture |
 | White clothes or a gap closed in by the figure | `holes='fill'`, `holes='gap'`, or the gaps: `holes=[(x, y), (x0, y0, x1, y1)]` |
 
 What stands apart from the figure is left out and named with its box. The tool refuses (a must fix, no number) a figure cut off, several figures, a ground that is not plain, a glow, lines that close nothing in, and something narrower than a neck standing highest. It cannot tell a held thing from the hand: a sword is part of the width. A pale head or shoe without a line, a turned drawing, a floor or shadow are only said, as a should fix: read those before the numbers. A three-quarter or perspective view is not read.

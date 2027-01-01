@@ -764,15 +764,49 @@ def _():
     def overlay(t, shot, sheet, crown=None): seen.update(crown=crown); return {'notes': []}
     try:
         drawing.studio, drawing.overlay = studio, overlay
-        sys.argv = ['blender', '--', sheet, '.25', out('cmd'), '--box', f'0,0,{W},{H}', '--marks', f'{SOLES - 850},{SOLES - 725}', '--leave-out', '0,0,10,10', '--view', 'left', '--crown', '1.7']
+        sys.argv = ['blender', '--', sheet, '.25', out('cmd'), '--box', f'0,0,{W},{H}', '--marks', f'{SOLES - 850},{SOLES - 725}', '--leave-out', '0,0,10,10', '--belongs', '20,20', '--view', 'left', '--crown', '1.7']
         drawing._command()
-        expect(seen['view'] == 'left' and seen['crown'] == 1.7 and 'lock' in seen['subject'] and seen['t']['marks'] == (SOLES - 850, SOLES - 725) and seen['t']['leave_out'] == [(0, 0, 10, 10)], f'{ {k: v for k, v in seen.items() if k != "t"} }')
+        expect(seen['view'] == 'left' and seen['crown'] == 1.7 and 'lock' in seen['subject'] and seen['t']['marks'] == (SOLES - 850, SOLES - 725) and seen['t']['leave_out'] == [(0, 0, 10, 10)] and any('belongs names (20, 20)' in n for n in seen['t']['notes']), f'{ {k: v for k, v in seen.items() if k != "t"} }')
         seen.clear(); sys.argv[-3] = 'full'; said = io.StringIO()
         with contextlib.redirect_stdout(said):
             try: drawing._command()
             except SystemExit: pass
         expect(not seen and 'check itself failed' in said.getvalue(), f'an unknown view: {said.getvalue()[-300:]}')
     finally: drawing.studio, drawing.overlay, sys.argv = real
+
+
+def curved(arm, label=False):
+    """A figure of curves on a pale blue-grey ground, its right arm (left of the picture) in `arm`; hand and cuff are red on any ground."""
+    ground = (205 / 255, 212 / 255, 220 / 255); a = np.full((H, W, 4), 1, np.float32); a[..., :3] = ground; yy, xx = np.mgrid[0:H, 0:W]
+    red, skin = (.55, .3, .3), (.9, .7, .6)
+    def oval(cx, cy, rx, ry, c): a[((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1, :3] = c
+    def bone(p, q, r, c):
+        d = np.subtract(q, p).astype(float); u = np.clip(((xx - p[0]) * d[0] + (yy - p[1]) * d[1]) / (d @ d), 0, 1); a[np.hypot(xx - p[0] - u * d[0], yy - p[1] - u * d[1]) <= r, :3] = c
+    oval(300, 190, 55, 68, skin); bone((300, 240), (300, 300), 22, skin)
+    bone((265, 310), (190, 400), 22, arm); bone((190, 400), (180, 520), 19, arm); oval(179, 545, 22, 30, red); bone((184, 440), (180, 520), 19, red)
+    bone((335, 310), (410, 400), 22, red); bone((410, 400), (420, 520), 19, red); oval(421, 545, 22, 30, skin)
+    oval(300, 415, 68, 145, (.2, .2, .4)); bone((272, 520), (266, 850), 27, (.2, .2, .3)); bone((328, 520), (334, 850), 27, (.2, .2, .3))
+    if label: a[40:70, 60:200, :3] = .1
+    return a, np.abs(a[..., :3] - np.array(ground, np.float32)).max(-1) > .01
+
+
+@case('drawing: a part lost to the ground is not held against the model: its heights are not judged until the caller says what stands beside the figure')
+def _():
+    _, true = curved((.55, .3, .3)); lost = kept('lost', curved((200 / 255, 194 / 255, 209 / 255))[0])
+    ink = np.zeros((H, W, 4), np.float32); ink[true] = (.5, .3, .2, 1); right_ = kept('right_model', ink); rows = np.nonzero(true.any(1))[0]
+    finding.mark(right_, {**finding.stamp(), 'mm_per_px': 1700 / (rows[-1] - rows[0] + 1), 'view': 'front', 'soles': float(rows[-1] + 1), 'tall': 1.70})
+    def over(**k):
+        t = drawing.trace(lost, 1.70, **k); return t, drawing.overlay(t, right_, out('lost_over.png'))
+    t, r = over(); said = [str(n) for n in r['notes']]
+    expect(r['agree'] > .99, f'what stands beside counts for neither: {r["agree"]}')
+    expect(any('beside the figure is left out' in n and 'belongs=' in n for n in said), f'what to say is named: {said}')
+    expect(not finding.must_fix(r['notes']) and any('beside the figure was left out here' in n for n in said) and r['judged'] < .75, f'no instruction from a figure with a part lost: {said}')
+    expect(any(x['width'] is None for x in t['rows'] if .9 < x['z'] < 1.2), f'nor a width: {[x["width"] for x in t["rows"]]}')
+    _, r = over(belongs=[(180, 500)]); expect(r['agree'] > .97 and r['judged'] > .9 and not finding.must_fix(r['notes']), f'said to belong: {r["agree"]} {r["judged"]} {r["notes"]}')
+    _, r = over(leave_out=[(150, 415, 210, 580)]); expect(not any('beside the figure was left out here' in n for n in r['notes']), f'said not to belong: {r["notes"]}')
+    t = drawing.trace(lost, 1.70, belongs=[(20, 20)]); expect(any('nothing left out lies there' in n for n in t['notes']), f'{t["notes"]}')
+    t = drawing.trace(kept('labelled', curved((.55, .3, .3), label=True)[0]), 1.70)
+    expect(all(x['width'] for x in t['rows']) and not any('beside the figure' in n for n in t['notes']), f'a label above the head changes nothing: {t["notes"]}')
 
 
 if __name__ == '__main__': main()
