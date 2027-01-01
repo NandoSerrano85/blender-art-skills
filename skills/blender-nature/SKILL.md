@@ -1,6 +1,6 @@
 ---
 name: blender-nature
-description: Grow trees, flowers and ground cover in Blender with Python that read as their species - oak, beech, maple, cherry, pine, birch, poplar, weeping willow, spruce and palm in real metres, with limbs as thick as the crown asks for and every leaf on a twig; daisy, sunflower, tulip and poppy; grass, clover, moss, ivy and fallen leaves in patches; seasons, wind that loops, and drawn crowns for anime backgrounds. Use for a forest, garden, meadow or park, and for trees, flowers or grass in any scene in Blender, and when a tree looks like a lollipop, a crown is too thin or too round, leaves float beside their branch, a scatter shows its repeats, or a scene is too heavy because of leaves. Not for rocks, terrain or water, nor for shrubs, ferns and potted plants.
+description: Grow trees, flowers and ground cover in Blender with Python that read as their species - oak, beech, maple, cherry, pine, birch, poplar, weeping willow, spruce and palm in real metres, with limbs as thick as the crown asks for and every leaf on a twig; daisy, sunflower, tulip and poppy; grass, clover, moss, ivy and fallen leaves in patches; seasons, wind that loops, and for anime backgrounds drawn crowns, painted ground with a path, boulders cut to flat faces and grass in broad blades. Use for a forest, garden, meadow or park, and for trees, flowers or grass in any scene in Blender, and when a tree looks like a lollipop, a crown is too thin or too round, leaves float beside their branch, a scatter shows its repeats, or a scene is too heavy because of leaves. Not for realistic rocks, cliffs, terrain or water, nor for shrubs, ferns and potted plants.
 ---
 
 # Blender nature
@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send every file as a module, in this order, before your own code: `parts`, `nodes`, `green`, `tree`, `flora`, `wind`, `drawn`, `finding`, `nature_check`, each with
+These scripts call each other. Where files cannot be put on the path, send every file as a module, in this order, before your own code: `parts`, `nodes`, `green`, `tree`, `flora`, `wind`, `drawn`, `land`, `finding`, `nature_check`, each with
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -65,6 +65,21 @@ A tree is read by its outline before anything else: height against width, where 
 
 For anime and cel shading, thousands of small leaves flicker. `drawn.crown(t, material)` puts a few big masses with a leafy edge in their place, shaded as calm balls, and takes off the twigs. Give it a two-tone material from blender-cel-shading. Birch, willow and palm keep their own leaves: give them the flat material.
 
+The rest of a drawn meadow is in `land`, for Eevee:
+
+```python
+import land
+land.sun((-.6, -.4, .7));  g = land.ground((30, 30), path=[(-15, -2), (-3, 1), (15, 3)])       # the attribute 'soil' is the path
+land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5)                                               # a block cut by planes into flat faces
+flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=40, contrast=.3, avoid=land.keep_off(g))
+```
+
+- **One pair of tints for the picture.** Every paint is multiplied by a sun tint where it is lit and by a shade tint elsewhere, cast shadows included. `land.painted(kind)` does this for turf, rock and grass. For a crown or bark, give a toon material the two colours of `land.tones('#569e40')`.
+- Put the sun to the side. Behind the camera everything is lit and flat; behind the trees everything is shade.
+- `land.sun` is far too bright for other materials: its light is only read to tell lit from shaded.
+
+Why each part is built as it is, with the numbers: `references/drawn-meadow.md`.
+
 ## Check
 
 `nature_check.check(t)`, or with nothing for the whole scene: branches thicker than their parent or hanging beside it, leaves in the air, a crown like a ball or a rack, a tree out of scale or squeezed, one tree too often, two winds in one picture, faces. `check(faces=50000)` holds a budget. After `wind.blow`, `nature_check.wind(t, loop)` steps through the loop.
@@ -73,7 +88,7 @@ Then look. Render the tree black on white at 100 pixels high: can you name it? `
 
 ## Not here yet
 
-Rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling.
+Realistic rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. Drawn ground and boulders have no check yet: look at them.
 
 ## Learn and improve
 

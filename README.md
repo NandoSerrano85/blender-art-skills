@@ -17,7 +17,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
 | [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
-| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind |
+| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
