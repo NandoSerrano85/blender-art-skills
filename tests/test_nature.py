@@ -654,7 +654,7 @@ def _():
     src = [o for o in v.modifiers['place'].node_group and bpy.data.collections[f'{v.name} parts'].objects]; tall = max(max(p.co.z for p in o.data.vertices) for o in src) * max(attr(v, 'size')) * max(v.matrix_world.to_scale())
     between(float(tall), .1, .35, 'how tall the tallest tuft of the verge is on a ground scaled by 3'); between(float(np.ptp(Q[:, 1])), 45, 61, 'how far the verge runs along the turned path')
     d = Q[:, 2] - land.height(g, Q[:, 0], Q[:, 1], missing=Q[:, 2]); expect(np.abs(d).max() < .08, f'a tuft is {np.abs(d).max():.2f} m off the ground')
-    raises(lambda: land.verge(g, per_m2=float('nan')), 'a number'); raises(lambda: land.verge(g, per_m2=1e6), 'limit'); raises(lambda: land.verge(g, seed=1.5), 'whole number'); raises(lambda: land.rock(soft=-1), '0 or more')
+    raises(lambda: land.verge(g, per_m2=float('nan')), 'a number'); raises(lambda: land.verge(g, per_m2=6000), 'limit'); raises(lambda: land.verge(g, seed=1.5), 'whole number'); raises(lambda: land.rock(soft=-1), '0 or more')
 
 
 @case('a rock throws a clean shadow on the painted ground, bluer and darker than the light', needs='eevee', slow=True)
