@@ -440,7 +440,7 @@ def merge(objects=None, bake=None, size=1024, maps=('color', 'roughness', 'norma
             if lost and not lossy: done.append(f'{o.name}: not baked, a set of pictures cannot hold what these are ({"; ".join(lost[:4])}). Give those faces to an object of their own, or bake anyway with lossy=True'); continue
             old = [l.name for l in o.data.uv_layers if l.name != 'atlas']
             render = next((l.name for l in o.data.uv_layers if l.active_render and l.name != 'atlas'), None)     # the name: a layer in hand goes stale when one is added
-            uv_bake.unwrap(o, layer='atlas')                    # the target of the bake is the active map; the old materials go on reading the one marked for render
+            uv_bake.unwrap(o, layer='atlas', size=size)         # the target of the bake is the active map; the old materials go on reading the one marked for render
             if render: o.data.uv_layers[render].active_render = True
             o.data.uv_layers.active = o.data.uv_layers['atlas']
             files = uv_bake.bake_set(o, None, f'{bake}_{bpy.path.clean_name(o.name)}', size=size, maps=maps)

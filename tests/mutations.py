@@ -1473,6 +1473,7 @@ FIXES = [
     ('uv_bake: a nearly empty picture is a should fix', [T + 'uv_bake.py'], 'if used and share < CROWDED:', 'if False:', 'test_textures', 'under 15 % of the picture used'),
     ('uv_bake: a part of a hero is not asked how much it uses', [T + 'uv_bake.py'], "used=not obj.get('hero files')", 'used=True', 'test_textures', 'under 15 % of the picture used'),
     ('uv_bake: bake_set says it before it bakes', [T + 'uv_bake.py'], "        finding.done(_crowded([low], size), low.name, 'uv_bake.bake_set')\n", '', 'test_textures', 'say that the picture is nearly empty'),
+    ('merge: the atlas is unwrapped for the size it is baked at', [T + 'material_check.py'], "uv_bake.unwrap(o, layer='atlas', size=size)", "uv_bake.unwrap(o, layer='atlas')", 'test_textures', 'merge bakes its atlas'),
     ('uv_bake: bake_hero_asset says it before it bakes', [T + 'uv_bake.py'], 'if not quiet: finding.show(crowd)', 'pass', 'test_textures', 'say that the picture is nearly empty'),
     ('channels: glass has a say in how it bends light', [T + 'channels.py'], "k == 'IOR' and n.type in GLASS", "False", 'test_textures', 'tinted glass is named'),
     ('channels: a number from a Value node is a number', [T + 'channels.py'], "    if n.type in ('VALUE', 'RGB'): return _plain(out.default_value)\n", "", 'test_textures', 'tinted glass is named'),

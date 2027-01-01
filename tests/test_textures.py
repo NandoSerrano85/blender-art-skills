@@ -586,6 +586,15 @@ def _():
         expect(inside < .005 and wrong < .005, f'{inside:.1%} inside the islands and {wrong:.1%} just past them have another colour than {c}')
 
 
+@case('merge bakes its atlas with two pixels of margin at the size it bakes', slow=True)
+def _():
+    o = small_parts(1500)
+    for c in ((1, 0, 0), (0, 1, 0)): o.data.materials.append(_flat(str(c), c))
+    for f, part in zip(o.data.polygons, o['part of face']): f.material_index = part % 2
+    mc.merge([o], bake=out('bake/merged'), size=512, maps=('color',), quiet=True)
+    expect('atlas' in o.data.uv_layers, 'nothing was baked'); expect(not closer(o, 3.9 / 512, 512), 'islands of the atlas are under four pixels apart at 512: less than two pixels of margin round each')
+
+
 # ------------------------------------------------------------------ baking
 @case('a bake from a detailed model gives a level normal map and a lit-free colour map', slow=True)
 def _():
