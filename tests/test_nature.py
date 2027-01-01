@@ -492,11 +492,31 @@ def _():
     expect(t.leaves == o and o.parent == t.wood and o.get('nature') == 'crown', 'the foliage did not take the place of the leaves'); expect(len(t.wood.data.polygons) < wood, 'the twigs were left on')
     between(t.facts['leaves'], 2500, 6000, 'leaves'); between(len(me.polygons), 10000, 60000, 'faces'); op, tint = attr(o, 'open'), attr(o, 'tint'); P = np.array([v.co[:] for v in me.vertices]); N = np.array([c.vector[:] for c in me.corner_normals]); lv = np.array([l.vertex_index for l in me.loops])
     leafy = tint > 0; between(len(set(np.round(tint[leafy], 4))), 250, 600, 'clusters with a tint of their own')
-    one = np.where(leafy)[0][-9:]; n1 = N[np.isin(lv, one)]; expect(np.allclose(n1, n1[0], atol=5e-3), 'one leaf is not shaded as one')
+    one = np.where(leafy)[0][-18:]; n1 = N[np.isin(lv, one)]; bend = np.degrees(np.arccos(np.clip((n1 @ n1.T).min(), -1, 1))); between(bend, 8, 50, 'degrees between the shading of the two halves of one folded leaf')
+    flat = drawn.foliage(tree.grow('oak', detail=.1, seed=3), land.painted('leaf'), cards=600, leaves=10, seed=2, twigs=False); between(len(flat.data.polygons) / len(me.polygons), .2, .6, 'faces of flat leaves against sprigs')
     C = P[~leafy].reshape(-1, 42, 3).mean(1); expect(len(C) >= 20, f'{len(C)} balls: the masses carry no smaller ones'); r = np.linalg.norm(P[leafy][:, None] - C[None], axis=2).min(1); between(r.std() / r.mean(), .2, .9, 'how unevenly the leaves stand off the middle of their ball')
     expect(np.corrcoef(op[leafy], P[leafy][:, 2])[0, 1] > .2, 'clusters on top of the crown are not the open ones')
     span = np.ptp(P, axis=0); between(span[2] / max(span[0], span[1]), .4, 1.4, 'height of the crown against its width'); expect(nc.check(t, quiet=True) is not None, 'the check could not read the tree')
     raises(lambda: drawn.foliage(tree.grow('palm', detail=.1), land.painted('leaf')), 'not a heap of round masses'); raises(lambda: drawn.foliage(t, land.painted('leaf'), cards=0), 'one or more')
+
+
+@case('a modelled trunk has plates and furrows of real depth, broken at different heights, roots that spread, and paint that can follow them')
+def _():
+    t = tree.grow('oak', detail=.1, seed=3); before = len(t.wood.data.polygons); t0 = t.wood.copy(); t0.data = t.wood.data.copy(); B = places(t0); rb = attr(t0, 'radius'); w = drawn.trunk(t, seed=2); me = w.data; P = places(w); fur, bark, rad = attr(w, 'furrow'), attr(w, 'barked'), attr(w, 'radius'); g = np.array([d.vector[:] for d in me.attributes['grain'].data])
+    expect(w == t.wood and len(me.polygons) > before + 20000 and t.facts['wood_faces'] == len(me.polygons), f'{before} faces became {len(me.polygons)}'); between(float((fur[bark > .9] > .5).mean()), .12, .45, 'share of the bark that is furrow')
+    band = (bark > .99) & (P[:, 2] > 1.2) & (P[:, 2] < 2.2) & (rad > .8 * rad[(P[:, 2] > 1.2) & (P[:, 2] < 2.2)].max()); out = np.hypot(P[band, 0] - P[band, 0].mean(), P[band, 1] - P[band, 1].mean()); deep = out[fur[band] > .8].mean() - out[fur[band] < .1].mean()
+    between(-deep, .008, .08, 'metres a furrow lies below the crown of a plate, on the trunk'); ax, axb = attr(w, 'axis', np.int32), attr(t0, 'axis', np.int32); stem = axb[rb.argmax()]; low = lambda Q, A: np.hypot(*(Q[(A == stem) & (Q[:, 2] > 0) & (Q[:, 2] < .25)][:, :2] - Q[A == stem][:, :2].mean(0)).T).max(); foot, was = low(P, ax), low(B, axb); expect(foot > 1.08 * was, f'the foot of the trunk does not spread: {foot:.2f} m against {was:.2f}')
+    ring = band & (fur > .8) & (np.abs((g[:, 2] / .75) % 1 - .5) > .46); expect(ring.sum() < .5 * (band & (fur > .8)).sum(), 'the plates break at one height all round, like a hoop'); expect('plain' in land.painted('bark') and len(land.painted('bark').node_tree.nodes) > 8, 'no paint for bark')
+    raises(lambda: drawn.trunk(t), 'modelled already'); raises(lambda: drawn.trunk(tree.grow('oak', detail=.1, seed=4), plates=2), 'three or more'); smooth = tree.grow('oak', detail=.1, seed=3); drawn.trunk(smooth, depth=0, roots=0); expect(np.abs(places(smooth.wood)[attr(smooth.wood, 'barked') < .01] - 0).size > 0, 'nothing left of the thin wood')
+
+
+@case('moss on a boulder is cushions of real shape with grass in them, on the faces that look up; tufts=False paints it on and models none')
+def _():
+    b = land.boulder((2.6, 1.9, 1.2), seed=3, moss=.7); kids = [c for c in b.children if c.get('land') == 'moss']; expect(len(kids) == 1, 'no moss on the boulder'); m = kids[0]; P = places(m); R = places(b)
+    expect([x.get('land') for x in m.data.materials] == ['moss', 'grass'] and len(m.data.polygons) > 800, f'{len(m.data.polygons)} faces of moss'); cushion = np.array([v.co[:] for p in m.data.polygons if p.material_index == 0 for v in [m.data.vertices[p.vertices[0]]]])
+    between(float(np.ptp(cushion[:, 2])), .03, 1.0, 'how far the cushions reach in height'); expect(cushion[:, 2].min() > .2 and np.abs(cushion[:, 0]).max() < 1.4 and np.abs(cushion[:, 1]).max() < 1.05, 'moss beside the boulder or at its foot'); expect(attr(b, 'moss').max() == 0, 'moss is painted on under the cushions as well')
+    along = attr(m, 'along'); expect(along.min() < .2 and along.max() > .8, 'the cushions have no dark rim and light crown for the paint')
+    painted = land.boulder((2.6, 1.9, 1.2), seed=3, moss=.7, tufts=False); expect(not painted.children and attr(painted, 'moss').max() > .3, 'tufts=False should paint the moss and model none'); expect(not land.boulder((2.6, 1.9, 1.2), seed=3, moss=0).children, 'moss=0 still grew moss')
 
 
 @case('one pair of tints colours the whole picture: tones() gives the two colours of a paint, and painted() is kept, not made twice')
@@ -707,7 +727,7 @@ def _():
 def _():
     sc = reset(); mine = bpy.data.objects.new('key', bpy.data.lights.new('key', 'SUN')); mine.data.energy = 80; sc.collection.objects.link(mine); m = land.painted('leaf')
     suns = [o for o in sc.objects if o.type == 'LIGHT']; expect(suns == [mine], f'painted leaf made another sun: {[o.name for o in suns]}'); expect(all(d.driver.variables[0].targets[0].id == mine for d in m.node_tree.animation_data.drivers), 'the leaves do not read the sun that is there')
-    reset(); k = land.sun(name='key'); land.painted('leaf'); expect([o for o in bpy.context.scene.objects if o.type == 'LIGHT'] == [k], 'a land.sun of another name was not taken')
+    reset(); k = land.sun(name='key'); k.data.energy = 20; land.painted('leaf'); expect([o for o in bpy.context.scene.objects if o.type == 'LIGHT'] == [k], 'a land.sun of another name was not taken')
     short, full = land.painted('rock', colors=('#abc',) * 4), land.painted('rock', colors=('#aabbcc',) * 4); expect(short == full and len(short.node_tree.nodes) == len(land.painted('rock').node_tree.nodes), 'a short colour built another or half a material')
 
 
@@ -717,6 +737,8 @@ def _():
     raises(lambda: land.rock(on=empty), 'no mesh'); raises(lambda: land.boulder(on=empty), 'no mesh'); expect(len(bpy.context.scene.objects) == before + 1, 'a refused rock was left in the scene')
     raises(lambda: land.keep_off(g, more=-1), '0 or more'); land.verge(g, seed=-5)
     t = tree.grow('oak', detail=.1); raises(lambda: drawn.foliage(t, land.painted('leaf'), cards='a'), 'one or more'); raises(lambda: drawn.foliage(t, land.painted('leaf'), cards=float('nan')), 'one or more'); drawn.foliage(t, land.painted('leaf'), cards=100, seed=-3)
+    u = tree.grow('oak', detail=.1)
+    for bad in (dict(depth=float('nan')), dict(depth='a'), dict(flare=float('inf')), dict(plates=float('nan')), dict(plates=10 ** 6), dict(seed='x')): raises(lambda: drawn.trunk(u, **bad), '0 or more')
 
 
 @case('a drawn rock does what its settings say: wear, moss blades on its skin, shading from its large faces; a path its width and two ruts; keep_off its margin')

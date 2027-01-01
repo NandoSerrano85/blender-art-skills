@@ -25,7 +25,8 @@ PAINT = {'turf': ('#6cad42', '#aad152', '#bf9f68', '#dac388', '#ecdaa2'),       
          'rock': ('#9b9f9f', '#cdc3ad', '#4b8033', '#88b64c'),                       # shaded and lit stone, two mosses
          'grass': ('#4f8f33', '#b9dc5c', '#e3d25a'),                                 # foot, tip, and the tip of the few dry blades
          'leaf': ('#3f8f38', '#5fae3e', '#b4d95a'),                                  # two greens that clusters vary between, and the leaves the sun is full on
-         'bark': ('#4b3a30', '#7b5f49', '#a98a68')}                                  # furrow, plate and the edge of a plate
+         'bark': ('#4b3a30', '#7b5f49', '#a98a68'),
+         'moss': ('#3f7a30', '#6ea53f', '#a6cf58')}                                  # the shaded side, the cushion, and its crown                                  # furrow, plate and the edge of a plate
 
 
 def _hash(i, j, seed):
@@ -157,8 +158,11 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
         stone = n.mix(n.math('MULTIPLY', line, .85), stone, '#4a4340')
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(1, 2, co=n.scaled(1.2, 1.2, 11, rot=(.22, .12, 0))), .60, .66), .22), stone, '#84878a'); stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(55, 1), .58, .80), .16), stone, '#6f6a64')      # beds of the stone, and grain
         m0 = n.math('ADD', attr('moss'), off(n.noise(2.4, 3), 1.0)); moss = n.ramp(m0, .50, .60); paint = n.mix(moss, stone, n.mix(n.ramp(m0, .55, 1.0), c[2], n.mix(brush(3, .4), c[3], '#a6cf58')))      # moss in soft patches, darker at their rim
+    elif kind == 'moss': paint = n.mix(n.ramp(n.noise(14, 2), .35, .65), n.mix(n.ramp(attr('along'), .25, .8), c[0], c[1]), c[2])      # real cushions: darker at the rim where they meet the stone, lighter on their crowns
     elif kind == 'bark':                                    # plates that run along the branch, from the attribute 'grain' of tree.py
-        g = n.add('Attribute', attribute_name='grain').outputs['Vector']; strip = n.noise(1, 2, .5, co=n.scaled(16, 16, .55, co=g)); paint = n.mix(n.ramp(strip, .40, .45), c[0], n.mix(n.ramp(strip, .60, .64), c[1], c[2]))
+        g = n.add('Attribute', attribute_name='grain').outputs['Vector']; strip = n.noise(1, 2, .5, co=n.scaled(16, 16, .55, co=g))
+        strip = n.math('ADD', strip, n.math('MULTIPLY', attr('barked'), n.math('SUBTRACT', n.math('SUBTRACT', .82, n.math('MULTIPLY', attr('furrow'), .6)), strip)))      # where drawn.trunk modelled the bark, the plates and furrows of the mesh are what is painted
+        paint = n.mix(n.ramp(strip, .40, .45), c[0], n.mix(n.ramp(strip, .60, .64), c[1], c[2]))
     else:
         dry = n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
     seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)})}); lit = n.ramp(n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0], 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
@@ -350,7 +354,7 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     flat face of the mesh and every edge a real edge, so light, shadow and paint all fall where the shape is: a facet has one tone and
     one shading, the crevice where two blocks meet is a dark line, and the worn outer edges are pale. Use it for what stands over knee
     height; land.rock is for stones. size: width, depth and height in metres. blocks: how many are joined. cuts: planes through each.
-    chisel: 0 none, 1 many corners and edges broken off. soft: how worn the edges are, 0 leaves them sharp and unmarked. detail: how
+    chisel: 0 none, 1 many corners and edges broken off. tufts: the moss is real cushions with grass in them; False paints it on. soft: how worn the edges are, 0 leaves them sharp and unmarked. detail: how
     round the uncut parts are (.5, 1 or 2). moss: 0 none, 1 thick. on: a ground to stand on, as for rock. Attributes for the paint:
     'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'moss'. A few hundred faces. -> object"""
     import bmesh
@@ -388,19 +392,26 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     plane = (np.round(fn * 9).astype(np.int64) * (73, 179, 283)).sum(1); far = np.round((fn * fc.reshape(-1, 3)).sum(1) * 8 / small).astype(np.int64); light = _hash(plane, far, seed)
     _value(me, 'tone', np.where(facet, np.clip(.5 + (light - .5) + .25 * fn[:, 2], 0, 1), .6), 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _value(me, 'worn', kind == 2, 'FACE')      # one tone to a facet; slivers share one
     V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float); up = vn[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35
-    _value(me, 'moss', np.clip((up - .72) * 4, 0, 1) * (.32 + .5 * moss) * (V[:, 2] > .05 * size[2]) if moss else np.zeros(n))
+    _value(me, 'moss', np.clip((up - .72) * 4, 0, 1) * (.32 + .5 * moss) * (V[:, 2] > .05 * size[2]) if moss and not tufts else np.zeros(n))      # painted on only where it is not modelled
     me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = Vector(at); o.rotation_euler.z = math.radians(turn); o['land'] = 'boulder'
     if on is not None:
         foot = V[V[:, 2] < size[2] * 1e-3]; foot = np.concatenate([foot, (foot + np.roll(foot, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
         try: o['on'] = on.name; o.location.z = float(height(on, at[0] + foot[:, 0] * c - foot[:, 1] * q, at[1] + foot[:, 0] * q + foot[:, 1] * c).min()) - .02 * size[2]
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
-    tops = [p for p in me.polygons if kind[p.index] == 0 and p.normal.z > .9 and p.center.z > .3 * size[2] and p.area > .02 * size[0] * size[1]]
-    if len(tops) and tufts and moss:                        # grass in the moss: on the flat tops, inside their borders
-        k = parts.Kit(); top = []
+    tops = [p for p in me.polygons if facet[p.index] and p.normal.z > .72 and p.center.z > .25 * size[2] and p.area > .012 * size[0] * size[1]]
+    if len(tops) and tufts and moss:                        # moss as it grows: cushions of real shape in a patch or two on each face that looks up, grass standing in them
+        k = parts.Kit(); top = []; B, BF = parts.ball(2); thick = .035 + .03 * small
         for p in tops:
-            ring = np.array([V[i] for i in p.vertices]); mid = ring.mean(0)
-            for _ in range(max(2, round(p.area * 26 * moss))): w = rng.random() ** .5 * .8; c = ring[rng.integers(len(ring))]; _blades(k, top, rng, mid + (c - mid) * w - (0, 0, .01), rng.uniform(.06, .13), 5, .04, .013)
-        g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(top).tolist()); g.parent = o; g['land'] = 'moss'
+            ring = np.array([V[i] for i in p.vertices]); mid = ring.mean(0); fn_ = unit(np.array(p.normal[:])); u = unit(np.cross(fn_, (1.0, .3, .2))); w = np.cross(fn_, u); reach = np.linalg.norm(ring - mid, axis=1).mean()
+            for _ in range(1 + (p.area * moss > .35)):
+                heart = mid + (ring[rng.integers(len(ring))] - mid) * rng.uniform(.1, .6); many = max(6, round(26 * moss * min(1.0, p.area / .25))); wide = min(.42, reach * .5) * (.6 + .5 * moss)
+                for i in range(many):                       # many small cushions pressed together, higher toward the heart of the patch: a lumpy mat, not a disc
+                    off = (u * rng.normal() + w * rng.normal()) * wide * .45; q = heart + off; q = mid + (q - mid) * min(1.0, .9 * reach / max(np.linalg.norm(q - mid), 1e-9)); near = math.exp(-(np.linalg.norm(off) / wide) ** 2 * 2)
+                    r = rng.uniform(.045, .085) * (.7 + .6 * near); tall = thick * rng.uniform(.8, 1.3) * (.55 + .9 * near)
+                    pts = q + (B[:, :1] * u + B[:, 1:2] * w) * r * rng.uniform(.85, 1.2, (1, 1)) + B[:, 2:3] * fn_ * tall - fn_ * tall * .3; k.add(pts, BF, mat=0, tag=np.clip(B[:, 2] * .6 + .4 * near, 0, 1))
+                    top.append(unit(B * (.7, .7, 1.0) @ np.array([u, w, fn_]) + fn_ * .35))
+                    if rng.random() < .22 * moss + .05: _blades(k, top, rng, q + fn_ * tall * .5, rng.uniform(.06, .13), 5, .04, .013, mat=1)
+        g = k.object(f'{name} moss', [painted('moss'), painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(top).tolist()); g.parent = o; g['land'] = 'moss'
     return o
 
 
@@ -431,7 +442,7 @@ def pebbles(ground, count=70, size=(.05, .17), seed=1, name='pebbles', material=
     new.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, new); bpy.context.scene.collection.objects.link(o); o['land'] = 'pebbles'; o['count'] = count; return o
 
 
-def _blades(k, up, rng, at, height, blades, spread, width, rows=4):
+def _blades(k, up, rng, at, height, blades, spread, width, rows=4, mat=0):
     """Adds one tuft to a Kit: blades a golden angle apart, each a strip that ends in a point and bends outward with the square of its height."""
     for x, y in parts.spiral(blades, spread / math.sqrt(blades)):
         x, y = (x, y) + rng.uniform(-.35, .35, 2) * spread / math.sqrt(blades)      # or every tuft would stand on the same feet
@@ -440,7 +451,7 @@ def _blades(k, up, rng, at, height, blades, spread, width, rows=4):
         for i in range(rows + 1):
             t = i / rows; c = np.asarray(at, float) + (x, y, h * t * (1 - .12 * t)) + out * lean * t * t; b = w * (.55 + 1.5 * min(t, .3)) * (1 - t) ** .75      # widest a third of the way up
             V += [c] if i == rows else [c - side * b / 2, c + side * b / 2]; tag += [t] * (1 if i == rows else 2)
-        k.add(V, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(rows - 1)] + [(2 * rows - 2, 2 * rows - 1, 2 * rows)], tag=np.array(tag)); up.append(np.tile(unit(np.array([0, 0, 1.0]) + out * .2), (len(V), 1)))
+        k.add(V, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(rows - 1)] + [(2 * rows - 2, 2 * rows - 1, 2 * rows)], mat=mat, tag=np.array(tag)); up.append(np.tile(unit(np.array([0, 0, 1.0]) + out * .2), (len(V), 1)))
 
 
 def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, material=None, collection=None, link=True):
