@@ -23,7 +23,8 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 
 | Stage | Skill | Its own check |
 |---|---|---|
-| Props, furniture, buildings, food, plants, scattering | `blender-modeling` | mesh_check |
+| Props, furniture, buildings, food, potted plants, shrubs, rocks, scattering | `blender-modeling` | mesh_check |
+| Trees by species, flowers, grass, moss, ivy, wind in plants | `blender-nature` | nature_check |
 | Heads, faces, hair, bodies, clothes, sculpting, retopology | `blender-character-modeling` | figure_check |
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |
@@ -31,6 +32,23 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Rigs, weights, keys, loops, follow-through, export | `blender-character-animation` | rig_check |
 
 Run a stage's own check before the review: it reports in a second what the picture hides. Every note says how bad it is: **must fix** (the result is wrong or a later step fails), **should fix**, or a note that a person decides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
+
+## The main asset, in one of two modes
+
+The one thing the piece is about is held to more than the props round it: built of named parts with their own materials, 5,000 to 25,000 quads, 2048-pixel pictures, an A or T pose if it is a character. Say which look, once:
+
+| Mode | Must have |
+|---|---|
+| `pbr_ultra` | a colour picture without light in it, a normal map baked from the detailed model, roughness that varies, occlusion that darkens the hollows |
+| `stylized_toon` | a colour picture without light in it, tones in steps, one clean shadow edge on the face, outlines |
+
+```python
+import hero
+r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000)      # from the detailed parts to finished ones, with blender-textures (and blender-cel-shading for toon)
+hero.check(r['parts'], figure=light)                            # every check that applies, the worst first
+```
+
+The checks measure whether it can be delivered, not whether it is beautiful or like its model: review it as below. `references/hero.md` has the order of work and what each limit rests on.
 
 ## Running the scripts
 

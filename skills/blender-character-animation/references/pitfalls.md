@@ -33,7 +33,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Points stay behind when the character moves | No weight on any deforming bone; Blender's own automatic weights can fail with only a warning | Weight them, or bind again with `motion.bind_auto` | `rig_check.check` |
 | An engine moves some points differently from Blender | Their weights do not add up to 1; Blender hides it, and its automatic weights leave it so | Normalize All (from a script pass `lock_active=False`) | `rig_check.check` |
 | Skin moves differently in the engine | A point follows more than four bones, and most engines keep four | Limit Total to 4, then Normalize All; `motion.bind_auto` keeps four | `rig_check.check` (game=True), `rig_check.gltf_report` |
-| One leg pulls the other thigh, or a finger pulls its neighbour | Weights have leaked across the middle of the body | Repaint, or bind with the legs apart; `motion.bind_auto` cuts weight from the other side | `rig_check.check` |
+| One leg pulls the other thigh, or a finger pulls its neighbour | Weights have leaked across the middle of the body | Repaint, or bind with the legs apart; `motion.bind_auto` cuts weight from the other side and leaves the hands of `figure.retopo(fingers=True)` with the weights they were built with | `rig_check.check` |
 | A mesh lands at twice the offset after a bind in a script | `matrix_world` is out of date until Blender updates the scene | Call `bpy.context.view_layer.update()` after moving things; the bind helpers do | eye |
 
 ## Deformation
@@ -46,8 +46,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Shoulder or hip folds when the arm is raised or the thigh comes forward | The blend at a ball joint is too narrow for the flesh round it: a face on the inside shrinks to a few percent | `motion.bind_auto` blends as wide as the bone lies deep (`blend=1.3`); raise it for a heavier build, or repaint, or add a helper bone | `rig_check.stress` |
 | A limb drags a strip of the body or of the other leg with it, however the weights are set | The two are one skin: a voxel remesh fused them where they touch (short, thick builds) | Model the limbs with a gap between them before binding (`figure.body` keeps one; `figure_check.parted` in the character skill measures it); weights cannot part one skin | `rig_check.stress` |
 | Skin on one limb follows the bone of a limb beside it | Nearest-bone weights: a hand hanging by the thigh is nearer to the thigh's skin than the thigh's own bone | `motion.bind_auto` counts a bone only where a straight line to it stays inside the body | `rig_check.stress` |
-| A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | Add a twist bone that takes half the turn; Preserve Volume fixes it only inside Blender | eye (`rig_check.stress` bends joints, it does not twist them) |
+| A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | `motion.twist(rig, 'forearm.L')` after binding: a wrist turned a quarter keeps 74% of its girth without, 78% with one twist bone, 91% with two, 95% with three. Preserve Volume fixes it only inside Blender | `rig_check.poses` |
 | The child of a stretched bone goes skewed | `motion.pose` with `stretch=` passes the stretch to child bones, and a rotated child then shears | Use stretch on end bones or for a whole-body squash | eye |
+| Every joint passes alone, and the skin tears when both arms go up or the figure sits | Two joints bend together; or a limb twists, which `stress` never does | Bind the light skin with `carry_weights`; `motion.twist` in the forearm; a corrective shape for the pose | `rig_check.poses` |
 
 ## Keys and timing
 
@@ -58,7 +59,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A bone spins the long way round between two keys | The two keys sit on opposite sides: a quaternion and its negative are the same pose | Run `motion.same_way(rig)`; `motion.pose` runs it for you | `rig_check.motion_notes` |
 | A big turn speeds up and slows unevenly, or a full spin does nothing | Over 120 degrees between two keys: a bone takes the short way, and at 180 it may go either way | Add keys in between: 0, 120, 240, 360 | `rig_check.motion_notes` |
 | A planted foot skates over the ground | It moves more than 5 mm in a frame while it is down: the stride does not match the travel of the body | Pin it with `motion.ik` and key the handle still, or match the stride to the travel | `rig_check.slide` |
-| Keying a second character changes the first one's clip | `motion.clip` reuses an action that already has that name | Give each character's clip its own name, such as `fox_idle` | eye |
+| A foot creeps over the ground, and `slide` says it stays put | A few millimetres on each frame are under its line and add up over the contact | As above; `motion.foot_strip` holds every frame of a contact against the first | `motion.foot_strip` |
+| An engine lists the second character's clip as `idle.001` | Another character in the scene has a clip called `idle`. `motion.clip` leaves that one alone, gives the new one a number and says so | Give each character's clip its own name, such as `fox_idle` | eye (`motion.clip` prints it) |
 
 ## Loops
 
@@ -66,9 +68,18 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | The pose jumps where the loop repeats | First and last key hold different values | Key the first pose again on frame start + length | `motion.check_loop`, `loop_notes` |
 | The loop kicks at the join | The speed into the last key differs from the speed out of the first | Let the motion rest at the join (`motion.ease`), or keep it moving the same way through it | `motion.check_loop`, `loop_notes` |
-| `check_loop` passes but the loop still jumps | It reads the curves, not the posed skeleton, so a seam made by IK or constraints passes | Export and read 'closed' in the report, which is taken from the exported result | `rig_check.gltf_report` |
+| `check_loop` passes but the loop still jumps | Without `posed=True` it reads the curves, not the posed skeleton, so a seam made by an IK target, a constraint or a driver passes | `check_loop(rig, 24, posed=True)`, then make whatever moves the bone end where it began. The seam panel of `motion.moments` shows where | `motion.check_loop` (posed=True), `motion.moments`, `rig_check.gltf_report` |
+| The skeleton closes, and the face or a light jumps at the join | A shape key, a material or another object does not come back; no check of the bones sees it | Look at what glows in the seam panel and key its first value again at the end | `motion.moments` |
 | A game loop snaps or runs one frame short | The clip was cut before the repeat: right for rendered frames (`motion.frames` stops one short), wrong for a game clip | Keep the repeated pose as the last key of a game clip | `rig_check.gltf_report` |
-| A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop")` | eye |
+| A loop plays once in Godot, or the loop check stays silent | Godot loops a clip only if its name starts or ends with loop or cycle; the report tests only clips with loop in the name | Name it with `motion.clip(rig, "walk-loop", new=False)` | eye |
+
+## Looking at the motion
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A sheet shows a fault that was put right, or misses a new one | Its frames were rendered before the last edit | Render again: `motion.strip` and `motion.join` refuse such frames and say since when the scene is as it is | `motion.strip`, `motion.join` |
+| The seam panel is black although the loop jumps | Nothing is lit or in view, or the camera looks along the jump | Light it, point the camera at what moves, look from another side | `motion.moments` |
+| `strip` or `join` refuses frames though nothing was edited | Another scene or Blender version is open than the frames were made in, an object has a new name, or the next clip keys something the last one leaves alone | Open the right one, key that in both clips, or pass `stale=True` when old pictures are what you want | eye |
 
 ## Export to glTF and game engines
 
@@ -77,6 +88,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The mesh arrives but does not follow the bones | No skin in the file | Export armature and mesh together, with the Armature modifier still on; `motion.export_gltf` does | `rig_check.gltf_report` |
 | The character arrives with no clips | No animation in the file | Make clips with `motion.clip`, which keeps each on an NLA track, and export with `motion.export_gltf` | `rig_check.gltf_report` |
 | An engine lists a clip as `heroAction`, or with no name | Blender names an action after its object unless told otherwise | Name it with `motion.clip(rig, "idle", new=False)` before the export | `rig_check.motion_notes` (game=True), `rig_check.gltf_report` |
+| An engine lists a clip that is 0 seconds long, or an FBX lacks a clip | The clip was started after the poses and holds no keys: glTF writes it with no length, FBX does so for the current clip and leaves the others out. Or it holds one key: a pose. FBX also leaves out a whole clip when one curve is for a bone that is gone, and has no takes for shape keys | Call `motion.clip` before the poses of each clip, or `clip(rig, name, new=False)` after them; key a pose that needs a length on two frames; remove the curves of a bone that is gone | `rig_check.gltf_report`, `rig_check.fbx_report`, `motion.export_fbx` |
 | A looping clip holds its first pose a moment each time round | Blender writes frame 1 at 1/24 second, not at 0 | Export with `motion.export_gltf`, which slides clips to zero | `rig_check.gltf_report` |
 | The character arrives the wrong size, or physics misbehaves | A scaled armature or mesh is written as a scaled node | Apply the scale in Blender and export again | `rig_check.gltf_report` |
 | Face shapes are missing in the engine | A modifier other than Armature stops shape keys (blend shapes) from being written | Apply or remove that modifier first | `motion.export_gltf` |

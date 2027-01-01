@@ -98,14 +98,16 @@ class _N:
 
 
 def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
-         fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None):
+         fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None):
     """One flat material.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
     fade: (colour, z_low, z_high), a soft wash up the object in world height, like an airbrush over the cel.
     cast=True lets other objects throw shadows on it: Eevee only, and light(..., cast=True) must be on. texture: 'hatch', 'dots' or 'brush', drawn in the shadow or on the edge.
     paint: name of a grey vertex colour, 0.5 neutral, that pushes parts into light or shadow whatever the lamp does.
-    band: (z, height, colour) the jagged halo of light on anime hair."""
+    band: (z, height, colour) the jagged halo of light on anime hair.
+    picture: a colour picture placed by UVs, for a painted or baked surface; it must hold no light of its own (bake_hero_asset takes it out).
+    color is then the one colour that stands for it: its shadow is turned and darkened the way shadow_of(color) is."""
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)
@@ -132,8 +134,13 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         s = n.add('ShaderToRGB'); n.nt.links.new(n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)}).outputs[0], s.inputs[0])
         bw = n.add('RGBToBW', {'Color': s.outputs[0]}).outputs[0]
         tone = n.m('MINIMUM', tone, n.step(bw, 2.0, 0.8))         # the sun is far brighter than any sky, so only its shadow falls below this
-    dark = shadow or shadow_of(color)
-    col = n.mix(tone, dark, color)
+    dark = shadow or shadow_of(color); lit_col, dark_col = color, dark
+    if picture:
+        img = n.add('TexImage'); img.image = picture if isinstance(picture, bpy.types.Image) else bpy.data.images.load(bpy.path.abspath(str(picture)), check_existing=True)
+        if img.image.colorspace_settings.name != 'sRGB': img.image.colorspace_settings.name = 'sRGB'          # setting it again would empty a picture that is not on disk yet
+        lit_col = img.outputs[0]; k = [min(1.0, d / max(c, 1e-3)) for c, d in zip(lin(color)[:3], lin(dark)[:3])]
+        x = n.add('Mix', data_type='RGBA', blend_type='MULTIPLY'); x.inputs[0].default_value = 1; n.nt.links.new(lit_col, x.inputs[6]); x.inputs[7].default_value = (*k, 1); dark_col = x.outputs[2]
+    col = n.mix(tone, dark_col, lit_col)
     if deep: col = n.mix(n.step(lit, deep_at, soft), deep if isinstance(deep, str) else shadow_of(dark, 0.82), col)
     if fade: col = n.mix(n.m('MULTIPLY', n.add('MapRange', {'Value': n.add('SeparateXYZ', {'Vector': geo.outputs['Position']}).outputs['Z'], 'From Min': fade[1], 'From Max': fade[2]}, interpolation_type='SMOOTHSTEP').outputs[0], 1.0), col, fade[0]) if len(fade) == 3 else col
     if texture in ('hatch', 'dots'):

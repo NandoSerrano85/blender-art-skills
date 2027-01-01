@@ -1,0 +1,92 @@
+"""Trees for cel shading: the crown as a few big masses with a leafy edge, the way a background painter blocks it in. Thousands of small leaves
+flicker under a two-tone material; here every leaf on the rim takes the shading of the mass behind it, so light and shadow stay two clean shapes.
+
+    import tree, drawn                                                   # toon.py is in blender-cel-shading
+    t = tree.grow('oak', detail=.2); drawn.crown(t, toon.toon('crown', '#6fa644', at=.05)); t.wood.data.materials[0] = toon.toon('bark', '#8a6248')
+    toon.ink(t.wood, toon.px(2, t.wood.location))"""
+import math
+import bpy
+import numpy as np
+if bpy.app.version < (5, 0): raise RuntimeError(f'drawn.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+from mathutils import Vector, noise
+import parts, tree
+from parts import frame, unit
+
+
+def _groups(P, k, rng, turns=12):
+    """Splits places into k heaps by nearness (k-means from spread-out starts)."""
+    C = [P[rng.integers(len(P))]]
+    for _ in range(k - 1): C.append(P[np.argmax(np.min([np.linalg.norm(P - c, axis=1) for c in C], axis=0))])
+    C = np.array(C)
+    for _ in range(turns): w = np.linalg.norm(P[:, None] - C[None], axis=2).argmin(1); C = np.array([P[w == i].mean(0) if (w == i).any() else C[i] for i in range(k)])
+    return w, C
+
+
+def _tiers(P, k, rng):
+    """A spruce as a stack of skirts: each a cone with a ragged, drooping hem, wide enough for the branches at its level. -> list of (verts, faces, middle)"""
+    lo, hi = P[:, 2].min(), P[:, 2].max(); lo += (hi - lo) * .06; out = []; z = lo; gap = (hi - lo) / k * 1.5
+    axis = np.median(P[:, :2], axis=0)
+    for i in range(k):
+        q = P[(P[:, 2] >= z - gap * .5) & (P[:, 2] < z + gap * .6)]; R = np.quantile(np.linalg.norm(q[:, :2] - axis, axis=1), .93) if len(q) > 5 else .1 * (hi - z); top = min(z + gap * 2.0, hi + gap * .35); n = 44; teeth = rng.integers(8, 12); ph = rng.uniform(0, 6.28); V = [(axis[0], axis[1], top)]
+        for f in (.28, .62, 1.0, .72):
+            for j in range(n):
+                a = 2 * math.pi * j / n; tooth = abs(((j * teeth / n + ph) % 1) * 2 - 1); rr = R * f * (1 + (.22 * (tooth - .5) if f == 1.0 else 0)); V.append((axis[0] + rr * math.cos(a), axis[1] + rr * math.sin(a), top - (top - z) * (f ** .8 if f != .72 else .80) - (gap * .28 * tooth if f == 1.0 else 0)))
+        F = [(0, 1 + j, 1 + (j + 1) % n) for j in range(n)] + [(1 + r * n + j, 1 + (r + 1) * n + j, 1 + (r + 1) * n + (j + 1) % n, 1 + r * n + (j + 1) % n) for r in range(3) for j in range(n)] + [tuple(1 + 3 * n + j for j in range(n - 1, -1, -1))]; out.append((np.array(V), F, np.array([axis[0], axis[1], z + (top - z) * .25]))); z += (hi - lo) / k * (1.25 - .5 * i / k); 
+        if z > hi - gap * .3: break
+    return out
+
+
+def _bare(t, thinner):
+    """Takes the twigs off the wood: what is thinner than this (radius, metres) at its foot would only stick out of a drawn crown."""
+    me = t.wood.data; n = len(me.vertices); ax = np.empty(n, np.int32); r = np.empty(n, np.float32); me.attributes['axis'].data.foreach_get('value', ax); me.attributes['radius'].data.foreach_get('value', r); top = np.zeros(ax.max() + 1); np.maximum.at(top, ax, r)
+    import bmesh
+    new = me.copy(); bm = bmesh.new(); bm.from_mesh(new); bm.verts.ensure_lookup_table(); gone = (top[ax] < thinner) | (r < thinner * .45); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.where(gone)[0]], context='VERTS'); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0); bm.to_mesh(new); bm.free(); t.wood.data = new; t.facts['wood_faces'] = len(new.polygons)
+
+
+def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
+    """Replaces the leaves of a Tree by one mesh of masses with leaves on it, and takes off the twigs that would stick out. masses: how many (else from the crown's size and habit). leaf: length
+    of a drawn leaf in metres (else a 26th of the crown). edge: how many leaves, 1 is a closed ragged edge, 0 bare masses. -> object"""
+    if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
+    if t.species in ('palm', 'willow', 'birch'): raise ValueError(f'the crown of a {t.species} is fronds or hanging twigs, not masses: give its own leaves a toon material instead')
+    rng = np.random.default_rng(seed * 31); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; s = t.spec; size = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); name = name or f'{t.wood.name} crown'
+    k = masses or {'spruce': 9, 'poplar': 12, 'pine': 9}.get(t.species, 15); bm_parts = parts.Kit(); _bare(t, s['trunk'] * .09)
+    if t.species == 'spruce':
+        kit, normals = parts.Kit(), []
+        L = leaf or size / 30; many = 0
+        for V, F, c in _tiers(P, k, rng):
+            kit.add(V, F); soft = unit(V - c); normals.append(soft); n = (len(V) - 1) // 4; top = V[0]
+            for _ in range(int(edge * 260)):                                                                        # twigs that lie down the skirt and hang over its hem
+                j = int(rng.integers(n)); u = rng.random() ** .45; p = V[1 + n + j] * (1 - u) + V[1 + 2 * n + j] * u; d = unit(V[1 + 2 * n + j] - V[1 + n + j]); side = unit(np.cross(d, soft[1 + 2 * n + j])); nrm = np.cross(side, d); nrm = nrm if nrm @ soft[1 + 2 * n + j] > 0 else -nrm
+                l = L * rng.uniform(.6, 1.35); v, f = parts.blade(l, l * .36, 'lance', stations=3, fold=.1, droop=.2); kit.add(v, f, at=frame(p + nrm * l * .03, unit(d + side * rng.normal(0, .45) + nrm * rng.uniform(-.05, .3)), nrm)); normals.append(np.repeat(soft[1 + 2 * n + j][None], len(v), 0)); many += 1
+        return _finish(t, kit, normals, name, material, many)
+    if t.species != 'poplar': k = round(k * 1.5)
+    w, C = _groups(P, k, rng); V0, F0 = parts.ball()
+    if t.species == 'poplar':                                                                                   # one flame, as wide at each height as the tree is there
+        z = np.linspace(P[:, 2].min(), P[:, 2].max(), 26); gap = z[1] - z[0]; mid = np.median(P[:, :2], axis=0); R = np.array([np.quantile(np.linalg.norm(q - mid, axis=1), .9) if len(q) > 3 else gap * .3 for q in (P[abs(P[:, 2] - h) < gap * 1.6][:, :2] for h in z)]); R = np.convolve(np.pad(R, 2, 'edge'), np.ones(5) / 5, 'valid')
+        for h, r in zip(z, R): bm_parts.add(V0 * (r, r, gap * 1.5) + (*(mid + rng.normal(0, r * .07, 2)), h), F0)
+        C = np.array([(*mid, h) for h in z]); k = 0
+    for i in range(k):
+        q = P[w == i]
+        if len(q) < 4: continue
+        r = np.maximum(np.std(q, axis=0) * 1.62 * rng.uniform(.86, 1.16), size * .035); flat = {'pine': .5}.get(t.species, .92); bm_parts.add(V0 * r * (1, 1, flat) + C[i], F0)
+    o = bm_parts.object(name, [material]); m = o.modifiers.new('one', 'REMESH'); m.mode = 'VOXEL'; m.voxel_size = size / 70; sm = o.modifiers.new('soft', 'SMOOTH'); sm.factor = .5; sm.iterations = 3 if t.species != 'poplar' else 9; dg = bpy.context.evaluated_depsgraph_get(); new = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); o.modifiers.clear(); o.data = new
+    V = np.array([v.co[:] for v in new.vertices]); N = np.array([n.vector[:] for n in new.vertex_normals]); mid = V.mean(0); near = np.concatenate([np.linalg.norm(V[a:a + 4000, None] - C[None], axis=2).argmin(1) for a in range(0, len(V), 4000)])
+    soft = unit(unit(V - C[near]) * .55 + unit(V - mid) * .45 + N * .35)                                       # shaded as big balls, whatever the small bumps say
+    lump = np.array([noise.noise(Vector(v / size * 9)) + .5 * noise.noise(Vector(v / size * 21)) for v in V]); V = V + N * (lump * size * .022)[:, None]        # the masses are not round
+    kit = parts.Kit(); kit.add(V, [tuple(p.vertices) for p in new.polygons]); normals = [soft]; L = leaf or size / 26; area = sum(p.area for p in new.polygons); n = int(edge * area / (L * L) * 2.6); shape = 'lance' if t.species == 'pine' else 'ovate'; pick = rng.integers(0, len(V), min(n, 40000))
+    for i in pick:                                                                                            # leaves lie like shingles, their tips a little off the mass: seen from the side they make the ragged edge, from the front they vanish in the flat tone
+        nrm = N[i]; a = unit(np.cross(nrm, rng.normal(size=3))); d = unit(a + nrm * rng.uniform(.18, .85)); l = L * rng.uniform(.55, 1.25); v, f = parts.blade(l, l * (.66 if shape == 'ovate' else .34), shape, stations=3, fold=.1, droop=.25); kit.add(v, f, at=frame(V[i] - nrm * l * .10, d, nrm)); normals.append(np.repeat(soft[i][None], len(v), 0))
+    bpy.data.meshes.remove(o.data); return _finish(t, kit, normals, name, material, len(pick))
+
+
+def _finish(t, kit, normals, name, material, count):
+    done = kit.object(name, [material], link=False); done.data.normals_split_custom_set_from_vertices(np.concatenate(normals).tolist()); o = done
+    for c in t.leaves.users_collection: c.objects.link(o)
+    me = o.data                                                                                                  # so that the wind can move it: one limb to a mass
+    for key, val in (('limb', np.zeros(len(me.vertices))), ('reach', np.zeros(len(me.vertices)))): a = me.attributes.new(key, 'FLOAT', 'POINT'); a.data.foreach_set('value', val)
+    o.parent = t.wood; o['nature'] = 'crown'; leaves = t.leaves; w = t.wood.modifiers.get('wind')
+    if w:
+        n = o.modifiers.new('wind', 'NODES'); n.node_group = w.node_group
+        for i in w.node_group.interface.items_tree:
+            if getattr(i, 'in_out', '') == 'INPUT' and i.name != 'Geometry': tree.set_input(n, i.name, tree.get_input(w, i.name))
+    t.leaves = o; bpy.data.objects.remove(leaves); t.facts.update(leaf_faces=len(me.polygons), leaves=count, sprays=0); return o

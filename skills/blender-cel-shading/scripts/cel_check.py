@@ -37,7 +37,9 @@ def shell_width(obj, stored=False):
     return toon._gap(obj, stored)
 
 
-def check(objs=None, quiet=False, json=None):
+def check(objs=None, quiet=False, json=None, hero=None):
+    """The scene and its materials, before the render. hero: True holds the objects to hero() as well; left alone it is every object that says so
+    itself (obj['hero'] == 'stylized_toon'); False leaves it out."""
     sc = bpy.context.scene; notes = []; bpy.context.view_layer.update(); r, v = sc.render, sc.view_settings
     objs = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render]
     mats = {s.material for o in objs for s in o.material_slots if s.material}
@@ -77,9 +79,58 @@ def check(objs=None, quiet=False, json=None):
         if not ink: continue
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
         if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(should(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack', 'Add the line last, so it is grown from the final shape', object=o.name))
+    asset = [] if hero is False else objs if hero else [o for o in objs if o.get('hero') == 'stylized_toon']
+    if asset: notes += _as_hero(asset, quiet=True)['notes']
     finding.done(notes, '', 'cel_check.check', quiet, 'The cel scene is ready to render.')
     if json: finding.write(json, notes)                     # with the stamp (finding.py)
     return notes
+
+
+def shade_pieces(obj, lights=12, at=0.02):
+    """Into how many patches light and shadow fall on an object, for lamps all round its front and a little above: 2 is one clean edge, as drawn.
+    Counts patches of more than a hundredth of the points. Returns the middle value over the lamps."""
+    import numpy as np
+    me = obj.data; n = len(me.vertices); k = len(me.loops); N = np.empty(k * 3, np.float32); me.corner_normals.foreach_get('vector', N); v = np.empty(k, np.int32); me.loops.foreach_get('vertex_index', v)
+    V = np.zeros((n, 3)); np.add.at(V, v, N.reshape(-1, 3)); V = V @ np.array(obj.matrix_world.to_quaternion().to_matrix()).T; V /= np.maximum(np.linalg.norm(V, axis=1, keepdims=True), 1e-9)
+    E = np.empty(len(me.edges) * 2, np.int32); me.edges.foreach_get('vertices', E); E = E.reshape(-1, 2); out = []
+    for i in range(lights):
+        a = math.radians(-150 + 120 * i / max(1, lights - 1)); L = np.array((math.cos(a), math.sin(a), .5)); lit = V @ (L / np.linalg.norm(L)) > at
+        own = np.arange(n); e = E[lit[E[:, 0]] == lit[E[:, 1]]]
+        while True:                                         # every point takes the lowest number among its neighbours of the same tone, until nothing changes
+            new = own.copy(); low = np.minimum(own[e[:, 0]], own[e[:, 1]]); np.minimum.at(new, e[:, 0], low); np.minimum.at(new, e[:, 1], low); new = new[new]
+            if (new == own).all(): break
+            own = new
+        out.append(int((np.unique(own, return_counts=True)[1] > n / 100).sum()))
+    return sorted(out)[len(out) // 2]
+
+
+def hero(objs, faces=None, quiet=False):
+    """The hero mode stylized_toon: every surface in stepped tones, one clean shadow edge on the face, an outline round the parts. objs: all
+    parts. faces: the parts that show a face (default: those with the word head or face in the name). That the colour holds no light is for
+    material_check.hero(mode='stylized_toon') to say. Returns {'materials', 'lined', 'notes'}."""
+    import leaving as lv
+    objs = [o for o in objs if o.type == 'MESH']; notes = []; mats = {}
+    for o in objs:
+        for s in o.material_slots:
+            if s.material: mats.setdefault(s.material, []).append(o)
+    soft = sorted(m.name for m in mats if lv.drawn(m) not in ('toon', 'unlit', 'glow', 'ink'))
+    if soft or not mats: notes.append(must(f'{", ".join(soft[:4]) or "no part"} {"are" if len(soft) > 1 else "is"} shaded softly by the renderer' if soft else 'no part has a material', 'Give it stepped tones: toon.toon(name, colour, picture=...) for a baked colour, toon.toon(name, colour) for a flat one'))
+    air = sorted(m.name for m in mats if lv.drawn(m) == 'toon' and float((m.get('cel') or {}).get('soft', 0)) > .2)
+    if air: notes.append(should(f'the tones of {", ".join(air[:4])} run into each other', 'soft=0.012 gives a clean step, 0.15 an airbrushed one'))
+    lined = [o for o in objs if o.modifiers.get('ink') or o.get('ink_mesh')]
+    size = {o: sum(p.area for p in o.data.polygons) * abs(o.matrix_world.determinant()) ** (2 / 3) for o in objs}; whole = sum(size.values()) or 1
+    bare = sorted((o for o in objs if o not in lined and size[o] > .1 * whole), key=size.get, reverse=True)
+    if not lined: notes.append(must('no part has an outline', 'toon.ink(obj, toon.px(3, obj)) on each part that has an edge to draw'))
+    elif bare: notes.append(should(f'large parts without an outline beside parts that have one: {", ".join(o.name for o in bare[:4])}', 'Line them too, or the drawing falls apart into two styles'))
+    if faces is None: faces = [o for o in objs if finding.named(o.name, 'head', 'face') and len(o.data.polygons) > 100]
+    for o in faces:
+        n = shade_pieces(o)
+        if n > 3: notes.append(should(f'{o.name}: light and shadow break into {n} patches: nose, sockets and cheeks crumble the shadow edge', 'toon.round_normals(obj): the face is then shaded like an egg, with one edge', object=o.name))
+    finding.done(notes, 'hero asset', 'cel_check.hero', quiet, f'hero asset, stylized_toon: {len(mats)} materials in steps, {len(lined)} of {len(objs)} parts outlined')
+    return {'materials': sorted(m.name for m in mats), 'lined': [o.name for o in lined], 'notes': notes}
+
+
+_as_hero = hero                                             # check() has an argument of that name
 
 
 def leaving(objs=None, quiet=False):

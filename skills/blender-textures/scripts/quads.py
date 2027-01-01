@@ -1,0 +1,363 @@
+"""A light mesh of clean quads from a detailed one, within a budget of faces, and a measure of what was lost on the way.
+
+    import quads as q
+    low = q.remesh(sculpt, 12000)                 # a new object in the same place; the sculpt is left as it is
+    q.fit(low, sculpt)                            # how far it strays, and what of the sculpt it does not reach
+    for part, n in q.share(parts, 12000).items(): q.remesh(part, n)      # one budget over a model made of parts
+
+Two ways, the better one first. A model that was subdivided from a clean cage already has its light mesh: the same cage at a lower level, with
+the loops where its maker put them. Anything else goes through QuadriFlow, which lays an even grid of quads that knows nothing of joints or
+faces: right for props, rocks and hair, a start and no more for a body that bends (figure.retopo of blender-character-modeling has rings at the joints).
+"""
+import math
+import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'quads.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+import finding, mesh_check
+from finding import must, note, should
+
+
+def _only(obj, *more):
+    """Select these and no others, the first one active."""
+    bpy.context.view_layer.update()                         # until then the list still holds an empty place for what was just removed
+    for o in bpy.context.view_layer.objects: o.select_set(False)
+    for o in (obj, *more): o.hide_set(False); o.select_set(True)
+    bpy.context.view_layer.objects.active = obj
+
+
+def _evaluated(obj, level=None, cage=False):
+    """The mesh of obj as it is rendered, in its own space at real size (scale applied). level: subdivide to this level instead of the render
+    one. cage=True: also without the modifiers that only add detail (displacement and what follows a subdivision)."""
+    c = obj.copy(); bpy.context.scene.collection.objects.link(c)
+    for m in list(c.modifiers):
+        if not m.show_render: c.modifiers.remove(m)
+        elif m.type in ('SUBSURF', 'MULTIRES'): m.levels = m.render_levels if level is None else min(level, m.render_levels)
+        elif cage and m.type in ('DISPLACE', 'REMESH'): c.modifiers.remove(m)
+    bpy.context.view_layer.update()
+    ev = c.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=bpy.context.evaluated_depsgraph_get())
+    rest = obj.matrix_world.to_quaternion().to_matrix().inverted() @ obj.matrix_world.to_3x3()      # scale, and the slant that a turned part has under a stretched parent
+    me.transform(rest.to_4x4())
+    if rest.determinant() < 0: me.flip_normals()
+    bpy.data.objects.remove(c); return me
+
+
+def _placed(name, me, obj):
+    """A new object with this mesh where obj stands. Scale and slant are already in the mesh."""
+    o = bpy.data.objects.new(name, me); (obj.users_collection or [bpy.context.scene.collection])[0].objects.link(o)
+    loc, rot = obj.matrix_world.translation, obj.matrix_world.to_quaternion(); o.matrix_world = Matrix.Translation(loc) @ rot.to_matrix().to_4x4(); bpy.context.view_layer.update(); return o
+
+
+def count(obj):
+    """The faces of obj as it is rendered, modifiers and all."""
+    me = _evaluated(obj); n = len(me.polygons); bpy.data.meshes.remove(me); return n
+
+
+def quad_share(me): return sum(p.loop_total == 4 for p in me.polygons) / max(1, len(me.polygons))
+
+
+def _tree(me):
+    bm = bmesh.new(); bm.from_mesh(me); t = BVHTree.FromBMesh(bm); bm.free(); return t
+
+
+def _size(me): return max((max(v.co[i] for v in me.vertices) - min(v.co[i] for v in me.vertices) for i in range(3)), default=0) or 1
+
+
+def _levels(obj, faces):
+    """The highest level of its own subdivision that fits the budget, or None: only when that mesh is quads and not too coarse to use."""
+    top = max((m.render_levels for m in obj.modifiers if m.type in ('SUBSURF', 'MULTIRES') and m.show_render), default=0)
+    for level in range(top, -1, -1):
+        me = _evaluated(obj, level, cage=True)
+        if quad_share(me) >= .95 and len(me.polygons) <= faces and (level == top or len(me.polygons) >= faces / 5): return me
+        bpy.data.meshes.remove(me)
+    return None
+
+
+def _strips(bm):
+    """Every line of edges that runs straight on through points with four edges, until it closes, meets a border or meets a point with more."""
+    left, out = set(bm.edges), []
+    for e in bm.edges:
+        if e not in left: continue
+        left.discard(e); line, whole = [e], len(e.link_faces) == 2
+        for v in e.verts:
+            now = e
+            while len(v.link_edges) == 4 and not v.is_boundary:
+                on = [x for x in v.link_edges if x is not now and not set(x.link_faces) & set(now.link_faces)]
+                if len(on) != 1 or on[0] not in left: break
+                now = on[0]; left.discard(now); line.append(now); v = now.other_vert(v); whole &= len(now.link_faces) == 2
+        if whole: out.append(line)
+    return out
+
+
+def _thinned(src, faces):
+    """`src` with whole lines of edges taken out, those first that the shape misses least, until it has at most `faces` faces. None when it was not
+    built of such lines, or too few can go. What a person or a kit laid along a lock of hair or round an arm keeps its direction that way."""
+    start = quad_share(src); least = .3 if len(src.polygons) <= 100 else .95 if faces > 300 else start - (.06 if start >= .95 else .2)      # a pupil is a fan of triangles inside rings of quads, and may stay one
+    if len(src.polygons) <= min(faces, 100): return src.copy()
+    if len(src.polygons) > 8 * faces or start < (.95 if faces > 300 else .6): return None
+    bm = bmesh.new(); bm.from_mesh(src); size = _size(src)
+    while len(bm.faces) > faces:
+        def cost(line):                                     # how far the points of this line stand off the straight way between their neighbours on either side
+            on, worst = {v for e in line for v in e.verts}, 0
+            for v in on:
+                side = [e.other_vert(v).co for e in v.link_edges if e not in inline and e.other_vert(v) not in on]
+                if len(side) == 2: d = side[1] - side[0]; worst = max(worst, (v.co - side[0]).cross(d).length / max(d.length, 1e-12) + .02 * d.length)
+            return worst
+        lines = []
+        for line in _strips(bm):
+            inline = set(line); lines.append((cost(line), len(lines), line))
+        used, gone, spare = set(), [], len(bm.faces) - faces
+        for c, _, line in sorted(lines, key=lambda x: x[:2]):   # at most a third of the lines in one go, and never two side by side, so that the loss is spread
+            if spare <= 0 or len(gone) > len(lines) / 3 or c > .1 * size: break
+            near_ = {f for e in line for v in e.verts for f in v.link_faces}
+            if near_ & used: continue
+            used |= near_; gone.append(line); spare -= len(line)
+        before = len(bm.faces)
+        if gone: bmesh.ops.dissolve_edges(bm, edges=[e for line in gone for e in line], use_verts=True, use_face_split=False)
+        if len(bm.faces) >= before: break
+    me = src.copy(); bm.to_mesh(me); bm.free(); got = len(me.polygons)
+    if got <= faces and got >= .4 * faces and quad_share(me) >= least: return me
+    bpy.data.meshes.remove(me); return None
+
+
+def _loose(me):
+    """The faces of `me` by loose piece: a list of lists."""
+    up = list(range(len(me.vertices)))
+    def top(i):
+        while up[i] != i: up[i] = up[up[i]]; i = up[i]
+        return i
+    for a, b in me.edge_keys: up[top(a)] = top(b)
+    of = {}
+    for p in me.polygons: of.setdefault(top(p.vertices[0]), []).append(p)
+    return list(of.values())
+
+
+def _pieces(me):
+    """The loose pieces of `me` as meshes of their own."""
+    out = []
+    for ps in _loose(me):
+        to = {}; faces = [[to.setdefault(i, len(to)) for i in p.vertices] for p in ps]
+        m = bpy.data.meshes.new('quads piece'); m.from_pydata([me.vertices[i].co[:] for i in to], [], faces); out.append(m)
+    return out
+
+
+def _apart(src, faces, sharp):
+    """A part made of loose pieces (rivets, plates, the beads of a frame): each piece gets its own share and its own quads. One grid laid over all of
+    them at once melts neighbours together. None when the budget is too small for that many pieces."""
+    pieces = _pieces(src)
+    if not 1 < len(pieces) <= faces // 12: [bpy.data.meshes.remove(m) for m in pieces]; return None
+    obs = []; bm = bmesh.new()
+    for m in pieces: o = bpy.data.objects.new('quads piece', m); bpy.context.scene.collection.objects.link(o); obs.append(o)
+    try:
+        for o, n in share(obs, faces, least=12).items():
+            try: l = o if len(o.data.polygons) <= min(n, 100) else remesh(o, n, sharp=sharp, quiet=True)
+            except RuntimeError:
+                if len(o.data.polygons) > 1.5 * n: return None
+                l = o
+            bm.from_mesh(l.data)
+            if l is not o: m = l.data; bpy.data.objects.remove(l); bpy.data.meshes.remove(m)
+        if len(bm.faces) > faces: return None
+        me = bpy.data.meshes.new('quads'); bm.to_mesh(me); return me
+    finally:
+        bm.free(); [bpy.data.objects.remove(o) for o in obs]; [bpy.data.meshes.remove(m) for m in pieces]
+
+
+def _agree(bm):
+    """Turn faces that disagree with their neighbours, each closed piece the way most of it already faced: Blender's own recalculation turns
+    the inner wall of a hollow thing outward. Returns True if any had to be turned."""
+    if not any(len(e.link_faces) == 2 and not e.is_contiguous for e in bm.edges): return False
+    bm.normal_update(); was = {f: f.normal.copy() for f in bm.faces}; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.normal_update()
+    for piece in mesh_check.face_islands(bm):
+        if sum(g.calc_area() * was[g].dot(g.normal) for g in piece) < 0: bmesh.ops.reverse_faces(bm, faces=piece)
+    return True
+
+
+def _sound(me, name, faces, close=False):
+    """What QuadriFlow needs and refuses without: no edge with three faces, faces that agree, and no edge shorter than a third of a millimetre
+    in Blender's units whatever the model's size (so remesh() works on it ten units large). It says so only in a warning and hands the mesh back
+    as it was. close=True: lay a skin of small cubes over it whatever its state. Returns a list of what was done."""
+    bm = bmesh.new(); bm.from_mesh(me); done = []; size = _size(me); fins = 0
+    def weld(b):
+        bmesh.ops.remove_doubles(b, verts=b.verts[:], dist=size * 5e-5); bmesh.ops.dissolve_degenerate(b, edges=b.edges[:], dist=size * 5e-5)
+        bmesh.ops.delete(b, geom=[e for e in b.edges if not e.link_faces], context='EDGES'); bmesh.ops.delete(b, geom=[v for v in b.verts if not v.link_faces], context='VERTS')
+    def tangled(b): return [e for e in b.edges if len(e.link_faces) > 2]
+    weld(bm)
+    while True:                                             # a fin: a face on an edge that already has two, ending in the open
+        loose = list(dict.fromkeys(f for e in tangled(bm) for f in e.link_faces if any(x.is_boundary for x in f.edges)))      # in their order: a set of faces goes by memory, and no two builds are alike
+        if not loose: break
+        fins += len(loose); bmesh.ops.delete(bm, geom=loose, context='FACES')
+    if fins: done.append(f'{fins} faces standing on an edge that already had two were left out')
+    if _agree(bm): done.append('faces that pointed both ways were turned')
+    bad, area = len(tangled(bm)), sum(f.calc_area() for f in bm.faces)
+    while not bad and len(bm.faces) < faces: bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)      # on a source coarser than what is asked it rounds the corners off
+    bm.to_mesh(me); bm.free()
+    if bad or close:                                        # inner walls: a skin of small cubes is closed whatever it was made from
+        tmp = bpy.data.objects.new('quads tmp', me); bpy.context.scene.collection.objects.link(tmp)
+        m = tmp.modifiers.new('v', 'REMESH'); m.mode, m.voxel_size = 'VOXEL', max(math.sqrt(area / max(faces, 1)) / 2.5, size / 400); bpy.context.view_layer.update()
+        new = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(tmp)
+        bm = bmesh.new(); bm.from_mesh(new); weld(bm); left = len(tangled(bm)); empty = not bm.faces; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); bpy.data.meshes.remove(new)
+        if empty or left: raise ValueError(f'{name}: {bad} edges are shared by more than two faces and the model is not closed, so no quad mesh can be laid over it. Delete the inner faces (mesh_check.check names them)')
+        done.append(f'{bad} edges were shared by more than two faces: the skin was closed over them with voxels first' if bad else 'QuadriFlow refused it as it was, so its skin was closed with voxels first')
+    return done
+
+
+def _surface(tree, p, normal, size):
+    """The nearest point of the source whose surface faces the same way: on a thin wall the nearest point of all may be on its other side."""
+    co, n, _, d = tree.find_nearest(p)
+    if co is None or normal.length == 0 or n.dot(normal) > 0: return co
+    same = [(h[3], h[0]) for h in tree.find_nearest_range(p, max(d * 4, size * .03)) if h[1].dot(normal) > .2]
+    return min(same, key=lambda h: h[0])[1] if same else co
+
+
+def _calmed(me, faces):
+    """Ribs of a knit, strands of a pompom, fur: detail finer than the quads to come. Quads laid over it land on crests and
+    valleys by chance, while the normal map carries that detail anyway. So it is smoothed away first, over the width of one quad,
+    and only where there is much of it: when that takes more than a sixteenth of the surface away. Returns whether it did."""
+    import numpy as np
+    n = len(me.vertices); E = np.empty(2 * len(me.edges), np.int64); me.edges.foreach_get('vertices', E); a, b = E.reshape(-1, 2).T; times = round(len(me.polygons) / max(faces, 1))
+    if times < 8: return False
+    P = np.empty(3 * n); me.vertices.foreach_get('co', P); old = P.copy(); P = P.reshape(-1, 3); many = np.maximum(np.bincount(np.r_[a, b], minlength=n), 1)[:, None]; before = sum(p.area for p in me.polygons)
+    size = before
+    for turn in range(8):
+        for k in range(times):
+            for pull in (.6, -.61):                         # a push back after every pull, or it shrinks
+                to = np.stack([np.bincount(np.r_[a, b], np.r_[P[b, i], P[a, i]], n) for i in range(3)], 1) / many; P = P + pull * (to - P)
+        me.vertices.foreach_set('co', P.ravel()); me.update(); last, size = size, sum(p.area for p in me.polygons)
+        if turn == 0 and size > .94 * before: me.vertices.foreach_set('co', old); me.update(); return False
+        if size > .97 * last: break                         # long strands take several rounds to go down
+    return True
+
+
+def _hard_lines(me, faces):
+    """Length of the hard edges of a mesh, in sides of the quads to come, for each of those quads. Over a half there are more lines than quads
+    could follow (every rib of a knit is one), and QuadriFlow, told to keep them, runs for minutes without an end."""
+    bm = bmesh.new(); bm.from_mesh(me); side = math.sqrt(sum(f.calc_area() for f in bm.faces) / max(faces, 1)); n = sum(e.calc_length() for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(30)); bm.free()
+    return n / max(side, 1e-12) / max(faces, 1)
+
+
+def remesh(high, faces=12000, method='auto', sharp=True, name=None, quiet=False):
+    """A new object of quads that follows `high`, with at most `faces` faces and as near to that as the shape allows. It takes the modifiers of
+    `high` as rendered. method: 'auto' (its own cage at a lower level; else its own lines of edges thinned out; else its loose pieces one at a time; else QuadriFlow), 'levels' or 'quadriflow'. sharp: keep hard edges; a
+    grown or worn thing is better off without. A model that is light already and all quads is copied as it is. Its materials are left behind.
+    Two runs give the same mesh, except for a part whose walls cross: Blender's voxel remesh and QuadriFlow then differ by a few faces."""
+    if high.type != 'MESH': raise ValueError(f'{high.name} is a {high.type.lower()}: turn it into a mesh first')
+    me = None if method == 'quadriflow' else _levels(high, faces); how = 'its own cage at a lower level'; done = []; calm = False
+    if me is None:
+        if method == 'levels': raise ValueError(f'{high.name} has no level of its own with quads and at most {faces} faces')
+        src = _evaluated(high); how = 'QuadriFlow'
+        if len(src.polygons) < 1: raise ValueError(f'{high.name} has no faces')
+        me = None if method == 'quadriflow' else _thinned(src, faces)
+        if me: how = 'its own lines of edges, the least needed left out'; bpy.data.meshes.remove(src)
+        elif method == 'auto':
+            me = _apart(src, faces, sharp)
+            if me: how = 'its loose pieces, one at a time'; bpy.data.meshes.remove(src)
+    if me is None:
+        k = 10 / _size(src); src.transform(Matrix.Scale(k, 4)); calm = _calmed(src, faces); was_open = any(n == 1 for n in _edge_faces(src).values()); done = _sound(src, high.name, faces); tree, size = _tree(src), _size(src); done += ['detail finer than its quads was smoothed away first: bake it'] * calm; keep = sharp and (len(src.polygons) < 8 * faces or _hard_lines(src, faces) < .5); ask, best = faces, None
+        open_ = any(n == 1 for n in _edge_faces(src).values())
+        for close in (False, True):
+            if best: break
+            if close:                                       # walls that touch or cross are more than it can take on some counts
+                if was_open: break
+                ask = faces; done += _sound(src, high.name, faces, close=True); open_ = False
+            for turn in range(6):                               # it lands anywhere from a quarter under the number asked to a tenth over, and now and then fails on one number and not on the next
+                if best and turn > 2 and len(best.polygons) >= .8 * faces: break
+                tmp = bpy.data.objects.new('quads tmp', src.copy()); bpy.context.scene.collection.objects.link(tmp); _only(tmp)
+                edge = open_
+                try: state = bpy.ops.object.quadriflow_remesh(mode='FACES', target_faces=max(8, int(ask)), use_preserve_sharp=keep, use_preserve_boundary=edge, use_mesh_symmetry=False, seed=0)
+                except RuntimeError: state = None
+                new = tmp.data; bpy.data.objects.remove(tmp); got = len(new.polygons)
+                if state is None: bpy.data.meshes.remove(new); ask *= .97; continue
+                if 'FINISHED' not in state or not got: bpy.data.meshes.remove(new); break
+                if got <= faces and (best is None or got > len(best.polygons)):
+                    if best: bpy.data.meshes.remove(best)
+                    best = new
+                else: bpy.data.meshes.remove(new)
+                if best and len(best.polygons) >= .9 * faces: break
+                ask *= min(2.0, faces * .97 / got)
+        if best is None: raise RuntimeError(f'{high.name}: QuadriFlow gave no mesh within {faces} faces. Close it (mesh_check.check names what is open), or give more faces')
+        me = best
+        for v in me.vertices:                               # QuadriFlow cuts corners across thin floors and rims: put every point back on the surface
+            co = _surface(tree, v.co, v.normal, size)
+            if co is not None: v.co = co
+        me.transform(Matrix.Scale(1 / k, 4))
+        bpy.data.meshes.remove(src)
+    welded = _welded(me)
+    if welded: done.append(f'{welded} points that lay on others in {high.name} are merged')
+    _capped(me)
+    crossed = mesh_check.untangle(me) if how != 'its own cage at a lower level' else len(mesh_check.crossing(me))      # a cage is somebody's own work: say it, leave it
+    me.materials.clear(); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.name = name or high.name + ' low'
+    low = _placed(me.name, me, high); low['quads'] = how
+    if calm: low['smoothed'] = True
+    if crossed: low['crossed'] = crossed; done.append(f'{crossed} faces pass through each other (mesh_check.self_hits says where)')
+    if not quiet: print(f'{low.name}: {len(me.polygons):,} faces, {quad_share(me):.0%} quads, from {how}' + ''.join(f'. {d[0].upper()}{d[1:]}' for d in done))
+    return low
+
+
+def _welded(me):
+    """Merge the points that lie on each other inside one loose piece, which a bevel that ran out of room leaves behind, and take out the faces without
+    area. Pieces that only touch stay apart. Returns how many points went; a mesh that would lose its soundness by it is left alone."""
+    size = _size(me); bm = bmesh.new(); bm.from_mesh(me); n = len(bm.verts); before = _knots(bm)
+    for piece in mesh_check.face_islands(bm): bmesh.ops.remove_doubles(bm, verts=list(dict.fromkeys(v for f in piece if f.is_valid for v in f.verts)), dist=size * 1e-5)
+    if len(bm.verts) < n: bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=size * 1e-6)
+    gone = n - len(bm.verts)
+    if gone and _knots(bm) <= before and bm.faces: bm.to_mesh(me); me.update()
+    else: gone = 0
+    bm.free(); return gone
+
+
+def _capped(me):
+    """A large crooked face that closes an end (the inside of a hat) cuts through the faces beside it: turn such a one into a fan round its middle."""
+    bad = [i for i in mesh_check.crossing(me) if me.polygons[i].loop_total > 6]
+    if not bad: return
+    bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); bmesh.ops.poke(bm, faces=[bm.faces[i] for i in bad]); bm.to_mesh(me); bm.free(); me.update()
+
+
+def _knots(bm): return sum(len(e.link_faces) > 2 for e in bm.edges)
+
+
+def _edge_faces(me):
+    n = {}
+    for p in me.polygons:
+        for k in p.edge_keys: n[k] = n.get(k, 0) + 1
+    return n
+
+
+def fit(low, high, quiet=False):
+    """How well the light mesh stands for the detailed one: {'stray', 'lost', 'wrong', 'reach', 'notes'}. stray: how far its surface leaves the other,
+    lost: how far the farthest hundredth of the detailed surface is from it (a part it does not reach), both as a share of the size. wrong: the
+    share of its faces that lie on the far side of a thin wall. reach: the farthest point of all, in metres (a bake must look that far). A normal map can stand in for lost shape of about one hundredth, not for more."""
+    a, b = _evaluated(low), _evaluated(high); to = high.matrix_world.to_quaternion().inverted() @ low.matrix_world.to_quaternion(); move = high.matrix_world.to_quaternion().inverted() @ (low.matrix_world.translation - high.matrix_world.translation)
+    a.transform(Matrix.Translation(move) @ to.to_matrix().to_4x4()); size = _size(b); bm = bmesh.new(); bm.from_mesh(b); _agree(bm); bm.to_mesh(b); bm.free(); ta = _tree(a); wrong = 0; stray = []; far = 0
+    if low.get('smoothed') and len(a.polygons):             # it was laid on the form under the strands, so that is what it is held to; only the bake has to reach their tips
+        far = max(ta.find_nearest(v.co)[3] for v in b.vertices); _calmed(b, len(a.polygons))
+    tb = _tree(b)
+    for p in a.polygons:
+        co, n, _, d = tb.find_nearest(p.center); stray.append(d)
+        if n is not None and n.dot(p.normal) < -.2:          # two pieces that touch have faces back to back: right when one that looks the same way is there too
+            wrong += not any(h[1].dot(p.normal) > .2 for h in tb.find_nearest_range(p.center, d + size * .002))
+    step = max(1, len(b.vertices) // 8000); lost = sorted(ta.find_nearest(b.vertices[i].co)[3] for i in range(0, len(b.vertices), step))
+    r = {'reach': max(far, lost[-1] if lost else 0), 'stray': max(stray, default=0) / size, 'lost': lost[int(.99 * (len(lost) - 1))] / size if lost else 0, 'wrong': wrong / max(1, len(a.polygons)), 'notes': []}; N = r['notes']
+    if r['wrong'] > .01: N.append(must(f'{r["wrong"]:.1%} of the light mesh lies on the wrong side of a thin wall: the bake reads the other side there', 'Give this part more faces, or make the light mesh from its cage'))
+    if r['lost'] > .02: N.append(should(f'parts of the detailed model are {r["lost"]:.1%} of its size away from the light mesh: a normal map cannot bring back lost shape', 'Give this part more faces, or make what sticks out a part of its own'))
+    if r['stray'] > .04: N.append(should(f'the light mesh leaves the detailed one by up to {r["stray"]:.1%} of its size', 'Give this part more faces, or close the holes in the detailed model'))
+    if far: N.append(note('strands or ribs finer than its quads are in the bake only: up close its outline is smooth', 'Leave it, or give this part its strands as cards or a mesh of their own'))
+    bpy.data.meshes.remove(a); bpy.data.meshes.remove(b)
+    return r if finding.done(N, low.name, 'quads.fit', quiet, f'{low.name}: follows {high.name} (strays {r["stray"]:.2%}, loses {r["lost"]:.2%} of its size)') is N else r
+
+
+def share(parts, faces=12000, least=24):
+    """{part: faces}: one budget over the parts of a model. Small parts get more than their area says, because eyes and buckles are looked at;
+    a part that is light and all quads already keeps its own count, and what it leaves over goes to the others."""
+    info, low = {}, {}
+    for o in parts:
+        me = _evaluated(o); n, q = len(me.polygons), quad_share(me); info[o] = (sum(p.area for p in me.polygons) ** .5, n if q >= .8 or q >= .6 and n <= 400 or n <= 100 else math.inf); loose = len(_loose(me)); bpy.data.meshes.remove(me)
+        low[o] = n if n <= 100 else max(least, n // 2) if n <= 400 and q >= .6 else min(n, max(least, 24 * loose))       # an eye or a button of 240 faces is light already: under half of them it stops being round
+    if sum(low.values()) > .6 * faces: low = dict.fromkeys(low, least)
+    if least * len(info) > faces: raise ValueError(f'{len(info)} parts cannot share {faces} faces: that is under {least} each. Raise the budget, or join small parts made of the same stuff')
+    out, left, open_ = {}, faces, dict(info)
+    while open_:
+        total = sum(w for w, _ in open_.values()) or 1; want = {o: max(low[o], int(left * w / total)) for o, (w, _) in open_.items()}
+        full = [o for o, (_, own) in open_.items() if own <= want[o]] or [o for o in open_ if want[o] == low[o] and low[o] > left * open_[o][0] / total]
+        if not full: out.update(want); break
+        for o in full: out[o] = min(want[o], int(open_[o][1])) if open_[o][1] != math.inf else want[o]; left -= out[o]; del open_[o]
+    return {o: out[o] for o in info}

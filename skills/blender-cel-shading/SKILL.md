@@ -68,6 +68,7 @@ Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is wha
 ## Check
 
 - `cel_check.check()` before rendering: the view transform, a toon material that has lost its light or waits for a sun, flat-shaded round forms, outlines too thick or too thin in pixels. After rendering, `cel_check.tones(path)` counts the flat tones and how much of the picture lies between them.
+- **The main asset** (`obj['hero'] = 'stylized_toon'`): `cel_check.hero(parts)` asks for stepped tones on every surface, an outline on every large part, and one clean shadow edge on the face. A painted or baked colour goes in with `toon.toon(name, colour, picture='fox_color.png')`; it must hold no light of its own (`uv_bake.bake_hero_asset` of blender-textures takes it out).
 - View transform is **Standard**. AgX or Filmic greys every flat colour.
 - Bound for a game engine or a viewer? `cel_check.leaving()` first. A .glb or .fbx holds the mesh, skin, shape keys and clips. A toon material arrives white and glowing, and an `ink()` outline is not written; a `flat()` colour arrives as it is, marked unlit (`flat(..., light=True)` is a lamp, and arrives as a glow).
 - Do not bake a toon material. Rebuild the look in the engine from its colours, or deliver rendered frames. `toon.ink_mesh(obj, width)` puts the outline in the mesh, where one skin and one set of shape-key weights move both.

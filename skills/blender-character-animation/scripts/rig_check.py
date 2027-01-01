@@ -11,7 +11,7 @@
 
 Each note names the fault and the cure. What each looks like when the character moves is in references/pitfalls.md.
 """
-import json as _json, math, struct, os, sys
+import json as _json, math, re, struct, os, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
@@ -29,6 +29,11 @@ def other_side(name):
             if name.endswith(x): return name[:-len(x)] + y
             if x[0] in '._' and x + '.' in name: return name.replace(x + '.', y + '.', 1)       # arm.L.001
     return None
+
+
+def _automatic(name):
+    """Is this a name Blender gives a clip by itself: foxAction, foxAction.001, fox.001Action?"""
+    return re.sub(r'\.\d+$', '', name).endswith('Action')
 
 
 def skins(rig):
@@ -141,13 +146,19 @@ def _is(name, side):
 
 NATURAL = ((('forearm', 'lower arm', 'lowerarm'), (0, -1, 0), 100), (('shin', 'calf', 'lower leg', 'lowerleg'), (0, 1, 0), 100), (('upper arm', 'upperarm'), (0, 0, 1), 60),
            (('upper arm', 'upperarm'), (0, -1, 0), 70), (('thigh', 'upper leg', 'upperleg'), (0, -1, 0), 80), (('spine', 'chest', 'waist'), (0, -1, 0), 35), (('neck', 'head'), (0, -1, 0), 30),
-           (('clavicle', 'collarbone', 'collar bone'), (0, 0, 1), 25), (('clavicle', 'collarbone', 'collar bone'), (0, -1, 0), 15), (('toe',), (0, 0, 1), 45))        # a shrug, the shoulder brought forward, the toes bent up as the heel lifts
+           (('clavicle', 'collarbone', 'collar bone'), (0, 0, 1), 25), (('clavicle', 'collarbone', 'collar bone'), (0, -1, 0), 15), (('toe',), (0, 0, 1), 45),
+           (('thumb', 'index', 'middle', 'ring', 'little', 'pinky'), 'palm', 45))        # a shrug, the shoulder brought forward, the toes bent up as the heel lifts
+
+
+def _palm(rig, b):
+    """Which way a finger closes: away from the back of the hand, which looks up and out when the arm hangs or stands off the body."""
+    d = (b.tail_local - b.head_local).normalized(); m = 1 if b.head_local.x > 0 else -1; return Vector((-m, 0, -1)) - d * d.dot(Vector((-m, 0, -1)))
 
 
 def bends(rig, bones=None, degrees=60, natural=True):
     """The test poses: [(bone, rotation)]. A bone whose name says what it is (forearm, shin, thigh, upper arm, spine, chest, neck, head,
     clavicle or collarbone, toe) is bent the way that joint really goes: elbow and knee to 100 degrees, arm up and forward, thigh forward,
-    spine and neck forward, collarbone up 25 degrees and forward 15, toes up 45. Any other bone is bent `degrees` both ways about its two
+    spine and neck forward, collarbone up 25 degrees and forward 15, toes up 45, a finger 45 toward the palm (one alone goes no further without its neighbours) and the thumb 30. Any other bone is bent `degrees` both ways about its two
     side axes, which is harsher than most joints ever see. The names are matched as parts of words, so "toe" also takes a bone called
     "toenail" and a horse's "forearm" bends like a person's elbow. For a rig that is not a person, say so: natural=False bends every bone
     both ways, and natural={'L_UpArm': 'upper arm', 'Tail.1': None} names the joint each bone is (any word above; None for both ways) and
@@ -155,14 +166,22 @@ def bends(rig, bones=None, degrees=60, natural=True):
     out = []; roles = natural if isinstance(natural, dict) else None
     for role in (roles or {}).values():
         if role is not None and not any(role in words for words, _, _ in NATURAL): raise ValueError(f'bends: "{role}" is not a joint this test knows. Use one of: {", ".join(sorted({w for words, _, _ in NATURAL for w in words}))}, or None')
-    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent]:
+    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent and 'twist' not in b]:      # a twist bone (motion.twist) is never posed by hand
         b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); rest = b.matrix_local.to_3x3(); found = False
         for words, toward, angle in NATURAL:
             if (roles.get(name) in words) if roles is not None else (natural and any(w in name.lower() for w in words)):
+                if toward == 'palm': toward = _palm(rig, b); angle = 30 if 'thumb' in name.lower() or roles and roles[name] == 'thumb' else angle
                 axis = d.cross(Vector(toward)); found = True
                 if axis.length > 1e-3: out.append((name, (rest.inverted() @ Quaternion(axis.normalized(), math.radians(angle)).to_matrix() @ rest).to_quaternion()))
         if not found: out += [(name, Quaternion(axis, math.radians(sign * degrees))) for axis in ((1, 0, 0), (0, 0, 1)) for sign in (1, -1)]
     return out
+
+
+def _floors(sizes, hand):
+    """A quarter of the middle size, one for each face or edge: what is smaller says nothing. A hand with fingers has a middle size of its own, for its faces
+    are a tenth of the body's. hand: which of them belong to it (none, or a modifier that adds more, and all count as one)."""
+    if len(hand) != len(sizes): hand = [False] * len(sizes)
+    mid = {h: .25 * m[len(m) // 2] for h in (True, False) if (m := sorted(s for s, x in zip(sizes, hand) if x == h))}; return [mid[h] for h in hand]
 
 
 def stress(rig, mesh, bones=None, degrees=60, quiet=False, natural=True):
@@ -180,17 +199,18 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False, natural=True):
         closed = all(e.is_manifold for e in bm.edges); v = abs(bm.calc_volume()) if closed else 0.0
         L = [e.calc_length() for e in bm.edges]; A = [f.calc_area() for f in bm.faces]; bm.free(); ev.to_mesh_clear(); return v, L, A
     saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy()) for pb in rig.pose.bones}
-    v0, L0, A0 = shape(); out = {'volume': 1.0, 'stretch': 1.0, 'pinch': 1.0, 'worst': None, 'stretched': None, 'pinched': None, 'notes': []}
-    floor = 0.25 * sorted(A0)[len(A0) // 2] if A0 else 0     # slivers are left out: a face that is nearly nothing at rest says nothing when it shrinks
+    own = mesh.data.attributes.get('own weights'); hand = [x.value for x in own.data] if own else []; v0, L0, A0 = shape(); out = {'volume': 1.0, 'stretch': 1.0, 'pinch': 1.0, 'worst': None, 'stretched': None, 'pinched': None, 'notes': []}
+    floor = _floors(A0, [all(hand[i] for i in p.vertices) for p in mesh.data.polygons] if hand else []); thin = _floors(L0, [all(hand[i] for i in e.vertices) for e in mesh.data.edges]) if hand else [0] * len(L0)
+    # slivers are left out: a face that is nearly nothing at rest says nothing when it shrinks
     poses = bends(rig, bones, degrees, natural); count = {}
     for name, _ in poses: count[name] = count.get(name, 0) + 1
     out['natural'] = sorted(n for n, c in count.items() if c < 4)      # four poses a bone is the both-ways test; fewer is a joint bent the way its name says
     for name, turn in poses:
         pb = rig.pose.bones[name]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = turn; bpy.context.view_layer.update()
         v, L, A = shape(); keep = v / v0 if v0 else 1.0
-        small = min((b / a for a, b in zip(A0, A) if a > floor), default=1.0)
+        small = min((b / a for a, b, f in zip(A0, A, floor) if a > f), default=1.0)
         if small < out['pinch']: out['pinch'], out['pinched'] = small, name
-        grow = max((b / a for a, b in zip(L0, L) if a > 1e-9), default=1.0)
+        grow = max((b / a for a, b, f in zip(L0, L, thin) if a > max(f, 1e-9)), default=1.0)
         if keep < out['volume'] or (keep == out['volume'] and grow > out['stretch']): out['worst'] = name
         if grow > out['stretch']: out['stretched'] = name    # each fault names the bone it happens at: the one that loses volume is often another
         out['volume'] = min(out['volume'], keep); out['stretch'] = max(out['stretch'], grow)
@@ -204,6 +224,90 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False, natural=True):
     finding.done(out['notes'], mesh.name, 'rig_check.stress', quiet, f'{mesh.name}: every joint keeps at least {out["volume"]:.0%} of the volume, smallest face keeps {out["pinch"]:.0%} of its area')
     if not quiet:
         if out['natural'] and natural is True: print(f'  bent one way, as a person\'s joints go, because of their names: {", ".join(out["natural"])}. Not a person? natural=False bends them both ways')
+    return out
+
+
+def _find(rig, words, side=''):
+    """The deforming bone that is this joint, by the words of its name; the shortest name wins (upper arm.L before upper arm twist.L)."""
+    plain = lambda s: s.lower().replace(' ', '').replace('_', '').replace('-', '')
+    fit = [b.name for b in rig.data.bones if any(w in plain(b.name) for w in words) and (not side or _is(b.name, side))]
+    return min(fit, key=len) if fit else None
+
+
+ARM, LOW, LEG, SHIN = ('upperarm', 'uparm'), ('forearm', 'lowerarm', 'lowarm'), ('thigh', 'upperleg', 'upleg'), ('shin', 'calf', 'lowerleg', 'lowleg')
+# What a person does with a body: pose, [(joint, axis, degrees)]. Axes at rest, for the left side: X out to its left, Y back, Z up, T along the
+# bone, B the way the joint folds forward, P the way a finger closes. The right side is the mirror. A word
+# in place of degrees is a place in the room, wherever the arm rests: a figure must not pass because it was built with its arms half way there.
+PLACE = {'level': 0, 'down': -82, 'overhead': 60}         # degrees over level that the arm itself goes; overhead the collarbone adds its 25
+RANGE = [('T pose', [(ARM, 'Y', 'level')]), ('arms down', [(ARM, 'Y', 'down')]), ('arms overhead', [(('clavicle', 'collar', 'shoulder'), 'Y', -25), (ARM, 'Y', 'overhead')]), ('arms forward', [(ARM, 'Z', 'ahead')]),
+         ('elbows bent', [(LOW, 'B', 90)]), ('elbows folded', [(LOW, 'B', 140)]), ('wrists turned', [(('hand',), 'T', 90)]), ('wrists bent', [(('hand',), 'Y', 70)]), ('one leg forward', [(LEG, 'X', -90, '.L')]),
+         ('sitting', [(LEG, 'X', -90), (SHIN, 'X', 90)]), ('deep squat', [(LEG, 'X', -110), (SHIN, 'X', 130)]), ('legs apart', [(LEG, 'Y', -45)]), ('knees bent', [(SHIN, 'X', 90)]),
+         ('body turned', [(('spine',), 'Z', 22, ''), (('chest',), 'Z', 23, '')]), ('bent forward', [(('spine',), 'X', -30, ''), (('chest',), 'X', -30, '')]), ('bent sideways', [(('spine',), 'Y', 15, ''), (('chest',), 'Y', 15, '')]),
+         ('head turned', [(('neck',), 'Z', 25, ''), (('head',), 'Z', 45, '')]), ('heel lifted', [(('foot',), 'X', 45), (('toe', 'ball'), 'X', -45)]),
+         ('fists', [((f + str(k),), 'P', a) for f in ('index', 'middle', 'ring', 'little') for k, a in ((1, 75), (2, 90), (3, 50))] + [(('thumb1',), 'P', 15), (('thumb2',), 'P', 30), (('thumb3',), 'P', 35)])]
+
+
+def poses(rig, mesh, only=None, quiet=False):
+    """Put a person's rig through eighteen whole poses, and fists when it has fingers (RANGE: arms overhead, sitting, a deep squat, wrists turned ...) and measure the skin in each. stress()
+    bends one joint at a time; what fails in use is often two together, as collarbone and arm when a hand goes up. The rig must face -Y and
+    its bones carry the names of the joints. Returns {'poses': {name: {'volume', 'stretch', 'crossed', 'girth'}}, 'skipped': poses that this rig has no
+    bones for, 'notes'}. stretch: the longest any edge of real size grows; crossed: share of faces that newly pass through the skin; girth: for a turned
+    wrist, the share of its thickness the narrowest ring keeps."""
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get(); out = {'poses': {}, 'skipped': [], 'notes': []}; notes = out['notes']
+
+    def shape():
+        dg.update(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); co = [mesh.matrix_world @ v.co for v in bm.verts]; closed = all(e.is_manifold for e in bm.edges); v = abs(bm.calc_volume()) if closed else 0
+        E = [(e.calc_length(), e.verts[0].index) for e in bm.edges]; tree = BVHTree.FromBMesh(bm, epsilon=0); own = [{x.index for x in f.verts} for f in bm.faces]
+        bad = {k for i, j in tree.overlap(tree) if i < j and not own[i] & own[j] for k in (i, j)}; n = len(bm.faces); bm.free(); ev.to_mesh_clear(); return v, E, bad, n, co
+    saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy()) for pb in rig.pose.bones}
+
+    def rest():
+        for pb in rig.pose.bones: pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion()
+        bpy.context.view_layer.update()
+    try:
+        rest(); v0, E0, bad0, n, co0 = shape(); floor = .25 * sorted(e for e, _ in E0)[len(E0) // 2] if E0 else 0
+        for label, turns in RANGE:
+            if only and label not in only: continue
+            work = []
+            for words, axis, angle, *side in turns:
+                for s in (side or ('.L', '.R')):
+                    name = _find(rig, words, s); work.append((name, axis, angle, -1 if s == '.R' else 1))
+            if any(w[0] is None for w in work):
+                if label != 'fists' or _find(rig, ('index1',)): out['skipped'].append(label)      # a hand without fingers is a choice, not a gap
+                continue
+            rest(); rings = []
+            for name, axis, angle, m in work:
+                b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); under = math.degrees(math.asin(max(-1, min(1, -d.z))))
+                q = b.matrix_local.to_quaternion(); ahead = angle == 'ahead'
+                if ahead: turn = d.rotation_difference(Vector((m * math.cos(math.radians(80)), -math.sin(math.radians(80)), 0))); rig.pose.bones[name].rotation_quaternion = q.inverted() @ turn @ q; continue
+                if angle in PLACE: angle = -(PLACE[angle] + under)
+                if axis in 'YZ': angle *= m if axis == 'Y' or len(work) > 1 and m < 0 else 1
+                v = {'X': Vector((1, 0, 0)), 'Y': Vector((0, 1, 0)), 'Z': Vector((0, 0, 1)), 'T': d, 'B': d.cross(Vector((0, -1, 0))).normalized(), 'P': d.cross(_palm(rig, b)).normalized()}[axis]; q = b.matrix_local.to_quaternion()
+                rig.pose.bones[name].rotation_quaternion = q.inverted() @ Quaternion(v, math.radians(angle)) @ q
+                if axis == 'T': rings.append((rig.matrix_world @ b.head_local, (rig.matrix_world.to_3x3() @ d).normalized(), max(b.length, .7 * b.parent.length if b.parent else 0) * rig.matrix_world.median_scale))
+            bpy.context.view_layer.update(); v, E, bad, _, co = shape(); grown = [(a / b, i) for (a, i), (b, _) in zip(E, E0) if b > floor]; top, where = max(grown, default=(1, 0)); r = {'volume': v / v0 if v0 else 1.0, 'stretch': top, 'crossed': len(bad - bad0) / max(1, n), 'girth': 1.0}
+            for at, d, long in rings:                       # thickness round the joint, slice by slice, turned against rest
+                slices = {}
+                for i, p in enumerate(co0):
+                    t = (p - at).dot(d); off = (p - at - d * t).length
+                    if abs(t) < .5 * long and off < .7 * long: slices.setdefault(int(t // (.12 * long)), []).append(i)
+                for ids in slices.values():
+                    if len(ids) < 6: continue
+                    def wide(c): m = sum((c[i] for i in ids), Vector()) / len(ids); return sum((c[i] - m).length for i in ids) / len(ids)
+                    r['girth'] = min(r['girth'], wide(co) / max(wide(co0), 1e-9))
+            out['poses'][label] = r; spot = ', '.join(f'{x:.2f}' for x in co0[where]) if co0 else ''
+            if r['volume'] < .85: notes.append(should(f'{label}: only {r["volume"]:.0%} of the volume is left', 'Spread the weights at the joints that fold there over three loops, or add a corrective shape'))
+            if r['stretch'] > 3.5: notes.append(should(f'{label}: the skin is drawn out {r["stretch"]:.1f} times, near ({spot}) at rest', 'Let the weights there fade more slowly from one bone to the next, or add a corrective shape for this pose'))
+            if r['crossed'] > .05: notes.append(should(f'{label}: {r["crossed"]:.0%} of the faces pass through the skin', 'Skin meets skin in a deep fold; this much reads as a hole. Narrow the weights, or stop the joint earlier'))
+            if r['girth'] < .75: notes.append(should(f'{label}: the wrist thins to {r["girth"]:.0%}, like a sweet wrapper', 'Share the turn among more bones: motion.twist(rig, the forearm)'))
+    finally:
+        for name, (mode, q, e) in saved.items(): pb = rig.pose.bones[name]; pb.rotation_quaternion, pb.rotation_euler, pb.rotation_mode = q, e, mode
+        bpy.context.view_layer.update()
+    if not out['poses']: notes.append(note('no pose could be tested: the bones do not carry the names of joints (upper arm, forearm, thigh, shin, hand, spine ...)', 'Use stress(natural={bone: joint}) for this rig'))
+    finding.done(notes, mesh.name, 'rig_check.poses', quiet, f'{mesh.name}: holds in {len(out["poses"])} poses')
+    if not quiet and out['skipped']: print(f'  not tested, no such bones: {", ".join(out["skipped"])}')
     return out
 
 
@@ -236,7 +340,7 @@ def motion_notes(rig, quiet=False, game=False):
     ad = rig.animation_data
     if ad and ad.action and ad.action_slot is None:
         notes.append(must(f'{rig.name} has the action {ad.action.name} but no slot in it, so nothing moves', 'Assign it with motion.clip, which picks or makes the slot'))
-    if game and ad and ad.action and ad.action.name.split('.')[0].endswith('Action'):
+    if game and ad and ad.action and _automatic(ad.action.name):
         notes.append(should(f'the clip is still called {ad.action.name}: that is the name an engine lists', 'Name it with motion.clip(rig, "idle", new=False)'))
     for c in motion.of(rig):
         rows.setdefault(c.data_path, {})[c.array_index] = c
@@ -257,6 +361,12 @@ def motion_notes(rig, quiet=False, game=False):
     return finding.done(notes, rig.name, 'rig_check.motion_notes', quiet, f'{rig.name}: keys are sound ({len(rows)} channels)')
 
 
+def _naming(name): return f'Name it before the export. motion.clip(rig, "idle", new=False) names the current clip or, when that one is empty, the unnamed one put away before it; bpy.data.actions["{name}"].name = "idle" names any other (make a linked one local first)'
+
+
+def _pose_only(names): return note(f'{", ".join(names[:4])} holds one pose on one key and has no length: right for a pose to hold or blend to, if the engine takes it, wrong for anything that should move', 'Key the pose on two frames to give it a length')
+
+
 def _packed(acc, views, i):
     """Are this accessor's numbers compressed, or in another buffer than the file's own? meshopt compression (as Blender 5.3 writes it)
     points every view at an empty stand-in buffer and keeps the real bytes, compressed, under the view's extension."""
@@ -273,12 +383,13 @@ def _ends(acc, views, blob, i):
     return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
 
 
-def gltf_report(path):
+def gltf_report(path, held=()):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose, or None when the keys are compressed and cannot be read},
     'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
     'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one): leaving.arrives, the
     detector that material_check and cel_check.leaving use before the export. A sun's intensity is in lux, Blender's W/m2 times 683.
+    held: clips known to hold one pose on one key, which motion.export_gltf looks up; without it a clip with no length counts as empty.
     Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin, with one merged clip, or with none of its look."""
     with open(path, 'rb') as f: data = f.read()
     if data[:4] == b'glTF':
@@ -316,8 +427,11 @@ def gltf_report(path):
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'push the action to an NLA track or turn on animation export'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
     if any(not n for n in out['animations']): N.append(should('an animation has no name', 'name the action, engines list clips by it'))
-    auto = [n for n in out['animations'] if n.split('.')[0].endswith('Action')]
-    if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'name them with motion.clip before the export'))
+    auto = [n for n in out['animations'] if _automatic(n)]
+    if auto: N.append(should(f'clips still carry Blender\'s automatic names ({", ".join(auto[:4])})', _naming(auto[0])))
+    flat = [n for n, t in out['animations'].items() if t - out['starts'][n] < 1e-4]; empty = [n for n in flat if n not in held]; one = [n for n in flat if n in held]
+    if empty: N.append(must(f'{", ".join(empty[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it, or clip(rig, name, new=False) after them; a pose that is only held needs keys on two frames'))
+    if one: N.append(_pose_only(one))
     cut = [n for n, ok in out['closed'].items() if ok is False and 'loop' in n.lower()]
     if cut: N.append(should(f'{", ".join(cut[:4])} is named as a loop but does not end on the pose it starts with: a game clip keeps the repeated pose as its last key (only rendered frames stop one short)'))
     unread = [n for n, ok in out['closed'].items() if ok is None]
@@ -331,13 +445,13 @@ def gltf_report(path):
     finding.about(N, os.path.basename(path), 'rig_check.gltf_report'); return out
 
 
-def fbx_report(path):
+def fbx_report(path, held=()):
     """Read a binary .fbx and say what is really in it: {'meshes': [names], 'bones': [names], 'joints', 'skins', 'influences',
-    'animations': [take names], 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
+    'animations': [take names], 'lengths': {take: seconds}, 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
     'shape_keys', 'unit' (centimetres in one file unit: 100 means metres), 'scaled': {node: scale written on it}, 'notes'}.
     It reads the file with the parser of Blender's own FBX add-on and changes nothing in the scene. Blender opens every one of these
     files at the right size and without a scale, so opening it again in Blender proves little: what an engine will see on the
-    nodes is in 'unit' and 'scaled'."""
+    nodes is in 'unit' and 'scaled'. held: as for gltf_report, with the names of the takes."""
     try: from io_scene_fbx import parse_fbx
     except ImportError: raise RuntimeError('fbx_report needs the FBX add-on that ships with Blender (io_scene_fbx): enable "FBX format" in the preferences')
     changed = f'fbx_report reads the file with the parser inside Blender\'s FBX add-on (io_scene_fbx.parse_fbx), which is not a public interface, and in Blender {bpy.app.version_string} it does not answer as it did in 5.0 to 5.3'
@@ -345,12 +459,12 @@ def fbx_report(path):
     if not os.path.exists(path): raise FileNotFoundError(path)
     try: root, _ = parse_fbx.parse(path)
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
-    try: out = _fbx_facts(root)
+    try: out = _fbx_facts(root, held)
     except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
     finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out
 
 
-def _fbx_facts(root):
+def _fbx_facts(root, held=()):
     """What fbx_report returns, from the tree the add-on's parser gives. Kept apart so that a parser that has changed its shape
     fails in one place with one message."""
     if not hasattr(root, 'elems') or not any(c.id == b'Objects' for c in root.elems): raise TypeError('the parsed file has no list of objects where one is expected')
@@ -363,7 +477,9 @@ def _fbx_facts(root):
     out = {'meshes': [name(e) for e in of(b'Model', 'Mesh')], 'bones': [name(e) for e in of(b'Model', 'LimbNode')], 'skins': len(of(b'Deformer', 'Skin')),
            'animations': [name(e) for e in of(b'AnimationStack')], 'materials': [name(e) for e in of(b'Material')], 'pictures': {}, 'corners': [], 'influences': 0,
            'shape_keys': len(of(b'Deformer', 'BlendShapeChannel')), 'scaled': {}, 'notes': []}
-    out['joints'] = len(out['bones'])
+    out['joints'] = len(out['bones']); out['lengths'] = {}
+    for e in of(b'AnimationStack'):                         # times are counted in 46186158000ths of a second; a value that is not written is 0
+        t = props(e); out['lengths'][name(e)] = round((t.get('LocalStop', [0])[0] - t.get('LocalStart', [0])[0]) / 46186158000, 4)
     for v in of(b'Video'): c = kids(v, b'Content'); out['pictures'][name(v)] = len(c[0].props[0]) if c and c[0].props and isinstance(c[0].props[0], bytes) else 0
     sizes = set()
     for g in of(b'Geometry', 'Mesh'):
@@ -395,8 +511,11 @@ def _fbx_facts(root):
     elif out['bones'] and not out['skins']: N.append(must('bones but no skin in the file: the mesh will not follow them', 'Export the armature together with the mesh, with the Armature modifier still on it'))
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'turn on "Bake Animation" with all actions'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
-    auto = [n for n in out['animations'] if n.split('|')[-1].split('.')[0].endswith('Action')]
-    if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', 'name them with motion.clip before the export'))
+    auto = [n for n in out['animations'] if _automatic(n)]
+    if auto: N.append(should(f'takes still carry Blender\'s automatic names ({", ".join(auto[:4])})', _naming(auto[0].split('|')[-1])))
+    flat = [n for n, t in out['lengths'].items() if t < 1e-4]; short = [n for n in flat if n not in held]; one = [n for n in flat if n in held]
+    if short: N.append(must(f'the take {", ".join(short[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it, or clip(rig, name, new=False) after them; a pose that is only held needs keys on two frames'))
+    if one: N.append(_pose_only(one))
     return out
 
 
