@@ -39,9 +39,9 @@ m.join(paths, '/tmp/look.webp', times=3)               # the file to open and wa
 
 ```python
 import joints, gait
-joints.raise_arm(r, 'L', {1: 0, 12: 90}, elbow=90, turn=90)      # collarbone included; also bend_elbow, bend_knee, look(r, {1: (0,0,0), 12: (10,50,0)}), bend(r, {1: 0, 20: 60})
-joints.check(r);  joints.balance(r)                              # the whole clip against what joints do; would this held pose fall over?
-w = gait.walk(r);  gait.walk_notes(r)                            # one cycle on the spot: move the figure at w['speed']. travel=True walks off. The notes judge any walk, also your own
+joints.raise_arm(r, 'L', {1: 0, 12: 90}, elbow=90, turn=90)      # collarbone included; also bend_elbow, bend_knee, look(r, {1: (0,0,0), 12: (10,50,0)}), bend(r, {1: 0, 20: 60}, hang=True) for hanging arms
+joints.check(r);  joints.balance(r)                              # the whole clip against what joints do; would this held pose fall over? Bones under other names: names={'leg.L': 'L_UpLeg', ...}
+w = gait.walk(r);  gait.walk_notes(r)                            # one cycle on the spot: move the figure at w['speed']. travel=True walks off. The notes judge any walk, also your own. Keys go on plain bones: both stop at Euler bones, IK and control rigs
 gait.jump(r, height=.3);  gait.jump_notes(r)                     # the time in the air follows from the height
 ```
 

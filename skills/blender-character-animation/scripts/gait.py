@@ -14,16 +14,18 @@ import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'gait.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion
 import finding, joints, motion, rig_check
-from finding import should
+from finding import note, should
 
 LEG = .87                                                   # hip joint to ground of the adult of 1.7 m that the lengths below were measured on, in metres
 # One cycle of one leg, as shares of it: the heel lands at 0, the other foot leaves at 0.10 and lands at 0.50, this one leaves at 0.60.
 KNEE = ((0, 6.5), (.10, 18), (.16, 22), (.30, 14.5), (.42, 9), (.50, 14), (.60, 37), (.73, 64.5), (.80, 57), (.90, 25), (.96, 8), (1, 6.5))      # degrees of bend
-OFF, FLAT, RISE = .60, .12, .35                             # toe-off; the foot is flat, just after the other one has left; the heel rises
+OFF, FLAT, RISE, HELD = .60, .12, .32, .35                  # toe-off; the foot is flat, just after the other one has left; the heel begins to rise; until here the whole standing leg sets the height of the hips
+ANKLE, SQUAT, TIP = 9, 24, 35      # degrees the ankle folds up at most in a walk (measured: a median of 9.5, half of the people within 6), and in the dip of a jump (house); from so much heel on the tips of the toes carry (house)
 STRIDE, CYCLE, BASE, TOE = 1.45, 120 / 117, .076, 6.5       # metres a cycle, seconds a cycle, metres between the feet, degrees the toes point out
 PELVIS = {'turn': 5.1, 'drop': 3.25, 'sway': .03}           # each way: degrees, degrees, metres
 TRUNK, LEAN, ARMS, ELBOW = 7.8, 3.2, 15.5, (12, 42)         # degrees the rib cage turns against the pelvis each way; it leans ahead; an arm swings each way; an elbow bends back and forth
-DIP, PUSH, KNEE_LAND, SOFT = .364, .57, 15, 55              # metres the body sinks before a jump; mean speed of the push as a share of the speed at take-off; knee at touch-down, and how much further it bends
+HANG = 5                                                    # degrees the middle of the arm's swing lies behind hanging, since the bent elbow reaches ahead. House
+HIGH, DIP, UNLOAD, PUSH, KNEE_LAND, SOFT = .35, .342, .57, .57, 15, 55      # a jump in metres and how far the body sinks before it, both measured on men of 1.81 m and given here for 1.7; how fast it is let fall, as a share of gravity; mean speed of the push as a share of the speed at take-off; knee at touch-down, and how much further it bends
 G = 9.81
 
 
@@ -44,13 +46,27 @@ def _ease(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
 class _Figure:
     """A person's skeleton with what walk and jump both need: feet that turn about heel or ball, arms that hang clear of the hips, and the keys."""
     def __init__(self, rig, names, what):
-        self.rig = rig; self.p = p = joints._need(rig, names, 'hips', 'spine', 'chest', 'foot.L', 'foot.R', 'arm.L', 'arm.R', 'low.L', 'low.R'); self.b = b = joints.Body(p); self.g = p.bone
+        self.rig = rig; self.what = what; self.p = p = joints._need(rig, names, 'hips', 'spine', 'chest', 'foot.L', 'foot.R', 'arm.L', 'arm.R', 'low.L', 'low.R'); self.b = b = joints.Body(p); self.g = p.bone
+        motion._posed(rig); lost = [j for j, s in (('hip', '.L'), ('hip', '.R'), ('trunk', ''), ('ankle', '.L'), ('ankle', '.R')) if p.path(j, s) is None and p.bone['spine'] != p.bone['hips']]
+        if lost: raise ValueError(f'{what}: the skeleton of {rig.name} does not hang together as a person\'s: no chain of bones for {", ".join(dict.fromkeys(lost))}. Name the bones: names={{"hips": "...", "chest": "..."}}')
+        joints.ready(rig, [n for part, n in p.bone.items() if part[:4] != 'hand'], f'{what}: ')
         self.k = b.tall / LEG; self.real = rig.matrix_world.median_scale * (bpy.context.scene.unit_settings.scale_length or 1)      # k: this figure against the measured adult, in its own units; real: metres in one of them
         self.fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base; self.yaw, self.ball, self.heel = {}, {}, {}
         for s in ('.L', '.R'):
             t = b.head[self.g['toe' + s]] if 'toe' + s in self.g else b.tail[self.g['foot' + s]]; d = t - b.ankle[s]; self.ball[s] = t
             self.yaw[s] = math.degrees(math.atan2(d.dot(p.left), d.dot(p.ahead))); H = [q for _, q in b.sole[s]]; h = min(H, key=lambda q: q.dot(p.ahead)); self.heel[s] = Vector((*(b.ankle[s].xy + p.ahead.xy * (h - b.ankle[s]).dot(p.ahead) * .7), b.floor))
-        X = [q.dot(p.left) for _, q in b.sole['.L']]; self.wide = max(X) - min(X) if X else 0.0; self.hang = {s: self._hang(s) for s in ('.L', '.R')}
+        import numpy as np
+        self.under = {s: (np.array([tuple(q) for _, q in b.sole[s]]).reshape(-1, 3), np.array(b.share[s]).reshape(-1, 1)) for s in b.sole}; self.rolls = {s: self._rolls(s) for s in b.sole}; X = [q.dot(p.left) for _, q in b.sole['.L']]; self.wide = max(X) - min(X) if X else 0.0; self.clear = max(.55 * self.wide, self._inner() + .02 * b.tall); self.hang = {s: self._hang(s) for s in ('.L', '.R')}
+
+    def _inner(self):
+        """How far foot and lower shin reach from the ankle towards the other leg."""
+        p, b, far = self.p, self.b, 0.0
+        for o in rig_check.skins(self.rig):
+            M = self.rig.matrix_world.inverted() @ o.matrix_world
+            for s in ('.L', '.R'):
+                own = {g.index for g in o.vertex_groups if g.name in (self.g.get('shin' + s), self.g['foot' + s], self.g.get('toe' + s))}; top = (b.head[self.g['shin' + s]].z + b.ankle[s].z) / 2; at = b.ankle[s].dot(p.left) * (1 if s == '.L' else -1)
+                far = max([far] + [at - q.dot(p.left) * (1 if s == '.L' else -1) for v in o.data.vertices if sum(g.weight for g in v.groups if g.group in own) > .6 for q in (M @ v.co,) if q.z < top])
+        return far
 
     def _hang(self, s):
         """The turn that lets an arm hang, far enough out that the hand clears the hips of this figure."""
@@ -61,13 +77,34 @@ class _Figure:
             wide = max([wide] + [(M @ v.co).dot(out) for v in o.data.vertices if sum(g.weight for g in v.groups if g.group in G) > .8])
         a = math.asin(max(.09, min(.7, (wide + .035 * self.k - sh.dot(out)) / far))); return p.rest('arm' + s).rotation_difference(-p.up * math.cos(a) + out * math.sin(a))
 
+    def tipped(self, s, e): return max(0.0, e - TIP) if 'toe' + s in self.g else 0.0      # with the heel so high the toes stand up on their tips too
+
+    def sole(self, s, q, ankle, toes):
+        """Where the points of this sole are with the foot turned by q and the toes so turned, each as its shares of foot and toes carry it: an array."""
+        import numpy as np
+        P, k = self.under[s]; a, c = np.array(self.b.ankle[s]), np.array(self.ball[s]); R, T = (np.array(x.to_matrix()) for x in (q, toes)); foot = (P - a) @ R.T; return np.array(ankle) + foot * (1 - k) + ((c - a) @ R.T + (P - c) @ T.T) * k
+
+    def stood(self, s, pitch, yaw):
+        """(the turn of the foot, where the ankle is against that of the flat foot, the turn of the toes) with the toes up about the heel, or, under 0, the heel up about the ball and then over the tip of the toes, on the ground."""
+        p, b = self.p, self.b; q = yaw @ Quaternion(p.left, math.radians(-pitch)); pin = self.heel[s] if pitch > 0 else self.ball[s]; over = self.tipped(s, -pitch); at = yaw @ (pin - b.ankle[s]) + q @ (b.ankle[s] - pin); toes = q if pitch > 0 else yaw @ Quaternion(p.left, math.radians(over))
+        if over: tip = b.tail[self.g['toe' + s]]; v = self.ball[s] - tip; at += toes @ v - yaw @ v
+        if len(self.under[s][0]): at.z += b.floor - float(self.sole(s, q, b.ankle[s] + at, toes)[:, 2].min())      # round heels and toes roll: they stay on the ground
+        return q, at, toes
+
+    def _rolls(self, s):
+        """[(pitch, how far the foot goes meanwhile)]: what touches the ground changes as a foot rolls, and this keeps whatever touches it from sliding."""
+        import numpy as np
+        out = {0: np.zeros(3)}; look = lambda a: (lambda q, at, toes: self.sole(s, q, self.b.ankle[s] + at, toes))(*self.stood(s, a, Quaternion()))
+        for way in (3, -3) if len(self.under[s][0]) else ():
+            A = look(0); sum_ = np.zeros(3)
+            for a in range(way, (48 if way > 0 else -93), way): B = look(a); low = np.argsort(A[:, 2] + B[:, 2])[:max(3, len(A) // 50)]; sum_ = sum_ - (B[low] - A[low]).mean(0) * (1, 1, 0); out[a] = sum_; A = B
+        return sorted(out.items())
+
     def foot(self, s, flat, pitch, out):
-        """(how the foot stands, where its ankle is): the ankle of the flat foot at `flat`, toes up by `pitch` degrees about the heel, or, under 0, heel up about the ball."""
-        p, b = self.p, self.b; w = 1 if s == '.L' else -1; yaw = Quaternion(p.up, math.radians(w * out - self.yaw[s])); q = yaw @ Quaternion(p.left, math.radians(-pitch)); pin = self.heel[s] if pitch > 0 else self.ball[s]
-        at = flat + yaw @ (pin - b.ankle[s]) + q @ (b.ankle[s] - pin); foot = self.g['foot' + s]
-        low = min(((at + q @ (x - b.ankle[s])).z for n, x in b.sole[s] if n == foot or pitch > 0), default=b.floor)
-        if pitch > 0 or low < b.floor: at.z += b.floor - low      # a round heel rolls: it stays on the ground
-        return q, at
+        """(how the foot stands, where its ankle is): on the ground where the ankle of the flat foot would be at `flat`, rolled so far over heel or toes."""
+        import numpy as np
+        yaw = Quaternion(self.p.up, math.radians((1 if s == '.L' else -1) * out - self.yaw[s])); q, at, _ = self.stood(s, pitch, yaw); T = self.rolls[s]; X = [x for x, _ in T]
+        return q, flat + at + yaw @ Vector([float(np.interp(pitch, X, [v[i] for _, v in T])) for i in range(3)])
 
     def arms(self, turns, chest, swing, bend):
         """Hang the arms from a chest that stands so: swing {side: degrees ahead}, bend {side: degrees of the elbow}."""
@@ -78,9 +115,15 @@ class _Figure:
             if 'clavicle' + s in g: turns[g['clavicle' + s]] = lift
         return turns
 
+    def begin(self, name):
+        """The clip to key into: new, or one of this name that was keyed here before. A clip of that name that someone made by hand is not written over."""
+        act = next((a for a in motion._clips(self.rig) if a.name == name), None)
+        if act and 'gait' not in act and any(c.data_path.startswith('pose.bones') for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves): raise ValueError(f'{self.what}: {self.rig.name} already has a clip called {name} that was not made here, and its keys would be mixed up with these. Give this one a name: gait.{self.what}({self.rig.name}, name="...")')
+        return motion.clip(self.rig, name)
+
     def key(self, rows, travel=None):
         """Write {frame: (turns, move of the hips)}; travel {frame: move} goes on the bone above the hips, where an engine looks for it."""
-        g = self.g; top = self.rig.data.bones[g['hips']].parent; act = joints._clip(self.rig); own = tuple(f'pose.bones["{n}"]' for n in next(iter(rows.values()))[0])
+        g = self.g; top = self.rig.data.bones[g['hips']].parent; act = joints._clip(self.rig); bones = next(iter(rows.values()))[0]; own = tuple(f'pose.bones["{n}"]' for n in bones)
         if 'gait' in act:                                   # a clip of this name that was keyed here before: what it had beyond these frames, and its way through the room, would stay in it
             for c in list(motion.of(self.rig)):
                 old = [x for x in c.keyframe_points if round(x.co[0]) not in rows] if c.data_path.startswith(own) else []
@@ -90,167 +133,271 @@ class _Figure:
                 for bag in [bag for layer in act.layers for strip in layer.strips for bag in strip.channelbags if bag.slot == self.rig.animation_data.action_slot]:
                     for c in [c for c in bag.fcurves if c.data_path == f'pose.bones["{top.name}"].location']: bag.fcurves.remove(c)
                 self.rig.pose.bones[top.name].location = (0, 0, 0)
-        act['travel'] = bool(travel); said = list(act.get('meant', []))
-        for n in next(iter(rows.values()))[0]:
-            joints._put(self.rig, n, {f: r[0][n] for f, r in rows.items()}, {f: tuple(r[1] + (travel[f] if travel and not top else Vector())) for f, r in rows.items()} if n == g['hips'] else None, meant=True)
-        if said: act['meant'] = said
-        elif 'meant' in act: del act['meant']               # one bone alone cannot be judged here, the whole clip can: joints.check goes on asking about it
+        act['travel'] = bool(travel)
+        for n in bones: joints._key(self.rig, n, {f: r[0][n] for f, r in rows.items()}, {f: tuple(r[1] + (travel[f] if travel and not top else Vector())) for f, r in rows.items()} if n == g['hips'] else None)
+        if 'meant' in act: del act['meant']                 # these poses are not meant but worked out: joints.check goes on asking about them
         if travel and top: motion.pose(self.rig, top.name, move={f: tuple(v) for f, v in travel.items()})
         for c in motion.of(self.rig):
             for x in c.keyframe_points: x.interpolation = 'LINEAR'      # every frame has its key: nothing is left to guess between two
 
 
-def walk(rig, name='walk', start=1, frames=None, stride=None, travel=False, names=None):
-    """One cycle, two steps, of an ordinary walk, keyed as the clip `name` from `start`, with the first pose again as the last key. frames: its length (left out: a
-    step as fast as a figure of this size takes it, at the scene's frame rate); stride: how far a cycle goes, in the rig's units. On the spot the ground
-    runs away under the figure at the speed that is returned; travel=True moves it, on the bone above the hips. Returns {'action', 'start', 'end',
-    'stride', 'speed' (rig units a second), 'frames'}.
-    What is measured: the bend of the knee, the times of the feet, the turn, drop and sway of the pelvis, trunk, arms. What follows from it: the height
-    of the hips, which is as high as the standing leg with that knee holds them, and the swing of the thigh."""
-    import numpy as np
-    F = _Figure(rig, names, 'walk'); p, b, g, k = F.p, F.b, F.g, F.k; length = stride or STRIDE * k
-    if not .3 * k <= length <= 2 * k: raise ValueError(f'walk: a stride of {length:g} for legs of {b.tall:.3g}. This walk is made for {.3 * k:.2g} to {2 * k:.2g}; the usual one is {STRIDE * k:.2g}')
-    n = frames or max(8, 2 * round(CYCLE * math.sqrt(k * F.real) * F.fps / 2))
-    if n < 8: raise ValueError(f'walk: {n} frames for two steps show no foot roll. Give it 8 or more')
-    small = length / (STRIDE * k); half = max(BASE * k / 2, .55 * abs(b.ankle['.L'].dot(p.left)), .55 * F.wide)      # thick legs and broad feet pass each other without touching
-    lead = .225 * length                                    # how far ahead of the hips the foot lands
-    lat = {'.L': half, '.R': -half}; mid = (b.hip['.L'] + b.hip['.R']) / 2; z0 = b.ankle['.L'].z - b.floor; line = Vector((mid.x, mid.y, 0)); free = b.head[g['hips']]
-    knee = lambda f: KNEE[0][1] + (_at(KNEE, f) - KNEE[0][1]) * (.35 + .65 * min(small, 1.3))      # short steps bend less
-    def flat(s, f): return line + p.left * lat[s] + p.ahead * (lead - length * f) + p.up * b.ankle[s].z      # the ankle while the foot is flat on the ground
-    def pelvis(f): return Quaternion(p.up, math.radians(-PELVIS['turn'] * small * math.cos(2 * math.pi * f))) @ Quaternion(p.ahead, math.radians(PELVIS['drop'] * small * math.cos(2 * math.pi * (f - .16))))      # its left side ahead and, over the left leg, high
-    def sway(f): return p.left * PELVIS['sway'] * k * small * math.cos(2 * math.pi * (f - .30))
-    def hip(s, f, z): h = pelvis(f if s == '.L' else f - .5) @ (b.hip[s] - mid); m = sway(f if s == '.L' else f - .5); return line + h + m + p.up * z
-    def span(s, f): t = b.head[g['shin' + s]] - b.hip[s]; u = b.ankle[s] - b.head[g['shin' + s]]; return math.sqrt(t.length_squared + u.length_squared + 2 * t.length * u.length * math.cos(math.radians(f)))
-    def high(s, f, at, deg): v = hip(s, f, 0) - at; return at.z + math.sqrt(max(span(s, deg) ** 2 - v.x ** 2 - v.y ** 2, 1e-9)) - (pelvis(f if s == '.L' else f - .5) @ (b.hip[s] - mid)).z      # the height of the hips that bends this knee so much
-    land = 18.0
-    for _ in range(6):                                      # the foot lands at a right angle to the shin, as far as the shin leans
-        q, at = F.foot('.L', flat('.L', 0), land, TOE); h = hip('.L', 0, 0); h.z = at.z + math.sqrt(max(span('.L', knee(0)) ** 2 - (h - at).xy.length ** 2, 1e-9)); d = b.leg('.L', Quaternion(), h - b.hip['.L'], at, q)[0]
-        shin = (d[g['leg.L']] @ d[g['shin.L']]) @ p.rest('shin.L'); land = max(5.0, math.degrees(math.atan2(shin.dot(p.ahead), -shin.z)))
-    early = lambda f: land * max(0.0, 1 - f / FLAT)
-    X = np.linspace(0, RISE, 15); Z = [(high('.L', f, F.foot('.L', flat('.L', f), early(f), TOE)[1], knee(f)) + high('.R', f, F.foot('.R', flat('.R', f), early(f), TOE)[1], knee(f))) / 2 for f in X]
-    wave = lambda f: [1, *(w(2 * math.pi * 2 * m * f) for m in (1, 2, 3) for w in (math.cos, math.sin))]; hold = np.array([6 if f < .01 else 1 for f in X] + [.3] * 2 + [.9] * 2 + [2])
-    fit = np.linalg.lstsq(np.array([wave(f) for f in X] + [[0] * j + [1] + [0] * (6 - j) for j in (3, 4, 5, 6)] + [[x - y for x, y in zip(wave(.46), wave(.02))]]) * hold[:, None], np.array([*Z, 0, 0, 0, 0, 0]) * hold, rcond=None)[0]      # smooth, the same for both steps, and lowest as the weight passes from one foot to the other
-    height = lambda f: float(np.dot(wave(f), fit))
 
-    def push(s, f):
-        """From the rise of the heel to toe-off: as much heel as gives the knee its bend."""
-        lo, hi = 0.0, 75.0; h = lambda e: (hip(s, f, height(f)) - F.foot(s, flat(s, f), -e, TOE)[1]).length
-        if h(0) <= span(s, knee(f)): return 0.0
-        for _ in range(30): m = (lo + hi) / 2; lo, hi = (m, hi) if h(m) > span(s, knee(f)) else (lo, m)
-        return -(lo + hi) / 2
-    last = {s: (push(s, OFF), F.foot(s, flat(s, OFF), push(s, OFF), TOE)[1]) for s in lat}; e = .005; before = {s: F.foot(s, flat(s, OFF - e), push(s, OFF - e), TOE)[1] for s in lat}
+class _Walk:
+    """One cycle of a walk, worked out joint by joint. Times are shares of the cycle of the leg in question: its heel lands at 0 and its toes leave at OFF."""
+    def __init__(self, F, length, frames):
+        p, b, k = F.p, F.b, F.k; self.F, self.p, self.b, self.g, self.length, self.frames = F, p, b, F.g, length, frames; self.small = small = length / (STRIDE * k); self.sides = ('.L', '.R')
+        half = max(BASE * k / 2, .55 * abs(b.ankle['.L'].dot(p.left)), F.clear); self.lat = {'.L': half, '.R': -half}      # thick legs and broad feet pass each other without touching
+        self.lead = .21 * length                            # how far ahead of the hips the foot lands
+        self.mid = (b.hip['.L'] + b.hip['.R']) / 2; self.line = Vector((self.mid.x, self.mid.y, 0)); self.free = b.head[self.g['hips']]; self.soft = .35 + .65 * min(small, 1.3)
+        self.off = {s: (round(OFF * frames - h - .25) + h) / frames for s, h in (('.L', 0), ('.R', frames % 2 / 2))}      # the toes leave on a whole frame
+        self.land = self._landing(); self.height = self._heights(); self.last = {s: self._last(s) for s in self.sides}
 
-    def shank(s, f, at):
-        """Degrees the shin leans back: what the toes of a foot at a right angle to it point up."""
-        hips = pelvis(f if s == '.L' else f - .5); d = b.leg(s, hips, hip(s, f, height(f)) - b.head[g['hips']] - hips @ (b.hip[s] - b.head[g['hips']]), at, Quaternion())[0]; shin = (hips @ d[g['leg' + s]] @ d[g['shin' + s]]) @ p.rest('shin' + s); return math.degrees(math.atan2(shin.dot(p.ahead), -shin.z))
-    bent = {s: last[s][0] - shank(s, OFF, last[s][1]) for s in lat}      # the ankle at toe-off
+    # the measured part: knee, pelvis, feet on the ground
+    def knee(self, f): return KNEE[0][1] + (_at(KNEE, f) - KNEE[0][1]) * self.soft      # short steps bend less
 
-    def leg(s, f):
+    def flat(self, s, f):
+        """Where the ankle is while the foot is flat on the ground, which runs away under the figure."""
+        return self.line + self.p.left * self.lat[s] + self.p.ahead * (self.lead - self.length * f) + self.p.up * self.b.ankle[s].z
+
+    def own(self, s, f): return f if s == '.L' else f - .5      # the pelvis keeps the time of the left leg
+
+    def pelvis(self, f):
+        """Its left side ahead as the left foot lands, and high over the left leg."""
+        turn = -PELVIS['turn'] * self.small * math.cos(2 * math.pi * f); drop = PELVIS['drop'] * self.small * math.cos(2 * math.pi * (f - .16)); return Quaternion(self.p.up, math.radians(turn)) @ Quaternion(self.p.ahead, math.radians(drop))
+
+    def sway(self, f): return self.p.left * PELVIS['sway'] * self.F.k * self.small * math.cos(2 * math.pi * (f - .30))
+
+    def hip(self, s, f, z):
+        """Where the joint of this leg is when the middle of the hips is z above the ground."""
+        t = self.own(s, f); return self.line + self.pelvis(t) @ (self.b.hip[s] - self.mid) + self.sway(t) + self.p.up * z
+
+    def roll(self, f): return self.land * max(0.0, 1 - f / FLAT)      # the heel lands first and the foot comes down
+
+    # what follows from it
+    def span(self, s, bend):
+        """From hip to ankle with the knee so bent."""
+        b = self.b; knee = b.head[self.g['shin' + s]]; t, u = (knee - b.hip[s]).length, (b.ankle[s] - knee).length; return math.sqrt(t * t + u * u + 2 * t * u * math.cos(math.radians(bend)))
+
+    def over(self, s, at, hip, bend): return math.sqrt(max(self.span(s, bend) ** 2 - (hip - at).xy.length ** 2, 1e-9))      # how far above the ankle the hip stands, with the knee so bent
+
+    def solve(self, s, f, z, at, foot=Quaternion()):
+        """The turns of this leg that put its ankle there: what Body.leg gives, and which way thigh and shin then lean (degrees ahead)."""
+        t = self.own(s, f); hips = self.pelvis(t); o = self.b.head[self.g['hips']]; d = self.b.leg(s, hips, self.hip(s, f, z) - o - hips @ (self.b.hip[s] - o), at, foot)[0]
+        lean = lambda v: math.degrees(math.atan2(v.dot(self.p.ahead), -v.z)); thigh = hips @ d[self.g['leg' + s]]; return d, lean(thigh @ self.p.rest('leg' + s)), lean(thigh @ d[self.g['shin' + s]] @ self.p.rest('shin' + s))
+
+    def _landing(self):
+        """Degrees the toes point up as the heel lands: the foot stands at a right angle to the shin."""
+        land = 18.0
+        for _ in range(6):
+            at = self.F.foot('.L', self.flat('.L', 0), land, TOE)[1]; h = self.hip('.L', 0, 0); z = at.z + self.over('.L', at, h, self.knee(0)) - h.z; land = max(5.0, self.solve('.L', 0, z, at)[2])
+        return land
+
+    def _heights(self):
+        """The height of the hips: as high as the standing leg with its measured knee holds them, on the average of the two sides, smoothed to a wave that is the same
+        for both steps and lowest as the weight passes from one foot to the other."""
+        import numpy as np
+        def late(s, f):                                     # the heel is up: as far as leaves the ankle where it is in a walk
+            h = self.hip(s, f, 0); at = lambda e: self.F.foot(s, self.flat(s, f), -e, TOE)[1]; z = lambda e: at(e).z + self.over(s, at(e), h, self.knee(f)) - h.z
+            return z(self.least(lambda e: -self.solve(s, f, z(e), at(e))[2] - e > ANKLE * min(1, self.small ** .5)))
+        def held(s, f): at = self.F.foot(s, self.flat(s, f), self.roll(f), TOE)[1]; h = self.hip(s, f, 0); return at.z + self.over(s, at, h, self.knee(f)) - h.z
+        big = min(1.0, .16 * self.b.tall / (self.F.ball['.L'] - self.b.ankle['.L']).xy.length) ** 2      # on large feet and short legs the heel lifts the whole figure too much
+        X = [*np.linspace(0, HELD, 15), .38, .41, .44]; Z = [(held('.L', f) + held('.R', f)) / 2 for f in X[:15]] + [(late('.L', f) + late('.R', f)) / 2 for f in X[15:]]; wave = lambda f: [1, *(w(4 * math.pi * m * f) for m in (1, 2) for w in (math.cos, math.sin))]
+        calm = [[0] * j + [1] + [0] * (4 - j) for j in (3, 4)]; even = [[x - y for x, y in zip(wave(.46), wave(.02))]]; weight = np.array([20 if f < .01 else 1 if f <= HELD else big for f in X] + [3, 3, 2])
+        fit = np.linalg.lstsq(np.array([wave(f) for f in X] + calm + even) * weight[:, None], np.array([*Z, 0, 0, 0]) * weight, rcond=None)[0]
+        return lambda f: float(np.dot(wave(f), fit))
+
+    def heel(self, s, f):
+        """Degrees the heel is up from its rise to toe-off: as many as give the knee its bend."""
+        if f < RISE: return 0.0
+        h = self.hip(s, f, self.height(f)); need = self.span(s, self.knee(f)); return self.least(lambda e: (h - self.F.foot(s, self.flat(s, f), -e, TOE)[1]).length > need)
+
+    @staticmethod
+    def least(bad):
+        """The smallest lift of the heel, in degrees, that is not bad."""
+        lo, hi = 0.0, 90.0
+        if not bad(0): return 0.0
+        for _ in range(26): m = (lo + hi) / 2; lo, hi = (m, hi) if bad(m) else (lo, m)
+        return hi
+
+    def _last(self, s):
+        """The leg at toe-off: how far the heel is up, where the thigh leans, and the angle of the ankle."""
+        off = self.off[s]; e = self.heel(s, off); _, thigh, shin = self.solve(s, off, self.height(off), self.F.foot(s, self.flat(s, off), -e, TOE)[1]); return {'heel': e, 'toes': e - self.F.tipped(s, e), 'thigh': thigh, 'ankle': -e - shin}
+
+    def leg(self, s, f):
         """(how the foot stands, its ankle, degrees the toes are bent up) at this share of its cycle."""
         f %= 1
-        if f < RISE: return *F.foot(s, flat(s, f), early(f), TOE), 0.0
-        if f <= OFF: e_ = push(s, f); return *F.foot(s, flat(s, f), e_, TOE), -e_
-        t = (f - OFF) / (1 - OFF); T = 1 - OFF; tip, a = last[s]; c = F.foot(s, flat(s, 1) + p.ahead * length, land, TOE)[1]; x = _cubic(t, a.dot(p.ahead), c.dot(p.ahead), (a - before[s]).dot(p.ahead) / e * T, -length * T * .8)
-        h = hip(s, f, height(f)); side = lat[s] + line.dot(p.left); at = p.ahead * x + p.left * side; at.z = h.z - math.sqrt(max(span(s, knee(f)) ** 2 - (h - at).xy.length ** 2, 1e-9)); w = 1 if s == '.L' else -1
-        def turn(a): return Quaternion(p.up, math.radians(w * TOE - F.yaw[s])) @ Quaternion(p.left, math.radians(-a))
-        clear = .024 * k * max(1, 24 / n) ** 2 * math.sin(math.pi * t); toes = -tip * max(0, 1 - t / .3); foot_, toe_ = g['foot' + s], g.get('toe' + s)
-        def low(a, z): q = turn(a); o = q @ Quaternion(p.left, math.radians(-toes)); ball = q @ (F.ball[s] - b.ankle[s]); return min(z + ((q @ (x_ - b.ankle[s])) if n_ == foot_ else ball + o @ (x_ - F.ball[s])).z for n_, x_ in b.sole[s]) - b.floor - clear
-        for _ in range(4):                                  # the foot hangs from the shin at the angle of the ankle, and where it would touch the ground the knee lifts it
-            pitch = shank(s, f, at) + bent[s] * (1 - _ease(t / .5)); short = low(pitch, at.z)
+        if f <= self.off[s] + 1e-9: e = self.heel(s, f); return *self.F.foot(s, self.flat(s, f), -e if f > FLAT else self.roll(f), TOE), e - self.F.tipped(s, e)
+        return self.swing(s, f)
+
+    def swing(self, s, f):
+        """Through the air: the knee bends as measured, the thigh comes forward in one sweep, the foot comes level early; where it would still touch the ground the ankle lifts it, and then the knee."""
+        F, p, b, last = self.F, self.p, self.b, self.last[s]; t = (f - self.off[s]) / (1 - self.off[s]); z = self.height(f); h = self.hip(s, f, z); bend = self.knee(f); w = 1 if s == '.L' else -1
+        end = self.F.foot(s, self.flat(s, 1) + p.ahead * self.length, self.land, TOE)[1]; aim = self.solve(s, 1, self.height(1), end)[1]; top = .72; peak = aim + 5 * self.small
+        thigh = _cubic(t / top, last['thigh'], peak, 1.2 * (peak - last['thigh']), 0) if t < top else peak + (aim - peak) * joints._soft(t, top, 1)
+        knee = b.head[self.g['shin' + s]]; l1, l2 = (knee - b.hip[s]).length, (b.ankle[s] - knee).length; x = l1 * math.sin(math.radians(thigh)) + l2 * math.sin(math.radians(thigh - bend)); side = self.lat[s] + self.line.dot(p.left)
+        at = p.ahead * (h.dot(p.ahead) + x) + p.left * side; at.z = h.z - self.over(s, at, h, bend)
+        turn = lambda a: Quaternion(p.up, math.radians(w * TOE - F.yaw[s])) @ Quaternion(p.left, math.radians(-a)); clear = .014 * F.k * max(1, 24 / self.frames) ** 2 * joints._soft(t, 0, .03) * max(joints._soft(1 - t, 0, .3), .5 * joints._soft(1 - t, 0, .07)); toes = last['toes'] * max(0, 1 - t / .3)
+        def low(a, z):                                      # the lowest place of the sole over the height it should clear
+            q = turn(a); return float(F.sole(s, q, (0, 0, z), q @ Quaternion(p.left, math.radians(-toes)))[:, 2].min()) - b.floor - clear
+        ankle = last['ankle'] * (1 - joints._soft(t, 0, .36))
+        for _ in range(5):
+            lean = self.solve(s, f, z, at)[2]; pitch = lean + ankle
+            if low(pitch, at.z) < 0: more = next((a for a in range(2, 13, 2) if low(pitch + a, at.z) >= 0), 12) * math.sin(math.pi * min(1, t / .5) / 2) * joints._soft(1 - t, 0, .15); pitch += more
+            short = low(pitch, at.z)
             if short < 0: at.z -= short
         return turn(pitch), at, toes
-    rows = {}
-    for i in range(n + 1):
-        f = (i % n) / n; hips = pelvis(f); m = line + sway(f) + p.up * height(f); move = m - free - hips @ (mid - free); T = {g['hips']: hips}
-        for s in lat:
-            q, at, toes = leg(s, f if s == '.L' else f + .5); T.update(b.leg(s, hips, move, at, q)[0])
+
+    def pose(self, f):
+        """(turns of the bones, move of the hips) with the left leg at this share of its cycle."""
+        F, p, b, g, small = self.F, self.p, self.b, self.g, self.small; hips = self.pelvis(f); move = self.line + self.sway(f) + p.up * self.height(f) - self.free - hips @ (self.mid - self.free); T = {g['hips']: hips}
+        for s in self.sides:
+            q, at, toes = self.leg(s, f if s == '.L' else f + .5); T.update(b.leg(s, hips, move, at, q)[0])
             if 'toe' + s in g: T[g['toe' + s]] = Quaternion(p.left, math.radians(-toes))
         beat = math.cos(2 * math.pi * f); chest = Quaternion(p.up, math.radians((TRUNK - PELVIS['turn']) * small * beat)) @ Quaternion(p.left, math.radians(LEAN)); two = g['spine'] != g['chest']      # against the pelvis, upright, leaning a little
         part = hips.slerp(chest, .5) if two else chest; T[g['spine']] = hips.inverted() @ part
         if two: T[g['chest']] = part.inverted() @ chest
-        F.arms(T, chest, {'.L': -ARMS * small * beat, '.R': ARMS * small * beat}, {s: sum(ELBOW) / 2 + (-1 if s == '.L' else 1) * small * beat * (ELBOW[1] - ELBOW[0]) / 2 for s in lat})
-        if 'head' in g:
+        F.arms(T, chest, {s: w * ARMS * small * beat - HANG * small for s, w in (('.L', -1), ('.R', 1))}, {s: sum(ELBOW) / 2 + w * small * beat * (ELBOW[1] - ELBOW[0]) / 2 for s, w in (('.L', -1), ('.R', 1))})
+        if 'head' in g:                                     # the head looks where the walk goes
             if 'neck' in g and g['neck'] != g['head']: T[g['neck']] = Quaternion().slerp(chest.inverted(), .5); T[g['head']] = T[g['neck']].inverted() @ chest.inverted()
-            else: T[g['head']] = chest.inverted()           # the head looks where the walk goes
-        rows[start + i] = T, move
-    act = motion.clip(rig, name); F.key(rows, {start + i: p.ahead * length * i / n for i in range(n + 1)} if travel else None); speed = length * F.fps / n
+            else: T[g['head']] = chest.inverted()
+        return T, move
+
+
+def walk(rig, name='walk', start=1, frames=None, stride=None, travel=False, names=None):
+    """One cycle, two steps, of an ordinary walk, keyed as the clip `name` from `start`, with the first pose again as the last key. frames: its length (left out: a
+    step as fast as a figure of this size takes it with this stride, at the scene's frame rate); stride: how far a cycle goes, in the rig's units: a longer one is also a
+    faster one. On the spot the ground runs away under the figure at the speed that is returned; travel=True moves it, on the bone above the hips. Returns
+    {'action', 'start', 'end', 'stride', 'speed' (rig units a second), 'frames', 'froude' (speed² / (g leg): people run from about 0.5, and over 1 nobody can walk)}.
+    What is measured: the bend of the knee, the times of the feet, the turn, drop and sway of the pelvis, trunk, arms. What follows from it: the height
+    of the hips, which is as high as the standing leg with that knee holds them, and the swing of the thigh."""
+    F = _Figure(rig, names, 'walk'); k = F.k; length = stride or STRIDE * k
+    if not .3 * k <= length <= 2 * k: raise ValueError(f'walk: a stride of {length:g} for legs of {F.b.tall:.3g}. This walk is made for {.3 * k:.2g} to {2 * k:.2g}; the usual one is {STRIDE * k:.2g}')
+    n = frames or max(8, 2 * round(CYCLE / max(.5, length / (STRIDE * k)) * math.sqrt(k * F.real) * F.fps / 2))      # step rate and step length grow together
+    if n < 8: raise ValueError(f'walk: {n} frames for two steps show no foot roll. Give it 8 or more')
+    speed = length * F.fps / n; froude = (speed * F.real) ** 2 / (G * F.b.tall * F.real)
+    if froude > 1: raise ValueError(f'walk: {speed:.2f} a second on legs of {F.b.tall:.2f} is faster than anyone can walk: the body would leave the ground (Froude number {froude:.1f}, the limit is 1). Give it {math.ceil(length * F.fps / math.sqrt(.5 * G * F.b.tall / F.real))} frames or more, or a shorter stride. Nothing was keyed')
+    act = F.begin(name); W = _Walk(F, length, n); rows = {start + i: W.pose((i % n) / n) for i in range(n + 1)}; F.key(rows, {start + i: F.p.ahead * length * i / n for i in range(n + 1)} if travel else None)
     act['gait'] = 'walk'; act['ground'] = 0.0 if travel else speed; act['from'], act['to'] = start, start + n
-    return {'action': act, 'start': start, 'end': start + n, 'stride': length, 'speed': speed, 'frames': n}
+    if froude > .5: finding.show(finding.about([note(f'this walk goes {speed:.2f} a second, where people break into a run (Froude number {froude:.2f}; they change at about 0.5)', 'Give it more frames or a shorter stride')], rig.name, 'gait.walk'), '  ')
+    return {'action': act, 'start': start, 'end': start + n, 'stride': length, 'speed': speed, 'frames': n, 'froude': froude}
+
+
+class _Jump:
+    """A standing jump: where the centre of mass is at each moment, and a body that puts it there with its feet on the ground or hanging from the hips."""
+    READY, BACK, TOP, DOWN = (0, 0, ELBOW[0]), (45, -50, 20), (4, 150, 15), (40, 60, 35)      # (lean of the trunk, arms ahead, elbows) standing, at the bottom of the dip, leaving the ground, at the bottom of the landing. House
+
+    def __init__(self, F, h):
+        p, b, k = F.p, F.b, F.k; self.F, self.p, self.b, self.g, self.k = F, p, b, F.g, k; self.home = {s: b.ankle[s] for s in ('.L', '.R')}; self.out = {s: abs(F.yaw[s]) for s in self.home}; self.seat = Vector()
+        T, hips = self.posture(*self.READY); d, self.rest, _ = b.leg('.L', hips, Vector(), self.home['.L'], Quaternion()); c = b.weight(b.place({**T, **d}, Vector())); self.ahead, self.base = c.dot(p.ahead), c.z
+        self.g_ = grav = G / F.real; self.LAND = self.mix(self.TOP, self.DOWN, .35); self.up = self.tall(6, 48, *self.TOP); fps = F.fps
+        self.deep = self.base - DIP * k * min(1, math.sqrt(h / (HIGH * k)))      # a small jump needs a small dip
+        # both feet leave and land on whole frames: the landing is taken a little lower, and the rest comes off the height
+        low = self.tall(KNEE_LAND, 35, *self.LAND); fly = lambda v, low: (v + math.sqrt(v * v + 2 * grav * (self.up - low))) / grav; v = math.sqrt(2 * grav * h); air = max(2, math.floor(fly(v, low) * fps + .73)) / fps
+        want = self.up + v * air - grav * air * air / 2; self.low = low + max(-.05 * k, min(0, want - low)); self.v = v = (grav * air * air / 2 - (self.up - self.low)) / air; self.high = v * v / 2 / grav; self.air = air
+        # the dip: let go, never faster than people do, then brake into the push, whose start is as strong as the end of the braking
+        self.t_push = (self.up - self.deep) / (PUSH * v); brake = (6 * (self.up - self.deep) / self.t_push - 2 * v) / self.t_push; self.fall = UNLOAD * grav
+        self.t_go = math.sqrt((self.base - self.deep) / (self.fall * (1 / math.pi + 4 / math.pi ** 2 * self.fall / brake))); self.t_stop = self.fall * self.t_go / brake; self.brake = brake
+        slow = math.sqrt(k * F.real); self.soft = self.deepest(); hit = grav * air - v; take = 1.8 * (self.low - self.soft) / hit; rise = max(.62 * slow, math.sqrt(6 * (self.base - self.soft) / (.5 * grav)))
+        self.B = math.ceil((self.t_go + self.t_stop + self.t_push) * fps - 1e-6) / fps; self.start = self.B - self.t_push - self.t_stop - self.t_go; self.C = self.B + air; self.D = self.C + max(take, 1 / fps); self.E = math.ceil((self.D + rise) * fps - 1e-6) / fps; self.hit = hit
+        self.seat = Vector(); self.take = self.ground(self.TOP, self.up, 6); self.seat = Vector(); self.touch = self.ground(self.LAND, self.low, KNEE_LAND); self.seat = Vector()
+
+    @staticmethod
+    def mix(a, b, t): return tuple(x + (y - x) * t for x, y in zip(a, b))
+
+    def posture(self, lean, arms, elbow):
+        p, g = self.p, self.g; hips = Quaternion(p.left, math.radians(lean * .5)); chest = Quaternion(p.left, math.radians(lean)); two = g['spine'] != g['chest']; part = hips.slerp(chest, .5) if two else chest; T = {g['hips']: hips, g['spine']: hips.inverted() @ part}
+        if two: T[g['chest']] = part.inverted() @ chest
+        self.F.arms(T, chest, {s: arms for s in self.home}, {s: elbow for s in self.home})
+        if 'head' in g: T[g['head']] = Quaternion(p.left, math.radians(-.8 * lean))
+        return T, hips
+
+    def toes(self, T, e):
+        for s in self.home:
+            if 'toe' + s in self.g: T[self.g['toe' + s]] = Quaternion(self.p.left, math.radians(-max(0, e - self.F.tipped(s, e))))
+
+    def put(self, T, hips, z, e):
+        """The centre of mass over the feet at this height with the heels e degrees up: (move of the hips, bend of the knee, how much the legs fall short, degrees the ankle folds up)."""
+        p, b = self.p, self.b; move = self.seat.copy(); feet = {s: self.F.foot(s, self.home[s], -e, self.out[s]) for s in self.home}; self.toes(T, e)
+        for _ in range(25):
+            legs = [b.leg(s, hips, move, feet[s][1], feet[s][0]) for s in self.home]
+            for x in legs: T.update(x[0])
+            c = b.weight(b.place(T, move)); d = p.ahead * (self.ahead - c.dot(p.ahead)) + p.up * (z - c.z)
+            if d.length < 1e-5 * self.k: break
+            move += d * 1.15
+        shin = hips @ T[self.g['leg.L']] @ T[self.g['shin.L']] @ p.rest('shin.L'); return move, min(x[1] for x in legs), max(x[2] for x in legs), math.degrees(math.atan2(-shin.dot(p.ahead), -shin.z)) - e
+
+    def ground(self, pose, z, least):
+        """Feet on the ground: (turns, move, heels, knee). The heels rise where a knee would be straighter than `least`, or an ankle folded further than SQUAT."""
+        T, hips = self.posture(*pose); bad = lambda x: x[1] < least or x[2] > 1e-4 * self.k or x[3] > SQUAT; x = self.put(T, hips, z, 0); e = 0.0
+        if bad(x):
+            lo, hi = 0.0, 70.0
+            for _ in range(18): e = (lo + hi) / 2; lo, hi = (e, hi) if bad(self.put(T, hips, z, e)) else (lo, e)
+            e = hi; x = self.put(T, hips, z, e)
+        self.seat = x[0].copy(); return dict(T), x[0], e, x[1]
+
+    def tall(self, least, e, *pose):
+        """How high the centre of mass is with the knees so bent and the heels so high."""
+        lo, hi = self.base - .5 * self.k, self.base + .6 * self.k; self.seat = Vector()
+        for _ in range(16): m = (lo + hi) / 2; x = self.ground(pose, m, least)[2]; lo, hi = (m, hi) if x < e else (lo, m)
+        return (lo + hi) / 2
+
+    def deepest(self):
+        """Where a soft landing ends: by the bend of the knees."""
+        lo, hi = self.base - .6 * self.k, self.base; self.seat = Vector()
+        for _ in range(14): m = (lo + hi) / 2; x = self.ground(self.DOWN, m, 0)[3]; lo, hi = (lo, m) if x < KNEE_LAND + SOFT else (m, hi)
+        return min((lo + hi) / 2, self.low - .05 * self.k)
+
+    def centre(self, t):
+        """How high the centre of mass is t seconds after the clip begins."""
+        t -= self.start
+        if t <= 0: return self.base
+        v = self.fall * self.t_go / math.pi                 # half of the speed it reaches
+        if t < self.t_go: return self.base - v * (t - self.t_go / math.pi * math.sin(math.pi * t / self.t_go))
+        t -= self.t_go; q = 2 * self.t_stop / math.pi
+        if t < self.t_stop: return self.deep + self.brake * q * q * (1 - math.sin(t / q))
+        t -= self.t_stop
+        if t < self.t_push: return _cubic(t / self.t_push, self.deep, self.up, 0, self.v * self.t_push)
+        t -= self.t_push
+        if t < self.air: return self.up + self.v * t - self.g_ * t * t / 2
+        t -= self.air; take = self.D - self.C
+        return _cubic(t / take, self.low, self.soft, -self.hit * take, 0) if t < take else self.soft + (self.base - self.soft) * _ease((t - take) / (self.E - self.D))
+
+    def arms(self, t):
+        """The arms go back in the first part of the dip and are on their way up before its lowest point."""
+        dip = self.t_go + self.t_stop; t = max(0, t - self.start); turn = .55 * dip; x = _ease(t / turn) if t < turn else _ease((t - turn) / (dip + self.t_push - turn)); return self.mix(self.READY if t < turn else self.BACK, self.BACK if t < turn else self.TOP, x)[1:]
+
+    def pose(self, t):
+        """(turns of the bones, move of the hips) t seconds after the clip begins."""
+        z = self.centre(t); A = self.B - self.t_push; stand = min(self.rest, 4)
+        if t < A: x = max(0.0, (self.base - z) / (self.base - self.deep)); return self.ground((self.mix(self.READY, self.BACK, x)[0], *self.arms(t)), z, stand)[:2]
+        if t <= self.B + 1e-6: x = (t - A) / self.t_push; return self.ground((self.mix(self.BACK, self.TOP, _ease(x))[0], *self.arms(t)), z, 6 + 59 * (1 - max(0, (x - .4) / .6) ** 5))[:2]      # the heels begin to rise with the knees still bent, and the toes push last
+        if t < self.C - 1e-6: return self.fly((t - self.B) / self.air, z)
+        if t < self.D: x = (t - self.C) / (self.D - self.C); return self.ground(self.mix(self.LAND, self.DOWN, _ease(x)), z, KNEE_LAND + 5 * x)[:2]
+        return self.ground(self.mix(self.DOWN, self.READY, _ease((t - self.D) / (self.E - self.D))), z, stand)[:2]
+
+    def fly(self, x, z):
+        """In the air the feet hang from the hips, drawn up a little in the middle."""
+        b, p, g = self.b, self.p, self.g; T, hips = self.posture(*self.mix(self.TOP, self.LAND, _ease(x))); move = self.take[1].lerp(self.touch[1], x); bow = math.sin(math.pi * x); self.toes(T, (self.take[2] * (1 - x) + self.touch[2] * x) * (1 - bow * .7)); o = b.head[g['hips']]
+        def hung(X): P = b.place(X[0], X[1]); return {s: (P[g['foot' + s]][1] - P[g['leg' + s]][1], P[g['foot' + s]][0]) for s in self.home}
+        r0, r1 = hung(self.take), hung(self.touch)
+        for _ in range(25):
+            for s in self.home:
+                w = r0[s][0].lerp(r1[s][0], x) * (1 - .05 * bow); q = r0[s][1].slerp(r1[s][1], x) @ Quaternion(p.left, math.radians(-18 * bow)); T.update(b.leg(s, hips, move, o + move + hips @ (b.hip[s] - o) + w, q)[0])
+            c = b.weight(b.place(T, move)); d = p.ahead * (self.ahead - c.dot(p.ahead)) + p.up * (z - c.z); move += d
+            if d.length < 1e-5 * self.k: break
+        self.seat = self.touch[1].copy(); return dict(T), move.copy()
 
 
 def jump(rig, height=None, name='jump', start=1, names=None):
     """A standing jump straight up, keyed as the clip `name`: a dip, the push, the flight, a landing that the legs take up, and up to standing again, so that it
     also closes. height: how high the centre of mass rises after the feet have left, in metres (left out: 0.37 for an adult, less for a smaller figure).
-    The time in the air is sqrt(8 h / g) and cannot be chosen: a jump that should hang longer must go higher. Returns {'action', 'start', 'end', 'off',
-    'land' (frames, with their parts), 'height', 'air' (seconds)}."""
-    F = _Figure(rig, names, 'jump'); p, b, g, k = F.p, F.b, F.g, F.k; h = (height if height is not None else .373 * k * F.real) / F.real
-    if not .02 * k <= h <= 1.2 * k: raise ValueError(f'jump: {h * F.real:.2f} m for legs of {b.tall * F.real:.2f} m. People reach a third of a metre, athletes two thirds; this keys {.02 * k * F.real:.2f} to {1.2 * k * F.real:.2f}')
-    grav = G / F.real; v = math.sqrt(2 * grav * h); slow = math.sqrt(k * F.real); home = {s: b.ankle[s] for s in ('.L', '.R')}; mid = (b.hip['.L'] + b.hip['.R']) / 2; out = {s: abs(F.yaw[s]) for s in home}; seat = {'at': Vector()}
-
-    def posture(lean, arms, elbow):
-        T = {}; T[g['hips']] = hips = Quaternion(p.left, math.radians(lean * .5)); chest = Quaternion(p.left, math.radians(lean)); two = g['spine'] != g['chest']; part = hips.slerp(chest, .5) if two else chest
-        T[g['spine']] = hips.inverted() @ part
-        if two: T[g['chest']] = part.inverted() @ chest
-        F.arms(T, chest, {s: arms for s in home}, {s: elbow for s in home})
-        if 'head' in g: T[g['head']] = Quaternion(p.left, math.radians(-.8 * lean))
-        return T, hips
-    def toes(T, e):
-        for s in home:
-            if 'toe' + s in g: T[g['toe' + s]] = Quaternion(p.left, math.radians(-max(0, e)))
-    def stand(T, hips, target, least):
-        """Put the centre of mass at `target` (ahead, up) with the feet on the ground; the heels rise only when a knee would be straighter than `least`."""
-        def put(e):
-            move = seat['at'].copy(); feet = {s: F.foot(s, home[s], -e, out[s]) for s in home}; toes(T, e)
-            for _ in range(25):
-                legs = [b.leg(s, hips, move, feet[s][1], feet[s][0]) for s in home]
-                for x in legs: T.update(x[0])
-                c = b.weight(b.place(T, move)); d = p.ahead * (target[0] - c.dot(p.ahead)) + p.up * (target[1] - c.z)
-                if d.length < 1e-5 * k: break
-                move += d * 1.15
-            return move, min(x[1] for x in legs), max(x[2] for x in legs)
-        move, knee, short = put(0); e = 0.0
-        if knee < least or short > 1e-4 * k:
-            lo, hi = 0.0, 70.0
-            for _ in range(18):
-                e = (lo + hi) / 2; move, knee, short = put(e); lo, hi = (e, hi) if knee < least or short > 1e-4 * k else (lo, e)
-            e = hi; move, knee, short = put(e)
-        seat['at'] = move.copy(); return dict(T), move, e, knee
-    def weight(T, move): return b.weight(b.place(T, move))
-
-    T, hips = posture(0, 0, ELBOW[0]); rest = math.degrees(b.leg('.L', hips, Vector(), home['.L'], Quaternion())[1] * math.pi / 180); c0 = weight({**T, **b.leg('.L', hips, Vector(), home['.L'], Quaternion())[0]}, Vector()); ahead = c0.dot(p.ahead); base = c0.z
-    def tall(least, e, lean, arms, elbow):                  # how high the centre of mass is with the knees so bent and the heels so high
-        T, hips = posture(lean, arms, elbow); lo, hi = base - .5 * k, base + .6 * k; seat['at'] = Vector()
-        for _ in range(16): m = (lo + hi) / 2; x = stand(T, hips, (ahead, m), least)[2]; lo, hi = (m, hi) if x < e else (lo, m)
-        return (lo + hi) / 2
-    TOP = (4, 150, 15); DOWN_ = (33, 65, 35); mix = lambda a, c, t: tuple(x + (y - x) * t for x, y in zip(a, c)); LAND = mix(TOP, DOWN_, .35); up = tall(6, 48, *TOP); low = tall(KNEE_LAND, 35, *LAND); deep = base - DIP * k
-    def deepest():                                          # where a soft landing ends: the knees at 15 + 55 degrees
-        T, hips = posture(*DOWN_); lo, hi = base - .6 * k, base; seat['at'] = Vector()
-        for _ in range(14): m = (lo + hi) / 2; x = stand(T, hips, (ahead, m), 0)[3]; lo, hi = (lo, m) if x < KNEE_LAND + SOFT else (m, hi)
-        return (lo + hi) / 2
-    soft = deepest(); t_dip = .40 * slow; t_push = (up - deep) / (PUSH * v); air = (v + math.sqrt(v * v + 2 * grav * (up - low))) / grav; fall = grav * air - v; t_take = 2 * (low - soft) / fall * .9; t_rise = .62 * slow
-    A = t_dip; B = A + t_push; C = B + air; D = C + t_take; E = D + t_rise; n = math.ceil(E * F.fps); READY = (0, 0, ELBOW[0]); BACK = (33, -45, 20)
-    grounded = lambda t, pose, z, least: stand(*posture(*pose), (ahead, z), least); seat['at'] = Vector(); take = grounded(B, TOP, up, 6); seat['at'] = Vector(); touch = grounded(C, LAND, low, KNEE_LAND)
-    def swung(pose, t):                                     # the arms go back in the first part of the dip and are on their way up before its lowest point
-        turn = .55 * A; x = _ease(t / turn) if t < turn else _ease((t - turn) / (B - turn)); return (pose[0], *mix(READY if t < turn else BACK, BACK if t < turn else TOP, x)[1:])
-    def relative(x): T, move = x[0], x[1]; P = b.place(T, move); return {s: (P[g['foot' + s]][1] - P[g['leg' + s]][1], P[g['foot' + s]][0]) for s in home}
-    r0, r1 = relative(take), relative(touch); rows = {}; seat['at'] = Vector()
-    for i in range(n + 1):
-        t = min(i / F.fps, E) if i < n else E
-        if t < A: x = _ease(t / A); r = grounded(t, swung(mix(READY, BACK, x), t), base + (deep - base) * x, min(rest, 4))
-        elif t <= B: x = (t - A) / t_push; r = grounded(t, swung(mix(BACK, TOP, _ease(x)), t), _cubic(x, deep, up, 0, v * t_push), 6)
-        elif t < C:
-            x = (t - B) / air; pose = mix(TOP, LAND, _ease(x)); T, hips = posture(*pose); e = (take[2] * (1 - x) + touch[2] * x); z = up + v * (t - B) - grav * (t - B) ** 2 / 2; move = take[1].lerp(touch[1], x); bow = math.sin(math.pi * x); toes(T, e * (1 - bow * .7))
-            for _ in range(25):                             # in the air the feet hang from the hips, drawn up a little in the middle
-                for s in home:
-                    w = r0[s][0].lerp(r1[s][0], x) * (1 - .05 * bow); q = r0[s][1].slerp(r1[s][1], x) @ Quaternion(p.left, math.radians(-18 * bow)); a = b.head[g['hips']]; T.update(b.leg(s, hips, move, a + move + hips @ (b.hip[s] - a) + w, q)[0])
-                c = weight(T, move); d = p.ahead * (ahead - c.dot(p.ahead)) + p.up * (z - c.z); move += d
-                if d.length < 1e-5 * k: break
-            r = dict(T), move.copy(); seat['at'] = touch[1].copy()
-        elif t < D: x = (t - C) / t_take; r = grounded(t, mix(LAND, DOWN_, _ease(x)), _cubic(x, low, soft, -fall * t_take, 0), KNEE_LAND + 5 * x)
-        else: x = _ease((t - D) / t_rise); r = grounded(t, mix(DOWN_, READY, x), soft + (base - soft) * x, min(rest, 4))
-        rows[start + i] = dict(r[0]), r[1].copy()
-    rows[start + n] = rows[start]; act = motion.clip(rig, name); F.key(rows); act['gait'] = 'jump'; act['from'], act['to'] = start, start + n
-    return {'action': act, 'start': start, 'end': start + n, 'off': start + B * F.fps, 'land': start + C * F.fps, 'height': h * F.real, 'air': air}
+    The time in the air is sqrt(8 h / g) and cannot be chosen: a jump that should hang longer must go higher. The feet leave and land on whole frames, so the
+    height that is returned is the asked one within what half a frame makes. Returns {'action', 'start', 'end', 'off', 'land' (frames), 'height', 'air' (seconds)}."""
+    F = _Figure(rig, names, 'jump'); k = F.k; h = (height if height is not None else HIGH * k * F.real) / F.real
+    if not .02 * k <= h <= 1.2 * k: raise ValueError(f'jump: {h * F.real:.2f} m for legs of {F.b.tall * F.real:.2f} m. People reach a third of a metre, athletes two thirds; this keys {.02 * k * F.real:.2f} to {1.2 * k * F.real:.2f}')
+    act = F.begin(name); J = _Jump(F, h); n = round(J.E * F.fps); rows = {start + i: J.pose(i / F.fps) for i in range(n)}; rows[start + n] = rows[start]; F.key(rows); act['gait'] = 'jump'; act['from'], act['to'] = start, start + n; off = start + round(J.B * F.fps); few = round(J.air * F.fps)
+    if few < 6 or (J.D - J.C) * F.fps < 1.5: finding.show(finding.about([should(f'only {few} frames in the air and {(J.D - J.C) * F.fps:.1f} to take up the landing at {F.fps:g} a second: too few to see it', 'Animate it at a higher frame rate, or jump higher: a small figure is quick')], rig.name, 'gait.jump'), '  ')
+    return {'action': act, 'start': start, 'end': start + n, 'off': off, 'land': off + few, 'height': J.high * F.real, 'air': J.air}
 
 
 # ------------------------------------------------------------------ does a clip move so?
@@ -263,7 +410,7 @@ def _film(rig, names, start, end, parts):
     try:
         sc.frame_set(start); M0 = rig.matrix_world.inverted()
         for i in range((end - start) * parts + 1):
-            sc.frame_set(start + i // parts, subframe=i % parts / parts); M = M0 @ rig.matrix_world; P = joints._stands(p); A = joints.angles(rig, who=p); far = {s: [M @ b.point(P, n, q) for n, q in b.sole[s]] for s in b.sole}
+            sc.frame_set(start + i // parts, subframe=i % parts / parts); M = M0 @ rig.matrix_world; P = joints._stands(p); A = joints.angles(rig, who=p); far = {s: [M @ q for q in b.under(P, s)] for s in b.sole}
             swing = lambda part, s: math.degrees(math.atan2((d := P[p.bone[part + s]][0] @ p.rest(part + s)).dot(p.ahead), -d.z))
             out.append({'frame': start + i / parts, 'com': M @ b.weight(P), 'hips': M @ ((b.point(P, p.bone['hips'], b.hip['.L']) + b.point(P, p.bone['hips'], b.hip['.R'])) / 2), 'knee': {s: A['knee', s]['bend'] for s in b.sole}, 'arm': {s: swing('arm', s) for s in b.sole}, 'leg': {s: swing('leg', s) for s in b.sole},
                         'low': {s: min(q.z for q in far[s]) for s in far}, 'sole': far})
@@ -271,6 +418,14 @@ def _film(rig, names, start, end, parts):
     floor = min(sorted(x['low'][s] for x in out if x['frame'] == int(x['frame']))[(end - start) // 10] for s in b.sole)      # where a foot stands a tenth of the time or longer. Whole frames: between two of them a foot that comes down cuts a little into the ground, which no frame shows
     for x in out: x['low'] = {s: h - floor for s, h in x['low'].items()}
     return out, b, start, end
+
+
+def _middle(V):
+    """The middle of the top of a curve: where it is flat, the highest single place says little."""
+    a = b = V.index(max(V)); near = max(V) - .1 * (max(V) - min(V))
+    while a and V[a - 1] > near: a -= 1
+    while b < len(V) - 1 and V[b + 1] > near: b += 1
+    return (a + b) / 2
 
 
 def _peaks(V, least):
@@ -298,26 +453,47 @@ def _steady(D, least):
     return D
 
 
+def _landings(D): return [i for i in range(len(D)) if D[i] and not D[i - 1]]
+
+
 def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
-    """Does one cycle of a walk go as people walk? It reads the skeleton as posed four times a frame, whoever keyed it: share of the cycle each foot stands (measured 60 %),
-    two bends of the knee in each cycle, hips lowest as the weight passes over and highest over the standing leg, arms against the legs, and feet that stay where they stand. ground: how
+    """Does a walk go as people walk? It reads the skeleton as posed four times a frame, whoever keyed it: share of the cycle each foot stands (measured 60 %),
+    two bends of the knee in each cycle, hips lowest as the weight passes over and highest over the standing leg, arms against the legs, feet that stay where they stand, and a speed
+    at which people still walk. A clip of several cycles is judged cycle by cycle. ground: how
     fast the ground runs away under a walk on the spot, in the rig's units a second (left out: what walk() noted in the clip, else read off the standing feet).
-    Returns {'stance': {side: share}, 'both': share with both feet down, 'knees': {side: [share of the cycle of each bend]}, 'rise': how far the hips go up and down, as a
-    share of the leg, 'highest', 'lowest' (share of a step after the foot lands), 'slide': the furthest a standing foot creeps in one stance, as a share of the leg, 'notes'}."""
-    film, b, start, end = _film(rig, names, start, end, 4); film = film[:-1]; n = len(film); leg = b.tall; fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base; notes = []; ahead = b.p.ahead; act = joints._clip(rig)
+    Returns {'cycles': how many, 'from': the first frame of the one described, 'stance': {side: share}, 'both': share with both feet down, 'knees': {side: [share of the cycle of each bend]}, 'rise': how far the hips go up and down, as a
+    share of the leg, 'highest', 'lowest' (share of a step after the foot lands), 'slide': the furthest a standing foot creeps in one stance, as a share of the leg, 'speed' (rig's units a second),
+    'froude', 'notes'}; of several cycles, the numbers of the one with the most faults."""
+    film, b, start, end = _film(rig, names, start, end, 4); fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base; act = joints._clip(rig); leg = b.tall
+    if ground is None: ground = act.get('ground') if act and act.get('gait') == 'walk' else None
+    D = {s: _steady([x['low'][s] < .004 * leg for x in film[:-1]], max(2, round(.16 * fps))) for s in b.sole}; L = {s: _landings(d) for s, d in D.items()}; cuts = [film[:-1]]
+    if min(len(x) for x in L.values()) > 1:                 # several cycles: from landing to landing, and the one that goes over the seam when the clip closes
+        at = L['.L']; cuts = [film[i:j] for i, j in zip(at, at[1:])]; same = all(abs(film[0][k][s] - film[-1][k][s]) < 3 for k in ('knee', 'leg') for s in b.sole)
+        if same and (film[0]['hips'] - film[-1]['hips']).length < .01 * leg: cuts.append(film[at[-1]:-1] + film[:at[0]])
+    rows = [{**_cycle(rig, x, b, ground, fps), 'from': round(x[0]['frame'])} for x in cuts if len(x) > 7]; out = max(rows, key=lambda x: len(x['notes'])); out['cycles'] = len(rows)
+    if len(rows) > 1: out['notes'] = [finding.Finding(x.severity, f'{x.seen} (in the cycle that begins at frame {out["from"]}, one of {len(rows)})', x.fix) for x in out['notes']]
+    out['notes'] = finding.done(out['notes'], rig.name, 'gait.walk_notes', quiet, f'{rig.name}: walks as people do (each foot stands {sum(out["stance"].values()) / 2:.0%} of the cycle, hips rise {out["rise"]:.1%} of the leg)'); return out
+
+
+def _cycle(rig, film, b, ground, fps):
+    """The numbers and faults of one cycle, which begins again where it ends."""
+    n = len(film); leg = b.tall; notes = []; ahead = b.p.ahead
     down = {s: _steady([x['low'][s] < .004 * leg for x in film], max(2, n // 16)) for s in b.sole}; out = {'stance': {s: sum(d) / n for s, d in down.items()}, 'both': sum(a and c for a, c in zip(*down.values())) / n, 'knees': {}}; side = {'.L': 'left', '.R': 'right'}
     steps = {s: [Vector((0, 0, 0))] * n for s in b.sole}      # how far the place that touches the ground moves from one look to the next
     for s in b.sole:
         for i in range(n - 1):
             if down[s][i] and down[s][i + 1]: A, B = film[i]['sole'][s], film[i + 1]['sole'][s]; low = sorted(range(len(A)), key=lambda j: A[j].z + B[j].z)[:max(3, len(A) // 50)]; steps[s][i] = sum((B[j] - A[j] for j in low), Vector()) / len(low)
-    if ground is None: ground = act.get('ground') if act and act.get('gait') == 'walk' else None
     if ground is None: v = sorted(-d.dot(ahead) for s in steps for i, d in enumerate(steps[s]) if d.length and down[s][i]); ground = v[len(v) // 2] * 4 * fps if v else 0.0
+    real = rig.matrix_world.median_scale * (bpy.context.scene.unit_settings.scale_length or 1); out['speed'] = speed = abs((film[-1]['hips'] - film[0]['hips']).dot(ahead) * 4 * fps / (n - 1) + ground); out['froude'] = froude = speed ** 2 * real / (G * leg)
+    if froude > 1: notes.append(should(f'it goes {speed:.2f} a second on legs of {leg:.2f} (Froude number {froude:.1f}): over 1 the body would leave the ground, so nobody walks so fast', 'Give the cycle more frames or a shorter stride, or let it run'))
+    elif froude > .5: notes.append(note(f'it goes {speed:.2f} a second, where people break into a run (Froude number {froude:.2f}; they change at about 0.5)', 'Give the cycle more frames or a shorter stride'))
     creep = {}
     for s in steps:                                         # added up while this foot stands; the looks at which it lands and leaves are not counted
         at = far = Vector(); worst = 0.0; first = next((i for i in range(n) if not down[s][i - 1] and down[s][i]), 0)
         for i in range(first, first + n):
             if not down[s][i % n]: at = Vector(); continue
-            if i % n < n - 1 and all(down[s][(i + j) % n] for j in (-2, -1, 1, 2, 3)): d = steps[s][i % n] + ahead * (ground / fps / 4); d.z = 0; at = at + d; worst = max(worst, at.length)
+            whole = (i % n) - round(film[i % n]['frame'] % 1 * 4)      # between a frame on which it stands and one on which it does not, it lands or leaves
+            if i % n < n - 1 and all(down[s][(i + j) % n] for j in (-2, -1, 1, 2, 3)) and film[whole % n]['low'][s] < .004 * leg and film[(whole + 4) % n]['low'][s] < .004 * leg: d = steps[s][i % n] + ahead * (ground / fps / 4); d.z = 0; at = at + d; worst = max(worst, at.length)
         creep[s] = worst / leg
     out['slide'] = max(creep.values()); who = max(creep, key=creep.get)
     for s, share in out['stance'].items():
@@ -330,7 +506,7 @@ def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
         elif top < 40: notes.append(should(f'the {side[s]} knee never bends more than {top:.0f} degrees', 'In the swing it bends about 60, which lifts the foot clear of the ground'))
     H = [x['hips'].z for x in film]; out['rise'] = (max(H) - min(H)) / leg; reach = {s: [(sum(x['sole'][s], Vector()) / len(x['sole'][s]) - x['hips']).dot(ahead) for x in film] for s in b.sole}; after = []
     for V in reach.values():                                # a step starts as the foot is furthest ahead, whether it then stands well or not
-        if max(V) - min(V) > .1 * leg: l = V.index(max(V)); w = [H[(l + i) % n] for i in range(n // 2)]; after.append((w.index(max(w)) / (n // 2), w.index(min(w)) / (n // 2)))
+        if max(V) - min(V) > .1 * leg: l = V.index(max(V)); w = [H[(l + i) % n] for i in range(n // 2)]; after.append(tuple(_middle(x) / (n // 2) for x in (w, [-h for h in w])))
     if after and out['rise'] > .01:
         out['highest'], out['lowest'] = after[0]
         if any(not .35 <= hi <= .85 for hi, _ in after): notes.append(should('the hips are not highest over the standing leg', 'They are lowest while both feet are down and highest as the other leg swings past: turn the up and down of the hips by half a step'))
@@ -340,13 +516,13 @@ def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
         A, L = mid('arm', s), mid('leg', s); big = max(A) - min(A)
         if big > 6 and sum(x * y for x, y in zip(A, L)) > 0: notes.append(should(f'the {side[s]} arm swings with the {side[s]} leg', 'Each arm goes forward with the leg of the other side'))
     if out['slide'] > .02: notes.append(should(f'the {side[who]} foot slides {out["slide"] * leg * rig.matrix_world.median_scale * 100:.1f} cm while it stands', 'Move the body, or the ground under it, as fast as the standing foot goes back: the speed walk() returns'))
-    out['notes'] = finding.done(notes, rig.name, 'gait.walk_notes', quiet, f'{rig.name}: walks as people do (each foot stands {sum(out["stance"].values()) / 2:.0%} of the cycle, hips rise {out["rise"]:.1%} of the leg)'); return out
+    out['notes'] = notes; return out
 
 
 def jump_notes(rig, start=None, end=None, names=None, quiet=False):
     """Does a jump hang in the air as long as its height asks? The longest time with no foot on the ground is held against sqrt(8 h / g) for the height that the centre of
-    mass rises meanwhile, and what the knees do after the landing against how people take one. Returns {'off', 'land' (frames), 'air' and 'due' (seconds), 'height' (metres),
-    'knee' (degrees at touch-down), 'give' (how much further the knees bend), 'notes'}. Heights are metres of the scene: check a figure built at another size with that in mind."""
+    mass rises meanwhile, what the knees do after the landing against how people take one, and the dip against a free fall. Returns {'off', 'land' (frames), 'air' and 'due' (seconds), 'height' (metres),
+    'knee' (degrees at touch-down), 'give' (how much further the knees bend), 'sink' (how hard the body is pulled down in the dip, in times gravity), 'notes'}. Heights are metres of the scene: check a figure built at another size with that in mind."""
     film, b, start, end = _film(rig, names, start, end, 8); leg = b.tall; fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base; real = rig.matrix_world.median_scale * (bpy.context.scene.unit_settings.scale_length or 1); notes = []; best = (0, 0); run = None
     up = [min(x['low'].values()) > .004 * leg for x in film] + [False]
     for i, u in enumerate(up):
@@ -358,5 +534,7 @@ def jump_notes(rig, start=None, end=None, names=None, quiet=False):
     air = (last - first) / 8 / fps; due = math.sqrt(2 * rise / G) + math.sqrt(2 * fall / G); knee = sum(film[min(last, len(film) - 1)]['knee'].values()) / 2; give = max([sum(x['knee'].values()) / 2 for x in film[last:]], default=knee) - knee
     out = {'off': film[max(first, 0)]['frame'], 'land': film[min(last, len(film) - 1)]['frame'], 'air': air, 'due': due, 'height': rise, 'knee': knee, 'give': give}; late = (air - due) * fps
     if abs(late) > 1.25: notes.append(should(f'{"floats" if late > 0 else "falls too fast"}: {air:.2f} s in the air for a rise of {rise * 100:.0f} cm, which takes {due:.2f} s ({abs(late):.1f} frames {"too long" if late > 0 else "too short"})', f'Key it in {due * fps:.0f} frames, or jump {G * air * air / 8 * 100:.0f} cm high'))
+    Z = [x['com'].z * real for x in film[::8]]; on = [not u for u in up[:len(film)][::8]]; sink = max([-(Z[i - 1] - 2 * Z[i] + Z[i + 1]) * fps * fps / G for i in range(1, len(Z) - 1) if all(on[i - 1:i + 2]) and i * 8 < first], default=0.0); out['sink'] = sink
+    if sink > 1.1: notes.append(should(f'the body is pulled down {sink:.1f} times as fast as it can fall while the feet stand on the ground', 'Ease into the dip and give it more frames: before a jump people let themselves fall at about half of gravity'))
     if last < len(film) - 1 and give < 20: notes.append(should(f'the knees bend only {max(give, 0):.0f} degrees after the landing', 'They take it up with about 55 more degrees, 35 in a stiff landing; without that the body stops dead'))
     out['notes'] = finding.done(notes, rig.name, 'gait.jump_notes', quiet, f'{rig.name}: {air:.2f} s in the air for {rise * 100:.0f} cm, as gravity has it'); return out

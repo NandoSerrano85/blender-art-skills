@@ -478,9 +478,12 @@ def pose(rig, bone, rotate=None, move=None, stretch=None, meant=False):
     Between two keys a bone takes the short way round, so keep them under 120 degrees apart: for a half turn or a full spin add keys in
     between (0, 120, 240, 360). A stretched bone passes its stretch to its children.
     On a person's rig the turn is held against what people's joints do (joints.LIMITS): past the measured mean it is said, and past the most that was ever
-    measured, or a knee bent sideways, it is refused and nothing is keyed. meant=True: the pose is meant, so key it and say nothing."""
+    measured, or a knee bent sideways, it is refused and nothing is keyed. meant=True: the pose is meant, so key it and say nothing; joints.check
+    remembers it for these frames, as far as it goes here."""
     import joints
-    pb = rig.pose.bones[bone]; rest = pb.bone.matrix_local.to_3x3(); past = [] if meant or not rotate else joints.allow(rig, bone, {f: Euler([math.radians(a) for a in e], 'XYZ').to_matrix() for f, e in rotate.items()})
+    pb = rig.pose.bones[bone]; rest = pb.bone.matrix_local.to_3x3(); turns = {f: Euler([math.radians(a) for a in e], 'XYZ').to_matrix() for f, e in (rotate or {}).items()}
+    if turns and pb.rotation_mode != 'QUATERNION': raise ValueError(f'pose: {bone} is set to rotation mode {pb.rotation_mode}, and the keys of pose are quaternions, which would move nothing. Set {rig.name}.pose.bones["{bone}"].rotation_mode = "QUATERNION" first. Nothing was keyed')
+    past = joints.allow(rig, bone, turns) if turns and meant is False else []      # None: a helper that has asked already
     if any(f.severity == 'must fix' for f in past): raise ValueError('pose: ' + '; '.join(f for f in past if f.severity == 'must fix') + '. Nothing was keyed')
     if past: finding.show(past, '  ')
     for f, e in (rotate or {}).items():
@@ -491,7 +494,7 @@ def pose(rig, bone, rotate=None, move=None, stretch=None, meant=False):
     for f, s in (stretch or {}).items():
         k = 1 / math.sqrt(max(s, 0.05)); pb.scale = (k, s, k); pb.keyframe_insert('scale', frame=f)
     same_way(rig)
-    if meant: joints._mean_it(rig, bone)
+    if turns and meant is not None: joints._mean_it(rig, {bone: turns}, meant)
     return pb
 
 

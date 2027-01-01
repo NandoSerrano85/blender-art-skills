@@ -4,7 +4,7 @@
 
 ## How far a joint goes
 
-Degrees, from a person who stands with the arms hanging, palms to the thighs. **Mean** is where `joints.check` and `motion.pose` start to say something (from 2.5 degrees over it), **most** where `pose` refuses. `meant=True` lets a pose through: for a contortionist, a cartoon, a broken arm.
+Degrees, from a person who stands with the arms hanging, palms to the thighs. From a third of the way between **mean** and **most**, `joints.check` and `motion.pose` say something; past **most**, `pose` refuses. The most is about three standard deviations over the mean, so a third is about one, which one person in six passes (derived). `meant=True` lets a pose through, for a contortionist, a cartoon, a broken arm: on its own frames and up to its own angle.
 
 | Joint | Movement | Mean | Most | Source |
 |---|---|---|---|---|
@@ -18,13 +18,17 @@ Degrees, from a person who stands with the arms hanging, palms to the thighs. **
 | Shoulder | raise the arm, forward or to the side | 170 | 192 | A, measured forward |
 | Neck and head together | bow / tip back | 40 / 60 | 69 / 91 | B; most = mean and three standard deviations, derived |
 | Neck and head together | turn / tilt, each way | 80 / 51 | 111 / 82 | C; most derived the same way |
-| Trunk against pelvis | turn, each way | 30 | 50 | D; most derived |
+| Trunk against pelvis | turn, each way | 30 | 50 | D, measured to the right only; most derived. Said, never refused: D has the rib cage alone |
 
 The mean is that of women and men of 20 to 44, halved between them; the most is the largest value on anyone of 2 to 69 years in A (674 healthy people). Small children are more mobile than the means.
 
-**Hinges.** Elbow and knee turn about one axis. More than 12 degrees off it (house) is a must fix at the knee. At the elbow it is a should fix: the same pose is honest when the upper arm is first turned about its own length, which `joints.raise_arm(elbow=, turn=)` does.
+**Hinges.** Elbow and knee turn about one axis. A knee folds away from where the figure faces, or from where its own foot points when the legs are drawn turned out; anything between the two is the same knee. More than 15 degrees off its axis (house) is a should fix, since turning the upper bone about its own length first makes it an honest pose (`joints.raise_arm(elbow=, turn=)`). Only a knee folded across, where no turn of the hip could bring it (45 degrees and more, house), or a hinge folded backward is a must fix.
 
-**Missing, so without a rule:** the arm straight back, across the body and turned about its length; the thigh to the side and turned; wrist, fingers, toes; how far the whole trunk bows and bends to the side (F measured the lower back alone: about 21 degrees each way).
+**The palm** is read off the thumb. On a rig without one its zero is not known, and the forearm is only noted.
+
+**Who is asked.** A rig with upper arms, forearms, thighs and shins on both sides, by the names of this kit, Rigify's or Mixamo's, that stands upright at rest. A dinosaur or a horse is not a person, and `joints.check` says so.
+
+**Missing, so without a rule:** the arm drawn back, across the body and turned about its length; the thigh to the side and turned; wrist, fingers, toes; how far the whole trunk bows and bends to the side (F measured the lower back alone: about 21 degrees each way).
 
 ## Joints that move together
 
@@ -66,28 +70,32 @@ One cycle is two steps. 0 is the heel of one foot landing.
 | A foot stands | 60 % of the cycle; both stand 10 to 12 % of it, twice; the heel rises at 35 % | K |
 | Knee | two bends: about 20 degrees as it takes the weight, 60 to 65 in the swing | K, its curve read off the graph |
 | Hips | lowest while both feet are down, highest over the standing leg; 3 to 5 cm in all | K, L |
-| Hips | 10 degrees of turn, 6.5 of tilt, 6 cm from side to side, all from end to end | K, M |
+| Hips | 10 degrees of turn, 6.5 of tilt; 6 cm from side to side, which K gives for the centre of gravity and the kit gives the hips | K, M |
 | Thigh | 30 ahead, 21 back; the trunk leans 3 ahead | N |
-| Rib cage against pelvis | 15.6 degrees from end to end, against the legs | M |
+| Ankle | the foot folds up 9.5 degrees at most, late in the stance (the middle half of 70 people within about 3 either way) | T |
+| Trunk | 15.6 degrees of turn from end to end; M does not say against what, and the kit takes it against the pelvis | M |
 | Arms | 31 degrees of swing and 30 of elbow from end to end, each with the other side's leg | O, P |
 | Cycle | 1.45 m in 1.03 s (117 steps a minute), feet 7.6 cm apart, toes out 6.5 degrees | K |
+| Faster | stride and steps a minute grow in the same share, from 98 steps a minute on | V |
+| Too fast | speed² / (g × leg) over 1: the body would leave the ground. People run from about 0.5 | U |
 
-`walk` keeps the knee curve and the feet, and works the height of the hips out of them. Lengths follow the leg, times its square root, as a pendulum (derived). A chibi must lift its large feet higher: its knee bends 100 degrees in the swing, 119 at 2.5 heads.
+`walk` takes the knee curve and the feet, and works the height of the hips out of them. What that leaves, on an adult of 24 frames: in the swing the knee stays within 5 degrees of its curve, in the first tenth of the cycle it is up to 9 over it, and the ankle folds 16 degrees where T measured 9.5. Lengths follow the leg, times its square root, as a pendulum (derived). Under 98 steps a minute, where V does not hold, the same share goes on down to half the usual stride, and shorter steps keep that pace (house). A chibi must lift its large feet higher: its knee bends 88 degrees in the swing at 3.5 heads, 113 at 2.5, and its ankle folds up to 25.
 
 ## Jump and landing
 
 | What | Number | Source |
 |---|---|---|
 | Time in the air | `sqrt(8 h / g)` for a rise of h: 0.55 s for 37 cm | physics |
-| Dip before it | the body sinks 36 cm, the push lasts 0.30 s, the jump is 37 cm high (10 men of 1.81 m) | Q |
+| Dip before it | the body sinks 36 cm, the push lasts 0.30 s, the jump is 37 cm high (10 men of 1.81 m; the kit scales it to the figure: at 1.7 m it sinks 34 cm and jumps 35) | Q |
+| Let go | the force on the ground falls to 43 % of the weight, so the body falls at 0.57 g and never faster | Q |
 | Landing | the knee is bent 15 degrees at the touch, then gives 55 more; 10 and 37 in a stiff landing | R |
 | Balance | the centre of mass lies over the feet; the weight of each part of the body | S |
 
-House: the swing of the arms in the jump, how far the trunk leans in the dip, how long dip and rising take, and how the foot rolls.
+The feet leave and land on whole frames, and the height is set to fit: `jump` returns it. House: the swing of the arms in the jump, how far the trunk leans in the dip, heels that lift so that the ankle folds 24 degrees at most, how long dip and rising take, and when the foot rolls.
 
 ## Lines of the checks
 
-`walk_notes`: a foot stands 55 to 67 %, both 8 % or more, two bends with the larger over 40 degrees, hips highest between 35 and 85 % of the step, slide under 2 % of the leg in one stance. `jump_notes`: air time within 1.25 frames of gravity, 20 degrees of give. The targets are sourced; the margins are house values. `balance` reports a centre of mass outside the outline of the feet.
+`walk_notes`: a foot stands 55 to 67 %, both 8 % or more, two bends with the larger over 40 degrees, hips highest between 35 and 85 % of the step, slide under 2 % of the leg in one stance, speed² / (g × leg) under 1, and a note from 0.5. Several cycles are judged one by one. `jump_notes`: air time within 1.25 frames of gravity, 20 degrees of give, no fall over 1.1 g on the ground. The targets are sourced; the margins are house values. `balance` reports a centre of mass outside the outline of what touches the ground: feet, and any other part of the skin that is as low. A skeleton without a skin that is not on its feet gets no verdict.
 
 ## Sources, all opened
 
@@ -98,3 +106,4 @@ House: the swing of the arms in the jump, how far the trunk leans in the dip, ho
 - **K** Gait course, University of Oklahoma: ouhsc.edu/bserdac/dthompso/web/gait/terms.htm and the pages of its knmatics folder; knee curve: ouhsc.edu/bserdac/dthompso/web/pk/kneegraf.htm
 - **L** Rise and fall of the body: PMC11757870 | **M** Pelvis and trunk, 355 people: PMC6660692 | **N** Hip and lean, 334 older adults: PMC10730124
 - **O** Arm swing: PMC12023011 | **P** Elbow in the swing: PMC10277704 | **Q** Jump: PMC11208864 | **R** Landing: PMC4167636 | **S** Weight of the body's parts (de Leva 1996, table 1 of PMC5298648)
+- **T** Ankle in the walk, 70 people: PMC11296718 | **U** Where walking ends: PMC1617162 | **V** Stride against steps a minute: PMC5430280
