@@ -2183,6 +2183,9 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
+DRAWN = ('the paints show', 'the brush strokes', 'the later paints')      # cases that only a picture can tell: their entries run with Eevee, the others go without
+
+
 def one(entry, copy, env):
     """Undo one fix in this copy, run the test that guards it, put the fix back. (whether it was caught, the line to print)."""
     what, files, fixed, broken, test, piece = entry
@@ -2191,6 +2194,7 @@ def one(entry, copy, env):
     if missing: return False, f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'
     for f, t in texts.items():
         with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t.replace(fixed, broken))
+    if piece in DRAWN and 'SKILLS_TEST_EEVEE' not in os.environ: env = dict(env, SKILLS_TEST_EEVEE='1')
     p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, errors='replace', env=env)
     for f, t in texts.items():
         with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
