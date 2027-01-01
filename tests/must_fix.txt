@@ -158,15 +158,25 @@ export: Draco compression was asked for and is not in the file: this Blender c
 export: the clip {} is not in the file (it holds {})
 export: the file measures {} m and should measure {} m
 export: the file requires {}, which {} does not read: it refuses the file
+export: the lamp {} works its colour or strength out with nodes, which no file
+export: the particles (hair) of {} are not in the file
 export: the picture {} is named and is not beside the file
+export: the shift of the camera {} is in no .glb or .fbx: its picture is frame
+export: the unit scale of the scene is {}, and things that move cannot be conv
+export: this USD export holds no movement: {} is written as at frame {}
+export: {} changes over the frames (a driver, a constraint, a modifier, physic
 export: {} goes out as it is ({}), with a scale of {}, {}, {} that is not appl
 export: {} has a scale of {} on its node: an unapplied scale, which an engine
 export: {} has no colour and no picture in the file
-export: {} is built from procedural nodes, which no file holds: it arrives pla
-export: {} is moved by a constraint, which no file holds
+export: {} is a {} object, which is not carried: it is not in the file
+export: {} is built from procedural nodes ({}), which no file holds: it arrive
 export: {} is not baked, a set of pictures cannot hold what it has ({})
+export: {} is simulated (physics): no file holds the simulation, and what is w
 export: {} lights were to be written and {} are in the file: the others were d
-export: the unit scale of the scene is {}, and things that move cannot be conv
+export: {} moves (or hangs on what moves) and instances other things, or scatt
+export: {}: the picture {} is missing from disk
+export: {}: {}
+export: {}: {} on the way to the surface is in no file: it arrives without it
 look: missing in the look file: {} has no "{}"
 look: missing in the look file: {} is lit by "{}", which is not in lights
 look: no entry for the material {} of the .glb, or more than one

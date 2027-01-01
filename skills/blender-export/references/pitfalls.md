@@ -26,13 +26,21 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A surface close to an area lamp is too bright | The spot that stands in is a point: on a test floor 31 % brighter at one lamp width straight below and 22 % darker aside; within 8 % at four widths | Judge near lamps in the target | eye |
 | A light is gone | glTF has sun, point and spot only; or `lights="drop"` | Area lights become spots; check the count with `lights=` | `export.report` |
 | A clip is missing | Only the current action and NLA tracks are listed | `export.report(path, clips=[...])` | `export.report` |
-| A constraint does nothing | No file holds constraints | Bake to keys first | `export.prop` |
+| A constraint does nothing | No file holds constraints | Bake to keys first | `export.scene` |
+| A driven, waving or simulated thing stands still | No clip holds what drivers, modifiers and physics work out | Bake to keys or shape keys | `export.scene` |
+| Hair, smoke, drawings or a point cloud are gone | No file here holds them | Convert to a mesh | `export.scene` |
+| Takes in an FBX are mixed between objects | One take is written for each action on each object | `export.scene` writes one take of the scene | `export.scene` |
+| A third level of children is turned and moved (Unity) | Blender's FBX exporter with "apply transform" | `export.scene` hangs deeper levels on the top one | eye |
 
 ## Looks
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | White in glTF, grey in FBX | Procedural nodes are in no file | `bake=folder` | `export.prop` |
+| A picture arrives without its hue shift, ramp or mix | Only a few node set-ups are in a file | `bake=folder` | `export.scene` |
+| A baked pattern is not the render's | Baked after the size went into the points | `export.scene` bakes on the thing as it stands | eye |
+| Shading wrong on a stretched or mirrored thing, or in FBX | Custom normals not turned with the points; the FBX exporter's own triangles | `export.scene` turns them and triangulates by a modifier | eye |
+| Metal or glass is paint in an FBX | The format does not carry it reliably | Set it in the engine, or write .glb | `export.scene` |
 | No picture in the FBX | The picture lives only inside the .blend | Save it as a file, or bake | `export.report` |
 | A picture missing beside a .gltf or .usda | The file names pictures that travel separately | Send the folder, or write .glb | `export.report` |
 | A cel look arrives flat | Toon shading and ink are Blender's | Rebuild it in the engine; blender-cel-shading | `export.scene` |
@@ -43,6 +51,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| The glTF exporter stops with a `KeyError` | Clips slid to 0 while a lamp or material has keys (seen in 5.3.1) | `export.scene` does not slide them then | `export.scene` |
 | The engine refuses the file | It requires an extension the engine does not read (Draco: Godot, measured in CI; Bevy, recorded from its published source) | Export without `compress=` | `export.report` |
 | Draco asked for, file not smaller | This Blender has no Draco library and wrote it plain | A full Blender, or the target's own tool | `export.prop` |
 | Slow to load, over budget | Large pictures first, then triangles | Smaller `size=`; lower render subdivision | `export.report` |

@@ -178,7 +178,7 @@ The add-on's parser is not a public interface. If a later Blender changes its sh
 
 There is no FBX validator in the suite. Unreal, Unity and Maya were not run: nothing here says how they read these files, and the docstring of `export_fbx` and the skill page say the same.
 
-The files of `blender-export` are read back by `export.report` (its glTF part is `rig_check.gltf_report`, its FBX part `rig_check.fbx_report`, and a text reader for `.usda`), checked with the Khronos validator, opened in three.js and, for glTF and FBX, imported again by Blender. No case of `test_export.py` opens its files in Godot, Unity, Unreal or Bevy, and `.usda` is read only by the text reader: nothing here opens it with another USD library.
+The files of `blender-export` are read back by `export.report` (its glTF part is `rig_check.gltf_report`, its FBX part `rig_check.fbx_report`, and a text reader for `.usda`), checked with the Khronos validator, opened in three.js and, for glTF and FBX, imported again by Blender. `test_export_scene.py` measures trees of parents, normals, instances, movement and baking on the file opened again, and cut files. No case of either opens its files in Unity, Unreal or Bevy (one of `test_viewers.py` opens an export in Godot), and `.usda` is read only by the text reader: nothing here opens it with another USD library.
 
 ## Findings, exit codes and stamps
 

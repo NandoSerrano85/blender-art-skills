@@ -1028,10 +1028,11 @@ def _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting):
     return out
 
 
-def build(objects, glb=None, baked=()):
+def build(objects, glb=None, baked=(), unit=1.0):
     """The look of these objects as the dictionary that write() saves. glb: the .glb they were exported to; with it the entries are those of
     the file's materials, with the parts that use them, and node paths are the file's.
-    baked: names of objects whose scale the export put in the points, so that their line is as wide as Blender's and not as the node says."""
+    baked: names of objects whose scale the export put in the points, so that their line is as wide as Blender's and not as the node says.
+    unit: metres in one Blender unit (the scene's unit scale), when the export converted the file to metres."""
     import bpy
     objects = [objects] if hasattr(objects, 'type') else list(objects)
     space = bpy.data.colorspace.working_space
@@ -1082,6 +1083,8 @@ def build(objects, glb=None, baked=()):
             line = _outline(o, scene, depsgraph)
             if line: line.pop('ink', None); outlines.append({'node': _chain(o), **line})
     for e in entries: left.update(e.get('not_carried', ())); 'strength' in e and left.add('strength')
+    for line in outlines:
+        if 'width_m' in line: line['width_m'] = round(line['width_m'] * unit, 6)
     for line in outlines: left.update(line.get('not_carried', ()))
     names = {q[-1] for q in paths}
     given = set(objects)
@@ -1100,13 +1103,13 @@ def build(objects, glb=None, baked=()):
             'findings': _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting)}
 
 
-def write(objects, path, glb=None, quiet=False, baked=()):
+def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
     """Write the look of these objects to `path` and check it: returns report(path, glb) with 'path'. glb: the .glb beside it; left out, the
     file of the same name (fish.look.json: fish.glb) is read when it is there. A file at `path` is written over, whole or not at all."""
     if glb is None:
         stem = path[:-len('.look.json')] if path.endswith('.look.json') else os.path.splitext(path)[0]
         glb = next((stem + x for x in ('.glb', '.gltf') if os.path.isfile(stem + x)), None)
-    text = json.dumps(build(objects, glb, baked), indent=1, ensure_ascii=False, allow_nan=False) + '\n'
+    text = json.dumps(build(objects, glb, baked, unit), indent=1, ensure_ascii=False, allow_nan=False) + '\n'
     part = path + '.part'
     if os.path.isfile(path):
         try: load(path)

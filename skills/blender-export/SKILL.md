@@ -30,24 +30,27 @@ From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blen
 
 1. **Ask where it goes.** The target sets the format and the budgets: `web`, `three`, `godot`, `bevy` (.glb, .gltf), `unity`, `unreal` (.fbx), `usd` (.usda).
 2. **Make it ready:** real size in metres (a prop for a game has its origin where it should turn and stand), a UV map or `bake=`, every material on something a file can hold.
-3. **Export** with `export.prop` or `export.scene`. The scene is left as it was; a failed export keeps the file that was there.
+3. **Export** with `export.prop` or `export.scene`. The scene is left as it was. A failed export keeps the files that were there, and a file beside the target that no export of it wrote is never written over.
 4. **Read the notes.** `must fix` means the file is wrong whatever was meant. Then open the file in the target and look: nothing here was run in Unity, Unreal or Bevy, and what is said of them is recorded from others (marked R in the research note of the repository).
 
 ## What goes out
 
+- `web`, `three`, `godot` and `bevy` write **the same bytes**. They differ in budgets, in what is refused (`compress=`, `instancing=`) and in the notes.
 - Only what a render shows. Hidden with the eye or in the viewport is still rendered, so it is written; hidden from the render (the scale figure) is left out and named.
-- Modifiers as the **render** uses them (on or off, level, Simplify). Geometry-nodes scatters and collection instances become nodes that share one mesh. `instancing=True` writes `EXT_mesh_gpu_instancing` (web, three).
+- Modifiers as the **render** uses them (on or off, level, Simplify). Geometry-nodes scatters and collection instances become nodes that share one mesh (unevenly scaled copies cannot, and are counted in a note), with the lamps inside them. `instancing=True` writes `EXT_mesh_gpu_instancing` (web, three).
 - Scale, shear and mirroring go into the points, so no node is scaled.
-- Things that move (keys, drivers, NLA, constraints, shape keys, physics) and what is parented with them go out as they are, and an unapplied scale on them is a must fix. A **rigged character** belongs to `motion.export_gltf` or `motion.export_fbx` of blender-character-animation.
+- Things that move (keys, drivers, NLA, constraints on something that moves, shape keys, physics) and what is parented with them go out as they are, and an unapplied scale on them is a must fix. What changes over a few sampled frames with no clip or shape key to hold it (a driver, a wave, a moving boolean cutter, an animated instance source, a simulation) is a must fix: bake it to keys first. Clips that start at different times keep their times. An FBX holds one take of the scene's frames, without the action names; a USD holds no movement. A **rigged character** belongs to `motion.export_gltf` or `motion.export_fbx` of blender-character-animation.
+- **Not carried, each named as a must fix:** hair curves and particle hair, volumes, grease pencil, point clouds, camera shift (glTF and FBX).
+- For Unity (`.fbx`, nothing moving), parents deeper than two levels are hung on the top one: Blender's FBX exporter places a third level wrong there.
 - Lights: sun and point strengths in glTF units (1 W of sun is 683 lux, 100 W of point is 5435 cd); an area light is written to glTF as a wide spot (too bright close by, see pitfalls); the world is not in any of the files. `lights='drop'` leaves them out.
 
 ## Materials
 
-Colours and pictures plugged straight into the Principled BSDF travel. Procedural nodes do not: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it. Beside a .glb or .gltf a look file (`yard.look.json`, as `motion.export_gltf` writes it) holds its colours and outlines for the engine to rebuild (blender-cel-shading, its look-file reference), and outline modifiers are left out of the mesh. An FBX takes only pictures that are files on disk.
+What travels: plain values; a picture on the UV map (moved by a Mapping node or not); a colour attribute; a normal map; one channel of a picture; a multiplication by a plain value. Anything else on the way to the surface (noise, a ramp, Hue/Saturation, a mix of colours or shaders, another shader) is a must fix: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it. Beside a .glb or .gltf a look file (`yard.look.json`, as `motion.export_gltf` writes it) holds its colours and outlines for the engine to rebuild (blender-cel-shading, its look-file reference), and outline modifiers are left out of the mesh. An FBX takes only pictures that are files on disk, and does not carry metal or glass reliably.
 
 ## Sizes and budgets
 
-Numbers are metres and Z up in `report`, whatever the file's axes. `size=` checks the measure you meant. `budget=(triangles, picture side, megabytes)` replaces the defaults, which are house values. Web: `compress='draco'` where the reader has a decoder; check `required` in the report, because a Blender without the Draco library writes the file plain.
+Numbers are metres and Z up in `report`, whatever the file's axes. A file that is cut off, empty or missing its `.bin` is a must fix. `size=` checks the measure you meant. `budget=(triangles, picture side, megabytes)` replaces the defaults, which are house values. Web: `compress='draco'` where the reader has a decoder; check `required` in the report, because a Blender without the Draco library writes the file plain.
 
 ## Not here
 
