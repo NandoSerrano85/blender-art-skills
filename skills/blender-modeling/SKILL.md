@@ -1,6 +1,6 @@
 ---
 name: blender-modeling
-description: Model props, furniture, food, buildings, vehicles, plants, rocks and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and creatures use blender-character-modeling.
+description: Model props, furniture, food, buildings, vehicles, potted plants, shrubs, rocks and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and creatures use blender-character-modeling.
 ---
 
 # Blender modeling
@@ -24,6 +24,7 @@ Before writing code, say how the real object is made, then use the matching buil
 | Bent or drawn out | `tube(name, points, radii, flat=, face=)` | handles, cables, stems, straps, forks, piping |
 | Pressed or grown | `blob(name, [(centre, radius), ...])` | dough, rocks, animals, clouds, bodies |
 | Sewn or hung | `cloth_ring(name, [(height, radius), ...])` | skirts, curtains, tablecloths |
+| Tufted: wool, fur, down | `pompom(name, radius, count=)`, `tufts(obj, length, lean=, where=)`, `round_tufts(it)` to bake from | bobbles, fur hems, wings, rugs |
 | Leaf, petal, feather | `leaf(name, length, width, bend=, cup=)` | plants, flowers |
 | Assembled | separate parts, then `group(name, parts)` | nearly everything |
 
@@ -64,7 +65,7 @@ intake.report(objs, size=(6, 15))                  # size: the range in metres i
 done, left = intake.clean(objs, size=(6, 15), ground=True)     # the safe repairs, each one listed; `left` is what a person must decide
 ```
 
-`clean` scales by the unit, applies turn and scale, merges doubled points, turns faces the same way piece by piece, merges copied materials and removes leaf bones. It leaves and reports what a script must not decide: anything animated or read from a cache (Alembic and USD bring motion that way), shape keys, two-sided cards (leaves and hair drawn back to back), parts that only touch, an open sheet whose faces agree, a point cloud, missing or poor pictures, the file's own normals, two objects in one place. It keeps every mesh as it arrived (`<mesh>.as_imported`), which doubles the mesh data: call `intake.discard()` once the result is accepted. The rules were tried on files from Maya, 3ds Max, MilkShape, LightWave, MeshLab, Pixar's USD library and trimesh as well as Blender's own; a file from anything else may carry what no rule looks for, so read the report as what was found. Work on what it returns, and write down where the model came from and its licence.
+`clean` scales by the unit, applies turn and scale, merges doubled points, turns faces the same way piece by piece, merges copied materials and removes leaf bones. A closed piece that lies whole inside another (some generated models hold them) is named with its size and left the way it faces: `inside='hollow'` turns it into the wall of a hollow, `inside='remove'` deletes it for a game or a picture. A skin that faces inward with something solid in it, or that has a camera in it, may be a room or a sky dome: `clean` leaves it with all that stands in it and says so. A room whose skin faces outward, with no camera in it, looks like any other shell and is emptied: keep `remove` for props. It leaves and reports what a script must not decide: anything animated or read from a cache (Alembic and USD bring motion that way), shape keys, two-sided cards (leaves and hair drawn back to back), parts that only touch, an open sheet whose faces agree, a point cloud, missing or poor pictures, the file's own normals, two objects in one place. It keeps every mesh as it arrived (`<mesh>.as_imported`), which doubles the mesh data: call `intake.discard()` once the result is accepted. The rules were tried on files from Maya, 3ds Max, MilkShape, LightWave, MeshLab, Pixar's USD library and trimesh as well as Blender's own; a file from anything else may carry what no rule looks for, so read the report as what was found. Work on what it returns, and write down where the model came from and its licence.
 
 ## Check
 
@@ -73,10 +74,22 @@ import mesh_check
 mesh_check.check(objs, expect_size=(0.05, 0.3))   # each object: holes, flipped faces, doubles, scale, shading, modifier order, faces that will pinch, size in metres
 mesh_check.check([box], closed=True)               # for what is meant to be solid: a hole is then a must fix, not a note
 mesh_check.contact(objs)                           # parts that float instead of touching another part or the ground
-mesh_check.printable(obj)                          # for 3D printing: one closed skin, wall thickness, overhangs
+mesh_check.printable(obj, wall='resin')            # for 3D printing: one closed skin, wall thickness and where, overhangs
+mesh_check.self_hits(obj)                          # a skin that passes through itself, doubled faces, shells inside out
+mesh_check.hero(parts)                             # the main asset: see below
 ```
 
 Each note names the fault and the cure. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render: numbers do not see an ugly curve.
+
+## The main asset
+
+A hero (the thing a game, a shop page or a picture is about) is built of **parts**, not extruded from one block: what is separate in life is its own named object with its own material, and where two parts meet there is a bevel, a crease or a gap. `mesh_check.hero` asks for that, for at least 95 % quads, and for 5,000 to 25,000 faces in all. Ordinary props are not held to it; `obj['hero']` marks what is.
+
+```python
+parts = build.split(model)                         # a joined model: one object per material and loose piece. One seamless skin stays one: give its parts materials first
+low = quads.remesh(part, 6000)                     # clean quads over any detailed part (not for a body that bends: figure.retopo knows its joints)
+quads.fit(low, part)                               # what the light mesh misses. blender-textures: uv_bake.bake_hero_asset does all of this and bakes the detail
+```
 
 ## Learn and improve
 

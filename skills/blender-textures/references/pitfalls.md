@@ -39,6 +39,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Greyish sheen, neither metal nor paint | Metallic is set between 0.1 and 0.9 | Make it 0 or 1; values between belong only inside a mask | `material_check.check` |
 | The same sheen from a texture | A third or more of the metal map is grey | Use a black and white mask, grey only on thin edges | `material_check.check` |
 | Looks like plastic, too clean | One flat colour, one roughness, no relief | Vary the roughness first, or start from a `procedural` material; found with `strict=True` | `material_check.check` |
+| Furniture wood looks like painted board | Even grain and one shine for wood and varnish; a frame joined from rails shows one grain running through all of them | `procedural.varnished_wood`, one for each grain direction (`along=`), each under its own name, or the second repaints the first; `streaks` for boards, `figure` for burl rails, `cross` for a weave across the grain. Under a clear coat keep the wood's own specular low, or dark stain turns grey. Then `age` at 0.2 to 0.3: more hides the varnish | eye |
+| An old thing looks bought yesterday | Every gap is clean, every edge has its full colour | `procedural.age(mat, .5)` before the bake. It reads the shape, so it works in Cycles and in bakes, not in Eevee | eye |
 
 ## UVs and texel density
 
@@ -69,11 +71,16 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Texture missing or misplaced after export | The picture is placed by box projection or object coordinates | Unwrap and bake with `uv_bake.bake_set`; found with `export=True` | `material_check.check` |
 | Painted or baked picture gone after reopening | It was never saved: pictures are kept apart from the .blend | Save the picture to a file; found with `export=True` | `material_check.check` |
 | Occlusion missing in the exported glTF | Blender has no occlusion input: the exporter reads it from a node group named glTF Material Output | Add that node and connect the map; `uv_bake.pack_orm(files)` writes the packed picture | eye |
+| Fur or cloth under a white veil in the exported glTF, clean in Blender | The exporter writes the sheen's tint and forgets its weight, so 0.05 arrives as 1 | `procedural.portable_sheen(objs)` before the export: the strength goes into the tint. `hero.build` and `motion.export_gltf` do it by themselves | eye |
 | Many materials baked to one picture come out scrambled, each face showing a scrap of several | In the old UV map the materials overlap: each one used the whole square | Bake to a new map where nothing overlaps, while the old materials still read the old one: `material_check.merge(objs, bake=...)` | `uv_bake.report` (overlap) |
 | A baked texture set has pink patches | A source material's picture was missing, and the bake recorded the pink | Find the picture first. `material_check.merge` will not bake such an object | `material_check.merge` |
-| Glass, a veil or a lamp turns into opaque paint after baking to one set | Colour, roughness and normal pictures cannot hold transparency, light passing through or glow | Keep those faces as an object of their own; `merge(..., lossy=True)` only when the loss is accepted | `material_check.unbakeable` |
+| Glass, a veil or a lamp turns into opaque paint after baking to one set | Only colour, roughness and normal were baked by hand | `bake_set` and `merge` add pictures for alpha, transmission and glow by themselves. A volume or a hair shader has none: keep those faces as an object of their own | `material_check.unbakeable` |
 | A script that adds a UV map crashes on the map it held a moment before, or reads a wrong name from it | Adding a layer moves them all in memory, and a layer kept in a variable points at the old place | Keep the name, and look the layer up again after adding one | eye |
 | One change to "the" plaster does nothing on half the house | The import made a copy of the material for every part | `material_check.merge(objs)`: materials with the same nodes, values and pictures become one, and each merge is listed. `material_check.look(a) == material_check.look(b)` says whether two are copies | `material_check.merge`, `material_check.look` |
+| Baked pictures look clean but parts are smooth or black | Rays found nothing of the detailed model, and Blender writes a flat normal there without a word | Close holes in the detailed model, raise `reach=`, give the part more faces | `uv_bake.bake_set`, `uv_bake.bake_hero_asset` |
+| Baked colour is some percent too dark, or glass bakes black | Blender's colour pass leaves out what gloss, coat, sheen or transmission takes | `bake_set` turns them off while it bakes; in a hand-made bake, wire the colour to an Emission node | eye |
+| The asset has a lit and a dark side whatever the lamp does | Light was baked or photographed into the colour | `bake_hero_asset(delight=True)`, then look; paint that changes from top to bottom on purpose looks the same to the check, so `'auto'` leaves that and says so | `uv_bake.baked_light`, `material_check.hero`, `material_check.worst_light` |
+| A finished asset looks different in another program | Procedural nodes, box mapping, missing maps, UVs that overlap or lie outside the picture | `uv_bake.bake_hero_asset` | `material_check.hero` |
 
 ## Downloading and licences
 

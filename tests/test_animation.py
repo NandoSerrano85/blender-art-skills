@@ -2,12 +2,12 @@
 fault it claims to catch.
 """
 import math, os
-from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems
+from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems, SKILLS
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
 import bpy
 import numpy as np
 from mathutils import Vector, Euler, Quaternion, Matrix
-import build as b, figure as f, motion as m, rig_check as rc, runs, studio as s
+import build as b, figure as f, motion as m, rig_check as rc, runs, studio as s, finding
 
 ARM = {'root': ((0, 0, 0), (0, 0, .2), None), 'upper': ((0, 0, .2), (0, 0, .6), 'root'), 'lower': ((0, 0, .6), (0, 0, 1.0), 'upper')}
 TWO_SIDES = {'root': ((0, 0, 0), (0, 0, .5), None), 'arm.L': ((.1, 0, .5), (.6, 0, .5), 'root'), 'arm.R': ((-.1, 0, .5), (-.6, 0, .5), 'root')}
@@ -367,6 +367,387 @@ def _():
     expect(Image.open(sheet).size[0] == 4 * 96, 'the strip has the wrong width')
 
 
+def _stage(keys={1: (0, 0, 0), 9: (50, 0, 0), 17: (-30, 0, 0), 25: (0, 0, 0)}, size=(96, 128)):
+    o, rig = limb(); m.clip(rig, 'nod'); m.pose(rig, 'lower', keys); s.three_point([o]); s.camera([o], size=size); s.settings('draft')
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; return o, rig, sc
+
+
+def _refuses(what, do, *words):
+    try: do()
+    except ValueError as e: expect(all(w in str(e) for w in words), f'{what}: refused in other words: {e}'); return
+    expect(False, f'{what}: not refused')
+
+
+@case('fault: a loop whose curves close and whose posed skeleton jumps is found: by an IK target, by a driver, and by a corner in speed')
+def _():
+    def leg(target):
+        reset(); rig = m.rig('rig', LEG); m.ik(rig, 'shin'); e = bpy.data.objects.new('stone', None); bpy.context.scene.collection.objects.link(e); c = rig.pose.bones['shin'].constraints[0]
+        c.target, c.subtarget = e, ''; m.pose(rig, 'hips', move={1: (0, 0, -.1), 13: (0, 0, -.2), 25: (0, 0, -.1)}); m.key(e, 'location', target); return rig
+    rig = leg({1: (0, 0, 0), 13: (0, .15, .1), 25: (0, 0, 0)}); bpy.context.scene.frame_set(7)
+    expect(m.check_loop(rig, 24, posed=True), f'a stone that returns: {m.loop_notes(rig, 24, posed=True)}'); expect(bpy.context.scene.frame_current == 7, 'the check left the scene on another frame')
+    rig = leg({1: (0, 0, 0), 25: (0, .15, .1)}); expect(m.check_loop(rig, 24), 'the curves of the rig do close: this case needs them to')
+    notes = m.loop_notes(rig, 24, posed=True); expect(len(notes) == 1 and 'shin' in notes[0] and 'mm at the join' in notes[0] and notes[0].severity == 'should fix', f'a foot that jumps 18 cm went unnoticed: {notes}'); expect(not m.check_loop(rig, 24, posed=True), 'check_loop says it closes')
+    rig = leg({1 + k: (0, 0, .2 * math.sin(math.pi * k / 24)) for k in range(25)}); expect(m.check_loop(rig, 24), 'the curves of the rig do close')
+    expect(flagged(m.loop_notes(rig, 24, posed=True), 'changes speed'), f'a foot that lands and lifts with a corner at the join went unnoticed: {m.loop_notes(rig, 24, posed=True)}')
+    reset(); rig = m.rig('rig', ARM); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (20, 0, 0), 25: (0, 0, 0)}); pb = rig.pose.bones['upper']; pb.rotation_mode = 'XYZ'; pb.driver_add('rotation_euler', 1).driver.expression = 'frame * .02'
+    expect(m.check_loop(rig, 24) and flagged(m.loop_notes(rig, 24, posed=True), 'jumps'), 'a bone turned by a driver that never returns went unnoticed')
+    e = b.box('crate', (.4, .4, .4)); m.key(e, 'location', {1: (0, 0, 0), 12: (0, 0, .5), 25: (0, 0, 0)}); expect(m.check_loop(e, 24, posed=True), 'an object without bones that returns was refused')
+
+
+@case('moments picks the first frame, the extremes, the fastest and the last, and its seam panel glows only where the loop does not close', needs='pillow', slow=True)
+def _():
+    from PIL import Image
+    o, rig, sc = _stage(); sc.frame_set(5); held = rig.pose.bones['lower'].rotation_quaternion.copy(); size = sc.render.resolution_x, sc.render.resolution_percentage, sc.render.filepath, sc.camera
+    r = m.moments(rig, dst=out('moments.png'), width=96)
+    expect((r['first'], r['last']) == (1, 25) and len(r['extremes']) == 2 and abs(r['extremes'][0] - 9) <= 1 and abs(r['extremes'][1] - 17) <= 1, f'{r}'); between(r['fastest'], 11, 15, 'fastest frame (50 to -30 degrees in eight frames)')
+    near(r['jump'], 0, 1e-5, 'jump of a closed loop'); near(r['changed'], 0, .002, 'share of the picture that differs at a closed seam'); expect(not r['notes'], str(r['notes']))
+    expect((sc.frame_current, sc.render.resolution_x, sc.render.resolution_percentage, sc.render.filepath, sc.camera) == (5, *size) and rig.pose.bones['lower'].rotation_quaternion == held, 'the scene was not put back')
+    im = Image.open(r['sheet']); expect(im.width == 96 * len({1, r['fastest'], *r['extremes'], *r['between'], *r['ground']}), f'the sheet is {im.width} wide'); expect(finding.marked(r['sheet'])['engine'] == 'CYCLES', 'the sheet has no stamp')
+    m.clip(rig, 'open-loop'); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (25, 0, 0)}); sc.frame_set(25); now = rig.pose.bones['lower'].rotation_quaternion.copy()
+    r = m.moments(rig, dst=out('moments_open.png'), width=96); expect(r['jump'] > .1 and r['changed'] > .01 and flagged(r['notes'], 'jumps'), f'a loop left 25 degrees open: {r}')
+    r = m.moments(rig, 'nod', out('moments_nod.png'), width=96); expect(r['jump'] < 1e-5 and len(r['extremes']) == 2, f'the other clip was not the one shown: {r}')
+    expect(rig.animation_data.action.name == 'open-loop' and rig.pose.bones['lower'].rotation_quaternion == now, 'the clip or the pose was not put back')
+    r = m.moments(rig, 'nod', out('moments_most.png'), width=96, most=1); expect(len(r['extremes']) == 1 and r['left_out'], 'what was left out is not said')
+    _refuses('a clip that is not there', lambda: m.moments(rig, 'nob', out('x.png')), 'nob', 'nod'); m.clip(rig, 'hollow'); _refuses('a clip without keys', lambda: m.moments(rig, dst=out('x.png')), 'no keys')
+    m.clip(rig, 'still'); m.pose(rig, 'lower', {1: (9, 0, 0)}); _refuses('a clip of one frame', lambda: m.moments(rig, dst=out('x.png')), 'one frame')
+
+
+@case('the frames that carry a walk: contacts are extremes, legs that pass are named so, a hold counts once')
+def _():
+    legs = {'hips': ((0, 0, 1), (0, 0, 1.2), None)}
+    for k, x in (('L', .1), ('R', -.1)): legs.update({f'thigh.{k}': ((x, 0, 1), (x, -.02, .5), 'hips'), f'shin.{k}': ((x, -.02, .5), (x, 0, 0), f'thigh.{k}')})
+    rig = m.rig('rig', legs)
+    for k, a in (('L', 30), ('R', -30)): m.pose(rig, f'thigh.{k}', {1: (a, 0, 0), 13: (-a, 0, 0), 25: (a, 0, 0)})
+    m.pose(rig, 'shin.L', {1: (0, 0, 0), 13: (0, 0, 0), 19: (-50, 0, 0), 25: (0, 0, 0)}); m.pose(rig, 'shin.R', {1: (0, 0, 0), 7: (-50, 0, 0), 13: (0, 0, 0), 25: (0, 0, 0)})
+    got = {f + 1: top for f, top, _ in m._extremes(m._track(rig, 1, 25)[1])}
+    expect(any(abs(f - 13) <= 1 and top for f, top in got.items()), f'the contact on frame 13 is not an extreme: {got}'); expect(any(abs(f - 7) <= 1 for f in got) and any(abs(f - 19) <= 1 for f in got), f'the passing poses are missing: {got}')
+    rig2 = m.rig('rig2', ARM); m.pose(rig2, 'upper', {1: (0, 0, 0), 9: (40, 0, 0), 17: (40, 0, 0), 25: (0, 0, 0)}); got = [f + 1 for f, top, _ in m._extremes(m._track(rig2, 1, 25)[1]) if top]
+    expect(len(got) == 1 and 12 <= got[0] <= 14, f'a pose held from 9 to 17 gives {got}')
+    body = f.body(1.6, 6); rig3 = m.rig('rig3', body.bones); m.pose(rig3, 'head', {1: (0, 0, 0), 9: (6, 0, 0), 14: (-3, 0, 0), 25: (0, 0, 0)}); got = sorted(k + 1 for k, top, _ in m._extremes(m._track(rig3, 1, 25)[1]) if top)
+    expect(len(got) == 2 and abs(got[0] - 9) <= 1 and abs(got[1] - 14) <= 1, f'a nod of the head alone, on a whole figure, gives {got}'); expect(not m._extremes(m._track(m.rig('rig4', ARM), 1, 25)[1]), 'a rig that does not move has extremes')
+
+
+@case('frames takes a list of times in one batch, beside a full run, and says which frame each picture is', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage(size=(32, 48)); sc.render.fps = 30; whole = m.frames(out('batch'), 1, 2); some = m.frames(out('batch'), at=[9, 1, 9.5])
+    expect([os.path.basename(p) for p in some] == ['at_0009.png', 'at_0001.png', 'at_0009.50.png'] and all(os.path.exists(p) for p in whole + some), f'{some}')
+    said = [finding.marked(p) for p in some]; expect([x['frame'] for x in said] == [9, 1, 9.5] and said[0]['fps'] == 30, str(said)); expect(len({x['state'] for x in said}) == 1, 'one scene, several states')
+    _refuses('a run and a list at once', lambda: m.frames(out('batch'), 1, 2, at=[1]), 'at='); _refuses('neither', lambda: m.frames(out('batch')), 'at=')
+
+
+@case('fault: a sheet or a film from frames older than the last edit is refused, whatever was edited, and only then', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage(size=(32, 48)); mat = bpy.data.materials.new('skin'); o.data.materials.append(mat); rough = mat.node_tree.nodes['Principled BSDF'].inputs['Roughness']
+    lamp = next(x for x in sc.objects if x.type == 'LIGHT'); c = next(c for c in m.of(rig) if c.array_index == 1); free = rig.pose.bones['upper']; paths = m.frames(out('old'), 1, 3); sheet = lambda: m.strip(paths, out('old.png'), columns=3, width=32)
+    sheet(); m.join(paths, out('old.webp')); sc.frame_set(17); o.select_set(True); sc.render.resolution_percentage = 50; sc.render.filepath = 'x'; sheet()          # none of these is an edit
+    g = o.vertex_groups['upper']; most = next(v.index for v in o.data.vertices if any(x.group == g.index and x.weight > .9 for x in v.groups))
+    edits = {'a key': (c.keyframe_points[1].co, 'y'), 'the shape': (o.data.vertices[9].co, 'x'), 'a material': (rough, 'default_value'), 'a lamp': (lamp.data, 'energy'), 'the camera': (sc.camera.location, 'x'), 'an unkeyed bone': (free.location, 'x')}
+    for what, (thing, name) in edits.items():
+        was = getattr(thing, name); setattr(thing, name, was + .1); _refuses(what, sheet, 'older than the last edit', 'stale=True'); _refuses(what, lambda: m.join(paths, out('old.webp')), 'older'); setattr(thing, name, was); sheet()
+    g.add([most], .3, 'REPLACE'); _refuses('weights', sheet, 'older'); g.add([most], 1, 'REPLACE')
+    con = rig.pose.bones['lower'].constraints.new('LIMIT_ROTATION'); _refuses('a constraint', sheet, 'older'); m.strip(paths, out('old.png'), columns=3, width=32, stale=True); m.join(paths, out('old.webp'), stale=True)
+    new = m.frames(out('new'), at=[2]); _refuses('half of them new', lambda: m.strip(paths[:1] + new + paths[2:], out('old.png'), columns=3, width=32), '2 different states')
+    lamp.hide_render = False; lamp.keyframe_insert('hide_render', frame=1); lamp.hide_render = True; lamp.keyframe_insert('hide_render', frame=9); second = bpy.data.objects.new('second', bpy.data.cameras.new('second')); sc.collection.objects.link(second); second.matrix_world = sc.camera.matrix_world
+    for f, cam in ((1, sc.camera), (9, second)): sc.timeline_markers.new(f'cut {f}', frame=f).camera = cam
+    cut = m.frames(out('cut'), at=[2, 10]); sc.frame_set(3); m.strip(cut, out('cut.png'), columns=2, width=32)      # a lamp that goes out and a cut to another camera are part of the clip, not an edit
+    paths = new; reset(); sheet()                  # an empty file holds nothing to compare them with
+
+
+@case('join plays at the scene\'s own speed, three times round, in every format', needs='pillow', slow=True)
+def _():
+    from PIL import Image
+    import subprocess
+    o, rig, sc = _stage(size=(32, 48)); sc.render.fps = 30; paths = m.frames(out('pace'), 1, 8, 2); expect(len(paths) == 4, 'every second of eight frames is four')
+    for name in ('look.webp', 'look.gif'):
+        im = Image.open(m.join(paths, out(name), times=3)); long = 0
+        for k in range(im.n_frames): im.seek(k); im.load(); long += im.info['duration']
+        near(long, 1000 * 3 * 8 / 30, 11, f'milliseconds of {name}: 8 frames at 30 a second, three times')
+        if name.endswith('webp'): expect(im.n_frames == 12, f'{im.n_frames} pictures, 12 expected')
+    seen = {}; run = subprocess.run
+    def stand_in(cmd, **k): seen.update(cmd=cmd, files=sorted(os.listdir(os.path.dirname(cmd[cmd.index('-i') + 1]))))       # no test needs ffmpeg: what it would be given is looked at instead
+    subprocess.run = stand_in
+    try: m.join(m.frames(out('pace'), at=[1, 3]), out('look.mp4'), times=3)
+    finally: subprocess.run = run
+    expect(seen['files'] == [f'{k:05d}.png' for k in range(6)] and float(seen['cmd'][seen['cmd'].index('-framerate') + 1]) == 15, f'{seen}')
+
+
+@case('fault: a foot that creeps too slowly for slide shows in the foot strip, in its measure and in its pictures', needs='pillow', slow=True)
+def _():
+    from PIL import Image
+    def leg(far):
+        reset(); rig = m.rig('rig', LEG); o = b.tube('leg', [(0, 0, 1), (0, -.02, .5), (0, 0, .005)], [.04, .04, .04], segments=12); m.bind_chain(o, rig, ['thigh', 'shin']); mat = bpy.data.materials.new('dark'); mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.01, .01, .01, 1); o.data.materials.append(mat)
+        m.pose(rig, 'hips', move={1: (0, 0, 0), 13: (0, far, 0)}); m.ease(rig, 'LINEAR'); s.three_point([o]); s.settings('draft'); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; return rig, sc
+    def middle(path, k):                                    # where the dark leg stands in a panel, in pixels from its middle
+        a = np.asarray(Image.open(path).convert('L'), float)[24:90, k * 100 + 2:k * 100 + 98]; dark = a < 18; return float((dark * np.arange(96)).sum() / max(dark.sum(), 1)) - 48
+    rig, sc = leg(.048); before = (sc.camera, len(bpy.data.cameras), m.state()); expect(not rc.slide(rig, ['shin'], 1, 13, quiet=True)['notes'], 'this case needs a creep that slide lets pass')
+    r = m.foot_strip(rig, 'shin', out('creep.png'), 1, 13, width=100); c = r['contacts']; expect(len(c) == 1 and (c[0]['end'], c[0]['first'], c[0]['last']) == ('tail', 1, 13), str(c)); near(c[0]['drift'], .048, .001, 'drift in metres'); expect(len(r['notes']) == 1 and 'drifts 48 mm' in r['notes'][0], str(r['notes']))
+    expect((sc.camera, len(bpy.data.cameras), m.state()) == before, 'the camera of the strip was left in the scene')
+    per = 96 / .3; near(abs(middle(r['sheet'], 11) - middle(r['sheet'], 0)), .044 * per, 3, 'pixels the leg moved between the first panel and the twelfth')
+    rig, sc = leg(0); r = m.foot_strip(rig, 'shin', out('planted.png'), 1, 13, width=100); expect(not r['notes'] and r['contacts'][0]['drift'] < 1e-4, f'a foot that stands still: {r}'); near(middle(r['sheet'], 11), middle(r['sheet'], 0), .5, 'pixels a still leg moved')
+    r = m.foot_strip(rig, 'shin', out('air.png'), 1, 13, ground=-1); expect(not r['contacts'] and r['sheet'] is None and flagged(r['notes'], 'never on the ground'), str(r))
+
+
+@case('moments shows the clip of the character it was asked about, alone, and leaves every value a clip keys as it was', needs='pillow', slow=True)
+def _():
+    o, fox, sc = _stage(size=(32, 48)); m.clip(fox, 'idle'); m.pose(fox, 'lower', {1: (0, 0, 0), 9: (40, 0, 0), 25: (0, 0, 0)})
+    bear = m.rig('bear', ARM); m.clip(bear, 'idle'); m.pose(bear, 'lower', {1: (0, 0, 0), 17: (40, 0, 0), 25: (0, 0, 0)}); expect(bear.animation_data.action.name == 'idle.001', 'this case needs two clips of one name')
+    r = m.moments(bear, 'idle', out('m.png'), width=32); expect([abs(f - 17) <= 1 for f in r['extremes']] == [True], f'the bear was shown with the clip of the fox: {r["extremes"]}')
+    _refuses('the clip of another character', lambda: m.moments(bear, 'nod', out('m.png'), width=32), 'bear has no clip called nod', 'idle.001')
+    # everything that either clip keys comes back: the place of the rig, an axis and angle, a constraint, a property
+    pb = fox.pose.bones['upper']; pb.rotation_mode = 'AXIS_ANGLE'; con = pb.constraints.new('LIMIT_ROTATION'); con.name = 'lim'; fox['glow "x"'] = .25; con.influence = .5
+    m.clip(fox, 'go'); m.pose(fox, 'lower', {1: (0, 0, 0), 13: (20, 0, 0), 25: (0, 0, 0)}); sc.frame_set(1)
+    for f, v in ((1, 0), (25, .4)):
+        fox.location.x = v; fox.keyframe_insert('location', frame=f); con.influence = v; con.keyframe_insert('influence', frame=f); fox['glow "x"'] = v; fox.keyframe_insert('["glow \\"x\\""]', frame=f)
+    m.clip(fox, 'idle'); fox.location.x = 0; con.influence = .5; fox['glow "x"'] = .25; pb.rotation_axis_angle = (.2, 1, 0, 0); sc.frame_set(3); kept = lambda: (fox.location.x, con.influence, fox['glow "x"'], tuple(pb.rotation_axis_angle)); was = kept(), m.state()
+    r = m.moments(fox, 'go', out('m.png'), width=32); expect((kept(), m.state()) == was, f'the look changed the scene: {was} became {kept(), m.state()}'); expect(r['jump'] > .3, 'the other clip was not shown')
+    # a clip is looked at without what lies on the tracks, and with unkeyed bones at rest
+    reset(); o, rig, sc = _stage({1: (0, 0, 0), 13: (60, 0, 0), 25: (0, 0, 0)}, (32, 48)); act = rig.animation_data.action; m.clip(rig, 'wave'); m.pose(rig, 'upper', {1: (0, 0, 0), 9: (15, 0, 0), 25: (0, 0, 0)})
+    for tr in rig.animation_data.nla_tracks: tr.mute = False
+    r = m.moments(rig, 'wave', out('m.png'), width=32); expect(len(r['extremes']) == 1 and abs(r['extremes'][0] - 9) <= 1, f'the clip on the track is mixed in: {r["extremes"]}'); expect(rig.animation_data.use_nla, 'the tracks stay silent')
+    rig.animation_data.use_nla = False; m.clip(rig, 'bow'); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (10, 0, 0)}); rig.pose.bones['lower'].rotation_quaternion = (.7, .7, 0, 0)
+    with m._Showing(rig, *m._find(rig, 'wave')): sc.frame_set(1); expect(tuple(rig.pose.bones['lower'].rotation_quaternion) == (1, 0, 0, 0), 'a bone without keys keeps the pose of another clip')
+    expect(abs(rig.pose.bones['lower'].rotation_quaternion.x - .7) < 1e-6, 'the unkeyed pose was not put back')
+
+
+@case('moments and foot_strip work in a scene that is set to write a film, and touch nothing of its output', needs='pillow', slow=True)
+def _():
+    import shutil
+    o, rig, sc = _stage(size=(32, 48)); i = sc.render.image_settings; how = lambda: (i.media_type, i.file_format, i.color_mode, i.color_depth, sc.cycles.use_animated_seed); sc.cycles.use_animated_seed = True
+    tree = bpy.data.node_groups.new('comp', 'CompositorNodeTree'); sc.compositing_node_group = tree; file = tree.nodes.new('CompositorNodeOutputFile'); layers = tree.nodes.new('CompositorNodeRLayers'); folder = out('finals'); shutil.rmtree(folder, ignore_errors=True); os.makedirs(folder)
+    file.directory = folder; file.file_name = 'final'; file.file_output_items.new('RGBA', 'picture'); tree.links.new(layers.outputs['Image'], file.inputs[0])
+    def film(): i.media_type = 'VIDEO'
+    def multi(): i.media_type = 'MULTI_LAYER_IMAGE'
+    def exr(): i.media_type = 'IMAGE'; i.file_format = 'OPEN_EXR'; i.color_depth = '32'
+    for set_so in (film, multi, exr):
+        set_so(); was = how(); r = m.moments(rig, dst=out('film/new/m.png'), width=32); m.foot_strip(rig, 'root', out('film/new/f.png'), 1, 2, width=32); expect(how() == was, f'{set_so.__name__}: {was} became {how()}'); expect(os.path.exists(r['sheet']), 'no sheet')
+    expect(not os.listdir(folder) and not file.mute, f'the compositor wrote {os.listdir(folder)} during a look')
+    film(); paths = m.frames(out('film'), at=[1]); expect(os.path.exists(paths[0]) and finding.marked(paths[0]) and how()[0] == 'VIDEO', 'frames writes no pictures in a scene set to write a film')
+
+
+@case('the seam panel says so when the loop is open without the name of a loop, when a face jumps, and when there is nothing to see', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage({1: (0, 0, 0), 13: (50, 0, 0), 25: (25, 0, 0)}, (48, 64)); said = lambda r: [(n.severity, n.seen) for n in r['notes']]
+    r = m.moments(rig, dst=out('s.png'), width=48); expect(len(r['notes']) == 1 and r['notes'][0].severity == 'note' and 'if this clip repeats' in r['notes'][0] and 'mm at the join' in r['notes'][0], f'an open seam without a word: {said(r)}')
+    expect(not m.moments(rig, dst=out('s.png'), width=48, loop=False)['notes'], 'a clip that does not repeat is told off')
+    lamps = [x for x in sc.objects if x.type == 'LIGHT']; world = sc.world; sc.world = None
+    for x in lamps: x.hide_render = True
+    r = m.moments(rig, dst=out('s.png'), width=48); expect(flagged(r['notes'], 'nothing to see'), f'a black sheet passes: {said(r)}'); sc.world = world
+    for x in lamps: x.hide_render = False
+    turn = sc.camera.matrix_world.copy(); crate = b.box('crate', (.4, .4, .4)); crate.location = (0, 5, 0); sc.camera.location = (0, 8, 1); sc.camera.rotation_euler = (math.radians(75), 0, 0); bpy.context.view_layer.update(); side = b.box('wall', (4, .1, 4)); side.location = (0, 6, 0); crate.location = (0, 7, .2)
+    sc.camera.rotation_euler = (math.radians(75), 0, math.radians(180)); r = m.moments(rig, dst=out('s.png'), width=48); expect(flagged(r['notes'], 'does not see it') or flagged(r['notes'], 'nothing to see'), f'a camera that looks elsewhere: {said(r)}')
+    reset(); o, rig, sc = _stage(size=(48, 64)); o.shape_key_add(name='Basis'); k = o.shape_key_add(name='wide')
+    for p in k.data: p.co.x *= 3
+    rig.animation_data.action.name = 'talk-loop'
+    for fr, v in ((1, 0), (25, 1)): k.value = v; k.keyframe_insert('value', frame=fr)
+    r = m.moments(rig, dst=out('s.png'), width=48); expect(flagged(r['notes'], 'the picture does not') and r['notes'][0].severity == 'should fix', f'a face that jumps passes: {said(r)}')
+
+
+@case('the frames of a jump are its landings, a long clip is shown to its end, and a frame that turns nowhere is not called an extreme')
+def _():
+    rig = m.rig('rig', LEG); path = {1: 0, 9: -.15, 13: 0, 19: .5, 25: 0, 28: -.12, 37: 0}; m.pose(rig, 'hips', move={f: (0, .02 * (f - 1), z) for f, z in path.items()})
+    P = m._track(rig, 1, 37)[1]; on = m._landings(P - np.minimum(P[:, :, :, 2:3].min((1, 2, 3), keepdims=True), 0) * np.array([0, 0, 1])); expect(list(on.values()) == ['last on the ground', 'lands'] and abs(list(on)[0] + 1 - 13) <= 1 and abs(list(on)[1] + 1 - 25) <= 1, f'the ground of a jump: {on}')
+    expect(any(top and f + 1 == 19 for f, top, _ in m._extremes(P)), f'the top of the jump: {m._extremes(P)}')
+    reset(); rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 3: (-20, 0, 0), 46: (100, 0, 0), 49: (80, 0, 0)}); m.ease(rig, 'LINEAR'); got = {f + 1 for f, top, _ in m._extremes(m._track(rig, 1, 49)[1]) if top}; expect(got == {3, 46}, f'anticipation on 3, overshoot on 46: {got}')
+    line = [(k, 1) for k in range(20)]; got = m._choose(line, 5); expect(got == [0, 5, 10, 14, 19] or (got[0] == 0 and got[-1] == 19 and len(got) == 5), f'of twenty alike, five from the whole length: {got}'); expect(m._choose([(1, 1), (5, 9), (9, 1), (13, 1)], 2)[-1] in (5, 13) and 5 in m._choose([(1, 1), (5, 9), (9, 1), (13, 1)], 2), 'the largest was left out')
+
+
+@case('what was left out of a long clip is said, a stretch is a movement, and helper bones are not looked at', needs='pillow', slow=True)
+def _():
+    import io, contextlib
+    o, rig, sc = _stage({1 + 6 * k: ((30 if k % 2 else -30), 0, 0) for k in range(21)}, (32, 48)); said = io.StringIO()
+    with contextlib.redirect_stdout(said): r = m.moments(rig, dst=out('long.png'), width=32)
+    turns = [1 + 6 * k for k in range(1, 20)]; expect(len(r['extremes'] + r['between']) == 8 and len(r['extremes']) >= 6 and r['extremes'][0] < 20 and r['extremes'][-1] > 100, f'a long clip is shown only in part: {r["extremes"]}')
+    expect(f'{len(r["left_out"])} more turns are left out' in said.getvalue() and {g for g in turns if not any(abs(f - g) <= 1 for f in r['extremes'])} <= {f + k for f in r['left_out'] for k in (-1, 0, 1)} and not set(r['left_out']) & {*r['extremes'], *r['between']}, f'{r["left_out"]}, {said.getvalue()}')
+    c = b.box('ball', (.4, .4, .4)); m.clip(c, 'squash')
+    for f, v in ((1, (1, 1, 1)), (9, (1.4, 1.4, .5)), (17, (.8, .8, 1.5)), (25, (1, 1, 1))): c.scale = v; c.keyframe_insert('scale', frame=f)
+    got = [f + 1 for f, top, _ in m._extremes(m._track(c, 1, 25)[1]) if top]; expect(len(got) == 2 and abs(got[0] - 9) <= 1 and abs(got[1] - 17) <= 1, f'squash on 9, stretch on 17: {got}')
+    rig = m.rig('rig9', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 13: (9, 0, 0), 25: (0, 0, 0)}); d = rig.pose.bones['lower'].driver_add('scale', 0).driver; d.expression = '1 + frame * .05'; expect(flagged(m.loop_notes(rig, 24, posed=True), 'jumps'), 'a bone that a driver makes wider and wider closes cleanly')
+    rig = m.rig('rig10', ARM, helpers=['root']); expect('root' not in m._track(rig, 1, 2)[0], 'a bone that only steers is looked at')
+    rig = m.rig('big', ARM); rig.location = (0, 0, 0)
+    for f, x in ((1, 0), (13, 2), (25, .035)): rig.location.x = x; rig.keyframe_insert('location', frame=f)
+    expect(flagged(m.loop_notes(rig, 24, posed=True), 'posed skeleton jumps 35 mm'), 'a wide swing hides a jump of 35 mm')
+
+
+@case('every edit that changes the picture is a change of the scene, and what does not is none')
+def _():
+    o, rig, sc = _stage(size=(32, 48)); mod = o.modifiers.new('fat', 'SOLIDIFY'); rem = o.modifiers.new('re', 'REMESH'); bev = o.modifiers.new('bev', 'BEVEL'); mat = bpy.data.materials.new('skin'); o.data.materials.append(mat); tree = mat.node_tree; second = tree.nodes.new('ShaderNodeOutputMaterial')
+    coll = bpy.data.collections.new('props'); sc.collection.children.link(coll); crate = b.box('crate', (.2, .2, .2)); far = bpy.data.collections.new('far'); stone = b.box('stone', (.2, .2, .2))
+    for c in list(stone.users_collection): c.objects.unlink(stone)
+    far.objects.link(stone); inst = bpy.data.objects.new('copy', None); inst.instance_type = 'COLLECTION'; inst.instance_collection = far; coll.objects.link(inst); sc['wind'] = 1.0; lay = bpy.context.view_layer.layer_collection.children['props']; r = sc.render
+    rope = bpy.data.objects.new('rope', bpy.data.curves.new('rope', 'CURVE')); sc.collection.objects.link(rope); view = [v.identifier for v in sc.view_settings.bl_rna.properties['view_transform'].enum_items]
+    edits = {'exposure': (sc.view_settings, 'exposure', 1.0), 'a modifier off for render': (mod, 'show_render', False), 'transparent film': (r, 'film_transparent', not r.film_transparent), 'frame rate': (r, 'fps', 12), 'the mode of a modifier': (rem, 'mode', 'BLOCKS' if rem.mode != 'BLOCKS' else 'SMOOTH'),
+             'the width of a bevel': (bev, 'width', .3), 'holdout': (o, 'is_holdout', True), 'shadow catcher': (o, 'is_shadow_catcher', True), 'the output of a material': (second, 'is_active_output', True), 'a hidden collection': (coll, 'hide_render', True), 'an excluded one': (lay, 'exclude', True),
+             'an object of an instanced collection': (stone.location, 'x', 3.0), 'its mesh': (stone.data.vertices[0].co, 'x', 3.0), 'a sharp edge': (o.data.edges[5], 'use_edge_sharp', not o.data.edges[5].use_edge_sharp), 'a flat face': (o.data.polygons[5], 'use_smooth', not o.data.polygons[5].use_smooth), 'a flat curve': (rope.data, 'dimensions', '3D' if rope.data.dimensions == '2D' else '2D')}
+    code = m.state()[0]
+    for what, (thing, name, v) in edits.items():
+        was = getattr(thing, name); setattr(thing, name, v); expect(m.state()[0] != code, f'{what}: not noticed'); setattr(thing, name, was)
+        if name == 'exclude': lay = bpy.context.view_layer.layer_collection.children['props']
+        if name == 'is_active_output': next(n for n in tree.nodes if n != second and n.type == 'OUTPUT_MATERIAL').is_active_output = True
+        expect(m.state()[0] == code, f'{what}: put back, and still another scene')
+    sc['wind'] = 2.0; expect(m.state()[0] != code, 'a property that a driver may read: not noticed'); sc['wind'] = 1.0; expect(m.state()[0] == code, 'the property put back')
+    for thing, name, v in ((sc, 'frame_current', 9), (r, 'resolution_x', 640), (sc.cycles, 'samples', 9), (o, 'show_name', True), (o, 'display_type', 'WIRE'), (second, 'location', (9, 9)), (second, 'width', 300), (mod, 'show_viewport', False), (mod, 'show_expanded', False), (o, 'hide_select', True)): setattr(thing, name, v); expect(m.state()[0] == code, f'{name} is no edit of the picture')
+
+
+@case('a rewired node, a moved joint, an axis without keys, custom normals, easing, a slot, an override and a drawing are edits; controls, empties and saving are not')
+def _():
+    o, rig, sc = _stage(size=(32, 48)); mat = bpy.data.materials.new('skin'); o.data.materials.append(mat); tree = mat.node_tree; bsdf = tree.nodes['Principled BSDF']; red, blue = (tree.nodes.new('ShaderNodeRGB') for _ in range(2)); r = sc.render; code = lambda: m.state()[0]
+    def changes(what, do):
+        was = code(); do(); expect(code() != was, f'{what}: not noticed')
+    wire = lambda a, b: tree.links.new(a.outputs[0], bsdf.inputs[b]); wire(red, 'Base Color'); changes('another colour wired in', lambda: wire(blue, 'Base Color')); tree.links.clear(); wire(red, 'Base Color')
+    def other_socket(): tree.links.clear(); wire(red, 'Emission Color')
+    changes('the same node wired elsewhere', other_socket)
+    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.object.mode_set(mode='OBJECT')
+    def edit(do): bpy.ops.object.mode_set(mode='EDIT'); do(rig.data.edit_bones['lower']); bpy.ops.object.mode_set(mode='OBJECT')
+    changes('the roll of a bone', lambda: edit(lambda e: setattr(e, 'roll', e.roll + .5))); changes('a joint', lambda: edit(lambda e: setattr(e, 'tail', e.tail + type(e.tail)((.1, 0, 0)))))
+    crate = b.box('crate', (.2, .2, .2)); crate.keyframe_insert('location', index=0, frame=1); sc.frame_set(1); changes('z of a thing with keys on x', lambda: setattr(crate.location, 'z', .5)); crate.location.x = 9; was = code(); crate.location.x = 3; expect(code() == was, 'the value that keys move is counted')
+    changes('custom normals', lambda: crate.data.normals_split_custom_set([(0, 0, 1)] * len(crate.data.loops))); changes('other custom normals', lambda: crate.data.normals_split_custom_set([(1, 0, 0)] * len(crate.data.loops)))
+    k = m.of(rig)[1].keyframe_points[1]; changes('easing', lambda: setattr(k, 'easing', 'EASE_IN')); k.interpolation = 'BACK'; changes('how far a key overshoots', lambda: setattr(k, 'back', 3))
+    act = rig.animation_data.action; act.slots.new('OBJECT', 'empty'); changes('the slot of a clip', lambda: setattr(rig.animation_data, 'action_slot', act.slots[1])); rig.animation_data.action_slot = act.slots[0]
+    layer = bpy.context.view_layer; changes('one material over all', lambda: setattr(layer, 'material_override', mat)); changes('that material', lambda: setattr(bsdf.inputs['Roughness'], 'default_value', .9)); layer.material_override = None
+    for thing, name, v in ((r, 'use_motion_blur', True), (r, 'frame_map_new', 200), (r, 'pixel_aspect_x', 2), (sc.cycles, 'film_exposure', 3)): changes(name, lambda: setattr(thing, name, v))
+    loose = bpy.data.materials.new('loose'); crate['look'] = loose; changes('a material in a custom property', lambda: setattr(loose.node_tree.nodes['Principled BSDF'].inputs['Roughness'], 'default_value', .9))
+    gp = bpy.data.grease_pencils.new('line'); go = bpy.data.objects.new('line', gp); sc.collection.objects.link(go); d = gp.layers.new('ink').frames.new(1).drawing; d.add_strokes([3]); changes('a stroke', lambda: setattr(d.strokes[0].points[1], 'position', (1, 1, 1)))
+    lamp = next(x for x in sc.objects if x.type == 'LIGHT'); c = lamp.data.driver_add('energy').driver; c.expression = 'frame * 10'; sc.frame_set(1); was = code(); sc.frame_set(20); expect(code() == was, 'the value that a driver moves is counted')
+    # what no render shows
+    was = code(); no = lambda what: expect(code() == was, f'{what} is no edit of the picture'); marker = bpy.data.objects.new('marker', None); sc.collection.objects.link(marker); no('an added empty'); second = bpy.data.objects.new('second', bpy.data.cameras.new('second')); sc.collection.objects.link(second); no('a camera nobody looks through')
+    ghost = b.box('ghost', (.1, .1, .1)); ghost.hide_render = True; no('an object hidden from the render'); pb = rig.pose.bones['upper']; pb.hide = True; pb.custom_shape = ghost; pb.color.palette = 'THEME01'; rig.data.bones['upper'].color.palette = 'THEME02'; rig.data.collections.new('face').is_visible = False; no('how a control is drawn'); sc.camera.data.passepartout_alpha = .9; no('the frame round the camera')
+    con = pb.constraints.new('COPY_LOCATION'); con.target = marker; con.influence = 0; was = code(); marker.location.x = 1; expect(code() != was, 'an empty that a bone follows is part of the scene')
+    cut = o.modifiers.new('cut', 'BOOLEAN'); cut.object = ghost; was = code(); ghost.location.x = 1; expect(code() != was, 'a hidden object that cuts another is part of the scene')
+    # a picture by its absolute path, which the first save makes relative
+    from PIL import Image
+    file = out('skin.png'); Image.new('RGB', (4, 4)).save(file); n = tree.nodes.new('ShaderNodeTexImage'); n.image = bpy.data.images.load(file); was = code(); bpy.ops.wm.save_as_mainfile(filepath=out('first.blend'), relative_remap=True); n.image.filepath = '//skin.png'; expect(code() == was, 'the first save counts as an edit')
+
+
+@case('frames of two clips go on one sheet, a clip of the face is a clip too, and frames of another Blender are not called edited', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage(size=(32, 48)); o.shape_key_add(name='Basis'); k = o.shape_key_add(name='smile'); k.keyframe_insert('value', frame=1); keys = o.data.shape_keys; one = m.frames(out('one'), 1, 2)
+    keys.animation_data.action = bpy.data.actions.new('other face'); k.value = .5; k.keyframe_insert('value', frame=1); m.clip(rig, 'walk'); m.pose(rig, 'lower', {1: (0, 0, 0), 25: (30, 0, 0)}); two = m.frames(out('two'), 1, 2); was = m.state()
+    m.strip(one, out('s.png'), columns=2, width=32); m.strip(one + two, out('s.png'), columns=2, width=32); m.join(one + two, out('s.webp')); expect(m.state() == was and rig.animation_data.action.name == 'walk' and keys.animation_data.action.name == 'other face', 'the check changed the clips')
+    o.data.vertices[0].co.x += .1; _refuses('two clips after an edit', lambda: m.strip(one + two, out('s.png'), columns=2, width=32), '2 different states', 'older than the last edit')
+    said = finding.marked(two[0]); finding.mark(two[0], {**said, 'blender': '4.2.0'}); _refuses('another Blender', lambda: m.strip(two[:1], out('s.png'), columns=2, width=32), 'made in Blender 4.2.0')
+    sc.render.fps, sc.render.fps_base = 30, 1.001; near(finding.marked(m.frames(out('one'), at=[1])[0])['fps'], 29.97, .001, 'frames a second'); _refuses('a start beside at', lambda: m.frames(out('one'), 5, at=[2]), 'start has nothing to say')
+    for kind in ('JPEG', 'OPEN_EXR'): sc.render.image_settings.file_format = kind; p = m.frames(out(kind), 1, 1); expect(os.path.exists(p[0]) and finding.marked(p[0]) and sc.render.image_settings.file_format == kind, f'frames in a scene set to {kind}')
+
+
+@case('the hit of a punch that settles by a little is an extreme, so is every pose of one who travels, and a shake is counted whole')
+def _():
+    rig = m.rig('rig', ARM); tops = lambda P: sorted(f + 1 for f, top, _ in m._extremes(P) if top); m.pose(rig, 'upper', {1: (0, 0, 0), 6: (8, 0, 0), 14: (-80, 0, 0), 20: (-72, 0, 0), 30: (-72, 0, 0)}); got = tops(m._track(rig, 1, 30)[1]); expect(any(abs(f - 14) <= 1 for f in got) and any(abs(f - 6) <= 1 for f in got), f'hit on 14, anticipation on 6: {got}')
+    reset(); rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 7: (30, 0, 0), 19: (-40, 0, 0), 25: (0, 0, 0)})
+    for speed in (0, 2, 8):
+        for f in (1, 25): rig.location.y = speed * (f - 1) / 24; rig.keyframe_insert('location', frame=f)
+        m.ease(rig, 'LINEAR'); got = tops(m._track(rig, 1, 25)[1]); expect(got == [7, 19], f'travelling {speed} m, extremes on 7 and 19: {got}')
+    reset(); rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 5: (20, 0, 0), 7: (-20, 0, 0), 9: (20, 0, 0), 11: (-20, 0, 0), 13: (20, 0, 0), 25: (0, 0, 0)}); got = tops(m._track(rig, 1, 25)[1]); expect(set(got) >= {5, 7, 9, 11, 13}, f'a shake every second frame: {got}')
+    reset(); rig = m.rig('rig', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 2: (40, 0, 0), 13: (0, 0, 0)}); got = tops(m._track(rig, 1, 13)[1]); expect(2 in got, f'a hit on the second frame: {got}')
+    P = lambda z: np.array([[[[0, 0, v], [0, 0, v + 1], [0, 0, v], [0, 0, v]]] for v in z], float); got = m._landings(P([0] * 6 + [.2, .5, .7, .6] + [.4] * 6)); expect(got == {5: 'last on the ground', 10: 'lands'}, f'a jump onto a box: {got}'); got = m._landings(P([0] * 4 + [.2, .5, .7, .7, .7, .7, .5, .2] + [0] * 4)); expect(got == {3: 'last on the ground', 12: 'lands'}, f'a hold at the top is no ground: {got}')
+
+
+@case('fault: a rig in edit mode, at rest or with a strip open for tweaking is refused, and a clip is as long as its own keys', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage(size=(32, 48)); look = lambda *a, **k: m.moments(rig, *a, dst=out('m.png'), width=32, **k); foot = lambda: m.foot_strip(rig, 'lower', out('f.png'), 1, 3, width=32)
+    rig.data.pose_position = 'REST'
+    for do in (look, foot, lambda: m.loop_notes(rig, 24, posed=True)): _refuses('at rest', do, 'rest position')
+    rig.data.pose_position = 'POSE'; bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
+    for do in (look, foot): _refuses('in edit mode', do, 'in edit mode')
+    bpy.ops.object.mode_set(mode='OBJECT'); act = rig.animation_data.action; bear = m.rig('bear', ARM); ad = bear.animation_data_create(); ad.action = act; ad.action_slot = act.slots.new('OBJECT', 'bear')
+    for f, v in ((1, 0), (100, 2)): bear.location.x = v; bear.keyframe_insert('location', frame=f)
+    r = look(); expect((r['first'], r['last']) == (1, 25), f'the clip of another is part of the length: {r["last"]}')
+    P = m._track(rig, 1, 25)[1]; pace = max(np.linalg.norm(P[f] - P[f - 1], axis=-1).max() for f in range(1, 25)) * sc.render.fps; expect(f'{r["pace"]:.2g}' in '%.2g' % pace and abs(r['pace'] - pace) < .02 * pace and r['bone'] == 'lower', f'the fastest is {r["bone"]} at {r["pace"]:.3g}, measured {pace:.3g} m a second')
+    bear.animation_data_clear(); m.clip(rig, 'go'); m.pose(rig, 'lower', {1: (0, 0, 0), 25: (9, 0, 0)}); ad = rig.animation_data; ad.action_slot = None; look('nod'); expect(ad.action.name == 'go' and ad.action_slot is None, 'a clip without a slot has one after the look'); ad.action = None
+    look(); tr = ad.nla_tracks[0]; tr.mute = False; bpy.context.view_layer.update(); tr.strips[0].select = True; ad.nla_tracks.active = tr
+    try: ad.use_tweak_mode = True
+    except (AttributeError, RuntimeError): pass
+    if ad.use_tweak_mode: _refuses('tweak mode', look, 'open for tweaking'); ad.use_tweak_mode = False
+    rig = m.rig('small', {n: (tuple(.02 * x for x in h), tuple(.02 * x for x in t), p) for n, (h, t, p) in ARM.items()})
+    for f, x in ((1, 0), (13, .01), (25, .0007)): rig.location.x = x; rig.keyframe_insert('location', frame=f)
+    expect(flagged(m.loop_notes(rig, 24, posed=True), 'jumps 0.7 mm'), f'a jump of 0.7 mm: {m.loop_notes(rig, 24, posed=True)}')
+
+
+@case('the foot strip looks at a planted foot of a travelling walk from the outside, rings it at its height, and says when the foot rests elsewhere too', needs='pillow', slow=True)
+def _():
+    from PIL import Image
+    shoot = m._shoot; seen = []; m._shoot = lambda f, width, code, camera=None: (seen.append(camera.matrix_basis.copy()), shoot(f, width, code, camera))[1]
+    try:
+        for turn in (0, 20):
+            reset(); bones = {'hips': ((0, 0, 1), (0, 0, 1.2), None), **{f'shin.{s_}': ((x, .02, .5), (.9 * x, 0, 0), 'hips') for s_, x in (('L', .12), ('R', -.12))}}; rig = m.rig('rig', bones); rig.rotation_euler.z = math.radians(turn); s.three_point([b.box('q', (.1, .1, .1))]); s.settings('draft'); sc = bpy.context.scene; sc.cycles.samples = 1; go = rig.rotation_euler.to_matrix() @ Vector((0, 1, 0))
+            for f in (1, 13): rig.location = go * (.44 * (f - 1) / 12); rig.keyframe_insert('location', frame=f)
+            m.ease(rig, 'LINEAR')
+            for side, x in (('L', 1), ('R', -1)):          # the foot stays where it is while the body goes over it
+                pb = rig.pose.bones[f'shin.{side}']
+                for f in range(1, 14): pb.location = pb.bone.matrix_local.to_3x3().inverted() @ Vector((0, .22 - .44 * (f - 1) / 12, 0)); pb.keyframe_insert('location', frame=f)
+                m.ease(rig, 'LINEAR'); seen.clear(); r = m.foot_strip(rig, pb.name, out('plant.png'), 1, 13, width=48); expect(len(r['contacts']) == 1 and r['contacts'][0]['drift'] < .002, f'the foot is not planted: {r["contacts"]}'); out_ = rig.rotation_euler.to_matrix() @ Vector((x, 0, 0)); expect(seen[0].col[2].xyz.dot(out_) > .9, f'turned by {turn}, the {side} foot is seen from {tuple(seen[0].col[2].xyz)}')
+    finally: m._shoot = shoot
+    # the ring is on the foot in height too
+    reset(); rig = m.rig('rig', LEG); s.three_point([b.box('q', (.02, .02, .02))]); s.settings('draft'); bpy.context.scene.cycles.samples = 1; r = m.foot_strip(rig, 'shin', out('ring.png'), 1, 2, width=100); a = np.asarray(Image.open(r['sheet']).convert('RGB'), int)[:, 2:98]; ring = (a[..., 0] > 200) & (a[..., 1] > 150) & (a[..., 2] < 90); rows = np.nonzero(ring.any(1))[0]; line = np.nonzero(((a[..., 0] > 150) & (a[..., 1] < 90) & (a[..., 2] < 90)).any(1))[0]; near((rows[0] + rows[-1]) / 2, line[0] + 48 + .3 * 96 * math.cos(math.radians(15)), 3, 'row of the ring: the foot is three tenths of the panel below its middle')
+    # a step up on which the foot slides, and a pole far in front that does not make the figure larger
+    path = {1: (0, 0, 0), 8: (0, 0, 0), 15: (0, .1, .2), 24: (0, .3, .2)}; reset(); far = {**LEG, 'pole': ((0, -8, .5), (0, -8, .6), None)}; rig = m.rig('rig', far, helpers=['pole']); m.pose(rig, 'hips', move=path); m.ease(rig, 'LINEAR'); s.three_point([b.box('q', (.1, .1, .1))]); s.settings('draft'); bpy.context.scene.cycles.samples = 1
+    r = m.foot_strip(rig, 'shin', out('step.png'), 1, 24, width=32); expect(flagged(r['notes'], 'also rests 200 mm higher'), f'a slide on a step passes: {r["notes"]}'); up = m.foot_strip(rig, 'shin', out('step.png'), 15, 24, width=32); expect(flagged(up['notes'], 'drifts 200 mm') and not flagged(up['notes'], 'also rests'), str(up['notes']))
+    m.clip(rig, 'slip'); m.pose(rig, 'hips', move={1: (0, 0, 0), 9: (0, .0095, 0)}); expect(flagged(m.foot_strip(rig, 'shin', out('step.png'), 1, 9, width=32)['notes'], 'drifts'), 'a pole target makes the limits wider')
+    m.clip(rig, 'swing'); m.pose(rig, 'hips', move={1: (0, 0, 0), 5: (0, 0, 0), 53: (0, .2, .12), 101: (0, .4, 0), 105: (0, .4, 0)}); expect(not flagged(m.foot_strip(rig, 'shin', out('step.png'), 1, 105, width=32)['notes'], 'also rests'), 'the top of a swing is taken for a step')
+
+
+@case('a scene that is played, exported, or saved and opened again is still the same scene')
+def _():
+    o, rig, sc = _stage(size=(16, 24)); crate = b.box('crate', (.2, .2, .2)); crate.modifiers.new('dust', 'PARTICLE_SYSTEM'); mat = bpy.data.materials.new('skin'); crate.data.materials.append(mat)
+    for f, v in ((1, 0), (25, 2)): sc.view_settings.exposure = v; sc.keyframe_insert('view_settings.exposure', frame=f); sc['wind'] = float(v); sc.keyframe_insert('["wind"]', frame=f)
+    code = m.state()[0]; same = lambda what: expect(m.state()[0] == code, f'{what} counts as an edit')
+    for f in (9, 25, 1): sc.frame_set(f)
+    same('playing'); m.export_gltf(out('same.glb'), rig, [o]); same('an export'); file = out('same.blend'); bpy.ops.wm.save_as_mainfile(filepath=file); same('saving'); bpy.ops.wm.open_mainfile(filepath=file); same('opening the file again')
+
+
+@case('frames of one clip stay good while the next clip is made, and not when the first one is changed', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage(size=(32, 48)); act = rig.animation_data.action; paths = m.frames(out('one'), 1, 2); sheet = lambda: m.strip(paths, out('one.png'), columns=2, width=32); m.clip(rig, 'walk'); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (30, 0, 0)}); sc.frame_set(20); was = m.state(); sheet(); expect(rig.animation_data.action.name == 'walk' and m.state() == was, 'the check changed the clip')
+    c = m.curves(act)[1]; c.keyframe_points[1].co.y += .1; _refuses('an edit of the clip that is put away', sheet, 'older than the last edit')
+
+
+@case('frames takes whole numbers however they are written, and refuses two times that would share a file', needs='pillow', slow=True)
+def _():
+    o, rig, sc = _stage(size=(16, 24)); paths = m.frames(out('at'), at=[9.0, np.float64(5.5), np.int64(2)]); expect([os.path.basename(p) for p in paths] == ['at_0009.png', 'at_0005.50.png', 'at_0002.png'], str(paths))
+    expect(finding.marked(paths[2])['frame'] == 2 and len(m.frames(out('at'), np.int64(1), np.int64(2))) == 2, 'numbers of numpy'); _refuses('two times in one file', lambda: m.frames(out('at'), at=[1.001, 1.002]), 'at_0001.00.png')
+    from PIL import Image
+    sc.render.fps = 60; paths = m.frames(out('at'), 1, 9); im = Image.open(m.join(paths, out('new folder/fast.gif'))); long = []
+    for k in range(im.n_frames): im.seek(k); im.load(); long.append(im.info['duration'])
+    expect(min(long) >= 20 and abs(sum(long) - 150) <= 10, f'nine pictures at 60 a second as a GIF: {long} ms')
+
+
+@case('fault: the foot strip keeps the foot in its panel however far it slides, rings the point it measures, and sizes itself by the figure', needs='pillow', slow=True)
+def _():
+    from PIL import Image
+    def stand(tall=1.2, moves=None, up=False, name='walk'):
+        reset(); k = tall / 1.2; bones = {n: (tuple(k * x for x in h), tuple(k * x for x in t), p) for n, (h, t, p) in LEG.items()}
+        if up: bones = {n: ((h[0], h[2], -h[1]), (t[0], t[2], -t[1]), p) for n, (h, t, p) in bones.items()}
+        rig = m.rig('rig', bones); rig.rotation_euler.x = math.radians(90) if up else 0; m.clip(rig, name); bpy.context.view_layer.update(); m.pose(rig, 'hips', move={f: tuple(k * x for x in v) for f, v in (moves or {1: (0, 0, 0), 13: (0, 0, 0)}).items()}); m.ease(rig, 'LINEAR')
+        s.three_point([b.box('floor mark', (.1 * k, .1 * k, .1 * k))]); s.settings('draft'); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; return rig, sc
+    def spots(path, k, wide=100):                         # the columns of the red line and of the yellow ring in a panel
+        a = np.asarray(Image.open(path).convert('RGB'), int)[:120, k * wide + 2:(k + 1) * wide - 2]; red = (a[..., 0] > 150) & (a[..., 1] < 90) & (a[..., 2] < 90); ring = (a[..., 0] > 200) & (a[..., 1] > 150) & (a[..., 2] < 90)
+        return [float(np.nonzero(x)[1].mean()) if x.any() else None for x in (red, ring)]
+    rig, sc = stand(moves={1: (0, 0, 0), 13: (0, .6, 0)}); picture = lambda p: np.asarray(Image.open(p).convert('RGB'), int)[:120]; alone = picture(m.foot_strip(rig, 'shin', out('alone.png'), 1, 13, width=100)['sheet']); cut = bpy.data.objects.new('cut', bpy.data.cameras.new('cut')); sc.collection.objects.link(cut); sc.timeline_markers.new('cut', frame=1).camera = cut
+    seen = []; shoot = m._shoot; m._shoot = lambda at, width, code, camera=None: (seen.append((camera.matrix_world.copy() if camera.matrix_world.translation.length else camera.matrix_basis.copy(), camera.data.ortho_scale)), shoot(at, width, code, camera))[1]
+    try: r = m.foot_strip(rig, 'shin', out('far.png'), 1, 13, width=100)
+    finally: m._shoot = shoot
+    first, last = spots(r['sheet'], 0), spots(r['sheet'], 11); near(first[0], 48, 2, 'column of the red line'); near(first[1], 48, 2, 'column of the ring where the foot first stood'); expect(last[1] is not None and 0 < last[1] < 96, f'a foot that slides 0.6 m has left its panel: {last}'); near(last[1], 48 + seen[0][0].col[0].y * .55 / seen[0][1] * 100, 2, 'column of the ring after 0.55 m'); expect(seen[0][1] > 1.4, f'the panel is {seen[0][1]:.2f} m wide')
+    expect(np.abs(picture(r['sheet']) - alone).max() < 40, 'the strip looks through the camera of a marker'); expect(sc.timeline_markers[0].camera == cut, 'the camera of the marker was not put back')
+    # the camera stands on the outside: a leg on the left is seen from the left
+    for x in (.3, -.3):
+        reset(); bones = {'hips': ((0, 0, 1), (0, 0, 1.2), None), 'shin': ((x, 0, .5), (x, 0, 0), 'hips')}; rig = m.rig('rig', bones); s.three_point([b.box('q', (.1, .1, .1))]); s.settings('draft'); bpy.context.scene.cycles.samples = 1; at = []
+        m._shoot = lambda f, width, code, camera=None: (at.append(camera.location.x), shoot(f, width, code, camera))[1]
+        try: m.foot_strip(rig, 'shin', out('side.png'), 1, 2, width=48)
+        finally: m._shoot = shoot
+        expect(at[0] * x > .3 * abs(x), f'the leg at x = {x} is seen from x = {at[0]:.2f}')
+    # a small figure steps by millimetres
+    step = {1: (0, 0, 0), 13: (0, 0, 0), 19: (0, .15, .08), 25: (0, .3, 0), 37: (0, .3, 0)}
+    for tall in (.12, 1.2, 12): rig, sc = stand(tall, step); r = m.foot_strip(rig, 'shin', out('small.png'), 1, 37, width=32); got = [(c['first'], c['last']) for c in r['contacts'] if c['end'] == 'tail']; expect(len(got) == 2 and abs(got[0][1] - 13) <= 1 and abs(got[1][0] - 25) <= 1 and not r['notes'], f'{tall} m tall, a good step: {got}, {r["notes"]}')
+    rig, sc = stand(.12, {1: (0, 0, 0), 13: (0, .03, 0)}); expect(flagged(m.foot_strip(rig, 'shin', out('small.png'), 1, 13, width=32)['notes'], 'drifts 3 mm'), 'a small figure may slide a fortieth of its height')
+    # drawn lying down and turned upright, as many imports are
+    rig, sc = stand(1.2, up=True); wide = []; m._shoot = lambda f, width, code, camera=None: (wide.append(camera.data.ortho_scale), shoot(f, width, code, camera))[1]
+    try: m.foot_strip(rig, 'shin', out('up.png'), 1, 3, width=48)
+    finally: m._shoot = shoot
+    between(wide[0], .25, .35, 'metres across a panel, for a figure of 1.2 m')
+    # one contact that the join of the loop cuts in two
+    path = {1: (0, 0, 0), 7: (0, .006, 0), 12: (0, 0, .2), 18: (0, -.006, 0), 25: (0, 0, 0)}
+    for name, many in (('walk-loop', 1), ('walk', 2)): rig, sc = stand(1.2, path, name=name); r = m.foot_strip(rig, 'shin', out('join.png'), 1, 24, width=32); got = [(c['first'], c['last']) for c in r['contacts'] if c['end'] == 'tail']; expect(len(got) == many and bool(r['notes']) == (many == 1), f'{name}: {got} {r["notes"]}')
+
+
 @case('a rigged, animated figure survives export to glTF', slow=True)
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
@@ -422,13 +803,13 @@ def _():
 def _():
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
     from io_scene_fbx import parse_fbx
-    o, rig = limb(); o.scale = (2, 2, 2); path = out('guarded.fbx'); real = parse_fbx.parse
+    o, rig = limb(); path = out('guarded.fbx'); real = parse_fbx.parse; m.export_fbx(path, rig); expect(os.path.exists(path), 'no file to read'); o.scale = (2, 2, 2)      # set last: nothing may refresh the scene for it
     class Other: pass
     for stand_in, word in ((lambda p: (Other(), 7400), 'no list of objects'), (lambda p: (type('E', (), {'elems': [type('C', (), {'id': b'Objects', 'elems': [type('X', (), {'id': b'Model', 'props': ()})()]})()]})(), 7400), 'Error')):
         parse_fbx.parse = stand_in
         try:
-            try: rc.fbx_report(out('limb.fbx') if os.path.exists(out('limb.fbx')) else path); expect(False, 'a parser of another shape must be an error, not a wrong report')
-            except (RuntimeError, FileNotFoundError) as e: expect(isinstance(e, FileNotFoundError) or ('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e)), f'{e}')
+            try: rc.fbx_report(path); expect(False, 'a parser of another shape must be an error, not a wrong report')
+            except RuntimeError as e: expect('not a public interface' in str(e) and bpy.app.version_string in str(e) and word in str(e), f'{e}')
             got = m.export_fbx(path, rig)
         finally: parse_fbx.parse = real
         expect(os.path.exists(path) and any('written but could not be read back' in n and 'not a public interface' in n for n in got['notes']), f'the file is written and the failure to read it is a note: {got["notes"]}')
@@ -699,7 +1080,7 @@ def _():
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     import json, struct
-    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    o, rig = limb(); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False)
     path = out('draco.glb'); bpy.ops.export_scene.gltf(filepath=path, export_draco_mesh_compression_enable=True)
     with open(path, 'rb') as fh: d = fh.read()
     doc = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]]); r = rc.gltf_report(path)          # the read-back must not stumble over a compressed file
@@ -712,12 +1093,26 @@ def _():
         metric('a real Draco file from this Blender was read', 0)
 
 
+@case('export_gltf writes a sheen as faint as it is in Blender, and leaves the material as it was')
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    import json, struct
+    o, rig = limb(); mat = bpy.data.materials.new('velvet'); n = mat.node_tree.nodes['Principled BSDF']; n.inputs['Sheen Weight'].default_value = .05; n.inputs['Sheen Tint'].default_value = (1, .5, .2, 1); o.data.materials.append(mat)
+    m.export_gltf(out('velvet.glb'), rig, check=False)
+    with open(out('velvet.glb'), 'rb') as h: d = h.read()
+    got = json.loads(d[20:20 + struct.unpack('<I', d[12:16])[0]])['materials'][0].get('extensions', {}).get('KHR_materials_sheen', {}).get('sheenColorFactor')
+    expect(got and all(abs(a - b_) < 1e-4 for a, b_ in zip(got, (.05, .025, .01))), f'the file says {got}'); now = [*n.inputs['Sheen Tint'].default_value, n.inputs['Sheen Weight'].default_value]
+    expect(all(abs(a - b_) < 1e-6 for a, b_ in zip(now, (1, .5, .2, 1, .05))), f'the material was left as {now}')
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False); expect(not flagged(m.export_gltf(out('velvet2.glb'), rig)['notes'], 'sheen'), 'a plain sheen is blamed')
+    v = mat.node_tree.nodes.new('ShaderNodeValue'); v.outputs[0].default_value = .05; mat.node_tree.links.new(v.outputs[0], n.inputs['Sheen Weight']); expect(flagged(m.export_gltf(out('velvet3.glb'), rig)['notes'], 'sheen of velvet is wired'), 'a wired sheen goes out as a veil without a word')
+
+
 @case('fault: an outline made by a modifier is not in the exported file, and the export says so', slow=True)
 def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     import json, struct
     use('blender-cel-shading'); import toon as t
-    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend')
+    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False)
     r = m.export_gltf(out('plain_limb.glb'), rig); expect(not flagged(r['notes'], 'ink line'), f'no outline, yet: {r["notes"]}')
     expect(flagged(r['notes'], 'skin arrives as a plain white glow'), f'the cel material of an exported character went unnoticed: {r["notes"]}')
     t.ink(o, .01); r = m.export_gltf(out('ink_limb.glb'), rig)
@@ -756,7 +1151,7 @@ def _():
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
     use('blender-cel-shading'); import toon as t
     o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc')); o.shape_key_add(name='Basis'); o.shape_key_add(name='fat')
-    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend'); t.ink_mesh(o, .01)
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False); t.ink_mesh(o, .01)
     paths = [out('valid_ink_mesh.glb'), out('valid_plain.gltf')]; m.export_gltf(paths[0], rig)
     t.ink_mesh(o, 0); m.export_gltf(paths[1], rig)
     bad = gltf_problems(*paths); expect(bad == [], f'the validator objects: {bad}')
@@ -797,6 +1192,172 @@ def _():
     near(r['animations']['idle'], 1.0, 1e-3, 'length of idle'); near(r['animations']['wave'], 0.5, 1e-3, 'length of wave')
     expect(r['joints'] == 3, f'{r["joints"]} joints: the handle should stay behind and the three limb bones go')
     expect(not r['notes'], f'{r["notes"]}')
+
+
+@case('the first example of the skill page, run as it is printed, exports one clip: idle, one second long', needs='pillow', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    import re
+    with open(os.path.join(SKILLS, 'blender-character-animation', 'SKILL.md'), encoding='utf-8') as fh: page = fh.read()
+    code = next(c for c in re.findall(r'```python\n(.*?)```', page, re.S) if 'import motion as m' in c)
+    expect(code.index('m.clip(') < code.index('m.pose('), 'the page poses before it starts the clip')
+    fig = f.body(1.6, 6); body, light = (f.retopo(fig, subdivide=k).mesh for k in (0, 1)); cage = body; bones = dict(fig.bones); parent = next(n for n in bones if n in ('hips', 'pelvis', 'spine'))
+    for i in (1, 2, 3): bones[f'tail.{i}'] = ((0, .1 + .1 * i, .8), (0, .2 + .1 * i, .8), f'tail.{i - 1}' if i > 1 else parent)
+    eye = b.lathe('eye', [(0, -.02), (.02, 0), (0, .02)], segments=8)
+    tail = b.tube('tail', [(0, .2 + .03 * i, .8) for i in range(11)], [.03] * 11, segments=8); shirt = body.copy(); shirt.data = body.data.copy(); shirt.name = 'shirt'; bpy.context.scene.collection.objects.link(shirt)
+    s.three_point([body]); s.camera([body], size=(32, 48)); s.settings('draft'); sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 1
+    space = {'bones': bones, 'eye': eye, 'tail': tail, 'body': body, 'shirt': shirt, 'cage': cage, 'light': light}
+    folder = out('page'); os.makedirs(folder, exist_ok=True)
+    exec(compile(code.replace("'/tmp/", f"'{folder}/"), 'SKILL.md', 'exec'), space)
+    r = rc.gltf_report(os.path.join(folder, 'fox.glb')); expect(list(r['animations']) == ['idle'], f'clips in the file: {r["animations"]}'); near(r['animations']['idle'], 1.0, 1e-3, 'length of idle')
+    r = rc.fbx_report(os.path.join(folder, 'fox.fbx')); expect(r['lengths'] == {'fox|idle': 1.0}, f'takes in the FBX: {r["lengths"]}')
+    expect(os.path.exists(os.path.join(folder, 'idle.webp')), 'the page writes no picture that plays')
+
+
+@case('clip starts a clip and leaves the keys of every other clip alone; new=False names the poses it has; each character keeps its own')
+def _():
+    keys = {1: (0, 0, 0), 13: (30, 0, 0), 25: (0, 0, 0)}; span = lambda n: tuple(bpy.data.actions[n].frame_range)
+    for late in (True, False):
+        reset(); rig = m.rig('fox', ARM)
+        if not late: m.clip(rig, 'idle')
+        m.pose(rig, 'upper', keys)
+        if late: m.clip(rig, 'idle', new=False)
+        expect([a.name for a in bpy.data.actions] == ['idle'] and rig.animation_data.action.name == 'idle' and span('idle') == (1, 25), f'{"late" if late else "first"}: the clips are {[a.name for a in bpy.data.actions]}')
+        m.clip(rig, 'wave'); expect(not m.of(rig) and rig.animation_data.action.name == 'wave', 'the second clip does not start empty')
+        m.pose(rig, 'upper', {1: (0, 0, 0), 13: (9, 0, 0)}); expect(span('idle') == (1, 25) and span('wave') == (1, 13), 'the keys of the second clip went into the first')
+        m.clip(rig, 'idle'); expect(rig.animation_data.action.name == 'idle' and len(bpy.data.actions) == 2, 'a clip of its own is not taken up again under its name')
+    reset(); rig = m.rig('fox', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 13: (80, 0, 0), 40: (0, 0, 0)}); theirs = [tuple(k.co) for c in m.curves(bpy.data.actions['foxAction']) for k in c.keyframe_points]
+    m.clip(rig, 'idle'); m.pose(rig, 'upper', keys)
+    expect([tuple(k.co) for c in m.curves(bpy.data.actions['foxAction']) for k in c.keyframe_points] == theirs and span('idle') == (1, 25), 'keys that were there before the script were written over')
+    reset(); made = []
+    for who, far in (('fox', 25), ('owl', 49)): rig = m.rig(who, ARM); m.clip(rig, 'idle'); m.pose(rig, 'upper', {1: (0, 0, 0), 13: (30, 0, 0), far: (0, 0, 0)}); made.append(rig)
+    acts = [r.animation_data.action for r in made]; expect(acts[0] != acts[1] and [tuple(a.frame_range) for a in acts] == [(1, 25), (1, 49)], f'two characters with a clip of one name share it: {[a.name for a in acts]}'); expect(acts[0].name == 'idle' and acts[1].name == 'idle.001', str(acts))
+    m.clip(made[1], 'walk'); m.clip(made[1], 'idle'); expect(made[1].animation_data.action == acts[1] and len(bpy.data.actions) == 3, f'the second character cannot get back to its own idle: {[a.name for a in bpy.data.actions]}')
+
+
+def heard(do):
+    import contextlib, io
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): do()
+    return said.getvalue()
+
+
+@case('clip says what it did with a clip that was there, and following what it says leads to one good clip')
+def _():
+    keys = {1: (0, 0, 0), 13: (30, 0, 0), 25: (0, 0, 0)}; names = lambda: sorted(a.name for a in bpy.data.actions)
+    rig = m.rig('fox', ARM); m.pose(rig, 'upper', keys); said = heard(lambda: m.clip(rig, 'idle')); expect('foxAction is put away' in said and 'clip(..., "idle", new=False) now' in said, f'a late clip says: {said!r}')
+    m.clip(rig, 'idle', new=False); ad = rig.animation_data
+    expect(names() == ['idle'] and ad.action.name == 'idle' and len(m.of(rig)) == 4 and not ad.nla_tracks, f'following the line leaves {names()}, {len(m.of(rig))} curves, {len(ad.nla_tracks)} tracks')
+    m.clip(rig, 'walk'); m.clip(rig, 'jog', new=False); expect(names() == ['idle', 'jog'] and not m.of(rig), 'a clip with a name of its own was taken for an unnamed one')
+    said = heard(lambda: m.clip(rig, 'idle')); expect('idle is taken up again' in said and '1 to 25' in said, f'taking up a clip with keys says: {said!r}')
+    bpy.data.actions.remove(bpy.data.actions['idle']); said = heard(lambda: m.clip(rig, 'idle')); expect(not said and not m.of(rig), f'after the clip was removed: {said!r}')
+    said = heard(lambda: m.clip(rig, 'jog', new=False)); expect('fox has another clip called jog' in said, f'a name the rig uses twice: {said!r}')
+    owl = m.rig('owl', ARM); said = heard(lambda: m.clip(owl, 'jog')); expect('in use elsewhere' in said and 'owl_jog' in said and 'jog.' in said, f'a name another character uses: {said!r}')
+    expect(not heard(lambda: m.clip(owl, 'hop')), 'a new clip with a free name is talked about')
+    try: m.clip(owl, 'x' * 300); expect(False, 'a name that Blender cuts was taken')
+    except ValueError as e: expect('255' in str(e), str(e))
+
+
+@case('a character that is built again gets its clip under the plain name')
+def _():
+    for i in range(3):
+        for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+        rig = m.rig('fox', ARM); said = heard(lambda: m.clip(rig, 'idle')); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (30, 0, 0)})
+        expect(rig.animation_data.action.name == 'idle' and ('idle.old' in said) == (i > 0), f'build {i + 1}: {rig.animation_data.action.name}, {said!r}')
+
+
+@case('a new clip starts from the rest pose on bones turned by angles too, and new=False gives a clip its slot')
+def _():
+    rig = m.rig('fox', ARM); pb = rig.pose.bones['upper']; pb.rotation_mode = 'XYZ'; pb.rotation_euler = (1, 0, 0); pb.keyframe_insert('rotation_euler', frame=1); m.clip(rig, 'walk'); expect(tuple(pb.rotation_euler) == (0, 0, 0), f'left at {tuple(pb.rotation_euler)}')
+    ad = rig.animation_data; ad.action = bpy.data.actions.new('bare'); expect(ad.action_slot is None, 'Blender gave the slot by itself'); m.clip(rig, 'idle', new=False); expect(ad.action.name == 'idle' and ad.action_slot is not None, 'the clip was named and has no slot')
+
+
+@case('clip puts a clip that is linked from another file away, and says why it cannot be named')
+def _():
+    keys = {1: (0, 0, 0), 25: (30, 0, 0)}; rig = m.rig('fox', ARM); m.pose(rig, 'upper', keys); path = out('linked.blend'); bpy.data.libraries.write(path, {bpy.data.actions['foxAction']})
+    reset(); rig = m.rig('fox', ARM)
+    with bpy.data.libraries.load(path, link=True) as (there, here): here.actions = there.actions
+    ad = rig.animation_data_create(); ad.action = bpy.data.actions['foxAction']; ad.action_slot = ad.action.slots[0]
+    try: m.clip(rig, 'idle', new=False); expect(False, 'a linked clip was renamed')
+    except ValueError as e: expect('linked' in str(e), str(e))
+    m.clip(rig, 'idle'); expect(ad.action.name == 'idle' and ad.nla_tracks[0].strips[0].action.name == 'foxAction', 'the linked clip was not put away')
+    reset(); rig = m.rig('fox', ARM); m.clip(rig, 'idle'); m.pose(rig, 'upper', keys); m.clip(rig, 'walk'); m.pose(rig, 'upper', keys); bpy.data.libraries.write(path, {bpy.data.actions['idle'], bpy.data.actions['walk']}); reset(); o, rig = limb()
+    with bpy.data.libraries.load(path, link=True) as (there, here): here.actions = ['idle', 'walk']
+    ad = rig.animation_data_create(); ad.action = bpy.data.actions['idle']; ad.action_slot = ad.action.slots[0]
+    m.clip(rig, 'idle'); expect(ad.action.is_editable and not m.of(rig), 'a linked clip of that name was taken up, and it cannot be keyed'); m.pose(rig, 'upper', keys)
+    tr = ad.nla_tracks.new(); tr.mute = True; st = tr.strips.new('walk', 1, bpy.data.actions['walk']); st.action_slot = st.action.slots[0]
+    r = m.export_fbx(out('linked.fbx'), rig); expect(len(r['animations']) == 3 and not flagged(r['notes'], 'not in the file'), f'a linked clip that is in the file is missed: {r["animations"]} {r["notes"]}')
+
+
+@case('names that Blender gives a clip by itself are known for what they are, and the note says how to name the clip it means')
+def _():
+    for n, own in (('foxAction', True), ('foxAction.001', True), ('fox.001Action', True), ('Action', True), ('idle', False), ('idle.001', False), ('Action man', False)): expect(rc._automatic(n) == own, f'{n}: {rc._automatic(n)}')
+    rig = m.rig('fox.001', ARM); m.pose(rig, 'upper', {1: (0, 0, 0), 25: (30, 0, 0)}); expect(flagged(rc.motion_notes(rig, quiet=True, game=True), 'still called fox.001Action'), 'the automatic name of a numbered rig went unnoticed')
+
+
+@case('fault: a clip with no length is reported by name in glTF and FBX, and a clip the FBX leaves out is missed, each with its own cause', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    said = lambda r, word: [n for n in r['notes'] if word in n]; bend = {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}
+    o, rig = limb(); m.clip(rig, 'bend'); m.pose(rig, 'lower', bend); m.clip(rig, 'aim'); m.pose(rig, 'lower', {7: (20, 0, 0)}); m.clip(rig, 'hold'); m.pose(rig, 'lower', {1: (20, 0, 0), 2: (20, 0, 0)}); m.clip(rig, 'hollow'); m.clip(rig, 'void')
+    g = m.export_gltf(out('hollow.glb'), rig); x = m.export_fbx(out('hollow.fbx'), rig)
+    bad = said(g, 'has no length: an engine'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'hollow, void has' in bad[0], f'glTF: {g["notes"]}')
+    bad = said(x, 'has no length: an engine'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'rig|void has' in bad[0], f'FBX: {x["notes"]}')
+    for r, who in ((g, 'aim'), (x, 'rig|aim')): bad = said(r, 'one pose on one key'); expect(len(bad) == 1 and bad[0].severity == 'note' and bad[0].startswith(who + ' holds'), f'a pose on one key: {r["notes"]}')
+    bad = said(x, 'not in the file'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'clip hollow is' in bad[0] and 'without keys' in bad[0], f'FBX: {x["notes"]}')
+    near(x['lengths']['rig|bend'], 1.0, 1e-3, 'length of the take bend')
+    reset(); o, rig = limb(); m.clip(rig, 'walk'); m.pose(rig, 'lower', bend); m.pose(rig, 'upper', bend); m.clip(rig, 'idle'); m.pose(rig, 'lower', bend)
+    for c in m.curves(bpy.data.actions['walk']): c.data_path = c.data_path.replace('"upper"', '"gone"')
+    bad = said(m.export_fbx(out('gone.fbx'), rig), 'not in the file'); expect(len(bad) == 1 and 'walk' in bad[0] and '"gone"' in bad[0] and 'delete' not in bad[0].lower() and 'without keys' not in bad[0], f'a clip full of keys was called empty: {bad}')
+    reset(); o, rig = limb(); rig.name = 'a|b'; m.clip(rig, 'idle'); m.pose(rig, 'lower', bend); expect(not said(m.export_fbx(out('bar.fbx'), rig), 'not in the file'), 'an upright bar in the name of the rig hides its take')
+    reset(); o, rig = limb(); m.clip(rig, 'late'); m.pose(rig, 'lower', {50: (20, 0, 0)}); bpy.ops.export_scene.gltf(filepath=out('late.glb'), export_format='GLB')
+    expect(said(rc.gltf_report(out('late.glb')), 'late has no length'), 'one key at frame 50, written with the exporter\'s defaults, passes for a clip of two seconds')
+
+
+def grin(o, act, end=25):
+    if not o.data.shape_keys: o.shape_key_add(name='Basis'); o.shape_key_add(name='smile')
+    k = o.data.shape_keys; k.animation_data_create().action = act
+    for f, v in ((1, 0), (end, 1)): k.key_blocks['smile'].value = v; k.key_blocks['smile'].keyframe_insert('value', frame=f)
+    return k
+
+
+@case('fault: a clip that moves nothing or stays behind is named with its own cause: a bone that is gone, a strip without a slot, a face', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf') or not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the glTF and FBX exporters (io_scene_gltf2, io_scene_fbx)')
+    bend = {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}; said = lambda r, word: [n for n in r['notes'] if word in n]
+    def two(): reset(); o, rig = limb(); m.clip(rig, 'walk'); m.pose(rig, 'upper', bend); m.pose(rig, 'lower', bend); return o, rig
+    def lose(*bones):
+        for c in m.curves(bpy.data.actions['walk']):
+            if c.data_path.split('"')[1] in bones: c.data_path = c.data_path.replace('["', '["gone_')
+    for bones, word, how in ((('upper', 'lower'), 'walk moves nothing', 'must fix'), (('upper',), 'they move nothing', 'should fix')):
+        for write, name in ((m.export_gltf, 'gone.glb'), (m.export_fbx, 'gone.fbx')):
+            o, rig = two(); lose(*bones); bad = said(write(out(name), rig), word); expect(len(bad) == 1 and bad[0].severity == how and 'gone_upper' in bad[0], f'{name}, {bones} gone: {bad}')
+    # the face shares the clip of the rig: only the rig's own keys count for the rig
+    o, rig = two(); grin(o, bpy.data.actions['walk']); lose('upper'); m.clip(rig, 'idle'); m.pose(rig, 'lower', bend)
+    bad = said(m.export_fbx(out('shared.fbx'), rig), 'clip walk is not in the file'); expect(len(bad) == 1 and 'gone_upper' in bad[0] and 'key_blocks' not in bad[0], f'the keys of the face are blamed: {bad}')
+    # a strip that has lost its slot: 5.0 stops, later versions leave the clip out
+    o, rig = two(); m.clip(rig, 'idle'); m.pose(rig, 'lower', bend); rig.animation_data.nla_tracks[0].strips[0].action_slot = None
+    try: bad = said(m.export_gltf(out('slot.glb'), rig), 'has no slot')
+    except RuntimeError as e: bad = [str(e)]
+    expect(len(bad) == 1 and 'walk' in bad[0] and 'action_suitable_slots' in bad[0], f'a strip without a slot: {bad}')
+    # clips of the face
+    o, rig = two(); grin(o, bpy.data.actions.new('smile')); k = grin(o, bpy.data.actions.new('laugh')); old = k.animation_data.action; tr = k.animation_data.nla_tracks.new(); tr.mute = True; st = tr.strips.new('smile', 1, bpy.data.actions['smile']); st.action_slot = st.action_suitable_slots[0]
+    r = m.export_gltf(out('face.glb'), rig); expect(sorted(r['animations']) == ['laugh', 'smile', 'walk'] and not said(r, 'clip'), f'{r["animations"]} {r["notes"]}')
+    r = m.export_fbx(out('face.fbx'), rig); bad = said(r, 'shape keys of limb'); expect(sorted((n.severity, n.split()[2]) for n in bad) == [('must fix', 'smile'), ('note', 'laugh')], f'the clips of the face in an FBX: {r["notes"]}')
+    o, rig = two(); k = grin(o, bpy.data.actions.new('aim'), 1); r = m.export_gltf(out('aim.glb'), rig); bad = said(r, 'aim'); expect(len(bad) == 1 and bad[0].severity == 'note', f'one pose of the face on one key: {r["notes"]}')
+
+
+@case('an FBX of one character holds its own clips and no others, and the export leaves every clip as it was', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'fbx'): raise Skip('needs the FBX exporter (the add-on io_scene_fbx)')
+    bend = {1: (0, 0, 0), 13: (40, 0, 0), 25: (0, 0, 0)}; made = []
+    for who in ('fox', 'owl'):
+        o, rig = limb(); rig.name = who; m.clip(rig, 'idle'); m.pose(rig, 'lower', bend); m.clip(rig, who + '_aim'); m.pose(rig, 'lower', {1: (20, 0, 0)}); made.append(rig)
+    a = bpy.data.actions.new('spare'); a.use_fake_user = True; ad = made[0].animation_data; was, slot = ad.action, ad.action_slot; ad.action = a; m.pose(made[0], 'lower', bend); ad.action = was; ad.action_slot = slot
+    state = lambda: {a.name: [(c.data_path, c.array_index, len(c.keyframe_points)) for c in m.curves(a)] for a in bpy.data.actions}; before = state()
+    r = m.export_fbx(out('fox.fbx'), made[0]); expect(sorted(r['animations']) == ['fox|fox_aim', 'fox|idle'], f'takes in the file of the fox: {r["animations"]}')
+    expect(not flagged(r['notes'], 'owl') and flagged(r['notes'], 'spare fits fox but belongs to nothing'), f'{r["notes"]}'); expect(state() == before, 'the export changed a clip')
+    made[0].hide_set(True); r = m.export_fbx(out('hidden.fbx'), made[0]); expect(flagged(r['notes'], 'bones were to be written') and not flagged(r['notes'], 'the clip'), f'a hidden rig: {r["notes"]}')
 
 
 @case('exporting one character leaves the other character\'s clips behind', slow=True)
@@ -1025,6 +1586,100 @@ def _():
     for style in runs.STYLES: runs.run(rig, style, clip='run_' + style)
     r = m.export_gltf(out('runs.glb'), rig); print(r['animations'])
     expect({'run_' + k for k in runs.STYLES} <= set(r['animations']), f'clips in the file: {r["animations"]}'); expect(not flagged(r['notes'], 'loop'), f'{r["notes"]}')
+
+
+@case('whole poses: the light body bound as the docs say holds in all eighteen but the turned wrist, which needs a twist bone')
+def _():
+    B = f.body(1.6, 6); L = f.retopo(B); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); r = rc.poses(rig, L.mesh, quiet=True)
+    expect(len(r['poses']) == len(rc.RANGE) - 1 == 18 and not r['skipped'], f'{len(r["poses"])} poses, skipped {r["skipped"]}'); expect(len(r['notes']) == 1 and flagged(r['notes'], 'wrists turned', 'sweet wrapper'), f'{r["notes"]}')
+    expect(all(tuple(round(x, 6) for x in pb.rotation_quaternion) == (1, 0, 0, 0) for pb in rig.pose.bones), 'the rig was left in a pose'); metric('poses.worst_volume', min(v['volume'] for v in r['poses'].values()), 'higher'); metric('poses.worst_stretch', max(v['stretch'] for v in r['poses'].values()), 'lower'); metric('poses.wrist_girth', r['poses']['wrists turned']['girth'], 'higher')
+
+
+@case('fault: whole poses find weights that tear, joints that cave in and skin that passes through itself')
+def _():
+    B, rig = figure(); g = B.mesh.vertex_groups; far = [v.index for v in B.mesh.data.vertices if v.co.x > .1 and .9 < v.co.z < 1.1][:40]
+    for x in g: x.remove(far)
+    g['hand.L'].add(far, 1, 'REPLACE'); expect(flagged(rc.poses(rig, B.mesh, only=['arms overhead'], quiet=True)['notes'], 'drawn out'), 'points that follow the wrong bone went unnoticed')
+    C = f.body(1.6, 3, name='chibi'); R = m.rig('rig3', C.bones); m.bind_auto(C.mesh, R); r = rc.poses(R, C.mesh, only=['deep squat', 'arms down'], quiet=True)
+    expect(flagged(r['notes'], 'deep squat', 'of the volume is left') or r['poses']['deep squat']['volume'] < .9, f'a three-head body in a deep squat: {r}'); expect(r['poses']['arms down']['crossed'] > .02, f'arms pressed into a chibi body: {r["poses"]["arms down"]}')
+
+
+@case('whole poses need the names of joints, and say when there are none')
+def _():
+    o, rig = limb(); r = rc.poses(rig, o, quiet=True); expect(not r['poses'] and len(r['skipped']) == 18 and flagged(r['notes'], 'no pose could be tested'), f'{r}')
+
+
+def fingers(heads=6.5):
+    """A light body with five fingers on each hand, bound the way the docs say."""
+    B = f.body(1.6, heads); low = f.retopo(B, subdivide=0, fingers=True, name='low'); L = f.retopo(B, subdivide=1, fingers=True, name='light'); rig = m.rig('rig', L.bones)
+    m.bind_auto(low.mesh, rig); m.carry_weights(low.mesh, L.mesh, rig); return L, rig
+
+
+@case('hands with fingers close into a fist: the pose is tried, nothing tears, and each point follows its own finger')
+def _():
+    L, rig = fingers(); r = rc.poses(rig, L.mesh, only=['fists', 'arms overhead'], quiet=True); expect(set(r['poses']) == {'fists', 'arms overhead'} and not r['notes'], f'{r}')
+    names = {g.index: g.name for g in L.mesh.vertex_groups}; stray = 0
+    for v, own in zip(L.mesh.data.vertices, L.mesh.data.attributes['own weights'].data):
+        got = {names[g.group].split()[0] for g in v.groups if g.weight > .4 and names[g.group][-3:-2] in '123'}; stray += len(got) > 1 and max(g.weight for g in v.groups) > .5 or bool(got) and not own.value
+    expect(stray == 0, f'{stray} points follow two fingers at once, or a finger from outside the hand'); z = rc.stress(rig, L.mesh, ['thumb 1.L', 'index 1.L', 'middle 2.L', 'little 1.R'], quiet=True)
+    expect(z['stretch'] < 3, f'a finger tears the skin: {z}'); metric('fingers.stretch', z['stretch'], 'lower')
+    palm = rc._palm(rig, rig.data.bones['index 1.L']); expect(palm.z < .3 or abs(palm.y) > .3, f'the palm faces {tuple(palm)}')
+
+
+@case('twist bones keep a turned wrist round: 74% without, over 88% with two, and the elbow bends as before')
+def _():
+    B = f.body(1.6, 6.5); L = f.retopo(B, subdivide=1); rig = m.rig('rig', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); turn = lambda: rc.poses(rig, L.mesh, only=['wrists turned'], quiet=True)
+    a = turn(); expect(flagged(a['notes'], 'sweet wrapper', 'motion.twist'), f'{a}'); made = [n for s_ in 'LR' for n in m.twist(rig, 'forearm.' + s_)]; c = turn(); expect(len(made) == 4 and not c['notes'], f'{made}: {c}')
+    girth = c['poses']['wrists turned']['girth']; expect(girth > .88, f'only {girth:.0%} of the wrist is left'); metric('twist.wrist_girth', girth, 'higher')
+    sums = [sum(g.weight for g in v.groups) for v in L.mesh.data.vertices]; near(min(sums), 1, .002, 'smallest sum of weights'); near(max(sums), 1, .002, 'largest sum of weights'); expect(max(len(v.groups) for v in L.mesh.data.vertices) <= 4, 'a point follows more than four bones')
+    expect(not rc.check(rig, quiet=True, game=True), f'{rc.check(rig, quiet=True, game=True)}'); expect(not any('twist' in n for n, _q in rc.bends(rig)), 'stress bends the twist bones, which nobody poses')
+
+
+@case('fault: twist refuses a second set, a count of none and a limb whose turn it cannot guess')
+def _():
+    B, rig = figure(); m.twist(rig, 'forearm.L')
+    for args, kw, word in ((('forearm.L',), {}, 'already'), (('forearm.R',), {'count': 0}, 'at least 1'), (('hand.L',), {}, 'of='), (('no such bone',), {}, 'no such bone')):
+        try: m.twist(rig, *args, **kw)
+        except (ValueError, KeyError) as e: expect(word in str(e), f"{args}: {e}")
+        else: raise AssertionError(f'twist{args} {kw} went ahead')
+
+
+# ------------------------------------------------------------------ first review of the hero upgrades
+def _light(arms=38):
+    import figure as f
+    B = f.body(1.6, 6.5, arms=arms, name=f'arms{arms}'); L = f.retopo(B, subdivide=1, name=f'light{arms}'); rig = m.rig(f'rig{arms}', L.bones); m.bind_auto(B.mesh, rig); m.carry_weights(B.mesh, L.mesh, rig); return B, L, rig
+
+
+def _sums(o, rig):
+    own = {g.index for g in o.vertex_groups if g.name in rig.data.bones}; w = [[x.weight for x in v.groups if x.group in own and x.weight] for v in o.data.vertices]; return max(abs(sum(x) - 1) for x in w), max(map(len, w))
+
+
+@case('twist bones: one and three hold the wrist as said, an upper arm shares its own turn, and binding or carrying again keeps them')
+def _():
+    turn = lambda rig, o: rc.poses(rig, o, only=['wrists turned'], quiet=True)['poses']['wrists turned']['girth']; got = {}
+    for count in (0, 1, 3):
+        B, L, rig = _light(); [m.twist(rig, 'forearm' + s, count=count) for s in ('.L', '.R') if count]; got[count] = turn(rig, L.mesh); metric(f'twist.girth_{count}', got[count], 'higher')
+    expect(got[0] < got[1] - .02 and got[1] < got[3] and got[3] > .93, f'{got}'); off, most = _sums(L.mesh, rig); expect(off < .01 and most <= 4, f'weights sum off by {off:.3f}, {most} bones on a point')
+    m.bind_auto(L.mesh, rig); g = turn(rig, L.mesh); expect(g > .9, f'bound again, {g:.0%} of the wrist is left'); off, most = _sums(L.mesh, rig); expect(off < .01 and most <= 4, f'bound again: off by {off:.3f}, {most} bones')
+    C = L.mesh.copy(); C.data = L.mesh.data.copy(); C.modifiers.clear(); C.vertex_groups.clear(); bpy.context.scene.collection.objects.link(C); m.carry_weights(L.mesh, C, rig); g = turn(rig, C); expect(g > .9, f'carried on, {g:.0%} is left')
+    B, L, rig = _light(); names = m.twist(rig, 'upper arm.L', of='upper arm.L'); pb = rig.pose.bones['upper arm.L']; pb.rotation_quaternion = Quaternion((0, 1, 0), math.radians(90)); bpy.context.view_layer.update()
+    y = [math.degrees(2 * math.atan2((q := (pb.matrix.inverted() @ rig.pose.bones[n].matrix).to_quaternion()).y, q.w)) for n in names]; expect(abs(y[-1]) > 80 and y[-1] < 0, f'the skin at the shoulder should stay behind by the whole turn: {y}')
+
+
+@case('arms overhead and arms forward are places in the room: arms at rest at 0, 38 and 55 degrees end up alike')
+def _():
+    where = {}
+    for arms in (0, 38, 55):
+        B, L, rig = _light(arms); b_ = rig.data.bones['upper arm.L']; seen = []
+        import bmesh; real = bmesh.new
+        def new(*a, **k): M = rig.pose.bones['upper arm.L']; d = (M.tail - M.head).normalized(); seen.append((d.x, d.y, d.z)); return real(*a, **k)
+        bmesh.new = new
+        try: rc.poses(rig, L.mesh, only=['arms overhead', 'arms forward'], quiet=True)
+        finally: bmesh.new = real
+        where[arms] = [Vector(x) for x in seen[1:]]
+    for i, name in enumerate(('overhead', 'forward')):
+        for arms in (0, 55): a = math.degrees(where[arms][i].angle(where[38][i])); expect(a < 3, f'{name}: arms built at {arms} end {a:.0f} degrees from those built at 38')
+    expect(where[38][0].z > .9 and where[38][1].y < -.9, f'{where[38]}')
 
 
 main()

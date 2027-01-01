@@ -49,6 +49,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A material node gives nothing in one engine | Shader to RGB works only in Eevee; Pointiness and the Bevel node only in Cycles | Choose the engine before building materials | eye |
 | A new material looks plain, with no error | A failed node link says nothing | After building a material, render a ball with it | eye |
 | An operator changes the wrong object | `bpy.ops` calls act on what is selected and active | Prefer `bpy.data` and `bmesh`; set the selection just before an operator | eye |
+| The main asset passes in one skill and fails in the next | Each check was run for itself, or for another look than was chosen | Mark the parts once with `hero.mark`, before the bake: it hands the mark on to the light parts. Then ask for everything | `hero.check` |
 
 ## Symptom → which skill's pitfalls to open
 

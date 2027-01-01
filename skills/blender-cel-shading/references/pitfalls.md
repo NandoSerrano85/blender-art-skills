@@ -49,6 +49,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A face looks like a lit 3D mask | A modelled nose and lips throw their own shadows | Draw the features as flat shapes on the face; give the nose only a tick of shadow | eye |
 | The neck, the hollow of an ear or the underside of a fringe is lit | The lamp alone decides light and shade | `toon.paint(obj, value)` with `paint='shade'` in `toon.toon` keeps them dark | eye |
 | A face is right from the camera and wrong from the side | Normals, light and paint were set for one view, as studios do | Adjust for each shot: move only what looks wrong from that camera | eye |
+| The shadow on a face breaks into crumbs, or part of the asset looks like soft 3D | The normals follow every bump; a material is shaded by the renderer; a part has no line | `toon.round_normals(head)`; `toon.toon` for every surface, with `picture=` for a painted one; `toon.ink` on every large part | `cel_check.hero`, `cel_check.shade_pieces` |
 
 ## Rendering with Eevee
 

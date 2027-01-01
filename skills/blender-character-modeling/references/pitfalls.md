@@ -27,6 +27,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A realistic face looks uncanny, with dead eyes | The iris size is off, or the eyes are not separate balls under lids that have thickness | Make the eyes as separate balls and wrap the lids round them | eye |
 | A face that is correct but lifeless | Perfect left and right symmetry | Finish it symmetric, then break it a little: a brow, a tilt of the head | eye |
 | Lids or lips cannot close, and the face creases in the wrong places | No rings of quads round the eyes and the mouth | Build those rings first, then join the rest of the head to them (`topology.md`) | eye |
+| A drawn face cannot blink or speak in the engine | Eyes and mouth were rebuilt for each picture, so the file holds one face | `figure.expressions()` builds them with shape keys; set them with `express()` | eye |
 | Pinches at the crown and under the chin once the head is subdivided or rigged | `figure.Head` closes its top and bottom with one 96-sided face each | Fill the two small caps with quads, or leave the head unsubdivided (it is dense already) | `mesh_check.check` |
 | UVs, weights or colours are gone after a remesh | A voxel remesh makes a new mesh and drops every data layer; it also ignores modifiers and shape keys | Remesh early, unwrap and weight afterwards; use Multiresolution once the clean base exists | eye |
 
@@ -62,15 +63,18 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The check names a parent that does not exist | A misspelt bone name, or a missing `.L` or `.R` | Correct the parent's name | `figure_check.skeleton` |
 | A bone that stretches across the body | It starts far from the end of its parent: head and tail were probably swapped | Check the two points | `figure_check.skeleton` |
 | The check answers `no bones` or `nothing to measure` | An empty bone list, or no mesh objects, was passed | Pass `body.bones` and the mesh objects | `figure_check.skeleton`, `figure_check.stance` |
+| Armpits fold and automatic weights mix arm and side | The rest pose is no A or T pose: arms hang against the body, are raised, reach forward, or elbows and knees are bent | `figure.body(arms=38)` or `arms=0`; straighten the limbs to a few degrees | `figure_check.pose` |
 
 ## Clothes and hair
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or hide the covered skin with a Mask modifier | `figure_check.through` |
+| Wide clothes look like a painted-on shell | A garment grown from the skin is as smooth as the skin | Grow it 3 cm out and let it fall: `figure.drape(cloth, body)`. It clings where the body is wider than the cloth, so cut skirts and coats wider first | eye |
 | A garment dips under the skin it was grown from | Smoothing draws a coarse skin (a chibi, a light skin) inward by more than the gap | `figure.garment` lifts back whatever sank, each point straight out from where it grew, and none ends under the skin. If it still shows: the garment was edited afterwards, or it was grown from another skin than the one it lies on | `figure_check.through` |
 | `figure.garment` stops with "nothing of the body is inside that range" | `where(point)` is true for no whole face; points are in world metres | Read the heights from `body.joints` | eye |
 | A lock of hair hangs in the air | Its path left the skull | Route it with `figure.on_head`, which hugs the skull and then hangs | `mesh_check.contact` |
+| Eyes cannot turn, hair cannot swing, a coat cannot come off | The character is one skin: eyes, brows, hair or clothes have no part of their own, or share the material of the skin | Build each as an object, hair in at least five locks | `figure_check.segments` |
 
 ## Mesh health
 

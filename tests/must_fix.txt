@@ -2,21 +2,29 @@
 # Kept by hand on purpose: raising a note to a must fix, or lowering one, is a decision, and test_static.py fails until this list says so too.
 # Before adding one, ask whether it is wrong in every scene. If a sound scene can have it, it is a should fix or a note.
 # Some are a must fix only when the caller says what is meant: uv_bake.report(bake=True), shot_check.check(objects) for the clip range, and
-# mesh_check.check(closed=True) for a hole. A negative scale is one on Blender 5.0 only, where applying it turns the faces inside out.
+# mesh_check.check(closed=True) for a hole or for seams that a modifier pulls apart. A negative scale is one on Blender 5.0 only, where applying it turns the faces inside out.
+# Those of mesh_check.hero, material_check.hero, cel_check.hero, figure_check.segments and figure_check.pose stop a build only for objects marked as the main asset.
+cel_check: no part has an outline
 cel_check: the background is transparent but the file keeps no alpha
 cel_check: the view transform is {}: it greys and shifts every flat colour, so #e
 cel_check: {} has lost its light: the empty it reads was deleted or renamed, so t
 cel_check: {} receive cast shadows, which only Eevee can do: in Cycles they rende
 cel_check: {} wait for a cast shadow but there is no sun: they come out all in sh
+cel_check: {} {} shaded softly by the renderer
 figure_check: bones with no length: {}. Blender deletes them, and everything parente
 figure_check: joints outside the skin of {}: {}
+figure_check: joints that a pose is measured by are missing: {}
 figure_check: no bones
+figure_check: no part of its own for {}: a hero character is built of parts, not gro
 figure_check: nothing to measure
+figure_check: the arms are raised {} degrees over level: the shoulder is skinned in
+figure_check: the arms hang {} degrees under level, almost against the body: armpit
 figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
 figure_check: {} bones have no parent ({})
 figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled away f
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
+figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
 intake: has the action "{}" and no slot of it: nothing will play
 intake: material "{}" has a picture node with no picture in it, wired to {}: t
 intake: material "{}" uses a picture and the mesh has no UV map: the picture c
@@ -29,10 +37,18 @@ intake: the picture "{}" of material "{}" is not there ({}): the surface rende
 leaving: {} arrives plain white with no pictures. That is all a file holds of a
 leaving: {} has a picture and its mesh has no UV map for it: the file is not va
 material_check: built from procedural nodes ({}): a game engine, glTF or FBX cannot re
+material_check: no UVs on {}
 material_check: nothing is connected to the material output: it renders black
 material_check: picture node "{}" has no picture: it renders pink
+material_check: the hero asset has no material at all
+material_check: {} has UVs outside the picture
+material_check: {} has no occlusion: hollows stay as bright as the open faces
+material_check: {} has no picture for {}
 material_check: {} is placed by box projection or object coordinates, which only Blend
+material_check: {} of the picture that {} use is claimed by more than one face: what i
 material_check: {} places {} by UVs, but the object has none
+material_check: {} places {} without UVs (box or object mapping)
+material_check: {} still computes its surface ({}): no other program can read that
 material_check: {} was never saved to a file: it is lost when Blender closes and canno
 material_check: {}: a DirectX normal map used as it is
 material_check: {}: a colour map read as Non-Color
@@ -40,26 +56,47 @@ material_check: {}: a normal map is plugged into a colour input, so the surface 
 material_check: {}: a picture goes straight into Normal
 material_check: {}: a {} read as {}
 material_check: {}: the file is missing, it renders pink
+material_check: {}: the roughness hardly varies ({} between its low and high tenth)
+material_check: faces without a material on {}
+material_check: {}: {} cannot be read: the file is missing or broken
+mesh_check: all parts share the one material {}: nothing says which face is what
 mesh_check: every face points inward, the mesh is inside out
+mesh_check: faces without a material in {}
 mesh_check: negative scale: the object is a mirror image of its mesh. It renders r
+mesh_check: nothing is left of it after the boolean
 mesh_check: once those points are merged, {} edges lie between faces that point op
+mesh_check: only {} of the faces are quads (most of the rest in {})
+mesh_check: the boolean fails at the {}: nothing is left of the object
+mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
 mesh_check: the mesh is inside out
+mesh_check: {} closed shell{} facing inward and not inside another
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
 mesh_check: {} edges are shared by more than two faces after the modifiers
 mesh_check: {} edges between faces that point opposite ways
 mesh_check: {} edges shared by more than two faces
-mesh_check: {} of {} sampled faces sit on a wall thinner than {} mm
+mesh_check: {} faces lie exactly on top of others
+mesh_check: {} faces pass through the same skin{}
+mesh_check: {} faces, over the hero budget of {}
+mesh_check: {} of {} pieces face inward, among them the largest
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
 mesh_check: {} open edges are left on the mirror plane after the modifiers: the mi
 mesh_check: {} open edges in a thing that is meant to be closed
+mesh_check: {} open edges: the modifiers pull the {} apart
 motion: names that differ only in capitals ({}): one overwrites the other wher
 motion: the picture "{}" of {} exists only in memory: it cannot be put in the
 motion: the picture "{}" of {} is not there ({}): the file will name a picture
+motion: the clip {} is not in the file: the exporter leaves out a clip without
+motion: the clip {} is not in the file, though it holds keys
+motion: the clip {} is not in the file: its strip on a track of {} has no slot
+motion: the clip {} moves nothing: all its keys are for {}, which {} does not
+motion: the clip {} of the shape keys of {} is not in the file: FBX has takes
+motion: the clip {} is not in the file: it has keys for {}, which {} does not
 motion: {} bones were to be written, {} are in the file
 motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
+quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r
 review: the picture is black: its brightest point is {}
 rig_check: bones but no skin in the file: the mesh will not follow them
 rig_check: bones with no length: {}. Blender deletes them on leaving edit mode, a
@@ -69,8 +106,10 @@ rig_check: no mesh is bound to this armature with an Armature modifier
 rig_check: no skin in the file: the mesh will not follow the bones
 rig_check: the armature is scaled {}, {}, {}
 rig_check: the skeleton has {} separate roots in the file
+rig_check: the take {} has no length: an engine lists the clip and nothing plays
 rig_check: {} deforming bones have no deforming parent ({})
 rig_check: {} has the action {} but no slot in it, so nothing moves
+rig_check: {} has no length: an engine lists the clip and nothing plays
 rig_check: {} is scaled in the file
 rig_check: {}: mirrored, but there is no vertex group for the other side of {}: t
 rig_check: {}: no Armature modifier, so it does not deform
@@ -83,6 +122,7 @@ rig_check: {}: {} points are weighted to bones of the opposite side. Weights hav
 shot_check: JPEG cannot store a transparent background
 shot_check: focus is set to {} m and the subject lies from {} to {} m: it will be
 shot_check: no camera
+shot_check: no lamp lights this face
 shot_check: no light to speak of: the render will be black or nearly
 shot_check: nothing to render: no visible mesh in the scene
 shot_check: part of the subject is behind the camera: the camera is inside or too
@@ -93,4 +133,17 @@ shot_check: {} is a sun with strength {}. A sun is measured in watts per square 
 uv_bake: no UV layer: nothing can be baked or painted
 uv_bake: {} faces have no area in the unwrap: they get one smeared pixel
 uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other
+uv_bake: {} of the pictures is claimed by more than one face: the bake wrote th
+uv_bake: {} of the surface found nothing of {} within reach: flat normals and b
 uv_bake: {} of the unwrap is claimed by more than one face: a bake or a painted
+uv_bake: {} is made with {}, which cannot be read into pictures: that part of i
+mesh_check: {} mm² of its skin sit on a wall thinner than {} mm, in {} place{}: do
+mesh_check: {} loose pieces are joined in {} object{}: none can be chosen, moved o
+uv_bake: {} of {} found nothing of the detailed model: those pixels hold a flat
+mesh_check: the thickness modifier throws {} points up to {} times its thickness a
+nature_check: the leaves object places nothing
+nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
+nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood
+nature_check: {} branches are thicker than the branch they grow from, the worst {} t
+nature_check: {} branches start outside the branch they belong to, the farthest by {
+nature_check: {} faces with every leaf real, over the limit of {}

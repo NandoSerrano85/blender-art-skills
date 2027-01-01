@@ -478,4 +478,195 @@ def _():
     expect(flagged(fc.proportions(d, B.head_size, quiet=True)['notes'], 'above the hip'), 'arms half as long as they should be went unnoticed')
 
 
+# ------------------------------------------------------------------ a hero character: built of parts, standing as a rig needs it
+def dressed():
+    skin, hair, cloth = (bpy.data.materials.new(n) for n in ('skin', 'hair', 'cloth'))
+    B = f.body(1.6, 6, material=skin); shirt = b.blob('shirt', [((0, 0, 1.1), .1)]); shirt.data.materials.append(cloth); kit = []
+    for name, m in [('iris.L', skin), ('iris.R', skin), ('brow.L', hair), ('brow.R', hair)] + [(f'lock.{i}', hair) for i in range(6)]:
+        o = b.box(name, (.02, .02, .02), at=(.03 * len(kit), 0, 1.5)); o.data.materials.append(m); kit.append(o)
+    return B, [shirt], kit
+
+
+@case('a character built of parts passes the segment check, and each missing part is named')
+def _():
+    B, clothes, kit = dressed(); expect(not fc.segments(B, clothes, kit, quiet=True)['notes'], f'{fc.segments(B, clothes, kit, quiet=True)}')
+    bare = fc.segments(B, quiet=True)['notes']; expect(flagged(bare, 'no part of its own', 'eyes, brows, hair, clothes'), f'one extruded body passed: {bare}')
+    expect(not fc.segments(B, quiet=True, needs=())['notes'], 'a design that has none of them (needs=()) was refused')
+    expect(flagged(fc.segments(B, clothes, [o for o in kit if 'brow' not in o.name], quiet=True)['notes'], 'for brows:'), 'missing brows went unnoticed')
+    expect(flagged(fc.check(B, quiet=True, hero=True), 'no part of its own') and not flagged(fc.check(B, quiet=True), 'no part of its own'), 'check(hero=True) does not ask for parts, or asks without it')
+
+
+@case('fault: hair in one piece and clothes in the material of the skin are reported')
+def _():
+    B, clothes, kit = dressed(); helmet = [o for o in kit if 'lock' not in o.name] + [kit[-1]]
+    expect(flagged(fc.segments(B, clothes, helmet, quiet=True)['notes'], 'helmet'), 'hair of one piece went unnoticed')
+    clothes[0].data.materials.clear(); clothes[0].data.materials.append(B.mesh.data.materials[0]); expect(flagged(fc.segments(B, clothes, kit, quiet=True)['notes'], 'shirt', 'material of the skin'), 'a shirt with the material of the skin went unnoticed')
+
+
+@case('the rest pose is measured: A pose and T pose pass, hanging and raised arms, bent elbows and uneven sides do not')
+def _():
+    for arms, want in ((0, 'T'), (38, 'A'), (55, 'A')):
+        r = fc.pose(f.body(1.6, 6, arms=arms, name=f'b{arms}').joints, quiet=True); expect(r['pose'] == want and not r['notes'], f'arms={arms}: {r}'); near(r['arms'], arms, 1.5, f'arms={arms}')
+    r = fc.pose(f.body(1.6, 6, arms=75).joints, quiet=True); expect(r['pose'] is None and flagged(r['notes'], 'against the body'), f'hanging arms: {r}')
+    J = {k: Vector(v) for k, v in f.body(1.6, 6).joints.items()}
+    up = dict(J); up['wrist.L'] = J['shoulder.L'] + Vector((.3, 0, .2)); up['wrist.R'] = J['shoulder.R'] + Vector((-.3, 0, .2)); expect(flagged(fc.pose(up, quiet=True)['notes'], 'over level'), 'raised arms went unnoticed')
+    bent = dict(J); bent['wrist.L'] = J['elbow.L'] + Vector((0, -.2, 0)); n = fc.pose(bent, quiet=True)['notes']; expect(flagged(n, 'elbow.L') and flagged(n, 'hang differently'), f'a bent elbow on one side: {n}')
+    knee = dict(J); knee['ankle.L'] = J['knee.L'] + Vector((0, .3, -.2)); expect(flagged(fc.pose(knee, quiet=True)['notes'], 'knee.L'), 'a bent knee went unnoticed')
+    wide = dict(J); wide['knee.L'] = J['hip.L'] + Vector((.2, 0, -.3)); wide['ankle.L'] = J['hip.L'] + Vector((.4, 0, -.6)); expect(flagged(fc.pose(wide, quiet=True)['notes'], 'from upright'), 'a leg stuck out went unnoticed')
+    ahead = dict(J)
+    for s_ in ('.L', '.R'): d = 1 if s_ == '.L' else -1; ahead['elbow' + s_] = J['shoulder' + s_] + Vector((.15 * d, -.15, 0)); ahead['wrist' + s_] = J['shoulder' + s_] + Vector((.3 * d, -.3, 0))
+    expect(flagged(fc.pose(ahead, quiet=True)['notes'], 'forward or back'), 'arms held forward went unnoticed'); expect(flagged(fc.pose({'hip.L': (0, 0, 1)}, quiet=True)['notes'], 'missing'), 'missing joints went unnoticed')
+
+
+@case('a light body for a hero is all quads and inside the budget')
+def _():
+    L = f.retopo(f.body(1.6, 6)); n = len(L.mesh.data.polygons); expect(all(q.loop_total == 4 for q in L.mesh.data.polygons) and n < mesh_check.HERO_FACES[1] / 4, f'{n} faces: too many to leave room for head, hair and clothes')
+
+
+@case('fault: a garment stays near the body whatever the gap: no point shoots off where the cloth folds')
+def _():
+    body = f.body(height=1.6, heads=6)
+    for gap in (.008, .012, .016):
+        g = f.garment(body.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, gap, name='shirt'); bpy.context.view_layer.update(); expect(max(g.dimensions) < .8, f'a shirt with a gap of {gap} is {max(g.dimensions):.2f} m wide'); expect(not flagged(mesh_check.check([g], quiet=True)[0][0][2], 'a spike'), 'a spike')
+
+@case('a drawn outline does not fool the figure check: joints stay inside the skin and clothes stay above it')
+def _():
+    body = f.body(height=1.6, heads=6); light = f.retopo(body); shirt = f.garment(light.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt')
+    seen = lambda: [str(n) for n in fc.check(light, clothes=[shirt], quiet=True)]
+    before = seen()
+    for o in (light.mesh, shirt): m = o.modifiers.new('ink', 'SOLIDIFY'); m.thickness, m.offset, m.use_flip_normals = .008, 1, True
+    after = seen(); expect(before == after, f'with an outline: {[n for n in after if n not in before]}')
+
+
+@case('hands with fingers: all quads, closed, no point of six edges, three bones a finger with weights of their own, and no finding')
+def _():
+    for heads in (4, 7):
+        B = f.body(1.6, heads, name=f'hands{heads}'); plain = f.retopo(B, subdivide=0); L = f.retopo(B, subdivide=1, fingers=True, name='with fingers'); me = L.mesh.data; holes, volume = closed(L.mesh)
+        expect(holes == 0 and volume > 0 and all(len(p.vertices) == 4 for p in me.polygons), f'{heads} heads: {holes} open edges, {sum(len(p.vertices) != 4 for p in me.polygons)} faces are not quads')
+        most = max(Counter(i for e in me.edges for i in e.vertices).values()); expect(most <= 5, f'{heads} heads: a point with {most} edges, which pinches')
+        new = set(L.bones) - set(plain.bones); expect(new == {f'{n} {k}.{s}' for n in ('thumb', 'index', 'middle', 'ring', 'little') for k in (1, 2, 3) for s in 'LR'}, f'{heads} heads: the bones added are {sorted(new)}')
+        notes = fc.check(L, quiet=True) + fc.fit(L.mesh, B.mesh, B.head_size, quiet=True)['notes']; expect(not notes, f'{heads} heads: {notes}')
+        own = [v for v in me.vertices if me.attributes['own weights'].data[v.index].value]; expect(len(own) > 200 and all(abs(sum(g.weight for g in v.groups) - 1) < .01 for v in own), f'{heads} heads: {len(own)} points with weights of their own')
+        tip = lambda n, s='L': Vector(L.bones[f'{n} 3.{s}'][1]); expect(tip('index').x > 0 and (tip('thumb') - tip('index')).length > .3 * (tip('index') - Vector(L.bones['hand.L'][0])).length, f'{heads} heads: the thumb does not stand off the fingers')
+        expect((tip('index') - Vector((-tip('index', 'R').x, *tip('index', 'R')[1:]))).length < 1e-4, f'{heads} heads: the hands do not mirror')
+    expect(not plain.mesh.data.attributes.get('own weights'), 'a mitten was given weights of its own')
+
+
+def stand_and_cloth():
+    """A closed post and a wide tube of cloth round it, open above and below: 26 cm of it hang free."""
+    post = b.lathe('post', [(0, 0), (.10, 0), (.10, .5), (.13, .55), (.13, .6), (0, .62)], segments=40); n, k = 64, 26
+    V = [(.16 * math.cos(6.28318 * i / n), .16 * math.sin(6.28318 * i / n), .64 - .02 * j) for j in range(k) for i in range(n)]
+    return post, b.add('cloth', V, [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(k - 1) for i in range(n)])
+
+
+@case('drape: cloth hangs in folds of its own, stays off the body and fast where it is held, and leaves the scene as it was')
+def _():
+    post, cloth = stand_and_cloth(); before = [v.co.copy() for v in cloth.data.vertices]; cloth.modifiers.new('sub', 'SUBSURF'); sc = bpy.context.scene; sc.frame_set(7); was = (sc.frame_current, sc.frame_start, sc.frame_end)
+    f.drape(cloth, post, frames=24, loose=.15); now = [v.co for v in cloth.data.vertices]; low = [math.hypot(p.x, p.y) for p in now if p.z < .4]
+    expect(len(now) == len(before) and max((a - c).length for a, c in zip(before[:64], now[:64])) < 1e-4, 'the edge it hangs from moved'); spread = max(low) - min(low); expect(spread > .02, f'the hem is still a circle: it varies by {spread * 1000:.0f} mm')
+    expect(min(low) > .099, f'the cloth lies {(.1 - min(low)) * 1000:.0f} mm inside the post'); expect([x.type for x in cloth.modifiers] == ['SUBSURF'] and not post.modifiers and not cloth.vertex_groups and (sc.frame_current, sc.frame_start, sc.frame_end) == was, 'drape left something behind')
+    metric('drape: how far the folds stand out', spread * 1000, better='higher', unit='mm')
+
+
+@case('drape: cloth pinched between two bodies stays on the outside of both')
+def _():
+    from mathutils.bvhtree import BVHTree
+    pair = [b.lathe('post', [(0, 0), (.1, 0), (.1, .6), (0, .62)], at=(x, 0, 0), segments=40) for x in (0, .206)]; n, k = 64, 26
+    V = [(.112 * math.cos(math.tau * i / n), .112 * math.sin(math.tau * i / n), .64 - .02 * j) for j in range(k) for i in range(n)]; cloth = b.add('cloth', V, [(j * n + i, (j + 1) * n + i, (j + 1) * n + (i + 1) % n, j * n + (i + 1) % n) for j in range(k - 1) for i in range(n)])
+    f.drape(cloth, pair, frames=24, loose=.15); bpy.context.view_layer.update()
+    for p in pair:
+        tree = BVHTree.FromPolygons([p.matrix_world @ v.co for v in p.data.vertices], [tuple(q.vertices) for q in p.data.polygons]); near_ = [(v.co, tree.find_nearest(v.co)) for v in cloth.data.vertices]
+        low = min((c - h[0]).dot(h[1]) for c, h in near_); expect(low > .001, f'the cloth lies {-low * 1000:.1f} mm under the skin')
+
+
+@case('fault: drape without gravity, with nothing held, or with no open edge says so')
+def _():
+    post, cloth = stand_and_cloth(); sc = bpy.context.scene
+    def refused(word, **kw):
+        try: f.drape(kw.pop('cloth', cloth), post, frames=2, **kw)
+        except ValueError as e: expect(word in str(e), f'{e}'); return
+        raise AssertionError(f'drape went ahead ({word})')
+    sc.use_gravity = False; refused('gravity'); sc.use_gravity = True; refused('no point', hold=lambda p: False); refused('no open edge', cloth=b.lathe('ball', [(0, 0), (.2, .1), (0, .2)]))
+
+
+@case('expressions: the drawn face moves by shape keys, a closed eye meets its lower line, and a wrong name is refused')
+def _():
+    flat = lambda name: bpy.data.materials.new(name); h = f.Head(.24, (0, 0, 1.4)); mats = {k: flat(k) for k in ('white', 'iris', 'iris_low', 'pupil', 'glint', 'lash', 'brow', 'line', 'inside', 'tongue', 'fold')}
+    P = f.expressions(h, mats); keys = {k.name for o in P if o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]}; expect(keys == set(f.EXPRESSIONS), f'the keys are {sorted(keys)}')
+    expect(all(k.value == 0 for o in P if o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]), 'the face does not start at rest')
+    def at(part, side): dg = bpy.context.evaluated_depsgraph_get(); return [o.matrix_world @ v.co for o in P if o.name.split('.')[0] == part and (o.matrix_world @ o.data.vertices[0].co).x * side > 0 for v in o.evaluated_get(dg).data.vertices]
+    tall = lambda c: max(p.z for p in c) - min(p.z for p in c); eye = [(tall(at('eye white', s)) if at('eye white', s) else 0) for s in (1, -1)]; expect(min(eye) > .02, f'no eye white was found: {[o.name for o in P]}')
+    f.express(P, {'blink.L': 1}); expect(tall(at('eye white', 1)) < .35 * eye[0], 'the left eye did not close'); near(tall(at('eye white', -1)), eye[1], 1e-5, 'the right eye while the left one closes')
+    f.express(P, {'open': 1}, frame=5); expect(any(o.data.shape_keys and o.data.shape_keys.animation_data for o in P), 'frame= set no key'); near(tall(at('eye white', 1)), eye[0], 1e-5, 'the left eye afterwards')
+    try: f.express(P, {'grin': 1})
+    except ValueError as e: expect('grin' in str(e) and 'smile' in str(e), f'{e}')
+    else: raise AssertionError('a key that does not exist was accepted')
+
+
+# ------------------------------------------------------------------ first review of the hero upgrades
+@case('hands and bodies never pass through themselves: chibi to adult, every level, thick and thin limbs', slow=True)
+def _():
+    for heads, limbs, levels in ((3, 1, (1, 2)), (3.5, 1, (2,)), (6, 1, (0, 1, 2)), (6, .75, (2,)), (6, 1.4, (1,)), (8, 1, (1, 2))):
+        B = f.body(1.6, heads, limbs=limbs, name=f'whole{heads}{limbs}')
+        for level in levels:
+            for hand in (True, False) if level == 2 else (True,):
+                L = f.retopo(B, subdivide=level, fingers=hand); n = mesh_check.self_hits(L.mesh, quiet=True)['inside']; expect(n == 0, f'{heads} heads, limbs {limbs}, level {level}, fingers {hand}: {n} faces pass through the skin'); expect(not flagged(fc.check(L, quiet=True), 'face into the body'), f'{heads} heads, level {level}: rings crossed'); bpy.data.objects.remove(L.mesh)
+
+
+@case('the grid of the hands is sound as it is laid, before the last crossed faces are pulled apart')
+def _():
+    keep, seen = mesh_check.untangle, []; mesh_check.untangle = lambda me: seen.append(len(mesh_check.crossing(me)))
+    try:
+        for heads in (6, 8): f.retopo(f.body(1.6, heads, name=f'raw{heads}'), subdivide=1, fingers=True)
+    finally: mesh_check.untangle = keep
+    expect(seen and max(seen) == 0, f'faces that cross before the repair: {seen}')
+
+
+def _tube(name, r=.13, z0=.45, z1=.75, group=None):
+    k, rows = 24, 12; o = b.add(name, [(r * math.cos(2 * math.pi * i / k), r * math.sin(2 * math.pi * i / k), z0 + (z1 - z0) * j / rows) for j in range(rows + 1) for i in range(k)], [(j * k + i, j * k + (i + 1) % k, (j + 1) * k + (i + 1) % k, (j + 1) * k + i) for j in range(rows) for i in range(k)])
+    if group: o.vertex_groups.new(name=group).add([0, 1, 2], .7, 'REPLACE')
+    return o
+
+
+@case('fault: drape leaves the garment its own groups, the body its collision settings, a twin its shape, and moves every shape key')
+def _():
+    post = b.box('post', (.2, .2, 1), round=.02, at=(0, 0, .5)); c = post.modifiers.new('mine', 'COLLISION'); post.collision.thickness_outer, post.collision.cloth_friction = .03, 5
+    s = _tube('skirt', group='held'); s.modifiers.new('drape', 'SUBSURF'); twin = bpy.data.objects.new('twin', s.data); bpy.context.scene.collection.objects.link(twin); twin.location.x = 3; was = [v.co.copy() for v in twin.data.vertices]
+    f.drape(s, [post], frames=6, hold=lambda p: p.z > .74); expect(max((v.co - w).length for v, w in zip(s.data.vertices, was) if w.z > .74) < .002, 'what was held fell: the garment\'s own group "held" was used'); expect([g.name for g in s.vertex_groups] == ['held'] and [round(x.weight, 2) for x in s.data.vertices[0].groups] == [.7], f'its own group: {[g.name for g in s.vertex_groups]}')
+    near(post.collision.thickness_outer, .03, 1e-6, 'thickness'); near(post.collision.cloth_friction, 5, 1e-6, 'friction'); expect(c.name in post.modifiers and [m.type for m in s.modifiers] == ['SUBSURF'], 'modifiers')
+    expect(all((v.co - w).length < 1e-9 for v, w in zip(twin.data.vertices, was)) and s.data != twin.data, 'the twin fell along'); expect(max((v.co - w).length for v, w in zip(s.data.vertices, was)) > .005, 'nothing moved')
+    k = _tube('keyed'); k.shape_key_add(name='Basis'); wide = k.shape_key_add(name='wide')
+    for x in wide.data: x.co.x *= 1.2
+    wide.value = .5; gap = [(a.co - q.co).copy() for a, q in zip(wide.data, k.data.shape_keys.key_blocks[0].data)]; shown = lambda: [v.co.copy() for v in k.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.vertices]
+    a = shown(); f.drape(k, [post], frames=6); bpy.context.view_layer.update(); d = max((p - q).length for p, q in zip(a, shown())); expect(d > .005, f'a garment with shape keys shows no change ({d:.4f} m)'); expect(all(((x.co - y.co) - g).length < 1e-5 for x, y, g in zip(wide.data, k.data.shape_keys.key_blocks[0].data, gap)), 'the keys changed against each other')
+
+
+@case('drape: what hold= names stays where it is, and stiff leather folds less than silk')
+def _():
+    post = b.box('post', (.2, .2, 1), round=.02, at=(0, 0, .5)); o = _tube('low'); was = [v.co.copy() for v in o.data.vertices]; f.drape(o, [post], hold=lambda p: p.z < .46, frames=8)
+    expect(max((v.co - w).length for v, w in zip(o.data.vertices, was) if w.z < .46) < .004, 'what was held moved'); expect(max((v.co - w).length for v, w in zip(o.data.vertices, was)) > .01, 'nothing moved')
+    def folds(stiff): o = _tube('cloth'); f.drape(o, [post], frames=14, loose=.2, stiff=stiff); r = [math.hypot(v.co.x, v.co.y) for v in o.data.vertices if v.co.z < .5]; m = sum(r) / len(r); return math.sqrt(sum((x - m) ** 2 for x in r) / len(r))
+    silk, leather = folds(.02), folds(60); expect(silk > 1.3 * leather, f'folds of silk {silk * 1000:.2f} mm, of leather {leather * 1000:.2f} mm')
+
+
+@case('fault: parts are told by whole words, or by kinds=; a clock and an eyebrow are neither hair nor eyes')
+def _():
+    B = f.body(1.6, 6); B.mesh.data.materials.append(bpy.data.materials.new('skin')); wrong = [b.box(n, (.1, .1, .1)) for n in ('clock', 'eyebrow.L', 'laptop', 'furniture')]; r = fc.segments(B, parts=wrong, quiet=True)
+    expect(not r['found']['hair'] and not r['found']['eyes'] and not r['found']['clothes'] and len(r['found']['brows']) == 1, f'{r["found"]}'); expect(flagged(r['notes'], 'no part of its own for eyes, hair, clothes'), f'{r["notes"]}')
+    r = fc.segments(B, parts=wrong, quiet=True, kinds={'hair': [wrong[0]], 'eyes': [wrong[2]]}); expect(r['found']['hair'] == ['clock'] and r['found']['eyes'] == ['laptop'], f'{r["found"]}')
+
+
+@case('fault: arms that cross the body and arms between a T and an A pose are reported')
+def _():
+    J = dict(f.body(1.6, 6).joints); expect(fc.pose(J, quiet=True)['pose'] == 'A', 'the default body'); crossed = dict(J)
+    for s, x in (('.L', -.3), ('.R', .3)): crossed['wrist' + s] = Vector((x, J['wrist' + s].y, J['shoulder' + s].z - .25)); crossed['elbow' + s] = (crossed['wrist' + s] + J['shoulder' + s]) / 2
+    r = fc.pose(crossed, quiet=True); expect(flagged(r['notes'], 'crosses the body') and r['pose'] is None, f'{r}')
+    r = fc.pose(f.body(1.6, 6, arms=15).joints, quiet=True); expect(flagged(r['notes'], 'neither a T pose') and r['pose'] is None, f'{r}')
+@case('names written in one word count as well: lefteye, undershirt, necktie, kimono; an eyebrow is not an eye')
+def _():
+    import finding
+    for name, kind in (('lefteye', 'eyes'), ('RightEye', 'eyes'), ('righteyebrow', 'brows'), ('undershirt', 'clothes'), ('necktie', 'clothes'), ('stockings', 'clothes'), ('kimono', 'clothes'), ('leftboot', 'clothes')): expect(finding.named(name, *fc.KINDS[kind]), f'{name} is not {kind}')
+    for name in ('eyebrow', 'righteyebrow', 'leftover', 'eyelid'): expect(not finding.named(name, *fc.KINDS['eyes']), f'{name} was taken for an eye')
+
+
 main()

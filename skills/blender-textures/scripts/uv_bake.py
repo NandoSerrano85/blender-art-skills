@@ -3,18 +3,18 @@
     import uv_bake as u
     u.unwrap(low);  u.checker(low)                         # look: the squares must be square and the same size everywhere
     u.bake_set(low, high, 'textures/crate', size=2048)      # colour, normal, roughness, ao; high=None bakes low's own procedural material
+    a = u.bake_hero_asset(parts, 'textures/fox', faces=12000)      # a whole model, part by part: light quads, one unwrap, every map
 """
-import math, os
+import contextlib, heapq, math, os, tempfile
 import bpy
+import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'uv_bake.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-import finding
+from mathutils import Vector
+import channels, finding, mesh_check, quads
 from finding import must, note, should
 
 
-def _only(obj, *more):
-    for o in bpy.context.view_layer.objects: o.select_set(False)
-    for o in more: o.hide_set(False); o.select_set(True)
-    obj.hide_set(False); obj.select_set(True); bpy.context.view_layer.objects.active = obj
+_only = quads._only
 
 
 def unwrap(obj, angle=66, margin=0.008, seams=False, layer='UVMap'):
@@ -52,6 +52,37 @@ def stretch(obj):
     return worst
 
 
+def _wearing(obj, materials):
+    """Which faces of obj have one of these materials (None: all), as a row of True and False."""
+    slot = np.empty(len(obj.data.polygons), np.int32); obj.data.polygons.foreach_get('material_index', slot)
+    return np.ones(len(slot), bool) if materials is None else np.isin(slot, [i for i, s in enumerate(obj.material_slots) if s.material in materials])
+
+
+def _cover(objs, grid, materials=None):
+    """How many faces lie over the middle of each pixel of a grid x grid picture, over all the objects together. materials: only faces that have one of these."""
+    hits = np.zeros((grid, grid), np.int32); c = (np.arange(grid) + 0.5) / grid
+    for obj in objs:
+        me = obj.data
+        if not me.uv_layers: continue
+        uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype(np.float64); me.calc_loop_triangles(); L = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(-1, 3)]
+        if materials is not None: of = np.empty(len(me.loop_triangles), np.int32); me.loop_triangles.foreach_get('polygon_index', of); T = T[_wearing(obj, materials)[of]]
+        area = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2
+        for a, b, d in T[area > 1e-12]:
+            x0, x1 = int(max(0, np.floor(min(a[0], b[0], d[0]) * grid))), int(min(grid, np.ceil(max(a[0], b[0], d[0]) * grid)))
+            y0, y1 = int(max(0, np.floor(min(a[1], b[1], d[1]) * grid))), int(min(grid, np.ceil(max(a[1], b[1], d[1]) * grid)))
+            if x1 <= x0 or y1 <= y0: continue
+            X, Y = c[None, x0:x1], c[y0:y1, None]; den = (b[1] - d[1]) * (a[0] - d[0]) + (d[0] - b[0]) * (a[1] - d[1])
+            u = ((b[1] - d[1]) * (X - d[0]) + (d[0] - b[0]) * (Y - d[1])) / den; v = ((d[1] - a[1]) * (X - d[0]) + (a[0] - d[0]) * (Y - d[1])) / den
+            hits[y0:y1, x0:x1] += (u > 1e-5) & (v > 1e-5) & (u + v < 1 - 1e-5)
+    return hits
+
+
+def overlap(objs, grid=1024, materials=None):
+    """The share of the covered picture that more than one face claims, over all the objects together: parts that share pictures must not
+    share pixels either. materials: count only the faces that have one of these, for objects with more than one set of pictures."""
+    hits = _cover(objs, grid, materials); on = int((hits > 0).sum()); return float((hits > 1).sum() / on) if on else 0.0
+
+
 def report(obj, grid=256, quiet=False, bake=False):
     """Measure an unwrap. bake=True: it will be baked or painted on, so faces that share a place or leave the square are a must fix. Without it
     they are notes, because a repeating texture and mirrored halves do both on purpose. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'notes'}.
@@ -59,7 +90,6 @@ def report(obj, grid=256, quiet=False, bake=False):
     worst twentieth of the surface; an even 4 to 1 squeeze leaves the density alone and shows only here). overlap: the share of the covered area claimed by more than one face - a bake writes both faces to the same pixels.
     outside: the share of faces that leave the 0 to 1 square. used: how much of the square is covered (0.6 to 0.8 is a good pack).
     collapsed: faces with area on the model and none in the unwrap."""
-    import numpy as np
     me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'overlap': 0.0, 'outside': 0.0, 'used': 0.0, 'collapsed': 0, 'notes': []}
     if not me.uv_layers:
         r['notes'].append(must('no UV layer: nothing can be baked or painted', 'Unwrap first (unwrap(obj))', object=obj.name, check='uv_bake.report')); return r
@@ -71,16 +101,9 @@ def report(obj, grid=256, quiet=False, bake=False):
     A3 = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / 2
     A2 = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2
     real = A3 > 1e-12
-    r['collapsed'] = int((real & (A2 < 1e-12)).sum())
+    r['collapsed'] = int((real & (A2 < 1e-12) & (A3 > 1e-3 * (np.median(A3) if n else 0))).sum())      # a sliver a thousandth the size of its neighbours is never seen
     r['outside'] = float(((T.min((1, 2)) < -1e-4) | (T.max((1, 2)) > 1 + 1e-4)).mean()) if n else 0.0
-    hits = np.zeros((grid, grid), np.int32); c = (np.arange(grid) + 0.5) / grid
-    for a, b, d in T[A2 > 1e-12]:                           # which pixel centres each face covers
-        x0, x1 = int(max(0, np.floor(min(a[0], b[0], d[0]) * grid))), int(min(grid, np.ceil(max(a[0], b[0], d[0]) * grid)))
-        y0, y1 = int(max(0, np.floor(min(a[1], b[1], d[1]) * grid))), int(min(grid, np.ceil(max(a[1], b[1], d[1]) * grid)))
-        if x1 <= x0 or y1 <= y0: continue
-        X, Y = np.meshgrid(c[x0:x1], c[y0:y1]); den = (b[1] - d[1]) * (a[0] - d[0]) + (d[0] - b[0]) * (a[1] - d[1])
-        u = ((b[1] - d[1]) * (X - d[0]) + (d[0] - b[0]) * (Y - d[1])) / den; v = ((d[1] - a[1]) * (X - d[0]) + (a[0] - d[0]) * (Y - d[1])) / den
-        hits[y0:y1, x0:x1] += (u > 1e-5) & (v > 1e-5) & (u + v < 1 - 1e-5)
+    hits = _cover([obj], grid)
     covered = int((hits > 0).sum())
     r['used'] = covered / grid ** 2; r['overlap'] = float((hits > 1).sum() / covered) if covered else 0.0
     if real.any() and (A2[real] > 1e-12).any():
@@ -114,77 +137,190 @@ def checker(obj, squares=24):
     return m
 
 
-MAPS = {'color': ('DIFFUSE', 'sRGB'), 'normal': ('NORMAL', 'Non-Color'), 'roughness': ('ROUGHNESS', 'Non-Color'), 'ao': ('AO', 'Non-Color'), 'metallic': ('EMIT', 'Non-Color')}
+MAPS = {'color': 'sRGB', 'normal': 'Non-Color', 'roughness': 'Non-Color', 'ao': 'Non-Color', 'metallic': 'Non-Color', 'emission': 'sRGB', 'alpha': 'Non-Color', 'transmission': 'Non-Color'}      # picture: colour space
+
+
+KEPT = ('IOR', 'Specular IOR Level', 'Specular Tint', 'Coat Weight', 'Coat Roughness', 'Coat IOR', 'Coat Tint', 'Sheen Weight', 'Sheen Roughness', 'Sheen Tint', 'Subsurface Weight',
+        'Subsurface Radius', 'Subsurface Scale', 'Anisotropic')      # no picture is made of these: a finished material gets the value of the one it stands for
+MATTER = ('Coat Weight', 'Sheen Weight', 'Subsurface Weight', 'Anisotropic')      # and these are missed when they vary, because then there is no one value
+
+
+@contextlib.contextmanager
+def _workshop(parts=(), given=()):
+    """A scene to bake in, and the user's own back afterwards: renderer, samples, world, what is selected, active, hidden. `parts` are shown for
+    the time of it. When the work inside fails, everything it had made is thrown away too, and the objects in `given` get their own mesh back first:
+    Blender deletes an object together with the mesh it uses."""
+    sc, vl = bpy.context.scene, bpy.context.view_layer
+    if vl.objects.active and vl.objects.active.mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
+    owned = (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.images, bpy.data.worlds, bpy.data.node_groups)
+    before = [{x.session_uid for x in kind} for kind in owned]
+    was = (sc.render.engine, sc.cycles.samples, sc.world); chosen, active = [o for o in vl.objects if o.select_get()], vl.objects.active
+    seen = {o: (o.hide_viewport, o.hide_render) for o in sc.objects}; eyes = {o: o.hide_get() for o in vl.objects}      # an excluded collection is in the scene and not in the view layer
+    own = {o: (o.data, [(s.link, s.material) for s in o.material_slots]) for o in given}
+    try:
+        for o in parts: o.hide_viewport = False; o.hide_set(False)
+        yield
+    except BaseException:
+        sc.world = was[2]
+        for o, (me, slots) in own.items():
+            o.data = me
+            for s, (link, m) in zip(o.material_slots, slots): s.link = link; s.material = m
+        for kind, old in zip(owned, before):
+            for x in [x for x in kind if x.session_uid not in old]: kind.remove(x)
+        raise
+    finally:
+        sc.render.engine, sc.cycles.samples, sc.world = was
+        for o, (view, render) in seen.items(): o.hide_viewport, o.hide_render = view, render
+        for o, eye in eyes.items(): o.hide_set(eye)
+        vl.update()
+        for o in vl.objects: o.select_set(o in chosen)
+        vl.objects.active = active
+
+
+@contextlib.contextmanager
+def _new_pictures(out):
+    """A folder beside `out` to write pictures to: yields ('<folder>/<name of out>', a function that puts {map: path} where they belong and returns the
+    new paths). A bake that fails has then not touched the pictures of the one before."""
+    folder = os.path.dirname(os.path.abspath(out)); os.makedirs(folder, exist_ok=True)
+    def keep(files):
+        kept = {k: os.path.join(folder, os.path.basename(f)) for k, f in files.items()}
+        for k, f in files.items(): os.replace(f, kept[k])
+        for i in bpy.data.images:                           # one that is open already still shows the old picture
+            if i.source == 'FILE' and not i.packed_file and os.path.abspath(bpy.path.abspath(i.filepath)) in kept.values(): i.reload()
+        return kept
+    with tempfile.TemporaryDirectory(prefix='.bake ', dir=folder) as d: yield os.path.join(d, os.path.basename(out)), keep
+
+
+@contextlib.contextmanager
+def _worn(objs, plain):
+    """The materials of these objects, ready to be swapped for stand-ins: yields a function that takes {material: stand-in}. A slot that is
+    empty, and an object without slots, shows `plain`. Every slot is as it was afterwards."""
+    none = [o for o in objs if not len(o.material_slots)]
+    for o in none:
+        if not len(o.material_slots): o.data.materials.append(None)
+    was = [(s, s.material) for o in objs for s in o.material_slots]
+    def wear(of):
+        for s, m in was: s.material = of[m or plain]
+    try: yield wear
+    finally:
+        for s, m in was: s.material = m
+        for o in none: o.data.materials.clear()
+
+
+def _sources(objs): return {s.material for o in objs for s in o.material_slots if s.material}
+
+
+def _extra(materials):
+    """What these materials have beyond colour, roughness, metal and bumps, and where: {'emission' | 'alpha' | 'transmission': {material: value or channels.VARIES}}."""
+    out = {}
+    for k in ('emission', 'alpha', 'transmission'):
+        got = {m: channels.read(m, k) for m in materials}
+        if any(v not in (None, channels.NEUTRAL[k]) for v in got.values()): out[k] = {m: channels.NEUTRAL[k] if v is None else v for m, v in got.items()}
+    return out
+
+
+def _shot(k, low, high, picture, reach, margin, clear=True, **more):
+    """One bake of what `high` (or low itself) shows onto the picture that the materials of `low` point to."""
+    kind = {'normal': 'NORMAL', 'way': 'NORMAL', 'ao': 'AO', 'place': 'POSITION'}.get(k, 'EMIT')
+    if high: more.update(use_selected_to_active=True, use_cage=True, cage_extrusion=reach, max_ray_distance=reach * 3)
+    _only(low, *([high] if high else [])); bpy.ops.object.bake(type=kind, margin=margin, use_clear=clear, **more)
+
+
+def _aim(mat, img):
+    """Make a picture the one that a bake onto this material writes to."""
+    n = mat.node_tree.nodes.new('ShaderNodeTexImage'); n.image = img; mat.node_tree.nodes.active = n
+
+
+def _saved(img, path):
+    img.filepath_raw, img.file_format = path, 'PNG'; img.save(); return path
 
 
 def bake_set(low, high=None, out='baked', size=2048, maps=('color', 'normal', 'roughness', 'ao'), reach=None, margin=None, samples=16):
     """Bake to PNG files and give `low` a plain material made of them. reach: how far outside the low model to start looking for the high one
     (default 3.5 % of its size): too small leaves holes, too large picks up neighbours. Both models must sit in the same place. Colour is
     baked without light. A normal map changes the shading, never the outline: if the outline is wrong, the low model needs more shape.
-    A metallic map is added by itself when the source has any metal in it (Blender has no pass for it, so it is baked through emission).
-    The normal map is saved with 16 bits a channel: 8 bits show as steps on smooth, shiny surfaces."""
-    sc = bpy.context.scene; old = (sc.render.engine, sc.cycles.samples); sc.render.engine = 'CYCLES'
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
-    reach = reach or max(low.dimensions) * .035; margin = margin or max(4, size // 64)
-    if not low.data.uv_layers: unwrap(low)
-    if high is not None or not low.data.materials: low.data.materials.clear(); low.data.materials.append(bpy.data.materials.new(low.name + ' target'))
-    mats = [m for m in low.data.materials if m]; files = {}
-    source = {s.material for o in ([high] if high else [low]) for s in o.material_slots if s.material and s.material.node_tree}
-    shaders = [(m, n) for m in source for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED']
-    if 'metallic' not in maps and any(n.inputs['Metallic'].links or n.inputs['Metallic'].default_value > 0 for _, n in shaders): maps = tuple(maps) + ('metallic',)
-    for k in maps:
-        kind, space = MAPS[k]
-        img = bpy.data.images.new(f'{os.path.basename(out)}_{k}', size, size, alpha=False, float_buffer=(k == 'normal')); img.colorspace_settings.name = space
-        tmp = []
-        for m in mats:
-            if hasattr(m, 'use_nodes') and not m.use_nodes: m.use_nodes = True
-            n = m.node_tree.nodes.new('ShaderNodeTexImage'); n.image = img; m.node_tree.nodes.active = n; tmp.append((m, n))
-        metal = []                                          # a metal has no diffuse colour, so it would bake black
-        if k == 'color':
-            for m in {s.material for o in ([high] if high else [low]) for s in o.material_slots if s.material}:
-                for n in m.node_tree.nodes:
-                    if n.type == 'BSDF_PRINCIPLED':
-                        s = n.inputs['Metallic']
-                        for l in list(s.links): metal.append((m, l.from_socket, s, None)); m.node_tree.links.remove(l)
-                        metal.append((m, None, s, s.default_value)); s.default_value = 0
-        glow = []                                           # metallic has no bake pass: show it as light, bake the light, put the material back
-        if k == 'metallic':
-            for m, n in shaders:
-                nt = m.node_tree; o_ = next(x for x in nt.nodes if x.type == 'OUTPUT_MATERIAL' and x.inputs['Surface'].links)
-                e = nt.nodes.new('ShaderNodeEmission'); ms = n.inputs['Metallic']; was = o_.inputs['Surface'].links[0].from_socket
-                if ms.links: nt.links.new(ms.links[0].from_socket, e.inputs['Color'])
-                else: e.inputs['Color'].default_value = (ms.default_value,) * 3 + (1,)
-                nt.links.new(e.outputs[0], o_.inputs['Surface']); glow.append((nt, e, o_, was))
-        sc.cycles.samples = samples if k == 'ao' else 4
-        _only(low, *([high] if high else []))
-        kw = dict(type=kind, margin=margin, use_clear=True)
-        if kind == 'DIFFUSE': kw['pass_filter'] = {'COLOR'}
-        if high: kw.update(use_selected_to_active=True, cage_extrusion=reach, max_ray_distance=reach * 3)
-        bpy.ops.object.bake(**kw)
-        for m, src, s, v in reversed(metal):
-            if src is None: s.default_value = v
-            else: m.node_tree.links.new(src, s)
-        for nt, e, o_, was in glow: nt.links.new(was, o_.inputs['Surface']); nt.nodes.remove(e)
-        for m, n in tmp: m.node_tree.nodes.remove(n)
-        files[k] = os.path.abspath(f'{out}_{k}.png'); img.filepath_raw, img.file_format = files[k], 'PNG'; img.save()
-    m = bpy.data.materials.new(low.name + ' baked')
-    if hasattr(m, 'use_nodes') and not m.use_nodes: m.use_nodes = True
-    nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
-    for k, f in files.items():
-        t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(f, check_existing=True); t.image.colorspace_settings.name = MAPS[k][1]
-        if k == 'color': nt.links.new(t.outputs[0], b.inputs['Base Color'])
-        elif k == 'roughness': nt.links.new(t.outputs[0], b.inputs['Roughness'])
-        elif k == 'metallic': nt.links.new(t.outputs[0], b.inputs['Metallic'])
-        elif k == 'normal': n = nt.nodes.new('ShaderNodeNormalMap'); nt.links.new(t.outputs[0], n.inputs['Color']); nt.links.new(n.outputs[0], b.inputs['Normal'])
-    low.data.materials.clear(); low.data.materials.append(m)
-    sc.render.engine, sc.cycles.samples = old
+    Metal, glow, holes (alpha) and glass get a map of their own by themselves when the source has any. They are read from the shader graph,
+    through node groups and mixes (channels.py), because Blender has no pass for them.
+    The normal map is saved with 16 bits a channel: 8 bits show as steps on smooth, shiny surfaces.
+    Where a ray finds nothing of the high model Blender writes a flat normal and black, and the picture looks clean: that is measured and said."""
+    _reachable([low] + [high] * bool(high))
+    reach = reach or max(low.dimensions) * .035; margin = margin or max(4, size // 64); files, glow = {}, 1.0
+    with _workshop([low] + [high] * bool(high)), _new_pictures(out) as (draft, keep):
+        sc = bpy.context.scene; sc.render.engine = 'CYCLES'; plain = bpy.data.materials.new('bake plain'); shown = high or low
+        if not low.data.uv_layers: unwrap(low)
+        source = _sources([shown]) | {plain}; maps = tuple(maps) + tuple(k for k in _extra(source) if k not in maps)
+        if 'metallic' not in maps and any(channels.read(m, 'metallic') not in (None, 0.0) for m in source): maps += ('metallic',)
+        target = bpy.data.materials.new('bake target'); own = _sources([low]) | {plain}
+        with _worn([low], plain) as dress, _worn([high] if high else [], plain) as dress_high:
+            for k in maps:
+                img = bpy.data.images.new(f'{os.path.basename(out)}_{k}', size, size, alpha=False, float_buffer=k in ('normal', 'emission')); img.colorspace_settings.name = MAPS[k]
+                sc.cycles.samples = samples if k == 'ao' else 4
+                with channels.doubles(source, k) as of:
+                    if high: _aim(target, img); dress(dict.fromkeys(own, target)); dress_high(of)
+                    else:
+                        for m in of.values(): _aim(m, img)
+                        dress(of)
+                    _shot(k, low, high, img, reach, margin)
+                if k == 'emission': glow = _dimmed(img)
+                files[k] = _saved(img, f'{draft}_{k}.png')
+        for m in (plain, target): bpy.data.materials.remove(m)
+        files = keep(files)
+    m = _finish(low.name + ' baked', files, 0, {'emission': glow}); low.data.materials.clear(); low.data.materials.append(m)
+    if high:
+        miss = missed(low, high, reach)
+        if miss > MISS: finding.done([(must if miss > .1 else should)(f'{miss:.1%} of the surface found nothing of {high.name} within reach: flat normals and black there, in a picture that looks clean', 'Close the holes in the high model, put both in the same place, or raise reach=')], low.name, 'uv_bake.bake_set')
     return files
+
+
+def _shut(obj, layer, over=()):
+    """Which collection keeps obj out of sight or out of the render, and by which switch; None when at least one way to it is open."""
+    why = []
+    def walk(at, over):
+        if at.exclude: return False
+        c = at.collection; over = over + [f'{c.name} ({w})' for on, w in ((at.hide_viewport, 'open its eye'), (c.hide_viewport, 'switch it on in viewports'), (c.hide_render, 'switch it on in renders')) if on]
+        if obj.name in c.objects:
+            if not over: return True
+            why.append(over)
+        return any(walk(x, over) for x in at.children)
+    return None if walk(layer, list(over)) or not why else ', '.join(min(why, key=len))
+
+
+def _reachable(objs):
+    """Say it in one sentence, before anything is made, when an object cannot be baked."""
+    vl = bpy.context.view_layer; vl.update()
+    odd = [o.name for o in objs if o.type != 'MESH']
+    if odd: raise ValueError(f'these are not meshes: {", ".join(odd)}')
+    away = [o.name for o in objs if o.name not in vl.objects]
+    if away: raise ValueError(f'not in this view layer, so they cannot be baked: {", ".join(away)}. Put them in the scene, or tick their collection (exclude) in the outliner')
+    for o in objs:
+        shut = _shut(o, vl.layer_collection)
+        if shut: raise ValueError(f'{o.name} cannot be baked while its collection is hidden: {shut}')
+    empty = [o.name for o in objs if not len(o.data.polygons) and not o.modifiers]
+    if empty: raise ValueError(f'these have no faces: {", ".join(empty)}')
+
+
+def _dimmed(img):
+    """Bring a glow into the range a picture file can hold, and return the strength that brings it back."""
+    a = _pixels(img); top = float(a[:, :3].max())
+    if top > 1: a[:, :3] /= top; img.pixels.foreach_set(a.ravel())
+    return max(top, 1.0)
+
+
+def missed(low, high, reach, points=4000):
+    """The share of the light surface from which a ray, as the bake sends it, finds nothing of the detailed one. No bake is needed to know."""
+    import random
+    a, b = quads._evaluated(low), quads._evaluated(high); tree = quads._tree(b); a.calc_loop_triangles(); tris = list(a.loop_triangles); r = random.Random(1); q = high.matrix_world.to_quaternion().inverted()
+    M = q.to_matrix() @ low.matrix_world.to_quaternion().to_matrix(); t = q @ (low.matrix_world.translation - high.matrix_world.translation); lost = 0; pick = r.choices(tris, [x.area + 1e-12 for x in tris], k=points) if tris else []
+    N = [n.vector.copy() for n in a.corner_normals]
+    for x in pick:
+        u, v = r.random(), r.random(); u, v = (1 - u, 1 - v) if u + v > 1 else (u, v); w = (1 - u - v, u, v); p = sum((a.vertices[i].co * k for i, k in zip(x.vertices, w)), Vector()); n = sum((N[i] * k for i, k in zip(x.loops, w)), Vector()).normalized()
+        lost += tree.ray_cast(M @ (p + n * reach) + t, -(M @ n), reach * 3)[0] is None
+    bpy.data.meshes.remove(a); bpy.data.meshes.remove(b); return lost / max(1, len(pick))
 
 
 def pack_orm(files, out=None):
     """Join occlusion, roughness and metallic into one picture, in red, green and blue: the layout glTF, Unreal and Godot read. files: what
     bake_set returned. A missing map is filled with its neutral value (no occlusion, not metal). Returns the path of the new picture."""
-    import numpy as np
     def read(k, fill):
         if k not in files: return None, fill
         img = bpy.data.images.load(files[k], check_existing=False); w, h = img.size
@@ -196,3 +332,471 @@ def pack_orm(files, out=None):
     img = bpy.data.images.new('orm', size[0], size[1], alpha=False); img.colorspace_settings.name = 'Non-Color'; img.pixels.foreach_set(px.ravel())
     img.filepath_raw, img.file_format = out, 'PNG'; img.save(); bpy.data.images.remove(img)
     return out
+
+
+# ------------------------------------------------------------------ a whole model, part by part
+def _faces_by_edge(me):
+    e = {}
+    for p in me.polygons:
+        for k in p.edge_keys: e.setdefault(k, []).append(p.index)
+    return e
+
+
+def patches(obj, count=None, rounds=4, turn=-.3):
+    """Mark seams that cut a grown shape into about `count` rounded patches, each of which lies flat with little stretch (default: by the
+    number of faces). For rocks, bodies, hair and anything a quad mesh was laid over: cutting such a shape by angle leaves dozens of slivers,
+    and a quarter of the picture is used instead of a half. turn: how far a face may turn away from its patch (the cosine): .5 for things with
+    corners, where one patch folded round a box is pulled out of shape. Returns the number of patches."""
+    me = obj.data; F = me.polygons; n = len(F)
+    if not n: return 0
+    size = max(obj.dimensions) or 1; edges = _faces_by_edge(me); near = [[] for _ in range(n)]
+    for fs in edges.values():
+        if len(fs) == 2: near[fs[0]].append(fs[1]); near[fs[1]].append(fs[0])
+    N, C, A = [p.normal.copy() for p in F], [p.center.copy() for p in F], [p.area for p in F]
+    def grow(seeds, faces):
+        own = {}; heap = [(0.0, i, s) for i, s in enumerate(seeds)]; axis = [N[s] for s in seeds]; heapq.heapify(heap)
+        while heap:
+            c, i, f = heapq.heappop(heap)
+            if f in own: continue
+            own[f] = i
+            for g in near[f]:
+                if g not in own and g in faces: heapq.heappush(heap, (c + (C[g] - C[f]).length / size * (1 + 8 * (1 - N[g].dot(axis[i])) ** 2), i, g))
+        return own
+    def split(faces, k):                                    # Lloyd: grow k patches, move each start to the middle of its patch, grow again
+        faces = set(faces); first = next(iter(faces)); seeds = [first]; d = {f: (C[f] - C[first]).length + .3 * size * (1 - N[f].dot(N[first])) for f in faces}
+        while len(seeds) < min(k, len(faces)):
+            j = max(d, key=d.get); seeds.append(j)
+            for f in faces: d[f] = min(d[f], (C[f] - C[j]).length + .3 * size * (1 - N[f].dot(N[j])))
+        for r in range(rounds):
+            own = grow(seeds, faces); parts = {}
+            for f, i in own.items(): parts.setdefault(i, []).append(f)
+            if r == rounds - 1: return list(parts.values())
+            seeds = []
+            for fs in parts.values():
+                a = sum(A[f] for f in fs) or 1; mid = sum((C[f] * A[f] for f in fs), Vector()) / a; way = sum((N[f] * A[f] for f in fs), Vector()).normalized()
+                seeds.append(min(fs, key=lambda f: (C[f] - mid).length / size + .05 * (1 - N[f].dot(way))))
+    def flat(fs):                                           # one rim, no holes, and nothing turned away from the rest: it can be laid down without a cut
+        fs_ = set(fs); es = {k for f in fs for k in F[f].edge_keys}; vs = {v for f in fs for v in F[f].vertices}
+        if len(vs) - len(es) + len(fs) != 1: return False
+        way = sum((N[f] * A[f] for f in fs), Vector()).normalized(); return min(N[f].dot(way) for f in fs) > turn
+    islands, seen = [], set()
+    for f in range(n):
+        if f in seen: continue
+        todo, one = [f], []; seen.add(f)
+        while todo:
+            g = todo.pop(); one.append(g)
+            for h in near[g]:
+                if h not in seen: seen.add(h); todo.append(h)
+        islands.append(one)
+    count = count or max(1, round(math.sqrt(n) / 2.3)); todo = []; done = []
+    for one in islands: todo += split(one, max(1, round(count * len(one) / n)))
+    while todo:
+        fs = todo.pop()
+        if len(fs) < 2 or flat(fs): done.append(fs)
+        else: todo += split(fs, 2)
+    own = {f: i for i, fs in enumerate(done) for f in fs}; mean = sum(A) / len(done)
+    for i in sorted(range(len(done)), key=lambda i: sum(A[f] for f in done[i])):          # a sliver goes to the neighbour it shares the most edges with
+        if sum(A[f] for f in done[i]) > .12 * mean: break
+        beside = {}
+        for f in done[i]:
+            for g in near[f]:
+                if own[g] != i: beside[own[g]] = beside.get(own[g], 0) + 1
+        for j in sorted(beside, key=beside.get, reverse=True):
+            if flat(done[j] + done[i]):
+                for f in done[i]: own[f] = j
+                done[j] += done[i]; done[i] = []; break
+    done = [fs for fs in done if fs]
+    for e in me.edges: fs = edges.get(tuple(sorted(e.vertices)), []); e.use_seam = len(fs) == 2 and own[fs[0]] != own[fs[1]]
+    return len(done)
+
+
+def unwrap_together(objs, gap=1 / 128, cut=True):
+    """One unwrap for several objects: every part has its own place in the same square, and the same number of pixels per metre. gap: the
+    space between pieces, as a share of the picture (1/128 is 16 pixels at 2048). cut=False keeps the seams that are marked."""
+    for o in objs:
+        if o.data.users > 1: o.data = o.data.copy()
+        while len(o.data.uv_layers): o.data.uv_layers.remove(o.data.uv_layers[0])
+        o.data.uv_layers.new(name='UVMap')
+        if cut: patches(o)
+    def lay(some, how):
+        _only(some[0], *some); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
+        bpy.ops.uv.unwrap(method=how, margin=0); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.object.mode_set(mode='OBJECT')
+    lay(objs, 'MINIMUM_STRETCH'); left = list(objs)
+    for turn in (.5, .8) if cut else ():                    # a patch that was folded round a corner is pulled out of shape: cut those parts again, nearer to their corners
+        left = [o for o in left if (r := report(o, quiet=True))['squash'] > 1.6 or r['stretch'] > 2 or r['collapsed']]
+        if not left: break
+        for o in left: patches(o, turn=turn)
+        lay(left, 'ANGLE_BASED')                            # on the long thin faces of a bevel the other method stays squashed 4 to 1; flat pieces come out exact with this one
+    _only(objs[0], *objs); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale()
+    bpy.ops.object.mode_set(mode='OBJECT'); area = sum(_uv_area(o) for o in objs); bpy.ops.object.mode_set(mode='EDIT')
+    # 'FRACTION' finds its scale by packing a dozen times over, which takes minutes on some shapes: work the scale out first and add the gap once (on both sides of every piece)
+    bpy.ops.uv.pack_islands(rotate=True, margin_method='ADD', margin=gap / 2 * math.sqrt(area / FILL), shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
+
+
+FILL = .62                                                  # the share of the picture a pack usually covers
+
+
+def _uv_area(obj):
+    """The area of the unwrap, in squares of the picture."""
+    me = obj.data; uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype(np.float64)
+    me.calc_loop_triangles(); L = np.empty(len(me.loop_triangles) * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(-1, 3)]
+    return float(np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])).sum() / 2)
+
+
+def _ids(low, high):
+    """Give every face of low the material of the nearest face of high, and return the materials of high that are used."""
+    slots = [s.material for s in high.material_slots]; a, b = quads._evaluated(low), quads._evaluated(high); tree = quads._tree(b)
+    q = high.matrix_world.to_quaternion().inverted(); M = q.to_matrix() @ low.matrix_world.to_quaternion().to_matrix(); t = q @ (low.matrix_world.translation - high.matrix_world.translation)
+    want = [b.polygons[tree.find_nearest(M @ p.center + t)[2]].material_index if len(slots) > 1 else 0 for p in a.polygons]
+    used = sorted(set(want)); bpy.data.meshes.remove(a); bpy.data.meshes.remove(b)
+    return [slots[i] if i < len(slots) else None for i in used], [used.index(i) for i in want]
+
+
+def _painted(mat):
+    """Does the base colour come from a picture or from painted points? Only those can have light in them; a plain or procedural colour cannot."""
+    if not mat or not mat.node_tree: return False
+    def up(sock, seen):
+        for l in sock.links:
+            n = l.from_node
+            if n.type in ('TEX_IMAGE', 'VERTEX_COLOR', 'ATTRIBUTE'): return True
+            if n not in seen:
+                seen.add(n)
+                if any(up(s, seen) for s in n.inputs if s.name != 'Vector'): return True
+        return False
+    return any(n.type == 'BSDF_PRINCIPLED' and up(n.inputs['Base Color'], set()) for n in mat.node_tree.nodes)
+
+
+def _pixels(img):
+    a = np.empty(img.size[0] * img.size[1] * 4, np.float32); img.pixels.foreach_get(a); return a.reshape(-1, 4)
+
+
+def light_in(colour, normals, ao=None, place=None, kinds=8):
+    """How much of a colour map is light and not surface. colour: linear RGB, normals: the way the surface faces there, ao: how open it is
+    (1 open), one row each. Brightness that follows the direction a surface faces, or its hollows, is light: paint does not know them. It is
+    looked for inside each of a few families of hue, so that a pale belly under a dark back does not count. Returns {'share': of the
+    differences in brightness, how much the light explains (0 to 1), 'ratio': the bright side over the dark side, 'light': the factor at each row}.
+    place: where each row lies on the model. With it comes 'by place': how much is explained as well by where a point is as by the way it faces. Paint that
+    runs from top to bottom is explained by place; on a plain ball the two are the same and nobody can tell."""
+    c = np.maximum(np.asarray(colour, np.float64), 1e-4); y = np.log(c @ np.array([.2126, .7152, .0722])); N = np.asarray(normals, np.float64); x_, y_, z_ = N.T
+    B = np.stack([x_, y_, z_, x_ * y_, y_ * z_, x_ * z_, x_ * x_ - y_ * y_, 3 * z_ * z_ - 1] + ([np.log(np.clip(ao, .05, 1))] if ao is not None else []), 1)
+    hue = c / c.sum(1, keepdims=True); pick = np.random.default_rng(0).choice(len(c), min(len(c), 40000), replace=False); mid = hue[pick[:: max(1, len(pick) // kinds)]][:kinds].copy()
+    for _ in range(12):
+        g = ((hue[pick][:, None] - mid[None]) ** 2).sum(-1).argmin(1)
+        for i in range(len(mid)):
+            if (g == i).any(): mid[i] = hue[pick][g == i].mean(0)
+    keep = [0]                                              # families nearer than the eye can tell are one
+    for i in range(1, len(mid)):
+        if min(np.abs(mid[i] - mid[k]).max() for k in keep) > .02: keep.append(i)
+    mid = mid[keep]; g = np.concatenate([((h[:, None] - mid[None]) ** 2).sum(-1).argmin(1) for h in np.array_split(hue, max(1, len(hue) // 200000))])
+    Y = y[pick]; G = np.eye(len(mid))[g[pick]]; share, s = _explained(G, B[pick], Y); lit = B[pick] @ s; lo, hi = np.percentile(lit, (5, 95))
+    r = {'share': share, 'ratio': float(np.exp(hi - lo)), 'light': np.exp(B @ s - np.median(lit)), 'by place': 0.0}
+    if place is not None:
+        P = np.asarray(place, np.float64)[pick]; P = (P - P.mean(0)) / max(1e-9, P.std(0).max()); a, b, c_ = P.T
+        r['by place'] = _explained(G, np.stack([a, b, c_, a * b, b * c_, a * c_, a * a, b * b, c_ * c_], 1), Y)[0]
+    return r
+
+
+def _explained(G, B, Y):
+    """(the share of the differences in Y inside each group of G that the columns of B explain, their weights)."""
+    w = np.ones(len(Y)); X = np.concatenate([G, B], 1); k = G.shape[1]; inside = lambda v: v - G @ np.linalg.lstsq(G, v, rcond=None)[0]
+    for _ in range(6):                                      # a dark button or a pale scratch is not light: what fits badly counts less
+        W = X * w[:, None]; s = np.linalg.solve(W.T @ X + 1e-3 * len(Y) * np.diag([0] * k + [1] * B.shape[1]) + 1e-9 * np.eye(X.shape[1]), W.T @ Y)
+        d = np.median(np.abs(Y - X @ s)) * 3 + 1e-6; w = np.minimum(1, d / np.maximum(np.abs(Y - X @ s), 1e-12))
+    own = inside(Y); total = float((own ** 2).sum())
+    return max(0.0, 1 - float((inside(own - B @ s[k:]) ** 2).sum()) / total) if total > 1e-6 * len(own) else 0.0, s[k:]
+
+
+SURE = .15                                                  # light explains this much more than place does before it is taken out unasked
+LIT_SHARE, LIT_RATIO = .35, 1.25                            # above both, a colour map has light in it: set by tests on clean and lit surfaces, tests/test_textures.py
+
+
+def baked_light(obj, image, materials=None):
+    """light_in() for a picture on an object, read at the middle of its faces: {'share', 'ratio', 'lit'}. lit: True when both say so. None
+    when the object has too few faces or all face one way, where light and paint cannot be told apart. materials: only the faces that have one of these.
+    A list of objects is measured as one thing, by area: the ratio of a small part alone is mostly chance."""
+    whole = isinstance(obj, (list, tuple)); objs = list(obj) if whole else [obj]
+    if not image.size[0]: return None
+    w, h = image.size; px = _pixels(image)[:, :3]; got = [x for o in objs if (x := _face_colours(o, px, w, h, materials))]
+    if not got: return None
+    c, N, area = (np.concatenate(x) for x in zip(*got))
+    if len(c) < 60 or np.abs(N.mean(0)).max() > .8: return None
+    if whole: k = np.random.default_rng(0).choice(len(c), 40000, p=area / area.sum()); c, N = c[k], N[k]
+    if not image.colorspace_settings.is_data and not image.is_float: c = np.where(c <= .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+    r = light_in(c, N); return {'share': r['share'], 'ratio': r['ratio'], 'lit': r['share'] > LIT_SHARE and r['ratio'] > LIT_RATIO}
+
+
+def _face_colours(obj, px, w, h, materials):
+    """(the colour at the middle of every face, the way it faces in the room, its area), or None for an object without UVs or faces of these materials."""
+    me = obj.data; n = len(me.polygons); own = _wearing(obj, materials)
+    if not me.uv_layers or not own.any(): return None
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); area = np.empty(n, np.float32); me.polygons.foreach_get('area', area)
+    total = np.empty(n, np.int32); me.polygons.foreach_get('loop_total', total); start = np.empty(n, np.int32); me.polygons.foreach_get('loop_start', start); mid = np.add.reduceat(uv, start) / total[:, None]
+    N = np.empty(n * 3, np.float32); me.polygons.foreach_get('normal', N); N = N.reshape(-1, 3) @ np.array(obj.matrix_world.to_quaternion().to_matrix()).T
+    at = np.clip((mid[:, 1] % 1 * h).astype(int), 0, h - 1) * w + np.clip((mid[:, 0] % 1 * w).astype(int), 0, w - 1)
+    return px[at][own], N[own], area[own] * abs(obj.matrix_world.determinant()) ** (2 / 3) + 1e-12
+
+
+INPUTS = {'roughness': 'Roughness', 'metallic': 'Metallic', 'alpha': 'Alpha', 'transmission': 'Transmission Weight', 'emission': 'Emission Color'}
+
+
+def _finish(name, files, cavity=0.0, values=None):
+    """A material made of baked pictures. The occlusion darkens the hollows in the shader and leaves the colour picture without shadow; it also
+    goes to the glTF output group, where Blender's exporter looks for it. values: {input of the Principled shader, or 'emission' for the strength
+    of the glow: number}, for what is the same all over."""
+    m = bpy.data.materials.new(name); nt = m.node_tree; b = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'); t = {}
+    for i, (k, f) in enumerate(files.items()):
+        x = nt.nodes.new('ShaderNodeTexImage'); x.location = (-700, 300 - 280 * i); t[k] = x.outputs[0]
+        x.image = bpy.data.images.load(f, check_existing=True); x.image.colorspace_settings.name = MAPS[k]
+    base = t.get('color')
+    if 'ao' in t:
+        g = bpy.data.node_groups.get('glTF Material Output') or bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+        if not any(x.name == 'Occlusion' for x in g.interface.items_tree): g.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+        x = nt.nodes.new('ShaderNodeGroup'); x.node_tree = g; x.location = (300, -300); nt.links.new(t['ao'], x.inputs['Occlusion'])
+        if base and cavity:
+            x = nt.nodes.new('ShaderNodeMix'); x.data_type, x.blend_type, x.label, x.location = 'RGBA', 'MULTIPLY', 'cavity', (-300, 300)
+            x.inputs[0].default_value = cavity; nt.links.new(base, x.inputs[6]); nt.links.new(t['ao'], x.inputs[7]); base = x.outputs[2]
+    if base: nt.links.new(base, b.inputs['Base Color'])
+    for k, name_ in INPUTS.items():
+        if k in t: nt.links.new(t[k], b.inputs[name_])
+    if 'normal' in t:
+        x = nt.nodes.new('ShaderNodeNormalMap'); x.location = (-300, -300)
+        nt.links.new(t['normal'], x.inputs['Color']); nt.links.new(x.outputs[0], b.inputs['Normal'])
+    if 'emission' in t: b.inputs['Emission Strength'].default_value = 1.0
+    for k, v in (values or {}).items():
+        s = b.inputs['Emission Strength' if k == 'emission' else k]
+        if k == 'emission' and 'emission' not in t: continue
+        s.default_value = v if isinstance(s.default_value, float) or not isinstance(v, tuple) else v + (1.0,) * (len(s.default_value) - 3)
+    return m
+
+
+EMPTY = 0.12345                                             # marks the pixels of the colour picture that nothing was baked to
+HERO_MAPS = ('color', 'normal', 'roughness', 'metallic', 'ao')      # always made; emission, alpha and transmission come with them where a part has any
+
+
+def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra', delight='auto', cavity=.5, micro=.06, ao_samples=64, sharp=True, quiet=False):
+    """From a detailed model to one that is ready to hand over: light quads, one unwrap without overlaps, and five pictures of `size` pixels
+    (color, normal, roughness, metallic, ao), and one more each for glow, holes and glass where a part has any that varies. high: one mesh object, or the list of
+    parts the model is made of; each part keeps its own object and its own material, and all share the pictures. faces: the most faces for all
+    parts together (5,000 to 25,000 for a hero).
+
+    low: a light mesh made before, or {part: light mesh} for some of them: use figure.retopo for a body that bends, because the quads made here know
+    nothing of joints. The mesh given is the one that comes back: it gets the shared unwrap and the baked materials in place of its own. sharp: keep
+    hard edges. delight: True takes baked light out of the colour, False leaves it; 'auto' looks where the colour comes from a picture or painted
+    points, takes out what follows the way the surface faces better than it follows the place on the model, and only says so where the two cannot be told
+    apart. cavity: how much the occlusion darkens the hollows in the material (the colour picture stays without shadow). micro: how much an even
+    roughness is varied. mode: 'pbr_ultra' or 'stylized_toon', written on the objects, so that every check knows what to hold them to; for a toon
+    asset give color to toon.toon(picture=).
+
+    A light part hangs on what its detailed one hung on, or on the light part of that; its own keyframes, constraints and bone weights are not carried over.
+    Built again to the same files, the light parts of the time before are hidden and lose their mark, because their pictures are gone.
+    The detailed parts are hidden, not changed. If anything fails, the scene and the pictures are left as they were. Returns {'parts': [light objects], 'files': {map: path},
+    'faces', 'notes': findings, 'light'}."""
+    parts, given, budget = _asked(high, low, faces, mode); out = os.path.abspath(out); notes = []
+    with _workshop(parts + list(given.values()), given.values()), _new_pictures(out) as (draft, keep):
+        lows = _light_meshes(parts, given, budget, sharp, notes); reach = _reaches_far(parts, lows, notes); unwrap_together(lows)
+        files, light, looks = _pictures(parts, lows, reach, draft, size, mode, delight, micro, ao_samples, notes); files = keep(files)
+        _dress(parts, lows, files, looks, cavity)
+    _hang(parts, lows, given, notes); name = _retire(parts, lows, out, notes)
+    for l in lows: l['hero'] = mode; l['hero asset'] = name; l['hero files'] = out
+    for p, l in zip(parts, lows):                           # the light part is the hero now, and the detailed one says which it became
+        p.hide_render = True; p.hide_set(True); p['hero light'] = l
+        for k in ('hero', 'hero asset'): p.pop(k, None)
+    for l in lows: l.hide_render = False; l.hide_set(False)
+    _judge(lows, size, notes); total = sum(len(l.data.polygons) for l in lows); finding.about(notes, lows[0].name, 'uv_bake.bake_hero_asset')
+    if not quiet:
+        print(f'{len(lows)} parts, {total:,} faces, {len({s.material for l in lows for s in l.material_slots})} materials, {len(files)} pictures of {size}: {out}_*.png'); finding.show(notes)
+    return {'parts': lows, 'files': files, 'faces': total, 'notes': notes, 'light': light}
+
+
+def _hang(parts, lows, given, notes):
+    """Hang the new light parts where the detailed ones hang, without moving them: a lid stays on its box, a door on its hinge."""
+    light = dict(zip(parts, lows)); vl = bpy.context.view_layer; vl.update()
+    for p, l in light.items():
+        if p in given or not p.parent: continue
+        l.parent = light.get(p.parent, p.parent); l.matrix_parent_inverse.identity()
+        l.parent_type = p.parent_type if p.parent_type == 'BONE' and p.parent not in light else 'OBJECT'; l.parent_bone = p.parent_bone if l.parent_type == 'BONE' else ''
+        vl.update(); above = l.matrix_world @ l.matrix_basis.inverted()
+        if abs(above.determinant()) > 1e-12: l.matrix_parent_inverse = above.inverted()
+        over = p.parent.parent if p.parent not in light else None
+        while over and over not in light: over = over.parent
+        if over: notes.append(note(f'{p.parent.name} still hangs on the detailed {over.name}', f'Parent it to {light[over].name}, so that both move together', object=l.name))
+    vl.update()
+
+
+def _retire(parts, lows, out, notes):
+    """Take the light parts that an earlier build made with the same files out of the asset, and return the name of the asset: the one the parts were
+    marked with (hero.mark), else the one it had, else that of the files, with the folder before it where another asset has it already."""
+    marked = [o for o in bpy.data.objects if o.get('hero files') and o not in lows]; old = [o for o in marked if o['hero files'] == out]
+    given = {p.get('hero asset') for p in parts if p.get('hero')}; had = {o.get('hero asset') for o in old}; taken = {o.get('hero asset') for o in marked if o not in old}
+    names = [*(given if len(given) == 1 else ()), *(had if len(had) == 1 else ()), os.path.basename(out), os.path.join(os.path.basename(os.path.dirname(out)), os.path.basename(out)), out]
+    for o in old:
+        o.hide_render = True; o.hide_viewport = True
+        for k in ('hero', 'hero asset', 'hero files'): o.pop(k, None)
+    if old: notes.append(note(f'{len(old)} light part{"s" * (len(old) > 1)} of the last build with these files {"are" if len(old) > 1 else "is"} hidden now and no longer part of the asset: {", ".join(o.name for o in old[:4])}{" ..." * (len(old) > 4)}', 'Move what you hung on them to the new ones, then delete them'))
+    return next(n for n in names if n and n not in taken or n == out)
+
+
+def _asked(high, low, faces, mode):
+    """What was asked for, in one shape, or a clear refusal before anything is made: (parts, {part: light mesh given}, {part: faces for the rest})."""
+    if mode not in ('pbr_ultra', 'stylized_toon'): raise ValueError(f'mode is "pbr_ultra" or "stylized_toon", not {mode!r}')
+    parts = list(high) if isinstance(high, (list, tuple, set)) else [high]
+    if not parts: raise ValueError('no parts were given')
+    if low and not isinstance(low, dict) and len(parts) > 1: raise ValueError('with several parts give low as {part: its light mesh}')
+    given = dict(low) if isinstance(low, dict) else {parts[0]: low} if low else {}
+    _reachable(parts + list(given.values()))
+    with _workshop(parts):
+        rest = [p for p in parts if p not in given]; left = faces - sum(quads.count(o) for o in given.values())
+        bare = [p.name for p in rest if not quads.count(p)]
+        if bare: raise ValueError(f'these have no faces: {", ".join(bare)}')
+        if left < 0 or rest and left < 24 * len(rest): raise ValueError(f'the light meshes given have {faces - left:,} faces and the budget is {faces:,}' + (f', which leaves too little for the other {len(rest)} parts' if rest else '') + ': raise faces=, or give lighter ones')
+        return parts, given, quads.share(rest, left) if rest else {}
+
+
+def _light_meshes(parts, given, budget, sharp, notes):
+    lows = [given.get(p) or quads.remesh(p, budget[p], sharp=sharp, name=p.name + ' low', quiet=True) for p in parts]
+    for p, l in zip(parts, lows):
+        if p in given: l.data = l.data.copy()               # so that a failure can give it back
+    return lows
+
+
+def _reaches_far(parts, lows, notes):
+    """{light mesh: how far a bake has to look from it}, with a note where it strays from the detailed one."""
+    reach = {}
+    for p, l in zip(parts, lows): f = quads.fit(l, p, quiet=True); notes += [n.of(l.name) for n in f['notes']]; reach[l] = max(f['reach'] * 1.2, max(l.dimensions) * .004)
+    return reach
+
+
+def _pictures(parts, lows, reach, out, size, mode, delight, micro, ao_samples, notes):
+    """Bake every map of all parts into shared pictures. Returns ({map: path}, what was found of light in the colour, {part: ([materials], [index of
+    each face], {material: {property: value}})})."""
+    sc = bpy.context.scene; plain = bpy.data.materials.new('bake plain'); target = bpy.data.materials.new('bake target'); files, light = {}, None
+    kinds = {p: _ids(l, p) for p, l in zip(parts, lows)}; source = {m for ms, _ in kinds.values() for m in ms if m} | {plain}; extra = _extra(source); alike = {}
+    for m in source: alike[m] = {k: v[m] for k, v in extra.items()}
+    maps = HERO_MAPS + tuple(k for k, v in extra.items() if channels.VARIES in v.values()); _left_out(source, notes)
+    corner = [[f((p.matrix_world @ Vector(c))[i] for p in parts for c in p.bound_box) for i in range(3)] for f in (min, max)]; whole = max(b - a for a, b in zip(*corner))
+    sc.render.engine = 'CYCLES'; sc.world = world = bpy.data.worlds.new('bake'); world.light_settings.distance = whole / 2         # how far the occlusion looks: half the model, not Blender's ten metres
+    for o in sc.objects: o.hide_render = o not in parts                           # the floor and the lamps throw no occlusion on it, its own parts do
+    for l in lows: l.hide_render = False; l.data.materials.clear(); l.data.materials.append(target)
+    _aim(target, None); node = target.node_tree.nodes.active; made = []
+    with _worn(parts, plain) as dress:
+        def shoot(k, px, fill, **more):
+            exact = k in ('normal', 'way', 'place', 'color', 'emission'); img = bpy.data.images.new('bake ' + k, px, px, alpha=False, float_buffer=exact); made.append(img)
+            img.colorspace_settings.name = 'Non-Color' if k in ('way', 'place', 'color', 'emission') else MAPS.get(k, 'Non-Color')
+            img.generated_color = (*fill, 1); node.image = img; sc.cycles.samples = ao_samples if k == 'ao' else 4
+            with channels.doubles(source, {'way': 'ao', 'place': 'ao'}.get(k, k), vary=micro if mode == 'pbr_ultra' else 0) as of:
+                dress(of)
+                for p, l in zip(parts, lows): _shot(k, l, p, img, reach[l], 0 if k in ('hit', 'way', 'place') else max(2, size // 256) * px // size, clear=False, **more)
+            return img
+        def settled(k, v):                                  # worked out by nodes, and the same everywhere all the same: a value says it, and a solid thing is not drawn as see-through
+            for has in alike.values(): has[k] = v if has.get(k) == channels.VARIES else has.get(k, channels.NEUTRAL[k])
+        _missed(lows, _pixels(shoot('hit', min(size, 1024), (0, 0, 0)))[:, 0], min(size, 1024), notes)
+        for k in maps:
+            img = shoot(k, size, {'normal': (.5, .5, 1), 'ao': (1, 1, 1), 'alpha': (1, 1, 1), 'roughness': (.5, .5, .5), 'color': (EMPTY,) * 3}.get(k, (0, 0, 0)))
+            if k == 'emission' and (same := _even(img, lows, size)): settled(k, same); continue
+            if k in ('color', 'emission'): files[k] = img; continue
+            if k == 'normal': _leaned([l for l in lows if l.get('smoothed')], img)
+            if k in ('alpha', 'transmission') and (same := _even(img, lows, size)): settled(k, same[0]); continue
+            files[k] = _saved(img, f'{out}_{k}.png')
+            if k == 'ao': ao = _pixels(img)[:, 0]
+        on = np.concatenate([_where(l, size) for l in lows]); c = _pixels(files['color'])
+        if delight and len(on) > 100 and (delight is True or any(_painted(m) for m in source)):
+            way = _pixels(shoot('way', size, (.5, .5, .5), normal_space='OBJECT'))[:, :3] * 2 - 1; place = _pixels(shoot('place', size, (0, 0, 0)))[:, :3]
+            for l in lows: j = _where(l, size); way[j] = way[j] @ np.array(l.matrix_world.to_quaternion().to_matrix()).T
+            light = _delighted(c, on, way, place, ao, delight, notes, lows[0].name)
+        files['color'] = _saved(_srgb_picture(c, on, size, made), f'{out}_color.png')
+        if 'emission' in files:
+            e = _pixels(files['emission']); top = max(1.0, float(e[on, :3].max(initial=0))); e[:, :3] /= top; files['emission'] = _saved(_srgb_picture(e, on, size, made), f'{out}_emission.png')
+            for v in alike.values(): v['strength'] = top
+    for img in made: bpy.data.images.remove(img)
+    for m in (plain, target): bpy.data.materials.remove(m)
+    sc.world = None; bpy.data.worlds.remove(world); alike.pop(plain, None)
+    return {k: files[k] for k in maps if k in files}, light, {p: (*kinds[p], alike) for p in parts}
+
+
+def _even(img, lows, size):
+    """The one colour that a picture has all over the parts, or None when it varies."""
+    c = _pixels(img)[np.concatenate([_where(l, size) for l in lows]), :3]
+    return tuple(float(x) for x in np.median(c, axis=0)) if len(c) and np.ptp(c, axis=0).max() < .005 else None
+
+
+def _leaned(lows, img, most=45):
+    """Hold the normals of parts whose strands were smoothed away under `most` degrees. The side of a real tuft is in the shade of the next one; on the
+    smooth mesh nothing shades it, and a normal that lies almost flat catches the light as a pale speck."""
+    if not lows: return
+    c = _pixels(img).copy(); T = math.tan(math.radians(most))
+    for l in lows:
+        i = _where(l, img.size[0]); n = c[i, :3] * 2 - 1; t = np.hypot(n[:, 0], n[:, 1]) / np.maximum(n[:, 2], 1e-3); k = T / np.sqrt(t * t + T * T) / np.maximum(n[:, 2], 1e-3)
+        n = np.c_[n[:, 0] * k, n[:, 1] * k, np.ones(len(i))]; c[i, :3] = n / np.linalg.norm(n, axis=1)[:, None] * .5 + .5
+    img.pixels.foreach_set(c.astype(np.float32).ravel()); img.update()
+
+
+def _left_out(source, notes):
+    """Say what of these materials no picture and no value of a finished material can hold."""
+    for m in sorted(source, key=lambda m: m.name):
+        odd = channels.unread(m); lost = [k for k in MATTER if channels.read(m, k) == channels.VARIES]; inside = channels.filled(m)
+        if odd: notes.append(must(f'{m.name} is made with {", ".join(odd)}, which cannot be read into pictures: that part of its look is gone', 'Build it from a Principled shader, or give the part its own finished material', object=m.name))
+        if inside: notes.append(should(f'{m.name} is filled with {inside}, and no picture holds what is inside a thing: smoke is gone, and tinted glass comes out clear', 'Give tinted glass its tint as Base Color, or keep the original material for a render in Blender', object=m.name))
+        if lost: notes.append(should(f'{m.name}: its {", ".join(k.lower() for k in lost)} varies over the surface and no picture is made of it: it is left out', 'Set it to one value, or bake that one by hand', object=m.name))
+
+
+MISS = .005                                                 # of 58 sound parts (a teapot, a chest, a dressed penguin) the worst misses 0.18 % of its rays
+
+
+def _missed(lows, hit, px, notes):
+    """A ray that finds nothing is painted as a flat normal: the picture looks clean and is wrong."""
+    for l in lows:
+        seen = _where(l, px); miss = float((hit[seen] < .5).mean()) if len(seen) else 0
+        if miss > MISS: notes.append((must if miss > .1 else should)(f'{miss:.1%} of {l.name} found nothing of the detailed model: those pixels hold a flat normal and a black colour', 'Give the part more faces, or close the holes in the detailed part', object=l.name))
+
+
+def _delighted(c, on, way, place, ao, delight, notes, name):
+    """Look for light in the colour, and divide it out of `c` when asked to, or when it is light beyond doubt. Returns {'share', 'ratio', 'removed'}, or None."""
+    length = np.linalg.norm(way[on], axis=1); on = on[length > .5]
+    if len(on) < 100: return None
+    r = light_in(c[on, :3], way[on] / np.linalg.norm(way[on], axis=1, keepdims=True), ao[on], place[on]); found = r['share'] > LIT_SHARE and r['ratio'] > LIT_RATIO
+    sure = delight is True or found and r['share'] > r['by place'] + SURE
+    if sure:
+        c[on, :3] = np.clip(c[on, :3] / r['light'][:, None], 0, 1)
+        notes.append(note(f'light was found in the colour (the bright side {r["ratio"]:.1f} times the dark side) and divided out', 'Look at the colour picture: a shadow with a hard edge or a highlight is not removed by this (delight=False keeps the colour as it is)', object=name))
+    elif found: notes.append(should(f'the colour is brighter on one side ({r["ratio"]:.1f} times): baked light, or paint that runs from one end to the other. The two look the same here, so it was left', 'If it is light, bake again with delight=True', object=name))
+    return {'share': r['share'], 'ratio': r['ratio'], 'by place': r['by place'], 'removed': sure}
+
+
+def _srgb_picture(c, on, size, made):
+    """Linear pixels as an 8 bit sRGB picture. What nothing was baked to gets the mean colour: a small mip level mixes it in."""
+    blank = np.abs(c[:, :3] - EMPTY).max(1) < 1e-6
+    if len(on): c[blank, :3] = c[on, :3].mean(0)
+    s = c.copy(); s[:, :3] = np.where(c[:, :3] <= .0031308, c[:, :3] * 12.92, 1.055 * np.maximum(c[:, :3], 1e-9) ** (1 / 2.4) - .055); s[:, 3] = 1
+    img = bpy.data.images.new('bake picture', size, size, alpha=False); made.append(img); img.colorspace_settings.name = 'sRGB'; img.pixels.foreach_set(s.ravel()); return img
+
+
+def _dress(parts, lows, files, looks, cavity):
+    """Give every light part finished materials, one for each material of its detailed one."""
+    done = {}
+    for p, l in zip(parts, lows):
+        mats, index, alike = looks[p]; l.data.materials.clear()
+        for m in mats:
+            if (m or p) not in done:
+                has = dict(alike.get(m, {})); own = {k: f for k, f in files.items() if k in HERO_MAPS or has.get(k) == channels.VARIES}; top = has.pop('strength', 1.0)
+                values = {INPUTS[k]: v for k, v in has.items() if v != channels.VARIES}
+                if 'emission' in own: values['emission'] = top
+                elif has.get('emission') and max(has['emission']) > 0: high_ = max(has['emission']); values['Emission Color'] = tuple(x / high_ for x in has['emission']); values['Emission Strength'] = high_
+                if m: values |= {k: v for k in KEPT if (v := channels.read(m, k)) not in (None, channels.VARIES)}
+                x = done[m or p] = _finish((m or p).name + ' baked', own, cavity, values); x['source'] = (m or p).name
+            l.data.materials.append(done[m or p])
+        l.data.polygons.foreach_set('material_index', index); l.data.update()
+
+
+def _judge(lows, size, notes):
+    """Measure the finished unwrap."""
+    for l in lows:
+        notes += [n.of(l.name) for n in report(l, grid=512, quiet=True, bake=True)['notes'] if n.severity != 'note']
+        notes += [n.of(l.name) for n in mesh_check.self_hits(l, quiet=True)['notes'] if n.severity != 'note']
+    shared, used = overlap(lows, 1024), sum(len(_where(l, 1024)) for l in lows) / 1024 ** 2
+    if shared > .01: notes.append(must(f'{shared:.1%} of the pictures is claimed by more than one face: the bake wrote them over each other', 'Pack the parts again (unwrap_together)', object=lows[0].name))
+    if used < .35: notes.append(note(f'only {used:.0%} of the pictures is used', 'Thin and long parts pack badly: join what is made of the same stuff, or bake a larger size', object=lows[0].name))
+
+
+def _where(obj, px):
+    """The pixels of a px by px picture whose middle a face of obj covers."""
+    return np.flatnonzero(_cover([obj], px))

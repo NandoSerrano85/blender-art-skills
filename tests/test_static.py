@@ -11,12 +11,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 NAMES = sorted(d for d in os.listdir(SKILLS) if os.path.isfile(os.path.join(SKILLS, d, 'SKILL.md')))
 CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
-         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review'}
+         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review', 'blender-nature': 'nature_check'}
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-modeling': ('face_islands',), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
-           'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot')}      # public functions of a check that report nothing themselves, or only call the ones that do
+HELPERS = {'blender-modeling': ('face_islands', 'as_rendered', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+           'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
 def read(*parts):
@@ -308,7 +308,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check')
 
 
 def plain_notes(text):
@@ -350,7 +350,9 @@ def must_notes():
         name = os.path.basename(f)[:-3]
         if name not in CHECKERS: continue
         for n in ast.walk(ast.parse(open(f, encoding='utf-8').read())):
-            if not isinstance(n, ast.Call) or (getattr(n.func, 'id', None) or getattr(n.func, 'attr', None)) not in ('must', 'grade', 'sure'): continue
+            if not isinstance(n, ast.Call): continue
+            ways = [n.func.body, n.func.orelse] if isinstance(n.func, ast.IfExp) else [n.func]         # (must if bad else should)(...) is a must fix too
+            if not {getattr(w, 'id', None) or getattr(w, 'attr', None) for w in ways} & {'must', 'grade', 'sure'}: continue
             out.add(f'{name}: {words(n.args[0])[:70].strip()}')
             if len(n.args) < 2 and not any(k.arg == 'fix' for k in n.keywords): bare.append(f'{name}:{n.lineno}')
     return out, bare

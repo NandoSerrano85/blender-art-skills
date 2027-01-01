@@ -612,4 +612,34 @@ def _():
     sc.eevee.taa_render_samples = 32; sc.render.film_transparent = True; expect(flagged(cc.check(quiet=True), 'keeps no alpha'), 'transparent film saved as RGB went unnoticed')
 
 
+# ------------------------------------------------------------------ the hero mode stylized_toon
+def paint_picture():
+    n = 32; i = bpy.data.images.new('paint', n, n); a = np.ones((n, n, 4), np.float32); a[:, : n // 2, :3] = srgb('#e2574c'); a[:, n // 2:, :3] = srgb('#4c8fe2'); i.pixels.foreach_set(a.ravel()); return i
+
+
+@case('a toon hero passes with stepped materials, lines and one shadow edge; a soft material, no line or crumbled shadows are reported')
+def _():
+    head = ball(.5, 'head', t.toon('skin', '#f0c8a8')); hair = ball(.3, 'hair', t.toon('hair', '#5a3a2a'), at=(0, 0, .5)); h = lambda: cc.hero([head, hair], quiet=True)['notes']
+    expect(flagged(h(), 'no part has an outline'), 'a toon hero without lines passed'); t.ink(head, .01); expect(flagged(h(), 'without an outline', 'hair'), 'one part without a line went unnoticed'); t.ink(hair, .01); expect(not h(), f'a sound toon hero was reported: {h()}')
+    soft = bpy.data.materials.new('soft'); hair.data.materials[0] = soft; expect(flagged(h(), 'soft', 'shaded softly'), 'a Principled material passed as toon'); hair.data.materials[0] = t.toon('blur', '#5a3a2a', soft=.6); expect(flagged(h(), 'run into each other'), 'tones that run together went unnoticed')
+    lumpy = ball(.5, 'face', t.toon('skin2', '#f0c8a8'))
+    for v in lumpy.data.vertices: v.co *= 1 + .2 * math.sin(14 * v.co.x) * math.sin(14 * v.co.y) * math.sin(14 * v.co.z + 1)
+    lumpy.data.polygons.foreach_set('use_smooth', [True] * len(lumpy.data.polygons)); t.ink(lumpy, .01)
+    before = cc.shade_pieces(lumpy); expect(before > 3 and flagged(cc.hero([lumpy], quiet=True)['notes'], 'patches'), f'a lumpy face: {before} patches'); t.round_normals(lumpy); expect(cc.shade_pieces(lumpy) == 2, f'{cc.shade_pieces(lumpy)} patches after round_normals')
+
+
+@case('cel_check.check reads the toon mark on the object')
+def _():
+    o = ball(.5, 'x', t.toon('a', '#aa5544')); t.setup(SIZE); expect(not flagged(cc.check([o], quiet=True), 'no part has an outline'), 'an unmarked ball was held to the hero list'); o['hero'] = 'stylized_toon'; expect(flagged(cc.check([o], quiet=True), 'no part has an outline'), 'the mark was not read')
+
+
+@case('a toon material with a picture shows its colours as painted in the light, and darker in the shadow', needs=('eevee',))
+def _():
+    o = ball(.5); uv = o.data.uv_layers.new(name='UVMap')
+    for l in o.data.loops: v = o.data.vertices[l.vertex_index].co; uv.data[l.index].uv = (.25 if v.x < 0 else .75, .5)
+    t.light((0, -1, 0)); o.data.materials.clear(); o.data.materials.append(t.toon('p', '#cc8877', picture=paint_picture())); a = render('toon_picture', [o]); h, w = a.shape[:2]
+    for x, want in ((.4, '#e2574c'), (.6, '#4c8fe2')): near(float(np.abs(a[h // 2, int(x * w), :3] - srgb(want)).max()), 0, .02, f'the paint {want} in the light')
+    t.light((0, 1, 0)); a = render('toon_picture_dark', [o]); dark = a[h // 2, int(.4 * w), :3]; expect(dark.sum() < .92 * srgb('#e2574c').sum() and dark[0] > dark[2], f'the shadow of the red paint is {hexs(dark)}')
+
+
 main()

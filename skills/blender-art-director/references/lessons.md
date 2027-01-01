@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2026-12-31 A model passes every check and still looks poorer beside another
+- Saw: A chest, a teapot and a penguin were clean in every check; next to a generator's version the wood looked new, the irons lumpy and the clothes painted on.
+- Cause: Checks measure whether a model is sound, not whether it is rich. Alone, there is nothing to miss.
+- Do: Before calling a hero done, put it beside a reference or another model of the same subject with one camera and one light: python tools/compare.py out/ ours.glb other.glb. Write down what the other has, and fix the largest thing first.
+- Proof: tests/test_director.py "the comparison tool measures models from files: triangles, parts, maps, doubled UVs, a hole, and one that cannot be read does not stop the rest"
+
 ## 2026-12-25 Ask what the machine can draw before choosing a look
 - Saw: A cel-shaded job was planned, built and then could not be rendered where it ran.
 - Cause: Cel shading needs Eevee, and Eevee needs a graphics context that a bare server does not have.

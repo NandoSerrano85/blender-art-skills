@@ -6,8 +6,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| A bevel wide along one side and thin along another | The object's scale is stretched, and bevel and solidify widths are multiplied by it | Apply the scale (Ctrl+A, Scale) before adding modifiers | `mesh_check.check` |
-| Sizes come out wrong in modifiers, in a rig or after export | Scale is not 1, 1, 1 | Apply the scale before modifiers, unwrapping, rigging or export | `mesh_check.check` |
+| A bevel wide along one side and thin along another; sizes wrong in modifiers, in a rig or after export; or one long spike out of a thickened sheet | The scale is not 1, 1, 1, and widths are multiplied by it; Even Thickness divides by almost nothing where a sheet folds back on itself | Apply the scale (Ctrl+A, Scale) before modifiers, unwrapping, rigging or export; turn `use_even_offset` off for cloth | `mesh_check.check` |
 | Faces shade as if inside out after mirroring by scale | On Blender 5.0, applying a negative scale leaves the normals (the way each face points) turned inward; 5.1 and later turn them back | Apply the scale, on 5.0 recalculate the normals after it | `mesh_check.check` |
 | A mug as large as a house, or as small as a grain | One unit is one metre, and the numbers were meant in another unit | Build in metres, and pass `expect_size=(.02, 3)` so the check knows the range | `mesh_check.check` |
 | The object swings in a wide arc when turned or scaled | Its origin (the point it turns about) lies far from the mesh | Set the origin to the geometry or to the base | `mesh_check.check` |
@@ -68,6 +67,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The scene is too heavy for the engine | The triangle count is over the budget | Set `budget=` in the check; lower `segments` and subdivision levels until it passes | `mesh_check.check`, `mesh_check.over_budget` |
+| The main asset cannot be rigged, repainted or taken apart | It is one blob, its parts share a material, borders are only painted on, or it is triangles or over its budget | Build it from named parts; `build.split`, `quads.remesh` | `mesh_check.hero` |
+| A light mesh cuts corners off, or thin walls grow spikes | QuadriFlow got too few faces, or a wall is thinner than its quads. One grid over many loose pieces (nails, irons) melts neighbours together: `quads.remesh` takes them one at a time | More faces for that part, or make what sticks out its own part | `quads.fit` |
 | Faces split in odd ways after import | The engine triangulates n-gons its own way | Add a Triangulate modifier last and apply modifiers on export (Godot asks for this); glTF export triangulates by itself | eye |
 | The model is 100 times too big or too small in Unity | Unity's FBX importer scales by 0.01 by default (reported by users) | Reported cure: set Apply Scalings to FBX Units Scale in Blender's FBX export | eye |
 
@@ -76,9 +77,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The slicer refuses the model or leaves gaps | Edges are open or shared by more than two faces: a print needs one closed skin | Fill the holes; fuse separate parts with a union | `mesh_check.printable` |
-| The slicer is confused where parts meet, as with a mug and its handle | Separate shells overlap | `build.cut(mug, grip, 'UNION')`, then `build.bake(mug)` | `mesh_check.printable` |
+| Folds that pass through each other, doubled faces, a shell inside out | A mesh can look sound and cross itself; shells that cross each other (a mug and its handle) are merged by filament slicers and need a union only for resin, powder and glass | Pull the folds apart, or `build.fuse` and `quads.remesh`; `build.cut(mug, grip, 'UNION')` | `mesh_check.self_hits`, `mesh_check.printable` |
 | A closed model that the slicer still rejects | Every face points inward: the mesh is inside out | Recalculate normals outside | `mesh_check.printable` |
-| A wall does not print, or snaps | It is thinner than `wall`: 1.2 mm is safe for filament at a 0.4 mm nozzle, 0.5 mm for resin | Thicken it, or set `wall=` for your printer | `mesh_check.printable` |
+| A wall does not print, or snaps | It is thinner than `wall`: about 1.2 mm for filament at a 0.4 mm nozzle, 0.6 mm for resin; makers and services differ by a factor of two | Thicken it where the note points, or set `wall=` for your printer | `mesh_check.printable` |
 | Undersides droop or need supports | Over 2 % of the surface overhangs by more than 45 degrees | Turn the model, split it at a flat base, or chamfer the undersides; some printers allow `overhang=60` | `mesh_check.printable` |
 | The model does not fit the printer | Largest side over 0.5 m; most printers take 0.2 to 0.3 m | Check that the export unit is millimetres | `mesh_check.printable` |
 
@@ -88,7 +89,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A downloaded model fills the sky, or cannot be found at all | It was drawn in centimetres, millimetres or inches, and an importer reads the numbers as metres | Say its real size: `intake.clean(objs, size=(lo, hi))` finds the unit and scales the whole set | `intake.report` |
 | It lies on its back, and its own "up" is not up | OBJ import stands a model up by turning the object a quarter turn and leaves that turn on it | Apply the rotation | `intake.report` |
-| Bevels do nothing, smooth shading stays faceted, a boolean fails | Every face is split from its neighbours: exporters split at UV seams and hard edges, and STL has no shared points at all | Merge by distance | `mesh_check.check`, `intake.clean` |
+| Bevels do nothing, smooth shading stays faceted, a boolean fails; or a sound model seems full of holes and stray pieces | Every face or patch is split from its neighbours: exporters split at UV seams and hard edges, and STL has no shared points at all. That is storage, not damage | Merge by distance; never delete the "pieces". `check` and `intake.report` count holes with the seams closed, and say when a modifier pulls the seams apart; `printable` asks for the merge first | `mesh_check.check`, `intake.clean` |
 | One wall is black or see-through, and Recalculate Normals changes nothing | With every face split, no edge joins two faces, so there is nothing to compare: the flip hides until the points are merged | Merge by distance first, then recalculate | `mesh_check.check` |
 | Smooth by angle, Weighted Normal or a bevel shows no effect on an imported mesh | The file brought its own normals, and they win | Clear them (`mesh.customdata_custom_splitnormals_clear`) | `intake.report` |
 | A dozen materials named plaster.001, plaster.002 | Each part in the file carried its own copy | Merge the copies: `intake.clean`, or `material_check.merge` across objects | `intake.report` |
@@ -102,8 +103,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A scan arrives as dots, and "delete loose" empties it | It is a point cloud: points and no faces | A surface has to be built over it; nothing here repairs it | `intake.report` |
 | A repaired Alembic or USD model snaps back, or its lid stays huge while the rest shrinks | Motion arrives as a cache: a constraint or a modifier reads the file at every frame and overrides the change. There are no keys to see | Leave it (`intake.clean` does). Put it right at the source, or apply the cache at one frame | `intake.report` |
 | An OBJ opens as a few faces without area | Its text was saved two bytes a letter (UTF-16), and Blender's reader says nothing | Save it as plain text (UTF-8) | `intake.load` |
-| A model from USD is black where a picture should be | The picture was missing at import: Blender leaves the node, puts no picture in it and says nothing | Load the picture into the node | `intake.report` |
 | A `.dae` file will not open | Collada was removed in Blender 5.0 | Convert it to glTF or FBX in the program it came from, or in Blender 4.5 | `intake.load` |
+| A hollow model prints solid, or a boolean on a downloaded one leaves lumps inside | A closed piece inside another is a hollow when it faces inward and a solid when it faces outward. Recalculate Normals turns each piece outward by itself and fills the hollow. Some generated models hold a few, and up to 145 in a skin that is not quite closed | `intake.clean(objs, inside='hollow')` turns them by how many pieces are round them; `inside='remove'` deletes what is never seen: not for a room or a sky dome that faces outward. A model that is inside out as a whole and holds a hollow looks like a room and is left: turn it with `mesh.flip_normals()` first | `intake.report` |
+| A model from USD is black where a picture should be | The picture was missing at import: Blender leaves the node, puts no picture in it and says nothing | Load the picture into the node | `intake.report` |
 | A file saved by Blender 3 looks different: skin is waxy, shading is undone by a new modifier | Blender converts at load: Subsurface 0.3 arrives as weight 1.0, Clearcoat 0.5 as 0.125, Auto Smooth as a modifier at the end of the stack, bone layers as collections "Layer 1", actions with a "Legacy Slot" | Look at each material again, apply or replace the Auto Smooth modifier, name the collections and slots | `intake.report` |
 
 ## Version traps (what scripts written for Blender 4 and older get wrong on Blender 5)
