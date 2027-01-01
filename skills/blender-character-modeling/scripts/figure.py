@@ -6,6 +6,7 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
     f.eyes(h, dict(white=, iris=, iris_low=, pupil=, glint=, lash=, brow=))
     f.hair(h, mat, fringe=7, length=.2, part=.15)
     b = f.body(height=1.6, heads=6)                                   # b.mesh, b.joints (ready for a rig)
+    c = f.body(age='child')                                           # or an age: 'infant' to 'elder', or years; heads= still wins
     f.garment(b.mesh, lambda p: .5 < p.z < .85, .012, name='shirt')
 """
 import math, random
@@ -243,7 +244,56 @@ _ADULT = [(0, .070, .050, .006), (.072, .090, .064, .014), (.176, .088, .060, .0
 _CHIBI = [(0, .147, .132, .004), (.10, .160, .148, .004), (.24, .144, .132, .004), (.38, .123, .118, .004), (.55, .141, .134, .004), (.72, .160, .144, .004), (.84, .157, .128, .004), (.93, .115, .100, .004), (1, .083, .080, .004)]
 
 
-def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=None, voxel=None, arms=38, name='body'):
+_CROTCH = [(2.5, .30), (3, .33), (4, .375), (5, .43), (6, .468), (7, .482), (8, .482)]      # where body() puts the crotch, by head count
+
+# The kit's own height at the crotch, as a share of the height, as measured on its meshes by head count (the note below, section 4).
+_KIT_CROTCH = [(2.5, .250), (3, .290), (4.2, .367), (4.6, .396), (5.5, .448), (6.2, .470), (7, .480), (7.5, .479), (8, .480)]
+
+# The bend (degrees, on the line of the bones) that makes the outline of the upper back on the mesh curve by `stoop` degrees: measured on
+# the elder's body, which reads 35 at 35, 40 at 40 and 45 at 45 (the adult's reads about 3 more).
+_STOOP = [(30, 0), (35, 22), (40, 30.5), (45, 43)]
+
+# People by age: research_notes/People of every age/proportions_by_age.md, section 4 ("The preset table"). heads, crotch (the height
+# of the crotch over the height) and grown (height against the same person grown) are its values; where it gives men and women, the
+# mean, since this kit builds one body for both. stoop: as the argument of body(), in degrees of the outline; 30 is the back as the kit
+# builds it. pelvis: the factor on the pelvis alone (hip joints, seat and the trunk below the waist) that brings the measured hips to
+# the table's share of the height (older child .179, preteen .195, teenager .20). The table gives no
+# hip breadth under eight years: the three young factors are drawn.
+# The others are not in the table and were not measured for these presets: the note's sources do not settle a child's shoulders,
+# waist, neck or limbs. They were chosen by looking at the ages side by side (seven_ages.py beside the note), so that a child does not
+# read as a small adult. belly: depth added in front of the waist alone, over the height. chest: the depth of the chest, under 1 for a
+# shallower one. arm: the length of the arm against the kit's own for that head count, set so that its share of the height never falls
+# from 1 year to the adult, roughly as Edmond 2019 has it for upper arm and forearm from about 5 (the note, "Arms"). Measured series that
+# could replace more of this, not yet worked in: Edmond 2019 (girths by year), Gerver 1988, Snyder 1977.
+# neck of the young child: .85 is not needed for a sound bend now that bind_auto blends wider at the neck. On 5.3.1 and 5.0.1 the smallest
+# face kept when the neck bends is .56 at .85, .43 at .80, .32 at .75 and .06 (a fold) at .70. The value stays: it is the reviewed look.
+AGES = {'infant':      dict(years=1,  heads=4.65, crotch=.370,  grown=.44,  pelvis=.74, stoop=30, shoulders=.90, limbs=1.02, cap=.74, waist=1.18, neck=.60, belly=.012, chest=1.0, arm=1.0),
+        'toddler':     dict(years=2,  heads=5.05, crotch=.420,  grown=.51,  pelvis=.76, stoop=30, shoulders=.90, limbs=1.0,  cap=.76, waist=1.18, neck=.70, belly=.010, chest=1.0, arm=1.02),
+        'young child': dict(years=5,  heads=6.0,  crotch=.460,  grown=.64,  pelvis=.74, stoop=30, shoulders=.92, limbs=.97,  cap=.80, waist=1.14, neck=.85, belly=.004, chest=1.0, arm=1.078),
+        'older child': dict(years=8,  heads=6.7,  crotch=.475,  grown=.755, pelvis=.72, stoop=30, shoulders=.94, limbs=.98,  cap=.84, waist=1.10, neck=.90, belly=0.0, chest=1.0, arm=1.066),
+        'preteen':     dict(years=12, heads=7.45, crotch=.480,  grown=.895, pelvis=.82, stoop=30, shoulders=.94, limbs=.98,  cap=.90, waist=1.05, neck=.95, belly=0.0, chest=1.0, arm=1.028),
+        'teenager':    dict(years=15, heads=7.85, crotch=.4775, grown=.96,  pelvis=.86, stoop=30, shoulders=.94, limbs=.97,  cap=.94, waist=1.0,  neck=1.0, belly=0.0, chest=.95, arm=1.007),
+        'adult':       dict(years=25, heads=8.0,  crotch=.480,  grown=1.0,  pelvis=1.0, stoop=30, shoulders=1.0, limbs=1.0,  cap=1.0,  waist=1.0,  neck=1.0, belly=0.0, chest=1.0, arm=1.0),
+        'middle age':  dict(years=50, heads=8.0,  crotch=.480,  grown=.99,  pelvis=1.0, stoop=30, shoulders=1.0, limbs=1.0,  cap=1.0,  waist=1.11, neck=1.0, belly=.002, chest=1.0, arm=1.0),
+        'elder':       dict(years=75, heads=7.8,  crotch=.495,  grown=.97,  pelvis=1.0, stoop=35, shoulders=.96, limbs=.93,  cap=.88,  waist=1.11, neck=1.0, belly=.002, chest=1.0, arm=1.0)}
+
+
+def age_of(age):
+    """The preset for an age: one of the names in AGES ('child' is 'older child'), or a number of years. Returns a dictionary like a
+    row of AGES. Between two rows every value is read off a straight line; from 18 to 40 it is the adult. Under 1 year is refused: the
+    table has no newborn. Over 75 the elder's values are kept, and nothing past that age was measured."""
+    if isinstance(age, str):
+        key = age.lower(); key = 'older child' if key == 'child' else key
+        if key not in AGES: raise ValueError(f'age={age!r} is not a preset. There are: {", ".join(AGES)}, child, or a number of years from 1 up')
+        return dict(AGES[key])
+    if not age >= 1: raise ValueError(f'age={age} is under 1 year: the table begins at the infant of 1 (a newborn has other proportions, which are not built here)')
+    knots = [*(r for r in AGES.values() if r['years'] < 18), {**AGES['adult'], 'years': 18}, {**AGES['adult'], 'years': 40}, AGES['middle age'], AGES['elder']]
+    for a, c in zip(knots, knots[1:]):
+        if age <= c['years']: t = (age - a['years']) / (c['years'] - a['years']); return {k: a[k] + (c[k] - a[k]) * t for k in a}
+    return {**AGES['elder'], 'years': age}
+
+
+def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, material=None, voxel=None, arms=38, name='body', age=None, stoop=None):
     """A neutral base figure without a head, in a relaxed A-pose, fused to one skin from soft volumes. heads: 7.5 real adult, 6 to 6.5 anime,
     4 to 5 young or stylised, 2.5 to 3 chibi; 8.5 is the top (above it the arms come out long for the body, and figure_check.anatomy says
     so). From six and a half heads up the joints, the lengths of the limbs and the girths are those of measured
@@ -253,7 +303,27 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     forms shorten and thicken toward the chibi (six heads is within a few hundredths of the adult). shoulders, hips and limbs widen or
     thicken it away from the measured build; figure_check.anatomy says by how much. Returns .mesh, .joints {name: point} and .bones
     ({name: (head, tail, parent)}, ready for motion.rig): root, hips (from between the hip joints), spine, chest, neck, head, and on each
-    side a collarbone, upper arm, forearm, hand, thigh, shin, foot and toe."""
+    side a collarbone, upper arm, forearm, hand, thigh, shin, foot and toe. .head_at is where the chin goes: f.Head(at=b.head_at).
+
+    age: 'infant', 'toddler', 'young child', 'child' (or 'older child'), 'preteen', 'teenager', 'adult', 'middle age', 'elder', or a
+    number of years (see age_of). It sets the head count, how high the crotch sits, the height, the hips and the back from the table
+    AGES. An argument given beside it wins: heads= for a stylised figure (with more heads than the age has, the legs stay the age's;
+    with fewer they shorten as the kit's do toward a chibi), height= in metres, hips=. Without height= it is 1.6 m times the age's share of the grown height, so the ages stand
+    in their true proportion; for a person who will be 1.75 m pass height=1.75 * f.age_of('child')['grown']. Without height, heads
+    and age it is a body of 6 heads and 1.6 m. stoop: how far the upper back curves, in degrees, 30 (the default) to 45. At 30 the back is as
+    the kit builds it (its outline turns about 20 to 22 degrees on the mesh); from 35 up, the outline of the elder's skin from waist to
+    neck turns that many degrees (the adult's about 3 more). The elder has 35. Above 35 the light skin of retopo() cuts through the bend,
+    and from 40 the chest folds on a rig. On a chibi the degrees do not hold (45 turns a 3-head back about 60)."""
+    A = None if age is None else age_of(age); pelvis = cap = waist = neck = chest = long = 1.0; belly = 0.0
+    if A:
+        shoulders = A['shoulders'] if shoulders is None else shoulders; limbs = A['limbs'] if limbs is None else limbs
+        cap, waist, neck, belly, chest, long = A['cap'], A['waist'], A['neck'], A['belly'], A['chest'], A['arm']
+        heads = A['heads'] if heads is None else heads; height = 1.6 * A['grown'] if height is None else height
+        pelvis = A['pelvis'] if hips is None else 1.0; stoop = A['stoop'] if stoop is None else stoop
+    heads = 6.0 if heads is None else heads; height = 1.6 if height is None else height; hips = 1.0 if hips is None else hips
+    shoulders = 1.0 if shoulders is None else shoulders; limbs = 1.0 if limbs is None else limbs
+    stoop = 30 if stoop is None else stoop
+    if not 30 <= stoop <= 45: raise ValueError(f'body: stoop={stoop} is the curve of the upper back in degrees: 30 (the back as built) to 45. Further, the skin creases at the neck')
     if height <= 0 or heads <= 0: raise ValueError(f'body: height={height} and heads={heads} must both be over 0')
     if heads > 8.5: print(f'body: heads={heads:g} is over the 8.5 this body is laid out for: the arms and shoulders come out long and high for it, and figure_check.anatomy says by how much')
     H = height; hd = H / heads; b = Body(); J = {}; balls = []
@@ -261,19 +331,27 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     mix = lambda chibi, adult: chibi + (adult - chibi) * W
     V = lambda x, y, z: Vector((x * H, y * H, z * H)); R = lambda chibi, adult: mix(chibi, adult) * limbs * H
     top = 1 - .98 / heads                                                  # the chin: everything below is the body
-    crotch = _curve([(2.5, .30), (3, .33), (4, .375), (5, .43), (6, .468), (7, .482), (8, .482)])(heads); leg = (crotch - .30) / .182; span = top - crotch
+    crotch = _curve(_CROTCH)(heads); usual = crotch       # where the kit puts it for this head count: the arms are sized by it
+    if A: crotch = _curve(_CROTCH)(min(heads, A['heads'])) + A['crotch'] - _curve(_KIT_CROTCH)(A['heads'])      # a smaller head than the age's leaves its legs; a larger one draws them toward the chibi's
+    leg = (crotch - .30) / .182; span = top - crotch
     J['neck'] = V(0, mix(.008, .012), top - mix(.008, .036)); J['hips'] = V(0, mix(0, .010), .317 + .198 * leg)            # the pelvis turns between the hip joints, not above them
     J['waist'] = V(0, mix(0, .012), crotch + span * .33); J['chest'] = V(0, mix(.004, .018), crotch + span * mix(.62, .563))
-    shz = top - mix(.04, .069); shx = _curve([(2.5, .178), (4, .125), (6, .098), (7.5, .103), (8, .103)])(heads) * shoulders
-    reach = mix(1.261, 1.346) * (shz - crotch) * H; upper, hand = mix(.42, .397), mix(.196, .252)         # fingertips at mid thigh when the arm hangs
-    aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa))); hx = mix(.088, .050) * hips
+    shz = top - mix(.04, .069) * neck; shx = _curve([(2.5, .178), (4, .125), (6, .098), (7.5, .103), (8, .103)])(heads) * shoulders
+    reach = mix(1.261, 1.346) * (top - mix(.04, .069) - usual) * H; upper, hand = mix(.42, .397), mix(.196, .252)         # fingertips at mid thigh when the arm hangs
+    if A:                                                   # a smaller head than the age's leaves its arms, as it leaves its legs; toward the chibi the age's own length fades out
+        ah = A['heads']; Wa = _curve([(2.5, 0), (4, .65), (6, 1), (8, 1)])(ah); of = lambda c, a: c + (a - c) * Wa
+        if heads > ah: reach = of(1.261, 1.346) * (1 - .98 / ah - of(.04, .069) - _curve(_CROTCH)(ah)) * H
+        else: long = 1 + (long - 1) * min(1.0, W / Wa) if Wa else long
+    old = A['grown'] if A and A['years'] > 40 else 1.0      # what old age takes off the height it takes off the trunk: the arms and feet keep their grown length
+    reach *= long / old
+    aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa))); hx = mix(.088, .050) * hips * pelvis
     for s, n in ((1, 'L'), (-1, 'R')):
         D = Vector((d.x * s, 0, d.z)); S = V(s * shx, mix(.008, .012), shz); J['shoulder.' + n] = S; J['clavicle.' + n] = V(s * mix(.020, .012), -mix(.020, .030), shz + mix(.005, .015))
         J['elbow.' + n] = S + D * reach * upper + V(0, mix(.005, .008), 0); J['wrist.' + n] = J['elbow.' + n] + D * reach * (1 - upper - hand) - V(0, mix(.003, .012), 0)
         J['hand.' + n] = J['wrist.' + n] + D * reach * hand
         J['hip.' + n] = V(s * hx, -mix(0, .010), .312 + .198 * leg); J['knee.' + n] = V(s * hx * mix(1.02, .92), -.008, .185 + .100 * leg)      # the knee in the middle of the leg on every build
         J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.008, .012), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
-        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), -mix(.0952, .082), mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
+        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), -mix(.0952, .082) / old, mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
         J['ball.' + n] = J['ankle.' + n].lerp(J['toe.' + n], mix(.62, .80)); J['ball.' + n].z = J['toe.' + n].z + mix(.004, .002) * H         # where the toes bend: three quarters of the way from heel to tip
     thigh0, shin0 = R(.1366, .054), R(.1007, .029)          # how thick the leg starts at the hip and at the knee: used for the flesh and for placing the joints in it
     gap = hd * .055                                         # each leg stays this far from the middle, so the two never melt into one skin
@@ -295,39 +373,75 @@ def body(height=1.6, heads=6.0, shoulders=1.0, hips=1.0, limbs=1.0, material=Non
     cw, cd, cb = (_curve([(k[0], k[i]) for k in _CHIBI]) for i in (1, 2, 3)); aw, ad, ab = (_curve([(k[0], k[i]) for k in _ADULT]) for i in (1, 2, 3))
     z0, rz = crotch + mix(.016, .020), mix(.064, .022)
     for i in range(31):                                     # layers close enough together to melt into one form
-        t = i / 30; z = z0 + (top - z0) * t; g = hips + (shoulders - hips) * min(1, max(0, t * 1.6 - .3)); X, Y, back = mix(cw(t), aw(t)) * g, mix(cd(t), ad(t)), mix(cb(t), ab(t))
+        t = i / 30; z = z0 + (top - z0) * t; g = (hips + (shoulders - hips) * min(1, max(0, t * 1.6 - .3))) * (pelvis + (1 - pelvis) * min(1, max(0, (t - .06) / .22))); X, Y, back = mix(cw(t), aw(t)) * g, mix(cd(t), ad(t)), mix(cb(t), ab(t))
+        mid = math.exp(-((t - .33) / .22) ** 2); full = 1 + (waist - 1) * mid; X, Y = X * full, Y * full
+        out = belly * mid; Y, back = Y + out, back - out        # a belly, of a baby or of later life: the front alone, the back stays
+        Y *= 1 + (chest - 1) * math.exp(-((t - .72) / .2) ** 2)                     # under 1: a shallower chest
         for u in (-1, -.5, 0, .5, 1): balls.append((V(u * X * .48, back, z), (X * .52 * H, Y * (.92 if u else 1) * (.80 if abs(u) == 1 else 1) * H, rz * H)))
+    arm = []                                                # which balls are an arm's: a stoop carries those along without turning them
     for s, n in ((1, 'L'), (-1, 'R')):
         S, E, Wr, Hn = (J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand'))
-        limb(S + V(-s * mix(.064, .030), 0, mix(.008, .012)), S + V(s * mix(0, .004), 0, 0), R(.0717, .028), R(.089, .033), k=4)                  # the cap of the shoulder, outside the ribs
+        limb(S + V(-s * mix(.064, .030), 0, mix(.008, .012)), S + V(s * mix(0, .004), 0, 0), R(.0717, .028) * cap, R(.089, .033) * cap, k=4)                  # the cap of the shoulder, outside the ribs
         if W > .3:
             limb(V(s * .035, .024, top - .031), S + V(-s * .022, .012, .022), .026 * W * H, .028 * W * H, k=5, flat=(1, 1, .8))                 # the slope from neck to shoulder
             limb(V(s * .020, -.022, shz + .015), S + V(s * .012, -.006, .012), .014 * W * H, .016 * W * H, k=6)                                   # the collar bone
-        limb(S, E, R(.0974, .029), R(.0728, .022), mix(.05, .10), at=.45, flat=(mix(1, .92), mix(1, 1.08), 1))                                    # deeper than wide
+        first = len(balls)
+        limb(S, E, R(.0974, .029) * (1 + cap) / 2, R(.0728, .022), mix(.05, .10), at=.45, flat=(mix(1, .92), mix(1, 1.08), 1))                                    # deeper than wide
         limb(E, Wr, R(.0767, .024), R(.0507, .0135), mix(.08, .14), at=.22, flat=(mix(1, 1.1), mix(1, .88), 1))                                   # widest just below the elbow, flat at the wrist
         limb(Wr, Wr.lerp(Hn, .55), R(.0552, .017), R(.0747, .024), k=5, flat=(1, mix(.62, .50), 1)); limb(Wr.lerp(Hn, .5), Hn, R(.0702, .023), R(.0455, .014), k=6, flat=(1, mix(.58, .45), 1))
         limb(Wr.lerp(Hn, .12) - V(0, mix(0, .010), 0), Wr.lerp(Hn, .55) - V(0, mix(.0672, .022), mix(0, .004)), R(.0312, .011), R(.026, .008), k=5)
-        Hp, K, A, Bl, T = (J[k + '.' + n] for k in ('hip', 'knee', 'ankle', 'ball', 'toe'))
+        arm.append((range(first, len(balls)), n))
+        Hp, K, An, Bl, T = (J[k + '.' + n] for k in ('hip', 'knee', 'ankle', 'ball', 'toe'))
         if W > .3:                                           # the buttock, behind the hip joint, and the slope from it up to the small of the back
-            balls.append((V(s * hx * 1.04, .036 * W, Hp.z / H + .018), (.050 * W * hips * H, .043 * W * H, .054 * W * H)))
-            balls.append((V(s * hx * .82, .032 * W, Hp.z / H + .060), (.048 * W * hips * H, .038 * W * H, .050 * W * H)))
-            balls.append((V(s * hx * .60, .026 * W, Hp.z / H + .098), (.044 * W * hips * H, .036 * W * H, .046 * W * H)))
+            balls.append((V(s * hx * 1.04, .036 * W, Hp.z / H + .018), (.050 * W * hips * pelvis * H, .043 * W * H, .054 * W * H)))
+            balls.append((V(s * hx * .82, .032 * W, Hp.z / H + .060), (.048 * W * hips * pelvis * H, .038 * W * H, .050 * W * H)))
+            balls.append((V(s * hx * .60, .026 * W, Hp.z / H + .098), (.044 * W * hips * pelvis * H, .036 * W * H, .046 * W * H)))
         limb(Hp + V(s * mix(0, .003), 0, -mix(0, .020)), K, thigh0, R(.0974, .031), mix(.04, .06), 16, at=.30, shift=V(0, -mix(0, .006), 0), leg=True)
-        limb(K, A, shin0, R(.0617, .0205), mix(.16, .30), 16, flat=(1, mix(1, 1.05), 1), at=.26, shift=V(0, mix(0, .012), 0), leg=True)   # the calf swells behind the shin
+        limb(K, An, shin0, R(.0617, .0205), mix(.16, .30), 16, flat=(1, mix(1, 1.05), 1), at=.26, shift=V(0, mix(0, .012), 0), leg=True)   # the calf swells behind the shin
         if W > .3: balls.append((K + V(0, -.012 * W, .004), (.024 * W * limbs * H, .020 * W * limbs * H, .028 * W * limbs * H)))                # the knee cap
-        limb(A + V(0, mix(.028, .016), -mix(.020, .022)), A + V(0, -mix(0, .006), -mix(.020, .012)), R(.0682, .019), R(.0682, .020), k=4, flat=(1, 1, mix(.72, .9)), leg=True)       # the heel lies behind the ankle
-        limb(A + V(0, -mix(0, .006), -mix(.020, .010)), Bl + V(0, 0, mix(0, .006)), R(.0682, .020), R(.060, .013), k=7, flat=(1, 1, mix(.72, 1)), leg=True)                        # the instep slopes from the shin to the toes
-        limb(A + V(0, -.010 * W, -mix(.020, .018)), T - V(0, .004 * W, 0), R(.0682, .022), R(.0552, .016), k=9, flat=(mix(1, 1.1), 1, mix(.72, .60)), leg=True)                       # the sole, widest at the ball
+        limb(An + V(0, mix(.028, .016), -mix(.020, .022)), An + V(0, -mix(0, .006), -mix(.020, .012)), R(.0682, .019), R(.0682, .020), k=4, flat=(1, 1, mix(.72, .9)), leg=True)       # the heel lies behind the ankle
+        limb(An + V(0, -mix(0, .006), -mix(.020, .010)), Bl + V(0, 0, mix(0, .006)), R(.0682, .020), R(.060, .013), k=7, flat=(1, 1, mix(.72, 1)), leg=True)                        # the instep slopes from the shin to the toes
+        limb(An + V(0, -.010 * W, -mix(.020, .018)), T - V(0, .004 * W, 0), R(.0682, .022), R(.0552, .016), k=9, flat=(mix(1, 1.1), 1, mix(.72, .60)), leg=True)                       # the sole, widest at the ball
         for joint, r in (('hip', thigh0), ('knee', shin0), ('ankle', R(.0682, .021)), ('ball', R(.060, .018)), ('toe', R(.0552, .016))):                   # the bones run through the middle of the leg as built
             J[f'{joint}.{n}'].x = part(J[f'{joint}.{n}'].x, r)[0]
-    b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, top * H
     pivot = V(0, 0, top + mix(.040, .031))                  # the head turns on the top of the neck, behind the jaw
-    B = {'root': (Vector((0, 0, 0)), Vector((0, .2 * hd, 0)), None), 'hips': (J['hips'], J['waist'], 'root'), 'spine': (J['waist'], J['chest'], 'hips'), 'chest': (J['chest'], J['neck'], 'spine'), 'neck': (J['neck'], pivot, 'chest'), 'head': (pivot, Vector((0, 0, H)), 'neck')}
+    chin, neck_top, crown = V(0, 0, top), top * H, Vector((0, 0, H))
+    if stoop > 30:                                          # a rounded upper back: everything over the waist leans forward, more the higher it is
+        bend = _bent(J['chest'], J['neck'].z, math.radians(_curve(_STOOP)(stoop)))      # over the upper back, chest to the base of the neck
+        moved = {n: bend(J['shoulder.' + n]) - J['shoulder.' + n] for n in 'LR'}; rigid = {i: n for r, n in arm for i in r}
+        balls = [((p + moved[rigid[i]] if i in rigid else bend(p)), r) for i, (p, r) in enumerate(balls)]
+        for k in list(J):
+            if k.split('.')[0] in ('elbow', 'wrist', 'hand'): J[k] = J[k] + moved[k[-1]]
+            elif J[k].z > J['waist'].z: J[k] = bend(J[k])           # bend() leaves what is under its start alone
+        crown, pivot, chin = crown - pivot + bend(pivot), bend(pivot), bend(chin)     # the head stays upright
+        neck_top = chin.z; lost = H - crown.z               # the height the stoop took: a measure against the standing person adds it back
+    b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck_top
+    if stoop > 30: b.stooped = lost
+    if A: b.age = A['years']                                  # figure_check.anatomy compares a child with the preset of its age
+    b.head_at = chin
+    B = {'root': (Vector((0, 0, 0)), Vector((0, .2 * hd, 0)), None), 'hips': (J['hips'], J['waist'], 'root'), 'spine': (J['waist'], J['chest'], 'hips'), 'chest': (J['chest'], J['neck'], 'spine'), 'neck': (J['neck'], pivot, 'chest'), 'head': (pivot, crown, 'neck')}
     for n in 'LR':
         for bone, a, c, p in (('clavicle', 'clavicle', 'shoulder', 'chest'), ('upper arm', 'shoulder', 'elbow', 'clavicle.' + n), ('forearm', 'elbow', 'wrist', 'upper arm.' + n), ('hand', 'wrist', 'hand', 'forearm.' + n), ('thigh', 'hip', 'knee', 'hips'), ('shin', 'knee', 'ankle', 'thigh.' + n), ('foot', 'ankle', 'ball', 'shin.' + n), ('toe', 'ball', 'toe', 'foot.' + n)): B[f'{bone}.{n}'] = (J[f'{a}.{n}'], J[f'{c}.{n}'], p)
     b.bones = B
     b.placed = (b.mesh.matrix_world.copy(), Vector(J['hips']))      # where it was built: figure_check.anatomy finds a skin moved since without its joints
     return b
+
+
+def _bent(waist, upto, angle):
+    """A forward bend of the upper body: a function that moves a point. Below the waist nothing moves; from there to `upto` the line of
+    the back turns forward (toward -Y) by `angle` radians in all, evenly eased, and stays turned above."""
+    z0, y0 = waist.z, waist.y; n = 400; step = (upto - z0) / n; S, C = [0.0], [0.0]
+    turn = lambda s: angle * (lambda t: t * t * (3 - 2 * t))(min(1.0, max(0.0, s / (upto - z0))))
+    for i in range(n): a = turn((i + .5) * step); S.append(S[-1] + math.sin(a) * step); C.append(C[-1] + math.cos(a) * step)
+
+    def move(p):
+        s = p.z - z0
+        if s <= 0: return p.copy()
+        i = min(int(s / step), n - 1); t = s / step - i; a = turn(s)
+        along, over = S[i] + (S[i + 1] - S[i]) * t, C[i] + (C[i + 1] - C[i]) * t      # past the top the line runs on straight, t over 1
+        off = p.y - y0
+        return Vector((p.x, y0 - along + off * math.cos(a), z0 + over + off * math.sin(a)))
+    return move
 
 
 def _crossings(tree, p, d):
@@ -523,6 +637,8 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
     for g in names: o.vertex_groups.new(name=g)
     if material or me.materials: mesh.materials.append(material or me.materials[0])
     b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
+    for k in ('head_at', 'age', 'stooped'):
+        if hasattr(body, k): setattr(b, k, getattr(body, k))
     b.placed = (o.matrix_world.copy(), Vector(J['hips']))
     if more: b.joints = {**J, **{k: p for k, p in ends.items() if k in J}}; b.bones = {**{k: (h, h.lerp(t, .5), p) if k.startswith('hand.') else (h, t, p) for k, (h, t, p) in b.bones.items()}, **more}      # the hand's bone ends at the knuckles
     return b

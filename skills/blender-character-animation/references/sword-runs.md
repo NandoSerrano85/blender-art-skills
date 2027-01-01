@@ -52,7 +52,8 @@ m.export_gltf('/tmp/hero.glb', rig)
 ```
 
 - Change a value by name: `runs.run(rig, 'trail', lean=25, frames=14)`. A left-handed fighter: `with_sword(bones, side='R')` and `run(..., hand='L')`.
-- `notes` in the result says what came out wrong: a limb short of its place (`reach`: lower `hips`, or shorten `front` and `back`), legs too short, the point of the sword in the ground.
+- `notes` in the result says what came out wrong: a limb short of its place (`reach`: lower `hips`, or shorten `front` and `back`), legs too short, the point of the sword in the ground, an upper arm that whips round (much more `twist` or `roll` than the style has, the more so with much `lean`), a forearm wrung about itself (arms drawn level or higher, or flat against the body: draw them hanging, 15 to 60 degrees off it).
+- **Elbows fold on their hinge**, so part of the turn lies between upper arm and forearm: up to about 65 degrees in the sword arm of `trail` and `ready`. That thins the skin below the elbow to 85 % of its width (6 heads). `motion.twist(rig, 'forearm.R', of='forearm.R')`, after binding and before the run, keeps 96 %.
 - **Made for 5 to 8 heads.** Legs under 38 % of the height (about 4.5 heads down), as on a chibi, leave no room beside the thighs and `run()` says so. The blade is 0.42 of the height, and less on short legs (`with_sword(length=)`).
 - The keys are linear: a planted foot does not slide sideways between frames (it lifts up to 7 mm), so slow motion and motion blur hold.
 - **Keep runs on ones.** `motion.on_twos` drops one or both of the moments with both feet in the air, and the run looks like a walk or limps.

@@ -274,6 +274,7 @@ How these were calculated (`ratios.py`):
 | What | Why |
 |---|---|
 | Leg share at 1 | one group only [23] (white, 1930s), a curve with no spread: no share of anyone can be stated |
+| Leg share at 2.5 | at .475 it keeps 99.8 / 99.4 / 98.5 / 96.5 % (white boys, girls, Black boys, girls), but only 89.0 % of Black girls if the crotch reads .01 higher than seat level, which is not measured. The limit stops at 2, where that figure is 95.6 % |
 | Leg share at 3 | at .475 only 91.5 % of Black girls are kept (86.0 / 78.5 % with the crotch .005 / .01 higher); a limit that keeps 95 % would pass the kit's adult |
 | Leg share from 4 | by 5 an adult is within about 1 SD of the child mean, and among some groups' children |
 | Heads from 3 | no head measured under 11.7; if the 2024 study is right the bracket is a head low, and by 5 a limit would call real children wrong |
@@ -285,6 +286,58 @@ How these were calculated (`ratios.py`):
 
 - `figure_check.anatomy` switches its adult rules by head count: a floor on thickness from adult soldiers, chest and seat rules from 4.9 heads (`BUILD_FROM`), joint ranges from 6.4 (`ADULT_FROM`). Run on today's `figure.body` at heads 4.6 to 8 it writes **no note** by default. With `adult=True` forced, builds under 6.6 heads are noted; `adult=False` turns the adult rules off. A child built thinner than the kit's, as narrower hips suggest, could meet the floor: none of it was tested on a child.
 - **Not in the table, to settle before a builder of faces and hands (phase 3):** shoulder breadth at 1 to 4 years; neck; face layout apart from the eye line (face width and length are in [7] and [22]). Arm and hand (table 1a notes, [23]), foot ([6]), knee height ([6], [8], [23]) and chest and belly depth at 12 to 14 (the second paper of [8]) have sources and are not yet worked into targets.
+
+## Phase 2: what was built, and how it looks
+
+`figure.body(age=...)` builds the preset table, and `figure_check.by_age` holds the two limits (the leg limit at exactly 2 years, as above). The picture is made by `seven_ages.py` in this folder: the nine presets as plain clothed mannequins, and the elder once more with `stoop=45`.
+
+![The ages side by side](seven_ages.png)
+
+What was built beside the table, by eye and not measured (`AGES` in `figure.py`): narrower shoulders and a smaller shoulder cap, a fuller waist and a shorter neck for the young; a belly ahead of the chest at 1, 2 and 5 years; hips under 8 years; slimmer limbs in the teens and in old age; a shallower chest at 15; a fuller waist in middle and old age. From about 40 the arms and feet keep their grown length while the height falls. The crotch reads within .003 of the table on Blender 5.3.1.
+
+### Arms
+
+The arm from shoulder joint to fingertip, over the height, now never falls from 1 year to the adult: .418 at 1, .420 at 2, .436 at 5, .438 at 8, .440 from 12. The column `arm` does that. Edmond [24] measures acromion tip to elbow crease to wrist crease, without the hand, on clinic patients and their siblings, so it was used as a trend and not as targets: upper arm plus forearm over the preset's own height, against age 15, is about .95 at 1 and 2 years and 1.0 to 1.05 from 5 to 12.
+
+### The back
+
+`stoop=` is the curve of the outline of the back in degrees, from waist to neck, at the middle line (slope of the outline, steepest against flattest). On the elder's body the mesh reads 34.5, 39.6 and 44.8 at 35, 40 and 45 (Blender 5.3.1). At 30 the back is as the kit builds it and reads 20 to 22. This is the skin, not a clinical angle of the spine. Only the upper back bends, from the chest to the base of the neck.
+
+Two limits of the kit:
+
+- **45 is the most.** The sources' clear stoop is 45 to 55 degrees. Past 45 the skin creases at the neck.
+- **Above 35 the light skin of `retopo` cuts through the bend** (0.22 head sizes at 40, 0.30 at 45), and `figure_check` says so. Use the dense skin for stills there.
+- **From 40 the chest folds on a rig:** `rig_check.stress` finds a face that keeps 16 % of its area at 40 and 13 % at 45, under the floor of 20 % (25 % at 35).
+
+### The check of a child
+
+Both tables in `figure_check.py` are measurements of the presets themselves, at 1, 2, 3, 5, 8, 12, 15 and 18 years, with a straight line between them. **No child was measured for them.** They say whether a body is like the kit's own child of that age, not whether it is like a real one.
+
+- **Floors.** Where a sound preset does not reach an adult floor, the floor is just under what the preset builds: hip joint height, shoulder joints apart, thigh thickness, chest depth against waist depth.
+- **Comparison.** A note names what is far from the preset: legs 8 % shorter, arms 10 % shorter or longer, shoulder joints 17 % narrower or wider, hips 15 % narrower or 17 % wider, thighs 20 % thinner. The ranges are chosen, not measured.
+- **A style of its own.** A head count more than 0.4 from the preset's gives one note, and no adult lengths are held.
+
+Every tenth of a year from 1 to 18 was built with the age only, on Blender 5.3.1: the only notes are the meant ones, "no limit on the legs", between 1.5 and 3 years.
+
+### Drawn values against the sources
+
+Looked up after the build. Different landmarks and populations: read these as rough.
+
+| What | The kit | A source |
+|---|---|---|
+| Shoulders at 5.6 y, over the height | outer width .239 | biacromial .227 [10] does not by itself support the narrowing of .92 |
+| Shoulder height | preteen joint .803 | .820 to .827 at 12 to 14 [8], at the top of the shoulder, not the joint |
+| Thigh girth at 5.6 y | .275 | .288 [10] |
+| Upper-arm girth at 12 y | about .165 (kit adult .174) | .146 to .150 at 11.7 y [6] |
+
+### What reads in the picture
+
+Judged by the builder, not by a second reader:
+
+- Infant, toddler and young child read as young children, by head size, leg length, a straight trunk and a belly.
+- The older child reads as a child mostly by height and head size. At the same height as the adult the difference is mild. The preteen is milder still.
+- Teenager, adult and middle age can hardly be told apart without a label. The middle-aged waist is fuller (.170 against .156 of the height, still under the soldiers' .185); the table's own difference is 1 % in height. The face would have to carry it (phases 3 and 4).
+- The elder reads from the side and in three-quarter view, by the rounded upper back and the head carried forward. From the front it hardly shows. `stoop=45` reads clearly.
 
 ## 5. Not found, and where sources disagree
 
@@ -331,3 +384,4 @@ After the second review the full texts of [5], [6], [7], [8] and [22], and the s
 | 21 | Wikipedia, "Artistic canons of body proportions" | https://en.wikipedia.org/wiki/Artistic_canons_of_body_proportions |
 | 22 | Grabcika and others 2024, head and face of the same Latvian children, ages 1–15 | https://pmc.ncbi.nlm.nih.gov/articles/PMC11429820/ |
 | 23 | Weinberg and others 2017, 290 white US children followed at 3 months to 20 years, 1930s–1950s (with its supplement) | https://pmc.ncbi.nlm.nih.gov/articles/PMC5385114/ |
+| 24 | Edmond and others 2019, arm lengths and girths of 377 US clinic patients and siblings, 0–17 (not split by sex; acromion to elbow crease to wrist crease) | https://pmc.ncbi.nlm.nih.gov/articles/PMC7543216/ |
