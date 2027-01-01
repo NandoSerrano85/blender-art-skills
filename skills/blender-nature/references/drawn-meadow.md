@@ -49,6 +49,17 @@ Do not give blades an outline: a line on both sides turns a blade black.
 7. **Edges are worn.** The faces are flat but meet softly. `land.rock` rounds every cut edge and lets the large faces decide the shading; `soft=0` keeps the edges crisp.
 8. **Moss is patches, not a lid.** Soft-edged, lighter in the middle, only on part of what looks up, with grass growing in it. Small stones lie at the foot, and the stone is darker where it meets the ground.
 
+### A boulder is built differently: `land.boulder`
+
+One cut block, however well painted, reads as a cut gem. Stepped through again, the film's large rocks are made in four moves, and `land.boulder` follows them:
+
+1. **Several blocks, not one:** a main block and lower, smaller ones round it, each turned its own way, melted into one mass. This gives steps, ledges and an outline that is broken.
+2. **Planes cut each block** (on screen: a normal such as -0.97, 0.24, 0.08 and a distance).
+3. **The whole skin is chiselled** by a pattern of cells at more than one size (on screen: depths of 0.20 and 0.06 of the stone). Here every cell becomes one flat facet, about half the stone's least measure across, and a quarter of the cells a third of that size are chipped again. Near a seam a point lies between the two planes, so facets meet in a worn edge.
+4. **The paint follows the modelling, which is what makes a texture look applied and not laid over:** one tone to a facet; a dark line along some seams; a pale edge beside it on the facet that looks up; cool grey in what was cut deep; faint beds across the stone; grain; and three tones of light, the third on faces the sun only grazes. Moss gathers on what looks up and lies low.
+
+A boulder is about 15,000 faces at `detail=1`. Stand two or three together with stones from `land.rock` at their feet, and let grass grow up to them.
+
 ## Trees: `drawn.foliage`
 
 The film builds a tree as a trunk of rings with a radius each, limbs that fork into the crown, and a **table of about eleven balls** (place, width, height) that say where the crown is. Some 1,500 cards of leaf clusters are scattered over the balls, and **each card takes the shading of the ball it sits on**. That gives clean tones across thousands of leaves, and a leafy outline.
