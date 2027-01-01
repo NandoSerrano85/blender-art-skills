@@ -69,7 +69,7 @@ def _():
             near(f.face_of(age)[name], v, 1e-9, f'{name} at {age}')
             low, high = f.CONTROLS[name][1:3]; expect(low <= v <= high, f'{name} at {age} is {v}, outside {low} to {high}')
     for name, v in f.face_of(30).items(): near(v, f.face_of('adult')[name], 1e-9, f'{name} at 30: the adult')
-    near(f.face_of(62.5)['lid'], (.35 + .75) / 2, 1e-9, 'lid half way from 50 to 75'); near(f.face_of(3.5)['eye_z'], .380, 1e-9, 'eye_z half way from 2 to 5')
+    near(f.face_of(62.5)['lid'], (.35 + .75) / 2, 1e-9, 'lid half way from 50 to 75'); near(f.face_of(3.5)['eye_z'], .3765, 1e-9, 'eye_z half way from 2 to 5')
     near(f.face_of(95)['jowl'], 1, 1e-9, 'past 75 the elder'); near(f.face_of(45)['fold'], .05 + .4 * .5, 1e-9, 'fold half way from 40 to 50')
     expect(f.face_of('child') == f.face_of('older child'), 'child is not the older child')
 
@@ -150,6 +150,20 @@ def _():
     for age, deep in (('adult', False), ('elder', True)):
         h = f.Head(age=age); flat = f.Head(age=age, face={'fold': 0.0}); a = max(h.local(x, z, True).y - flat.local(x, z, True).y for x in (.2, .25, .3, .35, .4) for z in (.18, .2, .22, .24))
         expect((a > .006) == deep, f'{age}: the fold from nose to mouth is {a:.4f} deep')
+
+
+@case('from 1 to 8 years each step has a narrower, longer and firmer lower face, and a grown jaw and nose are more than a teenager\'s')
+def _():
+    seen = []
+    for age in (1, 2, 5, 8):
+        reset(); h = f.Head(age=age); F = h.face
+        seen.append(dict(jaw=h.w(.05), face=F['eye_z'], chin=-h.front(.06) / F['depth'], nose=F['nose'], brow=F['brow_weight']))
+    for key, way, least in (('jaw', -1, 1.04), ('face', 1, 1.02), ('chin', 1, 1.003), ('nose', 1, 1.1), ('brow', 1, 1.15)):
+        v = [s[key] for s in seen]; expect(all((b / a if way > 0 else a / b) >= least for a, b in zip(v, v[1:])), f'{key} at 1, 2, 5 and 8 years: {[round(x, 4) for x in v]}')
+    reset(); teen, adult = f.Head(age='teenager'), f.Head(age='adult')
+    expect(adult.w(.05) > 1.2 * teen.w(.05), f'jaw line: adult {adult.w(.05):.3f}, teenager {teen.w(.05):.3f}')
+    rise = lambda h: f.Head(age=h.age, face={'bridge': 0.0}).local(0, .36 + h.face['nose_z'] - .30, True).y - h.local(0, .36 + h.face['nose_z'] - .30, True).y
+    expect(rise(adult) > 1.5 * rise(teen), f'bridge of the nose: adult {rise(adult):.4f}, teenager {rise(teen):.4f}')
 
 
 @case('a young child is round in the lower face and an adult is not')

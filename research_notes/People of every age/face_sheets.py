@@ -55,10 +55,10 @@ def sheet(rows, cols, cells, px, top, left, out):
     for (r, k), im in cells.items(): page.paste(im, (L + k * px, T + r * px))
     for k, t in enumerate(top): d.text((L + k * px + px // 2, T // 2), t, fill=(235, 235, 235), font=font, anchor='mm')
     for r, t in enumerate(left or ()): d.text((L // 2, T + r * px + px // 2), t, fill=(235, 235, 235), font=font, anchor='mm')
-    page.save(out, optimize=True); print(out)
+    page.quantize(128, dither=Image.Dither.NONE).save(out, optimize=True); print(out, os.path.getsize(out) // 1000, 'kB')     # a palette: the repository stays light
 
 
-def ages(folder, tmp, px=300):
+def ages(folder, tmp, px=270):
     cells = {}; names = list(f.AGES)
     for k, age in enumerate(names):
         c, s = scene(px); head(age=age)
@@ -71,7 +71,7 @@ VIEW = dict(depth=90, forehead=90, brow_ridge=40, temple=0, eye_depth=40, craniu
             cheekbone=25, cheek_fullness=40, ear_out=0, lips=40)
 
 
-def controls(folder, tmp, px=240):
+def controls(folder, tmp, px=170):
     cells = {}; across = 4; names = list(f.CONTROLS); labels = []
     for n, name in enumerate(names):
         low, high = f.CONTROLS[name][1:3]; r, k = divmod(n, across)
