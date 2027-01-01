@@ -83,6 +83,7 @@ Volume first: hair stands off the skull by a twentieth to a tenth of the head. T
 
 - Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt; shape keys hang along). About a second a frame for 10,000 points.
 - Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
+- `mesh_check.layers([body, trousers, shirt])` says where an inner layer pokes through one over it, innermost first: how many points, how far, where. Faces must look outward, and a thickness is best left as a Solidify modifier.
 - Folds start at points of tension (armpit, elbow, crotch, belt) and fade out. A few long ones are better than many small ones.
 - Delete or mask the skin that is fully covered, so that it can never poke through.
 

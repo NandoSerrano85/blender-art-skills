@@ -53,7 +53,7 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, **more):
     """bake_hero_asset, then the look. parts: the detailed model, part by part. For stylized_toon every material becomes a toon one that reads the
     baked colour, parts with a face are shaded like an egg, and each part gets an outline of `line` pixels (it needs a camera; without one a
     two-hundredth of the size). face: the parts that show a face (default: those with the word head or face in their name). colors: {material name: '#rrggbb'}, the colour its shadow is worked out from; the mean of the picture otherwise.
-    more goes to bake_hero_asset (faces, size, low, delight ...). Returns what it returns, with the light parts under 'parts'."""
+    more goes to bake_hero_asset (faces, size, low, delight, and weight: {part or material: how many times the pixels it gets}, more for a face or an eye ...). Returns what it returns, with the light parts under 'parts'."""
     _mode(mode); bake = _skill('uv_bake'); t = _skill('toon') if mode == 'stylized_toon' else None
     if not bake or mode == 'stylized_toon' and not t: raise RuntimeError('this needs the skill ' + (HOME['toon'] if bake else HOME['uv_bake']) + ' beside this one')
     parts = list(parts) if isinstance(parts, (list, tuple, set)) else [parts]             # a set keeps no order: put it in one, once

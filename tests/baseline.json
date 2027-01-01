@@ -709,9 +709,19 @@
   "better": "higher",
   "unit": ""
  },
+ "test_textures / scraps that join keep to their own weight / weights: densest island over its weight": {
+  "value": 1.14115,
+  "better": "lower",
+  "unit": ""
+ },
  "test_textures / the materials render: no pink, none black, none burnt out / material sheet: brightness": {
   "value": 0.60643,
   "better": null,
+  "unit": ""
+ },
+ "test_textures / unwrap_together: a weight per object or material, and what each part got in pixels / weights: eye pixels at weight 8": {
+  "value": 41546.0,
+  "better": "higher",
   "unit": ""
  }
 }
