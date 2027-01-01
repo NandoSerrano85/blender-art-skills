@@ -994,7 +994,7 @@ def _():
     expect(got == [('inst', .15), ('inst two', .1)], f'one outline for each instance, at its own size: {got}')
     stem = out('applied'); bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_apply=True); t.look([o], stem + '.look.json')
     import look
-    got = look.load(stem + '.look.json')['outlines']; expect([x['in_mesh'] for x in got] == [True], f'the file holds the shell, so it must not be drawn twice: {got}')
+    got = look.load(stem + '.look.json')['outlines']; expect([x['in_mesh'] for x in got] == [True, True], f'the file holds the shell, so it must not be drawn twice: {got}')
 
 
 @case('look file: a value that something moves is listed as animation, whether by a strip, a driver or a thickness')
