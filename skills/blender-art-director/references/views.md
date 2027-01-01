@@ -17,8 +17,8 @@ picture and returns its path; the path carries `.findings`, which `finding.first
 | What is built outside the picture, and why? | `review.top_with_camera()` | After the layout, before detail | Objects wholly outside the frame |
 
 `review.sheet` adds the blackout, the view from above, the regions and the masks you name, where they apply, to the right of
-its eight panels. With more than 500 things drawn (a big scatter) it leaves out all of them but the masks, and says so: call them on their
-own. The line-up, the stages and the
+its eight panels. With more than 500 things drawn (a big scatter) or 500,000 faces (a dense sculpt) it leaves out all of them but the
+masks, and says so: call them on their own. The line-up, the stages and the
 three lights need to be told what to show, so they stay their own calls.
 
 ## Review checklist
@@ -40,12 +40,15 @@ three lights need to be told what to show, so they stay their own calls.
   picture says so. Glowing meshes give no light in clay.
 - `clay(scatter=False)` takes out whatever comes ten or more times: instances, collections, shared meshes. Fence posts and the leaves of a
   tree count too. The picture names what was taken; `keep=[...]` holds it back.
-- Hair curves, point clouds, volumes, particle hair and drawn (Grease Pencil) lines have no mesh to copy: the view says which were left out.
+- Hair curves, point clouds, volumes, particle hair and drawn (Grease Pencil) lines have no faces to copy: `regions`, `stages`, `lineup` and
+  `three_lights` say which were left out. A fog or smoke box is not painted by any view.
 - The set (ground, sweep, walls, ceiling, sky) is found by a rule of thumb: large beside what stands in it, and along the top or bottom of
-  the frame or down both sides; an upright wall at one side or behind everything. Without a subject only flat things, and things the camera or
-  most other things stand inside, can be set. The blackout and the view from above name what they took. A wall turned with its turn applied
-  to the mesh is not seen as flat. Pass `ground=[...]` to say it yourself, or `ground=[]` for none.
-- From above, the scene's lamps are off and one plain light is on. A ceiling is left out, and a room or roof the camera stands in is cut open.
+  the frame or down both sides; an upright wall at one side or behind everything; a floor under everything, and what lies flat on it (a rug).
+  Flat pieces of one material that touch are one. Without a subject only flat things, and things the camera or most other things stand
+  inside, can be set. The blackout and the view from above name what they took. A wall turned with its turn applied to the mesh is not seen
+  as flat. Pass `ground=[...]` to say it yourself, or `ground=[]` for none. In the blackout the set stays grey and still hides what is behind it.
+- From above, lighter is higher and a dark line marks every step in height; no lamp is used. A ceiling above the camera with nothing on it
+  is left out, and a room or roof the camera stands in is cut open.
 - `regions` draws every surface solid. Glass, water and leaf cards cut out by alpha count as their whole shape, and what lies behind them is
   not seen: a region missing because of that is a should fix, not a must fix.
 - `mask` reads vertex groups and attributes. A mask that only exists inside a material's nodes (a rim, a toon step) is not read: store it as

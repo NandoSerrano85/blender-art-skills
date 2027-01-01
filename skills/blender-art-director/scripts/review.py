@@ -23,6 +23,7 @@ from finding import must, note, should
 VIEWS = {'front': (0, 0), 'side': (90, 0), 'three-quarter': (40, 15), 'top': (0, 90), 'low': (25, None)}
 _MASK_VIEWS = {**VIEWS, 'back': (180, 0)}                   # a mask may lie where none of the usual views looks
 HEAVY = 500                                                 # more things drawn than this, and the sheet leaves its added views out
+HEAVY_FACES = 500_000                                       # or more faces than this, in the meshes that are drawn
 
 
 def load(path):
@@ -86,6 +87,19 @@ SEEN = {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META', 'CURVES', 'POINTCLOUD', 'VOL
 def _shows(o): return not o.hide_render and (o.type in SEEN or o.type == 'EMPTY' and o.instance_type == 'COLLECTION' and o.instance_collection is not None)
 
 
+def _only_volume(o):
+    """A mesh that is only the bounds of a fog or smoke: every material fills it and none has a surface. A view that paints surfaces leaves it out."""
+    if o.type != 'MESH' or not o.material_slots: return False
+    for slot in o.material_slots:
+        m = slot.material
+        out = m.node_tree.get_output_node('ALL') if m and m.node_tree else None
+        if not out or out.inputs['Surface'].is_linked or not out.inputs['Volume'].is_linked: return False
+    return True
+
+
+def _drawn_lines(o): return o.type.startswith('GREASEPENCIL') and not o.hide_render
+
+
 @contextlib.contextmanager
 def _marker_cameras_off(sc):
     """A timeline marker that holds a camera takes over at every render, whatever scene.camera says. Lets go of them for a while."""
@@ -133,8 +147,13 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     clay, dark, said_clay = _clay(sc, cell, 24)
     with _through(sc) as (lens, paint):
         paint((0, 0, 0), True); sil = _alpha(sc, subject, cell)
-    drawn = sum(1 for i in bpy.context.evaluated_depsgraph_get().object_instances if i.object.type in SEEN); heavy = drawn > HEAVY
-    left = list(ground or ()) if ground != 'auto' else [] if heavy else _set_pieces(sc, subject if given else [])
+    drawn, faces = _weight(); heavy = (f'{drawn:,} things are drawn here, more than {HEAVY}' if drawn > HEAVY else
+                                       f'the meshes drawn here have {faces:,} faces, more than {HEAVY_FACES:,}' if faces > HEAVY_FACES else '')
+    unsure = []
+    if ground != 'auto': left = _listed(ground)
+    else:
+        try: left = [] if heavy else _set_pieces(sc, subject if given else [])
+        except Exception as e: left, unsure = [], [note(f'the sheet did not look for the set: {e}')]
     with _marker_cameras_off(sc), _kept([(sc, 'camera'), (r, 'use_multiview')] + [(r, k) for k in after]):
         sc.camera = cam; r.use_multiview = False
         for k in after: setattr(r, k, False)                # they would paint over the turned views
@@ -145,7 +164,7 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     if said_clay: head = finding.caption('; '.join(said_clay), cell)[:H // 3]; shape = shape.copy(); shape[:len(head)] = head
     panels = [fit(pic, cell, H)[..., :3], three(fit(g[..., None], cell, H)), three(1 - fit(sil[..., None], cell, H) * 0.92), shape, _thumbnails(pic, cell, H), *around]
     while len(panels) % 4: panels.append(np.full((H, cell, 3), 0.5, np.float32))
-    more, words, extra = _narrow(sc, subject if given else [], cell, H, left, regions, masks, drawn if heavy else 0)
+    more, words, extra = _narrow(sc, subject if given else [], cell, H, left, regions, masks, heavy); extra += unsure
     rows = [np.hstack(panels[i:i + 4]) for i in range(0, len(panels), 4)]
     if more:                                                # in columns of two on the right: the sheet stays a wide picture
         beside = []
@@ -164,6 +183,17 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     if todo: print('Fix first:'); finding.show(todo, '  ')
     if json: finding.write(json, todo, said=said)
     return notes
+
+
+def _weight():
+    """(how many things a render draws, how many faces the meshes among them have, each mesh counted once)."""
+    drawn, faces = 0, {}
+    for i in bpy.context.evaluated_depsgraph_get().object_instances:
+        ob = i.object
+        if ob.type not in SEEN: continue
+        drawn += 1
+        if ob.type == 'MESH' and ob.data is not None: faces[ob.data.as_pointer()] = len(ob.data.polygons)
+    return drawn, sum(faces.values())
 
 
 def _inside(a, w, h, back=0.5):
@@ -193,7 +223,7 @@ def _apart(things):
 
 def _narrow(sc, subject, cell, H, left, named, masks, heavy):
     """The views of the sheet that are there only when they have something to answer: (panels, their words, findings). One that cannot be
-    drawn never ends the sheet: its panel says why. heavy: the count of things drawn, when it is too high for the views that copy or redraw all."""
+    drawn never ends the sheet: its panel says why. heavy: why the scene is too large for the views that copy or redraw all, or ''."""
     panels, words, found = [], [], []; shown = _shown(sc)
     def blank(why): 
         text = finding.caption(why, cell)[:H]; return np.vstack([text, np.full((H - len(text), cell, 3), 0.5, np.float32)])
@@ -202,7 +232,7 @@ def _narrow(sc, subject, cell, H, left, named, masks, heavy):
             for w, panel, f in draw(): panels.append(panel); words.append(w); found.extend(f)
         except Exception as e:
             why = f'the sheet left out the {word}: {e}'; panels.append(blank(why)); words.append(word); found.append((should if asked else note)(why))
-    things = [o for o in shown if o not in left]
+    things = [o for o in shown if o not in left]; named = [named] if isinstance(named, str) else named
     def black(): a, _, f = _blackout(sc, cell, subject, left); yield 'blackout', fit(a, cell, H), f
     def above():
         a, _, f, said = _top(sc, max(cell, H), left); yield 'from above, with the camera', _inside(a, cell, H), f
@@ -213,14 +243,18 @@ def _narrow(sc, subject, cell, H, left, named, masks, heavy):
         yield 'what each colour is', _inside(np.vstack(legend) if legend else blank('nothing to name'), cell, H, 0.12), []
     if heavy:
         if len(things) > 1 or named:
-            why = f'{heavy:,} things are drawn here, more than {HEAVY}: the sheet left out the blackout, the view from above and the colour regions. Call review.blackout(), review.top_with_camera() and review.regions() on their own'
+            why = f'{heavy}: the sheet left out the blackout, the view from above and the colour regions. Call review.blackout(), review.top_with_camera() and review.regions() on their own'
             panels.append(blank(why)); words.append('left out'); found.append((should if named else note)(why + (f'; regions={list(named)} was not checked' if named else '')))
     else:
         materials = {s.material for o in shown for s in o.material_slots if s.material}
         layout = len(things) > 1 and _apart(things) > 1
         if layout: attempt('blackout', black, False); attempt('view from above', above, False)
         if named or len(materials) > 2: attempt('colour regions', colours, bool(named))
-    for obj, name in masks:
+    if isinstance(masks, tuple) and len(masks) == 2 and isinstance(masks[0], bpy.types.Object) and isinstance(masks[1], str): masks = [masks]      # one pair, its brackets forgotten
+    for pair in masks:
+        try: obj, name = pair
+        except (TypeError, ValueError):
+            why = f'the sheet left out a mask: masks= takes (object, name) pairs, not {pair!r:.60}'; panels.append(blank(why)); words.append('mask'); found.append(should(why)); continue
         def one(obj=obj, name=name):
             with tempfile.TemporaryDirectory() as d:
                 v = mask(obj, name, os.path.join(d, 'mask.png'), cell=cell // 2, columns=3); yield f'mask "{name}"', _inside(load(v), cell, H), v.findings
@@ -401,6 +435,8 @@ def _through(sc):
         try:
             for k, v in plain.items(): setattr(r, k, v)
             sc.collection.objects.link(cam); sc.camera = cam; vl.update()
+            for o in sc.objects:
+                if _only_volume(o) and not o.hide_render: o.hide_render = True        # painted solid, a fog would hide all that is in it
             def paint(colour, emission): made.append(_override(colour, emission)); vl.material_override = made[-1]
             yield cam, paint
         finally:
@@ -416,17 +452,17 @@ def _shown(sc):
         yield from c.collection.objects
         for k in c.children: yield from walk(k)
     there = set(walk(bpy.context.view_layer.layer_collection))
-    return [o for o in sc.objects if _shows(o) and o in there and getattr(o, 'visible_camera', True)]
+    return [o for o in sc.objects if _shows(o) and o in there and getattr(o, 'visible_camera', True) and not _only_volume(o)]
 
 
 def _alpha(sc, these, width, hold=()):
-    """Where `these` are on the frame, as 0 to 1. `hold`: of these, the ones that hide what is behind them and do not count themselves."""
-    every = _shown(sc); these, hold = set(these), set(hold)
-    with _kept([(o, k) for o in every for k in ('hide_render', 'is_holdout')]):
-        for o in every:
-            for k, v in (('hide_render', o not in these), ('is_holdout', o in hold)):
-                if getattr(o, k) != v: setattr(o, k, v)
-        return shoot(width, 4, True)[..., 3]
+    """Where `these` are on the frame, as 0 to 1. `hold`: of these, the ones that hide what is behind them and do not count themselves. Called
+    inside _through, which puts the flags of every object back."""
+    these, hold = set(these), set(hold)
+    for o in _shown(sc):
+        for k, v in (('hide_render', o not in these), ('is_holdout', o in hold)):
+            if getattr(o, k) != v: setattr(o, k, v)
+    return shoot(width, 4, True)[..., 3]
 
 
 def _slab(o, lo, hi):
@@ -440,34 +476,85 @@ def _slab(o, lo, hi):
 def _holds(box, p): return all(box[0][i] <= p[i] <= box[1][i] for i in range(3))
 
 
+def _rays(sc, xs, ys):
+    """The camera's rays through these places of the frame that is rendered (0 to 1, from left and from below): [(from, direction)]."""
+    cam = _camera(sc); r = sc.render; M = cam.matrix_world; eye = M.translation; way = -(M.to_3x3() @ Vector((0, 0, 1))).normalized()
+    tr, br, bl, tl = [M @ v for v in cam.data.view_frame(scene=sc)]
+    x0, x1, y0, y1 = (r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y) if r.use_border else (0, 1, 0, 1)
+    out = []
+    for x, y in zip(xs, ys):
+        p = bl + (br - bl) * (x0 + (x1 - x0) * x) + (tl - bl) * (y0 + (y1 - y0) * y)
+        d = way if cam.data.type == 'ORTHO' else (p - eye).normalized()
+        start = p - way * (p - eye).dot(way) if cam.data.type == 'ORTHO' else eye
+        out.append((start + d * (cam.data.clip_start / max(d.dot(way), 1e-6)), d))
+    return out
+
+
+def _hits(o, rays):
+    """Which of these rays meet the object as it is evaluated."""
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); M = ev.matrix_world
+    if o.type != 'MESH' or abs(M.determinant()) < 1e-12 or not len(ev.data.polygons): return np.zeros(len(rays), bool)
+    inv = M.inverted(); turn = inv.to_3x3()
+    return np.array([ev.ray_cast(inv @ a, (turn @ d).normalized())[0] for a, d in rays])
+
+
+def _touch(a, b_, gap): return all(a[0][i] <= b_[1][i] + gap and b_[0][i] <= a[1][i] + gap for i in range(3))
+
+
 def _set_pieces(sc, subject=()):
     """The ground, sweep, walls, ceiling and sky of the scene: things large beside what stands in them that run along the bottom or top of the
-    frame or down both sides, and upright walls at a side or behind everything. With no subject given, only a thing that is flat, or that the
-    camera or most other things stand inside, can be set, so that the body of a portrait is not. A rule of thumb: the blackout, the view from
-    above and the sheet say what they took, and ground= overrules it."""
-    shown = _shown(sc); boxes = {n: _box(p) for n, p in _corners(shown).items()}; there = [o for o in shown if o.name_full in boxes]
-    if len(there) < 2: return []
-    size = {o: max(boxes[o.name_full][1] - boxes[o.name_full][0]) for o in there}; kind = {o: _slab(o, *boxes[o.name_full]) for o in there}
-    subject = set(subject); own = [size[o] for o in subject if o in size]
-    base = max(own) if own else float(np.median([size[o] for o in there if not kind[o]] or list(size.values())))
-    ref = 1.5 * base if own else 3 * base; eye = _camera(sc).matrix_world.translation
-    middles = {o: (boxes[o.name_full][0] + boxes[o.name_full][1]) / 2 for o in there}
-    def inside(o): 
-        others = [middles[x] for x in there if x != o]
-        return _holds(boxes[o.name_full], eye) or sum(_holds(boxes[o.name_full], p) for p in others) >= 0.8 * len(others)
-    big = [o for o in there if o not in subject and (kind[o] and size[o] > 1.5 * base or size[o] > ref and (own or inside(o)))]
-    big.sort(key=lambda o: -size[o]); out = []
-    if not big: return out
-    with _through(sc) as (cam, paint):
-        paint((0, 0, 0), True)
-        for o in big[:16]:
-            m = _alpha(sc, [o], 128) > 0.5
-            if m[-2].mean() > 0.6 or m[1].mean() > 0.6 or m[:, 1].mean() > 0.6 and m[:, -2].mean() > 0.6: out.append(o)
-            elif kind[o] == 'wall' and (m[:, 1].mean() > 0.6 or m[:, -2].mean() > 0.6): out.append(o)
-            elif kind[o] == 'wall' and m.mean() > 0.15:                  # a back wall touches no edge: everything else stands before it
-                d = list(o.dimensions); n = o.matrix_world.to_3x3().col[min(range(3), key=lambda i: d[i])].normalized()
-                side = 1 if (eye - middles[o]).dot(n) > 0 else -1
-                if all((middles[x] - middles[o]).dot(n) * side > 0 for x in there if x != o and not kind[x]): out.append(o)
+    frame or down both sides, upright walls at a side or behind everything, a floor under everything, and what lies flat on a floor. Flat pieces
+    of one material that touch (planks, tiles) are judged as one. With no subject given, only a thing that is flat, or that the camera or most
+    other things stand inside, can be set, so that the body of a portrait is not. A rule of thumb, by rays from the camera: the blackout, the
+    view from above and the sheet say what they took, and ground= overrules it."""
+    with _as_rendered():
+        shown = _shown(sc); boxes = {n: _box(p) for n, p in _corners(shown).items()}; there = [o for o in shown if o.name_full in boxes]
+        if len(there) < 2: return []
+        box = {o: boxes[o.name_full] for o in there}; kind = {o: _slab(o, *box[o]) for o in there}; subject = set(subject)
+        # flat pieces of one material that touch are one floor or wall
+        unit = {o: [o] for o in there}; flat = [o for o in there if kind[o] and o not in subject and o.type == 'MESH' and any(s.material for s in o.material_slots)]
+        for i, a in enumerate(flat):
+            for c in flat[i + 1:]:
+                if unit[a] is unit[c] or kind[a] != kind[c] or {s.material for s in a.material_slots} != {s.material for s in c.material_slots}: continue
+                if _touch(box[a], box[c], 0.01 * max(box[a][1] - box[a][0])):
+                    unit[a].extend(unit[c])
+                    for x in unit[c]: unit[x] = unit[a]
+        whole = {o: _box([p for m in unit[o] for p in box[m]]) for o in there}
+        size = {o: max(whole[o][1] - whole[o][0]) for o in there}
+        own = [size[o] for o in subject if o in size]
+        base = max(own) if own else float(np.median([size[o] for o in there if not kind[o]] or list(size.values())))
+        ref = 1.5 * base if own else 3 * base; eye = _camera(sc).matrix_world.translation
+        middles = {o: (box[o][0] + box[o][1]) / 2 for o in there}
+        def inside(o):
+            others = [middles[x] for x in there if x != o]
+            return _holds(box[o], eye) or sum(_holds(box[o], p) for p in others) >= 0.8 * len(others)
+        big = [o for o in there if o not in subject and (kind[o] and size[o] > 1.5 * base or size[o] > ref and (own or inside(o)))]
+        big.sort(key=lambda o: -size[o]); out, done = [], set()
+        n = 64; along = (np.arange(n) + 0.5) / n; edge = np.full(n, 0.012); gx, gy = np.meshgrid((np.arange(24) + 0.5) / 24, (np.arange(24) + 0.5) / 24)
+        sides = [_rays(sc, along, edge), _rays(sc, along, 1 - edge), _rays(sc, edge, along), _rays(sc, 1 - edge, along)]; all_over = _rays(sc, gx.ravel(), gy.ravel())
+        def covers(group, rays): return np.any([_hits(o, rays) for o in group], 0).mean()
+        for o in big:
+            if o in done: continue
+            group = unit[o]; done.update(group); lo, hi = whole[o]
+            bottom, top, lside, rside = (covers(group, s) for s in sides)
+            others = [x for x in there if x not in group]
+            if bottom > 0.6 or top > 0.6 or lside > 0.6 and rside > 0.6: out += group
+            elif kind[o] == 'floor':                                    # the ground under everything, though it ends inside the frame
+                things = [x for x in others if not kind[x]]; tol = 0.02 * max(hi.z - lo.z, base)
+                if things and all(box[x][0].z >= lo.z - tol for x in others) and \
+                        sum(lo.x <= middles[x].x <= hi.x and lo.y <= middles[x].y <= hi.y and box[x][0].z >= hi.z - tol for x in things) >= 0.5 * len(things): out += group
+            elif kind[o] == 'wall':
+                if lside > 0.6 or rside > 0.6: out += group
+                elif covers(group, all_over) > 0.08:                    # a back wall touches no edge: everything else stands before it
+                    d = list(o.dimensions); axis = o.matrix_world.to_3x3().col[min(range(3), key=lambda i: d[i])].normalized()
+                    mid = (lo + hi) / 2; side = 1 if (eye - mid).dot(axis) > 0 else -1
+                    if all((middles[x] - mid).dot(axis) * side > 0 for x in others if not kind[x]): out += group
+        floors = [o for o in out if kind[o] == 'floor']
+        for o in there:                                                 # a rug, a mat, a painted line: it lies on the floor and belongs to it
+            if o in out or o in subject or kind[o] != 'floor': continue
+            lo, hi = box[o]; long = max(hi.x - lo.x, hi.y - lo.y)
+            if hi.z - lo.z <= 0.03 * long and any(long > 0.15 * size[f] and abs(lo.z - whole[f][1].z) <= 0.01 * long and
+                                                  whole[f][0].x <= middles[o].x <= whole[f][1].x and whole[f][0].y <= middles[o].y <= whole[f][1].y for f in floors): out.append(o)
     return out
 
 
@@ -553,11 +640,12 @@ def _clay(sc, width, samples, scatter=True, keep=()):
             for m in shells: m.show_render = False
             paint((0.55, 0.55, 0.55), False); _clear_behind(bpy.context.view_layer.material_override, only='ink_shell')
             a = shoot(width, samples)
-            if np.percentile(a[..., :3], 98) < 0.3 and not _lamps_of(sc):      # a toon scene carries its light in its materials
+            def dim(): on = fit(_alpha(sc, _shown(sc), 200)[..., None], a.shape[1], a.shape[0])[..., 0] > 0.5; return bool(on.any()) and np.percentile(a[..., :3][on], 98) < 0.3
+            if np.percentile(a[..., :3], 98) < 0.6 and not _lamps_of(sc) and dim():      # a toon scene carries its light in its materials
                 d = bpy.data.lights.new('review sun', 'SUN'); d.energy = 3.0; sun = bpy.data.objects.new('review sun', d)
                 try:
                     sc.collection.objects.link(sun); sun.rotation_euler = (math.radians(50), 0, math.radians(-35)); a = shoot(width, samples)
-                    flat = np.percentile(a[..., :3], 98) < 0.3
+                    flat = dim()
                     if flat: d.use_shadow = False; a = shoot(width, samples)     # a closed room: no sun gets in
                 finally: bpy.data.objects.remove(sun); bpy.data.lights.remove(d)
                 said.append('a sun added' + (' that casts no shadow' if flat else '') + ', for the scene has no lamp')
@@ -586,11 +674,11 @@ def _blackout(sc, width, subject, ground):
     if asked and not subject: raise ValueError(f'the subject ({_names(asked)}) and its children have nothing that shows in a render: give the meshes')
     ground = ground if ground == 'auto' else _listed(ground)
     left = _set_pieces(sc, subject) if ground == 'auto' else ground
-    black = [o for o in _shown(sc) if o not in left]; found = []
+    every = _shown(sc); black = [o for o in every if o not in left]; found = []; behind = [o for o in every if o in left]
     with _through(sc) as (cam, paint):
         paint((0, 0, 0), True)
-        a = _alpha(sc, black, width)
-        seen = _alpha(sc, black, width, hold=[o for o in black if o not in subject]) if subject else None
+        a = _alpha(sc, every, width, hold=behind)            # the set still hides what stands behind it
+        seen = _alpha(sc, every, width, hold=behind + [o for o in black if o not in subject]) if subject else None
     if a.max() < 0.5: found.append(should('the blackout view is empty: no shape is in the frame', 'Look at where the camera points, and at what was left out as ground'))
     elif a.mean() > 0.9: found.append(should(f'black covers {a.mean():.0%} of the frame, so no shape reads' + ('' if left else '; no set was found'), 'Leave the ground and the walls grey (ground=), or give the shapes open space behind them'))
     if subject:
@@ -599,7 +687,7 @@ def _blackout(sc, width, subject, ground):
         else:
             ring = _grow(m, max(2, width // 200)) & ~m
             merged = float((a[ring] > 0.5).mean()) if ring.any() else 0.0
-            if merged > 0.5: found.append(should(f'the subject merges with what is around it: {merged:.0%} of its outline runs into other black shapes', 'Move it into open space, move the camera, or move what stands behind it'))
+            if merged > 0.5: found.append(should(f'the subject merges with what is around it: {merged:.0%} of its outline runs into other black shapes' + ('' if left else '; no set was found'), 'Move it into open space, move the camera, or move what stands behind it'))
     return np.repeat((0.5 * (1 - a))[..., None], 3, 2).astype(np.float32), left, found
 
 
@@ -635,23 +723,38 @@ def _as_rendered():
     mods = [(o, m) for o in sc.objects for m in o.modifiers if m.show_viewport != m.show_render]
     levels = [m for o in sc.objects for m in o.modifiers if m.type in ('SUBSURF', 'MULTIRES') and m.levels != m.render_levels]
     eyes = [o for o in objs if o.hide_get()]
-    with _kept([(c, 'hide_viewport') for c in cols + data + objs] + [(m, 'show_viewport') for _, m in mods] + [(m, 'levels') for m in levels if m.type == 'SUBSURF']):
+    with _kept([(c, 'hide_viewport') for c in cols + data + objs] + [(m, 'show_viewport') for _, m in mods] + [(m, 'levels') for m in levels]):
         try:
             for c in cols + data + objs: c.hide_viewport = False
             for o in eyes: o.hide_set(False)
             for _, m in mods: m.show_viewport = m.show_render
-            for m in levels:
-                if m.type == 'SUBSURF': m.levels = m.render_levels
+            for m in levels: m.levels = m.render_levels
             vl.update(); yield
         finally:
             for o in eyes: o.hide_set(True)
 
 
-def _twin(wanted):
+def _bare(mesh):
+    """A copy with the points, the faces and their material numbers only: a dense sculpt carries layers a flat colour has no use for."""
+    n, loops = len(mesh.polygons), len(mesh.loops)
+    co = np.empty(len(mesh.vertices) * 3, np.float32); mesh.vertices.foreach_get('co', co)
+    at = np.empty(loops, np.int32); mesh.loops.foreach_get('vertex_index', at)
+    start, count, which = np.empty(n, np.int32), np.empty(n, np.int32), np.empty(n, np.int32)
+    mesh.polygons.foreach_get('loop_start', start); mesh.polygons.foreach_get('loop_total', count); mesh.polygons.foreach_get('material_index', which)
+    out = bpy.data.meshes.new('review twin'); out.vertices.add(len(co) // 3); out.loops.add(loops); out.polygons.add(n)
+    out.vertices.foreach_set('co', co); out.loops.foreach_set('vertex_index', at); out.polygons.foreach_set('loop_start', start)
+    for m in mesh.materials: out.materials.append(m)
+    out.polygons.foreach_set('material_index', which); out.update(calc_edges=True)
+    return out
+
+
+def _twin(wanted, bare=False):
     """The geometry of these objects as the render has it, as plain meshes: [(mesh, matrix, name, owner)] and the names of what has no mesh
-    to give (hair curves, point clouds, volumes). name: the object the geometry is of; owner: the object of the scene that brings it. Instances
+    to give (hair curves, point clouds, volumes, drawn lines) or no faces. bare: points, faces and material numbers only. name: the object the geometry is of; owner: the object of the scene that brings it. Instances
     share their mesh. The meshes are new in bpy.data: the caller discards them. The materials are the scene's own."""
-    mine = {o.name_full for o in wanted}; out, missed, shared = [], set(), {}
+    missed = {f'{o.name} (drawn lines)' for o in wanted if _drawn_lines(o)} | {f'{o.name} (volume only)' for o in wanted if _only_volume(o)}
+    wanted = [o for o in wanted if not _drawn_lines(o) and not _only_volume(o)]
+    mine = {o.name_full for o in wanted}; out, shared, gave = [], {}, set()
     for o in wanted:
         if o.mode == 'EDIT': o.update_from_editmode()
     with _as_rendered():
@@ -668,14 +771,17 @@ def _twin(wanted):
             if not i.is_instance and ob.type == 'MESH' and not src.modifiers and not src.data.shape_keys: key = (ob.data.as_pointer(), tuple(mats))   # a scatter of one mesh
             me = shared.get(key) if key else None
             if me is None:
-                temp = ob.to_mesh() if made else ob.to_mesh(preserve_all_data_layers=True, depsgraph=dg)        # the second gives the host's mesh for made ones
-                if temp is None: continue
-                me = temp.copy(); ob.to_mesh_clear()
+                if bare and not made and ob.type == 'MESH': me = _bare(ob.data)
+                else:
+                    temp = ob.to_mesh() if made else ob.to_mesh(preserve_all_data_layers=True, depsgraph=dg)        # the second gives the host's mesh for made ones
+                    if temp is None: continue
+                    me = _bare(temp) if bare else temp.copy(); ob.to_mesh_clear()
                 for k, m in enumerate(mats[:len(me.materials)]): me.materials[k] = m
                 for k, m in enumerate(me.materials):
                     if m and m.is_evaluated: me.materials[k] = m.original
                 if key: shared[key] = me
-            if len(me.polygons): out.append((me, i.matrix_world.copy(), src.name, owner))
+            if len(me.polygons): out.append((me, i.matrix_world.copy(), src.name, owner)); gave.add(owner.name_full)
+        missed |= {f'{o.name} (no faces as read here)' for o in wanted if o.name_full not in gave and o.type == 'MESH' and any(m.type == 'NODES' and m.show_render for m in o.modifiers)}
         for o in wanted:
             if any(m.type == 'PARTICLE_SYSTEM' and m.show_render and m.particle_system.settings.type == 'HAIR' and m.particle_system.settings.render_type == 'PATH' for m in o.modifiers): missed.add(f'{o.name} (particle hair)')
     return out, sorted(missed)
@@ -728,14 +834,22 @@ def _colour(k):
 
 
 def _see_through(m):
-    """Can something be seen through or past a face of this material: glass, water, a leaf cut out by its alpha?"""
+    """Can something be seen through or past a face of this material: glass, water, a leaf cut out by its alpha? Node groups are opened."""
     if not m or not m.node_tree: return False
-    for n in m.node_tree.nodes:
-        if n.type in ('BSDF_GLASS', 'BSDF_REFRACTION') or n.type == 'BSDF_TRANSPARENT' and not m.use_backface_culling: return True
-        if n.type == 'BSDF_PRINCIPLED':
-            t, a = n.inputs['Transmission Weight'], n.inputs['Alpha']
-            if t.is_linked or t.default_value > 0 or a.is_linked or a.default_value < 1: return True
-    return False
+    def value(socket, outer):                                  # the number a socket holds, None when nodes make it
+        if not socket.is_linked: return socket.default_value
+        link = socket.links[0]
+        if link.from_node.type != 'GROUP_INPUT' or not outer: return None
+        return value(next(x for x in outer[-1].inputs if x.identifier == link.from_socket.identifier), outer[:-1])
+    def walk(tree, outer):
+        for n in tree.nodes:
+            if n.type == 'GROUP' and n.node_tree and walk(n.node_tree, outer + [n]): return True
+            if n.type in ('BSDF_GLASS', 'BSDF_REFRACTION') or n.type == 'BSDF_TRANSPARENT' and not m.use_backface_culling: return True
+            if n.type == 'BSDF_PRINCIPLED':
+                t, a = value(n.inputs['Transmission Weight'], outer), value(n.inputs['Alpha'], outer)
+                if t is None or t > 0 or a is None or a < 1: return True
+        return False
+    return walk(m.node_tree, [])
 
 
 def _regions(sc, width, named, by, min_share, legend=None):
@@ -747,13 +861,15 @@ def _regions(sc, width, named, by, min_share, legend=None):
         lens = _lens(sc); shown = _shown(sc)
         users = collections.Counter(o.data for o in sc.objects if o.type == 'MESH') if by == 'object' else {}
         scattered = {o.name_full for o in sc.objects if o.type == 'MESH' and users.get(o.data, 0) >= 10}
-        parts, missed = _twin(shown)
-        missed += [f'{o.name} (drawn lines)' for o in sc.objects if o.type.startswith('GREASEPENCIL') and not o.hide_render]
+        lines = [o for o in sc.objects if _drawn_lines(o)]; fogs = [o for o in sc.objects if _shows(o) and _only_volume(o)]
+        parts, missed = _twin(shown + lines + fogs, bare=True)
+        blind = any(m.endswith('(no faces as read here)') for m in missed)     # its material is not known either
         def region(me_material, src, owner):
             if by == 'material': return me_material.name if me_material else 'no material'
             if by == 'collection': return owner.users_collection[0].name
             return re.sub(r'\.\d{3,}$', '', src) if src in scattered else src      # a scatter is one region, not one for each copy
-        used = {region(s.material.original if s.material else None, o.name, o) for o in shown for s in o.material_slots} | {region(m, src, owner) for me, _, src, owner in parts for m in list(me.materials) or [None]}
+        used = {region(s.material.original if s.material else None, o.name, o) for o in shown + fogs for s in o.material_slots} | {region(m, o.name, o) for o in lines for m in list(o.data.materials) or [None]} | {region(m, src, owner) for me, _, src, owner in parts for m in list(me.materials) or [None]}
+        if by != 'material': used |= {region(None, o.name, o) for o in lines + fogs}
         through = sorted({m.name for me, *_ in parts for m in me.materials if _see_through(m)})
         with _stage(sc, w, h) as st:
             st.render.pixel_aspect_x, st.render.pixel_aspect_y = 1, 1; st.render.filter_size = 0.01
@@ -783,10 +899,13 @@ def _regions(sc, width, named, by, min_share, legend=None):
     for n, least in named.items():
         share = counts.get(n, 0.0)
         if share >= least: continue
+        there = f'Those seen are: {", ".join(sorted(counts)[:12]) or "none"}{" and more" if len(counts) > 12 else ""}'
         seen = f'the region "{n}" covers {share:.1%} of the frame; the brief names it and it should cover {least:.1%}' if n in counts else f'the region "{n}" is not in the picture: no {by} of that name is seen'
-        if doubt and n in used: found.append(should(f'{seen}. This view may be wrong about it ({doubt})', 'Look for it in the picture itself'))
-        else: found.append(must(f'the region "{n}" covers {share:.1%} of the frame; the brief names it and it should cover {least:.1%}' if n in counts else f'the region "{n}" is not in the picture: no {by} of that name is seen', 'Bring it into the view, or make it larger'))
-    if missed: found.append(note(f'not drawn in the region view, having no mesh: {", ".join(missed)}'))
+        if doubt and (n in used or blind): found.append(should(f'{seen}. This view may be wrong about it ({doubt})', 'Look for it in the picture itself' + ('' if n in counts else '. ' + there)))
+        else: found.append(must(f'the region "{n}" covers {share:.1%} of the frame; the brief names it and it should cover {least:.1%}' if n in counts else f'the region "{n}" is not in the picture: no {by} of that name is seen',
+                                'Bring it into the view, or make it larger' if n in counts else there))
+    if missed: found.append(note(f'not drawn in the region view: {", ".join(missed)}'))
+    if len(keys) > 30: found.append(note(f'{len(keys)} regions: some flat colours look alike, so read the shares and names in the key rather than the colours'))
     rows = []
     for k, n in sorted(enumerate(keys), key=lambda kn: -counts[kn[1]]):
         if counts[n] < 0.0005 and n not in named: continue
@@ -924,12 +1043,40 @@ def _hull(points):
     return half(P) + half(P[::-1]) if len(P) > 2 else P
 
 
+def _by_height(low, high):
+    """A flat material that holds the height of each point: red from the lowest to the highest, green the same eight times over."""
+    m = _override((0, 0, 0), True); nt = m.node_tree; out = next(n for n in nt.nodes if n.type == 'EMISSION')
+    part = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(nt.nodes.new('ShaderNodeNewGeometry').outputs['Position'], part.inputs[0])
+    def math_(op, a, b_=None):
+        n = nt.nodes.new('ShaderNodeMath'); n.operation = op
+        for i, x in enumerate((a, b_)):
+            if x is None: continue
+            if isinstance(x, (int, float)): n.inputs[i].default_value = x
+            else: nt.links.new(x, n.inputs[i])
+        return n.outputs[0]
+    h = math_('DIVIDE', math_('SUBTRACT', part.outputs['Z'], float(low)), float(high - low)); h = math_('MINIMUM', math_('MAXIMUM', h, 0.0), 1.0)
+    both = nt.nodes.new('ShaderNodeCombineColor'); nt.links.new(h, both.inputs[0]); nt.links.new(math_('FRACT', math_('MULTIPLY', h, 8.0)), both.inputs[1])
+    nt.links.new(both.outputs[0], out.inputs[0]); return m
+
+
+def _plan(x):
+    """From the picture of _by_height: greys that rise with height, with a dark line wherever the height jumps. Nothing there is black."""
+    h, fine, on = x[..., 0], x[..., 1], x[..., 3] > 0.5
+    edge = np.zeros(h.shape, bool)
+    for axis in (0, 1):
+        turn = lambda d: d - np.round(d)                                    # the fine channel wraps round
+        ahead = turn(np.roll(fine, -1, axis) - fine); back = turn(fine - np.roll(fine, 1, axis))
+        edge |= (np.abs(ahead - back) > 0.06) | (np.abs(np.roll(h, -1, axis) - h) > 0.04) | (on != np.roll(on, -1, axis))
+    g = np.where(edge, 0.3, 1.0) * (0.3 + 0.6 * h) * on
+    return np.repeat(g[..., None], 3, 2).astype(np.float32)
+
+
 def _top(sc, width, ground):
     """(picture, names of what is outside the frame, findings, words for the picture)."""
     from bpy_extras.object_utils import world_to_camera_view
     cam = _camera(sc)
     if cam is None: raise ValueError('the scene has no camera: there is no wedge to draw (studio.camera(objects) makes one)')
-    left = _set_pieces(sc) if ground == 'auto' else list(ground or ())
+    left = _set_pieces(sc) if ground == 'auto' else _listed(ground)
     bpy.context.view_layer.update(); shown = _shown(sc); corners = _corners(shown); names = {o.name_full for o in shown if o not in left}
     things = {n: p for n, p in corners.items() if n in names} or corners
     if not things: raise ValueError('nothing to look at: no visible mesh, curve, text or instance')
@@ -939,40 +1086,56 @@ def _top(sc, width, ground):
         q = [world_to_camera_view(sc, cam, p) for p in ps]
         ahead = [v for v in q if v.z > 0]
         if not ahead or len(ahead) == len(q) and (all(v.x < 0 for v in q) or all(v.x > 1 for v in q) or all(v.y < 0 for v in q) or all(v.y > 1 for v in q)): outside.append(n)
+    # a long wall behind the camera is set too, though no frame edge can show it
+    wide = {n: max(b_ - a_ for a_, b_ in zip(*_box(p))) for n, p in corners.items()}; usual = float(np.median([wide[n] for n in things]))
+    walls = [o for o in shown if o.name_full in outside and o not in left and wide[o.name_full] > 1.5 * usual and _slab(o, *_box(corners[o.name_full])) == 'wall']
+    left = list(left) + walls; outside = [n for n in outside if n not in {o.name_full for o in walls}]
     frame = [M @ v for v in cam.data.view_frame(scene=sc)]; far = max(max((p - eye).dot(way) for p in every), 1e-3)       # depth along the view, not along a corner ray
     if cam.data.type == 'ORTHO': wedge = frame + [p + way * far for p in frame]
     else: wedge = [eye] + [eye + (p - eye) * (far / max((p - eye).dot(way), 1e-9)) for p in frame]
     lo, hi = _box(every + [eye]); a_, b_ = _box(every + [eye] + wedge); cx, cy = (a_.x + b_.x) / 2, (a_.y + b_.y) / 2; span = max(b_.x - a_.x, b_.y - a_.y, 1e-3) * 1.08
     top_z = max(hi.z, max(p.z for ps in corners.values() for p in ps))
-    # what would hide the plan from above: a level thing high up that covers most of it (a ceiling), and a room or roof the camera stands in
+    # what would hide the plan from above: a level thing above the camera that covers most of it and carries nothing (a ceiling; a table top or a
+    # floor does not qualify), and a room or roof the camera stands in
     bx = {n: _box(p) for n, p in corners.items()}; objs = [o for o in shown if o.name_full in bx]
     def covers(n, rest):
         if not rest: return False
         a, b = _box([p for m in rest for p in corners[m]]); w = lambda i: max(0.0, min(bx[n][1][i], b[i]) - max(bx[n][0][i], a[i])) / max(b[i] - a[i], 1e-9)
         return w(0) * w(1) > 0.5
+    def carries(n):
+        lo_, hi_ = bx[n]; tol = 0.02 * max(hi_.x - lo_.x, hi_.y - lo_.y) + 1e-6
+        return any(abs(a.z - hi_.z) <= tol and a.x < hi_.x and b_.x > lo_.x and a.y < hi_.y and b_.y > lo_.y for m, (a, b_) in bx.items() if m != n)
     lids = [o for o in objs if _slab(o, *bx[o.name_full]) == 'floor' and covers(o.name_full, [n for n in things if n != o.name_full])
+            and eye.z < bx[o.name_full][0].z and not carries(o.name_full)
             and bx[o.name_full][0].z > np.median([(bx[n][0].z + bx[n][1].z) / 2 for n in things if n != o.name_full])]
     rooms = [o for o in objs if o not in lids and _slab(o, *bx[o.name_full]) != 'floor' and _holds(bx[o.name_full], eye) and covers(o.name_full, [n for n in things if n != o.name_full])]
     cut = None
     if rooms:
         inner = [bx[n][1].z for n in things if n not in {o.name_full for o in rooms + lids}]; cut = max(inner + [eye.z]) + 0.02 * max(span, 1e-3) / 10
         cut = min([cut] + [bx[o.name_full][0].z - 1e-4 for o in lids])
-    before = _ids(); r = sc.render; lamps = _lamps_of(sc)
-    with _kept([(r, k) for k in ('resolution_x', 'resolution_y', 'pixel_aspect_x', 'pixel_aspect_y', 'use_border')] + [(sc, 'world')]):
+    gone = {o.name_full for o in list(lids) + rooms}
+    low = lo.z; high = max([p.z for n, ps in things.items() if n not in gone for p in ps] + [low + 1e-3])
+    before = _ids(); r = sc.render; v = sc.view_settings
+    keep = [(r, k) for k in ('resolution_x', 'resolution_y', 'pixel_aspect_x', 'pixel_aspect_y', 'use_border', 'filter_size', 'dither_intensity')] + \
+        [(v, k) for k in ('view_transform', 'look', 'exposure', 'gamma', 'use_curve_mapping')] + ([(sc.cycles, 'filter_width')] if hasattr(sc, 'cycles') else [])
+    with _kept(keep):
         try:
             with _through(sc) as (lens, paint):
                 d = lens.data; d.type = 'ORTHO'; d.ortho_scale = span; d.shift_x = d.shift_y = 0
                 height = top_z + span; lens.location = (cx, cy, height); lens.rotation_quaternion = (1, 0, 0, 0)
                 d.clip_start, d.clip_end = (height - cut if cut is not None else span / 1000), (height - lo.z) + span * 10
                 r.resolution_x = r.resolution_y = width; r.pixel_aspect_x = r.pixel_aspect_y = 1; r.use_border = False
-                paint((0.55, 0.55, 0.55), False)
-                for o in lids + lamps: o.hide_render = True           # the layout under one plain light, the same in every scene
-                for sun in _lamps(sc, 'soft'): sun.data.use_shadow = False
+                r.filter_size = 0.01; r.dither_intensity = 0
+                if hasattr(sc, 'cycles'): sc.cycles.filter_width = 0.01
+                v.view_transform = 'Raw'; v.look = 'None'; v.exposure, v.gamma, v.use_curve_mapping = 0, 1, False
+                bpy.context.view_layer.material_override = _by_height(low, high)
+                for o in lids: o.hide_render = True
                 bpy.context.view_layer.update()
-                a = shoot(width, 16)[..., :3].copy()
+                x = shoot(width, 1, True)
+                a = _plan(x)                                          # lighter is higher, and every step in height has its line: no lamp needed
                 if left:                                              # the set darker, so that what stands on it reads
-                    on = _alpha(sc, [o for o in _shown(sc) if o not in left], width)[..., None]; a *= 0.45 + 0.55 * np.clip(on, 0, 1)
-        finally: sc.world = None; _discard(before)
+                    on = _alpha(sc, [o for o in _shown(sc) if o not in left], width)[..., None]; a *= 0.5 + 0.5 * np.clip(on, 0, 1)
+        finally: _discard(before)
     h, w = a.shape[:2]; px = lambda x, y: (w / 2 + (x - cx) / span * w, h / 2 - (y - cy) / span * h); orange = (1.0, 0.45, 0.0); thick = max(2, w // 250)
     round_ = _hull([(p.x, p.y) for p in wedge])
     for p, q in zip(round_, round_[1:] + round_[:1]): _line(a, px(*p), px(*q), orange, thick)
@@ -983,7 +1146,7 @@ def _top(sc, width, ground):
 
 
 def top_with_camera(scene=None, path=None, width=1000, ground='auto'):
-    """The layout from straight above, in clay, with the camera (orange square) and the outline of what it sees: what is built outside it, and
+    """The layout from straight above, lighter for higher with a line at every step, with the camera (orange square) and the outline of what it sees: what is built outside it, and
     why? The set (ground='auto' or a list, as in blackout) does not decide the framing. A ceiling is left out, and a room or roof that the
     camera stands in is cut open; the picture says so. One picture, +Y up; returns its path; .outside names the objects wholly outside the
     frame (one behind a wall is inside it)."""
@@ -1032,7 +1195,7 @@ def _headed(panels, words, width_of=None):
 def _not_drawn(missed, found):
     """The words for the picture, and a finding, about what has no mesh to copy."""
     if not missed: return ''
-    words = f'not drawn, having no mesh: {", ".join(sorted(missed))}'; found.append(note(words)); return '; ' + words
+    words = f'not drawn: {", ".join(sorted(missed))}'; found.append(note(words)); return '; ' + words
 
 
 def stages(builder, path=None, names=('blocks', 'planes', 'softened', 'finished'), view='three-quarter', cell=400, clay=True):
@@ -1050,13 +1213,13 @@ def stages(builder, path=None, names=('blocks', 'planes', 'softened', 'finished'
                     had = set(sc.objects); made = builder(n)
                     if isinstance(made, dict): made = list(made.values())
                     made = [x for m in ([made] if isinstance(made, bpy.types.Object) else made or ()) for x in (m if isinstance(m, (list, tuple)) else [m]) if isinstance(x, bpy.types.Object)]
-                    groups.append(made or [o for o in sc.objects if o not in had])
+                    groups.append(_with_children(made) if made else [o for o in sc.objects if o not in had])
         else:
             groups = [_with_children(g) for g in builder]
             if len(groups) != len(names): raise ValueError(f'{len(groups)} stages and {len(names)} names: give one name to each')
         bpy.context.view_layer.update(); twins = []; gone = set()
         for n, g in zip(names, groups):
-            parts, missed = _twin([o for o in g if _shows(o)]); gone.update(missed)
+            parts, missed = _twin([o for o in g if _shows(o) or _drawn_lines(o)]); gone.update(missed)
             if not parts: raise ValueError(f'the stage "{n}" has nothing with faces to show')
             twins.append(parts)
         boxes = [_extent(p) for p in twins]; size = max(max((hi - lo).length / 2 for lo, hi in boxes), 1e-4)
@@ -1099,7 +1262,7 @@ def lineup(objects, path=None, figure=True, clay=False, height=480, widest=2400)
         bpy.context.view_layer.update(); placed = []; gone = set()
         if figure: fm = _figure(None); placed.append(('person, 1.75 m', [(fm, Matrix.Identity(4))]))
         for name, objs in items:
-            parts, missed = _twin([o for o in objs if _shows(o)]); gone.update(missed)
+            parts, missed = _twin([o for o in objs if _shows(o) or _drawn_lines(o)]); gone.update(missed)
             if not parts: raise ValueError(f'"{name}" has nothing with faces to show')
             placed.append((name, [(me, M) for me, M, *_ in parts]))
         boxes = [_extent(p) for _, p in placed]; tall = max(max(hi.z - lo.z for lo, hi in boxes), 1e-4); wide = [max(hi.x - lo.x, tall * .12) * 1.2 for lo, hi in boxes]
@@ -1148,9 +1311,10 @@ def three_lights(thing, path=None, cell=400, view='three-quarter', size=1.0):
         bpy.context.view_layer.update()
         if isinstance(thing, bpy.types.Material): bodies, label = _test_bodies(thing, size), thing.name
         else:
-            parts, gone = _twin([o for o in _with_children(thing) if _shows(o)])
-            if not parts: raise ValueError(f'{thing.name} has nothing with faces to show')
-            bodies, label = [(thing.name, [(me, M) for me, M, *_ in parts])], thing.name
+            asked = _listed(thing); label = _names(asked, 3)
+            parts, gone = _twin([o for o in _with_children(asked) if _shows(o) or _drawn_lines(o)])
+            if not parts: raise ValueError(f'{label} has nothing with faces to show')
+            bodies = [(label, [(me, M) for me, M, *_ in parts])]
         for body, parts in bodies:
             lo, hi = _extent(parts); c, half = (lo + hi) / 2, max((hi - lo).length / 2, 1e-4); panels = []
             for light in ('soft', 'hard', 'back'):
