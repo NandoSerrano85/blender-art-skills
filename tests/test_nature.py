@@ -968,7 +968,7 @@ def _():
     def high():
         out = []
         for s in range(6):
-            o = land.boulder((3, 2.4, 1.5), seed=s, tufts=False); me = o.data; tr = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
+            o = land.boulder((3, 2.4, 1.5), seed=s, tufts=False, lean=0); me = o.data; tr = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
             hits = [tr.ray_cast((x, y, 9), (0, 0, -1))[0] for x in np.linspace(-1.5, 1.5, 31) for y in np.linspace(-1.2, 1.2, 25)]; z = np.array([h.z for h in hits if h is not None]); out.append((z > .8 * 1.5).mean())
         return float(np.mean(out))
     between(high(), .05, .45, 'share of the footprint of a boulder that is near its full height')
@@ -1041,6 +1041,7 @@ def _():
     cols = lambda a: a.sum(0)[a.sum(1).size // 12: -a.sum(1).size // 12].astype(float)
     w0, w1 = cols(even), cols(odd); expect(w0.mean() > 6, f'no line on a lit stone: {w0.mean():.0f} pixels wide')
     expect(w0.std() / w0.mean() < .08, f'line_vary=0 and line_break=0 still give an uneven line: {w0.std() / w0.mean():.2f}'); expect(w1.std() / max(w1.mean(), 1) > .35, f'the line is of one width all along: {w1.std() / max(w1.mean(), 1):.2f}')
+    w2 = cols(lines((0, 0, 1), flat, line_break=0) > .04); metric('drawn stone: how unevenly wide the worn line is, unbroken', w2.std() / w2.mean()); expect(w2.std() / w2.mean() > .2 and w2.mean() < .85 * w0.mean(), f'line_vary does nothing: {w2.std() / w2.mean():.2f} uneven and {w2.mean():.0f} pixels against {w0.mean():.0f}')
     gone = float((w1 < .15 * w0.mean()).mean()); between(gone, .05, .6, 'share of the line that is rubbed out')
     lit = lines((.6, 0, .8), (.3, 0, 1), line_break=0).mean(); shade = lines((1, 0, .12), (-.5, 0, 1), line_break=0).mean(); kept = lines((1, 0, .12), (-.5, 0, 1), line_break=0, line_shade=1).mean()
     metric('drawn stone: the worn line in shade against in sun', shade / lit); expect(shade < .35 * lit, f'the line is as strong in shade as in sun: {shade:.3f} and {lit:.3f}'); expect(kept > 1.8 * shade, f'line_shade does nothing: {kept:.3f} and {shade:.3f}')
