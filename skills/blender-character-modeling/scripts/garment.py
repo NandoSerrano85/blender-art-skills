@@ -12,13 +12,12 @@ The patch comes from figure.garment (the kit's one way of growing cloth); this f
 """
 import math
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'garment.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector, Euler
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
 import figure, finding, mesh_check
 from finding import must, note
-
-if bpy.app.version < (5, 0): raise RuntimeError(f'garment.py needs Blender 5.0 or later; this is {bpy.app.version_string}')
 
 ARM, LEG = ('upper arm', 'forearm', 'hand', 'thumb', 'index', 'middle', 'ring', 'little'), ('thigh', 'shin', 'foot', 'toe')
 
