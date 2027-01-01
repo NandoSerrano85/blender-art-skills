@@ -45,6 +45,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A black render from `moonlight` or `golden_hour` with a `sweep` | Their sun stands behind the subject, and the wall of the backdrop blocks it | Leave the backdrop out for outdoor light | `shot_check.check` |
 | One light is missing from the picture | A wall or another object shades the whole subject from it | Move the light to the open side | `shot_check.check` |
 | Razor sharp shadows | A point or spot light of size 0, which no real lamp has | Give it a radius: the larger the light, the softer the shadow | `shot_check.check` |
+| Fog, a visible lamp, a room or a flicker goes wrong | See the table in `references/air_and_rooms.md` | There | `shot_check.check` |
 | Several shadows from one object, a staged look | More than six lights cast shadows | Three lights are enough for most subjects | `shot_check.check` |
 | Dappled shade from `blocker` misses the subject, or covers its face | The holes fall where the noise puts them | Another `seed=`, `spare=1` to keep the middle in light, `cover=` for less shade | eye |
 
