@@ -913,6 +913,9 @@ def _():
         belly = (max(ahead(J['waist'].z + d * H) for d in (-.04, -.02, 0, .02)) - ahead(J['chest'].z)) / H
         if age in ('infant', 'toddler'): expect(belly > .012, f'{age}: the belly stands ahead of the chest: {belly:.4f} of the height')
         if age in ('teenager', 'adult'): expect(belly < .002, f'{age}: the chest is the foremost: {belly:.4f}')
+    chest = {}
+    for age in ('teenager', 'adult'): reset(); chest[age] = fc.anatomy(f.body(age=age), quiet=True)['measures']['chest depth']
+    between(chest['teenager'] / chest['adult'], .90, .96, 'the chest of a teenager is shallower than an adult\'s, over the height')
     expect(all(arm[a] / (1.6 * f.AGES[a]['grown']) < arm['adult'] / 1.6 for a in ('infant', 'toddler', 'young child', 'older child', 'preteen', 'teenager')), f'a child\'s arm is no longer for its height than an adult\'s: {arm}')
     near(arm['elder'], arm['adult'], .012 * arm['adult'], 'old age takes height off the trunk, not off the arm')
 
