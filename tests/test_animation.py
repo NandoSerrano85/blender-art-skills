@@ -1,6 +1,7 @@
 """blender-character-animation: rigs, weights, keys and loops do what the skill says on this Blender, and rig_check catches each rigging
 fault it claims to catch.
 """
+SECONDS = 1100
 import math, os, shutil
 from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems, SKILLS
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')

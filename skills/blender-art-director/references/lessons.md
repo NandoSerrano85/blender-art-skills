@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-01 A reading tool is tested against the truth, not against itself
+- Saw: Some seventy kinds of drawing passed while pale heads and arms beside dark clothes were cut off: the figure had one colour, and the expected widths were the tool's own reading of it.
+- Cause: A test that compares a reader with what it read before cannot see what it never reads right.
+- Do: Draw the test picture from known numbers, give its parts their own colours, compare the whole mask with the true one, and count what comes back as unknown.
+- Proof: tests/test_drawing.py "drawing: coloured figures of two to eight heads, pale head and arms beside dark clothes, are read as drawn: without a line, with a thin one, scaled down, as a cut-off bust"
+
 ## 2026-12-31 A model passes every check and still looks poorer beside another
 - Saw: A chest, a teapot and a penguin were clean in every check; next to a generator's version the wood looked new, the irons lumpy and the clothes painted on.
 - Cause: Checks measure whether a model is sound, not whether it is rich. Alone, there is nothing to miss.

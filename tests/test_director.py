@@ -1,6 +1,7 @@
 """blender-art-director: the review measurements call out each fault they claim to catch on pictures made for the purpose, the review sheet
 is built from a real scene, and the doctor reports what this Blender can do.
 """
+SECONDS = 440
 import contextlib, io, math, os
 from harness import case, expect, near, between, metric, flagged, main, use, out, have
 use('blender-modeling', 'blender-lighting-render', 'blender-art-director')

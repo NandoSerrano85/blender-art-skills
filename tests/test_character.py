@@ -1,6 +1,7 @@
 """blender-character-modeling: heads, faces, hair, bodies and clothes come out sound at every build from chibi to adult, and figure_check
 catches each fault it claims to catch.
 """
+SECONDS = 1150
 import json, math, os
 from collections import Counter
 from harness import HERE, case, expect, near, between, metric, flagged, reset, out, gltf_problems, main, use

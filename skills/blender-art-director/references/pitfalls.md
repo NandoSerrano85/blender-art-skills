@@ -26,6 +26,17 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | "nothing to draw" from the sheet | Only a rig, an empty, a lamp, a mesh without faces or a curve without thickness would be in the render | Draw what renders, or switch on what is off | `review.sheet` |
 | The turned views show holes or unfinished sides | The camera was hiding them | Fix them, or pass `turns=False` to `review.sheet` for a set built for one view | eye |
 
+## Working from a drawing
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Shoulders or hem far wider than drawn, though it looked right while building | Judged by eye beside the drawing, never laid over it: a hero built so was 46 % too wide at the shoulders (measured) | Lay every drawn view over the model after the outline, before clothes and colour | `drawing.overlay`, `hero.check` |
+| Every width is wrong by one factor | The height given is not what is between crown and soles: a hat, hair spikes, a floor shadow, a bust | Give `marks=` and the metres between them; leave a shadow or stand out | `drawing.trace` |
+| A row is far too wide in the drawing | A held sword, a banner, a height line or a word at the hand counts as figure | `leave_out=` boxes round it | `drawing.trace`, or eye |
+| The trunk is much too wide and no width says so | The arms are right, and the outermost point of a row is a hand | Read the `trunk` rows and the notes that begin with them | `drawing.overlay` |
+| "N heights are not judged" and no width there | An arm or hand is at another height, or a gap is closed in on one of the two | Pose the model as drawn, or say `holes=`; judge those heights in the picture | `drawing.overlay`, `hero.check` |
+| A pale head or arm is missing from what is read | Pale skin on light paper with no line round it differs too little | Give `marks=`, or a drawing with a line or cut out | `drawing.trace` |
+
 ## The narrow views (which to use when: `views.md`)
 
 | What you see | Why | Put it right | Caught by |
