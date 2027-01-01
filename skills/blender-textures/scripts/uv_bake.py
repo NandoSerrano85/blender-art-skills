@@ -17,9 +17,21 @@ from finding import must, note, should
 _only = quads._only
 
 
-def unwrap(obj, angle=66, margin=0.008, seams=False, layer='UVMap'):
+MARGIN = .008                                               # the space round every island, as a share of the picture, while there is room for it
+APART = 2                                                   # pixels: the least of that space at the size that will be baked, and the least between two islands
+ENOUGH, CROWDED = .35, .15                                  # the share of the picture used: under the first it is packed again or noted, under the second it is a should fix
+SCRAP = 10                                                  # an island with fewer faces than this is a scrap
+LEAN = 40                                                   # degrees: how far a face may turn away from the island it joins, which stretches it 1.3 times at most
+
+
+def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048):
     """seams=True follows the marked seams (characters, cloth, anything whose cuts must be hidden); otherwise hard objects are cut by angle.
-    Scale is applied first, because an unapplied scale is the usual cause of stretched textures."""
+    Scale is applied first, because an unapplied scale is the usual cause of stretched textures.
+
+    margin: the space round every island as a share of the picture, so that two islands lie twice that apart. None works it out: .008, and when that leaves less
+    than 35 % of the picture or brings islands too close, a smaller one by the number of islands, never under two pixels at `size`, the size that
+    will be baked. size: say it when you bake smaller than 2048.
+    When less than 35 % is used, and not with seams=True, islands of under ten faces first join a neighbour whose direction they nearly share."""
     _only(obj)
     if obj.data.users > 1: obj.data = obj.data.copy()
     s = obj.scale.copy()
@@ -28,12 +40,162 @@ def unwrap(obj, angle=66, margin=0.008, seams=False, layer='UVMap'):
         obj.data.transform(Matrix.Diagonal((*s, 1))); obj.scale = (1, 1, 1)
         if s.x * s.y * s.z < 0: obj.data.flip_normals()
     uv = obj.data.uv_layers.get(layer) or obj.data.uv_layers.new(name=layer); obj.data.uv_layers.active = uv
+    first = MARGIN if margin is None else margin
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     if seams:
-        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=margin); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=margin)
-    else: bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=margin)
+        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=first); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=first)
+    else: bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=first)
     bpy.ops.object.mode_set(mode='OBJECT')
+    if margin is not None: _pack(obj, margin)
+    crowded = _uv_area(obj) < ENOUGH
+    if crowded or margin is None and _near(obj, size):
+        joined = _join(obj) if crowded and not seams else 0
+        if margin is None:
+            n = max(1, _islands(obj)[1])
+            room = max(APART / size, min(MARGIN, .11 / math.sqrt(n)))
+            _pack(obj, min(room, .27 / math.sqrt(n)), joined)       # a margin too wide for this many islands leaves them no size at all: _crowded says what is then too near
+        elif joined: _pack(obj, margin, joined)
     return stretch(obj)
+
+
+def _pack(obj, margin, average=False):
+    """Pack the islands with exactly `margin` round each, as a share of the picture. average: give them one density first."""
+    _only(obj); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
+    if average: bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=margin); bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def _loops(me):
+    """(UVs, the face of every loop, the loop after each one)."""
+    n = len(me.loops); uv = np.empty(n * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv)
+    total = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get('loop_total', total); start = np.cumsum(total) - total      # the loops of a face follow each other
+    after = np.arange(1, n + 1); after[start + total - 1] = start
+    return uv.reshape(-1, 2).astype(np.float64), np.repeat(np.arange(len(total)), total), after
+
+
+def _islands(obj):
+    """(the island of every face, how many islands, the loops whose edge is a border of an island). Two faces are in one island when they
+    share an edge of the mesh and lie on the same spot of the picture along it."""
+    me = obj.data; uv, face, after = _loops(me); n = len(face)
+    vert = np.empty(n, np.int64); me.loops.foreach_get('vertex_index', vert); edge = np.empty(n, np.int64); me.loops.foreach_get('edge_index', edge)
+    at = np.round(uv * 1e5).astype(np.int64); turned = (vert > vert[after])[:, None]
+    key = np.column_stack([edge, np.where(turned, at[after], at), np.where(turned, at, at[after])])
+    _, same, count = np.unique(key, axis=0, return_inverse=True, return_counts=True); same = same.ravel()
+    order = np.argsort(same, kind='stable'); mate = np.flatnonzero(same[order][1:] == same[order][:-1])
+    up = list(range(len(me.polygons)))
+    def root(a):
+        while up[a] != a: up[a] = up[up[a]]; a = up[a]
+        return a
+    for a, b in zip(face[order[mate]].tolist(), face[order[mate + 1]].tolist()): up[root(a)] = root(b)
+    own = np.array([root(a) for a in range(len(up))], np.int64); names, own = np.unique(own, return_inverse=True)
+    return own.ravel(), len(names), np.flatnonzero(count[same] == 1)
+
+
+def _near(obj, size):
+    """The islands that lie less than two pixels (APART) from another one in a picture of `size`: their numbers, as a set. Measured between
+    the borders of the islands, so it holds for any unwrap, whoever made it."""
+    own, n, rim = _islands(obj)
+    if n < 2: return set()
+    uv, face, after = _loops(obj.data); a, b = uv[rim] * size, uv[after[rim]] * size
+    steps = np.ceil(np.linalg.norm(b - a, axis=1) * 2).astype(np.int64) + 1; i = np.repeat(np.arange(len(rim)), steps)
+    t = (np.arange(len(i)) - np.repeat(np.cumsum(steps) - steps, steps)) / np.maximum(steps[i] - 1, 1)
+    P = a[i] + (b - a)[i] * t[:, None]; who = own[face[rim]][i]
+    limit = APART * .95                                     # a pack that leaves exactly two pixels is not under two
+    cell = np.floor(P / limit).astype(np.int64); cell -= cell.min(0) - 1; wide = int(cell[:, 0].max()) + 2
+    key = cell[:, 1] * wide + cell[:, 0]
+    _, one = np.unique(np.column_stack([who, np.round(P * 4).astype(np.int64)]), axis=0, return_index=True); key, P, who = key[one], P[one], who[one]      # a point of an island once, to a quarter of a pixel
+    order = np.argsort(key, kind='stable'); key, P, who = key[order], P[order], who[order]
+    found = np.zeros(n, bool)
+    for step in (0, 1, wide - 1, wide, wide + 1):           # each pair of neighbouring cells once
+        lo, hi = np.searchsorted(key, key + step, 'left'), np.searchsorted(key, key + step, 'right')
+        upto = np.cumsum(hi - lo); cuts = np.unique(np.searchsorted(upto, np.arange(0, upto[-1] if len(upto) else 0, 2_000_000)))
+        for at, end in zip(cuts, np.append(cuts[1:], len(key))):      # some millions of pairs at a time
+            many = (hi - lo)[at:end]; x = np.repeat(np.arange(at, end), many)
+            y = np.repeat(lo[at:end], many) + np.arange(len(x)) - np.repeat(np.cumsum(many) - many, many)
+            close = (who[x] != who[y]) & (((P[x] - P[y]) ** 2).sum(1) < limit ** 2)
+            found[who[x[close]]] = True; found[who[y[close]]] = True
+    return set(np.flatnonzero(found).tolist())
+
+
+def _join(obj):
+    """Let every scrap of an island join the neighbour it shares the longest edges with, where both can be laid flat together: no face turned
+    more than LEAN degrees from the direction they are seen from, one piece with one rim, and nothing over anything else. Marked seams and
+    sharp edges stay cuts. Only the islands that changed are laid out anew. Returns how many scraps joined."""
+    me = obj.data; own, n, _ = _islands(obj); uv, face, after = _loops(me)
+    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(np.float64)
+    vert = np.empty(len(face), np.int64); me.loops.foreach_get('vertex_index', vert); edge = np.empty(len(face), np.int64); me.loops.foreach_get('edge_index', edge)
+    me.calc_loop_triangles(); m = len(me.loop_triangles); T = np.empty(m * 3, np.int64); me.loop_triangles.foreach_get('vertices', T); T = T.reshape(-1, 3)
+    of = np.empty(m, np.int64); me.loop_triangles.foreach_get('polygon_index', of)
+    cross = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); twice = np.linalg.norm(cross, axis=1); ok = twice > 1e-12
+    unit = cross / np.where(ok, twice, 1)[:, None]
+    flat = abs(_uv_area(obj) / max(twice.sum() / 2, 1e-12)) ** .5      # pictures per metre
+    keep = np.zeros(len(me.edges), bool)
+    for name in ('uv_seam', 'sharp_edge'):
+        at = me.attributes.get(name)
+        if at: x = np.empty(len(me.edges), bool); at.data.foreach_get('value', x); keep |= x
+    length = np.linalg.norm(V[vert[after]] - V[vert], axis=1)
+    hidden = np.empty(len(me.polygons), bool); me.polygons.foreach_get('hide', hidden)      # what is hidden in edit mode is not unwrapped, and stays as it is
+    faces = [[] for _ in range(n)]; tris = [[] for _ in range(n)]; loops = [[] for _ in range(n)]
+    for f, i in enumerate(own.tolist()): faces[i].append(f)
+    for t, f in enumerate(of.tolist()): tris[own[f]].append(t)
+    for l, f in enumerate(face.tolist()): loops[own[f]].append(l)
+    beside = [{} for _ in range(n)]; last = {}
+    for l, e in enumerate(edge.tolist()): last.setdefault(e, []).append(l)
+    for e, ls in last.items():
+        if len(ls) != 2 or keep[e] or hidden[face[ls]].any(): continue
+        i, j = own[face[ls[0]]], own[face[ls[1]]]
+        if i != j: beside[i][j] = beside[i].get(j, 0) + length[ls[0]]; beside[j][i] = beside[j].get(i, 0) + length[ls[0]]
+    def lay(i, j):
+        t = tris[i] + tris[j]; way = cross[t].sum(0); big = np.linalg.norm(way)
+        if big < 1e-12 or not ok[t].all(): return None
+        way /= big
+        if (unit[t] @ way).min() < math.cos(math.radians(LEAN)): return None
+        ls = loops[i] + loops[j]; on = {}
+        for l in ls: on[edge[l]] = on.get(edge[l], 0) + 1
+        if max(on.values()) > 2 or len(set(vert[ls].tolist())) - len(on) + len(faces[i]) + len(faces[j]) != 1: return None
+        rim = [l for l in ls if on[edge[l]] == 1]
+        if len({vert[l] for l in rim}) != len(rim): return None      # a rim that pinches together at a point
+        side = np.cross(way, (1.0, 0, 0) if abs(way[0]) < .9 else (0, 1.0, 0)); side /= np.linalg.norm(side); up_ = np.cross(way, side)
+        spot = np.stack([V[vert[ls]] @ side, V[vert[ls]] @ up_], 1); where = dict(zip(ls, spot))
+        a = np.array([where[l] for l in rim]); b = a + np.array([V[vert[after[l]]] - V[vert[l]] for l in rim]) @ np.stack([side, up_], 1)
+        turn = lambda p, q, r: (q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0])
+        A, B = a[:, None], b[:, None]
+        if ((turn(A, B, a[None]) * turn(A, B, b[None]) < 0) & (turn(a[None], b[None], A) * turn(a[None], b[None], B) < 0)).any(): return None
+        return ls, spot * flat
+    gone = [False] * n; laid = {}; joined = 0
+    queue = [(len(faces[i]), i) for i in range(n) if len(faces[i]) < SCRAP]; heapq.heapify(queue)
+    while queue:
+        k, i = heapq.heappop(queue)
+        if gone[i] or k != len(faces[i]): continue
+        for j in sorted(beside[i], key=lambda j: (-beside[i][j], j)):
+            new = lay(j, i)
+            if new is None: continue
+            faces[j] += faces[i]; tris[j] += tris[i]; loops[j] += loops[i]; gone[i] = True; laid.pop(i, None); laid[j] = new; joined += 1
+            for x, w in beside[i].items():
+                del beside[x][i]
+                if x != j: beside[j][x] = beside[j].get(x, 0) + w; beside[x][j] = beside[j][x]
+            beside[i] = {}
+            if len(faces[j]) < SCRAP: heapq.heappush(queue, (len(faces[j]), j))
+            break
+    cell = max((float(np.ptp(spot, axis=0).max()) for _, spot in laid.values()), default=0) * 1.1; wide = math.ceil(math.sqrt(len(laid)))
+    for k, (ls, spot) in enumerate(laid.values()):          # each on a place of its own: laid flat as they are, two neighbours would meet along a seam and be one island again
+        uv[ls] = spot - spot.min(0) + (2 + k % wide * cell, k // wide * cell)
+    if joined: me.uv_layers.active.data.foreach_set('uv', uv.astype(np.float32).ravel()); me.update()
+    return joined
+
+
+def _crowded(objs, size=None, used=True):
+    """What is wrong with the room these unwraps have in the pictures they share: too little of it used, or islands closer than two pixels in a
+    picture of `size`. Findings, [] when neither."""
+    out = []; hits = _cover(objs, 512); share = float((hits > 0).sum()) / 512 ** 2
+    if not share or (hits > 1).sum() / (hits > 0).sum() > .02: return out      # no unwrap, or faces on top of each other: that is said by itself
+    got = [_islands(o) for o in objs]; n = sum(g[1] for g in got); small = sum(int((np.bincount(g[0]) < SCRAP).sum()) for g in got)
+    if used and share < CROWDED:
+        out.append(should(f'only {share:.0%} of the picture is used, by {n:,} islands, {small:,} of them under ten faces: the texture is blurry for its size', 'Unwrap it again with unwrap(obj, size=the size you bake), which joins scraps and fits the margin to their number, or join loose parts in the model'))
+    if size and len(objs) == 1:
+        close = _near(objs[0], size)
+        if close: out.append(should(f'{len(close):,} of {n:,} islands lie closer than two pixels to another in a picture of {size}: their colours bleed into each other when the picture is made small', f'Unwrap it with unwrap(obj, size={size}), or bake a larger picture'))
+    return out
 
 
 def seams_by_angle(obj, degrees=28):
@@ -83,14 +245,17 @@ def overlap(objs, grid=1024, materials=None):
     hits = _cover(objs, grid, materials); on = int((hits > 0).sum()); return float((hits > 1).sum() / on) if on else 0.0
 
 
-def report(obj, grid=256, quiet=False, bake=False):
+def report(obj, grid=256, quiet=False, bake=False, size=None):
     """Measure an unwrap. bake=True: it will be baked or painted on, so faces that share a place or leave the square are a must fix. Without it
-    they are notes, because a repeating texture and mirrored halves do both on purpose. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'notes'}.
+    they are notes, because a repeating texture and mirrored halves do both on purpose. size: the size that will be baked: islands closer than two
+    pixels in it are a should fix. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'islands', 'small', 'notes'}.
+    islands: how many pieces the unwrap is in. small: how many of them have under ten faces.
     stretch: the biggest and smallest texture density over the median. squash: how far a checker square is pulled into a rectangle (the
     worst twentieth of the surface; an even 4 to 1 squeeze leaves the density alone and shows only here). overlap: the share of the covered area claimed by more than one face - a bake writes both faces to the same pixels.
-    outside: the share of faces that leave the 0 to 1 square. used: how much of the square is covered (0.6 to 0.8 is a good pack).
+    outside: the share of faces that leave the 0 to 1 square. used: how much of the square is covered (0.6 to 0.8 is a good pack, under 0.15
+    a should fix, except on a part of a hero asset, which shares its pictures with the others).
     collapsed: faces with area on the model and none in the unwrap."""
-    me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'overlap': 0.0, 'outside': 0.0, 'used': 0.0, 'collapsed': 0, 'notes': []}
+    me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'overlap': 0.0, 'outside': 0.0, 'used': 0.0, 'collapsed': 0, 'islands': 0, 'small': 0, 'notes': []}
     if not me.uv_layers:
         r['notes'].append(must('no UV layer: nothing can be baked or painted', 'Unwrap first (unwrap(obj))', object=obj.name, check='uv_bake.report')); return r
     uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
@@ -106,6 +271,7 @@ def report(obj, grid=256, quiet=False, bake=False):
     hits = _cover([obj], grid)
     covered = int((hits > 0).sum())
     r['used'] = covered / grid ** 2; r['overlap'] = float((hits > 1).sum() / covered) if covered else 0.0
+    own, r['islands'], _ = _islands(obj); r['small'] = int((np.bincount(own) < SCRAP).sum())
     if real.any() and (A2[real] > 1e-12).any():
         d = np.sqrt(A2[real] / A3[real]); w = A3[real]; k = np.argsort(d); cw = np.cumsum(w[k]) / w.sum()
         lo, mid, hi = (d[k][min(len(d) - 1, np.searchsorted(cw, q))] for q in (.02, .5, .98))
@@ -123,8 +289,10 @@ def report(obj, grid=256, quiet=False, bake=False):
     if r['overlap'] > 0.02: N.append(grade(f'{r["overlap"]:.0%} of the unwrap is claimed by more than one face: a bake or a painted texture writes them over each other', 'Pack the islands apart (mirrored halves may share on purpose, but not in a bake)'))
     if r['outside'] > 0.001: N.append(grade(f'{r["outside"]:.0%} of the faces leave the 0 to 1 square: they wrap round to the other side of the picture', 'Pack the islands (a repeating texture may leave it on purpose, but not in a bake)'))
     if r['stretch'] > 2: N.append(should(f'texture density varies {r["stretch"]:.1f} times: squares of the checker turn into strips', 'Apply the scale, add a seam or average the island scale'))
-    if 0 < r['used'] < 0.35 and not r['overlap'] > 0.02 and not r['outside'] > 0.001: N.append(note(f'only {r["used"]:.0%} of the picture is used', 'pack again with a smaller margin, or the texture is blurrier than its size'))
-    finding.done(N, obj.name, 'uv_bake.report', quiet, f'{obj.name}: unwrap is sound (density varies {r["stretch"]:.2f} times, squares squashed {r["squash"]:.2f} to 1, {r["used"]:.0%} of the picture used)')
+    if not r['outside'] > 0.001:
+        crowd = _crowded([obj], size, used=not obj.get('hero files')); N += crowd
+        if 0 < r['used'] < ENOUGH and not r['overlap'] > 0.02 and not any('picture is used' in c for c in crowd): N.append(note(f'only {r["used"]:.0%} of the picture is used', 'pack again with a smaller margin, or the texture is blurrier than its size'))
+    finding.done(N, obj.name, 'uv_bake.report', quiet, f'{obj.name}: unwrap is sound (density varies {r["stretch"]:.2f} times, squares squashed {r["squash"]:.2f} to 1, {r["used"]:.0%} of the picture used by {r["islands"]:,} islands)')
     return r
 
 
@@ -242,12 +410,15 @@ def bake_set(low, high=None, out='baked', size=2048, maps=('color', 'normal', 'r
     Metal, glow, holes (alpha) and glass get a map of their own by themselves when the source has any. They are read from the shader graph,
     through node groups and mixes (channels.py), because Blender has no pass for them.
     The normal map is saved with 16 bits a channel: 8 bits show as steps on smooth, shiny surfaces.
-    Where a ray finds nothing of the high model Blender writes a flat normal and black, and the picture looks clean: that is measured and said."""
+    Where a ray finds nothing of the high model Blender writes a flat normal and black, and the picture looks clean: that is measured and said.
+    margin: how far the colour is spread past the edge of every island, in pixels; between two islands each takes the side nearer to it.
+    An unwrap that uses under 15 % of the picture, or has islands closer than two pixels at `size`, is said before the bake starts."""
     _reachable([low] + [high] * bool(high))
     reach = reach or max(low.dimensions) * .035; margin = margin or max(4, size // 64); files, glow = {}, 1.0
     with _workshop([low] + [high] * bool(high)), _new_pictures(out) as (draft, keep):
         sc = bpy.context.scene; sc.render.engine = 'CYCLES'; plain = bpy.data.materials.new('bake plain'); shown = high or low
-        if not low.data.uv_layers: unwrap(low)
+        if not low.data.uv_layers: unwrap(low, size=size)
+        finding.done(_crowded([low], size), low.name, 'uv_bake.bake_set')
         source = _sources([shown]) | {plain}; maps = tuple(maps) + tuple(k for k in _extra(source) if k not in maps)
         if 'metallic' not in maps and any(channels.read(m, 'metallic') not in (None, 0.0) for m in source): maps += ('metallic',)
         target = bpy.data.materials.new('bake target'); own = _sources([low]) | {plain}
@@ -594,6 +765,8 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     parts, given, budget = _asked(high, low, faces, mode); out = os.path.abspath(out); notes = []
     with _workshop(parts + list(given.values()), given.values()), _new_pictures(out) as (draft, keep):
         lows = _light_meshes(parts, given, budget, sharp, notes); reach = _reaches_far(parts, lows, notes); unwrap_together(lows)
+        crowd = _crowded(lows, size); notes += finding.about(crowd, lows[0].name, 'uv_bake.bake_hero_asset')
+        if not quiet: finding.show(crowd)                   # before the bake, which takes minutes
         files, light, looks = _pictures(parts, lows, reach, draft, size, mode, delight, micro, ao_samples, notes); files = keep(files)
         _dress(parts, lows, files, looks, cavity)
     _hang(parts, lows, given, notes); name = _retire(parts, lows, out, notes)
@@ -790,7 +963,7 @@ def _dress(parts, lows, files, looks, cavity):
 def _judge(lows, size, notes):
     """Measure the finished unwrap."""
     for l in lows:
-        notes += [n.of(l.name) for n in report(l, grid=512, quiet=True, bake=True)['notes'] if n.severity != 'note']
+        notes += [n.of(l.name) for n in report(l, grid=512, quiet=True, bake=True, size=size)['notes'] if n.severity != 'note']
         notes += [n.of(l.name) for n in mesh_check.self_hits(l, quiet=True)['notes'] if n.severity != 'note']
     shared, used = overlap(lows, 1024), sum(len(_where(l, 1024)) for l in lows) / 1024 ** 2
     if shared > .01: notes.append(must(f'{shared:.1%} of the pictures is claimed by more than one face: the bake wrote them over each other', 'Pack the parts again (unwrap_together)', object=lows[0].name))

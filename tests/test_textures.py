@@ -1,13 +1,13 @@
 """blender-textures: materials are wired correctly, downloaded sets are recognised whatever the site calls its files, unwraps and bakes
 hold up - and material_check and uv_bake.report catch each texturing fault they claim to catch.
 """
-import inspect, math, os
+import inspect, math, os, random, time
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels
 use('blender-modeling', 'blender-textures', 'blender-lighting-render')
 import bpy
 import numpy as np
 import build as b, channels, procedural as p, pbr, uv_bake as u, material_check as mc, studio as s
-from mathutils import Vector
+from mathutils import Euler, Vector
 from nodes import Nodes
 
 MATERIALS = [n for n, fn in inspect.getmembers(p, inspect.isfunction) if fn.__module__ == 'procedural' and not n.startswith('_') and n not in ('age', 'portable_sheen')]      # these two work on materials made before
@@ -396,6 +396,194 @@ def _():
     o = b.box('point', (1, 1, 1), round=0); u.unwrap(o); uv = o.data.uv_layers.active.data
     for li in o.data.polygons[0].loop_indices: uv[li].uv = (.5, .5)
     expect(flagged(u.report(o, quiet=True)['notes'], 'no area'), 'a face with no area in the unwrap went unnoticed')
+
+
+# ------------------------------------------------------------------ a model made of many small parts
+def small_parts(n=2000, seed=1):
+    """n bent strips of one to four quads, each of its own size and turned its own way, in a block: what a generated or a much reduced
+    model looks like to an unwrap."""
+    r = random.Random(seed); V, F, of = [], [], []; side = math.ceil(n ** (1 / 3))
+    for i in range(n):
+        c = Vector((i % side, i // side % side, i // side // side)) * .1; s = r.uniform(.008, .04)
+        q = Euler((r.uniform(0, 6), r.uniform(0, 6), r.uniform(0, 6))).to_matrix(); k = r.randint(1, 4); at = len(V)
+        for j in range(k + 1):
+            for y in (0, 1): V.append(tuple(c + q @ Vector((math.sin(j * .25) * s * 2, y * s * r.uniform(.8, 1.2), (1 - math.cos(j * .25)) * s * 2))))
+        F += [(at + 2 * j, at + 2 * j + 2, at + 2 * j + 3, at + 2 * j + 1) for j in range(k)]; of += [i] * k
+    o = b.add('parts', V, F); o['part of face'] = of
+    return o
+
+
+def crumpled(n=100, noise=.12, seed=1):
+    """A ball of triangles with every point moved in or out: one skin that an unwrap by angle tears into thousands of scraps."""
+    r = random.Random(seed); rows = n // 2; V, F = [(0, 0, 1)], []
+    for j in range(1, rows):
+        for i in range(n):
+            t, q, k = math.pi * j / rows, math.tau * i / n, 1 + r.uniform(-noise, noise); V.append((k * math.sin(t) * math.cos(q), k * math.sin(t) * math.sin(q), k * math.cos(t)))
+    V.append((0, 0, -1)); at = lambda j, i: 1 + (j - 1) * n + i % n
+    for i in range(n): F += [(0, at(1, i), at(1, i + 1)), (len(V) - 1, at(rows - 1, i + 1), at(rows - 1, i))]
+    for j in range(1, rows - 1):
+        for i in range(n): F += [(at(j, i), at(j + 1, i), at(j + 1, i + 1)), (at(j, i), at(j + 1, i + 1), at(j, i + 1))]
+    return b.add('crumpled', V, F)
+
+
+def loose_uv(o, each=.9):
+    """Every face an island of its own, on a square grid: its shape seen from above, shrunk into its cell."""
+    lay = (o.data.uv_layers.active or o.data.uv_layers.new(name='UVMap')).data; n = math.ceil(len(o.data.polygons) ** .5)
+    big = max(max(f.area for f in o.data.polygons) ** .5, 1e-9) * 2
+    for f in o.data.polygons:
+        x, y = f.index % n, f.index // n
+        for li in f.loop_indices:
+            d = o.data.vertices[o.data.loops[li].vertex_index].co - f.center
+            lay[li].uv = ((x + .5 + d.x / big * each) / n, (y + .5 + d.y / big * each) / n)
+
+
+def uvs(o):
+    a = np.empty(len(o.data.loops) * 2, np.float32); o.data.uv_layers.active.data.foreach_get('uv', a); return a
+
+
+def said(call):
+    """What a call prints."""
+    import contextlib, io
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text):
+        try: call()
+        except Stopped: pass
+    return text.getvalue()
+
+
+class Stopped(Exception): pass
+
+
+def stop(*a, **k): raise Stopped
+
+
+def closer(o, share, size=2048):
+    """Does any island lie nearer to another than this share of the picture?"""
+    was, u.APART = u.APART, share * size / .95
+    try: return bool(u._near(o, size))
+    finally: u.APART = was
+
+
+@case('2,000 small parts use at least 30 % of the picture, and their tiny islands do not lie on each other')
+def _():
+    o = small_parts(); o.scale = (3, 3, 3); o.rotation_euler = (.4, .7, .2); t = time.time(); u.unwrap(o); t = time.time() - t
+    r = u.report(o, quiet=True, bake=True, size=1024)
+    expect(r['used'] >= .30, f'only {r["used"]:.1%} of the picture is used'); expect(r['islands'] >= 2000 and r['small'] >= 2000, f'{r["islands"]} islands, {r["small"]} small')
+    expect(not [n for n in r['notes'] if n.severity != 'note'], f'{r["notes"]}'); between(r['squash'], 1, 1.6, 'squash')
+    metric('unwrap 2,000 parts: picture used', r['used'], better='higher'); metric('unwrap 2,000 parts: islands', r['islands'], better='lower'); metric('unwrap 2,000 parts: islands under ten faces', r['small'], better='lower'); metric('unwrap 2,000 parts: seconds', t, unit='s')
+
+
+@case('a margin that is given is the space round every island, and one worked out is never under two pixels at the baked size')
+def _():
+    o = small_parts(); u.unwrap(o, margin=.008); r = u.report(o, quiet=True)
+    expect(r['used'] < .15, f'.008 round 2,000 islands still leaves {r["used"]:.0%}: the margin asked for was not used')
+    expect(any(n.severity == 'should fix' and 'picture is used' in n and 'under ten faces' in n for n in r['notes']), f'{r["notes"]}')
+    for margin in (.001, .0025):
+        u.unwrap(o, margin=margin); expect(not closer(o, 1.8 * margin) and closer(o, 2.2 * margin), f'with margin={margin} the nearest islands are not {2 * margin} apart')
+    for size in (512, 1024, 2048):
+        u.unwrap(o, size=size)
+        expect(not closer(o, 3.9 / size, size), f'islands are under four pixels apart at {size}: less than two pixels of margin round each')
+
+
+@case('a simple crate comes out of unwrap as Smart UV Project alone makes it')
+def _():
+    o = b.box('crate', (1, .6, .4), round=.03); b.bake(o); u.unwrap(o); got = uvs(o)
+    u._only(o); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.008); bpy.ops.object.mode_set(mode='OBJECT')
+    expect(float(np.abs(uvs(o) - got).max()) < 1e-6, 'the unwrap of a crate changed')
+    c = b.box('cube', (1, 1, 1), round=0); u.unwrap(c); expect(u.report(c, quiet=True)['islands'] == 6, 'a cube has six sides, and they do not join round a corner')
+
+
+@case('tiny islands join a neighbour where that costs little stretch')
+def _():
+    o = crumpled(); join = u._join; u._join = lambda obj: 0
+    try: u.unwrap(o); was = u.report(o, quiet=True)
+    finally: u._join = join
+    u.unwrap(o); r = u.report(o, quiet=True)
+    expect(r['small'] < was['small'] - 300, f'{was["small"]} scraps became {r["small"]}'); expect(r['collapsed'] == 0, f'{r["collapsed"]} faces collapsed')
+    expect(r['squash'] <= max(was['squash'], 1.5) + .02 and r['stretch'] <= was['stretch'] + .05, f'squash {was["squash"]:.2f} to {r["squash"]:.2f}, density {was["stretch"]:.2f} to {r["stretch"]:.2f}')
+    expect(r['overlap'] <= was['overlap'] + .002, f'overlap {was["overlap"]:.4f} to {r["overlap"]:.4f}')
+    expect(r['used'] >= .30, f'only {r["used"]:.0%} used')
+    metric('unwrap crumpled: picture used', r['used'], better='higher'); metric('unwrap crumpled: islands', r['islands'], better='lower'); metric('unwrap crumpled: islands under ten faces', r['small'], better='lower')
+    metric('unwrap crumpled: squash before joining', was['squash']); metric('unwrap crumpled: squash', r['squash'], better='lower')
+
+
+@case('islands join on a flat sheet, and not round a corner, across a seam or a sharp edge, over each other or where faces are hidden')
+def _():
+    sheet = lambda name: b.add(name, [(x * .1, y * .1, 0) for y in range(5) for x in range(5)], [(j * 5 + i, j * 5 + i + 1, j * 5 + i + 6, j * 5 + i + 5) for j in range(4) for i in range(4)])
+    def joined(o):
+        k = u._join(o); u._pack(o, .01, True); return k
+    o = sheet('flat'); loose_uv(o); joined(o); r = u.report(o, quiet=True)
+    expect(r['islands'] == 1 and r['stretch'] < 1.01 and r['squash'] < 1.01 and r['overlap'] < .01, f'{r}')
+    for name, mark in (('seam', 'use_seam'), ('sharp', 'use_edge_sharp')):
+        o = sheet(name); loose_uv(o)
+        for e in o.data.edges:
+            if all(abs(o.data.vertices[i].co.x - .2) < 1e-6 for i in e.vertices): setattr(e, mark, True)
+        joined(o); expect(u.report(o, quiet=True)['islands'] == 2, f'the {name} was joined over')
+    o = sheet('hidden'); loose_uv(o); o.data.polygons[0].hide = True; was = uvs(o)[:8].copy(); u._join(o)
+    expect(np.array_equal(uvs(o)[:8], was) and u._islands(o)[1] == 2, 'a hidden face was laid out anew')
+    o = b.box('corner', (1, 1, 1), round=0); loose_uv(o); expect(u._join(o) == 0, 'faces of a cube were folded flat')
+    V, F, n = [], [], 40                                    # a ramp of one and a half turns: every face nearly level, and the top turn over the bottom one
+    for i in range(n + 1):
+        a = i / n * 3 * math.pi
+        V += [(math.cos(a) * s, math.sin(a) * s, i * .004) for s in (1, 1.5)]
+    o = b.add('ramp', V, [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(n)]); loose_uv(o); joined(o); r = u.report(o, quiet=True)
+    expect(r['islands'] > 1 and r['overlap'] < .01, f'the ramp was laid over itself: {r["islands"]} islands, overlap {r["overlap"]:.1%}')
+
+
+@case('fault: islands closer than two pixels at the baked size are reported, and islands that share on purpose are not')
+def _():
+    o = b.add('two', [(x, y, 0) for x in (0, 1, 2) for y in (0, 1)] + [(x, y, 1) for x in (0, 1) for y in (0, 1)], [(0, 2, 3, 1), (6, 8, 9, 7)]); lay = o.data.uv_layers.new(name='UVMap').data
+    def put(gap_):
+        for f, x0 in zip(o.data.polygons, (.05, .45 + gap_)):
+            for li, (x, y) in zip(f.loop_indices, ((0, 0), (.4, 0), (.4, .4), (0, .4))): lay[li].uv = (x0 + x, .05 + y)
+    put(1 / 1024); r = u.report(o, quiet=True, size=1024)
+    expect(any(n.severity == 'should fix' and 'closer than two pixels' in n and '1024' in n for n in r['notes']), f'one pixel apart went unnoticed: {r["notes"]}')
+    expect(not flagged(u.report(o, quiet=True)['notes'], 'closer than'), 'no size was given, so nothing can be said of pixels')
+    put(3 / 1024); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'closer than'), 'three pixels apart is enough')
+    expect(flagged(u.report(o, quiet=True, size=256)['notes'], 'closer than'), 'and under one pixel at 256 is not')
+    put(-.4); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'closer than'), 'two faces on the same spot are an overlap, and are reported as that')
+
+
+@case('fault: under 15 % of the picture used is a should fix with the number of islands, except on a part of a hero asset')
+def _():
+    o = small_parts(200); loose_uv(o, .2); r = u.report(o, quiet=True)
+    expect(r['islands'] == len(o.data.polygons) == r['small'], f'{r["islands"]} islands of {len(o.data.polygons)} faces')
+    expect(any(n.severity == 'should fix' and f'{r["islands"]} islands' in n for n in r['notes']), f'{r["used"]:.1%}: {r["notes"]}')
+    o['hero files'] = 'shared'; expect(not flagged(u.report(o, quiet=True)['notes'], 'picture is used', 'islands'), 'a part of a hero uses its share of the pictures and no more')
+
+
+@case('bake_set and bake_hero_asset say that the picture is nearly empty before they bake')
+def _():
+    o = b.box('thin', (1, 1, 1), round=0, material=p.plastic()); loose_uv(o, .2); shot = u._shot; u._shot = stop
+    try: text = said(lambda: u.bake_set(o, None, out('bake/empty'), 512, maps=('color',)))
+    finally: u._shot = shot
+    expect('SHOULD FIX' in text and 'picture is used' in text, f'nothing was said before the bake: {text!r}')
+    parts = [b.box('crate', (1, 1, 1), round=.05, material=p.plastic())]; b.bake(parts[0]); together, pictures = u.unwrap_together, u._pictures
+    def shrunk(lows):
+        together(lows)
+        for l in lows:
+            for x in l.data.uv_layers.active.data: x.uv = (x.uv[0] * .2, x.uv[1] * .2)
+    u.unwrap_together, u._pictures = shrunk, stop
+    try: text = said(lambda: u.bake_hero_asset(parts, out('bake/empty_hero'), faces=300, size=512))
+    finally: u.unwrap_together, u._pictures = together, pictures
+    expect('SHOULD FIX' in text and 'picture is used' in text, f'nothing was said before the bake: {text!r}')
+
+
+@case('a bake keeps every island\'s own colour right up to its edge and one pixel past it', slow=True)
+def _():
+    o = small_parts(); colours = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    for c in colours: o.data.materials.append(_flat(str(c), c))
+    for f, part in zip(o.data.polygons, o['part of face']): f.material_index = part % 3       # a colour for each part, so that neighbours in the picture differ
+    mats = [s.material for s in o.material_slots]; u.unwrap(o, size=1024)
+    cover = [u._cover([o], 1024, materials=[m]) > 0 for m in mats]
+    files = u.bake_set(o, None, out('bake/parts'), 1024, maps=('color',), samples=1); got = pixels(files['color'])[::-1, :, :3]
+    taken = cover[0] | cover[1] | cover[2]
+    for c, own in zip(colours, cover):
+        grown = own.copy()
+        for axis in (0, 1):
+            for step in (1, -1): grown |= np.roll(own, step, axis)
+        rim = grown & ~taken; wrong = float((np.abs(got[rim] - c).max(1) > .1).mean()); inside = float((np.abs(got[own] - c).max(1) > .1).mean())
+        expect(inside < .005 and wrong < .005, f'{inside:.1%} inside the islands and {wrong:.1%} just past them have another colour than {c}')
 
 
 # ------------------------------------------------------------------ baking
@@ -904,7 +1092,7 @@ def _():
 @case('tufts that were smoothed away leave no normal lying almost flat, which would catch the light as a speck')
 def _():
     import bmesh
-    from mathutils import Vector
+    from mathutils import Euler, Vector
     from mathutils.kdtree import KDTree
     balls = []
     for d in (4, 6): bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=d, radius=1); balls.append(bpy.data.meshes.new('ball')); bm.to_mesh(balls[-1]); bm.free()

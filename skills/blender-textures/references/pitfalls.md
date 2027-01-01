@@ -52,7 +52,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Some faces show one smeared pixel | Those faces have no area in the unwrap | Unwrap them again | `uv_bake.report` |
 | Paint or a bake lands in two places at once | Faces lie on top of each other in the unwrap | Pack the islands apart; mirrored halves may share, but not in a bake | `uv_bake.report` |
 | Texture from the far side of the picture appears | Faces leave the 0 to 1 square and wrap round | Pack the islands | `uv_bake.report` |
-| Texture blurrier than its size | Less than 35 % of the picture is used | Pack again with a smaller margin | `uv_bake.report` |
+| Texture blurrier than its size | Less than 35 % of the picture is used | Pack again with a smaller margin; leave `margin=` out of `uv_bake.unwrap` | `uv_bake.report` |
+| Writing and fine detail gone from a bake of a generated model; the picture is mostly margin (under 15 % used) | Thousands of islands, each with the same margin round it: 2,000 small parts at 0.008 used 4 % | `uv_bake.unwrap(obj, size=...)` without `margin=`: the margin by the number of islands, and scraps join a neighbour | `uv_bake.report`, `uv_bake.bake_set`, `uv_bake.bake_hero_asset` |
+| Colours of one part show on another when the object is small or far | Islands less than two pixels apart in the baked picture: halving it mixes them | `uv_bake.unwrap(obj, size=the size you bake)`, or bake larger | `uv_bake.report(size=)`, `uv_bake.bake_set` |
 | One object sharp, its neighbour blurred | Their texture pixels per metre differ by more than 2 times | Measure both; `pbr.box_uv` gives every object the same density | `pbr.texel_density` |
 | Bricks or planks repeat, or are the wrong size | `size` is not the real width of the photo: a 0.5 m plank on a 6 m beam repeats twelve times | Set `size=` in `pbr.material` to real metres; `fetch_textures.search` prints them for Poly Haven | eye |
 
