@@ -3,6 +3,7 @@
     import uv_bake as u
     u.unwrap(low);  u.checker(low)                         # look: the squares must be square and the same size everywhere
     u.bake_set(low, high, 'textures/crate', size=2048)      # colour, normal, roughness, ao; high=None bakes low's own procedural material
+    u.unwrap_together([head, shirt], weight={head: 4})       # the head gets four times the pixels a square metre gets; u.pixels(...) says what each got
     a = u.bake_hero_asset(parts, 'textures/fox', faces=12000)      # a whole model, part by part: light quads, one unwrap, every map
 """
 import contextlib, heapq, math, os, tempfile
@@ -28,7 +29,7 @@ SCRAP = 10                                                  # an island with few
 LEAN = 40                                                   # degrees: how far a face may turn away from the island it joins, which stretches it 1.3 times at most
 
 
-def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048):
+def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048, weight=None):
     """seams=True follows the marked seams (characters, cloth, anything whose cuts must be hidden); otherwise hard objects are cut by angle.
     Scale is applied first, because an unapplied scale is the usual cause of stretched textures.
 
@@ -37,18 +38,23 @@ def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048):
     will be baked (unless there are so many islands that it would leave them no room). size: say it when you bake smaller than 2048.
     Where only the space is missing, the islands are packed again with two pixels each and nothing else changes. When less than 35 % is used (or half,
     with a hundred scraps), and not with seams=True, islands of under ten faces join a neighbour whose direction they nearly share and all are
-    packed again. Of the two layouts the one that uses more is kept, among those that keep the space."""
+    packed again. Of the two layouts the one that uses more is kept, among those that keep the space.
+    weight: {material or its name: how many times the pixels a square metre of it gets}, for a face or an eye (4) and for what is hidden or fine (.25).
+    What is not named weighs 1. Islands are cut where the weight changes. pixels() then says what each part got."""
     if margin is not None and not 0 <= margin <= WIDEST: raise ValueError(f'margin is a share of the picture from 0 to {WIDEST}, not {margin!r}')
     if not isinstance(size, (int, float, np.integer, np.floating)) or not size >= 8 or size != int(size): raise ValueError(f'size is the side of the picture that will be baked, in pixels, not {size!r}')
-    size = int(size); _only(obj)
+    size = int(size); factor = _factors([obj], _weighed(weight, [obj]))[0] if weight else None; _only(obj)
     if obj.data.users > 1: obj.data = obj.data.copy()
+    _keep_weight(obj, None)
     s = obj.scale.copy()
     if any(abs(x - 1) > 1e-6 for x in s):
         from mathutils import Matrix
         obj.data.transform(Matrix.Diagonal((*s, 1))); obj.scale = (1, 1, 1)
         if s.x * s.y * s.z < 0: obj.data.flip_normals()
     uv = obj.data.uv_layers.get(layer) or obj.data.uv_layers.new(name=layer); obj.data.uv_layers.active = uv
-    with _square(obj): _lay(obj, angle, margin, seams, size)
+    with _square(obj): _lay(obj, angle, margin, seams, size, factor)
+    _keep_weight(obj, factor)
+    if weight: _tell(pixels([obj], size), size)
     return stretch(obj)
 
 
@@ -64,18 +70,23 @@ def _square(*objs):
         for s, m in was: s.material = m
 
 
-def _lay(obj, angle, margin, seams, size):
+def _lay(obj, angle, margin, seams, size, factor=None):
     """The work of unwrap, on an object that is ready for it."""
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     if seams:
-        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=MARGIN); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale(); bpy.ops.uv.pack_islands(margin=MARGIN)
+        bpy.ops.uv.unwrap(method='ANGLE_BASED', margin=MARGIN); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale()
+        if factor is not None: bpy.ops.object.mode_set(mode='OBJECT'); _scale(obj, factor); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.select_all(action='SELECT')
+        bpy.ops.uv.pack_islands(margin=MARGIN)
     else: bpy.ops.uv.smart_project(angle_limit=math.radians(angle), island_margin=MARGIN)
     bpy.ops.object.mode_set(mode='OBJECT')
+    if factor is not None and not seams:                    # scaled islands lie over each other until they are packed again: as Smart UV Project packs them (boxes, turned)
+        _scale(obj, factor); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
+        bpy.ops.uv.pack_islands(rotate=True, shape_method='AABB', margin=MARGIN); bpy.ops.object.mode_set(mode='OBJECT')
     got = None if margin is None else _pack(obj, margin)
     own, n, _ = _islands(obj); used = _uv_area(obj)
     crowded = used < ENOUGH or used < HALF and int((np.bincount(own) < SCRAP).sum()) >= HEAP
     if margin is not None:                                  # the margin was asked for: only the joining is left to do
-        if crowded and not seams and _join(obj): got = _pack(obj, margin)
+        if crowded and not seams and _join(obj, factor): got = _pack(obj, margin)
         used = _uv_area(obj)
         if got < margin * .95 or used < .05:
             finding.show([should(f'margin={margin} round {_islands(obj)[1]:,} islands leaves {used:.0%} of the picture to them, and they lie {got:.4f} from its share of it', 'Leave margin= out, which fits it to their number, or ask for less')])
@@ -83,7 +94,7 @@ def _lay(obj, angle, margin, seams, size):
     near = bool(_near([obj], size))
     if not crowded and not near: return
     was = _uvs(obj); used = _uv_area(obj)
-    if crowded and not seams: _join(obj)
+    if crowded and not seams: _join(obj, factor)
     n = max(1, _islands(obj)[1])
     room = max(APART / size, min(MARGIN, .11 / math.sqrt(n))) if crowded else APART / size      # only the space is missing: give that and no more
     _pack(obj, min(room, CAP / math.sqrt(n)))               # a margin too wide for this many islands leaves them no size at all: _crowded says what is then too near
@@ -175,7 +186,7 @@ def _near(objs, size, gap=2 * APART):
     return set(np.flatnonzero(found).tolist())
 
 
-def _join(obj):
+def _join(obj, factor=None):
     """Let every scrap of an island join the neighbour it shares the longest edges with, where both can be laid flat together: no face turned
     more than LEAN degrees from the direction they are seen from, one piece with one rim, and nothing over anything else. Marked seams and
     sharp edges stay cuts. Only the islands that changed are laid out anew. Returns how many scraps joined."""
@@ -186,7 +197,8 @@ def _join(obj):
     of = np.empty(m, np.int64); me.loop_triangles.foreach_get('polygon_index', of)
     cross = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); twice = np.linalg.norm(cross, axis=1); ok = twice > 1e-12
     unit = cross / np.where(ok, twice, 1)[:, None]      # a face with no area has no direction, and so joins nothing
-    flat = abs(_uv_area(obj) / max(twice.sum() / 2, 1e-12)) ** .5      # pictures per metre: a joined island gets the density the others have
+    factor = np.ones(len(me.polygons)) if factor is None else factor
+    flat = abs(_uv_area(obj) / max((twice * factor[of]).sum() / 2, 1e-12)) ** .5      # pictures per metre: a joined island gets the density the others have
     keep = np.zeros(len(me.edges), bool)
     for name in ('uv_seam', 'sharp_edge'):
         at = me.attributes.get(name)
@@ -200,7 +212,7 @@ def _join(obj):
     beside = [{} for _ in range(n)]; last = {}
     for l, e in enumerate(edge.tolist()): last.setdefault(e, []).append(l)
     for e, ls in last.items():
-        if len(ls) != 2 or keep[e] or hidden[face[ls]].any(): continue
+        if len(ls) != 2 or keep[e] or hidden[face[ls]].any() or factor[face[ls[0]]] != factor[face[ls[1]]]: continue
         i, j = own[face[ls[0]]], own[face[ls[1]]]
         if i != j: beside[i][j] = beside[i].get(j, 0) + length[ls[0]]; beside[j][i] = beside[j].get(i, 0) + length[ls[0]]
     def lay(j, i):                                          # the island j with the scrap i added, or None
@@ -220,7 +232,7 @@ def _join(obj):
         new = np.isin(rim, loops[i])                        # only the scrap's own edges can newly cross the rest
         A, B = a[new, None], b[new, None]
         if ((turn(A, B, a[None]) * turn(A, B, b[None]) < 0) & (turn(a[None], b[None], A) * turn(a[None], b[None], B) < 0)).any(): return None
-        return ls, spot * flat
+        return ls, spot * flat * math.sqrt(factor[faces[j][0]])
     rims = [int((np.unique(edge[ls], return_counts=True)[1] == 1).sum()) for ls in loops]
     gone = [False] * n; laid = {}; joined = 0
     queue = [(len(faces[i]), i) for i in range(n) if len(faces[i]) < SCRAP]; heapq.heapify(queue)
@@ -351,7 +363,8 @@ def report(obj, grid=256, quiet=False, bake=False, size=None):
     r['used'] = covered / grid ** 2; r['overlap'] = float((hits > 1).sum() / covered) if covered else 0.0
     own, r['islands'], _ = _islands(obj); r['small'] = int((np.bincount(own) < SCRAP).sum())
     if real.any() and (A2[real] > 1e-12).any():
-        d = np.sqrt(A2[real] / A3[real]); w = A3[real]; k = np.argsort(d); cw = np.cumsum(w[k]) / w.sum()
+        of = np.empty(n, np.int32); me.loop_triangles.foreach_get('polygon_index', of)
+        d = np.sqrt(A2[real] / (A3 * _weight_of(me)[of])[real]); w = A3[real]; k = np.argsort(d); cw = np.cumsum(w[k]) / w.sum()
         lo, mid, hi = (d[k][min(len(d) - 1, np.searchsorted(cw, q))] for q in (.02, .5, .98))
         r['stretch'] = float(max(hi / max(mid, 1e-9), mid / max(lo, 1e-9)))
         ok = real & (A2 > 1e-12)                            # how a small square of the picture lies on the surface: its long side over its short one
@@ -659,17 +672,21 @@ def patches(obj, count=None, rounds=4, turn=-.3):
     return len(done)
 
 
-def unwrap_together(objs, gap=1 / 128, cut=True):
+def unwrap_together(objs, gap=1 / 128, cut=True, weight=None, factors=None):
     """One unwrap for several objects: every part has its own place in the same square, and the same number of pixels per metre. gap: the
-    space between pieces, as a share of the picture (1/128 is 16 pixels at 2048). cut=False keeps the seams that are marked."""
+    space between pieces, as a share of the picture (1/128 is 16 pixels at 2048). cut=False keeps the seams that are marked.
+    weight: {object, material or a name: how many times the pixels a square metre of it gets}; what is not named weighs 1, and an object's weight and its
+    material's multiply. pixels(objs, size) says what each part got."""
+    if weight: factors = _factors(objs, _weighed(weight, objs))         # factors: the weight of every face already worked out, as bake_hero_asset does
     for o in objs:
         if o.data.users > 1: o.data = o.data.copy()
-    with _square(*objs): _together(objs, gap, cut)
+    with _square(*objs): _together(objs, gap, cut, factors)
 
 
-def _together(objs, gap, cut):
+def _together(objs, gap, cut, factors=None):
     """The work of unwrap_together, on parts that are ready for it."""
     for o in objs:
+        _keep_weight(o, None)
         while len(o.data.uv_layers): o.data.uv_layers.remove(o.data.uv_layers[0])
         o.data.uv_layers.new(name='UVMap')
         if cut: patches(o)
@@ -683,12 +700,94 @@ def _together(objs, gap, cut):
         for o in left: patches(o, turn=turn)
         lay(left, 'ANGLE_BASED')                            # on the long thin faces of a bevel the other method stays squashed 4 to 1; flat pieces come out exact with this one
     _only(objs[0], *objs); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.average_islands_scale()
-    bpy.ops.object.mode_set(mode='OBJECT'); area = sum(_uv_area(o) for o in objs); bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for o, f in zip(objs, factors or []): _scale(o, f); _keep_weight(o, f)
+    area = sum(_uv_area(o) for o in objs); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.select_all(action='SELECT')
     # 'FRACTION' finds its scale by packing a dozen times over, which takes minutes on some shapes: work the scale out first and add the gap once (on both sides of every piece)
     bpy.ops.uv.pack_islands(rotate=True, margin_method='ADD', margin=gap / 2 * math.sqrt(area / FILL), shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT')
 
 
 FILL = .62                                                  # the share of the picture a pack usually covers
+
+
+WEIGHTS = (1 / 64, 64)                                      # the least and the most a part can be weighed
+
+
+def _weighed(weight, objs, materials=None):
+    """weight= in one shape, {('object' or 'material' or 'name', name): factor}, or a refusal that says what there is. materials: those to be found on the
+    objects, when they are not the ones they wear."""
+    there = {('object', o.name) for o in objs} | {('material', m.name) for m in (_sources(objs) if materials is None else materials)}
+    out = {}
+    for key, w in weight.items():
+        if isinstance(w, bool) or not isinstance(w, (int, float, np.integer, np.floating)) or not WEIGHTS[0] <= w <= WEIGHTS[1]: raise ValueError(f'a weight is a number from {WEIGHTS[0]:.3g} to {WEIGHTS[1]}, not {w!r}')
+        kind = 'name' if isinstance(key, str) else 'material' if isinstance(key, bpy.types.Material) else 'object'
+        name = key if isinstance(key, str) else key.name
+        if not any(n == name and kind in ('name', k) for k, n in there): raise ValueError(f'weight names {name!r}, which is no part and no material here. There are: {", ".join(sorted({n for _, n in there}))}')
+        out[kind, name] = float(w)
+    return out
+
+
+def _factors(objs, weights, own=None):
+    """The weight of every face of every object, one array each: the object's times the material's. A name that both carry counts once.
+    own: {object: (name to weigh it by, [materials], [index of each face])} in place of its own (the light part of a hero goes by its detailed one)."""
+    out = []
+    for o in objs:
+        called, mats, index = own[o] if own else (o.name, [s.material for s in o.material_slots], _of_faces(o, 'material_index', np.int32))
+        at = weights.get(('object', called), weights.get(('name', called), 1.0))
+        by = [at * (weights.get(('material', m.name)) or (m.name != called and weights.get(('name', m.name))) or 1.0) if m else at for m in mats or [None]]
+        out.append(np.array(by)[np.clip(np.asarray(index, np.int64), 0, len(by) - 1)])
+    return out
+
+
+def _of_faces(obj, key, kind):
+    a = np.empty(len(obj.data.polygons), kind); obj.data.polygons.foreach_get(key, a); return a
+
+
+def _scale(obj, factor):
+    """Make every island as many times larger in area as its faces weigh, each about its own middle, and cut an island where the weight changes.
+    The islands then lie over each other: pack them."""
+    own, n, _ = _islands(obj); uv, face, _ = _loops(obj.data); kinds, kind = np.unique(factor, return_inverse=True)
+    group = own[face] * len(kinds) + kind.ravel()[face]; many = np.bincount(group, minlength=n * len(kinds))
+    mid = np.stack([np.bincount(group, uv[:, i], n * len(kinds)) for i in (0, 1)], 1) / np.maximum(many, 1)[:, None]
+    _put(obj, mid[group] + (uv - mid[group]) * np.sqrt(factor[face])[:, None])
+
+
+def _keep_weight(obj, factor):
+    """Write the weights on the mesh, so that report() does not take the difference they make for an uneven unwrap; None takes them off."""
+    me = obj.data; at = me.attributes.get('uv weight')
+    if at: me.attributes.remove(at)
+    if factor is not None and np.ptp(factor) > 0: me.attributes.new('uv weight', 'FLOAT', 'FACE').data.foreach_set('value', np.asarray(factor, np.float32))
+
+
+def _weight_of(me):
+    at = me.attributes.get('uv weight'); a = np.ones(len(me.polygons), np.float32)
+    if at and at.domain == 'FACE' and len(at.data) == len(a): at.data.foreach_get('value', a)
+    return a
+
+
+def pixels(objs, size=2048):
+    """What each part really got of a picture of `size`: {name: {'pixels', 'per metre' (pixels along a metre), 'm2' (its surface)}}. An object with faces
+    of more than one material has a row for each, 'object / material'; a baked material is named after the one it stands for."""
+    out = {}
+    for o in objs:
+        me = o.data; uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype(np.float64)
+        me.calc_loop_triangles(); n = len(me.loop_triangles); L = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(-1, 3)]
+        I = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('vertices', I); V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V)
+        P = (V.reshape(-1, 3) @ np.array(o.matrix_world.to_3x3()).T)[I.reshape(-1, 3)]; of = np.empty(n, np.int32); me.loop_triangles.foreach_get('polygon_index', of)
+        flat = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2 * size ** 2
+        real = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / 2
+        slot = _of_faces(o, 'material_index', np.int32)[of]; used = np.unique(slot)
+        for i in used:
+            m = o.material_slots[i].material if i < len(o.material_slots) else None; pick = slot == i; got, area = float(flat[pick].sum()), float(real[pick].sum())
+            name = o.name if len(used) < 2 else f'{o.name} / {m.get("source", m.name) if m else "no material"}'
+            out[name] = {'pixels': int(round(got)), 'per metre': math.sqrt(got / area) if area else 0.0, 'm2': area}
+    return out
+
+
+def _tell(got, size):
+    whole = sum(r['pixels'] for r in got.values()) or 1
+    print(f'what each part got of the {size} x {size} picture:')
+    for name, r in sorted(got.items(), key=lambda x: -x[1]['pixels']): print(f'  {name}: {r["pixels"]:,} pixels ({r["pixels"] / size ** 2:.1%}), {r["per metre"]:,.0f} to a metre')
 
 
 def _uv_area(obj):
@@ -828,7 +927,7 @@ EMPTY = 0.12345                                             # marks the pixels o
 HERO_MAPS = ('color', 'normal', 'roughness', 'metallic', 'ao')      # always made; emission, alpha and transmission come with them where a part has any
 
 
-def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra', delight='auto', cavity=.5, micro=.06, ao_samples=64, sharp=True, quiet=False):
+def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra', delight='auto', cavity=.5, micro=.06, ao_samples=64, sharp=True, quiet=False, weight=None):
     """From a detailed model to one that is ready to hand over: light quads, one unwrap without overlaps, and five pictures of `size` pixels
     (color, normal, roughness, metallic, ao), and one more each for glow, holes and glass where a part has any that varies. high: one mesh object, or the list of
     parts the model is made of; each part keeps its own object and its own material, and all share the pictures. faces: the most faces for all
@@ -842,13 +941,17 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     roughness is varied. mode: 'pbr_ultra' or 'stylized_toon', written on the objects, so that every check knows what to hold them to; for a toon
     asset give color to toon.toon(picture=).
 
+    weight: {detailed part, material or a name: how many times the pixels a square metre of it gets}: {head: 4, 'fur': .25}. What is not named weighs 1,
+    a part's weight and its material's multiply. 'pixels' in what is returned says what each part got (pixels() has the form).
+
     A light part hangs on what its detailed one hung on, or on the light part of that; its own keyframes, constraints and bone weights are not carried over.
     Built again to the same files, the light parts of the time before are hidden and lose their mark, because their pictures are gone.
     The detailed parts are hidden, not changed. If anything fails, the scene and the pictures are left as they were. Returns {'parts': [light objects], 'files': {map: path},
     'faces', 'notes': findings, 'light'}."""
     parts, given, budget = _asked(high, low, faces, mode); out = os.path.abspath(out); notes = []
+    weights = _weighed(weight, parts) if weight else None               # before anything is made, so that a slip of the pen costs nothing
     with _workshop(parts + list(given.values()), given.values()), _new_pictures(out) as (draft, keep):
-        lows = _light_meshes(parts, given, budget, sharp, notes); reach = _reaches_far(parts, lows, notes); unwrap_together(lows, gap=max(1 / 128, APART / size))
+        lows = _light_meshes(parts, given, budget, sharp, notes); reach = _reaches_far(parts, lows, notes); factors = _factors(lows, weights, {l: (p.name, *_ids(l, p)) for p, l in zip(parts, lows)}) if weights else None; unwrap_together(lows, gap=max(1 / 128, APART / size), factors=factors)
         crowd = _crowded(lows, size, shared=True); notes += finding.about(crowd, lows[0].name, 'uv_bake.bake_hero_asset')
         if not quiet: finding.show(crowd)                   # before the bake, which takes minutes
         files, light, looks = _pictures(parts, lows, reach, draft, size, mode, delight, micro, ao_samples, notes); files = keep(files)
@@ -859,10 +962,12 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
         p.hide_render = True; p.hide_set(True); p['hero light'] = l
         for k in ('hero', 'hero asset'): p.pop(k, None)
     for l in lows: l.hide_render = False; l.hide_set(False)
+    got = {p.name if k == l.name else k.replace(l.name, p.name, 1): v for p, l in zip(parts, lows) for k, v in pixels([l], size).items()}
+    if weight and not quiet: _tell(got, size)
     _judge(lows, size, notes); total = sum(len(l.data.polygons) for l in lows); finding.about(notes, lows[0].name, 'uv_bake.bake_hero_asset')
     if not quiet:
         print(f'{len(lows)} parts, {total:,} faces, {len({s.material for l in lows for s in l.material_slots})} materials, {len(files)} pictures of {size}: {out}_*.png'); finding.show([n for n in notes if n not in crowd])      # those were shown before the bake
-    return {'parts': lows, 'files': files, 'faces': total, 'notes': notes, 'light': light}
+    return {'parts': lows, 'files': files, 'faces': total, 'notes': notes, 'light': light, 'pixels': got}
 
 
 def _hang(parts, lows, given, notes):
