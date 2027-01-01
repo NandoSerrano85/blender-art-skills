@@ -20,9 +20,9 @@ import finding, mesh_check
 # the belly over the floor, the two widths shares of the leg's width at the top. A front elbow sits at the bottom of the chest, a hind knee
 # forward and high, the hock backward: the chain a four-legged rig wants.
 STANCES = {
-    ('paw', 'front'): [('elbow', .00, .70, .36, .38), ('wrist', -.01, .28, .24, .26), ('paw', -.05, .09, .28, .30), ('sole', -.10, .0, .36, .52)],
+    ('paw', 'front'): [('elbow', .00, .70, .36, .38), ('wrist', -.01, .28, .21, .24), ('paw', -.05, .09, .28, .30), ('sole', -.10, .0, .36, .52)],
     ('paw', 'hind'): [('knee', -.10, .74, .42, .50), ('hock', .16, .40, .22, .30), ('paw', .06, .09, .26, .30), ('sole', -.03, .0, .34, .50)],
-    ('hoof', 'front'): [('elbow', .00, .86, .34, .40), ('wrist', -.01, .50, .24, .27), ('cannon', .00, .42, .15, .18), ('fetlock', .00, .17, .17, .20), ('coronet', -.04, .07, .22, .24), ('sole', -.06, .0, .30, .34)],
+    ('hoof', 'front'): [('elbow', .00, .86, .34, .40), ('wrist', -.01, .50, .21, .25), ('cannon', .00, .42, .15, .18), ('fetlock', .00, .17, .17, .20), ('coronet', -.04, .07, .22, .24), ('sole', -.06, .0, .30, .34)],
     ('hoof', 'hind'): [('knee', -.07, .87, .45, .52), ('hock', .13, .60, .21, .30), ('cannon', .11, .50, .14, .18), ('fetlock', .09, .18, .18, .21), ('coronet', .05, .07, .21, .23), ('sole', .03, .0, .29, .33)],
     ('flat', 'front'): [('knee', .00, .55, .42, .44), ('ankle', .00, .22, .38, .38), ('sole', -.20, .0, .50, .90)],
     ('flat', 'hind'): [('knee', .00, .55, .42, .44), ('ankle', .00, .22, .38, .38), ('sole', -.20, .0, .50, .90)],
@@ -32,6 +32,7 @@ STANCES[('bird', 'front')] = STANCES[('bird', 'hind')]
 
 
 MASS = {'paw': 1.08, 'hoof': 1.1}
+LEAN = {'paw': .22, 'hoof': .28}      # how far out of the foot's line the top of the leg stands, a share of x: the legs lean in to the ground
 
 
 def leg(y, width, end='front', stance='paw', x=None, joints=None, mass=None):
@@ -273,7 +274,7 @@ def _joints(g, patch, loop, side):
         chain = []
         for name, dy, zz, w, d in STANCES[(g['stance'], g['end'])]:
             hz = g['width']; share = 1 if name == 'sole' else min(1.0, max(0.0, 1 - zz))
-            at = cx + (x - cx) * max(share, .35 if name == 'elbow' else 0); wide = w * hz
+            at = cx + (x - cx) * max(share, .35 if name == 'elbow' else 0) + x * LEAN.get(g['stance'], 0) * zz; wide = w * hz
             if not chain: wide = min(wide, max(max(xs) - at, 0) * 1.15 or wide)      # the top ring stays inside the body, or it stands out as a ledge
             chain.append((name, (side * at, g['y'] + dy * z, zz * z), wide, d * hz))
     low = min(p.z for p in loop)

@@ -54,7 +54,7 @@ budget, soles on the floor. A leaning loop that twists far from its neighbours m
 
 ## What makes it read
 - **Look at 64 pixels** from the side. If the species is not plain, change the outline, not the detail: longer ears, a deeper chest, a tail that leaves the body.
-- **No tube legs.** The stances step the widths down and put the joints off the straight line. Your own `joints=` should too.
+- **No tube legs.** The stances step the widths down, put the joints off the straight line and lean the legs in to the ground. Your own `joints=` should too.
 - **A face** needs three things: eyes that catch the light (a dark gem with a white glint), a nose or beak in another colour, and one patch of
   colour that frames them (muzzle, mask, hood).
 - **Colour in big areas** that end on a loop: belly, socks, tail tip. A border across the middle of a face is not possible; add a loop there.

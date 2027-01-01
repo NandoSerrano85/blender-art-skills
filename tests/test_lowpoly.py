@@ -315,9 +315,9 @@ def _():
 def _():
     body = [(.6, .5, .8), (0, .5, .82), (-.6, .5, .8)]
     want = {  # stance, end: {joint: (height, width, depth)} for a leg .1 wide under a belly at .5 m, and how far the sole reaches forward and back
-        ('paw', 'front'): ({'elbow': (.35, None, .076), 'wrist': (.14, .048, .052), 'paw': (.045, .056, .06), 'sole': (0, .072, .104)}, -.102, .002),
+        ('paw', 'front'): ({'elbow': (.35, None, .076), 'wrist': (.14, .042, .048), 'paw': (.045, .056, .06), 'sole': (0, .072, .104)}, -.102, .002),
         ('paw', 'hind'): ({'knee': (.37, None, .10), 'hock': (.20, .044, .06), 'paw': (.045, .052, .06), 'sole': (0, .068, .10)}, -.065, .035),
-        ('hoof', 'front'): ({'wrist': (.25, .048, .054), 'fetlock': (.085, .034, .04), 'coronet': (.035, .044, .048), 'sole': (0, .06, .068)}, -.064, .004),
+        ('hoof', 'front'): ({'wrist': (.25, .042, .05), 'fetlock': (.085, .034, .04), 'coronet': (.035, .044, .048), 'sole': (0, .06, .068)}, -.064, .004),
         ('flat', 'front'): ({'ankle': (.11, .076, .076), 'sole': (0, .10, .18)}, -.19, -.01),
         ('bird', 'hind'): ({'hock': (.25, .026, .026), 'ankle': (.045, .022, .022), 'sole': (0, .068, .16)}, -.14, .02)}
     for (stance, end), (joints, front, back) in want.items():
@@ -333,6 +333,10 @@ def _():
             near(max(c.y for c in ring) - min(c.y for c in ring), deep, .004, f'{stance} {end}: depth at the {joint}')
         sole = [c.y for c in co if abs(c.z) < 1e-6]
         near(min(sole), front, .004, f'{stance} {end}: toe'); near(max(sole), back, .004, f'{stance} {end}: heel')
+    for stance in ('paw', 'hoof'):                            # seen from the front the legs lean in to the ground
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        j = lp.from_side_outline('l', body, [.3, .34, .3], legs=[lp.leg(0, .1, stance=stance, x=.12)], quiet=True)['joints']['front.L']
+        expect(j['elbow'][0] > j['wrist'][0] + .005 > j['sole'][0] + .005, f'{stance}: the leg stands as a post: x of elbow, wrist, sole {j["elbow"][0]}, {j["wrist"][0]}, {j["sole"][0]}')
     bpy.ops.wm.read_factory_settings(use_empty=True)
     heights = [j[2] for j in lp.from_side_outline('b', body, [.3] * 3, legs=[lp.leg(0, .1, end='hind', stance='bird', x=.12)], quiet=True)['joints']['hind.L'].values()]
     expect(heights == sorted(heights, reverse=True), f'joints go down from the top to the sole: {heights}')
@@ -346,7 +350,7 @@ def _():
         z = o['joints']['front.L']['elbow'][2]
         return max(v.co.x for v in o.data.vertices if abs(v.co.z - z) < 2e-4), o
     plain, _ = top(1.0); heavy, o = top(1.2)
-    expect(heavy > plain + .027 and heavy > .14, f'mass did not bring the top of the leg out to the flank: {plain:.3f} and {heavy:.3f} m of a half width of .15')
+    expect(heavy > plain + .02 and heavy > .14, f'mass did not bring the top of the leg out to the flank: {plain:.3f} and {heavy:.3f} m of a half width of .15')
     expect(lp.leg(0, .1)['mass'] > 1 and lp.leg(0, .1, stance='hoof')['mass'] > 1 and lp.leg(0, .1, stance='bird')['mass'] == 1, 'paws and hoofs have shoulders unasked')
     ys = {round(v.co.y, 3) for v in o.data.vertices if v.co.z > .49}
     expect({-.04, .04} <= ys, f'no loops where the leg of width .08 leaves the belly: {sorted(ys)}')

@@ -5341,6 +5341,9 @@ FIXES = [
     ('mesh_check: the default limit is a should fix', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'],
      '[(should if budget is None else must)(', '[must(',
      'test_lowpoly', 'triangle count is what renders'),
+    ('lowpoly: the legs lean in to the ground', [M + 'lowpoly.py'],
+     " + x * LEAN.get(g['stance'], 0) * zz", '',
+     'test_lowpoly', 'every stance keeps its shape'),
 ]
 
 
