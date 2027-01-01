@@ -15,7 +15,7 @@ def T(name,fn):
 def clear():
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 import build as b, procedural as p, studio as s, toon as t, motion as m, figure as f, uv_bake as u, pbr, mesh_check, review
-clear(); mats=[n for n,fn in inspect.getmembers(p,inspect.isfunction) if fn.__module__=='procedural' and not n.startswith('_') and n != 'age']
+clear(); mats=[n for n,fn in inspect.getmembers(p,inspect.isfunction) if fn.__module__=='procedural' and not n.startswith('_') and n not in ('age', 'portable_sheen')]
 sc=bpy.context.scene
 for i,n in enumerate(mats):
     mt=T('mat '+n,getattr(p,n)); o=b.lathe('ball',[(0,-.05)]+[(.05*__import__('math').cos(a),.05*__import__('math').sin(a)) for a in [-1.57+3.14*k/20 for k in range(1,20)]]+[(0,.05)],material=mt); o.location=((i%6)*.12,0,(i//6)*.13)

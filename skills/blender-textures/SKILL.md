@@ -1,6 +1,6 @@
 ---
 name: blender-textures
-description: Give Blender models believable surfaces - 19 ready procedural materials (ceramic, wood, metal, fabric, stone, skin, glass, food and more), correct setup of downloaded PBR texture sets, UV unwrapping with a stretch check, and baking to texture files for games. Knows the free texture sites (Poly Haven, ambientCG, TextureCan, 3DTextures.me, 3D Valley, ShareTextures, Texturelabs, Fab/Megascans), what each licence really allows, and can search and download from the two with open APIs. Use for any material, texture, PBR, UV, baking or "where do I get textures" request, and whenever a render looks like plastic, stretched, repetitive or too clean.
+description: Give Blender models believable surfaces - 20 ready procedural materials (ceramic, wood, metal, fabric, stone, skin, glass, food and more), correct setup of downloaded PBR texture sets, UV unwrapping with a stretch check, and baking to texture files for games. Knows the free texture sites (Poly Haven, ambientCG, TextureCan, 3DTextures.me, 3D Valley, ShareTextures, Texturelabs, Fab/Megascans), what each licence really allows, and can search and download from the two with open APIs. Use for any material, texture, PBR, UV, baking or "where do I get textures" request, and whenever a render looks like plastic, stretched, repetitive or too clean.
 ---
 
 # Blender textures
@@ -25,7 +25,7 @@ table.data.materials.append(p.wood('oak', '#b07d4b', '#6b4326', along='X', gloss
 pot.data.materials.append(p.ceramic('glaze', '#8fa7a0', speckle='#4f5b52'))
 ```
 
-There are `ceramic clay wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground`. Colours are hex as seen on screen. Patterns are in metres, so build at real size; `size=` scales them. Copy one and change it: `nodes.py` keeps node setups short and readable.
+There are `ceramic clay wood varnished_wood painted_metal metal fabric knit stone plaster leather leaf skin glass liquid cream sponge paper plastic ground`. Colours are hex as seen on screen. Patterns are in metres, so build at real size; `size=` scales them. Copy one and change it: `nodes.py` keeps node setups short and readable.
 
 ## Photographed sets
 

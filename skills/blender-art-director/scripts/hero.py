@@ -20,7 +20,7 @@ MODES = {
     'pbr_ultra': 'looks real under any light: colour without light in it, a normal map from the detailed model, roughness that varies, hollows darkened by occlusion',
     'stylized_toon': 'looks drawn: colour without light in it, tones in steps, one clean shadow edge across the face, outlines',
 }
-HOME = {'mesh_check': 'blender-modeling', 'quads': 'blender-modeling', 'uv_bake': 'blender-textures', 'material_check': 'blender-textures', 'cel_check': 'blender-cel-shading', 'toon': 'blender-cel-shading',
+HOME = {'mesh_check': 'blender-modeling', 'quads': 'blender-modeling', 'uv_bake': 'blender-textures', 'material_check': 'blender-textures', 'procedural': 'blender-textures', 'cel_check': 'blender-cel-shading', 'toon': 'blender-cel-shading',
         'figure_check': 'blender-character-modeling'}
 
 
@@ -59,7 +59,7 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, **more):
     parts = list(parts) if isinstance(parts, (list, tuple, set)) else [parts]             # a set keeps no order: put it in one, once
     if colors: _unused(colors, parts)
     r = bake.bake_hero_asset(parts, out, mode=mode, **more)
-    if not t: return r
+    if not t: _skill('procedural').portable_sheen(r['parts']); return r         # the glTF export forgets how strong a sheen is
     import numpy as np
     img = bpy.data.images.load(r['files']['color'], check_existing=True); w, h = img.size; px = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(px); px = px.reshape(h, w, 4); made = {}
     cam = bpy.context.scene.camera; whole = max(max(l.dimensions) for l in r['parts']); light = dict(zip(parts, r['parts'])); faces = _faces(r['parts']) if face is None else [light.get(o, o) for o in face]

@@ -2,7 +2,7 @@
 # Kept by hand on purpose: raising a note to a must fix, or lowering one, is a decision, and test_static.py fails until this list says so too.
 # Before adding one, ask whether it is wrong in every scene. If a sound scene can have it, it is a should fix or a note.
 # Some are a must fix only when the caller says what is meant: uv_bake.report(bake=True), shot_check.check(objects) for the clip range, and
-# mesh_check.check(closed=True) for a hole. A negative scale is one on Blender 5.0 only, where applying it turns the faces inside out.
+# mesh_check.check(closed=True) for a hole or for seams that a modifier pulls apart. A negative scale is one on Blender 5.0 only, where applying it turns the faces inside out.
 # Those of mesh_check.hero, material_check.hero, cel_check.hero, figure_check.segments and figure_check.pose stop a build only for objects marked as the main asset.
 cel_check: no part has an outline
 cel_check: the background is transparent but the file keeps no alpha
@@ -63,8 +63,10 @@ mesh_check: all parts share the one material {}: nothing says which face is what
 mesh_check: every face points inward, the mesh is inside out
 mesh_check: faces without a material in {}
 mesh_check: negative scale: the object is a mirror image of its mesh. It renders r
+mesh_check: nothing is left of it after the boolean
 mesh_check: once those points are merged, {} edges lie between faces that point op
 mesh_check: only {} of the faces are quads (most of the rest in {})
+mesh_check: the boolean fails at the {}: nothing is left of the object
 mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
 mesh_check: the mesh is inside out
 mesh_check: {} closed shell{} facing inward and not inside another
@@ -75,9 +77,11 @@ mesh_check: {} edges shared by more than two faces
 mesh_check: {} faces lie exactly on top of others
 mesh_check: {} faces pass through the same skin{}
 mesh_check: {} faces, over the hero budget of {}
+mesh_check: {} of {} pieces face inward, among them the largest
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
 mesh_check: {} open edges are left on the mirror plane after the modifiers: the mi
 mesh_check: {} open edges in a thing that is meant to be closed
+mesh_check: {} open edges: the modifiers pull the {} apart
 motion: names that differ only in capitals ({}): one overwrites the other wher
 motion: the picture "{}" of {} exists only in memory: it cannot be put in the
 motion: the picture "{}" of {} is not there ({}): the file will name a picture
