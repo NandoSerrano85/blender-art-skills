@@ -31,9 +31,12 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | A mask mixes nothing, or covers everything | Its group or attribute is empty or full, or the rule that fills it never or always holds | Look at the mask alone and mend what fills it | `review.mask` |
 | A mix with a mask is faint, even, or stronger than asked | The values are one grey, or run outside 0 to 1 | Map the range to 0 to 1 before it mixes anything | `review.mask` |
+| A mask does nothing in the render though it was painted | A stray point or two, a modifier (remesh) that drops the group, or paint on a side no view showed | Paint after the modifier or apply it first; look from behind | `review.mask` |
 | Something the brief asks for cannot be found in the picture | It is outside the frame, hidden, or a few pixels large | Name the regions and their least share, and move the camera or the thing | `review.regions` |
 | The shapes run into one black patch | Things overlap from this side, or stand against a rock, a wall or a hedge | Open space behind them, or move the camera | `review.blackout` |
 | The clay view is black | The scene has lamps, and none of them reaches what the camera sees | Light the scene first, or judge form on `review.stages` | `review.clay` |
+| The clay view has a sun and shadows the scene does not have | The scene has no lamp: its light is in the materials or in glowing meshes, which clay switches off | Judge form from it, not light | `review.clay` |
+| A view says it left something out, or did not draw it | Hair curves, volumes and drawn lines have no mesh; a scene with very many things is too slow for the sheet | Look for it in the picture itself, or call the view on its own | `review.sheet`, `review.stages`, `review.lineup`, `review.three_lights` |
 | Much was built that no picture shows | It was laid out without the camera | Look from above, and keep only what casts a shadow or shows in a reflection | `review.top_with_camera` |
 | One model is a toy or a giant beside the others | It was made in another unit, or by eye alone | Line them up beside the person and set real sizes | `review.lineup` |
 | A material that looked right burns out or turns black elsewhere | It was only judged under one light | Look at it under a soft, a hard and a back light before accepting it | `review.three_lights` |

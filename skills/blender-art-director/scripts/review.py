@@ -785,7 +785,7 @@ def _regions(sc, width, named, by, min_share, legend=None):
         if share >= least: continue
         seen = f'the region "{n}" covers {share:.1%} of the frame; the brief names it and it should cover {least:.1%}' if n in counts else f'the region "{n}" is not in the picture: no {by} of that name is seen'
         if doubt and n in used: found.append(should(f'{seen}. This view may be wrong about it ({doubt})', 'Look for it in the picture itself'))
-        else: found.append(must(seen, 'Bring it into the view, or make it larger'))
+        else: found.append(must(f'the region "{n}" covers {share:.1%} of the frame; the brief names it and it should cover {least:.1%}' if n in counts else f'the region "{n}" is not in the picture: no {by} of that name is seen', 'Bring it into the view, or make it larger'))
     if missed: found.append(note(f'not drawn in the region view, having no mesh: {", ".join(missed)}'))
     rows = []
     for k, n in sorted(enumerate(keys), key=lambda kn: -counts[kn[1]]):

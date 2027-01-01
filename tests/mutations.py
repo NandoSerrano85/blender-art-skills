@@ -2178,6 +2178,12 @@ FIXES = [
     ('the shape views have no focus blur', ['skills/blender-art-director/scripts/review.py'],
      "if hasattr(d, 'dof'): d.dof.use_dof = False", 'pass',
      'test_director', 'each panel the sheet adds'),
+    ('particle hair is said not to be drawn', ['skills/blender-art-director/scripts/review.py'],
+     "missed.add(f'{o.name} (particle hair)')", 'pass',
+     'test_director', 'a named region behind glass'),
+    ('drawn lines are said not to be drawn', ['skills/blender-art-director/scripts/review.py'],
+     "f'{o.name} (drawn lines)' for o in sc.objects if", "f'{o.name} (drawn lines)' for o in [] if",
+     'test_director', 'a named region behind glass'),
 ]
 
 

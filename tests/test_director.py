@@ -712,6 +712,9 @@ def _():
     v = review.regions(path=out('glass2.png'), named=['beer'], width=160); expect([x.severity for x in v.findings] == ['must fix'], f'a name that no object uses is still missing: {v.findings}')
     h = bpy.data.hair_curves.new('locks'); h.add_curves([4]); h.materials.append(mat('locks')); o = bpy.data.objects.new('locks', h); sc.collection.objects.link(o); o.parent = bpy.data.objects['wine']; bpy.context.view_layer.update()
     f = review.regions(path=out('hair.png'), named=['locks'], width=160).findings; expect(flagged(f, '"locks"', 'may be wrong') and not [x for x in f if x.severity == 'must fix'], f'{f}')
+    g = bpy.data.objects.new('lines', bpy.data.grease_pencils.new('lines')); sc.collection.objects.link(g)
+    wine = bpy.data.objects['wine']; wine.modifiers.new('fur', 'PARTICLE_SYSTEM').particle_system.settings.type = 'HAIR'; bpy.context.view_layer.update()
+    f = review.regions(path=out('fur.png'), width=160).findings; expect(flagged(f, 'wine (particle hair)', 'lines (drawn lines)'), f'{f}')
     for name, work in (('lineup', lambda: review.lineup([bpy.data.objects['wine']], out('hl.png'), height=64)), ('stages', lambda: review.stages([[bpy.data.objects['wine'], o]], out('hs.png'), names=('x',), cell=48)), ('lights', lambda: review.three_lights(bpy.data.objects['wine'], out('ht.png'), cell=48))):
         with written() as words: v = work()
         expect(flagged(v.findings, 'not drawn', 'locks') and any('not drawn' in w for w in words), f'{name} shows the model bald without a word: {v.findings}')
