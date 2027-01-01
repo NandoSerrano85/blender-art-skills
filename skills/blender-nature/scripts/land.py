@@ -345,7 +345,9 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     if tufts and len(grown):
         k = parts.Kit(); up = []
         for i in grown[rng.permutation(len(grown))[:max(4, round(size[0] * size[1] * 14))]]: _blades(k, up, rng, V[i] - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
-        g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
+        for i in grown[rng.permutation(len(grown))[:max(5, round(size[0] * size[1] * 34 * moss))]]:      # and cushions of real shape on the painted moss, so that a stone is not mossy by colour alone
+            lift = unit(vn.reshape(-1, 3)[i]); r = float(min(size)) * rng.uniform(.07, .13); _cushion(k, up, rng, V[i] + (rng.normal(0, r * .5), rng.normal(0, r * .5), 0), lift, r, r * rng.uniform(.35, .6), 1)
+        g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a')), painted('moss')]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
     return o
 
 
@@ -400,16 +402,14 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
     tops = [p for p in me.polygons if facet[p.index] and p.normal.z > .72 and p.center.z > .25 * size[2] and p.area > .012 * size[0] * size[1]]
     if len(tops) and tufts and moss:                        # moss as it grows: cushions of real shape in a patch or two on each face that looks up, grass standing in them
-        k = parts.Kit(); top = []; B, BF = parts.ball(2); thick = .035 + .03 * small
+        k = parts.Kit(); top = []; thick = .035 + .03 * small
         for p in tops:
             ring = np.array([V[i] for i in p.vertices]); mid = ring.mean(0); fn_ = unit(np.array(p.normal[:])); u = unit(np.cross(fn_, (1.0, .3, .2))); w = np.cross(fn_, u); reach = np.linalg.norm(ring - mid, axis=1).mean()
             for _ in range(1 + (p.area * moss > .35)):
                 heart = mid + (ring[rng.integers(len(ring))] - mid) * rng.uniform(.1, .6); many = max(6, round(26 * moss * min(1.0, p.area / .25))); wide = min(.42, reach * .5) * (.6 + .5 * moss)
                 for i in range(many):                       # many small cushions pressed together, higher toward the heart of the patch: a lumpy mat, not a disc
-                    off = (u * rng.normal() + w * rng.normal()) * wide * .45; q = heart + off; q = mid + (q - mid) * min(1.0, .9 * reach / max(np.linalg.norm(q - mid), 1e-9)); near = math.exp(-(np.linalg.norm(off) / wide) ** 2 * 2)
-                    r = rng.uniform(.045, .085) * (.7 + .6 * near); tall = thick * rng.uniform(.8, 1.3) * (.55 + .9 * near)
-                    pts = q + (B[:, :1] * u + B[:, 1:2] * w) * r * rng.uniform(.85, 1.2, (1, 1)) + B[:, 2:3] * fn_ * tall - fn_ * tall * .3; k.add(pts, BF, mat=0, tag=np.clip(B[:, 2] * .6 + .4 * near, 0, 1))
-                    top.append(unit(B * (.7, .7, 1.0) @ np.array([u, w, fn_]) + fn_ * .35))
+                    off = (u * rng.normal() + w * rng.normal()) * wide * .45; q = heart + off; q = mid + (q - mid) * min(1.0, .9 * reach / max(np.linalg.norm(q - mid), 1e-9)); near = math.exp(-(np.linalg.norm(off) / wide) ** 2 * 2); tall = thick * rng.uniform(.8, 1.3) * (.55 + .9 * near)
+                    _cushion(k, top, rng, q, fn_, rng.uniform(.045, .085) * (.7 + .6 * near), tall, 0, near)
                     if rng.random() < .22 * moss + .05: _blades(k, top, rng, q + fn_ * tall * .5, rng.uniform(.06, .13), 5, .04, .013, mat=1)
         g = k.object(f'{name} moss', [painted('moss'), painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(top).tolist()); g.parent = o; g['land'] = 'moss'
     return o
@@ -440,6 +440,12 @@ def pebbles(ground, count=70, size=(.05, .17), seed=1, name='pebbles', material=
     _value(new, 'tone', tone, 'FACE'); _value(new, 'moss', np.zeros(len(new.vertices)))
     for k in ('cut', 'stone'): new.attributes.remove(new.attributes[k])
     new.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, new); bpy.context.scene.collection.objects.link(o); o['land'] = 'pebbles'; o['count'] = count; return o
+
+
+def _cushion(k, top, rng, at, up, r, tall, mat=0, near=1.0):
+    """Adds one cushion of moss to a Kit: a flattened ball lying on a face that looks `up`, sunk a little into it."""
+    B, BF = parts.ball(2); u = unit(np.cross(up, (1.0, .3, .2))); w = np.cross(up, u)
+    k.add(np.asarray(at, float) + (B[:, :1] * u + B[:, 1:2] * w) * r * rng.uniform(.85, 1.2) + B[:, 2:3] * up * tall - up * tall * .3, BF, mat=mat, tag=np.clip(B[:, 2] * .6 + .4 * near, 0, 1)); top.append(unit(B * (.7, .7, 1.0) @ np.array([u, w, up]) + up * .35))
 
 
 def _blades(k, up, rng, at, height, blades, spread, width, rows=4, mat=0):
