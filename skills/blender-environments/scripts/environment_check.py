@@ -40,13 +40,20 @@ def _land():
     return [scene.Surface(o) for o in _grounds() + patches if _shown(o)]
 
 
+def _is_air(o):
+    """A box that holds fog, mist or a shaft of light: rays of a check pass through it, as the camera does."""
+    mats = [s.material for s in o.material_slots if s.material]
+    def socket(m, name): return any(n.type == 'OUTPUT_MATERIAL' and n.inputs[name].is_linked for n in m.node_tree.nodes)
+    return bool(mats) and all(socket(m, 'Volume') and not socket(m, 'Surface') for m in mats)
+
+
 def _cast(eye, way, dg, reach=1e7):
     """The first thing a render would show along this ray, or None for the sky."""
     sc = bpy.context.scene; at = eye.copy()
     for _ in range(64):
         ok, where, _, face, obj, _ = sc.ray_cast(dg, at, way, distance=reach)
         if not ok: return None
-        if not obj.original.hide_render: return where, face, obj
+        if not obj.original.hide_render and not _is_air(obj.original): return where, face, obj
         at = where + way * max(1e-4, (where - eye).length * 1e-6)
     return None
 

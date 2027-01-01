@@ -4,7 +4,7 @@ slope and height, copies obey their rules and stand on the ground, and environme
 import math
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out
-use('blender-environments')
+use('blender-environments', 'blender-lighting-render')
 import bpy, bmesh
 from mathutils import Matrix, Vector
 import environment_check as ec, scene
@@ -456,6 +456,16 @@ def _():
     exec(code, space); s = bpy.data.objects['scatter']; between(s['count'] / s['asked'], .7, 1.0, 'trees that found room of those asked')
     g = bpy.data.objects['ground']; patch = bpy.data.objects['patch']
     for layer in ('grass', 'rock'): expect(max(attr(g, 'mask.' + layer).max(), attr(patch, 'mask.' + layer).max()) > .9, f'the example shows no {layer}')
+
+
+@case('fog over the scene neither hides the end of the ground from the check nor upsets a sound scene')
+def _():
+    import air
+    sc = bpy.context.scene; sc.world = bpy.data.worlds.new('w'); g = scene.ground(120, relief=0, backdrop_rise=0); cam = camera((0, -42, 1.7)); block('house', 2, 2)
+    air.fog(visibility=1500); named(ec.horizon(cam, quiet=True), 'end of the ground'); air.clear()
+    box = block('smoke', 300, 60, z=-10); m = bpy.data.materials.new('smoke'); nt = m.node_tree; nt.nodes.clear(); nt.links.new(nt.nodes.new('ShaderNodeVolumePrincipled').outputs[0], nt.nodes.new('ShaderNodeOutputMaterial').inputs['Volume']); box.data.materials.append(m); bpy.context.view_layer.update()
+    named(ec.horizon(cam, quiet=True), 'end of the ground')
+    bpy.data.objects.remove(box); bpy.data.objects.remove(g); g = scene.ground(120, relief=1, seed=3, backdrop_rise=16); cam.location.z = scene.height_at(0, -42, on=g) + 1.7; air.fog(visibility=1500); quiet(ec.horizon(cam, quiet=True), 'end of the ground')
 
 
 if __name__ == '__main__':

@@ -64,7 +64,7 @@ Little is measured (`references/learning.md`). Decide where the horizon sits on 
 
 ## Air, sky and water
 
-Not built here: sky and sun are blender-lighting-render's; haze over real kilometres and water belong to their own skills. Over tens of metres, air changes nothing.
+Not built here. Sky and sun are blender-lighting-render's, and so is air you can see: its `air.fog(visibility=1500)` (metres; 2000 to 5000 is haze) after the light and the camera are set, `air.mist` for a bank before a row of hills. Over tens of metres, haze changes nothing. Water belongs to its own skill.
 
 ## Check
 

@@ -14,6 +14,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Grass running up a cliff | Layers placed by noise alone | `masks={'grass': dict(slope=(0, 30))}` | eye |
 | Rock stripes that follow the bumps | Slope read from a displaced or bumped normal | Use `layered_ground`: it reads the ground's own shape | eye |
 | The patch shows as a plate with an edge | Its material differs, or its relief is large | `layered_ground([ground, patch], ...)`, `relief=` a few centimetres | eye |
+| Near and far look equally sharp and dark | No air between them | `air.fog(visibility=)` of blender-lighting-render, thousands of metres for haze | eye |
 | A blue haze over a garden | Air is invisible over tens of metres | Leave it out; use it over kilometres | eye |
 
 ## Things on the ground
