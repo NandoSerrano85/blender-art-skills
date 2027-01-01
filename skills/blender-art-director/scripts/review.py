@@ -137,8 +137,7 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     masks=, as (object, name). What they find is in the same list. ground: the set, as in review.blackout. An added view that cannot be
     drawn is left out, with the reason in its place; in a scene with more than HEAVY (500) things drawn, all but the masks are, so that the
     sheet takes no longer than its eight panels need."""
-    sc = bpy.context.scene; cam = _camera(sc); findings = finding.every(findings)
-    if cam is None: raise ValueError('the scene has no camera: the review looks through the one that will take the picture (studio.camera(objects) makes one)')
+    sc = bpy.context.scene; cam = _shot_camera(sc); findings = finding.every(findings)
     subject = [o for o in (subject or sc.objects) if _shows(o)]; given = len(subject) < len(_shown(sc))
     H = round(cell * sc.render.resolution_y / sc.render.resolution_x)
     r = sc.render; after = ('use_compositing', 'use_sequencer')
@@ -396,10 +395,16 @@ def _on(scene):
         with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]): yield scene
 
 
+def _shot_camera(sc):
+    """The camera of the shot. Every view that looks through it asks here first, so that a scene without one is told the same thing."""
+    cam = _camera(sc)
+    if cam is None: raise ValueError('the scene has no camera: this view looks through the one that will take the picture (studio.camera(objects) of blender-lighting-render makes one)')
+    return cam
+
+
 def _lens(sc):
     """A camera that stands and sees as the one of the scene does, without focus blur, so that shapes have edges."""
-    cam = _camera(sc)
-    if cam is None: raise ValueError('the scene has no camera: this view looks through the one that will take the picture (studio.camera(objects) makes one)')
+    cam = _shot_camera(sc)
     bpy.context.view_layer.update(); d = cam.data.copy(); d.name = 'review lens'
     if hasattr(d, 'dof'): d.dof.use_dof = False
     own = bpy.data.objects.new('review lens', d); loc, turn, _ = cam.matrix_world.decompose(); own.location = loc; own.rotation_mode = 'QUATERNION'; own.rotation_quaternion = turn
@@ -661,6 +666,7 @@ def clay(scene=None, path=None, scatter=True, width=1000, samples=24, keep=()):
     scattered (instances and shared meshes by the ten or more), to see the ground it stands on; the picture names what was taken, and keep=
     (objects) holds back a hero or a tree whose leaves are instances. One picture; returns its path."""
     with _on(scene) as sc:
+        _shot_camera(sc)
         a, found, said = _clay(sc, width, samples, scatter, _listed(keep))
         return _write(_out(path, 'clay'), [a], '; '.join(['Clay: form and density'] + said), found, 'review.clay')
 
@@ -670,6 +676,7 @@ def _listed(objs): return [objs] if isinstance(objs, bpy.types.Object) else list
 
 
 def _blackout(sc, width, subject, ground):
+    _shot_camera(sc)
     asked = _listed(subject); subject = [o for o in _with_children(asked) if _shows(o)]
     if asked and not subject: raise ValueError(f'the subject ({_names(asked)}) and its children have nothing that shows in a render: give the meshes')
     ground = ground if ground == 'auto' else _listed(ground)
@@ -919,6 +926,7 @@ def regions(scene=None, path=None, named=None, by='material', width=700, min_sha
     frame that each covers: which areas does each one really take? named: the regions the brief asks for, as names, or {name: least share
     of the frame}; one that covers less is a must fix. One picture; returns its path."""
     with _on(scene) as sc:
+        _shot_camera(sc)
         flat, (w, h), legend, counts, found = _regions(sc, width, named, by, min_share)
         with _marker_cameras_off(sc), _kept([(sc, 'camera'), (sc.render, 'use_multiview')]):
             sc.camera = _camera(sc) or sc.camera; sc.render.use_multiview = False
@@ -955,6 +963,16 @@ def _values(obj, mesh, name, channel, groups):
     raise ValueError(f'"{name}" lies on the edges; a mask lies on points, faces or corners')
 
 
+def _mask_words(v, areas, corners, mean):
+    """What the caption says of a mask. Where a fair share of the surface is near 0.5, as in a map painted with three meanings (toon.paint's,
+    also one that subdivision or a soft border has blended), it gives black, mid grey and white by bands: one share of white would read a map
+    with no white on it as partly white. Any other mask is told by its mean value."""
+    c = np.clip(v, 0, 1)[corners]; w = np.repeat(areas[:, None] / 3, 3, 1); whole = max(float(w.sum()), 1e-30)
+    share = lambda where: float(w[where].sum()) / whole
+    if share(np.abs(c - 0.5) <= 0.05) > 0.15: return f'black on {share(c < 0.25):.0%}, mid grey on {share((c >= 0.25) & (c <= 0.75)):.0%}, white on {share(c > 0.75):.0%} of its surface'
+    return f'mean value {mean:.0%}'
+
+
 def _mask_faults(v, areas, corners, obj, name):
     """Judge a mask by its values on the surface, each triangle by its size, so that a dense patch does not outweigh a large flat one."""
     seen = v[np.unique(corners)]; lo, hi = float(seen.min()), float(seen.max())
@@ -989,7 +1007,7 @@ def mask(obj, name, path=None, names=('front', 'side', 'back', 'three-quarter', 
         corners = np.empty(n * 3, np.int64); me.loop_triangles.foreach_get('loops', corners); corners = corners.reshape(n, 3)
         co = np.array([M @ p.co for p in me.vertices]); tri = np.empty(n * 3, np.int64); me.loop_triangles.foreach_get('vertices', tri); P = co[tri.reshape(n, 3)]
         areas = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / 2
-        mean, found = _mask_faults(np.nan_to_num(v), areas, corners, obj.name, name)
+        mean, found = _mask_faults(np.nan_to_num(v), areas, corners, obj.name, name); words = _mask_words(np.nan_to_num(v), areas, corners, mean)
         g = obj.vertex_groups.get(name)
         if g and obj.type == 'MESH' and (np.nan_to_num(v).max() <= 0.02) and any(e.group == g.index and e.weight > 0.02 for p in obj.data.vertices for e in p.groups):
             found = [should(f'{obj.name}: a modifier removed the mask "{name}": the group has weights, and the mesh as rendered has none', 'Apply the modifier first and paint after, or fill the group again behind it')]
@@ -1011,7 +1029,7 @@ def mask(obj, name, path=None, names=('front', 'side', 'back', 'three-quarter', 
     finally: _discard(before)
     columns = columns or len(panels); cells = _headed(panels, names)
     while len(cells) % columns: cells.append(np.zeros_like(cells[0]))
-    v_ = _write(_out(path, 'mask'), [np.hstack(cells[i:i + columns]) for i in range(0, len(cells), columns)], f'Mask: "{name}" of {obj.name}, white on {mean:.0%} of its surface', found, 'review.mask')
+    v_ = _write(_out(path, 'mask'), [np.hstack(cells[i:i + columns]) for i in range(0, len(cells), columns)], f'Mask: "{name}" of {obj.name}, {words}', found, 'review.mask')
     v_.share = mean; return v_
 
 
@@ -1074,8 +1092,7 @@ def _plan(x):
 def _top(sc, width, ground):
     """(picture, names of what is outside the frame, findings, words for the picture)."""
     from bpy_extras.object_utils import world_to_camera_view
-    cam = _camera(sc)
-    if cam is None: raise ValueError('the scene has no camera: there is no wedge to draw (studio.camera(objects) makes one)')
+    cam = _shot_camera(sc)
     left = _set_pieces(sc) if ground == 'auto' else _listed(ground)
     bpy.context.view_layer.update(); shown = _shown(sc); corners = _corners(shown); names = {o.name_full for o in shown if o not in left}
     things = {n: p for n, p in corners.items() if n in names} or corners
