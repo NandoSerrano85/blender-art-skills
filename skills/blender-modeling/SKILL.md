@@ -74,6 +74,7 @@ import mesh_check
 mesh_check.check(objs, expect_size=(0.05, 0.3))   # each object: holes, flipped faces, doubles, scale, shading, modifier order, faces that will pinch, size in metres
 mesh_check.check([box], closed=True)               # for what is meant to be solid: a hole is then a must fix, not a note
 mesh_check.contact(objs)                           # parts that float instead of touching another part or the ground
+mesh_check.layers([body, trousers, shirt])         # skin or cloth that pokes through a layer over it, innermost first: how many points, how far, where
 mesh_check.printable(obj, wall='resin')            # for 3D printing: one closed skin, wall thickness and where, overhangs
 mesh_check.self_hits(obj)                          # a skin that passes through itself, doubled faces, shells inside out
 mesh_check.hero(parts)                             # the main asset: see below

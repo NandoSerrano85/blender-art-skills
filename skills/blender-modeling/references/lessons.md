@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-01 Being outside the layer over it does not make a point a fault
+- Saw: Counting every point of the inner layer on the outer side of the outer one named every arm beyond its sleeve, every leg under a hem and a hand held in front of the chest.
+- Cause: "Outside" is also where a layer ends. A fault is where the skin comes through: the front of the layer lies straight under the point, and the skin there is joined to a place where it crosses that layer.
+- Do: Run mesh_check.layers with the layers innermost first, faces outward. It is silent for hems, collars and what only touches; loose strands cover nothing, so do not name them as the outer layer.
+- Proof: tests/test_modeling.py "layers that end, touch or sink, and sheets, are not taken for a layer poking through"
+
 ## 2026-12-25 Subdivision pinches where lathes and tubes close
 - Saw: A dark star or a pinch at the pole of a lathed shape, or on the end of a tube, once a Subdivision modifier is added.
 - Cause: lathe() closes its ends with a fan of triangles and tube() with one many-sided face; subdivision turns both into a point where many edges meet.
