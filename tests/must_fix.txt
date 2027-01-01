@@ -75,7 +75,7 @@ mesh_check: {} edges are shared by more than two faces after the modifiers
 mesh_check: {} edges between faces that point opposite ways
 mesh_check: {} edges shared by more than two faces
 mesh_check: {} faces lie exactly on top of others
-mesh_check: {} faces pass through the same skin{}
+mesh_check: {} triangles pass through the same skin{}
 mesh_check: {} faces, over the hero budget of {}
 mesh_check: {} of {} pieces face inward, among them the largest
 mesh_check: {} open edges are left after the modifiers: a cut did not go through

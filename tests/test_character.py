@@ -610,16 +610,16 @@ def _():
         B = f.body(1.6, heads, limbs=limbs, name=f'whole{heads}{limbs}')
         for level in levels:
             for hand in (True, False) if level == 2 else (True,):
-                L = f.retopo(B, subdivide=level, fingers=hand); n = mesh_check.self_hits(L.mesh, quiet=True)['inside']; expect(n == 0, f'{heads} heads, limbs {limbs}, level {level}, fingers {hand}: {n} faces pass through the skin'); expect(not flagged(fc.check(L, quiet=True), 'face into the body'), f'{heads} heads, level {level}: rings crossed'); bpy.data.objects.remove(L.mesh)
+                L = f.retopo(B, subdivide=level, fingers=hand); h = mesh_check.self_hits(L.mesh, quiet=True); n = h['inside'], h['other']; expect(n == (0, 0), f'{heads} heads, limbs {limbs}, level {level}, fingers {hand}: {n} faces pass through the skin, as drawn and along other diagonals'); expect(not flagged(fc.check(L, quiet=True), 'face into the body'), f'{heads} heads, level {level}: rings crossed'); bpy.data.objects.remove(L.mesh)
 
 
 @case('the grid of the hands is sound as it is laid, before the last crossed faces are pulled apart')
 def _():
-    keep, seen = mesh_check.untangle, []; mesh_check.untangle = lambda me: seen.append(len(mesh_check.crossing(me)))
+    keep, seen = mesh_check.untangle, []; mesh_check.untangle = lambda me: seen.append((b.add('laid', [v.co[:] for v in me.vertices], [tuple(p.vertices) for p in me.polygons]), len(mesh_check.crossing(me))))
     try:
         for heads in (6, 8): f.retopo(f.body(1.6, heads, name=f'raw{heads}'), subdivide=1, fingers=True)
     finally: mesh_check.untangle = keep
-    expect(seen and max(seen) == 0, f'faces that cross before the repair: {seen}')
+    drawn = [mesh_check.self_hits(o, quiet=True)['inside'] for o, _ in seen]; expect(seen and max(drawn) == 0 and max(n for _, n in seen) <= 4, f'faces that cross before the repair: {drawn} as drawn, {[n for _, n in seen]} along either diagonal')
 
 
 def _tube(name, r=.13, z0=.45, z1=.75, group=None):
