@@ -445,7 +445,7 @@ def _():
 def _():
     line = [(-10, -2), (0, 1), (10, -1)]; g = land.ground((20, 20), path=line, relief=.3); v = land.verge(g, seed=2); Q = np.array([p.co[:] for p in v.data.vertices]); size = attr(v, 'size'); d = land._to_line(Q[:, :2], land._curve(np.array(line, float)))
     expect(v['count'] == len(Q) > 400 and v.get('nature') == 'cover', f'{len(Q)} tufts in the verge'); G0 = np.array([p.co[:] for p in g.data.vertices]); soil = attr(g, 'soil'); pick = slice(None, None, 8)
-    at = soil[np.linalg.norm(Q[pick, None, :2] - G0[None, :, :2], axis=2).argmin(1)]; expect(at.min() > 0 and at.max() < 1, 'tufts of the verge stand outside the border strip'); between(float((at > .8).mean()), .005, .15, 'share of the verge far out on the earth')
+    at = soil[np.linalg.norm(Q[pick, None, :2] - G0[None, :, :2], axis=2).argmin(1)]; earth = G0[soil > .5]; off = np.array([np.hypot(*(earth[:, :2] - q[:2]).T).min() for q in Q[pick][at <= .5]]); expect(off.max() < 1.1 and at.max() < 1, 'tufts of the verge stand far from the border of the path'); between(float((at > .8).mean()), .005, .15, 'share of the verge far out on the earth')
     expect(np.corrcoef(size[pick], at)[0, 1] < -.5, 'tufts on the earth are not lower than those by the turf'); between(float(d.max()), 1.0, 3.0, 'how far from the middle of the path the verge reaches, in metres')
     G = np.array([p.co[:] for p in g.data.vertices]); k = [np.argmin(np.hypot(*(G[:, :2] - q[:2]).T)) for q in Q[::40]]; expect(np.abs(Q[::40, 2] - G[k, 2]).max() < .06, 'tufts of the verge are not on the ground')
     raises(lambda: land.verge(land.ground((6, 6))), 'no path'); raises(lambda: land.verge(g, per_m2=0), 'more than 0')
@@ -647,6 +647,28 @@ def _():
     bark.data.update(); after = at(shot(), .4, 0); near(float(np.abs(after - before).mean()), 0, .02, 'how much the bark slid over its branch')
 
 
+@case('a worn boulder has no spike on its edges, and shoulders: its top is no flat lid over the whole of it')
+def _():
+    lids = []
+    for seed in range(20):
+        r = land.rock(seed=seed, feet=0, tufts=False); V = places(r)
+        worst = max(float(((V - np.array(p.center)) @ np.array(p.normal)).max()) for p in r.data.polygons if p.area > .014)      # one convex stone: nothing stands out beyond a large face
+        expect(worst < .03, f'seed {seed}: a point stands {worst:.2f} m out beyond a face of the boulder'); lids.append(sum(p.area for p in r.data.polygons if p.normal.z > .97) / (1.5 * 1.2)); bpy.data.objects.remove(r)
+    expect(np.mean(lids) < .22, f'{np.mean(lids):.2f} of the width and depth is one flat top: a box with a lid')
+
+
+@case('the verge leaves no bare band between the tall grass and the earth')
+def _():
+    from mathutils.kdtree import KDTree
+    g = land.ground((20, 20), path=[(-10, 0), (10, 0)]); v = land.verge(g); P = places(g); s = attr(g, 'soil'); T = places(v)
+    def near(points):
+        tree_ = KDTree(len(points))
+        for i, p in enumerate(points): tree_.insert((p[0], p[1], 0), i)
+        tree_.balance(); return lambda p: tree_.find((p[0], p[1], 0))[2]
+    earth, tuft_ = near(P[s > .5]), near(T); turf = [p for p, w in zip(P, s) if w <= .5 and earth(p) < .35 and abs(p[0]) < 9]
+    held = np.mean([tuft_(p) < .2 for p in turf]); expect(held > .9, f'of the turf beside the earth only {held:.2f} has a tuft within 20 cm')
+
+
 @case('a verge keeps the size of its tufts and lies on a ground that was scaled, turned and moved just before; odd input is refused')
 def _():
     g = land.ground((20, 20), path=[(-10, 0), (10, 0)], relief=.6); g.scale = (3, 3, 2); g.rotation_euler[2] = math.radians(90); g.location = (0, 0, 5)
@@ -662,7 +684,8 @@ def _():
     sc = reset(); sc.world.color = (1, 1, 1); land.sun((-.7, 0, .7)); land.ground((8, 8), relief=0); land.rock((1.2, 1.2, 1.0), moss=0, feet=0, soft=0)
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); cam.data.type = 'ORTHO'; cam.data.ortho_scale = 6; cam.location = (0, 0, 10); sc.camera = cam
     sc.render.engine = 'BLENDER_EEVEE'; sc.render.resolution_x = sc.render.resolution_y = 96; sc.view_settings.view_transform = 'Standard'; sc.render.filepath = out('land_shadow.png'); bpy.ops.render.render(write_still=True)
-    a = pixels(sc.render.filepath); px = lambda x, y: a[int(48 - y * 16), int(48 + x * 16), :3]; lit, dark = px(-2.5, 0), px(1.3, 0)
+    a = pixels(sc.render.filepath); px = lambda a, x, y: a[int(48 - y * 16), int(48 + x * 16), :3]; dark = px(a, 1.0, 0)
+    bpy.data.objects.remove(bpy.data.objects['rock']); sc.render.filepath = out('land_open.png'); bpy.ops.render.render(write_still=True); lit = px(pixels(sc.render.filepath), 1.0, 0)      # the same place without the rock: the same paint, in the sun
     expect(dark.sum() < .75 * lit.sum(), f'no shadow beside the rock: {dark} against {lit}'); expect(dark[2] / dark[1] > 1.3 * lit[2] / lit[1], 'the shadow is not bluer than the light')
     row = a[48, 56:90, 1]; steps = np.abs(np.diff(row)); between(int((steps > .02).sum()), 1, 6, 'pixels on which the shadow ends')
 

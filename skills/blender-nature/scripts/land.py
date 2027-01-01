@@ -15,6 +15,7 @@ import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'land.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 import green, parts, tree
 from parts import unit
 from nodes import Nodes, lin
@@ -227,6 +228,35 @@ def _weld(bm, short):
         if not done: return
 
 
+def _worn(bm, layers, off, least):
+    """The same stones with their edges worn: every corner on a cut edge is replaced by points a little way along its edges, and a skin
+    is stretched over them. A stone is convex, so the hull of those points is the stone with its edges taken off; a bevel folds back on
+    itself where two cuts all but meet. -> a new mesh and its layers 'cut' and 'stone'"""
+    import bmesh
+    out = bmesh.new(); new = out.faces.layers.int.new('cut'), out.faces.layers.int.new('stone')
+    for number in sorted({f[layers[1]] for f in bm.faces}):
+        faces = [f for f in bm.faces if f[layers[1]] == number]; sharp = {v for f in faces if f[layers[0]] for v in f.verts}; points = []
+        for v in dict.fromkeys(v for f in faces for v in f.verts):
+            if v not in sharp: points.append(v.co.copy()); continue
+            for e in v.link_edges:
+                u = e.other_vert(v); points.append(v.co.lerp(u.co, min(off / max((u.co - v.co).length, 1e-9), .45)))
+        hull = bmesh.new()
+        for p in points: hull.verts.new(p)
+        bmesh.ops.remove_doubles(hull, verts=hull.verts[:], dist=least * 6e-3)      # loose points, so nothing can tear
+        got = bmesh.ops.convex_hull(hull, input=hull.verts[:])
+        bmesh.ops.delete(hull, geom=[v for v in dict.fromkeys(got['geom_interior']) if isinstance(v, bmesh.types.BMVert) and v.is_valid and not v.link_faces], context='VERTS')
+        bmesh.ops.delete(hull, geom=[v for v in hull.verts if not v.link_faces], context='VERTS'); bmesh.ops.recalc_face_normals(hull, faces=hull.faces[:])
+        _weld(hull, least * 4e-3); bmesh.ops.dissolve_limit(hull, angle_limit=math.radians(.5), verts=hull.verts[:], edges=hull.edges[:]); hull.normal_update()
+        was = np.array([f.normal for f in faces]); mid = np.array([f.calc_center_median() for f in faces]); cut = [f[layers[0]] for f in faces]; made = {}
+        for f in hull.faces:
+            n, c = np.array(f.normal), np.array(f.calc_center_median()); k = int(np.argmax(was @ n - np.abs(((c - mid) * was).sum(1)) / least))      # the face it was part of
+            for v in f.verts:
+                if v not in made: made[v] = out.verts.new(v.co)
+            g = out.faces.new([made[v] for v in f.verts]); g[new[0]], g[new[1]] = cut[k], number; g.smooth = True
+        hull.free()
+    bm.free(); out.normal_update(); return out, new
+
+
 def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), full=None, number=0):
     """Adds one block with rounded edges to a bmesh and cuts it with planes, as a mason would: every cut leaves one flat face with crisp edges."""
     import bmesh
@@ -234,9 +264,13 @@ def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), full=None, num
     skin = D * reach(D)[:, None]; far = lambda d: (skin @ d).max()      # how far the block goes in a direction: on a long block far more than the skin is away that way
     vs = [bm.verts.new(p) for p in skin + c]
     for f in F: bm.faces.new([vs[i] for i in f])[stone] = number
-    planes = [((0, 0, -1.0), low), (unit((rng.normal(0, .12), rng.normal(0, .12), 1)), a[2] * rng.uniform(.72, .9))]      # flat where it stands, nearly flat on top
+    planes = [((0, 0, -1.0), low), (unit((rng.normal(0, .3), rng.normal(0, .3), 1)), a[2] * rng.uniform(.8, .96))]      # flat where it stands, a top that leans
     for _ in range(cuts):
         n = unit(rng.normal(size=3) * (1, 1, .55)); n[2] = abs(n[2]) if n[2] < -.3 else n[2]; planes.append((n, far(n) * rng.uniform(.62, .9)))
+    if full is not None and cuts:                            # a boulder has shoulders: without them a wide flat top makes a box of it
+        first = rng.uniform(0, 2 * math.pi)
+        for k in range(4):
+            q = first + k * math.pi / 2 + rng.uniform(-.4, .4); n = unit((math.cos(q), math.sin(q), rng.uniform(.6, 1.3))); planes.append((n, far(n) * rng.uniform(.72, .9)))
     for _ in range(round(chips * 16)):                       # flakes broken off: shallow cuts that only take a corner or an edge
         n = unit(rng.normal(size=3)); n[2] = abs(n[2]); planes.append((n, far(n) * rng.uniform(.88, .97)))
     for k, (n, h) in enumerate(planes):
@@ -267,7 +301,7 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); hard = list(dict.fromkeys(e for f in bm.faces if f[layers[0]] for e in f.edges))
     for f in bm.faces: f.smooth = True
     if soft > 0:                                            # worn edges: a stone that has lain there for an age
-        bmesh.ops.bevel(bm, geom=hard, offset=soft * min(size) * .06, segments=2, profile=.5, affect='EDGES'); _weld(bm, float(min(size)) * 4e-3)
+        bm, layers = _worn(bm, layers, soft * min(size) * .06, float(min(size)))
         main = list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == 0 for v in f.verts)); lo = np.min([v.co[:] for v in main], 0); hi = np.max([v.co[:] for v in main], 0); k = np.asarray(size) / np.maximum(hi - lo, 1e-9); mid = (lo + hi) / 2
         for v in bm.verts: v.co = ((v.co.x - mid[0]) * k[0], (v.co.y - mid[1]) * k[1], max(v.co.z - lo[2], 0.0) * k[2])      # rounding takes a little off: the boulder is brought back to its size, in the middle of its place
     else:
@@ -280,8 +314,8 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     N = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', N); key = own + 1000 * which; light = _hash(key.astype(np.int64), key.astype(np.int64) * 7 + 1, seed)
     _value(me, 'tone', np.where(own > 0, np.clip(.5 + (light - .5) + .25 * N.reshape(-1, 3)[:, 2], 0, 1), .6), 'FACE')      # one tone to a cut face, as if each had been painted in one stroke
     for k in ('cut', 'stone'): me.attributes.remove(me.attributes[k])
-    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn); up = vn.reshape(-1, 3)[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35
-    _value(me, 'moss', np.clip((up - .72) / .25, 0, 1) * (.45 + .55 * moss) if moss else np.zeros(len(V)))      # the paint breaks this into patches: at moss=1 the top is covered, at .5 about half of it
+    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn); up = vn.reshape(-1, 3)[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(V[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1)
+    _value(me, 'moss', np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) if moss else np.zeros(len(V)))      # in patches, on whatever leans less than about 50 degrees: at moss=1 most of the top, at .5 about half of that
     me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'
     if on is not None:
         base = V[V[:, 2] < size[2] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
@@ -343,7 +377,7 @@ def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, materi
     o = k.object(name or f'tuft {seed}', [material or painted('grass')], collection, link); o.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); o['nature'] = 'tuft'; return o
 
 
-def verge(ground, per_m2=110, height=.22, seed=1, name='verge', material=None):
+def verge(ground, per_m2=130, height=.26, seed=1, name='verge', material=None):
     """Where grass meets a path it does not stop on a line: it gets shorter, thinner and paler, and a few tufts stand out on the earth.
     This is that strip for a ground from land.ground: short tufts, many and tall by the turf, few and low on the path. Use it with
     flora.cover(avoid=land.keep_off(ground)), which ends the tall grass at the border. per_m2: tufts on a square metre
@@ -354,14 +388,19 @@ def verge(ground, per_m2=110, height=.22, seed=1, name='verge', material=None):
     if per_m2 <= 0 or height <= 0: raise ValueError(f'per_m2={per_m2} and height={height} must both be more than 0')
     bpy.context.view_layer.update(); W = np.array(ground.matrix_world); me = ground.data; s = np.empty(len(me.vertices), np.float32); a.data.foreach_get('value', s); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]      # in the world: the tufts keep their size on a scaled ground
     cell = float(ground.get('cell', .2)) * math.sqrt(abs(np.linalg.det(W[:2, :2])))      # the side of a face as it is now
-    rng = np.random.default_rng(seed * 263 + 11); band = np.where((s > .02) & (s < .97))[0]
-    if not len(band): raise ValueError(f'{ground.name} has no path, so no verge')
-    want = np.clip(1.1 - s[band], 0, 1) ** 1.6 * (.35 + .65 * _noise(P[band, :2] / .6, seed + 6)); many = per_m2 * cell * cell * want
+    on = np.where(s > .5)[0]; beside = np.where(s <= .5)[0]
+    if not len(on): raise ValueError(f'{ground.name} has no path, so no verge')
+    path = KDTree(len(on))
+    for k in on: path.insert((P[k, 0], P[k, 1], 0), int(k))
+    path.balance(); want = np.clip(2.5 * (.95 - s), 0, 1) ** 1.3                  # on the earth: thick over the torn border, then fewer the farther out
+    far = np.clip((np.array([path.find((P[k, 0], P[k, 1], 0))[2] for k in beside]) - .35) / .45, 0, 1); want[beside] = 1 - far * far * (3 - 2 * far)      # on the turf: thick up to the earth, so that no bare band shows, and gone where the tall grass has taken over
+    rng = np.random.default_rng(seed * 263 + 11); band = np.where(want > .01)[0]
+    want = want[band] * (.55 + .45 * _noise(P[band, :2] / .6, seed + 6)); many = per_m2 * cell * cell * want
     if many.sum() > 200_000: raise ValueError(f'{many.sum():,.0f} tufts is more than the limit of 200,000: lower per_m2')
     n = rng.poisson(many); i = np.repeat(band, n)      # thinner toward the path, and in patches
     if not len(i): raise ValueError('no tuft grew: raise per_m2')
     Q = P[i] + np.column_stack([rng.uniform(-.5, .5, (len(i), 2)) * cell, np.zeros(len(i))]); Q[:, 2] = globals()['height'](ground, Q[:, 0], Q[:, 1], missing=Q[:, 2]) - .008      # on the surface, not at the height of the nearest point
     q = rng.uniform(0, 2 * math.pi, len(i)); M = [parts.frame((0, 0, 0), (math.cos(x), math.sin(x), 0), (0, 0, 1))[:3, :3] for x in q]
-    pale = material or painted('grass', colors=('#69a83b', '#c4de63', '#e3d25a'), name='painted verge'); src = [tuft(height, 7, .07, .02, seed * 10 + j, f'{name} tuft {j}', pale, link=False) for j in range(4)]
+    pale = material or painted('grass', colors=('#69a83b', '#c4de63', '#e3d25a'), name='painted verge'); src = [tuft(height, 9, .08, .03, seed * 10 + j, f'{name} tuft {j}', pale, link=False) for j in range(4)]
     o = tree._points(name, Q, M, rng.uniform(.75, 1.15, len(i)) * (1 - .6 * s[i]), rng.integers(0, 4, len(i)), {'limb': rng.random(len(i)), 'reach': np.zeros(len(i))}, src); bpy.context.scene.collection.objects.link(o)
     o['nature'] = 'cover'; o['count'] = len(i); o['faces'] = len(i) * len(src[0].data.polygons); return o
