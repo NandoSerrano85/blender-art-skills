@@ -2514,8 +2514,8 @@ def _():
 
 @case('a rig that shows its rest position or is in edit mode gets no all-clear: every reader says so')
 def _():
-    _, rig = person(); m.clip(rig, 'x'); joints._key(rig, 'shin.L', {1: Quaternion(), 9: Quaternion((1, 0, 0), math.radians(-80))}); expect(hard(joints.check(rig, quiet=True)), 'a knee bent backward')
-    look = {'check': joints.check, 'angles': joints.angles, 'balance': joints.balance, 'walk_notes': gait.walk_notes, 'jump_notes': gait.jump_notes}
+    body, rig = person(bind=True); m.clip(rig, 'x'); joints._key(rig, 'shin.L', {1: Quaternion(), 9: Quaternion((1, 0, 0), math.radians(-80))}); expect(hard(joints.check(rig, quiet=True)), 'a knee bent backward')
+    look = {'check': joints.check, 'angles': joints.angles, 'balance': joints.balance, 'walk_notes': gait.walk_notes, 'jump_notes': gait.jump_notes, 'stress': lambda r: rc.stress(r, body.mesh, quiet=True), 'poses': lambda r: rc.poses(r, body.mesh, quiet=True), 'slide': lambda r: rc.slide(r, ['foot.L'], 1, 9, quiet=True)}
     rig.data.pose_position = 'REST'
     for n, call in look.items(): e = said(lambda: call(rig)); expect('rest position' in e, f'{n} on a rig shown at rest: {e or "answers"}')
     rig.data.pose_position = 'POSE'; bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
