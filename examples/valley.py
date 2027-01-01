@@ -20,10 +20,10 @@ import scene
 LOOKS = {
     'real': dict(sun=(16, -65), visibility=7000, expose=.7, samples=64, meadow=.88, flower_height=.5, grass=32.0, flowers=1.4, trees=14,
                  colors={'soil': '#5a5038', 'grass': '#536427', 'rock': '#77726a', 'path': '#8d7a58'},
-                 ridges=('#33422c', '#3a4838', '#425047'), above=(2.4, 4.6, 6.6)),
+                 ridges=('#33422c', '#3a4838', '#425047'), above=(1.8, 3.0, 4.2)),
     'cel': dict(sun=(34, -62), visibility=0, expose=0.0, samples=16, meadow=1.0, flower_height=.3, grass=6.0, flowers=2.0, trees=14,
                 colors={'soil': '#9c8a55', 'grass': '#7fae45', 'patches': '#71a23e', 'rock': '#a49c94', 'path': '#e2c98c'},
-                ridges=('#6f9c74', '#86aeb2', '#aac7da'), above=(2.4, 4.6, 6.6)),
+                ridges=('#6f9c74', '#86aeb2', '#aac7da'), above=(1.8, 3.0, 4.2)),
 }
 PATH = ((2.0, -74.0), (.5, -62.0), (4.5, -48.0), (-1.5, -33.0), (1.0, -16.0), (-7.0, 4.0), (-4.0, 24.0))          # the way the eye is led, from the feet into the distance
 EYE = (0.0, -70.0)
@@ -138,19 +138,20 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     # 3. detail, largest first; each keeps clear of what came before
     lane = [(*a, *b, 2.6) for a, b in zip(line[::3], line[3::3])]
     if cel:
-        toon.light(studio.direction(s['sun'][1], s['sun'][0]), cast=True); bark = toon.toon('bark', '#8a6a4c', shadow='#624e44', cast=True)
+        toon.light(studio.direction(s['sun'][1], s['sun'][0]), cast=True); bark = toon.toon('bark', '#73553d', shadow='#3e302c', cast=True)
         leaves = [toon.toon(f'leaf {i}', c, at=.12) for i, c in enumerate(('#5f9e42', '#7cb83f', '#4a8c56', '#9cc444'))]
     else:
         far_leaf = _pbr('far leaves', '#2f4220')
 
-    def grow(species, height, sd, at=None, collection=None, i=0):
+    def grow(species, height, sd, at=None, collection=None, i=0, dark=False):
         where = collection or bpy.context.scene.collection
         if not cel: return tree.grow(species, seed=sd, height=height, detail=detail, collection=where, at=at or (0, 0, 0))
         t = tree.grow('beech' if species == 'birch' else species, seed=sd, height=height, detail=detail, collection=where, at=at or (0, 0, 0), materials=(bark, leaves[i % 4]))
-        drawn.crown(t, leaves[i % 4], seed=sd); t.wood.data.materials.clear(); t.wood.data.materials.append(bark); return t
+        m = leaves[i % 4] if not dark else toon.toon(f'near leaf {i}', ('#2f6b34', '#457f30')[i % 2], shadow=('#17392b', '#234a2c')[i % 2], at=.15)
+        drawn.crown(t, m, seed=sd); t.wood.data.materials.clear(); t.wood.data.materials.append(bark); return t
 
     def on_ground(x, y): return (x, y, scene.height_at(x, y, on=g) - .05)
-    hero = [grow('oak', 11, seed + 3, at=on_ground(-12.5, -46.0), i=0), grow('birch', 7.5, seed + 5, at=on_ground(-8.0, -41.0), i=1)]
+    hero = [grow('oak', 11, seed + 3, at=on_ground(-12.5, -46.0), i=0, dark=True), grow('birch', 7.5, seed + 5, at=on_ground(-8.0, -41.0), i=1, dark=True)]      # the trees that frame are the dark of the picture
     kinds = bpy.data.collections.new('tree kinds')
     for i, (sp, h) in enumerate((('oak', 11), ('beech', 12), ('birch', 10), ('maple', 9))):
         c = bpy.data.collections.new(f'kind {i}'); kinds.children.link(c); grow(sp, h, seed + 11 + i, collection=c, i=i)
@@ -208,7 +209,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     if cel:
         toon.setup(size); sc.eevee.taa_render_samples = s['samples']
         toon.sky('#4f9fe0', '#e9f5f2', middle='#a6d4ee', low=.6, high=.95)
-        for i, (x, z, k) in enumerate(((-620, 300, 120), (420, 370, 150), (900, 250, 90), (60, 500, 80))):
+        for i, (x, z, k) in enumerate(((-620, 300, 120), (420, 370, 150), (900, 390, 90), (60, 500, 80))):
             toon.cloud(f'cloud {i}', (x, 2300, z), k, haze='#dcecf4', seed=seed + i).visible_shadow = False
         cam.data.clip_end = max(cam.data.clip_end, 6000)
     else:
