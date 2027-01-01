@@ -30,6 +30,8 @@ Before writing code, say how the real object is made, then use the matching buil
 
 Keep things that are separate in life as separate objects: a lid, a wheel, a button. It gives true gaps and shadows, lets each part move, and keeps every edit small.
 
+`review` is in blender-art-director: add its `scripts` folder to the path as well. Not installed? Skip that look, or render the view yourself.
+
 ```python
 import sys; sys.path.insert(0, '<this skill>/scripts')
 import build as b, mesh_check
@@ -48,7 +50,7 @@ Notice the profile: a foot ring, a wall with thickness, a rounded lip, an inside
 - **Subdivision is not detail.** Each level makes four times the faces. One in the viewport and two in the render is the usual limit. Hold edges with creases or a bevel, not with more levels.
 - **Give round things enough sides:** 32 for a button, 64 for a mug, 96 or more when its outline fills the frame. Faceted outlines are visible even where shading is smooth.
 - **Topology follows its purpose.** Flat rigid parts may have large n-gons. Anything that bends or is subdivided wants quads running along the form. Shape first; polygons are not the art.
-- **Variation from a seed:** `wobble` on turned things, `roughen` at half to two percent of the size, `scatter` with a scale range and a tilt. Every random choice takes a seed, so the piece can be rebuilt.
+- **Variation from a seed:** `wobble` on turned things, `roughen` at half to two percent of the size, `scatter` with a scale range and a tilt. Every random choice takes a seed, so the piece can be rebuilt. Look at a scatter in clay before materials hide it (with a camera set, see Check): `review.clay()` shows its density and gaps, `review.clay(scatter=False)` the bare ground (it takes out what comes ten or more times).
 - **Booleans** need two closed shapes, and a cutter that passes right through, not flush with the face.
 - **Node groups that ship with Blender** (Scatter on Surface, Curve to Tube, the hair groups) change between Blender 5 releases. Load one with `bundled(name)` and set its inputs with `set_input(modifier, value, 'New Name', 'Old Name')`, never by identifier; a wrong type, a doubled name or an unknown menu choice is an error. Then ask `ignored_inputs(modifier)`: a setting the group does not read does nothing and raises nothing. Keyframes and drivers take `input_path(modifier, name)`.
 
@@ -79,7 +81,7 @@ mesh_check.self_hits(obj)                          # a skin that passes through 
 mesh_check.hero(parts)                             # the main asset: see below
 ```
 
-Each note names the fault and the cure. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render: numbers do not see an ugly curve.
+Each note names the fault and the cure. Open edges are right for a leaf or a sheet and wrong for a bottle. Then look at a clay render, with a camera set (`studio.camera(objs)` of blender-lighting-render, its `scripts` folder on the path too): `review.clay()` of blender-art-director. Numbers do not see an ugly curve.
 
 ## The main asset
 

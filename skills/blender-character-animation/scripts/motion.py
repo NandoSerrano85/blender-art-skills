@@ -296,6 +296,27 @@ def _four(W, B):
     return a * V / np.maximum(V.sum(1, keepdims=True), 1e-9) + (1 - a) * four / four.sum(1, keepdims=True)
 
 
+WIDER = ((('thigh', 'upperleg', 'upleg'), 1.7), (('upperarm', 'uparm'), 1.6), (('neck',), 1.5))      # joints that blend over more than the usual width, and how many times more
+
+
+def _wider(P, rig, B, depth, ask):
+    """[(how much each point belongs to this joint, 0 to 1; how many times the usual width it blends over)]. Hip, shoulder and neck lie deeper under
+    the skin than elbow, knee and ankle, and their skin is shared by three bones, so one width for the whole figure left them too sharp. Measured
+    on the kit's bodies from 4.5 to 8 heads: the smallest face kept goes from 0.32 to 0.41 at the hip, from 0.19 to 0.30 there with limbs a third
+    thicker, and from 0.25 to 0.50 at the neck. Elbow, knee and ankle only lose by it and keep the one width. A short limb has no room for it:
+    a thigh under 2.5 times the usual depth long (3.5 heads) gets none, for there the blend of the hip would reach the knee."""
+    import numpy as np, rig_check
+    names = [b.name for b in B]; out = []; at = {}
+    for words, times in WIDER:
+        for s in ('.L', '.R') if words != ('neck',) else ('',):
+            name = rig_check._find(rig, words, s)
+            if name in names: b = rig.data.bones[name]; room = max([b.length] + [c.length for c in b.children if words == ('neck',)]) / max(depth, 1e-9); at[name] = 1 + (times - 1) * min(1, max(0, (room - 2.5) / 1.5))
+    for name, times in {**at, **ask}.items():
+        if name not in names or times <= 1.001: continue
+        far = np.linalg.norm(P - np.array(rig.data.bones[name].head_local), axis=1); size = float(np.sort(far)[:max(8, len(P) // 100)].mean()); out.append((np.exp(-(far / (1.5 * max(size, 1e-9))) ** 2), times))
+    return out
+
+
 def _own(mesh, B):
     """The points that came with weights of their own (the hands of figure.retopo(fingers=True)): which they are, and a row of weights for each point."""
     import numpy as np
@@ -314,8 +335,9 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     to 8 heads every joint keeps over a fifth of every face in rig_check.stress, collarbone, shoulders and hips included (ten builds across
     that range are tested). Other builds, and skins much
     finer or coarser than the kit's, hold less well: run rig_check.stress and see. A bone counts only where a straight line to it stays
-    inside the body. blend: how wide the blend at every joint is, in the usual depth of the bones under the skin: one width for the whole
-    mesh, so thin parts (fingers, tails) blend wider for their size than thick ones. smooth=N sets the smoothing passes by hand instead.
+    inside the body. blend: how wide the blend at a joint is, in the usual depth of the bones under the skin: one width for the whole
+    mesh, so thin parts (fingers, tails) blend wider for their size than thick ones, and more at the hips, the shoulders and the neck of a
+    person (_wider). blend={'thigh.L': 2.6} sets the width at the joint where that bone begins, and leaves the rest. smooth=N sets the smoothing passes by hand instead.
     A point follows at most four bones (see _four): on a rig of five bones or more, a bone that would carry under TAIL (3 %) of a point
     is left out and what a bone loses goes to its parent, along its own chain only. A rig of up to four bones is not touched by this.
     Weights are stored to three decimals. The fingers of figure.retopo(fingers=True) bring their weights with them, and keep them.
@@ -323,7 +345,8 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     Until this version the defaults were reach=1.7, smooth=12, which give the old, narrower weights. Weights cannot part limbs that are one
     skin: where legs or arms are fused to each other or the body, model a gap first."""
     import numpy as np
-    bpy.context.view_layer.update(); _known(rig, bones or [])
+    bpy.context.view_layer.update(); ask, blend = (blend, 1.3) if isinstance(blend, dict) else ({}, blend); _known(rig, [*(bones or []), *ask])
+    ask = {b: w / blend for b, w in ask.items()}
     B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root']) if not rig.data.bones[b].get('twist')]      # a twist bone lies on another one, and gets its share at the end
     me = mesh.data; n = len(me.vertices); M = np.array(rig.matrix_world.inverted() @ mesh.matrix_world)
     P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
@@ -356,13 +379,19 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
         both = np.concatenate([E, E[:, ::-1]]); both = both[np.argsort(both[:, 0], kind='stable')]; deg = np.bincount(both[:, 0], minlength=n)
         NB = np.full((n, max(int(deg.max()), 1)), n); NB[both[:, 0], np.arange(len(both)) - np.repeat(np.cumsum(deg) - deg, deg)] = both[:, 1]      # each point's neighbours, padded with a row of zeros
         mean = lambda X, rows: np.concatenate([X, np.zeros_like(X[:1])])[NB[rows]].sum(1) / deg[rows].clip(1).reshape((-1,) + (1,) * (X.ndim - 1))
-        if smooth is None:                                  # how far the blend reaches is set by the figure, not by how fine its mesh is: `blend`
+        auto = smooth is None
+        if auto:                                            # how far the blend reaches is set by the figure, not by how fine its mesh is: `blend`
             e = float(np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).mean())     # times the usual depth of the bones under the skin, in steps of the usual edge
             smooth = int(np.clip((blend * float(np.median(D0.min(1))) / max(e, 1e-9)) ** 2, 6, PASSES))
         rows = np.nonzero(deg)[0]
         for _ in range(int(smooth)):
             W[rows] = (W[rows] + mean(W, rows)) / 2
             if set_.any(): W[set_] = given[set_]
+        for near, times in _wider(P, rig, B, float(np.median(D0.min(1))), ask) if auto else []:      # the joints that need more than that one width: more passes, only there
+            more = near * (times ** 2 - 1); reach_ = np.nonzero((more > .02) & (deg > 0))[0]; n_ = int(min(np.ceil(smooth * (times ** 2 - 1)), 2 * PASSES)); rate = (more[reach_] / max(times ** 2 - 1, 1e-9) / 2)[:, None]
+            for _ in range(n_):
+                W[reach_] += rate * (mean(W, reach_) - W[reach_])
+                if set_.any(): W[set_] = given[set_]
     side = np.array([0 if bpy.utils.flip_name(b.name) == b.name else (1 if (b.head_local.x + b.tail_local.x) > 0 else -1) for b in B])
     wide = 0.05 * max(float(np.ptp(P[:, 2])), float(np.ptp(P[:, 0])), 1e-6)       # distance alone lets a left thigh pull on the right one: a point takes
     for s in (1, -1):                                       # less and less from the bones of the other side as it leaves the middle, and nothing beyond
@@ -443,12 +472,22 @@ def _attach(mesh, rig):
     return mesh
 
 
-def pose(rig, bone, rotate=None, move=None, stretch=None):
+def pose(rig, bone, rotate=None, move=None, stretch=None, meant=False):
     """Keys for one bone. rotate {frame: (x, y, z) degrees about the WORLD axes at rest}, so x is always a nod and z always a turn, however the
-    bone was drawn. move {frame: (x, y, z)} metres. stretch {frame: s} squash and stretch along the bone, keeping its volume.
+    bone was drawn. move {frame: (x, y, z)} in the rig's own units (metres, unless it is scaled). stretch {frame: s} squash and stretch along the bone, keeping its volume.
+    Precisely, they are the armature's own axes, which are the world's where its object is not turned. On a person's rig (joints.person, by its names) whose trunk follows another
+    axis than Z, as FBX files often have it, they are those of the figure standing upright and facing -Y; on any other rig the armature's own, so turn such a rig upright and apply that first.
     Between two keys a bone takes the short way round, so keep them under 120 degrees apart: for a half turn or a full spin add keys in
-    between (0, 120, 240, 360). A stretched bone passes its stretch to its children."""
-    pb = rig.pose.bones[bone]; rest = pb.bone.matrix_local.to_3x3()
+    between (0, 120, 240, 360). A stretched bone passes its stretch to its children.
+    On a person's rig the turn is held against what people's joints do (joints.LIMITS): past the measured mean it is said, and past the most that was ever
+    measured, or a knee bent sideways, it is refused and nothing is keyed. meant=True: the pose is meant, so key it and say nothing; joints.check
+    remembers it for these frames, as far as it goes here."""
+    import joints
+    pb = rig.pose.bones[bone]; up = joints.upright(rig) if meant is not None else Matrix.Identity(3); rest = up @ pb.bone.matrix_local.to_3x3(); turns = {f: Euler([math.radians(a) for a in e], 'XYZ').to_matrix() for f, e in (rotate or {}).items()}      # meant=None: a helper that has asked already, and turned its angles itself
+    if turns and pb.rotation_mode != 'QUATERNION': raise ValueError(f'pose: {bone} is set to rotation mode {pb.rotation_mode}, and the keys of pose are quaternions, which would move nothing. Set {rig.name}.pose.bones["{bone}"].rotation_mode = "QUATERNION" first. Nothing was keyed')
+    past = joints.allow(rig, bone, turns) if turns and meant is False else []
+    if any(f.severity == 'must fix' for f in past): raise ValueError('pose: ' + '; '.join(f for f in past if f.severity == 'must fix') + '. Nothing was keyed')
+    if past: finding.show(past, '  ')
     for f, e in (rotate or {}).items():
         q = Euler([math.radians(a) for a in e], 'XYZ').to_matrix()
         pb.rotation_quaternion = (rest.inverted() @ q @ rest).to_quaternion(); pb.keyframe_insert('rotation_quaternion', frame=f)
@@ -457,6 +496,7 @@ def pose(rig, bone, rotate=None, move=None, stretch=None):
     for f, s in (stretch or {}).items():
         k = 1 / math.sqrt(max(s, 0.05)); pb.scale = (k, s, k); pb.keyframe_insert('scale', frame=f)
     same_way(rig)
+    if turns and meant is not None: joints._mean_it(rig, {bone: turns}, meant)
     return pb
 
 
