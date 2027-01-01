@@ -1,6 +1,7 @@
 """blender-export, the hard cases: trees of parents, normals, instances, movement, baking, what cannot be carried, and files that are cut off.
 Positions and normals are measured on the file opened again, against Blender's evaluated scene.
 """
+SECONDS = 250
 import json, math, os, struct
 import numpy as np
 from harness import case, expect, near, main, out, gltf_json, gltf_problems

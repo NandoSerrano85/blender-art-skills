@@ -1,5 +1,6 @@
 """blender-art-director/drawing.py: a drawing measured, the model rendered at its scale, one laid over the other. The drawings are made here,
 with widths that are known, and so is the model."""
+SECONDS = 310
 import contextlib, io, os, re, subprocess, sys
 from harness import SKILLS, case, expect, main, metric, near, out, use
 use('blender-art-director', 'blender-modeling')

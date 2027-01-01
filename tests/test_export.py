@@ -1,6 +1,7 @@
 """blender-export: what is written is what the render shows, the scene is left as it was, and the report reads the file itself and names each
 fault. Numbers are read out of the written files, and one case renders the file beside the scene it came from.
 """
+SECONDS = 280
 import json, math, os, shutil, struct
 import numpy as np
 from harness import Skip, case, expect, near, between, metric, flagged, main, use, out, pixels, gltf_json, gltf_problems

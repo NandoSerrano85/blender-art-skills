@@ -1,6 +1,7 @@
 """blender-export, what it must keep: a person's files, the scene, and the look of every material. Each case is a thing two reviews found lost.
 A look is judged by rendering the scene beside the written file, and a note is checked against the file's own numbers.
 """
+SECONDS = 150
 import json, math, os, shutil, struct
 import numpy as np
 from harness import case, expect, near, main, out, gltf_json
