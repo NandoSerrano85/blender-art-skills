@@ -38,5 +38,9 @@
  {
   "query": "bake textures for my game asset",
   "should_trigger": false
+ },
+ {
+  "query": "render a turntable of my finished vase and cut it into a short clip with a title",
+  "should_trigger": false
  }
 ]
