@@ -61,7 +61,7 @@ Every move rests at both ends (`show.ease`), stays upright and looks at the midd
 
 ## The film
 
-- `show.cut(shots, fps=24, titles=, sounds=)`: a shot is a folder or `{'folder', 'name', 'first', 'length', 'loop', 'cross'}`. 2 to 6 s a shot; a turntable one whole turn or more.
+- `show.cut(shots, fps=24, titles=, sounds=)`: a shot is a folder or `{'folder', 'name', 'first', 'length', 'loop', 'cross'}`. 2 to 6 s a shot; a turntable one whole turn or more. A film of wide shots of one size is dull: give it a close one (a camera framed on a detail).
 - `show.title(text, at, length, position='lower'|'centre'|'upper', size=.075, color=, box=, font=, image=)`: wraps and shrinks to stay in the safe area. Without `length` it stays long enough to read. Over a busy or moving picture use `box=True`.
 - **Blender does not join or reorder letters.** Arabic, Hebrew and Indic scripts are refused: give a PNG of the words as `image=`.
 - Only Blender's own font, or a file the person gives (`font=`). Ask for the licence of a font before using it; ship none.

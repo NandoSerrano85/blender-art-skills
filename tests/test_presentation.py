@@ -1,6 +1,6 @@
 """blender-presentation: turntables, camera moves, the edit, titles and sound. No case needs ffmpeg or a graphics context: pictures are
 Cycles at one sample, or painted here, and the checks read frame folders and the edit list."""
-import json, math, os, shutil, wave
+import contextlib, io, json, math, os, shutil, wave
 
 from harness import case, expect, flagged, main, metric, near, out, reset, use
 
@@ -712,6 +712,7 @@ def _():
     turned('jumps', objs); expect(flagged(show_check.turntable(out('jumps'), quiet=True), 'does not come back'), 'an animation that jumps at the join')
     r = json.load(open(os.path.join(out('jumps'), 'turntable.json'))); expect(not [b for b in r['box'] if b is None or b[3] > 1], f'framed on one frame only: {r["box"]}')
     cam = studio.camera(objs); show._keys(cam, 'location', {1: (0, -9, 2), 8: (1, -9, 2)}); refusal('stands still', lambda: turned('moving', objs, camera=cam))
+    objs = plank(); rider = studio.camera(objs); bpy.context.view_layer.update(); rider.parent = objs[0]; rider.matrix_parent_inverse = objs[0].matrix_world.inverted(); refusal('stands still', lambda: turned('riding', objs, camera=rider))
 
 
 @case('camera=, axis=, light=None, the backdrop and the settings of the scene are what a turntable says they are')
@@ -723,9 +724,11 @@ def _():
     studio.sweep = lambda *a, **k: (seen.append(1), keep(*a, **k))[1]
     mark = sc.timeline_markers.new('m', frame=1); mark.camera = other; sc.render.use_border = sc.render.use_crop_to_border = True
     sc.render.border_max_x = .5; sc.render.image_settings.file_format = 'JPEG'; sc.render.image_settings.color_mode = 'BW'
+    sc.sequence_editor_create().strips.new_effect(name='black', type='COLOR', channel=1, frame_start=1, length=20).color = (0, 0, 0)
     try: show.turntable(objs, fresh('set'), frames=8, size=(160, 120))
     finally: studio.sweep = keep
     expect(seen == [1], 'no backdrop was built for a scene without one')
+    expect(show._load(os.path.join(out('set'), '0000.png'))[..., :3].mean() > 5, 'the strips of the sequencer were rendered, not the subject')
     expect(show._png_size(os.path.join(out('set'), '0000.png'))[0] == [160, 120], 'the render border was obeyed')
     im = sc.render.image_settings; expect(mark.camera == other and sc.render.use_border and im.file_format == 'JPEG' and im.color_mode == 'BW', f'a setting was not put back: {mark.camera}, {sc.render.use_border}, {im.file_format}, {im.color_mode}')
 
@@ -749,6 +752,12 @@ def _():
         sc.frame_set(1); a = cam.matrix_world.translation - mid; sc.frame_set(24); b = cam.matrix_world.translation - mid
         expect(a.angle(b) < 1e-3 and (b.length > 1.25 * a.length if kind == 'pull' else a.length > 1.25 * b.length), f'{kind}: {a.length} to {b.length}, {math.degrees(a.angle(b))} degrees aside')
     cam.animation_data_clear(); cam.driver_add('location', 0).driver.expression = '1'; refusal('drivers', lambda: show.move(cam, 'orbit', 1, 24, subject=objs)); cam.driver_remove('location', 0)
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): show.move(cam, 'push', 1, 8, subject=objs[0])
+    show_check.move(cam, objs[0], 1, 8, quiet=True)
+    cam.animation_data_clear(); sc.frame_set(1); cam.data.shift_x = .2; said = io.StringIO()
+    with contextlib.redirect_stdout(said): show.move(cam, 'push', 1, 8, subject=objs)
+    expect('is not where' in said.getvalue(), f'a changed framing was not said: {said.getvalue()!r}'); cam.animation_data_clear()
     cam.location = mid; bpy.context.view_layer.update(); refusal('middle', lambda: show.move(cam, 'orbit', 1, 24, subject=objs))
 
 
@@ -758,6 +767,7 @@ def _():
     cut = box('cutter', (4, .1, 4), (0, -6, 1)); cut.hide_render = True
     sc = bpy.context.scene; sc.frame_set(7); got = show_check.move(cam, objs, 1, 24, quiet=True); expect(not [n for n in got if 'cutter' in n], f'a cutter that no picture shows: {got}')
     expect(sc.frame_current == 7, 'the check left the scene on another frame')
+    wall = box('unshown', (.2, .2, .2), (6, 6, 1)); wall.hide_viewport = True; got = show_check.move(cam, objs[0], 1, 24, quiet=True); expect([n for n in got if 'unshown' in n and 'not tested' in n], f'{got}'); bpy.data.objects.remove(wall)
     box('room', (40, 40, 20), (0, 0, 5)); got = show_check.move(cam, objs, 1, 24, quiet=True); expect(not [n for n in got if 'inside' in n], f'a room round the scene: {got}')
     bpy.data.objects.remove(bpy.data.objects['room'])
     got = show_check.move(cam, objs, 1, 24, floor=3, quiet=True); expect([n for n in got if 'under the floor' in n and n.severity == 'must fix'], f'{got}')
