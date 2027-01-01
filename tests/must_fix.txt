@@ -180,6 +180,7 @@ look: wrong in the look file: {} is not an object
 drawing: marks={} are not two rows of the picture or its box, the upper one fir
 drawing: much of the outline fades into the paper without a step (a glow, a sha
 drawing: nearly everything differs from the edge of the picture: the background
+drawing: no figure: nothing but a frame differs from the paper
 drawing: no figure: nothing differs from the paper
 drawing: nothing is drawn at the marked row(s) {}
 drawing: nothing is left to compare
@@ -197,9 +198,8 @@ drawing: the render shows the {} view and is laid over the drawing as the {} vi
 drawing: two tall things are joined by something thin: two figures whose hands
 drawing: {} figures stand in the picture, and it does not say which one is mean
 drawing: {}: the drawing is {} mm wide and the model is not there
-drawing: {}: the trunk (arms apart) is {} mm too {} ({})
 drawing: {}: {}{} mm too {} ({})
-drawing: {}: {}{} mm too {} on the {} of the picture
+hero: made from drawings, and an overlay of the drawn {} view has no score
 hero: made from drawings, and no overlay of the drawn {} view has a score
 hero: the overlay of the {} view was laid over another drawing ({})
 hero: the {} overlay is not of the model as it is now ({} changed or was not

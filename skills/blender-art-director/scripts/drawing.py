@@ -134,7 +134,7 @@ def _soft(d, mask):
     round_ = ((box[:, 0] == 0) | (box[:, 1] == 0) | (box[:, 2] == w) | (box[:, 3] == h))[label] & (label >= 0)
     y, a, b = _runs(mask); wide = (b - a >= 10) & (a >= 4) & (b <= w - 4); y, a, b = y[wide], a[wide], b[wide]
     if not len(y): return 0.0
-    inside = np.concatenate([d[y, a + 3], d[y, b - 4]]); outside = np.concatenate([d[y, a - 4], d[y, b + 3]])
+    inside = np.concatenate([np.max([d[y, a + k] for k in range(4)], 0), np.max([d[y, b - 1 - k] for k in range(4)], 0)]); outside = np.concatenate([d[y, a - 4], d[y, b + 3]])
     faces = np.concatenate([round_[y, a - 4], round_[y, b + 3]])
     return float(((inside - outside) < .35 * inside)[faces].mean()) if faces.any() else 0.0
 
@@ -414,7 +414,7 @@ def trace(picture, height, rows=40, box=None, leave_out=(), marks=None, holes='a
                 t['unsure_height'] = not marks and any(w in n for n in more for w in ('the highest part', 'the top of the figure', 'what stands highest', 'under the feet', 'the lowest thing'))
                 lines = _heights(s['mask'], f, rows); half = max(1, int((_rows_of(s['mask'])[1] - _rows_of(s['mask'])[0]) / rows / 8))
                 found = [_measure(s['mask'], s['doubt'], s['out'], f['middle'], y, half) for y in lines]; _arms_joined(found)
-                behind = _behind(s['mask'], f)
+                behind = [] if marks else _behind(s['mask'], f)
                 if behind:
                     t['notes'].append(should('something several times as wide as the figure above it lies behind or under it (a floor, a meadow, a shadow): the widths there are not given', 'Cut the figure out, or give the thing as leave_out='))
                     for y, r in zip(lines, found):
@@ -627,9 +627,8 @@ def studio(subject, drawing, folder, views='full', times=1, samples=16):
                 cut = np.dstack([colour / np.maximum(alpha, 1e-4), alpha])
                 on, cp = paths[v['name']]
                 review.save(shown, on); review.save(cut, cp)
-                root = max((o for o in subject if o.type == 'MESH'), key=lambda o: len(o.data.vertices), default=subject[0])
                 said = {**finding.stamp(), 'mm_per_px': mm, 'view': v['name'], 'soles': H / 2 - (lo.z - middle.z) * 1000 / mm,
-                        'axis': W / 2 + (root.matrix_world.translation - middle).dot(right) * 1000 / mm, 'tall': tall,
+                        'tall': tall,
                         'drawing': os.path.basename(drawing.get('picture') or ''), 'parts': {o.name: shape(o) for o in subject if o.type == 'MESH'}, 'frame': sc.frame_current}
                 for p in (on, cp): finding.mark(p, said)
                 out[v['name']] = cp
@@ -677,8 +676,8 @@ def _best(D, R, judged, dy, dx, reach):
 
 def overlay(drawing, render, path, marks=None, render_marks=None, height=None, rows=40, box=None, leave_out=(), holes='ask', view='', json=None, crown=None):
     """Lay a render over a drawing. drawing: what trace() returned, or a picture with height=. render: a picture of the model from the same
-    side, on a transparent or a plain background. One made by studio() carries its scale, the row of its soles and its axis, and is laid soles
-    on soles (the drawing's lowest point or lower mark) and axis on the drawing's middle line. Any other is scaled so that its two marks (crown
+    side, on a transparent or a plain background. One made by studio() carries its scale and the row of its soles, and is laid soles on soles
+    (the drawing's lowest point or lower mark) and its middle line, read at the head as the drawing's is, on the drawing's. Any other is scaled so that its two marks (crown
     and soles, or marks= and render_marks=) match the drawing's. For a bust, crown= is the height of the drawn crown on the model in metres
     above its soles. Writes the drawing, the render and both to `path`: what only the render has in red, what only the drawing has in cyan and
     hatched. Returns {'agree', 'only_render', 'only_drawing' (shares of all that either covers), 'rows', 'notes', 'path', 'view', 'drawing',
@@ -765,12 +764,11 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     if off is not None:
         words = f'the model is {abs(off):.0f} mm {"taller" if off > 0 else "shorter"} than the drawn figure'
         if drawing.get('unsure_height'):
-            notes.append(should('the height of the drawing is in doubt (see what is said of its top and soles): settle that before the model is changed', 'Give marks=(crown row, soles row) to trace'))
             notes.append(should(words, 'Only after the marks: the widths below are read with the two laid at their best fit'))
         else:
             top_ = abs(ys[0] * f + by + Y0 - dys.min()) * mm; foot = abs(soles * f + by + Y0 - drawing['bottom']) * mm
             where = 'head and trunk lie right at the best fit, so the difference is at the legs or feet' if top_ < .3 * abs(off) else 'feet and legs lie right at the best fit, so the difference is at the head or trunk' if foot < .3 * abs(off) else 'the difference is spread over the height'
-            notes.append(must(words, f'Make it {H:.2f} m first ({where}): the widths below are read with the two laid at their best fit'))
+            notes.append(must(f'the model is {abs(off):.0f} mm {"taller" if off > 0 else "shorter"} than the drawn figure', f'Make it {H:.2f} m first ({where}): the widths below are read with the two laid at their best fit'))
     move = (by - here[0], bx - here[1]); apart_mm = (abs(move[0]) * mm, abs(move[1]) * mm)
     if off is not None or best - laid > .03:
         if off is None: notes.append(should(f'laid on soles and middle line the two agree {laid:.1%}, and {best:.1%} when moved {apart_mm[1]:.0f} mm sideways and {apart_mm[0]:.0f} mm up or down: they are laid at that best fit', 'Something on one figure and not on the other (hair to one side, a tail, feet) pulls the anchor'))
@@ -796,7 +794,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
         d, m = _measure(dm, doubt, gone, mid, y, half), _measure(rm, np.zeros_like(rm), gone, mid, y, half)
         if not d and not m: continue
         row = {'z': round((base - y - .5) * mm / 1000, 4), 'drawing': None, 'model': None, 'left': None, 'right': None, 'difference': None,
-               'parts': {}, 'why': None, 'level': _level(dm, rm, y) * mm}
+               'parts': {}, 'why': None}
         out['rows'].append(row)
         for name, q in (('drawing', d), ('model', m)):
             if q and None not in q['e']: row[name] = (q['e'][1] - q['e'][0]) * mm
@@ -805,7 +803,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
         if (d and d['left_out']) or (m and m['left_out']): row['why'] = 'left'
         if doubt[y].any(): row['why'] = 'gap' if len(ms) > len(ds) else 'closed'
         elif not ms and ds and row['why'] is None:
-            if all(not r for r in runs[1]): row['parts']['missing'] = (-row['drawing'], row['drawing'], 0.0, 0.0, 0.0)
+            if all(not r for r in runs[1]): row['parts']['missing'] = (-row['drawing'], row['drawing'], 0.0, 0.0, 0.0, 0.0)
             else: row['why'] = 'parts'
             continue
         elif len({len(r) for fig in runs for r in fig}) > 1 or any(a[1] <= b[0] or b[1] <= a[0] for a, b in zip(ds, ms)): row['why'] = row['why'] or 'parts'
@@ -819,14 +817,18 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
             elif len(ds) in (2, 4) and i in (len(ds) // 2 - 1, len(ds) // 2): name = f'leg on the {side}'
             else: name = f'part apart on the {side}'
             left, right = (a_[0] - b_[0]) * mm, (b_[1] - a_[1]) * mm
-            row['parts'][name] = (left + right, (a_[1] - a_[0]) * mm, (b_[1] - b_[0]) * mm, left, right)
+            level = max((max(r[i][k] for r in fig) - min(r[i][k] for r in fig) for fig in runs if all(len(r) > i for r in fig) for k in (0, 1)), default=0)
+            row['parts'][name] = (left + right, (a_[1] - a_[0]) * mm, (b_[1] - b_[0]) * mm, left, right, level * mm if level > 3 else 0.0)          # where an outline steps or runs level
         if row['parts'] and row['why'] is None:
             row['left'], row['right'] = (-(m['e'][0] - d['e'][0]) * mm, (m['e'][1] - d['e'][1]) * mm) if None not in (*d['e'], *m['e']) else (None, None)
             if row['left'] is not None: row['difference'] = row['left'] + row['right']
     judged_rows = [r for r in out['rows'] if r['why'] is None or r['parts']]
     out['judged'] = len(judged_rows) / max(1, len(out['rows']))
     _unjudged([r for r in out['rows'] if r not in judged_rows], notes, rows, H)
-    flagged = _say(out['rows'], notes, max(H, said.get('tall', 0) if not whole else H), mm, leans)
+    before = len(notes); flagged = _say(out['rows'], notes, max(H, said.get('tall', 0) if not whole else H), mm, leans)
+    if drawing.get('unsure_height'):                                  # with the scale in doubt no width is sure enough to stop a build
+        notes[before:] = [finding.Finding('should fix', n.seen, n.fix) for n in notes[before:]]
+        notes.insert(before, should('the height of the drawing is in doubt (see what is said of its top and soles): settle that before the model is changed', 'Give marks=(crown row, soles row) to trace'))
     words = f'the silhouettes agree {out["agree"]:.1%}; {out["only_render"]:.1%} is only in the render, {out["only_drawing"]:.1%} only in the drawing'
     if out['judged'] < 1: words += f'; only {out["judged"]:.0%} of the heights could be judged'
     if out['agree'] < AGREE: notes.append(should(words, 'Work from the large to the small: outline, then jaw, waist and hem'))
@@ -841,15 +843,6 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     finding.mark(path); out['path'] = os.path.abspath(path)
     print(f'Overlay: {path}: agree {out["agree"]:.1%}, only the render {out["only_render"]:.1%}, only the drawing {out["only_drawing"]:.1%}')
     return done()
-
-
-def _level(dm, rm, y):
-    """How far an edge of either moves over three rows up and down, in pixels: where an outline runs nearly level, a width is no surer."""
-    worst = 0
-    for m in (dm, rm):
-        e = [_extent(m, k, k + 1) for k in (y - 3, y, y + 3) if 0 <= k < m.shape[0]]
-        if all(e) and len(e) == 3: worst = max(worst, max(x[1] for x in e) - min(x[1] for x in e), max(x[0] for x in e) - min(x[0] for x in e))
-    return worst if worst > 3 else 0
 
 
 def _lean(mask, top, bottom):
@@ -886,7 +879,7 @@ def _say(rows, notes, H, mm, leans=False):
         out, last, before = [], 0, 0.0
         for row in rows:
             v = row['parts'].get(name); kind = 0
-            if v is not None and abs(v[0]) > max(line, row['level']): kind = 1 if v[0] > 0 else -1
+            if v is not None and abs(v[0]) > max(line, v[5] + line if v[5] else 0): kind = 1 if v[0] > 0 else -1
             if kind:
                 if kind != last or abs(v[0] - before) > max(2 * line, .2 * abs(v[0])): out.append([])          # a step is another thing to mend
                 out[-1].append((row, v)); before = v[0]
@@ -895,7 +888,7 @@ def _say(rows, notes, H, mm, leans=False):
     names = sorted({n for row in rows for n in row['parts']}, key=lambda n: (n != 'trunk', n != '', n))
     for name in names:
         for band in bands(name):
-            row, (v, drawn, built, left, right) = max(band, key=lambda x: abs(x[1][0])); z = row['z']; zs = [b[0]['z'] for b in band]
+            row, (v, drawn, built, left, right, _) = max(band, key=lambda x: abs(x[1][0])); z = row['z']; zs = [b[0]['z'] for b in band]
             span = f'at {z:.2f} m' + (f' (from {min(zs):.2f} to {max(zs):.2f} m)' if len(zs) > 1 else '')
             word = 'wide' if v > 0 else 'narrow'; verb = 'Narrow' if v > 0 else 'Widen'; off = f'{abs(v):.0f}'
             if name == 'missing':

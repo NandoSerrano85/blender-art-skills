@@ -1,6 +1,6 @@
 """blender-art-director/drawing.py: a drawing measured, the model rendered at its scale, one laid over the other. The drawings are made here,
 with widths that are known, and so is the model."""
-import contextlib, io, os, subprocess, sys
+import contextlib, io, os, re, subprocess, sys
 from harness import SKILLS, case, expect, main, metric, near, out, use
 use('blender-art-director', 'blender-modeling')
 import bpy
@@ -183,9 +183,9 @@ def _():
 
 
 def laid(name, a, paper=.85, **said):
-    """A picture as studio() writes one: cut out, with its scale, soles and axis in it."""
+    """A picture as studio() writes one: cut out, with its scale and soles in it."""
     cut = a.copy(); cut[np.abs(a[..., 0] - paper) < 1e-3] = 0; path = kept(name, cut)
-    finding.mark(path, {**finding.stamp(), 'mm_per_px': MM, 'view': 'front', 'soles': SOLES, 'axis': W / 2, 'tall': 1.70, **said}); return path
+    finding.mark(path, {**finding.stamp(), 'mm_per_px': MM, 'view': 'front', 'soles': SOLES, 'tall': 1.70, **said}); return path
 
 
 def built(parts=DRAWN, **said): return laid('built', figure(parts), **said)
@@ -252,8 +252,10 @@ def uneven():
 
 
 def reach(path):
-    """(how far the picture's ink goes left and right of the column the stamp calls the axis, mm)"""
-    said = finding.marked(path); xs = np.nonzero((review.load(path)[..., 3] > .5).any(0))[0]; return (said['axis'] - xs[0]) * said['mm_per_px'], (xs[-1] + 1 - said['axis']) * said['mm_per_px']
+    """(how far the picture's ink goes left and right of the middle of the legs, mm)"""
+    ink = review.load(path)[..., 3] > .5; mm = finding.marked(path)['mm_per_px']; xs = np.nonzero(ink.any(0))[0]
+    low = np.nonzero(ink[np.nonzero(ink.any(1))[0][-1] - 5])[0]; middle = (low[0] + low[-1] + 1) / 2          # the legs are the same on both sides
+    return (middle - xs[0]) * mm, (xs[-1] + 1 - middle) * mm
 
 
 @case('drawing: studio shows each side from that side, without the scene\'s lamps and other things, in the asked pose, and leaves all as it was', slow=True)
@@ -582,6 +584,180 @@ def _():
             if said: wrong[f'{heads} heads, {name}'] = said
     for n, v in wrong.items(): print(f'  {n}: {v}')
     expect(not wrong, f'{len(wrong)} read wrongly: ' + '; '.join(f'{n}: {v}' for n, v in list(wrong.items())[:4]))
+
+
+# a mannequin of six heads with widths that can be changed, followed as the sentences say
+DRAWN_MAN = dict(head=.22, neck=.09, chest=.36, waist=.26, hips=.32, leg=.12, arm=.07, tall=1.70)
+PARTS = {'neck': (1.38, 1.47), 'chest': (1.18, 1.38), 'waist': (1.00, 1.18), 'hips': (.80, 1.00), 'leg': (0, .80), 'head': (1.47, 1.70)}
+
+
+def mannequin(p):
+    """The figure drawn from its widths: pale head and arms, dark clothes, six heads tall."""
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32); X = (x + .5 - W / 2) * MM / 1000; Z = (SOLES - y - .5) * MM / 1000 * 1.70 / p['tall']
+    a = np.full((H, W, 4), .93, np.float32); a[..., 3] = 1
+    def paint(m, c): a[m, :3] = c
+    for name in ('neck', 'chest', 'waist', 'hips'):
+        z0, z1 = PARTS[name]; paint((np.abs(X) <= p[name] / 2) & (Z >= z0) & (Z <= z1), FAIR if name == 'neck' else NAVY)
+    for s in (-1, 1): paint((np.abs(X - s * .085) <= p['leg'] / 2) & (Z >= 0) & (Z <= .82), NAVY)
+    paint((X / (p['head'] / 2)) ** 2 + ((Z - 1.585) / .115) ** 2 <= 1, FAIR)
+    for s in (-1, 1):
+        t = np.clip(((X - s * .19) * (s * .23) + (Z - 1.35) * -.53) / (.23 ** 2 + .53 ** 2), 0, 1); paint((X - s * .19 - t * s * .23) ** 2 + (Z - 1.35 + t * .53) ** 2 <= (p['arm'] / 2) ** 2, FAIR)
+    return a
+
+
+def follow(model, rounds=8):
+    """Lay over, read the first sentence that tells what to change, change the part at that height by that much. Returns (agreements, last notes)."""
+    t = drawing.trace(kept('loop_drawn', mannequin(DRAWN_MAN)), 1.70); scores = []
+    for _ in range(rounds):
+        r = drawing.overlay(t, laid('loop_model', mannequin(model), paper=.93), out('loop_over.png')); scores.append(r['agree'])
+        for n in r['notes']:
+            tall = re.match(r'the model is (\d+) mm (taller|shorter)', n)
+            if tall: model['tall'] += (-1 if tall[2] == 'taller' else 1) * int(tall[1]) / 1000; break
+            m = re.match(r'at (\d\.\d\d) m(?: \(from (\d\.\d\d) to (\d\.\d\d) m\))?: (?:the (.+?) is )?(\d+) mm too (wide|narrow)', n)
+            if not m or m[4] and 'apart' in m[4]: continue
+            z = float(m[1]) if not m[2] else (float(m[2]) + float(m[3])) / 2; by = (-1 if m[6] == 'wide' else 1) * int(m[5]) / 1000
+            name = 'leg' if m[4] and 'leg' in m[4] else next(k for k, (z0, z1) in PARTS.items() if z0 <= z <= z1)
+            model[name] += by; break
+        else: return scores, r['notes']
+    return scores, r['notes']
+
+
+@case('drawing: following the sentences word for word brings a wrongly built mannequin of six heads to 95 % or to heights that are named as not judged, rising every round')
+def _():
+    wrong = dict(DRAWN_MAN, chest=.46, waist=.36, hips=.24, leg=.16, head=.28, tall=1.60)
+    scores, notes = follow(wrong); print(f'  {[round(s, 3) for s in scores]}'); [print(f'  {str(n)[:200]}') for n in notes]
+    expect(all(b > a for a, b in zip(scores, scores[1:])), f'a round made it worse: {[round(s, 3) for s in scores]}')
+    expect(scores[-1] > .95 or any('not judged' in n for n in notes), f'{scores[-1]:.1%} after {len(scores)} rounds: {[str(n)[:80] for n in notes]}')
+
+
+def notes_of(a, **k): return [str(n) for n in drawing.trace(kept('said', a), 1.70, **k)['notes']]
+
+
+def has(said, words): expect(any(words in n for n in said), f'nothing says "{words}": {said}')
+
+
+@contextlib.contextmanager
+def captions():
+    """What is written on a sheet."""
+    seen, real = [], finding.caption
+    finding.caption = lambda text, *a, **k: (seen.append(text), real(text, *a, **k))[1]
+    try: yield seen
+    finally: finding.caption = real
+
+
+@case('drawing: the trunk and what stands apart are given by side, and what cannot be trusted in a drawing is said by name')
+def _():
+    t = drawing.trace(kept('person', person()), 1.70); at = lambda z: min(t['rows'], key=lambda r: abs(r['z'] - z))
+    expect(at(1.36)['trunk'] is None and at(1.00)['trunk'] and len(at(1.00)['apart']) == 2, f'arms joined give no trunk: {at(1.36)} {at(1.00)}')
+    one = drawing.trace(kept('one', with_(person(arms=False), (420, SOLES - 500, 450, SOLES - 400), (330, SOLES - 452, 420, SOLES - 446), c=SKIN)), 1.70, rows=80)
+    apart = [x for r in one['rows'] if .80 < r['z'] < .88 for x in r['apart']]; expect(apart and all(a > 200 and b > a for a, b in apart), f'what stands apart on the right: {apart}')
+    has(notes_of(np.where((np.arange(H) < 165)[:, None, None], person(fill=(.97, .95, .93), paper=1.0, line=0), person(paper=1.0))), 'something pale')
+    has(notes_of(with_(person(), (200, 25, 400, 60), c=SKIN)), 'as wide as shoulders')
+    has(notes_of(with_(person(), (384, 4, 444, 180), (330, 150, 444, 180), c=SKIN)), 'far to the side')
+    faint = drawing.trace(kept('faint', with_(person(), (345, 60, 380, 100), c=(.80, .80, .80))), 1.70)
+    expect(not faint['silhouette']['mask'][80, 362], 'a faint patch near the head is not figure')
+    loose = with_(person(head=False), (250, 45, 350, 115), c=SKIN); t = drawing.trace(kept('loose', loose), 1.70)
+    expect(t['silhouette']['mask'][100, 300], f'a head that does not touch the neck is still the figure\'s: {t["notes"]}'); has([str(n) for n in t['notes']], 'stands free')
+    has(notes_of(with_(person(), (60, 820, 540, 876), c=(.5, .7, .5))), 'several times as wide')
+    sticker = person(paper=.8, line=0, fill=(.2, .2, .35)); m = np.abs(sticker[..., 0] - .8) > .05; wide = m
+    for _ in range(9): wide = drawing._grow(wide)
+    sticker[wide & ~m, :3] = .98; has(notes_of(sticker), 'sticker')
+    has(notes_of(with_(person(), (269, 870, 271, 890))), 'the lowest thing drawn is only')
+    for heads in (2, 3):
+        said = notes_of(person(heads=heads, fill=(.2, .2, .35), skin=(.95, .78, .66))); expect(not any('top of the figure' in n for n in said), f'a sound head of a small figure: {said}')
+    try: drawing.trace(kept('said', figure()), 1.70, holes='gaps')
+    except ValueError as e: expect('gaps' in str(e), str(e))
+    else: expect(False, 'a word holes= does not know was taken')
+
+
+@case('drawing: parts are compared with the part they pair with, and where they do not pair nothing is said of the width, only that and why')
+def _():
+    t = drawing.trace(kept('person', person()), 1.70)
+    def over(a, of=t, paper=PALE, **said):
+        r = drawing.overlay(of, laid('m', a, paper=paper, **said), out('pair_over.png')); return r, [str(n) for n in r['notes']]
+    r, said = over(with_(person(), (360, 300, 378, 345), c=SKIN)); has(said, 'left of the picture +0, right +')
+    r, said = over(person(arms=False)); has(said, 'are not judged'); expect(r['judged'] < .9 and not any('trunk is' in n for n in said), f'where the parts do not pair: {said}'); has(said, 'of the heights could be judged')
+    legs = drawing.trace(kept('legs', person()), 1.70)
+    moved = person(); moved[SOLES - 420:SOLES + 2] = np.roll(moved[SOLES - 420:SOLES + 2], 2, axis=1)
+    r, said = over(moved, legs); expect(not any('too narrow' in n or 'too wide' in n for n in said), f'legs 4 mm to the side are no fault: {said}')
+    r, said = over(turned(person(), 3)); has(said, 'leans'); expect(not any('(left of' in n for n in said), f'of a leaning model no side is named: {said}')
+    r, said = over(person(paper=PALE), view='front'); expect(not any(n.severity != 'note' for n in r['notes']), f'the same figure: {said}')
+    r, said = over(person(), soles=SOLES + 3); expect(not any('too narrow' in n or 'too wide' in n for n in said), f'where an outline runs level, a few pixels are no fault: {said}')
+    neck = drawing.trace(kept('asdrawn', figure()), 1.70)
+    r = drawing.overlay(neck, built([DRAWN[0], (1.36, 1.45, .134), *DRAWN[2:]]), out('pair_over.png'))
+    expect(not finding.must_fix(r['notes']) and any(n.severity == 'should fix' and 'too wide' in n for n in r['notes']), f'14 mm on a neck is a should fix: {r["notes"]}')
+    r = drawing.overlay(neck, built(), out('pair_over.png'), view='side'); expect(any('front view' in n for n in finding.must_fix(r['notes'])), f'{r["notes"]}')
+    gap = figure(); gap[450:520, 270:330, :3] = .85; holed = figure(); holed[450:520, 270:330] = .85
+    r, said = over(holed, drawing.trace(kept('gap', gap), 1.70), paper=.85); has(said, 'gap where the drawing is closed in')
+    expect(any(n.severity == 'should fix' and 'holes=' in n for n in r['notes']), f'a hidden width asks for holes=: {said}')
+    r, said = over(figure([*DRAWN[:4], (.08, .60, .24)]), neck, paper=.85, soles=SOLES - 40); has(said, 'at the legs or feet')
+    hat = drawing.trace(kept('hat', person(hat=True)), 1.70); r, said = over(person(), hat)
+    has(said, 'in doubt'); expect(not any('than the drawn figure' in n for n in finding.must_fix(r['notes'])), f'with the height in doubt the model is not to be changed first: {said}')
+    loose = person(head=False); loose = with_(loose, (250, 25, 350, 115), c=SKIN)
+    r, said = over(loose); expect(not any('mm shorter' in n for n in said), f'a part of the model that stands free is the model: {said}')
+    with captions() as seen: r = drawing.overlay(neck, built(WRONG), out('pair_over.png'))
+    expect(any('+156 mm' in s for s in seen), f'the picture is labelled with the sign of the sentence: {seen}')
+    blank, m = np.full((400, 100, 3), .5, np.float32), np.zeros((400, 100), bool); m[50:350, 30:70] = True
+    with captions() as seen: drawing._sheet(out('labels.png'), blank, blank, m, m, ~m, [(.50, 50), (.505, -40), (.20, 30)], 390, MM, {'agree': 1, 'only_render': 0, 'only_drawing': 0})
+    expect(any('+1 more in the notes' in s for s in seen) and any('0.50 m  +50' in s for s in seen) and any('0.20 m  +30' in s for s in seen), f'a label that found no room is counted: {seen}')
+    try: drawing.overlay(neck, built(), out('pair_over.jpg'))
+    except ValueError as e: expect('PNG' in str(e), str(e))
+    else: expect(False, 'a PNG was written under another ending')
+    theirs = out('theirs.png'); review.save(figure(), theirs)
+    for work in (lambda: drawing.overlay(neck, built(), theirs), lambda: drawing.sweep((bpy.context.scene, 'frame_current'), [1, 2], theirs)):
+        try: work()
+        except ValueError: pass
+        else: expect(False, 'a picture of the person was replaced')
+
+
+@case('drawing: on a bust the crown given says where the model is laid, and without it that is said')
+def _():
+    bust = figure([(1.45, 1.70, .23), (1.36, 1.45, .12), (1.20, 1.36, .34)]); t = drawing.trace(kept('bust', bust), .25, marks=(SOLES - 850, SOLES - 725))
+    tall = built([(1.70, 1.75, .06), *DRAWN])
+    r = drawing.overlay(t, tall, out('crown_over.png'), crown=1.70); expect(r['agree'] > .97, f'laid with the drawn crown at 1.70 m: {r["agree"]} {r["notes"]}')
+    r = drawing.overlay(t, tall, out('crown_over.png')); has([str(n) for n in r['notes']], 'Give crown=')
+
+
+@case('drawing: hero.check judges every overlay, and one of another model, drawing or state is not accepted')
+def _():
+    objs = model(DRAWN); o = objs[0]; o.shape_key_add(name='Basis'); k = o.shape_key_add(name='wind'); k.data[0].co.x -= .05; k.value = 1; bpy.context.view_layer.update()
+    os.makedirs(out('a'), exist_ok=True); os.makedirs(out('b'), exist_ok=True); review.save(figure(), out('a/front.png')); review.save(figure(WRONG), out('b/front.png'))
+    now = drawing.prints(objs, bpy.context.scene.frame_current)
+    good = {'view': 'front', 'agree': .99, 'judged': 1, 'parts': now, 'frame': bpy.context.scene.frame_current, 'drawing': 'front.png', 'digest': drawing.digest(out('a/front.png')), 'notes': []}
+    ask = lambda overlays, drawn={'front': out('a/front.png')}: [(f.severity, str(f)) for f in hero._unlaid(drawn, overlays, objs)]
+    expect([s for s, _ in ask([good])] == ['note'] and k.value == 1 and not k.mute, f'a sound overlay, with a wind key on: {ask([good])}')
+    got = ask([good], {'front': out('b/front.png')}); expect(any(s == 'must fix' and 'another drawing' in f for s, f in got), f'another drawing of the same name: {got}')
+    bad = {**good, 'agree': .4, 'judged': .5, 'notes': [finding.must('at 1.00 m: 300 mm too wide', 'Narrow it')]}
+    got = ask([bad, good]); expect(any(s == 'must fix' and '300 mm' in f for s, f in got) and any(s == 'should fix' and 'agrees 40.0%' in f for s, f in got) and any(s == 'should fix' and 'could not be judged' in f for s, f in got), f'the worst of two counts: {got}')
+    got = ask([{**good, 'view': 'left'}], ('side',)); expect([s for s, _ in got] == ['note'], f'side is left: {got}')
+    o.data.shape_keys.key_blocks[0].data[4].co.x *= .5; o.data.update(); bpy.context.view_layer.update()
+    got = ask([good]); expect(any(s == 'must fix' and 'not of the model as it is now' in f for s, f in got), f'a point moved inside the box: {got}')
+
+
+@case('drawing: studio refuses a colour set by hand over its key, and the command passes on what it is told')
+def _():
+    objs = model(DRAWN); sc = bpy.context.scene; inp = objs[0].data.materials[0].node_tree.nodes['Principled BSDF'].inputs[0]
+    inp.keyframe_insert('default_value', frame=1); inp.default_value = (0, 1, 0, 1); t = drawing.trace(kept('asdrawn', figure()), 1.70)
+    try: drawing.studio(objs, t, out('hand'), views='front', samples=1)
+    except ValueError as e: expect('default_value' in str(e) and tuple(inp.default_value)[:2] == (0, 1), f'{e} {tuple(inp.default_value)}')
+    else: expect(False, f'rendered over a value set by hand: {tuple(inp.default_value)}')
+    curve = bpy.data.curves.new('lock', 'CURVE'); curve.bevel_depth = .02; line = curve.splines.new('POLY'); line.points.add(1); line.points[0].co, line.points[1].co = (.2, 0, 1.5, 1), (.2, 0, 1.7, 1)
+    lock = bpy.data.objects.new('lock', curve); sc.collection.objects.link(lock)
+    sheet = kept('cmd', np.hstack([figure(), figure()])); seen = {}
+    real = drawing.studio, drawing.overlay, sys.argv
+    def studio(subject, t, folder, views): seen.update(subject=[o.name for o in subject], t=t, view=views); return {views: 'x'}
+    def overlay(t, shot, sheet, crown=None): seen.update(crown=crown); return {'notes': []}
+    try:
+        drawing.studio, drawing.overlay = studio, overlay
+        sys.argv = ['blender', '--', sheet, '.25', out('cmd'), '--box', f'0,0,{W},{H}', '--marks', f'{SOLES - 850},{SOLES - 725}', '--leave-out', '0,0,10,10', '--view', 'left', '--crown', '1.7']
+        drawing._command()
+        expect(seen['view'] == 'left' and seen['crown'] == 1.7 and 'lock' in seen['subject'] and seen['t']['marks'] == (SOLES - 850, SOLES - 725) and seen['t']['leave_out'] == [(0, 0, 10, 10)], f'{ {k: v for k, v in seen.items() if k != "t"} }')
+        seen.clear(); sys.argv[-3] = 'full'; said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            try: drawing._command()
+            except SystemExit: pass
+        expect(not seen and 'check itself failed' in said.getvalue(), f'an unknown view: {said.getvalue()[-300:]}')
+    finally: drawing.studio, drawing.overlay, sys.argv = real
 
 
 if __name__ == '__main__': main()
