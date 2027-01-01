@@ -483,6 +483,77 @@ def _():
                 ('an outline in another colour than its ink', lambda d, doc: d['outlines'][0].__setitem__('colour', '#000000'), 'should fix', ('#000000',))])
 
 
+@case('look file: whatever stands in the look file or the .glb, the reader answers with findings and does not crash')
+def _():
+    import copy, tempfile
+    use('blender-cel-shading')
+    import look
+    odd = [None, True, 5, -1, 0, 1.5, '', 'x', [], {}, [1], {'a': 1}, [[]], [{}], 10 ** 400, float('nan'), float('inf'), 'a' * 5000]
+    def places(v, at=()):
+        yield at
+        for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()): yield from places(x, at + (k,))
+    def put(v, at, new):
+        v = copy.deepcopy(v)
+        if not at: return new
+        x = v
+        for k in at[:-1]: x = x[k]
+        x[at[-1]] = new; return v
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp); glb, path = os.path.join(tmp, 'fish.glb'), os.path.join(tmp, 'fish.look.json'); bad = []; tries = 0
+        def run(look_text, glb_doc, what, ours):
+            with open(path, 'w', encoding='utf-8') as f: f.write(look_text)
+            with open(glb, 'w', encoding='utf-8') as f: json.dump(glb_doc, f)
+            try:
+                r = look.report(path, glb); [f'{n}' for n in r['notes']]
+                if ours and any('TypeError' in n or 'Error:' in n and 'cannot be held' in n for n in r['notes']): bad.append((what, 'fell to the last net', str(r['notes'][0])[:120]))
+            except BaseException as e: bad.append((what, type(e).__name__, str(e)[:80]))
+        for at in places(d):
+            for v in odd: run(json.dumps(put(d, at, v)), doc, ('look', at, str(v)[:20]), True); tries += 1
+        for at in places(doc):
+            for v in odd: run(json.dumps(d), put(doc, at, v), ('glb', at, str(v)[:20]), False); tries += 1
+        run('[' * 100000 + ']' * 100000, doc, 'very deep', True); run('1' * 10000, doc, 'a very long number', True)
+        loop = copy.deepcopy(doc); loop['nodes'][1]['children'] = [0]; run(json.dumps(d), loop, 'nodes in a loop', False)
+        expect(not bad, f'{len(bad)} of {tries}: {bad[:5]}')
+        chain = copy.deepcopy(doc); start = len(chain['nodes'])
+        chain['nodes'] += [{'name': f'n{i}', 'children': [start + i + 1]} for i in range(1500)] + [{'name': 'end'}]
+        expect(len(look.node_paths(chain)[-1]) == 1501, 'a sound chain of 1500 nodes')
+        got = _look_findings(d, chain, tmp); expect(not got, f'{got}')
+
+
+@case('look file: for, follows, width_px, shells without a line, doubled entries, spare entries and later words')
+def _():
+    def gone(*at):
+        def f(d, doc):
+            x = d
+            for k in at[:-1]: x = x[k]
+            del x[at[-1]]
+        return f
+    def flat_line(d, doc): d['outlines'][0]['in_mesh'] = False
+    def spare(d, doc): d['materials'].append({'name': 'ghost', 'kind': 'file', 'parts': []})
+    def outline_why(d, doc): d['outlines'][0] = {'node': ['rig', 'Fish'], 'why': 'a ramp'}
+    _look_case([('no "for"', gone('for'), 'must fix', ('no "for"',)), ('"for" a number', lambda d, doc: d.__setitem__('for', 3), 'must fix', ('"for"',)),
+                ('the name of another .glb', lambda d, doc: d.__setitem__('for', 'eel.glb'), 'should fix', ('eel.glb',)),
+                ('no "follows"', gone('lights', 'toon light', 'follows'), 'must fix', ('no "follows"',)), ('no "width_px"', gone('outlines', 0, 'width_px'), 'must fix', ('no "width_px"',)),
+                ('a shell with no outline', lambda d, doc: d.__setitem__('outlines', []), 'should fix', ('ink shell', 'no outline')),
+                ('a shell said to be drawn by the engine', flat_line, 'should fix', ('draw that line too',)),
+                ('two outlines for one node', lambda d, doc: d['outlines'].append(dict(d['outlines'][0])), 'must fix', ('two outlines',)),
+                ('an entry for a material the .glb lacks', spare, 'should fix', ('ghost',)),
+                ('two entries of one name', lambda d, doc: d['materials'].append(dict(d['materials'][2], parts=[])), 'must fix', ('two entries are named',)),
+                ('a material that did not arrive', lambda d, doc: d['materials'][2].__setitem__('why', 'procedural'), 'should fix', ('does not arrive', 'procedural')),
+                ('an outline that could not be read', outline_why, 'should fix', ('could not be read', 'a ramp')),
+                ('a new kind in 1.0', lambda d, doc: d['materials'][2].__setitem__('kind', 'glass'), 'must fix', ('glass',))])
+    import copy, tempfile
+    use('blender-cel-shading')
+    import look
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp)
+        later = copy.deepcopy(d); later['version'] = '1.3'; later['not_carried'] = ['glitter']; later['materials'][2]['kind'] = 'glass'
+        got = _look_findings(later, doc, tmp); expect(not got, f'words added by a later 1.x must not stop a build: {got}')
+        capitals = copy.deepcopy(d); capitals['materials'][0]['base'] = '#FFE0CC'; capitals['outlines'][0]['colour'] = '#3A2A35'
+        got = _look_findings(capitals, doc, tmp); expect(not got, f'capitals are a colour too: {got}')
+        line = copy.deepcopy(d); line['materials'][0]['base'] = '#ffe0cc\n'; got = _look_findings(line, doc, tmp); expect(any('base' in g for g in got), f'a colour with a line break passed: {got}')
+
+
 @case('look file: another format, another version and a file that is not JSON are refused; a later 1.x with new fields is read')
 def _():
     import tempfile

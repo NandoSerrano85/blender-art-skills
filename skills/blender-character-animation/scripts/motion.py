@@ -617,7 +617,9 @@ def export_gltf(path, rig, meshes=None, check=True):
     said, written = [], None
     if look.drawn(meshes):
         try: lk = look.write(meshes, look.beside(path), glb=path, quiet=True); said, written = lk['notes'], lk['path']
-        except (OSError, ValueError) as e: said = [should(f'the look file was not written, so an engine has nothing to rebuild the cel look from: {e}', 'Put that right and call toon.look(meshes, path)')]
+        except (OSError, ValueError) as e:
+            old = f'. The {os.path.basename(look.beside(path))} that is there is from before and describes another look: delete it' if os.path.isfile(look.beside(path)) else ''
+            said = [should(f'the look file was not written, so an engine has nothing to rebuild the cel look from: {e}{old}', 'Put that right and call toon.look(meshes, path)')]
     elif os.path.isfile(look.beside(path)): said = [should(f'{os.path.basename(look.beside(path))} lies beside the file and nothing here is drawn as cel: it is from an earlier export', 'Delete it, or an engine will apply it')]
     if not check:
         finding.show(finding.about(said, os.path.basename(path), 'motion.export'), '  '); return path

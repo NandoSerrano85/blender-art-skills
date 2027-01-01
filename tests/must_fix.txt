@@ -159,10 +159,12 @@ look: the .glb cannot be held against the look file: {}: {}
 look: the look file cannot be read: {}
 look: the node {} that a light follows is not in the .glb once
 look: the outline node {} is {}
+look: unknown in the look file: {} is of kind "{}"
+look: unknown in the look file: {} not_carried holds {}
 look: wrong in the look file: an entry of materials is not an object
-look: wrong in the look file: light {} "follows" is neither null nor a list
 look: wrong in the look file: light {} "towards" is not of length 1
+look: wrong in the look file: two entries are named {}
+look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "{}" is {}, not {}
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
-look: wrong in the look file: {} is of kind "{}"

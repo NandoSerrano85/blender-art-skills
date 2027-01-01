@@ -243,7 +243,7 @@ def _drop_shell(obj):
     bm = bmesh.new(); bm.from_mesh(me); mark = bm.faces.layers.int.get(SHELL); gone = [f for f in bm.faces if f[mark]]
     if gone: bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me)
     bm.free(); me.attributes.remove(me.attributes[SHELL]); me.update()
-    for k in ('ink_mesh', 'ink_mesh_scale'):
+    for k in ('ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper'):
         if k in obj: del obj[k]
     return len(gone)
 
@@ -292,6 +292,9 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False):
             if not got or not base or abs(got / base - 1) < 0.02: break
             scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()
     obj['ink_mesh'] = float(width); obj['ink_mesh_scale'] = float(scale)
+    g = obj.vertex_groups.get(group) if group else None
+    w = [next((x.weight for x in v.groups if x.group == g.index), 0.0) for v in obj.data.vertices] if g else [1.0]
+    obj['ink_mesh_taper'] = [min(w), max(w)]                  # the look file says when a line varies, and a mesh alone does not show it well
     return added
 
 

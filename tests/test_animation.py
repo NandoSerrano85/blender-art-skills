@@ -1149,6 +1149,11 @@ def _():
     bare.data.materials.append(t.toon('cel', '#ffe0cc')); os.remove(beside); os.makedirs(beside)
     r = m.export_gltf(path, rig, [bare]); expect(r['look'] is None and os.path.isfile(path) and flagged(r['notes'], 'look file was not written'), f'{r["look"]} {r["notes"]}')
     os.rmdir(beside)
+    m.export_gltf(path, rig, [bare]); bare.data.materials[0].name = 'twin'
+    with open(beside) as f: kept = f.read()
+    with open(beside, 'w') as f: f.write('not ours')
+    r = m.export_gltf(path, rig, [bare]); expect(r['look'] is None and flagged(r['notes'], 'look file was not written', 'from before', 'delete it'), f'the old file beside the new .glb went unsaid: {r["notes"]}')
+    os.remove(beside)
 
 
 @case('files that Blender 5.3 compressed itself (Draco, meshopt) are read back, say what they require, and are sound glTF')
