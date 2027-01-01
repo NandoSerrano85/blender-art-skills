@@ -16,7 +16,8 @@ picture and returns its path; the path carries `.findings`, which `finding.first
 | Does the material hold up? | `review.three_lights(obj_or_material)` | Before a material is accepted; bark on the ball and the trunk before it goes on a tree | Burnt out or black under one of the lights |
 | What is built outside the picture, and why? | `review.top_with_camera()` | After the layout, before detail | Objects the camera does not see at all |
 
-`review.sheet` adds the blackout, the regions, the view from above and the masks you name, where they apply. The line-up, the stages and the
+`review.sheet` adds the blackout, the view from above, the regions and the masks you name, where they apply, to the right of
+its eight panels. The line-up, the stages and the
 three lights need to be told what to show, so they stay their own calls.
 
 ## Review checklist
@@ -32,7 +33,8 @@ three lights need to be told what to show, so they stay their own calls.
 
 ## How they work, and what they do not show
 
-- `clay`, `blackout` and `top_with_camera` draw your scene through a camera of their own and put everything back. `mask`, `regions`, `stages`,
+- `clay`, `blackout` and `top_with_camera` draw your scene through a camera of their own and put everything back. A scene with no lamps at all that
+  comes out near black (toon materials) gets a sun for the clay view only. `mask`, `regions`, `stages`,
   `lineup` and `three_lights` draw plain mesh copies in a scene of their own, which is thrown away.
 - Hair curves, point clouds and volumes have no mesh to copy: `regions` says which were left out; `stages`, `lineup` and `three_lights` leave
   them out in silence when the object has faces too.

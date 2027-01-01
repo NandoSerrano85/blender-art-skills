@@ -115,7 +115,7 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     render to use. When it carries no stamp of its own, the foot of the sheet says that it speaks of the scene, not of the picture.
     Only the first picture goes through the compositor and the video strips, as the final render does; the others show the model. A stereo
     scene is looked at with one eye. The panels start at the top left; the stamp adds a line or more below them.
-    Below the eight, the narrow views that apply: the blackout and the view from above when more than one thing stands in the scene besides
+    To the right of the eight, in columns of two, the narrow views that apply: the blackout and the view from above when more than one thing stands in the scene besides
     its set, the colour regions when regions= names them (as in review.regions) or there are three materials or more, and each mask of
     masks=, as (object, name). What they find is in the same list. ground: the set, as in review.blackout."""
     sc = bpy.context.scene; cam = _camera(sc); findings = finding.every(findings)
@@ -139,14 +139,17 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     while len(panels) % 4: panels.append(np.full((H, cell, 3), 0.5, np.float32))
     more, words, extra = _narrow(sc, subject if given else [], cell, H, left, regions, masks)
     rows = [np.hstack(panels[i:i + 4]) for i in range(0, len(panels), 4)]
-    if more:
-        while len(more) % 4: more.append(np.full((H, cell, 3), 0.5, np.float32)); words.append('')
-        headed = _headed(more, words); rows += [np.hstack(headed[i:i + 4]) for i in range(0, len(headed), 4)]
+    if more:                                                # in columns of two on the right: the sheet stays a wide picture
+        beside = []
+        for w, p in zip(words, more):
+            head = finding.caption(w, cell)[:H // 2]; beside.append(np.vstack([head, _inside(p, cell, H - len(head))]))
+        if len(beside) % 2: beside.append(np.full((H, cell, 3), 0.5, np.float32))
+        rows = [np.hstack([row, *beside[i::2]]) for i, row in enumerate(rows)]
     said = finding.stamp_of([picture]) if picture else finding.stamp()
-    save(np.vstack(rows + [finding.caption(said, 4 * cell)]), path); finding.mark(path, said)
+    save(np.vstack(rows + [finding.caption(said, rows[0].shape[1])]), path); finding.mark(path, said)
     notes = measure(pic, fit(sil[..., None], *pic.shape[1::-1])[..., 0] if sil.shape != g.shape else sil)
     notes += [(False, f) for f in finding.about(dark + extra, '', 'review.sheet')]
-    print(f'Review sheet: {path}\n  top: picture, greys, shape, clay. second row: thumbnails, then turned 90, 180 and 270 degrees' + (f'\n  below: {", ".join(w for w in words if w)}' if more else ''))
+    print(f'Review sheet: {path}\n  top: picture, greys, shape, clay. second row: thumbnails, then turned 90, 180 and 270 degrees' + (f'\n  on the right, in columns of two: {", ".join(words)}' if more else ''))
     for ok, text in notes: ok and print('  ok     ' + text)
     todo = finding.first(findings, notes)
     if todo: print('Fix first:'); finding.show(todo, '  ')
@@ -167,13 +170,13 @@ def _narrow(sc, subject, cell, H, left, named, masks):
     layout = len([o for o in shown if o not in left]) > 1
     if layout:
         a, _, f = _blackout(sc, cell, subject, left); panels.append(fit(a, cell, H)); words.append('blackout'); found += f
+    if layout:
+        a, _, f = _top(sc, max(cell, H), left); panels.append(_inside(a, cell, H)); words.append('from above, with the camera'); found += f
     materials = {s.material for o in shown for s in o.material_slots if s.material}
     if named or len(materials) > 2:
         flat, _, legend, _, f = _regions(sc, cell, named, 'material', 0.005, legend=cell); found += f
         key = np.vstack(legend[:14]) if legend else np.full((1, cell, 3), 0.5, np.float32)
         panels += [_inside(flat, cell, H), _inside(key, cell, H, 0.12)]; words += ['colour regions, by material', 'what each colour is']
-    if layout:
-        a, _, f = _top(sc, max(cell, H), left); panels.append(_inside(a, cell, H)); words.append('from above, with the camera'); found += f
     for obj, name in masks:
         with tempfile.TemporaryDirectory() as d:
             v = mask(obj, name, os.path.join(d, 'mask.png'), cell=cell // 2, columns=2); panels.append(_inside(load(v), cell, H)); words.append(f'mask "{name}"'); found += v.findings

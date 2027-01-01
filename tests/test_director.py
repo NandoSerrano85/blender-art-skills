@@ -470,7 +470,7 @@ def _():
     said = io.StringIO()
     with contextlib.redirect_stdout(said): notes = untouched(lambda: review.sheet(out('sh_many.png'), [o], cell=n, turns=False, samples=1, regions=['water'], masks=[(o, 'none')], json=out('sh.json')))
     many = review.load(out('sh_many.png')).shape; text = said.getvalue()
-    expect(many[0] > one[0] + 60 and many[1] == one[1], f'{one} {many}'); expect(all(w in text for w in ('blackout', 'colour regions', 'from above', 'mask "none"')), text)
+    expect(many[1] >= one[1] + 2 * n and many[0] <= one[0], f'the added views stand beside the eight, so the sheet stays wide: {one} {many}'); expect(all(w in text for w in ('blackout', 'colour regions', 'from above', 'mask "none"')), text)
     todo = text.split('Fix first:')[1]; expect(todo.index('"water"') < todo.index('SHOULD') if 'SHOULD' in todo else '"water"' in todo, todo); expect(flagged(notes, 'all black') and flagged(notes, '"water"'), f'{notes}')
     expect({f.check for f in finding.read(out('sh.json'))[1] if 'water' in f or 'all black' in f} <= {'review.sheet', 'review.regions', 'review.mask'}, 'the checks are named')
 
