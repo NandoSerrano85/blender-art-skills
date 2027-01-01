@@ -13,6 +13,7 @@ import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'nature_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import finding
+import land
 import tree as tree_
 from finding import must, should, note
 
@@ -246,10 +247,71 @@ def wind(tree, loop=96, start=1, quiet=False):
     return finding.done(out, o.name, 'nature_check.wind', quiet, f'{o.name}: the wind closes over {loop} frames and moves up to {move * 100:.0f} cm')
 
 
+def _luma(c): return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+
+
+def _sky(w):
+    """How bright the sky is as a light, or None when it comes from a picture or nodes that cannot be read here."""
+    if w is None: return 0.0
+    if w.node_tree is None or not getattr(w, 'use_nodes', True): return _luma(w.color)
+    out = next((n for n in w.node_tree.nodes if n.type == 'OUTPUT_WORLD' and n.is_active_output), None)
+    if out is None or not out.inputs['Surface'].is_linked: return 0.0
+    bg = out.inputs['Surface'].links[0].from_node
+    if bg.type != 'BACKGROUND' or bg.inputs['Color'].is_linked or bg.inputs['Strength'].is_linked: return None
+    return _luma(bg.inputs['Color'].default_value) * bg.inputs['Strength'].default_value
+
+
+def meadow(objects=None, quiet=False):
+    """What a drawn meadow (land.py) needs around it to look as drawn: its paint reads light from one strong sun in Eevee, under a sky no
+    brighter than 1, with the view transform Standard; and its rocks stand on the ground. Says nothing about a scene without one."""
+    bpy.context.view_layer.update()                          # or what was just made is not seen, and stands where it was
+    sc = bpy.context.scene; mine = [o for o in (sc.objects if objects is None else objects) if o.type == 'MESH']; out = []
+    paint = [o for o in mine if any(x.material and 'land' in x.material for x in o.material_slots)]
+    if paint:
+        if sc.render.engine != 'BLENDER_EEVEE': out.append(must(f'the painted meadow is rendered with {sc.render.engine}: every surface comes out in the shade tint', 'Render it with Eevee'))
+        suns = [o for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render and o.data.energy * _luma(o.data.color) * 2 ** o.data.exposure >= 50]
+        if not suns: out.append(must('no strong sun lights the painted meadow: it comes out in the shade tint', 'land.sun(direction), or a sun of 50 or more'))
+        elif all(o.matrix_world.col[2].z <= 0 for o in suns): out.append(must('the sun of the painted meadow stands below the horizon: everything is in shade', 'land.sun(direction) with a direction above the ground'))
+        lamps = [o.name for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type != 'SUN' and not o.hide_render and o.data.energy > 0]
+        if lamps: out.append(note(f'lamps besides the sun ({", ".join(lamps[:3])}) fill the shadows of the painted meadow', 'hide them from the render'))
+        if len(suns) > 1: out.append(should(f'{len(suns)} strong suns: each fills the shadows of the other', 'keep one and hide the rest from the render'))
+        sky = _sky(sc.world)
+        if sky is None: out.append(note('the sky is made of a picture or nodes, so its brightness is not checked', 'if the shadows of the meadow are missing, it is brighter than 1'))
+        elif sky > 1.6: out.append(must(f'the sky lights the painted meadow with {sky:.1f}: its shadows fade, and soon are gone', 'Lower the world to a brightness of 1 or less'))
+        if sc.view_settings.view_transform != 'Standard': out.append(should(f'the view transform is {sc.view_settings.view_transform}: the painted colours turn grey', 'Set it to Standard'))
+    for o in paint:
+        for x in o.material_slots:
+            m = x.material
+            if not (m and m.get('land') == 'leaf' and m.node_tree.animation_data): continue
+            lamps = [d.driver.variables[0].targets[0].id for d in m.node_tree.animation_data.drivers]
+            if any(a is None or a.name not in sc.objects for a in lamps): out.append(must('the leaves read a sun that is not in this scene: their light and shade are wrong', "Paint them again here: land.painted('leaf')").of(o.name))
+    stones = [o for o in sc.objects if o.type == 'MESH' and o.get('land') in ('rock', 'boulder')]
+    for o in mine:
+        if o not in stones or not len(o.data.vertices): continue
+        grounds = [g for g in sc.objects if g.type == 'MESH' and (g.get('land') == 'ground' or g.name == o.get('on'))]
+        got = land.flaws(o.data, float(max(np.ptp(_places(o.data), axis=0).min(), 1e-6))); whole = o.get('stones', 1 if o['land'] == 'boulder' else None)
+        if got['open']: out.append(must(f'{got["open"]} edges of this rock are open: its skin has a hole', 'make it again with land.rock or land.boulder, or close the holes').of(o.name))
+        if got['thin']: out.append(should(f'{got["thin"]} faces of this rock have almost no width: they shade and bake as dirt', 'make it again, or merge by distance').of(o.name))
+        if whole and got['parts'] > whole: out.append(should(f'this rock is in {got["parts"]} loose pieces where {whole} belong', 'make it again, or take out what floats').of(o.name))
+        P = _places(o.data); W = np.array(o.matrix_world); B = P[P[:, 2] < P[:, 2].min() + 1e-3 * max(np.ptp(P[:, 2]), 1e-6)] @ W[:3, :3].T + W[:3, 3]
+        under = lambda g: land.height(g, B[:, 0], B[:, 1], missing=np.nan)
+        if any(np.nanmin(B[:, 2] - h, initial=np.inf) <= .05 for h in (under(s) for s in stones if s != o and s.matrix_world.translation.z < o.matrix_world.translation.z)): continue      # it rests on another rock
+        for g in grounds:
+            h = under(g)
+            if np.isnan(h).all(): continue                   # not over this ground at all
+            if np.isnan(h).any(): out.append(note('part of this rock is over the edge of its ground', 'move it in, or make the ground larger').of(o.name))
+            air = float(np.nanmax(B[:, 2] - h))
+            if air > .05: out.append(should(f'{100 * air:.0f} cm of air under the edge of this rock', 'land.rock(..., on=ground) stands it on the ground').of(o.name))
+            break
+    return finding.done(out, '', 'nature_check.meadow', quiet)
+
+
 def check(what=None, faces=None, quiet=False):
-    """Everything above that needs no more to be said: branches, leaves, habit, repeats, gusts, budget. what: a Tree, objects, or nothing for the scene."""
+    """Everything above that needs no more to be said: branches, leaves, habit, repeats, gusts, budget, meadow. what: a Tree, objects, or nothing for the scene."""
     bpy.context.view_layer.update(); trees = [what] if hasattr(what, 'wood') else [o for o in ([what] if isinstance(what, bpy.types.Object) else what or bpy.context.scene.objects) if hasattr(o, 'wood') or o.get('nature') == 'wood']; out = []; seen, sat, shape, held = set(), set(), {}, None
-    if what is None and not any(o.get('nature') for o in bpy.context.scene.objects): return finding.done([note('there is no plant made by this skill in the scene', 'nothing was checked')], '', 'nature_check.check', quiet)
+    if what is None and not any(o.get('nature') for o in bpy.context.scene.objects):
+        if any(o.get('land') for o in bpy.context.scene.objects): return meadow(quiet=quiet)
+        return finding.done([note('there is no plant made by this skill in the scene', 'nothing was checked')], '', 'nature_check.check', quiet)
     for t in trees:
         o = _wood(t)
         lv = _leaves(t); key = (o.data.name, lv and lv.data.name)
@@ -258,7 +320,7 @@ def check(what=None, faces=None, quiet=False):
         if way not in sat: sat.add(way); held = _all_places() if held is None else held; out += leaves(t, quiet=quiet, held=held)
         if o.get('species') and key not in shape: shape[key] = crown(t)
         out += habit(t, quiet, shape.get(key))
-    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + gusts(objs, quiet) + budget(objs, faces, quiet)
+    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + gusts(objs, quiet) + budget(objs, faces, quiet) + meadow(None if what is None else objs + [x for x in (what if isinstance(what, (list, tuple)) else ()) if isinstance(x, bpy.types.Object) and x not in objs], quiet)
 
 
 if __name__ == '__main__':
