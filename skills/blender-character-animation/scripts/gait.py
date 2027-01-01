@@ -45,6 +45,7 @@ def _ease(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
 
 class _Figure:
     """A person's skeleton with what walk and jump both need: feet that turn about heel or ball, arms that hang clear of the hips, and the keys."""
+    ASK = 'gait'                                            # the module that a message tells the caller to call again
     def __init__(self, rig, names, what):
         self.rig = rig; self.what = what; self.p = p = joints._need(rig, names, 'hips', 'spine', 'chest', 'foot.L', 'foot.R', 'arm.L', 'arm.R', 'low.L', 'low.R'); self.b = b = joints.Body(p); self.g = p.bone
         motion._posed(rig); lost = [j for j, s in (('hip', '.L'), ('hip', '.R'), ('trunk', ''), ('ankle', '.L'), ('ankle', '.R')) if p.path(j, s) is None and p.bone['spine'] != p.bone['hips']]
@@ -109,8 +110,8 @@ class _Figure:
     def begin(self, name):
         """The clip to key into: new, or one of this name that was keyed here before. A clip of that name that someone made by hand is not written over."""
         act = next((a for a in motion._clips(self.rig) if a.name == name), None)
-        if act and 'gait' not in act and any(c.data_path.startswith('pose.bones') for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves): raise ValueError(f'{self.what}: {self.rig.name} already has a clip called {name} that was not made here, and its keys would be mixed up with these. Give this one a name: gait.{self.what}({self.rig.name}, name="...")')
-        if act and act.get('keyed') and self.print(act) != act['keyed']: raise ValueError(f'{self.what}: the clip {name} of {self.rig.name} was changed by hand after it was made here, and making it again would write over that. Nothing was keyed. Give the new one a name: gait.{self.what}({self.rig.name}, name="..."), or remove the old one first: bpy.data.actions.remove(bpy.data.actions["{act.name}"])')
+        if act and 'gait' not in act and any(c.data_path.startswith('pose.bones') for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves): raise ValueError(f'{self.what}: {self.rig.name} already has a clip called {name} that was not made here, and its keys would be mixed up with these. Give this one a name: {self.ASK}.{self.what}({self.rig.name}, name="...")')
+        if act and act.get('keyed') and self.print(act) != act['keyed']: raise ValueError(f'{self.what}: the clip {name} of {self.rig.name} was changed by hand after it was made here, and making it again would write over that. Nothing was keyed. Give the new one a name: {self.ASK}.{self.what}({self.rig.name}, name="..."), or remove the old one first: bpy.data.actions.remove(bpy.data.actions["{act.name}"])')
         if not joints._clip(self.rig): joints.sound(self.p, self.what)      # with a clip before this one, the rig goes back to rest between the two
         return motion.clip(self.rig, name)
 
