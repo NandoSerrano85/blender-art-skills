@@ -383,13 +383,13 @@ def _look_pair(folder):
            'materials': [{'name': 'skin'}, {'name': 'ink #3a2a35'}, {'name': 'stone / ü 猫'}]}
     fish = ['rig', 'Fish']
     d = {'format': 'blender-art-skills/look', 'version': '1.0', 'for': 'fish.glb',
-         'view': {'transform': 'Standard', 'look': 'None', 'display': 'sRGB', 'working_space': 'Linear Rec.709', 'exposure': 0, 'gamma': 1},
+         'view': {'transform': 'Standard', 'look': 'None', 'display': 'sRGB', 'working_space': 'Linear Rec.709', 'exposure': 0, 'gamma': 1, 'curves': False, 'white_balance': False},
          'picture': {'width': 1200, 'height': 1500}, 'lights': {'toon light': {'towards': [-0.57735, 0.57735, 0.57735], 'follows': None}},
          'materials': [{'name': 'skin', 'kind': 'toon', 'parts': [{'node': fish, 'primitive': 0}], 'base': '#ffe0cc', 'shadow': '#f0a9a3', 'base_picture': False, 'at': 0.02, 'soft': 0.012, 'light': 'toon light',
                         'rim': {'colour': '#fff4dc', 'strength': 0.5, 'edge': 0.7, 'soft': 0.03}, 'not_carried': []},
                        {'name': 'ink #3a2a35', 'kind': 'ink', 'colour': '#3a2a35', 'parts': [{'node': fish, 'primitive': 1}]},
                        {'name': 'stone / ü 猫', 'kind': 'file', 'parts': [{'node': ['stone'], 'primitive': 0}]}],
-         'outlines': [{'node': fish, 'colour': '#3a2a35', 'in_mesh': True, 'width_m': 0.012, 'width_px': 6.25, 'not_carried': []}], 'not_carried': []}
+         'outlines': [{'node': fish, 'colour': '#3a2a35', 'in_mesh': True, 'width_m': 0.012, 'width_px': 6.25, 'not_carried': []}], 'not_carried': [], 'findings': []}
     return d, doc
 
 
@@ -552,6 +552,13 @@ def _():
         capitals = copy.deepcopy(d); capitals['materials'][0]['base'] = '#FFE0CC'; capitals['outlines'][0]['colour'] = '#3A2A35'
         got = _look_findings(capitals, doc, tmp); expect(not got, f'capitals are a colour too: {got}')
         line = copy.deepcopy(d); line['materials'][0]['base'] = '#ffe0cc\n'; got = _look_findings(line, doc, tmp); expect(any('base' in g for g in got), f'a colour with a line break passed: {got}')
+
+
+@case('look file: curves, white balance and what the writer did not understand are reported')
+def _():
+    def view(key): return lambda d, doc: d['view'].__setitem__(key, True)
+    _look_case([('a curve on the view', view('curves'), 'should fix', ('curves True',)), ('white balance', view('white_balance'), 'should fix', ('white_balance True',)),
+                ('something not understood', lambda d, doc: d['findings'].append('view layer: Material Override is set to clay'), 'should fix', ('not understood', 'clay'))])
 
 
 @case('look file: another format, another version and a file that is not JSON are refused; a later 1.x with new fields is read')

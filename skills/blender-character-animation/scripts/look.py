@@ -30,7 +30,7 @@ FORMAT, VERSION = 'blender-art-skills/look', '1.0'
 NOT_CARRIED = ('band', 'paint', 'brush', 'hatch', 'dots', 'tapered_lines', 'uneven_scale', 'creases', 'cast_by_others', 'world_light', 'other_lamps',
                'sky', 'light_follows', 'strength', 'animation')
 WORKING = 'Linear Rec.709'
-VIEW = {'transform': 'Standard', 'look': 'None', 'exposure': 0, 'gamma': 1, 'display': 'sRGB', 'working_space': WORKING}      # what the colours are true under
+VIEW = {'transform': 'Standard', 'look': 'None', 'exposure': 0, 'gamma': 1, 'display': 'sRGB', 'working_space': WORKING, 'curves': False, 'white_balance': False}      # what the colours are true under
 COLOUR = re.compile(r'#[0-9a-fA-F]{6}')
 
 
@@ -134,7 +134,7 @@ _px.said = 'null or a number over 0'
 
 TEXT, LIST, MAP = _is(str, 'text'), _is(list, 'a list'), _is(dict, 'an object')
 AT, SOFT, SHARE = _rule(-1, 1), _rule(0, 2, above=True), _rule(0, 1)
-TOP = {'format': TEXT, 'version': TEXT, 'for': _file, 'view': MAP, 'picture': MAP, 'lights': MAP, 'materials': LIST, 'outlines': LIST, 'not_carried': _words}
+TOP = {'format': TEXT, 'version': TEXT, 'for': _file, 'view': MAP, 'picture': MAP, 'lights': MAP, 'materials': LIST, 'outlines': LIST, 'not_carried': _words, 'findings': _words}
 PARTS = {'toon': {'at': AT, 'soft': SOFT, 'light': TEXT, 'base_picture': _flag, 'not_carried': _words}, 'ink': {'colour': _colour}, 'file': {}, 'unread': {'why': TEXT}}
 LAYERS = {'cast': {'at': AT, 'soft': SOFT}, 'deep': {'colour': _colour, 'at': AT, 'soft': SOFT}, 'fade': {'colour': _colour, 'from': _rule(), 'to': _rule()},
           'highlight': {'colour': _colour, 'strength': SHARE, 'edge': AT, 'soft': SOFT}, 'rim': {'colour': _colour, 'strength': SHARE, 'edge': SHARE, 'soft': SOFT}}
@@ -161,7 +161,7 @@ def validate(d, glb=None):
         if new: N.append((note if later else must)(f'unknown in the look file: {where} not_carried holds {", ".join(new[:4])}', f'The words are {", ".join(NOT_CARRIED)}'))
     unknown(d.get('not_carried'), 'the file')
     view = d.get('view') if isinstance(d.get('view'), dict) else {}
-    if _fields(view, {'transform': TEXT, 'look': TEXT, 'display': TEXT, 'working_space': TEXT, 'exposure': _rule(), 'gamma': _rule()}, 'view', N):
+    if _fields(view, {'transform': TEXT, 'look': TEXT, 'display': TEXT, 'working_space': TEXT, 'exposure': _rule(), 'gamma': _rule(), 'curves': _flag, 'white_balance': _flag}, 'view', N):
         off = [f'{k} {view[k]}' for k, v in VIEW.items() if view[k] != v]
         if off: N.append(should(f'the colours were not chosen under the plain view ({", ".join(off)}): an engine that draws them plainly will not match the render', 'Use toon.setup() and write the file again'))
     if isinstance(d.get('picture'), dict): _fields(d['picture'], {'width': _rule(0, above=True, whole=True), 'height': _rule(0, above=True, whole=True)}, 'picture', N)
@@ -203,6 +203,8 @@ def validate(d, glb=None):
         if 'width_blender_m' in o: _fields(o, {'width_blender_m': _rule(0, above=True)}, where, N)
     twice = sorted({'/'.join(n) for n in drawn_ if drawn_.count(n) > 1})
     if twice: N.append(must(f'wrong in the look file: two outlines for the node {", ".join(twice[:4])}', 'Write the file again'))
+    for x in (d['findings'] if _words(d.get('findings')) else [])[:20]:
+        N.append(should(f'not understood by the look file: {x[:400]}', 'Set it back, or check the picture in the engine against the render'))
     kept = d.get('not_carried')
     if isinstance(kept, list) and kept and _words(kept): N.append(note(f'the scene has what the file leaves out: {", ".join(kept)}'))
     if glb is not None and not any(n.severity == 'must fix' for n in N): _against(d, mats, outlines, gltf(glb), glb, N)
@@ -421,15 +423,63 @@ def _other_output(mat):
     return seen is not None and nt.get_output_node('EEVEE') != seen
 
 
-def _see_through(image):
-    """Does a picture have any point that is not fully opaque, and does Blender take that into its colour?"""
-    if image.channels != 4 or image.alpha_mode == 'NONE': return False
+def _uvs(mat, objects):
+    """The UV triangles that show this material, as an array (n, 3, 2): from the faces with it on these objects."""
+    import numpy as np
+    out = []
+    for o in objects:
+        if o.type != 'MESH' or not o.data.uv_layers: continue
+        slots = [i for i, s in enumerate(o.material_slots) if s.material == mat]
+        if not slots: continue
+        mesh = o.data; mesh.calc_loop_triangles(); uv = next((u for u in mesh.uv_layers if u.active_render), mesh.uv_layers[0]).uv
+        out += [[tuple(uv[i].vector) for i in t.loops] for t in mesh.loop_triangles if mesh.polygons[t.polygon_index].material_index in slots]
+    return np.array(out, np.float64).reshape(-1, 3, 2)
+
+
+def _texels(tri, wide, high):
+    """The texels whose centres a triangle of UVs covers, and those under its corners and middle, as columns and rows that may run outside the picture."""
+    import numpy as np
+    p = tri * (wide, high) - .5
+    x, y = np.meshgrid(np.arange(math.ceil(p[:, 0].min()), math.floor(p[:, 0].max()) + 1), np.arange(math.ceil(p[:, 1].min()), math.floor(p[:, 1].max()) + 1))
+    edges = [(p[(i + 1) % 3] - p[i], p[i]) for i in range(3)]
+    side = np.stack([e[0] * (y - a[1]) - e[1] * (x - a[0]) for e, a in edges])
+    inside = (side >= -1e-9).all(0) | (side <= 1e-9).all(0)
+    own = np.rint(np.vstack([p * .98 + p.mean(0) * .02, p.mean(0)])).astype(int)
+    return np.concatenate([x[inside], own[:, 0]]), np.concatenate([y[inside], own[:, 1]])
+
+
+def _see_through(image, extension, mat, objects):
+    """Does Blender darken any point of a face because the picture is not opaque there? Only what the UVs of those faces reach is looked at."""
+    if image.channels != 4 or image.alpha_mode in ('NONE', 'CHANNEL_PACKED'): return False
     import numpy as np
     a = np.empty(len(image.pixels), np.float32); image.pixels.foreach_get(a)
-    return bool(a.size) and float(a[3::4].min()) < 1 - 1 / 255
+    wide, high = image.size
+    thin = a[3::4].reshape(high, wide) < 1 - 1 / 255
+    if not thin.any(): return False
+    tris = _uvs(mat, objects)
+    if not len(tris): return True
+    def wrap(i, n):
+        if extension == 'REPEAT': return i % n
+        if extension == 'MIRROR': i = i % (2 * n); return np.where(i < n, i, 2 * n - 1 - i)
+        return np.clip(i, 0, n - 1)
+    for tri in tris:
+        x, y = _texels(tri, wide, high)
+        if thin[wrap(y, high), wrap(x, wide)].any(): return True
+    return False
 
 
-def read_toon(mat):
+def _picture(node, mat, objects):
+    """Refuse what a picture node does that the .glb and the file cannot hold."""
+    image = node.image
+    if image.source not in ('FILE', 'GENERATED'): _no(node, 'its picture is tiled (UDIM), which the .glb splits into several materials' if image.source == 'TILED' else f'its picture is a {image.source.lower()}')
+    if image.colorspace_settings.name != 'sRGB': _no(node, f'its picture is read as {image.colorspace_settings.name}, not sRGB')
+    if node.extension == 'CLIP':
+        uv = _uvs(mat, objects)
+        if not len(uv) or uv.min() < -1e-4 or uv.max() > 1 + 1e-4: _no(node, 'its picture is cut off outside the UV square (Clip), which a .glb cannot say')
+    if _see_through(image, node.extension, mat, objects): _no(node, 'its picture is partly see-through where it is used, and Blender darkens the colour there: the file has no field for that')
+
+
+def read_toon(mat, objects=()):
     """What a toon material of the kit is set to, read from its nodes: (entry without name and parts, light object). Raises _Unread."""
     nt = mat.node_tree; out = _output(mat)
     for s in ('Volume', 'Displacement'):
@@ -470,8 +520,7 @@ def read_toon(mat):
     if img is None: e.update(base=_colour_in(base, 7), shadow=_colour_in(base, 6), base_picture=False)
     else:
         if img.bl_idname != 'ShaderNodeTexImage' or socket != 'Color' or img.image is None or img.inputs[0].is_linked or img.projection != 'FLAT': _no(base, 'the lit colour is not a plain picture placed by UVs')
-        if img.image.colorspace_settings.name != 'sRGB': _no(img, f'its picture is read as {img.image.colorspace_settings.name}, not sRGB')
-        if _see_through(img.image): _no(img, 'its picture is partly see-through, and Blender darkens the colour there: the file has no field for that')
+        _picture(img, mat, objects)
         k = _mix(base, 6, 'MULTIPLY'); _fixed(k, 0, 1.0)
         if not _same(_from(k, 6), _from(base, 7)): _no(k, 'the shaded colour is not made from the same picture')
         mul = _value(k, 7)[:3]
@@ -517,6 +566,12 @@ def read_ink(mat):
     return _colour_in(em, 0)
 
 
+def _kind(mat):
+    """leaving.drawn, with a word for wiring that runs in a loop, on which it would recurse without end."""
+    try: return leaving.drawn(mat)
+    except RecursionError: return 'loop'
+
+
 def _unheld(mat):
     """Why the .glb does not hold the look of a material that the file calls 'file', or None."""
     nodes = leaving._graph(mat)
@@ -524,13 +579,14 @@ def _unheld(mat):
     return None
 
 
-def _entry(mat):
+def _entry(mat, objects=()):
     """One material's entry, without its parts. A toon entry holds its light object under 'light'; build() turns that into a key."""
     if _other_output(mat): return {'name': mat.name, 'kind': 'unread', 'why': 'Eevee draws another Material Output than the active one with a surface'}
-    kind = leaving.drawn(mat)
+    kind = _kind(mat)
+    if kind == 'loop': return {'name': mat.name, 'kind': 'unread', 'why': 'its nodes are wired in a loop'}
     try:
         if kind == 'toon':
-            e, lamp = read_toon(mat)
+            e, lamp = read_toon(mat, objects)
             return {'name': mat.name, 'kind': 'toon', 'light': lamp, **e}
         if kind == 'ink': return {'name': mat.name, 'kind': 'ink', 'colour': read_ink(mat)}
     except _Unread as why: return {'name': mat.name, 'kind': 'unread', 'why': str(why)}
@@ -549,7 +605,7 @@ def _entry(mat):
 
 def drawn(objects):
     """Do these objects carry anything a look file is for: a toon material, or an outline?"""
-    return any(leaving.drawn(s.material) in ('toon', 'ink') for o in objects for s in getattr(o, 'material_slots', ()) if s.material) or any(_modifier(o) for o in objects)
+    return any(_kind(s.material) in ('toon', 'ink', 'loop') for o in objects for s in getattr(o, 'material_slots', ()) if s.material) or any(_modifier(o) for o in objects)
 
 
 # ------------------------------------------------------------------ outlines and lights (needs Blender)
@@ -564,7 +620,7 @@ def _modifier(o):
     for m in getattr(o, 'modifiers', ()):
         if m.type != 'SOLIDIFY' or not m.use_flip_normals or not m.show_render or not _outward(m) or not o.material_slots: continue
         slot = o.material_slots[min(m.material_offset, len(o.material_slots) - 1)]
-        if slot.material and leaving.drawn(slot.material) == 'ink': found.append((_outward(m), len(found), m, slot.material))
+        if slot.material and _kind(slot.material) == 'ink': found.append((_outward(m), len(found), m, slot.material))
     return max(found)[2:] if found else None
 
 
@@ -584,9 +640,9 @@ def _scale(sizes):
     return sum(s) / 3, max(s) > min(s) * 1.01
 
 
-def _node_world(doc, paths, i):
+def _node_world(doc, paths, index, i):
     """(the three sizes of its scale, its place) of node i of a .glb in world axes, from the translations, rotations and scales above it."""
-    nodes = doc['nodes']; index = {tuple(p): k for k, p in enumerate(paths)}
+    nodes = doc['nodes']
     axes = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]]; points = [True] * 4
     for n in (nodes[index[tuple(paths[i][:k])]] for k in range(len(paths[i]), 0, -1)):
         if 'matrix' in n:
@@ -602,7 +658,7 @@ def _shell(mesh):
     """The outline that ink_mesh put in a mesh, measured in the mesh's own units so that a scaled object does not look tapered:
     (how far its points stand off the skin, does that vary, ink material), or None."""
     from mathutils.bvhtree import BVHTree
-    slots = {i for i, m in enumerate(mesh.materials) if m and leaving.drawn(m) == 'ink'}
+    slots = {i for i, m in enumerate(mesh.materials) if m and _kind(m) == 'ink'}
     shell = [p for p in mesh.polygons if p.material_index in slots]; skin = [p for p in mesh.polygons if p.material_index not in slots]
     if not shell or not skin: return None
     co = [v.co.copy() for v in mesh.vertices]
@@ -626,6 +682,18 @@ def _pixels(scene, at, width):
     return round(px, 3) if px > 0 else None
 
 
+def _evaluated(o, depsgraph, read):
+    ev = o.evaluated_get(depsgraph); me = ev.to_mesh()
+    try: return read(me)
+    finally: ev.to_mesh_clear()
+
+
+def _reshaped(o, m):
+    """Does anything make the line of this modifier another width than its thickness says: a modifier after it, or settings the kit does not set?"""
+    after = list(o.modifiers)[list(o.modifiers).index(m) + 1:]
+    return any(x.show_render for x in after) or m.use_even_offset or m.solidify_mode != 'EXTRUDE' or m.thickness_clamp > 0
+
+
 def _thickness_moves(o):
     return any(path.startswith('modifiers[') for path in _animated(o))
 
@@ -644,20 +712,21 @@ def _outline(o, scene, depsgraph, node=None):
     mean, uneven = _scale(sizes); left = ['uneven_scale'] if uneven else []
     if shell:
         width, tapered, mat = shell; seen = width
-        if 'ink_mesh_taper' in o: tapered = o['ink_mesh_taper'][0] < .95 * o['ink_mesh_taper'][1]
+        if 'ink_mesh_taper' in o: tapered = tapered or o['ink_mesh_taper'][0] < .95 * o['ink_mesh_taper'][1]     # the note sees a slight one, the mesh sees one made by hand
         if any(m.type != 'ARMATURE' and m.show_render for m in o.modifiers):
-            ev = o.evaluated_get(depsgraph); me = ev.to_mesh()
-            try: after = _shell(me); seen = after[0] if after else width
-            finally: ev.to_mesh_clear()
+            after = _evaluated(o, depsgraph, _shell); seen = after[0] if after else width
         in_mesh = True
     else:
         m, mat = mod; low, high = _weights(o, m); tapered = low < .95 * high
         width = seen = _outward(m) * high; in_mesh = False
+        if _reshaped(o, m):                                  # measured on what Blender draws
+            after = _evaluated(o, depsgraph, _shell)
+            if after: width = seen = after[0]
     try: colour = read_ink(mat)
     except _Unread as why: return {'why': f'the ink material {mat.name}: {why}'}
     width, seen = width * mean, seen * mean
     if width <= 0: return None
-    out = {'colour': colour, 'in_mesh': in_mesh, 'width_m': round(width, 6)}
+    out = {'ink': mat.name, 'colour': colour, 'in_mesh': in_mesh, 'width_m': round(width, 6)}
     if abs(seen - width) > .02 * width and seen > 0: out['width_blender_m'] = round(seen, 6)
     out['width_px'] = _pixels(scene, at, seen)
     out['not_carried'] = sorted(left + (['tapered_lines'] if tapered else []))
@@ -671,25 +740,22 @@ def _round3(v): return [round(x, 6) + 0.0 for x in v]
 
 
 def _lamp(lamp, doc, paths):
-    """(the light's entry, what is left out of it). A parented light turns with its parent when the .glb has that node."""
-    from mathutils import Vector
+    """(the light's entry, what is left out of it). A parented light turns with its parent when the .glb has that node: its direction is
+    then given in the parent's own axes, which does not depend on the frame the scene stands at."""
     d = lamp.matrix_world.to_3x3().col[2].normalized()
     out = {'towards': _round3(_yup(d)), 'follows': None}
     p = lamp.parent; held = ['light_follows'] if len(lamp.constraints) else []
     if p is None: return out, held
-    if doc is None: return out, ['light_follows']
+    if doc is None or lamp.parent_type not in ('OBJECT', 'BONE'): return out, ['light_follows']
     bone = p.pose.bones.get(lamp.parent_bone) if lamp.parent_type == 'BONE' and p.type == 'ARMATURE' else None
     name = bone.name if bone else p.name
     at = [q for q in paths if q[-1] == name and (not bone or p.name in q[:-1])]
     if len(at) != 1: return out, ['light_follows']
-    if bone:                                                 # the direction as it stands with the bone at rest, which is how the file holds the node
-        posed = (p.matrix_world @ bone.matrix).to_3x3().normalized(); rest = (p.matrix_world @ bone.bone.matrix_local).to_3x3().normalized()
-        d = (rest @ posed.inverted() @ d).normalized()
-    want = _yup(d)
-    try: axes = [node_turn(doc, at[0], list(a)) for a in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]
-    except ValueError: return out, ['light_follows']
-    local = Vector([sum(x * y for x, y in zip(a, want)) for a in axes]).normalized()
-    return {'towards': _round3(local), 'follows': at[0]}, held
+    world = p.matrix_world @ bone.matrix if bone else p.matrix_world
+    sizes = world.to_scale()
+    if min(sizes) <= 0 or _scale(sizes)[1]: return out, ['light_follows']     # an engine would bend or flip the direction with such a node
+    local = world.to_3x3().normalized().inverted() @ d
+    return {'towards': _round3(local if bone else _yup(local)), 'follows': at[0]}, held      # a bone's node keeps the bone's axes, an object's is +Y up
 
 
 def _rendered(scene):
@@ -702,20 +768,35 @@ def _rendered(scene):
     return [o for o in dict.fromkeys(walk(bpy.context.view_layer.layer_collection)) if not o.hide_render]
 
 
-def _suns(scene): return [o for o in _rendered(scene) if o.type == 'LIGHT' and o.data.type == 'SUN' and o.data.energy * o.data.diffuse_factor > 0]
+def _lights(scene, depsgraph):
+    """[(light object, its world matrix)] of every light that a render sees, those inside instanced collections too."""
+    seen = _rendered(scene)
+    out = [(o, o.matrix_world.copy()) for o in seen if o.type == 'LIGHT']
+    names = set(seen)
+    for i in depsgraph.object_instances:
+        if not i.is_instance or i.object.type != 'LIGHT': continue
+        o = i.object.original
+        if i.parent.original in names and not o.hide_render: out.append((o, i.matrix_world.copy()))
+    return out
 
 
-def _cast(entry, lamp, scene):
+def _suns(scene, depsgraph):
+    """The suns that light a surface."""
+    return [(o, M) for o, M in _lights(scene, depsgraph) if o.data.type == 'SUN' and getattr(o, 'visible_diffuse', True) and o.data.energy * o.data.diffuse_factor > 0]
+
+
+def _cast(entry, lamp, scene, depsgraph):
     """Turn the step on the sun's light into a value of n.L. One sun facing along the light, or the edge is not one number."""
-    edge, width = entry['cast']; suns = _suns(scene)
+    edge, width = entry['cast']; suns = _suns(scene, depsgraph)
     if len(suns) != 1: return f'it waits for a cast shadow and the scene has {len(suns)} suns, not one: {"it renders all in shadow" if not suns else "the edge is not one number"}'
-    sun = suns[0]
-    if sun.matrix_world.to_3x3().col[2].normalized().dot(lamp.matrix_world.to_3x3().col[2].normalized()) < 0.9999: return 'the sun that casts its shadows does not face along its light'
+    sun, M = suns[0]
+    if getattr(scene.eevee, 'clamp_surface_direct', 0) > 0: return 'Eevee clamps direct light (Clamp Surface Direct), which moves the cast edge: the kit sets 0'
+    if M.to_3x3().col[2].normalized().dot(lamp.matrix_world.to_3x3().col[2].normalized()) < 0.9999: return 'the sun that casts its shadows does not face along its light'
     if sun.data.angle > 1e-3: return f'its sun has an angle of {math.degrees(sun.data.angle):.3g} degrees, which softens the cast edge: the kit sets 0'
     linking = getattr(sun, 'light_linking', None)
     if linking and linking.receiver_collection: return 'its sun is linked to some objects only (light linking)'
     c = sun.data.color
-    energy = sun.data.energy * sun.data.diffuse_factor * 2 ** getattr(sun.data, 'exposure', 0) * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
+    energy = sun.data.energy * sun.data.diffuse_factor * 2 ** getattr(sun.data, 'exposure', 0) * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) * getattr(scene.eevee, 'direct_light_intensity', 1.0)
     at, soft = edge * math.pi / energy, width * math.pi / energy
     if not (-1 <= at <= 1 and 0 < soft <= 2): return f'the sun is so weak that the cast-shadow edge is at {at:.3g}, outside -1 to 1'
     entry['cast'] = {'at': round(at, 6), 'soft': round(soft, 6)}
@@ -762,6 +843,190 @@ def _animated(idblock):
     return paths + [d.data_path for d in ad.drivers if not d.mute and not kit(d)]
 
 
+def _tiled(mat):
+    return bool(mat and mat.node_tree and any(n.type == 'TEX_IMAGE' and n.image and n.image.source == 'TILED' for n in mat.node_tree.nodes))
+
+
+def _read_lights(entries, doc, paths, scene, depsgraph):
+    """Finish the entries that wait on the scene's lights, at the frame it stands at: (lights, not_carried words, {'lamps', 'cast'})."""
+    left, used_ = set(), {}
+    for e in entries:
+        if e['kind'] != 'toon' or 'cast' not in e: continue
+        why = _cast(e, e['light'], scene, depsgraph)
+        if why:
+            for k in [k for k in e if k not in ('name', 'parts')]: del e[k]
+            e.update(kind='unread', why=why); continue
+        used_['cast'] = True; left.add('cast_by_others')
+        if _world_lights(scene): left.add('world_light')
+        if any(o.data.type != 'SUN' and o.data.energy > 0 for o, _ in _lights(scene, depsgraph)): left.add('other_lamps')
+    lights, keys, lamps = {}, {}, []
+    for e in entries:                                        # two lights can share a name (one linked from another file): each gets a key of its own
+        if e['kind'] != 'toon': continue
+        lamp = e['light']
+        if lamp not in keys:
+            key = lamp.name if not lamp.library else f'{lamp.name} ({os.path.basename(lamp.library.filepath)})'
+            n = 2
+            while key in keys.values(): key = f'{lamp.name} {n}'; n += 1
+            keys[lamp] = key; lamps.append(lamp)
+            lights[key], lost = _lamp(lamp, doc, paths); left.update(lost)
+        e['light'] = keys[lamp]
+    used_['lamps'] = lamps
+    return lights, left, used_
+
+
+# ------------------------------------------------------------------ what the writer does not understand
+# What was changed one at a time and left the picture as it was, and what the writer reads itself. Anything else that is not at its default is reported.
+FINE = {k: set(v.split()) for k, v in {
+    'eevee': 'bokeh_max_size bokeh_neighbor_max bokeh_overblur bokeh_threshold clamp_surface_direct clamp_surface_indirect clamp_volume_direct clamp_volume_indirect '
+        'direct_light_intensity fast_gi_bias fast_gi_distance fast_gi_method fast_gi_quality fast_gi_ray_count fast_gi_resolution fast_gi_step_count '
+        'fast_gi_thickness_far fast_gi_thickness_near gi_cubemap_resolution gi_diffuse_bounces gi_glossy_clamp gi_irradiance_pool_size gi_visibility_resolution '
+        'indirect_light_intensity light_threshold motion_blur_depth_scale motion_blur_max motion_blur_steps overscan_size ray_tracing_method shadow_pool_size '
+        'shadow_ray_count shadow_resolution_scale shadow_step_count taa_render_samples taa_samples time_limit use_bokeh_jittered use_fast_gi use_overscan '
+        'use_raytracing use_shadow_jitter_viewport use_shadows use_taa_reprojection use_volume_custom_range use_volumetric_shadows volumetric_end '
+        'volumetric_light_clamp volumetric_ray_depth volumetric_sample_distribution volumetric_samples volumetric_shadow_samples volumetric_start '
+        'volumetric_tile_size',
+    'rays': 'backface_radiance_scale denoise_bilateral denoise_spatial denoise_temporal resolution_scale screen_trace_quality screen_trace_thickness '
+        'trace_max_roughness use_backface_hit use_denoise',
+    'render': 'anisotropic_filter border_max_x border_max_y border_min_x border_min_y compositor_denoise_device compositor_denoise_final_quality '
+        'compositor_denoise_preview_quality compositor_device compositor_precision dither_intensity filepath film_transparent filter_size fps fps_base '
+        'frame_map_new frame_map_old hair_subdiv hair_type line_thickness line_thickness_mode metadata_input motion_blur_position motion_blur_shutter ppm_base '
+        'ppm_factor preview_pixel_size resolution_percentage resolution_x resolution_y save_output sequencer_gl_preview simplify_child_particles '
+        'simplify_child_particles_render simplify_gpencil simplify_gpencil_antialiasing simplify_gpencil_modifier simplify_gpencil_onplay '
+        'simplify_gpencil_shader_fx simplify_gpencil_tint simplify_gpencil_view_fill simplify_subdivision simplify_subdivision_render simplify_volumes '
+        'stamp_background stamp_font_size stamp_foreground threads threads_mode use_auto_generate_texture_cache use_border use_compositing '
+        'use_compositor_frames_cache use_crop_to_border use_file_extension use_high_quality_normals use_lock_interface use_overwrite use_persistent_data '
+        'use_placeholder use_render_cache use_sequencer_override_scene_strip use_simplify_normals use_single_layer use_stamp_camera use_stamp_date '
+        'use_stamp_filename use_stamp_frame use_stamp_frame_range use_stamp_hostname use_stamp_labels use_stamp_lens use_stamp_marker use_stamp_memory '
+        'use_stamp_note use_stamp_render_time use_stamp_scene use_stamp_sequencer_strip use_stamp_time use_texture_cache views_format',
+    'view': 'exposure gamma look use_curve_mapping use_white_balance view_transform white_balance_temperature white_balance_tint white_balance_whitepoint',
+    'view_layer': 'active_aov_index active_lightgroup_index pass_alpha_threshold pass_cryptomatte_depth samples use_ao use_freestyle use_grease_pencil '
+        'use_pass_ambient_occlusion use_pass_combined use_pass_cryptomatte_accurate use_pass_cryptomatte_asset use_pass_cryptomatte_material '
+        'use_pass_cryptomatte_object use_pass_diffuse_color use_pass_diffuse_direct use_pass_diffuse_indirect use_pass_emit use_pass_environment '
+        'use_pass_glossy_color use_pass_glossy_direct use_pass_glossy_indirect use_pass_grease_pencil use_pass_material_index use_pass_mist use_pass_normal '
+        'use_pass_object_index use_pass_position use_pass_shadow use_pass_subsurface_color use_pass_subsurface_direct use_pass_subsurface_indirect '
+        'use_pass_transmission_color use_pass_transmission_direct use_pass_transmission_indirect use_pass_uv use_pass_vector use_pass_z use_sky use_strand '
+        'use_volumes',
+    'view_layer_eevee': 'ambient_occlusion_distance denoising_pass_use_albedo_roughness_weighting denoising_store_passes use_pass_bloom use_pass_transparent '
+        'use_pass_volume_direct',
+    'material': 'alpha_threshold blend_method diffuse_color displacement_method line_color line_priority max_vertex_displacement metallic paint_active_slot '
+        'paint_clone_slot pass_index preview_render_type refraction_depth roughness show_transparent_back specular_color specular_intensity '
+        'surface_render_method thickness_mode use_backface_culling use_backface_culling_lightprobe_volume use_backface_culling_shadow use_nodes '
+        'use_preview_world use_raytrace_refraction use_screen_refraction use_sss_translucency use_thickness_from_shadow use_transparency_overlap '
+        'use_transparent_shadow volume_intersection_method',
+    'image': 'alpha_mode display_aspect file_format generated_color generated_height generated_type generated_width resolution seam_margin source use_deinterlace '
+        'use_generated_float use_half_precision use_view_as_render views_format',
+    'sun': 'angle color cutoff_distance diffuse_factor energy exposure normalize shadow_buffer_clip_start shadow_cascade_count shadow_cascade_exponent '
+        'shadow_cascade_fade shadow_cascade_max_distance shadow_jitter_overblur shadow_maximum_resolution shadow_soft_size specular_factor temperature '
+        'transmission_factor type use_custom_distance use_nodes use_shadow use_shadow_jitter use_temperature volume_factor',
+    'sun_object': 'parent active_material_index active_selection_set active_shape_key_index add_rest_position_attribute color delta_location delta_rotation_quaternion '
+        'dimensions display_bounds_type display_type empty_display_size empty_display_type empty_image_depth empty_image_offset empty_image_side '
+        'hide_probe_plane hide_probe_sphere hide_probe_volume hide_render hide_select hide_surface_pick hide_viewport instance_faces_scale instance_type '
+        'is_holdout is_shadow_catcher location lock_location lock_rotation lock_rotation_w lock_rotations_4d lock_scale parent_bone_head_tail_factor '
+        'parent_type parent_vertices pass_index rotation_axis_angle rotation_euler rotation_mode rotation_quaternion shadow_terminator_geometry_offset '
+        'shadow_terminator_normal_offset shadow_terminator_shading_offset show_all_edges show_axis show_bounds show_empty_image_only_axis_aligned '
+        'show_empty_image_orthographic show_empty_image_perspective show_in_front show_instancer_for_render show_instancer_for_viewport show_name '
+        'show_only_shape_key show_texture_space show_transparent show_wire track_axis up_axis use_camera_lock_parent use_empty_image_alpha '
+        'use_grease_pencil_lights use_instance_faces_scale use_instance_vertices_rotation use_mesh_mirror_x use_mesh_mirror_y use_mesh_mirror_z '
+        'use_parent_final_indices use_shape_key_edit_mode use_simulation_cache visible_camera visible_diffuse visible_glossy visible_raycast visible_shadow '
+        'visible_transmission visible_volume_scatter',
+}.items()}
+
+
+def _value_of(x): return [_value_of(v) for v in x] if hasattr(x, '__len__') and not isinstance(x, (str, set)) else round(x, 5) if isinstance(x, float) else x
+
+
+def _not_default(thing, fresh, fine, who):
+    """One line for every setting of `thing` that is neither at its default, as `fresh` has it, nor in `fine`."""
+    out = []
+    for p in thing.bl_rna.properties:
+        k = p.identifier
+        if p.is_readonly or k == 'rna_type' or k in fine or p.type in ('STRING', 'COLLECTION') or k in ('pixels', 'matrix_world', 'matrix_local', 'matrix_basis', 'matrix_parent_inverse'): continue
+        now, was = getattr(thing, k), getattr(fresh, k, None)
+        if p.type == 'POINTER':
+            if now is not None and was is None: out.append(f'{who}: {p.name} is set to {getattr(now, "name", "something")}')
+        elif _value_of(now) != _value_of(was): out.append(f'{who}: {p.name} is {_value_of(now)}, and the default is {_value_of(was)}')
+    return out
+
+
+def _settings(mats, scene, view_layer, lamps, suns):
+    """The settings of the view, the view layer, the renderer, the materials, their pictures and the sun that are not at their default and
+    that nothing is known to make harmless. FINE was measured: every setting was changed and the picture rendered (see the research note)."""
+    import bpy
+    new, out = [], []
+    def fresh(data, *args):
+        x = data.new(*args); new.append((data, x)); return x
+    try:
+        sc = fresh(bpy.data.scenes, 'look probe'); vl = sc.view_layers[0]
+        for who, thing, other, key in (('Eevee', scene.eevee, sc.eevee, 'eevee'), ('ray tracing', scene.eevee.ray_tracing_options, sc.eevee.ray_tracing_options, 'rays'),
+                                       ('render', scene.render, sc.render, 'render'), ('view', scene.view_settings, sc.view_settings, 'view'),
+                                       ('view layer', view_layer, vl, 'view_layer'), ('view layer Eevee', view_layer.eevee, vl.eevee, 'view_layer_eevee')):
+            out += _not_default(thing, other, FINE[key], who)
+        if mats:
+            plain = fresh(bpy.data.materials, 'look probe')
+            for m in mats: out += _not_default(m, plain, FINE['material'], f'material {m.name}')
+            pictures = {n.image for m in mats if m.node_tree for n in m.node_tree.nodes if n.type == 'TEX_IMAGE' and n.image}
+            for m in mats:
+                for n in (m.node_tree.nodes if m.node_tree else ()):
+                    if n.type == 'TEX_IMAGE' and n.image and n.interpolation in ('Cubic', 'Smart'): out.append(f'material {m.name}: its picture is sampled {n.interpolation}, which a .glb cannot say')
+            if pictures:
+                blank = fresh(bpy.data.images, 'look probe', 4, 4)
+                for i in sorted(pictures, key=lambda i: i.name): out += _not_default(i, blank, FINE['image'], f'picture {i.name}')
+        if suns:
+            sun = fresh(bpy.data.lights, 'look probe', 'SUN'); holder = fresh(bpy.data.objects, 'look probe', sun)
+            for o in suns:
+                out += _not_default(o.data, sun, FINE['sun'], f'sun {o.name}') + _not_default(o, holder, FINE['sun_object'], f'sun {o.name}')
+    finally:
+        for data, x in reversed(new): data.remove(x)
+    return out
+
+
+def _shape(o, depsgraph, off):
+    """Points and corner normals of an object as Blender draws it with the modifiers in `off` switched off."""
+    def read(me): return [tuple(round(x, 4) for x in v.co) for v in me.vertices], [tuple(round(x, 3) for x in n.vector) for n in me.corner_normals], sum(q.loop_total - 2 for q in me.polygons)
+    was = [(m, m.show_viewport) for m in off]
+    try:
+        for m in off: m.show_viewport = False
+        depsgraph.update(); return _evaluated(o, depsgraph, read)
+    finally:
+        for m, v in was: m.show_viewport = v
+        depsgraph.update()
+
+
+def _modifiers(o, doc, nodes, depsgraph):
+    """Modifiers other than the armature and the outline that change what is drawn, and that the .glb does not show to hold."""
+    line = _modifier(o); line = line and line[0]
+    rest = [m for m in getattr(o, 'modifiers', ()) if m.type != 'ARMATURE' and m != line and m.show_render and m.show_viewport]
+    if not rest: return []
+    hidden = [m for m in o.modifiers if m.type == 'ARMATURE' or m == line]
+    plain, shaped = _shape(o, depsgraph, hidden + rest), _shape(o, depsgraph, hidden)
+    if plain == shaped: return []
+    if doc and nodes and plain[2] != shaped[2]:              # an export that applied them holds as many triangles, the outline's aside
+        ink = _modifier(o); ink = ink[1].name if ink else None
+        held = {sum(doc['accessors'][p['indices']]['count'] // 3 for p in doc['meshes'][doc['nodes'][i]['mesh']]['primitives']
+                    if 'indices' in p and ('material' not in p or material_name(doc, p['material']) != ink)) for i in nodes}
+        if held == {shaped[2]}: return []
+    return [f'{o.name}: what the {", ".join(m.name for m in rest)} modifier does (its form or its normals) is in the .glb only if the export applied modifiers']
+
+
+def _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting):
+    """In plain words, what is in the scene that the writer does not understand: an unknown case is a warning, never a wrong value with no word."""
+    import bpy
+    toon_ = [mats[e['name']] for e in entries if e['kind'] in ('toon', 'ink') and e['name'] in mats]
+    if not toon_ and not any(_modifier(o) for o in objects): return []
+    suns = [o for o, _ in _suns(scene, depsgraph)] if casting.get('cast') else []
+    out = _settings(toon_, scene, bpy.context.view_layer, casting.get('lamps', ()), suns)
+    by_name = {}
+    for i, q in enumerate(paths):
+        if 'mesh' in doc['nodes'][i]: by_name.setdefault(q[-1], []).append(i)
+    for o in objects:
+        if o.type == 'MESH' and any(s.material in toon_ for s in o.material_slots): out += _modifiers(o, doc, by_name.get(o.name, []), depsgraph)
+    given = {o.name for o in objects}
+    for name in sorted(set(by_name) - given):
+        other = bpy.data.objects.get(name)
+        if other is not None and (_modifier(other) or 'ink_shell' in getattr(other.data, 'attributes', {})): out.append(f'the .glb also draws {name}, which was not among the objects given: its outline is not in this file')
+    return out
+
+
 def build(objects, glb=None):
     """The look of these objects as the dictionary that write() saves. glb: the .glb they were exported to; with it the entries are those of
     the file's materials, with the parts that use them, and node paths are the file's."""
@@ -780,63 +1045,56 @@ def build(objects, glb=None):
     if doc:
         where = used(doc)
         for name in sorted({material_name(doc, i) for i, _, _ in where if i is not None}):
-            if name not in mats: continue                   # not among the objects given: the validator says so
-            e = _entry(mats[name])
+            mat = mats.get(name)
+            if mat is None and (tile := re.fullmatch(r'(.*)\.\d{4}', name)) and _tiled(mats.get(tile[1])): mat = mats[tile[1]]      # the exporter's name for one tile
+            if mat is None: continue                        # not among the objects given: the validator says so
+            e = _entry(mat, objects); e['name'] = name
             e['parts'] = [{'node': p, 'primitive': k} for i, p, k in where if i is not None and material_name(doc, i) == name]
-            if e['kind'] == 'file' and 'why' not in e and len(leaving._graph(mats[name])) > 1:
+            if e['kind'] == 'file' and 'why' not in e and len(leaving._graph(mat)) > 1:
                 if any(leaving.arrives(doc['materials'][i]) == 'blank' for i, _, _ in where if i is not None and material_name(doc, i) == name): e['why'] = 'its nodes arrive in the .glb as plain white'
             entries.append(e)
     else:
         for name in sorted(mats):
-            if leaving.drawn(mats[name]) == 'ink' and not any('ink_shell' in getattr(o.data, 'attributes', {}) and name in o.data.materials for o in objects): continue
-            entries.append({**_entry(mats[name]), 'parts': []})
-    left = set()
-    for e in entries:
-        if e['kind'] != 'toon' or 'cast' not in e: continue
-        why = _cast(e, e['light'], scene)
-        if why:
-            for k in [k for k in e if k not in ('name', 'parts')]: del e[k]
-            e.update(kind='unread', why=why); continue
-        left.add('cast_by_others')
-        if _world_lights(scene): left.add('world_light')
-        if any(o.type == 'LIGHT' and o.data.type != 'SUN' and o.data.energy > 0 for o in _rendered(scene)): left.add('other_lamps')
-    lights, keys, lamps = {}, {}, []
-    for e in entries:                                        # two lights can share a name (one linked from another file): each gets a key of its own
-        if e['kind'] != 'toon': continue
-        lamp = e['light']
-        if lamp not in keys:
-            key = lamp.name if not lamp.library else f'{lamp.name} ({os.path.basename(lamp.library.filepath)})'
-            n = 2
-            while key in keys.values(): key = f'{lamp.name} {n}'; n += 1
-            keys[lamp] = key; lamps.append(lamp)
-            lights[key], lost = _lamp(lamp, doc, paths); left.update(lost)
-        e['light'] = keys[lamp]
-    outlines = []
+            if _kind(mats[name]) == 'ink' and not any('ink_shell' in getattr(o.data, 'attributes', {}) and name in o.data.materials for o in objects): continue
+            entries.append({**_entry(mats[name], objects), 'parts': []})
+    frame, subframe = scene.frame_current, scene.frame_subframe      # the lights are read at the frame the clips start
+    moved = frame != scene.frame_start
+    if moved: scene.frame_set(scene.frame_start)
+    try: lights, left, casting = _read_lights(entries, doc, paths, scene, depsgraph)
+    finally:
+        if moved: scene.frame_set(frame, subframe=subframe)
+    outlines = []; index = {tuple(p): i for i, p in enumerate(paths)}; by_name = {}
+    for i, q in enumerate(paths):
+        if 'mesh' in doc['nodes'][i]: by_name.setdefault(q[-1], []).append(i)
     for o in objects:
         if doc:
-            for i, q in enumerate(paths):
-                if q[-1] != o.name or 'mesh' not in doc['nodes'][i]: continue
-                line = _outline(o, scene, depsgraph, None if 'skin' in doc['nodes'][i] else _blender_place(_node_world(doc, paths, i)))
+            for i in by_name.get(o.name, ()):
+                q = paths[i]
+                line = _outline(o, scene, depsgraph, None if 'skin' in doc['nodes'][i] else _blender_place(_node_world(doc, paths, index, i)))
                 if not line: continue
-                if line.get('in_mesh') is False and any(material_name(doc, p['material']).startswith('ink ') for p in doc['meshes'][doc['nodes'][i]['mesh']]['primitives'] if 'material' in p):
+                ink = line.pop('ink', None)
+                if line.get('in_mesh') is False and any(material_name(doc, p['material']) == ink for p in doc['meshes'][doc['nodes'][i]['mesh']]['primitives'] if 'material' in p):
                     line['in_mesh'] = True                   # Apply Modifiers wrote the shell into the file: drawing it again would double it
                 outlines.append({'node': q, **line})
         else:
             line = _outline(o, scene, depsgraph)
-            if line: outlines.append({'node': _chain(o), **line})
+            if line: line.pop('ink', None); outlines.append({'node': _chain(o), **line})
     for e in entries: left.update(e.get('not_carried', ())); 'strength' in e and left.add('strength')
     for line in outlines: left.update(line.get('not_carried', ()))
     names = {q[-1] for q in paths}
     if any(c.type == 'CURVE' and c.data.materials and c.data.materials[0] and c.data.materials[0].name.startswith('line ') and c.name not in names for o in objects for c in o.children): left.add('creases')
     w = scene.world
     if w and w.node_tree and any(n.type == 'VALTORGB' for n in w.node_tree.nodes): left.add('sky')
-    suns = _suns(scene) if any('cast' in e for e in entries) else []
-    if any(_animated(m.node_tree) for m in mats.values()) or any(_animated(x) for l in lamps for x in (l,)) or any(_animated(x) for s in suns for x in (s, s.data)) or any(_thickness_moves(o) for o in objects): left.add('animation')
+    suns = [o for o, _ in _suns(scene, depsgraph)] if casting else []
+    lamps = [e for e in casting.get('lamps', ())]
+    if any(_animated(m.node_tree) for m in mats.values()) or any(_animated(l) for l in lamps) or any(_animated(x) for s in suns for x in (s, s.data)) or any(_thickness_moves(o) for o in objects): left.add('animation')
     v, r = scene.view_settings, scene.render
     return {'format': FORMAT, 'version': VERSION, 'for': os.path.basename(glb) if glb else None,
-            'view': {'transform': v.view_transform, 'look': v.look, 'exposure': round(v.exposure, 6), 'gamma': round(v.gamma, 6), 'display': scene.display_settings.display_device, 'working_space': space},
+            'view': {'transform': v.view_transform, 'look': v.look, 'exposure': round(v.exposure, 6), 'gamma': round(v.gamma, 6), 'display': scene.display_settings.display_device, 'working_space': space,
+                     'curves': v.use_curve_mapping, 'white_balance': bool(getattr(v, 'use_white_balance', False))},
             'picture': {'width': r.resolution_x * r.resolution_percentage // 100, 'height': r.resolution_y * r.resolution_percentage // 100},
-            'lights': lights, 'materials': entries, 'outlines': outlines, 'not_carried': sorted(left)}
+            'lights': lights, 'materials': entries, 'outlines': outlines, 'not_carried': sorted(left),
+            'findings': _findings(objects, entries, mats, doc, paths, scene, depsgraph, casting)}
 
 
 def write(objects, path, glb=None, quiet=False):

@@ -1,12 +1,13 @@
 """blender-cel-shading: flat colours come out exactly as chosen, shadows are two clean tones that follow the light, outlines have the width
 asked for, and cel_check catches each fault it claims to catch. The pictures need Eevee, which needs a graphics context (see run.py).
 """
-import colorsys, math, os
+import colorsys, json, math, os
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels, Skip, gltf_problems, have
 use('blender-modeling', 'blender-cel-shading', 'blender-lighting-render')
-import bpy, bmesh
+import bpy
+import bmesh
 import numpy as np
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 import build as b, toon as t, cel_check as cc, studio as s
 
 SIZE = (160, 120)
@@ -1058,6 +1059,241 @@ def _():
         try: t.look([o], path); expect(False, f'a file that is no look file was written over: {text}')
         except OSError as e: expect('not a look file' in str(e), str(e))
         with open(path) as f: expect(f.read() == text, 'its text changed')
+
+
+# ------------------------------------------------------------------ what review round 2 found, and the settings no one thought of
+def _fresh(cast=True, **kw):
+    bpy.ops.wm.read_factory_settings(use_empty=True); t.setup((400, 300)); _lit(cast=cast); bpy.context.scene.world = None
+    mat = t.toon('m', '#e2574c', cast=cast, **kw); return mat, ball(material=mat)
+
+
+def _found(d): return ' | '.join(d['findings'])
+
+
+@case('look file: a sound scene of the kit has nothing the writer does not understand')
+def _():
+    for glb in (False, True):
+        mat, o = _fresh(deep=True, shine=.4, rim=.4, fade=('#aaccee', -1, 1)); t.ink(o, .02)
+        img = bpy.data.images.new('p', 8, 8); img.pixels = [.8, .6, .4, 1] * 64; img.pack()
+        b = ball(name='b', material=t.toon('pic', '#cc9966', picture=img), at=(3, 0, 0)); t.ink_mesh(b, .03)
+        d, r = _look([o, b], name='sound', glb=glb)
+        expect(d['findings'] == [] and not [n for n in r['notes'] if n.severity != 'note'], f'glb {glb}: {d["findings"]} {r["notes"]}')
+
+
+@case('look file: a setting that nobody wrote code for is named when it is not at its default')
+def _():
+    sc_ = lambda: bpy.context.scene; sun = lambda: bpy.data.objects['toon light sun']
+    for what, change, word in (
+            ('a material override', lambda: setattr(bpy.context.view_layer, 'material_override', bpy.data.materials.new('clay')), 'Material Override'),
+            ('stamped text', lambda: setattr(sc_().render, 'use_stamp', True), 'Stamp'),
+            ('pixels that are not square', lambda: setattr(sc_().render, 'pixel_aspect_x', 2), 'Pixel Aspect'),
+            ('a hidden view layer', lambda: setattr(bpy.context.view_layer, 'use_solid', False), 'view layer:'),
+            ('freestyle lines', lambda: setattr(sc_().render, 'use_freestyle', True), 'Freestyle'),
+            ('another renderer', lambda: setattr(sc_().render, 'engine', 'CYCLES'), 'Engine'),
+            ('a sun scaled away to one side', lambda: setattr(sun(), 'scale', (1, 2, 1)), 'sun toon light sun'),
+            ('a picture sampled Cubic', lambda: None, 'Cubic')):
+        mat, o = _fresh()
+        if word == 'Cubic':
+            img = bpy.data.images.new('p', 8, 8); img.pixels = [.8, .6, .4, 1] * 64; img.pack()
+            o.data.materials[0] = mat = t.toon('m', '#cc9966', picture=img); next(n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE').interpolation = 'Cubic'
+        change(); bpy.context.view_layer.update(); d, r = _look([o])
+        expect(word in _found(d) and any(n.severity == 'should fix' and word in n for n in r['notes']), f'{what}: {d["findings"]}')
+
+
+@case('look file: view curves and white balance are recorded, and a view look, exposure or gamma that is not plain is said')
+def _():
+    for what, change, key, value in (('curves', lambda v: setattr(v, 'use_curve_mapping', True), 'curves', True), ('white balance', lambda v: setattr(v, 'use_white_balance', True), 'white_balance', True),
+                                    ('exposure', lambda v: setattr(v, 'exposure', .5), 'exposure', .5), ('gamma', lambda v: setattr(v, 'gamma', 1.2), 'gamma', 1.2),
+                                    ('a look', lambda v: (setattr(v, 'view_transform', 'AgX'), setattr(v, 'look', 'AgX - Punchy')), 'look', 'AgX - Punchy')):
+        mat, o = _fresh(); change(bpy.context.scene.view_settings); d, r = _look([o])
+        expect(d['view'][key] == value and any(n.severity == 'should fix' and 'plain view' in n for n in r['notes']), f'{what}: {d["view"]}')
+
+
+@case('look file: the light is the one at the frame the clips start, whatever frame the scene stands at, which is put back')
+def _():
+    for bone in (False, True):
+        got = []
+        for frame in (1, 13):
+            bpy.ops.wm.read_factory_settings(use_empty=True); _lit(); sc = bpy.context.scene; o = ball(material=t.toon('m', '#ffe0cc')); lamp = bpy.data.objects['toon light']
+            arm = bpy.data.armatures.new('A'); rig = bpy.data.objects.new('rig', arm); sc.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig
+            bpy.ops.object.mode_set(mode='EDIT'); b = arm.edit_bones.new('head'); b.head, b.tail, b.roll = (0, 0, 1), (.4, .3, 2), .7; bpy.ops.object.mode_set(mode='OBJECT')
+            o.parent = rig; g = o.vertex_groups.new(name='head'); g.add([v.index for v in o.data.vertices], 1, 'REPLACE'); o.modifiers.new('a', 'ARMATURE').object = rig
+            lamp.parent = rig
+            if bone: lamp.parent_type, lamp.parent_bone = 'BONE', 'head'
+            mover = rig.pose.bones['head'] if bone else rig; mover.rotation_mode = 'XYZ'
+            for f, a in ((1, 0.0), (13, 1.2)): mover.rotation_euler = (0, 0, a) if not bone else (a, .3 * a, 0); mover.keyframe_insert('rotation_euler', frame=f)
+            sc.frame_start, sc.frame_end = 1, 13; sc.frame_set(frame); d, _ = _look([o], name='clip', glb=True); l = d['lights']['toon light']
+            expect(sc.frame_current == frame and l['follows'], f'frame {sc.frame_current}, {l}'); got.append(l['towards'])
+        expect(np.abs(np.subtract(*got)).max() < 1e-4, f'{"bone" if bone else "object"}: at frame 1 {got[0]}, at frame 13 {got[1]}')
+
+
+@case('look file: a sun that does not light surfaces, a clamp on direct light and its intensity are taken into account')
+def _():
+    base = 2 * math.pi / 100
+    m = _cast_entry(lambda o: setattr(o, 'visible_diffuse', False))[0]; expect(m['kind'] == 'unread' and '0 suns' in m['why'], f'{m}')
+    m = _cast_entry(lambda o: setattr(bpy.context.scene.eevee, 'clamp_surface_direct', .3))[0]; expect(m['kind'] == 'unread' and 'Clamp' in m['why'], f'{m}')
+    if hasattr(bpy.context.scene.eevee, 'direct_light_intensity'):
+        near(_cast_entry(lambda o: setattr(bpy.context.scene.eevee, 'direct_light_intensity', 2.5))[0]['cast']['at'], base / 2.5, 1e-5, 'direct light at 2.5')
+    near(_cast_entry(lambda o: setattr(o.data, 'angle', .0005))[0]['cast']['at'], base, 1e-5, 'an angle too small to see')
+    expect(_cast_entry(lambda o: setattr(o.data, 'angle', .01))[0]['kind'] == 'unread', 'half a degree softens the edge')
+    def tilted(a):
+        def f(o): o.parent = None; o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = bpy.data.objects['toon light'].rotation_quaternion @ Quaternion((1, 0, 0), a)
+        return f
+    expect(_cast_entry(tilted(.005))[0]['kind'] == 'toon' and _cast_entry(tilted(.05))[0]['kind'] == 'unread', 'a sun 0.3 degrees off is the same, 3 degrees off is not')
+
+
+@case('look file: suns inside an instanced collection light the scene too')
+def _():
+    def instanced(keep):
+        mat, o = _fresh(); sun = bpy.data.objects['toon light sun']; c = bpy.data.collections.new('suns')
+        new = sun if not keep else sun.copy()
+        if keep: new.parent = None; new.matrix_world = sun.matrix_world.copy()
+        else: bpy.context.scene.collection.objects.unlink(sun); m = sun.matrix_world.copy(); sun.parent = None; sun.matrix_world = m
+        c.objects.link(new); e = bpy.data.objects.new('i', None); e.instance_type, e.instance_collection = 'COLLECTION', c; bpy.context.scene.collection.objects.link(e)
+        bpy.context.view_layer.update(); return _mats(_look([o])[0])['m']
+    one = instanced(False); expect(one['kind'] == 'toon' and 'cast' in one, f'the only sun is in an instance: {one}')
+    two = instanced(True); expect(two['kind'] == 'unread' and '2 suns' in two['why'], f'a second sun in an instance: {two}')
+
+
+@case('look file: a toon material whose name starts with "ink " keeps its outline, and a renamed ink material is still the ink')
+def _():
+    _lit(); o = ball(material=t.toon('ink bottle', '#203080')); t.ink(o, .05); d, r = _look([o], name='bottle', glb=True)
+    expect([x['in_mesh'] for x in d['outlines']] == [False] and not [n for n in r['notes'] if n.severity == 'must fix'], f'{d["outlines"]} {r["notes"]}')
+    bpy.data.materials['ink #3a2a35'].name = 'line black'; stem = out('black'); bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_apply=True)
+    t.look([o], stem + '.look.json'); import look
+    got = look.load(stem + '.look.json')['outlines']; expect([x['in_mesh'] for x in got] == [True], f'the shell is in the file: {got}')
+
+
+def _pictured(alpha_at, mode='STRAIGHT', extension='REPEAT', scale=.85, u_shift=0.0):
+    """A square with one toon material and a 32 x 32 picture: alpha 0.5 where alpha_at(column, row), UVs over `scale` of the square."""
+    bpy.ops.wm.read_factory_settings(use_empty=True); _lit(); img = bpy.data.images.new('p', 32, 32, alpha=True)
+    img.pixels = [c for y in range(32) for x in range(32) for c in (.8, .5, .2, .5 if alpha_at(x, y) else 1.0)]; img.pack(); img.alpha_mode = mode
+    mat = t.toon('m', '#cc8833', picture=img); next(n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE').extension = extension
+    bpy.ops.mesh.primitive_plane_add(); o = bpy.context.object; o.data.materials.append(mat)
+    for l in o.data.uv_layers[0].uv: l.vector = (l.vector.x * scale + u_shift, l.vector.y * scale)
+    return _mats(_look([o])[0])['m']
+
+
+@case('look file: a see-through part of a picture counts only where the faces use it, and only where Blender darkens it')
+def _():
+    margin = lambda x, y: x >= 28
+    for what, m in (('a clear margin that no face uses', _pictured(margin)), ('channel packed', _pictured(lambda x, y: True, mode='CHANNEL_PACKED')), ('alpha ignored', _pictured(lambda x, y: True, mode='NONE'))):
+        expect(m['kind'] == 'toon', f'{what}: refused: {m}')
+    for what, m in (('a margin that the faces reach', _pictured(margin, scale=1.0)), ('one texel in the middle of the faces', _pictured(lambda x, y: (x, y) == (13, 9))),
+                    ('premultiplied', _pictured(lambda x, y: True, mode='PREMUL')), ('UVs that repeat into it', _pictured(margin, u_shift=1.1))):
+        expect(m['kind'] == 'unread' and 'see-through' in m['why'], f'{what}: {m}')
+
+
+@case('look file: a picture cut off outside the UV square, a tiled picture and a picture wired to other coordinates are unread')
+def _():
+    m = _pictured(lambda x, y: False, extension='CLIP'); expect(m['kind'] == 'toon', f'Clip with UVs inside the square changes nothing: {m}')
+    m = _pictured(lambda x, y: False, extension='CLIP', u_shift=.5); expect(m['kind'] == 'unread' and 'Clip' in m['why'], f'{m}')
+    mat, o = _fresh(cast=False); img = bpy.data.images.new('u', 8, 8, tiled=True); o.data.materials[0] = tiled = t.toon('u', '#cc9966', picture=img)
+    m = _mats(_look([o])[0])['u']; expect(m['kind'] == 'unread' and 'UDIM' in m['why'], f'{m}')
+    import look
+    doc = {'asset': {'version': '2.0'}, 'nodes': [{'name': 'ball', 'mesh': 0}], 'meshes': [{'primitives': [{'material': 0}, {'material': 1}]}], 'materials': [{'name': 'u.1001'}, {'name': 'u.1002'}]}
+    with open(out('udim.gltf'), 'w') as f: json.dump(doc, f)
+    d = look.build([o], out('udim.gltf')); expect(sorted(e['name'] for e in d['materials']) == ['u.1001', 'u.1002'] and {e['kind'] for e in d['materials']} == {'unread'}, f'the tiles of one material: {d["materials"]}')
+    mat, o = _fresh(cast=False); img = bpy.data.images.new('p', 8, 8); o.data.materials[0] = wired = t.toon('w', '#cc9966', picture=img)
+    nt = wired.node_tree; tex = next(n for n in nt.nodes if n.type == 'TEX_IMAGE'); nt.links.new(nt.nodes.new('ShaderNodeNewGeometry').outputs['Position'], tex.inputs[0])
+    m = _mats(_look([o])[0])['w']; expect(m['kind'] == 'unread' and 'plain picture' in m['why'], f'{m}')
+
+
+def _cube_line(after=None, setting=None):
+    bpy.ops.wm.read_factory_settings(use_empty=True); _lit(); bpy.ops.mesh.primitive_cube_add(); o = bpy.context.object; o.data.materials.append(t.toon('m', '#ffe0cc'))
+    m = t.ink(o, .1); setting and setting(m); after and after(o); return o
+
+
+@case('look file: a line that a later modifier or a setting of the modifier reshapes is measured')
+def _():
+    def width(o, glb=False): return _look([o], name='cube', glb=glb)[0]['outlines'][0]['width_m']
+    near(width(_cube_line()), .1, 1e-5, 'as toon.ink makes it')
+    sub = lambda o: setattr(o.modifiers.new('s', 'SUBSURF'), 'levels', 2)
+    got = width(_cube_line(after=sub)); expect(.03 < got < .07, f'under a Subdivision the line is about half: {got}')
+    got = width(_cube_line(setting=lambda m: setattr(m, 'use_even_offset', True))); near(got, .1732, .002, 'even offset at a cube corner')
+    near(width(_cube_line(setting=lambda m: setattr(m, 'thickness_clamp', 2.0))), .1, .002, 'a clamp that does not bite')
+    o = _cube_line(after=sub); stem = out('subline'); bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_apply=True); t.look([o], stem + '.look.json')
+    import look
+    line = look.load(stem + '.look.json')['outlines'][0]; expect(line['in_mesh'] and .03 < line['width_m'] < .07, f'{line}')
+
+
+@case('look file: a shell thinned by hand is listed as tapered, whatever was noted when it was made')
+def _():
+    _lit(); o = ball(material=t.toon('m', '#ffe0cc')); t.ink_mesh(o, .04)
+    mesh = o.data; slot = next(i for i, m in enumerate(mesh.materials) if m.name.startswith('ink'))
+    for i in {v for p in mesh.polygons if p.material_index == slot for v in p.vertices}:
+        v = mesh.vertices[i]
+        if v.co.z > .2: v.co *= 1 - .035 / v.co.length
+    d, _ = _look([o]); expect('tapered_lines' in d['outlines'][0]['not_carried'], f'{d["outlines"]}')
+
+
+@case('look file: outlines of objects that were not passed, and modifiers the .glb may not hold, are named')
+def _():
+    _lit(); mat = t.toon('m', '#ffe0cc'); a = ball(name='fish', material=mat); b = ball(name='fin', material=mat, at=(3, 0, 0)); c = ball(name='weed', material=mat, at=(6, 0, 0)); t.ink(b, .02)
+    stem = out('two'); bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB'); import look
+    d = look.build([a], stem + '.glb'); expect('fin' in _found(d) and 'weed' not in _found(d), f'{d["findings"]}')
+    mat, o = _fresh(cast=False); o.modifiers.new('still', 'SUBSURF').levels = 0; d = _look([o], name='mods', glb=True)[0]; expect(d['findings'] == [], f'a modifier that changes nothing: {d["findings"]}')
+    o.modifiers.new('smoother', 'SUBSURF').levels = 1; d = _look([o], name='mods', glb=True)[0]; expect('smoother' in _found(d), f'{d["findings"]}')
+    stem = out('applied_mods'); bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_apply=True)
+    d = look.build([o], stem + '.glb'); expect('smoother' not in _found(d), f'the export applied it: {d["findings"]}')
+    mat, o = _fresh(cast=False); m = o.modifiers.new('turn', 'NORMAL_EDIT'); m.mix_factor = .5
+    d = _look([o])[0]; expect('turn' in _found(d), f'a modifier that only turns normals: {d["findings"]}')
+
+
+@case('look file: a toon material wired in a loop is unread, and nothing recurses without end')
+def _():
+    _lit(); mat = t.toon('m', '#ffe0cc'); o = ball(material=mat); nt = mat.node_tree
+    a, b = nt.nodes.new('ShaderNodeVectorMath'), nt.nodes.new('ShaderNodeVectorMath'); nt.links.new(a.outputs[0], b.inputs[0]); nt.links.new(b.outputs[0], a.inputs[0])
+    em = next(n for n in nt.nodes if n.type == 'EMISSION'); nt.links.new(a.outputs[0], em.inputs['Color'])
+    import look
+    expect(look.drawn([o]) in (True, False), 'drawn() answers'); m = _mats(_look([o])[0])['m']; expect(m['kind'] in ('unread', 'file'), f'{m}')
+
+
+@case('look file: an instance keeps its place and uneven scale, and a node written as a matrix is read')
+def _():
+    _lit(); o = ball(name='Ball', material=t.toon('m', '#ffe0cc')); t.ink(o, .05); c = bpy.data.collections.new('grp'); c.objects.link(o); bpy.context.scene.collection.objects.unlink(o)
+    e = bpy.data.objects.new('inst', None); e.instance_type, e.instance_collection = 'COLLECTION', c; bpy.context.scene.collection.objects.link(e); e.scale = (1, 2, 3); e.location = (1, 2, 3)
+    d = _look([o], name='uneven', glb=True)[0]; line = d['outlines'][0]; near(line['width_m'], .1, 1e-4, 'the mean of 1, 2 and 3'); expect('uneven_scale' in line['not_carried'], f'{line}')
+    import look
+    doc = look.gltf(out('uneven.glb')); paths = look.node_paths(doc); index = {tuple(p): i for i, p in enumerate(paths)}; i = index[('inst', 'Ball')]
+    plain = look._node_world(doc, paths, index, i)
+    for n in doc['nodes']:
+        if n.get('name') == 'inst':
+            n.pop('scale'); n.pop('translation'); n.pop('rotation', None); n['matrix'] = [1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 1, 3, -2, 1]
+    got = look._node_world(doc, paths, index, i); expect(np.allclose(got[0], plain[0]) and np.allclose(got[1], plain[1]), f'{got} against {plain}')
+
+
+@case('look file: a hidden ink modifier, a group turned the other way, a muted driver and track, an animated sun')
+def _():
+    _lit(); o = ball(material=t.toon('m', '#ffe0cc')); mod = t.ink(o, .04); mod.show_render = False
+    expect(_look([o])[0]['outlines'] == [], 'a modifier that does not render draws nothing')
+    mod.show_render = True; g = o.vertex_groups.new(name='w')
+    for v in o.data.vertices: g.add([v.index], .75, 'REPLACE')
+    mod.vertex_group, mod.invert_vertex_group = 'w', True; near(_look([o])[0]['outlines'][0]['width_m'], .01, 1e-5, 'an inverted group')
+    mat = o.data.materials[0]; mix = next(n for n in mat.node_tree.nodes if n.type == 'MIX')
+    d = mix.inputs[6].driver_add('default_value', 0); d.driver.expression = 'frame / 250'; d.mute = True
+    expect('animation' not in _look([o])[0]['not_carried'], 'a muted driver moves nothing'); d.mute = False; expect('animation' in _look([o])[0]['not_carried'], 'a driver')
+    mat.node_tree.animation_data.drivers.remove(d); mix.inputs[6].keyframe_insert('default_value', frame=1); ad = mat.node_tree.animation_data
+    track = ad.nla_tracks.new(); track.strips.new('s', 1, ad.action); ad.action = None; track.mute = True
+    expect('animation' not in _look([o])[0]['not_carried'], 'a muted track moves nothing')
+    mat, o = _fresh(); sun = bpy.data.objects['toon light sun']; sun.data.keyframe_insert('energy', frame=1)
+    expect('animation' in _look([o])[0]['not_carried'], 'a cast sun with keys')
+
+
+@case('look file: a deep or rim step that reads another light, and an ink of another strength, are unread or said')
+def _():
+    for layer, kw in (('deep', {'deep': True}), ('rim', {'rim': .5})):
+        mat, o = _fresh(cast=False, **kw); nt = mat.node_tree
+        mixes = [n for n in nt.nodes if n.type == 'MIX']
+        if layer == 'deep':
+            mix = next(n for n in mixes if n.inputs[7].links and n.inputs[7].links[0].from_node.type == 'MIX'); step = mix.inputs[0].links[0].from_node
+        else:
+            mix = next(n for n in mixes if n.inputs[0].links and n.inputs[0].links[0].from_node.type == 'MATH'); step = mix.inputs[0].links[0].from_node.inputs[0].links[0].from_node.inputs[1].links[0].from_node
+        v = nt.nodes.new('ShaderNodeValue'); nt.links.new(v.outputs[0], step.inputs[0])
+        m = _mats(_look([o])[0])['m']; expect(m['kind'] == 'unread' and 'light value' in m['why'], f'{layer}: {m}')
+    _lit(); o = ball(material=t.toon('n', '#ffe0cc')); t.ink(o, .03)
+    next(n for n in bpy.data.materials['ink #3a2a35'].node_tree.nodes if n.type == 'EMISSION').inputs['Strength'].default_value = .5
+    lines = _look([o])[0]['outlines']; expect('why' in lines[0], f'an ink at half strength: {lines}')
 
 
 def _rebuilt(objs, stored_normal=False, edit=None):
