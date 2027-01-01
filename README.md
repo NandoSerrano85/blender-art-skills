@@ -76,6 +76,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_textures.py`, `test_fetch.py` | Materials, map recognition, unwrapping, baking, the full hero bake and light left in a colour picture; the downloader against a stand-in server |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
+| `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
 | `test_environments.py` | The ground, its patch and layers, the scale figure, scatter and its rules, and each fault that `environment_check` names |
 | `test_presentation.py` | Turntables that close and leave the scene as it was, camera moves at rest at both ends and through nothing, the edit list and its cross-fades, titles inside the safe area and readable, sound to the sample, the same film as sequencer strips, and each fault that `show_check` names |

@@ -1,4 +1,5 @@
 """lowpoly.py (modeling): the strip method, legs, limbs, shells, colours, reference planes, the triangle budget and the silhouette measure."""
+SECONDS = 20
 import contextlib, io, math, os, re, sys
 
 from harness import ROOT, case, expect, flagged, main, metric, near, out, use
