@@ -100,6 +100,9 @@ motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
 quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r
 review: the picture is black: its brightest point is {}
+review: the region "{}" covers {} of the frame; the brief names it and it shou
+review: {} is all black: its highest value is {}
+review: {} is all white: its lowest value is {}
 rig_check: bones but no skin in the file: the mesh will not follow them
 rig_check: bones with no length: {}. Blender deletes them on leaving edit mode, a
 rig_check: every key holds the same value: nothing moves
