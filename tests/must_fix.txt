@@ -166,3 +166,4 @@ export: {} is built from procedural nodes, which no file holds: it arrives pla
 export: {} is moved by a constraint, which no file holds
 export: {} is not baked, a set of pictures cannot hold what it has ({})
 export: {} lights were to be written and {} are in the file: the others were d
+export: the unit scale of the scene is {}, and things that move cannot be conv

@@ -221,6 +221,83 @@ def _():
     expect(bpy.data.objects['panel'].data.type == 'AREA' and bpy.data.objects['panel'].data.energy == 100, 'the light itself was changed')
     r = export.scene(out('dark.glb'), lights='drop'); named(r['notes'], 'lights="drop"'); expect(r['light_count'] == 0 and 'KHR_lights_punctual' not in gltf_json(out('dark.glb')).get('extensionsUsed', []), 'lights were written')
     named(export.report(out('dark.glb'), lights=4)['notes'], '4 lights', 'dropped', severity='must fix')
+    # Blender 5.0 cannot import an FBX that holds a light; the report reads the file without importing it
+    r = export.scene(out('lights.fbx')); expect(export.report(out('lights.fbx'), lights=4)['light_count'] == 4, f'FBX with lights read back: {r["light_count"]}')
+
+
+@case('a door keeps its hinge, its handle and its clip, and a lid its shape key; nothing that moves is lost without a word')
+def _():
+    door = mesh('door', [(0, 0, 0), (1, 0, 0), (1, 0, 2), (0, 0, 2)], [(0, 1, 2, 3)], at=(2, 1, 0), material=paint('oak'))       # its origin is the hinge
+    handle = box('handle', .1, .1, .1, at=(.9, -.1, 1)); handle.parent = door
+    door.keyframe_insert('rotation_euler', frame=1); door.rotation_euler.z = 1.2; door.keyframe_insert('rotation_euler', frame=25); door.animation_data.action.name = 'open'
+    lid = box('lid', at=(-2, 0, 0)); lid.shape_key_add(name='Basis'); k = lid.shape_key_add(name='bent'); k.data[4].co.z += .5
+    bpy.context.scene.frame_set(1); bpy.context.view_layer.update()
+    r = export.scene(out('door.glb')); doc = gltf_json(out('door.glb')); N = nodes_by_name(doc)
+    near(float(np.abs(np.array(N['door'].get('translation', [0, 0, 0])) - (2, 0, -1)).max()), 0, 1e-4, 'the hinge (the file is Y up)')
+    expect([doc['nodes'][i]['name'] for i in N['door'].get('children', [])] == ['handle'], f'the handle hangs on the door: {N["door"]}')
+    expect([a['name'] for a in doc.get('animations', []) if a['name'] == 'open'], f'the clip: {[a["name"] for a in doc.get("animations", [])]}')
+    expect(doc['meshes'][N['lid']['mesh']]['primitives'][0].get('targets'), 'the shape key of the lid is gone')
+    expect('open' in r['clips'], str(r['clips']))
+
+
+@case('the render decides, not the viewport: modifiers, their levels, the sources of instances and Simplify')
+def _():
+    def sub_(o, view, render): m = o.modifiers.new('s', 'SUBSURF'); m.subdivision_type = 'SIMPLE'; m.levels, m.render_levels = view, render; return m
+    a = box('fine'); sub_(a, 1, 3)
+    b = box('only in the render', at=(3, 0, 0)); m = b.modifiers.new('a', 'ARRAY'); m.count, m.show_viewport = 3, False
+    c = box('only on screen', at=(0, 3, 0)); m = sub_(c, 2, 2); m.show_render = False
+    col = bpy.data.collections.new('source'); s = box('source', linked=False); col.objects.link(s); sub_(s, 0, 2)          # outside the scene
+    e = link(bpy.data.objects.new('copy', None)); e.instance_type = 'COLLECTION'; e.instance_collection = col; e.location = (6, 0, 0)
+    before = [(m.show_viewport, getattr(m, 'levels', None)) for o in (a, b, c, s) for m in o.modifiers]
+    want = 12 * 4 ** 3 + 12 * 3 + 12 + 12 * 4 ** 2
+    r = export.scene(out('render.glb')); expect(r['triangles'] == want, f'{r["triangles"]} triangles, the render has {want}')
+    expect(before == [(m.show_viewport, getattr(m, 'levels', None)) for o in (a, b, c, s) for m in o.modifiers], 'the modifiers were changed')
+    sc = bpy.context.scene; sc.render.use_simplify = True; sc.render.simplify_subdivision, sc.render.simplify_subdivision_render = 0, 1
+    r = export.scene(out('simple.glb')); want = 12 * 4 + 12 * 3 + 12 + 12 * 4
+    expect(r['triangles'] == want, f'with Simplify: {r["triangles"]}, the render has {want}'); expect(sc.render.simplify_subdivision == 0, 'Simplify was changed')
+
+
+@case('names arrive as they are in the scene: meshes and materials too, baked or not; a hidden collision shape is named')
+def _():
+    o = box('crate', material=noisy('oak')); o.data.name = 'crate body'; o['price'] = 7
+    u = box('UCX_crate'); u.hide_render = True
+    for bake in (None, out('tex_names')):
+        r = export.scene(out('names.glb'), bake=bake, size=32); doc = gltf_json(out('names.glb'))
+        expect([m['name'] for m in doc['meshes']] == ['crate body'], f'meshes: {[m["name"] for m in doc["meshes"]]}')
+        expect([m['name'] for m in doc['materials']] == ['oak'], f'materials: {[m["name"] for m in doc["materials"]]}')
+        expect(nodes_by_name(doc)['crate'].get('extras', {}).get('price') == 7, 'the custom property')
+        named(r['notes'], 'UCX_crate', 'collision')
+    expect(o.data.name == 'crate body' and [m.name for m in bpy.data.materials if m.name.startswith('oak')] == ['oak'], 'the names in the scene changed')
+
+
+@case('a scene with a unit scale of 0.01 arrives in metres in every format, and what moves is named')
+def _():
+    bpy.context.scene.unit_settings.scale_length = .01; o = box('crate', 100, 200, 50, at=(300, 0, 0))
+    for name, target in (('u.glb', 'web'), ('u.fbx', 'unity'), ('u_unreal.fbx', 'unreal'), ('u.usda', 'usd')):
+        r = export.scene(out(name), target=target)
+        for got, want in zip(r['size'], (1, 2, .5)): near(got, want, .002, f'{name}: metres')
+        named(r['notes'], 'unit scale', 'converted'); quiet(r['notes'], 'should measure')
+    expect(abs(bpy.context.scene.unit_settings.scale_length - .01) < 1e-9, 'the unit scale was changed')
+    o.keyframe_insert('location', frame=1); named(export.scene(out('u_moving.glb'))['notes'], 'unit scale', severity='must fix')
+
+
+@case('an area light written as a spot, measured on a floor: how far off it is near the lamp and far from it', slow=True)
+def _():
+    got = {}
+    for d in (1.0, 4.0):                                     # a lamp 1 m wide, as near as it is wide and four times as far
+        for kind in ('area', 'spot'):
+            bpy.ops.wm.read_factory_settings(use_empty=True); black_world(); sc = bpy.context.scene
+            floor = box('floor', 8, 8, .1, at=(0, 0, -.1), material=paint('grey', (.5, .5, .5), 1)); floor.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0
+            l = lamp('panel', 'AREA', 20 * d * d, at=(0, 0, d), size=1)
+            if kind == 'spot': l.data = export._light(l.data, True)[0]
+            cam = camera((0, 0, .5), (0, 0, 0)); cam.data.type = 'ORTHO'; cam.data.ortho_scale = 6
+            sc.view_settings.view_transform = 'Raw'; sc.render.engine = 'CYCLES'; sc.cycles.samples = 64; sc.cycles.use_denoising = False
+            sc.render.resolution_x = sc.render.resolution_y = 96; sc.render.filepath = out('area.png'); bpy.ops.render.render(write_still=True)
+            a = pixels(out('area.png'))[..., 0]; got[d, kind] = (float(a[44:52, 44:52].mean()), float(a[44:52, 16:24].mean()))
+        for k, where in enumerate(('below', '1.6 m aside')): metric(f'export: area as spot, {d:.0f} m, {where}: brightness against the area lamp', got[d, 'spot'][k] / got[d, 'area'][k])
+    between(got[4.0, 'spot'][0] / got[4.0, 'area'][0], .9, 1.1, 'four lamp widths away, straight below')
+    between(got[4.0, 'spot'][1] / got[4.0, 'area'][1], .9, 1.2, 'four lamp widths away, aside')
+    between(got[1.0, 'spot'][0] / got[1.0, 'area'][0], 1.05, 1.5, 'one lamp width away, straight below (brighter than the area lamp: say so in the pitfalls if this moves)')
 
 
 def render(path):

@@ -91,8 +91,8 @@ No number below is a rule of any program. They are defaults a check warns at, an
 
 | Target | Triangles | Picture size | File | Where from |
 |---|---|---|---|---|
-| web, a single prop | 100,000 | 2048 | 10 MB | Apple's old advice for AR Quick Look, 100,000 triangles and 2048 pictures (R, [forum](https://developer.apple.com/forums/thread/751764)); 10 MB is third-party advice (R, [guide](https://www.tripo3d.ai/blog/explore/usdz-requirements-for-ios-quick-look-previews)) |
-| a scene, web | 300,000 | 2048 | 30 MB | H, from third-party advice for headset browsers of 200,000 to 300,000 visible (R) |
+| web, a single prop | 100,000 | 2048 | 10 MB | Apple's old advice for AR Quick Look, 100,000 triangles and 2048 pictures (R, [forum](https://developer.apple.com/forums/thread/751764)); 10 MB is the weakest kind here: a 3D generator's marketing blog (R, [guide](https://www.tripo3d.ai/blog/explore/usdz-requirements-for-ios-quick-look-previews)) |
+| a scene, web | 300,000 | 2048 | 30 MB | H, from unchecked third-party advice for headset browsers of 200,000 to 300,000 visible (R, the weakest kind here) |
 | engine, a single prop | 100,000 | 4096 | 50 MB | H |
 | engine, a scene | 1,500,000 | 4096 | 200 MB | Meta: about 1 to 2 million triangles and 500 to 1,000 draw calls a frame on a headset, "starting points" (R, [WebXR workflow](https://developers.meta.com/horizon/documentation/web/webxr-perf-workflow/), seen through a search) |
 

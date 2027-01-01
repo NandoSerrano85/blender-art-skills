@@ -76,6 +76,8 @@ def _moves(o):
     if o.type == 'ARMATURE': return 'a rig'
     if any(m.type == 'ARMATURE' and m.object for m in o.modifiers): return 'skinned to a rig'
     if ad and (ad.action or ad.drivers or ad.nla_tracks): return 'animated'
+    own = getattr(o.data, 'animation_data', None) if o.type in SOLID else None
+    if own and (own.action or own.drivers or own.nla_tracks): return 'animated'
     if o.constraints: return 'moved by a constraint'
     if o.type == 'MESH' and o.data.shape_keys: return 'has shape keys'
     if o.rigid_body: return 'moved by physics'
@@ -114,16 +116,18 @@ def _untouched():
         shut.append((layer, layer.hide_viewport, layer.collection.hide_viewport, layer.collection.hide_select))
         for c in layer.children: walk(c)
     walk(vl.layer_collection)
-    levels = [(m, m.levels) for o in sc.objects for m in o.modifiers if m.type in ('SUBSURF', 'MULTIRES')]
-    unit = sc.unit_settings.scale_length; renamed = []
+    mods = [(m, m.show_viewport, getattr(m, 'levels', None)) for o in bpy.data.objects for m in o.modifiers]
+    unit, simpler = sc.unit_settings.scale_length, sc.render.simplify_subdivision; renamed = []
     try: yield renamed
     finally:
         for k in kinds:
             new = [x for x in getattr(bpy.data, k) if x.session_uid not in old[k]]
             if new: bpy.data.batch_remove(new)
         for thing, name in reversed(renamed): thing.name = name
-        for m, n in levels: m.levels = n
-        sc.unit_settings.scale_length = unit
+        for m, seen_, n in mods:
+            m.show_viewport = seen_
+            if m.type in ('SUBSURF', 'MULTIRES'): m.levels = n
+        sc.unit_settings.scale_length, sc.render.simplify_subdivision = unit, simpler
         for layer, a, b, c in shut: layer.hide_viewport, layer.collection.hide_viewport, layer.collection.hide_select = a, b, c
         for o, h in seen: o.hide_viewport = h
         for o, h in pickable: o.hide_select = h
@@ -143,8 +147,13 @@ def _show(objects):
             if not x.exclude and not x.collection.hide_render: x.hide_viewport = x.collection.hide_viewport = x.collection.hide_select = False
     for o in objects:
         o.hide_viewport = o.hide_select = False; o.hide_set(False)
+    # the evaluated scene is the viewport's: give it what the render uses, also on the sources of instances, which may be outside the scene
+    for o in bpy.data.objects:
         for m in o.modifiers:
+            m.show_viewport = m.show_render
             if m.type in ('SUBSURF', 'MULTIRES'): m.levels = m.render_levels
+    r = bpy.context.scene.render
+    if r.use_simplify: r.simplify_subdivision = r.simplify_subdivision_render
     bpy.context.view_layer.update()
 
 
@@ -156,13 +165,13 @@ def _free(thing, renamed):
 
 def _gather(still, dg):
     """Read the evaluated scene once: a row for each stand-in to be made. Meshes are made here, while the depsgraph holds them."""
-    rows, meshes = [], {}
-    names = {o.as_pointer(): o.name for o in still}
+    rows, meshes, names = [], {}, {}
+    owners = {o.as_pointer(): o.name for o in still}
     for inst in dg.object_instances:
         top = (inst.parent if inst.is_instance else inst.object).original
-        if top.as_pointer() not in names: continue
+        if top.as_pointer() not in owners: continue
         o = inst.object; M = inst.matrix_world.copy()
-        row = dict(owner=names[top.as_pointer()], matrix=M, instance=inst.is_instance, mesh=None, source=o.original if not inst.is_instance else None)
+        row = dict(owner=owners[top.as_pointer()], matrix=M, instance=inst.is_instance, mesh=None, source=o.original if not inst.is_instance else None)
         # geometry that nodes instance arrives as a passing object that answers to the instancer's name: only its own data is the geometry
         passing = inst.is_instance and o.original == top
         if o.type in SOLID:
@@ -174,13 +183,13 @@ def _gather(still, dg):
                 for i, m in enumerate(slots):
                     if i < len(me.materials): me.materials[i] = m
                     else: me.materials.append(m)
-                meshes[key] = me
+                meshes[key] = me; names[key] = (o.data.name if o.data else o.name)
             if len(meshes[key].polygons): row['mesh'] = key
             elif inst.is_instance: continue
             row['name'] = 'copy' if passing else o.name
         elif inst.is_instance: continue                         # a light or an empty inside an instance: named below
         rows.append(row)
-    return rows, meshes
+    return rows, meshes, names
 
 
 def _light(data, gltf):
@@ -200,13 +209,14 @@ def _light(data, gltf):
     return d, said
 
 
-def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection):
+def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shared):
     """Make the stand-ins of the still objects."""
     dg = bpy.context.evaluated_depsgraph_get(); dg.update()
-    rows, meshes = _gather(chosen, dg)
+    rows, meshes, meshnames = _gather(chosen, dg)
     originals = {o.name: o for o in chosen}; parents = {o.name: o.parent.name if o.parent in chosen else None for o in chosen}
     data = {o.name: o.data for o in chosen}; props = {o.name: {k: o[k] for k in o.keys()} for o in chosen}; kinds = {o.name: o.type for o in chosen}
     for o in chosen: _free(o, renamed)
+    for d in {o.data for o in chosen if o.type == 'MESH' and o.data not in shared}: _free(d, renamed)          # the stand-ins carry the mesh names too
     def frame(M, uniform):
         """The node a thing gets: where it is and how it is turned, and its size only when instances share a mesh."""
         loc, rot, scale = M.decompose()
@@ -223,7 +233,7 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection):
         name = r['owner']; kind = kinds[name]; src = originals[name]; M = r['matrix']
         node = frame(M, False); what = None
         if kind in SOLID and r['mesh'] is not None:
-            what = _shaped(meshes, shaped, r['mesh'], node, M, shift, factor, name)
+            what = _shaped(meshes, shaped, r['mesh'], node, M, shift, factor, meshnames[r['mesh']])
         elif kind == 'LIGHT':
             if lights == 'drop': dropped_lights.append(name); continue
             what, said = _light(data[name], gltf)
@@ -238,7 +248,7 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection):
         if not r['instance'] or r['mesh'] is None: continue
         owner = r['owner']; count[owner] = count.get(owner, 0) + 1
         node = frame(r['matrix'], uses[r['mesh']] > 1)
-        what = _shaped(meshes, shaped, r['mesh'], node, r['matrix'], shift, factor, r['name'])
+        what = _shaped(meshes, shaped, r['mesh'], node, r['matrix'], shift, factor, meshnames[r['mesh']])
         o = new(f'{owner}_{r["name"]}_{count[owner]:04d}_i', what); nodes[o.name] = (o, node); parents[o.name] = owner
     for name, (o, node) in nodes.items():
         p = parents.get(name)
@@ -309,12 +319,22 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     if root is not None and root not in shown: raise ValueError(f'{root.name} would not show in a render (hidden from the render, or its collection is), so it is not written. Let it render first')
     if not any(o.type in SOLID | {'EMPTY', 'ARMATURE'} for o in objs): raise ValueError('there is nothing to write: no object of the scene would show in a render')
     if left: notes.append(note(f'{len(left)} objects that a render does not show are left out ({", ".join(o.name for o in left[:5])})'))
+    solids = [o.name for o in left if o.name.startswith(('UCX_', 'UBX_', 'USP_', 'UCP_'))]
+    if solids: notes.append(should(f'the collision shape {", ".join(solids[:4])} is hidden from the render, so it is not written', 'Let it render for this export'))
+    for g in bpy.data.node_groups:
+        kinds = {n.bl_idname for n in getattr(g, 'nodes', ())}
+        if g.users and 'GeometryNodeIsViewport' in kinds: notes.append(should(f'the node group {g.name} asks "Is Viewport": the file holds what the viewport gets, not the render', 'Set the viewport and render branches alike for the export'))
+        if g.users and 'GeometryNodeInputSceneTime' in kinds: notes.append(should(f'the node group {g.name} moves with the scene time: the file holds frame {sc.frame_current} only'))
     why = {o: _moves(o) for o in objs}
     if scope == 'prop' and any(w in ('a rig', 'skinned to a rig') for w in why.values()):
         raise ValueError(f'{root.name} has a rig: write a character with motion.export_gltf or motion.export_fbx (blender-character-animation), which keep its clips and bones in order')
     trees = {_root(o) for o in objs if why[o]}
     as_is = [o for o in objs if _root(o) in trees]; still = [o for o in objs if o not in as_is]
-    unreal = target == 'unreal' and not as_is; factor = 100.0 if unreal else 1.0
+    unreal = target == 'unreal' and not as_is; unit = sc.unit_settings.scale_length
+    factor = (100.0 if unreal else 1.0) * (unit if not as_is else 1.0)          # file units in one Blender unit
+    if abs(unit - 1) > 1e-6:
+        if as_is: notes.append(must(f'the unit scale of the scene is {unit:g}, and things that move cannot be converted: they can arrive {1 / unit:g} times too large', 'Set the unit scale to 1 and scale the scene to match'))
+        else: notes.append(note(f'the unit scale of the scene is {unit:g}: the file is converted to metres'))
     if target == 'unreal' and as_is: notes.append(should('things that move go out in metres, as FBX Units Scale writes them, not in centimetres', 'Let Unreal convert the units on import ("Convert Scene Unit")'))
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     clips = _clips(as_is); shift = root.matrix_world.translation.copy() if root is not None else Vector()
@@ -341,17 +361,21 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     with _untouched() as renamed:
         _show(objs)
         collection = bpy.data.collections.new('export stand-ins'); sc.collection.children.link(collection)
-        made = _stand(still, renamed, notes, gltf, shift, factor, lights, collection)
+        shared = {o.data for o in as_is if o.type == 'MESH'}
+        made = _stand(still, renamed, notes, gltf, shift, factor, lights, collection, shared)
         vl.update()
-        if bake: notes += _bake(made, bake, size)
+        if bake: notes += _bake(made, bake, size, renamed)
         _told(made, as_is, notes, bool(bake))
         vl.update()
         out = made + as_is
         # a normal map without stored tangents is left to each reader to work out, and they do not all do it alike
         opts['tangents'] = any(n.type == 'NORMAL_MAP' for o in out for s in o.material_slots if s.material and s.material.node_tree for n in s.material.node_tree.nodes)
         expect['lights'] = sum(o.type == 'LIGHT' for o in out) if lights == 'keep' else 0
-        if not as_is: expect['size'] = [x / factor for x in _extent(made)]
-        if unreal: sc.unit_settings.scale_length = 0.01
+        if not as_is: expect['size'] = [x / (100.0 if unreal else 1.0) for x in _extent(made)]
+        if not as_is: sc.unit_settings.scale_length = 0.01 if unreal else 1.0
+        most = (budget or preset[scope])[0]
+        tris = sum(len(p.vertices) - 2 for o in out if o.type == 'MESH' for p in o.data.polygons)
+        if tris > most: print(f'writing {tris:,} triangles, over the {most:,} set for a {scope} on {target}')
         for o in vl.objects: o.select_set(o in out)
         vl.objects.active = next(iter(out), None)
         with _old_file_kept(path):
@@ -399,7 +423,7 @@ def _extent(objects):
     return [max(p[i] for p in pts) - min(p[i] for p in pts) for i in range(3)]
 
 
-def _bake(made, folder, size):
+def _bake(made, folder, size, renamed):
     """Bake the materials that only Blender can read into pictures, once for each mesh."""
     u = _need('blender-textures', 'uv_bake'); mc = _need('blender-textures', 'material_check'); notes, done = [], set()
     for o in made:
@@ -421,6 +445,10 @@ def _bake(made, folder, size):
         u.bake_set(o, None, os.path.join(folder, bpy.path.clean_name(o.name)), size=size)
         for name in old: o.data.uv_layers.remove(o.data.uv_layers[name])
         o.data.uv_layers['atlas'].active_render = True
+        if len(mats) == 1 and o.material_slots[0].material != mats[0]:          # the file keeps the material's own name
+            name = mats[0].name
+            if not any(x is mats[0] for x, _ in renamed): _free(mats[0], renamed)
+            o.material_slots[0].material.name = name
         notes.append(note(f'{o.name}: {", ".join(m.name for m in mats[:4])} baked to pictures of {size} pixels'))
     return notes
 

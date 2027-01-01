@@ -31,15 +31,15 @@ From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blen
 1. **Ask where it goes.** The target sets the format and the budgets: `web`, `three`, `godot`, `bevy` (.glb, .gltf), `unity`, `unreal` (.fbx), `usd` (.usda).
 2. **Make it ready:** real size in metres (a prop for a game has its origin where it should turn and stand), a UV map or `bake=`, every material on something a file can hold.
 3. **Export** with `export.prop` or `export.scene`. The scene is left as it was; a failed export keeps the file that was there.
-4. **Read the notes.** `must fix` means the file is wrong whatever was meant. Then open the file in the target and look: nothing here was run in Unity, Unreal or Bevy.
+4. **Read the notes.** `must fix` means the file is wrong whatever was meant. Then open the file in the target and look: nothing here was run in Unity, Unreal or Bevy, and what is said of them is recorded from others (marked R in the research note of the repository).
 
 ## What goes out
 
 - Only what a render shows. Hidden with the eye or in the viewport is still rendered, so it is written; hidden from the render (the scale figure) is left out and named.
-- Modifiers at their **render** level. Geometry-nodes scatters and collection instances become nodes that share one mesh. `instancing=True` writes `EXT_mesh_gpu_instancing` (web, three).
+- Modifiers as the **render** uses them (on or off, level, Simplify). Geometry-nodes scatters and collection instances become nodes that share one mesh. `instancing=True` writes `EXT_mesh_gpu_instancing` (web, three).
 - Scale, shear and mirroring go into the points, so no node is scaled.
 - Things that move (keys, drivers, NLA, constraints, shape keys, physics) and what is parented with them go out as they are, and an unapplied scale on them is a must fix. A **rigged character** belongs to `motion.export_gltf` or `motion.export_fbx` of blender-character-animation.
-- Lights: sun and point strengths in glTF units (1 W of sun is 683 lux, 100 W of point is 5435 cd); an area light is written to glTF as a wide spot; the world is not in any of the files. `lights='drop'` leaves them out.
+- Lights: sun and point strengths in glTF units (1 W of sun is 683 lux, 100 W of point is 5435 cd); an area light is written to glTF as a wide spot (too bright close by, see pitfalls); the world is not in any of the files. `lights='drop'` leaves them out.
 
 ## Materials
 

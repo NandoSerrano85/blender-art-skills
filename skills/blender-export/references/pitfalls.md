@@ -9,6 +9,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | 100 times too large or small | Drawn in centimetres or millimetres, or FBX units read twice | Scale in Blender; `target='unity'` or `'unreal'` writes FBX for each | `export.report` |
 | Collisions and particles the wrong size | A scale left on a node | Export with `export.prop`, which puts it in the points; apply it on things that move | `export.report` |
 | An object turned inside out | Mirrored by a negative scale, exported raw | `export.prop` turns the faces back | eye |
+| 100 times too large, a scene set to centimetres | A unit scale of 0.01, which glTF and USD writers pass by | `export.scene` converts what stands still; set the unit scale to 1 for what moves | `export.scene` |
 | A prop far from its own origin | Exported where it stood in the scene | `export.prop`, not a scene export | eye |
 | Lying on its back in the engine | The file's up axis and the engine's differ | Export with the target's name; check the engine's import settings | eye |
 
@@ -18,8 +19,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | Scattered things are gone | The plain exporters drop geometry-nodes instances | `export.scene` makes them real | eye |
 | A scale figure or a blocker arrives | Exporters write what the viewport or the whole file holds | Hide it from the render; `export.scene` leaves it out and names it | `export.scene` |
-| Fewer polygons than the render | Subdivision at viewport level | `export.prop` uses the render level | eye |
+| Fewer polygons than the render | Subdivision at viewport level, a modifier off on screen, Simplify | `export.prop` takes what the render uses | eye |
+| A scatter differs from the render | A node group asks "Is Viewport" | Set both branches alike | `export.scene` |
+| A collision shape is missing | It is hidden from the render | Let it render for the export | `export.scene` |
 | No sky light, dark shadows | No file here holds the world | Set an environment in the target | `export.scene` |
+| A surface close to an area lamp is too bright | The spot that stands in is a point: on a test floor 31 % brighter at one lamp width straight below and 22 % darker aside; within 8 % at four widths | Judge near lamps in the target | eye |
 | A light is gone | glTF has sun, point and spot only; or `lights="drop"` | Area lights become spots; check the count with `lights=` | `export.report` |
 | A clip is missing | Only the current action and NLA tracks are listed | `export.report(path, clips=[...])` | `export.report` |
 | A constraint does nothing | No file holds constraints | Bake to keys first | `export.prop` |
@@ -39,7 +43,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| The engine refuses the file | It requires an extension the engine does not read (Draco in Godot and Bevy) | Export without `compress=` | `export.report` |
+| The engine refuses the file | It requires an extension the engine does not read (Draco: Godot, measured in CI; Bevy, recorded from its published source) | Export without `compress=` | `export.report` |
 | Draco asked for, file not smaller | This Blender has no Draco library and wrote it plain | A full Blender, or the target's own tool | `export.prop` |
 | Slow to load, over budget | Large pictures first, then triangles | Smaller `size=`; lower render subdivision | `export.report` |
 
