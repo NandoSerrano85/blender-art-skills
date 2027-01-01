@@ -1,6 +1,7 @@
 """blender-environments: the ground is one surface that is fine where the camera stands and rises behind, the patch lies on it, layers follow
 slope and height, copies obey their rules and stand on the ground, and environment_check names each fault that is put into a scene on purpose.
 """
+SECONDS = 110
 import math
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out

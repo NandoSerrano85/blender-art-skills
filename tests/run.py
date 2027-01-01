@@ -26,9 +26,7 @@ import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, 'out'); BASE = os.path.join(HERE, 'baseline.json')
 PLAIN = {'test_static', 'test_fetch', 'test_learn'}             # these need no Blender
-# About how long each file takes on CI, for --share only: a run prints the real times. A file that is not here counts as 100.
-SECONDS = {'test_lighting': 620, 'test_animation': 1030, 'test_character': 325, 'test_cel': 190, 'test_nature': 160, 'test_textures': 150, 'test_director': 125, 'test_drawing': 60,
-           'test_evals': 60, 'test_modeling': 45, 'test_viewers': 30, 'test_findings': 25, 'test_presentation': 90, 'test_intake': 12, 'test_static': 10, 'test_fetch': 1}
+SECONDS = 100                                                   # what a test file counts as in --share when it does not say how long it takes
 DRIFT = 0.10                                                    # a number that moves more than this against the baseline is pointed out
 
 PROBE = """
@@ -38,11 +36,18 @@ s.render.resolution_x = s.render.resolution_y = 16; s.render.filepath = r'%s'; b
 """
 
 
+def length(path):
+    """About how many seconds a test file takes on CI: its own line `SECONDS = 120`. Each file has its own, so that two branches do not edit one list."""
+    try: m = re.search(r'(?m)^SECONDS = (\d+)', open(path, encoding='utf-8').read())
+    except OSError: m = None
+    return int(m[1]) if m else SECONDS
+
+
 def shared(files, text):
     """The files of one share, '1/2' being the first of two: the longest file first, each to the share that has the least so far."""
     m = re.fullmatch(r'(\d+)/(\d+)', text)
     if not m or not 1 <= int(m[1]) <= int(m[2]): sys.exit(f'--share takes a number out of a number, such as 1/2, not {text!r}')
-    length = lambda f: SECONDS.get(os.path.splitext(os.path.basename(f))[0], 100); shares = [[] for _ in range(int(m[2]))]
+    shares = [[] for _ in range(int(m[2]))]
     for f in sorted(files, key=lambda f: (-length(f), f)): min(shares, key=lambda s: sum(map(length, s))).append(f)
     return sorted(shares[int(m[1]) - 1])
 
