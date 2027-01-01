@@ -823,6 +823,126 @@ def _():
     for B in (elder, bent): expect(not fc.check(B, quiet=True, age='elder'), f'a stooped elder is held to its height upright: {fc.check(B, quiet=True, age="elder")}')
 
 
+# Small forms that the age table sizes (AGES: cap, pelvis, the foot kept from 40), each over the height, measured on the builds: the outer
+# width over the top of the shoulder, the radius of the upper arm near the shoulder, the breadth of the buttocks, the breadth of the trunk
+# a little over the hips, the length of the foot.
+FORMS = {'infant': (.2796, .0367, .1396, .1923, .1600), 'toddler': (.2570, .0310, .1367, .1799, .1517), 'young child': (.2348, .0247, .1374, .1711, .1407),
+         'older child': (.2418, .0255, .1346, .1692, .1418), 'elder': (.2535, .0247, .1864, .1817, .1461)}
+
+
+def forms(B):
+    J = B.joints; V = [v.co for v in B.mesh.data.vertices]; S, E = J['shoulder.L'], J['elbow.L']; H = crown(B)
+    cap = 2 * max(v.x for v in V if abs(v.z - S.z - .016 * H) < .005 * H)
+    ax = (E - S).normalized(); L = (E - S).length
+    r = [d for d in ((v - S - ax * (v - S).dot(ax)).length for v in V if v.x > S.x and .22 * L < (v - S).dot(ax) < .32 * L) if d < .06 * H]
+    def wide(z, behind): return 2 * max(abs(v.x) for v in V if abs(v.z - z) < .006 * H and v.y > J['hips'].y + behind * H and abs(v.x) < .95 * S.x)
+    feet = [v.y for v in V if v.z < J['ankle.L'].z]
+    return tuple(x / H for x in (cap, sum(r) / len(r), wide(J['hip.L'].z + .03 * H, .045), wide(J['hip.L'].z + .075 * H, -1), max(feet) - min(feet)))
+
+
+@case('age: the shoulder cap, upper arm, buttocks, lower trunk and foot of the small and the old are the ones drawn for them', slow=True)
+def _():
+    for age, want in FORMS.items():
+        reset(); got = forms(f.body(age=age))
+        for name, x, y, tol in zip(('shoulder cap', 'upper arm', 'buttocks', 'lower trunk', 'foot'), got, want, (.002, .0008, .002, .002, .0015)): near(x, y, tol, f'{age}: {name} over the height')
+
+
+def sound(first):
+    """Every tenth of a year from 1 to 18 in steps of four, with the plain age: nothing is said, but that no leg limit holds."""
+    for i in range(first, 181, 4):
+        reset(); B = f.body(age=i / 10)
+        notes = [n for n in fc.check(B, quiet=True, age=i / 10) if 'no limit on the legs' not in n]
+        expect(not notes, f'age={i / 10}: {notes}')
+
+
+for part in range(4):
+    case(f'age: a sound child at every tenth of a year from 1 to 18 gets no note, part {part + 1} of 4', slow=True)(lambda part=part: sound(10 + part))
+
+
+def planted(age, crotch=0.0, arm=1.0, **kw):
+    """figure.body(age) with a fault in its table row, checked as that age."""
+    keep = {k: dict(v) for k, v in f.AGES.items()}
+    try:
+        for v in f.AGES.values(): v['crotch'] += crotch; v['arm'] *= arm
+        reset(); B = f.body(age=age, **kw)
+    finally:
+        for k, v in f.AGES.items(): v.update(keep[k])
+    return B, fc.check(B, quiet=True, age=age)
+
+
+@case('fault: a child with short legs, short or long arms, broad shoulders or hips, or thin legs is named against its age', slow=True)
+def _():
+    for age in (1, 3, 5):
+        A = f.age_of(age)
+        for fault, word in ((dict(crotch=-.08), 'the length of the legs'), (dict(arm=.75), 'the arm from shoulder joint'), (dict(arm=1.3), 'the arm from shoulder joint'),
+                            (dict(shoulders=1.5 * A['shoulders']), 'width between the shoulder joints'), (dict(hips=1.5 * A['pelvis']), 'breadth of the hips'),
+                            (dict(limbs=.7 * A['limbs']), 'thickness of the thigh')):
+            B, notes = planted(age, **fault)
+            expect(flagged(notes, word, f'age={age}'), f'{fault} at {age} years went unnoticed: {notes}')
+
+
+@case('age: a child drawn with another head is a style of its own: one note, not ten', slow=True)
+def _():
+    for heads in (3, 7.5):
+        reset(); B = f.body(age=5, heads=heads); notes = fc.check(B, quiet=True, age=5)
+        expect(len(notes) == 1 and 'style of its own' in notes[0], f'age=5, heads={heads}: {notes}')
+        expect(not flagged(fc.anatomy(B, adult=False, quiet=True)['notes'], 'style of its own'), 'adult=False asks for no comparison')
+
+
+@case('fault: each floor that is lower for a child still finds what lies just under it', slow=True)
+def _():
+    for age, fault, word in ((5, dict(limbs=.89), 'thin for a person'), (8, dict(shoulders=.90), 'shoulders apart of'), (8, dict(crotch=-.008), 'hip height of')):
+        B, notes = planted(age, **fault); expect(flagged(notes, word), f'{fault} at {age} years went unnoticed: {notes}')
+    keep = f.AGES['toddler']['waist']
+    try: f.AGES['toddler']['waist'] = 1.09 * keep; reset(); B = f.body(age=2)
+    finally: f.AGES['toddler']['waist'] = keep
+    notes = fc.check(B, quiet=True, age=2); expect(flagged(notes, 'no deeper than its waist'), f'a belly deeper than a toddler\'s went unnoticed: {notes}')
+
+
+@case('age: heads= beside an age leaves the arms their length, and a chibi\'s arms are shorter', slow=True)
+def _():
+    def arm(**kw):
+        reset(); B = f.body(**kw); J = B.joints
+        return sum((J[c + '.L'] - J[a + '.L']).length for a, c in (('shoulder', 'elbow'), ('elbow', 'wrist'), ('wrist', 'hand'))) / crown(B)
+    for age, heads in ((5, 7), (5, 7.5), (8, 7.5), (12, 8)): near(arm(age=age, heads=heads), arm(age=age), .003, f'age={age}, heads={heads}: the arm over the height')
+    expect(arm(age=5, heads=3) < .95 * arm(age=5), 'a chibi of five has the short arms of a chibi')
+
+
+@case('age: head_at sits on the top of a stooped neck', slow=True)
+def _():
+    def gap(stoop):
+        reset(); B = f.body(age='elder', stoop=stoop); H = crown(B); at = B.head_at
+        ys = [v.co.y for v in B.mesh.data.vertices if abs(v.co.z - at.z) < .012 * H and abs(v.co.x) < .06 * H]
+        return (at.y - (min(ys) + max(ys)) / 2) / H
+    straight = gap(30)
+    for stoop in (35, 45): near(gap(stoop), straight, .008, f'stoop={stoop}: head_at against the middle of the neck, over the height')
+
+
+@case('age: what is asked of figure_check at the edges of the table gets an answer', slow=True)
+def _():
+    B = f.body(age=2, stoop=45); r = fc.by_age(B, 2, quiet=True); near(r['crotch'], .42, .01, 'a stooped toddler: the crotch over the height upright'); near(r['heads'], 5.05, .1, 'and the heads')
+    for age in (-1, float('nan'), 0, .5): expect(flagged(fc.check(B, quiet=True, age=age), 'under 1 year'), f'age={age}')
+    for age in ('toddler', 'Toddler'): expect(fc.anatomy(B, quiet=True, age=age)['measures'] and f.age_of(age)['years'] == 2, f'anatomy(age={age!r})')
+    expect(f.age_of(90)['years'] == 90, 'past 75 the years are kept')
+    bare = f.Body(); bare.mesh, bare.bones = B.mesh, B.bones
+    expect(flagged(fc.by_age(bare, 2, quiet=True)['notes'], 'not checked against its age', 'joint called hips'), 'by_age must say that it could not measure')
+    bpy.ops.mesh.primitive_cylinder_add(radius=.15, depth=.8, location=(0, 0, .4)); bare.mesh = bpy.context.object; bare.joints = B.joints
+    expect(flagged(fc.by_age(bare, 2, quiet=True)['notes'], 'no crotch was found'), 'by_age must say that there is no crotch')
+    reset(); B = f.body(age='teenager', shoulders=1.0); expect(not fc.check(B, quiet=True, age='teenager'), f'a broad teenager: {fc.check(B, quiet=True, age="teenager")}')
+    height = eval(f.body.__doc__.split('pass height=')[1].split('. Without')[0], {'f': f}); expect(1.3 < height < 1.4, f'the recipe of the docstring: {height}')
+
+
+@case('age: the lines the skill gives cut a shirt and shorts for a child', slow=True)
+def _():
+    text = open(os.path.join(os.path.dirname(f.__file__), '..', 'references', 'dressing-children.md')).read()
+    code = text[text.index('J = b.joints; H = max('):]; code = code[:code.index('```')]
+    b = f.body(age=5); g = {'f': f, 'b': b, 'Vector': Vector}; exec(code, g); J = b.joints
+    zs = [v.co.z for v in g['shirt'].data.vertices]; expect(max(zs) - min(zs) > .8 * (J['neck'].z - J['hips'].z), f'the shirt is a band: {min(zs):.2f} to {max(zs):.2f}')
+    over = [v.co.z for v in g['shirt'].data.vertices if .5 * J['shoulder.L'].x < abs(v.co.x) < .8 * J['shoulder.L'].x]
+    expect(max(over) > J['shoulder.L'].z, f'the shirt leaves the shoulders bare: it ends at {max(over):.3f}, under the shoulder joints at {J["shoulder.L"].z:.3f}')
+    expect(max(abs(v.co.x) for v in g['shirt'].data.vertices) < J['elbow.L'].x and len(g['shorts'].data.vertices) > 100, 'short sleeves end above the elbow, and there are shorts')
+
+
 @case('fault: a 2-year-old with adult legs or an adult head count is reported by figure_check')
 def _():
     small = f.body(age='toddler'); expect(not fc.by_age(small, 2, quiet=True)['notes'], 'the toddler preset')
@@ -879,7 +999,7 @@ def _():
         expect(flagged(notes, word), f'{kw} at {age} years went unnoticed: {notes}')
     # A floor is lower only over its own ages: the same child's skin, said to be older, is held to the grown floors again.
     reset(); B = f.body(age=8)
-    for years, word, held in ((8, 'shoulder joints', False), (10, 'shoulder joints', True), (8, 'thigh thickness', False), (12, 'thigh thickness', True)):
+    for years, word, held in ((8, 'shoulder joints', False), (18, 'shoulder joints', True), (8, 'thigh thickness', False), (18, 'thigh thickness', True)):
         expect(flagged(fc.check(B, quiet=True, age=years), word) == held, f'an 8 year old checked as {years}: {word}: {fc.check(B, quiet=True, age=years)}')
     reset(); B = f.body(age='toddler'); expect(flagged(fc.check(B, quiet=True, age=6), 'no deeper than its waist') and not flagged(fc.check(B, quiet=True, age=2), 'no deeper'), 'a round belly passes at 2, not at 6')
 

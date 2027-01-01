@@ -274,6 +274,7 @@ How these were calculated (`ratios.py`):
 | What | Why |
 |---|---|
 | Leg share at 1 | one group only [23] (white, 1930s), a curve with no spread: no share of anyone can be stated |
+| Leg share at 2.5 | at .475 it keeps 99.8 / 99.4 / 98.5 / 96.5 % (white boys, girls, Black boys, girls), but only 89.0 % of Black girls if the crotch reads .01 higher than seat level, which is not measured. The limit stops at 2, where that figure is 95.6 % |
 | Leg share at 3 | at .475 only 91.5 % of Black girls are kept (86.0 / 78.5 % with the crotch .005 / .01 higher); a limit that keeps 95 % would pass the kit's adult |
 | Leg share from 4 | by 5 an adult is within about 1 SD of the child mean, and among some groups' children |
 | Heads from 3 | no head measured under 11.7; if the 2024 study is right the bracket is a head low, and by 5 a limit would call real children wrong |
@@ -306,10 +307,17 @@ Two limits of the kit:
 
 - **45 is the most.** The sources' clear stoop is 45 to 55 degrees. Past 45 the skin creases at the neck.
 - **Above 35 the light skin of `retopo` cuts through the bend** (0.22 head sizes at 40, 0.30 at 45), and `figure_check` says so. Use the dense skin for stills there.
+- **From 40 the chest folds on a rig:** `rig_check.stress` finds a face that keeps 16 % of its area at 40 and 13 % at 45, under the floor of 20 % (25 % at 35).
 
-### The floors for children
+### The check of a child
 
-`figure_check.anatomy` lowers four adult floors, each only over the ages where the presets' own sound bodies do not reach it: chest depth against waist depth (2 to 6), thigh thickness (5 to 11), shoulder joints apart (7 to 9), hip joint height (7 to 7.5). No child was measured for them.
+Both tables in `figure_check.py` are measurements of the presets themselves, at 1, 2, 3, 5, 8, 12, 15 and 18 years, with a straight line between them. **No child was measured for them.** They say whether a body is like the kit's own child of that age, not whether it is like a real one.
+
+- **Floors.** Where a sound preset does not reach an adult floor, the floor is just under what the preset builds: hip joint height, shoulder joints apart, thigh thickness, chest depth against waist depth.
+- **Comparison.** A note names what is far from the preset: legs 8 % shorter, arms 10 % shorter or longer, shoulder joints 17 % narrower or wider, hips 15 % narrower or 17 % wider, thighs 20 % thinner. The ranges are chosen, not measured.
+- **A style of its own.** A head count more than 0.4 from the preset's gives one note, and no adult lengths are held.
+
+Every tenth of a year from 1 to 18 was built with the age only, on Blender 5.3.1: the only notes are the meant ones, "no limit on the legs", between 1.5 and 3 years.
 
 ### Drawn values against the sources
 
