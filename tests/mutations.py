@@ -3821,6 +3821,12 @@ FIXES = [
      'for t in hero: toon.ink(',
      'for t in hero[:0]: toon.ink(',
      'test_environments', 'with the drawn settings'),
+    ('an orthographic camera gets no backdrop', [E + "scene.py"],
+     'if corners[1]: raise ValueError(\'a backdrop', 'if False: raise ValueError(\'a backdrop',
+     'test_environments', 'second call replaces'),
+    ('the lowest row of a picture is drawn out, not squeezed', [E + "scene.py"],
+     'low_v = (foot - bottom) / H', 'low_v = 0.0',
+     'test_environments', 'keeps its sides'),
 ]
 
 
