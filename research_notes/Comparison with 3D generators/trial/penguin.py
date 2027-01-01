@@ -223,30 +223,30 @@ def beak(skin):
     orange = beak_skin(); inner = beak_skin('mouth')
     hit, _ = on_skin(skin, 768, 572); yb = hit.y
     # along the beak, from inside the head (below 0) to its tip: half width, top, corner of the lip, middle of the lip (pixels), and how far it stands out
-    U = [(-.5, 66, 526, 574, 576), (0, 74, 522, 581, 583), (.3, 50, 532, 585, 587), (.6, 29, 548, 590, 592), (.85, 16, 567, 594, 597), (1, 5, 592, 598, 601)]
-    L = [(-.5, 62, 588, 648), (0, 72, 586, 649), (.3, 57, 592, 647), (.6, 45, 599, 643), (.85, 33, 606, 638), (1, 20, 616, 632)]
+    U = [(-.5, 78, 522, 570, 576), (0, 86, 518, 577, 585), (.3, 62, 531, 582, 590), (.6, 38, 548, 588, 595), (.85, 20, 568, 594, 599), (1, 5, 592, 598, 601)]
+    L = [(-.5, 80, 582, 640), (0, 87, 579, 635), (.3, 67, 589, 636), (.6, 50, 598, 634), (.85, 34, 606, 631), (1, 18, 615, 627)]
     def upper(k, a):
         t, w, top, corner, mid = U[k]; c, s = math.cos(a), math.sin(a); x = w * math.copysign(abs(c), c); lip = mid + (corner - mid) * (x / w) ** 2
-        v = lip - (lip - top) * s ** 1.35 if s >= 0 else lip - 5 * s
-        return at(MID + x, v, yb - .074 * t - .006 * (1 - abs(c)) * max(0, s))
+        v = lip - (lip - top) * (1 - abs(c)) ** 1.08 if s >= 0 else lip - 5 * s      # straight sides that meet in a point: a diamond
+        return at(MID + x, v, yb - .074 * t - .016 * (1 - abs(c)) * (1 - max(0, t) * .6) * max(0, s))      # and a ridge along the top
     def lower(k, a):
-        t, w, corner, deep = L[k]; c, s = math.cos(a), math.sin(a); x = w * math.copysign(abs(c) ** .85, c); q = (x / w) ** 2; top = min(corner + 38 * (1 - q) ** 1.0 * (1 - max(0, t) * .35), deep - 12)
+        t, w, corner, deep = L[k]; c, s = math.cos(a), math.sin(a); x = w * c; q = (x / w) ** 2; top = min(corner + 30 * (1 - q) ** 1.0 * (1 - max(0, t) * .35), deep - 12)
         v = top - (top - corner) * 0 + (deep - top) * (-s) if s < 0 else top + 2 * s
         return at(MID + x, v, yb - .010 - .050 * t)
     out = []
     for name, f_, rows in (('beak upper', upper, len(U)), ('beak lower', lower, len(L))):
-        o = rings(name, (rows, f_), 36, mat=orange); low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
+        o = rings(name, (rows, f_), 36, mat=orange); low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; hard(o, 24) if name == 'beak upper' else None; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
         def colour(q, upper_=name == 'beak upper'):
-            u, v = proj(q); ridge = soft(1 - abs(u - MID) / 42) * (soft((600 - v) / 60) if upper_ else .35); lip = soft((v - 572) / 22) if upper_ else .65
+            u, v = proj(q); ridge = soft(1 - abs(u - MID) / 36) * (soft((600 - v) / 60) if upper_ else .35); lip = soft((v - 572) / 22) if upper_ else .65
             return (*V((.93, .22, .004)).lerp(V((1.0, .55, .03)), ridge).lerp(V((.55, .055, .004)), lip * (1 - ridge * .5)), 1)
         paint(o, 'paint', colour)
         if name == 'beak upper':                               # nostrils: two small dark hollows, drawn
             me = o.data
             for i, v in enumerate(me.vertices):
-                u, w = proj(v.co); k_ = soft((1.5 - math.hypot((abs(u - MID) - 27) / 8, (w - 546) / 5)) / .8)
+                u, w = proj(v.co); k_ = soft((1.5 - math.hypot((abs(u - MID) - 31) / 7, (w - 549) / 4.5)) / .8)
                 if k_: me.color_attributes['paint'].data[i].color = tuple(c * (1 - k_) + d * k_ for c, d in zip(me.color_attributes['paint'].data[i].color, (.05, .012, .004, 1)))
         paint(low, 'paint', colour); out.append(o); low.name = name; hard(low); light(o, low)
-    mouth = b.blob('mouth', [(at(768, 604, yb - .008), (px(50), .022, px(19))), (at(732, 597, yb + .002), (px(28), .016, px(11))), (at(804, 597, yb + .002), (px(28), .016, px(11))), (at(768, 619, yb - .016), (px(28), .016, px(6)))], voxel=.0025, smooth=3, material=inner)
+    mouth = b.blob('mouth', [(at(768, 603, yb - .008), (px(54), .022, px(19))), (at(724, 591, yb + .003), (px(34), .016, px(9))), (at(812, 591, yb + .003), (px(34), .016, px(9))), (at(768, 619, yb - .016), (px(28), .016, px(6)))], voxel=.0025, smooth=3, material=inner)
     low = at(768, 606, yb).z
     paint(mouth, 'paint', lambda q: (*V((.042, .004, .006)).lerp(V((.42, .075, .06)), soft((low - q.z) / .006)), 1)); LOW[mouth.name] = quads.remesh(mouth, 300, sharp=False, quiet=True); paint(LOW[mouth.name], 'paint', lambda q: (.2, .03, .03, 1)); LOW[mouth.name].name = 'mouth light'; out.append(mouth)
     return out
