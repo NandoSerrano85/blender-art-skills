@@ -754,8 +754,8 @@ def shares_wrong(ci):
 def _():
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
     def edited(old, new): expect(ci.count(old) == 1, f'the workflow has {old!r} once'); return shares_wrong(ci.replace(old, new))
-    row = "- {blender: '5.3', python: '3.13', faults: '5/5'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
-    for old, new in ((row, '# ' + row), (row, row.replace('5/5', '2/5')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
+    row = "- {blender: '5.3', python: '3.13', faults: '5/5'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '5/5'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
+    for old, new in ((row, '# ' + row), (row, row.replace('5/5', '2/5')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('5/5', '1/5')), (row, "- {blender: '5.4', python: '3.13', suite: '1/5', part: 'x'}\n          " + row),
                      (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'), (when, "if: matrix.part == 'faults'"), (when, '# ' + when), (when, 'if: false'), (limit, limit + '\n    continue-on-error: true'),
                      (limit, limit + '\n    if: false'), ('run.py --strict --share', 'run.py --share'), ('bpy==${{ matrix.blender }}.*', 'bpy==5.3.*'), ('  pull_request:\n', "  pull_request:\n    paths: ['skills/**']\n"), ('  pull_request:\n', '')):
         expect(edited(old, new), f'this edit loses tests, and nothing is said: {new!r}')
@@ -784,8 +784,8 @@ def _():
     files = glob.glob(os.path.join(ROOT, 'tests', 'test_*.py'))
     silent = [os.path.basename(f) for f in files if not re.search(r'(?m)^SECONDS = \d+$', open(f, encoding='utf-8').read())]
     expect(not silent, f'a line SECONDS = (the seconds it takes on CI, tests/run.py prints them) is missing in {silent}')
-    parts = [sum(map(run.length, run.shared(files, f'{i}/4'))) for i in range(1, 5)]
-    expect(sum(parts) == sum(map(run.length, files)) and max(parts) < 1800, f'no quarter takes more than half an hour, for a slow machine doubles it and the limit is an hour: {parts}')
+    parts = [sum(map(run.length, run.shared(files, f'{i}/5'))) for i in range(1, 6)]
+    expect(sum(parts) == sum(map(run.length, files)) and max(parts) < 1800, f'no fifth takes more than half an hour, for a slow machine doubles it and the limit is an hour: {parts}')
     near = os.path.join(ROOT, 'tests', 'test_static.py'); expect(run.length(near) == SECONDS, 'the line of the file itself counts'); expect(run.length('no such file') == run.SECONDS, 'a file that is not there counts as the usual length')
 
 
