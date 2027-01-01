@@ -4200,7 +4200,7 @@ FIXES = [
      'if years >= 18:', 'if years >= 15:',
      'test_faces', 'wrong age'),
     ('face: the young children differ in the lower face', [C + 'figure.py'],
-     "'jaw':            (.55, .5, .4, .32,", "'jaw':            (.32, .32, .32, .32,",
+     "'chin':           (-1, -.8, -.45, -.15,", "'chin':           (-.15, -.15, -.15, -.15,",
      'test_faces', 'each step has a narrower'),
     ('face: a grown jaw line is more than a teenager\'s', [C + 'figure.py'],
      ".32, .3, .3, .85, .82, .7),", ".32, .3, .3, .3, .82, .7),",
