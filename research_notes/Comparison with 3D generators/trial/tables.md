@@ -52,20 +52,20 @@ Ours were built with the code of this commit. All three were built twice and the
 
 | | Ours | Meshy-7 | Hunyuan3D-2.1 | TRELLIS.2-4B |
 |---|---|---|---|---|
-| triangles | 49,288 | 1,944,830 | 40,000 | 297,397 |
-| quads (in the file, or that its triangles pair up to) | 78% | 41% | 48% | 53% |
+| triangles | 49,090 | 1,944,830 | 40,000 | 297,397 |
+| quads (in the file, or that its triangles pair up to) | 74% | 41% | 48% | 53% |
 | separate objects | 23 | 1 | 1 | 1 |
 | loose pieces | 283 | 1 | 1 | 1 |
 | materials | 14 | 1 | 1 | 1 |
 | open edges | 2.1% | 0.0% | 0.0% | 0.0% |
 | faces that pass through their own skin | 0 | - | 0 | 0 |
-| points without four edges | 25% | 63% | 59% | 55% |
+| points without four edges | 28% | 63% | 59% | 55% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
 | UVs claimed twice | 0.0% | 0.0% | 0.0% | 0.0% |
 | picture used | 29% | 66% | 59% | 91% |
-| pixels of colour per size | 669 | 664 | 700 | 1,375 |
+| pixels of colour per size | 667 | 664 | 700 | 1,375 |
 | spread of roughness | 0.16 | - | 0.02 | 0.17 |
-| light in the colour, whole model: bright side to dark side | 1.05 | 1.07 | 1.60 | 1.01 |
-| how much of the brightness that light explains | 0% | 0% | 3% | 0% |
+| light in the colour, whole model: bright side to dark side | 1.07 | 1.07 | 1.60 | 1.01 |
+| how much of the brightness that light explains | 1% | 0% | 3% | 0% |
 | bones | 0 | 0 | 0 | 0 |

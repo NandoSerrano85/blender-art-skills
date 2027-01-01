@@ -12,10 +12,6 @@
 
 *The penguin only. "As judged" is the one the owner turned down, built again from its scripts (commit 0fbcddd); `trial/sheet.py judged` makes the picture.*
 
-![The penguin from three quarters, the side, the back and in clay: ours as judged, ours now and Meshy 7](Comparison%20with%203D%20generators%2C%20penguin%20views.jpg)
-
-*Ours as judged (top), ours now (middle) and Meshy 7 (bottom), with one camera and light; `trial/sheet.py views` makes the picture. From these sides the gap is wider than from the front.*
-
 ![Chest and penguin: the input picture, ours before, ours now](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
 
 *Before and after, with one camera and one light. "Before" is the first round, built again from its own scripts (commit 885c23c); `trial/sheet.py before` makes the pictures.*
@@ -41,13 +37,13 @@
 
 | Penguin | Ours | Meshy 7 | Hunyuan3D 2.1 | TRELLIS.2 |
 |---|---|---|---|---|
-| triangles | 49,288 | 1,944,830 | 40,000 | 297,397 |
-| triangles that pair up to quads | 78% | 41% | 48% | 53% |
+| triangles | 49,090 | 1,944,830 | 40,000 | 297,397 |
+| triangles that pair up to quads | 74% | 41% | 48% | 53% |
 | separate objects, materials | 23, 14 | 1, 1 | 1, 1 | 1, 1 |
-| picture used; pixels per size | 29%; 669 | 66%; 664 | 59%; 700 | 91%; 1,375 |
-| light in the colour | 1.05 | 1.07 | 1.60 | 1.01 |
+| picture used; pixels per size | 29%; 667 | 66%; 664 | 59%; 700 | 91%; 1,375 |
+| light in the colour | 1.07 | 1.07 | 1.60 | 1.01 |
 
-Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and the chest still reads 1.36 and the penguin 1.05, from what is painted pale or dark on which side. So differences of this size say nothing about any of the four, and the direction explains at most 9 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
+Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and the chest still reads 1.36 and the penguin 1.07, from what is painted pale or dark on which side. So differences of this size say nothing about any of the four, and the direction explains at most 9 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
 
 A .glb file holds triangles only, so quads are counted by pairing triangles back up. In Blender, `hero.check` passes all three of ours with nothing listed: more than 99 percent of the chest's faces are quads there. None of the twelve files has bones. Every row that was measured is in `research_notes/Comparison with 3D generators/trial/tables.md`.
 
@@ -56,19 +52,17 @@ A .glb file holds triangles only, so quads are counted by pairing triangles back
 | Question | Verdict |
 |---|---|
 | Can the lid be opened, the hat taken off, one material repainted? | Ours. In the chest's file the lid's 13 parts hang on one empty called `lid` that stands on the hinge line: turn it and the lid opens. The hat lifts off the same way. (Until this version they were loose parts with no hinge, and this row claimed more than the file could do.) Every generator file here is one object with one material |
-| Does it fit a game or a web page? | By triangles, ours (25,000 to 49,000) and Hunyuan (40,000); Meshy as downloaded has 1.9 million and needs a remesh first. By download size the penguin does not yet fit a web page well: its .glb is 33 MB, 20 of them the normal picture |
+| Does it fit a game or a web page? | Ours (25,000 to 49,000 triangles) and Hunyuan (40,000). Meshy as downloaded has 1.9 million and needs a remesh first |
 | Does it react to light as its materials should? | Ours, by its files: Meshy's have a colour picture and nothing else, so gloss and metal are missing; the others have no normal picture. These are the files of the public set; an export from Meshy itself may hold more |
 | Is it like the photo? | Ours on the teapot, Meshy on the chest and the penguin, as the owner judged the first round. The owner accepted the new chest; the newest penguin waits for judgement. Where they still fall short is listed below the table. On the teapot ours still differs in a flared foot and a thicker spout |
 | Fine surface: grain, tufts of fur | Meshy, by less than before. Its grain and fur are finer. Ours has real strands on the bobble, the flipper edges and the trousers' hems, with short fur drawn into the colour and normal maps, and a varnish that shines, which Meshy's file cannot |
-| Use of the picture | The generators: 59 to 91 percent against our 29 to 58. The penguin is the lowest, down from 51 percent in the first round: its strands come apart into many small pieces, and the bobble takes a large part of what is used, which leaves the eyes short. Pixels per size stay close to the others' all the same, but for TRELLIS.2's penguin |
+| Use of the picture | The generators: 59 to 91 percent against our 29 to 58. The penguin is the lowest, down from 51 percent in the first round: its strands come apart into many small pieces. Pixels per size stay close to the others' all the same, but for TRELLIS.2's penguin |
 | Does it always work? | None. TRELLIS.2 turned the penguin into a flat panel, Hunyuan set the teapot on a floor. Our checks refused three penguin bakes in a row for a bad brim and pompom before one passed, and then passed a bobble full of pale specks, which was only seen by looking. They also passed a pair of trousers with 12 faces that cross in the exported file: a bent quad is cut in two along one diagonal by the check and along the other by the export. The comparison tool saw it, twice: the second time it was three faces of bare skin at the tip of a flipper. Tufts, and the skin they grow on, are now tested along both |
 | Time | The generators, by far, counting the writing. A build with its bake takes three to twelve minutes for each, with other work running on four processor cores |
 
-**Where the chest still loses to Meshy 7, by our own eyes.** Meshy's grain is finer and follows the picture board by board, where ours is one pattern of streaks. The weave of our front panel is flatter. Its lid sweeps out over the rim in one curve; ours still shows a step. **Nearer to the picture in ours:** the warm colour of the wood.
+**Where the chest and the penguin still lose to Meshy 7, by our own eyes.** Chest: Meshy's grain is finer and follows the picture board by board, where ours is one pattern of streaks. The weave of our front panel is flatter. Its lid sweeps out over the rim in one curve; ours still shows a step. Penguin: Meshy's head and scarf sit more naturally, and its trousers read as one soft fur, where ours are smooth and a little blotchy on top with separate spikes at the hems. Our shirt lacks the picture's fine grain. The flippers' dark band is stronger than the picture's and shows as a dark back from behind. **Where ours is nearer to the picture:** the knot of the scarf, the diamond of the beak, the bobble of cut yarn, the finely ribbed hat, the eyes with iris and catchlight, the toes, and the gloss of the shirt and boots. On the chest: the warm colour of the wood.
 
-**Where the penguin still loses to Meshy 7.** From the side, from behind and in clay ours is clearly behind. Its trousers are smooth on the front with separate spikes round the hems, where Meshy's are one soft fur and have the pointed arch between the legs. Its flippers are narrow plates, dark and rough outside and bare inside; Meshy's are broad and feathered. Its boots are thin rolls with small toes. Its hat brim is still a deep band from the side. The shirt has no grain and no seams, and the scarf is a plain ring behind. An eye gets about 25 pixels across of the 2048 picture, so it blurs close up. Laid over the input picture from the front, our outline overlaps it by 0.88 (intersection over union, equal height, 5 degrees of elevation), Meshy's by 0.94, the judged one by 0.86; a reviewer's own script gave 0.89, 0.955 and 0.91 for the first version of this rebuild. **Worse than in the judged version:** the fur of the trousers and the feathering of the flippers from the side. **Nearer to the picture in ours:** the knot of the scarf from the front, the diamond of the beak, the bobble of cut yarn, the finely ribbed hat, the eyes with iris and catchlight, and the gloss of the shirt and boots.
-
-The trousers' fur is both shape and picture: thin strands on the light mesh at the sides and hems, and short fur in the colour and normal maps elsewhere. Fine strands as shape under the maps were tried and baked as dark spots. The strands at the hems are open where they stand in the trousers, which is why the file counts 283 loose pieces and 2.1 percent open edges.
+The trousers' fur is both shape and picture: long thin strands on the light mesh round the outline and the hems, and short fur in the colour and normal maps elsewhere. Fine strands as shape under the maps were tried and baked as dark spots. The strands at the hems are open where they stand in the trousers, which is why the file counts 283 loose pieces and 2.1 percent open edges.
 
 ## What the comparison changed in the skills
 
@@ -126,6 +120,5 @@ compare chest an_antique_chest
 compare penguin a_baby_penguin_wearing_a_blue_hat
 for s in teapot chest penguin; do python3 sheet.py $s; done; python3 sheet.py all sheet.jpg      # the picture at the top
 # the before pictures: run go.py for chest and penguin in a checkout of 885c23c into before/, then `sheet.py before chest`,
-# `sheet.py before penguin` and `sheet.py both`. The penguin pictures need before/penguin_judged.glb from 0fbcddd;
-# `sheet.py judged` and `sheet.py views` make them. All "before" and "judged" cells were rendered again for this version.
+# `sheet.py before penguin` and `sheet.py both`. The penguin picture needs before/penguin_judged.glb from 0fbcddd.
 ```

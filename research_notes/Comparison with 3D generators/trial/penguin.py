@@ -1,6 +1,6 @@
 """The penguin of the comparison, built from its input picture with the kit. python3 penguin.py draws a preview. It stands 1 m tall and looks along -Y.
 Its shapes are placed by points read off the input picture at 1536 pixels (the helper at() below), so that an outline can be laid over it."""
-from kit import *; import random, quads, mesh_check
+from kit import *; import bmesh, random, quads, mesh_check
 from mathutils import Matrix, noise as N
 from mathutils.bvhtree import BVHTree
 from nodes import Nodes
@@ -22,6 +22,41 @@ def at(u, v, y):
 
 def proj(q):
     k = (D + q.y) / D; return MID + q.x / (S * k), 1462 - (.5 + ((q.z - .5) * math.cos(EL) + q.y * math.sin(EL)) / k) / S
+
+
+def strayed(obj, much, seed):
+    """A copy of obj with its points moved about, as build.tufts(stray=) did when the owner accepted this penguin (1 January 2027). The kit now holds them on the
+    surface and leaves sharp edges alone, which is right for any mesh but moves this one's strands by up to a centimetre."""
+    o = obj.copy(); o.data = obj.data.copy(); bpy.context.scene.collection.objects.link(o); rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(o.data); bm.normal_update(); moves = []
+    for v in bm.verts:
+        draw = V((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1)))
+        if v.is_boundary or not v.link_edges: continue
+        way = draw - v.normal * draw.dot(v.normal); most = much * min(e.calc_length() for e in v.link_edges) / 3
+        if way.length: moves.append((v, way * min(1.0, most / way.length)))
+    for v, by in moves: v.co += by
+    bm.to_mesh(o.data); bm.free(); o.data.update(); return o
+
+
+def bobble(name, radius, count, length, at, seed, material, fill, jitter=.2):
+    """build.pompom(segments=1) as it was when the owner accepted this penguin: the ends are cut less unevenly than the kit cuts them now."""
+    k = round(count / 6) + 2; r = radius - length; rnd = random.Random(seed); bm = bmesh.new()
+    for i in range(k):
+        z = 1 - (2 * i + 1) / k; a = i * math.pi * (3 - math.sqrt(5)); q = V((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))
+        bm.verts.new((q + V((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1))) * jitter / math.sqrt(k)).normalized())
+    bmesh.ops.convex_hull(bm, input=bm.verts[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.verts.ensure_lookup_table(); bm.verts.index_update()
+    verts, faces, half = [v.co.normalized() * r for v in bm.verts], [], {}
+    def put(q): verts.append(q.normalized() * r); return len(verts) - 1
+    for f in bm.faces:
+        v = [x.index for x in f.verts]; c = [x.co for x in f.verts]
+        if (c[1] - c[0]).cross(c[2] - c[0]).dot(c[0]) < 0: v.reverse()
+        m = put(sum(c, V((0, 0, 0)))); e = [half[key] if (key := tuple(sorted((v[i], v[i - 2])))) in half else half.setdefault(key, put(verts[v[i]] + verts[v[i - 2]])) for i in range(3)]
+        faces += [(v[i], e[i], m, e[i - 1]) for i in range(3)]
+    bm.free(); ball = b.add(name + ' core', verts, faces)
+    def cut(q, root):
+        far = radius * (1 - .06 * abs(N.noise(q / radius * 9 + V((seed, 0, 0))))); way = q - root; a = way.length_squared; h = root.dot(way)
+        return root + way * ((math.sqrt(max(h * h + a * (far * far - root.length_squared), 0.0)) - h) / a) if a else q
+    out = b.tufts(ball, length, fill * radius / r, segments=1, jitter=0.0, seed=seed, name=name, material=material, clear=True, trim=cut, lean=lambda mid: mid.normalized() * 40)
+    me = ball.data; bpy.data.objects.remove(ball); bpy.data.meshes.remove(me); out.location = at; return out
 
 
 def soft(k): k = max(0, min(1, k)); return k * k * (3 - 2 * k)
@@ -142,17 +177,19 @@ def centred(o):
 def model():
     random.seed(4); LOW.clear(); P = []
     green = cloth('green scarf', '#62b52e', '#428a1e', .55)
-    head, skin, eyes_ = head_(); P.append(head); P += eyes_ + beak(skin) + hat(skin); worn = clothes(green); P += worn; P += limbs(worn[0])
+    head, skin, eyes_ = head_(); P.append(head); P += eyes_ + beak(skin) + hat(skin); P += clothes(green); P += limbs()
     bpy.context.view_layer.update()
     for o in P: b.bake(o); (centred(o) if o is not head else None)
     for o in LOW.values(): o.hide_render = True; o.hide_set(True)
-    bpy.context.view_layer.update(); return P
+    bpy.context.view_layer.update(); part = {o.name: o for o in P}
+    for o in (part['trousers'], LOW['trousers']): print('tucked %s: %d points, up to %.1f mm out' % (o.name, *(lambda r: (r[0], 1000 * r[1]))(tuck(o, part['shirt']))))
+    return P
 
 
 # --- head and face
 EYE = (112, 496, 31, 40)                                    # pixels: from the middle, height, half width, half height
 # the white of one side of the face, and the grey round the beak: pixels of the right half, mirrored
-WHITE = [(768, 632), (800, 622), (850, 592), (842, 545), (828, 500), (826, 462), (846, 420), (892, 392), (934, 416), (954, 470), (966, 545), (956, 614), (922, 666), (860, 715), (768, 728)]
+WHITE = [(768, 632), (800, 622), (850, 592), (842, 545), (828, 500), (826, 462), (846, 420), (892, 392), (940, 408), (972, 465), (990, 545), (978, 620), (935, 672), (860, 715), (768, 728)]
 GREY = [(768, 470), (800, 500), (828, 545), (862, 588), (835, 610), (768, 615)]
 
 
@@ -186,7 +223,7 @@ def head_():
     def colour(q):
         u, v = proj(q); m = MID + abs(u - MID); front = soft((-q.y - .03) / .035); wob = N.noise(q * 190) * 5
         white = soft((inside(WHITE, m, v) + wob) / 8 + .5) * front; grey = soft((inside(GREY, m, v) + wob * 3) / 34 + .35) * front
-        black_ = V((.0075, .0078, .0095)); c = black_.lerp(V((.115, .117, .125)), grey * .5); c = c.lerp(V((1.0, .99, .975)), white); return (*c, 1)
+        black_ = V((.0075, .0078, .0095)); c = black_.lerp(V((.115, .117, .125)), grey * .8); c = c.lerp(V((1.0, .99, .975)), white); return (*c, 1)
     paint(head, 'paint', colour); return head, tree(), eyes(sockets)
 
 
@@ -207,15 +244,15 @@ def eyes(sockets):
     for s, c, (u, w, d) in sockets:
         k = 'L' if s > 0 else 'R'; base = c - d * .0072
         def cap(name, rows, n):
-            o = rings(name, (rows, lambda i, a: (lambda f: base + u * rx * f * math.cos(a) + w * rz * f * math.sin(a) * (1 - .2 * math.cos(a) ** 2) + d * .0105 * math.sqrt(max(0, 1 - .93 * f * f)))(1 - i / (rows - .6))), n, mat=mat, ends=(False, True))
+            o = rings(name, (rows, lambda i, a: (lambda f: base + u * rx * f * math.cos(a) + w * rz * f * math.sin(a) + d * .0105 * math.sqrt(max(0, 1 - .93 * f * f)))(1 - i / (rows - .6))), n, mat=mat, ends=(False, True))
             return o
         hi = paint(cap('h', 40, 96), 'paint', colour_of(base, u, w, s)); lo = cap('eye.' + k, 7, 24); out.append(light(hi, lo)); hi.name = lo.name.removesuffix(' light')
         def arc(name, lo_, hi_, grow, thick, off, mt):
-            A = [math.radians(lo_ + (hi_ - lo_) * i / 12) for i in range(13)]; pts = [base + u * rx * grow * math.cos(a) + w * rz * grow * math.sin(a) * (1 - .2 * math.cos(a) ** 2) + d * off for a in A]
+            A = [math.radians(lo_ + (hi_ - lo_) * i / 12) for i in range(13)]; pts = [base + u * rx * grow * math.cos(a) + w * rz * grow * math.sin(a) + d * off for a in A]
             radii = [thick * (.25 + .75 * math.sin(math.pi * i / 12) ** .7) for i in range(13)]
             hi = b.tube('h', pts, radii, segments=14, steps=3, material=mt); lo = b.tube(name + '.' + k, pts, radii, segments=8, steps=1, material=mt); name_ = lo.name; light(hi, lo); hi.name = name_; return hi
-        out.append(arc('eyelid', 12, 172, 1.08, .0040, .0072, lid) if s > 0 else arc('eyelid', 8, 168, 1.08, .0040, .0072, lid))
-        out.append(arc('lower lid', 196, 344, 1.04, .0016, .0068, rim))
+        out.append(arc('eyelid', 12, 172, 1.08, .0056, .0076, lid) if s > 0 else arc('eyelid', 8, 168, 1.08, .0056, .0076, lid))
+        out.append(arc('lower lid', 196, 344, 1.04, .0022, .0070, rim))
     return out
 
 
@@ -228,14 +265,14 @@ def beak(skin):
     def upper(k, a):
         t, w, top, corner, mid = U[k]; c, s = math.cos(a), math.sin(a); x = w * math.copysign(abs(c), c); lip = mid + (corner - mid) * (x / w) ** 2
         v = lip - (lip - top) * (1 - abs(c)) ** 1.08 if s >= 0 else lip - 5 * s      # straight sides that meet in a point: a diamond
-        return at(MID + x, v, yb - .056 * t - .014 * (1 - abs(c)) * (1 - max(0, t) * .6) * max(0, s))      # and a ridge along the top
+        return at(MID + x, v, yb - .074 * t - .016 * (1 - abs(c)) * (1 - max(0, t) * .6) * max(0, s))      # and a ridge along the top
     def lower(k, a):
         t, w, corner, deep = L[k]; c, s = math.cos(a), math.sin(a); x = w * c; q = (x / w) ** 2; top = min(corner + 30 * (1 - q) ** 1.0 * (1 - max(0, t) * .35), deep - 12)
-        v = top + (deep - top) * (-s) if s < 0 else top + 2 * s
-        return at(MID + x, v, yb - .005 - .042 * t)                    # the two halves meet at the corners of the mouth
+        v = top - (top - corner) * 0 + (deep - top) * (-s) if s < 0 else top + 2 * s
+        return at(MID + x, v, yb - .010 - .050 * t)
     out = []
     for name, f_, rows in (('beak upper', upper, len(U)), ('beak lower', lower, len(L))):
-        o = rings(name, (rows, f_), 36, mat=orange); o.name = name + ' fine'; low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; hard(o, 24) if name == 'beak upper' else None; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
+        o = rings(name, (rows, f_), 36, mat=orange); low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; hard(o, 24) if name == 'beak upper' else None; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
         def colour(q, upper_=name == 'beak upper'):
             u, v = proj(q); ridge = soft(1 - abs(u - MID) / 36) * (soft((600 - v) / 60) if upper_ else .35); lip = soft((v - 572) / 22) if upper_ else .65
             return (*V((.93, .22, .004)).lerp(V((1.0, .55, .03)), ridge).lerp(V((.55, .055, .004)), lip * (1 - ridge * .5)), 1)
@@ -259,9 +296,11 @@ def hat(skin):
         hit = skin.ray_cast(V((axis.x, axis.y, z)), V((math.cos(a), math.sin(a), 0)))[0]
         return (hit - V((axis.x, axis.y, z))).length if hit else 0.0
     def dome(z): return .166 * max(0, 1 - (max(0, z - .725) / .226) ** 2) ** .58      # the hat's own roundness, where the head is narrower than it
-    def heights(a):                                          # one tilted band: high over the brow, level from the ears back
-        front = max(0.0, -math.sin(a)); back = max(0.0, math.sin(a)); y = axis.y + .165 * math.sin(a)
-        return at(MID, 548 - 184 * front ** 1.2 + 6 * back, y).z, at(MID, 416 - 164 * front ** 1.1 - 4 * back, y).z
+    def heights(a):
+        c, front = abs(math.cos(a)), math.sin(a) <= 0; y = axis.y + .165 * math.sin(a)
+        lo = along([(0, 364), (.56, 397), (.79, 456), (.95, 528), (1, 550)] if front else [(0, 532), (.7, 540), (1, 550)], c)
+        hi = along([(0, 250), (.56, 283), (.79, 328), (.95, 396), (1, 418)] if front else [(0, 412), (.7, 414), (1, 418)], c)
+        return at(MID, lo, y).z, at(MID, hi, y).z
     def band_r(a, z): return max(head_r(a, z) + .003, dome(z))
     N_ = 240; Z = [heights(2 * math.pi * i / N_) for i in range(N_)]
     def smooth_of(a, k):                                    # heights and radius, evened out round the head: ray casts on a remeshed skin are rough
@@ -289,7 +328,7 @@ def hat(skin):
     for name, prof, mat, deep, ends in (('hat brim', brim(B), gold, .034, (False, False)), ('hat crown', crown(C), blue, .034, (False, True))):
         hi = surf('h', prof, ribs * 8, deep, mat, ends); lo = surf(name, prof, ribs * 2, deep * .45, mat, ends); out.append(light(hi, lo)); hi.name = name
     centre = at(776, 184, .040); R = px(134, .040)
-    pom = b.pompom('pompom', R, count=700, length=R * .74, at=centre, fill=.36, seed=3, material=bob); bpy.context.view_layer.update()
+    pom = bobble('pompom', R, count=700, length=R * .74, at=centre, fill=.36, seed=3, material=bob); bpy.context.view_layer.update()
     b.bake(pom); pom.data.transform(pom.matrix_world); pom.matrix_world = Matrix()
     def tips(q):                                              # the cut ends catch the light, deep in the ball it is dark; no two strands quite alike
         t = soft(((q - centre).length / R - .5) / .5); way = (q - centre).normalized(); n_ = N.noise(way * 22); m_ = N.noise(way * 55)
@@ -299,7 +338,7 @@ def hat(skin):
 
 # --- clothes
 def clothes(green):
-    shirt = cloth('blue shirt', '#22abcc', '#1588a8', .42)
+    shirt = cloth('blue shirt', '#22abcc', '#1588a8', .34)
     # the body, pear shaped: (height in the picture, half width in pixels, half depth in metres)
     B = [(1178, 220, .150), (1186, 232, .160), (1176, 240, .166), (1140, 236, .166), (1090, 228, .164), (1030, 216, .158), (960, 204, .148), (890, 196, .138), (830, 188, .128), (790, 170, .114), (750, 132, .098), (722, 100, .084), (708, 66, .06)]
     yc = -.040
@@ -317,10 +356,9 @@ def clothes(green):
         seam_x = px(along([(790, 140), (830, 166), (900, 160), (960, 140)], proj(c)[1]), yc)
         seam = math.exp(-((abs(c.x) - seam_x) / .0030) ** 2) * soft((c.z - .33) / .02) * (c.y < yc) * (r < .2)
         crease = math.sin((c.z - abs(c.x) * .85) * 88 + 3 * N.noise(c * 9)) * .0040 * pit
-        soft_folds = N.fractal(V((c.x * 13, c.y * 13, c.z * 7)), 1, 2, 3) * .0018 + math.sin((c.z + abs(c.x) * .5) * 95 + 4 * N.noise(c * 6)) * .0016 * math.exp(-((c.z - .30) / .05) ** 2)
+        soft_folds = N.fractal(V((c.x * 13, c.y * 13, c.z * 7)), 1, 2, 3) * .0042 + math.sin((c.z + abs(c.x) * .5) * 95 + 4 * N.noise(c * 6)) * .0016 * math.exp(-((c.z - .30) / .05) ** 2)
         if arm and t > -.010 and r < .042: v.co -= way * .022 * soft((.040 - r) / .010)        # the sleeve is open: the flipper comes out of a dark hole
         else: v.co += nrm * (crease + soft_folds - .0030 * hem - .0022 * seam)
-    LOW['shirt'] = quads.remesh(sh, 2300, sharp=False, quiet=True); LOW['shirt'].name = 'shirt light'; LOW['shirt'].hide_render = True; LOW['shirt'].hide_set(True)      # with fewer, a sleeve lost its end
     # the scarf: a folded band round the neck, low at the front, with a knot of two rolls
     n, m = 144, 32
     def scarf(k, a):
@@ -354,51 +392,59 @@ def hem(skin, count, below):
     return b.add('hem', vs, f)
 
 
-def limbs(shirt):
-    down = fur('yellow fluff', .0022, (300, 300, 34), sheen=.25, rough=.74, deep=.80); plume = fur('flipper feathers', .0018, (120, 120, 30), sheen=.08, rough=.62, deep=.80); red = p.plastic('red boots', '#c8150d', rough=.22); out = []
+def tuck(cloth, over, by=.001, reach=.015):
+    """Draws every point of `cloth` that comes out through `over` to `by` inside it, straight towards the upright line through the middle of `over`. Nothing else moves.
+    A point further out than `reach` hangs below the shirt, where the ray found something inside it.
+    Returns how many it drew in and how far the farthest stuck out."""
+    M = over.matrix_world; pts = [M @ v.co for v in over.data.vertices]
+    tree = BVHTree.FromPolygons(pts, [q.vertices[:] for q in over.data.polygons])
+    y0 = sum(q.y for q in pts) / len(pts); back = cloth.matrix_world.inverted(); n, worst = 0, 0.0
+    for v in cloth.data.vertices:
+        c = cloth.matrix_world @ v.co; mid = V((0, y0, c.z)); out = V((c.x, c.y - y0, 0)); far = out.length
+        if not far: continue
+        out /= far; hit = tree.ray_cast(mid + out, -out)[0]                          # from outside: the shirt has a floor
+        if hit is None or (hit - mid).dot(out) <= 0 or not 0 < far - (hit - mid).length < reach: continue
+        n += 1; worst = max(worst, far - (hit - mid).length); v.co = back @ (mid + out * ((hit - mid).length - by))
+    return n, worst
+
+
+def limbs():
+    down = fur('yellow fluff', .0045, (300, 300, 34), sheen=.25, rough=.70, deep=.74); plume = fur('flipper feathers', .0018, (120, 120, 30), sheen=.08, rough=.62, deep=.80); red = p.plastic('red boots', '#c8150d', rough=.22); out = []
     yellow = lambda q: (1.0, .70 + .05 * N.noise(q * 40) + .14 * max(0, N.noise(q * 310)), .003 + .05 * max(0, N.noise(q * 260)), 1)
     y0 = -.036; balls = [(at(768, 1176, y0), (px(232), .150, px(92)))]
     for s in (1, -1): balls += [(at(MID + s * 143, 1246, y0), (px(104), .108, px(88))), (at(MID + s * 145, 1290, y0), (px(94), .094, px(52)))]
-    T = b.blob('form', balls, voxel=.005, smooth=40, material=down); skin = quads.remesh(T, 1550, sharp=False, quiet=True); bpy.data.objects.remove(T)
-    top = at(MID, 1225, y0).z                                # strands begin a way below the hem: at it they showed as dark teeth
-    cover = BVHTree.FromPolygons([v.co.copy() for v in shirt.data.vertices], [q.vertices[:] for q in shirt.data.polygons])
-    low_ = at(MID, 1215, y0).z; high = at(MID, 1180, y0).z
-    for v in skin.data.vertices:                             # up under the hem, drawn in bit by bit until 9 mm inside the shirt
-        k = soft((v.co.z - low_) / (high - low_)); way = V((v.co.x, v.co.y - y0, 0))
-        if not k or not way.length: continue
-        z = max(v.co.z, high + .012); out_ = way.normalized(); far = cover.ray_cast(V((0, y0, z)) + out_, -out_)[0]      # from outside: the shirt has a floor
-        if far is None: continue
-        most = (far - V((0, y0, z))).length - .009
-        if way.length > most: v.co = V((0, y0, v.co.z)) + way.normalized() * (way.length + (most - way.length) * k)
+    T = b.blob('form', balls, voxel=.005, material=down); skin = quads.remesh(T, 1550, sharp=False, quiet=True); bpy.data.objects.remove(T)
+    top = at(MID, 1170, y0).z
     # full where the front view has its outline, short where it looks straight on
     grows = lambda c, n: 0 if n.z < -.85 or c.z > top else (.6 + .4 * (N.noise(c * 130) > 0)) * soft((.55 - abs(n.y)) / .2)                       # strands where the outline is; the front is short hair, drawn
     lies = lambda c: V((c.x * 1.0, (c.y - y0) * 1.0, -3.0))                             # combed downwards
-    fluff = b.tufts(skin, .0055, tip=.08, segments=1, clear=True, stray=.9, lean=lies, where=grows, jitter=.3, seed=2, name='trousers', material=down)
+    moved = strayed(skin, .9, 2); fluff = b.tufts(moved, .0055, tip=.08, segments=1, clear=True, lean=lies, where=grows, jitter=.3, seed=2, name='trousers', material=down)
     fringe = b.tufts(hem(skin, 260, 1270), .022, tip=.05, segments=2, stray=0, lean=lambda c: V((math.copysign(.3, c.x), 0, -4.0)), jitter=.5, seed=11, name='fringe', material=down)
-    bpy.data.objects.remove(skin)
+    bpy.data.objects.remove(skin); bpy.data.objects.remove(moved)
     for x in (fluff, fringe): paint(x, 'paint', yellow)
     fluff = join('trousers', [fluff, fringe])
     out.append(woolly(fluff, strands=False))                   # the short hair is drawn into the pictures: strands there baked as spots
     for s, k in ((1, 'L'), (-1, 'R')):
         # the middle of the flipper, from the shoulder to the tip: pixel, depth, half width in pixels, half thickness in metres
         R = [(MID + s * 234, 858, -.040, 52, .029), (MID + s * 269, 930, -.042, 64, .031), (MID + s * 314, 1010, -.046, 62, .028), (MID + s * 356, 1085, -.046, 47, .022), (MID + s * 381, 1140, -.044, 24, .013), (MID + s * 388, 1161, -.043, 10, .006)]
-        path = [at(u, v, y) for u, v, y, w, h in R]
+        pts = [V((*at(u, v, y), w, h)) if False else None for u, v, y, w, h in R]; path = [at(u, v, y) for u, v, y, w, h in R]
         S_ = [tuple(q) for q in b.spline(path, 5)]; W = [tuple(q) for q in b.spline([V((px(w), h, 0)) for u, v, y, w, h in R], 5)]
         def f_(j, t, S_=S_, W=W, s=s):
             c = V(S_[j]); d = (V(S_[min(j + 1, len(S_) - 1)]) - V(S_[max(j - 1, 0)])).normalized(); wide = V((0, 1, 0)).cross(d).normalized()
             if wide.x * s < 0: wide = -wide                  # towards the outside
-            wide = (Matrix.Rotation(math.radians(-42 * s), 3, d) @ wide).normalized(); flat = d.cross(wide).normalized()
+            wide = (Matrix.Rotation(math.radians(-22 * s), 3, d) @ wide).normalized(); flat = d.cross(wide).normalized()
             return c + wide * W[j][0] * math.cos(t) + flat * W[j][1] * math.sin(t)
         f = rings('f', (len(S_), f_), 28, mat=plume); g = quads.remesh(f, 520, sharp=False, quiet=True); mesh_check.untangle(g.data); fine = quads.remesh(f, 2600, sharp=False, quiet=True)
         a0, d0 = path[0], (path[-1] - path[0]).normalized(); span = (path[-1] - path[0]).length
         def across(q, S_=S_, W=W, s=s):                        # how far towards the outer edge: -1 the inner one, 1 the outer
             j = min(range(len(S_)), key=lambda j: (q - V(S_[j])).length_squared); d = (V(S_[min(j + 1, len(S_) - 1)]) - V(S_[max(j - 1, 0)])).normalized(); wide = V((0, 1, 0)).cross(d).normalized()
             if wide.x * s < 0: wide = -wide
-            wide = (Matrix.Rotation(math.radians(-42 * s), 3, d) @ wide).normalized(); return (q - V(S_[j])).dot(wide) / max(W[j][0], .004)
+            wide = (Matrix.Rotation(math.radians(-22 * s), 3, d) @ wide).normalized(); return (q - V(S_[j])).dot(wide) / max(W[j][0], .004)
         grows_ = lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .94 or across(c) < .7 else 1      # the fringe: on the outer edge only
-        fl = b.tufts(g, .0085, tip=.08, segments=1, clear=True, stray=.25, lean=d0 * 3, where=grows_, jitter=.35, seed=s + 5, name='flipper.' + k, material=plume)
-        barbs = b.tufts(fine, .0028, tip=.25, segments=1, stray=1.0, lean=d0 * 4, where=lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .93 else 1, jitter=.5, seed=s + 9, name='barbs', material=plume)
-        for x in (f, g, fine): bpy.data.objects.remove(x)
+        gm = strayed(g, .25, s + 5); fm = strayed(fine, 1.0, s + 9)
+        fl = b.tufts(gm, .0085, tip=.08, segments=1, clear=True, lean=d0 * 3, where=grows_, jitter=.35, seed=s + 5, name='flipper.' + k, material=plume)
+        barbs = b.tufts(fm, .0028, tip=.25, segments=1, lean=d0 * 4, where=lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .93 else 1, jitter=.5, seed=s + 9, name='barbs', material=plume)
+        for x in (f, g, fine, gm, fm): bpy.data.objects.remove(x)
         def colour(q, across=across):
             off = across(q); edge = soft((off + .09 * N.noise(q * 240) - .30) / .3); tone = .5 + .5 * N.noise(q * 55)
             base = V((.88, .66, .69)).lerp(V((.98, .82, .82)), tone); base = base.lerp(V((.36, .22, .24)), soft((q.z - at(MID, 930, -.04).z) / .04) * .8)      # shaded under the sleeve
@@ -425,7 +471,7 @@ def limbs(shirt):
                 m_ = q.lerp(r_, .5); c = heel.lerp(m_, j / 8); c.z = .012; balls.append((c, (.016, .016, .011)))
         boot = b.blob('boot.' + k, balls, voxel=.0028, smooth=8, material=red)
         for v in boot.data.vertices: v.co.z = max(v.co.z, 0)
-        LOW[boot.name] = quads.remesh(boot, 1450, sharp=False, quiet=True); out.append(boot)
+        LOW[boot.name] = quads.remesh(boot, 1200, sharp=False, quiet=True); out.append(boot)
     return out
 
 
