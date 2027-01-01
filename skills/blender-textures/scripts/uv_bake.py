@@ -18,7 +18,7 @@ _only = quads._only
 
 
 MARGIN = .008                                               # the space round every island, as a share of the picture, while there is room for it
-APART = 2                                                   # pixels: the least of that space at the size that will be baked, and the least between two islands
+APART = 2                                                   # pixels: the least of that space at the size that will be baked, so two islands lie at least twice this apart
 ENOUGH, CROWDED = .35, .15                                  # the share of the picture used: under the first it is packed again or noted, under the second it is a should fix
 SCRAP = 10                                                  # an island with fewer faces than this is a scrap
 LEAN = 40                                                   # degrees: how far a face may turn away from the island it joins, which stretches it 1.3 times at most
@@ -92,7 +92,7 @@ def _islands(obj):
 
 
 def _near(obj, size):
-    """The islands that lie less than two pixels (APART) from another one in a picture of `size`: their numbers, as a set. Measured between
+    """The islands with a margin under two pixels (APART) in a picture of `size`, which is less than four between them and the next: their numbers, as a set. Measured between
     the borders of the islands, so it holds for any unwrap, whoever made it."""
     own, n, rim = _islands(obj)
     if n < 2: return set()
@@ -100,7 +100,7 @@ def _near(obj, size):
     steps = np.ceil(np.linalg.norm(b - a, axis=1) * 2).astype(np.int64) + 1; i = np.repeat(np.arange(len(rim)), steps)
     t = (np.arange(len(i)) - np.repeat(np.cumsum(steps) - steps, steps)) / np.maximum(steps[i] - 1, 1)
     P = a[i] + (b - a)[i] * t[:, None]; who = own[face[rim]][i]
-    limit = APART * .95                                     # a pack that leaves exactly two pixels is not under two
+    limit = 2 * APART * .95                                 # a pack that leaves exactly two round each is not under two
     cell = np.floor(P / limit).astype(np.int64); cell -= cell.min(0) - 1; wide = int(cell[:, 0].max()) + 2
     key = cell[:, 1] * wide + cell[:, 0]
     _, one = np.unique(np.column_stack([who, np.round(P * 4).astype(np.int64)]), axis=0, return_index=True); key, P, who = key[one], P[one], who[one]      # a point of an island once, to a quarter of a pixel
@@ -184,17 +184,17 @@ def _join(obj):
     return joined
 
 
-def _crowded(objs, size=None, used=True):
-    """What is wrong with the room these unwraps have in the pictures they share: too little of it used, or islands closer than two pixels in a
-    picture of `size`. Findings, [] when neither."""
-    out = []; hits = _cover(objs, 512); share = float((hits > 0).sum()) / 512 ** 2
+def _crowded(objs, size=None, used=True, hits=None):
+    """What is wrong with the room these unwraps have in the pictures they share: too little of it used, or a margin under two pixels in a
+    picture of `size`. hits: _cover of them, when it is at hand. Findings, [] when neither."""
+    out = []; hits = _cover(objs, 512) if hits is None else hits; share = float((hits > 0).sum()) / hits.size
     if not share or (hits > 1).sum() / (hits > 0).sum() > .02: return out      # no unwrap, or faces on top of each other: that is said by itself
     got = [_islands(o) for o in objs]; n = sum(g[1] for g in got); small = sum(int((np.bincount(g[0]) < SCRAP).sum()) for g in got)
     if used and share < CROWDED:
         out.append(should(f'only {share:.0%} of the picture is used, by {n:,} islands, {small:,} of them under ten faces: the texture is blurry for its size', 'Unwrap it again with unwrap(obj, size=the size you bake), which joins scraps and fits the margin to their number, or join loose parts in the model'))
     if size and len(objs) == 1:
         close = _near(objs[0], size)
-        if close: out.append(should(f'{len(close):,} of {n:,} islands lie closer than two pixels to another in a picture of {size}: their colours bleed into each other when the picture is made small', f'Unwrap it with unwrap(obj, size={size}), or bake a larger picture'))
+        if close: out.append(should(f'{len(close):,} of {n:,} islands have a margin under two pixels in a picture of {size} (less than four to the next island): their colours bleed into each other when the picture is made small', f'Unwrap it with unwrap(obj, size={size}), or bake a larger picture'))
     return out
 
 
@@ -247,8 +247,8 @@ def overlap(objs, grid=1024, materials=None):
 
 def report(obj, grid=256, quiet=False, bake=False, size=None):
     """Measure an unwrap. bake=True: it will be baked or painted on, so faces that share a place or leave the square are a must fix. Without it
-    they are notes, because a repeating texture and mirrored halves do both on purpose. size: the size that will be baked: islands closer than two
-    pixels in it are a should fix. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'islands', 'small', 'notes'}.
+    they are notes, because a repeating texture and mirrored halves do both on purpose. size: the size that will be baked: a margin under two
+    pixels in it is a should fix. Returns {'stretch', 'squash', 'overlap', 'outside', 'used', 'collapsed', 'islands', 'small', 'notes'}.
     islands: how many pieces the unwrap is in. small: how many of them have under ten faces.
     stretch: the biggest and smallest texture density over the median. squash: how far a checker square is pulled into a rectangle (the
     worst twentieth of the surface; an even 4 to 1 squeeze leaves the density alone and shows only here). overlap: the share of the covered area claimed by more than one face - a bake writes both faces to the same pixels.
@@ -290,7 +290,7 @@ def report(obj, grid=256, quiet=False, bake=False, size=None):
     if r['outside'] > 0.001: N.append(grade(f'{r["outside"]:.0%} of the faces leave the 0 to 1 square: they wrap round to the other side of the picture', 'Pack the islands (a repeating texture may leave it on purpose, but not in a bake)'))
     if r['stretch'] > 2: N.append(should(f'texture density varies {r["stretch"]:.1f} times: squares of the checker turn into strips', 'Apply the scale, add a seam or average the island scale'))
     if not r['outside'] > 0.001:
-        crowd = _crowded([obj], size, used=not obj.get('hero files')); N += crowd
+        crowd = _crowded([obj], size, used=not obj.get('hero files'), hits=hits); N += crowd
         if 0 < r['used'] < ENOUGH and not r['overlap'] > 0.02 and not any('picture is used' in c for c in crowd): N.append(note(f'only {r["used"]:.0%} of the picture is used', 'pack again with a smaller margin, or the texture is blurrier than its size'))
     finding.done(N, obj.name, 'uv_bake.report', quiet, f'{obj.name}: unwrap is sound (density varies {r["stretch"]:.2f} times, squares squashed {r["squash"]:.2f} to 1, {r["used"]:.0%} of the picture used by {r["islands"]:,} islands)')
     return r
@@ -412,7 +412,7 @@ def bake_set(low, high=None, out='baked', size=2048, maps=('color', 'normal', 'r
     The normal map is saved with 16 bits a channel: 8 bits show as steps on smooth, shiny surfaces.
     Where a ray finds nothing of the high model Blender writes a flat normal and black, and the picture looks clean: that is measured and said.
     margin: how far the colour is spread past the edge of every island, in pixels; between two islands each takes the side nearer to it.
-    An unwrap that uses under 15 % of the picture, or has islands closer than two pixels at `size`, is said before the bake starts."""
+    An unwrap that uses under 15 % of the picture, or has a margin under two pixels at `size`, is said before the bake starts."""
     _reachable([low] + [high] * bool(high))
     reach = reach or max(low.dimensions) * .035; margin = margin or max(4, size // 64); files, glow = {}, 1.0
     with _workshop([low] + [high] * bool(high)), _new_pictures(out) as (draft, keep):

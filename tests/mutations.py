@@ -1469,7 +1469,7 @@ FIXES = [
     ('uv_bake: a hidden face is not laid out anew', [T + 'uv_bake.py'], 'or hidden[face[ls]].any(): continue', ': continue', 'test_textures', 'islands join on a flat sheet'),
     ('uv_bake: a joined island does not lie over itself', [T + 'uv_bake.py'], 'turn(a[None], b[None], B) < 0)).any(): return None', 'turn(a[None], b[None], B) < 0)).any() and False: return None', 'test_textures', 'islands join on a flat sheet'),
     ('uv_bake: joined islands do not weld along a seam', [T + 'uv_bake.py'], 'uv[ls] = spot - spot.min(0) + (2 + k % wide * cell, k // wide * cell)', 'uv[ls] = spot', 'test_textures', 'islands join on a flat sheet'),
-    ('uv_bake: islands too close are found', [T + 'uv_bake.py'], 'close = (who[x] != who[y]) & ', 'close = (who[x] != who[y]) & False & ', 'test_textures', 'closer than two pixels'),
+    ('uv_bake: islands too close are found', [T + 'uv_bake.py'], 'close = (who[x] != who[y]) & ', 'close = (who[x] != who[y]) & False & ', 'test_textures', 'margin under two pixels'),
     ('uv_bake: a nearly empty picture is a should fix', [T + 'uv_bake.py'], 'if used and share < CROWDED:', 'if False:', 'test_textures', 'under 15 % of the picture used'),
     ('uv_bake: a part of a hero is not asked how much it uses', [T + 'uv_bake.py'], "used=not obj.get('hero files')", 'used=True', 'test_textures', 'under 15 % of the picture used'),
     ('uv_bake: bake_set says it before it bakes', [T + 'uv_bake.py'], "        finding.done(_crowded([low], size), low.name, 'uv_bake.bake_set')\n", '', 'test_textures', 'say that the picture is nearly empty'),

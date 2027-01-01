@@ -459,7 +459,7 @@ def stop(*a, **k): raise Stopped
 
 def closer(o, share, size=2048):
     """Does any island lie nearer to another than this share of the picture?"""
-    was, u.APART = u.APART, share * size / .95
+    was, u.APART = u.APART, share * size / 1.9
     try: return bool(u._near(o, size))
     finally: u.APART = was
 
@@ -480,6 +480,8 @@ def _():
     expect(any(n.severity == 'should fix' and 'picture is used' in n and 'under ten faces' in n for n in r['notes']), f'{r["notes"]}')
     for margin in (.001, .0025):
         u.unwrap(o, margin=margin); expect(not closer(o, 1.8 * margin) and closer(o, 2.2 * margin), f'with margin={margin} the nearest islands are not {2 * margin} apart')
+    q = b.add('squares', [(x + 2 * i, y, 0) for i in range(4) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))], [tuple(range(4 * i, 4 * i + 4)) for i in range(4)])
+    u.unwrap(q, margin=.01); expect(not closer(q, .018) and closer(q, .022), 'with margin=.01 four squares are not .02 apart')
     for size in (512, 1024, 2048):
         u.unwrap(o, size=size)
         expect(not closer(o, 3.9 / size, size), f'islands are under four pixels apart at {size}: less than two pixels of margin round each')
@@ -522,7 +524,7 @@ def _():
     o = sheet('hidden'); loose_uv(o); o.data.polygons[0].hide = True; was = uvs(o)[:8].copy(); u._join(o)
     expect(np.array_equal(uvs(o)[:8], was) and u._islands(o)[1] == 2, 'a hidden face was laid out anew')
     o = b.box('corner', (1, 1, 1), round=0); loose_uv(o); expect(u._join(o) == 0, 'faces of a cube were folded flat')
-    V, F, n = [], [], 40                                    # a ramp of one and a half turns: every face nearly level, and the top turn over the bottom one
+    V, F, n = [], [], 14                                    # a ramp of one and a half turns: every face nearly level, and the top turn over the bottom one
     for i in range(n + 1):
         a = i / n * 3 * math.pi
         V += [(math.cos(a) * s, math.sin(a) * s, i * .004) for s in (1, 1.5)]
@@ -530,18 +532,18 @@ def _():
     expect(r['islands'] > 1 and r['overlap'] < .01, f'the ramp was laid over itself: {r["islands"]} islands, overlap {r["overlap"]:.1%}')
 
 
-@case('fault: islands closer than two pixels at the baked size are reported, and islands that share on purpose are not')
+@case('fault: a margin under two pixels at the baked size is reported, and islands that share on purpose are not')
 def _():
     o = b.add('two', [(x, y, 0) for x in (0, 1, 2) for y in (0, 1)] + [(x, y, 1) for x in (0, 1) for y in (0, 1)], [(0, 2, 3, 1), (6, 8, 9, 7)]); lay = o.data.uv_layers.new(name='UVMap').data
     def put(gap_):
         for f, x0 in zip(o.data.polygons, (.05, .45 + gap_)):
             for li, (x, y) in zip(f.loop_indices, ((0, 0), (.4, 0), (.4, .4), (0, .4))): lay[li].uv = (x0 + x, .05 + y)
-    put(1 / 1024); r = u.report(o, quiet=True, size=1024)
-    expect(any(n.severity == 'should fix' and 'closer than two pixels' in n and '1024' in n for n in r['notes']), f'one pixel apart went unnoticed: {r["notes"]}')
-    expect(not flagged(u.report(o, quiet=True)['notes'], 'closer than'), 'no size was given, so nothing can be said of pixels')
-    put(3 / 1024); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'closer than'), 'three pixels apart is enough')
-    expect(flagged(u.report(o, quiet=True, size=256)['notes'], 'closer than'), 'and under one pixel at 256 is not')
-    put(-.4); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'closer than'), 'two faces on the same spot are an overlap, and are reported as that')
+    put(3 / 1024); r = u.report(o, quiet=True, size=1024)
+    expect(any(n.severity == 'should fix' and 'margin under two pixels' in n and '1024' in n for n in r['notes']), f'three pixels apart is a margin of one and a half, and went unnoticed: {r["notes"]}')
+    expect(not flagged(u.report(o, quiet=True)['notes'], 'margin under'), 'no size was given, so nothing can be said of pixels')
+    put(5 / 1024); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'margin under'), 'five pixels apart is enough')
+    expect(flagged(u.report(o, quiet=True, size=256)['notes'], 'margin under'), 'and just over one pixel at 256 is not')
+    put(-.4); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'margin under'), 'two faces on the same spot are an overlap, and are reported as that')
 
 
 @case('fault: under 15 % of the picture used is a should fix with the number of islands, except on a part of a hero asset')
