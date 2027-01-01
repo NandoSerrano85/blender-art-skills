@@ -21,7 +21,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
-| [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export |
+| [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export, sword runs, combat and flight references |
 
 Each folder stands alone, so you can take one or all.
 

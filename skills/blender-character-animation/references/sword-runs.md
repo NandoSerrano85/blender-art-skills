@@ -9,9 +9,9 @@ What makes these runs read, taken from animation videos stepped through frame by
 | | Drawn: `trail` | Sheathed, about to draw: `ready` | Sheathed, travelling: `travel` |
 |---|---|---|---|
 | Says | Closing in, blade already out | One stroke is coming | Going somewhere, armed |
-| Cycle at 24 a second | 12 frames | 14 frames | 16 frames |
+| Cycle at 24 a second (scaled to other rates) | 12 frames | 14 frames | 16 frames |
 | Trunk forward | 35 to 45 degrees | 40 to 45 degrees | 10 to 20 degrees |
-| Sword hand | Behind the hip, arm nearly straight, locked | On the grip, in front of the hip | Free: swings against the legs |
+| Sword hand | Behind the hip, elbow a little bent, locked | On the grip, in front of the hip | Free: swings against the legs |
 | Other hand | In front of the chest, bent, hardly moves | On the mouth of the scabbard | On the mouth of the scabbard, keeps it from bouncing |
 | Blade or scabbard | Down and back, the point low beside the heel | Scabbard up behind, about 45 degrees | Scabbard back and a little down |
 | Chest against hips | A little, 5 degrees each way | Almost none, 3 | Normal, 9 |
@@ -36,7 +36,7 @@ What makes these runs read, taken from animation videos stepped through frame by
 
 ## Legs, the same in all three
 
-One foot is down for about 36 % of the cycle, so both feet are in the air twice a cycle. The body is lowest just after a foot lands and highest in the air. The heel folds up under the seat as the leg comes through. The planted foot passes under the body at one speed: `run()` returns that speed, and the character must move at it or the feet skate.
+One foot is down for about 36 % of the cycle (studies of running give 31 to 39 %), so both feet are in the air twice a cycle. The body is lowest in the middle of a stance and highest in the middle of a flight. The hips go over the planted foot and the other hip drops a little. The heel folds up under the seat as the leg comes through, the knee no further than 125 degrees. The planted foot passes under the body at one speed: `run()` returns that speed, and the character must move at it or the feet skate.
 
 ## Building it
 
@@ -44,16 +44,32 @@ One foot is down for about 36 % of the cycle, so both feet are in the air twice 
 import figure as f, motion as m, runs
 body = f.body(1.6, 6);  rig = m.rig('hero', runs.with_sword(body.bones))
 m.bind_auto(body.mesh, rig, [b for b in body.bones if b != 'root'])      # not the sword bones: they would pull on the hip
-m.bind(blade, rig, 'sword');  m.bind(sheath, rig, 'scabbard')            # model them along the bones: guard at the head, point at the tail
+m.bind(blade, rig, 'sword');  m.bind(sheath, rig, 'scabbard')            # along the bones: guard at the head, point at the tail, hilt behind the guard
 for style, clip in (('trail', 'run_drawn'), ('ready', 'run_sheathed_ready'), ('travel', 'run_sheathed')):
     print(clip, runs.run(rig, style, clip=clip)['speed'])
 m.export_gltf('/tmp/hero.glb', rig)
 ```
 
 - Change a value by name: `runs.run(rig, 'trail', lean=25, frames=14)`. A left-handed fighter: `with_sword(bones, side='R')` and `run(..., hand='L')`.
-- `reach` in the result is how far a limb fell short. Over a centimetre: lower `hips`, or shorten `front` and `back`.
+- `notes` in the result says what came out wrong: a limb short of its place (`reach`: lower `hips`, or shorten `front` and `back`), legs too short, the point of the sword in the ground.
+- **Made for 5 to 8 heads.** Legs under 40 % of the height, as on a chibi, leave no room beside the thighs and `run()` says so. The blade is 0.42 of the height, and less on short legs (`with_sword(length=)`).
+- The keys are linear: the feet do not slide between frames, so slow motion and motion blur hold.
+- What cannot work is refused before a clip is started: a scabbard on the sword hand's side, a constraint such as IK on a bone the run keys, a bone set to Euler angles, a rig not upright and facing -Y in its own axes.
 - The sword bone hangs from the root, so a clip can move it between hand and scabbard without a switch. In an engine that attaches weapons to a hand socket, use the bone while a clip from here plays.
 - Hair, sash and coat come after, with `motion.follow`: with the arms still, they carry the speed.
+
+## Checking the feet
+
+The run is in place, so `rig_check.slide` alone reads the whole stride as skating. Carry the rig forward at the speed `run()` returned, check, and take the carrier away (`r` is what `run()` returned; the rig has no parent and starts on frame 1):
+
+```python
+import bpy, motion as m, rig_check
+scene = bpy.context.scene;  way = (rig.matrix_world.to_3x3() @ m.Vector((0, -1, 0))).normalized()
+car = bpy.data.objects.new('travel', None);  scene.collection.objects.link(car);  rig.parent = car
+m.key(car, 'location', {1: (0, 0, 0), 1 + r['frames']: way * r['speed'] * r['frames'] * scene.render.fps_base / scene.render.fps}, ease='LINEAR')
+found = rig_check.slide(rig, ['toe.L', 'toe.R'], 1, 1 + r['frames'])
+action = car.animation_data.action;  rig.parent = None;  bpy.data.objects.remove(car);  bpy.data.actions.remove(action)
+```
 
 ## Videos
 
