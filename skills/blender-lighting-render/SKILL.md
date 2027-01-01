@@ -24,7 +24,7 @@ Pass the subject, not the floor and walls: every function measures what it is gi
 
 ## Light
 
-Start with **one** light and get the shadow right: where it falls, how long, how soft. Add the next only when you can say what is missing.
+Start with **one** light and get the shadow right: where it falls, how long, how soft. Add the next only when you can say what is missing. Before the first lamp, check that the shape reads without one: `review.blackout(subject=objs)` of blender-art-director.
 
 | Mood | Call | Why it works |
 |---|---|---|
@@ -61,7 +61,7 @@ Choose the lens and a test light **before** sculpting a face: from close by, the
 
 ## Camera
 
-- **Lens is about distance.** 24 to 35 mm from close by exaggerates, for places and drama. 50 to 85 for objects and people. 100 and more flattens, good for logos and an illustrated look.
+- **Lens is about distance.** 24 to 35 mm from close by exaggerates, for places and drama. 50 to 85 for objects and people. 100 and more flattens, good for logos and an illustrated look. After the layout, `review.top_with_camera()` of blender-art-director shows from above what the camera does not see.
 - Look at objects from where a person would, a little above. Look at characters from their chest height. Low makes them grand, high makes them small.
 - **Buildings: hold the camera level.** `camera(house, lens=28, eye_height=1.6)` stands at the height of a person's eyes (1.4 to 1.9 m, 22 to 35 mm) and shifts the lens instead of tilting, so walls stay upright. For stills only.
 - Leave air: `margin=1.1` to `1.3`, more on the side toward which the subject looks. `thirds=(.1, 0)` moves it off centre without changing the perspective.
