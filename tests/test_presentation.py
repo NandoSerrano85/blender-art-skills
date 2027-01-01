@@ -107,9 +107,9 @@ def _():
 def _():
     objs = plank((1, 1, .15)); body = objs[0]; arm = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(arm)
     body.modifiers.new('bend', 'ARMATURE').object = arm
-    expect({o.name for o in show._turning([body])} == {'plank', 'rig'}, 'the rig that only a modifier names was left behind')
+    expect({o.name for o in show._turning([body])[0]} == {'plank', 'rig'}, 'the rig that only a modifier names was left behind')
     objs[1].parent = arm
-    expect({o.name for o in show._turning(objs)} == {'plank', 'rig'}, f'what is turned: {[o.name for o in show._turning(objs)]}')
+    expect({o.name for o in show._turning(objs)[0]} == {'plank', 'rig'}, f'what is turned: {[o.name for o in show._turning(objs)[0]]}')
     before = scene_as_found(); turned('rig', objs); expect(objs[1].parent == arm and body.parent is None, 'a parent was not put back')
     expect(scene_as_found()[-1] == before[-1], 'an object did not go back to its place')
 
@@ -546,7 +546,7 @@ def _():
     objs = plank(); quick(); body, other = objs[0], objs[1]; bpy.context.view_layer.update()
     arm = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(arm); show._keys(arm, 'location', {1: (5, 2, 0), 8: (5, 2, .2)})
     body.modifiers.new('bend', 'ARMATURE').object = arm
-    c = other.constraints.new('COPY_ROTATION'); c.target = body; c.mix_mode = 'ADD'
+    c = other.constraints.new('COPY_ROTATION'); c.target = body
     bpy.context.scene.frame_set(1); bpy.context.view_layer.update()
     def where(): return {o.name: ([round(v, 4) for row in o.matrix_world for v in row], o.parent and o.parent.name, [round(v, 4) for row in o.matrix_parent_inverse for v in row]) for o in bpy.context.scene.objects}
     before = where(); turned('both', objs); bpy.context.view_layer.update()
@@ -660,12 +660,12 @@ def _():
     bpy.ops.object.mode_set(mode='EDIT'); bone = arm.edit_bones.new('b'); bone.head, bone.tail = (0, 0, 0), (0, 0, 1); bpy.ops.object.mode_set(mode='OBJECT')
     body.modifiers.new('bend', 'ARMATURE').object = rig
     aim = bpy.data.objects.new('aim', None); sc.collection.objects.link(aim); rig.pose.bones['b'].constraints.new('DAMPED_TRACK').target = aim
-    names = {o.name for o in show._turning(objs)}; expect({'cutter', 'mirror at', 'rig', 'aim'} <= names, f'left behind: {names}')
+    names = {o.name for o in show._turning(objs)[0]}; expect({'cutter', 'mirror at', 'rig', 'aim'} <= names, f'left behind: {names}')
     objs[1].constraints.new('LIMIT_ROTATION'); show._turning(objs)
     ng = bpy.data.node_groups.new('g', 'GeometryNodeTree'); ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     info = ng.nodes.new('GeometryNodeObjectInfo'); away = bpy.data.objects.new('named in nodes', None); sc.collection.objects.link(away); info.inputs[0].default_value = away
-    objs[1].modifiers.new('n', 'NODES').node_group = ng; expect('named in nodes' in {o.name for o in show._turning(objs)}, 'an object that geometry nodes name is left behind')
-    cutter.hide_render = False; refusal('cutter', lambda: show._turning(objs)); cutter.hide_render = True
+    objs[1].modifiers.new('n', 'NODES').node_group = ng; expect('named in nodes' in {o.name for o in show._turning(objs)[0]}, 'an object that geometry nodes name is left behind')
+    cutter.hide_render = False; quick(); refusal('does not turn as one', lambda: show.turntable(objs, fresh('seen'), frames=4, size=(64, 48))); cutter.hide_render = True
     body.modifiers.new('cloth', 'CLOTH'); refusal('simulate', lambda: show._turning(objs))
 
 
@@ -674,7 +674,7 @@ def _():
     sc = bpy.context.scene; top = bpy.data.objects.new('SCENE', None); sc.collection.objects.link(top); top.location = (1, 2, 0)
     chair = box('chair', (1, .6, .8), (0, 0, .4)); floor = box('floor', (6, 6, .1), (0, 0, -.05)); bpy.context.view_layer.update()
     for o in (chair, floor): o.parent = top; o.matrix_parent_inverse = Matrix.Translation((.5, .25, 0))
-    expect([o.name for o in show._turning([chair])] == ['chair'], f'turned: {[o.name for o in show._turning([chair])]}')
+    expect([o.name for o in show._turning([chair])[0]] == ['chair'], f'turned: {[o.name for o in show._turning([chair])[0]]}')
     quick(); bpy.context.view_layer.update()
     def where(): return {o.name: ([round(v, 4) for row in o.matrix_world for v in row], o.parent and o.parent.name, [round(v, 4) for row in o.matrix_parent_inverse for v in row]) for o in (chair, floor, top)}
     before = where(); r = show.turntable(chair, fresh('turn'), frames=4, size=(96, 72)); bpy.context.view_layer.update()
@@ -891,6 +891,78 @@ def _():
     objs = plank(); bpy.context.view_layer.update(); objs[1].parent = objs[0]; objs[1].matrix_parent_inverse = objs[0].matrix_world.inverted()
     turned('child', [objs[0]], frames=4); r = json.load(open(os.path.join(out('child'), 'turntable.json')))
     expect(not any(r['edge']) and max(b[3] - b[1] for b in r['box']) > .5, f'a child that turns along is not framed: {r["box"]} {r["edge"]}')
+
+
+def _empty(name, at=(0, 0, 0)):
+    o = bpy.data.objects.new(name, None); bpy.context.scene.collection.objects.link(o); o.location = at
+    return o
+
+
+def _rod(): return box('rod', (2, .2, .2), (0, 0, 1))
+
+
+def _con(o, kind, **kw):
+    c = o.constraints.new(kind)
+    for k, v in kw.items(): setattr(c, k, v)
+    return c
+
+
+@case('a table of subjects: what would not turn as one is refused by its name, and what does is taken, with nothing said by the measuring')
+def _():
+    quick()
+    def limit(space):
+        r = _rod(); _con(r, 'LIMIT_ROTATION', use_limit_z=True, owner_space=space); return [r]
+    def child():
+        r = _rod(); sword = box('sword', (.2, .2, 1), (1.5, 0, 1)); bpy.context.view_layer.update(); c = _con(sword, 'CHILD_OF', target=r); c.inverse_matrix = r.matrix_world.inverted(); return [r, sword]
+    def cutters():
+        r = _rod(); cut_ = bpy.data.collections.new('cuts'); o = box('knife', (.3, .6, .6), (.7, 0, 1)); cut_.objects.link(o); o.hide_render = True
+        m = r.modifiers.new('holes', 'BOOLEAN'); m.operand_type = 'COLLECTION'; m.collection = cut_; return [r]
+    def nodes():
+        r = _rod(); away = box('away', (.2, .2, .2), (0, 3, 1)); away.hide_render = True
+        ng = bpy.data.node_groups.new('join', 'GeometryNodeTree'); ng.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); ng.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+        hold = bpy.data.collections.new('held'); hold.objects.link(away)
+        N = ng.nodes.new; i, o_, join, info = N('NodeGroupInput'), N('NodeGroupOutput'), N('GeometryNodeJoinGeometry'), N('GeometryNodeCollectionInfo'); info.inputs[0].default_value = hold; info.transform_space = 'RELATIVE'
+        L = ng.links.new; L(info.outputs[0], join.inputs[0]); L(i.outputs[0], join.inputs[0]); L(join.outputs[0], o_.inputs[0]); r.modifiers.new('n', 'NODES').node_group = ng; return [r]
+    def driven():
+        r = _rod(); w = box('wheel', (.5, .5, .1), (0, 2, 1)); d = w.driver_add('rotation_euler', 2).driver; v = d.variables.new(); v.type = 'TRANSFORMS'; v.targets[0].id = r; v.targets[0].transform_type = 'ROT_Z'; v.targets[0].transform_space = 'WORLD_SPACE'; d.expression = v.name; return [r, w]
+    def textured(wall):
+        def make():
+            r = _rod(); e = _empty('grain'); m = r.data.materials[0]; tc = m.node_tree.nodes.new('ShaderNodeTexCoord'); tc.object = e
+            if wall: box('wall', (.2, 4, 3), (-3, 0, 1.5)).data.materials[0] = m
+            return [r]
+        return make
+    def mirror():
+        r = _rod(); e = _empty('middle'); wall = box('wall', (.5, .5, .5), (3, 3, .25))
+        for o in (r, wall): o.modifiers.new('m', 'MIRROR').mirror_object = e
+        return [r]
+    def lamp():
+        r = _rod(); l = bpy.data.objects.new('bulb', bpy.data.lights.new('bulb', 'POINT')); bpy.context.scene.collection.objects.link(l); return [r, l]
+    def curves():
+        r = _rod(); d = bpy.data.hair_curves.new('fur'); d.add_curves([3]); d.attributes['position'].data.foreach_set('vector', [0, 0, 1, 0, 0, 2, 0, .5, 2.5]); o = bpy.data.objects.new('fur', d); bpy.context.scene.collection.objects.link(o); return [r, o]
+    def sign():
+        r = _rod(); cam = bpy.data.objects.new('eye', bpy.data.cameras.new('eye')); bpy.context.scene.collection.objects.link(cam); cam.location = (0, -9, 2)
+        s_ = box('label', (.6, .05, .3), (0, 0, 1.6)); _con(s_, 'TRACK_TO', target=cam, track_axis='TRACK_NEGATIVE_Y', up_axis='UP_Z'); return [r, s_]
+    def gear(jump):
+        def make():
+            bpy.ops.mesh.primitive_circle_add(vertices=24, fill_type='NGON'); g = bpy.context.object; g.name = 'gear'
+            for i, v in enumerate(g.data.vertices):
+                if i % 2: v.co.xy *= .8
+            show._keys(g, 'rotation_euler', {1: 0.0, 9: jump}, index=2); return [g]
+        return make
+    def parent(): top = _empty('top'); r = _rod(); bpy.context.view_layer.update(); r.parent = top; return top
+    wrong = [('limit', lambda: limit('WORLD'), 'rod stands still'), ('child of', child, 'sword turns twice'), ('boolean collection', cutters, 'rod does not turn'), ('collection in nodes', nodes, 'rod does not turn'),
+             ('driver', driven, 'wheel'), ('texture empty shared', textured(True), 'wall would move'), ('mirror shared', mirror, 'wall would move'), ('lamp', lamp, 'bulb: a light'), ('billboard', sign, 'label')]
+    right = [('limit, own space', lambda: limit('LOCAL')), ('texture empty', textured(False)), ('hair curves', curves), ('gear one tooth on', gear(math.pi / 6)), ('an empty with a child, given alone', parent)]
+    for name, make, word in wrong:
+        reset(); quick(); subject = make(); bpy.context.view_layer.update()
+        try: show.turntable(subject, fresh('table'), frames=8, size=(64, 48), _look=False)
+        except ValueError as e: expect(word in str(e), f'{name}: refused by another name: {e}')
+        else: raise AssertionError(f'{name}: taken')
+    for name, make in right:
+        reset(); quick(); subject = make(); bpy.context.view_layer.update()
+        r = show.turntable(subject, fresh('table'), frames=8, size=(64, 48), _look=False)
+        expect(r['jump'] <= .01, f'{name}: a jump of {r["jump"]} where there is none')
+    reset(); quick(); subject = gear(.3)(); r = show.turntable(subject, fresh('table'), frames=8, size=(64, 48), _look=False); expect(r['jump'] > .01, f'a gear that stops short of a tooth: {r["jump"]}')
 
 
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')

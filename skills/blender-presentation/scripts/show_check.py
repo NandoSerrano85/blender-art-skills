@@ -63,7 +63,10 @@ def turntable(folder, quiet=False):
     burnt = [k for k, v in enumerate(r['blown']) if v > BLOWN]
     if burnt: N.append(should(f'up to {max(r["blown"]):.0%} of the subject is white to the top of the file on frames {_runs(burnt)} (view transform {r["view transform"]})',
                               'lower the lamps or the exposure; under Standard a flat white tone that is meant so can stay'))
-    if r.get('jump', 0) > .01: N.append(should(f'the subject itself does not come back to where it started: at the join it jumps by {r["jump"]:.0%} of its size', 'make its animation a loop that fits a whole number of times into the turn'))
+    if r.get('jump', 0) > .01:
+        live = r.get('particles')
+        N.append(should(f'the subject itself does not come back to where it started: at the join {", ".join(r.get("jumping", [])[:3])} jumps by {r["jump"]:.0%} of the subject\'s size',
+                        f'the particles of {live[0]} simulate and do not loop: bake them into a loop, or turn without them' if live else 'make its animation a loop that fits a whole number of times into the turn'))
     wide = [b[2] - b[0] for b in r['box'] if b is not None]
     if wide and min(wide) < .08 * max(wide): N.append(note('the subject all but vanishes at some frames of the turn: it is flat', 'give it thickness, or show it from the front'))
     if r.get('unmeasured'): N.append(should(f'strand hair on {", ".join(r["unmeasured"][:3])} is not measured, so it may leave the picture unseen', 'look at the frames (show.sheet), and raise margin= if it is cut'))
