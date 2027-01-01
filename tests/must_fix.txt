@@ -192,6 +192,7 @@ drawing: the edge of the picture is not paper (a frame, a border, a patterned g
 drawing: the figure is cut off at the {}: its height cannot be found
 drawing: the figure is only {} pixels high
 drawing: the figure reaches the {} side of the picture: it is cut off, or the b
+drawing: the ground of the drawing is nearly black: dark lines and clothes cann
 drawing: the left and right edges of the picture are not the same paper: the fi
 drawing: the model is {} mm {} than the drawn figure
 drawing: the render shows the {} view and is laid over the drawing as the {} vi

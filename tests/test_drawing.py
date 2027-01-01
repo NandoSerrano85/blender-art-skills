@@ -92,6 +92,7 @@ def _():
     a = figure()
     a[:4, :, :3] = a[-4:, :, :3] = 0; a[:, :4, :3] = a[:, -4:, :3] = 0
     refused(a, 'not plain')
+    refused(figure(paper=.08, colour=(.6, .6, .7)), 'nearly black')
     b = figure(); b[:3, :, :3] = b[-3:, :, :3] = 0; b[:, :3, :3] = b[:, -3:, :3] = 0          # half of the strip the paper is read from
     refused(b, 'not paper')
     expect(drawing.trace(kept('framed', a), 1.70, box=(8, 8, W - 8, H - 8))['mm_per_px'], 'inside the frame the drawing is sound')
@@ -582,6 +583,9 @@ def _():
                 said = '' if t['mm_per_px'] and abs(t['mm_per_px'] / (2 * MM) - 1) < .015 and (t['silhouette']['mask'] & mask).sum() / (t['silhouette']['mask'] | mask).sum() > .95 else f'{t["mm_per_px"]}'
             else: said = measured(a, mask, None if k.get('cape') else body)          # under a cape the trunk is the cape
             if said: wrong[f'{heads} heads, {name}'] = said
+    trimmed = with_(figure(colour=NAVY, paper=.93), (385, SOLES - 680, 388, SOLES - 480), c=FAIR)          # a pale trim on the outer side of dark cloth
+    got = widths(drawing.trace(kept('coloured', trimmed), 1.70))[2]
+    if abs(got - 346) > MM: wrong['a pale trim'] = f'the shoulders are {got:.0f} mm wide, drawn 346'
     for n, v in wrong.items(): print(f'  {n}: {v}')
     expect(not wrong, f'{len(wrong)} read wrongly: ' + '; '.join(f'{n}: {v}' for n, v in list(wrong.items())[:4]))
 
@@ -680,7 +684,7 @@ def _():
     legs = drawing.trace(kept('legs', person()), 1.70)
     moved = person(); moved[SOLES - 420:SOLES + 2] = np.roll(moved[SOLES - 420:SOLES + 2], 2, axis=1)
     r, said = over(moved, legs); expect(not any('too narrow' in n or 'too wide' in n for n in said), f'legs 4 mm to the side are no fault: {said}')
-    r, said = over(turned(person(), 3)); has(said, 'leans'); expect(not any('(left of' in n for n in said), f'of a leaning model no side is named: {said}')
+    r, said = over(turned(person(waist=.36), 3)); has(said, 'leans'); has(said, 'too wide'); expect(not any('(left of' in n for n in said), f'of a leaning model no side is named: {said}')
     r, said = over(person(paper=PALE), view='front'); expect(not any(n.severity != 'note' for n in r['notes']), f'the same figure: {said}')
     r, said = over(person(), soles=SOLES + 3); expect(not any('too narrow' in n or 'too wide' in n for n in said), f'where an outline runs level, a few pixels are no fault: {said}')
     neck = drawing.trace(kept('asdrawn', figure()), 1.70)
@@ -695,6 +699,7 @@ def _():
     has(said, 'in doubt'); expect(not any('than the drawn figure' in n for n in finding.must_fix(r['notes'])), f'with the height in doubt the model is not to be changed first: {said}')
     loose = person(head=False); loose = with_(loose, (250, 25, 350, 115), c=SKIN)
     r, said = over(loose); expect(not any('mm shorter' in n for n in said), f'a part of the model that stands free is the model: {said}')
+    r, said = over(with_(person(), (520, 300, 532, 500), c=SKIN)); expect(r['only_render'] > .01, f'a part of the model that stands apart counts: {r["only_render"]}')
     with captions() as seen: r = drawing.overlay(neck, built(WRONG), out('pair_over.png'))
     expect(any('+156 mm' in s for s in seen), f'the picture is labelled with the sign of the sentence: {seen}')
     blank, m = np.full((400, 100, 3), .5, np.float32), np.zeros((400, 100), bool); m[50:350, 30:70] = True
@@ -706,7 +711,7 @@ def _():
     theirs = out('theirs.png'); review.save(figure(), theirs)
     for work in (lambda: drawing.overlay(neck, built(), theirs), lambda: drawing.sweep((bpy.context.scene, 'frame_current'), [1, 2], theirs)):
         try: work()
-        except ValueError: pass
+        except ValueError as e: expect('not written by this kit' in str(e), str(e))
         else: expect(False, 'a picture of the person was replaced')
 
 
@@ -714,7 +719,7 @@ def _():
 def _():
     bust = figure([(1.45, 1.70, .23), (1.36, 1.45, .12), (1.20, 1.36, .34)]); t = drawing.trace(kept('bust', bust), .25, marks=(SOLES - 850, SOLES - 725))
     tall = built([(1.70, 1.75, .06), *DRAWN])
-    r = drawing.overlay(t, tall, out('crown_over.png'), crown=1.70); expect(r['agree'] > .97, f'laid with the drawn crown at 1.70 m: {r["agree"]} {r["notes"]}')
+    r = drawing.overlay(t, tall, out('crown_over.png'), crown=1.70); expect(r['agree'] > .97 and not any('best fit' in n for n in r['notes']), f'laid with the drawn crown at 1.70 m: {r["agree"]} {r["notes"]}')
     r = drawing.overlay(t, tall, out('crown_over.png')); has([str(n) for n in r['notes']], 'Give crown=')
 
 

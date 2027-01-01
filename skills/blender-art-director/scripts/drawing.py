@@ -176,6 +176,7 @@ def _silhouette(path, box, leave_out, holes, everything=False):
     twins = [i for i in range(len(area)) if i != main and area[i] > .15 * area[main] and boxes[i][3] - boxes[i][1] > .5 * tall]
     if twins: return _none(must(f'{1 + len(twins)} figures stand in the picture, and it does not say which one is meant', 'Give box=(x0, y0, x1, y1) round one of them'), notes)
     if fg.mean() > .85: return _none(must('nearly everything differs from the edge of the picture: the background is not plain', 'Cut the figure out (transparent background) or give a box with paper all round'), notes)
+    if not clear and float(np.mean(paper)) < .2: return _none(must('the ground of the drawing is nearly black: dark lines and clothes cannot be told from it', 'Use a drawing on a light ground, or cut the figure out on a transparent background'), notes)
     column = body.sum(0); posts = np.nonzero(column > .5 * tall)[0]
     for i in np.nonzero(np.diff(posts) > .25 * tall)[0]:
         if max((b - a for a, b in _stretches(column[posts[i] + 1:posts[i + 1]] < .15 * tall, 0)), default=0) > .15 * tall:          # a long way of nothing but something thin
@@ -817,7 +818,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
             elif len(ds) in (2, 4) and i in (len(ds) // 2 - 1, len(ds) // 2): name = f'leg on the {side}'
             else: name = f'part apart on the {side}'
             left, right = (a_[0] - b_[0]) * mm, (b_[1] - a_[1]) * mm
-            level = max((max(r[i][k] for r in fig) - min(r[i][k] for r in fig) for fig in runs if all(len(r) > i for r in fig) for k in (0, 1)), default=0)
+            level = sum(max((max(r[i][k] for r in fig) - min(r[i][k] for r in fig) for fig in runs if all(len(r) > i for r in fig)), default=0) for k in (0, 1))     # both edges
             row['parts'][name] = (left + right, (a_[1] - a_[0]) * mm, (b_[1] - b_[0]) * mm, left, right, level * mm if level > 3 else 0.0)          # where an outline steps or runs level
         if row['parts'] and row['why'] is None:
             row['left'], row['right'] = (-(m['e'][0] - d['e'][0]) * mm, (m['e'][1] - d['e'][1]) * mm) if None not in (*d['e'], *m['e']) else (None, None)
