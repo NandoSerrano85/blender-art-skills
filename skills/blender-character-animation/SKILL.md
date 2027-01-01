@@ -1,6 +1,6 @@
 ---
 name: blender-character-animation
-description: Rig and animate characters, creatures and props in Blender with Python - skeletons from a list of points, dependable skin weights, posing in plain degrees, anticipation and follow-through, tails, ears and hair that arrive late, squash and stretch, clean seamless loops, anime timing on twos, contact sheets, and export to WebP, GIF, MP4 or glTF. Hides the Blender 5 change to slotted actions. Use whenever something made in Blender has to move - an idle, walk, wave, jump, avatar animation, looping GIF, turntable or game clip, a run with a sword, an attack, a spell, flight or telekinesis - and when motion looks stiff, floaty, robotic or jumps at the loop.
+description: Rig and animate characters, creatures and props in Blender with Python - skeletons from a list of points, dependable skin weights, posing in plain degrees, anticipation and follow-through, tails, ears and hair that arrive late, squash and stretch, clean seamless loops, anime timing on twos, contact sheets, and export to WebP, GIF, MP4 or glTF. Hides the Blender 5 change to slotted actions. Use whenever something made in Blender has to move - an idle, walk, wave, jump, avatar animation, looping GIF or game clip, a run with a sword, an attack, a spell, flight or telekinesis - and when motion looks stiff, floaty, robotic or jumps at the loop.
 ---
 
 # Blender character animation

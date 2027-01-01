@@ -8,13 +8,13 @@
     blender -b -P show_check.py -- out/film.edit.json out/turn --json notes.json      # exit code 1 while a must fix stands
 
 turntable() and film() read only files, so they need no scene and no renderer."""
-import json, math, os, sys, wave
+import json, math, os, sys, tempfile, wave
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'show_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
 from mathutils import Vector
-import finding, show
+import finding, show, studio
 from finding import must, should, note
 
 SUNK = .5               # the share of the subject that may be black to the bottom of the file
@@ -62,6 +62,10 @@ def turntable(folder, quiet=False):
     burnt = [k for k, v in enumerate(r['blown']) if v > BLOWN]
     if burnt: N.append(should(f'up to {max(r["blown"]):.0%} of the subject is white to the top of the file on frames {_runs(burnt)} (view transform {r["view transform"]})',
                               'lower the lamps or the exposure; under Standard a flat white tone that is meant so can stay'))
+    if r.get('jump', 0) > .01: N.append(should(f'the subject itself does not come back to where it started: at the join it jumps by {r["jump"]:.0%} of its size', 'make its animation a loop that fits a whole number of times into the turn'))
+    wide = [b[2] - b[0] for b in r['box'] if b is not None]
+    if wide and min(wide) < .08 * max(wide): N.append(note('the subject all but vanishes at some frames of the turn: it is flat', 'give it thickness, or show it from the front'))
+    if r.get('unmeasured'): N.append(should(f'strand hair on {", ".join(r["unmeasured"][:3])} is not measured, so it may leave the picture unseen', 'look at the frames (show.sheet), and raise margin= if it is cut'))
     dark = [k for k, v in enumerate(r.get('sunk', [])) if v > SUNK]
     if dark: N.append(should(f'up to {max(r["sunk"]):.0%} of the subject is black on frames {_runs(dark)}, so its form is lost there', 'add a fill or a rim from that side (studio.softbox, three_point); a black thing that is meant so can stay'))
     return finding.done(N, os.path.basename(os.path.normpath(folder)), 'show_check.turntable', quiet, 'the turn closes, steps evenly and holds the subject')
@@ -73,39 +77,51 @@ def _path(camera, subject, start, end):
     try:
         for f in range(start, end + 1):
             sc.frame_set(f); dg = bpy.context.evaluated_depsgraph_get(); M = camera.matrix_world.copy(); P = show.surface_points(subject)
-            out.append({'f': f, 'at': M.translation.copy(), 'q': M.to_quaternion(), 'box': show.in_frame(camera, P), 'P': P,
+            out.append({'f': f, 'at': M.translation.copy(), 'q': M.to_quaternion(), 'box': show.in_frame(camera, P), 'P': P, 'zoom': camera.data.ortho_scale if camera.data.type == 'ORTHO' else 0.0,
                         'focus': camera.data.dof.focus_distance if camera.data.dof.use_dof and not camera.data.dof.focus_object else None})
     finally: sc.frame_set(now)
     return out
 
 
-def _hit(a, b):
+def _cast(start, way, far, seen):
+    """The first thing that a picture shows along a ray: (object, normal, place), or None. Cutters and what else is hidden from renders are
+    passed through."""
+    dg = bpy.context.evaluated_depsgraph_get(); gone = 0.0
+    for _ in range(40):
+        got, place, normal, _, obj, _ = bpy.context.scene.ray_cast(dg, start + way * gone, way, distance=far - gone)
+        if not got: return None
+        if obj.original.name in seen: return obj.original, normal, place
+        gone = (place - start).length + 1e-4
+        if gone >= far: return None
+    return None
+
+
+def _hit(a, b, seen):
     """The first thing that a straight line from a to b meets: (object, distance), or None."""
     d = b - a; dist = d.length
     if dist < 1e-9: return None
-    got, place, _, _, obj, _ = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), a, d / dist, distance=dist)
-    return (obj, (place - a).length) if got else None
+    got = _cast(a, d / dist, dist, seen)
+    return (got[0], (got[2] - a).length) if got else None
 
 
-def _near(p, radius):
+def _near(p, radius, seen):
     """A thing within radius of p, or None: rays in 26 directions, so a wall that the path runs along is met as well."""
-    dg = bpy.context.evaluated_depsgraph_get()
     for x in (-1, 0, 1):
         for y in (-1, 0, 1):
             for z in (-1, 0, 1):
                 if not (x or y or z): continue
-                got, _, _, _, obj, _ = bpy.context.scene.ray_cast(dg, p, Vector((x, y, z)).normalized(), distance=radius)
-                if got: return obj.name
+                got = _cast(p, Vector((x, y, z)).normalized(), radius, seen)
+                if got: return got[0].name
     return None
 
 
-def _inside(p):
+def _inside(p, seen):
     """The closed thing that p stands inside, or None: looking up and down, the first faces met are both seen from behind."""
-    dg = bpy.context.evaluated_depsgraph_get(); found = []
+    found = []
     for d in (Vector((0, 0, 1)), Vector((0, 0, -1)), Vector((1, 0, 0))):
-        got, _, normal, _, obj, _ = bpy.context.scene.ray_cast(dg, p, d)
-        if not got or normal.dot(d) <= 0: return None
-        found.append(obj.name)
+        got = _cast(p, d, 1e9, seen)
+        if not got or got[1].dot(d) <= 0: return None
+        found.append(got[0].name)
     return found[0] if len(set(found)) == 1 else None
 
 
@@ -119,17 +135,19 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
     at = np.array([tuple(p['at']) for p in path]); view = np.array([tuple(p['q'] @ Vector((0, 0, -1))) for p in path])
     pts = np.array([tuple(v) for v in path[0]['P']]); size = float(np.linalg.norm(pts.max(0) - pts.min(0))) or 1.0
     moving = False
-    for what, x, tiny in (('moves', at, size * .001), ('turns', view, .001)):
-        step = np.linalg.norm(np.diff(x, axis=0), axis=1); top = step.max()
+    zoom = np.array([p['zoom'] for p in path])[:, None]
+    for what, x, tiny in (('moves', at, size * .001), ('turns', view, .001), ('zooms', zoom, .001)):
+        d = np.diff(x, axis=0); step = np.linalg.norm(d, axis=1); top = step.max()
         if step.sum() < tiny: continue
         moving = True
+        if len(x) < 6: continue                             # three to five frames cannot ease: there is nothing to judge
         for where, v, word in (('start', step[0], 'starts'), ('end', step[-1], 'stops')):
             if v > .35 * top: N.append(should(f'the camera {word} at a jolt: it {what} at {v / top:.0%} of its fastest on the {where} frames', 'ease in and out (show.move does), or begin the move earlier than the shot'))
-        if len(step) > 3:
-            jolt = np.linalg.norm(np.diff(x, 3, axis=0), axis=1); n = len(x); line = max(.25, 100 / n ** 2) * top
-            if jolt.max() > line:
-                f = path[int(jolt.argmax()) + 2]['f']
-                N.append(should(f'the camera {what} with a jerk about frame {f}', 'one eased curve from start to end, not several movements set end to end'))
+        jolt = np.abs(np.diff(step, 2)); line = max(.25, 100 / len(x) ** 2) * top          # the speed: an arc turns all the way and is no jerk
+        kink = [k for k in range(len(d) - 1) if min(step[k], step[k + 1]) > .35 * top and float(d[k] @ d[k + 1]) < .7 * step[k] * step[k + 1]]
+        if jolt.max() > line or kink:
+            f = path[kink[0] + 1 if kink else int(jolt.argmax()) + 1]['f']
+            N.append(should(f'the camera {what} with a jerk about frame {f}', 'one eased curve from start to end, not several movements set end to end'))
     if not moving: N.append(note('the camera does not move between these frames', 'if a still shot is meant, this is no fault'))
     lean = []
     for p in path:                                          # the turn about the view itself; looking straight up or down there is no horizon
@@ -143,19 +161,22 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
     under = [p['f'] for p in path if p['at'].z < low]
     if under: N.append((should if floor is None else must)(f'the camera goes under the floor on frames {_runs(under)}', 'end the move higher; floor= names the height of the ground'))
     now = sc.frame_current; through, inside, between, soft, close = [], [], [], [], []
-    radius = max(camera.data.clip_start, size * .02)
+    radius = max(camera.data.clip_start, size * .02); seen = studio.shown()
+    unseen = sorted(o.name for o in sc.objects if o.type == 'MESH' and o.name in seen and not o.visible_get())
     try:
         for a, b in zip(path, path[1:]):
             sc.frame_set(b['f'])
-            hit = _hit(a['at'], b['at'])
+            hit = _hit(a['at'], b['at'], seen)
             if hit: through.append((b['f'], hit[0].name))
         for p in path:
             sc.frame_set(p['f'])
-            thing = _inside(p['at'])
-            near = _near(p['at'], radius)
+            P = p['P']; mid = sum(P, Vector()) / len(P)
+            thing = _inside(p['at'], seen)
+            if thing and thing not in mine and _inside(mid, seen - mine) == thing: thing = None          # a room, or a fog round the scene
+            near = _near(p['at'], radius, seen)
             if near: close.append((p['f'], near))
             if thing: inside.append((p['f'], thing))
-            P = p['P']; mid = sum(P, Vector()) / len(P); hit = _hit(p['at'], mid)
+            hit = _hit(p['at'], mid, seen)
             if hit and hit[0].name not in mine and hit[1] < (mid - p['at']).length - size * .5: between.append((p['f'], hit[0].name))
     finally: sc.frame_set(now)
     for found, words, fix in ((through, 'the camera passes through {}', 'take the move round it, or make it smaller'),
@@ -163,6 +184,7 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
         if found:
             name = found[0][1]; what = 'the subject' if name in mine else name
             N.append((must if found is through or name in mine else should)(words.format(what) + f' on frames {_runs([f for f, _ in found])}', fix))
+    if unseen: N.append(note(f'{", ".join(unseen[:3])} renders but is hidden in the viewport, so the path was not tested against it', 'show it in the viewport and run the check again'))
     known = {name for _, name in through + inside}
     close = [(f, name) for f, name in close if name not in known]
     if close: N.append(should(f'the camera comes within {radius:.3g} of {close[0][1]} on frames {_runs([f for f, _ in close])}: closer than that the near clip cuts things open', 'keep the move further from it'))
@@ -217,6 +239,55 @@ def _in_palette(under, words):
     return np.array(back.convert('RGB'), np.float32), letters
 
 
+def _sound_track(path):
+    """Has the MP4 a sound track? Asked before aud is: on Blender 5.0 aud ends the whole program on a file without one."""
+    with open(path, 'rb') as f: data = f.read()
+    i = data.find(b'hdlr')
+    while i >= 0:
+        if data[i + 12:i + 16] == b'soun': return True
+        i = data.find(b'hdlr', i + 4)
+    return False
+
+
+def _opened(path, fps, sound):
+    """What the film file holds: {'seconds', 'size', and for an MP4 'frames', 'fps', 'heard' (seconds of sound)}."""
+    if not path.lower().endswith('.mp4'):
+        from PIL import Image
+        with Image.open(path) as im:
+            ms = 0
+            for k in range(getattr(im, 'n_frames', 1)): im.seek(k); im.load(); ms += im.info.get('duration', 0)
+            return {'seconds': ms / 1000, 'size': list(im.size)}
+    sc = bpy.data.scenes.new('film check'); sounds = set(bpy.data.sounds)
+    try:
+        sc.render.fps = max(1, round(fps)); sc.render.fps_base = sc.render.fps / fps
+        movie = sc.sequence_editor_create().strips.new_movie('m', path, 1, 1); el = movie.elements[0]
+        got = {'frames': movie.frame_final_duration, 'size': [el.orig_width, el.orig_height], 'fps': el.orig_fps}
+    finally:
+        bpy.data.scenes.remove(sc)
+        for x in set(bpy.data.sounds) - sounds: bpy.data.sounds.remove(x)
+    if sound and not _sound_track(path): got['heard'] = 0.0
+    elif sound:
+        import aud
+        try: s = aud.Sound(path); got['heard'] = len(s.data()) / s.specs[0]
+        except Exception: got['heard'] = 0.0
+    return got
+
+
+def _film_file(e, N):
+    """Is the film that the edit list names there, and does it hold what the list says?"""
+    path = e.get('film'); total, fps = e['length'], e['fps']; W, H = e['size']
+    if not path or not os.path.isfile(path): N.append(must(f'the film is gone ({path})', 'write it again with show.write')); return
+    try: got = _opened(path, fps, bool(e.get('track')))
+    except Exception as x: N.append(must(f'the film cannot be opened ({str(x)[:80]})', 'write it again with show.write')); return
+    mp4 = path.lower().endswith('.mp4'); want = [W + W % 2, H + H % 2] if mp4 else [W, H]
+    if got['size'] != want: N.append(must(f'the film is {got["size"][0]} x {got["size"][1]} and the edit says {W} x {H}', 'write the film again'))
+    if mp4:
+        if got['frames'] != total: N.append(must(f'the film holds {got["frames"]} frames and the edit says {total}', 'write the film again'))
+        if abs(got['fps'] - fps) > .01: N.append(must(f'the film plays at {got["fps"]:.3f} pictures a second and the edit says {fps}', 'write the film again'))
+        if 'heard' in got and got['heard'] < total / fps - .05: N.append(must(f'the film has {got["heard"]:.2f} s of sound for {total / fps:.2f} s of picture', 'write the film again'))
+    elif abs(got['seconds'] - total / fps) > max(.021, 1.5 / fps): N.append(must(f'the film lasts {got["seconds"]:.2f} s and the edit says {total / fps:.2f} s', 'write the film again'))
+
+
 def film(edit_path, quiet=False):
     """The film that show.write made: as many frames as the edit says, sound as long as the picture to the sample, titles inside the safe
     area, readable against every frame they stand on, and long enough to read. Reads the edit file and what lies beside it."""
@@ -224,6 +295,7 @@ def film(edit_path, quiet=False):
     frames = [os.path.join(e.get('frames') or '', f'f{f:05d}.png') for f in range(total)]
     gone = [f for f, p in enumerate(frames) if not os.path.isfile(p)]
     extra = [n for n in os.listdir(e['frames']) if n.startswith('f') and n.endswith('.png') and n[1:-4].isdigit() and int(n[1:-4]) >= total] if e.get('frames') and os.path.isdir(e['frames']) else []
+    _film_file(e, N)
     if gone or extra: N.append(must(f'the edit says {total} frames and the frames do not: {len(gone)} missing, {len(extra)} over', 'write the film again with show.write'))
     at = 0
     for s in e['shots']:
@@ -273,9 +345,14 @@ def film(edit_path, quiet=False):
         for f in solid:
             if not any(s['start'] <= f < s['start'] + s['length'] for s in run['shots']): continue
             a = show.picture(run, f, cache)
-            if plate is not None: a = show.over(a, plate)
-            c = contrast(*_in_palette(a, words)) if str(e.get('film', '')).lower().endswith('.gif') else contrast(a, words)
-            if c < worst: worst, where = c, f
+            if a.shape[-1] == 4:                            # over what the film is laid on, or, where it stays transparent, over white and over black
+                grounds = [show._rgb(e['background'])] if e.get('background') else [np.full(3, 255.0, np.float32), np.zeros(3, np.float32)]
+                pictures = [show.over(np.broadcast_to(g, a.shape[:2] + (3,)), a) for g in grounds]
+            else: pictures = [a]
+            for a in pictures:
+                if plate is not None: a = show.over(a, plate)
+                c = contrast(*_in_palette(a, words)) if str(e.get('film', '')).lower().endswith('.gif') else contrast(a, words)
+                if c < worst: worst, where = c, f
         if worst < 3: N.append(must(f'{label} cannot be read on frame {where}: contrast {worst:.1f} to 1 against the picture behind it', 'add box="#000000", or change color= or position='))
         elif worst < 4.5: N.append(should(f'{label} is faint on frame {where}: contrast {worst:.1f} to 1, and text wants 4.5', 'add box="#000000", or change color= or position='))
     return finding.done(N, os.path.basename(edit_path), 'show_check.film', quiet, 'the film has the length its edit says, its titles read and its sound fits')

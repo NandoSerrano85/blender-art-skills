@@ -12,6 +12,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A long thing leaves the picture as it turns | Framed on the pose it stood in | Frame the swept solid: leave `camera=` out | `show_check.turntable` |
 | A part of the turn is a black shape | No light from that side | A fill or a rim light | `show_check.turntable` |
 | A part of the subject stays where it was | A constraint or a simulation places it, not its parent | Mute it, bake it, or turn what it follows | `show.turntable` refuses |
+| A hole or a mirrored half slides about as the thing turns | The cutter or mirror object stayed where it was | `show.turntable` turns it along; by hand, parent it to the spin | `show.turntable` |
+| The whole set goes round | The subject shares a parent with floor, walls and props | Turn the subject, not the parent | `show.turntable` |
+| A jump at the join although the steps are equal | The subject's own animation does not fit the turn | Loop it a whole number of times in `frames` | `show_check.turntable` |
 | White areas with no shape in them | Standard cuts off at white; strong lamps | Less light or exposure; AgX for realistic light | `show_check.turntable` |
 | The thing wobbles round the middle | Turned about its origin, which lies elsewhere | `show.turntable` takes the middle of the footprint; `axis=` | eye |
 | One side of the turn is black | One lamp from one side | `studio.softbox` or `three_point` with fill | eye |
@@ -26,6 +29,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A wall beside the path is cut open | The camera passes nearer than the near clip | Keep further off | `show_check.move` |
 | The horizon tips | Keys on rotation made by hand | Aim with `to_track_quat('-Z', 'Y')` | `show_check.move` |
 | Focus drifts off as the camera travels | One focus distance for the whole move | `show.move` keys it; or `dof.focus_object` | `show_check.move` |
+| A push on an orthographic camera looks like nothing | Distance does not change its picture | Key `ortho_scale`; `show.move` does | `show_check.move` |
 | Keys on `rotation_euler` move nothing | The camera is in quaternion mode | Set `rotation_mode = 'XYZ'` before keying | eye |
 | The background stutters | It crosses the picture in under about 7 s at 24 a second | A longer shot, a smaller move | `show_check.move` |
 
@@ -41,6 +45,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Sound ends before or after the picture | `bpy.ops.sound.mixdown` writes more than the frame range | `show.mix`, which `show.write` uses | `show_check.film` |
 | A sound a fraction of a frame off | Sound strips start at whole frames only | `show.sound(sample=)` | eye |
 | Crackle where two sounds meet | Their sum is over full scale | Lower `volume=` | `show_check.film` |
+| A film loses its last frame, or stops where a short sound stops | `-shortest` cuts to the shorter stream | Pad the sound (`-af apad`) and give `-frames:v` | `show_check.film` |
+| The voice is missing from a surround file | Only its first two channels were taken | Mix the centre and back channels in; `show.mix` does | eye |
+| Transparent places turn black in the video | MP4 and GIF keep no soft transparency | `background=`, or a WebP | `show.write` refuses |
 | A silent video | WebP and GIF hold no sound | Write `.mp4`, or ship the WAV beside it | eye |
 | A title that reads in the WebP and not in the GIF | A GIF has 255 colours for the whole frame | `box=True`, or ship WebP or MP4 | `show_check.film` |
 

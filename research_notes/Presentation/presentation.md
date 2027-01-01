@@ -68,7 +68,7 @@ Contrast as [WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-mi
 - `bpy.ops.sound.mixdown` gives a file **longer than the picture** (24,448 samples for 24,000; 96,768 for 96,000), and a strip can land one sample late. **tested**. So the mixdown is not used.
 - `aud`, which ships in Blender, reads a sound file to an array (frames x channels) and resamples it: 22,050 samples at 44,100 become exactly 24,000 at 48,000. **tested**. The mix is then plain arithmetic: silence of the film's length, each sound added at its sample, written by Python's `wave`. The length is `round(frames x 48000 / fps)`.
 - WebP and GIF carry no sound. The mix lies beside them as WAV.
-- MP4: Blender's built-in FFmpeg writes one with sound (`media_type='VIDEO'`, **tested**). The issue asks for MP4 only where the `ffmpeg` program is there, as `motion.join` does today, and that is what is built; Blender's own writer is a way out that is not built.
+- MP4: Blender's built-in FFmpeg writes one with sound (`media_type='VIDEO'`, **tested**). The issue asks for MP4 where the `ffmpeg` program is there, as `motion.join` does; where it is not, `joining.py` has Blender write it, so an MP4 needs no other program. Both writers drop transparency the same way, keep the frame count and pad or cut the sound to the picture.
 
 ## 6. Blender 5's sequencer from Python
 

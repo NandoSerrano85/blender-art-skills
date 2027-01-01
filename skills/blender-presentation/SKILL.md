@@ -42,7 +42,9 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 
 - `show.turntable(subject, folder, frames=96, elevation=12, size=(1200, 1200))` turns the subject; camera, lamps, backdrop and world stand still. It frames the solid the turn sweeps, and leaves the scene as it was. `camera=` keeps your own, `axis=(x, y)` turns about another point.
 - A scene without a lamp gets `studio.softbox` and a sweep for the time of the turn; `light=None` leaves it as it is.
-- What cannot turn is refused by name: an object held by a constraint on something that does not turn, an active rigid body.
+- What the subject reads and no picture shows (a boolean cutter, a mirror object, a lattice, a rig, an aim) is turned along. What cannot turn is refused by name: something seen that the subject reads and that is not part of it, an active rigid body, unbaked cloth or soft body, a moving camera.
+- A parent is turned along only if nothing else hangs under it. A subject with its own animation must come back to where it started; the check measures the jump. Strand hair is not measured.
+- A turn that fails half way leaves the earlier turn in the folder.
 - `studio.turntable` is the other kind (the camera goes round and carries the lights): the light on the picture stays, for a plain presentation.
 - A subject with its own animation plays it while turning: make its loop fit a whole number of times into `frames`.
 
@@ -55,7 +57,7 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 | `crane` | degrees it rises to the camera's place (20) | a reveal |
 | `drift` | degrees of arc (6) | a still that breathes |
 
-Every move rests at both ends (`show.ease`), stays upright and looks at the middle of the subject. Frame the camera first: a push ends there, a pull starts there. With depth of field on, the focus is keyed along. Render the shot into a folder of its own, as above.
+Every move rests at both ends (`show.ease`), stays upright and looks at the middle of the subject. Frame the camera first, aimed at that middle: a push ends there, a pull starts there. Where keeping the subject whole needs another place, `move` prints how far off it ends. An orthographic camera's frame grows and shrinks instead. A camera with drivers is refused. With depth of field on, the focus is keyed along. Render the shot into a folder of its own, as above.
 
 ## The film
 
@@ -63,13 +65,14 @@ Every move rests at both ends (`show.ease`), stays upright and looks at the midd
 - `show.title(text, at, length, position='lower'|'centre'|'upper', size=.075, color=, box=, font=, image=)`: wraps and shrinks to stay in the safe area. Without `length` it stays long enough to read. Over a busy or moving picture use `box=True`.
 - **Blender does not join or reorder letters.** Arabic, Hebrew and Indic scripts are refused: give a PNG of the words as `image=`.
 - Only Blender's own font, or a file the person gives (`font=`). Ask for the licence of a font before using it; ship none.
-- `show.sound(path, at=seconds)` or `sample=` (48,000 a second). The track is a WAV exactly as long as the picture; WebP and GIF are silent, an MP4 carries it. A title that does not fit even at its smallest size is refused. Use only sound the person gives or may use.
-- `show.write(edit, 'film.webp')` also leaves `film.edit.json`, the frames and the WAV: a plain list another program can put together. `show.load_edit` reads it.
-- `show.to_sequencer('film.edit.json')` builds the same film as strips; make that scene the window's scene before rendering it.
+- `show.sound(path, at=seconds)` or `sample=` (48,000 a second). The track is a WAV exactly as long as the picture; WebP and GIF are silent, an MP4 carries it. A title that does not fit even at its smallest size is refused. A white title over a light studio fails the check: give `box=True` or a dark `color=`. Between two shots of the same thing at different sizes, cut straight: a cross-fade shows it twice. Use only sound the person gives or may use.
+- `show.write(edit, 'film.webp')` also leaves `film.webp.edit.json`, the folder `film.webp.frames` and, with sounds, `film.webp.wav`: a plain list another program can put together. `show.load_edit` reads it. It writes over nothing that an earlier `write` of this film did not leave, and never over an input.
+- Transparent frames stay transparent in a WebP; for a GIF or an MP4 give `background='#rrggbb'`.
+- `show.to_sequencer('film.webp.edit.json')` builds the same film as strips; make that scene the window's scene before rendering it.
 
 ## Check
 
-`show_check.turntable(folder)`, `show_check.move(camera, subject, start, end)` and `show_check.film(path)`: the loop and its steps, lamps that turn, a subject out of the picture, burnt out or black; jolts, jerks, a leaning horizon, walls and floor, focus; frames and sound of the right length, titles safe, readable against every frame and long enough. From a terminal: `blender -b -P show_check.py -- film.edit.json turn_folder`.
+`show_check.turntable(folder)`, `show_check.move(camera, subject, start, end)` and `show_check.film(path)`: the loop and its steps, lamps that turn, a subject out of the picture, burnt out or black; jolts, jerks, a leaning horizon, walls and floor, focus; frames and sound of the right length, titles safe, readable against every frame and long enough. From a terminal: `blender -b -P show_check.py -- film.webp.edit.json turn_folder`.
 
 ## Learn and improve
 
