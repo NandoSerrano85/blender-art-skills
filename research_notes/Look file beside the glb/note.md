@@ -1,6 +1,6 @@
 # The look file: fields, reader rule, example, engine table
 
-Gate note for issue 39, changed after its review. Nothing here is built yet.
+Gate note for issue 39, changed after its review. What was then built is described in [look-file.md](../../skills/blender-cel-shading/references/look-file.md), which is the text to go by.
 
 ## What the file is
 
@@ -58,7 +58,7 @@ Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 | `base_picture` | true: the lit colour is the picture the `.glb` holds as this material's `emissiveTexture` | true or false |
 | `shade_multiply` | with `base_picture`, instead of `base` and `shadow`: shaded = picture × this, per channel, linear | three numbers, 0 to 1 |
 | `at` | value of n·L where light turns to shadow | -1 to 1 |
-| `soft` | `shadingToonyFactor` = 1 - `soft`/2. A straight ramp, not smoothstep | a ramp of 256 texels or more in `gradientMap` (nearest filter) | not known |
+| `soft` | width of that edge in n·L | over 0, to 2 |
 | `light` | key in `lights` | must exist |
 | `cast` (if used) | `at`, `soft` of a second edge that cast shadows add | -1 to 1; over 0, to 2 |
 | `deep` (if used) | `colour`, `at`, `soft` of the third tone | colour; -1 to 1; over 0, to 2 |
@@ -86,9 +86,9 @@ An `ink` entry has `colour`. It exists only when the material is in the `.glb`. 
 | `node` | node path in the `.glb` (object names when none was read) | not empty |
 | `colour` | line colour | colour |
 | `in_mesh` | true: the `.glb` holds the shell (`toon.ink_mesh`). Draw it flat, hide back faces. False: the outline was a modifier and is not in the file | true or false |
-| `width_m` | `outlineWidthMode` `worldCoordinates`, factor = `width_m` | nothing to do with `in_mesh: true` (the shell is in the file); else custom | not known |
+| `width_m` | width of the line in metres: how far the shell stands from the skin, or the modifier's thickness times the object's scale | over 0 |
 | `width_blender_m` | only where Blender's render differs (modifiers that reshape the shell) | over 0 |
-| `width_px` | `screenCoordinates`: three-vrm 3.7.0 needs factor = 2 × px / H. The unit in the specification's text could not be confirmed: compare one picture | `OutlineEffect` thickness = 2 × px / H | `outline={{ width: px }}` |
+| `width_px` | the width in pixels of the rendered picture, measured at the object's origin; `null` without a camera or behind it | over 0, or `null` |
 | `not_carried` | `tapered_lines`, `uneven_scale` (then `width_m` is the mean) | list |
 
 For `in_mesh: false`, draw the line by pushing each point along its smooth vertex normal and showing back faces only.
