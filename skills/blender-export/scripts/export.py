@@ -14,7 +14,7 @@ parented with them go out as they are; a character is written by motion.export_g
 The levels of detail that issue 48 also named are a job of their own and are not made here.
 """
 import contextlib, hashlib, importlib, json, math, os, re, shutil, struct, sys, tempfile, urllib.parse, zlib
-import bpy
+import bmesh, bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'export.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
@@ -1205,6 +1205,19 @@ def _placed(m):
     return bool(m.node_tree) and walk(m.node_tree)
 
 
+def _split_flat(me):
+    """Blender 5.0 and 5.1 render a mesh wrongly where flat and smooth faces share points: a copy with the points parted there and the same
+    normals, or None where there is nothing to part. Done to both sides of a comparison."""
+    if bpy.app.version >= (5, 2) or len({p.use_smooth for p in me.polygons}) < 2: return None
+    me = me.copy()
+    def corners(): return [(p.index, tuple(round(c, 5) for c in me.vertices[me.loops[i].vertex_index].co)) for p in me.polygons for i in p.loop_indices]
+    kept = dict(zip(corners(), [tuple(me.corner_normals[i].vector) for p in me.polygons for i in p.loop_indices]))
+    bm = bmesh.new(); bm.from_mesh(me)
+    bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if not e.smooth or not all(f.smooth for f in e.link_faces)]); bm.to_mesh(me); bm.free()
+    me.normals_split_custom_set([kept[c] for c in corners()])
+    return me
+
+
 def _compare(path, sides, as_is, renamed):
     """Open the written file and render the faces of each material beside the same faces in the scene. sides: rows of _stand, for what stands
     still. Returns ({name of a material: (object, mean, share)} for those that look different, {names whose faces were seen and rendered},
@@ -1246,12 +1259,6 @@ def _compare(path, sides, as_is, renamed):
         for i in bpy.data.images:                                # the scene's pictures keep their colour under a hole apart from the alpha: read these alike
             if i.name not in pictures_before and i.alpha_mode == 'CHANNEL_PACKED': i.alpha_mode = 'STRAIGHT'
         free = [o for o in bpy.data.objects if o.session_uid not in before and o.type == 'MESH']
-        if bpy.app.version < (5, 2):                             # 5.0 and 5.1 render such a mesh wrongly as imported, with the right normals in it
-            for me in {o.data for o in free}:
-                if not me.has_custom_normals or len({p.use_smooth for p in me.polygons}) < 2: continue
-                kept = [tuple(n.vector) for n in me.corner_normals]
-                for p in me.polygons: p.use_smooth = True
-                me.normals_split_custom_set(kept)
         def forms(x): x = x.removesuffix(' (kept aside)'); return {x, _folded(x), _folded(_bare(x))}
         def centre(mesh, matrix):
             points, _ = compare._faces(mesh, None, matrix)
@@ -1268,6 +1275,9 @@ def _compare(path, sides, as_is, renamed):
             other = others[k]
             if other is None: why.update({n: 'their mesh was not found in the file again' for n in names_of(mesh)}); continue
             here, there = _used_slots(mesh, mesh.materials), _used_slots(other.data, other.data.materials)
+            parted = _split_flat(mesh) if not (itself and itself.modifiers) else None
+            if parted: mesh, itself = parted, None
+            theirs = _split_flat(other.data) or other.data
             for at, i in enumerate(here):
                 m = mesh.materials[i]
                 if not judged(m): continue
@@ -1275,7 +1285,7 @@ def _compare(path, sides, as_is, renamed):
                 match = next((j for same in (lambda a: a == n, lambda a: _bare(a) == _bare(n), lambda a: _folded(_bare(a)) == _folded(_bare(n)))
                               for j in there if same(other.data.materials[j].name)), there[at] if len(here) == len(there) else None)
                 if match is None: why[n] = 'no face in the file carries them'; continue
-                jobs.append(((k, i), (mesh, matrix, i, itself), (other.data, other.matrix_world.copy(), match, None))); mats[(k, i)] = (name, n)
+                jobs.append(((k, i), (mesh, matrix, i, itself), (theirs, other.matrix_world.copy(), match, None))); mats[(k, i)] = (name, n)
         different, seen, left = compare.differing(jobs)
     found, looked, unseen = {}, set(), set()
     for key, (name, n) in mats.items():
