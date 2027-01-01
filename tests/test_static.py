@@ -733,6 +733,20 @@ def _():
         expect(not edited(old, new), f'this edit loses nothing: {new!r}: {edited(old, new)}')
 
 
+def out_of_date(entries):
+    """The entries of the fault table whose line is not found exactly once in each of their files."""
+    texts = {f: open(os.path.join(ROOT, f), encoding='utf-8').read() for f in {f for e in entries for f in e[1]}}
+    return [e[0] for e in entries if any(texts[f].count(e[2]) != 1 for f in e[1])]
+
+
+@case('every entry of the planted table finds its line exactly once in each of its files, so that none goes out of date unseen')
+def _():
+    import mutations
+    old = out_of_date(mutations.FIXES); expect(not old, f'point each at its line as it is now (tests/mutations.py): {old}')
+    made = [('gone', ['tests/run.py'], 'no such line ' + 'anywhere', '', 'test_static', 'x'), ('twice', ['tests/run.py'], 'import', '', 'test_static', 'x'), ('once', ['tests/run.py'], 'def shared(', '', 'test_static', 'x')]
+    expect(out_of_date(made) == ['gone', 'twice'], f'a line that is gone or stands twice is not noticed: {out_of_date(made)}')
+
+
 @case('every test file says how long it takes, so that CI can spread the files evenly')
 def _():
     import run
