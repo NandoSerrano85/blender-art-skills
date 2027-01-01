@@ -1156,7 +1156,9 @@ def _():
         except ValueError as e: expect(words in str(e), str(e)); return
         raise AssertionError(f'accepted: {k}')
     refused('weight is a dict', weight=4); refused('weight is a dict', weight=['a']); refused('no part and no material', weight={bpy.data.objects.new('a', None): 2})
-    refused('multiply to 4096', weight={o: 64, 'a': 64})
+    refused('multiply to 4096', weight={o: 64, 'a': 64}); refused('multiply to 0.000244', weight={o: 1 / 64, 'a': 1 / 64})
+    for f in o.data.polygons: f.material_index = 7 * f.material_index                      # a face that names a slot past the last one goes by the last one
+    near(float(u._factors([o], u._weighed({'b': 2}, [o]))[0].max()), 2, 0, 'past the last slot')
     said = io.StringIO()
     with contextlib.redirect_stdout(said): u.unwrap(o, weight={o: 8})
     expect('one object alone has nothing to weigh against' in said.getvalue() and 'what each part got' in said.getvalue(), said.getvalue())
@@ -1182,6 +1184,37 @@ def _():
     dense = {k.split(' / ')[-1]: v['per metre'] for k, v in got.items()}
     near(dense['b'] / dense['a'], 4, .5, f'pixels along a metre of b over those of a: {got}')
     expect(u.DENSE < 500_000, 'half a million triangles are unwrapped without a word about the time')
+
+
+@case('fault: a weighted unwrap stays sound when the mesh is joined, cut or thinned out, and what has few pixels is said wherever it is shared out')
+def _():
+    def fig():
+        o = b.lathe('fig', [(0, 0), (.25, .1), (.22, .7), (.1, 1.15), (0, 1.2)])
+        for n in ('c', 'f'): o.data.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
+        for p in o.data.polygons: p.material_index = int(p.center.z > .8 and p.center.y < 0)
+        u.unwrap(o, weight={'f': 8}); return o
+    def sound(o, what): expect(np.ptp(u._weight_of(o.data)) > 6 and not flagged(u.report(o, quiet=True)['notes'], 'density'), f'{what}: {u.report(o, quiet=True)["stretch"]:.2f}')
+    for what, cut in (('triangulated', lambda bm: bmesh.ops.triangulate(bm, faces=bm.faces[:])), ('subdivided', lambda bm: bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True)),
+                      ('cut by a plane', lambda bm: bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, .5), plane_no=(0, 0, 1)))):
+        o = fig(); bm = bmesh.new(); bm.from_mesh(o.data); cut(bm); bm.to_mesh(o.data); bm.free(); sound(o, what)
+    o = fig(); o.data.uv_layers.active.name = 'other'; sound(o, 'the layer renamed')
+    o = fig(); m = o.modifiers.new('d', 'DECIMATE'); m.ratio = .6; bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier='d'); sound(o, 'decimated')
+    p, q = b.box('p', (1, 1, 1)), b.box('q', (1, 1, 1), at=(2, 0, 0)); b.bake(p); b.bake(q)
+    for n in 'ab': p.data.materials.append(bpy.data.materials.new(n))
+    for x in p.data.polygons: x.material_index = int(x.center.z > .4)
+    u.unwrap_together([p, q], weight={'b': 9}); bpy.ops.object.select_all(action='DESELECT'); p.select_set(True); q.select_set(True); bpy.context.view_layer.objects.active = p; bpy.ops.object.join()
+    expect(not flagged(u.report(p, quiet=True)['notes'], 'density') and u.report(p, quiet=True)['stretch'] < 2, f'joined: {u.report(p, quiet=True)["stretch"]}')
+    def two(): big, small = b.box('big', (1, 1, 1)), b.box('screw', (.012, .012, .012), at=(2, 0, 0)); b.bake(big); b.bake(small); return [big, small]
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): u.unwrap_together(two(), size=512)
+    expect('screw' in said.getvalue() and 'of the 512 x 512' in said.getvalue(), f'a screw nobody weighed, with a handful of pixels at 512: {said.getvalue()}')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): u.unwrap_together(objs := two(), weight={objs[0]: 1}, size=512)
+    expect('what each part got' in said.getvalue(), said.getvalue())
+    o = two()[0]
+    for bad, words in ((lambda: u.unwrap(o, weight={3: 2}), 'by object, material or name'), (lambda: u.unwrap(o, weight={None: 2}), 'by object, material or name'), (lambda: u.pixels([b.add('bare uv', [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)])]), 'no UV layer')):
+        try: bad(); expect(False, words)
+        except ValueError as e: expect(words in str(e), str(e))
 
 
 @case('a weight per material gives a face more of the picture, and the unwrap is still sound')
@@ -1267,6 +1300,8 @@ def _():
     near(got['trim']['per metre'] / got['crate']['per metre'], 2, .1, 'trim over crate at weight 4'); expect('what each part got' in text and f'trim: {got["trim"]["pixels"]:,} pixels' in text, text[-600:])
     got = u.bake_hero_asset(again(), out('hero/weigh2'), faces=1500, size=128, ao_samples=1, quiet=True, weight={'wood': .25})['pixels']
     near(got['crate']['per metre'] / got['trim']['per metre'], .5, .05, 'a weight given to the material of the crate')
+    r = u.bake_hero_asset(again(), out('hero/weigh4'), faces=1500, size=64, ao_samples=1, quiet=True, weight={'trim': 1 / 64})
+    expect(any('trim: only' in n and 'of the 64 x 64' in n for n in r['notes']) and r['pixels']['crate']['pixels'] <= 64 ** 2, f'a starved part of a hero, counted at its size: {r["pixels"]}, {[str(n)[:80] for n in r["notes"]]}')
     try: u.bake_hero_asset(again(), out('hero/weigh3'), quiet=True, weight={'lid': 2})
     except ValueError as e: expect("'lid'" in str(e) and 'trim' in str(e), str(e)); return
     raise AssertionError('a weight for a part that is not there was accepted')

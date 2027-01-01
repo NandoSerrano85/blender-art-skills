@@ -1185,6 +1185,8 @@ def _():
     skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); g = shirt.vertex_groups.new(name='thin'); g.add(list(range(len(shirt.data.vertices))), 0, 'REPLACE')
     m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset, m.vertex_group = .012, 1, 'thin'
     near(through(skin, shirt)['pairs'][0]['depth'], .008, .0004, 'a vertex group takes the thickness away')
+    m.thickness = .004; m.invert_vertex_group = True; near(through(skin, shirt)['pairs'][0]['depth'], .004, .0004, 'an inverted group gives it back')
+    m.invert_vertex_group = False; m.thickness_vertex_group = .5; near(through(skin, shirt)['pairs'][0]['depth'], .006, .0004, 'the factor for weight 0')
 
 
 @case('layers: split faces, an ink outline and a finer tol= change nothing they should not')
@@ -1201,6 +1203,49 @@ def _():
     expect(not through(skin, shirt)['pairs'] and through(skin, shirt, tol=0)['pairs'], 'a fold 0.15 mm out: under the usual tolerance, over tol=0')
 
 
+@case('fault: layers shows what is hidden in the viewport while it looks, leaves out what no camera gets, and says what it did not look at')
+def _():
+    def leg(): return tube('leg', .1, 0, .4, ends=True)
+    def dented(name='sheet shirt', dent=.02, closed=False):
+        o = tube(name, .11, .05, .35); g = o.vertex_groups.new(name='g'); g.add([v.index for v in o.data.vertices if v.co.x > .08 and abs(v.co.z - .2) < .03], 1, 'REPLACE')
+        d = o.modifiers.new('d', 'DISPLACE'); d.strength, d.mid_level, d.vertex_group = -dent, 0, 'g'; return o
+    skin, shirt = leg(), dented(); shirt.hide_viewport = True; skin.hide_set(True)
+    r = through(skin, shirt); expect(r['pairs'], f'a shirt hidden in the viewport is looked at without its modifiers: {r}')
+    expect(shirt.hide_viewport and skin.hide_get() and len(bpy.data.collections) == 0, 'what was hidden is not hidden again')
+    real = mesh_check._layer
+    mesh_check._layer = lambda objects: 1 / 0
+    try: through(skin, shirt)
+    except ZeroDivisionError: pass
+    finally: mesh_check._layer = real
+    expect(shirt.hide_viewport and len(bpy.data.collections) == 0, 'an error left the shirt shown'); gone()
+    skin, shirt = leg(), dented(); c = bpy.data.collections.new('not in the render'); bpy.context.scene.collection.children.link(c); c.objects.link(shirt); bpy.context.scene.collection.objects.unlink(shirt); c.hide_render = True
+    r = through(skin, shirt); expect(not r['pairs'] and flagged(r['notes'], 'hidden from the render'), f'a layer in a collection that the render leaves out: {r}'); bpy.data.collections.remove(c); gone()
+    def said(*stack):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): mesh_check.layers(list(stack))
+        return out.getvalue()
+    skin = tube('skin', .1, 0, .4, ends=True); line = said(skin, tube('closed coat', .11, -.05, .45, ends=True))
+    expect('dents in the closed shells of closed coat' in line, line); gone()
+    skin, shirt = leg(), tube('shirt', .11, .05, .35); shirt.modifiers.new('off', 'SUBSURF').show_render = False
+    line = said(skin, shirt); expect('modifiers that are off in the render' in line, line); gone()
+    button = b.box('button', (.02, .02, .02), at=(0, -.1, .2)); r = through(leg(), button)
+    expect(not r['pairs'] and all(n.severity == 'note' for n in r['notes']) and not any(' mm' in n for n in r['notes']), f'a button sunk in the skin, with a number that measures to its far end: {r["notes"]}'); gone()
+    for bad, words in ((lambda: mesh_check.layers(leg()), 'give a list of layers'), (lambda: mesh_check.layers([leg(), leg()], tol='a'), 'tol is a distance'), (lambda: mesh_check.layers([leg(), leg()], tol=-1), 'tol is a distance')):
+        try: bad(); expect(False, words)
+        except ValueError as e: expect(words in str(e), str(e))
+
+
+@case('layers: only what is out of the layer counts, a closed belt is no fault, and the tolerance named is the widest used')
+def _():
+    belt = tube('belt', .104, .18, .22, up=8); belt.modifiers.new('w', 'SOLIDIFY').thickness = .006; belt.modifiers['w'].offset = 1
+    bpy.context.view_layer.objects.active = belt; bpy.ops.object.modifier_apply(modifier='w'); skin = tube('skin', .1, 0, .4, ends=True, push=fold)
+    r = through(skin, belt); expect(r['pairs'] and not any(n.severity == 'must fix' for n in r['notes']), f'a belt with its thickness applied: {r["notes"]}'); gone()
+    skin, shirt, coat = tube('skin', .1, 0, .4, ends=True), tube('shirt', .11, .05, .35), tube('coat', .6, .05, .35)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): mesh_check.layers([skin, coat, shirt])
+    expect('over 1.2 mm' in out.getvalue(), out.getvalue())
+
+
 @case('fault: layers never gives the all-clear to faces turned inward, a layer without faces or one that stands outside all round')
 def _():
     for turned in ('shirt', 'skin', 'both'):
@@ -1209,7 +1254,10 @@ def _():
             if turned in (o.name, 'both'): o.data.flip_normals()
         r = through(skin, shirt); expect(any(n.severity == 'must fix' and 'inward' in n for n in r['notes']), f'{turned} turned inside out: {r["notes"]}'); gone()
     r = through(tube('trousers', .115, 0, .3), tube('shirt', .11, .2, .5))
-    expect(not r['pairs'] and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'nowhere goes under'), f'trousers 5 mm wider than the shirt all round: {r}'); gone()
+    expect(not r['pairs'] and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'nowhere goes under') and 1200 < int(r['notes'][0].split(' points')[0].split()[-1].replace(',', '')) < 1300, f'trousers 5 mm wider than the shirt all round: {r}'); gone()
+    r = through(tube('skin', .1, 0, .4, ends=True), tube('inside', .095, .05, .35)); expect(not r['pairs'], f'a layer wholly under, that nowhere comes through: {r}'); gone()
+    collar = lambda z: .11 - max(0, z - .3) * .3
+    r = through(tube('skin', .1, 0, .4, ends=True), tube('collar', collar, .05, .35)); expect(all(p['under'] == 0 for p in r['pairs']), f'the edge of a collar that ends inside the skin is taken for a dent: {r}'); gone()
     r = through(tube('skin', .1, 0, .4, ends=True), b.add('bare', [], [])); expect(any(n.severity == 'must fix' and 'no faces' in n for n in r['notes']), f'an outer layer without faces: {r["notes"]}'); gone()
     skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); shirt.hide_render = True
     r = through(skin, shirt); expect(not r['pairs'] and flagged(r['notes'], 'hidden from the render'), f'a hidden shirt: {r}'); shirt.hide_render = False
