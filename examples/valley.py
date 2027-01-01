@@ -122,7 +122,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     if cel:
         bpy.context.view_layer.update()
         for t in hero: toon.ink(t.wood, toon.px(2.0, t.wood), color='#3b3340')                # one rule for lines: what is near has them, the framing trunks as the boulders
-    to_sun = studio.direction(s['sun'][1], s['sun'][0]); flat_ = math.hypot(to_sun.x, to_sun.y); back = 5.5 * flat_ / max(to_sun.z, .05)       # where a crown stands 7.5 m up, so far its shadow reaches
+    to_sun = studio.direction(s['sun'][1], s['sun'][0]); flat_ = math.hypot(to_sun.x, to_sun.y); back = min(21.0, 5.5 * flat_ / max(to_sun.z, .05))       # where a crown stands 7.5 m up, so far its shadow reaches
     at = (-4.5 + to_sun.x / flat_ * back, -61.0 + to_sun.y / flat_ * back)
     shade = grow('birch', 8.5, seed + 7, at=on_ground(*at), i=2, detail=.1)                       # outside the frame: its shadow breaks up the wide near ground
     kinds = bpy.data.collections.new('tree kinds')
@@ -170,11 +170,9 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     woods = bpy.data.collections.new('far kinds')
     for i, (sp, h) in enumerate((('spruce', 10), ('spruce', 13), ('beech', 9), ('oak', 8))):           # far off a tree is its outline: bare crown masses, a few thousand faces
         c = bpy.data.collections.new(f'far kind {i}'); woods.children.link(c)
-        if not cel and sp != 'spruce':                                                          # real, a broadleaf keeps its leaves: their ragged outline, where a crown mass is a ball
-            tree.grow(sp, seed=seed + 30 + i, height=h, detail=.02, collection=c, materials=(far_leaf, far_leaf)); continue
         t = tree.grow(sp, seed=seed + 30 + i, height=h, detail=.02, collection=c)
         m = toon.toon(f'far crown {i}', ('#3f6f55', '#527f5c', '#5c8a4e', '#6a8f4a')[i], at=.15) if cel else far_leaf
-        drawn.crown(t, m, edge=0.0); t.wood.data.materials.clear(); t.wood.data.materials.append(m)
+        drawn.crown(t, m, edge=0.0 if cel or sp == 'spruce' else .35, leaf=None if cel or sp == 'spruce' else .9); t.wood.data.materials.clear(); t.wood.data.materials.append(m)      # real, a ragged edge: a bare mass is a ball
     scene.scatter(woods, behind[0], count=500, patches=(90, .45), spacing=5, size=(.6, 1.2), seen_by=cam, seed=seed, name='far woods')
     scene.scatter(woods, g, count=70, slope=(0, 35), patches=(22, .25), keep_clear_of=[(0, -40, 100), grove], seen_by=cam, seed=seed + 1, size=(.3, .8), spacing=3, name='crest wood')
     if cel:

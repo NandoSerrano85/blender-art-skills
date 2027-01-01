@@ -4015,7 +4015,7 @@ FIXES = [
      'scene.paint_path([g, patch], line[:2], seed=seed)',
      'test_environments', 'valley builds from one script'),
     ('the drawn ground takes the colours of its layers', ['examples/valley.py'],
-     "layers=[('mask.' + n, C[n]) for n in ('grass', 'patches', 'rock', 'path')]",
+     "layers=[('mask.' + n, C[n], toon.shadow_of(C[n], .64 if n in ('grass', 'patches') else .74)) for n in ('grass', 'patches', 'rock', 'path')]",
      'layers=[]',
      'test_environments', 'with the drawn settings'),
     ('the valley refuses a setting it does not know', ['examples/valley.py'],
