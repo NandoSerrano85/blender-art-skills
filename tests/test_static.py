@@ -375,28 +375,62 @@ def _():
         expect(not mutations.verdict(code, text, 'test_intake')[0], f'a crash, a run of nothing or another file\'s summary proves nothing: {text!r}')
 
 
-@case('a fault that never ends is stopped and told, and the line is put back')
+@case('a fault that never ends is stopped with all that it started, told with its last words, and the line is put back')
 def _():
     import mutations, tempfile, time
     with tempfile.TemporaryDirectory() as copy:
-        os.mkdir(os.path.join(copy, 'tests')); f = os.path.join(copy, 'tests', 'test_loop.py'); code = 'import time\nwait = 0\ntime.sleep(wait)\n'
+        os.mkdir(os.path.join(copy, 'tests')); f = os.path.join(copy, 'tests', 'test_loop.py'); beat = os.path.join(copy, 'beat')
+        child = f"import time\nwhile True:\n    open({beat!r}, 'a').write('x'); time.sleep(.05)"
+        code = f"import subprocess, sys, time\nwait = 0\nprint('[test] FAIL first', flush=True)\nif wait: subprocess.run([sys.executable, '-c', {child!r}])\n"
         with open(f, 'w', encoding='utf-8') as out: out.write(code)
-        start = time.time(); caught, line = mutations.one(('a loop', ['tests/test_loop.py'], 'wait = 0', 'wait = 60', 'test_loop', 'x'), copy, dict(os.environ), limit=2)
-        expect(not caught and 'had not ended after 2 s' in line and time.time() - start < 30, f'told and stopped: {line!r} after {time.time() - start:.0f} s')
+        start = time.time(); caught, line = mutations.one(('a loop', ['tests/test_loop.py'], 'wait = 0', 'wait = 1', 'test_loop', 'x'), copy, dict(os.environ), limit=3)
+        expect(not caught and 'had not ended after 3 s' in line and 'FAIL first' in line and time.time() - start < 30, f'told and stopped: {line!r} after {time.time() - start:.0f} s')
         expect(open(f, encoding='utf-8').read() == code, 'the next entry finds the line as it was')
+        size = os.path.getsize(beat); time.sleep(.5); expect(size and os.path.getsize(beat) == size, 'the program that the test had started is stopped too')
 
 
-@case('the shares of the fault table make up the whole table, and CI runs every one of them')
+def shares_wrong(ci):
+    """What is wrong with the way the workflow spreads the suite and the fault table over its jobs: a list, empty when every part runs once."""
+    import mutations, run
+    ci = re.sub(r'(?m)(^|\s)#.*$', '', ci); wrong = []; steps = [' '.join(s.split()) for s in re.split(r'\n {6}- ', ci)]
+    rows = [dict(re.findall(r"(\w+): '([^']*)'", r)) for r in re.findall(r'(?m)^ {10}- \{(.*)\}\s*$', ci)]
+    for key, step in (('suite', 'run: python tests/run.py --strict --share ${{ matrix.suite }} if: ${{ matrix.suite }}'),
+                      ('faults', 'run: python tests/mutations.py --share ${{ matrix.faults }} if: ${{ matrix.faults }}')):
+        if step not in steps: wrong.append(f'no step is exactly "{step}"')
+    if 'continue-on-error' in ci: wrong.append('a job or step may fail unseen (continue-on-error)')
+    files = sorted(glob.glob(os.path.join(ROOT, 'tests', 'test_*.py')))
+    for version in ('5.0', '5.1', '5.2', '5.3'):
+        got = [f for r in rows if r.get('blender') == version and 'suite' in r for f in run.shared(files, r['suite'])]
+        if sorted(got) != files: wrong.append(f'Blender {version}: {len(got)} of {len(files)} test files run')
+    got = [e[0] for r in rows if 'faults' in r for e in mutations.shared(mutations.FIXES, r['faults'])]
+    if sorted(got) != sorted(e[0] for e in mutations.FIXES): wrong.append(f'{len(got)} of {len(mutations.FIXES)} planted faults run')
+    return wrong
+
+
+@case('CI runs every test file on each Blender and every planted fault, each once, and cannot lose a share unseen')
 def _():
-    import mutations
-    ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); asked = re.findall(r"share: '(\d+/\d+)'", ci)
-    expect(asked and 'mutations.py --share ${{ matrix.share }}' in ci, 'CI runs the fault table in shares')
-    run = [e[0] for text in asked for e in mutations.shared(mutations.FIXES, text)]
-    expect(sorted(run) == sorted(e[0] for e in mutations.FIXES), f'{len(run)} of {len(mutations.FIXES)} entries run in CI with the shares {asked}: each entry has to run once')
-    for wrong in ('0/3', '4/3', '3', '', 'a/b'):
-        try: mutations.shared([1], wrong)
-        except SystemExit: continue
-        expect(False, f'--share {wrong!r} is refused, not run as nothing')
+    ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
+    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '2/2'"
+    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (suite, '# ' + suite), (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'),
+                     ('if: ${{ matrix.faults }}', "if: matrix.part == 'faults'"), ('if: ${{ matrix.faults }}', '# if: ${{ matrix.faults }}'), ('    timeout-minutes: 60', '    timeout-minutes: 60\n    continue-on-error: true'),
+                     ('run.py --strict --share', 'run.py --share')):
+        expect(ci.count(old) == 1, f'the workflow has {old!r} once'); expect(shares_wrong(ci.replace(old, new)), f'this edit loses tests, and nothing is said: {new!r}')
+
+
+@case('the runners refuse a share, an option or a word that would run nothing')
+def _():
+    import mutations, run, subprocess
+    for wrong in ('0/3', '4/3', '1/0', '3', '', 'a/b'):
+        for module in (mutations, run):
+            try: module.shared(['a'], wrong)
+            except SystemExit: continue
+            expect(False, f'{module.__name__} --share {wrong!r} is refused')
+    for args in (['--share=1/3'], ['--Share', '1/3'], ['--share', '1/3', '--share', '2/3'], ['no such word'], ['a fault that never ends', '--share', '3/3']):
+        p = subprocess.run([sys.executable, os.path.join(ROOT, 'tests', 'mutations.py'), *args], capture_output=True, text=True, timeout=60)
+        expect(p.returncode == 1 and 'of 0' not in p.stdout, f'{args}: exit {p.returncode}, {p.stdout[-200:]}{p.stderr[-200:]}')
+    for args in (['--share=1/2'], ['--share'], ['--strict', '--fats']):
+        p = subprocess.run([sys.executable, os.path.join(ROOT, 'tests', 'run.py'), 'no_file', *args], capture_output=True, text=True, timeout=60)
+        expect(p.returncode == 1 and 'not understood' in p.stderr or 'takes a number' in p.stderr, f'run.py {args}: {p.stderr[-200:]}')
 
 
 if __name__ == '__main__':

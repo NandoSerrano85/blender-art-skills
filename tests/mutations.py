@@ -10,7 +10,7 @@ or if a fix's line can no longer be found (then the entry is out of date: bring 
 
 Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, os, queue, re, shutil, subprocess, sys, tempfile, time
+import concurrent.futures, os, queue, re, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -1972,6 +1972,12 @@ FIXES = [
     ('a loop that fits in the longest is fine', [N + 'nature_check.py'],
      'if any(loops[-1] % n for n in loops):', 'if len(loops) > 1:',
      'test_nature', 'fault: plants of one'),
+    ('the shares of the suite make up the whole suite', ['tests/run.py'],
+     "return sorted(shares[int(m[1]) - 1])", "return sorted(shares[int(m[1]) - 1])[1:]",
+     'test_static', 'CI runs every test file on each Blender'),
+    ('the suite refuses an option that it does not know', ['tests/run.py'],
+     "if odd: sys.exit(", "if False: sys.exit(",
+     'test_static', 'the runners refuse a share'),
 ]
 
 
@@ -1984,7 +1990,25 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-LIMIT = 600         # seconds for one entry. The slowest takes about two minutes; a line undone can also make a loop that never ends
+LIMIT = 600         # seconds for one entry. The slowest takes about three minutes; a line undone can also make a loop that never ends
+RUNNING, STOP = set(), threading.Event()
+
+
+def end(p):
+    """Stop a test and what it started (a check run as a command, node, Godot): it leads a process group of its own."""
+    if p.poll() is not None: return
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except AttributeError: p.kill()                         # Windows has no groups
+    except ProcessLookupError: pass
+
+
+def run_test(command, env, limit):
+    """(exit code, or None when it had to be stopped; what it printed)."""
+    p = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors='replace', env=env, start_new_session=True); RUNNING.add(p)
+    if STOP.is_set(): end(p)                                # an interrupt came while it was being started
+    try: said, _ = p.communicate(timeout=limit); return p.returncode, said
+    except subprocess.TimeoutExpired: end(p); return None, p.communicate()[0]
+    finally: end(p); RUNNING.discard(p)
 
 
 def one(entry, copy, env, limit=LIMIT):
@@ -1995,12 +2019,14 @@ def one(entry, copy, env, limit=LIMIT):
     if missing: return False, f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'
     for f, t in texts.items():
         with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t.replace(fixed, broken))
-    try: p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, errors='replace', env=env, timeout=limit)
-    except subprocess.TimeoutExpired: return False, f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" had not ended after {limit} s. Break the line in a way that ends'
+    try: code, said = run_test([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], env, limit)
     finally:
         for f, t in texts.items():
             with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
-    caught, says = verdict(p.returncode, p.stdout, test)
+    if code is None:
+        last = ([l for l in said.splitlines() if l.startswith('[test]')] or ['nothing'])[-1]
+        return False, f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" had not ended after {limit} s and was stopped. Break the line in a way that ends. Last said: {last}'
+    caught, says = verdict(code, said, test)
     return caught, f'caught       {what}' if caught else f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {says}'
 
 
@@ -2016,8 +2042,11 @@ def main():
     args = sys.argv[1:]; jobs = min(4, os.cpu_count() or 1); share = None
     if '--share' in args: k = args.index('--share'); share = args[k + 1] if k + 1 < len(args) else ''; del args[k:k + 2]
     if '-j' in args: k = args.index('-j'); jobs = max(1, int(args[k + 1])); del args[k:k + 2]
+    odd = [a for a in args if a.startswith('-')]
+    if odd: sys.exit(f'not understood: {" ".join(odd)}. Known: -j 4, --share 2/3 (once, with a space), and words from an entry or its test')
     words = [w.lower() for w in args]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
     if share is not None: todo = shared(todo, share)
+    if not todo: sys.exit('no entry to run: nothing matches ' + ' '.join(args) + (f' in share {share}' if share else ''))
     took = {}
     tmp = tempfile.mkdtemp(prefix='mutations_'); copies = queue.Queue(); bad = 0
     # no compiled code is written: Python tells a changed file by its size and the whole second, and two entries in one second whose
@@ -2025,6 +2054,7 @@ def main():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1'); env.setdefault('SKILLS_TEST_EEVEE', '0')
     def run(entry):                                         # each worker has a copy of the repository to itself
         copy = copies.get()
+        if STOP.is_set(): copies.put(copy); return False, f'not run      {entry[0]}'
         shutil.rmtree(os.path.join(copy, 'tests', 'out'), ignore_errors=True)      # what an earlier entry wrote would make a missing file look present
         start = time.time()
         try: return one(entry, copy, env)
@@ -2034,7 +2064,10 @@ def main():
             copy = os.path.join(tmp, f'repo{k}'); copies.put(copy)
             shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('.git', 'out', 'dist', '__pycache__', 'research_notes', 'reports', 'images'))
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
+            try:
+                for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
+            except KeyboardInterrupt:                       # a group of its own does not hear Ctrl-C
+                STOP.set(); [end(p) for p in list(RUNNING)]; raise
     finally: shutil.rmtree(tmp, ignore_errors=True)
     print(f'\n{len(todo) - bad} of {len(todo)} fixes are guarded by a test that fails without them.')
     print('Slowest: ' + '; '.join(f'{what} {s:.0f} s' for what, s in sorted(took.items(), key=lambda t: -t[1])[:5]))
