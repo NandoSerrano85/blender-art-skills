@@ -336,7 +336,7 @@ def _roots(objs, mine, seen, kids):
 def _turning(objs):
     """(the top objects to turn, everything that turns with them). What the subject reads and nobody sees (a cutter, an empty, a lattice,
     a rig) is turned along. Whether the rest works out is not guessed here: _measure tries it."""
-    seen = studio.shown(); kids = _children(); mine = {o.name for o in objs}; todo = list(objs)
+    seen = studio.shown(); kids = _children(); mine = {o.name for o in objs}; todo = list(objs); helpers = set()
     def below(r):
         out, todo = {}, [r]
         while todo:
@@ -350,11 +350,11 @@ def _turning(objs):
             for t, how in _needs(x):
                 if t.name not in turned and t.type not in ('CAMERA', 'LIGHT') and not any(_solid(y, seen) for y in below(t).values()): more.append(t)
         if not more: break
-        mine.update(t.name for t in more); todo += more
+        mine.update(t.name for t in more); helpers.update(t.name for t in more); todo += more
     for x in bpy.context.scene.objects:                    # a helper that something outside reads too must not move
         if x.name in turned or x.name not in seen: continue
         for t, how in _needs(x):
-            if t.name in turned and t.type != 'ARMATURE': raise ValueError(f'turntable: {x.name} would move with the subject: both use {t.name} ({how}). Give {x.name} a {t.type.lower()} of its own')
+            if t.name in helpers and t.type != 'ARMATURE': raise ValueError(f'turntable: {x.name} would move with the subject: both use {t.name} ({how}). Give {x.name} a {t.type.lower()} of its own')
     for x in turned.values():
         if x.rigid_body and x.rigid_body.type == 'ACTIVE': raise ValueError(f'turntable: {x.name} is an active rigid body, which the simulation places and no parent turns. Bake it to keys or take the rigid body off')
         for m in x.modifiers:

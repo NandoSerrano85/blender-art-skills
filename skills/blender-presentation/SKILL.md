@@ -19,6 +19,7 @@ A WebP, a GIF, a title contrast on a GIF and the contact sheet need Pillow. An M
 
 ```python
 import bpy, studio, show, show_check
+subject = [chair]                                                              # a list of objects; what hangs on them comes along
 studio.settings('preview'); studio.sweep(subject); studio.softbox(subject)      # your light; studio.settings sets engine, samples, view
 show.turntable(subject, 'out/turn', frames=96)                                 # 4 s a turn; 192 frames to be looked at closely
 show_check.turntable('out/turn')
@@ -42,10 +43,13 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 
 - `show.turntable(subject, folder, frames=96, elevation=12, size=(1200, 1200))` turns the subject; camera, lamps, backdrop and world stand still. It frames the solid the turn sweeps, and leaves the scene as it was. `camera=` keeps your own, `axis=(x, y)` turns about another point.
 - A scene without a lamp gets `studio.softbox` and a sweep for the time of the turn; `light=None` leaves it as it is.
-- What the subject reads and no picture shows (a boolean cutter, a mirror object, a lattice, a rig, an aim) is turned along. What cannot turn is refused by name: something seen that the subject reads and that is not part of it, an active rigid body, unbaked cloth or soft body, a moving camera.
-- A parent is turned along only if nothing else hangs under it. A subject with its own animation must come back to where it started; the check measures the jump. Strand hair is not measured.
-- A turn or a film that fails half way leaves the earlier one whole.
+- Before it renders, the turn is tried: the subject is posed at a few angles on its own frames, and every point must be where a rigid turn puts it, while everything else that renders stays. What fails is refused by name: a constraint, driver or simulation that holds a part, a boolean with a collection of cutters, baked cloth, live particles, a helper that the set uses too. Helpers that no picture shows (a cutter, a mirror object, a lattice, a rig) turn along.
+- Not tried: materials that take world positions (the pattern slides), and strand hair. A lamp, a volume or grease pencil is not a subject.
+- A parent is turned along only if nothing else hangs under it. A subject with its own animation must come back to how it looked (a gear may come round by one tooth); the check measures the jump.
+- A turn or a film that fails or is stopped leaves the earlier one whole. What is replaced is only what was written here, unchanged since.
 - After the turn the subject alone is rendered small once more, so that a part the framing missed (hair, instances) is found at the edge of the picture.
+- The turn starts at the view from the front (-Y). To go on from a push that ends elsewhere, give that camera as `camera=`: it must stand still. `margin=` leaves more room.
+- The turn alone as a file: `show.write(show.cut(['out/turn']), 'out/turn.webp')`. Render time is frames times the time of one still, and a little more for the small pictures.
 - `studio.turntable` is the other kind (the camera goes round and carries the lights): the light on the picture stays, for a plain presentation.
 - A subject with its own animation plays it while turning: make its loop fit a whole number of times into `frames`.
 
@@ -58,12 +62,12 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 | `crane` | degrees it rises to the camera's place (20) | a reveal |
 | `drift` | degrees of arc (6) | a still that breathes |
 
-Every move rests at both ends (`show.ease`), stays upright and looks at the middle of the subject. Frame the camera first, aimed at that middle: a push ends there, a pull starts there. Where keeping the subject whole needs another place, `move` prints how far off it ends. An orthographic camera's frame grows and shrinks instead. A camera with drivers is refused. With depth of field on, the focus is keyed along. Render the shot into a folder of its own, as above.
+Every move rests at both ends (`show.ease`), stays upright and looks at the middle of the subject. Frame the camera first, aimed at that middle: a push ends there, a pull starts there. Where keeping the subject whole needs another place, `move` prints how far off it ends. An orthographic camera's frame grows and shrinks instead. A camera with drivers is refused. One move per camera: a second `move` mutes the first, so render each shot before making the next. With depth of field on, the focus is keyed along. Render the shot into a folder of its own, as above.
 
 ## The film
 
 - `show.cut(shots, fps=24, titles=, sounds=)`: a shot is a folder or `{'folder', 'name', 'first', 'length', 'loop', 'cross'}`. 2 to 6 s a shot; a turntable one whole turn or more. A film of wide shots of one size is dull: give it a close one (a camera framed on a detail).
-- `show.title(text, at, length, position='lower'|'centre'|'upper', size=.075, color=, box=, font=, image=)`: wraps and shrinks to stay in the safe area. Without `length` it stays long enough to read. Over a busy or moving picture use `box=True`.
+- `show.title(text, at, length, position='lower'|'centre'|'upper'|'left'|'right', size=.075, color=, box=, font=, image=)`: wraps and shrinks to stay in the safe area. Without `length` it stays long enough to read. Over a busy or moving picture use `box=True`. **The check does not know where the subject is**: look at a still of every titled shot, and move a title that covers it (`left`/`right` suit a wide picture).
 - **Blender does not join or reorder letters.** Arabic, Hebrew and Indic scripts are refused: give a PNG of the words as `image=`.
 - Only Blender's own font, or a file the person gives (`font=`). Ask for the licence of a font before using it; ship none.
 - `show.sound(path, at=seconds)` or `sample=` (48,000 a second). The track is a WAV exactly as long as the picture; WebP and GIF are silent, an MP4 carries it. A title that does not fit even at its smallest size is refused. A white title over a light studio fails the check: give `box=True` or a dark `color=`. Between two shots of the same thing at different sizes, cut straight: a cross-fade shows it twice. Use only sound the person gives or may use.

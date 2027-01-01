@@ -942,6 +942,8 @@ def _():
     def sign():
         r = _rod(); cam = bpy.data.objects.new('eye', bpy.data.cameras.new('eye')); bpy.context.scene.collection.objects.link(cam); cam.location = (0, -9, 2)
         s_ = box('label', (.6, .05, .3), (0, 0, 1.6)); _con(s_, 'TRACK_TO', target=cam, track_axis='TRACK_NEGATIVE_Y', up_axis='UP_Z'); return [r, s_]
+    def follower():
+        r = _rod(); post = box('post', (1, .2, .2), (0, 3, .1)); _con(post, 'COPY_ROTATION', target=r); return [r]
     def gear(jump):
         def make():
             bpy.ops.mesh.primitive_circle_add(vertices=24, fill_type='NGON'); g = bpy.context.object; g.name = 'gear'
@@ -951,7 +953,7 @@ def _():
         return make
     def parent(): top = _empty('top'); r = _rod(); bpy.context.view_layer.update(); r.parent = top; return top
     wrong = [('limit', lambda: limit('WORLD'), 'rod stands still'), ('child of', child, 'sword turns twice'), ('boolean collection', cutters, 'rod does not turn'), ('collection in nodes', nodes, 'rod does not turn'),
-             ('driver', driven, 'wheel'), ('texture empty shared', textured(True), 'wall would move'), ('mirror shared', mirror, 'wall would move'), ('lamp', lamp, 'bulb: a light'), ('billboard', sign, 'label')]
+             ('driver', driven, 'wheel'), ('texture empty shared', textured(True), 'wall would move'), ('mirror shared', mirror, 'wall would move'), ('lamp', lamp, 'stay where they are'), ('billboard', sign, 'label'), ('a follower outside', follower, 'post moves with the subject')]
     right = [('limit, own space', lambda: limit('LOCAL')), ('texture empty', textured(False)), ('hair curves', curves), ('gear one tooth on', gear(math.pi / 6)), ('an empty with a child, given alone', parent)]
     for name, make, word in wrong:
         reset(); quick(); subject = make(); bpy.context.view_layer.update()
@@ -968,13 +970,15 @@ def _():
 @case('a moved camera frames what hangs on the subject and what is hidden from view only; glass is a note, fog and unseen walls are passed, a room holds')
 def _():
     chair = box('chair', (1, 1, 1.5), (0, 0, .75)); bpy.context.view_layer.update(); mast = box('mast', (.1, .1, 3), (0, 0, 3)); mast.parent = chair; mast.matrix_parent_inverse = chair.matrix_world.inverted()
-    part = box('part', (.2, .2, .2), (2.5, 0, .1)); part.parent = chair; part.matrix_parent_inverse = chair.matrix_world.inverted(); part.hide_viewport = True; bpy.context.view_layer.update()
+    part = box('part', (.2, .2, .2), (7, 0, .1)); part.parent = chair; part.matrix_parent_inverse = chair.matrix_world.inverted(); part.hide_viewport = True; bpy.context.view_layer.update()
     cam = studio.camera([chair], azimuth=0, elevation=10, lens=24, margin=1.5, size=(320, 240)); cam.data.dof.use_dof = False
     show.move(cam, 'push', 1, 24, subject=chair); expect(part.hide_viewport, 'left shown')
     bpy.context.scene.frame_set(24); bpy.context.view_layer.update(); part.hide_viewport = False; bpy.context.view_layer.update()
     box_ = show.in_frame(cam, show.surface_points([chair, mast, part])); expect(box_ and min(box_[:2]) >= 0 and max(box_[2:]) <= 1, f'a child or a hidden part is cut off: {box_}')
     def said(): return show_check.move(cam, chair, 1, 24, quiet=True)
     mast.parent = part.parent = None; bpy.data.objects.remove(mast); bpy.data.objects.remove(part)
+    cam.animation_data_clear(); cam = studio.camera([chair], azimuth=0, elevation=10, lens=24, margin=1.5, size=(320, 240)); cam.data.dof.use_dof = False; show.move(cam, 'push', 1, 24, subject=chair)
+    bpy.context.scene.frame_set(1); expect(cam.matrix_world.translation.z > .5, 'the camera of this case stands under the floor')
     room = box('room', (60, 60, 20), (0, 0, 10)); expect(not [n for n in said() if 'inside' in n], f'a chair on the floor of a room: {said()}'); bpy.data.objects.remove(room)
     y = cam.matrix_world.translation.y / 2
     def pane(name, glass):
@@ -1080,10 +1084,30 @@ def _():
     reset(); objs = plank(); sc = quick(); wall = box('wall', (30, .2, 20), (5, 8, 0)); wall.keyframe_insert('hide_render', frame=1)
     sc.world = bpy.data.worlds.new('fog'); sc.world.use_nodes = True; t = sc.world.node_tree; v = t.nodes.new('ShaderNodeVolumeScatter'); v.inputs['Density'].default_value = .2; t.links.new(v.outputs[0], next(n for n in t.nodes if n.type == 'OUTPUT_WORLD').inputs['Volume'])
     hair = bpy.data.hair_curves.new('grass'); hair.add_curves([2]); hair.attributes['position'].data.foreach_set('vector', [-20, 0, 0, 20, 0, 0]); sc.collection.objects.link(bpy.data.objects.new('grass', hair))
-    before = len(bpy.data.scenes); turned('set', objs, frames=4); r = json.load(open(os.path.join(out('set'), 'turntable.json')))
+    before = len(bpy.data.scenes); turned('set', objs, frames=4, light=None); r = json.load(open(os.path.join(out('set'), 'turntable.json')))
     expect(not any(r['edge']) and len(bpy.data.scenes) == before and not wall.hide_render, f'{r["edge"]}')
     ball = box('chimney', (1, 1, 1), (0, 0, .5)); ball.modifiers.new('smoke', 'PARTICLE_SYSTEM'); ps = ball.particle_systems[0].settings; ps.count = 50; ps.frame_start = 1; ps.frame_end = 40; ps.lifetime = 20; ps.render_type = 'OBJECT'; ps.instance_object = box('puff', (.2, .2, .2), (9, 9, 9))
     refusal('particles that simulate', lambda: turned('smoke', [ball], frames=8))
+
+
+@case('back channels are heard, a sound that starts before the film fades in, alpha lives through a cross-fade and a title, inputs and soft bodies are safe', needs='pillow')
+def _():
+    snd = fresh('snd'); quad = os.path.join(snd, '4.wav'); t = np.zeros((4800, 4), '<i2'); t[:, 2] = 12000
+    with wave.open(quad, 'wb') as w: w.setnchannels(4); w.setsampwidth(2); w.setframerate(48000); w.writeframes(t.tobytes())
+    mixed = os.path.join(snd, 'm.wav'); show.mix([show.sound(quad)], 12, 24, mixed); a, _ = samples(mixed); expect(a[100, 0] > 7000 and abs(int(a[100, 1])) < 100, f'back left: {a[100]}')
+    mono = tone(os.path.join(snd, 't.wav'), 1.0); show.mix([show.sound(mono, at=-.5)], 12, 24, mixed); a, _ = samples(mixed); expect(np.abs(a[:3]).max() < 300, f'starts at full level: {a[:3]}')
+    def half(v):
+        def paint(i):
+            p = np.zeros((90, 160, 4), np.float32); p[:, :, :3] = v; p[:, 80:, 3] = 255; return p
+        return paint
+    one, two = flat('one', None, 12, paint=half(220)), flat('two', None, 12, paint=half(40)); d = fresh('film')
+    p = show.write(show.cut([one, {'folder': two, 'cross': 6}], titles=[show.title('x', box=True, position='centre', fade=0)]), os.path.join(d, 'f.webp')); f9 = show._load(os.path.join(d, 'f.webp.frames', 'f00009.png'))
+    expect(f9[5, 20, 3] < 1 and f9[5, 140, 3] > 254 and 90 < f9[5, 140, 0] < 170, f'a cross-fade: {f9[5, 20]} {f9[5, 140]}')
+    ys, xs = np.nonzero(show.layout(show.load_edit(p)['titles'][0], (160, 90))[1][..., 3] > 0); y, x = int(ys.min()), int(xs.min()); expect(x < 80 and 100 < f9[y, x, 3] < 200, f'a plate over nothing is as thick as itself: {f9[y, x]}')
+    open(os.path.join(d, 'k.webp'), 'w').write('font'); e = show.cut([one]); e['titles'] = [show.title('a', font=os.path.join(d, 'k.webp'))]
+    refusal('input', lambda: show._guard({**e, 'titles': e['titles']}, os.path.join(d, 'k.webp'))); refusal('input', lambda: show._guard(e, one))
+    objs = plank(); quick(); objs[0].modifiers.new('soft', 'SOFT_BODY'); refusal('simulate', lambda: show._turning(objs))
+    objs[0].modifiers.clear(); bpy.context.scene.render.film_transparent = True; bpy.context.scene.render.image_settings.color_mode = 'RGBA'; show.turntable(objs, fresh('clear'), frames=4, size=(160, 120)); expect(not [o for o in bpy.data.objects if o.name.startswith('sweep')] and show._load(os.path.join(out('clear'), '0000.png'))[2, 2, 3] < 1, 'a backdrop for a transparent render')
 
 
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')
