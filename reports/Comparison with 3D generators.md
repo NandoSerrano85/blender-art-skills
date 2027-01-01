@@ -1,16 +1,22 @@
-# Better organised files, the best kettle, an accepted chest; the penguin rebuilt once more, its verdict open
+# Better organised files, the best kettle, an accepted chest and now an accepted penguin
 
 *31 December 2026, penguin rebuilt 1 January 2027, Blender 5.3.1. Three things were built with these skills from the same input pictures the generators got, then measured with `tools/compare.py`. In the picture each subject has one camera, one light and one size for all five, turned the way its input picture is.*
 
 ![Teapot, chest and penguin: the input picture, ours, Meshy 7, Hunyuan3D 2.1 and TRELLIS.2](Comparison%20with%203D%20generators.jpg)
 
-**The short answer.** In the first round the owner of this repository compared ours with the input pictures and found our teapot the best, and Meshy 7 the best on the chest and the penguin. Both were built again ([issue 100](https://github.com/NandoSerrano85/blender-art-skills/issues/100)). The owner then accepted the new chest as good enough, and not the penguin. The teapot is the one that was judged, but for a rounder knob. The penguin has been built a third time since; the picture above shows it, **and the owner has not judged it yet**. Meshy still has finer and softer surfaces, and it does a new subject from a photo by itself. Ours is a script that somebody (or an agent) writes and corrects by eye. As files to work with ours are better organised than all three: separate named parts with their own materials, a face count that a game can use without a remesh, and five pictures instead of one or three. TRELLIS.2 failed on the penguin and Hunyuan3D 2.1 put a floor under the teapot.
+**The short answer.** In the first round the owner of this repository compared ours with the input pictures and found our teapot the best, and Meshy 7 the best on the chest and the penguin. Both were built again ([issue 100](https://github.com/NandoSerrano85/blender-art-skills/issues/100)). The owner then accepted the new chest as good enough, and not the penguin. The teapot is the one that was judged, but for a rounder knob. The penguin was built a third time, the picture above shows it, **and the owner accepted it on 1 January 2027** ("The penguin is perfect now"). Meshy still has finer and softer surfaces, and it does a new subject from a photo by itself. Ours is a script that somebody (or an agent) writes and corrects by eye. As files to work with ours are better organised than all three: separate named parts with their own materials, a face count that a game can use without a remesh, and five pictures instead of one or three. TRELLIS.2 failed on the penguin and Hunyuan3D 2.1 put a floor under the teapot.
 
 **What this does not show.** It holds no output of Tripo's picture-to-3D model. No free file of it on the same subjects was found, and nothing was bought. It is three subjects, chosen by us, judged by the owner of this repository, who knew which entry was whose. No person, no furniture with cloth folds, no knight in armour was built by us; the generators did those, and there they are clearly ahead of what this kit can make today.
 
 ![The penguin: the input picture, ours as the owner judged it, ours now and Meshy 7](Comparison%20with%203D%20generators%2C%20penguin.jpg)
 
-*The penguin only. "As judged" is the one the owner turned down, built again from its scripts (commit 0fbcddd); `trial/sheet.py judged` makes the picture.*
+*The penguin only. "As judged" is the one the owner turned down, built again from its scripts (commit 0fbcddd); `trial/sheet.py judged` makes the picture. "Ours now" is the accepted penguin.*
+
+![The penguin from three quarters, the side, the back and in clay: ours as judged, the accepted one and Meshy 7](Comparison%20with%203D%20generators%2C%20penguin%20views.jpg)
+
+*Ours as judged (top), the accepted penguin (middle) and Meshy 7 (bottom), with one camera and light; `trial/sheet.py views` makes the picture.*
+
+**The accepted file.** Built at commit 20a6f0c by `go.py penguin … 24800`: 49,090 triangles, 74 percent of them pairing up to quads, 23 objects, 14 materials, 283 loose pieces, 2.1 percent open edges, no face through its own skin, five pictures of 2048, 29 percent of the picture used, 667 pixels per size, 33.6 MB (sha256 3c346ca6…). The script has since changed in two ways that the owner has not looked at: 11 points of the trousers that came up to 3.8 mm through the shirt are drawn 1 mm inside it, and `penguin.py` keeps its own copy of how `build.tufts` and `build.pompom` cut and moved strands then, because the kit's have been fixed since. With one camera and light the file built now differs from the accepted one by more than 8 levels in 0.7 to 1.2 percent of the pixels (six angles), all of it fine grain.
 
 ![Chest and penguin: the input picture, ours before, ours now](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
 
@@ -52,15 +58,15 @@ A .glb file holds triangles only, so quads are counted by pairing triangles back
 | Question | Verdict |
 |---|---|
 | Can the lid be opened, the hat taken off, one material repainted? | Ours. In the chest's file the lid's 13 parts hang on one empty called `lid` that stands on the hinge line: turn it and the lid opens. The hat lifts off the same way. (Until this version they were loose parts with no hinge, and this row claimed more than the file could do.) Every generator file here is one object with one material |
-| Does it fit a game or a web page? | Ours (25,000 to 49,000 triangles) and Hunyuan (40,000). Meshy as downloaded has 1.9 million and needs a remesh first |
+| Does it fit a game or a web page? | By triangles, ours (25,000 to 49,000) and Hunyuan (40,000); Meshy as downloaded has 1.9 million and needs a remesh first. By download size the penguin is heavy for a web page: its .glb is 33 MB, most of it the normal picture |
 | Does it react to light as its materials should? | Ours, by its files: Meshy's have a colour picture and nothing else, so gloss and metal are missing; the others have no normal picture. These are the files of the public set; an export from Meshy itself may hold more |
-| Is it like the photo? | Ours on the teapot, Meshy on the chest and the penguin, as the owner judged the first round. The owner accepted the new chest; the newest penguin waits for judgement. Where they still fall short is listed below the table. On the teapot ours still differs in a flared foot and a thicker spout |
+| Is it like the photo? | Ours on the teapot, Meshy on the chest and the penguin, as the owner judged the first round. The owner accepted the new chest and the newest penguin. Where they still fall short is listed below the table. On the teapot ours still differs in a flared foot and a thicker spout |
 | Fine surface: grain, tufts of fur | Meshy, by less than before. Its grain and fur are finer. Ours has real strands on the bobble, the flipper edges and the trousers' hems, with short fur drawn into the colour and normal maps, and a varnish that shines, which Meshy's file cannot |
 | Use of the picture | The generators: 59 to 91 percent against our 29 to 58. The penguin is the lowest, down from 51 percent in the first round: its strands come apart into many small pieces. Pixels per size stay close to the others' all the same, but for TRELLIS.2's penguin |
 | Does it always work? | None. TRELLIS.2 turned the penguin into a flat panel, Hunyuan set the teapot on a floor. Our checks refused three penguin bakes in a row for a bad brim and pompom before one passed, and then passed a bobble full of pale specks, which was only seen by looking. They also passed a pair of trousers with 12 faces that cross in the exported file: a bent quad is cut in two along one diagonal by the check and along the other by the export. The comparison tool saw it, twice: the second time it was three faces of bare skin at the tip of a flipper. Tufts, and the skin they grow on, are now tested along both |
 | Time | The generators, by far, counting the writing. A build with its bake takes three to twelve minutes for each, with other work running on four processor cores |
 
-**Where the chest and the penguin still lose to Meshy 7, by our own eyes.** Chest: Meshy's grain is finer and follows the picture board by board, where ours is one pattern of streaks. The weave of our front panel is flatter. Its lid sweeps out over the rim in one curve; ours still shows a step. Penguin: Meshy's head and scarf sit more naturally, and its trousers read as one soft fur, where ours are smooth and a little blotchy on top with separate spikes at the hems. Our shirt lacks the picture's fine grain. The flippers' dark band is stronger than the picture's and shows as a dark back from behind. **Where ours is nearer to the picture:** the knot of the scarf, the diamond of the beak, the bobble of cut yarn, the finely ribbed hat, the eyes with iris and catchlight, the toes, and the gloss of the shirt and boots. On the chest: the warm colour of the wood.
+**Where the chest and the penguin still lose to Meshy 7, by our own eyes and a reviewer's.** Chest: Meshy's grain is finer and follows the picture board by board, where ours is one pattern of streaks. The weave of our front panel is flatter. Its lid sweeps out over the rim in one curve; ours still shows a step. Penguin, most from the side, behind and in clay: Meshy's trousers read as one soft fur with a pointed arch between the legs, ours are smooth on top with separate spikes at the hems; its flippers are broad and feathered, ours narrow, with feathers at the edge only; its head and scarf sit more naturally; our shirt has no grain; an eye has about 25 pixels across, so it blurs close up. **Where ours is nearer to the picture:** the knot of the scarf, the diamond of the beak, the bobble of cut yarn, the finely ribbed hat, the eyes with iris and catchlight, the toes, and the gloss of the shirt and boots. On the chest: the warm colour of the wood.
 
 The trousers' fur is both shape and picture: long thin strands on the light mesh round the outline and the hems, and short fur in the colour and normal maps elsewhere. Fine strands as shape under the maps were tried and baked as dark spots. The strands at the hems are open where they stand in the trousers, which is why the file counts 283 loose pieces and 2.1 percent open edges.
 
@@ -96,7 +102,7 @@ Tripo's owner also publishes free models under the name Tripo-Simready-Assets. T
 
 ## Next, by what it would gain
 
-1. The owner's judgement of the newest penguin.
+1. A `weight` for each part when the texture is packed, so that eyes and faces get more of it.
 2. A check that sees a hole that a light mesh has and its detailed model has not.
 3. A person beside a generator's person. The kit has the parts now; nobody has put them to this test.
 
@@ -120,5 +126,6 @@ compare chest an_antique_chest
 compare penguin a_baby_penguin_wearing_a_blue_hat
 for s in teapot chest penguin; do python3 sheet.py $s; done; python3 sheet.py all sheet.jpg      # the picture at the top
 # the before pictures: run go.py for chest and penguin in a checkout of 885c23c into before/, then `sheet.py before chest`,
-# `sheet.py before penguin` and `sheet.py both`. The penguin picture needs before/penguin_judged.glb from 0fbcddd.
+# `sheet.py before penguin` and `sheet.py both`. The penguin pictures need before/penguin_judged.glb from 0fbcddd;
+# `sheet.py judged` and `sheet.py views` make them.
 ```

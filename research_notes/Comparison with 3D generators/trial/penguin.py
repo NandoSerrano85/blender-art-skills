@@ -183,7 +183,7 @@ def model():
     for o in LOW.values(): o.hide_render = True; o.hide_set(True)
     bpy.context.view_layer.update(); part = {o.name: o for o in P}
     for o in (part['trousers'], LOW['trousers']): print('tucked %s: %d points, up to %.1f mm out' % (o.name, *(lambda r: (r[0], 1000 * r[1]))(tuck(o, part['shirt']))))
-    return P
+    mesh_check.untangle(LOW['trousers'].data); return P                      # the drawn-in points crossed four triangles of the light one
 
 
 # --- head and face
@@ -272,7 +272,7 @@ def beak(skin):
         return at(MID + x, v, yb - .010 - .050 * t)
     out = []
     for name, f_, rows in (('beak upper', upper, len(U)), ('beak lower', lower, len(L))):
-        o = rings(name, (rows, f_), 36, mat=orange); low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; hard(o, 24) if name == 'beak upper' else None; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
+        o = rings(name, (rows, f_), 36, mat=orange); o.name = name + ' fine'; low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; hard(o, 24) if name == 'beak upper' else None; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
         def colour(q, upper_=name == 'beak upper'):
             u, v = proj(q); ridge = soft(1 - abs(u - MID) / 36) * (soft((600 - v) / 60) if upper_ else .35); lip = soft((v - 572) / 22) if upper_ else .65
             return (*V((.93, .22, .004)).lerp(V((1.0, .55, .03)), ridge).lerp(V((.55, .055, .004)), lip * (1 - ridge * .5)), 1)
