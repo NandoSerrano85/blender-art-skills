@@ -2,7 +2,7 @@
 
 How an anime field is put together: ground, path, grass, boulders, trees and the light that joins them. `scripts/land.py` builds the first four; `drawn.foliage` does the trees.
 
-The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, and no link to the film was kept: the numbers below are the ones its code panels showed on screen, and cannot be checked from here: each is marked (not verified). It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
+The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, and no link to it is known: the numbers below are the ones its code panels showed on screen, and cannot be checked from here: each is marked (not verified). It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
 
 ## What makes it read as painted
 

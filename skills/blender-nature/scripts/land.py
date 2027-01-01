@@ -514,7 +514,8 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     round the uncut parts are (.5, 1 or 2). moss: 0 none, 1 thick. on: a ground to stand on, as for rock. Attributes for the paint:
     'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'moss'. A few hundred faces. The skin is one closed
     solid without slivers: a build that is not (a loose block, a tear) is built again with the blocks drawn closer, and one that never
-    closes raises by its seed. One seed gives one shape, but Blender 5.0 and 5.3 can cut its flat faces into different points.
+    closes raises by its seed. Slabs thinner than about a sixth of their length are not promised: a few raise, and a few come out with
+    open edges, which nature_check.meadow reports. One seed gives one shape, but Blender 5.0 and 5.3 can cut its flat faces into different points.
     -> object"""
     import bmesh
     _material(material)
