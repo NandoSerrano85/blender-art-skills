@@ -34,7 +34,7 @@ Use these to check a drawing you were given, and to fill in what it does not sho
 | Depth of the nose | 7 % of head height; from the front it nearly vanishes |
 | Figure | six and a half heads |
 
-`figure.eyes` is rounder than this by default (`height` is 1.06 times `width`), so pass `height=` at 0.58 to 0.65 of `width`. When a face is wrong, look first at small or high-set or widely spaced eyes, a broad jaw and a blunt chin.
+`figure.eyes` is rounder than this by default (`height` is 1.06 times `width`), so pass `height=` at 0.58 to 0.65 of `width`. When a face is wrong, look first at small or high-set eyes, a gap between them outside 1.1 to 1.3 eyes, a broad jaw and a blunt chin.
 
 ## Getting from drawing to model
 
@@ -70,7 +70,7 @@ Use these to check a drawing you were given, and to fill in what it does not sho
 
 **Body and clothes.** Make one continuous body and derive tight clothes from it (`figure.garment`, about 2 mm out (P)), then hide the skin they cover. Wide garments want a sheet of their own with a handful of deep folds that widen downward; tie their lengths to one value. In this style draw creases, seams and knees, and save geometry for the outline, where a corner is seen at once.
 
-**Arms at rest.** Avoid a T pose, which crushes the shoulders. He models with the arms near 60 degrees below level (P). Ours rest at `body(arms=38)`; do not assume his angle carries over, because with the arms held close `figure.retopo` can fold its rings into each other (seen here at 70 degrees on a chibi and at 80 on every build).
+**Arms at rest.** Avoid a T pose, which crushes the shoulders. He models with the arms near 60 degrees below level (P). Ours rest at `body(arms=38)`; do not assume his angle carries over, because with the arms held close `figure.retopo` can fold its rings into each other (here its skin crossed itself at 70 and 80 degrees on a build of 3 heads, and at 80 on builds of 6 and 7.5 heads without fingers).
 
 **Hair.** Trace the outer shell from the views, keep it 6 mm or more clear of the scalp (P), and lay locks over it that swell in the middle, end sharp and differ in size. In front, leave 5 to 15 mm between hair and chest (P), also while moving.
 
