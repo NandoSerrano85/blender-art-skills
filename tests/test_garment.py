@@ -82,12 +82,12 @@ def _():
 def _():
     body, rig, shirt, legs = dressed('adult')
     waist = body.joints['hips'].z + .04
-    belt = g.from_body(body, lambda p, s: -1 if s.share(p, g.ARM) > .5 else min(p.z - waist + .025, waist + .025 - p.z), .012, hem=None, name='belt')
-    s = belt.modifiers.new('Solidify', 'SOLIDIFY'); s.thickness = .022; s.offset = -1        # its inner side lies 10 mm inside the body
+    belt = g.from_body(body, lambda p, s: -1 if s.share(p, g.ARM) > .5 else min(p.z - waist + .025, waist + .025 - p.z), .036, hem=None, name='belt')
+    s = belt.modifiers.new('Solidify', 'SOLIDIFY'); s.thickness = .046; s.offset = -1        # outside the shirt and the trousers, its inner side 10 mm inside the body
     inside = evaluated(belt); tree = g._Skin(body).tree
     sunk = sum(1 for p in inside if (p - tree.find_nearest(p)[0]).dot(tree.find_nearest(p)[1]) < -.005)
     expect(sunk > len(inside) * .2, f'the belt of this case does not sink into the skin: {sunk} of {len(inside)} points')
-    for wear in ([belt], [shirt, legs, belt], [shirt], [legs]):
+    for wear in ([belt], [legs, shirt, belt], [shirt], [legs]):
         got = g.clip_test(body, wear, quiet=True)
         expect(got['clean'], f'{[o.name for o in wear]}: skin past an edge or under a sunk belt counts as shown: {shown(got)}')
 
