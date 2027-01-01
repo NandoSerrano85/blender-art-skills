@@ -29,7 +29,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Petals of a tulip or poppy in a spiral | The golden angle was used for petals; they stand in rings | `flora.flower`: 3 + 3, or 4 | eye |
 | An even carpet | The same number everywhere | `patch=` and `contrast=` in `flora.cover` | eye |
 | The same tuft again and again | One source | Four or more with other seeds | `nature_check.repeats` |
-| Grass through a trunk or over a path | Cover does not know what stands there | `avoid=[(x, y, radius)]` | eye |
+| Grass through a trunk or over a path | Cover does not know what stands there | `avoid=[(x, y, radius)]`, or `land.keep_off(ground)` for a drawn path | eye |
 | Grass like a blanket on a cliff | It was let grow on steep ground | `slope=` (50 degrees by default) | eye |
 | A pebble-sized world: grass as high as the bench | Tufts scaled by eye | Leave `size=` near 1; the tufts are in metres | eye |
 
@@ -49,7 +49,26 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A drawn tree flickers with specks of shadow | Single leaves under a two-tone material | `drawn.crown` | eye |
 | Memory full, or an export of gigabytes | Every leaf was made real at full detail | `detail=.05` to `.1` before `tree.plain`; `check(faces=...)` | `nature_check.budget` |
 
-`nature_check.check` runs those that need no more to be said: branches, leaves, habit, repeats, gusts, budget.
+`nature_check.check` runs those that need no more to be said: branches, leaves, habit, repeats, gusts, budget, meadow.
+
+## Drawn meadow (`land`)
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Everything in the shade tint | Cycles, no `land.sun`, or a sun under 50 | Render with Eevee; `land.sun(direction)` | `nature_check.meadow` |
+| No shadows at all | A world brighter than 1 lights the shade too | Lower the world | `nature_check.meadow` |
+| Grey, dull greens and path | AgX, Blender's default view transform | `view_transform = 'Standard'` | `nature_check.meadow` |
+| Shadows half filled in | A second strong sun | One sun for the picture | `nature_check.meadow` |
+| Shadows half filled in, with only one sun | An area, point or spot lamp in the scene | Hide it from the render; the paint is lit by the one sun | `nature_check.meadow` |
+| The whole meadow in shade under a strong sun | The sun was turned below the horizon | `land.sun(direction)` with a direction above the ground | `nature_check.meadow` |
+| A rock in the air on one side of a field | It stands over the edge of its ground | Move it inward; `on=` stands it on what is under it | `nature_check.meadow` |
+| A rock floats on one side | It was placed at a guessed height | `land.rock(..., on=ground)` | `nature_check.meadow` |
+| Foliage flat or lit from nowhere | Its paint reads a sun that was deleted, or one of another scene | `land.painted('leaf')` again, in this scene | `nature_check.meadow` |
+| A crown lit from another side than the ground | A toon material reads `toon.light`, not `land.sun` | `toon.light` with the same direction, without `cast=True` | eye |
+| Grass on the path | `flora.cover` was not given the path | `avoid=land.keep_off(ground)`, asked for after the ground is scaled or turned | eye |
+| The meadow glows white in a .glb, or the path is gone | A file cannot hold the paint; `tree.plain` gives one flat colour | Keep it in Blender, or bake (blender-textures) | eye |
+| `land.rock` or `land.boulder` says it did not close | A few seeds and sizes leave a tear that no rebuild mends | Take another `seed` | `land.rock`, `land.boulder` |
+| A hole, slivers or loose pieces in a drawn rock | It was edited or cut after it was made | Make it again, or merge by distance and fill the holes | `nature_check.meadow` |
 
 ## Version traps
 

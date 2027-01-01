@@ -664,7 +664,8 @@ def layers(stack, quiet=False, tol=None):
     tol: metres a point may stand out unreported (default: a thousandth of the outer layer's largest side).
     Returns {'pairs': [{'inner', 'outer', 'points' (of the inner one, standing out), 'under' (of the outer one, gone under), 'depth' (metres), 'beyond'
     (it goes on past what is measured), 'at' (the deepest place, in the world)}], 'notes'}: a pair is listed only when it has points. The line printed when
-    there is no must or should fix says what was not looked for."""
+    there is no must or should fix says what was not looked for.
+    Weak: a hole right at a rim (the end of a trouser leg, a coat beside the neck) can be missed."""
     if not isinstance(stack, (list, tuple)): raise ValueError('give a list of layers, the innermost first: layers([body, trousers, shirt])')
     if tol is not None and (isinstance(tol, bool) or not isinstance(tol, (int, float)) or not tol >= 0): raise ValueError(f'tol is a distance in metres, not {tol!r}')
     groups = [[getattr(o, 'mesh', o) for o in (g if isinstance(g, (list, tuple)) else [g])] for g in stack]
