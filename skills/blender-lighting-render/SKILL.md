@@ -13,6 +13,8 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
+`review` is in blender-art-director: add its `scripts` folder to the path as well. Not installed? Skip that look, or render the view yourself.
+
 ```python
 import studio as s
 s.window(objs, side=-62);  s.panes(objs, -52, 24, 4.2, opening=.6)      # soft window, then sun through its bars
@@ -24,7 +26,7 @@ Pass the subject, not the floor and walls: every function measures what it is gi
 
 ## Light
 
-Start with **one** light and get the shadow right: where it falls, how long, how soft. Add the next only when you can say what is missing. Before the first lamp, check that the shape reads without one: `review.blackout(subject=objs)` of blender-art-director.
+Start with **one** light and get the shadow right: where it falls, how long, how soft. Add the next only when you can say what is missing. Set the camera first. Then, before the first lamp, check that the shape reads without light: `review.blackout(subject=objs)` of blender-art-director.
 
 | Mood | Call | Why it works |
 |---|---|---|
@@ -61,11 +63,12 @@ Choose the lens and a test light **before** sculpting a face: from close by, the
 
 ## Camera
 
-- **Lens is about distance.** 24 to 35 mm from close by exaggerates, for places and drama. 50 to 85 for objects and people. 100 and more flattens, good for logos and an illustrated look. After the layout, `review.top_with_camera()` of blender-art-director shows from above what the camera does not see.
+- **Lens is about distance.** 24 to 35 mm from close by exaggerates, for places and drama. 50 to 85 for objects and people. 100 and more flattens, good for logos and an illustrated look.
 - Look at objects from where a person would, a little above. Look at characters from their chest height. Low makes them grand, high makes them small.
 - **Buildings: hold the camera level.** `camera(house, lens=28, eye_height=1.6)` stands at the height of a person's eyes (1.4 to 1.9 m, 22 to 35 mm) and shifts the lens instead of tilting, so walls stay upright. For stills only.
 - Leave air: `margin=1.1` to `1.3`, more on the side toward which the subject looks. `thirds=(.1, 0)` moves it off centre without changing the perspective.
 - Focus blur follows real scale. f/2.8 to f/5.6 for a tabletop, f/8 for a portrait at one metre. Focus on the front of the main thing or the near eye. If a building looks like a toy, the blur is too strong. With blur on, `foreground([leaf])` hangs soft leaves round the edge of the picture, for depth.
+- Camera set? `review.top_with_camera()` of blender-art-director shows from above what stands outside the camera's view.
 
 ## Render
 

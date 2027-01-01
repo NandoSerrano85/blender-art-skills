@@ -325,6 +325,30 @@ def _():
     expect(got('half') == [], 'a sound mask was faulted')
 
 
+@case('the caption of a mask painted in three meanings gives the share of each', slow=True)
+def _():
+    stage(); o = grid()
+    paint(o, 'shade', [0.0 if v.co.x < -.1 else .5 for v in o.data.vertices]); paint(o, 'ramp', [v.co.x / 4 + .5 for v in o.data.vertices]); paint(o, 'half', [float(v.co.x > 0) for v in o.data.vertices])
+    real, said = finding.caption, []
+    def words(text, *a, **k): said.append(text); return real(text, *a, **k)
+    def got(name):
+        said.clear(); finding.caption = words
+        try: review.mask(o, name, out(f'mask_{name}_words.png'), names=('top',), cell=64)
+        finally: finding.caption = real
+        return next(w for w in said if isinstance(w, str) and w.startswith('Mask:'))
+    three = got('shade'); expect('black on 44%' in three and 'mid grey on 56%' in three and 'white on 0%' in three, three)
+    for name, share in (('ramp', '50%'), ('half', '44%')): w = got(name); expect(f'white on {share}' in w and 'mid grey' not in w, f'{name}: {w}')
+
+
+@case('fault: every view that looks through the camera says the same when there is none', slow=True)
+def _():
+    sc = stage(); cube('floor', at=(0, 0, -1), dims=(20, 20, .1)); cube('thing'); sc.camera = None; bpy.data.objects.remove(bpy.data.objects['cam']); said = {}
+    for name in ('sheet', 'clay', 'blackout', 'regions', 'top_with_camera'):
+        try: getattr(review, name)(path=out(f'nocam_{name}.png'))
+        except Exception as e: said[name] = f'{type(e).__name__}: {e}'
+    expect(len(said) == 5 and len(set(said.values())) == 1 and said['blackout'].startswith('ValueError: the scene has no camera'), f'{said}')
+
+
 @case('a mask is read from vertex groups, point, face, corner and colour attributes, at any size and turn, and a pixel shows the value', slow=True)
 def _():
     stage(); o = grid(size=4); vg = o.vertex_groups.new(name='east'); vg.add([v.index for v in o.data.vertices if v.co.x > .1], 1.0, 'REPLACE')

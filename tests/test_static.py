@@ -69,19 +69,43 @@ def _():
             expect(f'references/{f}' in read(s, 'SKILL.md'), f'{s}: references/{f} is never mentioned in SKILL.md, so nobody will open it')
 
 
+def documented_calls(s, text):
+    """-> (how many calls were looked up, [(call, module) that the scripts do not have]). A module of this skill is looked up here; a
+    module that only another skill has is looked up there, when the page names that skill."""
+    have = scripts(s); near = {}
+    for other in NAMES:
+        if other != s and other in text:
+            for mod, names in scripts(other).items():
+                if mod not in have: near.setdefault(mod, set()).update(names)
+    known = {**near, **have}; alias = {m: m for m in known}
+    for mod, short in re.findall(r'import (\w+) as (\w+)', text):
+        if mod in known: alias[short] = mod
+    calls, wrong = 0, []
+    for code in re.findall(r'```python\n(.*?)```', text, re.S) + re.findall(r'`([^`\n]+)`', text):
+        for a, fn in re.findall(r'(?<![\w.])(\w+)\.(\w+)\(', code):
+            if a in alias:
+                calls += 1
+                if fn not in known[alias[a]]: wrong.append((f'{a}.{fn}()', alias[a]))
+    return calls, wrong
+
+
 @case('every function that SKILL.md or a reference calls is really in the scripts')
 def _():
-    calls = 0
+    calls = 0; faults = []
     for s in NAMES:
-        have = scripts(s); docs = ['SKILL.md'] + ['references/' + f for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))) if f.endswith('.md')]
-        for d in docs:
-            text = read(s, d); alias = {m: m for m in have}
-            for mod, short in re.findall(r'import (\w+) as (\w+)', text):
-                if mod in have: alias[short] = mod
-            for code in re.findall(r'```python\n(.*?)```', text, re.S) + re.findall(r'`([^`\n]+)`', text):
-                for a, fn in re.findall(r'(?<![\w.])(\w+)\.(\w+)\(', code):
-                    if a in alias: calls += 1; expect(fn in have[alias[a]], f'{s}/{d} calls {a}.{fn}(), and {alias[a]}.py has no {fn}')
+        for d in ['SKILL.md'] + ['references/' + f for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))) if f.endswith('.md')]:
+            n, wrong = documented_calls(s, read(s, d)); calls += n
+            faults += [f'{s}/{d} calls {call}, and {mod}.py has no {call.split(".")[1][:-2]}' for call, mod in wrong]
+    expect(not faults, '; '.join(faults))
     metric('documented calls checked against the scripts', calls, better='higher')
+
+
+@case('fault: a call into a neighbour skill that the page names is looked up there')
+def _():
+    page = 'Look: `review.nope()` of blender-art-director, then `review.blackout()`.\n```python\nimport studio as st\nst.gone(1)  # blender-lighting-render\n```\n'
+    n, wrong = documented_calls('blender-modeling', page)
+    expect(n == 3 and sorted(wrong) == [('review.nope()', 'review'), ('st.gone()', 'studio')], f'{n} {wrong}')
+    expect(documented_calls('blender-modeling', 'A `review.nope()` of no named skill.') == (0, []), 'a skill that the page does not name is not guessed')
 
 
 @case('every script reads as Python, explains itself, and needs nothing from another skill')
