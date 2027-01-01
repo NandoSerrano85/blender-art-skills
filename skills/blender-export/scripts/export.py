@@ -947,7 +947,7 @@ def _lost_nodes(mat):
         if n.type == 'MAPPING' and n.vector_type in ('POINT', 'TEXTURE') and n.inputs['Vector'].links and not any(n.inputs[k].links for k in ('Location', 'Rotation', 'Scale')): where(n.inputs['Vector'], g); return
         refuse(n)
 
-    def value(socket, groups):
+    def value(socket, groups, cut=False):                       # cut: into Alpha, where a step is carried
         found = _behind(socket, groups)
         if not found: return
         n, o, g = found
@@ -959,8 +959,8 @@ def _lost_nodes(mat):
         elif n.type in ('SEPARATE_COLOR', 'SEPXYZ'): value(n.inputs[0], g)
         elif n.type == 'MIX' and n.data_type == 'RGBA' and n.blend_type == 'MULTIPLY' and not n.inputs[0].links and n.inputs[0].default_value > .999:
             value(n.inputs[6], g); value(n.inputs[7], g)
-        elif n.type == 'MATH' and n.operation in ('MULTIPLY', 'ROUND', 'GREATER_THAN', 'LESS_THAN') and sum(bool(i.links) for i in n.inputs) <= 1:
-            for i in n.inputs: value(i, g)
+        elif n.type == 'MATH' and (n.operation == 'MULTIPLY' or (cut and n.operation in ('ROUND', 'GREATER_THAN', 'LESS_THAN'))) and sum(bool(i.links) for i in n.inputs) <= 1:
+            for i in n.inputs: value(i, g, cut)
         else: refuse(n)
 
     def surface(socket, groups):
@@ -969,7 +969,7 @@ def _lost_nodes(mat):
         n, o, g = found; seen.add((n, g))
         if n.type in ('BSDF_PRINCIPLED', 'EMISSION', 'BACKGROUND'):
             for i in n.inputs:
-                if i.links: value(i, g)
+                if i.links: value(i, g, i.name == 'Alpha')
         elif n.type == 'BSDF_TRANSPARENT': return
         elif n.type == 'MIX_SHADER':
             sides = [_behind(i, g) for i in list(n.inputs)[1:3]]
@@ -1183,11 +1183,14 @@ def _judge(materials, found, compared, missed, why, notes, baking, baked):
             where, mean, share = found[name]
             seen = f' (rendered from the file, {where} differs from the scene by {mean:.2f} of full white on average, {share:.0%} of it clearly)'
             if name in baked: notes.append(must(f'{name} was baked and still does not look as it does in the scene{seen}', 'Bake larger (size=), or look at a pattern that modifiers stretch')); continue
-        elif name in compared or name in baked: continue
+        elif name in baked: continue
+        elif name in compared:                                   # what shows little is still not in the file
+            if lost: notes.append(note(f'{name}: {", ".join(lost[:3])} is on the way to the surface and in no file; seen side by side it made no clear difference'))
+            continue
         if procedural: notes.append(must(f'{name} is built from procedural nodes ({", ".join(procedural[:3])}), which no file holds: it arrives without them{seen}', how))
         elif lost: notes.append(must(f'{name}: {", ".join(lost[:3])} on the way to the surface is in no file: it arrives without it{seen}', how))
         elif seen and not any(v[0] == where and n != name and _doubts(materials[n], baking)[1] for n, v in found.items()):
-            notes.append(must(f'{name} does not arrive as it looks{seen}', how + ', or keep to what travels (see the skill)'))
+            notes.append(must(f'{name} does not arrive as it looks{seen}', how + ', or keep to what travels (see the skill); where the mesh has custom normals, its shading may be the cause'))
     if missed and why: notes.append(should(f'{", ".join(sorted(missed)[:5])} was not compared with the scene by looking: {why}', 'Open the file in the target and look'))
 
 

@@ -170,6 +170,13 @@ def _():
         expect(any('m ' + name in n for n in musts(r['notes'])), f'{name}: nothing says the material arrives otherwise: {r["notes"]}')
 
 
+@case('a node that is not followed and shows little side by side is still said, as a note')
+def _():
+    m = paint('m'); nt, p, _o = surface(m); x = nt.nodes.new('ShaderNodeMath'); x.operation = 'ROUND'
+    nt.links.new(image_node(m, checks('r')).outputs['Color'], x.inputs[0]); nt.links.new(x.outputs[0], p.inputs['Metallic']); card(material=m)
+    r = export.scene(out('rounded.glb')); named(r['notes'], 'm:', 'Math', 'no file')
+
+
 @case('sound materials are not called lost: muted nodes, a mix that does nothing, noise behind a weight of nothing, plain pictures and colours', slow=True)
 def _():
     def muted(m, nt, p):

@@ -8,9 +8,9 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'compare.py needs Blender 5.0 o
 import numpy as np
 from mathutils import Vector
 
-SIZE = 64
+SIZE = 96
 VIEWS = ((.6, -1.0, .55), (-.7, .9, .8))
-APART, PATCH = .025, .04        # a mean difference over the thing, or this share of its pixels clearly different
+APART, PATCH = .015, .04        # a mean difference over the thing, or this share of its pixels clearly different
 
 
 def _stage():
@@ -57,7 +57,8 @@ def _pictures(sc, o, corners, folder):
             away = Vector(d).normalized(); cam.location = middle + away * across * 3; cam.rotation_euler = (-away).to_track_quat('-Z', 'Y').to_euler()
             path = os.path.join(folder, 'view.exr'); sc.render.filepath = path; bpy.ops.render.render(write_still=True, scene=sc.name)
             img = bpy.data.images.load(path); a = np.empty(len(img.pixels), np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img)
-            got.append(np.sqrt(np.clip(a.reshape(-1, 4)[:, :3], 0, 1)))
+            a = a.reshape(SIZE, SIZE, 4)[:, :, :3].reshape(SIZE // 2, 2, SIZE // 2, 2, 3).mean((1, 3))       # four pixels as one: half the noise of a see-through thing
+            got.append(np.sqrt(np.clip(a.reshape(-1, 3), 0, 1)))
         return np.concatenate(got)
     finally: sc.collection.objects.unlink(o)
 
