@@ -5,7 +5,7 @@ lowpoly.shell. Faces -Y, metres, flat colours."""
 import math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'skills', 'blender-modeling', 'scripts'))
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import lowpoly as lp, mesh_check
 
 DARK, WHITE, BLACK = '#3a2418', '#f3ecdc', '#17120f'
@@ -119,10 +119,9 @@ def mascot():
     puff = lp.limb('puff', [(0, .24, .33, .05), (0, .35, .36, .085), (0, .43, .43, .02)], sides=6, quiet=True); lp.colour(puff, cream)
     arms = lp.limb('arms', [(.27, -.08, .42, .05, .06), (.37, -.10, .34, .055, .065), (.415, -.115, .26, .02, .025)], sides=6, mirror=True, budget=80, quiet=True)
     lp.colour(arms, coat)
-    eye = eyes(-.292, .50, .078, .045, .022)
-    for e in eye:                                              # turned to look forward: these sit on the flat of the face
-        for v in e.data.vertices:
-            side = 1 if v.co.x > 0 else -1; x = abs(v.co.x) - .078; y = v.co.y + .292; v.co.x = side * (.105 - y); v.co.y = -.288 - x
+    eye = []                                                   # looking forward: these sit on the flat of the face
+    for label, x, z, path, hexed in (('eyes', .105, .50, ((-.27, .04), (-.292, .05), (-.305, .018)), BLACK), ('eyes glint', .092, .515, ((-.300, .012), (-.312, .007)), WHITE)):
+        e = lp.limb(label, [(x, y, z, r) for y, r in path], sides=6 if label == 'eyes' else 4, mirror=True, quiet=True); lp.colour(e, hexed); eye.append(e)
     beak = lp.limb('nose', [(0, -.27, .42, .045, .028), (0, -.32, .41, .016, .01)], sides=6, quiet=True); lp.colour(beak, '#f2a93b')
     return [body, hood, ears, arms, puff, beak, *eye]
 
@@ -143,10 +142,10 @@ def stage(turn, wire, draft):
     for name, build in BUILDERS.items():
         parts = build(); tris[name] = lp.spent(parts)['triangles']
         rz = math.radians(turn)
-        co = [(math.cos(rz) * v.co.x - math.sin(rz) * v.co.y) for o in parts for v in o.data.vertices]
+        turned = Matrix.Rotation(rz, 4, 'Z'); co = [(turned @ o.matrix_world @ v.co).x for o in parts for v in o.data.vertices]
         shift = x - min(co); x += max(co) - min(co) + gap
         for o in parts:
-            o.rotation_euler.z = rz; o.location.x = shift
+            o.matrix_world = Matrix.Translation((shift, 0, 0)) @ turned @ o.matrix_world
             if wire:
                 w = o.copy(); w.data = o.data.copy(); sc.collection.objects.link(w); w.data.materials.clear(); w.data.materials.append(ink)
                 for p in w.data.polygons: p.material_index = 0

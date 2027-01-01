@@ -27,8 +27,9 @@ from types import SimpleNamespace
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
 
 
-def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None, hero=None, hidden=False):
-    """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
+def check(objects=None, budget=None, quiet=False, expect_size=None, json=None, closed=None, hero=None, hidden=False):
+    """budget: triangles the objects may cost in an engine, modifiers and instances included; over it is a must fix that names what costs most (without
+    it only an absurd count, over 2,000,000, is reported). expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
     things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py).
     closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
     note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed
@@ -36,7 +37,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
     itself (obj['hero'], which uv_bake.bake_hero_asset writes), each asset by itself; False leaves it out. Its findings come as a row of their own, "hero asset".
     hidden: True looks at objects that are switched off in renders too."""
     if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
-    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and (hidden or not o.hide_render)]
+    asked = [o for o in (objects or bpy.context.scene.objects) if hidden or not o.hide_render]
+    objects = [o for o in asked if o.type == 'MESH']
     dg = bpy.context.evaluated_depsgraph_get()
     rows, total, seen, where = [], 0, {}, []
     for o in objects:
@@ -156,6 +158,13 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
             if na == nb and da > 0 and len(pa) == len(pb) and all((x - y).length < 1e-4 * da for x, y in zip(pa, pb)):
                 for x, y in ((a, b), (b, a)):
                     if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
+    limit = 2_000_000 if budget is None else budget
+    if budget is not None:                                    # counted as an engine gets them: the render's modifiers, instances, curves as meshes
+        cost = triangles(asked); total = sum(n for _, n, _ in cost)
+    if over_budget(total, limit):
+        worst = sorted(cost if budget is not None else [(r[0], r[1], {}) for r in rows], key=lambda c: -c[1])[:3]
+        named = ', '.join(f'{name} {n:,} ({n / total:.0%}' + ('' if len(parts) < 2 else ', of it ' + ', '.join(f'{p} {k:,}' for p, k in sorted(parts.items(), key=lambda x: -x[1])[:3])) + ')' for name, n, parts in worst)
+        rows.append(('budget', 0, [(should if budget is None else must)(f'{total:,} triangles, over the budget of {limit:,}. The most: {named}', 'Take fewer sides, loops or levels there, or leave out what the picture does not need')]))
     for name, _, notes in rows: finding.about(notes, name, 'mesh_check.check')
     marked = {} if hero is False else finding.heroes(objects) if hero is None else {'': list(objects) if hero is True else [o for o in hero if o.type == 'MESH']}
     assets = [(f'hero asset {name}'.strip() if len(marked) > 1 else 'hero asset', 0, _as_hero(parts, quiet=True)['notes']) for name, parts in marked.items() if parts]; rows += assets
@@ -163,8 +172,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
     if not quiet:
         for name, tris, notes in rows:
             if notes: print(f'  {name}' + (f' ({tris:,} triangles)' if tris else '')); finding.show(notes)
-        own = rows[:len(rows) - len(assets)]; clean = sum(1 for r in own if not r[2])
-        print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
+        own = [r for r in rows[:len(rows) - len(assets)] if r[0] != 'budget' or r[1]]; clean = sum(1 for r in own if not r[2])
+        print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {limit:,} budget' if over_budget(total, limit) else ''))
     return rows, total
 
 
@@ -257,7 +266,32 @@ def _room(o):
     return any(x is not o and x.type == 'MESH' and not x.hide_render and max(x.dimensions) < .9 * max(o.dimensions) and all(inside(x.matrix_world @ Vector(c)) for c in x.bound_box) for x in sc.objects)
 
 
-def over_budget(triangles, budget): return triangles >= budget
+def over_budget(triangles, budget): return triangles > budget
+
+
+def triangles(objects=None):
+    """[(object name, triangles, {part: triangles})] as an engine gets them: the modifiers of the final render applied, instances counted where
+    their instancer stands, curves and text as the meshes they become. Parts are those lowpoly.py names."""
+    objects = [o for o in (objects or bpy.context.scene.objects) if not o.hide_render]
+    wanted = {o.name: o for o in objects}; count = {o.name: 0 for o in objects}; parts = {o.name: {} for o in objects}; known = {}
+    with as_rendered(objects):
+        for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+            ob = inst.object; owner = (inst.parent if inst.is_instance else ob).original.name
+            if owner not in wanted or ob.type not in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): continue
+            key = (ob.original.name, ob.data.name if ob.data else '')
+            if key not in known:
+                me = ob.to_mesh(); own = {}
+                if me:
+                    me.calc_loop_triangles(); a = me.attributes.get('part'); names = list(ob.original.get('parts', []))
+                    for t in me.loop_triangles:
+                        i = a.data[t.polygon_index].value if a and names else -1
+                        label = names[i] if 0 <= i < len(names) else ''
+                        own[label] = own.get(label, 0) + 1
+                ob.to_mesh_clear(); known[key] = own
+            for label, n in known[key].items():
+                count[owner] += n
+                if label: parts[owner][label] = parts[owner].get(label, 0) + n
+    return [(name, count[name], parts[name]) for name in wanted if count[name]]
 
 
 HERO_FACES = (5_000, 25_000)                                # quads for a hero asset, all parts together

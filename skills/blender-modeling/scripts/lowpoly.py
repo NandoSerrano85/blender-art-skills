@@ -12,7 +12,7 @@ what it spent and where.
 import math, os
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'lowpoly.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import finding
 
 # Where the joints of a leg stand: (name, y shift forward(-) or back(+), z, half width, half depth). Shift and z are shares of the height of
@@ -207,16 +207,16 @@ def _grow(m_, ids, chain, part):
 
 
 # ------------------------------------------------------------------ the object, and what it cost
-def _object(name, m_, material=None, flat=True):
-    mesh = bpy.data.meshes.new(name)
-    mesh.from_pydata([tuple(v) for v in m_.v], [], m_.f); mesh.update()
+def _object(name, m_, material=None, origin=(0, 0, 0)):
+    mesh = bpy.data.meshes.new(name); origin = Vector(origin)
+    mesh.from_pydata([tuple(v - origin) for v in m_.v], [], m_.f); mesh.update()
     bm = bmesh.new(); bm.from_mesh(mesh)
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')     # what lay inside a hole a leg grew from
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces); bm.to_mesh(mesh); bm.free()
     names = list(dict.fromkeys(m_.part))
     mesh.attributes.new('part', 'INT', 'FACE').data.foreach_set('value', [names.index(p) for p in m_.part])
-    mesh.polygons.foreach_set('use_smooth', [not flat] * len(mesh.polygons))
-    obj = bpy.data.objects.new(name, mesh); bpy.context.scene.collection.objects.link(obj)
+    mesh.polygons.foreach_set('use_smooth', [False] * len(mesh.polygons))
+    obj = bpy.data.objects.new(name, mesh); bpy.context.scene.collection.objects.link(obj); obj.matrix_world = Matrix.Translation(origin)
     if material: mesh.materials.append(material)
     obj['lowpoly'] = True; obj['parts'] = names
     return obj
@@ -297,11 +297,9 @@ def ring_body(name, profile_side, profile_top, rings=8, legs=(), upright=False, 
             if t <= b[0]: f = max(0, (t - a[0]) / (b[0] - a[0] or 1)); return [x + (y - x) * f for x, y in zip(a, b)]
         return list(profile[-1])
 
-    ts = sorted({*(p[0] for p in side), *(p[0] for p in top if first < p[0] < last), *(first + (last - first) * k / (rings + 1) for k in range(1, rings + 1))})
-    keep = [ts[0]]
-    for t in ts[1:]:
-        if t - keep[-1] > (last - first) / (rings + 1) * .35: keep.append(t)
-        elif any(t == p[0] for p in side): keep[-1] = t
+    own = sorted({*(p[0] for p in side), *(p[0] for p in top if first < p[0] < last)}); room = (last - first) / (rings + 1)
+    even = [first + room * k for k in range(1, rings + 1)]    # the profiles' own points all stay; an even loop too close to one is left out
+    keep = sorted(own + [t for t in even if min(abs(t - p) for p in own) > room * .35])
     points = [((at(side, t)[2], t), (at(side, t)[1], t)) if upright else (t, at(side, t)[1], at(side, t)[2]) for t in keep]
     return from_side_outline(name, points, [at(top, t)[1] for t in keep], legs, budget, sides, round, material, quiet)
 
@@ -329,7 +327,7 @@ def limb(name, points, sides=12, mirror=False, budget=None, material=None, quiet
     if sides < 4 or sides % 2: raise ValueError(f'sides={sides}: an even number of 4 or more, so the ends close with quads')
     path = [Vector(p[:3]) for p in pts]
     if any((b - a).length < 1e-6 for a, b in zip(path, path[1:])): raise ValueError('two points of a limb are in one place: take one out')
-    if mirror and any(p[0] - p[3] < -1e-6 and p[0] + p[3] > 1e-6 for p in pts) and all(abs(p[0]) < 1e-6 for p in pts): raise ValueError('a limb on the middle line needs no mirror: leave mirror=False')
+    if mirror and all(abs(p[0]) < 1e-6 for p in pts): raise ValueError('a limb on the middle line needs no mirror: leave mirror=False')
 
     def build(n):
         m_ = _Mesh(); frames = _frames(path)
@@ -350,7 +348,7 @@ def limb(name, points, sides=12, mirror=False, budget=None, material=None, quiet
         return m_, None
 
     m_, _, n = _fit(name, budget, [s for s in (16, 12, 10, 8, 6, 4) if s <= sides], build)
-    return _done(_object(name, m_, material), budget, quiet, f', {n} sides round')
+    return _done(_object(name, m_, material, (0 if mirror else pts[0][0], *pts[0][1:3])), budget, quiet, f', {n} sides round')      # turns about its first joint
 
 
 def shell(name, obj, where, thickness, lift=0.0, move=None, budget=None, material=None, quiet=False):
@@ -360,6 +358,7 @@ def shell(name, obj, where, thickness, lift=0.0, move=None, budget=None, materia
     picked = [p for p in obj.data.polygons if where(obj.matrix_world @ p.center, (obj.matrix_world.to_3x3() @ p.normal).normalized(), _part_of(obj, p))]
     if not picked: raise ValueError(f'{name}: where picked no face of {obj.name}. It gets (centre, normal, part); parts: {", ".join(obj.get("parts", [obj.name]))}')
     if not thickness > 0: raise ValueError(f'thickness={thickness}: a shell is closed, so it needs a thickness above 0 metres')
+    if lift < 0: raise ValueError(f'lift={lift}: the inner side would lie inside the body, which then shows through in stripes. Take 0 or more')
     normals = {}
     for p in picked:
         for v in p.vertices: normals[v] = normals.get(v, Vector()) + p.normal * p.area
@@ -375,7 +374,8 @@ def shell(name, obj, where, thickness, lift=0.0, move=None, budget=None, materia
         for a, b in zip(v, v[1:] + v[:1]): edges[(a, b)] = edges.get((a, b), 0) + 1
     m_.faces([(ids[b][1], ids[a][1], ids[a][0], ids[b][0]) for a, b in edges if (b, a) not in edges], name)
     if budget is not None and m_.triangles() > budget: raise ValueError(f'{name} would take {m_.triangles():,} triangles, over the budget of {budget:,}: raise budget=, or pick fewer faces with where=')
-    return _done(_object(name, m_, material), budget, quiet)
+    lo, hi = [min(v[k] for v in m_.v) for k in range(3)], [max(v[k] for v in m_.v) for k in range(3)]
+    return _done(_object(name, m_, material, [(a + b) / 2 for a, b in zip(lo, hi)]), budget, quiet)
 
 
 def _part_of(obj, p):
@@ -401,11 +401,8 @@ def colour(obj, hexed, where=None):
     slots = obj.data.materials
     picked = [p for p in obj.data.polygons if where is None or where(obj.matrix_world @ p.center, (obj.matrix_world.to_3x3() @ p.normal).normalized(), _part_of(obj, p))]
     if where is not None and not picked: raise ValueError(f'colour {hexed} on {obj.name}: where picked no face. It gets (centre, normal, part); parts: {", ".join(obj.get("parts", [obj.name]))}')
-    if m.name not in [x.name for x in slots if x]:
-        if not len(slots) and where is not None:              # what is not picked stays grey, not the first colour given
-            grey = bpy.data.materials.get('flat #b0b0b0') or colour(obj, '#b0b0b0') and bpy.data.materials['flat #b0b0b0']
-            if not len(slots): slots.append(grey)
-        slots.append(m)
+    if not len(slots) and where is not None and hexed.lower() != '#b0b0b0': colour(obj, '#b0b0b0')      # what is not picked stays grey, not this colour
+    if m.name not in [x.name for x in slots if x]: slots.append(m)
     k = [x.name if x else '' for x in slots].index(m.name)
     for p in picked: p.material_index = k
     return obj
