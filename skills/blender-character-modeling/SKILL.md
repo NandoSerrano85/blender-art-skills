@@ -25,6 +25,22 @@ Write down: height in heads, the largest shape in the outline (round, square, tr
 | 7 to 7.5 | real adult | eyes at half the height of the head |
 | 8 and more | heroic, fashion | small head, long legs |
 
+## People of every age
+
+```python
+b = f.body(age='toddler')             # 'infant', 'toddler', 'young child', 'child', 'preteen', 'teenager', 'adult', 'middle age', 'elder', or years
+h = f.Head(size=b.head_size, at=b.head_at)
+fc.check(b, age='toddler')            # say the age again: it is never guessed
+```
+
+An age sets the head count, the crotch height, the height against the grown person and the back from a table of sources (`research_notes/People of every age` in the repository). The hips from 8 years come from seated measurements. The rest is drawn by eye, not measured: hips under 8, shoulders, waist, belly, neck and limb thickness, and the waist and limbs of the old. Without `height=` the ages stand in true proportion to a 1.6 m adult. `heads=`, `height=`, `hips=`, `shoulders=`, `limbs=` beside it win. `stoop=` 35 to 45 bends an old back by that many degrees, measured on the outline of the elder's skin (the elder preset has 35). Above 35 it is for stills with the dense skin: the light skin of `retopo` cuts through the bend, and from 40 the chest folds on a rig. Keep 35 for a figure that moves. A source calls more than 40 degrees abnormal, with means of 43 and 52 in women; 45 is the most the kit builds, and on a chibi the degrees do not hold. `age='adult'` is the table's 8 heads; a real adult is 7 to 7.5 (the table above), so pass `heads=7.5` for an ordinary one. **Do not make a child by scaling an adult down.**
+
+Teenager, adult and middle age look much alike in the body; what tells them apart is mostly the face, which these presets do not build yet.
+
+What `fc.check(b, age=...)` does under 18: it compares legs, arms, shoulders, hips and thighs with the kit's own child of that age, and names what is far off. A head count more than 0.4 from the age's is a style of its own and gets one note. The floors of grown people are lowered where the kit's child does not reach them. Nothing here was measured on children. Two limits come from measured ones: at exactly 2 years the crotch at most 0.475 of the height, at 1 to 2 years at most 6.5 heads (pass `head=` if the body has no `head_size`). Silence is not proof that the figure reads as that age: look at it.
+
+Dress children plainly, and do not cut clothes by widths that suit an adult: `references/dressing-children.md` has the lines that cut a shirt and shorts.
+
 ## The kit
 
 ```python
@@ -77,6 +93,7 @@ A drawn face with switchable features needs no special mesh. A face that deforms
 ```python
 import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
+fc.by_age(body, 2)                                   # is a figure that is meant to be a toddler built as a small adult?
 fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
 fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes'); names are read word by word, kinds={'hair': [quiff]} for the rest) and standing in an A or T pose
