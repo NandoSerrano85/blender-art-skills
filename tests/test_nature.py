@@ -513,6 +513,7 @@ def _():
         r = land.rock((6, 1, .5), seed=seed, feet=0, chips=0, tufts=False); bm = bmesh.new(); bm.from_mesh(r.data); bulk.append(bm.calc_volume() / 3.0); bm.free()
     expect(np.mean(bulk) > .58, f'a long boulder is cut to a thin shape and stretched back to its size: it fills {np.mean(bulk):.2f} of its box')
     plain, cut = [np.mean([flat_share(land.rock(cuts=c, chips=0, feet=0, seed=k)) for k in range(4)]) for c in (0, 10)]; expect(cut > plain + .2, f'ten cuts leave no more flat faces than none: {cut:.2f} and {plain:.2f}')
+    few, many = [np.mean([len(set(np.round(attr(land.rock(cuts=c, chips=0, feet=0, seed=k, soft=0, tufts=False), 'tone'), 3))) for k in range(6)]) for c in (3, 30)]; expect(many > few + 5, f'thirty cuts leave {many:.0f} tones and three cuts {few:.0f}: the cuts are not made')
     whole, chipped = [np.mean([len([p for p in land.rock(cuts=0, chips=c, feet=0, seed=k).data.polygons if len(p.vertices) > 4]) for k in range(4)]) for c in (0, 1)]; expect(chipped > whole + 5, f'chips=1 breaks no flakes off: {chipped} faces and {whole}')
     r = land.rock((2, 1, 1), at=(5, -3, 2), turn=90, feet=0); bpy.context.view_layer.update(); W = np.array([r.matrix_world @ v.co for v in r.data.vertices])
     expect(np.allclose(np.ptp(W, axis=0), (1, 2, 1), rtol=1e-3) and np.allclose((W.max(0) + W.min(0)) / 2, (5, -3, 2.5), atol=.02), f'turned and placed, it is {np.ptp(W, axis=0)} at {(W.max(0) + W.min(0)) / 2}')
@@ -525,7 +526,8 @@ def _():
         expect(short > 1e-3 and area > 1e-8, f'seed {seed}: an edge of {short:.2g} m, a face of {area:.2g} m2'); bpy.data.objects.remove(r)
     for size in ((1.5, 1.2, .9), (6, 1, .5), (.2, .2, 2)):
         for seed in range(12):
-            r = land.rock(size, seed=seed, tufts=False); faces = np.zeros(len(r.data.edges), int)
+            r = land.rock(size, seed=seed, tufts=False, soft=(1, .3)[seed % 2]); faces = np.zeros(len(r.data.edges), int); P = places(r); short = min(np.linalg.norm(P[e.vertices[0]] - P[e.vertices[1]]) for e in r.data.edges)
+            expect(short > min(1e-3, min(size) * 2e-3), f'{size}, seed {seed}: an edge of {short:.2g} m')
             for l in r.data.loops: faces[l.edge_index] += 1
             expect((faces == 2).all(), f'{size}, seed {seed}: {(faces > 2).sum()} edges with three faces or more, {(faces < 2).sum()} open'); bpy.data.objects.remove(r)
     feet = [places(t)[attr(t, 'along') < .01][:, :2].reshape(-1, 2, 2).mean(1) for t in (land.tuft(seed=1), land.tuft(seed=2))]; expect(np.linalg.norm(feet[0] - feet[1], axis=1).max() > .01, 'two tufts stand on one pattern of feet')
@@ -670,7 +672,13 @@ def _():
         r = land.rock(seed=seed, feet=0, tufts=False); V = places(r)
         worst = max(float(((V - np.array(p.center)) @ np.array(p.normal)).max()) for p in r.data.polygons if p.area > .014)      # one convex stone: nothing stands out beyond a large face
         expect(worst < .03, f'seed {seed}: a point stands {worst:.2f} m out beyond a face of the boulder'); lids.append(sum(p.area for p in r.data.polygons if p.normal.z > .97) / (1.5 * 1.2)); bpy.data.objects.remove(r)
-    expect(np.mean(lids) < .22, f'{np.mean(lids):.2f} of the width and depth is one flat top: a box with a lid')
+    from mathutils.bvhtree import BVHTree
+    for soft in (.25, .5, 1):
+        for seed in range(20):
+            r = land.rock(seed=seed, feet=0, soft=soft, tufts=False); me = r.data; me.calc_loop_triangles(); T = [tuple(t.vertices) for t in me.loop_triangles]; tr = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], T); big = lambda i: me.loop_triangles[i].area > 5e-4
+            expect(not any(t.area > 1e-4 and t.normal.dot(me.polygons[t.polygon_index].normal) < 0 for t in me.loop_triangles), f'soft={soft}, seed {seed}: a part of the skin is folded back')
+            expect(not any(big(a) and big(b) and not set(T[a]) & set(T[b]) for a, b in tr.overlap(tr)), f'soft={soft}, seed {seed}: the skin passes through itself'); bpy.data.objects.remove(r)
+    expect(np.mean(lids) < .2, f'{np.mean(lids):.2f} of the width and depth is one flat top: a box with a lid')
 
 
 @case('the verge leaves no bare band between the tall grass and the earth')

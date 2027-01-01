@@ -284,9 +284,6 @@ def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), full=None, num
         got = bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6, plane_co=tuple(c + np.asarray(n) * h), plane_no=tuple(n), clear_outer=True); rim = [e for e in got['geom_cut'] if isinstance(e, bmesh.types.BMEdge)]
         for f in bmesh.ops.edgeloop_fill(bm, edges=rim)['faces'] if len(rim) > 2 else (): f[cut] = k + 1; f[stone] = number
     mine = [f for f in bm.faces if f[stone] == number]
-    if full is not None:                                                 # the boulder itself has exactly the width, depth and height asked for
-        own = list(dict.fromkeys(v for f in mine for v in f.verts)); P = np.array([v.co[:] for v in own]); lo, hi = P.min(0), P.max(0)
-        for v in own: v.co.x, v.co.y, v.co.z = (v.co.x - (lo[0] + hi[0]) / 2) * full[0] / (hi[0] - lo[0]) + at[0], (v.co.y - (lo[1] + hi[1]) / 2) * full[1] / (hi[1] - lo[1]) + at[1], v.co.z * full[2] / hi[2]
 
 
 def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='rock', material=None, detail=4, on=None, soft=1.0, tufts=True):
@@ -303,15 +300,15 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     _stone(bm, layers, rng, a, cuts, chips, detail, full=size)
     for i in range(feet):
         f = rng.uniform(.28, .45); q = rng.uniform(0, 2 * math.pi); _stone(bm, layers, rng, a * f * rng.uniform(.85, 1.25, 3) * (1, 1, .8), max(3, cuts // 2), chips, max(1, detail - 1), (math.cos(q) * a[0] * .88, math.sin(q) * a[1] * .88), number=i + 1)
-    _weld(bm, float(min(size)) * 4e-3)      # where two cuts all but meet
+    _weld(bm, float(min(size)) * 2e-2)      # where two cuts all but meet
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); hard = list(dict.fromkeys(e for f in bm.faces if f[layers[0]] for e in f.edges))
     for f in bm.faces: f.smooth = True
     if soft > 0:                                            # worn edges: a stone that has lain there for an age
         bm, layers = _worn(bm, layers, soft * min(size) * .06, float(min(size)))
-        main = list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == 0 for v in f.verts)); lo = np.min([v.co[:] for v in main], 0); hi = np.max([v.co[:] for v in main], 0); k = np.asarray(size) / np.maximum(hi - lo, 1e-9); mid = (lo + hi) / 2
-        for v in bm.verts: v.co = ((v.co.x - mid[0]) * k[0], (v.co.y - mid[1]) * k[1], max(v.co.z - lo[2], 0.0) * k[2])      # rounding takes a little off: the boulder is brought back to its size, in the middle of its place
     else:
         for e in hard: e.smooth = False                     # a cut face is flat, and its edge is an edge
+    main = list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == 0 for v in f.verts)); lo = np.min([v.co[:] for v in main], 0); hi = np.max([v.co[:] for v in main], 0); k = np.asarray(size) / np.maximum(hi - lo, 1e-9); mid = (lo + hi) / 2
+    for v in bm.verts: v.co = ((v.co.x - mid[0]) * k[0], (v.co.y - mid[1]) * k[1], max(v.co.z - lo[2], 0.0) * k[2])      # merging and wearing take a little off: the boulder is brought back to exactly its size, in the middle of its place
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); m = len(me.polygons); me.update()
     if soft > 0:                                            # the large faces decide the shading: flat faces stay flat, and their edges turn softly
         area = np.empty(m, np.float32); me.polygons.foreach_get('area', area); fn = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', fn); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); tot = np.empty(m, np.int32); me.polygons.foreach_get('loop_total', tot)
