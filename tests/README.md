@@ -116,6 +116,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
 | `drawing.overlay`: a width against the drawing | over half a percent of the height (at least two pixels) is a should fix; over 10 % of the drawn width and 1 % of the height a must fix | House: the case it was made from had 13 to 46 % too wide |
 | `drawing.overlay`: silhouettes agree | under 90 % | House: the rejected hero of issue 129 agreed 75.0 %; its pictures are not in the repository, so that figure was not repeated |
+| `drawing.trace`: a thin upright line; a glow | a few pixels wide for 30 % of the height; over 15 % of the side edges without a step | House, on drawn figures |
 | `drawing.trace`: figure against paper; noise | 8 % of full scale, at least 5 times the noise read at the edges | House, on drawn figures with noise, JPEG and gradients |
 | `tests/run.py`: a number has moved | more than 10 % | House |
 

@@ -110,18 +110,33 @@ def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=No
             if len(marks) != 1: raise ValueError(f'the parts are marked {", ".join(sorted(marks)) or "with no mode"}: say which with mode=')
             mode = marks.pop()
         _mode(mode); good = f'hero asset, {mode}'; out, asked = _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces); good += f' ({", ".join(asked)})'
-    out = finding.first(out + _unlaid(drawn, overlays))
+    out = finding.first(out + _unlaid(drawn, overlays, objects))
     finding.done(out, 'hero asset', 'hero.check', quiet, good + ': nothing found. Now look at it (review.sheet): whether it is a good likeness, no check can say')
     if json: finding.write(json, out)
     return out
 
 
-def _unlaid(drawn, overlays):
-    """A character made from drawings is not done until every drawn view has been laid over them."""
-    score = {o['view']: o['agree'] for o in overlays if o.get('agree') is not None}; out = []
-    for v in ([drawn] if isinstance(drawn, str) else drawn):
-        if v in score: out.append(note(f'the {v} view agrees {score[v]:.1%} with its drawing'))
-        else: out.append(must(f'made from drawings, and no overlay of the drawn {v} view has a score', "Render it with drawing.studio and lay it over with drawing.overlay(view=...); pass the results as overlays="))
+def _unlaid(drawn, overlays, objects):
+    """A character made from drawings is not done until every drawn view has been laid over them, as the model is now, and what those
+    overlays found is put right. drawn: the views, or {view: the drawing's file}."""
+    files = drawn if isinstance(drawn, dict) else {}
+    views = [drawn] if isinstance(drawn, str) else list(drawn) or [o['view'] for o in overlays]
+    laid = {o['view']: o for o in overlays}; out = []
+    for v in views:
+        o = laid.get(v)
+        if not o or o.get('agree') is None:
+            out.append(must(f'made from drawings, and no overlay of the drawn {v} view has a score', "Render it with drawing.studio and lay it over with drawing.overlay(view=...); pass the results as overlays="))
+            continue
+        if v in files and os.path.basename(files[v]) != o.get('drawing'): out.append(must(f'the overlay of the {v} view was laid over another drawing ({o.get("drawing")})', 'Lay it over the one that was given for this view'))
+        parts = o.get('parts')
+        if not parts: out.append(should(f'the {v} overlay is of a render that studio did not make: nothing ties it to this model', 'Render with drawing.studio'))
+        else:
+            import drawing
+            changed = [x.name for x in objects if x.name not in parts or parts[x.name] != drawing.shape(x)]
+            if changed: out.append(must(f'the {v} overlay is not of the model as it is now ({", ".join(changed[:4])} changed or was not in it)', 'Render and lay it over again'))
+        score = f'the {v} view agrees {o["agree"]:.1%} with its drawing'
+        out.append(should(score, 'Put right what its overlay names') if o['agree'] < .9 else note(score))
+        out += [finding.Finding(f.severity, f'{v} view: {f.seen}', f.fix) for f in o.get('notes', []) if f.severity != 'note']
     return out
 
 

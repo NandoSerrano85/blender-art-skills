@@ -3,12 +3,6 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
-## 2027-01-01 A width in a drawing says nothing about which part makes it
-- Saw: A broader body laid over its own drawing was told "150 mm too wide at 1.33 m" where the arms, not the trunk, reach furthest.
-- Cause: A silhouette row has only an outer left and right edge; in an A pose they are the arms.
-- Do: Read the overlay picture before changing a trunk by a row's number. Where arms hide the trunk, leave them out with leave_out= boxes.
-- Proof: tests/test_drawing.py "drawing: the width of a row runs to the outermost point, so arms held out answer for it"
-
 ## 2026-12-31 A model passes every check and still looks poorer beside another
 - Saw: A chest, a teapot and a penguin were clean in every check; next to a generator's version the wood looked new, the irons lumpy and the clothes painted on.
 - Cause: Checks measure whether a model is sound, not whether it is rich. Alone, there is nothing to miss.

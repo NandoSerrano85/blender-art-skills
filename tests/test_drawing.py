@@ -68,9 +68,13 @@ def _():
     t = drawing.trace(sheet, 1.70); expect(t['mm_per_px'] is None and not t['rows'] and 'figures stand in the picture' in t['notes'][-1] and t['notes'][-1].severity == 'must fix', f'{t["notes"]}')
     t = drawing.trace(sheet, 1.70, box=(W, 0, 2 * W, H)); near(t['middle'], 1.5 * W, 1, 'the middle of the second figure'); expect(all(abs(g - w) <= MM for g, w in zip(widths(t), TRUE)), f'{widths(t)}')
     a = figure(); a[300:700, 450:462, :3] = .2; a[300:310, 380:462, :3] = .2          # a sword held out, joined to the body
-    right(drawing.trace(kept('sword', a), 1.70, leave_out=[(420, 290, 470, 710), (380, 295, 420, 315)]), 'the sword left out')
+    t = drawing.trace(kept('sword', a), 1.70, leave_out=[(420, 290, 470, 710), (390, 295, 420, 315)])
+    at = lambda z: min(t['rows'], key=lambda r: abs(r['z'] - z))
+    expect(at(.80)['width'] is None and at(.80)['right'] is None and at(.80)['left'], f'a width beside a left-out box is not known: {at(.80)}')
+    expect(not t['silhouette']['mask'][320:690, 455].any() and not any('left out' in n for n in t['notes']), 'what is left out is still in the figure')
+    near(at(.80)['trunk'], 270, 2 * MM, 'the trunk beside it is'); near(at(.30)['width'], 240, 2 * MM, 'and the rows away from it are')
     a = figure(); a[2:16, 250:350, :3] = .1
-    t = drawing.trace(kept('label', a), 1.70); right(t, 'a label above the head'); expect(any('not counted' in n for n in t['notes']), f'{t["notes"]}')
+    t = drawing.trace(kept('label', a), 1.70); right(t, 'a label above the head'); expect(any('left out' in n for n in t['notes']), f'{t["notes"]}')
     a = figure(); a[868:884, 150:450, :3] = .6
     t = drawing.trace(kept('floor', a), 1.70); expect(any('under the feet' in n for n in t['notes']), f'a floor under the feet went unnoticed: {t["notes"]}')
 
@@ -142,7 +146,7 @@ def _():
     r = drawing.overlay(kept('cutbust', cut), kept('whole', figure()), out('bust_over.png'), height=.25, marks=(crown, chin), render_marks=(crown, chin))
     expect(r['agree'] > .995, f'the part the bust shows agrees with the whole figure: {r["agree"]} {r["notes"]}')
     whole = figure(); whole[np.abs(whole[..., 0] - .85) < 1e-3] = 0; scaled = kept('scaled', whole)
-    finding.mark(scaled, {**finding.stamp(), 'mm_per_px': MM})                                    # as studio() writes it
+    finding.mark(scaled, {**finding.stamp(), 'mm_per_px': MM, 'tall': 1.70, 'soles': SOLES})                                    # as studio() writes it
     r = drawing.overlay(t, scaled, out('bust_over.png'))
     expect(r['agree'] > .995, f'a render that carries its scale is laid on the bust\'s upper mark: {r["agree"]} {r["notes"]}')
     r = drawing.overlay(kept('cutbust', cut), kept('whole', figure()), out('bust_over.png'), height=.25, marks=(crown, chin))
@@ -176,6 +180,131 @@ def _():
     near(r['agree'], .807, .01, 'share that agrees'); near(r['only_render'], .192, .01, 'share only in the render')
     r = drawing.overlay(t, drawing.studio(model_again(DRAWN), t, out('studio2'), views='front', samples=4)['front'], out('right_over.png'))
     expect(r['agree'] > .99 and not finding.must_fix(r['notes']), f'the model built as drawn: {r["agree"]} {r["notes"]}')
+
+
+def laid(name, a, paper=.85, **said):
+    """A picture as studio() writes one: cut out, with its scale, soles and axis in it."""
+    cut = a.copy(); cut[np.abs(a[..., 0] - paper) < 1e-3] = 0; path = kept(name, cut)
+    finding.mark(path, {**finding.stamp(), 'mm_per_px': MM, 'view': 'front', 'soles': SOLES, 'axis': W / 2, 'tall': 1.70, **said}); return path
+
+
+def built(parts=DRAWN, **said): return laid('built', figure(parts), **said)
+
+
+def filled(a, x0, y0, x1, y1): a = a.copy(); a[y0:y1, x0:x1, :3] = SKIN; return a
+
+
+@case('drawing: the overlay says what is wrong with its sign and side: the height first, a part missing or too many, and nothing where a box hides it')
+def _():
+    t = drawing.trace(kept('asdrawn', figure()), 1.70)
+    def over(render, of=t): r = drawing.overlay(of, render, out('said_over.png')); return r, [str(n) for n in r['notes']], [str(n) for n in finding.must_fix(r['notes'])]
+    for top, mm, word in ((1.74, 40, 'taller'), (1.60, 100, 'shorter')):
+        r, said, musts = over(built([(1.45, top, .23), *DRAWN[1:]]))
+        expect(f'{mm} mm {word}' in musts[0], f'the height comes first: {musts}')
+    r, said, musts = over(built(DRAWN[:4]))
+    expect(any('the model is not there' in n for n in musts), f'a missing part is said: {said}')
+    r, said, musts = over(built([*DRAWN[:2], (.95, 1.36, .391), *DRAWN[3:]]))
+    expect(len(musts) == 1 and '15%' in musts[0], f'15 % too wide at the shoulders is a must fix: {said}')
+    r, said, musts = over(laid('one_side', filled(figure(), 360, SOLES - 250, 400, SOLES - 50)))
+    expect(any('right +80' in n and 'left of the picture +0' in n for n in musts), f'80 mm on the right of the picture: {said}')
+    r, said, musts = over(built([*DRAWN[:4], (0, .60, .36)]))
+    expect(.84 < r['agree'] < .89 and any(n.severity == 'should fix' and 'silhouettes agree' in n for n in r['notes']), f'{r["agree"]} {said}')
+    hidden = drawing.trace(kept('asdrawn', figure()), 1.70, leave_out=[(361, SOLES - 260, 420, SOLES - 40)])
+    r, said, musts = over(laid('one_side', filled(figure(), 360, SOLES - 250, 400, SOLES - 50)), hidden)
+    expect(not any('too wide' in n for n in said) and any('hold what was left out' in n for n in said), f'beside a left-out box nothing is judged: {said}')
+    arms = drawing.trace(kept('person', person()), 1.70)
+    r, said, musts = over(laid('fat', person(waist=.38), paper=PALE), arms)
+    expect(any('the trunk (arms apart) is' in n and 'too wide' in n for n in musts), f'a waist 46 % too wide between arms that are right: {said}')
+    got = hero._unlaid(('front',), [{'view': 'front', 'agree': None}], [])
+    expect([f.severity for f in got] == ['must fix'], f'an overlay with no score is no overlay: {got}')
+
+
+def halo(a, r, paper=.85):
+    """The figure fading into its paper over 2 r pixels: no edge to be found."""
+    out = a[..., :3]
+    for axis in (0, 1):
+        pad = [(r + 1, r) if k == axis else (0, 0) for k in range(3)]; c = np.cumsum(np.pad(out, pad, mode='edge'), axis=axis, dtype=np.float64)
+        out = ((np.take(c, range(2 * r + 1, c.shape[axis]), axis) - np.take(c, range(0, c.shape[axis] - 2 * r - 1), axis)) / (2 * r + 1)).astype(np.float32)
+    return np.dstack([out, a[..., 3]])
+
+
+@case('drawing: the middle line is the head\'s, and uneven soles, a coarse drawing and heavy noise are said')
+def _():
+    t = drawing.trace(kept('oneside', with_(person(), (300, 300, 560, 860), c=SKIN)), 1.70); near(t['middle'], W / 2, 2, 'the middle line, with much to one side')
+    expect(any('far from the middle of the body' in n for n in t['notes']), f'{t["notes"]}')
+    a = person(); a[840:, 300:, :3] = PALE
+    said = lambda a, words: expect(any(words in n for n in drawing.trace(kept('said', a), 1.70)['notes']), f'nothing says "{words}": {drawing.trace(kept("said", a), 1.70)["notes"]}')
+    def refused(a, word):
+        t = drawing.trace(kept('said', a), 1.70); expect(t['mm_per_px'] is None and any(word in n and n.severity == 'must fix' for n in t['notes']), f'{word}: {t["mm_per_px"]} {t["notes"]}')
+    p = person(); refused(np.hstack([p[:, :510], p[:, 90:]]), 'two tall things'); refused(person(raised=True), 'narrower than a neck'); refused(halo(figure(), 30), 'fades into the paper')
+    said(with_(p, (480, 60, 520, 100), c=(.8, .2, .2)), 'left out, at (480, 60, 520, 100)')
+    t = drawing.trace(kept('said', with_(p, (470, 25, 472, 876))), 1.70); top = [r for r in t['rows'] if r['z'] > 1.6]
+    expect(top and all(r['width'] is None for r in top), f'rows that a height line bounds have no width: {top}')
+    said(a, 'lowest points of the two sides'); said(person(k=.2), 'one pixel of this drawing'); said(noisy(person(fill=(.2, .15, .2)), .12), 'so noisy')
+
+
+def uneven():
+    """A model that shows which side it is seen from: a nose to the front (-Y) and a bag on its own left (+X)."""
+    objs = model(DRAWN)
+    for name, place, size in (('nose', (0, -.17, 1.55), (.04, .14, .04)), ('bag', (.22, 0, .80), (.10, .08, .20))):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=place); o = bpy.context.object; o.name = name; o.scale = size; o.data.materials.append(objs[0].data.materials[0]); objs.append(o)
+    bpy.context.view_layer.update(); return objs
+
+
+def reach(path):
+    """(how far the picture's ink goes left and right of the column the stamp calls the axis, mm)"""
+    said = finding.marked(path); xs = np.nonzero((review.load(path)[..., 3] > .5).any(0))[0]; return (said['axis'] - xs[0]) * said['mm_per_px'], (xs[-1] + 1 - said['axis']) * said['mm_per_px']
+
+
+@case('drawing: studio shows each side from that side, without the scene\'s lamps and other things, in the asked pose, and leaves all as it was', slow=True)
+def _():
+    objs = uneven(); sc = bpy.context.scene; t = drawing.trace(kept('asdrawn', figure()), 1.70)
+    first = drawing.studio(objs, t, out('sides'), views=['front', 'back', 'left', 'right', 'bust'], samples=1)
+    (l, r), (bl, br) = reach(first['front']), reach(first['back'])
+    expect(r > l + 40 and bl > br + 40, f'the bag is on the right from the front and on the left from behind: {l:.0f} {r:.0f}, {bl:.0f} {br:.0f}')
+    (l, r), (rl, rr) = reach(first['left']), reach(first['right'])
+    expect(l > r + 40 and rr > rl + 40, f'the nose looks left from its left side and right from the other: {l:.0f} {r:.0f}, {rl:.0f} {rr:.0f}')
+    near(review.load(first['bust-0']).shape[0], (.32 + .08) * 1700 / MM, 6, 'a bust is the upper third')
+    alone = review.load(first['front'])
+    lamp = bpy.data.objects.new('red', bpy.data.lights.new('red', 'SUN')); lamp.data.color = (1, 0, 0); lamp.data.energy = 30; sc.collection.objects.link(lamp); lamp.rotation_euler = (1.2, 0, 0)
+    bpy.ops.mesh.primitive_cube_add(size=.2, location=(.22, -.5, .4)); other = bpy.context.object
+    again = drawing.studio(objs, t, out('sides'), views='front', samples=1)
+    expect(np.abs(review.load(again['front']) - alone).max() < .05, 'a lamp or another thing of the scene is in the picture')
+    bag = objs[-1]; o = objs[0]; o.shape_key_add(name='Basis'); keys = [o.shape_key_add(name=n) for n in ('wind', 'Gust_1', 'Fcl_EYE_Close')]
+    for k in keys: k.value = 1
+    bag.keyframe_insert('location', frame=1); bag.location.z = 1.2; bag.keyframe_insert('location', frame=10); sc.frame_set(1)
+    seen, real = [], review.shoot
+    def spy(*a, **k): seen.append((sc.cycles.seed, sc.cycles.use_animated_seed, [x.mute for x in keys], round(bag.location.z, 2))); return real(*a, **k)
+    sc.cycles.seed, sc.cycles.use_animated_seed = 7, True
+    try:
+        review.shoot = spy; drawing.studio(objs, t, out('posed'), views=[{'name': 'run', 'frame': 10}, 'front'], samples=1)
+    finally: review.shoot = real
+    expect(seen == [(0, False, [True] * 3, 1.2), (0, False, [True] * 3, .8)], f'seed, blinking and wind, and the pose of each view: {seen}')
+    expect(sc.frame_current == 1 and round(bag.location.z, 2) == .8 and sc.cycles.seed == 7 and not any(k.mute for k in keys), f'left as it was: frame {sc.frame_current}')
+    count = lambda: (len(bpy.data.objects), len(bpy.data.cameras), len(bpy.data.lights), len(bpy.data.worlds), sc.camera, sc.world, other.hide_render, sc.frame_current)
+    before = count()
+    def boom(*a, **k): raise RuntimeError('the render failed')
+    try:
+        review.shoot = boom; drawing.studio(objs, t, out('broken'), views=[{'name': 'run', 'frame': 10}], samples=1)
+    except RuntimeError: pass
+    finally: review.shoot = real
+    expect(count() == before, f'after a failed render the scene is not as it was: {before} {count()}')
+
+
+@case('drawing: sweep takes one axis of a vector, shows each value through the scene\'s camera and puts it back also after an error', slow=True)
+def _():
+    o = model([(0, 1, .4)])[0]
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.scene.collection.objects.link(cam); bpy.context.scene.camera = cam; cam.location = (0, -5, .5); cam.rotation_euler = (1.5708, 0, 0)
+    bpy.context.scene.render.resolution_x = bpy.context.scene.render.resolution_y = 512
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); bpy.context.scene.collection.objects.link(sun); sun.rotation_euler = (1.0, 0, 0); sun.data.energy = 4
+    a = review.load(drawing.sweep((o.scale, 'x'), [.4, 1.6], out('axis.png'), cell=96, samples=1))
+    expect((np.abs(a[-96:, :96, 0] - a[-96:, 96:, 0]) > .1).sum() > 150 and abs(o.scale.x - 1) < 1e-6, f'both pictures are the same, or the scale was left at {o.scale.x}')
+    def change(v):
+        if v == 3: raise RuntimeError('no')
+        o.scale.x = v
+    try: drawing.sweep(change, [2, 3], out('broken.png'), now=1.0, cell=64, samples=1)
+    except RuntimeError: pass
+    expect(abs(o.scale.x - 1) < 1e-6, f'left at {o.scale.x} after an error')
 
 
 def model_again(parts):
@@ -220,18 +349,152 @@ def _():
 @case('drawing: as a command it ends with exit code 1 while a width is far out, and hero.check asks for an overlay of every drawn view', slow=True)
 def _():
     script = os.path.join(SKILLS, 'blender-art-director', 'scripts', 'drawing.py'); path = kept('cli', figure())
-    def run(parts, folder):
+    def run(parts, folder, *more):
         body = (f'import sys, bpy\nbpy.ops.wm.read_factory_settings(use_empty=True)\nsys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r})\n'
-                f'import test_drawing as t\nt.model({parts!r})\nsys.argv = ["blender", "--", {path!r}, "1.70", {folder!r}, "--json", {folder + ".json"!r}]\n'
+                f'import test_drawing as t\nt.model({parts!r})\nsys.argv = ["blender", "--", {path!r}, "1.70", {folder!r}, "--json", {folder + ".json"!r}, *{list(more)!r}]\n'
                 f'p = {script!r}\nexec(compile(open(p, encoding="utf-8").read(), p, "exec"), {{"__name__": "__main__", "__file__": p}})')
         p = subprocess.run([sys.executable, '-c', body], capture_output=True, text=True, errors='replace'); return p.returncode, p.stdout + p.stderr
     code, text = run(WRONG, out('cli_wrong')); expect(code == 1 and 'mm too wide' in text, f'exit code {code}: {text[-800:]}')
     expect(os.path.exists(out('cli_wrong/overlay.png')) and finding.read(out('cli_wrong.json'))[1], 'no overlay or no file')
     code, text = run(DRAWN, out('cli_right')); expect(code == 0, f'exit code {code}: {text[-800:]}')
+    path = kept('cli_sheet', np.hstack([figure(), figure()]))
+    code, text = run(DRAWN, out('cli_box'), '--box', f'0,0,{W},{H}'); expect(code == 0, f'one figure of a sheet, by --box: {code} {text[-800:]}')
     objs = model(DRAWN); hero.mark(objs, 'stylized_toon')
     got = hero.check(objs, quiet=True, drawn=('front', 'side'), overlays=[{'view': 'front', 'agree': .93}])
     said = [f for f in got if 'drawn' in f or 'drawing' in f]
     expect(any(f.severity == 'must fix' and 'drawn side view' in f for f in said) and any('front view agrees 93.0%' in f for f in said) and not any('drawn front view' in f for f in said), f'{said}')
+
+
+# ------------------------------------------------------------------ a figure that is not a block, and the kinds of drawing people have
+
+INK, PALE = (.12, .10, .13), .92
+
+
+def person(tail=False, waist=.26, arms=True, spikes=False, hat=False, raised=False, cape=False, head=True, fill=SKIN, paper=PALE, line=3, k=1.0):
+    """A scripted figure of 1.70 m at 2 mm a pixel (k times finer): round head, arms held off the body, legs apart, soft edges. Lengths in m."""
+    s = 3; h, w = int(H * k) * s, int(W * k) * s; y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    X = (x / s / k - W / 2) * MM / 1000; Z = (SOLES - y / s / k) * MM / 1000
+    def oval(cx, cz, rx, rz): return ((X - cx) / rx) ** 2 + ((Z - cz) / rz) ** 2 <= 1
+    def slab(cx, z0, z1, wide): return (np.abs(X - cx) <= wide / 2) & (Z >= z0) & (Z <= z1)
+    def limb(ax, az, bx, bz, r):
+        t = np.clip(((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
+        return (X - ax - t * (bx - ax)) ** 2 + (Z - az - t * (bz - az)) ** 2 <= r * r
+    m = slab(0, 1.40, 1.50, .09) | slab(0, 1.22, 1.43, .34) | slab(0, 1.05, 1.23, waist) | slab(0, .84, 1.06, .30)
+    m |= slab(-.085, 0, .86, .11) | slab(.085, 0, .86, .11)
+    if head: m |= oval(0, 1.585, .085, .115)
+    if arms: m |= limb(-.17, 1.39, -.40, .86, .035) | limb(.17, 1.39, .40, .86, .035)
+    if tail: m |= oval(.12, 1.47, .045, .13) | limb(.05, 1.64, .12, 1.56, .03)
+    if spikes:
+        for c in (-.05, 0, .05): m |= (np.abs(X - c) <= .025 * np.clip((1.745 - Z) / .085, 0, 1)) & (Z >= 1.66) & (Z <= 1.745)
+    if hat: m |= slab(0, 1.66, 1.745, .17) | slab(0, 1.66, 1.68, .30)
+    if raised: m |= limb(.17, 1.39, .24, 1.712, .032)
+    if cape: m |= (np.abs(X) <= .18 + .22 * np.clip((1.4 - Z) / .9, 0, 1)) & (Z >= .45) & (Z <= 1.40)
+    def cover(mm): return mm.reshape(h // s, s, w // s, s).mean((1, 3), dtype=np.float32)
+    whole = cover(m)
+    if line:
+        e = m.copy()
+        for _ in range(line * s): e[1:] &= e[:-1].copy(); e[:-1] &= e[1:].copy(); e[:, 1:] &= e[:, :-1].copy(); e[:, :-1] &= e[:, 1:].copy()
+        inner = cover(e)
+    else: inner = whole
+    a = np.empty((h // s, w // s, 4), np.float32); a[...] = (paper, paper, paper, 1)
+    a[..., :3] += (np.array(INK, np.float32) - paper) * whole[..., None] + (np.array(fill, np.float32) - np.array(INK, np.float32)) * inner[..., None]
+    return a
+
+
+def cut_out(a, paper=PALE):
+    """The same as a render on a transparent ground: cover in the alpha."""
+    out = a.copy(); alpha = np.clip(np.abs(a[..., :3] - paper).max(-1) / np.abs(np.array(INK) - paper).max(), 0, 1); out[..., 3] = (alpha > .35).astype(np.float32); return out
+
+
+def blur(a, n):
+    out = a.copy()
+    for _ in range(n * 2):
+        out[1:-1, :, :3] = (out[:-2, :, :3] + 2 * out[1:-1, :, :3] + out[2:, :, :3]) / 4
+        out[:, 1:-1, :3] = (out[:, :-2, :3] + 2 * out[:, 1:-1, :3] + out[:, 2:, :3]) / 4
+    return out
+
+
+def turned(a, degrees):
+    t = np.radians(degrees); h, w = a.shape[:2]; y, x = np.mgrid[0:h, 0:w]; cx, cy = w / 2, h / 2
+    xs = np.clip(np.round(cx + (x - cx) * np.cos(t) - (y - cy) * np.sin(t)).astype(int), 0, w - 1); ys = np.clip(np.round(cy + (x - cx) * np.sin(t) + (y - cy) * np.cos(t)).astype(int), 0, h - 1)
+    return a[ys, xs]
+
+
+def with_(a, *boxes, c=INK):
+    a = a.copy()
+    for x0, y0, x1, y1 in boxes: a[y0:y1, x0:x1, :3] = c
+    return a
+
+
+def noisy(a, amount, seed=1): b = a.copy(); b[..., :3] = np.clip(b[..., :3] + np.random.default_rng(seed).normal(0, amount, (*a.shape[:2], 1)), 0, 1); return b
+
+
+def shaded(a, field, paper=PALE):
+    b = a.copy(); ground = np.abs(a[..., 0] - paper) < 2e-3; b[..., :3] = np.clip(b[..., :3] + (field * ground)[..., None], 0, 1); return b
+
+
+def kinds():
+    """(name, picture, JPEG quality or None): ordinary, awkward and impossible drawings of the one figure."""
+    y, x = np.mgrid[0:H, 0:W].astype(np.float32); u, v = x / W, y / H; p = person(); rng = np.random.default_rng(3)
+    blot = np.kron(rng.normal(0, .06, (H // 20, W // 20)), np.ones((20, 20)))
+    glow = .08 * np.exp(-((x - 300) / 170) ** 2 - ((y - 450) / 300) ** 2)
+    small = person(k=.5); swatch = [(480 + 0, 60, 520, 100), (530, 60, 570, 100)]
+    out = [('plain', p), ('no outline', person(line=0)), ('outline 1', person(line=1)), ('outline 7', person(line=7)), ('outline 12', person(line=12)),
+           ('white paper', person(paper=1.0)), ('grey paper', person(paper=.7)), ('dark paper', person(paper=.45, fill=(.9, .8, .7))),
+           ('dark figure', person(fill=(.2, .15, .2))), ('flat colour, no line', person(line=0, fill=(.3, .4, .7))),
+           ('line art 3', person(fill=(PALE,) * 3)), ('line art 1', person(fill=(PALE,) * 3, line=1)), ('line art 8', person(fill=(PALE,) * 3, line=8)),
+           ('gradient down', shaded(p, -.18 * v)), ('gradient across', shaded(p, -.18 * u)), ('gradient both', shaded(p, -.12 * u - .1 * v)),
+           ('vignette', shaded(p, -.3 * ((u - .5) ** 2 + (v - .5) ** 2))), ('noise 2 %', noisy(p, .02)), ('noise 6 %', noisy(p, .06)), ('noise 12 %', noisy(p, .12)),
+           ('blotches', shaded(p, blot)), ('glow', shaded(person(paper=.8), glow, .8)), ('ruled paper', with_(p, *[(0, k, W, k + 1) for k in range(40, H, 60)], c=(.6, .7, .9))),
+           ('ink specks', with_(p, *[(int(a), int(b), int(a) + 2, int(b) + 2) for a, b in rng.integers(20, 580, (60, 2))])),
+           ('blur 1', blur(p, 1)), ('blur 2', blur(p, 2)), ('blur 5', blur(p, 5)), ('turned 1 degree', turned(p, 1)), ('turned 3 degrees', turned(p, 3)),
+           ('frame', with_(p, (0, 0, W, 4), (0, H - 4, W, H), (0, 0, 4, H), (W - 4, 0, W, H))), ('thin frame inside', with_(p, (12, 12, W - 12, 13), (12, H - 13, W - 12, H - 12), (12, 12, 13, H - 12), (W - 13, 12, W - 12, H - 12))),
+           ('height line', with_(p, (520, 25, 522, 876))), ('height line close', with_(p, (420, 25, 422, 876))), ('centre line', with_(p, (300, 4, 301, 896))),
+           ('dimension arrow', with_(p, (60, 25, 63, 875), (45, 25, 80, 28), (45, 872, 80, 875))), ('guide lines', with_(p, (0, 25, W, 26), (0, 875, W, 876))),
+           ('word above', with_(p, *[(240 + 22 * i, 4, 256 + 22 * i, 18) for i in range(5)])), ('word below', with_(p, *[(240 + 22 * i, 884, 256 + 22 * i, 897) for i in range(5)])),
+           ('word beside', with_(p, *[(530 + 14 * i, 420, 540 + 14 * i, 440) for i in range(5)])), ('colour swatches', with_(p, *swatch, c=(.8, .2, .2))),
+           ('head study', with_(p, (460, 80, 550, 180), c=SKIN)), ('half-size figure beside', np.hstack([p, np.vstack([np.full((H - small.shape[0], small.shape[1], 4), (PALE, PALE, PALE, 1), np.float32), small])])),
+           ('two figures', np.hstack([p, p])), ('two figures, hands touching', np.hstack([p[:, :510], p[:, 90:]])),
+           ('floor line', with_(p, (150, 875, 450, 878))), ('floor shadow', with_(p, (175, 868, 425, 884), c=(.6, .6, .6))), ('floor wide', with_(p, (60, 870, 540, 890), c=(.5, .5, .5))),
+           ('pale head', np.where((np.arange(H) < 165)[:, None, None], person(fill=(.96, .93, .90), paper=1.0, line=0), person(paper=1.0))),
+           ('pale shoes', np.where((np.arange(H) > 830)[:, None, None], person(fill=(.96, .93, .90), paper=1.0, line=0), person(paper=1.0))),
+           ('spikes', person(spikes=True)), ('tall hat', person(hat=True)), ('arm raised', person(raised=True)), ('cut at the knees', p[:620]), ('cut at one arm', p[:, 190:]),
+           ('sword held out', with_(p, (500, 150, 510, 700), (400, 440, 500, 448))), ('banner touching', with_(p, (470, 40, 478, 460), (470, 40, 560, 140), (395, 440, 478, 447))),
+           ('pencil with breaks', with_(person(fill=(PALE,) * 3, line=1), *[(0, k, W, k + 5) for k in range(30, 870, 45)], c=(PALE,) * 3)),
+           ('landscape', np.hstack([np.full((H, 500, 4), (PALE, PALE, PALE, 1), np.float32), p, np.full((H, 500, 4), (PALE, PALE, PALE, 1), np.float32)])),
+           ('twice as fine', person(k=2)), ('four times as fine', person(k=4)), ('half as fine', person(k=.5)), ('a fifth', person(k=.2)), ('tiny', person(k=.06))]
+    rows = [(n, a, None) for n, a in out]
+    rows += [('JPEG 30', noisy(p, .01), 30), ('JPEG 60', noisy(p, .02), 60), ('JPEG 95', p, 95)]
+    ground = p.copy(); ground[cut_out(p)[..., 3] < .5] = 0; rows.append(('transparent', ground, None))
+    return rows
+
+
+def judge(name, a, jpeg, truth):
+    """'right', 'said' or 'refused', or the word 'WRONG ...': a width off by more than two pixels with nothing said."""
+    path = kept('kind', a) if jpeg is None else kept('kind', a, jpeg=True)
+    t = drawing.trace(path, 1.70)
+    if not t['mm_per_px']: return 'refused' if any(n.severity == 'must fix' for n in t['notes']) else 'WRONG: no number and no word'
+    off = []; px = (3 if name == 'blur 5' else 2) * max(MM, t['mm_per_px'])          # very soft edges: three
+    for z, w, trunk in truth:
+        r = min(t['rows'], key=lambda r: abs(r['z'] - z))
+        got, want = (r['trunk'], trunk) if name == 'sword held out' else (r['width'], w)       # a held thing is part of the width: the trunk says the body
+        if None not in (got, want) and abs(got - want) > px + .01: off.append((z, round(got), round(want)))
+    if not off: return 'right'
+    return 'said' if any(n.severity in ('must fix', 'should fix') and 'one pixel' not in n for n in t['notes']) else f'WRONG: {off[:3]} {[str(n)[:60] for n in t["notes"]]}'
+
+
+@case('drawing: some seventy kinds of drawing of one figure: each comes out right within two pixels, or is refused, or says what is doubtful')
+def _():
+    plain = drawing.trace(kept('person', person()), 1.70)
+    truth = [(r['z'], r['width'], r['trunk']) for r in plain['rows'][1::2]]
+    for z, w in ((1.20, None), (.40, 280)):
+        if w: near(min(plain['rows'], key=lambda r: abs(r['z'] - z))['width'], w, 2 * MM, f'the plain figure at {z} m')
+    near(plain['mm_per_px'], MM, .02, 'the plain figure')
+    got = {name: judge(name, a, jpeg, truth) for name, a, jpeg in kinds()}
+    wrong = {n: v for n, v in got.items() if v.startswith('WRONG')}
+    for n, v in got.items(): print(f'  {n}: {v}')
+    metric('drawing: kinds of drawing read right', sum(v == 'right' for v in got.values()), better='higher')
+    expect(not wrong, '; '.join(f'{n}: {v}' for n, v in wrong.items()))
 
 
 if __name__ == '__main__': main()
