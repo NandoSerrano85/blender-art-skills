@@ -16,7 +16,11 @@
 
 *Ours as judged (top), the accepted penguin (middle) and Meshy 7 (bottom), with one camera and light; `trial/sheet.py views` makes the picture.*
 
-**The accepted file.** Built at commit 20a6f0c by `go.py penguin … 24800`: 49,090 triangles, 74 percent of them pairing up to quads, 23 objects, 14 materials, 283 loose pieces, 2.1 percent open edges, no face through its own skin, five pictures of 2048, 29 percent of the picture used, 667 pixels per size, 33.6 MB (sha256 3c346ca6…). The script has since changed in two ways that the owner has not looked at: 11 points of the trousers that came up to 3.8 mm through the shirt are drawn 1 mm inside it, and `penguin.py` keeps its own copy of how `build.tufts` and `build.pompom` cut and moved strands then, because the kit's have been fixed since. With one camera and light the file built now differs from the accepted one by more than 8 levels in 0.7 to 1.2 percent of the pixels (six angles), all of it fine grain.
+**The accepted file.** Built at commit 20a6f0c by `go.py penguin … 24800`: 49,090 triangles, 74 percent of them pairing up to quads, 23 objects, 14 materials, 283 loose pieces, 2.1 percent open edges, no face through its own skin, five pictures of 2048, 29 percent of the picture used, 667 pixels per size, 33.6 MB (sha256 3c346ca6…). The script has since changed in two ways that the owner has not looked at: 11 points of the trousers that came up to 3.8 mm through the shirt are drawn 1 mm inside it, and `penguin.py` keeps its own copy of how `build.tufts` and `build.pompom` cut and moved strands then, because the kit's have been fixed since. With one camera and light, fewer than 0.07 percent of the pixels differ by more than 20 of 255 between the accepted file and the one built now, at any of six angles.
+
+![The accepted penguin above the one the scripts build now, from six angles](Comparison%20with%203D%20generators%2C%20penguin%20same%20look.jpg)
+
+*Accepted (top) and built now (bottom): three quarters as in the picture above, front, three quarters further round, side, back, and from behind at an angle.*
 
 ![Chest and penguin: the input picture, ours before, ours now](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
 
