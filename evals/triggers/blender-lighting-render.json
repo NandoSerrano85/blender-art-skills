@@ -32,6 +32,14 @@
   "should_trigger": true
  },
  {
+  "query": "add morning fog and sunbeams to my forest scene",
+  "should_trigger": true
+ },
+ {
+  "query": "my lamp glows but the room stays dark",
+  "should_trigger": true
+ },
+ {
   "query": "make the render look like anime",
   "should_trigger": false
  },
