@@ -513,6 +513,17 @@ def _():
     expect(far < .002, f'the middle of an edge is {far * 100:.1f} cm from it')
 
 
+@case('the clip test asks mesh_check.layers whether one garment stands through another')
+def _():
+    body, rig, shirt, legs = dressed('adult'); top = max(v.co.z for v in legs.data.vertices)
+    normals = [v.normal.copy() for v in shirt.data.vertices]
+    for v, n in zip(shirt.data.vertices, normals):             # the shirt's hem goes in under the waist of the trousers
+        if v.co.z < top: v.co -= n * .022
+    shirt.data.update()
+    said = [str(n) for n in g.clip_test(body, [legs, shirt], {'rest': {}}, quiet=True)['notes']]
+    expect(any('stand through' in x or 'gone under' in x for x in said), f'trousers through the shirt: {[x[:70] for x in said]}')
+
+
 @case('clothes refuse a body that is not bound, and a place that is nowhere')
 def _():
     body, rig = figure('chibi')
