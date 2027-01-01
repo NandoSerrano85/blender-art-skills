@@ -18,7 +18,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 | `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10, node with the Khronos glTF validator | The run fails |
 | anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
-CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over two jobs for each version (`--share 1/2`, whole files, dealt out by the seconds in `SECONDS` of `tests/run.py`; correct those when one job takes much longer than the other), because machines differ: the same suite took 21 to 46 minutes, with a limit of 60. A static test holds that the shares in the workflow make up the whole.
+CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over four jobs for each version (`--share 1/4`, whole files), because it takes 75 to 130 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
 
 ## Which numbers depend on the machine
 

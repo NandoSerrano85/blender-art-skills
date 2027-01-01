@@ -1,6 +1,7 @@
 """blender-character-modeling, garment.py: clothes grown from a rigged body keep their edges, move with the rig and do not let the skin
 through, and clip_test catches the ones that do. Child bodies are only ever dressed here.
 """
+SECONDS = 600
 from harness import case, expect, near, between, metric, out, reset, main, use
 use('blender-character-modeling', 'blender-character-animation')
 import math
