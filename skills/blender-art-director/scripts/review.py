@@ -171,7 +171,7 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
             head = finding.caption(w, cell)[:H // 2]; beside.append(np.vstack([head, _inside(p, cell, H - len(head))]))
         if len(beside) % 2: beside.append(np.full((H, cell, 3), 0.5, np.float32))
         rows = [np.hstack([row, *beside[i::2]]) for i, row in enumerate(rows)]
-    said = finding.stamp_of([picture]) if picture else finding.stamp()
+    said = finding.stamp_of([picture]) if picture else finding.stamp(shown=subject if given else None)
     save(np.vstack(rows + [finding.caption(said, rows[0].shape[1])]), path); finding.mark(path, said)
     notes = measure(pic, fit(sil[..., None], *pic.shape[1::-1])[..., 0] if sil.shape != g.shape else sil)
     notes += [(False, f) for f in finding.about(dark + extra, '', 'review.sheet')]
@@ -352,7 +352,7 @@ def views(path, subject=None, cell=400, names=tuple(VIEWS), like=None, clay=Fals
         finally:
             sc.camera = None; bpy.data.objects.remove(cam); bpy.data.cameras.remove(d)
             if clay: vl.material_override = None; bpy.data.materials.remove(grey_clay)
-    said = {**finding.stamp(), 'views': list(names), 'frame': [round(x, 6) for x in (*c, size, low)]}
+    said = {**finding.stamp(shown=subject if alone else None), 'views': list(names), 'frame': [round(x, 6) for x in (*c, size, low)]}
     heads = [finding.caption(n, cell) for n in names]; high = max(len(h) for h in heads)       # a long name takes two lines in a narrow panel
     heads = [np.vstack([h, np.full((high - len(h), cell, 3), h[0, 0], h.dtype)]) for h in heads]
     save(np.vstack([np.hstack(heads), np.hstack(panels), finding.caption(said, cell * len(panels))]), path); finding.mark(path, said)

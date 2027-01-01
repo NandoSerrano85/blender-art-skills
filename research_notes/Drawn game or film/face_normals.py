@@ -134,6 +134,32 @@ def fan(o):
     one = bmesh.ops.dissolve_faces(bm, faces=gone)['region']; bmesh.ops.poke(bm, faces=one); bm.to_mesh(o.data); bm.free(); o.data.update(); return o
 
 
+def counts():
+    """The two counts the limits rest on: the most triangles at one point in the mouth area of a sound head, and box heads of many shapes."""
+    def tri(o):
+        bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(o.data); bm.free(); return o
+
+    def apply(o, kind, **k):
+        m = o.modifiers.new('m', kind); [setattr(m, n, v) for n, v in k.items()]; bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier=m.name); return o
+    most, fewest = 0, fc.FAN
+    fc.FAN = 3                                             # count every point
+    for name, make in (('kit', kit), ('kit jaw', lambda: kit(jaw=1, cheeks=1)), ('monkey', monkey)):
+        for how, edit in (('triangulated', tri), ('decimated to 10 %', lambda o: apply(o, 'DECIMATE', ratio=.1)), ('decimated to 2 %', lambda o: apply(o, 'DECIMATE', ratio=.02)),
+                          ('remeshed', lambda o: tri(apply(o, 'REMESH', mode='VOXEL', voxel_size=.008))), ('remeshed fine', lambda o: tri(apply(o, 'REMESH', mode='VOXEL', voxel_size=.004)))):
+            fresh(); o = make(); edit(o); n = fc._mouth_fan(o)[0]; most = max(most, n); print(f'triangles at one point, {name} {how}: {n}')
+    fc.FAN = fewest; print(f'most triangles at one point in the mouth area of a sound head: {most}')
+    worst, many = -1, 0
+    for size in ((.24, .22, .24), (.24, .24, .24), (.3, .2, .22), (.2, .24, .28)):
+        for bevel in (.01, .03, .045, .06, .075, .09):
+            for seg in (2, 3, 4, 6, 10):
+                fresh(); o = b.box('head', size, round=bevel, segments=seg); bpy.context.view_layer.objects.active = o
+                for m in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=m.name)
+                o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons)); o.modifiers.new('w', 'WEIGHTED_NORMAL').weight = 100
+                got = fc._measure(o); many += 1
+                if got: worst = max(worst, got[0] - got[1])
+    print(f'{many} box heads with weighted normals, the most over without the edit: {worst:+.3f}')
+
+
 def picture(name, rows, close=None):
     """One row for each (title lines, maker), eight suns across. close: (height, width) of a view of the mouth instead of the whole head."""
     from PIL import Image, ImageDraw, ImageFont
@@ -169,4 +195,4 @@ def sheets():
 
 
 if __name__ == '__main__':
-    os.makedirs(OUT, exist_ok=True); cases(); quiet(); sheets()
+    os.makedirs(OUT, exist_ok=True); cases(); quiet(); counts(); sheets()

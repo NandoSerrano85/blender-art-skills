@@ -46,7 +46,7 @@ The one thing the piece is about is held to more than the props round it: built 
 
 ```python
 import hero
-r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000)      # from the detailed parts to finished ones, with blender-textures (and blender-cel-shading for toon)
+r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000, target='game')   # a character's target; from the detailed parts to finished ones, with blender-textures (and blender-cel-shading for toon)
 hero.check(r['parts'], figure=light)                            # every check that applies, the worst first
 ```
 
