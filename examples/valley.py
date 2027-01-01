@@ -18,7 +18,7 @@ import scene
 
 #: What the two looks differ in. Every key can be given to valley().
 LOOKS = {
-    'real': dict(sun=(16, -65), visibility=7000, expose=.7, samples=64, meadow=.88, flower_height=.5, grass=32.0, flowers=1.4, trees=14,
+    'real': dict(sun=(11, -68), visibility=7000, expose=.9, samples=64, meadow=.88, flower_height=.5, grass=32.0, flowers=1.4, trees=14,
                  colors={'soil': '#5a5038', 'grass': '#536427', 'rock': '#77726a', 'path': '#8d7a58'},
                  ridges=('#33422c', '#3a4838', '#425047'), above=(1.8, 3.0, 4.2)),
     'cel': dict(sun=(38, -38), visibility=0, expose=0.0, samples=16, meadow=1.0, flower_height=.3, grass=6.0, flowers=2.0, trees=14,
@@ -99,7 +99,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
                          {'grass': dict(slope=(0, 30), noise=(11, s['meadow'])), 'rock': dict(slope=(16, 90)), 'path': dict(paint='path', slope=(0, 40)), **({'patches': dict(slope=(0, 30), noise=(6, .42))} if cel else {})}, seed=seed)
     if cel:
         import toon
-        drawn_ground = toon.toon('drawn land', C['soil'], layers=[('mask.' + n, C[n]) for n in ('grass', 'patches', 'rock', 'path')], cast=True, at=.1)
+        drawn_ground = toon.toon('drawn land', C['soil'], layers=[('mask.' + n, C[n], toon.shadow_of(C[n], .64 if n in ('grass', 'patches') else .74)) for n in ('grass', 'patches', 'rock', 'path')], cast=True, at=.1)
         for o in (g, patch): o.data.materials.clear(); o.data.materials.append(drawn_ground)
 
     # 3. detail, largest first; each keeps clear of what came before
@@ -131,7 +131,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     near_trees = [(EYE[0], EYE[1], 24), (-12.5, -46.0, 9), (2.0, -30.0, 12), (*at, 7)]
     grove = scene.scatter(kinds, g, count=s['trees'], slope=(0, 28), patches=(28, .45), keep_clear_of=lane + near_trees, margin=2, seen_by=cam, seed=seed, name='grove', size=(.75, 1.15), spacing=6)
 
-    if cel: stone = toon.toon('stone', C['rock'], at=.25)
+    if cel: stone = toon.toon('stone', C['rock'], at=.6, shadow=toon.shadow_of(C['rock'], .62))
     else: stone = procedural.stone('boulder', color=C['rock'], dark='#4a463f', size=.6, moss=.3)
     rocks = [_boulder(f'rock{i}', seed * 10 + i, stone) for i in range(4)]
     if cel:
@@ -169,21 +169,24 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     behind = scene.ridges(cam, g, color=s['ridges'], above=s['above'], seed=seed, peak=(.68, 1.45))
     woods = bpy.data.collections.new('far kinds')
     for i, (sp, h) in enumerate((('spruce', 10), ('spruce', 13), ('beech', 9), ('oak', 8))):           # far off a tree is its outline: bare crown masses, a few thousand faces
-        c = bpy.data.collections.new(f'far kind {i}'); woods.children.link(c); t = tree.grow(sp, seed=seed + 30 + i, height=h, detail=.02, collection=c)
+        c = bpy.data.collections.new(f'far kind {i}'); woods.children.link(c)
+        if not cel and sp != 'spruce':                                                          # real, a broadleaf keeps its leaves: their ragged outline, where a crown mass is a ball
+            tree.grow(sp, seed=seed + 30 + i, height=h, detail=.02, collection=c, materials=(far_leaf, far_leaf)); continue
+        t = tree.grow(sp, seed=seed + 30 + i, height=h, detail=.02, collection=c)
         m = toon.toon(f'far crown {i}', ('#3f6f55', '#527f5c', '#5c8a4e', '#6a8f4a')[i], at=.15) if cel else far_leaf
         drawn.crown(t, m, edge=0.0); t.wood.data.materials.clear(); t.wood.data.materials.append(m)
     scene.scatter(woods, behind[0], count=500, patches=(90, .45), spacing=5, size=(.6, 1.2), seen_by=cam, seed=seed, name='far woods')
     scene.scatter(woods, g, count=70, slope=(0, 35), patches=(22, .25), keep_clear_of=[(0, -40, 100), grove], seen_by=cam, seed=seed + 1, size=(.3, .8), spacing=3, name='crest wood')
     if cel:
         for i, (o, c) in enumerate(zip(behind, s['ridges'])):
-            m = toon.toon(f'drawn ridge {i}', c, shadow=toon.shadow_of(c, .9), at=.3); o.data.materials.clear(); o.data.materials.append(m)
+            m = toon.toon(f'drawn ridge {i}', c, shadow=toon.shadow_of(c, .9), at=.3 if i < 2 else -.15); o.data.materials.clear(); o.data.materials.append(m)
 
     # 5. light last
     elevation, azimuth = s['sun']
     if cel:
         toon.setup(size); sc.eevee.taa_render_samples = s['samples']
         toon.sky('#4f9fe0', '#e9f5f2', middle='#a6d4ee', low=.6, high=.95)
-        for i, (x, z, k) in enumerate(((-620, 300, 120), (420, 370, 150), (900, 390, 90), (60, 500, 80))):
+        for i, (x, z, k) in enumerate(((-620, 300, 120), (40, 400, 140), (1000, 420, 90), (-280, 520, 80))):
             toon.cloud(f'cloud {i}', (x, 2300, z), k, haze='#dcecf4', seed=seed + i).visible_shadow = False
         cam.data.clip_end = max(cam.data.clip_end, 6000)
     else:
