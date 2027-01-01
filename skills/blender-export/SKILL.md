@@ -35,7 +35,7 @@ From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blen
 
 ## Files that are already there
 
-Nothing is deleted, and a file is written over only when an earlier export wrote it and it has not been changed since. The export keeps that record in a hidden file beside the target (`.yard.glb.export.json`; for `bake=` folders `.bake.export.json`). Any other file in the way, the target itself included, stops the export with its name: choose another name or folder, or move the file. A target that is a folder or a link is refused. A bake never writes over a picture that no export wrote, or one that a picture of the scene reads: it takes another name and says so. An interrupted export can leave a hidden `.export-...` folder with the files of before in `old/`; the next export names it.
+Nothing is deleted, and a file is written over only when an earlier export wrote it and it has not been changed since; the look file is held to the same, and a picture that another .gltf or .usda of the folder shows is not changed under it. The export keeps that record in a hidden file beside the target (`.yard.glb.export.json`; for `bake=` folders `.bake.export.json`). Any other file in the way, the target itself included, stops the export with its name: choose another name or folder, or move the file. A target that is a folder or a link is refused. A bake never writes over a picture that no export wrote, or one that a picture of the scene reads: it takes another name and says so. An interrupted export can leave a hidden `.export-...` folder with the files of before in `old/`; the next export names it.
 
 ## What goes out
 
@@ -54,7 +54,9 @@ Nothing is deleted, and a file is written over only when an earlier export wrote
 
 What travels: plain values; a picture on the UV map (moved by a Mapping node or not); a colour attribute; a normal map; one channel of a picture; a multiplication by a plain value. A leaf card (Principled and a plain Transparent shader in a Mix Shader) is handed over as alpha. Anything else on the way to the surface is lost: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it. Beside a .glb or .gltf a look file (`yard.look.json`, as `motion.export_gltf` writes it) holds its colours and outlines for the engine to rebuild (blender-cel-shading, its look-file reference), and outline modifiers are left out of the mesh. An FBX takes only pictures that are files on disk, and does not carry metal or glass reliably.
 
-**The export looks at what it wrote** (`check=True`, the default): the file is opened again and, for each set of materials, one mesh of it is rendered small beside the same mesh of the scene. A material that looks different is a must fix, whatever the cause. One that looks the same is not, even if it has a node no file holds; that is then said as a plain note. It does not see what does not show in that light: a sheen at a grazing angle, light through skin, a difference smaller than a few hundredths. Rigged meshes are not compared. Where the comparison could not be made (more than 3,000 things, over a minute of rendering, `check=False`), the notes go by the list above, which is less sure.
+**The export looks at what it wrote** (`check=True`, the default): the file is opened again and the faces of each material are rendered small beside the same faces of the scene, filling the picture, from the side they look to and from behind. A rigged mesh is compared as it is bound. A material that looks different is a must fix, whatever the cause. One that looks the same is not, even if it has a node no file holds; that is then a plain note. This does not hold for a material that reads the object, the place, an instance or an attribute (Object Info, Geometry, Generated): what one mesh shows says nothing of the next, so the node list keeps its must fix.
+
+What it could not see or compare it names, and there the notes go by the node list, which is less sure: faces that never come into view, more than 3,000 things, over a minute of rendering, `check=False`, and an FBX of a mesh with both flat and smooth faces on Blender 5.0. It also does not see what does not show in that light (a sheen at a grazing angle, light through skin), a difference smaller than a few hundredths, or a second mesh of the same materials and modifiers with other UVs. A picture the other way round in a leaf card (Principled first, Transparent second) is not carried.
 
 ## Sizes and budgets
 
@@ -62,7 +64,7 @@ Numbers are metres and Z up in `report`, whatever the file's axes. A file that i
 
 ## How long it takes
 
-Measured on 5.3 with linked copies of a box, in seconds: 1,000 things 2.6 (0.5 with `check=False`), 2,900 things 12 (3), 2,900 with a mesh each 56 (10). The time grows faster than the count: 8,000 take 20, and over 3,000 nothing is compared.
+Measured on 5.3 with linked copies of a box, in seconds, with `check=False` in brackets: 1,000 things 6 (1), 2,900 things 18 (4), 2,900 with a mesh each 124 (23). The time grows faster than the count: 8,000 take 24, and over 3,000 nothing is compared.
 
 ## Not here
 

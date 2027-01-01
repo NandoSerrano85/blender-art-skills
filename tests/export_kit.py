@@ -1,7 +1,7 @@
 """What the two test files of blender-export share: small scenes made in code, and ways to ask about the notes."""
 import numpy as np
 from harness import expect, flagged, out, use
-use('blender-export', 'blender-textures', 'blender-character-animation')
+use('blender-export', 'blender-textures', 'blender-character-animation', 'blender-cel-shading')
 import bpy
 from mathutils import Matrix, Vector
 import motion
