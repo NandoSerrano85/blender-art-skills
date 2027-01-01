@@ -34,6 +34,8 @@ intake: the largest side is {} m, expected {} to {}: it looks drawn in {}
 intake: the picture "{}" exists only in memory
 intake: the picture "{}" of material "{}" is made of tiles and the files of {}
 intake: the picture "{}" of material "{}" is not there ({}): the surface rende
+joints: {} bends {} degrees sideways{}: a knee is a hinge and only folds back
+joints: {}; {} {}
 leaving: {} arrives plain white with no pictures. That is all a file holds of a
 leaving: {} has a picture and its mesh has no UV map for it: the file is not va
 material_check: built from procedural nodes ({}): a game engine, glTF or FBX cannot re
