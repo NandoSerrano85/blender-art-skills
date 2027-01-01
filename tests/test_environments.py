@@ -1015,7 +1015,7 @@ def _stands(v):
     from bpy_extras.object_utils import world_to_camera_view
     outside = [m for m in middle if math.dist(m[:2], cam.location[:2]) < 25 and min(math.dist(m[:2], (-12.5, -46)), math.dist(m[:2], (-8, -41))) > 6 and not 0 < world_to_camera_view(sc, cam, Vector((m[0], m[1], cam.location.z))).x < 1]; expect(outside, 'no tree outside the frame to throw its shadow in')
     for name, least in (('grass near', 0), ('flowers', 10)):
-        dg = bpy.context.evaluated_depsgraph_get(); P = np.array([i.matrix_world.translation for i in dg.object_instances if i.is_instance and i.parent.original.name == name]); expect(len(P) > least, f'{len(P)} of {name}')
+        dg = bpy.context.evaluated_depsgraph_get(); P = np.array([tuple(i.matrix_world.translation) for i in dg.object_instances if i.is_instance and i.parent.original.name == name]); expect(len(P) > least, f'{len(P)} of {name}')
         way = np.array(scene.smooth_line(__import__('valley').PATH)); a_, b_ = way[:-1], way[1:]; e = b_ - a_; t = np.clip(((P[:, None, :2] - a_) * e).sum(2) / (e * e).sum(1), 0, 1); off = np.linalg.norm(P[:, None, :2] - (a_ + t[..., None] * e), axis=2).min(1)
         expect(float((off < .6).mean()) < .01, f'{(off < .6).mean() * 100:.0f} % of {name} stands on the path')
     if v['look'] == 'cel':
