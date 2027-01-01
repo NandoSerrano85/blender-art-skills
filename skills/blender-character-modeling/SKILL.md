@@ -33,9 +33,9 @@ h = f.Head(size=b.head_size, at=b.head_at)
 fc.check(b, age='toddler')            # say the age again: it is never guessed
 ```
 
-An age sets the head count, the crotch height, the height against the grown person, the hips and the back, from measured data (`research_notes/People of every age` in the repository). It also softens shoulders, waist and neck for the young; those were drawn by eye, not measured. Without `height=` the ages stand in true proportion to a 1.6 m adult. `heads=`, `height=`, `hips=`, `shoulders=`, `limbs=` beside it win. `stoop=` 45 to 55 bends an old back. **Do not make a child by scaling an adult down.**
+An age sets the head count, the crotch height, the height against the grown person and the back from a table of sources (`research_notes/People of every age` in the repository). The hips from 8 years come from seated measurements. The rest is drawn by eye, not measured: hips under 8, shoulders, waist, belly, neck and limb thickness, and the waist and limbs of the old. Without `height=` the ages stand in true proportion to a 1.6 m adult. `heads=`, `height=`, `hips=`, `shoulders=`, `limbs=` beside it win. `stoop=` 45 to 55 bends an old back; it is an amount on the table's scale, not an angle to measure on the skin. `age='adult'` is the table's 8 heads; a real adult is 7 to 7.5 (the table above), so pass `heads=7.5` for an ordinary one. **Do not make a child by scaling an adult down.**
 
-The check knows two limits only: at 2 years the crotch at most 0.475 of the height, at 1 to 2 years at most 6.5 heads. Elsewhere its silence says nothing. Look at the figure. Teenager, adult and middle age hardly differ in the body, and age in the face and skin is not built yet. Dress children plainly, and cut clothes by the joints, not by widths that suit an adult.
+The check knows two limits by age only: at exactly 2 years the crotch at most 0.475 of the height, at 1 to 2 years at most 6.5 heads (pass `head=` if the body has no `head_size`). Elsewhere its silence says nothing about age. Under 10, four of the adult floors are lower (`figure_check.CHILD`). Look at the figure. Teenager, adult and middle age hardly differ in the body, and age in the face and skin is not built yet. Dress children plainly, and cut clothes by the joints, not by widths that suit an adult.
 
 ## The kit
 

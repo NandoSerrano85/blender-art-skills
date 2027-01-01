@@ -1,6 +1,6 @@
-"""The ages side by side as plain clothed mannequins (a shirt and shorts from figure.garment, arms 55 degrees down, no face):
-seven_ages.png beside this script. From left to right: infant, toddler, young child, older child, teenager, adult, middle age,
-elder, and the elder again with stoop=50. Rows: clay at true heights, silhouette at true heights, clay and silhouette scaled to
+"""The ages side by side as plain clothed mannequins (a shirt and shorts from figure.garment, arms 66 degrees down, no face):
+seven_ages.png beside this script. From left to right: infant, toddler, young child, older child, preteen, teenager, adult,
+middle age, elder, and the elder again with stoop=50. Rows: clay at true heights, silhouette at true heights, clay and silhouette scaled to
 one height, silhouette from the side scaled to one height.
 
     python "research_notes/People of every age/seven_ages.py" out.png      # needs Pillow and a graphics context (Workbench)
@@ -12,7 +12,7 @@ from mathutils import Vector
 import figure as f
 from PIL import Image, ImageDraw
 
-AGES = (*(dict(age=a) for a in ('infant', 'toddler', 'young child', 'older child', 'teenager', 'adult', 'middle age', 'elder')), dict(age='elder', stoop=50))
+AGES = (*(dict(age=a) for a in ('infant', 'toddler', 'young child', 'older child', 'preteen', 'teenager', 'adult', 'middle age', 'elder')), dict(age='elder', stoop=50))
 
 
 def material(name, rgb):
@@ -22,7 +22,7 @@ def material(name, rgb):
 def mannequin(**kw):
     """A figure in a shirt and shorts, standing at the origin. Returns its objects and its height."""
     skin, shirt_, shorts_ = material('skin', (.62, .52, .45)), material('shirt', (.20, .33, .46)), material('shorts', (.16, .17, .19))
-    b = f.body(material=skin, arms=55, **kw); J = b.joints; H = max(max(h.z, t.z) for h, t, _ in b.bones.values())
+    b = f.body(material=skin, arms=66, **kw); J = b.joints; H = max(max(h.z, t.z) for h, t, _ in b.bones.values())
     S, E = J['shoulder.L'], J['elbow.L']; hip, knee, waist, neck = J['hip.L'].z, J['knee.L'].z, J['waist'].z, J['neck']
     def near(p, a, c):                                      # how far p is from the segment a to c, and how far along it
         q = Vector((abs(p.x), p.y, p.z)); t = (q - a).dot(c - a) / (c - a).length_squared; return (q - a.lerp(c, max(0, min(1, t)))).length, t
@@ -39,10 +39,10 @@ def mannequin(**kw):
     return made, H
 
 
-def picture(path, scaled, black, turn, width, height=370, **kw):
+def picture(path, scaled, black, turn, width, height=350, **kw):
     """One row: every age, feet on one line, seen by a level orthographic camera. turn: degrees, 0 the front."""
     bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene
-    tall = 1.6 * f.AGES['adult']['grown']; cell = .66; x = 0
+    tall = 1.6 * f.AGES['adult']['grown']; cell = .80; x = 0
     for age in AGES:
         made, H = mannequin(**age)
         root = bpy.data.objects.new(age['age'], None); sc.collection.objects.link(root)
@@ -60,7 +60,7 @@ def picture(path, scaled, black, turn, width, height=370, **kw):
     return Image.open(path).convert('RGBA')
 
 
-def sheet(out, width=1200):
+def sheet(out, width=1500):
     rows = [(False, False, 20), (False, True, 0), (True, False, 0), (True, True, 0), (True, True, 90)]
     with tempfile.TemporaryDirectory() as d:
         got = [picture(os.path.join(d, f'{i}.png'), s, b, t, width) for i, (s, b, t) in enumerate(rows)]

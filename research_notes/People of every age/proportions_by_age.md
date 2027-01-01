@@ -288,17 +288,33 @@ How these were calculated (`ratios.py`):
 
 ## Phase 2: what was built, and how it looks
 
-`figure.body(age=...)` builds the preset table, and `figure_check.by_age` holds the two limits. The picture is made by `seven_ages.py` in this folder: the presets as plain clothed mannequins, and the elder once more with `stoop=50`.
+`figure.body(age=...)` builds the preset table, and `figure_check.by_age` holds the two limits (the leg limit at exactly 2 years, as above). The picture is made by `seven_ages.py` in this folder: the nine presets as plain clothed mannequins, and the elder once more with `stoop=50`.
 
 ![The ages side by side](seven_ages.png)
 
-What was built beside the table, by eye and not measured (`AGES` in `figure.py`): narrower shoulders and a smaller shoulder cap, a fuller waist and a shorter neck for the young; hips under 8 years; a slightly fuller waist in middle and old age. The crotch reads within .001 of the table on Blender 5.3.1.
+What was built beside the table, by eye and not measured (`AGES` in `figure.py`): narrower shoulders and a smaller shoulder cap, a fuller waist and a shorter neck for the young; a belly ahead of the chest at 1, 2 and 5 years; hips under 8 years; a slightly fuller waist in middle and old age; thinner limbs in old age. From about 40 the arms and feet keep their grown length while the height falls.
+
+`stoop=` is not a measured angle. It turns the line of the bones from mid-back to the neck by `stoop` less 30 degrees. The outline of the adult's back already turns about 22 degrees, and at `stoop=55` about 38 (Blender 5.3.1, slope of the outline, steepest against flattest). The skin was not calibrated to a clinical kyphosis angle.
+
+`figure_check.anatomy` lowers four adult floors under 10 years: hip joint height, shoulder joints apart, thigh thickness, and chest depth against waist depth. No child was measured for them. They sit just under what the presets build.
+
+### Drawn values against the sources
+
+Looked up after the build. Nothing was changed by it except where said. Different landmarks and populations: read these as rough.
+
+| What | The kit | A source |
+|---|---|---|
+| Arm for its height, against the adult | 1 y .95, 2 y .94, 5 y .92, 8 y .93, 12 y .97 | upper arm plus forearm by year [24], over the preset's own height against age 15: 1 and 2 y .95, 5 y 1.02, 8 y 1.00, 12 y 1.05. The kit is short at 5 to 12 by this rough count |
+| Shoulders at 5.6 y, over the height | outer width .239 | biacromial .227 [10] does not by itself support the narrowing of .92 |
+| Shoulder height | preteen joint .803 | .820 to .827 at 12 to 14 [8], at the top of the shoulder, not the joint |
+| Thigh girth at 5.6 y | .275 | .288 [10] |
+| Upper-arm girth at 12 y | .166 (kit adult .174) | .146 to .150 at 11.7 y [6] | The crotch reads within .001 of the table on Blender 5.3.1.
 
 Judged from the picture by its builder, not by a second reader:
 
-- Infant, toddler and young child read as young children, by head size, leg length and a straight trunk.
-- The older child reads as a child mostly by height and head size. At the same height as the adult the difference is mild.
-- Teenager, adult and middle age cannot be told apart without a label. The table differs by 4 % in height and 0.15 of a head.
+- Infant, toddler and young child read as young children, by head size, leg length, a straight trunk and a belly.
+- The older child reads as a child mostly by height and head size. At the same height as the adult the difference is mild. The preteen is milder still.
+- Teenager, adult and middle age can hardly be told apart without a label. The table differs by 4 % in height and 0.15 of a head.
 - The elder reads only a little from the front. The preset's back (35°) hardly shows from the side; `stoop=50` does.
 - Face, skin and hair would have to carry the difference. They are phases 3 and 4.
 
@@ -347,3 +363,4 @@ After the second review the full texts of [5], [6], [7], [8] and [22], and the s
 | 21 | Wikipedia, "Artistic canons of body proportions" | https://en.wikipedia.org/wiki/Artistic_canons_of_body_proportions |
 | 22 | Grabcika and others 2024, head and face of the same Latvian children, ages 1–15 | https://pmc.ncbi.nlm.nih.gov/articles/PMC11429820/ |
 | 23 | Weinberg and others 2017, 290 white US children followed at 3 months to 20 years, 1930s–1950s (with its supplement) | https://pmc.ncbi.nlm.nih.gov/articles/PMC5385114/ |
+| 24 | Edmond and others 2019, arm lengths and girths of 377 US clinic patients and siblings, 0–17 (not split by sex; acromion to elbow crease to wrist crease) | https://pmc.ncbi.nlm.nih.gov/articles/PMC7543216/ |

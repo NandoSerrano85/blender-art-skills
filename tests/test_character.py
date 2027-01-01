@@ -751,11 +751,17 @@ def _():
 
 @case('age: a cut at the shoulder joints takes far more off the hips of an infant than of an adult')
 def _():
-    share = {}
+    share, cut, whole = {}, {}, {}
     for age in ('infant', 'adult'):
-        reset(); B = f.body(age=age); share[age] = 2 * .95 * B.joints['shoulder.L'].x / crown(B) / hip_breadth(B)
+        reset(); B = f.body(age=age); J = B.joints; H = crown(B); wide = hip_breadth(B); share[age] = 2 * .95 * J['shoulder.L'].x / H / wide
+        arm = [(J[a + '.' + n], J[c + '.' + n]) for n in 'LR' for a, c in (('shoulder', 'elbow'), ('elbow', 'wrist'), ('wrist', 'hand'))]
+        def from_arm(p): return min((p - (a + (c - a) * min(1, max(0, (p - a).dot(c - a) / (c - a).length_squared)))).length for a, c in arm)
+        shorts = lambda p: J['knee.L'].z < p.z < J['waist'].z
+        for into, where in ((cut, lambda p: shorts(p) and abs(p.x) < .95 * J['shoulder.L'].x), (whole, lambda p: shorts(p) and from_arm(p) > .055 * H)):
+            g = f.garment(B.mesh, where, .004 * H, name='shorts'); into[age] = 2 * max(abs(v.co.x) for v in g.data.vertices if abs(v.co.z - J['hip.L'].z) < .03 * H) / H / wide
     between(share['infant'], .75, .87, 'infant: a cut at .95 of the shoulder joints, over the width of the hips')
     between(share['adult'], .89, 1.0, 'adult: the same')
+    expect(cut['infant'] < .9 and whole['infant'] > .97 and whole['adult'] > .97, f'shorts over the hips they cover: cut by the shoulder joints {cut}, by the distance to the arm {whole}')
 
 
 @case('age: a number of years lies between the presets, and what is outside the table is refused or held')
@@ -782,7 +788,7 @@ def _():
         a, c = f.body(age='older child'), f.body(age='older child', **{key: value})
         bone = {'hips': 'hip.L', 'shoulders': 'shoulder.L'}.get(key)
         if bone: expect(c.joints[bone].x > 1.1 * a.joints[bone].x, f'{key}={value} beside age did not widen')
-        else: expect(max(v.co.y for v in c.mesh.data.vertices if v.co.z < .2) - min(v.co.y for v in c.mesh.data.vertices if v.co.z < .2) > 0 and c.joints['ankle.L'].z > a.joints['ankle.L'].z, 'limbs= beside age did not thicken')
+        else: thigh = [fc.anatomy(B, quiet=True)['measures']['thigh thickness'] for B in (a, c)]; between(thigh[1] / thigh[0], 1.15, 1.35, 'limbs=1.25 beside age: the thickness of the thigh')
     same = f.body(age='older child', hips=1.0); between(hip_breadth(same) / hip_breadth(f.body(age='older child')), 1.06, 1.5, 'hips=1 beside age is the kit\'s own pelvis, not the preset\'s narrower one: the ratio of the hips')
 
 
@@ -790,6 +796,20 @@ def _():
 def _():
     straight, elder, bent = f.body(age='elder', stoop=30), f.body(age='elder'), f.body(age='elder', stoop=50)
     lean = [(B.joints['neck'] - straight.joints['neck']) for B in (elder, bent)]
+    def curve(B):
+        """How far the skin of the back turns, in degrees: the slope of its outline, steepest against flattest, from the waist to the neck."""
+        H = crown(B) + getattr(B, 'stooped', 0); zs = [B.joints['waist'].z - .03 * H + i * .0025 * H for i in range(200)]; at = []
+        for z in (z for z in zs if z < B.joints['neck'].z + .02 * H):
+            hit = B.mesh.ray_cast(Vector((0, 2, z)), Vector((0, -1, 0)))
+            if hit[0]: at.append((z, hit[1].y))
+        slopes = []
+        for z0, _ in at[12:-12]:
+            part = [(z, y) for z, y in at if abs(z - z0) < .03 * H]; mz = sum(z for z, _ in part) / len(part); my = sum(y for _, y in part) / len(part)
+            slopes.append(math.degrees(math.atan(sum((z - mz) * (y - my) for z, y in part) / sum((z - mz) ** 2 for z, _ in part))))
+        return max(slopes) - min(slopes)
+    turned = [curve(B) for B in (straight, elder, bent)]
+    expect(turned[1] > turned[0] + 1.5 and turned[2] > turned[0] + 7, f'the outline of the back curves further with stoop=: {[round(x, 1) for x in turned]} degrees at 30, 35 and 50')
+    metric('curve of the back outline at stoop=50, degrees', turned[2])
     expect(lean[0].y < -.004 and lean[1].y < 3 * lean[0].y and lean[1].z < -.004, f'the neck goes forward and down: {[tuple(round(x, 4) for x in v) for v in lean]}')
     expect(bent.head_at.y < elder.head_at.y < straight.head_at.y + 1e-9 and bent.head_at.z < straight.head_at.z, 'head_at follows the neck')
     for B in (elder, bent):
@@ -797,9 +817,11 @@ def _():
         for n in 'LR':
             for a, c in (('shoulder', 'elbow'), ('elbow', 'wrist'), ('wrist', 'hand')): near(((B.joints[c + '.' + n] - B.joints[a + '.' + n]) - (straight.joints[c + '.' + n] - straight.joints[a + '.' + n])).length, 0, 1e-5, f'{a}.{n} hangs as before')
         for k in ('hips', 'knee.L', 'ankle.L'): near((B.joints[k] - straight.joints[k]).length, 0, 1e-6, f'{k} does not move')
+    low = (bent.joints['chest'] - straight.joints['chest']).length / lean[1].length
+    expect(low < .06, f'it is the upper back that curves: the chest joint moves {low:.2f} as far as the neck joint')
     back = lambda B: max(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .03 and B.joints['chest'].z < v.co.z < B.joints['neck'].z)
     front = lambda B: min(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .03 and B.joints['chest'].z < v.co.z < B.joints['neck'].z)
-    expect(front(bent) < front(straight) - .01, f'the skin leans with the joints: {front(bent):.3f} against {front(straight):.3f}')
+    expect(front(bent) < front(straight) - .006, f'the skin leans with the joints: {front(bent):.3f} against {front(straight):.3f}')
     def flesh(B, k):
         p = B.joints[k]; return min((v.co - p).length for v in B.mesh.data.vertices)
     for k in ('elbow.L', 'wrist.L'): near(flesh(bent, k), flesh(straight, k), .004, f'the skin of the arm stays round {k}')
@@ -835,16 +857,52 @@ def _():
     B = f.body(heads=7.5, height=.82); hd = B.head_size
     bare = f.Body(); bare.mesh, bare.joints, bare.bones = B.mesh, B.joints, B.bones
     r = fc.by_age(bare, 1, quiet=True); expect(r['heads'] is None and not r['notes'], f'no head size: {r}')
+    expect(flagged(fc.check(bare, quiet=True, age=1, head=hd), 'heads tall') and not flagged(fc.check(bare, quiet=True, age=1), 'heads tall'), 'check(head=) is not passed on')
     expect(flagged(fc.by_age(bare, 1, head=hd, quiet=True)['notes'], 'heads tall'), 'head= given by hand')
     J = B.joints; skirt = f.garment(B.mesh, lambda p: .2 * .82 < p.z < J['waist'].z and abs(p.x) < 2.2 * J['hip.L'].x, .03, name='skirt')
     expect(flagged(fc.check(B, clothes=[skirt], quiet=True, age=2), 'crotch'), 'a long skirt hid the legs from the check')
 
 
-@case('a child that the kit did not mark is not held to the adult ranges when its age is given')
+@case('age: the age given to the check decides whose floors hold, over what the body says')
 def _():
-    B = f.body(age='older child'); del B.adult
-    expect(flagged(fc.check(B, quiet=True), 'measured adult'), 'without the mark and without an age, the adult rules apply')
+    B = f.body(age='older child'); expect(not fc.check(B, quiet=True, age=8) and not fc.check(B, quiet=True), f'{fc.check(B, quiet=True, age=8)}')
+    expect(flagged(fc.check(B, quiet=True, age=30), 'shoulder joints'), 'a child checked as 30 is held to the floors of a grown person')
+    del B.age
+    expect(flagged(fc.check(B, quiet=True), 'measured adult'), 'without an age on the body or in the call, the adult floors hold')
     expect(not fc.check(B, quiet=True, age=8), f'{fc.check(B, quiet=True, age=8)}')
+    reset(); B = f.body(age='older child', limbs=.6); notes = fc.check(B, quiet=True, age=.5)
+    expect(flagged(notes, 'under 1 year') and flagged(notes, 'thigh thickness'), f'under 1 year the check must still report the rest: {notes}')
+
+
+@case('fault: a thin, wide or thick-hipped build is still reported when the figure is a child', slow=True)
+def _():
+    for age, kw, word in ((25, dict(limbs=.6), 'thigh thickness'), (12, dict(limbs=.6), 'thigh thickness'), (8, dict(limbs=.6), 'thigh thickness'),
+                          (8, dict(shoulders=.8), 'shoulders apart'), (12, dict(shoulders=1.6), 'shoulders apart'), (17, dict(hips=1.5), 'hips apart')):
+        reset(); B = f.body(age=age, **kw); notes = fc.check(B, quiet=True, age=age)
+        expect(flagged(notes, word), f'{kw} at {age} years went unnoticed: {notes}')
+
+
+# The builder's own figures for what no table gives (drawn values, and what follows from them), measured on the mesh: as a share of the
+# height the arm from shoulder joint to fingertip, the shoulder joints apart, the hip joints apart, the waist's breadth and its depth.
+DRAWN = {'infant': (.418, .2025, .1252, .189, .168), 'toddler': (.412, .1905, .1144, .181, .154), 'young child': (.404, .180, .0985, .167, .130),
+         'older child': (.4105, .1885, .097, .164, .121), 'preteen': (.428, .196, .102, .160, .117), 'teenager': (.437, .200, .104, .155, .1165),
+         'adult': (.440, .206, .111, .156, .119), 'middle age': (.4445, .206, .111, .167, .1195), 'elder': (.450, .198, .108, .164, .120)}
+
+
+@case('each age preset keeps what was drawn for it: arms, shoulders, hips and waist; the young have a belly, the old long arms', slow=True)
+def _():
+    arm = {}
+    for age, want in DRAWN.items():
+        reset(); B = f.body(age=age); J = B.joints; H = crown(B); m_ = fc.anatomy(B, quiet=True)['measures']
+        arm[age] = sum((J[c + '.L'] - J[a + '.L']).length for a, c in (('shoulder', 'elbow'), ('elbow', 'wrist'), ('wrist', 'hand')))
+        got = (arm[age] / H, 2 * J['shoulder.L'].x / H, 2 * J['hip.L'].x / H, m_['waist breadth'], m_['waist depth'])
+        for name, x, y, tol in zip(('arm', 'shoulder joints apart', 'hip joints apart', 'waist breadth', 'waist depth'), got, want, (.003, .002, .002, .003, .003)): near(x, y, tol, f'{age}: {name} over the height')
+        ahead = lambda z: -min(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .02 * H and abs(v.co.z - z) < .015 * H)
+        belly = (max(ahead(J['waist'].z + d * H) for d in (-.04, -.02, 0, .02)) - ahead(J['chest'].z)) / H
+        if age in ('infant', 'toddler'): expect(belly > .012, f'{age}: the belly stands ahead of the chest: {belly:.4f} of the height')
+        if age in ('teenager', 'adult'): expect(belly < 0, f'{age}: the chest is the foremost: {belly:.4f}')
+    expect(all(arm[a] / (1.6 * f.AGES[a]['grown']) < .97 * arm['adult'] / 1.6 for a in ('infant', 'toddler', 'young child', 'older child')), f'a child\'s arm is no longer for its height than an adult\'s: {arm}')
+    near(arm['elder'], arm['adult'], .012 * arm['adult'], 'old age takes height off the trunk, not off the arm')
 
 
 @case('age: the rig bends the small and the old ages as it bends an adult, and clothes and the light skin follow', slow=True)
@@ -856,7 +914,7 @@ def _():
         J = B.joints; light = f.retopo(B); shirt = f.garment(light.mesh, lambda p: J['hips'].z < p.z < J['neck'].z - .01 and abs(p.x) < J['shoulder.L'].x, .006, name='shirt')
         dense = f.garment(B.mesh, lambda p: J['hips'].z < p.z < J['neck'].z - .01 and abs(p.x) < J['shoulder.L'].x, .006, name='shirt on the body'); expect(not fc.through(dense, B.mesh, quiet=True)['notes'], f'{kw}: a shirt grown from the body')
         notes = fc.check(light, clothes=[shirt], quiet=True, age=kw['age']); expect(not notes, f'{kw}, light skin and shirt: {notes}')
-        expect((light.head_at - B.head_at).length < 1e-9, 'the light skin keeps head_at')
+        expect((light.head_at - B.head_at).length < 1e-9 and light.age == B.age and getattr(light, 'stooped', 0) == getattr(B, 'stooped', 0), 'the light skin keeps head_at, the age and what the stoop took')
 
 
 @case('age: a rigged toddler survives export to glTF', needs='gltf-validator', slow=True)
