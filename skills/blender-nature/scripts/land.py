@@ -30,7 +30,7 @@ PAINT = {'turf': ('#6cad42', '#aad152', '#bf9f68', '#dac388', '#ecdaa2'),       
 # What weathers the stone of painted('rock'), each from 0 to 1. line_vary: how unevenly wide the pale worn line is. line_break: how much of it
 # is rubbed out. line_shade: how much of it is left where the stone is in shade. patches: brush patches, soft edged here and hard there, that
 # cross the facets. tear: how far they tear the edge of the shade. blots: three large washes, each with a darker rim. lichen: pale spots.
-WEATHER = {'line_vary': .7, 'line_break': .45, 'line_shade': .15, 'patches': .3, 'tear': .25, 'blots': .15, 'lichen': .3}
+WEATHER = {'line_vary': .7, 'line_break': .45, 'line_shade': .15, 'patches': .3, 'tear': .25, 'blots': 0.0, 'lichen': .3}
 FLAKES = (.11, .035)                                        # how deep the two kinds of second cut of a boulder go, as shares of a block's smallest side
 
 
@@ -163,11 +163,12 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         w = worn_by; xyz = n.add('SeparateXYZ', {'Vector': n.co}).outputs['Z']
         torn = n.add('VectorMath', {0: n.co, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 3.2, 'Detail': 3.0}).outputs[1], 'Scale': .45}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
         soft_ = n.ramp(n.noise(1.7, 1, co=n.scaled(rot=(1.1, .4, .7))), .42, .62, .004, .13)      # the edge of a patch is hard in one place and soft in the next
-        dabs = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(1.9, 2, co=torn), .53), soft_), .5, clamp=True)      # brush patches, by their place in the stone: they cross the facets
-        low = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(2.6, 2, co=n.scaled(rot=(.6, 1.9, .3), co=torn)), .56), soft_), .5, clamp=True)
+        own_ = n.add('VectorMath', {0: torn, 1: n.add('VectorMath', {0: n.add('NewGeometry').outputs['True Normal'], 'Scale': 7.0}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]      # every plane has patches of its own: a patch ends where its plane ends
+        dabs = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(1.9, 2, co=own_), .53), soft_), .5, clamp=True)      # brush patches
+        low = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(2.6, 2, co=n.scaled(rot=(.6, 1.9, .3), co=own_)), .56), soft_), .5, clamp=True)
         stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3), .25)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75), .18), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
-        stone = n.mix(n.math('MULTIPLY', dabs, w['patches']), stone, '#46412f', 'ADD'); stone = n.mix(n.math('MULTIPLY', low, w['patches']), stone, '#b9bfd0', 'MULTIPLY')      # lighter and darker, whatever the tone under it
-        stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .45), stone, '#9aa4ae')                                                   # cool grey where the stone is weathered
+        stone = n.mix(n.math('MULTIPLY', dabs, w['patches']), stone, '#2e2a1f', 'ADD'); stone = n.mix(n.math('MULTIPLY', low, w['patches']), stone, '#dadde7', 'MULTIPLY')      # lighter and darker, whatever the tone under it
+        stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .6), stone, '#8b97a6')                                                   # cool grey where the stone is weathered
         where = n.add('ObjectInfo').outputs['Random']; gen = n.add('VectorMath', {0: n.add('TexCoord').outputs['Generated'], 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.1, 'Detail': 3.0}).outputs[1], 'Scale': .34}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
         for i, wash in enumerate(('#9c86ad', '#869f78', '#7e9bc6')):      # three large washes, as watercolour dries: pale inside, darker at the rim; every stone has them elsewhere
             spot = n.add('CombineXYZ', {k: n.math('ADD', n.math('FRACT', n.math('MULTIPLY', where, 7.31 * (i + 1) + 3.17 * j)), .17) for j, k in enumerate(('X', 'Y', 'Z'))}).outputs[0]
@@ -178,8 +179,10 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         crack = n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)), n.ramp(attr('tone'), .30, .36))      # cracked facets and whole ones: a crack ends where its facet ends
         stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
         up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']
-        clumps = n.math('MULTIPLY', n.ramp(n.noise(2.2, 2, co=n.scaled(rot=(.3, .8, 1.4))), .60 - .18 * w['lichen'], .66 - .18 * w['lichen']), n.ramp(up, -.1, .3))      # lichen: round spots in colonies, never underneath
-        spots = n.ramp(n.math('ADD', n.cells(13, co=warp), off(n.noise(40, 2), .5)), .42, .36); pale = n.mix(n.ramp(n.noise(1.5, 1), .50, .56), '#c6ceb0', '#c4b684')
+        clumps = n.math('MULTIPLY', n.ramp(n.noise(2.2, 2, co=n.scaled(rot=(.3, .8, 1.4))), .62 - .18 * w['lichen'], .68 - .18 * w['lichen']), n.ramp(up, -.1, .3))      # lichen: round spots in colonies, never underneath
+        hub = attr('hub'); middle = n.math('DIVIDE', n.add('VectorMath', {0: n.co, 1: n.add('Attribute', attribute_name='mid').outputs['Vector']}, operation='DISTANCE').outputs['Value'], hub)
+        clumps = n.math('MULTIPLY', clumps, n.math('MAXIMUM', n.math('LESS_THAN', hub, 1e-6), n.ramp(middle, .7, 1.0)))      # and not in the middle of the broadest plane: by its edges, on the other faces
+        grain = off(n.noise(40, 2), .5); spots = n.math('MAXIMUM', n.ramp(n.math('ADD', n.cells(8, co=warp), grain), .34, .28), n.ramp(n.math('ADD', n.cells(21, co=warp), grain), .32, .26)); pale = n.mix(n.ramp(n.noise(1.5, 1), .50, .56), '#c6ceb0', '#c4b684')
         stone = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', clumps, spots), min(1.0, 2.5 * w['lichen'])), stone, pale)
         stone = n.mix(n.math('MULTIPLY', n.ramp(attr('seam'), .4, .6), .85), stone, '#4a4340')      # a boulder: a dark line in the crevice where two blocks meet
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(1, 2, co=n.scaled(1.2, 1.2, 11, rot=(.22, .12, 0))), .60, .66), .22), stone, '#84878a'); stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(55, 1), .58, .80), .16), stone, '#6f6a64')      # beds of the stone, and grain
@@ -437,6 +440,13 @@ def _skin(me, small, kind, cut):
         at = slice(start[i], start[i] + tot[i]); q = V[lv[at]]; e = np.roll(q, -1, 0) - q; along = unit(e[np.linalg.norm(e, axis=1).argmax()]); side = q @ unit(np.cross(fn[i], along))
         across[at] = (side - (side.max() + side.min()) / 2) / (small * .022)
     me.attributes.new('across', 'FLOAT', 'CORNER').data.foreach_set('value', across.astype(np.float32))
+    fc = np.empty(m * 3, np.float32); me.polygons.foreach_get('center', fc); fc = fc.reshape(-1, 3); mid = np.zeros((m, 3)); hub = np.zeros(m)
+    flat = np.flatnonzero((kind == 0) & (cut > 0) & (fn[:, 2] > -.99))
+    if len(flat):                                            # the broadest planes of the stone, whose middles the paint leaves bare of lichen
+        group = np.unique(np.column_stack([np.round(fn[flat] * 20), np.round((fn[flat] * fc[flat]).sum(1) * 20 / small)]), axis=0, return_inverse=True)[1].ravel(); size_ = np.bincount(group, area[flat])
+        for g in np.flatnonzero(size_ >= .6 * size_.max()):
+            of = flat[group == g]; mid[of] = (fc[of] * area[of, None]).sum(0) / size_[g]; hub[of] = math.sqrt(size_[g] / math.pi)
+    me.attributes.new('mid', 'FLOAT_VECTOR', 'FACE').data.foreach_set('vector', mid.astype(np.float32).ravel()); me.attributes.new('hub', 'FLOAT', 'FACE').data.foreach_set('value', hub.astype(np.float32))
     # no facet is the base, on whose many corners 5.0 cannot hold a normal, nor a face of no area
     facet = (kind == 0) & (cut > 0) & (area > 1e-6 * small * small) & (fn[:, 2] > -.99); acc = np.zeros((n, 3)); np.add.at(acc, lv, np.repeat(fn * (area * facet)[:, None] + fn * (area * 1e-6 + 1e-12)[:, None], tot, 0))
     return facet, unit(acc)
@@ -533,7 +543,7 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     return o
 
 
-def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevices, flakes=0.0, lean=0.0):
+def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevices, flakes=0.0, lean=0.0, sunward=0.0):
     """The skin of a boulder, worn, joined, repaired and scaled to its size. -> (a BMesh with 'cut', 'stone' and 'strip', the random
     numbers as they stand after it)"""
     import bmesh
@@ -551,7 +561,7 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
         bmesh.ops.translate(bm, vec=(0, 0, -small * .004), verts=bm.verts[:])      # a little into the ground: the bases are cut off after the joining, which tears where they lie in one plane
         tmp = bpy.data.meshes.new('boulder block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
     if lean:                                                # the whole stack has settled to one side, so that no bed of it lies level
-        way = np.random.default_rng((seed * 977 + 5) % 2**63).uniform(0, 2 * math.pi); R = Matrix.Rotation(math.radians(lean), 4, (math.cos(way), math.sin(way), 0))
+        way = sunward + np.random.default_rng((seed * 977 + 5) % 2**63).uniform(-.5, .5); R = Matrix.Rotation(math.radians(lean), 4, (-math.sin(way), math.cos(way), 0))      # toward the sun: its side overhangs, and the foot stays in shade
         foot = [[v.index for v in part.data.vertices if v.co.z < small * .002] for part in made]
         for part in made: part.data.transform(R)
         drop = max(part.data.vertices[i].co.z for part, low in zip(made, foot) for i in low) + small * .004
@@ -576,7 +586,7 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
     return bm, rng
 
 
-def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='boulder', material=None, detail=1.0, on=None, tufts=True, soft=1.0, flakes=.5, lean=6.0, tilt=1.0):
+def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='boulder', material=None, detail=1.0, on=None, tufts=True, soft=1.0, flakes=.5, lean=3.0, tilt=1.0):
     """A large rock: a few cut blocks of different heights joined into one solid, as the film builds its rocks. Every facet is one
     flat face of the mesh and every edge a real edge, so light, shadow and paint all fall where the shape is: a facet has one tone and
     one shading, the crevice where two blocks meet is a dark line, and the worn outer edges are pale. Use it for what stands over knee
@@ -596,8 +606,10 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
     blocks = _number('blocks', blocks, 1, 12, whole=True); cuts = _number('cuts', cuts, 0, whole=True); seed = _number('seed', seed, whole=True); chisel = _number('chisel', chisel, 0, 1); moss = _number('moss', moss, 0, 1); detail = _number('detail', detail, .2, 3); soft = _number('soft', soft, 0, 5); flakes = _number('flakes', flakes, 0, 1); lean = _number('lean', lean, 0, 20); tilt = _number('tilt', tilt, 0, 1)
     small = float(min(size)); pull = 1.0; crevices = True
+    lamp = next((x for x in bpy.context.scene.objects if x.get('land sun') and x.type == 'LIGHT' and x.data.type == 'SUN'), None); bpy.context.view_layer.update()
+    to_sun = lamp.matrix_world.col[2] if lamp else (-.6, -.4, .7); sunward = math.atan2(to_sun[1], to_sun[0]) - math.radians(turn)      # the direction of the sun, as the boulder sees it before it is turned
     for attempt in range(16):                                # almost every seed is sound at once; the rest are built again, never handed out torn
-        bm, rng = _blocks(size, blocks, cuts, chisel, detail, soft * (1 - .04 * max(attempt - 3, 0)), seed, pull, attempt, crevices, flakes, lean); bad = _flawed(bm, small, 1)
+        bm, rng = _blocks(size, blocks, cuts, chisel, detail, soft * (1 - .04 * max(attempt - 3, 0)), seed, pull, attempt, crevices, flakes, lean, sunward); bad = _flawed(bm, small, 1)
         if not bad: break
         bm.free()
         if 'parts' in bad: pull *= .85
@@ -627,7 +639,7 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
         for p in tops:
             ring = np.array([V[i] for i in p.vertices]); mid = ring.mean(0); fn_ = unit(np.array(p.normal[:])); u = unit(np.cross(fn_, (1.0, .3, .2))); w = np.cross(fn_, u); reach = np.linalg.norm(ring - mid, axis=1).mean()
             for _ in range(1 + (p.area * moss > .35)):
-                heart = mid + (ring[rng.integers(len(ring))] - mid) * rng.uniform(.1, .6); many = max(6, round(26 * moss * min(1.0, p.area / .25))); wide = min(.42, reach * .5) * (.6 + .5 * moss)
+                heart = mid + (ring[rng.integers(len(ring))] - mid) * rng.uniform(.1, .6); many = max(6, round(31 * moss * min(1.0, p.area / .25))); wide = min(.42, reach * .5) * (.6 + .5 * moss)
                 for i in range(many):                       # many small cushions pressed together, higher toward the heart of the patch: a lumpy mat, not a disc
                     off = (u * rng.normal() + w * rng.normal()) * wide * .45; q = heart + off; q = mid + (q - mid) * min(1.0, .9 * reach / max(np.linalg.norm(q - mid), 1e-9)); near = math.exp(-(np.linalg.norm(off) / wide) ** 2 * 2); tall = thick * rng.uniform(.8, 1.3) * (.55 + .9 * near)
                     q = np.array(skin.find_nearest(Vector(q))[0])      # on the rock: a patch that runs past the edge of its face would hang in the air
