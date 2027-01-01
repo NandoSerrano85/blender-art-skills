@@ -152,5 +152,6 @@ nature_check: {} branches start outside the branch they belong to, the farthest 
 nature_check: {} faces with every leaf real, over the limit of {}
 nature_check: the painted meadow is rendered with {}: every surface comes out in the
 nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
-nature_check: the sky lights the painted meadow with {}: its shadows are gone
+nature_check: the sky lights the painted meadow with {}: its shadows fade, and soon 
+nature_check: the sun of the painted meadow stands below the horizon: everything is 
 nature_check: the leaves read a sun that is not in this scene: their light and shade

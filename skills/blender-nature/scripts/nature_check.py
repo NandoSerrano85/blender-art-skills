@@ -271,10 +271,13 @@ def meadow(objects=None, quiet=False):
         if sc.render.engine != 'BLENDER_EEVEE': out.append(must(f'the painted meadow is rendered with {sc.render.engine}: every surface comes out in the shade tint', 'Render it with Eevee'))
         suns = [o for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render and o.data.energy * _luma(o.data.color) * 2 ** o.data.exposure >= 50]
         if not suns: out.append(must('no strong sun lights the painted meadow: it comes out in the shade tint', 'land.sun(direction), or a sun of 50 or more'))
+        elif all(o.matrix_world.col[2].z <= 0 for o in suns): out.append(must('the sun of the painted meadow stands below the horizon: everything is in shade', 'land.sun(direction) with a direction above the ground'))
+        lamps = [o.name for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type != 'SUN' and not o.hide_render]
+        if lamps: out.append(note(f'lamps besides the sun ({", ".join(lamps[:3])}) fill the shadows of the painted meadow', 'hide them from the render'))
         elif len(suns) > 1: out.append(should(f'{len(suns)} strong suns: each fills the shadows of the other', 'keep one and hide the rest from the render'))
         sky = _sky(sc.world)
         if sky is None: out.append(note('the sky is made of a picture or nodes, so its brightness is not checked', 'if the shadows of the meadow are missing, it is brighter than 1'))
-        elif sky > 1.6: out.append(must(f'the sky lights the painted meadow with {sky:.1f}: its shadows are gone', 'Lower the world to a brightness of 1 or less'))
+        elif sky > 1.6: out.append(must(f'the sky lights the painted meadow with {sky:.1f}: its shadows fade, and soon are gone', 'Lower the world to a brightness of 1 or less'))
         if sc.view_settings.view_transform != 'Standard': out.append(should(f'the view transform is {sc.view_settings.view_transform}: the painted colours turn grey', 'Set it to Standard'))
     for o in paint:
         for x in o.material_slots:
@@ -282,14 +285,20 @@ def meadow(objects=None, quiet=False):
             if not (m and m.get('land') == 'leaf' and m.node_tree.animation_data): continue
             lamps = [d.driver.variables[0].targets[0].id for d in m.node_tree.animation_data.drivers]
             if any(a is None or a.name not in sc.objects for a in lamps): out.append(must('the leaves read a sun that is not in this scene: their light and shade are wrong', "Paint them again here: land.painted('leaf')").of(o.name))
-    grounds = [o for o in sc.objects if o.type == 'MESH' and o.get('land') == 'ground']
+    stones = [o for o in sc.objects if o.type == 'MESH' and o.get('land') in ('rock', 'boulder')]
     for o in mine:
-        if o.get('land') != 'rock' or not grounds or not len(o.data.vertices): continue
-        P = _places(o.data); W = np.array(o.matrix_world); B = P[P[:, 2] < P[:, 2].min() + 1e-3 * max(np.ptp(P[:, 2]), 1e-6)] @ W[:3, :3].T + W[:3, 3]; air = []
+        if o not in stones or not len(o.data.vertices): continue
+        grounds = [g for g in sc.objects if g.type == 'MESH' and (g.get('land') == 'ground' or g.name == o.get('on'))]
+        P = _places(o.data); W = np.array(o.matrix_world); B = P[P[:, 2] < P[:, 2].min() + 1e-3 * max(np.ptp(P[:, 2]), 1e-6)] @ W[:3, :3].T + W[:3, 3]
+        under = lambda g: land.height(g, B[:, 0], B[:, 1], missing=np.nan)
+        if any(np.nanmin(B[:, 2] - h, initial=np.inf) <= .05 for h in (under(s) for s in stones if s != o and s.matrix_world.translation.z < o.matrix_world.translation.z)): continue      # it rests on another rock
         for g in grounds:
-            try: air.append(float((B[:, 2] - land.height(g, B[:, 0], B[:, 1])).max())); break
-            except ValueError: pass                          # not over this ground, or only in part
-        if air and air[0] > .05: out.append(should(f'{100 * air[0]:.0f} cm of air under the edge of this rock', 'land.rock(..., on=ground) stands it on the ground').of(o.name))
+            h = under(g)
+            if np.isnan(h).all(): continue                   # not over this ground at all
+            if np.isnan(h).any(): out.append(note('part of this rock is over the edge of its ground', 'move it in, or make the ground larger').of(o.name))
+            air = float(np.nanmax(B[:, 2] - h))
+            if air > .05: out.append(should(f'{100 * air:.0f} cm of air under the edge of this rock', 'land.rock(..., on=ground) stands it on the ground').of(o.name))
+            break
     return finding.done(out, '', 'nature_check.meadow', quiet)
 
 
@@ -307,7 +316,7 @@ def check(what=None, faces=None, quiet=False):
         if way not in sat: sat.add(way); held = _all_places() if held is None else held; out += leaves(t, quiet=quiet, held=held)
         if o.get('species') and key not in shape: shape[key] = crown(t)
         out += habit(t, quiet, shape.get(key))
-    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + gusts(objs, quiet) + budget(objs, faces, quiet) + meadow(None if what is None else [what] if isinstance(what, bpy.types.Object) else [x for x in what if isinstance(x, bpy.types.Object)] if isinstance(what, (list, tuple)) else [], quiet)
+    objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + gusts(objs, quiet) + budget(objs, faces, quiet) + meadow(None if what is None else objs + [x for x in (what if isinstance(what, (list, tuple)) else ()) if isinstance(x, bpy.types.Object) and x not in objs], quiet)
 
 
 if __name__ == '__main__':

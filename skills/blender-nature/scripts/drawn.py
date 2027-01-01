@@ -88,10 +88,13 @@ def foliage(t, material, masses=None, cards=2600, leaves=16, size=None, seed=1, 
     material: land.painted('leaf'). -> object"""
     if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
     if t.species in ('palm', 'willow', 'birch', 'spruce', 'poplar'): raise ValueError(f'the crown of a {t.species} is not a heap of round masses: use drawn.crown, or give its own leaves a flat material')
-    if any(x != int(x) or x < 1 for x in (cards, leaves, *(() if masses is None else (masses,)))) or (size is not None and not 0 < size < math.inf): raise ValueError(f'cards={cards}, leaves={leaves} and masses={masses} one or more, size={size} in metres above 0')
+    def whole(x):
+        try: return float(x) == int(x) >= 1
+        except (TypeError, ValueError, OverflowError): return False
+    if not all(whole(x) for x in (cards, leaves, *(() if masses is None else (masses,)))) or (size is not None and not (isinstance(size, (int, float)) and 0 < size < math.inf)): raise ValueError(f'cards={cards}, leaves={leaves} and masses={masses} one or more, size={size} in metres above 0')
     if t.leaves.get('nature') == 'crown': raise ValueError('this tree has a drawn crown already, which would be read as its leaves: grow it again')
     if masses is not None and masses > 100: raise ValueError(f'masses={masses} is more balls than a crown is made of: about 11, at most 100')
-    rng = np.random.default_rng(seed * 37 + 1); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; span = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); mid = P.mean(0)
+    rng = np.random.default_rng((seed * 37 + 1) % 2**63); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; span = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); mid = P.mean(0)
     w, C = _groups(P, int(masses or 11), rng); keep = [i for i in range(len(C)) if (w == i).sum() >= 4]
     if not keep: raise ValueError(f'masses={masses} is more balls than the leaves can fill: about 11 makes a crown')
     _bare(t, t.spec['trunk'] * .09); leaves = int(leaves)
@@ -100,11 +103,13 @@ def foliage(t, material, masses=None, cards=2600, leaves=16, size=None, seed=1, 
         for _ in range(2): d = unit(rng.normal(size=3) + unit(c - mid) * 1.2 + (0, 0, .5)); lumps.append((c + r * d * .75, r * rng.uniform(.45, .65)))
     C = np.vstack([C, [c for c, _ in lumps]]); R = np.vstack([R, [r for _, r in lumps]]); S = size or .8 * float(np.median(R[:, 0]))
     kit = parts.Kit(); normals, opens, tints = [], [], []; V0, F0 = parts.ball(2)
-    for c, r in zip(C, R): v = V0 * r * .74 + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), -.5)); tints.append(np.zeros(len(v)))      # a dark inside, so that no sky shows through a gap
+    for c, r in zip(C, R): v = V0 * r * .68 + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), -.5)); tints.append(np.zeros(len(v)))      # a dark inside, so that no sky shows through a gap
     share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0; others = np.ones(len(C), bool)
-    for _ in range(int(cards)):
-        i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d * rng.uniform(.9, 1.14); inside = (((p - C) / R) ** 2).sum(1) < .9; inside[i] = False      # clusters stand in and out of the ball, so its outline is no circle
-        if inside.any() or d[2] < -.85: continue                                                                # hidden in another ball, or right underneath
+    ball = rng.choice(len(C), size=int(cards), p=share); turn = rng.uniform(0, 6.283, len(C)); order = np.zeros(len(ball), int); many = np.bincount(ball, minlength=len(C))
+    for i in range(len(C)): order[ball == i] = np.arange(many[i])
+    for i, k in zip(ball, order):                           # spread evenly over each ball, a golden angle apart: thrown at random they leave bare patches
+        z = 1 - 2 * (k + rng.uniform(.2, .8)) / many[i]; q = 2.39996 * k + turn[i] + rng.uniform(-.4, .4); d = np.array([math.cos(q) * math.sqrt(max(1 - z * z, 0)), math.sin(q) * math.sqrt(max(1 - z * z, 0)), z]); p = C[i] + R[i] * d * rng.uniform(.9, 1.14); inside = (((p - C) / R) ** 2).sum(1) < .9; inside[i] = False      # clusters stand in and out of the ball, so its outline is no circle
+        if inside.any() or d[2] < -.93: continue                                                                # hidden in another ball, or right underneath
         nrm = unit(d / R[i]); a = unit(np.cross(nrm, rng.normal(size=3))); b = np.cross(nrm, a); tint = rng.random(); made += 1; j = np.arange(leaves); q = 2.39996 * j + rng.uniform(0, .6, leaves)
         out = a[None] * np.cos(q)[:, None] + b[None] * np.sin(q)[:, None]; at = p + out * (S * .5 * np.sqrt((j + .5) / leaves))[:, None] + nrm[None] * (S * rng.uniform(-.06, .12, leaves))[:, None]
         own = unit((at - C[i]) / R[i] ** 2); others[:] = True; others[i] = False; gap = np.sqrt((((at[:, None] - C[None, others]) / R[None, others]) ** 2).sum(2)).min(1) if others.any() else np.full(leaves, 9.0)
