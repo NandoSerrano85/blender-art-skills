@@ -7,13 +7,14 @@ the subject faces -Y, Z is up and the floor is Z = 0. Read references/low-poly.m
     lp.colour(body, '#c8641e'); lp.colour(body, '#f2ead8', where=lambda c, n, part: c.z < .22)
 
 Every builder takes `budget=` in triangles, never exceeds it (it takes fewer sides, or stops with an error that says what to do) and says
-what it spent and where.
+what it spent and where. It then looks at its own result: a skin that passes through itself, is open or has faces without area is never
+returned; the error says where.
 """
 import math, os
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'lowpoly.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
-import finding
+import finding, mesh_check
 
 # Where the joints of a leg stand: (name, y shift forward(-) or back(+), z, half width, half depth). Shift and z are shares of the height of
 # the belly over the floor, the two widths shares of the leg's width at the top. A front elbow sits at the bottom of the chest, a hind knee
@@ -30,14 +31,19 @@ STANCES = {
 STANCES[('bird', 'front')] = STANCES[('bird', 'hind')]
 
 
-def leg(y, width, end='front', stance='paw', x=None, joints=None, mass=1.0):
+MASS = {'paw': 1.08, 'hoof': 1.1}
+
+
+def leg(y, width, end='front', stance='paw', x=None, joints=None, mass=None):
     """A leg that grows out of the belly at y. width: its thickness at the top, metres. end: 'front' or 'hind' (the joints bend differently).
     stance: 'paw' (dog, fox, cat), 'hoof' (horse, cow, deer), 'flat' (bear, mascot) or 'bird'. x: how far from the middle the foot stands
-    (else under its root). mass: over 1 swells the body's side over the leg, a shoulder or a haunch (1.1 is much). joints: your own chain instead of the stance's, [(name, y, z, half_width, half_depth), ...] in metres, from the
+    (else under its root). mass: the shoulder or haunch over the leg: 1 none (the leg is set into the belly), 1.1 much; default by the stance. joints: your own chain instead of the stance's, [(name, y, z, half_width, half_depth), ...] in metres, from the
     top down; the last one is the sole and stands on the floor."""
     if end not in ('front', 'hind'): raise ValueError(f"end={end!r}: a leg is 'front' or 'hind'")
     if joints is None and (stance, end) not in STANCES: raise ValueError(f'stance={stance!r}: use one of {", ".join(sorted({s for s, _ in STANCES}))}, or give joints=')
     if not width > 0: raise ValueError(f'width={width}: a leg needs a thickness above 0, in metres')
+    if x is not None and x < 0: raise ValueError(f'x={x}: how far from the middle the foot stands, 0 or more; the pair is mirrored')
+    if mass is None: mass = MASS.get(stance, 1.0)
     if not .5 <= mass <= 1.5: raise ValueError(f'mass={mass}: 1 leaves the side as it is; take 0.5 to 1.5')
     return {'y': y, 'width': width, 'end': end, 'stance': stance, 'x': x, 'joints': joints, 'mass': mass}
 
@@ -45,10 +51,34 @@ def leg(y, width, end='front', stance='paw', x=None, joints=None, mass=1.0):
 # ------------------------------------------------------------------ stations: one loop across the trunk each
 def _station(p, w):
     """(back point, belly point, width), points as (y, z). p: (y, z_low, z_high), or ((y, z) back, (y, z) belly) for a loop that leans."""
-    if len(p) == 3: top, low = (p[0], p[2]), (p[0], p[1])
-    elif len(p) == 2: top, low = p
-    else: raise ValueError(f'station {p!r}: give (y, z_low, z_high), or ((y, z) on the back line, (y, z) on the belly line)')
+    flat = lambda q: isinstance(q, (tuple, list, Vector)) and len(q) == 2 and all(isinstance(c, (int, float)) for c in q)
+    if isinstance(p, (tuple, list)) and len(p) == 3 and all(isinstance(c, (int, float)) for c in p): top, low = (p[0], p[2]), (p[0], p[1])
+    elif isinstance(p, (tuple, list)) and len(p) == 2 and flat(p[0]) and flat(p[1]): top, low = p
+    else: raise ValueError(f'station {p!r}: a loop runs from the back line to the belly line, (y, z_low, z_high) or ((y, z) back, (y, z) belly). A side outline drawn as a polygon is not that: give one such loop for each place it bends, e.g. (0.2, 0.26, 0.44)')
     return (float(top[0]), float(top[1])), (float(low[0]), float(low[1])), float(w)
+
+
+def _cross(a, b, c, d):
+    """Do the segments a-b and c-d, points (y, z), cross each other?"""
+    side = lambda p, q, r: (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    return side(a, b, c) * side(a, b, d) < -1e-18 and side(c, d, a) * side(c, d, b) < -1e-18
+
+
+def _ordered(stations):
+    """Refuse loops that would wring the strip: upside down, crossing each other, out of order, or one twice."""
+    for i, a in enumerate(stations):
+        for j in range(i + 1, len(stations)):
+            b = stations[j]
+            if math.dist(a[0], b[0]) + math.dist(a[1], b[1]) < 1e-6: raise ValueError(f'loops {i} and {j} of points are the same place: give each loop once, the strip does not close on itself')
+            if _cross(a[0], a[1], b[0], b[1]): raise ValueError(f'loops {i} and {j} of points cross each other: lean them less, or move one along the body')
+    for i in range(len(stations) - 1):
+        (t0, l0, _), (t1, l1, _) = stations[i], stations[i + 1]
+        u, v = Vector((t0[0] - l0[0], t0[1] - l0[1])).normalized(), Vector((t1[0] - l1[0], t1[1] - l1[1])).normalized()
+        if u.dot(v) < -.25: raise ValueError(f'loop {i + 1} of points stands the other way up from loop {i}: its back and belly points are swapped (a loop is (y, z_low, z_high), or (back, belly))')
+    mids = [Vector(((t[0] + l[0]) / 2, (t[1] + l[1]) / 2)) for t, l, _ in stations]
+    for i in range(1, len(mids) - 1):
+        u, v = mids[i] - mids[i - 1], mids[i + 1] - mids[i]
+        if u.length and v.length and u.normalized().dot(v.normalized()) < -.7: raise ValueError(f'the strip doubles back at loop {i} of points: give the loops in order from one end of the body to the other')
 
 
 def _mix(a, b, f):
@@ -56,46 +86,71 @@ def _mix(a, b, f):
     return lerp(a[0], b[0]), lerp(a[1], b[1]), a[2] + (b[2] - a[2]) * f
 
 
-def _at_belly(stations, y):
-    """(index of the segment, share along it) where the belly line passes y, among the segments that run along the body."""
+def _passes(stations, y):
+    """[(segment, share along it)] of every place where the belly line passes y."""
+    out = []
     for i in range(len(stations) - 1):
         a, b = stations[i][1][0], stations[i + 1][1][0]
-        if a != b and min(a, b) - 1e-9 <= y <= max(a, b) + 1e-9: return i, (y - a) / (b - a)
-    low = [s[1][0] for s in stations]
-    raise ValueError(f'a leg at y={y:.3g} is off the body, whose belly line runs from {min(low):.3g} to {max(low):.3g}: move the leg under it')
+        if a != b and min(a, b) - 1e-9 <= y <= max(a, b) + 1e-9: out.append((i, (y - a) / (b - a)))
+    return out
 
 
-def _insert(stations, y):
-    """The station at belly position y: its index, after putting a new loop there (on the outline, so the shape does not change)."""
-    i, f = _at_belly(stations, y)
-    if f < .12: return i
-    if f > .88: return i + 1
-    stations.insert(i + 1, _mix(stations[i], stations[i + 1], f)); return i + 1
+def _at_belly(stations, y, said=None, near=None):
+    """(segment, share) of the belly at y. Where the line passes y more than once (a tail curled over the back, a lowered head) the
+    trunk is taken: the place where the loops are by far the largest. near: a segment to stay next to."""
+    got = _passes(stations, y)
+    if not got:
+        low = [s[1][0] for s in stations]
+        raise ValueError(f'{said or f"y={y:.3g}"} is off the body, whose belly line runs from {min(low):.3g} to {max(low):.3g}: move the leg under it, or make it narrower')
+    if near is not None: return min(got, key=lambda g: abs(g[0] - near))
+    def size(g):
+        top, low, w = _mix(stations[g[0]], stations[g[0] + 1], g[1]); return w * math.dist(top, low), top, low
+    got = sorted(got, key=lambda g: -size(g)[0]); best = size(got[0])
+    for g in got[1:]:
+        other = size(g)
+        if math.dist(best[2], other[2]) > .25 * math.dist(best[1], best[2]) and other[0] > .8 * best[0]:
+            raise ValueError(f'{said or f"y={y:.3g}"}: the belly line passes there twice, at z={best[2][1]:.3g} and z={other[2][1]:.3g}, and the loops are as large at both: make the part that is not the trunk (tail, neck, head) thinner, or move the leg')
+    return got[0]
+
+
+def _insert(stations, i, f, close):
+    """The loop at share f of segment i, put in when none is within `close` metres (on the outline, so the shape does not change).
+    -> the station itself."""
+    long = abs(stations[i + 1][1][0] - stations[i][1][0])
+    if f * long < close: return stations[i]
+    if (1 - f) * long < close: return stations[i + 1]
+    stations.insert(i + 1, _mix(stations[i], stations[i + 1], f)); return stations[i + 1]
+
+
+def _index(stations, s): return next(i for i, x in enumerate(stations) if x is s)
 
 
 def _cut_for_legs(stations, legs):
     """Add the loops the legs leave from. -> [(first station, last station)] of the patch of each leg, two spans of belly or more."""
-    spans = []
-    order = sorted(range(len(legs)), key=lambda k: legs[k]['y'])
-    for k in order:
-        g = legs[k]; half = g['width'] / 2
-        for y in (g['y'] - half, g['y'] + half): _insert(stations, y)
-    for g in legs:
-        half = g['width'] / 2
-        a, b = sorted((_nearest(stations, g['y'] - half), _nearest(stations, g['y'] + half)))
-        if a == b: raise ValueError(f'the leg at y={g["y"]:.3g} is thinner than the loops are apart: make width= larger than {g["width"]:.3g}')
-        if b - a == 1:
-            stations.insert(a + 1, _mix(stations[a], stations[b], .5)); b += 1
-            spans = [(p + (p > a), q + (q > a)) for p, q in spans]
-        spans.append((a, b))
+    ends = [None] * len(legs)
+    for k in sorted(range(len(legs)), key=lambda k: legs[k]['y']):
+        g = legs[k]; half = g['width'] / 2; low = [s[1][0] for s in stations]
+        said = f'the leg at y={g["y"]:.3g}, {g["width"]:.3g} wide (it fits from y={min(low) + half:.3g} to {max(low) - half:.3g}),'
+        middle = _index(stations, _insert_none(stations, _at_belly(stations, g['y'], said)))
+        pair = []
+        for y in (g['y'] - half, g['y'] + half):
+            here = stations[middle]; i, f = _at_belly(stations, y, said, near=middle)
+            pair.append(_insert(stations, i, f, g['width'] * .2)); middle = _index(stations, here)
+        ends[k] = pair
+    for k, (p, q) in enumerate(ends):
+        a, b = sorted((_index(stations, p), _index(stations, q)))
+        if a == b: raise ValueError(f'the leg at y={legs[k]["y"]:.3g} is thinner than the loops are apart: make width= larger than {legs[k]["width"]:.3g}')
+        if b - a == 1: stations.insert(a + 1, _mix(stations[a], stations[b], .5))
+    spans = [tuple(sorted((_index(stations, p), _index(stations, q)))) for p, q in ends]
     for i, (a, b) in enumerate(spans):
         for j, (c, d) in enumerate(spans):
             if i < j and max(a, c) < min(b, d): raise ValueError(f'the legs at y={legs[i]["y"]:.3g} and y={legs[j]["y"]:.3g} grow out of the same faces: move them apart, or make width= smaller')
     return spans
 
 
-def _nearest(stations, y):
-    return min(range(len(stations)), key=lambda i: abs(stations[i][1][0] - y))
+def _insert_none(stations, at):
+    """The station nearest the place at=(segment, share): nothing is put in."""
+    return stations[at[0] + (at[1] > .5)]
 
 
 # ------------------------------------------------------------------ rings and faces
@@ -137,9 +192,10 @@ def _trunk(m_, stations, spans, legs, m, across, round_):
     """The strip with its legs, as one welded skin."""
     shapes = [_half_ring(s, m, round_) for s in stations]
     n = 2 * m; lo, hi = m - 1 - across, m - 1
+    names = _pairs(legs); flanks = [max(p.x for ring in shapes[a:b + 1] for p in ring) for a, b in spans]
     for g, (a, b) in zip(legs, spans):                       # a shoulder, a haunch: the side over the leg swells, the outline from the side stays
         for ring in shapes[a:b + 1]:
-            for k in range(1, lo + 1): ring[k].x *= 1 + (g['mass'] - 1) * math.sin(math.pi * k / (lo + 1))
+            for k in range(1, lo + 1): ring[k].x *= 1 + (g['mass'] - 1) * math.sin(math.pi * k / (lo + 1.5))
     half = [[m_.point(p) for p in s] for s in shapes]
     rings = []
     for h in half:
@@ -154,7 +210,7 @@ def _trunk(m_, stations, spans, legs, m, across, round_):
         c = m_.point((m_.v[ring[0]] + m_.v[ring[m]]) / 2)
         m_.faces([(c, ring[k], ring[(k + 1) % n], ring[(k + 2) % n]) for k in range(0, n, 2)], part)
     joints, outlines = {}, []
-    for g, (a, b) in zip(legs, spans):
+    for g, (a, b), pair, flank in zip(legs, spans, names, flanks):
         loop = [rings[i][lo] for i in range(a, b + 1)] + [rings[b][k] for k in range(lo + 1, hi + 1)] + \
                [rings[i][hi] for i in range(b - 1, a - 1, -1)] + [rings[a][k] for k in range(hi - 1, lo, -1)]
         # where each point of the hole's rim sits on it, (outward, along Y) from -1 to 1, read from the strip and not from where it happens to be
@@ -165,11 +221,13 @@ def _trunk(m_, stations, spans, legs, m, across, round_):
         belly = sorted([stations[a][1], stations[b][1]])      # the front one first, whichever way the strip runs
         for side in (1, -1):
             ids = loop if side == 1 else [_twin(rings, i, n) for i in loop]
-            name = f'{g["end"]} leg'
-            chain = _joints(g, stations, [m_.v[i] for i in ids], side)
-            _grow(m_, ids, chain, [math.atan2(v, side * u) for u, v in rim], name)
-            joints[f'{g["end"]}.{"L" if side == 1 else "R"}'] = {j[0]: [round(j[1][0], 4), round(j[1][1], 4), round(j[1][2], 4)] for j in chain}
-        flat = [(j[1][1], j[1][2], j[3]) for j in _joints(g, stations, [m_.v[i] for i in loop], 1)]
+            chain = _joints(g, stations[a:b + 1], [m_.v[i] for i in ids], side)
+            mass = min(1, max(0, (g['mass'] - 1) * 5))         # how far the top of the leg comes out to the flank
+            _grow(m_, ids, chain, [math.atan2(v, side * u) for u, v in rim], f'{pair} leg', side, flank * mass)
+            top = _mix(stations[a], stations[b], .5)
+            root = ('shoulder' if g['end'] == 'front' else 'hip', (chain[0][1][0], g['y'], top[1][1] + (top[0][1] - top[1][1]) * .45))
+            joints[f'{pair}.{"L" if side == 1 else "R"}'] = {j[0]: [round(c, 4) for c in j[1]] for j in (root, *chain)}
+        flat = [(j[1][1], j[1][2], j[3]) for j in _joints(g, stations[a:b + 1], [m_.v[i] for i in loop], 1)]
         outlines.append([belly[0], *[(y - d, z) for y, z, d in flat], *[(y + d, z) for y, z, d in flat[::-1]], belly[1]])
     return joints, outlines
 
@@ -181,10 +239,31 @@ def _twin(rings, i, n):
     raise AssertionError('a point that is on no ring')
 
 
-def _joints(g, stations, loop, side):
-    """[(name, (x, y, z), half width, half depth)] of a leg, from the top down."""
+def _pairs(legs):
+    """The name of each pair: 'front', 'hind', and 'front2' and so on for further ones, counted from the nose."""
+    out = [None] * len(legs); seen = {}
+    for k in sorted(range(len(legs)), key=lambda k: legs[k]['y']):
+        end = legs[k]['end']; seen[end] = seen.get(end, 0) + 1
+        out[k] = end if seen[end] == 1 else f'{end}{seen[end]}'
+    return out
+
+
+def _spine(stations, spans, legs):
+    """{'spine', 'neck', 'tail'}: the middle of each loop, for a rig. Neck: ahead of the front legs; tail: behind the hind legs; both
+    counted outward from the body."""
+    mids = sorted(((0.0, (t[0] + l[0]) / 2, (t[1] + l[1]) / 2) for t, l, _ in stations), key=lambda c: c[1])
+    front = [g['y'] for g in legs if g['end'] == 'front']; hind = [g['y'] for g in legs if g['end'] == 'hind']
+    a = min(front) if front else None; b = max(hind) if hind else None
+    parts = {'neck': [c for c in mids if a is not None and c[1] < a][::-1], 'tail': [c for c in mids if b is not None and c[1] > b],
+             'spine': [c for c in mids if (a is None or c[1] >= a) and (b is None or c[1] <= b)]}
+    return {name: {f'{k:02d}': [round(v, 4) for v in c] for k, c in enumerate(cs)} for name, cs in parts.items() if cs}
+
+
+def _joints(g, patch, loop, side):
+    """[(name, (x, y, z), half width, half depth)] of a leg, from the top down. patch: the loops of the trunk it grows from."""
     xs = [abs(p.x) for p in loop]; cx = (min(xs) + max(xs)) / 2
-    i, f = _at_belly(stations, g['y']); z = _mix(stations[i], stations[i + 1], f)[1][1]
+    got = _passes(patch, g['y']); i, f = got[0] if got else (0, .5)
+    z = _mix(patch[i], patch[i + 1], f)[1][1]
     if z <= 0: raise ValueError(f'the belly at y={g["y"]:.3g} is at z={z:.3g}: the body needs room over the floor for a leg')
     x = cx if g['x'] is None else g['x']
     if g['joints'] is not None:
@@ -199,17 +278,25 @@ def _joints(g, stations, loop, side):
             chain.append((name, (side * at, g['y'] + dy * z, zz * z), wide, d * hz))
     low = min(p.z for p in loop)
     if chain[0][1][2] >= low: chain[0] = (chain[0][0], (chain[0][1][0], chain[0][1][1], low * .9), *chain[0][2:])
-    widest = min(w for _, _, w, _ in chain)
-    if widest > abs(x) * 1.6 and x: raise ValueError(f'the leg at y={g["y"]:.3g} is so wide that the left and right feet run into each other: make width= smaller or x= larger')
+    for a, b in zip(chain, chain[1:]):
+        if b[1][2] >= a[1][2]: raise ValueError(f'the leg at y={g["y"]:.3g}: its {b[0]} (z={b[1][2]:.3g}) is not below its {a[0]} (z={a[1][2]:.3g}): the joints go down from the top to the sole')
+    widest = max(w for _, _, w, _ in (chain[1:] or chain))
+    if widest > abs(x): raise ValueError(f'the leg at y={g["y"]:.3g} is so wide ({widest:.3g} m to each side of x={x:.3g}) that the left and right feet run into each other: make width= smaller or x= larger')
     return chain
 
 
-def _grow(m_, ids, chain, angles, part):
-    """Rings from the hole in the belly down through the joints, the sole capped flat. angles: round the leg, one for each point of the hole."""
+def _grow(m_, ids, chain, angles, part, side, flank):
+    """Rings from the hole in the belly down through the joints, the sole capped flat. angles: round the leg, one for each point of the
+    hole. The outer half of the top ring comes out towards x = flank: the shoulder or haunch that joins leg and side."""
     mc = max(abs(math.cos(a)) for a in angles); ms = max(abs(math.sin(a)) for a in angles)
     above = ids
-    for _, (x, y, z), w, d in chain:
-        ring = [m_.point((x + w * math.cos(a) / mc, y + d * math.sin(a) / ms, z)) for a in angles]
+    for k, (_, (x, y, z), w, d) in enumerate(chain):
+        ring = []
+        for a in angles:
+            px = x + w * math.cos(a) / mc; out = math.cos(a) * side
+            if k == 0 and out > 0 and flank * .96 > abs(px): px += (side * flank * .96 - px) * min(1, out / mc)
+            px = side * max(side * px, .002)                  # the two legs of a pair never reach over the middle
+            ring.append(m_.point((px, y + d * math.sin(a) / ms, z)))
         m_.faces(_bands(above, ring), part); above = ring
     m_.faces(_cap(above), part)
 
@@ -251,14 +338,40 @@ def spent(objects):
     return {'triangles': sum(where.values()), 'where': where}
 
 
-def _fit(name, budget, choices, build):
-    """The richest choice whose mesh stays inside the budget."""
+def _unsound(m_):
+    """What is wrong with a finished skin, or None: open edges, faces without area, triangles that pass through the same skin."""
+    mesh = bpy.data.meshes.new('.lowpoly'); mesh.from_pydata([tuple(v) for v in m_.v], [], m_.f); mesh.update()
+    bm = bmesh.new(); bm.from_mesh(mesh)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS')
+    open_ = [e for e in bm.edges if len(e.link_faces) != 2]; flat = [f for f in bm.faces if f.calc_area() < 1e-12]
+    bm.to_mesh(mesh); bm.free()
+    obj = bpy.data.objects.new('.lowpoly', mesh); bpy.context.scene.collection.objects.link(obj)
+    try: hits = mesh_check.self_hits(obj, quiet=True)
+    finally: bpy.data.objects.remove(obj); bpy.data.meshes.remove(mesh)
+    if hits['inside']: return f'{hits["inside"]} triangles pass through the same skin, first at (x, y, z) = ({", ".join(f"{c:.3g}" for c in hits["where"])})', Vector(hits['where'])
+    if open_: return f'{len(open_)} edges are open', None
+    if flat: return f'{len(flat)} faces have no area', sum((Vector(v) for v in m_.v), Vector()) / len(m_.v)
+    return None
+
+
+def _fit(name, budget, choices, build, advice):
+    """The richest choice whose mesh stays inside the budget and is sound."""
     if budget is not None and not budget > 0: raise ValueError(f'budget={budget}: give a number of triangles above 0, or None for no limit')
-    last = None
+    over, bad = [], None
     for c in choices:
-        m_, extra = build(c); last = m_.triangles()
-        if budget is None or last <= budget: return m_, extra, c
-    raise ValueError(f'{name} needs at least {last:,} triangles at its coarsest, over the budget of {budget:,}: raise budget= to {last:,}, or give it fewer stations, joints or legs')
+        m_, extra = build(c); cost = m_.triangles()
+        if budget is not None and cost > budget: over.append((cost, c, m_)); continue
+        wrong = _unsound(m_)
+        if not wrong: return m_, extra, c
+        bad = bad or (wrong, m_)
+    for cost, c, m_ in sorted(over, key=lambda o: o[0]):
+        if not _unsound(m_): raise ValueError(f'{name} needs at least {cost:,} triangles to be sound, over the budget of {budget:,}: raise budget= to {cost:,}, or give it fewer stations, joints or legs')
+    if not bad:
+        cost, c, m_ = min(over, key=lambda o: o[0]); bad = (_unsound(m_), m_)
+    (wrong, at), m_ = bad
+    part = ''
+    if at is not None and m_.f: part = ', in the ' + m_.part[min(range(len(m_.f)), key=lambda i: (sum((m_.v[v] for v in m_.f[i]), Vector()) / len(m_.f[i]) - at).length)]
+    raise ValueError(f'{name} cannot be built{"" if budget is None else f" within {budget:,} triangles"}: {wrong}{part}. {advice}')
 
 
 def from_side_outline(name, points, widths, legs=(), budget=None, sides=12, round=.85, material=None, quiet=False):
@@ -272,20 +385,23 @@ def from_side_outline(name, points, widths, legs=(), budget=None, sides=12, roun
     points, widths = list(points), list(widths)
     if len(points) < 2: raise ValueError('a strip needs two loops or more: give points=[(y, z_low, z_high), ...]')
     if len(widths) != len(points): raise ValueError(f'{len(points)} points and {len(widths)} widths: give one width for each loop')
+    if isinstance(legs, dict): raise ValueError('legs= is a list: legs=[lp.leg(...), lp.leg(...)]')
     if min(widths) <= 0: raise ValueError('every width is above 0 metres: a loop of no width pinches the body to a sheet')
     if sides not in (8, 12, 16): raise ValueError(f'sides={sides}: take 8, 12 or 16 (a multiple of four, so the ends close with quads)')
     given = [_station(p, w) for p, w in zip(points, widths)]
     if any(math.dist(s[0], s[1]) <= 0 for s in given): raise ValueError('a loop whose back and belly point are the same has no height: move one')
-    legs = list(legs)
+    _ordered(given); legs = list(legs)
 
     def build(choice):
         m, across = choice; stations = list(given); spans = _cut_for_legs(stations, legs); m_ = _Mesh()
-        return m_, _trunk(m_, stations, spans, legs, m, across, round)
+        return m_, (*_trunk(m_, stations, spans, legs, m, across, round), _spine(given, spans, legs))
 
     choices = [c for c in ((8, 2), (6, 1), (4, 1)) if c[0] <= sides // 2]      # (half the sides, how many of them a leg leaves from: low ones, by the belly)
-    m_, (joints, legs_out), (m, across) = _fit(name, budget, choices, build)
+    m_, (joints, legs_out, spine), (m, across) = _fit(name, budget, choices, build, 'Move or thin the loop or leg there: loops that lean hard make twisted faces, and legs need room between them (x=)')
     obj = _object(name, m_, material)
-    obj['joints'] = joints
+    obj['joints'] = {**joints, **spine}
+    extent = max(obj.dimensions) if bpy.context.view_layer.update() is None else 0
+    if extent > 20 and not quiet: print(f'{name} is {extent:.3g} m long: units are metres, check that the numbers are not centimetres')
     outline = [s[0] for s in given] + [s[1] for s in given[::-1]]
     obj['outline'] = [[list(map(float, p)) for p in poly] for poly in [outline, *legs_out]]
     return _done(obj, budget, quiet, f', {2 * m} sides round')
@@ -313,14 +429,17 @@ def ring_body(name, profile_side, profile_top, rings=8, legs=(), upright=False, 
 
 
 def _frames(points):
-    """(u, v) across the path at each point, mitred at the bends; u stays as near X as it can."""
-    out = []
+    """(u, v) across the path at each point, mitred at the bends. The first u is as near X as it can be; from there it is carried along
+    the path, turned as the path turns, so that the tube never twists."""
+    out = []; u = t0 = None
     for i, p in enumerate(points):
         into = (p - points[i - 1]).normalized() if i else None
         on = (points[i + 1] - p).normalized() if i + 1 < len(points) else None
         t = ((into or on) + (on or into)).normalized()
-        u = Vector((1, 0, 0)) if abs(t.x) < .9 else Vector((0, 1, 0))
-        u = (u - t * u.dot(t)).normalized()
+        if u is None:
+            u = Vector((1, 0, 0)) if abs(t.x) < .9 else Vector((0, 1, 0))
+        else: u = t0.rotation_difference(t) @ u
+        u = (u - t * u.dot(t)).normalized(); t0 = t
         out.append((u, t.cross(u)))
     return out
 
@@ -347,7 +466,8 @@ def limb(name, points, sides=12, mirror=False, budget=None, material=None, quiet
                 mc = max(abs(math.cos(a)) for a in angles); ms = max(abs(math.sin(a)) for a in angles)
                 cos_sin = [(math.cos(a) / mc, math.sin(a) / ms) for a in angles]
                 ring = [p + u * (c * wide) + v * (s * deep) for c, s in cos_sin]
-                if abs(p.z) < 1e-9 and (p is path[0] or p is path[-1]): ring = [Vector((q.x, q.y, 0)) for q in ring]
+                if abs(p.z) < 1e-9 and (p is path[0] or p is path[-1]) and abs((path[1] - p if p is path[0] else p - path[-2]).normalized().z) > .5:
+                    ring = [Vector((q.x, q.y, 0)) for q in ring]           # a foot, not a tail that lies on the floor
                 ids = [m_.point((sign * q.x, q.y, q.z)) for q in ring]
                 if prev is None: m_.faces(_cap(ids), name)
                 else: m_.faces(_bands(prev, ids), name)
@@ -355,7 +475,7 @@ def limb(name, points, sides=12, mirror=False, budget=None, material=None, quiet
             m_.faces(_cap(prev), name)
         return m_, None
 
-    m_, _, n = _fit(name, budget, [s for s in (16, 12, 10, 8, 6, 4) if s <= sides], build)
+    m_, _, n = _fit(name, budget, [s for s in (16, 12, 10, 8, 6, 4) if s <= sides], build, 'A bend is tighter than the tube is thick there: ease the bend, set its points further apart or make the radius smaller')
     return _done(_object(name, m_, material, (0 if mirror else pts[0][0], *pts[0][1:3])), budget, quiet, f', {n} sides round')      # turns about its first joint
 
 
@@ -363,6 +483,7 @@ def shell(name, obj, where, thickness, lift=0.0, move=None, budget=None, materia
     """A thing grown from the body's own faces, so that it follows the surface exactly: a wing, a hood, a collar, a mane, a saddle.
     where(centre, normal, part) picks the faces; they are copied, lifted `lift` off the body, made `thickness` thick and closed at the rim.
     move(co, outer) -> co may then pull points about (the tip of a wing, the peak of a hood)."""
+    bpy.context.view_layer.update()
     picked = [p for p in obj.data.polygons if where(obj.matrix_world @ p.center, (obj.matrix_world.to_3x3() @ p.normal).normalized(), _part_of(obj, p))]
     if not picked: raise ValueError(f'{name}: where picked no face of {obj.name}. It gets (centre, normal, part); parts: {", ".join(obj.get("parts", [obj.name]))}')
     if not thickness > 0: raise ValueError(f'thickness={thickness}: a shell is closed, so it needs a thickness above 0 metres')
@@ -370,9 +491,9 @@ def shell(name, obj, where, thickness, lift=0.0, move=None, budget=None, materia
     normals = {}
     for p in picked:
         for v in p.vertices: normals[v] = normals.get(v, Vector()) + p.normal * p.area
-    m_ = _Mesh(); ids = {}
-    for v, n in normals.items():
-        n = n.normalized(); base = obj.matrix_world @ (obj.data.vertices[v].co + n * lift); out = obj.matrix_world @ (obj.data.vertices[v].co + n * (lift + thickness))
+    m_ = _Mesh(); ids = {}; turn = obj.matrix_world.to_3x3().inverted().transposed()
+    for v, n in normals.items():                               # lift and thickness are metres in the world, however the body is scaled
+        n = (turn @ n).normalized(); at = obj.matrix_world @ obj.data.vertices[v].co; base = at + n * lift; out = at + n * (lift + thickness)
         if move: base, out = Vector(move(base, False)), Vector(move(out, True))
         ids[v] = (m_.point(base), m_.point(out))
     edges = {}
@@ -382,6 +503,8 @@ def shell(name, obj, where, thickness, lift=0.0, move=None, budget=None, materia
         for a, b in zip(v, v[1:] + v[:1]): edges[(a, b)] = edges.get((a, b), 0) + 1
     m_.faces([(ids[b][1], ids[a][1], ids[a][0], ids[b][0]) for a, b in edges if (b, a) not in edges], name)
     if budget is not None and m_.triangles() > budget: raise ValueError(f'{name} would take {m_.triangles():,} triangles, over the budget of {budget:,}: raise budget=, or pick fewer faces with where=')
+    wrong = _unsound(m_)
+    if wrong: raise ValueError(f'{name}: {wrong[0]}. The shell folds into itself: make it thinner or lift it less where the body turns sharply, and let move= pull points less far')
     lo, hi = [min(v[k] for v in m_.v) for k in range(3)], [max(v[k] for v in m_.v) for k in range(3)]
     return _done(_object(name, m_, material, [(a + b) / 2 for a, b in zip(lo, hi)]), budget, quiet)
 
@@ -392,40 +515,58 @@ def _part_of(obj, p):
 
 
 # ------------------------------------------------------------------ colour without textures
+def _hex(hexed):
+    """'#rrggbb', lower case, from that or from rrggbb."""
+    h = str(hexed).lstrip('#').lower()
+    if len(h) != 6 or any(c not in '0123456789abcdef' for c in h): raise ValueError(f'colour {hexed!r}: give it as #rrggbb')
+    return '#' + h
+
+
 def _linear(hexed):
-    h = hexed.lstrip('#')
-    if len(h) != 6 or any(c not in '0123456789abcdefABCDEF' for c in h): raise ValueError(f'colour {hexed!r}: give it as #rrggbb')
+    h = _hex(hexed)[1:]
     return [c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4 for c in (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))]
 
 
 def colour(obj, hexed, where=None):
     """Give faces a flat colour: a material of that colour, shared by every object that asks for the same one. where(centre, normal, part)
     picks the faces; without it all of them."""
-    name = 'flat ' + hexed.lower(); m = bpy.data.materials.get(name)
+    hexed = _hex(hexed); name = 'flat ' + hexed; m = bpy.data.materials.get(name)
     if not m:
         linear = _linear(hexed); m = bpy.data.materials.new(name); m.use_nodes = True
         bsdf = m.node_tree.nodes['Principled BSDF']; bsdf.inputs['Base Color'].default_value = (*linear, 1); bsdf.inputs['Roughness'].default_value = .85
-        m.diffuse_color = (*linear, 1); m['hex'] = hexed.lower()
+        m.diffuse_color = (*linear, 1); m['hex'] = hexed
+    bpy.context.view_layer.update()
     slots = obj.data.materials
     picked = [p for p in obj.data.polygons if where is None or where(obj.matrix_world @ p.center, (obj.matrix_world.to_3x3() @ p.normal).normalized(), _part_of(obj, p))]
     if where is not None and not picked: raise ValueError(f'colour {hexed} on {obj.name}: where picked no face. It gets (centre, normal, part); parts: {", ".join(obj.get("parts", [obj.name]))}')
-    if not len(slots) and where is not None and hexed.lower() != '#b0b0b0': colour(obj, '#b0b0b0')      # what is not picked stays grey, not this colour
+    if not len(slots) and where is not None and hexed != '#b0b0b0': colour(obj, '#b0b0b0')      # what is not picked stays grey, not this colour
     if m.name not in [x.name for x in slots if x]: slots.append(m)
     k = [x.name if x else '' for x in slots].index(m.name)
     for p in picked: p.material_index = k
     return obj
 
 
+def _face_colours(o):
+    """The colour of each face: of its flat material, or, once on a palette, as the mesh remembers it."""
+    mats = list(o.data.materials); kept = o.data.attributes.get('swatch'); hexes = list(o.data.get('hexes', [])); out = []
+    for p in o.data.polygons:
+        m = mats[p.material_index] if p.material_index < len(mats) else None
+        if m and 'hex' in m: out.append(m['hex'])
+        elif m and m.get('palette') and kept and hexes: out.append(hexes[kept.data[p.index].value])
+        else: raise ValueError(f'{o.name}: palette() takes the flat colours that colour() gave; colour every face of it first')
+    return out
+
+
 def palette(objects, path, cell=16):
     """One picture of colour swatches for all these objects in place of their flat materials: each face's UVs are shrunk onto the swatch of
-    its colour, and the objects share one material. -> the material. path: where the PNG goes (one draw call in an engine)."""
+    its colour (its UV layers are replaced by that one), and the objects share one material. -> the material. path: where the PNG goes
+    (one draw call in an engine). It can be called again, after more colouring too."""
     objects = [objects] if isinstance(objects, bpy.types.Object) else list(objects)
-    colours = []
-    for o in objects:
-        mats = list(o.data.materials)
-        if not mats or any(not x or 'hex' not in x for x in mats): raise ValueError(f'{o.name}: palette() takes the flat colours that colour() gave; colour every face of it first')
-        colours += [mats[p.material_index]['hex'] for p in o.data.polygons]
-    used = list(dict.fromkeys(colours)); cols = math.ceil(math.sqrt(len(used))); rows = math.ceil(len(used) / cols)
+    if not objects: raise ValueError('palette() needs an object or a list of them')
+    meshes = {}
+    for o in objects: meshes.setdefault(o.data.as_pointer(), o)            # linked copies share one mesh: once is enough
+    faces = [(o, _face_colours(o)) for o in meshes.values()]
+    used = list(dict.fromkeys(c for _, cs in faces for c in cs)); cols = math.ceil(math.sqrt(len(used))); rows = math.ceil(len(used) / cols)
     w, h = cols * cell, rows * cell
     img = bpy.data.images.new(os.path.splitext(os.path.basename(path))[0], w, h, alpha=True)
     px = [0.0, 0.0, 0.0, 1.0] * (w * h)
@@ -434,19 +575,22 @@ def palette(objects, path, cell=16):
         for y in range(i // cols * cell, (i // cols + 1) * cell):
             for x in range(i % cols * cell, (i % cols + 1) * cell): px[4 * (y * w + x):4 * (y * w + x) + 3] = rgb
     img.pixels.foreach_set(px); img.filepath_raw = os.path.abspath(path); img.file_format = 'PNG'; img.save()
-    m = bpy.data.materials.new('palette'); m.use_nodes = True
+    m = bpy.data.materials.new('palette'); m.use_nodes = True; m['palette'] = True
     nodes = m.node_tree.nodes; tex = nodes.new('ShaderNodeTexImage'); tex.image = img; tex.interpolation = 'Closest'
     bsdf = nodes['Principled BSDF']; bsdf.inputs['Roughness'].default_value = .85; m.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])
-    for o in objects:
-        mats = [x['hex'] for x in o.data.materials]
-        uv = o.data.uv_layers.get('palette') or o.data.uv_layers.new(name='palette')
-        for p in o.data.polygons:
-            i = used.index(mats[p.material_index]); u = (i % cols + .5) * cell / w; v = (i // cols + .5) * cell / h
+    for o, cs in faces:
+        mesh = o.data
+        for name in [u.name for u in mesh.uv_layers]: mesh.uv_layers.remove(mesh.uv_layers[name])
+        uv = mesh.uv_layers.new(name='palette')
+        for p, c in zip(mesh.polygons, cs):
+            i = used.index(c); u = (i % cols + .5) * cell / w; v = (i // cols + .5) * cell / h
             n = p.loop_total
             for k, loop in enumerate(p.loop_indices):         # a little island inside the swatch, not a point: tools take a face without area in the picture for a fault
                 a = 2 * math.pi * k / n; uv.data[loop].uv = (u + math.cos(a) * cell * .2 / w, v + math.sin(a) * cell * .2 / h)
-        o.data.materials.clear(); o.data.materials.append(m)
-        for p in o.data.polygons: p.material_index = 0
+        kept = mesh.attributes.get('swatch') or mesh.attributes.new('swatch', 'INT', 'FACE')
+        kept.data.foreach_set('value', [used.index(c) for c in cs]); mesh['hexes'] = used
+        mesh.materials.clear(); mesh.materials.append(m)
+        for p in mesh.polygons: p.material_index = 0
     return m
 
 
@@ -461,10 +605,13 @@ def reference(picture, view, height, top=None, sole=None, middle=None, fade=.25,
     if not height > 0: raise ValueError(f'height={height}: the height of the subject in metres')
     if not os.path.isfile(picture): raise ValueError(f'no picture at {picture}: give the path of the front or side image')
     img = bpy.data.images.load(os.path.abspath(picture)); w, h = img.size
-    if not w or not h: raise ValueError(f'{picture} did not load as a picture: save it as PNG or JPEG')
+    if not w or not h:
+        bpy.data.images.remove(img); raise ValueError(f'{picture} did not load as a picture: save it as PNG or JPEG')
     top = 0 if top is None else top; sole = h if sole is None else sole; middle = w / 2 if middle is None else middle
     if not 0 <= top < sole <= h: raise ValueError(f'top={top} and sole={sole}: rows counted from the top of a picture {h} high, top above sole')
     mm = height / (sole - top); away = height * 1.5 if away is None else away
+    old = bpy.data.objects.get(f'reference {view}')
+    if old and old.type == 'EMPTY': bpy.data.objects.remove(old)       # a second picture for a view takes the place of the first
     e = bpy.data.objects.new(f'reference {view}', None); bpy.context.scene.collection.objects.link(e)
     e.empty_display_type = 'IMAGE'; e.data = img; e.empty_display_size = max(w, h) * mm
     e.empty_image_offset = (-middle / w, -(h - sole) / h)    # so that the object's origin is the sole of the middle line
@@ -477,13 +624,13 @@ def reference(picture, view, height, top=None, sole=None, middle=None, fade=.25,
 
 
 # ------------------------------------------------------------------ did it keep the outline?
-def silhouette(objects, size=400, box=None):
+def silhouette(objects, size=400, box=None, own=False):
     """The side view (looking along X) of the objects as a picture of booleans, rows from the top, and its box (y0, z0, y1, z1)."""
     import numpy as np
     objects = [objects] if isinstance(objects, bpy.types.Object) else list(objects)
     dg = bpy.context.evaluated_depsgraph_get(); polys = []
     for o in objects:
-        ev = o.evaluated_get(dg); me = ev.to_mesh(); M = o.matrix_world; co = [M @ v.co for v in me.vertices]
+        ev = o.evaluated_get(dg); me = ev.to_mesh(); M = Matrix() if own else o.matrix_world; co = [M @ v.co for v in me.vertices]
         polys += [[(co[i].y, co[i].z) for i in p.vertices] for p in me.polygons]; ev.to_mesh_clear()
     return _draw(polys, size, box or _box(polys))
 
@@ -507,17 +654,22 @@ def _draw(polys, size, box):
 
 
 def compare(objects, outline=None, size=600, most=.03, quiet=False):
-    """How far the side view of the mesh agrees with the outline it was built from (or the one given: polygons of (y, z), or one polygon).
-    -> {'agree': share of the union covered by both, 'missing', 'extra': shares of the outline's area, 'notes': []}. A should fix when more
-    than `most` of the outline is missing or extra."""
+    """How far the side view of the mesh agrees with an outline. -> {'agree': share of the union covered by both, 'missing', 'extra':
+    shares of the outline's area, 'notes': []}. A should fix when more than `most` of the outline is missing or extra.
+
+    outline: polygons of (y, z) in world metres, or one polygon: points read from a drawing. That is the test of a likeness. Without it the
+    outline each body remembers is taken, made from its own loops and joints, measured in its own space wherever it stands now: that only
+    proves that the builder kept to its numbers. Objects that remember none (a tail) are then left out."""
     objects = [objects] if isinstance(objects, bpy.types.Object) else list(objects)
-    if outline is None:
-        outline = [list(map(tuple, q)) for o in objects for q in o.get('outline', [])]
-        if not outline: raise ValueError('none of these objects remembers an outline: give outline=[(y, z), ...], the shape it should have')
+    own = outline is None; bpy.context.view_layer.update()
+    if own:
+        kept = [o for o in objects if o.get('outline')]
+        if not kept: raise ValueError('none of these objects remembers an outline: give outline=[(y, z), ...], the shape it should have')
+        objects = kept; outline = [list(map(tuple, q)) for o in objects for q in o['outline']]
     elif outline and not isinstance(outline[0][0], (list, tuple)): outline = [list(outline)]
-    mine, box = silhouette(objects, size)
+    mine, box = silhouette(objects, size, own=own)
     box = _box([*outline, [(box[0], box[1]), (box[2], box[3])]])
-    mine = silhouette(objects, size, box)[0]; want = _draw([list(map(tuple, q)) for q in outline], size, box)[0]
+    mine = silhouette(objects, size, box, own)[0]; want = _draw([list(map(tuple, q)) for q in outline], size, box)[0]
     area = max(1, want.sum()); missing = float((want & ~mine).sum() / area); extra = float((mine & ~want).sum() / area)
     notes = []
     if missing > most: notes.append(finding.should(f'{missing:.1%} of the outline is not covered by the mesh', 'Move the loops onto the outline, one where it bends'))

@@ -1,6 +1,6 @@
 ---
 name: blender-modeling
-description: Model props, furniture, food, buildings, vehicles, potted plants, shrubs, rocks, low-poly animals and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and creatures use blender-character-modeling.
+description: Model props, furniture, food, buildings, vehicles, potted plants, shrubs, rocks, low-poly animals and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and lifelike creatures use blender-character-modeling.
 ---
 
 # Blender modeling

@@ -271,14 +271,16 @@ def over_budget(triangles, budget): return triangles > budget
 
 def triangles(objects=None):
     """[(object name, triangles, {part: triangles})] as an engine gets them: the modifiers of the final render applied, instances counted where
-    their instancer stands, curves and text as the meshes they become. Parts are those lowpoly.py names."""
+    their instancer stands, curves and text as the meshes they become. What renders counts, hidden in the viewport or not; what is switched
+    off for renders does not, also as the source of an instanced collection. Parts are those lowpoly.py names."""
     objects = [o for o in (objects or bpy.context.scene.objects) if not o.hide_render]
     wanted = {o.name: o for o in objects}; count = {o.name: 0 for o in objects}; parts = {o.name: {} for o in objects}; known = {}
-    with as_rendered(objects):
+    with _in_view(), as_rendered(objects):
         for inst in bpy.context.evaluated_depsgraph_get().object_instances:
             ob = inst.object; owner = (inst.parent if inst.is_instance else ob).original.name
             if owner not in wanted or ob.type not in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): continue
-            key = (ob.original.name, ob.data.name if ob.data else '')
+            if inst.is_instance and inst.parent.original.instance_type == 'COLLECTION' and ob.original.hide_render: continue
+            key = (ob.original.name, ob.data.as_pointer() if ob.data else 0)          # one object can instance many meshes
             if key not in known:
                 me = ob.to_mesh(); own = {}
                 if me:
@@ -292,6 +294,25 @@ def triangles(objects=None):
                 count[owner] += n
                 if label: parts[owner][label] = parts[owner].get(label, 0) + n
     return [(name, count[name], parts[name]) for name in wanted if count[name]]
+
+
+@contextlib.contextmanager
+def _in_view():
+    """What renders is put into the viewport for as long as this lasts: hidden objects and collections are not in the depsgraph otherwise."""
+    def walk(layer):
+        yield layer
+        for child in layer.children: yield from walk(child)
+    flags = [(o, 'hide_viewport') for o in bpy.context.scene.objects if not o.hide_render] + [(c, 'hide_viewport') for c in bpy.data.collections if not c.hide_render] + \
+            [(l, 'hide_viewport') for l in walk(bpy.context.view_layer.layer_collection) if not l.collection.hide_render]
+    was = [(x, a, getattr(x, a)) for x, a in flags if getattr(x, a)]
+    eyes = [o for o in bpy.context.view_layer.objects if not o.hide_render and o.hide_get()]
+    for x, a, _ in was: setattr(x, a, False)
+    for o in eyes: o.hide_set(False)
+    try: yield
+    finally:
+        for o in eyes: o.hide_set(True)
+        for x, a, v in was: setattr(x, a, v)
+        bpy.context.view_layer.update()
 
 
 HERO_FACES = (5_000, 25_000)                                # quads for a hero asset, all parts together
