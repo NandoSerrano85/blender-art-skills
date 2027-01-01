@@ -1229,11 +1229,6 @@ def _compare(path, sides, as_is, renamed):
     if not rows: return {}, set(), why
     def names_of(mesh): return {mesh.materials[i].name.removesuffix(' (kept aside)') for i in _used_slots(mesh, mesh.materials) if judged(mesh.materials[i])}
     everything = set().union(*(names_of(r[2]) for r in rows))
-    if path.lower().endswith('.fbx') and bpy.app.version < (5, 1):          # it reads set flat and smooth faces of an FBX wrongly
-        def mixed(mesh): return len({p.use_smooth for p in mesh.polygons}) > 1
-        for r in [r for r in rows if mixed(r[2])]:
-            why.update({n: f'Blender {bpy.app.version_string} shades a mesh with both flat and smooth faces wrongly when it opens an FBX' for n in names_of(r[2])})
-        rows = [r for r in rows if not mixed(r[2])]
     for o in as_is: _free(o, renamed)                            # the importer gives its objects the names that the file holds
     for g in bpy.data.node_groups:                               # the importer takes a group of the scene by this name for its own, and stops
         if g.name.startswith('glTF'): _free(g, renamed)
@@ -1251,6 +1246,12 @@ def _compare(path, sides, as_is, renamed):
         for i in bpy.data.images:                                # the scene's pictures keep their colour under a hole apart from the alpha: read these alike
             if i.name not in pictures_before and i.alpha_mode == 'CHANNEL_PACKED': i.alpha_mode = 'STRAIGHT'
         free = [o for o in bpy.data.objects if o.session_uid not in before and o.type == 'MESH']
+        if bpy.app.version < (5, 2):                             # 5.0 and 5.1 render such a mesh wrongly as imported, with the right normals in it
+            for me in {o.data for o in free}:
+                if not me.has_custom_normals or len({p.use_smooth for p in me.polygons}) < 2: continue
+                kept = [tuple(n.vector) for n in me.corner_normals]
+                for p in me.polygons: p.use_smooth = True
+                me.normals_split_custom_set(kept)
         def forms(x): x = x.removesuffix(' (kept aside)'); return {x, _folded(x), _folded(_bare(x))}
         def centre(mesh, matrix):
             points, _ = compare._faces(mesh, None, matrix)
@@ -1278,7 +1279,7 @@ def _compare(path, sides, as_is, renamed):
         different, seen, left = compare.differing(jobs)
     found, looked, unseen = {}, set(), set()
     for key, (name, n) in mats.items():
-        if key in different: found.setdefault(n, (name, *different[key]))
+        if key in different: found.setdefault(n, []).append((name, *different[key]))
         if key in seen: looked.add(n)
         else: unseen.add(n); why[n] = 'there was no time for all of them' if key in left else 'too little of their faces came into view'
     why = {n: w for n, w in why.items() if n not in found}
@@ -1293,8 +1294,8 @@ def _judge(materials, used, found, looked, why, notes, baking, baked, aliases):
     strange = [n for n in found if not all(x in materials for x in scene([n]))]
     if strange: notes.append(should(f'{", ".join(sorted(strange)[:4])} in the file looks different from the scene and is no material of it', 'Open the file in the target and look'))
     seen_where = {}
-    for n, v in found.items():                                  # two names of the file may be one material of the scene: both places are said
-        for x in scene([n]): seen_where.setdefault(x, []).append(v)
+    for n, places in found.items():                             # every place where it differs is said
+        for x in scene([n]): seen_where.setdefault(x, []).extend(places)
     looked = set(scene(looked)) - set(scene(why)); missed = {x: w for n, w in why.items() for x in scene([n])}
     for name, m in materials.items():
         if leaving.drawn(m) is not None or _missing(m): continue

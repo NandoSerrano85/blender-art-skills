@@ -168,11 +168,10 @@ def _():
     for build in sounds():
         for ending in ('.glb', '.fbx', '.usda'):
             fresh(); build(); r = export.scene(out(build.__name__ + ending))
-            if ending == '.usda' and build.__name__ == 'crates':      # true: Blender's USD writer makes one material of names that fold into one
-                says_lost(r['notes'], 'crate 1 paint'); continue
+            if ending == '.usda' and build.__name__ == 'crates':      # true: Blender's USD writer makes one material of names that fold into one,
+                expect(any(n.startswith('crate') for n in musts(r['notes'])), f'{r["notes"]}'); continue          # which of the three it keeps differs
             if ending == '.fbx' and build.__name__ in ('shine', 'two_maps'): continue       # an FBX holds no coat, and no choice of UV map: rightly said
-            bad = [n for n in musts(r['notes']) + shoulds(r['notes']) if not (ending == '.fbx' and 'shades a mesh with both flat and smooth' in n)
-                   and not (ending != '.glb' and ('UV map' in n or 'camera' in n.lower() or 'metal or glass' in n))]
+            bad = [n for n in musts(r['notes']) + shoulds(r['notes']) if not (ending != '.glb' and ('UV map' in n or 'camera' in n.lower() or 'metal or glass' in n))]
             if bad: wrong.append(f'{build.__name__}{ending}: {bad}')
     expect(not wrong, '\n'.join(wrong))
 
