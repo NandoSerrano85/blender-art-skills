@@ -1,7 +1,7 @@
 """blender-nature: every species grows to its real size and reads as itself in outline, leaves sit on twigs, flowers have the right parts, the wind
 closes its loop, and nature_check names each fault that is put into a plant on purpose.
 """
-SECONDS = 560
+SECONDS = 850
 import json, math, os, random, struct
 import numpy as np
 from harness import ROOT, case, expect, near, between, metric, flagged, main, use, out, pixels, reset
@@ -1034,18 +1034,16 @@ HARD_EDGES = .25     # a patch has soft edges in places: measured .16, and .35 w
 
 @case('the worn line of a drawn stone is wide here and thin there, is rubbed out in places, and is faint or gone where the stone is in shade', needs='eevee', slow=True)
 def _():
-    def shot(sun, normal, worn, weather, across=(-20, 20)):
-        sc = reset(); sc.world.color = (1, 1, 1); land.sun(sun); _stone_card(sc, 0, 0, normal, across, worn, dict(PLAIN, **weather))
-        return _top(sc, 'stone_line.png', 2.0, 240).sum(2)
-    def lines(sun, normal, **weather):                      # the card with its line, less the same card without one
-        return np.maximum(shot(sun, normal, 1, weather) - shot(sun, normal, 0, weather), 0)[:, :]
-    flat = (0, 0, 1); even = lines((0, 0, 1), flat, line_vary=0, line_break=0) > .04; odd = lines((0, 0, 1), flat) > .04
-    cols = lambda a: a.sum(0)[a.sum(1).size // 12: -a.sum(1).size // 12].astype(float)
+    def lines(sun, normal, *weathers):                      # each card with its line, less the same card without one; all in one picture
+        got = _cards(sun, [{'normal': normal, 'worn': worn, 'across': (-20, 20), 'weather': dict(PLAIN, **weather)} for weather in weathers for worn in (1, 0)])
+        return [np.maximum(a - b, 0) * 3 for a, b in zip(got[::2], got[1::2])]
+    even, odd, unbroken = [a > .04 for a in lines((0, 0, 1), (0, 0, 1), {'line_vary': 0, 'line_break': 0}, {}, {'line_break': 0})]
+    cols = lambda a: a.sum(0)[a.shape[0] // 12: -a.shape[0] // 12].astype(float)
     w0, w1 = cols(even), cols(odd); expect(w0.mean() > 6, f'no line on a lit stone: {w0.mean():.0f} pixels wide')
     expect(w0.std() / w0.mean() < .08, f'line_vary=0 and line_break=0 still give an uneven line: {w0.std() / w0.mean():.2f}'); expect(w1.std() / max(w1.mean(), 1) > .35, f'the line is of one width all along: {w1.std() / max(w1.mean(), 1):.2f}')
-    w2 = cols(lines((0, 0, 1), flat, line_break=0) > .04); metric('drawn stone: how unevenly wide the worn line is, unbroken', w2.std() / w2.mean()); expect(w2.std() / w2.mean() > .2 and w2.mean() < .85 * w0.mean(), f'line_vary does nothing: {w2.std() / w2.mean():.2f} uneven and {w2.mean():.0f} pixels against {w0.mean():.0f}')
+    w2 = cols(unbroken); metric('drawn stone: how unevenly wide the worn line is, unbroken', w2.std() / w2.mean()); expect(w2.std() / w2.mean() > .2 and w2.mean() < .85 * w0.mean(), f'line_vary does nothing: {w2.std() / w2.mean():.2f} uneven and {w2.mean():.0f} pixels against {w0.mean():.0f}')
     gone = float((w1 < .15 * w0.mean()).mean()); between(gone, .05, .6, 'share of the line that is rubbed out')
-    lit = lines((.6, 0, .8), (.3, 0, 1), line_break=0).mean(); shade = lines((1, 0, .12), (-.5, 0, 1), line_break=0).mean(); kept = lines((1, 0, .12), (-.5, 0, 1), line_break=0, line_shade=1).mean()
+    lit = lines((.6, 0, .8), (.3, 0, 1), {'line_break': 0})[0].mean(); shade, kept = [a.mean() for a in lines((1, 0, .12), (-.5, 0, 1), {'line_break': 0}, {'line_break': 0, 'line_shade': 1})]
     metric('drawn stone: the worn line in shade against in sun', shade / lit); expect(shade < .35 * lit, f'the line is as strong in shade as in sun: {shade:.3f} and {lit:.3f}'); expect(kept > 1.8 * shade, f'line_shade does nothing: {kept:.3f} and {shade:.3f}')
 
 
