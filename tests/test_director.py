@@ -343,6 +343,9 @@ def _():
     o.hide_viewport = False; bpy.context.view_layer.objects.active = o; bpy.ops.object.mode_set(mode='EDIT')
     try: near(review.mask(o, 'top', out('m_edit.png'), names=('front',), cell=48).share, .5, .02, 'in edit mode'); expect(o.mode == 'EDIT', 'edit mode was left')
     finally: bpy.ops.object.mode_set(mode='OBJECT')
+    before = state(); parts, _ = review._twin([o]); expect(len(parts[0][0].polygons) == 96, f'the render has two levels of subdivision: {len(parts[0][0].polygons)} faces'); bpy.data.meshes.remove(parts[0][0]); expect(state() == before, 'the modifier was left changed')
+    only = o.modifiers.new('only the top', 'MASK'); only.vertex_group = 'top'; only.show_viewport = False; o.modifiers.remove(m); bpy.context.view_layer.update()
+    v = untouched(lambda: review.mask(o, 'top', out('m_render.png'), names=('top',), cell=48)); expect(v.share > .99 and flagged(v.findings, 'all white'), f'the render shows only the top face, whatever the window shows: {v.share}')
 
 
 @case('fault: a region the brief names that is missing or too small is a must fix; the colours and shares are those of the picture', slow=True)
@@ -378,6 +381,9 @@ def _():
     a = review.load(v)[:120, :, 0]; expect(a.shape[1] == 160 and abs(float(a[60, 80])) < .02 and abs(float(a[5, 5]) - .5) < .02, f'black on grey: {a[60, 80]}, {a[5, 5]}')
     floor = cube('floor', at=(0, 0, -.55), dims=(40, 40, .1)); sc.camera.location = (0, -10, 3); sc.camera.rotation_euler = (math.pi / 2 - .29, 0, 0); bpy.context.view_layer.update()
     v = untouched(lambda: review.blackout(path=out('bk_floor.png'), subject=[o], width=240)); expect(v.findings == [] and float(review.load(v)[110, 5, 0]) > .45, f'the floor is the set and stays grey: {v.findings}')
+    behind = cube('backdrop', at=(0, 8, 3), dims=(40, .1, 14)); bpy.context.view_layer.update()
+    v = untouched(lambda: review.blackout(path=out('bk_two.png'), subject=[o], width=240)); a = review.load(v)[:120, :, 0]; expect(v.findings == [] and float(a[3, 3]) > .45 and float(a[115, 3]) > .45, f'floor and backdrop are both the set: {v.findings}, {a[3, 3]}, {a[115, 3]}')
+    bpy.data.objects.remove(behind)
     v = review.blackout(path=out('bk_all.png'), subject=[o], ground=[], width=240); expect(flagged(v.findings, 'merges with'), f'with the floor blacked too the cube stands in it: {v.findings}')
 
 
@@ -405,6 +411,13 @@ def _():
     expect(v.outside == ['behind', 'beside'] and len(f) == 1 and f[0].severity == 'note' and '2 of 3' in f[0], f'{v.outside} {f}')
     a = review.load(v)[:240]; orange = (a[..., 0] > .9) & (np.abs(a[..., 1] - .45) < .05) & (a[..., 2] < .05); expect(orange.sum() > 300, f'no wedge was drawn: {orange.sum()} pixels')
     sc.camera.data.type = 'ORTHO'; sc.camera.data.ortho_scale = 4; got = review.top_with_camera(path=out('top_o.png'), width=160, ground=None).outside; expect(got == ['behind', 'beside'], f'an orthographic camera: {got}')
+    sc.camera.data.type = 'PERSP'; lid = cube('ceiling', at=(0, 0, 6), dims=(80, 80, .2)); bpy.context.view_layer.update()
+    real, seen = review.shoot, []
+    def shoot(*a, **k): seen.append(lid.hide_render); return real(*a, **k)
+    review.shoot = shoot
+    try: untouched(lambda: review.top_with_camera(path=out('top_lid.png'), width=240, ground=[lid]))
+    finally: review.shoot = real
+    expect(seen[0] is True, 'the ceiling is drawn over what stands in the room')
     sc.camera = None; raises(ValueError, lambda: review.top_with_camera(path=out('x.png')), 'no camera')
 
 
