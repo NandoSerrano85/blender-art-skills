@@ -175,3 +175,14 @@ look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "{}" is {}, not {}
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
+drawing: marks={} are not two rows of the picture, the upper one first
+drawing: nothing is left to compare
+drawing: the box {} holds nothing of this {} x {} picture
+drawing: the drawing is measured between marks, and nothing says which rows of
+drawing: the edge of the picture is not paper (a frame, a border, a patterned g
+drawing: the figure is cut off at the {}: its height cannot be found
+drawing: the figure is only {} pixels high
+drawing: the figure reaches the {} side of the picture: it is cut off, or the b
+drawing: the left and right edges of the picture are not the same paper: the fi
+drawing: {}
+hero: made from drawings, and no overlay of the drawn {} view has a score

@@ -84,6 +84,10 @@ The measurements (burnt-out areas, crushed blacks, tonal range, edge distance, c
 
 While you work, render the view that answers the question at hand: `review.mask`, `regions`, `blackout`, `clay`, `stages`, `lineup`, `three_lights`, `top_with_camera`. When to ask which, and the checklist: `references/views.md`.
 
+## A character made from drawings
+
+It is not reported as done without an overlay of every drawn view and its score: `scripts/drawing.py` measures the drawing, renders the model at its scale, lays one over the other and says how much too wide or narrow at which height. Order, calls and what the drawing has to be told: `references/drawings.md`.
+
 ## What makes it look professional
 
 - **Bevel every edge that a hand could touch.** Perfectly sharp edges catch no light and are the plainest sign of a beginner's render.

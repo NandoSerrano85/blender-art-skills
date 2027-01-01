@@ -92,11 +92,12 @@ def _asked(objects):
     return list(dict.fromkeys(o.get('hero light') or o for o in objects if o.type == 'MESH'))
 
 
-def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=None, face=None, least=2, faces=None, quiet=False, json=None):
+def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=None, face=None, least=2, faces=None, quiet=False, json=None, drawn=(), overlays=()):
     """Hold the asset to its mode with every check that applies: how it is built, whether its meshes are sound and cross themselves, its unwrap, its
     materials and pictures, and its look. objects: its parts (default: everything marked; several assets are then checked one after the other). mode: default the one marked.
     figure: what figure.body() or figure.retopo() returned, when it is a character; clothes, needs and kinds go to figure_check. face: the parts that show a
-    face. least: the fewest parts (1 for a stone or a coin). faces: (fewest, most) in place of the usual budget. Returns the findings, the worst first."""
+    face. least: the fewest parts (1 for a stone or a coin). faces: (fewest, most) in place of the usual budget. drawn: the views there are drawings of,
+    for a character made from them; overlays: what drawing.overlay(view=...) returned, one for each. Returns the findings, the worst first."""
     objects = _asked(objects)
     if not objects: raise ValueError('nothing to check: pass the parts, or mark them first (hero.mark)')
     assets = finding.heroes(objects); out = []
@@ -109,9 +110,18 @@ def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=No
             if len(marks) != 1: raise ValueError(f'the parts are marked {", ".join(sorted(marks)) or "with no mode"}: say which with mode=')
             mode = marks.pop()
         _mode(mode); good = f'hero asset, {mode}'; out, asked = _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces); good += f' ({", ".join(asked)})'
-    out = finding.first(out)
+    out = finding.first(out + _unlaid(drawn, overlays))
     finding.done(out, 'hero asset', 'hero.check', quiet, good + ': nothing found. Now look at it (review.sheet): whether it is a good likeness, no check can say')
     if json: finding.write(json, out)
+    return out
+
+
+def _unlaid(drawn, overlays):
+    """A character made from drawings is not done until every drawn view has been laid over them."""
+    score = {o['view']: o['agree'] for o in overlays if o.get('agree') is not None}; out = []
+    for v in ([drawn] if isinstance(drawn, str) else drawn):
+        if v in score: out.append(note(f'the {v} view agrees {score[v]:.1%} with its drawing'))
+        else: out.append(must(f'made from drawings, and no overlay of the drawn {v} view has a score', "Render it with drawing.studio and lay it over with drawing.overlay(view=...); pass the results as overlays="))
     return out
 
 

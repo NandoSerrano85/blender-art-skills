@@ -114,6 +114,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `shot_check`: see-through layers | transparent bounces under twice the layers (note), under the layers (should fix); under the layers where a picture sets the alpha (note) | Measured: twenty clear cards are black at 20, a sixteenth at 24, right at 40 |
 | `shot_check`: samples, shadow lights, sun strength | under 16 (128 for a final), more than 6, over 20 | House |
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
+| `drawing.overlay`: a width against the drawing | over half a percent of the height (at least two pixels) is a should fix; over 10 % of the drawn width and 1 % of the height a must fix | House: the case it was made from had 13 to 46 % too wide |
+| `drawing.overlay`: silhouettes agree | under 90 % | House: the rejected hero of issue 129 agreed 75.0 %; its pictures are not in the repository, so that figure was not repeated |
+| `drawing.trace`: figure against paper; noise | 8 % of full scale, at least 5 times the noise read at the edges | House, on drawn figures with noise, JPEG and gradients |
 | `tests/run.py`: a number has moved | more than 10 % | House |
 
 Floors held by a test under an advisory number: the subject within 8 % of the centre of the frame. Shoulders and hips used to have floors of their own (0.015 and 0.10 of a face kept); since `bind_auto` blends them wider they are held to the same line as every joint, a fifth.
