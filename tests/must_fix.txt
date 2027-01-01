@@ -75,7 +75,7 @@ mesh_check: {} edges are shared by more than two faces after the modifiers
 mesh_check: {} edges between faces that point opposite ways
 mesh_check: {} edges shared by more than two faces
 mesh_check: {} faces lie exactly on top of others
-mesh_check: {} faces pass through the same skin{}
+mesh_check: {} triangles pass through the same skin{}
 mesh_check: {} faces, over the hero budget of {}
 mesh_check: {} of {} pieces face inward, among them the largest
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
@@ -126,9 +126,12 @@ shot_check: no lamp lights this face
 shot_check: no light to speak of: the render will be black or nearly
 shot_check: nothing to render: no visible mesh in the scene
 shot_check: part of the subject is behind the camera: the camera is inside or too
+shot_check: the air hides the subject: {} of its contrast is left at this distance
 shot_check: the background is set transparent but the file keeps no alpha
 shot_check: the camera only draws from {} to {} m and the subject lies from {} to
 shot_check: the subject is outside the frame: the picture will show only backgroun
+shot_check: the world is filled with air that has no end, and a sun shines from in
+shot_check: {} flashes {} times in one second: more than three can set off a seizu
 shot_check: {} is a sun with strength {}. A sun is measured in watts per square me
 uv_bake: no UV layer: nothing can be baked or painted
 uv_bake: {} faces have no area in the unwrap: they get one smeared pixel

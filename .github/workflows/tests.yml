@@ -46,6 +46,7 @@ jobs:
       matrix:
         include:
           - {blender: '5.3', python: '3.13'}
+          - {blender: '5.3', python: '3.13', part: 'faults'}          # the fault table alone: with the suite before it, one job no longer fits the limit
           - {blender: '5.2', python: '3.13'}
           - {blender: '5.1', python: '3.13'}
           - {blender: '5.0', python: '3.11'}
@@ -66,14 +67,15 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           echo "GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64" >> "$GITHUB_ENV"
       - run: python tests/run.py --strict
+        if: matrix.part != 'faults'
       - run: python tests/mutations.py          # undo each fix in a copy: its test must fail
-        if: matrix.blender == '5.3'
+        if: matrix.part == 'faults'
       - run: python tools/learn.py status
         if: always()
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: scorecard-blender-${{ matrix.blender }}
+          name: scorecard-blender-${{ matrix.blender }}${{ matrix.part }}
           path: |
             tests/out/scorecard.md
             tests/out/logs/
