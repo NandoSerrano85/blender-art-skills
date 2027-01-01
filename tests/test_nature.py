@@ -402,6 +402,7 @@ def _():
     between(len(flat), 6, 40, 'cut faces'); between(sum(p.area for p in flat) / area, .5, 1, 'share of the skin that is flat faces')
     expect(max(p.area for p in flat if p.normal.z < -.99) > .3, 'no flat base to stand on'); between(len({round(float(tone[p.index]), 3) for p in flat}), 5, 40, 'tones on the cut faces')
     expect(sum(e.use_edge_sharp for e in me.edges) > 20, 'the cut faces have no crisp edges')
+    bm = bmesh.new(); bm.from_mesh(me); bm.normal_update(); soft_ = [e for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(len(f.verts) > 4 for f in e.link_faces) and e.calc_face_angle(0) > .09]; bm.free(); expect(not soft_, f'{len(soft_)} edges between two cut faces are smooth')
     same, other = land.rock((1.6, 1.2, .9), seed=3, feet=0, soft=0), land.rock((1.6, 1.2, .9), seed=4, feet=0, soft=0)
     expect(len(same.data.vertices) == len(P) and np.allclose([v.co[:] for v in same.data.vertices], P), 'one seed gave two rocks'); expect(len(other.data.vertices) != len(P) or not np.allclose([v.co[:] for v in other.data.vertices], P), 'two seeds gave one rock')
     more = land.rock((1.6, 1.2, .9), seed=3, feet=2, soft=0); expect(len(more.data.vertices) > len(P), 'the stones at its foot are missing')
@@ -560,7 +561,7 @@ def _():
 def _():
     for seed in range(40):
         r = land.rock(seed=seed, soft=seed % 2); P = places(r); E = np.array([e.vertices for e in r.data.edges]); short = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).min(); area = min(p.area for p in r.data.polygons)
-        expect(short > 1e-3 and area > 1e-8, f'seed {seed}: an edge of {short:.2g} m, a face of {area:.2g} m2'); bpy.data.objects.remove(r)
+        expect(short > 3e-3 and area > 1e-8, f'seed {seed}: an edge of {short:.2g} m, a face of {area:.2g} m2'); bpy.data.objects.remove(r)
     for size in ((1.5, 1.2, .9), (6, 1, .5), (.2, .2, 2)):
         for seed in range(12):
             r = land.rock(size, seed=seed, tufts=False, soft=(1, .3)[seed % 2]); faces = np.zeros(len(r.data.edges), int); P = places(r); short = min(np.linalg.norm(P[e.vertices[0]] - P[e.vertices[1]]) for e in r.data.edges)
@@ -1080,7 +1081,8 @@ def _():
     built = land._blocks; calls = []
     land._blocks = lambda *a: (calls.append(1), built(*a))[1]
     try:
-        for seed in (0, 7, 9, 21, 23): reset(); calls.clear(); land.boulder((1.6, 1.2, .9), seed=seed, soft=.5, tufts=False); expect(len(calls) == 1, f'seed {seed} needed {len(calls)} builds')
+        seeds = [((1.6, 1.2, .9), s, .5) for s in (0, 7, 9, 14, 21, 23)] + [((1.6, 1.2, .9), 4, 1), ((1.6, 1.2, .9), 13, 1), ((2.6, 1.9, 1.2), 4, .5), ((2.6, 1.9, 1.2), 7, .5), ((20, 15, 10), 0, .5), ((20, 15, 10), 5, 1), ((20, 15, 10), 6, .5), ((20, 15, 10), 12, 1)]
+        for size, seed, soft in seeds: reset(); calls.clear(); land.boulder(size, seed=seed, soft=soft, tufts=False); expect(len(calls) == 1, f'{size}, seed {seed}, soft {soft}: {len(calls)} builds')
     finally: land._blocks = built
     mend = land._clean; land._clean = lambda bm, tol: None
     try:

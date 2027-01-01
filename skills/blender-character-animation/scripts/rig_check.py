@@ -191,7 +191,8 @@ def stress(rig, mesh, bones=None, degrees=60, quiet=False, natural=True):
     face shrinks below a fifth. Volume is the whole mesh, so on a full character it barely moves when one elbow caves in: pinch is the
     number that shows it. Volume needs a closed mesh; for an open one only stretch and pinch are measured. 'natural' lists the bones that
     were bent one way because of their names (see bends): on a rig that is not a person pass natural=False, or natural={bone: joint}."""
-    import bmesh
+    import bmesh, motion
+    motion._posed(rig)                                      # bent or not, a rig shown at rest loses nothing
     dg = bpy.context.evaluated_depsgraph_get()
 
     def shape():
@@ -253,8 +254,9 @@ def poses(rig, mesh, only=None, quiet=False):
     its bones carry the names of the joints. Returns {'poses': {name: {'volume', 'stretch', 'crossed', 'girth'}}, 'skipped': poses that this rig has no
     bones for, 'notes'}. stretch: the longest any edge of real size grows; crossed: share of faces that newly pass through the skin; girth: for a turned
     wrist, the share of its thickness the narrowest ring keeps."""
-    import bmesh
+    import bmesh, motion
     from mathutils.bvhtree import BVHTree
+    motion._posed(rig)
     dg = bpy.context.evaluated_depsgraph_get(); out = {'poses': {}, 'skipped': [], 'notes': []}; notes = out['notes']
 
     def shape():
@@ -316,7 +318,8 @@ def slide(rig, bones, start, end, ground=None, quiet=False):
     lowest end is within 1 cm of the ground (ground=None: the lowest height that bone reaches in the range). Returns {'worst', 'bone',
     'frame', 'notes'}. A planted foot should not move at all: over 5 mm a frame shows as skating. Counts constraints and IK, because it
     reads the posed skeleton and not the curves."""
-    sc = bpy.context.scene; now = sc.frame_current; track = {b: [] for b in bones}
+    import motion
+    motion._posed(rig); sc = bpy.context.scene; now = sc.frame_current; track = {b: [] for b in bones}
     for f in range(start, end + 1):
         sc.frame_set(f); M = rig.matrix_world
         for b in bones:

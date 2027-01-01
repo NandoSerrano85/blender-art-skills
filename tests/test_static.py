@@ -69,19 +69,117 @@ def _():
             expect(f'references/{f}' in read(s, 'SKILL.md'), f'{s}: references/{f} is never mentioned in SKILL.md, so nobody will open it')
 
 
+def signatures(skill):
+    """{module: {function: its ast.arguments}} for the functions at the top level, and {module: names it imports there}."""
+    out, brought = {}, {}
+    for mod in scripts(skill):
+        body = ast.parse(read(skill, 'scripts', mod + '.py')).body
+        out[mod] = {n.name: n.args for n in body if isinstance(n, ast.FunctionDef)}
+        brought[mod] = {(a.asname or a.name).split('.')[0] for n in body if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+    return out, brought
+
+
+def arguments(code, at):
+    """The call whose bracket opens at code[at], as an ast.Call, or None when what stands there is not Python."""
+    depth = 0
+    for i in range(at, len(code)):
+        depth += (code[i] in '([{') - (code[i] in ')]}')
+        if depth == 0:
+            try: return ast.parse('f' + code[at:i + 1], mode='eval').body
+            except SyntaxError: return None
+
+
+def misused(call, want, whole=True):
+    """-> what is wrong with the arguments of this call for a function with these parameters, or None. whole: it is code to be run; in a
+    sentence `x.f()` or `x.f(cast=True)` names the function and what matters, so nothing is missed there."""
+    positions = [a.arg for a in want.posonlyargs + want.args]; named = [k.arg for k in call.keywords if k.arg]
+    unknown = [k for k in named if k not in positions[len(want.posonlyargs):] + [a.arg for a in want.kwonlyargs]]
+    if unknown and not want.kwarg: return f'has no argument {", ".join(unknown)}'
+    if len(call.args) > len(positions) and not want.vararg: return f'takes {len(positions)} arguments by position'
+    open_ = any(isinstance(a, ast.Starred) or isinstance(a, ast.Constant) and a.value is Ellipsis for a in call.args) or any(k.arg is None for k in call.keywords)
+    needed = positions[:len(positions) - len(want.defaults)][len(call.args):] + [a.arg for a, d in zip(want.kwonlyargs, want.kw_defaults) if d is None]
+    missing = [n for n in needed if n not in named]
+    if whole and missing and not open_: return f'is not given {", ".join(missing)}'
+
+
+def documented_calls(s, text):
+    """-> (how many calls were looked up, [(call, module, what is wrong)]). A module of this skill is looked up here; a module that only
+    another skill has is looked up there, when the page names that skill. In a code block, a name that the block assigns is its own
+    (scene = bpy.context.scene), unless the block imports it."""
+    have = scripts(s); near = {}; takes = {}
+    for other in [s] + [o for o in NAMES if o != s and o in text]:
+        found, brought = signatures(other)
+        for mod, names in scripts(other).items():
+            if other != s and mod in have: continue
+            near.setdefault(mod, set()).update(names | brought[mod])
+            for fn, want in found[mod].items(): takes.setdefault((mod, fn), []).append(want)
+    alias = {m: m for m in near}
+    imports = lambda code: [(name, short or name) for line in re.findall(r'(?<![\w.])import ((?:\w+(?: as \w+)?)(?:[ \t]*,[ \t]*\w+(?: as \w+)?)*)', code)
+                            for name, short in re.findall(r'(\w+)(?: as (\w+))?[ \t]*(?:,|$)', line)]
+    for mod, short in imports(text.replace('`', '\n')):
+        if mod in near: alias[short] = mod
+    calls, wrong = 0, []
+    blocks = re.findall(r'```python\n(.*?)```', text, re.S)
+    for whole, code in [(True, c) for c in blocks] + [(False, c) for c in re.findall(r'`([^`\n]+)`', re.sub(r'```.*?```', '', text, flags=re.S))]:
+        own = {n for found in re.findall(r'(?:^|;)[ \t]*((?:\w+[ \t]*,[ \t]*)*\w+)[ \t]*=(?!=)|\bfor (\w+(?:, ?\w+)*) in\b', code, re.M) for part in found for n in re.findall(r'\w+', part)}
+        own -= {short for _, short in imports(code)}
+        for m in re.finditer(r'(?<![\w.])(\w+)\.(\w+)(\()', code):
+            a, fn = m[1], m[2]
+            if a not in alias or a in own: continue
+            calls += 1; mod = alias[a]
+            if fn not in near[mod]: wrong.append((f'{a}.{fn}()', mod, f'{mod}.py has no {fn}')); continue
+            call = arguments(code, m.start(3)); wants = takes.get((mod, fn))
+            if call is not None and wants:
+                faults = [misused(call, w, whole) for w in wants]
+                if all(faults): wrong.append((f'{a}.{fn}()', mod, f'{fn} {faults[0]}'))
+    return calls, wrong
+
+
 @case('every function that SKILL.md or a reference calls is really in the scripts')
 def _():
-    calls = 0
+    calls = 0; faults = []
     for s in NAMES:
-        have = scripts(s); docs = ['SKILL.md'] + ['references/' + f for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))) if f.endswith('.md')]
-        for d in docs:
-            text = read(s, d); alias = {m: m for m in have}
-            for mod, short in re.findall(r'import (\w+) as (\w+)', text):
-                if mod in have: alias[short] = mod
-            for code in re.findall(r'```python\n(.*?)```', text, re.S) + re.findall(r'`([^`\n]+)`', text):
-                for a, fn in re.findall(r'(?<![\w.])(\w+)\.(\w+)\(', code):
-                    if a in alias: calls += 1; expect(fn in have[alias[a]], f'{s}/{d} calls {a}.{fn}(), and {alias[a]}.py has no {fn}')
+        for d in ['SKILL.md'] + ['references/' + f for f in sorted(os.listdir(os.path.join(SKILLS, s, 'references'))) if f.endswith('.md')]:
+            n, wrong = documented_calls(s, read(s, d)); calls += n
+            faults += [f'{s}/{d} calls {call}: {what}' for call, _, what in wrong]
+    expect(not faults, '; '.join(faults))
     metric('documented calls checked against the scripts', calls, better='higher')
+
+
+def found_in(s, page): return sorted(call for call, _, _ in documented_calls(s, page)[1])
+
+
+@case('fault: a call into a neighbour skill that the page names is looked up there')
+def _():
+    page = 'Look: `review.nope()` of blender-art-director, then `review.blackout()`.\n```python\nimport studio as st\nst.gone(1)  # blender-lighting-render\n```\n'
+    n, _ = documented_calls('blender-modeling', page)
+    expect(n == 3 and found_in('blender-modeling', page) == ['review.nope()', 'st.gone()'], f'{n} {found_in("blender-modeling", page)}')
+    expect(documented_calls('blender-modeling', 'A `review.nope()` of no named skill.') == (0, []), 'a skill that the page does not name is not guessed')
+
+
+@case('fault: a name of the page itself is not taken for the module of a neighbour')
+def _():
+    page = 'blender-environments, blender-art-director\n```python\nimport bpy\nscene = bpy.context.scene\nscene.frame_set(1); hero = bpy.context.object\nfor air in []:\n    air.select_set(True)\nhero.select_set(True)\n```\n'
+    expect(found_in('blender-nature', page) == [], f'{found_in("blender-nature", page)}')
+    expect(found_in('blender-nature', 'blender-environments\n```python\nimport scene\nscene.nope()\n```\n') == ['scene.nope()'], 'an imported module is still looked up')
+
+
+@case('fault: every alias on an import line is looked up')
+def _():
+    page = 'blender-art-director\n```python\nimport build as b, review as r\nb.box("a", (1, 1, 1)); r.nope()\nimport math, bpy, mesh_check as mc\nmc.gone()\n```\n'
+    expect(found_in('blender-modeling', page) == ['mc.gone()', 'r.nope()'], f'{found_in("blender-modeling", page)}')
+
+
+@case('fault: a wrong or a missing argument in a documented call is found')
+def _():
+    page = 'blender-art-director: `review.clay(scater=False)`, `review.clay(None, None, True, 10, 1, (), 7)`, `review.clay(scatter=False)`, and `review.mask()` names it\n```python\nimport review\nreview.mask()\nreview.mask(obj, ...)\n```\n'
+    expect(found_in('blender-modeling', page) == ['review.clay()', 'review.clay()', 'review.mask()'], f'{documented_calls("blender-modeling", page)}')
+
+
+@case('the lighting example sets its camera before its first lamp')
+def _():
+    code = re.search(r'```python\n(.*?)```', read('blender-lighting-render', 'SKILL.md'), re.S)[1]
+    expect(0 <= code.find('s.camera(') < code.find('s.window('), 'the text says to set the camera first, and the example must do it')
 
 
 @case('every script reads as Python, explains itself, and needs nothing from another skill')
@@ -308,7 +406,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'look')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'look', 'joints', 'gait')
 
 
 def plain_notes(text):

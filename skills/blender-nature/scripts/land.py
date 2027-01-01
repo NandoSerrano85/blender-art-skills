@@ -483,7 +483,7 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
         _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         if soft > 0: bm, layers = _worn(bm, layers, soft * small * .022, small, mark=True)      # a block is convex, so its edges are worn off it before the joining: a bevel of the joined rock folds
         else: bm.faces.layers.int.new('strip')
-        bmesh.ops.translate(bm, vec=(0, 0, -small * .004 * (i + 1 + .3 * attempt)), verts=bm.verts[:])      # each into the ground by its own depth: bases in one plane are what the joining tears
+        bmesh.ops.translate(bm, vec=(0, 0, -small * .004), verts=bm.verts[:])      # a little into the ground: the bases are cut off after the joining, which tears where they lie in one plane
         tmp = bpy.data.meshes.new('boulder block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
     for part in made[1:]: m = made[0].modifiers.new('one', 'BOOLEAN'); m.operation, m.object, m.solver = 'UNION', part, 'MANIFOLD' if bpy.app.version >= (4, 5) else 'EXACT'      # one closed solid: where two blocks meet there is a real edge (the exact solver left holes and folds)
     bpy.context.view_layer.update(); whole = bpy.data.meshes.new_from_object(made[0].evaluated_get(bpy.context.evaluated_depsgraph_get()))
