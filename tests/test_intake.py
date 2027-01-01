@@ -13,6 +13,9 @@ def fixture(name): return os.path.join(HERE, 'fixtures', name)
 def notes(rows, name): return dict(rows)[name]
 def said(rows, name, *words): return any(all(w in n for w in words) for n in notes(rows, name))
 def must(rows, name, *words): expect(said(rows, name, *words), f'{name} must be told about {" / ".join(words)}; it was told: {notes(rows, name)}')
+def twice(rows, name, n):
+    """n points lie on another: split with a reason (another place in the texture, another normal) or plain doubles, the two notes together."""
+    got = sum(int(x.split()[0]) for x in notes(rows, name) if 'points are split' in x or 'points on top of each other' in x); expect(got == n, f'{name}: {n} points lie on another, told {got}: {notes(rows, name)}')
 def world(objs): return sorted(tuple(round(c, 4) for c in o.matrix_world @ v.co) for o in objs if o.type == 'MESH' for v in o.data.vertices)
 def spread(objs): lo, hi = intake._box(objs); return hi - lo, lo
 
@@ -233,14 +236,15 @@ def _():
     before = world(objs); done, left = intake.clean(objs, quiet=True); expect(world(objs) == before and tuple(round(s, 6) for s in o.scale) == (1, 1, 1) and not said(left, 'pCube1', 'scale is') and not said(left, 'pCube1', 'turned'), f'{done}')
     near(max(o.dimensions), .01, 1e-5, 'side of the Maya cube after clean, metres')
     # the FBX SDK's own box: every side is cut off from the others
-    reset(); objs = intake.load(outside('fbxsdk_box.fbx')); o = objs[0]; rows = intake.report(objs, quiet=True); must(rows, 'root', '16 points on top of each other'); must(rows, 'root', '24 open edges')
+    reset(); objs = intake.load(outside('fbxsdk_box.fbx')); o = objs[0]; rows = intake.report(objs, quiet=True); twice(rows, 'root', 16); expect(not said(rows, 'root', 'open edges'), f'it is a closed box: {notes(rows, "root")}')
     intake.clean(objs, quiet=True); bm = bmesh.new(); bm.from_mesh(o.data); expect(len(bm.verts) == 8 and all(e.is_manifold and e.is_contiguous for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the box must come out closed, with its faces outward'); bm.free()
     # 3ds Max, a text FBX (version 7.7): Blender 5 reads it, and the six pictures its material names were never sent along
     reset(); objs = intake.load(outside('max_pbr_text.fbx')); rows = intake.report(objs, quiet=True); expect([x.name for x in objs if x.type == 'MESH'] == ['Box001'], f'{[x.name for x in objs]}')
     for pic in ('albedo', 'roughness', 'metalness', 'emission', 'opacity', 'normal'): must(rows, 'Box001', f'"{pic}.png"', 'is not there')
     # MilkShape 3D: a spider in centimetres, with faces turned, slivers, and its pictures named the Windows way (.\\name.jpg)
     reset(); objs = intake.load(outside('spider.obj')); rows = intake.report(objs, size=(1, 2.5), quiet=True)
-    for words in (('10 edges between faces that point opposite ways',), ('56 faces with no area',), ('40 points on top of each other',), ('"drkwood2.jpg"', 'is not there')): must(rows, 'spider', *words)
+    for words in (('10 edges between faces that point opposite ways',), ('56 faces with no area',), ('"drkwood2.jpg"', 'is not there')): must(rows, 'spider', *words)
+    twice(rows, 'spider', 40)
     must(rows, intake.THE_SET, 'drawn in centimetres'); expect(not any(said(rows, 'spider', f'"{p}"', 'is not there') for p in ('SpiderTex.jpg', 'engineflare1.jpg', 'wal67ar_small.jpg')), 'the pictures that are there are found through a path written with a backslash')
     done, left = intake.clean(objs, size=(1, 2.5), quiet=True); near(largest(objs), 1.934, .002, 'largest side of the MilkShape spider after clean, metres')
     for gone in ('point opposite ways', 'no area', 'on top of each other', 'scale is', 'turned'): expect(not said(left, 'spider', gone), f'"{gone}" must be repaired: {notes(left, "spider")}')
@@ -273,7 +277,7 @@ def _():
     reset(); objs = intake.load(outside('pixar_shed.usda')); by = {o.name: o for o in objs}; rows = intake.report(objs, size=(3, 6), quiet=True)
     expect(sorted(by) == ['roof', 'shed', 'walls'] and by['shed'].type == 'EMPTY' and by['walls'].parent == by['shed'], f'{[(o.name, o.type) for o in objs]}')
     must(rows, 'shed', 'scale is 0.01, 0.01, 0.01', 'an empty that other things hang from'); must(rows, 'shed', 'turned 90, 0, 0 degrees')
-    must(rows, 'walls', '16 points on top of each other'); must(rows, 'walls', 'once those points are merged', '4 edges'); must(rows, 'walls', 'copies of one another (wood, wood_1)')
+    twice(rows, 'walls', 16); must(rows, 'walls', 'once those points are merged', '4 edges'); must(rows, 'walls', 'copies of one another (wood, wood_1)')
     must(rows, 'walls', 'material "planks" has a picture node with no picture in it', 'Base Color'); expect(not said(rows, 'roof', 'point opposite ways') and not said(rows, 'roof', 'on top of each other'), f'the roof sheet is right as it is: {notes(rows, "roof")}')
     expect(not notes(rows, intake.THE_SET), f'at 4.4 m it is the size it should be: {notes(rows, intake.THE_SET)}')
     up = round((by['roof'].matrix_world.to_3x3() @ by['roof'].data.polygons[0].normal).normalized().z)
@@ -283,13 +287,13 @@ def _():
     must(left, 'walls', 'picture node with no picture')
     # the bracket: millimetres, every triangle on its own, one side wound the other way
     reset(); objs = intake.load(outside('trimesh_bracket.ply')); o = objs[0]; rows = intake.report(objs, size=(.05, .2), quiet=True)
-    must(rows, 'trimesh_bracket', '28 points on top of each other'); must(rows, 'trimesh_bracket', 'once those points are merged', '4 edges'); must(rows, intake.THE_SET, 'drawn in millimetres')
+    twice(rows, 'trimesh_bracket', 28); must(rows, 'trimesh_bracket', 'once those points are merged', '4 edges'); must(rows, intake.THE_SET, 'drawn in millimetres')
     done, left = intake.clean(objs, size=(.05, .2), quiet=True); near(largest(objs), .08, 1e-5, 'largest side of the trimesh bracket after clean, metres')
     bm = bmesh.new(); bm.from_mesh(o.data); expect(len(bm.verts) == 8 and all(e.is_manifold and e.is_contiguous for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the bracket comes out closed and outward'); bm.free()
     # the tank: a lid that moves and a flag that changes shape arrive with no keys, driven by the file; the set must not be torn apart
     reset(); objs = intake.load(fixture('intake_tank.abc')); by = {o.name: o for o in objs}; rows = intake.report(objs, size=(1.5, 4), quiet=True)
     expect(sorted(by) == ['flag', 'lid', 'tank'] and not any(o.animation_data for o in objs), f'{sorted(by)}'); must(rows, 'lid', 'its place is read from the file at every frame'); must(rows, 'flag', 'its shape is read from the file at every frame')
-    must(rows, 'tank', '16 points on top of each other'); must(rows, 'tank', 'once those points are merged'); must(rows, intake.THE_SET, 'drawn in centimetres'); must(rows, intake.THE_SET, 'the scene reads intake_tank.abc at every frame')
+    twice(rows, 'tank', 16); must(rows, 'tank', 'once those points are merged'); must(rows, intake.THE_SET, 'drawn in centimetres'); must(rows, intake.THE_SET, 'the scene reads intake_tank.abc at every frame')
     before = set(world(objs)); points = len(by['flag'].data.vertices); done, left = intake.clean(objs, size=(1.5, 4), quiet=True)
     expect(not any('scaled by' in d for d in done) and set(world(objs)) == before, f'with a lid and a flag on a cache the set is not scaled, or the tank would shrink away from them: {done}')
     must(left, intake.THE_SET, 'lid', 'is animated or read from a cache'); expect(len(by['flag'].data.vertices) == points and not any(d.startswith(('flag:', 'lid:')) for d in done), f'what a cache drives is not edited: {done}')
@@ -535,6 +539,281 @@ def _():
     o = nested('plain', 'plain'); rig = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.collection.objects.link(rig); o.parent, o.parent_type = rig, 'ARMATURE'; done, _ = intake.clean([o], quiet=True, inside='remove'); expect(len(_faces_in(o)) == 2 and any('the rig rig' in d for d in done), f'bones may open it: {done}')
     try: intake.clean([o], quiet=True, inside='delete'); expect(False, 'an unknown word must be refused')
     except ValueError as e: expect('keep, hollow, remove' in str(e), str(e))
+
+def _skin(n=80, missing=()):
+    """A closed box whose every side is a grid of its own with its own piece of the texture, as a .glb stores a model: points doubled along the seams."""
+    bm = bmesh.new(); uv = bm.loops.layers.uv.new('UVMap'); k = 0
+    for axis in range(3):
+        for side in (-1, 1):
+            def at(i, j): p = [0, 0, 0]; p[axis] = side; p[(axis + 1) % 3] = -1 + 2 * i / n; p[(axis + 2) % 3] = (-1 + 2 * j / n) * side; return p
+            grid = [[bm.verts.new(at(i, j)) for j in range(n + 1)] for i in range(n + 1)]
+            for i in range(n):
+                for j in range(n):
+                    if (axis, side, i, j) in missing: continue
+                    f = bm.faces.new((grid[i][j], grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]))
+                    for l, (a, b) in zip(f.loops, ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1))): l[uv].uv = ((k % 3 + .1 + .8 * a / n) / 3, (k // 3 + .1 + .8 * b / n) / 2)
+            k += 1
+    me = bpy.data.meshes.new('skin'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('skin', me); bpy.context.collection.objects.link(o); return o
+def _says(o, word, **k): return [n for r in mesh_check.check([o], quiet=True, **k)[0] if r[0] == o.name for n in r[2] if word in n]
+
+
+@case('texture seams are not holes: a closed skin written to .glb and loaded has none, a face taken out leaves one, a real stray face is still found')
+def _():
+    def through(o, name):
+        path = os.path.join(HERE, 'out', name); os.makedirs(os.path.dirname(path), exist_ok=True); bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.export_scene.gltf(filepath=path, use_selection=True); return next(x for x in intake.load(path) if x.type == 'MESH')
+    o = through(_skin(6), 'seams.glb'); split = len(o.data.vertices) - len({tuple(v.co) for v in o.data.vertices}); expect(split > 50, f'the file splits the seams: {split}')
+    expect(not _says(o, 'open edges') and not _says(o, 'stray') and not _says(o, 'on top of each other'), f'a closed skin with seams: {_says(o, "")}'); t = _says(o, 'texture seam'); expect(len(t) == 1 and t[0].startswith(f'{split} points') and t[0].severity == 'note', f'the split points are told as what they are: {t}')
+    expect(not _says(o, 'meant to be closed', closed=True), f'and it counts as closed: {_says(o, "", closed=True)}')
+    o = through(_skin(6, missing={(0, 1, 0, 0)}), 'seams_hole.glb'); t = _says(o, 'open edges'); expect(len(t) == 1 and t[0].startswith('4 open edges'), f'one face missing beside a seam: {t}'); expect(_says(o, '4 open edges in a thing that is meant to be closed', closed=True), 'and with closed=True it is a must fix')
+    a = _skin(6); bm = bmesh.new(); bm.from_mesh(a.data); bm.faces.new([bm.verts.new(p) for p in ((3, 0, 0), (3.1, 0, 0), (3, .1, 0))]); bm.to_mesh(a.data); bm.free(); t = _says(a, 'stray'); expect(len(t) == 1 and t[0].startswith('1 stray'), f'one stray face among the seams: {t}')
+    o = _skin(6); o.data.uv_layers.remove(o.data.uv_layers[0]); expect(_says(o, 'on top of each other') and not _says(o, 'texture seam'), f'without a reason for the split they are plain doubles: {_says(o, "")}')
+    o = _skin(6); o.modifiers.new('soft', 'SUBSURF'); expect(_says(o, 'open edges'), 'under a subdivision the seams do gape')
+
+
+def _split(*boxes, uv=True):
+    """Boxes of six loose sides in one mesh, each side with its own piece of the texture. A box: dict(at, flip (that many sides turned round), drop, shift (of the texture), split)."""
+    bm = bmesh.new(); L = bm.loops.layers.uv.verify() if uv else None
+    for b in boxes:
+        vs = bmesh.ops.create_cube(bm, size=2, matrix=Matrix.Translation(b.get('at', (0, 0, 0))))['verts']; fs = sorted({f for v in vs for f in v.link_faces}, key=lambda f: tuple(f.calc_center_median()))
+        if b.get('split', True): bmesh.ops.split_edges(bm, edges=list({e for f in fs for e in f.edges}))
+        if uv:
+            for k, f in enumerate(fs):
+                for j, l in enumerate(f.loops): l[L].uv = (.15 * k + .1 * (j in (1, 2)) + b.get('shift', 0), .1 * (j in (2, 3)))
+        bmesh.ops.reverse_faces(bm, faces=fs[:b.get('flip', 0)]); bmesh.ops.delete(bm, geom=fs[:b.get('drop', 0)], context='FACES')
+    return _placed(bm)
+
+
+def _loose(o): bm = bmesh.new(); bm.from_mesh(o.data); [bm.verts.new((.5, .5, .5)) for _ in range(5)]; bm.to_mesh(o.data); bm.free()
+
+
+def _placed(bm):
+    me = bpy.data.meshes.new('it'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('it', me); bpy.context.collection.objects.link(o); bpy.context.view_layer.update(); return o
+
+
+@case('a split skin with some sides turned round is told as that, and not as inside out')
+def _():
+    for n, edges in ((0, 0), (1, 4), (3, 6), (4, 6), (5, 4), (6, 0)):
+        o = _split(dict(flip=n)); t = _says(o, 'once those points are merged'); expect(len(t) == bool(edges) and all(f'{edges} edges' in x for x in t), f'{n} sides turned: {t}'); expect(len(_says(o, 'inside out')) == (n == 6), f'{n} sides turned: {_says(o, "inside out")}')
+
+
+@case('modifiers: a hole is told as a hole, a seam only where they pull it apart, and the sides of a skin are never told as stray')
+def _():
+    def with_(*kinds, **k):
+        o = _split(dict(**k))
+        for kind in kinds: o.modifiers.new(kind, kind)
+        bpy.context.view_layer.update(); return o
+    for kind in ('WEIGHTED_NORMAL', 'TRIANGULATE', 'WELD', 'EDGE_SPLIT', 'DECIMATE', 'NODES', 'ARMATURE', 'BEVEL', 'ARRAY'):
+        o = with_(kind); expect(not _says(o, 'open edges') and not _says(o, 'open edges', closed=True) and not _says(o, 'stray') and not _says(o, 'pull'), f'{kind} on a closed skin: {_says(o, "")}')
+        o = with_(kind, drop=1); expect(_says(o, '4 open edges: fine') and not _says(o, 'stray') and not _says(o, 'pull'), f'{kind} on a skin with a hole: {_says(o, "")}')
+    for kind in ('SUBSURF', 'DISPLACE'):
+        for drop in (0, 1): o = with_(kind, drop=drop); expect(_says(o, 'pull the texture seams apart') and len(_says(o, '4 open edges: fine')) == drop and not _says(o, 'stray'), f'{kind}, {drop} sides missing: {_says(o, "")}')
+        t = _says(with_(kind), '', closed=True); expect(any('pull' in x and x.severity == 'must fix' for x in t) and not any('meant to be closed' in x for x in t), f'{kind}: the hole is a seam, so the advice is not to fill it: {t}')
+        t = _says(with_(kind, drop=1), '', closed=True); hole = 8 if kind == 'SUBSURF' else 4; expect(any('pull' in x for x in t) and any(f'{hole} open edges in a thing' in x for x in t), f'{kind}: both the seams and the hole: {t}')
+        expect(not _says(with_('WELD', kind), 'pull'), f'a Weld before {kind} closes the seams')
+    o = with_('SUBSURF'); m = o.modifiers[0]; m.show_viewport = False; bpy.context.view_layer.update(); expect(_says(o, 'in renders the modifiers pull'), 'one that is on in renders only is told too'); m.show_render = False; bpy.context.view_layer.update(); expect(not _says(o, 'pull'), 'one that is off is not')
+    o = _split(dict(drop=1, split=False)); o.data.transform(Matrix.Translation((1, 0, 0))); m = o.modifiers.new('half', 'MIRROR'); m.use_mirror_merge = False; bpy.context.view_layer.update(); expect(_says(o, 'meant to be closed', closed=True), 'the halves of a mirror lie on each other and are not merged'); m.use_mirror_merge = True; bpy.context.view_layer.update(); expect(not _says(o, 'meant to be closed', closed=True), f'merged they are closed: {_says(o, "", closed=True)}')
+    t = _says(with_('BEVEL'), 'texture seam'); expect(len(t) == 1 and t[0].severity == 'should fix' and 'bevel passes over' in t[0], f'a bevel does nothing on a split edge: {t}')
+    t = mesh_check.printable(_split({}), quiet=True); expect(any('texture seams' in n for n in t) and not any('Fill the holes' in n for n in t), f'a print of a split skin: merge first: {t}')
+
+
+@case('modifiers: a hole under a subdivision is one hole at every level, and a Weld before a subdivision closes the seams also where it runs in renders only')
+def _():
+    for levels in (1, 2, 3):
+        o = _split(dict(drop=1)); o.modifiers.new('weld', 'WELD'); m = o.modifiers.new('soft', 'SUBSURF'); m.levels = levels; expect(_says(o, '4 open edges: fine') and not _says(o, 'pull'), f'level {levels}, with the seams welded: {_says(o, "")}')
+        o = _split(dict(drop=1, split=False)); _loose(o); m = o.modifiers.new('soft', 'SUBSURF'); m.levels = levels; expect(_says(o, '4 open edges: fine') and not _says(o, 'pull'), f'level {levels}, a skin without a seam and some doubled points: {_says(o, "")}')
+    o = _split(dict(drop=1)); o.modifiers.new('weld', 'WELD'); m = o.modifiers.new('soft', 'SUBSURF'); m.show_viewport = False; expect(not _says(o, 'pull'), 'on in renders only, after a Weld')
+    m.subdivision_type = 'SIMPLE'; o.modifiers.remove(o.modifiers[0]); expect(not _says(o, 'pull'), 'a simple subdivision moves no point')
+    m.subdivision_type = 'CATMULL_CLARK'; m.render_levels = 0; expect(not _says(o, 'pull'), 'level 0 in renders'); m.show_viewport = True; m.levels = 0; m.render_levels = 2; expect(_says(o, 'in renders'), 'level 0 in the window, 2 in renders')
+    bm = bmesh.new()
+    for x, side in ((0, 1), (2.0004, -1)): vs = bmesh.ops.create_cube(bm, size=2, matrix=Matrix.Translation((x, 0, 0)))['verts']; bm.normal_update(); bmesh.ops.delete(bm, geom=[f for f in {f for v in vs for f in v.link_faces} if f.normal.x * side > .5], context='FACES_ONLY')
+    apart = _placed(bm); _by(apart, 'TRIANGULATE'); t = _says(apart, 'open edges', closed=True); expect(len(t) == 1 and t[0].startswith('8 '), f'two open boxes 0.4 mm apart, mouth to mouth: {t}')
+    m.show_viewport = True; m.subdivision_type = 'CATMULL_CLARK'; expect(_says(o, 'pull'), 'without the Weld it does pull')
+
+
+def _solid(name, size, at): bm = bmesh.new(); bmesh.ops.create_cube(bm, size=size, matrix=Matrix.Translation(at)); o = _placed(bm); o.name = name; return o
+
+
+def _by(o, kind, **k):
+    m = o.modifiers.new(kind.lower(), kind)
+    for key, v in k.items(): setattr(m, key, v)
+    bpy.context.view_layer.update(); return m
+
+
+@case('what the modifiers do to the seams is measured on a merged copy: mirror, boolean, solidify, mask, array, bevel, weld', slow=True)
+def _():
+    def half(): o = _split(dict(drop=1)); o.data.transform(Matrix.Translation((1, 0, 0))); return o
+    o = half(); _by(o, 'MIRROR'); _by(o, 'SUBSURF'); t = _says(o, ''); expect(any('pull the texture seams' in x for x in t) and not any('ill it' in x or 'open edges are left' in x for x in t), f'a mirrored half: {t}')
+    intake.clean([o], quiet=True); expect(not _says(o, 'open edges') and not _says(o, 'pull'), f'after clean: {_says(o, "")}')
+    hole = _split({}); _by(hole, 'BOOLEAN', object=_solid('cutter', 1, (1, 0, 0)), solver='FLOAT'); expect(not _says(hole, 'boolean') and not _says(hole, 'pull'), f'a cut that works: {_says(hole, "")}'); _by(hole, 'SUBSURF'); t = _says(hole, ''); expect(any('pull' in x for x in t) and not any('ill it' in x for x in t), f'a cut and a subdivision: {t}')
+    for solver in ('MANIFOLD', 'EXACT'):
+        o = _split({}); _by(o, 'BOOLEAN', object=bpy.data.objects['cutter'], solver=solver); t = _says(o, 'the boolean fails'); expect(len(t) == (solver == 'MANIFOLD') and all(x.severity == 'must fix' and 'Merge' in x for x in t), f'{solver} on split points: {t}')
+        intake.clean([o], quiet=True); expect(not _says(o, 'boolean') and not _says(o, 'nothing is left'), f'{solver} on the merged mesh: {_says(o, "")}')
+    o = _solid('gone', .2, (1, 0, 0)); _by(o, 'BOOLEAN', object=bpy.data.objects['cutter']); expect(_says(o, 'nothing is left of it'), f'a box inside its cutter: {_says(o, "")}')
+    for thick, offset in ((.2, 1), (.2, -1)): o = _split({}); _by(o, 'SOLIDIFY', thickness=thick, offset=offset); expect(_says(o, '6 pieces, where the merged mesh has 2'), f'six slabs: {_says(o, "")}')
+    o = _split(dict(drop=1)); _by(o, 'WIREFRAME', thickness=.1); expect(_says(o, 'pull') and _says(o, '4 open edges: fine'), f'a wireframe of a box with a hole: {_says(o, "")}')
+    o = _split({}); g = o.vertex_groups.new(name='g'); g.add(list(o.data.polygons[0].vertices), 1, 'REPLACE'); _by(o, 'MASK', vertex_group='g', invert_vertex_group=True); expect(not _says(o, 'pull') and _says(o, '4 open edges in a thing', closed=True), f'a mask that opens it: {_says(o, "", closed=True)}')
+    def sheet(ink=False):
+        bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=3, y_segments=3, size=1); [bm.verts.new((0, 0, .1)) for _ in range(2)]
+        if ink: L = bm.faces.layers.int.new('ink_shell'); f = bm.faces.new([bm.verts.new(p) for p in ((3, 0, 0), (4, 0, 0), (3, 1, 0))]); f[L] = 1
+        return _placed(bm)
+    for ink in (False, True):
+        o = sheet(ink); _by(o, 'ARRAY', count=3); _by(o, 'SUBSURF', levels=2); expect(not _says(o, 'pull'), f'a sheet without a seam, ink {ink}: {_says(o, "")}')
+    o = _split({}); m = _by(o, 'DISPLACE', strength=0); m.show_viewport = False; expect(not _says(o, 'pull'), 'a displacement of nothing')
+    for how, warned in (({}, True), (dict(limit_method='WEIGHT'), False)):
+        o = _split({}); _by(o, 'BEVEL', width=.1, **how); expect(bool(_says(o, 'bevel passes')) == warned, f'a bevel {how}: {_says(o, "")}')
+    o.modifiers[0].limit_method = 'NONE'; o.modifiers[0].show_viewport = False; expect(_says(o, 'bevel passes'), 'a bevel that is on in renders'); o.modifiers[0].show_render = False; expect(not _says(o, 'bevel passes'), 'a bevel that is off')
+    o = _split({}); _by(o, 'WELD'); _by(o, 'BEVEL', width=.1); expect(not _says(o, 'bevel passes'), 'a bevel after a Weld'); o = _split(dict(drop=1)); _by(o, 'WELD', mode='CONNECTED'); _by(o, 'SUBSURF'); expect(_says(o, 'pull'), 'a Weld of connected points only joins no seam')
+    o = _split(dict(drop=1)); _by(o, 'SUBSURF'); expect(_says(o, '32 open edges: the modifiers pull'), f'the hole is not counted with the seams: {_says(o, "")}')
+    names = [len(x) for x in (bpy.data.objects, bpy.data.meshes, bpy.data.scenes)]; _says(o, ''); _says(half(), ''); expect([len(bpy.data.objects) - 1, len(bpy.data.meshes) - 1, len(bpy.data.scenes)] == names, 'something of the trial is left behind')
+
+
+@case('a leaf on the rim of an opening does not close it, and no order of the faces changes what is told', slow=True)
+def _():
+    import random
+    def card(bm, a, b, out, h=.4): pts = [Vector(a), Vector(b), Vector(b) + Vector(out) * h, Vector(a) + Vector(out) * h]; [bm.faces.new([bm.verts.new(p) for p in q]) for q in (pts, pts[::-1])]
+    bm = bmesh.new(); ring = [[Vector((math.cos(k * math.pi / 6), math.sin(k * math.pi / 6), z)) for k in range(12)] for z in (0, 1)]; v = [[bm.verts.new(p) for p in x] for x in ring]
+    for k in range(12):
+        j = (k + 1) % 12; bm.faces.new((v[0][k], v[0][j], v[1][j], v[1][k]))
+        for z in (0, 1): card(bm, ring[z][k], ring[z][j], (ring[z][k] + ring[z][j] - Vector((0, 0, 2 * z))).normalized() + Vector((0, 0, z - .5)))
+    t = _says(_placed(bm), 'open edges: fine'); expect(len(t) == 1 and t[0].startswith('24 '), f'a trunk with a leaf on each edge of its rims: {t}')
+    for n in (1, 4):
+        bm = bmesh.new(); fs = {f for v in bmesh.ops.create_cube(bm, size=2)['verts'] for f in v.link_faces}; bmesh.ops.delete(bm, geom=[f for f in fs if f.normal.z > .5 or f.calc_center_median().z > .5], context='FACES_ONLY')
+        for a, b, out_ in (((1, 1, 1), (1, -1, 1), (1, 0, .3)), ((-1, 1, 1), (1, 1, 1), (0, 1, .3)), ((-1, -1, 1), (-1, 1, 1), (-1, 0, .3)), ((1, -1, 1), (-1, -1, 1), (0, -1, .3)))[:n]: card(bm, a, b, out_)
+        t = _says(_placed(bm), 'open edges: fine'); expect(len(t) == 1 and t[0].startswith('4 '), f'a box with {n} flaps: {t}')
+    R = random.Random(7); bad = []
+    for n in range(60):
+        F = []
+        for at in ((0, 0, 0), R.choice(((2, 0, 0), (2, 2, 0), (0, 0, 0))))[:R.randint(1, 2)]:
+            sides = [[Vector(at) + Vector([s * (i == ax) + (u * (i == (ax + 1) % 3) + w * (i == (ax + 2) % 3)) for i in range(3)]) for u, w in ((-1, -1), (1, -1), (1, 1), (-1, 1))][::s] for ax in range(3) for s in (1, -1)]; F += R.sample(sides, R.randint(3, 6))
+        for k in range(R.randint(0, 2)): F.append([Vector((1, 1, -1)), Vector((1, 1, 1)), Vector((1.5, 1.5 - k, 0))][::R.choice((1, -1))])
+        told = set()
+        for _ in range(4):
+            R.shuffle(F); bm = bmesh.new(); [bm.faces.new([bm.verts.new(p) for p in f]) for f in F]; o = _placed(bm); told.add(tuple(sorted(str(x) for x in _says(o, '', closed=True))))
+        if len(told) > 1: bad.append((n, told))
+    expect(not bad, f'{len(bad)} of 60 scenes change with the order of their faces: {bad[:1]}')
+
+
+@case('the cure that is named works: faces that a merge leaves, prints with doubled points, pieces that face inward')
+def _():
+    up = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]; o = _mesh('three', up * 3, [(0, 1, 2, 3), (4, 5, 6, 7), (11, 10, 9, 8)]); t = _says(o, 'that points the same way'); expect(len(t) == 1 and 'by hand' in t[0], f'two faces up and one down: {t}'); intake.clean([o], quiet=True); expect(_says(o, 'that points the same way'), 'if clean can do it, say so')
+    o = _split(dict(split=False), dict(split=False)); t = _says(o, 'that points the same way'); expect(len(t) == 1 and 'intake.clean' in t[0], str(t)); intake.clean([o], quiet=True); expect(not _says(o, 'that points the same way'), f'clean leaves them: {_says(o, "")}')
+    o = _split(dict(drop=1, split=False)); o.data.transform(Matrix.Translation((1, 0, 0))); _by(o, 'MIRROR', use_mirror_merge=False); t = [str(x) for x in mesh_check.printable(o, quiet=True) if 'closed skin' in x]; expect(len(t) == 1 and 'a modifier leaves them so' in t[0], f'halves that are not merged: {t}')
+    o = _split(dict(drop=1, split=False)); _loose(o); t = [str(x) for x in mesh_check.printable(o, quiet=True) if 'closed skin' in x]; expect(len(t) == 1 and 'Fill the holes' in t[0] and 'lie on each other' not in t[0], f'a hole and loose points: {t}')
+    o = _split(dict(drop=1)); t = [str(x) for x in mesh_check.printable(o, quiet=True) if 'closed skin' in x]; expect(len(t) == 1 and 'merge by distance first' in t[0] and '4 edges stay open' in t[0], f'seams and a hole: {t}')
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=3); bmesh.ops.reverse_faces(bm, faces=bm.faces[:]); bmesh.ops.create_cube(bm, size=1, matrix=Matrix.Translation((5, 0, 0))); bmesh.ops.split_edges(bm, edges=bm.edges[:]); o = _placed(bm); t = _says(o, 'inward'); expect(len(t) == 1 and t[0].startswith('1 of 2 pieces'), f'one of two boxes: {t}')
+
+
+@case('what lies on an open edge closes it only if it goes on from there: a second skin, a fin, a leaf do not')
+def _():
+    def twice():
+        bm = bmesh.new()
+        for k in (0, 1):
+            fs = {f for v in bmesh.ops.create_cube(bm, size=2)['verts'] for f in v.link_faces}; bmesh.ops.delete(bm, geom=[f for f in fs if f.normal.z > .5 or f.calc_center_median().z > .5], context='FACES_ONLY')
+            if k: bmesh.ops.triangulate(bm, faces=[f for f in fs if f.is_valid])
+        return _placed(bm)
+    expect(_says(twice(), '8 open edges in a thing', closed=True), f'an open box and its triangulated copy in one place: {_says(twice(), "", closed=True)}')
+    for n in (1, 4):
+        for first, turn, side in ((True, 1, 1), (False, 1, 1), (True, -1, 1), (True, 1, -1), (False, -1, -1)):
+            bm = bmesh.new()
+            def fins(): return [bm.faces.new([bm.verts.new((x * side, y, z)) for x, y, z in ((1, 1, -1), (1, 1, 1), (1.5 + .1 * k, 1.5 - .2 * k, 0))][::turn]) for k in range(n)]
+            if first: fins()
+            vs = bmesh.ops.create_cube(bm, size=2)['verts']; bmesh.ops.split_edges(bm, edges=list({e for v in vs for e in v.link_edges}))
+            if not first: fins()
+            o = _placed(bm); expect(_says(o, f'{n} stray') and _says(o, f'{3 * n} open edges'), f'{n} fins on an edge, {"first" if first else "last"} in the mesh: {_says(o, "")}')
+    bm = bmesh.new()                                        # one side of a second box, held by one of its four edges: the rest of it hangs free
+    for f in (((1, -1, -1), (1, 1, -1), (1, 1, 1), (1, -1, 1)), ((-1, 1, -1), (-1, 1, 1), (1, 1, 1), (1, 1, -1)), ((-1, 1, -1), (1, 1, -1), (1, -1, -1), (-1, -1, -1)), ((-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)), ((1, 1, -1), (3, 1, -1), (3, -1, -1), (1, -1, -1))): bm.faces.new([bm.verts.new(p) for p in f])
+    o = _placed(bm); expect(_says(o, '1 stray'), f'a side that touches the skin with one edge: {_says(o, "")}')
+    speck = _mesh('speck', [(0, 0, 0), (1, 0, 0), (0, 1, 0)] * 2 + [(5, 0, 0), (6, 0, 0), (5, 1, 0)], [(0, 1, 2), (5, 4, 3), (6, 7, 8)]); expect(_says(speck, '1 stray'), f'a leaf and a loose face: {_says(speck, "")}')
+    import random; R = random.Random(1)
+    for name, at in (('an edge', (2, 2, 0)), ('a wall', (2, 0, 0))):
+        for noise in (0, 1e-7):
+            o = _split({}, dict(at=at), uv=False)
+            for v in o.data.vertices: v.co += Vector([R.uniform(-noise, noise) for _ in range(3)])
+            expect(not _says(o, 'open edges', closed=True) and not _says(o, 'stray'), f'two closed boxes that share {name}, points {noise} apart: {_says(o, "", closed=True)}')
+    o = _split({}, *(dict(at=at) for at in ((2, 0, 2), (-2, 0, 2), (0, 2, 2), (0, -2, 2))), uv=False); expect(not _says(o, 'stray') and not _says(o, 'open edges', closed=True), f'a lid whose four edges touch four other boxes: {_says(o, "", closed=True)}')
+    leaves = _mesh('leaves', [(x, y, 0) for k in range(4) for x, y in ((k % 2, 0), (k % 2 + 1, 0), (k % 2 + 1, 1), (k % 2, 1))], [(0, 1, 2, 3), (4, 5, 6, 7), (11, 10, 9, 8), (15, 14, 13, 12)]); expect(_says(leaves, '16 open edges', closed=True), f'two leaves in a row stay open: {_says(leaves, "", closed=True)}')
+
+
+@case('points on each other are judged by the size of the mesh itself, and a second skin or loose points are no texture seam')
+def _():
+    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=120, v_segments=60, radius=1); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[3000]], context='FACES'); o = _placed(bm); o.scale = (1000,) * 3; bpy.context.view_layer.update(); expect(_says(o, '4 open edges in a thing', closed=True) and not _says(o, 'on top of each other'), f'a hole in a ball at scale 1000: {_says(o, "", closed=True)}')
+    import random; R = random.Random(1); o = _split({}); o.scale = (.01,) * 3
+    for v in o.data.vertices: v.co += Vector([R.uniform(-1e-6, 1e-6) for _ in range(3)])
+    bpy.context.view_layer.update(); expect(not _says(o, 'open edges') and not _says(o, 'stray'), f'a split box at scale 0.01: {_says(o, "")}')
+    o = _split(dict(split=False), dict(split=False, shift=.05)); expect(not _says(o, 'texture seam') and _says(o, '6 faces lie on another face') and _says(o, '8 points on top'), f'a second skin with another texture: {_says(o, "")}')
+    o = _split(dict(split=False)); _loose(o); expect(not _says(o, 'texture seam') and _says(o, '4 points on top'), f'loose points: {_says(o, "")}')
+    fine = _split(dict(split=False)); fine.data.transform(Matrix.Scale(.001, 4)); fine.scale = (1e6,) * 3; bpy.context.view_layer.update(); expect(not _says(fine, 'no area'), f'a small mesh at a large scale: {_says(fine, "")}')
+    shut = _split({}, uv=False); shut.scale = (.001,) * 3; bpy.context.view_layer.update()
+    for v in shut.data.vertices: v.co += Vector([R.uniform(-1e-6, 1e-6) for _ in range(3)])
+    intake.clean([shut], quiet=True); expect(len(shut.data.vertices) == 8, f'clean leaves {len(shut.data.vertices)} points of a box at scale 0.001')
+    close = _split(dict(split=False), dict(split=False, at=(2.0004, 0, 0))); expect(not _says(close, 'on top') and not _says(close, 'texture seam'), f'two boxes 0.4 mm apart: {_says(close, "")}')
+    thin = _split(dict(split=False)); thin.data.transform(Matrix.Diagonal((1, 1, .0001, 1))); _by(thin, 'ARRAY', count=200); intake.clean([thin], quiet=True); expect(len(thin.data.vertices) == 8, f'clean joins the two sides of a sheet of 0.2 mm, because an array makes the object long: {len(thin.data.vertices)} points')
+    near_ = _split({}); L = near_.data.uv_layers[0]
+    for i, l in enumerate(L.data): l.uv = (.003 * (i // 4), .001 * (i % 2))
+    expect(_says(near_, 'texture seam'), f'sides that lie close together in the texture: {_says(near_, "")}')
+    for third in range(3):                                  # three points in one place: one agrees with both others, which do not agree with each other
+        bm = bmesh.new(); L = bm.loops.layers.uv.new('map'); v = [bm.verts.new((0, 0, 0)) for _ in range(3)]; c = v.pop(third)
+        for w, k, at in ((v[0], 0, .1), (v[1], 1, .5), (c, 2, .1), (c, 3, .5)):
+            f = bm.faces.new([w] + [bm.verts.new((math.cos(t), math.sin(t), 0)) for t in (k * 1.5, k * 1.5 + 1)])
+            for l in f.loops: l[L].uv = (at, at) if l.vert is w else l.vert.co.xy * (k + 1)
+        o = _placed(bm); t = _says(o, ''); expect(any('2 points on top' in x for x in t) and not any('texture seam' in x for x in t), f'points that agree through a third: {t}')
+    o = _split({}); two = o.data.uv_layers.new(name='second'); first = o.data.uv_layers[0]
+    for i, l in enumerate(first.data): two.data[i].uv = l.uv; l.uv = (0, 0)
+    expect(_says(o, 'texture seam') and not _says(o, 'on top of each other'), f'seams in the second texture layout only: {_says(o, "")}')
+
+
+@case('a skin that touches itself is not open there, and a two-sided card is not counted as a hole')
+def _():
+    bm = bmesh.new()
+    for x in (0, 1): bmesh.ops.create_cube(bm, size=1, matrix=Matrix.Translation((x, x, 0)))
+    bmesh.ops.split_edges(bm, edges=bm.edges[:]); me = bpy.data.meshes.new('two'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('two', me); bpy.context.collection.objects.link(o)
+    expect(not _says(o, 'open edges') and not _says(o, 'stray'), f'two closed boxes that share an edge have no hole and no stray piece: {_says(o, "")}')
+    leaf = _mesh('leaf', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)] * 2, [(0, 1, 2, 3), (7, 6, 5, 4)]); expect(_says(leaf, 'two-sided cards') and not _says(leaf, 'open edges'), f'a leaf: {_says(leaf, "")}')
+    expect(_says(leaf, 'open edges in a thing', closed=True), 'but a leaf is not a closed thing')
+    for x in bpy.context.view_layer.objects: x.select_set(x in (o, leaf))
+    bpy.context.view_layer.objects.active = o; bpy.ops.object.join(); expect(_says(o, '8 open edges in a thing', closed=True) and not _says(o, 'open edges: fine'), f'nor when it hangs on two boxes that touch: {_says(o, "", closed=True)}')
+
+
+@case('a model with tens of thousands of seam points is checked in seconds')
+def _():
+    import time
+    bm = bmesh.new(); bmesh.ops.create_grid(bm, x_segments=200, y_segments=200, size=1); far = [f for k in range(4) for f in bmesh.ops.create_grid(bm, x_segments=60, y_segments=60, size=1, matrix=Matrix.Translation((3 * k + 3, 0, 0)))['verts']]
+    bmesh.ops.split_edges(bm, edges=list({e for v in far for e in v.link_edges})); bm.normal_update(); t = time.time(); merge, _, _ = mesh_check.merge_map(bm, 1e-5); took = time.time() - t; bm.free()
+    metric('points merged', len(merge)); metric('seconds', round(took, 2)); expect(len(merge) > 35_000, f'{len(merge)} points to merge'); between(took, 0, 10, 'seconds, beside forty thousand faces that need no merge')
+    bm = bmesh.new(); uv = bm.loops.layers.uv.new('UVMap'); bmesh.ops.create_grid(bm, x_segments=170, y_segments=170, size=1); bmesh.ops.split_edges(bm, edges=bm.edges[:])
+    for k, f in enumerate(bm.faces):
+        for j, l in enumerate(f.loops): l[uv].uv = (k * .001, j)
+    o = _placed(bm); n = len(o.data.vertices); t = time.time(); told = _says(o, 'texture seam'); took = time.time() - t; metric('seconds for 115,600 seam points', round(took, 2)); expect(n > 100_000 and len(told) == 1 and not _says(o, 'stray'), f'{n} points: {told}'); between(took, 0, 20, 'seconds for the whole check')
+    calls = [0, 0]; real = bmesh.ops.reverse_faces, bmesh.ops.recalc_face_normals; bm = bmesh.new()
+    for k in range(30): fs = list({f for v in bmesh.ops.create_grid(bm, x_segments=3, y_segments=3, size=.4, matrix=Matrix.Translation((k, 0, 0)))['verts'] for f in v.link_faces}); bmesh.ops.reverse_faces(bm, faces=fs[:3] if k % 2 else fs[:6])
+    o = _placed(bm)
+    def count(i):
+        def f(*a, **k): calls[i] += 1; return real[i](*a, **k)
+        return f
+    class Ops:
+        reverse_faces, recalc_face_normals = staticmethod(count(0)), staticmethod(count(1))
+        def __getattr__(self, name): return getattr(bmesh.ops, name)
+    class Mesh:
+        ops = Ops()
+        def __getattr__(self, name): return getattr(bmesh, name)
+    intake.bmesh = Mesh()
+    try: intake.clean([o], quiet=True)
+    finally: intake.bmesh = bmesh
+    expect(calls[1] == 1 and calls[0] <= 1, f'thirty sheets that disagree take one call each, not one for every sheet: {calls}')
+
+@case('hard edges are splits with a reason too: a box without a texture, written to .glb with a normal for each side, also with an outline in the mesh')
+def _():
+    bpy.ops.mesh.primitive_cube_add(); o = bpy.context.object; o.data.uv_layers.remove(o.data.uv_layers[0]); path = os.path.join(HERE, 'out', 'hard_edges.glb'); os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True); o = next(x for x in intake.load(path) if x.type == 'MESH'); expect(len(o.data.vertices) == 24 and not o.data.uv_layers, 'the file holds each corner three times')
+    expect(_says(o, 'hard edge') and not _says(o, 'open edges') and not _says(o, 'on top of each other'), f'{_says(o, "")}')
+    bm = bmesh.new(); bm.from_mesh(o.data); L = bm.faces.layers.int.new('ink_shell'); f = bm.faces.new([bm.verts.new(p) for p in ((3, 0, 0), (4, 0, 0), (3, 1, 0))]); f[L] = 1; bm.to_mesh(o.data); bm.free(); normals = [(0, 0, 0)] * len(o.data.loops)
+    for p in o.data.polygons:
+        for i in p.loop_indices: normals[i] = tuple(p.normal)
+    o.data.normals_split_custom_set(normals); expect(_says(o, 'hard edge') and not _says(o, 'on top of each other'), f'with one face of an outline: {_says(o, "")}')
+    bm = bmesh.new(); at = lambda k, z: (math.cos(k * math.pi / 4), math.sin(k * math.pi / 4), z)
+    for k in range(8): bm.faces.new([bm.verts.new(p) for p in (at(k, 0), at(k + 1, 0), at(k + 1, 1), at(k, 1))])
+    o = _placed(bm); o.data.normals_split_custom_set([tuple(p.normal) for p in o.data.polygons for _ in p.loop_indices]); expect(_says(o, '16 points are split'), f'sides at 45 degrees: {_says(o, "")}')
 
 
 @case('a room keeps its furniture and a sky dome its scene: what faces inward or has a camera in it hides nothing')
