@@ -27,8 +27,8 @@ import glob, json, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, 'out'); BASE = os.path.join(HERE, 'baseline.json')
 PLAIN = {'test_static', 'test_fetch', 'test_learn'}             # these need no Blender
 # About how long each file takes, for --share only: a run prints the real times. A file that is not here counts as 100.
-SECONDS = {'test_animation': 300, 'test_cel': 200, 'test_character': 300, 'test_director': 150, 'test_lighting': 300, 'test_modeling': 200, 'test_nature': 200,
-           'test_fetch': 1, 'test_static': 10}
+SECONDS = {'test_animation': 630, 'test_lighting': 470, 'test_character': 450, 'test_cel': 280, 'test_director': 230, 'test_nature': 165, 'test_textures': 165,
+           'test_evals': 105, 'test_modeling': 70, 'test_viewers': 40, 'test_findings': 40, 'test_intake': 20, 'test_static': 10, 'test_fetch': 1}
 DRIFT = 0.10                                                    # a number that moves more than this against the baseline is pointed out
 
 PROBE = """
