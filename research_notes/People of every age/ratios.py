@@ -3,14 +3,24 @@
     python "research_notes/People of every age/ratios.py"
 
 Each block names the page its values were copied from (addresses in the note). A ratio of two means is not the mean of the ratios
-of single people; the difference is small for lengths but it is there, and no spread is given for a calculated ratio.
+of single people; the difference is small for lengths but it is there. A spread is calculated only where the block says how.
 """
 from statistics import NormalDist
 
-# PMC7452688, US children, NHANES III 1988-1994, non-Hispanic white and Mexican-American: mean sitting height and leg length, cm
+# PMC7452688, US children, NHANES III 1988-1994. NHANES3: non-Hispanic white and Mexican-American. NHANES3_BLACK: non-Hispanic black,
+# from the same two tables. Mean sitting height and leg length, cm
 # age: (sitting boys, sitting girls, leg boys, leg girls)
 NHANES3 = {2: (51.02, 50.20, 36.65, 36.48), 3: (53.73, 53.03, 41.39, 41.21), 5: (59.20, 58.57, 50.02, 49.85), 7: (64.62, 64.09, 57.50, 57.31),
            9: (69.77, 69.87, 64.26, 64.13), 11: (74.91, 75.83, 70.45, 70.13), 13: (80.53, 80.95, 76.19, 74.10), 15: (86.05, 84.24, 80.74, 75.90), 18: (92.93, 87.00, 85.26, 76.86)}
+NHANES3_BLACK = {2: (50.05, 48.87, 37.59, 37.86), 3: (53.07, 52.11, 42.93, 42.89), 5: (58.93, 58.38, 52.43, 52.34), 7: (64.21, 64.20, 60.16, 60.63),
+                 9: (69.04, 69.88, 67.15, 67.94), 11: (74.03, 75.50, 73.90, 73.94), 13: (79.47, 80.22, 79.81, 77.93), 15: (84.59, 83.05, 84.16, 79.60), 18: (90.52, 85.15, 88.12, 79.99)}
+# the same tables, standard deviations, ages 2 and 3: (sitting, leg) for white boys, white girls, black boys, black girls
+NHANES3_SD = {2: ((2.04, 2.07), (2.16, 2.18), (2.05, 2.01), (2.00, 2.04)), 3: ((2.15, 2.33), (2.35, 2.41), (2.26, 2.32), (2.23, 2.33))}
+# PMC5385114, supplement tables 1 and 2 (290 white children, Ohio, 1930s-50s): sitting height / height = a*age^2 + b*age + c, boys, girls
+WEINBERG = ((.00074, -.01837, .64185), (.00086, -.02190, .65248))
+# PMC13021503: foot length, cm, (boys, height), (girls, height): at 11.7 and later (14.8 boys, 18.3 girls)
+TWIN_FOOT = {'11.7': ((23.0, 149), (22.5, 151)), '14.8 / 18.3': ((25.7, 170), (23.5, 166))}
+GROUPS = ('white/Mex-Am boys', 'white/Mex-Am girls', 'black boys', 'black girls')
 # PMC10817081, Zhuzhou, China: mean height, sitting height, cm.  age: (height boys, sitting boys, height girls, sitting girls)
 ZHUZHOU = {6: (120.4, 67.8, 119.3, 67.4), 7: (125.4, 69.9, 124.1, 69.4), 9: (136.4, 74.3, 136.6, 74.6), 11: (148.6, 79.1, 150.7, 81.1)}
 # the same page, Table 1: sitting height / leg length, mean and SD at each age, boys then girls (about 2,500 to 4,100 in each cell but 12)
@@ -95,12 +105,35 @@ if __name__ == '__main__':
     print('\nLeg share (stature less sitting height) and its SD at one age, from Zhuzhou sitting/leg ratios r: 1/(1+r), SD of r/(1+r)^2, boys / girls')
     for a, (rm, sm, rf, sf) in ZHUZHOU_SITLEG.items(): print(f'  age {a}: leg {pair(1 / (1 + rm), 1 / (1 + rf))}, SD {pair(sm / (1 + rm) ** 2, sf / (1 + rf) ** 2, lambda x: f"{x:.3f}")}')
 
-    SD, ADULT_LEG = .017, NHANES3[18][3] / (NHANES3[18][1] + NHANES3[18][3])
-    print(f'\nCan an upper limit on the leg share refuse an adult\'s and keep real children? SD {SD} (6 to 11 years, BORROWED for younger ones); adult = the lower of the two at 18, {ADULT_LEG:.3f}')
-    for a in (2, 3, 5, 7):
-        sm, sf, lm, lf = NHANES3[a]; mean = max(lm / (sm + lm), lf / (sf + lf)); z = (ADULT_LEG - mean) / SD
-        print(f'  age {a}: mean {mean:.3f}, adult is {z:.1f} SD above: a limit just under it keeps at most {100 * NormalDist().cdf(z):.0f} % of children')
+    print('\nLeg share by group (stature less sitting height)'); row('age', *GROUPS); row(*['---'] * 5)
+    def share(table, a): sm, sf, lm, lf = table[a]; return lm / (sm + lm), lf / (sf + lf)
+    for a in NHANES3: row(a, *(f'{x:.3f}' for x in share(NHANES3, a) + share(NHANES3_BLACK, a)))
+    print('Weinberg curves (white, 1930s-50s), leg share boys / girls:', '; '.join(f'age {x}: {pair(*(1 - (k[0] * x * x + k[1] * x + k[2]) for k in WEINBERG))}' for x in (1, 2, 3, 5)))
 
+    def spread(s, ss, l, sl, r): H = s + l; return ((s * sl) ** 2 + (l * ss) ** 2 - 2 * s * l * r * ss * sl) ** .5 / H ** 2      # SD of l/(s+l), delta method
+    print('\nSD of the leg share at 2 and 3: the ceiling (sitting and leg not correlated) and with a correlation of .4; share of each group at or under a limit,')
+    print('with the limit read at seat level and then with a crotch that reads .005 and .01 higher than seat level (that offset is not measured for children)')
+    for a in (2, 3):
+        for i, name in enumerate(GROUPS):
+            tab, sex = (NHANES3 if i < 2 else NHANES3_BLACK), i % 2
+            sm, ss, lm, sl = tab[a][sex], NHANES3_SD[a][i][0], tab[a][2 + sex], NHANES3_SD[a][i][1]
+            m, sd = lm / (sm + lm), spread(sm, ss, lm, sl, 0)
+            keep = lambda lim: ' / '.join(f'{100 * NormalDist().cdf((lim - off - m) / sd):.1f}' for off in (0, .005, .01))
+            print(f'  age {a} {name}: mean {m:.3f}, SD at most {sd:.4f} (.4: {spread(sm, ss, lm, sl, .4):.4f});  limit .468: {keep(.468)};  limit .475: {keep(.475)}')
+    print('correlation of sitting and leg length in Zhuzhou, from the SDs of height, sitting height and leg (Table 1), boys 6-10 then girls 6-10:')
+    for sex, rows in enumerate((((5.5, 3.0, 3.2), (5.8, 3.0, 3.5), (6.2, 3.2, 3.8), (6.5, 3.3, 5.2), (6.6, 3.9, 4.3)), ((5.5, 3.5, 4.2), (5.3, 3.0, 4.9), (6.6, 3.3, 3.9), (6.9, 3.5, 4.0), (8.0, 3.9, 4.3)))):
+        print('  ' + ', '.join(f'{(h * h - a * a - b * b) / (2 * a * b):.2f}' for h, a, b in rows))
+
+    print('\nHead count limit 6.5 at ages 1 to 2: the coefficient of variation is taken as .07 (twins at 11.7: head height 5.3-5.6 %, stature 4.7 %, correlation not below 0)')
+    for a in (1, 2):
+        for sex, name in enumerate(('boys', 'girls')):
+            h, c, w = LATVIA[a][sex]; m = 8 * h / w
+            print(f'  age {a} Latvian {name}: highest calculated mean {m:.1f} (8 heads at 18), share at or under 6.5: {100 * NormalDist().cdf((6.5 - m) / (.07 * m)):.2f}')
+    print(f'  a limit of 6.5 keeps 97.5 % of a group whose mean is up to {6.5 / (1 + 1.96 * .07):.1f} heads')
+
+    print('\nFoot length / H (twins), boys / girls:', '; '.join(f'{a}: {pair(*(p[0] / p[1] for p in both))}' for a, both in TWIN_FOOT.items()))
+    print('Elder, .97 of young height with the loss all from the trunk: leg %.3f; heads %.2f from 8, %.2f from 7.5' % (.48 / .97, 8 * .97, 7.5 * .97))
+    print('Height at 15 against 18 (NHANES white/Mex-Am): boys %.3f, girls %.3f' % tuple((NHANES3[15][i] + NHANES3[15][2 + i]) / (NHANES3[18][i] + NHANES3[18][2 + i]) for i in (0, 1)))
     print('\nHips, seated, 6.9-year girls against an adult man: mean %.3f, SD %.3f of stature, adult man %.3f (%.1f SD above)' % (221.04 / 1173.90, 16.74 / 1173.90, .197, (.197 - 221.04 / 1173.90) / (16.74 / 1173.90)))
 
     print('\nCrown to eye (sitting height less eye height sitting), share of stature, boys / girls')
@@ -127,6 +160,15 @@ if __name__ == '__main__':
             hm, hf = LATVIA_CM[a][0], LATVIA_CM[a][2]; tall, adult = (hm, hf)[sex], LATVIA_CM[18][(0, 2)[sex]] / ADULT_HEADS
             v = [tall / (face + (adult - big) * LATVIA[a][sex][1] / 100) for big in ADULT_FACE[sex]]; out.append(f'{min(v):.1f}-{max(v):.1f}')
         print(f'  age {a}: {out[0]} / {out[1]}')
+    print('The same by parts with 8 heads at 18, boys then girls')
+    for a, faces in FACE_LENGTH.items():
+        out = []
+        for sex, face in enumerate(faces):
+            tall, adult = LATVIA_CM[a][(0, 2)[sex]], LATVIA_CM[18][(0, 2)[sex]] / 8
+            v = [tall / (face + (adult - big) * LATVIA[a][sex][1] / 100) for big in ADULT_FACE[sex]]; out.append(f'{min(v):.1f}-{max(v):.1f}')
+        print(f'  age {a}: {out[0]} / {out[1]}')
+    print('Eye line at 8 heads at 18 (the values above times 8 / 7.5):', ';  '.join(
+        f'{k}: ' + ' / '.join('%.2f to %.2f' % tuple((p[1] - p[2]) / p[0] * n * 8 / 7.5 for n in bracket(float(k.split()[0]), sex)) for sex, p in enumerate(EYES[k])) for k in ('6.9 / 6.97', '11.0 / 11.0')))
     print('Head count at birth by the girth end (length 20 in, girth 13.5 in against the 18-year girth and height of boys): %.1f' % (
         ADULT_HEADS * (NEWBORN_LENGTH / 10 / LATVIA_CM[18][0]) / (13.5 * 2.54 / (GIRTH_GAIN[0][0] / GIRTH_GAIN[0][1] + GIRTH_GAIN[0][0]))))
 
