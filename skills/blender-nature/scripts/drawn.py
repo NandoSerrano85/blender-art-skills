@@ -79,12 +79,13 @@ def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
     bpy.data.meshes.remove(o.data); return _finish(t, kit, normals, name, material, len(pick))
 
 
-def foliage(t, material, masses=None, cards=2600, leaves=16, size=None, seed=1, name=None):
+def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, name=None, twigs=True):
     """Replaces the leaves of a Tree by clusters of drawn leaves over a few big balls, the way a painted tree in a game is made: every
     leaf is shaded as its place on the ball it sits on, so each mass turns softly from a lit top to a dark underside, with leaves along
     every border. The masses carry smaller ones and the clusters stand in and out of them, so the outline is lumpy, not round. masses:
     how many large balls (about 11). cards: how many clusters; leaves: leaves in each; size: a cluster across, in metres (else most of
-    a ball's radius). The attributes 'open' (0 under a ball, 1 on top) and 'tint' (one value to a cluster) are for the
+    a ball's radius). twigs: every cluster is a sprig, a twig with folded, stalked leaves along it; False is flat leaves in a rosette,
+    a third of the faces, for the distance. The attributes 'open' (0 under a ball, 1 on top) and 'tint' (one value to a cluster) are for the
     material: land.painted('leaf'). -> object"""
     if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
     if t.species in ('palm', 'willow', 'birch', 'spruce', 'poplar'): raise ValueError(f'the crown of a {t.species} is not a heap of round masses: use drawn.crown, or give its own leaves a flat material')
@@ -100,21 +101,54 @@ def foliage(t, material, masses=None, cards=2600, leaves=16, size=None, seed=1, 
         for _ in range(2): d = unit(rng.normal(size=3) + unit(c - mid) * 1.2 + (0, 0, .5)); lumps.append((c + r * d * .75, r * rng.uniform(.45, .65)))
     C = np.vstack([C, [c for c, _ in lumps]]); R = np.vstack([R, [r for _, r in lumps]]); S = size or .8 * float(np.median(R[:, 0]))
     kit = parts.Kit(); normals, opens, tints = [], [], []; V0, F0 = parts.ball(2)
-    for c, r in zip(C, R): v = V0 * r * .74 + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), -.5)); tints.append(np.zeros(len(v)))      # a dark inside, so that no sky shows through a gap
+    for c, r in zip(C, R): v = V0 * r * .62 + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), -.5)); tints.append(np.zeros(len(v)))      # a dark inside, so that no sky shows through a gap
     share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0; others = np.ones(len(C), bool)
     for _ in range(int(cards)):
         i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d * rng.uniform(.9, 1.14); inside = (((p - C) / R) ** 2).sum(1) < .9; inside[i] = False      # clusters stand in and out of the ball, so its outline is no circle
-        if inside.any() or d[2] < -.85: continue                                                                # hidden in another ball, or right underneath
+        if inside.any(): continue                                                                               # hidden in another ball
         nrm = unit(d / R[i]); a = unit(np.cross(nrm, rng.normal(size=3))); b = np.cross(nrm, a); tint = rng.random(); made += 1; j = np.arange(leaves); q = 2.39996 * j + rng.uniform(0, .6, leaves)
         out = a[None] * np.cos(q)[:, None] + b[None] * np.sin(q)[:, None]; at = p + out * (S * .5 * np.sqrt((j + .5) / leaves))[:, None] + nrm[None] * (S * rng.uniform(-.06, .12, leaves))[:, None]
         own = unit((at - C[i]) / R[i] ** 2); others[:] = True; others[i] = False; gap = np.sqrt((((at[:, None] - C[None, others]) / R[None, others]) ** 2).sum(2)).min(1) if others.any() else np.full(leaves, 9.0)
         soft = unit(own * .55 + unit(at - mid) * .45); op = np.clip(.5 + .5 * own[:, 2], 0, 1) * (.3 + .7 * np.clip((gap - .8) / .55, 0, 1))      # every leaf is shaded as its place on the ball, and darker in the folds between two balls
-        for x in range(leaves):                                                                                # a golden angle apart, tips lifted off the ball: from the side they are the leafy edge
-            l = S * rng.uniform(.20, .32); v, f = parts.blade(l, l * .62, 'ovate', stations=3, fold=.12, droop=.2); kit.add(v, f, at=frame(at[x], unit(out[x] + nrm * rng.uniform(.1, .8)), nrm))
-            normals.append(np.repeat(soft[x][None], len(v), 0)); opens.append(np.full(len(v), op[x])); tints.append(np.full(len(v), tint))
+        if twigs:                                                                                               # a sprig: a twig that lies along the ball and droops, with its leaves left and right of it
+            w = a * S * .5; at = p + np.outer(np.linspace(-1, 1, leaves), w) + nrm[None] * (S * (rng.uniform(-.03, .07, leaves) - .10 * np.linspace(-1, 1, leaves) ** 2))[:, None]; side = np.where(j % 2, 1.0, -1.0)
+            out = unit(a[None] * rng.uniform(.35, .9, leaves)[:, None] + b[None] * (side * rng.uniform(.6, 1.0, leaves))[:, None]); had = kit.n; kit.tube(at[[0, leaves // 2, -1]] - nrm * S * .012, [S * .016, S * .011, S * .004], 4); more = kit.n - had
+            normals.append(np.repeat(soft[leaves // 2][None], more, 0)); opens.append(np.full(more, op.min() - .25)); tints.append(np.full(more, tint))
+        for x in range(leaves):                                                                                # tips lifted off the ball: from the side they are the leafy edge
+            l = S * rng.uniform(.20, .32)
+            v, f = parts.blade(l, l * rng.uniform(.5, .68), 'ovate', stations=5, fold=rng.uniform(.22, .42), droop=rng.uniform(.05, .5), stalk=l * .14) if twigs else parts.blade(l, l * .62, 'ovate', stations=3, fold=.12, droop=.2)      # a leaf with a stalk, folded along its rib and bent down toward the tip
+            M = frame(at[x], unit(out[x] + nrm * rng.uniform(.1, .8)), nrm); kit.add(v, f, at=M); opens.append(np.full(len(v), op[x])); tints.append(np.full(len(v), tint))
+            normals.append(unit(soft[x][None] + np.sign(v[:, :1]) * M[:3, 0][None] * (.28 if twigs else 0)))      # the two halves of a folded leaf catch the light differently: that is what shows the rib
     o = _finish(t, kit, normals, name or f'{t.wood.name} foliage', material, made * leaves)
     for key, val in (('open', opens), ('tint', tints)): o.data.attributes.new(key, 'FLOAT', 'POINT').data.foreach_set('value', np.concatenate(val).astype(np.float32))
     return o
+
+
+def trunk(t, depth=.6, plates=None, roots=5, flare=.45, seed=1):
+    """Models the bark of the trunk and the thick limbs of a Tree, where a drawn tree is seen from near by: plates that run along the
+    wood with furrows between them, broken across every so often, and roots that spread at the foot. The wood gets four times the
+    points where it is thick. depth: how deep the furrows are cut, 0 none. plates: how many go round the trunk (else one about every
+    11 cm). roots: how many ridges run out at the foot, 0 none; flare: how far they spread. The attribute 'furrow' (0 on the crown of
+    a plate, 1 in a furrow) and 'barked' are for land.painted('bark'), which then paints exactly what is modelled. -> the wood"""
+    import bmesh
+    if depth < 0 or flare < 0 or roots != int(roots) or roots < 0 or (plates is not None and (plates != int(plates) or plates < 3)): raise ValueError(f'depth={depth} and flare={flare} 0 or more, roots={roots} a whole number from 0, plates={plates} three or more')
+    if 'furrow' in t.wood.data.attributes: raise ValueError('the bark of this tree is modelled already')
+    me = t.wood.data.copy(); bm = bmesh.new(); bm.from_mesh(me); rad = bm.verts.layers.float['radius']; grain = bm.verts.layers.float_vector['grain']; axis = bm.verts.layers.int['axis']; top = max(v[rad] for v in bm.verts); thick = top * .28
+    stem = max(bm.verts, key=lambda v: v[rad])[axis]; faces = [f for f in bm.faces if all(v[rad] > thick for v in f.verts)]; bmesh.ops.subdivide_edges(bm, edges=list(dict.fromkeys(e for f in faces for e in f.edges)), cuts=3, use_grid_fill=True)
+    furrow, barked = bm.verts.layers.float.new('furrow'), bm.verts.layers.float.new('barked'); n = int(plates or max(7, round(2 * math.pi * top / .11))); high = max(v.co.z for v in bm.verts); foot = .10 * high; turn = seed * 1.7
+    for v in bm.verts:                                       # the roots first: the foot of the trunk spreads, more along a few ridges
+        if roots and v[axis] == stem and v.co.z < foot and v[rad] > thick:
+            g = v[grain]; r = math.hypot(g.x, g.y) or 1e-9; w = (1 - max(v.co.z, 0) / foot) ** 2; ridge = max(0.0, math.cos(roots * math.atan2(g.y, g.x) + turn)) ** 2; v.co.x += g.x / r * v[rad] * flare * w * (.3 + 1.1 * ridge); v.co.y += g.y / r * v[rad] * flare * w * (.3 + 1.1 * ridge)
+    bm.normal_update(); step = lambda x, a, b: min(1.0, max(0.0, (x - a) / (b - a))) ** 2 * (3 - 2 * min(1.0, max(0.0, (x - a) / (b - a))))
+    for v in bm.verts:
+        r = v[rad]
+        if r <= thick: continue
+        g = v[grain]; along = g.z + 31.7 * v[axis]; part = math.floor(along / .75 + .5 * noise.noise(Vector((along * .9, v[axis], seed))))      # a plate runs for about three quarters of a metre, then another begins, shifted
+        x = math.atan2(g.y, g.x) / (2 * math.pi) * n + .37 * part + .9 * noise.noise(Vector((along * 1.1, seed, 5.0 + v[axis]))); c = abs((x % 1) - .5) * 2; across = abs(((along / .75 + .618 * math.floor(x)) % 1) - .5) * 2      # each plate breaks at its own height: breaks at one height all round would be a hoop
+        fur = max(step(c, .58, .92), .8 * step(across, .90, .99)); v.co += v.normal * (depth * .09 * r * (.45 * (1 - c) - fur) * step(r, thick, thick * 1.5)); v[furrow] = fur; v[barked] = step(r, thick, thick * 1.5)
+    bm.to_mesh(me); bm.free(); me.update(); old = t.wood.data; t.wood.data = me; t.facts['wood_faces'] = len(me.polygons)
+    if not old.users: bpy.data.meshes.remove(old)
+    return t.wood
 
 
 def _finish(t, kit, normals, name, material, count):

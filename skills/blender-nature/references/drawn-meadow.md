@@ -83,6 +83,8 @@ The film builds a tree as a trunk of rings with a radius each, limbs that fork i
 - A small dark ball inside each mass, always in shade, so that no sky shows through.
 - Each cluster has its own tint between two greens.
 
+**Near the camera the parts are modelled, and the paint follows the model.** A cluster is a sprig: a twig lying along its ball and drooping, with a dozen leaves left and right of it, each with a stalk, folded along its rib and bent down toward the tip. The two halves of a leaf are lit a little differently, which is what shows the fold in two flat tones. `drawn.trunk` gives the thick wood four times its points and cuts the bark into plates about 11 cm wide with furrows between them; each plate breaks at its own height, since breaks at one height all round read as a hoop. It writes where the furrows are, and `painted('bark')` colours those, so the painted plates are the modelled ones. On a boulder, moss is many small cushions pressed into a lumpy mat, higher toward the heart of each patch, with blades of grass in it, and nothing is painted under it.
+
 `drawn.crown` is the plainer way: solid masses with leaves on the rim only. The film's trunk forks low into five or six limbs that stay visible under the crown. Its bark is long plates that run along trunk and limbs, dark and lighter brown with hard edges (#6E5A48, #9E866B on screen), mostly in the crown's shade. `painted('bark')` draws such plates along each branch, from the attribute `grain`. The leaf paint starts from #569E40.
 
 ## Light
