@@ -117,8 +117,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | `bpy.ops.object.shade_smooth(use_auto_smooth=True)` | A TypeError now: use `bpy.ops.object.shade_smooth_by_angle(angle=...)` |
 | "Turn on Auto Smooth for Weighted Normal" | Not needed since 4.1: `build.bevel` adds the modifier and it works as it is |
 | `mesh.calc_normals()` | Removed in 4.0 and not needed: delete the line |
-| `edge.crease` or `bm.edges.layers.crease` | Since 4.0 a float attribute named `crease_edge`: `build.subdivide(obj, crease_angle=30)` writes it |
-| `edge.bevel_weight` or `bm.edges.layers.bevel_weight` | Since 4.0 a float attribute: `mesh.attributes.new('bevel_weight_edge', 'FLOAT', 'EDGE')` |
+| `edge.crease`, `edge.bevel_weight`, or their `bm.edges.layers` | Since 4.0 float attributes: `crease_edge` (`build.subdivide(obj, crease_angle=30)` writes it) and `mesh.attributes.new('bevel_weight_edge', 'FLOAT', 'EDGE')` |
 | Boolean `solver = 'FAST'` | An error on 5.3, which has `'FLOAT'`, `'EXACT'` and `'MANIFOLD'`; `'EXACT'` works everywhere and `build.cut` sets it |
 | `bpy.ops.object.transform_apply({'object': o}, scale=True)` | A dict as first argument fails since 4.0: `with bpy.context.temp_override(active_object=o, selected_editable_objects=[o]):` |
 | `bpy.ops.mesh.print3d_check_all()` or a LoopTools operator | Not in a stock install since 4.2, when add-ons moved to Extensions: use `mesh_check.printable(obj)` |
