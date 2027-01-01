@@ -60,6 +60,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Grey, dull greens and path | AgX, Blender's default view transform | `view_transform = 'Standard'` | `nature_check.meadow` |
 | Shadows half filled in | A second strong sun | One sun for the picture | `nature_check.meadow` |
 | A rock floats on one side | It was placed at a guessed height | `land.rock(..., on=ground)` | `nature_check.meadow` |
+| Foliage flat or lit from nowhere | Its paint reads a sun that was deleted, or one of another scene | `land.painted('leaf')` again, in this scene | `nature_check.meadow` |
 | A crown lit from another side than the ground | A toon material reads `toon.light`, not `land.sun` | `toon.light` with the same direction, without `cast=True` | eye |
 | Grass on the path | `flora.cover` was not given the path | `avoid=land.keep_off(ground)`, asked for after the ground is scaled or turned | eye |
 | The meadow glows white in a .glb, or the path is gone | A file cannot hold the paint; `tree.plain` gives one flat colour | Keep it in Blender, or bake (blender-textures) | eye |

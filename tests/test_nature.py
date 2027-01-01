@@ -421,6 +421,7 @@ def _():
     flat = land.ground((20, 20), path=line, width=2.4, relief=0); z = np.array([v.co.z for v in flat.data.vertices]); fs = attr(flat, 'soil'); between(float(z[fs == 0].mean() - z[fs > .95].mean()), .04, .12, 'how far the path is trodden in, in metres'); between(float(z[fs > .95].std()), .008, .04, 'ruts and lumps on the path')
     plain = land.ground((20, 20), relief=.5); expect(attr(plain, 'soil').max() == 0, 'a ground without a path has earth')
     sunk = (P[:, 2] - np.array([v.co.z for v in plain.data.vertices]))[s > .99]; expect(sunk.mean() < -.02, f'the path does not lie lower than the field: {sunk.mean():.3f} m'); expect(sunk.std() > .001, 'the path keeps every small rise of the field')
+    level = [np.array([v.co.z for v in land.ground((20, 20), path=p, relief=r).data.vertices]) for p, r in ((line, .5), (line, 0), (None, .5))]; kept = (level[0] - level[1] - level[2])[s > .99]; expect(kept.std() > .005, f'the small rises of the field run through the path: {kept.std():.4f} m')
     circles = land.keep_off(g); tufts = [land.tuft(seed=i) for i in range(4)]; c = flora.cover(g, tufts, per_m2=30, contrast=.2, avoid=circles); Q = np.array([v.co[:] for v in c.data.vertices])
     expect(len(Q) > 5000, f'only {len(Q)} tufts grew'); between(float((land._to_line(Q[:, :2], land._curve(np.array(line, float))) < .6).mean()), 0, .002, 'share of the tufts that stand in the middle of the path')
     g.location = (5, 0, 0); moved = land.keep_off(g); near(moved[0][0] - circles[0][0], 5, 1e-4, 'the circles after the ground was moved')
@@ -578,6 +579,48 @@ def _():
     sc, g, r = build(); sc.view_settings.view_transform = 'AgX'; said('should fix', 'view transform')
     sc, g, r = build(); r.location.z += .5; said('should fix', 'of air under'); expect(nc.check(r, quiet=True), 'a rock given by itself is not looked at')
     sc = reset(); sc.render.engine = 'CYCLES'; tree.grow('birch', height=3, detail=.05); expect(not [n for n in nc.check(quiet=True) if 'meadow' in n], 'a scene without a meadow was told about one'); expect(nc.meadow(quiet=True) == [], 'meadow() spoke of a scene without one')
+
+
+@case('pebbles keep their size and lie on the ground when it was scaled, turned and moved just before; odd input to them and to the foliage is refused')
+def _():
+    g = land.ground((20, 20), path=[(-10, 0), (10, 0)], relief=.8); g.scale = (3, 3, 2); g.rotation_euler[2] = math.radians(90); g.location = (0, 0, 5)
+    p = land.pebbles(g, 40, size=(.05, .15), seed=2); bpy.context.view_layer.update(); Q = [np.array([p.matrix_world @ bpy.data.meshes[p.data.name].vertices[i].co for i in range(len(p.data.vertices))])]
+    stones = islands(p, 0); across = max(np.ptp(q[:, :2], axis=0).max() for q in stones); between(float(across), .08, .19, 'the largest pebble across on a ground scaled by 3'); P = Q[0]
+    between(float(np.ptp(P[:, 1])), 30, 61, 'how far they spread along the turned path'); d = P[:, 2] - land.height(g, P[:, 0], P[:, 1], missing=P[:, 2]); between(float(d.min()), -.05, .01, 'the lowest pebble point against the ground'); expect(d.max() < .15, f'a pebble floats {d.max():.2f} m up')
+    land.pebbles(g, 5, seed=-1); raises(lambda: land.pebbles(g, 2.5), 'whole number'); raises(lambda: land.pebbles(g, size=.1), '2 numbers'); raises(lambda: land.pebbles(g, size=(.2, .1)), 'smallest and the largest')
+    t = tree.grow('oak', detail=.1); wood = t.wood.data
+    for f, text in ((lambda: drawn.foliage(t, land.painted('leaf'), cards=1.5), 'one or more'), (lambda: drawn.foliage(t, land.painted('leaf'), masses=101), 'at most 100')): raises(f, text); expect(t.wood.data == wood, 'a refused call cut the twigs off')
+    drawn.foliage(t, land.painted('leaf'), cards=50, leaves=3); raises(lambda: drawn.foliage(t, land.painted('leaf')), 'drawn crown already')
+
+
+@case('each sun has a leaf paint of its own, read from the scene in hand; other paints add no lamp; leaves left with no sun are reported')
+def _():
+    first = reset(); land.painted('rock'); land.painted('turf'); expect(not [o for o in first.objects if o.type == 'LIGHT'], 'painting stone or turf added a lamp')
+    target = lambda m: m.node_tree.animation_data.drivers[0].driver.variables[0].targets[0].id
+    sun = land.sun((-1, 0, 1)); a = land.painted('leaf'); expect(target(a) == sun, 'the leaves do not read the sun'); expect(land.painted('leaf') == a, 'the leaf paint was made twice')
+    other = bpy.data.scenes.new('B'); bpy.context.window.scene = other; b = land.painted('leaf'); expect(a != b and target(b).name in other.objects and target(a) == sun, 'the leaves of a second scene read the sun of the first')
+    sc = reset(); sc.render.engine = 'BLENDER_EEVEE'; sc.view_settings.view_transform = 'Standard'; sun = land.sun(); t = tree.grow('oak', detail=.1); drawn.foliage(t, land.painted('leaf'), cards=60, leaves=4); expect(nc.meadow(quiet=True) == [], f'{nc.meadow(quiet=True)}')
+    bpy.data.objects.remove(sun); land.sun((1, 0, 1)); notes = nc.meadow(quiet=True); expect(len(notes) == 1 and notes[0].severity == 'must fix' and 'not in this scene' in notes[0], f'leaves without their sun: {notes}')
+    land.painted('leaf'); expect(nc.meadow(quiet=True) == [], 'painting again did not give the leaves the new sun')
+
+
+@case('the later paints show what they are told: damp earth is darker, leaves take three tones from the sun, bark stays on its branch', needs='eevee', slow=True)
+def _():
+    sc = reset(); sc.world.color = (1, 1, 1); sun = land.sun((0, 0, 1))
+    def card(material, x, y, values):
+        me = bpy.data.meshes.new('card'); me.from_pydata([(x - .9, y - .9, 0), (x + .9, y - .9, 0), (x + .9, y + .9, 0), (x - .9, y + .9, 0)], [], [(0, 1, 2, 3)])
+        for k, v in values.items(): land._value(me, k, [v] * 4)
+        me.materials.append(material); o = bpy.data.objects.new('card', me); sc.collection.objects.link(o); return o
+    card(land.painted('turf'), -2, 2, dict(soil=1, damp=0)); card(land.painted('turf'), 2, 2, dict(soil=1, damp=1))
+    open_, under = card(land.painted('leaf'), -2, -2, dict(open=.5, tint=0)), card(land.painted('leaf'), 2, -2, dict(open=0, tint=0))
+    bark = card(land.painted('bark'), 0, 0, {}); parts.vectors(bark.data, 'grain', np.array([v.co[:] for v in bark.data.vertices]))
+    shot = lambda: _top(sc, 'land_later.png', 8, 320); at = lambda a, x, y, h=20: a[int(160 - y * 40) - h:int(160 - y * 40) + h, int(160 + x * 40) - h:int(160 + x * 40) + h].reshape(-1, 3)
+    one = shot(); full = at(one, -2, -2).mean(0); expect(at(one, -2, 2).mean(0).sum() > at(one, 2, 2).mean(0).sum() + .1, 'damp earth is no darker')
+    strip = at(one, 0, 0); expect(np.ptp(strip.sum(1)) > .15, 'the bark has no furrows'); sun.rotation_quaternion = __import__('mathutils').Vector((0, 0, 1)).rotation_difference(__import__('mathutils').Vector((1, 0, .05)).normalized()); bpy.context.view_layer.update()
+    two = shot(); half, deep = at(two, -2, -2).mean(0), at(two, 2, -2).mean(0); expect(full.sum() > half.sum() + .15 and half.sum() > deep.sum() + .1, f'three tones of leaf: {full} {half} {deep}')
+    sun.rotation_quaternion = (1, 0, 0, 0); before = at(shot(), 0, 0)
+    for v in bark.data.vertices: v.co.x += .4                                  # as the wind moves it; the grain stays with the points
+    bark.data.update(); after = at(shot(), .4, 0); near(float(np.abs(after - before).mean()), 0, .02, 'how much the bark slid over its branch')
 
 
 @case('a rock throws a clean shadow on the painted ground, bluer and darker than the light', needs='eevee', slow=True)

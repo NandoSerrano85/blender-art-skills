@@ -89,9 +89,9 @@ def foliage(t, material, masses=None, cards=1600, leaves=18, size=None, seed=1, 
     if t.species in ('palm', 'willow', 'birch', 'spruce', 'poplar'): raise ValueError(f'the crown of a {t.species} is not a heap of round masses: use drawn.crown, or give its own leaves a flat material')
     if any(x != int(x) or x < 1 for x in (cards, leaves, *(() if masses is None else (masses,)))) or (size is not None and not 0 < size < math.inf): raise ValueError(f'cards={cards}, leaves={leaves} and masses={masses} one or more, size={size} in metres above 0')
     if t.leaves.get('nature') == 'crown': raise ValueError('this tree has a drawn crown already, which would be read as its leaves: grow it again')
+    if masses is not None and masses > 100: raise ValueError(f'masses={masses} is more balls than a crown is made of: about 11, at most 100')
     rng = np.random.default_rng(seed * 37 + 1); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; span = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); mid = P.mean(0)
     w, C = _groups(P, int(masses or 11), rng); keep = [i for i in range(len(C)) if (w == i).sum() >= 4]
-    if not keep: raise ValueError(f'masses={masses} is more balls than the leaves can fill: about 11 makes a crown')
     _bare(t, t.spec['trunk'] * .09)
     R = np.array([np.maximum(np.std(P[w == i], axis=0) * 1.9 * rng.uniform(.9, 1.15), span * .07) * (1, 1, .85) for i in keep]); C = C[keep]; S = size or span / 11
     kit = parts.Kit(); normals, opens, tints = [], [], []; V0, F0 = parts.ball(2)

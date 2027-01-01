@@ -264,6 +264,7 @@ def _sky(w):
 def meadow(objects=None, quiet=False):
     """What a drawn meadow (land.py) needs around it to look as drawn: its paint reads light from one strong sun in Eevee, under a sky no
     brighter than 1, with the view transform Standard; and its rocks stand on the ground. Says nothing about a scene without one."""
+    bpy.context.view_layer.update()                          # or what was just made is not seen, and stands where it was
     sc = bpy.context.scene; mine = [o for o in (sc.objects if objects is None else objects) if o.type == 'MESH']; out = []
     paint = [o for o in mine if any(x.material and 'land' in x.material for x in o.material_slots)]
     if paint:
