@@ -3,11 +3,12 @@
 The second half is fault injection: every case builds one deliberately broken mesh - the mistakes beginners and generated scripts make -
 and fails unless the checker names the fault. A checker that stays silent on a broken model is worse than no checker.
 """
-import math
+import contextlib, io, math
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-modeling', 'blender-textures')
 import bpy, bmesh
-from mathutils import Vector
+from types import SimpleNamespace
+from mathutils import Matrix, Vector
 import build as b, mesh_check
 
 MUG = [(0, .004), (.030, .004), (.032, 0), (.036, 0), (.040, .006), (.041, .085), (.0405, .088), (.038, .086), (.0375, .012), (0, .010)]
@@ -727,7 +728,7 @@ def _():
 
 @case('tufts measure in the world, start from the shape the modifiers give, and carry slots, UVs, weights and rig along')
 def _():
-    import math
+    import contextlib, math
     from mathutils import Vector
     o = b.box('slab', (1, 1, 1), round=0); o.scale = (10, 1, .1); o.rotation_euler = (0, 0, .5); o.location = (5, 0, 0); t = b.tufts(o, .3, jitter=0, segments=1); w = [t.matrix_world @ v.co for v in t.data.vertices]      # just moved, and Blender not told yet
     R = o.matrix_world.to_3x3().normalized().transposed(); q = [R @ (v - Vector((5, 0, 0))) for v in w]
@@ -1097,6 +1098,260 @@ def _():
     for x in kept: x.free()
     expect(len(seen) == 1, f'{len(seen)} different meshes in six turns')
 
+
+
+def tube(name, radius, z0, z1, around=64, up=60, wall=None, ends=False, push=None):
+    """An open tube along z, faces outward. radius: a number or radius(z). wall: a thickness given outward by a modifier, as clothes have.
+    push(angle, z): added to the radius. ends: closed with a lid and a floor, a solid."""
+    V = []
+    for i in range(up + 1):
+        z = z0 + (z1 - z0) * i / up
+        for k in range(around):
+            a = 2 * math.pi * k / around; r = (radius(z) if callable(radius) else radius) + (push(a, z) if push else 0); V.append((r * math.cos(a), r * math.sin(a), z))
+    F = [(i * around + k, i * around + (k + 1) % around, (i + 1) * around + (k + 1) % around, (i + 1) * around + k) for i in range(up) for k in range(around)]
+    if ends: F += [tuple(range(around))[::-1], tuple(up * around + k for k in range(around))]
+    o = b.add(name, V, F)
+    if wall: b.solidify(o, wall, 1).modifiers['Solidify'].use_even_offset = False
+    return o
+
+
+def fold(a, z): return .018 * math.exp(-((a - 1) ** 2 / .05 + (z - .2) ** 2 / .001))         # 8 mm through a layer 10 mm out
+
+
+def flat(name, z, x0, x1, n=20, lift=None, down=False):
+    V = [(x0 + (x1 - x0) * i / n, j / n - .5, z + (lift(x0 + (x1 - x0) * i / n, j / n - .5) if lift else 0)) for i in range(n + 1) for j in range(n + 1)]
+    F = [(i * (n + 1) + j, (i + 1) * (n + 1) + j, (i + 1) * (n + 1) + j + 1, i * (n + 1) + j + 1) for i in range(n) for j in range(n)]
+    return b.add(name, V, [f[::-1] for f in F] if down else F)
+
+
+def through(*stack, **kw): return mesh_check.layers(list(stack), quiet=True, **kw)
+
+
+def rod(name, radius, z0, z1, x=0, bump=0, side=0, closed=True):
+    """A round rod along z at x, with a bulge `bump` high half way up, on the side at angle `side`."""
+    def push(a, z): return bump * math.exp(-((math.remainder(a - side, 2 * math.pi) * radius) ** 2 + (z - (z0 + z1) / 2) ** 2) / .02 ** 2)
+    o = tube(name, radius, z0, z1, around=96, up=100, ends=closed, push=push if bump else None)
+    o.data.transform(Matrix.Translation((x, 0, 0))); return o
+
+
+def dented(name, z, dent, m=80): return flat(name, z, -.5, .5, n=m, lift=lambda x, y: -dent * math.exp(-(x * x + y * y) / .03 ** 2))
+
+
+def gone():
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+
+
+@case('fault: a limb squarely through a layer, a bulge facing the other leg and a dent between the inner points are all reported')
+def _():
+    r = through(rod('arm', .05, -.3, .2), flat('cloak', 0, -.5, .5, n=80))
+    expect(len(r['pairs']) == 1 and r['pairs'][0]['points'] > 500 and r['pairs'][0]['beyond'], f'an arm 200 mm through a cloak: {r}'); between(r['pairs'][0]['depth'], .03, .051, 'measured near the cloth only')
+    expect(flagged(r['notes'], 'goes right through') and not any('200' in n for n in r['notes']), f'a number that measures to the far end: {r["notes"]}')
+    gone()
+    for facing in (True, False):                            # the bulges look at the other leg, or away from it
+        legs = [rod('leg', .05, 0, .5, x, .009, math.pi if (x > 0) == facing else 0) for x in (.07, -.07)]
+        r = through(legs, [rod('trousers', .056, .03, .47, x, closed=False) for x in (.07, -.07)])
+        expect(len(r['pairs']) == 1, f'bulges 3 mm through trousers, facing each other {facing}: {r}'); between(r['pairs'][0]['points'], 40, 70, 'points of the two bulges'); near(r['pairs'][0]['depth'], .003, .0004, 'how far they stand out')
+        gone()
+    r = through(b.box('body', (1, 1, .2), at=(0, 0, -.1)), dented('cloth', .01, .02))
+    expect(len(r['pairs']) == 1 and r['pairs'][0]['points'] == 0 and r['pairs'][0]['under'] > 4 and flagged(r['notes'], 'gone under'), f'cloth dips 10 mm into a box between its corners: {r}')
+    near(r['pairs'][0]['depth'], .01, .0005, 'how far the cloth has gone under')
+
+
+@case('layers: moved, turned, scaled and mirrored objects, tol=, three layers, thickness as Solidify gives it')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    plain = through(skin, shirt)['pairs'][0]
+    for M, k in ((Matrix.Translation((2, -1, 3)), 1), (Matrix.Rotation(1.1, 4, 'Y'), 1), (Matrix.Scale(2, 4), 2), (Matrix.Diagonal((-1, 1, 1, 1)), 1)):
+        for o in (skin, shirt): o.matrix_world = M
+        bpy.context.view_layer.update(); r = through(skin, shirt)
+        expect(len(r['pairs']) == 1, f'{M}: {r}'); p = r['pairs'][0]; near(p['depth'], .008 * k, .0004 * k, 'depth of the fold after the move'); near(p['points'], plain['points'], 3, 'points')
+        near((Vector(p['at']) - M @ Vector(plain['at'])).length, 0, .008 * k, 'where it is reported, in the world')
+    for o in (skin, shirt): o.matrix_world = Matrix()
+    skin.matrix_world = Matrix.Translation((.005, 0, 0)); bpy.context.view_layer.update()      # one object moved against the other
+    expect(through(skin, shirt)['pairs'][0]['depth'] > .009, 'moving the skin alone changed nothing'); skin.matrix_world = Matrix(); bpy.context.view_layer.update()
+    expect(not through(skin, shirt, tol=.02)['pairs'], 'tol=.02 and an 8 mm fold is still reported'); expect(through(skin, shirt, tol=0)['pairs'], 'tol=0')
+    coat = tube('coat', .13, .1, .3)
+    r = through(skin, shirt, coat); expect(not r['pairs'] and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'hidden crossings', 'skin through shirt'), f'the fold under the coat is seen by nobody: {r}')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): mesh_check.layers([skin, shirt, coat])
+    expect('nothing found over' in said.getvalue(), f'only notes, and no line that says what was not looked for: {said.getvalue()}')
+    coat.data.transform(Matrix.Diagonal((.82, .82, 1, 1))); r = through(skin, shirt, coat)              # now the coat is inside the shirt, and the fold is through both: nothing hides it
+    expect([(p['inner'], p['outer']) for p in r['pairs']] == [('skin', 'shirt'), ('skin', 'coat')], f'each layer is held against every one after it: {r}')
+    bpy.data.objects.remove(coat); turned = tube('turned', .105, .05, .35); turned.data.flip_normals(); r = through(turned, skin, shirt)
+    expect(any(n.severity == 'must fix' for n in r['notes']) and any((p['inner'], p['outer']) == ('skin', 'shirt') for p in r['pairs']), f'a bad pair before it stops the later ones: {r}')
+    gone()
+    for thickness, offset, out in ((-.004, -1, .004), (.004, -1, 0), (.004, 0, .002)):
+        skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset = thickness, offset
+        r = through(skin, shirt); near(r['pairs'][0]['depth'], .008 - out, .0004, f'through cloth with thickness {thickness} and offset {offset}'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); g = shirt.vertex_groups.new(name='thin'); g.add(list(range(len(shirt.data.vertices))), 0, 'REPLACE')
+    m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset, m.vertex_group = .012, 1, 'thin'
+    near(through(skin, shirt)['pairs'][0]['depth'], .008, .0004, 'a vertex group takes the thickness away')
+    m.thickness = .004; m.invert_vertex_group = True; near(through(skin, shirt)['pairs'][0]['depth'], .004, .0004, 'an inverted group gives it back')
+    m.invert_vertex_group = False; m.thickness_vertex_group = .5; near(through(skin, shirt)['pairs'][0]['depth'], .006, .0004, 'the factor for weight 0')
+
+
+@case('layers: split faces, an ink outline and a finer tol= change nothing they should not')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    plain = through(skin, shirt)['pairs'][0]
+    for o in (skin, shirt):                                 # every face by itself, as many files come in
+        bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(o.data); bm.free()
+    r = through(skin, shirt); expect(r['pairs'] and r['pairs'][0]['points'] == plain['points'], f'with split faces: {r}'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    ink = shirt.modifiers.new('ink', 'SOLIDIFY'); ink.thickness, ink.offset, ink.use_flip_normals = .004, 1, True
+    r = through(skin, shirt); near(r['pairs'][0]['depth'], .008, .0003, 'an outline is counted as thickness'); expect(ink.show_viewport, 'the outline was left switched off'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=lambda a, z: fold(a, z) * 10.15 / 18), tube('shirt', .11, .05, .35)
+    expect(not through(skin, shirt)['pairs'] and through(skin, shirt, tol=0)['pairs'], 'a fold 0.15 mm out: under the usual tolerance, over tol=0')
+
+
+@case('fault: layers shows what is hidden in the viewport while it looks, leaves out what no camera gets, and says what it did not look at')
+def _():
+    def leg(): return tube('leg', .1, 0, .4, ends=True)
+    def dented(name='sheet shirt', dent=.02, closed=False):
+        o = tube(name, .11, .05, .35); g = o.vertex_groups.new(name='g'); g.add([v.index for v in o.data.vertices if v.co.x > .08 and abs(v.co.z - .2) < .03], 1, 'REPLACE')
+        d = o.modifiers.new('d', 'DISPLACE'); d.strength, d.mid_level, d.vertex_group = -dent, 0, 'g'; return o
+    skin, shirt = leg(), dented(); shirt.hide_viewport = True; skin.hide_set(True)
+    r = through(skin, shirt); expect(r['pairs'], f'a shirt hidden in the viewport is looked at without its modifiers: {r}')
+    expect(shirt.hide_viewport and skin.hide_get() and len(bpy.data.collections) == 0, 'what was hidden is not hidden again')
+    real = mesh_check._layer
+    mesh_check._layer = lambda objects: 1 / 0
+    try: through(skin, shirt)
+    except ZeroDivisionError: pass
+    finally: mesh_check._layer = real
+    expect(shirt.hide_viewport and len(bpy.data.collections) == 0, 'an error left the shirt shown'); gone()
+    skin, shirt = leg(), dented(); c = bpy.data.collections.new('not in the render'); bpy.context.scene.collection.children.link(c); c.objects.link(shirt); bpy.context.scene.collection.objects.unlink(shirt); c.hide_render = True
+    r = through(skin, shirt); expect(not r['pairs'] and flagged(r['notes'], 'hidden from the render'), f'a layer in a collection that the render leaves out: {r}'); bpy.data.collections.remove(c); gone()
+    def said(*stack):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): mesh_check.layers(list(stack))
+        return out.getvalue()
+    skin = tube('skin', .1, 0, .4, ends=True); line = said(skin, tube('closed coat', .11, -.05, .45, ends=True))
+    expect('dents in the closed shells of closed coat' in line, line); gone()
+    skin, shirt = leg(), tube('shirt', .11, .05, .35); shirt.modifiers.new('off', 'SUBSURF').show_render = False
+    line = said(skin, shirt); expect('modifiers that are off in the render' in line, line); gone()
+    button = b.box('button', (.02, .02, .02), at=(0, -.1, .2)); r = through(leg(), button)
+    expect(not r['pairs'] and all(n.severity == 'note' for n in r['notes']) and not any(' mm' in n for n in r['notes']), f'a button sunk in the skin, with a number that measures to its far end: {r["notes"]}'); gone()
+    for bad, words in ((lambda: mesh_check.layers(leg()), 'give a list of layers'), (lambda: mesh_check.layers([leg(), leg()], tol='a'), 'tol is a distance'), (lambda: mesh_check.layers([leg(), leg()], tol=-1), 'tol is a distance')):
+        try: bad(); expect(False, words)
+        except ValueError as e: expect(words in str(e), str(e))
+
+
+@case('layers: only what is out of the layer counts, a closed belt is no fault, and the tolerance named is the widest used')
+def _():
+    belt = tube('belt', .104, .18, .22, up=8); belt.modifiers.new('w', 'SOLIDIFY').thickness = .006; belt.modifiers['w'].offset = 1
+    bpy.context.view_layer.objects.active = belt; bpy.ops.object.modifier_apply(modifier='w'); skin = tube('skin', .1, 0, .4, ends=True, push=fold)
+    r = through(skin, belt); expect(r['pairs'] and not any(n.severity == 'must fix' for n in r['notes']), f'a belt with its thickness applied: {r["notes"]}'); gone()
+    turns = [math.pi * k / 20 - math.pi / 2 for k in range(20)] + [math.pi / 2 + math.pi * k / 4 for k in range(4)]      # a round belt, cut finer on its outer half than on its inner
+    turns = [t + math.pi for t in turns]; m, n = len(turns), 64
+    ring = b.add('ring', [((.112 + .008 * math.cos(t)) * math.cos(a), (.112 + .008 * math.cos(t)) * math.sin(a), .2 + .008 * math.sin(t)) for a in (2 * math.pi * k / n for k in range(n)) for t in turns],
+                 [(i * m + k, ((i + 1) % n) * m + k, ((i + 1) % n) * m + (k + 1) % m, i * m + (k + 1) % m) for i in range(n) for k in range(m)])
+    r = through(tube('skin', .1, 0, .4, ends=True), ring); expect(not any(n.severity != 'note' for n in r['notes']), f'a closed ring cut finer on the side that looks at the skin: {r["notes"]}'); gone()
+    skin, shirt, coat = tube('skin', .1, 0, .4, ends=True), tube('shirt', .11, .05, .35), tube('coat', .6, .05, .35)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): mesh_check.layers([skin, coat, shirt])
+    expect('over 1.2 mm' in out.getvalue(), out.getvalue())
+
+
+@case('fault: layers keeps to its limits: an outline built as mesh, the floor of a closed shell, a flaring layer and a layer partly inside out')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .104, .05, .35)
+    bm = bmesh.new(); bm.from_mesh(shirt.data); bm.normal_update(); ink = bm.faces.layers.int.new('ink_shell')
+    got = bmesh.ops.duplicate(bm, geom=bm.faces[:])['geom']; bm.normal_update()
+    for v in [g for g in got if isinstance(g, bmesh.types.BMVert)]: v.co.xy *= 1.2
+    for f in [g for g in got if isinstance(g, bmesh.types.BMFace)]: f[ink] = 1; f.normal_flip()
+    bm.to_mesh(shirt.data); bm.free(); r = through(skin, shirt); expect(r['pairs'], f'an outline put into the mesh hides what is under it: {r}'); gone()
+    coat = tube('closed coat', .11, -.05, .45, ends=True)
+    for v in coat.data.vertices:
+        if v.co.x > .09 and abs(v.co.z - .2) < .04: v.co.xy *= .85
+    r = through(tube('skin', .1, 0, .4, ends=True), coat); expect(all(p['under'] == 0 for p in r['pairs']), f'dents of a closed shell, which the line says are not looked for: {r}'); gone()
+    r = through(tube('skin', .1, 0, .4, ends=True), tube('flare', lambda z: .1 + (z - .2) * 1.3, .16, .24)); expect(r['pairs'], f'a layer that leans 52 degrees from the one it crosses: {r}'); gone()
+    for part, must in ((.65, True), (.35, False)):
+        shirt = tube('shirt', .11, .05, .35); bm = bmesh.new(); bm.from_mesh(shirt.data); bm.faces.ensure_lookup_table()
+        bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if (math.atan2(f.calc_center_median().y, f.calc_center_median().x) / (2 * math.pi)) % 1 < part]); bm.to_mesh(shirt.data); bm.free()
+        r = through(tube('skin', .1, 0, .4, ends=True), shirt); expect(any(n.severity == 'must fix' for n in r['notes']) == must, f'{part:.0%} of the faces turned inward: {r["notes"]}'); gone()
+
+
+@case('fault: layers never gives the all-clear to faces turned inward, a layer without faces or one that stands outside all round')
+def _():
+    for turned in ('shirt', 'skin', 'both'):
+        skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+        for o in (skin, shirt):
+            if turned in (o.name, 'both'): o.data.flip_normals()
+        r = through(skin, shirt); expect(any(n.severity == 'must fix' and 'inward' in n for n in r['notes']), f'{turned} turned inside out: {r["notes"]}'); gone()
+    r = through(tube('trousers', .115, 0, .3), tube('shirt', .11, .2, .5))
+    expect(not r['pairs'] and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'nowhere goes under') and 1200 < int(r['notes'][0].split(' points')[0].split()[-1].replace(',', '')) < 1300, f'trousers 5 mm wider than the shirt all round: {r}'); gone()
+    r = through(tube('skin', .1, 0, .4, ends=True), tube('inside', .095, .05, .35)); expect(not r['pairs'], f'a layer wholly under, that nowhere comes through: {r}'); gone()
+    collar = lambda z: .11 - max(0, z - .3) * .3
+    r = through(tube('skin', .1, 0, .4, ends=True), tube('collar', collar, .05, .35)); expect(all(p['under'] == 0 for p in r['pairs']), f'the edge of a collar that ends inside the skin is taken for a dent: {r}'); gone()
+    r = through(tube('skin', .1, 0, .4, ends=True), b.add('bare', [], [])); expect(any(n.severity == 'must fix' and 'no faces' in n for n in r['notes']), f'an outer layer without faces: {r["notes"]}'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); shirt.hide_render = True
+    r = through(skin, shirt); expect(not r['pairs'] and flagged(r['notes'], 'hidden from the render'), f'a hidden shirt: {r}'); shirt.hide_render = False
+    try: through('skin', shirt); expect(False, 'a name in place of an object was taken')
+    except ValueError as e: expect('not mesh objects: skin' in str(e), str(e))
+    expect(through(SimpleNamespace(mesh=skin), shirt)['pairs'], 'what figure.body returns is not taken for its mesh')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): mesh_check.layers([tube('under', .1, 0, .4, ends=True), tube('over', .11, .05, .35)])
+    expect('nothing found over 0.3 mm' in said.getvalue() and 'not looked for' in said.getvalue(), said.getvalue())
+
+
+@case('fault: a layer that pokes through the one over it is reported, with how many points and how far')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    r = through(skin, shirt)
+    expect(len(r['pairs']) == 1 and flagged(r['notes'], 'skin', 'shirt', 'stand through'), f'an 8 mm fold through a shirt: {r}')
+    p = r['pairs'][0]; near(p['depth'], .008, .0003, 'how far the fold stands out'); between(p['points'], 10, 30, 'points that stand out')
+    near((Vector(p['at']) - Vector((.118 * math.cos(1), .118 * math.sin(1), .2))).length, 0, .006, 'how far the reported place is from the fold')
+    shirt.modifiers.new('Solidify', 'SOLIDIFY').thickness = .004; shirt.modifiers['Solidify'].offset = 1
+    near(through(skin, shirt)['pairs'][0]['depth'], .004, .0004, 'how far it stands out of a shirt 4 mm thick')
+    for o in (skin, shirt): bpy.data.objects.remove(o)
+    under, over = tube('trousers', .105, 0, .3, wall=.002, push=fold), tube('shirt', .115, .1, .5, wall=.004)
+    r = through(under, over); expect(len(r['pairs']) == 1, f'trousers through a shirt: {r}')
+    near(r['pairs'][0]['depth'], .105 + .018 + .002 - .119, .0004, 'how far cloth 2 mm thick stands out of cloth 4 mm thick')
+    between(r['pairs'][0]['points'], 5, 60, 'points of the trousers (their lining is no side of its own)')
+    expect([m.show_viewport for o in (under, over) for m in o.modifiers] == [True, True], 'a modifier was left switched off')
+    for o in (under, over): bpy.data.objects.remove(o)
+    r = through(flat('under', 0, -1, 1, n=60, lift=lambda x, y: .02 * math.exp(-(x * x + y * y) / .005)), flat('over', .01, -.5, .5))
+    expect(len(r['pairs']) == 1 and abs(r['pairs'][0]['depth'] - .01) < 5e-4, f'a sheet pushed up through another: {r}')
+
+
+@case('fault: a fold at a hem is measured where it stands out of the side, not down the leg below the hem')
+def _():
+    legs = tube('trousers', lambda z: .12 - max(0, .2 - z) * .45 - max(0, z - .26) * .45, .05, .35, ends=True)
+    r = through(legs, tube('shirt', .11, .2, .5, ends=True))
+    expect(len(r['pairs']) == 1, f'hips 10 mm wider than the shirt: {r}'); near(r['pairs'][0]['depth'], .01, .001, 'how far the hips stand out, legs below the hem left out')
+    r = through(legs, tube('open shirt', .11, .2, .5))
+    expect(len(r['pairs']) == 1, f'the same out of an open hem: {r}'); near(r['pairs'][0]['depth'], .01, .001, 'how far the hips stand out of the open shirt')
+
+
+@case('layers that end, touch or sink, and sheets, are not taken for a layer poking through')
+def _():
+    def clean(what, *stack, noted=''):
+        r = through(*stack); expect(not r['pairs'] and (flagged(r['notes'], noted) and len(r['notes']) == 1 and r['notes'][0].severity == 'note' if noted else not r['notes']), f'{what}: {r["pairs"]} {r["notes"]}')
+        for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    leg = lambda: tube('skin', .1, 0, .4, ends=True)
+    for wall in (None, .004):
+        clean('a body under a shirt, going on past its hem and collar', leg(), tube('shirt', .11, .05, .35, wall=wall))
+        clean('a shirt that only touches', leg(), tube('shirt', .1, .05, .35, wall=wall))
+        clean('a shirt 0.2 mm off, cut into other facets', leg(), tube('shirt', .1002, .05, .35, around=47, up=31, wall=wall))
+        clean('legs wider than the shirt beyond where it ends', tube('skin', lambda z: .1 + max(0, .05 - z) + max(0, z - .35), 0, .4, ends=True), tube('shirt', .11, .05, .35, wall=wall))
+    clean('tapered legs going up into a closed top', tube('trousers', lambda z: .06 + z * .15, 0, .3, ends=True), tube('shirt', .11, .2, .5, ends=True), noted='passes squarely through the closed')
+    clean('thighs that narrow steeply out of a closed top', tube('trousers', lambda z: .02 + z * .35, 0, .25, ends=True), tube('shirt', .11, .2, .5, ends=True), noted='passes squarely through the closed')
+    hand = b.box('hand', (.06, .02, .08), at=(0, -.135, .2), round=.008)
+    clean('a hand held in front of a shirt', [leg(), hand], tube('shirt', .11, .05, .35, wall=.003))
+    patch = flat('patch', 0, -.04, .04); patch.data.transform(Matrix.Rotation(math.radians(90), 4, 'Y')); patch.data.transform(Matrix.Diagonal((1, .08, 1, 1))); patch.data.transform(Matrix.Translation((.13, 0, 0))); patch.data.transform(Matrix.Translation((0, 0, .2))); patch.data.transform(Matrix.Rotation(1, 4, 'Z'))
+    clean('a fold that another part of the same layer covers', tube('skin', .1, 0, .4, ends=True, push=fold), [tube('shirt', .11, .05, .35), patch])
+    strands = b.add('fringe', [(x + dx, dy, .23) for x in (-.06, 0, .06) for dx, dy in ((-.004, -.004), (.004, -.004), (.004, .004), (-.004, .004))] + [(x, 0, .19) for x in (-.06, 0, .06)],
+                    [(4 * k + i, 12 + k, 4 * k + (i + 1) % 4) for k in range(3) for i in range(4)] + [(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3) for k in range(3)])
+    clean('a fringe that hangs out below a closed hem', strands, tube('shirt', .11, .2, .5, ends=True), noted='passes squarely through the closed')
+    clean('a sheet that goes on past the edge of the one over it', flat('under', 0, -1, 1), flat('over', .01, -.5, .5))
+    clean('two sheets whose faces point down', flat('under', 0, -1, 1, down=True), flat('over', -.01, -.5, .5, down=True))
+    eye = b.box('eye', (.05, .05, .05), at=(0, -.1, .2), round=.02)
+    skin, shirt = leg(), tube('shirt', .11, .05, .35)
+    clean('a part sunk into the body that is not named', skin, shirt)
+    for stack in ([leg()], [leg(), bpy.data.objects.new('empty', None)]):
+        try: through(*stack)
+        except ValueError: continue
+        raise AssertionError(f'layers() accepted {stack}')
 
 
 main()
