@@ -653,5 +653,28 @@ def _():
     expect(len(bpy.data.node_groups) == n[1] + 1 and len(bpy.data.collections) == n[0] + 1 + len(s['wrapper'].children), f'{len(bpy.data.collections) - n[0]} collections and {len(bpy.data.node_groups) - n[1]} node groups after one scatter'); expect(len(places(s)) == 5, 'the sweep took the copies')
 
 
+@case('with margin 0, everything inside a large flat or boxy object is kept clear, wherever it stands and however it is turned')
+def _():
+    rng = np.random.default_rng(3); inside = rng.uniform(-.49, .49, (2000, 2))
+    for kind, side in (('plane', 5), ('plane', 20), ('plane', 100), ('box', 20), ('box', 100)):
+        for k, (at, turn) in enumerate((((0, 0), 0), ((8, -8), .6), ((70, 70), 2.2))):
+            o = sheet(side, n=1, name=f'{kind}{side}_{k}', at=(*at, 0)) if kind == 'plane' else block(f'{kind}{side}_{k}', side, 3, at=(*at, 0))
+            o.rotation_euler.z = turn; bpy.context.view_layer.update(); taken = scene._clearance([o], 0.0)
+            c, s_ = math.cos(turn), math.sin(turn); P = inside * side @ np.array([[c, s_], [-s_, c]]) + at
+            missed = sum(not taken(p) for p in P); expect(not missed, f'{kind} of {side} m at {at}, turned {turn}: {missed} of 2000 points inside count as free')
+            expect(not taken(np.array(at) + (side * .75, 0)), f'{kind} of {side} m: a point well outside is kept clear'); bpy.data.objects.remove(o)
+
+
+@case('a strip left between two large objects is filled as asked, and nothing grows inside them')
+def _():
+    g = sheet(200, n=100); g['environment'] = 'ground'; c = [block('b', .2, .2, link=False)]
+    for width in (1, 2):
+        walls = [block(f'w{width}{i}', 100 - width / 2, 1, at=(i * (100 + width / 2) / 2, 0, -2)) for i in (-1, 1)]
+        for w in walls: w.scale.y = 400 / (100 - width / 2)
+        bpy.context.view_layer.update(); t = scene.scatter(c, g, per_m2=.5, spacing=0, keep_clear_of=walls, name=f'strip{width}'); P = places(t)
+        expect(np.abs(P[:, 0]).max() <= width / 2 + .01, f'{(np.abs(P[:, 0]) > width / 2 + .01).sum()} grow inside the objects kept clear'); between(t['asked'], 78 * width, 122 * width, f'asked on a strip of {width} m'); expect(t['count'] == t['asked'], f'{t["count"]} of {t["asked"]}')
+        for w in walls: bpy.data.objects.remove(w)
+
+
 if __name__ == '__main__':
     main()

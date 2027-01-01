@@ -458,7 +458,8 @@ def _clearance(items, margin, crowns=False):
                     co, tri, _, edges = _mesh(o); flat = co.copy(); flat[:, 2] = 0
                     if len(tri):
                         tree = BVHTree.FromPolygons(flat.tolist(), tri.tolist())
-                        tests.append(lambda p, tree=tree: tree.find_nearest(Vector((p[0], p[1], 0)), max(margin, 1e-6))[0] is not None)
+                        near = max(margin, 1e-3, float(np.abs(flat).max()) * 1e-6)          # the tree works in single precision: inside a large face the distance is not 0
+                        tests.append(lambda p, tree=tree, near=near: tree.find_nearest(Vector((p[0], p[1], 0)), near)[0] is not None)
                         continue
                     if not len(edges): raise ValueError(f'{o.name} has neither faces nor edges: there is nothing to keep clear of')
                     if margin <= 0: raise ValueError(f'{o.name} is a line: give margin= in metres, how far to stay from it')
