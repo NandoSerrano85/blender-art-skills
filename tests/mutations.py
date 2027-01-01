@@ -975,7 +975,7 @@ FIXES = [
      '; finding.mark(path, said)\n    notes = measure(', '\n    notes = measure(',
      'test_director', 'the review sheet is built'),
     ('the review sheet says in words what made it', ['skills/blender-art-director/scripts/review.py'],
-     ' + [finding.caption(said, 4 * cell)]), path)', '), path)',
+     ' + [finding.caption(said, rows[0].shape[1])]), path)', '), path)',
      'test_director', 'the review sheet is built'),
     ('the named views carry the stamp and what they framed', ['skills/blender-art-director/scripts/review.py'],
      'cell * len(panels))]), path); finding.mark(path, said)', 'cell * len(panels))]), path)',
