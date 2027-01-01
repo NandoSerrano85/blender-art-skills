@@ -608,7 +608,7 @@ def _():
         empty(); g = paint(b.box('g', (1, 1, .01)), 1); g.rotation_euler = s.direction(-50, el).to_track_quat('Z', 'Y').to_euler(); s.daylight([g], elevation=el); s.camera([g], azimuth=-50, elevation=max(el, 1), ortho=True, margin=1, size=(48, 36)); near(float(lum(light_on('card'))[14:22, 20:28].mean()), 1.5, .12, f'a card in the air, sun at {el} degrees')
     before = sorted(o.name for o in bpy.context.scene.objects), len(bpy.data.scenes), len(bpy.data.worlds), len(bpy.data.materials), len(bpy.data.meshes), bpy.context.scene.world; real = bpy.data.images.load; was = np.nanmean
     def broken(*a, **k): raise RuntimeError('no render')
-    np.nanmean = broken
+    np.nanmean = broken; s._skies.clear()                   # a sky that was measured before would not be rendered again
     try: s.daylight([g]); said = ''
     except RuntimeError as e: said = str(e)
     finally: np.nanmean = was
