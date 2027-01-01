@@ -809,4 +809,37 @@ def _():
     expect(all(x['width'] for x in t['rows']) and not any('beside the figure' in n for n in t['notes']), f'a label above the head changes nothing: {t["notes"]}')
 
 
+def lay_true(t, true, height):
+    """The right model of a curved figure: its true silhouette as studio() would write it."""
+    ink = np.zeros((H, W, 4), np.float32); ink[true] = (.5, .3, .2, 1); path = kept('right_curved', ink); rows = np.nonzero(true.any(1))[0]
+    finding.mark(path, {**finding.stamp(), 'mm_per_px': height * 1000 / (rows[-1] - rows[0] + 1), 'view': 'front', 'soles': float(rows[-1] + 1), 'tall': height})
+    return drawing.overlay(t, path, out('curved_over.png'))
+
+
+@case('drawing: eyes and a mouth inside a face of the ground\'s tone are the figure\'s own: no piece beside it, no gap, every height judged')
+def _():
+    ground = np.array((246, 238, 222)) / 255; a = np.full((H, W, 4), 1, np.float32); a[..., :3] = ground; yy, xx = np.mgrid[0:H, 0:W]; true = np.zeros((H, W), bool)
+    def oval(cx, cy, rx, ry): return ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2 <= 1
+    for part, colour in (((np.abs(xx - 300) < 130) & (yy > 465) & (yy < 870), (.2, .2, .45)), (oval(300, 340, 120, 140), np.array((255, 232, 212)) / 255)):
+        rim = part
+        for _ in range(3): rim = drawing._grow(rim)
+        a[rim, :3] = .1; a[part, :3] = colour; true |= rim
+    for x in (250, 350): a[oval(x, 330, 18, 28), :3] = (.15, .3, .5)
+    a[oval(300, 440, 30, 8), :3] = (.6, .2, .2)
+    t = drawing.trace(kept('face', a), 1.30); r = lay_true(t, true, 1.30)
+    expect(not any(n.severity != 'note' or 'closed in' in n for n in r['notes']) and r['judged'] == 1 and r['agree'] > .99, f'{r["judged"]} {r["agree"]} {r["notes"]}')
+    expect(all(x['width'] for x in t['rows']), f'{[x["width"] for x in t["rows"]]}')
+
+
+@case('drawing: a shade in the ground\'s tone at the edge of the figure leaves those heights unjudged, and is no instruction')
+def _():
+    _, true = curved((.55, .3, .3)); a = curved((.55, .3, .3))[0]; yy, xx = np.mgrid[0:H, 0:W]
+    def bone(p, q, r, c):
+        d = np.subtract(q, p).astype(float); u = np.clip(((xx - p[0]) * d[0] + (yy - p[1]) * d[1]) / (d @ d), 0, 1); a[np.hypot(xx - p[0] - u * d[0], yy - p[1] - u * d[1]) <= r, :3] = c
+    bone((408, 410), (418, 515), 19, (200 / 255, 195 / 255, 209 / 255)); bone((418, 410), (428, 515), 9, (.55, .3, .3))          # the inner side of the other forearm is a pale shade
+    t = drawing.trace(kept('shaded', a), 1.70); r = lay_true(t, true, 1.70)
+    expect(not finding.must_fix(r['notes']) and any("nearly the ground's tone" in n for n in r['notes']) and r['judged'] > .6, f'{r["judged"]} {r["notes"]}')
+    expect(any(x['width'] is None for x in t['rows'] if .85 < x['z'] < 1.0), f'nor a width: {[x["width"] for x in t["rows"]]}')
+
+
 if __name__ == '__main__': main()

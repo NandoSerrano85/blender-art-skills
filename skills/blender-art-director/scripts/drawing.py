@@ -164,7 +164,7 @@ def _silhouette(path, box, leave_out, holes, everything=False, belongs=()):
         if t > .45: return _none(must('the edge of the picture is not paper (a frame, a border, a patterned ground): what is figure cannot be told', 'Give box= inside the frame, or cut the figure out on a transparent background'), notes)
         if t > .2: notes.append(should(f'the paper is so noisy that only what differs from it by {t:.0%} is read as the figure', 'Pale edges can be lost: use a cleaner scan or picture'))
         fg = _peel(d, low) if low.mean() <= .85 else low
-    if everything and clear and fg.any(): return {'mask': fg, 'doubt': np.zeros_like(fg), 'out': out, 'paper': [float(v) for v in paper], 'clear': True, 'aside': np.zeros_like(fg), 'rgb': a, 'box': (x0, y0, x1, y1), 'notes': notes}
+    if everything and clear and fg.any(): return {'mask': fg, 'doubt': np.zeros_like(fg), 'out': out, 'paper': [float(v) for v in paper], 'clear': True, 'aside': np.zeros_like(fg), 'shade': np.zeros_like(fg), 'rgb': a, 'box': (x0, y0, x1, y1), 'notes': notes}
     label, area, boxes = _pieces(fg)
     if not len(area) or area.max() < 20: return _none(must('no figure: nothing differs from the paper', 'Check the picture and the box'), notes)
     for i in range(len(area)):                                  # a thin ring round nearly the whole picture is a frame, not the figure
@@ -196,6 +196,17 @@ def _silhouette(path, box, leave_out, holes, everything=False, belongs=()):
             mine[i] = True
             if area[i] > .005 * area[main]: notes.append(should(f'a part that stands free of the figure is counted with it, at {_where(bx, x0, y0)}', 'Leave it out (leave_out=) if it is not the figure'))
         else: lost.append((size, bx, i))
+    def open_to_the_edge(m):                                              # what can be reached from the border of the picture without crossing m
+        bg, _, bb = _pieces(~m & ~out)
+        rim = [k for k, b in enumerate(bb) if b[0] == 0 or b[1] == 0 or b[2] == w or b[3] == h]
+        return np.isin(bg, rim) & (bg >= 0)
+    mask = mine[label] & (label >= 0)
+    outside = open_to_the_edge(mask); features = np.zeros((h, w), bool)
+    for l in list(lost):                                                  # what lies inside the filled outline is the figure's (eyes, a mouth, a belt)
+        piece = label == l[2]
+        if not (piece & outside).any() and not (_grow(piece) & outside).any(): mine[l[2]] = True; features |= piece; lost.remove(l)
+    for i in range(len(area)):                                            # small ones too: they say which closed areas are faces
+        if not mine[i] and area[i] >= 6 and not ((label == i) & outside).any(): features |= label == i
     mask = mine[label] & (label >= 0)
     # what is left out, with the pale pixels that run on from it: a part lost to the ground is more than the piece that still shows
     faint_ = (d > max(.025, 3 * noise)) & ~out if d is not None else fg
@@ -225,6 +236,17 @@ def _silhouette(path, box, leave_out, holes, everything=False, belongs=()):
         if beside: notes.append(should(f'something beside the figure is left out, at {_where(bx, x0, y0)}', 'If it belongs to the figure, give belongs=[(x, y)] with a point on it, or cut the figure out; if it does not, leave_out= it'))
         else: notes.append(should(f'something above or below the figure is left out, at {_where(bx, x0, y0)}', 'If it belongs to the figure, give belongs=[(x, y)] with a point on it, or marks= for the crown and the soles'))
     if len(big) > 6: notes.append(should(f'{len(big) - 6} more separate things are left out', 'Give box= round the figure'))
+    # a shade or a pale part in nearly the ground's tone, lying against the figure: the edge there cannot be told
+    shade = np.zeros((h, w), bool)
+    if d is not None:
+        beyond = loose & faint_ & open_to_the_edge(mask) & ~aside
+        g = mask; deep = max(6, round(.008 * tall))                       # a soft edge does not reach this far
+        for _ in range(deep - 1): g = _grow(g)
+        touch = (beyond & _grow(g) & ~g).any(1); need = max(4, int(.01 * tall))
+        edges = np.diff(np.r_[0, touch.astype(np.int8), 0])
+        for a_, b_ in zip(np.nonzero(edges == 1)[0], np.nonzero(edges == -1)[0]):
+            if b_ - a_ >= need: shade[a_:b_] = beyond[a_:b_]
+        if shade.any(): notes.append(note('something in nearly the ground\'s tone lies against the figure (a shade, a pale part): those heights are not judged. Cut the figure out to have them'))
     if len(lost) > len(big): notes.append(note(f'{len(lost) - len(big)} small separate mark(s) are left out (a speck, a letter)'))
     if d is not None:
         pale, _, pb = _pieces((d > max(.025, 3 * noise)) & ~out | mask)
@@ -251,13 +273,15 @@ def _silhouette(path, box, leave_out, holes, everything=False, belongs=()):
             if lines:
                 away = large & ~((ib[:, 0] <= mid) & (ib[:, 2] > mid)); doubt = away[inside] & (inside >= 0)
                 notes.append(note('the figure is an outline round paper: what it closes in at the middle line counts as figure', "Say holes='fill' or holes='gap', or holes=[(x, y), ...] for the gaps"))
-            elif holes == 'ask': doubt = enclosed
+            elif holes == 'ask':                                    # a closed area with eyes or a mouth in it is a face, not a gap
+                held = np.unique(inside[_grow(_grow(features))]) if features.any() else []
+                doubt = enclosed & ~np.isin(inside, held)
             if doubt.any(): notes.append(note(f'{doubt.sum() / mask.sum():.1%} of the figure is closed in by it and has the colour of the paper: pale clothes or a gap, the picture does not say, so it counts for neither', "Say holes='fill' or holes='gap', or holes=[(x, y), ...] for the gaps"))
     if d is not None and _soft(d, mask) > .15: return _none(must('much of the outline fades into the paper without a step (a glow, a shadow, a soft wash): where the figure ends cannot be told', 'Cut the figure out (transparent background) or use a drawing with a clean ground'), notes)
     spans = np.where(mask.any(1), w - mask[:, ::-1].argmax(1) - mask.argmax(1), 0).sum()
     if d is not None and mask.sum() < .25 * spans: return _none(must('only lines are drawn and they close nothing in: neither the inside nor the middle line can be told', 'Use a drawing with a closed outline or filled shapes'), notes)
     full = lambda m: _put(m, (H, W), x0, y0)
-    return {'mask': full(mask), 'doubt': full(doubt), 'out': full(out), 'aside': full(aside), 'paper': [float(v) for v in paper], 'clear': clear, 'rgb': a, 'box': (x0, y0, x1, y1), 'notes': notes}
+    return {'mask': full(mask), 'doubt': full(doubt), 'out': full(out), 'aside': full(aside), 'shade': full(shade), 'paper': [float(v) for v in paper], 'clear': clear, 'rgb': a, 'box': (x0, y0, x1, y1), 'notes': notes}
 
 
 def _rows_of(mask):
@@ -453,7 +477,7 @@ def trace(picture, height, rows=40, box=None, leave_out=(), marks=None, holes='a
                         for i, x in ((0, r and r['e'][0]), (1, r and r['e'][1] - 1)):
                             if r and x is not None and thin[min(y, thin.shape[0] - 1), max(0, min(int(x), thin.shape[1] - 1))]: r['e'][i] = None
                 for y, r in zip(lines, found):
-                    if r and s['aside'][min(y, s['aside'].shape[0] - 1)].any(): r['e'] = [None, None]; r['core'] = None
+                    if r and (s['aside'] | s['shade'])[min(y, s['aside'].shape[0] - 1)].any(): r['e'] = [None, None]; r['core'] = None
                 mid = f['middle']; side = lambda v, sign: None if v is None else sign * (v - mid) * mm
                 for y, r in zip(lines, found):
                     if not r: continue
@@ -765,7 +789,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     dx = round(drawing['middle'] - axis * f)
     dys, dxs = np.nonzero(D); bx0, by0, bx1, by1 = s['box']
     below = marks is not None and not whole or dys.max() + 1 >= by1          # a bust says nothing about what is under it
-    judged = ~(s['doubt'] | s['out'] | s['aside'])
+    judged = ~(s['doubt'] | s['out'] | s['aside'] | s['shade'])
     if below: judged = judged.copy(); judged[dys.max() + 1:] = False
     # a second opinion: where the two cover each other best. D and the render share one frame, larger than both
     pad = int(.15 * (drawing['bottom'] - drawing['top'])) + 4
@@ -812,7 +836,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     if share(flipped) > out['agree'] + .05:
         notes.append(should(f'the render mirrored agrees {share(flipped):.1%}, as it is {out["agree"]:.1%}: the drawing looks the other way', "For a side view render views='right' (or 'left')"))
 
-    gone, doubt, aside = canvas(s['out']), canvas(s['doubt']), canvas(s['aside']); base = drawing['bottom'] - Y0
+    gone, doubt, aside, shade = canvas(s['out']), canvas(s['doubt']), canvas(s['aside']), canvas(s['shade']); base = drawing['bottom'] - Y0
     lines = [y - Y0 for y in _heights(D, drawing, rows)]; half = max(1, int((dys.max() - dys.min()) / rows / 8))
     near_ = max(2, int(.012 * (drawing['bottom'] - drawing['top'])))              # this far round a row, parts must not join or end
     lean = [_lean(m, *_rows_of(m)) * mm for m in (dm, rm)]; leans = abs(lean[1] - lean[0]) > .02 * H * 1000
@@ -830,6 +854,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
         ds, ms = _stretches(dm[y]), _stretches(rm[y])
         if (d and d['left_out']) or (m and m['left_out']): row['why'] = 'left'
         if aside[y].any(): row['why'] = 'aside'; continue
+        if shade[y].any(): row['why'] = 'shade'; continue
         if doubt[y].any(): row['why'] = 'gap' if len(ms) > len(ds) else 'closed'
         elif not ms and ds and row['why'] is None:
             if all(not r for r in runs[1]): row['parts']['missing'] = (-row['drawing'], row['drawing'], 0.0, 0.0, 0.0, 0.0)
@@ -883,7 +908,8 @@ def _lean(mask, top, bottom):
 WHY = {'parts': 'the drawing and the model do not have the same parts side by side there (an arm, hand or leg joins or ends at another height)',
        'gap': 'the model shows a gap where the drawing is closed in and has the colour of the paper',
        'closed': 'the drawing is closed in there and has the colour of the paper: pale clothes or a gap', 'left': 'something is left out there',
-       'aside': 'something beside the figure was left out here: say what it is (leave_out= if it is not the figure, belongs=[(x, y)] if it is, or a cut-out picture)'}
+       'aside': 'something beside the figure was left out here: say what it is (leave_out= if it is not the figure, belongs=[(x, y)] if it is, or a cut-out picture)',
+       'shade': "something in nearly the ground's tone lies against the figure (a shade, a pale part): where its edge is cannot be told"}
 
 
 def _unjudged(rows, notes, total, H):

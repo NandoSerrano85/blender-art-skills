@@ -38,6 +38,7 @@ Refused, with a must fix and no number: a wobbling line 1 px wide with breaks in
 | A bust, a hat, hair spikes or a raised arm | `marks=(crown row, chin or soles row)` and the metres between them |
 | For a bust: how high the drawn crown is on the model | `crown=` metres above its soles, to `overlay` (or the model's highest point is laid there) |
 | A part lost to a ground of its own tone, "left out" beside the figure (its heights are not judged until said) | `belongs=[(x, y)]` on it, or `leave_out=` if it is not the figure, or a cut-out picture |
+| A shade or pale part in the ground's tone against the figure (said; those heights are not judged) | a cut-out picture |
 | White clothes or a gap closed in by the figure | `holes='fill'`, `holes='gap'`, or the gaps: `holes=[(x, y), (x0, y0, x1, y1)]` |
 
 What stands apart from the figure is left out and named with its box. The tool refuses (a must fix, no number) a figure cut off, several figures, a ground that is not plain, a glow, lines that close nothing in, and something narrower than a neck standing highest. It cannot tell a held thing from the hand: a sword is part of the width. A pale head or shoe without a line, a turned drawing, a floor or shadow are only said, as a should fix: read those before the numbers. A three-quarter or perspective view is not read.
