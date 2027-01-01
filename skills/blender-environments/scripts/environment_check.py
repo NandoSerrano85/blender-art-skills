@@ -6,7 +6,7 @@
 
 Run as a program: blender -b scene.blend -P environment_check.py -- --json out.json. No check changes the scene."""
 import math, os, sys
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))) if '__file__' in globals() else None
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'environment_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np

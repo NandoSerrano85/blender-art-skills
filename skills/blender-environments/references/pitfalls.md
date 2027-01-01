@@ -1,0 +1,40 @@
+# Pitfalls: environments
+
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will.
+
+## Ground
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A line where the land stops, with sky under eye level | A ground of hundreds of metres ends far short of the horizon | `backdrop_rise=`, a larger ground, or trees before the edge | `environment_check.horizon` |
+| Flat facets and no relief at the foot of the picture | One grid for near and far | `scene.foreground_patch(camera)`, `ground(near=)` at the camera | `environment_check.foreground` |
+| The camera looks from inside the earth | The ground rolls; z = 1.7 is not 1.7 m above it | `scene.height_at(x, y) + 1.7` | `environment_check.sizes` |
+| Nothing says whether it is a garden or a valley | No thing of known size | `scene.scale_figure`, or a bench, a door, a gate | `environment_check.sizes` |
+| Pebbles as large as cars, or a smooth paint | `grain=` is in metres and was taken for a scale factor | .05 to 1 for soil, turf and gravel | `environment_check.sizes` |
+| Grass running up a cliff | Layers placed by noise alone | `masks={'grass': dict(slope=(0, 30))}` | eye |
+| Rock stripes that follow the bumps | Slope read from a displaced or bumped normal | Use `layered_ground`: it reads the ground's own shape | eye |
+| The patch shows as a plate with an edge | Its material differs, or its relief is large | `layered_ground([ground, patch], ...)`, `relief=` a few centimetres | eye |
+| A blue haze over a garden | Air is invisible over tens of metres | Leave it out; use it over kilometres | eye |
+
+## Things on the ground
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Rocks and trees hover, most on slopes | The ground changed after the scatter, or they were placed by hand at z = 0 | Scatter again; `scatter` presses each in until no rim hangs | `environment_check.footing` |
+| Only the tops show | Placed at the height of another ground | `height_at`, or scatter again | `environment_check.footing` |
+| The same rock twice side by side | One or two sources, one turn, one size | Three or more sources, `size=(.7, 1.3)` | `environment_check.repeats` |
+| Millions of faces, most behind the camera | Scattered over the whole ground | `seen_by=camera`; `detail=` smaller for far trees | `environment_check.unseen` |
+| The render runs out of memory or takes an hour | Too many copies or too fine sources | `budget(faces=)` early, and coarser sources far off | `environment_check.budget` |
+| A tree stands beside its place, or its crown without its trunk | Its origin is not over its foot, or its parts are separate pieces | Move the geometry over the origin; one child collection a tree | eye |
+| A second tree stands in the picture that nobody placed | The source collection is linked to the scene | Do not link it, or hide the sources | eye |
+| Trees stand like a fence | An even scatter | `patches=`, and `keep_clear_of` a lane for the eye | eye |
+
+`environment_check.check` runs all of these that need no more to be said.
+
+## Version traps
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A.N.T. Landscape is not there | Blender 4.2 moved add-ons out of the program | `scene.ground`: noise on a graded grid, no add-on | eye |
+| `ShaderNodeTexMusgrave` is unknown | Merged into the Noise Texture | Noise Texture types | eye |
+| The copies of a collection lose their own turn and scale | Collection Info with Reset Children drops them | `scene.scatter` wraps each piece in a collection of its own | eye |

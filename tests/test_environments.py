@@ -200,6 +200,9 @@ def _():
     for up in (1.0, 0.0):
         s = scene.scatter(c, g, count=80, upright=up, spacing=1.8, name=f'up{up}'); notes = ec.footing([s], quiet=True); expect(not notes, f'upright={up}: {notes}')
         tilt = max(M.col[2].xyz.normalized().angle(Vector((0, 0, 1))) for _, M in scene.placements(s)); near(math.degrees(tilt), (1 - up) * 20, .5, f'upright={up}: lean')
+    steep = sheet(60, 35, name='steep', at=(100, 0, 0)); lean = scene.scatter([bpy.data.objects['high']], steep, count=800, upright=0.0, spacing=.5, keep_clear_of=[(100, 0, 8)], name='lean')
+    foot_z = min(v.co.z for v in bpy.data.objects['high'].data.vertices); closest = min(math.hypot(*(M @ Vector((0, 0, foot_z))).xy - Vector((100, 0))) for _, M in scene.placements(lean))
+    expect(closest > 7.7, f'a leaning piece slid {8 - closest:.2f} m off the place chosen for it, into the ground kept clear')
     wide = sources((12, 1)); raises(lambda: scene.scatter(wide, sheet(40, 45, name='hill'), count=5), 'nothing found room')
 
 
