@@ -855,7 +855,7 @@ def _():
     expect(mid(three, -2)[:, 1].mean() > mid(three, 2)[:, 1].mean() + .03, 'the turf under the verge is no darker than the field')
 
 
-@case('no cushion of moss on a boulder hangs in the air')
+@case('no moss hangs in the air: not a blade or cushion on a rock, not a cushion on a boulder')
 def _():
     from mathutils.bvhtree import BVHTree
     for size, seeds in (((1.6, 1.2, .9), (0, 1)), ((8, 6, 4), (4, 5, 8))):      # on these large ones a patch runs past the edge of its face
@@ -864,6 +864,11 @@ def _():
             def gap(p): hit = rock.find_nearest(p); return hit[3] if (p - hit[0]).dot(hit[1]) > 0 else -hit[3]      # how far off the rock, less than nothing inside it
             worst = max(min(gap(moss.data.vertices[i].co) for i in {i for p in q for i in p.vertices}) for q in [[moss.data.polygons[j] for j in part] for part in _pieces(moss.data, 0)])
             expect(worst < .01, f'{size}, seed {seed}: a cushion of moss hangs {worst * 100:.0f} cm over the rock')
+    for seed in range(4):
+        reset(); o = land.rock(seed=seed, moss=.9, feet=0); rock = BVHTree.FromPolygons([v.co.copy() for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons]); moss = o.children[0]
+        def gap(p): hit = rock.find_nearest(p); return hit[3] if (p - hit[0]).dot(hit[1]) > 0 else -hit[3]
+        worst = max(min(gap(moss.data.vertices[i].co) for i in {i for j in q for i in moss.data.polygons[j].vertices}) for m in (0, 1) for q in _pieces(moss.data, m))
+        expect(worst < .05, f'seed {seed}: a piece of the moss on a rock hangs {worst * 100:.0f} cm over it')
 
 
 def _pieces(me, material):
