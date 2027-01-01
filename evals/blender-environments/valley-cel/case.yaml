@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: valley-cel
+expected_outcome: |
+  drawn.blend holds a camera at the height of a person over meadow, trees and rocks with far woods and hills, drawn with flat colours under the Standard view transform, and drawn.png is a 960 by 540 render of it.

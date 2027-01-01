@@ -24,6 +24,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The clay panel shows lumps, razor edges or floating parts | Colour was hiding faults of form | Fix the model before the materials: bevel the edges, press things into contact | eye |
 | Subject, pose or light cannot be read in the thumbnails | The picture depends on small detail | Simplify the big shapes: most people see it at this size | eye |
 | Two review sheets of one model cannot be compared | Each was framed anew, or made by another engine, view transform or Blender | Read the foot of both sheets, and give the second the first one's cameras: `review.views(path, objs, like=first)`, which says when the two were made in different ways | `review.views` |
+| "nothing to draw" from the sheet | Only a rig, an empty, a lamp, a mesh without faces or a curve without thickness would be in the render | Draw what renders, or switch on what is off | `review.sheet` |
 | The turned views show holes or unfinished sides | The camera was hiding them | Fix them, or pass `turns=False` to `review.sheet` for a set built for one view | eye |
 
 ## Working from a drawing
@@ -57,7 +58,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| 2 % or more of the picture is burnt out to the maximum | The exposure or the key light is too high | Lower one of them; a plain white backdrop may stay white | `review.measure` |
+| 2 % or more of the picture is burnt out to white or near it | The exposure or the key light is too high | Lower one of them; a plain white backdrop may stay white | `review.measure` |
+| A subject is cut off in the turned views of the sheet although the shot holds it whole | The distance of the camera was chosen for one side: a long thing turned sideways needs more room | The sheet steps back where it can and says how far; where it says "still cut", frame wider or name `subject=` | `review.sheet` |
+| The clay view of a character is black although the lamps are on | An outline shell built into the mesh (`ink_mesh`) shades everything inside it | The clay view lets only the camera meet those faces; in your own override make them clear to every other ray | `review.clay` |
+| A picture file is missing and what uses it is purple | The file was moved, or never came with the model | Put it back, point the picture to it, or pack it | `review.sheet` |
 | 5 % or more is pure black | The shadows get no fill | Lift them with fill or world light | `review.measure` |
 | Tones span 0.45 or less, and the greys panel is all middle grey | There is no real dark and no real light | Fix the light before touching colour | `review.measure` |
 | A quarter or more of the picture is very saturated | Full strength colour is used everywhere | Keep full strength for the focal point | `review.measure` |

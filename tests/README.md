@@ -107,6 +107,12 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `nature_check.packing`: florets | nearest neighbour under 0.75 of an even spacing | House: 137.508 degrees gives 0.94, 137.3 and 137.6 give 0.67 and 0.63 |
 | `nature_check.repeats` | over 5 copies of a tree, 3 the same way round, cover from under 3 tufts | House |
 | `nature_check.wind`: the frame after the loop | over 0.05 % of the plant's size away from the first | House: what the wind makes closes to a few thousandths of a millimetre |
+| `environment_check.backdrop`: lost in haze | under 8 % of its contrast left, at its best seen point | House: with the default ridges 5000 m of visibility keeps all three, 2000 m loses the third |
+| `environment_check.backdrop`: a coarse picture | one of its pixels over 2 pixels of the render | House: soft edges show from about there |
+| `environment_check.backdrop`: a picture's light | over 50 degrees from the strongest sun, seen from above; a sun within about 9 degrees of overhead is not judged | House: a side light and a three-quarter light still agree, side and back do not |
+| `environment_check.backdrop`: clip end, cut into the land | over 5 % of what the frame shows of it beyond the clip end; land on both sides of a picture's plane within its width, or between the near and far side of a ridge, or both nearer and farther than it | Geometry |
+| `environment_check.backdrop`: a range that ends in the frame, a lifted picture | the crest of an end more than 1 % inside the picture; a picture's horizon over 2 degrees from eye level | House: a range made for the camera reaches about 17 degrees past each side |
+| `scene.ridges`, `scene.picture`: how far beyond the ground | a fifth of the ground's reach, from 2 to 20 m | House |
 | `environment_check.horizon` | any direction just under eye height that runs off the ground into sky | Geometry: the sea's horizon from 1.7 m is 4.7 km away, a modelled ground ends long before |
 | `environment_check.footing` | a point of the lowest rim more than 3 % of the height above the ground (at least 1 cm, at most 5 cm); the ground higher than half the thing's height | House: what `scatter` places passes, a piece lifted 10 cm does not |
 | `environment_check.repeats`, `unseen` | over 25 % with a twin close by, over 12 copies of one source, over 60 of two; over 60 % of 50 or more copies out of the picture | House |
