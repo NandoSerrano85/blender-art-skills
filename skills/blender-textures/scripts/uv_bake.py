@@ -349,10 +349,12 @@ FLAT_ANGLE, FLAT_SHARE = 30, .25      # degrees a baked normal may lean before i
 def flatness(normal_map, low=None, angle=FLAT_ANGLE, quiet=False):
     """The share of a baked normal map (a path, or an image) that is far from flat, more than `angle` degrees off straight out. A good bake is
     nearly all flat colour, with marks at creases: much of it far off means the light mesh does not follow the detailed one. low: the light
-    object or objects, so that only the pixels their UVs cover are counted (without it, every pixel that is not black). Returns {'share',
+    object or objects, so that only the pixels their UVs cover are counted. Pass it: without, every pixel that is not black counts, and the
+    flat blue that a bake leaves round the islands makes the share read low, which is said. Returns {'share',
     'covered', 'notes'}."""
     path = normal_map if isinstance(normal_map, str) else bpy.path.abspath(normal_map.filepath)
-    img = bpy.data.images.load(path, check_existing=False) if path and os.path.isfile(path) else normal_map
+    dirty = not isinstance(normal_map, str) and normal_map.is_dirty        # changed since it was saved: the file is not what it is now
+    img = bpy.data.images.load(path, check_existing=False) if path and os.path.isfile(path) and not dirty else normal_map
     if isinstance(img, str): raise ValueError(f'there is no picture at {normal_map}')
     mine = img is not normal_map
     if mine: img.colorspace_settings.name = 'Non-Color'          # read as it is written: a 16-bit picture read as colour comes back bent
@@ -364,6 +366,7 @@ def flatness(normal_map, low=None, angle=FLAT_ANGLE, quiet=False):
         on = _cover(list(low) if isinstance(low, (list, tuple)) else [low], w) > 0
     else: on = px[..., :3].max(axis=2) > .02
     share = float((lean[on] > angle).mean()) if on.any() else 0.0; N = []
+    if low is None: N.append(note(f'{name} was counted whole, the empty background too: the share may read low', 'Pass low=, the light object or objects'))
     if share > FLAT_SHARE: N.append(should(f'{share:.0%} of {name} leans more than {angle} degrees: the light mesh does not follow the detailed one', 'Lay the light mesh closer (quads.skin or more faces), and bevel or mark sharp its hard corners'))
     finding.done(N, name, 'uv_bake.flatness', quiet, f'{name}: {share:.1%} of it leans more than {angle} degrees')
     return {'share': share, 'covered': float(on.mean()), 'notes': N}

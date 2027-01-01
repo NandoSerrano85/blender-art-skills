@@ -71,4 +71,46 @@ def shells():
 def head():
     import figure as f
     h=f.Head(size=.24, at=(0,0,1.36)); return h.mesh
-MESHES={'ball':ball,'rock':rock,'creature':creature,'shells':shells,'head':head}
+def _box(bm, at, size):
+    made = bmesh.ops.create_cube(bm, size=1)['verts']
+    for v in made: v.co = Vector((v.co.x*size[0], v.co.y*size[1], v.co.z*size[2])) + Vector(at)
+def chair():
+    """seat, four legs, a back of three slats with gaps; fused"""
+    bm=bmesh.new(); _box(bm,(0,0,.45),(.42,.42,.05))
+    for x in (-.18,.18):
+        for y in (-.18,.18): _box(bm,(x,y,.22),(.045,.045,.45))
+        _box(bm,(x,.18,.70),(.045,.045,.50))
+    for z in (.62,.76,.90): _box(bm,(0,.18,z),(.40,.025,.07))
+    o=obj('chair',bm); return fuse(o,.004)
+def horned():
+    """a head with two curved horns that taper to 4 mm, and two small ears"""
+    bm=ico(6,.12)
+    for s in (1,-1):
+        pts=[Vector((s*(.07+.10*t-.04*t*t),0,.08+.22*t*t+.03*t)) for t in (i/10 for i in range(11))]
+        for i in range(10): _tube(bm,pts[i],pts[i+1],.030*(1-i/10)+.004,.030*(1-(i+1)/10)+.004)
+        r=bmesh.ops.create_icosphere(bm,subdivisions=4,radius=1)
+        for v in r['verts']: v.co=Vector((v.co.x*.008+s*.125,v.co.y*.02,v.co.z*.035))
+    recalc(bm); o=obj('horned',bm); return fuse(o,.0025)
+def hand():
+    """a palm, four fingers with narrow gaps and a thumb"""
+    bm=bmesh.new()
+    def capsule(a,b,r):
+        a,b=Vector(a),Vector(b); _tube(bm,a,b,r,r*.85)
+        for c,k in ((a,r),(b,r*.85)):
+            for v in bmesh.ops.create_icosphere(bm,subdivisions=3,radius=k)['verts']: v.co+=c
+    _box(bm,(0,0,0),(.082,.028,.085))
+    for i,l in enumerate((.065,.078,.072,.055)): x=-.031+i*.021; capsule((x,0,.035),(x,0,.045+l),.0095)
+    capsule((-.035,0,-.02),(-.085,-.005,.04),.012)
+    recalc(bm); o=obj('hand',bm); return fuse(o,.0015)
+def dumbbell():
+    """two balls and a thin bar across the middle"""
+    bm=bmesh.new()
+    for x in (-.12,.12):
+        for v in bmesh.ops.create_icosphere(bm,subdivisions=5,radius=.06)['verts']: v.co+=Vector((x,0,0))
+    _tube(bm,Vector((-.1,0,0)),Vector((.1,0,0)),.008,.008); recalc(bm); o=obj('dumbbell',bm); return fuse(o,.002)
+def sleeve():
+    """a single-walled tube given a thickness, as the skin asks"""
+    bm=bmesh.new(); bmesh.ops.create_cone(bm,cap_ends=False,segments=96,radius1=.06,radius2=.04,depth=.3)
+    bmesh.ops.subdivide_edges(bm,edges=[e for e in bm.edges if abs(e.verts[0].co.z-e.verts[1].co.z)>.1],cuts=40,use_grid_fill=True)
+    o=obj('sleeve',bm); o.modifiers.new('s','SOLIDIFY').thickness=.008; return o
+MESHES={'ball':ball,'rock':rock,'creature':creature,'shells':shells,'head':head,'chair':chair,'horned':horned,'hand':hand,'dumbbell':dumbbell,'sleeve':sleeve}

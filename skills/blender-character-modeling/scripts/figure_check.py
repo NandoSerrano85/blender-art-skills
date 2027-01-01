@@ -22,7 +22,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'figure_check.py needs Blender 
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
-import finding
+import finding, mesh_check
 from finding import must, note, should
 
 SIDES = (('.L', '.R'), ('.l', '.r'), ('_L', '_R'), ('_l', '_r'), ('Left', 'Right'))
@@ -187,7 +187,7 @@ def _limbs(rig, parts):
     """The bones of an armature as {name: (head, tail, parent)} in world space, its limb bones under the kit's names. Other bones keep theirs."""
     M = rig.matrix_world; out = {}
     for b in rig.data.bones:
-        n = re.sub(r'^(def|mch|org)[-_]|^mixamorig\w*:', '', b.name.lower()); word = re.sub(r'left|right|[._-][lr]\b|[\s._-]', '', n)
+        word = mesh_check._bone_word(b.name)
         name = LIMBS[word] + '.' + b.name if word in LIMBS else b.name
         if b.name in out or b.name.split('.')[0] in parts: name = b.name
         out[name] = (M @ b.head_local, M @ b.tail_local, b.parent.name if b.parent else None)
@@ -200,7 +200,7 @@ def loops(mesh, bones, parts=('upper arm', 'forearm', 'thigh', 'shin'), quiet=Fa
     and go once round it, within three limb radii of the joint at the head of that bone. parts: the bones to look at, by the first word of
     their names. A skin fused by a voxel remesh has rings only where a limb happens to run along an axis; figure.retopo lays them at every
     joint. Bones are world points: a mesh moved away from its bones is reported, not counted. bones: also an armature object, of any rigged mesh:
-    limb bones are found by the names Rigify, Mixamo and game engines give them; if none is, a note says so and nothing is counted."""
+    limb bones are found by the names Rigify, Mixamo, VRM and game engines give them; if none is, a note says so and nothing is counted."""
     bpy.context.view_layer.update(); M = mesh.matrix_world; me = mesh.data; P = [M @ v.co for v in me.vertices]; rings = {}; notes = []; tree = _tree(mesh)
     if getattr(bones, 'type', None) == 'ARMATURE':
         bones = _limbs(bones, parts)

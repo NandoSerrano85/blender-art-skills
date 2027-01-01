@@ -3,7 +3,7 @@ of a light mesh (mesh_check.topology, corners, middle; figure_check.loops on any
 
     python tests/test_retopo.py            (or)  blender -b -P tests/test_retopo.py
 """
-import math, os
+import contextlib, io, math, os
 
 SECONDS = 60
 
@@ -122,8 +122,9 @@ def _():
     except ValueError as e: expect('mm across at' in str(e) and 'Solidify' in str(e) and 'close_openings=True' in str(e), str(e))
     else: raise AssertionError('a wide opening was closed unasked')
     r = quads.skin(o, 1500, close_openings=True, quiet=True); expect(r['holes'] == 1 and r['openings'][0]['across_mm'] > 150, str(r['openings']))
-    expect(r['added']['max_percent'] < 2.5 and r['missed']['max_percent'] < 2.5 and not r['lost'], f'the cap was measured as sculpt: {r["added"]}, {r["missed"]}')
-    c = quads.compare(r['low'], o, quiet=True); expect(c['added']['max_percent'] < 2.5, f'compare counts the skin over the opening: {c["added"]}')
+    expect(r['added']['max_percent'] > 20 and r['stray']['max_percent'] < 2.5 and r['missed']['max_percent'] < 2.5 and not r['lost'], f'measured against the sculpt as it is: {r["added"]}, {r["stray"]}, {r["missed"]}')
+    expect(not flagged(r['notes'], 'stands up to'), str(r['notes']))
+    c = quads.compare(r['low'], o, quiet=True); expect(c['added']['max_percent'] > 20 and c['stray']['max_percent'] < 2.5, f'compare: {c["added"]}, {c["stray"]}')
     expect(snapshot(o) == was, 'the sculpt was changed')
 
 
@@ -291,7 +292,7 @@ def painted(name, share):
 
 @case('fault: a normal map that leans over much of itself is reported, and a mostly flat one is not')
 def _():
-    r = u.flatness(painted('flat', .1), quiet=True); expect(abs(r['share'] - 10 / 64) < .1 and not r['notes'], str(r))
+    r = u.flatness(painted('flat', .1), quiet=True); expect(abs(r['share'] - 10 / 64) < .1 and not [n for n in r['notes'] if n.severity != 'note'] and flagged(r['notes'], 'pass low='), str(r))
     r = u.flatness(painted('bent', .6), quiet=True); expect(r['share'] > .5 and flagged(r['notes'], 'leans'), str(r))
 
 
@@ -304,6 +305,373 @@ def _():
     o2 = ball('s2', .1, 48); bm = bmesh.new(); bmesh.ops.create_cube(bm, size=.19); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, use_grid_fill=True); cube = obj('cube', bm, smooth=False)      # flat faces for a round thing
     r = u.bake_hero_asset(o2, os.path.join(OUT, 'retopo', 'cube'), faces=1200, low={o2: cube}, size=256, ao_samples=1, quiet=True)
     bad = u.flatness(r['files']['normal'], r['parts'], quiet=True); expect(flagged(bad['notes'], 'leans'), str(bad))
+
+
+# ------------------------------------------------------------------ the choice between tries, with a stand-in for remesh
+def copy_of(o, name):
+    n = o.copy(); n.data = o.data.copy(); n.name = name; bpy.context.scene.collection.objects.link(n); return n
+
+
+def quad_ball(name, r=.1, cuts=11, move=None):
+    bm = bmesh.new(); bmesh.ops.create_cube(bm, size=2); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True)
+    for v in bm.verts: v.co = v.co.normalized() * r
+    if move: move(bm)
+    return obj(name, bm)
+
+
+@contextlib.contextmanager
+def stand_in(*makers):
+    """quads.skin with its QuadriFlow step replaced: each try gets the next of these meshes (the last one again), as it is."""
+    real = quads._remesh, quads._halves; asked = []
+
+    def fake(high, faces, method, sharp, name, quiet, mirror=False, calm=True):
+        asked.append(mirror); return makers[min(len(asked), len(makers)) - 1](name)
+    quads._remesh, quads._halves = fake, lambda *a: None
+    try: yield asked
+    finally: quads._remesh, quads._halves = real
+
+
+def good(name): return quad_ball(name)
+
+
+def short(name, by=.03):                                   # a cap of the ball is missing: a part not followed, deeper with `by`
+    def flatten(bm):
+        for v in bm.verts:
+            if v.co.z > .1 - by: v.co.z = .1 - by
+    return quad_ball(name, move=flatten)
+
+
+def spiked(name):
+    def pull(bm): max(bm.verts, key=lambda v: v.co.x).co.x += .05
+    return quad_ball(name, move=pull)
+
+
+@case('fault: the choice between tries: a mesh that holds together first, then least lost and least standing off, then least crossing')
+def _():
+    base = dict(missed=(1.0, 2.0), added=1.0, lost=0.0, crossing=0, loose=0, open_=0)
+    s = lambda **k: quads._score(**{**base, **k})
+    expect(s(loose=1) > s(lost=.5, added=30), 'a cut mesh beat a poor whole one'); expect(s(open_=4) > s(lost=.5), 'an open one beat a closed one')
+    expect(s(added=21, lost=.001) > s(added=4.6, lost=.03), 'a spike of a fifth of the size was kept for a few points less lost')
+    expect(s(lost=.06) > s(lost=.01), 'more lost won'); expect(s(crossing=9) > s(), 'crossing won'); expect(s(missed=(3.0, 2.0)) > s(), 'the larger p99 won')
+    expect(s(added=1.9) == s(added=.1), 'what stands off under the line should not count')
+    e = lambda **k: quads._enough(**{**dict(lost_parts=[], added=1.0, crossing=0, loose=0, open_=0), **k})
+    expect(e() and not e(lost_parts=[1]) and not e(added=3) and not e(crossing=2) and not e(loose=1) and not e(open_=1), 'what ends the trying')
+
+
+@case('fault: tries go on while something is lost or stands off, and the best is kept, not the first, the worst or the last')
+def _():
+    o = quad_ball('sculpt', cuts=31)
+    with stand_in(good) as asked: r = quads.skin(o, 2000, quiet=True)
+    expect(r['tries'] == 1 and len(asked) == 1, f'{r["tries"]} tries for a sound first one')
+    for makers in ((short, good, spiked), (spiked, good, short)):
+        with stand_in(*makers): r = quads.skin(o, 2000, quiet=True)
+        expect(r['tries'] == 2 and r['missed']['max_mm'] < 2 and r['stray']['max_mm'] < 2, f'{r["tries"]} tries, kept {r["missed"]}')
+    with stand_in(lambda n: short(n, .05), lambda n: short(n, .02), lambda n: short(n, .04)) as asked: r = quads.skin(o, 2000, quiet=True)
+    expect(r['tries'] == 5 and 15 < r['missed']['max_mm'] < 25, f'{r["tries"]} tries, kept the one {r["missed"]["max_mm"]:.0f} mm short')
+    expect(flagged(r['notes'], 'is the best of 5 tries') and any(n.severity == 'must fix' and 'not followed' in n for n in r['notes']), str(r['notes']))
+
+
+@case('fault: tries= limits the work, a line is printed for each, and faces or tries that make no sense are refused')
+def _():
+    o = quad_ball('sculpt', cuts=31); said = io.StringIO()
+    with stand_in(short) as asked, contextlib.redirect_stdout(said): r = quads.skin(o, 2000, tries=3)
+    expect(r['tries'] == 3 and len(asked) == 3 and said.getvalue().count('  try ') == 3, f'{r["tries"]} tries: {said.getvalue()}')
+    for faces, tries in ((0, 5), (-5, 5), (100, 0)):
+        try: quads.skin(o, faces, tries=tries, quiet=True)
+        except ValueError as e: expect('at least' in str(e), str(e))
+        else: raise AssertionError(f'faces={faces}, tries={tries} was taken')
+
+
+def pieces(o): return len(quads._loose(o.data))
+
+
+@case('fault: a bar across the middle is never cut in two by symmetric=True, and a skin that could not be sewn is said to be lopsided')
+def _():
+    import build as b
+    o = b.blob('dumbbell', [((-.12, 0, 0), .06), ((.12, 0, 0), .06)] + [((x / 200, 0, 0), .008) for x in range(-20, 21)], voxel=.002)
+    r = quads.skin(o, 1500, symmetric=True, quiet=True)
+    expect(pieces(r['low']) == 1 and r['pieces'] == 0 and quads._open_edges(r['low'].data) == 0, f'{pieces(r["low"])} pieces: {r["notes"]}')
+    expect(r['symmetric'] or flagged(r['notes'], 'not symmetric'), str(r['notes']))
+    expect(not [p for p in r['low'].data.polygons if all(abs(r['low'].data.vertices[i].co.x) < 1e-6 for i in p.vertices)], 'faces lie in the mirror plane')
+
+
+def halves(name, gap):
+    """A quad ball cut at the middle, the halves `gap` apart and left unsewn, as QuadriFlow leaves them."""
+    def part(bm):
+        bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if all(abs(v.co.x) < 1e-6 for v in e.verts)])
+        for v in bm.verts:
+            if abs(v.co.x) < 1e-6: v.co.x = gap if sum(x.calc_center_median().x for x in v.link_faces) > 0 else -gap
+    return quad_ball(name, cuts=11, move=part)
+
+
+@case('what is thinner than three quads is thickened before QuadriFlow, and what is thick is left')
+def _():
+    def wide(o, amount):
+        me = o.data.copy(); quads._thicken(me, amount, .01, .004); z = max(v.co.z for v in me.vertices) - min(v.co.z for v in me.vertices); bpy.data.meshes.remove(me); return z
+    thin = quad_ball('thin', cuts=31)
+    for v in thin.data.vertices: v.co.z *= .04
+    thin.data.update(); expect(wide(thin, .3) > .0105, f'a plate of 8 mm stayed {wide(thin, .3) * 1000:.1f} mm')
+    near = quad_ball('near', cuts=31)
+    for v in near.data.vertices: v.co.z *= .14                                          # 28 mm, just under three quads: hardly at all
+    near.data.update(); expect(wide(near, .3) < .030, f'a plate of 28 mm became {wide(near, .3) * 1000:.1f} mm')
+    thick = quad_ball('thick', cuts=31); expect(abs(wide(thick, .3) - .2) < .0005, f'a ball of 20 cm became {wide(thick, .3) * 1000:.1f} mm')
+
+
+@case('halves that meet are welded and halves that are apart are bridged with quads; a half with no twin is not sewn')
+def _():
+    for gap in (0, .006):
+        o = halves(f'h{gap}', gap); n = len(o.data.polygons); ok = quads._sew(o.data)
+        expect((len(o.data.polygons) > n) == (gap > 0), f'gap {gap}: {n} faces, then {len(o.data.polygons)}; a gap is bridged, not dragged shut')
+        expect(ok and pieces(o) == 1 and quads._open_edges(o.data) == 0 and all(len(p.vertices) == 4 for p in o.data.polygons), f'gap {gap}: {ok}, {pieces(o)} pieces')
+    o = halves('odd', 0); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[x for x in bm.faces if x.calc_center_median().x > 0 and x.calc_center_median().z > .05], context='FACES'); bm.to_mesh(o.data); bm.free()
+    expect(not quads._sew(o.data), 'a half that is cut short was called sewn')
+
+
+def holed(name):
+    def open_(bm): bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[0]], context='FACES_ONLY')
+    return quad_ball(name, move=open_)
+
+
+def poked(name):
+    def poke(bm): bm.faces.ensure_lookup_table(); bmesh.ops.poke(bm, faces=[bm.faces[0]])
+    return quad_ball(name, move=poke)
+
+
+def folded(name):
+    def fold(bm): v = max(bm.verts, key=lambda v: v.co.z); v.co.z = -.13
+    return quad_ball(name, move=fold)
+
+
+def doubled(name):
+    def two(bm): bmesh.ops.duplicate(bm, geom=bm.faces[:1] + [])
+    def second(bm):
+        made = bmesh.ops.create_cube(bm, size=.01)['verts']
+        for v in made: v.co.x += .1
+    return quad_ball(name, move=second)
+
+
+@case('fault: open edges, faces that are not quads, faces that cross and pieces too many are each said of the result')
+def _():
+    o = quad_ball('sculpt', cuts=31)
+    for maker, words in ((holed, 'are open'), (poked, 'are not quads'), (folded, 'pass through others'), (doubled, 'more pieces')):
+        with stand_in(maker): r = quads.skin(o, 2000, quiet=True)
+        expect(flagged(r['notes'], words), f'{maker.__name__}: {r["notes"]}')
+    with stand_in(good): r = quads.skin(o, 2000, quiet=True)
+    expect(not r['notes'], f'a sound one: {r["notes"]}')
+
+
+@case('a skin stands where the sculpt stands; the selection, the active object and the meshes of the file are as before, also when it raises')
+def _():
+    o = quad_ball('sculpt', cuts=31); o.location = (1, -2, .5); other = quad_ball('other'); bpy.context.view_layer.update()
+    for x in bpy.context.view_layer.objects: x.select_set(False)
+    other.select_set(True); bpy.context.view_layer.objects.active = other; before = len(bpy.data.meshes)
+    r = quads.skin(o, 600, quiet=True); low = r['low']
+    expect((low.matrix_world.translation - o.matrix_world.translation).length < 1e-5, f'the skin stands at {tuple(low.matrix_world.translation)}')
+    expect(bpy.context.view_layer.objects.active == other and list(bpy.context.selected_objects) == [other], 'the selection was changed')
+    expect(len(bpy.data.meshes) == before + 1, f'{len(bpy.data.meshes) - before - 1} working meshes left in the file')
+    real = quads._sound
+    def fails(*a, **k): raise ValueError('planted')
+    quads._sound = fails
+    try:
+        before = len(bpy.data.meshes)
+        try: quads.skin(o, 600, quiet=True)
+        except RuntimeError as e: expect('planted' in str(e), str(e))
+        else: raise AssertionError('it did not raise')
+    finally: quads._sound = real
+    expect(len(bpy.data.meshes) == before, f'{len(bpy.data.meshes) - before} meshes left after a failure')
+    expect(bpy.context.view_layer.objects.active == other and list(bpy.context.selected_objects) == [other], 'the selection was changed by a failure')
+
+
+def tube(name, cuts=20):
+    bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=False, segments=64, radius1=.06, radius2=.04, depth=.3)
+    bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > .1], cuts=cuts, use_grid_fill=True); return obj(name, bm)
+
+
+@case('fault: a single-walled sleeve is refused with the way to go and its size; with a thickness it is skinned')
+def _():
+    o = tube('sleeve')
+    try: quads.skin(o, 1500, quiet=True)
+    except ValueError as e: expect('Solidify' in str(e) and '120 mm across' in str(e), str(e))
+    else: raise AssertionError('a sleeve was plugged')
+    o.modifiers.new('s', 'SOLIDIFY').thickness = .008; r = quads.skin(o, 2500, quiet=True); expect(r['holes'] == 0, str(r['openings']))
+
+
+@case('fault: compare measures in millimetres whatever the unit of the scene, where the objects stand, and leaves nothing behind')
+def _():
+    a, b_ = quad_ball('a', .1), quad_ball('b', .11); n = len(bpy.data.meshes)
+    r = quads.compare(a, b_, quiet=True); expect(8 < r['missed']['max_mm'] < 12 and len(bpy.data.meshes) == n, f'{r["missed"]}, {len(bpy.data.meshes) - n} meshes left')
+    unit = bpy.context.scene.unit_settings; unit.scale_length = .01
+    try: r = quads.compare(a, b_, quiet=True); expect(.08 < r['missed']['max_mm'] < .12, f'units: {r["missed"]}')
+    finally: unit.scale_length = 1.0
+    c = quad_ball('c', .1); c.location.x = .02; bpy.context.view_layer.update(); r = quads.compare(c, a, quiet=True)
+    expect(15 < r['missed']['max_mm'] < 25, f'where it stands was not counted: {r["missed"]}')
+
+
+@case('fault: p99 is not the median, and a part 2 % of the size out of reach is a lost one, a must fix only from 3 %')
+def _():
+    def tip(h):
+        o = quad_ball('s', cuts=63)
+        for v in o.data.vertices:
+            d = math.hypot(v.co.x, v.co.y)
+            if v.co.z > 0 and d < .03: v.co.z += h * (1 - d / .03)
+        o.data.update(); return o
+    low = quad_ball('l', cuts=63); r = quads.compare(low, tip(.005), quiet=True); expect(r['lost'] and any(n.severity == 'should fix' and 'not followed' in n for n in r['notes']), f'{r["lost"]}, {r["notes"]}')
+    r = quads.compare(low, tip(.02), quiet=True); expect(any(n.severity == 'must fix' and 'not followed' in n for n in r['notes']), str(r['notes']))
+    expect(r['missed']['p99_mm'] > 3 and r['missed']['max_mm'] > r['missed']['p99_mm'], f'{r["missed"]}')
+
+
+@case('many small patches are counted together, not one part each')
+def _():
+    x = lambda far, points: {'centre': (0, 0, 0), 'size_mm': 5, 'far_mm': far, 'far_percent': 2.5, 'points': points}
+    n = quads._told({'lost': [x(9, 400)] + [x(3, 4)] * 22, 'stray': {'max_percent': 0, 'max_mm': 0}}, 'low', 'high')
+    expect(len(n) == 1 and '1 part of high' in n[0] and '22 small patches' in n[0], str(n))
+
+
+# ------------------------------------------------------------------ retopology by hand: where the plane is, and what is put back
+@case('fault: setup mirrors through the sculpt\'s own origin, turned as it is, takes middle=, and says when the sides do not match')
+def _():
+    o = bumped()
+    for v in o.data.vertices:
+        if v.co.x > .06: v.co.x *= 1.6
+    o.location = (.5, .2, 0); o.rotation_euler = (0, 0, math.radians(40)); bpy.context.view_layer.update()
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): low = retopo.setup(o)
+    expect((low.matrix_world.translation - o.matrix_world.translation).length < 1e-5, f'the plane is at {tuple(low.matrix_world.translation)}')
+    expect(low.matrix_world.to_quaternion().rotation_difference(o.matrix_world.to_quaternion()).angle < 1e-4, 'the plane is not turned with the sculpt')
+    expect('not the same on both sides' in said.getvalue(), said.getvalue())
+    off = retopo.setup(o, middle=.02, quiet=True)
+    expect(abs((o.matrix_world.inverted() @ off.matrix_world.translation).x - .02) < 1e-5, 'middle= was not taken')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): retopo.setup(bumped('even'))
+    expect('not the same' not in said.getvalue(), said.getvalue())
+
+
+@case('fault: finish puts the snap settings and the colour back, a second finish says it is done, and a sculpt left out of the view is refused')
+def _():
+    ts = bpy.context.scene.tool_settings; ts.use_snap = False; ts.snap_elements_base = {'VERTEX'}; ts.snap_elements_individual = set()
+    o = bumped(); low = drawn(o); retopo.finish(low, quiet=True)
+    expect(not ts.use_snap and ts.snap_elements_base == {'VERTEX'} and tuple(low.color) == (1, 1, 1, 1), f'{ts.use_snap}, {ts.snap_elements_base}, {tuple(low.color)}')
+    try: retopo.finish(low, quiet=True)
+    except ValueError as e: expect('finished already' in str(e), str(e))
+    else: raise AssertionError('finished twice')
+    col = bpy.data.collections.new('off'); bpy.context.scene.collection.children.link(col); s = bumped('hidden'); bpy.context.scene.collection.objects.unlink(s); col.objects.link(s)
+    bpy.context.view_layer.layer_collection.children['off'].exclude = True; bpy.context.view_layer.update(); n = len(bpy.data.objects)
+    try: retopo.setup(s)
+    except ValueError as e: expect('left out of the view layer' in str(e), str(e))
+    else: raise AssertionError('set up on a sculpt that is left out')
+    expect(len(bpy.data.objects) == n, 'a half-made object stayed')
+
+
+@case('fault: finish removes the preview and does not apply it, takes subdivide= and offset=, and leaves a sharer of the mesh alone')
+def _():
+    o = bumped(); low = drawn(o); n = len(low.data.polygons); r = retopo.finish(low, quiet=True); expect(r['faces'] == 2 * n, f'{n} faces drawn, {r["faces"]} after')
+    r = retopo.finish(drawn(o), subdivide=2, quiet=True); expect(r['faces'] == 32 * n, f'subdivide=2: {r["faces"]}')
+    low = drawn(o); retopo.finish(low, offset=.004, quiet=True); tree = quads._tree(o.data)
+    far = sorted(tree.find_nearest(v.co)[3] for v in low.data.vertices); expect(.0035 < far[len(far) // 2] < .0045, f'offset: {far[len(far) // 2] * 1000:.2f} mm')
+    low = drawn(o); twin = bpy.data.objects.new('twin', low.data); bpy.context.scene.collection.objects.link(twin); was = [tuple(v.co) for v in twin.data.vertices]
+    retopo.finish(low, quiet=True); expect([tuple(v.co) for v in twin.data.vertices] == was, 'the other object of the mesh was changed')
+
+
+@case('setup puts its quad on a sculpt that stands away from the origin')
+def _():
+    o = bumped(); o.location = (2, 3, 1)
+    for v in o.data.vertices: v.co.y += .5; v.co.z += .4                  # and its mesh does not sit round its origin
+    o.data.update(); bpy.context.view_layer.update(); low = retopo.setup(o, quiet=True); bpy.context.view_layer.update()
+    P = [low.matrix_world @ v.co for v in low.data.vertices]
+    expect(all(abs(p.x - 2) < .03 and p.y < 3.42 and abs(p.z - 1.4) < .03 for p in P), f'{P}')
+
+
+# ------------------------------------------------------------------ the checks: what is sound is left, what is not is named
+@case('no finding above a note on the kit\'s coat, shirt, trousers and an open jacket, or on a posed rig')
+def _():
+    b = f.body(height=1.6, heads=6); light = f.retopo(b)
+    coat = lambda p: .74 < p.z < 1.33 and abs(p.x) < .36
+    for name, where in (('coat', coat), ('shirt', lambda p: .9 < p.z < 1.3 and abs(p.x) < .28), ('trousers', lambda p: p.z < .85), ('jacket', lambda p: coat(p) and not (abs(p.x) < .06 and p.y < 0))):
+        g = f.garment(light.mesh, where, .012, name=name); n = [x for x in mesh_check.retopology(g, quiet=True) if x.severity != 'note']
+        expect(not n, f'{name}: {n}')
+    rig = motion.rig('rig', b.bones); m = light.mesh; m.modifiers.new('a', 'ARMATURE').object = rig; motion.bind_auto(m, rig)
+    bone = rig.pose.bones['upper arm.L']; bone.rotation_mode = 'XYZ'; bone.rotation_euler = (1.2, 0, 0)
+    n = [x for x in mesh_check.retopology(m, rig, quiet=True) if x.severity != 'note']; expect(not n, f'posed: {n}')
+
+
+@case('fault: a joint is held where the rig is posed, and a rig with no joint known by name is said')
+def _():
+    o = star(5, 'posed'); rig = motion.rig('r', {'upper arm.L': ((-.3, 0, -.01), (.08, 0, -.01), None), 'forearm.L': ((.08, 0, -.01), (.3, 0, -.01), 'upper arm.L')})
+    bpy.context.view_layer.update()
+    expect(mesh_check.topology(o, rig, quiet=True)['on joint'] == 0, 'a joint under the rim held the pole in the middle')
+    b = rig.pose.bones['upper arm.L']; b.location = b.bone.matrix_local.to_3x3().inverted() @ Vector((-.08, 0, -.02))
+    expect(mesh_check.topology(o, rig, quiet=True)['on joint'] == 1, 'the posed joint was not found')
+    odd = motion.rig('odd', {'lid': ((0, 0, 0), (0, .1, 0), None)}); t = mesh_check.topology(o, odd, quiet=True); expect(flagged(t['notes'], 'no joints known by name'), str(t['notes']))
+
+
+@case('the limbs of common rigs are known by name')
+def _():
+    for name, word in (('J_Bip_L_UpperArm', 'upperarm'), ('J_Bip_R_LowerLeg', 'lowerleg'), ('L_UpperArm', 'upperarm'), ('upperarm_l', 'upperarm'), ('lowerarm_r', 'lowerarm'), ('mixamorig:LeftForeArm', 'forearm'),
+                       ('DEF-shin.R', 'shin'), ('Bip01_L_UpperArm', 'upperarm'), ('upperarm01.L', 'upperarm'), ('LeftLeg', 'leg')):
+        expect(mesh_check._bone_word(name) == word, f'{name} -> {mesh_check._bone_word(name)}')
+
+
+@case('loops are counted on a rig of Unreal or VRoid names that stands elsewhere, with its mesh')
+def _():
+    b = f.body(height=1.6, heads=6); light = f.retopo(b)
+    names = {'upper arm': 'UpperArm', 'forearm': 'LowerArm', 'thigh': 'UpperLeg', 'shin': 'LowerLeg'}
+    rig = motion.rig('vrm', {f'J_Bip_{n[-1]}_{names[n.split(".")[0]]}': (h, t, None) for n, (h, t, p) in b.bones.items() if n.split('.')[0] in names})
+    rig.location = light.mesh.location = (2, 1, 0); bpy.context.view_layer.update()
+    r = fc.loops(light.mesh, rig, quiet=True); expect(len(r['rings']) == 8 and min(r['rings'].values()) >= 3, f'{r}')
+
+
+def fold(name, angle, long=1.0, scale=(1, 1, 1)):
+    """Two smooth strips that meet along one edge, turned by `angle` there: `long` is the length of the edge against the size."""
+    a = math.radians(angle); bm = bmesh.new(); L = .2 * long
+    V = [bm.verts.new(p) for p in ((-.2, 0, 0), (0, 0, 0), (.2 * math.cos(a), 0, .2 * math.sin(a)), (-.2, L, 0), (0, L, 0), (.2 * math.cos(a), L, .2 * math.sin(a)))]
+    bm.faces.new((V[0], V[1], V[4], V[3])); bm.faces.new((V[1], V[2], V[5], V[4])); o = obj(name, bm); o.scale = scale; bpy.context.view_layer.update(); return o
+
+
+@case('fault: a hard turn is judged at the object\'s scale, from 80 degrees, and from 0.3 times the size in length')
+def _():
+    expect(mesh_check.corners(fold('right', 85), quiet=True), 'an 85 degree turn passed')
+    expect(not mesh_check.corners(fold('gentle', 60), quiet=True), 'a 60 degree turn was reported')
+    expect(mesh_check.corners(fold('steep', 60, long=2.0, scale=(1, 1, 4)), quiet=True), 'stretched to a steep turn and passed')
+    expect(not mesh_check.corners(fold('short', 90, long=.08), quiet=True), 'a short corner was reported')
+
+
+@case('fault: a pole on an edge creased by hand is said, and a mesh that is only centred is not taken as mirrored')
+def _():
+    o = star(5, 'creased'); a = o.data.attributes.new('crease_edge', 'FLOAT', 'EDGE'); a.data[next(e.index for e in o.data.edges if 0 in e.vertices)].value = 1
+    expect(mesh_check.topology(o, quiet=True)['on crease'] == 1, 'a creased edge was not seen')
+    o = ball('lopsided', segments=32); bm = bmesh.new(); bm.from_mesh(o.data)
+    bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if all(abs(v.co.x) < 1e-6 for v in e.verts)])
+    for v in bm.verts:
+        if abs(v.co.x) < 1e-6: v.co.x = .0002 if sum(x.co.x for x in (e.other_vert(v) for e in v.link_edges)) > 0 else -.0002
+        elif v.co.x > 0: v.co.y *= 1.3
+    bm.to_mesh(o.data); bm.free()
+    expect(not mesh_check.middle(o, quiet=True), 'a lopsided mesh was taken as mirrored')
+    n = mesh_check.middle(o, mirrored=True, quiet=True); expect(flagged(n, 'up to 0.40 mm'), f'the gap in mm: {n}')
+
+
+@case('fault: retopology holds the middle line and the corners too, and an open middle is a must fix only for what is said to be mirrored')
+def _():
+    o = fold('f', 90); expect(flagged(mesh_check.retopology(o, quiet=True), 'normal map'), 'corners are not asked')
+    o = ball('slit', segments=32); bm = bmesh.new(); bm.from_mesh(o.data)
+    bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if all(abs(v.co.x) < 1e-6 for v in e.verts)])
+    for v in bm.verts:
+        if abs(v.co.x) < 1e-6: v.co.x = .0002 if sum(x.co.x for x in (e.other_vert(v) for e in v.link_edges)) > 0 else -.0002
+    bm.to_mesh(o.data); bm.free()
+    expect(flagged(mesh_check.retopology(o, quiet=True), 'middle line'), 'the middle line is not asked')
+    expect([n.severity for n in mesh_check.middle(o, quiet=True)] == ['note'], 'unasked it may be a front opening')
+    expect([n.severity for n in mesh_check.middle(o, mirrored=True, quiet=True)] == ['must fix'], 'said to be mirrored')
+
+
+@case('fault: flatness reads a picture as it is now, counts only what the UVs cover, and draws its line at a quarter')
+def _():
+    img = painted('later', .05); path = os.path.join(OUT, 'retopo', 'later.png'); os.makedirs(os.path.dirname(path), exist_ok=True)
+    img.filepath_raw = path; img.file_format = 'PNG'; img.save()
+    img.pixels.foreach_set([.9, .5, .7, 1] * (64 * 64)); img.update()
+    expect(u.flatness(img, quiet=True)['share'] > .9, 'the old file was read')
+    r = u.flatness(painted('third', .35), quiet=True); expect(flagged(r['notes'], 'leans'), str(r))
+    low = grid('half', 1, 1); uv = low.data.uv_layers.active or low.data.uv_layers.new()
+    for d, p in zip(uv.uv, ((0, .5), (1, .5), (1, 1), (0, 1))): d.vector = p
+    r = u.flatness(painted('under', .5), low, quiet=True); expect(r['share'] < .05, f'pixels outside the UVs were counted: {r}')
 
 
 main()

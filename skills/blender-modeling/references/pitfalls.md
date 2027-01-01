@@ -36,7 +36,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A puckered star on a curved surface | Six or more edges meet at one point | Move the point to a flat place or reroute the loops; keep to three or five edges | `mesh_check.check`, `mesh_check.topology` |
 | A lumpy surface when subdivided or bent | Triangles make up over a quarter of the faces | Rebuild with quads that run along the form | `mesh_check.check` |
 | The base of a turned shape pinches when subdivided | `build.lathe` closes at radius 0 with a fan of triangles round one point, which the check passes on a flat end | Do not subdivide a lathe: raise `segments` instead | eye |
-| A dark smear along an edge of a light mesh with a baked normal map | A smooth hard corner: one normal has to lean two ways | Bevel the corner, or mark it sharp and split the UVs there | `mesh_check.corners`, `mesh_check.low_poly` |
+| A dark smear along an edge of a light mesh with a baked normal map | A smooth hard corner: one normal has to lean two ways | Bevel the corner, or mark it sharp and split the UVs there | `mesh_check.corners`, `mesh_check.retopology` |
 | Crisp edges turn soft after subdivision | Subdivision rounds every edge that nothing holds | `build.subdivide(obj, crease_angle=30)`, or bevel first | eye |
 | Specks in the render | Stray pieces of one or two faces, apart from the rest | Delete them; they also break cuts | `mesh_check.check` |
 | Points or lines that belong to no surface, or thin slivers that shade wrongly | Loose points or edges, or faces with no area | Delete loose; dissolve degenerate | `mesh_check.check` |
