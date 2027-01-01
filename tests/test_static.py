@@ -454,6 +454,7 @@ def _():
                 ('a width of zero', line('width_m', 0), 'must fix', ('width_m', 'over 0')), ('a width below zero', line('width_px', -2), 'must fix', ('width_px',)),
                 ('at out of range', mat('at', 1.4), 'must fix', ('"at"',)), ('soft of zero', mat('soft', 0), 'must fix', ('"soft"', 'over 0')),
                 ('a number that is not finite', mat('at', float('nan')), 'must fix', ('"at"',)),
+                ('an exposure with no end', lambda d, doc: d['view'].__setitem__('exposure', float('inf')), 'must fix', ('exposure',)),
                 ('a rim strength over 1', mat('rim', {'colour': '#ffffff', 'strength': 2, 'edge': .7, 'soft': .03}), 'must fix', ('rim', 'strength')),
                 ('no shadow colour', drop('shadow'), 'must fix', ('no "shadow"',)), ('no edge', drop('at'), 'must fix', ('no "at"',)),
                 ('a light that is not listed', mat('light', 'other'), 'must fix', ('other', 'not in lights')),

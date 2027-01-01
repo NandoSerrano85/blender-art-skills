@@ -836,11 +836,10 @@ def _():
     posed = np.array(lamp.matrix_world.to_3x3().col[2].normalized()); expect(np.abs(posed - at_rest).max() > .2, 'the pose must turn the light')
     d, r = _look([o], glb=True); l = d['lights']['toon light']
     expect(l['follows'] == ['rig', 'head'], f'{l}')
-    # the .glb stores the bone where the pose has it at this frame or at rest; either way node turn x towards must be the light as it stands there
     doc = look.gltf(out('l.glb')); got = np.array(look.node_turn(doc, l['follows'], l['towards']))
     q = next(n for n in doc['nodes'] if n.get('name') == 'head')
-    want = [np.array((v[0], v[2], -v[1])) for v in (at_rest, posed)]
-    expect(min(np.abs(got - w).max() for w in want) < 1e-3, f'{got} is neither the rest {want[0]} nor the pose {want[1]}')
+    want = np.array((at_rest[0], at_rest[2], -at_rest[1]))       # the file holds its nodes with the armature at rest, so the light is written as it stands there
+    expect(np.abs(got - want).max() < 1e-3, f'{got} is not the light with the bone at rest, {want}')
     expect(d['not_carried'] == [], f'{d["not_carried"]}')
     d, r = _look([o]); expect(d['lights']['toon light']['follows'] is None and d['not_carried'] == ['light_follows'], f'{d["lights"]} {d["not_carried"]}')
 
