@@ -434,6 +434,45 @@ def _():
         expect(clay.max() > .3, f'{name}: the clay panel is black ({clay.max():.2f})'); expect(.02 < float((shape < .3).mean()) < .9, f'{name}: the shape panel shows nothing or only black ({float((shape < .3).mean()):.3f})')
 
 
+def fresh(**k):
+    "An empty file, then the usual stage: for a second scene inside one case."
+    bpy.ops.wm.read_factory_settings(use_empty=True); return stage(**k)
+
+
+def captions(fn):
+    "(what fn returns, the words it wrote on pictures)."
+    real, said = finding.caption, []
+    def words(text, *a, **k): said.append(str(text)); return real(text, *a, **k)
+    finding.caption = words
+    try: return fn(), said
+    finally: finding.caption = real
+
+
+def shots(fn, cam):
+    "(what fn returns, (distance from the middle, ortho scale, focus distance, exposure) at every render)."
+    real, seen = review.shoot, []
+    def shoot(*a, **k):
+        sc = bpy.context.scene; seen.append((round(cam.matrix_world.translation.length, 3), round(cam.data.ortho_scale, 3), round(cam.data.dof.focus_distance, 3), round(sc.view_settings.exposure, 3))); return real(*a, **k)
+    review.shoot = shoot
+    try: return fn(), seen
+    finally: review.shoot = real
+
+
+def picture_on(o, path, source='FILE', name='gone', wired=True):
+    tree = o.data.materials[0].node_tree if hasattr(o, 'data') else o
+    image = bpy.data.images.new(name, 4, 4); image.source = source; image.filepath = path
+    n = tree.nodes.new('ShaderNodeTexImage'); n.image = image
+    if wired: tree.links.new(n.outputs['Color'], next(x for x in tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Base Color'])
+    return n
+
+
+def png(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True); i = bpy.data.images.new('w', 4, 4); i.filepath_raw = path; i.file_format = 'PNG'; i.save(); bpy.data.images.remove(i)
+
+
+def lost(sc=None, **k): return [str(f) for f in review._lost_files(sc or bpy.context.scene, **k)]
+
+
 @case('a picture is missing only where the render reads it: not on what is off, on a dead end, muted or on another output', slow=True)
 def _():
     sc = stage(); gone = os.path.join(out('not_there'), 'gone.png')
