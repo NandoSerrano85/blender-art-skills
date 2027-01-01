@@ -349,10 +349,11 @@ def _():
     keep = shutil.which, subprocess.run; calls = []
     try:
         shutil.which = lambda name: '/usr/bin/ffmpeg'
-        subprocess.run = lambda args, **k: calls.append(args)
+        subprocess.run = lambda args, **k: (calls.append(args), open(args[-1], 'wb').write(b'made'))
         show.write(e, os.path.join(d, 'film.mp4'))
     finally: shutil.which, subprocess.run = keep
-    expect(calls and os.path.join(d, 'film.mp4.wav') in calls[0] and 'apad' in calls[0] and calls[0][calls[0].index('-frames:v') + 1] == '12' and 'bt709' in calls[0] and '-shortest' in calls[0] and calls[0][-1] == os.path.join(d, 'film.mp4'), f'the sound was not put into the MP4: {calls}')
+    expect(calls and any(a.endswith('track.wav') for a in calls[0]) and 'apad' in calls[0] and calls[0][calls[0].index('-frames:v') + 1] == '12' and 'bt709' in calls[0] and '-shortest' in calls[0] and calls[0][-1].endswith('film.mp4'), f'the sound was not put into the MP4: {calls}')
+    expect(bytes_of(os.path.join(d, 'film.mp4')) == b'made' and os.path.isfile(os.path.join(d, 'film.mp4.wav')), 'what was made did not reach its place')
 
 
 # ------------------------------------------------------------------ sound
@@ -850,6 +851,46 @@ def _():
     ball = box('head', (1, 1, 1), (0, 0, .5)); ball.modifiers.new('hair', 'PARTICLE_SYSTEM'); ps = ball.particle_systems[0].settings; ps.type = 'HAIR'; ps.count = 10
     turned('hair', [ball], frames=4); expect(flagged(show_check.turntable(out('hair'), quiet=True), 'hair'), 'hair is not said')
     p = os.path.join(fresh('film'), 'x.edit.json'); json.dump({'format': 'blender-art-skills/edit'}, open(p, 'w')); refusal('lacks', lambda: show.load_edit(p))
+
+
+@case('a run that stops leaves the earlier film whole, and no file of a person at any output path is replaced', needs='pillow')
+def _():
+    a = flat('a', 100, 8); d = fresh('film'); t = tone(os.path.join(fresh('snd'), 't.wav'), .3); dst = os.path.join(d, 'f.webp')
+    p = show.write(show.cut([a]), dst)
+    def everything(): return {os.path.relpath(os.path.join(r, f), d): bytes_of(os.path.join(r, f)) for r, _, fs in os.walk(d) for f in fs}
+    had = everything(); keep = joining.join
+    def boom(*a, **k): raise RuntimeError('stopped')
+    joining.join = boom
+    try:
+        try: show.write(show.cut([flat('b', 30, 5)]), dst)
+        except RuntimeError: pass
+        else: raise AssertionError('not stopped')
+    finally: joining.join = keep
+    expect(everything() == had, f'a stopped run changed: {sorted(set(everything().items()) ^ set(had.items()), key=str)[:2]}'[:200])
+    open(dst + '.wav', 'w').write('mine'); refusal('no earlier write', lambda: show.write(show.cut([a], sounds=[show.sound(t)]), dst)); expect(bytes_of(dst + '.wav') == b'mine', 'a wav of a person was replaced'); os.remove(dst + '.wav')
+    other = os.path.join(d, 'g.webp'); open(other + '.edit.json', 'w').write('{"mine": 1}'); refusal('not an edit list', lambda: show.write(show.cut([a]), other))
+    p = show.write(show.cut([a], titles=[show.title('x', box=True)]), dst)
+    mine = os.path.join(dst + '.frames', 'title0.png'); open(mine, 'w').write('mine'); refusal('did not write', lambda: show.to_sequencer(p)); expect(bytes_of(mine) == b'mine', 'a title picture of a person was replaced')
+    os.remove(mine); show.to_sequencer(p); show.to_sequencer(p, name='again'); show.write(show.load_edit(p), dst)
+    expect(not os.path.exists(mine) and not [f for f in os.listdir(d) if f.startswith('.')], f'left over: {os.listdir(d)}')
+    turn = fresh('turn'); open(os.path.join(turn, 'turntable.json'), 'w').write('{"my": "notes"}'); objs = plank(); quick()
+    refusal('no turntable wrote', lambda: show.turntable(objs, turn, frames=4, size=(96, 72))); expect(bytes_of(os.path.join(turn, 'turntable.json')) == b'{"my": "notes"}', 'a file of a person was replaced')
+    os.remove(os.path.join(turn, 'turntable.json')); os.makedirs(os.path.join(turn, '.rendering')); open(os.path.join(turn, '.rendering', 'mine'), 'w').write('mine')
+    show.turntable(objs, turn, frames=4, size=(96, 72)); expect(os.path.isfile(os.path.join(turn, '.rendering', 'mine')), 'a folder of a person was removed')
+
+
+@case('the check looks at the pictures as well as the points: a part that the points miss is found, and what turns along is measured')
+def _():
+    objs = plank(); keep = show.surface_points
+    show.surface_points = lambda o: keep([x for x in o if x.name != 'post'])          # the builder is blind to the tall part
+    try: turned('blind', objs, frames=4, margin=1.0)
+    finally: show.surface_points = keep
+    r = json.load(open(os.path.join(out('blind'), 'turntable.json'))); expect(not [b for b in r['box'] if b[1] < 0 or b[3] > 1], 'the points see it after all')
+    expect(any(r['edge']) and flagged(show_check.turntable(out('blind'), quiet=True), 'leaves the picture'), f'cut in the pictures and not said: {r["edge"]}')
+    sc = bpy.context.scene; expect(sc.render.engine and not sc.render.film_transparent and not any(o.hide_render for o in sc.objects), 'the look at the pictures left its settings')
+    objs = plank(); bpy.context.view_layer.update(); objs[1].parent = objs[0]; objs[1].matrix_parent_inverse = objs[0].matrix_world.inverted()
+    turned('child', [objs[0]], frames=4); r = json.load(open(os.path.join(out('child'), 'turntable.json')))
+    expect(not any(r['edge']) and max(b[3] - b[1] for b in r['box']) > .5, f'a child that turns along is not framed: {r["box"]} {r["edge"]}')
 
 
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')

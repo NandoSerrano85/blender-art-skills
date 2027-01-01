@@ -10,7 +10,7 @@ film; an MP4 is written by the ffmpeg program where there is one, and by Blender
 
 A film is put together here, in numpy, from frame folders that were rendered before: the same result on every Blender, and no colour is
 changed on the way. to_sequencer() builds the same film as strips, to go on with in Blender."""
-import contextlib, json, math, os, re, shutil, struct, unicodedata, wave
+import contextlib, json, math, os, re, shutil, struct, tempfile, unicodedata, wave
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'show.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
@@ -300,6 +300,37 @@ def _lamp_places():
 
 
 # ------------------------------------------------------------------ turntable
+def _whole(roots):
+    """What belongs to the subject: everything that turns with it. One list for the framing, the check of the points and the pictures."""
+    return [x for r in roots for x in [r] + list(r.children_recursive) if x.type in SOLID | {'ARMATURE', 'EMPTY'}]
+
+
+def _at_edge(count, objs, folder):
+    """Per frame, whether the subject touches the edge of the picture, read from a small render of the subject alone. It sees what the
+    points may miss: hair, instances, what a shader or a modifier does only in the render. The caller restores the scene."""
+    sc = bpy.context.scene; r = sc.render; wanted = {o.name for o in objs}; keep = set(wanted)
+    for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+        if inst.is_instance and inst.parent.original.name in wanted: keep.add(inst.object.original.name)
+    hidden = [(o, o.hide_render) for o in sc.objects if o.type in SOLID | {'VOLUME', 'EMPTY'} and o.name not in keep]
+    was = [(r, n, getattr(r, n)) for n in ('engine', 'film_transparent', 'use_compositing', 'resolution_percentage', 'filepath', 'use_motion_blur')]
+    i = r.image_settings; was += [(i, n, getattr(i, n)) for n in ('file_format', 'color_mode')]
+    out = []
+    try:
+        for o, _ in hidden: o.hide_render = True
+        r.engine = 'CYCLES'; was += [(sc.cycles, n, getattr(sc.cycles, n)) for n in ('samples', 'use_denoising')]
+        sc.cycles.samples = 1; sc.cycles.use_denoising = False
+        r.film_transparent = True; r.use_compositing = False; r.use_motion_blur = False
+        r.resolution_percentage = max(1, min(100, round(16000 / max(r.resolution_x, r.resolution_y)))); i.file_format = 'PNG'; i.color_mode = 'RGBA'
+        for k in range(count):
+            sc.frame_set(k + 1); r.filepath = os.path.join(folder, 'alone.png'); bpy.ops.render.render(write_still=True)
+            a = _load(r.filepath)[..., 3] > 127
+            out.append(bool(a[0].any() or a[-1].any() or a[:, 0].any() or a[:, -1].any()))
+    finally:
+        for o, v in hidden: o.hide_render = v
+        for owner, name, value in reversed(was): setattr(owner, name, value)
+    return out
+
+
 def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, size=(1200, 1200), fps=24, camera=None, light='auto', backdrop=True, axis=None):
     """The subject turns once round an upright axis through the middle of its footprint (axis=(x, y) for another), and the camera, the lamps
     and the backdrop stand still. Writes folder/0000.png ... and folder/turntable.json, which show_check.turntable reads. N frames are N
@@ -319,16 +350,21 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
             ride = ride.parent
     old = []                                                # frames that an earlier turntable wrote here: these and no others are removed
     if os.path.isfile(mine):
-        with open(mine, encoding='utf-8') as f: old = json.load(f).get('files', [])
+        try:
+            with open(mine, encoding='utf-8') as f: record = json.load(f)
+        except ValueError: record = None
+        if not isinstance(record, dict) or record.get('kind') != 'turntable': raise ValueError(f'turntable: {mine} is there and no turntable wrote it. Give it an empty folder')
+        old = record.get('files', [])
     stray = [f for f in os.listdir(folder) if re.fullmatch(r'\d+\.png', f) and f not in old]
     if stray: raise ValueError(f'turntable: {folder} already holds {len(stray)} frames that no turntable wrote ({stray[0]}). Give it an empty folder')
-    temp = os.path.join(folder, '.rendering'); shutil.rmtree(temp, ignore_errors=True); os.makedirs(temp)          # an earlier turn stays until this one is whole
+    temp = tempfile.mkdtemp(prefix='.rendering-', dir=folder)          # a new folder; an earlier turn stays until this one is whole
     try:
         with _restored() as parents:
             for m in sc.timeline_markers: m.camera = None
             sc.render.use_border = sc.render.use_crop_to_border = sc.render.use_sequencer = False
             P = []                                              # what the subject's own motion sweeps, not only where it starts
-            for f in range(1, frames + 1, max(1, frames // 16)): sc.frame_set(f); P += surface_points(objs)
+            whole = _whole(roots)
+            for f in range(1, frames + 1, max(1, frames // 16)): sc.frame_set(f); P += surface_points(whole)
             sc.frame_set(1)
             if axis is None: axis = tuple((min(p[i] for p in P) + max(p[i] for p in P)) / 2 for i in (0, 1))
             dots = _dots(_swept(P, axis))
@@ -343,7 +379,7 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
             for o in dots: bpy.data.objects.remove(o)
             pivot = bpy.data.objects.new('turntable spin', None); sc.collection.objects.link(pivot); pivot.location = (axis[0], axis[1], 0)
             bpy.context.view_layer.update()
-            roots = _turning(objs)
+            roots = _turning(objs); whole = _whole(roots)
             held = [(o, o.matrix_world.copy(), o.matrix_basis.copy()) for o in roots]
             for o, world, basis in held:
                 parents.append((o, o.parent, o.parent_type, o.parent_bone, o.matrix_parent_inverse.copy()))
@@ -354,14 +390,15 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
             paths = _render(temp, frames, fps)
             record = {'kind': 'turntable', 'frames': frames, 'fps': fps, 'size': list(size), 'axis': [round(v, 5) for v in axis], 'view transform': sc.view_settings.view_transform,
                       'files': [os.path.basename(p) for p in paths], 'angles': [], 'lamps': [], 'box': [], 'blown': [], 'sunk': [], 'jump': 0.0,
-                      'unmeasured': sorted(o.name for o in objs if any(p.settings.type == 'HAIR' and p.settings.render_type == 'PATH' for p in o.particle_systems))}
+                      'unmeasured': sorted(o.name for o in whole if any(p.settings.type == 'HAIR' and p.settings.render_type == 'PATH' for p in o.particle_systems))}
             for k, path in enumerate(paths):
-                sc.frame_set(1 + k); bpy.context.view_layer.update(); P = surface_points(objs)
+                sc.frame_set(1 + k); bpy.context.view_layer.update(); P = surface_points(whole)
                 if k == 0: first = np.array([tuple(p) for p in P])
                 record['angles'].append(round(math.degrees(pivot.matrix_world.to_euler().z) % 360, 4))
                 record['lamps'].append(_lamp_places()); box = in_frame(camera, P)
                 record['box'].append(None if box is None else [round(v, 4) for v in box]); burnt, sunk = _tones(path, camera, P); record['blown'].append(round(burnt, 4)); record['sunk'].append(round(sunk, 4))
-            sc.frame_set(frames + 1); again = np.array([tuple(p) for p in surface_points(objs)])          # the turn is whole here: what still differs is the subject's own motion
+            sc.frame_set(frames + 1); again = np.array([tuple(p) for p in surface_points(whole)])          # the turn is whole here: what still differs is the subject's own motion
+            record['edge'] = _at_edge(frames, whole, temp)
             wide = float(np.linalg.norm(first.max(0) - first.min(0))) or 1.0
             record['jump'] = round(float(np.abs(again - first).max() if again.shape == first.shape else max(np.abs(again.max(0) - first.max(0)).max(), np.abs(again.min(0) - first.min(0)).max())) / wide, 4)
         for f in old + ['turntable.json']:
@@ -761,6 +798,7 @@ def _guard(edit, dst):
     inputs = [s['path'] for s in edit['sounds']] + [t[k] for t in edit['titles'] for k in ('font', 'image') if t.get(k)]
     for path in inputs + [s['folder'] for s in edit['shots']]:
         if _real(path) in {_real(p) for p in outputs} or (_real(path) + os.sep).startswith(_real(folder) + os.sep): raise ValueError(f'write: {path} is an input of the film and would be written over. Give the film another name')
+    if edit['sounds'] and os.path.exists(wav) and not old.get('track'): raise ValueError(f'write: {wav} is there and no earlier write() of this film left it. Give another name, or remove it')
     for path in outputs:
         if os.path.exists(path) and not old: raise ValueError(f'write: {path} is already there and no earlier write() of this film left it. Give another name, or remove it')
     ours = set(old.get('wrote', []))
@@ -776,7 +814,7 @@ def write(edit, dst, background=None):
     background='#rrggbb'. Returns the path of the edit file."""
     dst = os.path.abspath(dst); ext = os.path.splitext(dst)[1].lower()
     if ext not in ('.webp', '.gif', '.mp4'): raise ValueError(f'write: a film is .webp, .gif or .mp4, not {ext or "a file without an ending"}')
-    edit = json.loads(json.dumps(edit)); W, H = edit['size']; edit.pop('track', None)
+    edit = json.loads(json.dumps(edit)); W, H = edit['size']; edit.pop('track', None); edit.pop('strips', None)
     placed = [(t, *layout(t, (W, H))) for t in edit['titles']]
     for t, _, _, info in placed:
         if info['overflow']: raise ValueError(f'write: the title "{t["text"][:40]}" does not fit the picture even at its smallest size: say less, or make two titles')
@@ -787,26 +825,33 @@ def write(edit, dst, background=None):
             if _png_size(path)[1] and (_load(path)[..., 3] < 254.5).any(): raise ValueError(f'write: {path} is transparent, which a {ext[1:]} film does not keep. Say background="#rrggbb", or write .webp')
     old = _guard(edit, dst)
     meta, wav, folder = dst + '.edit.json', dst + '.wav', dst + '.frames'
-    os.makedirs(os.path.dirname(dst), exist_ok=True); os.makedirs(folder, exist_ok=True)
-    for f in old.get('wrote', []):
-        if os.path.isfile(os.path.join(folder, f)): os.remove(os.path.join(folder, f))
-    if old.get('track') and os.path.isfile(wav): os.remove(wav)
-    cache = {}; paths = []
-    for f in range(edit['length']):
-        a = picture(run, f, cache)
-        if under is not None and a.shape[-1] == 4: a = over(np.broadcast_to(under, a.shape[:2] + (3,)), a)
-        for t, words, plate, _ in placed:
-            k = _fade(t, f)
-            if k:
-                if plate is not None: a = over(a, plate, k)
-                a = over(a, words, k)
-        paths.append(_save(a, os.path.join(folder, f'f{f:05d}.png')))
-    edit['frames'] = folder; edit['wrote'] = [os.path.basename(p) for p in paths]; edit['background'] = background
-    edit['titles'] = [{**t, 'layout': info} for t, _, _, info in placed]
-    if edit['sounds']: edit['track'] = mix(edit['sounds'], edit['length'], edit['fps'], wav)
-    joining.join(paths, dst, edit['fps'], sound=wav if ext == '.mp4' and edit['sounds'] else None)
-    edit['film'] = dst
-    return save_edit(edit, meta)
+    os.makedirs(os.path.dirname(dst), exist_ok=True); cache = {}; names = []
+    temp = tempfile.mkdtemp(prefix='.writing-', dir=os.path.dirname(dst))          # everything is made here first: a run that stops leaves the earlier film whole
+    try:
+        for f in range(edit['length']):
+            a = picture(run, f, cache)
+            if under is not None and a.shape[-1] == 4: a = over(np.broadcast_to(under, a.shape[:2] + (3,)), a)
+            for t, words, plate, _ in placed:
+                k = _fade(t, f)
+                if k:
+                    if plate is not None: a = over(a, plate, k)
+                    a = over(a, words, k)
+            names.append(f'f{f:05d}.png'); _save(a, os.path.join(temp, names[-1]))
+        edit['frames'] = folder; edit['wrote'] = names; edit['background'] = background
+        edit['titles'] = [{**t, 'layout': info} for t, _, _, info in placed]
+        if edit['sounds']: edit['track'] = mix(edit['sounds'], edit['length'], edit['fps'], os.path.join(temp, 'track.wav'))
+        made = os.path.join(temp, 'film' + ext)
+        joining.join([os.path.join(temp, n) for n in names], made, edit['fps'], sound=os.path.join(temp, 'track.wav') if ext == '.mp4' and edit['sounds'] else None)
+        if not os.path.isfile(made): raise ValueError(f'write: no film was made at {dst}')
+        os.makedirs(folder, exist_ok=True)
+        for f in old.get('wrote', []) + old.get('strips', []):
+            if os.path.isfile(os.path.join(folder, f)): os.remove(os.path.join(folder, f))
+        if old.get('track') and os.path.isfile(wav): os.remove(wav)
+        for n in names: os.replace(os.path.join(temp, n), os.path.join(folder, n))
+        if edit['sounds']: os.replace(os.path.join(temp, 'track.wav'), wav); edit['track']['file'] = wav
+        os.replace(made, dst); edit['film'] = dst
+        return save_edit(edit, meta)
+    finally: shutil.rmtree(temp, ignore_errors=True)
 
 
 # ------------------------------------------------------------------ Blender's sequencer
@@ -830,6 +875,11 @@ def to_sequencer(edit_path, name='film'):
         strips.append(pictures(shot['name'], run, 1 + i % 2, 1 + shot['start']))
         if shot['cross']: ed.strips.new_effect(f'cross {shot["name"]}', 'CROSS', 3, 1 + shot['start'], length=shot['cross'], input1=strips[-2], input2=strips[-1])
     channel = 4
+    with open(edit_path, encoding='utf-8') as f: record = json.load(f)
+    ours = set(record.get('strips', [])); names = [f'{label}{i}.png' for i in range(len(edit['titles'])) for label in ('plate', 'title')]
+    for n in names:                                         # asked before the first is written
+        if n not in ours and os.path.exists(os.path.join(folder, n)) and (n.startswith('title') or edit['titles'][int(n[5:-4])].get('box')):
+            raise ValueError(f'to_sequencer: {os.path.join(folder, n)} is there and this film did not write it. Move it away')
     for i, t in enumerate(edit['titles']):
         words, plate, _ = layout(t, (W, H)); n = max(1, min(t['length'], edit['length'] - t['at']))
         for label, layer in (('plate', plate), ('title', words)):        # two strips, faded one after the other, as write() does
@@ -838,5 +888,7 @@ def to_sequencer(edit_path, name='film'):
             s = pictures(f'{label} {i}', [png] * n, channel, 1 + t['at']); s.blend_type = 'ALPHA_OVER'; channel += 1
             for f in range(t['at'], t['at'] + n):
                 s.blend_alpha = _fade(t, f); s.keyframe_insert('blend_alpha', frame=1 + f)
+    record['strips'] = sorted(ours | {n for n in names if os.path.isfile(os.path.join(folder, n))})
+    with open(edit_path, 'w', encoding='utf-8') as f: json.dump(record, f, indent=1)
     if edit.get('track'): ed.strips.new_sound('sound', edit['track']['file'], channel, 1)
     return sc

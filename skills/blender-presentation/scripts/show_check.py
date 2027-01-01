@@ -55,7 +55,8 @@ def turntable(folder, quiet=False):
             if np.abs(first - second).max() > 8: N.append(must('the last picture is the first one over again', 'take the doubled frame out, or render the turn again'))
     moved = sorted({name for places in r['lamps'][1:] for name in set(places) | set(r['lamps'][0]) if places.get(name) != r['lamps'][0].get(name)})
     if moved: N.append(should(f'lamps move during the turn ({", ".join(moved[:3])}), so the light seems to turn with the subject', 'turn the subject only: leave lamps out of it and do not parent them to it; a lamp that is meant to move can stay'))
-    out = [k for k, b in enumerate(r['box']) if b is None or b[0] < 0 or b[1] < 0 or b[2] > 1 or b[3] > 1]
+    seen = r.get('edge') or [False] * len(r['box'])            # what the pictures show, beside what the points say
+    out = [k for k, b in enumerate(r['box']) if b is None or b[0] < 0 or b[1] < 0 or b[2] > 1 or b[3] > 1 or seen[k]]
     if out: N.append(must(f'the subject leaves the picture on frames {_runs(out)}', 'let show.turntable frame it (camera=None), or stand the camera further off'))
     elif r['box'] and max(max(b[2] - b[0], b[3] - b[1]) for b in r['box']) < .35:
         N.append(note('the subject never fills more than a third of the picture', 'a closer camera shows more of it'))

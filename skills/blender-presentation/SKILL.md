@@ -44,7 +44,8 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 - A scene without a lamp gets `studio.softbox` and a sweep for the time of the turn; `light=None` leaves it as it is.
 - What the subject reads and no picture shows (a boolean cutter, a mirror object, a lattice, a rig, an aim) is turned along. What cannot turn is refused by name: something seen that the subject reads and that is not part of it, an active rigid body, unbaked cloth or soft body, a moving camera.
 - A parent is turned along only if nothing else hangs under it. A subject with its own animation must come back to where it started; the check measures the jump. Strand hair is not measured.
-- A turn that fails half way leaves the earlier turn in the folder.
+- A turn or a film that fails half way leaves the earlier one whole.
+- After the turn the subject alone is rendered small once more, so that a part the framing missed (hair, instances) is found at the edge of the picture.
 - `studio.turntable` is the other kind (the camera goes round and carries the lights): the light on the picture stays, for a plain presentation.
 - A subject with its own animation plays it while turning: make its loop fit a whole number of times into `frames`.
 
