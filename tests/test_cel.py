@@ -1299,6 +1299,24 @@ def _():
     lines = _look([o])[0]['outlines']; expect('why' in lines[0], f'an ink at half strength: {lines}')
 
 
+@case('look file: an instance is as wide in pixels as where it stands, nodes that arrive white are said, and a squashed parent gives no follows')
+def _():
+    _lit(); o = ball(name='Ball', material=t.toon('m', '#ffe0cc')); t.ink(o, .05); c = bpy.data.collections.new('grp'); c.objects.link(o); bpy.context.scene.collection.objects.unlink(o)
+    e = bpy.data.objects.new('inst', None); e.instance_type, e.instance_collection = 'COLLECTION', c; bpy.context.scene.collection.objects.link(e); e.location = (0, 10, 0)
+    sc = bpy.context.scene; sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 400, 400, 100
+    cam = bpy.data.cameras.new('cam'); cam.angle = math.pi / 2; k = bpy.data.objects.new('cam', cam); sc.collection.objects.link(k); k.location = (0, -10, 0); k.rotation_euler = (math.pi / 2, 0, 0); sc.camera = k
+    near(_look([o], name='far', glb=True)[0]['outlines'][0]['width_px'], .05 * 200 / 20, .01, 'an instance 20 m off')
+
+    _lit(); glow = bpy.data.materials.new('glow'); glow.use_nodes = True; nt = glow.node_tree; facing = nt.nodes.new('ShaderNodeLayerWeight')         # no exporter can write a value that depends on the eye
+    nt.links.new(facing.outputs['Facing'], nt.nodes['Principled BSDF'].inputs['Base Color'])
+    m = _mats(_look([ball(material=glow)], name='white', glb=True)[0])['glow']; expect(m['kind'] == 'file' and 'plain white' in m.get('why', ''), f'{m}')
+
+    _lit(); o = ball(material=t.toon('m', '#ffe0cc')); p = bpy.data.objects.new('squash', None); bpy.context.scene.collection.objects.link(p); bpy.data.objects['toon light'].parent = p
+    d = _look([o], name='sq', glb=True)[0]; expect(d['lights']['toon light']['follows'] == ['squash'], f'{d["lights"]}')
+    p.scale = (1, 2, 1); bpy.context.view_layer.update(); d = _look([o], name='sq', glb=True)[0]
+    expect(d['lights']['toon light']['follows'] is None and 'light_follows' in d['not_carried'], f'{d["lights"]}')
+
+
 def _rebuilt(objs, stored_normal=False, edit=None):
     """Render these, then rebuild every material from the look file alone (tests/look_rebuild.py) and render again: the share of the figure's
     pixels that differ by more than 8 of 255."""

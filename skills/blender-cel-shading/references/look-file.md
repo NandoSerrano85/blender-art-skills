@@ -25,14 +25,18 @@ It is UTF-8 JSON. The writer reads every value from the material nodes, modifier
 - Lengths are metres. Directions and heights use glTF axes (+Y up). Blender (x, y, z) is written (x, z, -y).
 - Colours are `#rrggbb`, sRGB, rounded to the nearest of 256 steps. A colour outside 0 to 1 (a linear tuple, a hand edit) is not clipped: the entry is `unread` and `why` gives the value. **Turn colours into linear light before any mixing.** The picture is written back as sRGB with no tone mapping.
 - Node colours are in Blender's working space. The writer accepts `Linear Rec.709` (the default on 5.0.1 and 5.3.1) and refuses another.
-- The writer records the view transform, look, exposure, gamma, working space and display. Colours are true under `Standard`, `None`, 0, 1, `sRGB`. The validator reports anything else.
-- Values are those of the current frame. Animation of a value is not carried: `animation` is listed when an action, an NLA strip or a driver moves a material, a light, its cast sun or an outline's thickness. A light that turns with its parent or bone is carried by `follows`.
+- The writer records the view transform, look, exposure, gamma, working space, display, and whether curves or white balance are on. Colours are true under `Standard`, `None`, 0, 1, `sRGB`, both off. The validator reports anything else.
+- Values are those of the current frame. Animation of a value is not carried: `animation` is listed when an action, an NLA strip or a driver moves a material, a light, its cast sun or an outline's thickness. A light that turns with its parent or bone is carried by `follows`, and the lights are read at the scene's first frame, the one the exported clips start at.
 
 ## How the values are read
 
 The writer follows the wiring from the active output, as `leaving.py` does. Node names are not used, so a material from an older `.blend` reads the same when its wiring is the kit's.
 
-**Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make: a muted node or link, a wired volume or displacement, a Material Output for Eevee that is not the active one, a picture read through another socket than its colour, and a picture with any point less than opaque (Blender darkens the colour there).
+**Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make: a muted node or link, a wired volume or displacement, a Material Output for Eevee that is not the active one, a picture read through another socket than its colour; a tiled (UDIM) picture or a film; `Clip` with UVs outside the square; and a picture that is less than opaque where a face uses it (Blender darkens the colour there, unless its alpha is `Channel Packed` or `None`).
+
+## What the writer does not understand
+
+The writer reads the settings listed on this page. Every other setting of the view, the view layer, the renderer, the toon materials, their pictures and the cast sun is held against its default. One that differs, and that was not measured to leave the picture unchanged, is written into `findings` in plain words, and the validator reports it. The same goes for a modifier that changes what Blender draws (form or normals) and that the `.glb` is not seen to hold, and for an outlined object of the `.glb` that was not among the objects given. **So an unknown case is a warning, not a value that is wrong without a word.** A warning can be false: check the picture. How the list of harmless settings was measured is in the research note.
 
 ## Fields
 
@@ -42,7 +46,7 @@ Top level. All are required unless marked "if".
 |---|---|---|
 | `format`, `version` | see above | |
 | `for` | file name of the `.glb` the file was written for, or `null` if none was read. A file of another name is reported | text or `null` |
-| `view` | `transform`, `look`, `display`, `working_space` (strings), `exposure`, `gamma` (numbers) | as read from the scene |
+| `view` | `transform`, `look`, `display`, `working_space` (strings), `exposure`, `gamma` (numbers), `curves`, `white_balance` (true or false) | as read from the scene |
 | `picture` | `width`, `height`: pixels of the rendered picture, the resolution percentage included | whole, over 0 |
 | `lights.<name>` | the key is the light's name; two lights of one name (one linked from another file) get keys of their own | |
 | `lights.<name>.towards` | unit vector from the surface to the light | length 1 ± 0.001 |
@@ -50,6 +54,7 @@ Top level. All are required unless marked "if".
 | `materials` | list, below | |
 | `outlines` | list, below | |
 | `not_carried` | what **this scene** has that the file leaves out, from the closed list below | list |
+| `findings` | what the writer did not understand, above; one sentence each | list of text, mostly empty |
 
 A **node path** is a list of node names from a root, such as `["rig", "Fish"]`. A node name alone is not unique in a `.glb`.
 
@@ -80,7 +85,7 @@ Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 | `highlight` (if used) | `colour`, `strength`, `edge` (value of n·h), `soft` | strength 0 to 1; edge -1 to 1; soft over 0, to 2 |
 | `rim` (if used) | `colour`, `strength`, `edge` (value of 1 - n·v), `soft` | strength, edge 0 to 1; soft over 0, to 2 |
 
-`cast` is worked out from the material's second step and the sun of that light: `at` = step centre × π / sun energy, `soft` = step width × π / sun energy. With the kit's sun (energy 100) that is 0.0628 and 0.0251, whatever `at` says. A ball alone with `cast=True` matched this within 0.01 % of its pixels. The sun's energy is taken with its colour, exposure and Diffuse factor. The writer needs exactly one sun that renders (a sun in a hidden collection does not), facing along the light, with angle 0 and no light linking. With none, Blender draws the surface all in shadow; otherwise the edge is not one number. All are `unread`.
+`cast` is worked out from the material's second step and the sun of that light: `at` = step centre × π / sun energy, `soft` = step width × π / sun energy. With the kit's sun (energy 100) that is 0.0628 and 0.0251, whatever `at` says. A ball alone with `cast=True` matched this within 0.01 % of its pixels. The sun's energy is taken with its colour, exposure and Diffuse factor. The writer needs exactly one sun that lights surfaces (rendered, Diffuse ray visibility on; one in an instanced collection counts), facing along the light, with angle 0, no light linking and no clamp on direct light. Eevee's direct light intensity is counted. With none, Blender draws the surface all in shadow; otherwise the edge is not one number. All are `unread`.
 
 **What each material becomes.** The first column is `leaving.drawn`.
 
@@ -102,8 +107,8 @@ An outline that is there and cannot be described (an ink material that is not th
 | `node` | node path in the `.glb` (object names when none was read) | not empty |
 | `colour` | line colour | colour |
 | `in_mesh` | true: the `.glb` holds the shell (`toon.ink_mesh`, or an export with Apply Modifiers). Draw it flat, hide back faces. False: the outline was a modifier and is not in the file | true or false |
-| `width_m` | width of the line in metres, in the world: how far the shell stands from the skin, or the part of the modifier's thickness that grows outward, times the scale of the object or of the node that draws it. With two outline modifiers, the wider. This is the width that counts | over 0 |
-| `width_blender_m` | only where Blender's render differs (modifiers that reshape the shell) | over 0 |
+| `width_m` | width of the line in metres, in the world: how far the shell stands from the skin, or the part of the modifier's thickness that grows outward, times the scale of the object or of the node that draws it. With two outline modifiers, the wider. Where a later modifier or a setting of the Solidify (even offset, another mode, a clamp) reshapes the line, it is measured on what Blender draws. This is the width that counts | over 0 |
+| `width_blender_m` | only with `in_mesh: true`, where Blender's render differs from the shell in the file | over 0 |
 | `width_px` | the same width in pixels of the rendered picture, at the object's origin: a hint for that one picture. `null` without a camera or behind it | over 0, or `null` |
 | `not_carried` | `tapered_lines`, `uneven_scale` (then `width_m` is the mean) | list |
 
@@ -122,7 +127,7 @@ All in linear light. n is the interpolated normal from the `.glb`, normalised, a
 
 With a picture: base is the picture, shadow is picture × `shade_multiply`. Read it with the UV set and wrap mode that the `.glb` gives its `emissiveTexture` (`texCoord`, sampler). With an orthographic camera, v is the view direction, the same everywhere.
 
-The file describes colour, not shape. A modifier other than Armature (Subdivision, Bevel) is not in the exported mesh unless the export applies it, and such a form looks unlike the render whatever the look file says.
+The file describes colour, not shape. A modifier other than Armature (Subdivision, Bevel) is not in the exported mesh unless the export applies it, and such a form looks unlike the render whatever the look file says. The same holds for a modifier that only turns normals (Normal Edit, smoothing by angle): every shadow edge moves. Both are named in `findings`.
 
 `fade` is by world height. It moves over the figure if the engine moves or scales the character up or down.
 
@@ -149,7 +154,7 @@ Plain Python, no Blender. It reads the look file and, if given, the `.glb`.
 
 ## Not carried
 
-A closed list. The file names only what the scene has: `band`, `paint`, `brush`, `hatch`, `dots`, `tapered_lines` (the line's width varies over the object), `uneven_scale`, `creases` (only when the lines are not in the `.glb`: a whole-scene export writes them as meshes with `file` materials), `cast_by_others`, `world_light`, `other_lamps` (both move a `cast` edge), `sky`, `light_follows` (a parented light and no `.glb`), `strength`, `animation`. Anti-aliasing and the finish pass (`finish.apply`) are never carried. Materials and outlines list their own items too.
+A closed list. The file names only what the scene has: `band`, `paint`, `brush`, `hatch`, `dots`, `tapered_lines` (the line's width varies over the object), `uneven_scale`, `creases` (only when the lines are not in the `.glb`: a whole-scene export writes them as meshes with `file` materials), `cast_by_others`, `world_light`, `other_lamps` (both move a `cast` edge), `sky`, `light_follows` (a light that turns with something the file cannot name: a parent without a `.glb`, a parent of another kind or with an uneven scale, or a constraint), `strength`, `animation`. Anti-aliasing and the finish pass (`finish.apply`) are never carried. Materials and outlines list their own items too.
 
 ## Filled example
 
@@ -195,41 +200,17 @@ Values are made up to show the shape.
 | `width_px` | `screenCoordinates`, factor = 2 × px / H | `OutlineEffect` thickness = 2 × px / H | `outline={{ width: px }}` |
 | view transform | renderer without tone mapping | `NoToneMapping`, sRGB output (both defaults) | tone mapping shifts saturated colours |
 
-### What stands behind the table
-
-**MToon.** From the npm packages `@pixiv/three-vrm-materials-mtoon` 3.7.0 (reference implementation) and `@pixiv/types-vrmc-materials-mtoon-1.0` 3.7.0.
-
-- Shading: `shading = linearstep(-1 + toony, 1 - toony, dotNL + shift)`, then `mix(shade, base, shading)`.
-- Rim: `color * pow(saturate(1 - dot(view, normal) + lift), power)`, added to the colour.
-- The loader takes the colour factors as they are (linear).
-- The shade colour is `shadeColorFactor` × `shadeMultiplyTexture`.
-- Outline widths, measured in headless Chromium on a sphere: `screenCoordinates` 0.02 drew 10 px at H = 1000 and 16 px at H = 1600. `worldCoordinates` 0.02 drew 10 px on a 1 m ball that was 470 px wide.
-
-**The MToon specification text was not read.** vrm.dev is blocked in this session, and the text lives in a repository outside this task. The types carry the field names but no ranges or meanings. Where the specification and three-vrm differ, this table gives three-vrm. The unit of `screenCoordinates` in particular could not be confirmed in the specification's text: other implementations may draw twice as wide for the same number, so compare one picture.
-
-**three.js.** From the npm package `three` 0.188.0.
-
-- `src/materials/MeshToonMaterial.js`: `color`, `gradientMap` ("represents non-color data", nearest filter).
-- `src/renderers/shaders/ShaderChunk/gradientmap_pars_fragment.glsl.js`: the step is read at `dotNL * 0.5 + 0.5`, red channel only.
-- `src/nodes/functions/BSDF/BRDF_Lambert.js`: colour × 1/π.
-- `examples/jsm/effects/OutlineEffect.js`: per material `thickness`, `color`; WebGL only. Measured: 0.02 drew 10 px at the top of the ball at H = 1000 and 16 px at H = 1600. The sides follow the width W instead, so a picture that is not square gets two widths.
-- `src/nodes/display/ToonOutlinePassNode.js` (WebGPU): same formula in the code, not measured. It outlines toon materials only.
-
-**raea.** Only from the repository's research note on raea: `<ToonMaterial base_color steps shadow_color rim highlight outline>`, outline width in pixels, an outline along creases as well as the silhouette (so it draws lines that Blender's shell does not), and the tone mapping caveat. raea was not run.
-
-**Blender.** Measured with the `bpy` module on 5.0.1 and 5.3.1. A kit toon material arrives as a white glow. With `picture=` the picture arrives as `emissiveTexture`. An `ink_mesh` shell is a second primitive with the ink material. An `ink()` modifier is not in the file.
-
-**A first drawing outside Blender** is below, in "How close a rebuild comes". It is a shader written from the formula, not one of the engine controls in the table: MToon, `MeshToonMaterial` and raea were not run against a Blender render.
+Where each entry comes from, and what was not run, is in the research note. **The MToon specification text was not read**: the unit of `screenCoordinates` is given as three-vrm 3.7.0 draws it, and other implementations may draw twice as wide for the same number, so compare one picture.
 
 ## How close a rebuild comes
 
 **In Blender.** A throwaway script (not in the repository) that shares no code with the writer rebuilt one scene of seven objects from the `.glb` and the look file alone: 0.23 % of the figure's pixels differed by more than 8 of 255 (Blender 5.0.1 and 5.3.1), on outlines rebuilt from `width_m`. The suite keeps smaller cases (`tests/look_rebuild.py`), which rebuild the materials inside the scene and read no `.glb`. Neither measures how an engine's own shader will look.
 
-**In three.js.** A `ShaderMaterial` written from the formula (`tests/look_three.js`, three 0.188.0, headless Chromium with SwiftShader, no GPU) drew a scene from the `.glb`, the look file and the camera. Against the Blender 5.3.1 render of the same seven objects, the share of the figure's pixels that differ by more than 8 of 255:
+**In three.js.** A `ShaderMaterial` written from the formula (`tests/look_three.js`, three 0.188.0, headless Chromium with SwiftShader, no GPU) drew a scene from the `.glb`, the look file and the camera. These figures are from a throwaway scene of seven objects and cannot be repeated from the repository. Against its Blender 5.3.1 render, the share of the figure's pixels that differ by more than 8 of 255:
 
 | | All pixels of the figures | Away from edges |
 |---|---|---|
 | each renderer with its own anti-aliasing | 6.9 % | 0.029 % |
 | both sampled once at the pixel centre | 0.15 % | 0.000 % |
 
-So the difference with anti-aliasing on lies at edges. `tests/test_viewers.py` keeps a smaller scene of this kind and limits the pixels away from edges.
+So the difference with anti-aliasing on lies at edges. `tests/test_viewers.py` keeps a scene of five objects, sampled once at each pixel centre in both: it limits the pixels away from edges, the pixels of the whole figure, and the number of pixels of each line, and checks that leaving out any one part breaks a limit.

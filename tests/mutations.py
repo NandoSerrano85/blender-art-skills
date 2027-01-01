@@ -2363,6 +2363,15 @@ FIXES = [
     ('look file: an ink of another strength is unread', [K + 'look.py', A + 'look.py'],
      "em = _node(mix, 1, 'Emission'); _fixed(em, 1, 1.0);", "em = _node(mix, 1, 'Emission');",
      'test_cel', 'a deep or rim step'),
+    ('look file: an instance stands where its node is', [K + 'look.py', A + 'look.py'],
+     'sizes, at = node\n', 'sizes = node[0]\n',
+     'test_cel', 'an instance is as wide in pixels'),
+    ('look file: nodes that arrive white are said', [K + 'look.py', A + 'look.py'],
+     "e['why'] = 'its nodes arrive in the .glb as plain white'", 'pass',
+     'test_cel', 'an instance is as wide in pixels'),
+    ('look file: a squashed parent is not followed', [K + 'look.py', A + 'look.py'],
+     "if min(sizes) <= 0 or _scale(sizes)[1]: return out, ['light_follows']", "if False: return out, ['light_follows']",
+     'test_cel', 'an instance is as wide in pixels'),
 ]
 
 
