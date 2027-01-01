@@ -2240,6 +2240,9 @@ FIXES = [
     ('look file: two lights of one name stay two', [K + 'look.py', A + 'look.py'],
      "e['light'] = keys[lamp]", "e['light'] = lamp.name",
      'test_cel', 'two lights of one name'),
+    ('look file: every instance has its outline', [K + 'look.py', A + 'look.py'],
+     "outlines.append({'node': q, **line})\n        else:", "outlines.append({'node': q, **line}); break\n        else:",
+     'test_cel', 'an instance is as wide'),
 ]
 
 

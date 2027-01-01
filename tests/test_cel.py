@@ -989,6 +989,9 @@ def _():
     _lit(); o = ball(name='Ball', material=t.toon('m', '#ffe0cc')); t.ink(o, .05); c = bpy.data.collections.new('grp'); c.objects.link(o); bpy.context.scene.collection.objects.unlink(o)
     e = bpy.data.objects.new('inst', None); e.instance_type, e.instance_collection = 'COLLECTION', c; bpy.context.scene.collection.objects.link(e); e.scale = (3, 3, 3)
     lines, d, r = _lines([o], name='inst', glb=True); near(lines['Ball']['width_m'], .15, 1e-4, 'an instance three times the size'); expect(lines['Ball']['in_mesh'] is False, f'{lines}')
+    again = e.copy(); again.name = 'inst two'; bpy.context.scene.collection.objects.link(again); again.scale = (2, 2, 2); again.location = (4, 0, 0); bpy.context.view_layer.update()
+    d = _look([o], name='two_inst', glb=True)[0]; got = sorted((x['node'][0], round(x['width_m'], 4)) for x in d['outlines'])
+    expect(got == [('inst', .15), ('inst two', .1)], f'one outline for each instance, at its own size: {got}')
     stem = out('applied'); bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB', export_apply=True); t.look([o], stem + '.look.json')
     import look
     got = look.load(stem + '.look.json')['outlines']; expect([x['in_mesh'] for x in got] == [True], f'the file holds the shell, so it must not be drawn twice: {got}')
