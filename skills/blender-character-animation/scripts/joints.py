@@ -12,7 +12,7 @@
 Angles are the ones a clinic measures: 0 is standing upright with the arms hanging, whatever pose the rig was built in. Every number in
 LIMITS comes from a source that was opened and read; references/joints.md names each, and says which movements have no number here.
 """
-import math
+import json, math, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'joints.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion
@@ -36,11 +36,13 @@ DERIVED = ('neck', 'trunk')
 HINGE = 15                                                  # degrees a knee or an elbow may stand sideways: a hinge has one axis. A house value, for how a rig is drawn, not a measurement
 BASE = {'elbow': ('arm', 'low'), 'forearm': ('arm', 'hand'), 'knee': ('leg', 'shin'), 'hip': ('hips', 'leg'), 'ankle': ('shin', 'foot'), 'shoulder': ('chest', 'arm'), 'neck': ('chest', 'head'), 'trunk': ('hips', 'chest')}
 SIDED = ('elbow', 'forearm', 'knee', 'hip', 'ankle', 'shoulder')
-PARTS = {'hips': ('hips', 'pelvis', 'hip'), 'spine': ('spine', 'waist', 'abdomen'), 'chest': ('chest', 'ribs', 'thorax'), 'neck': ('neck',), 'head': ('head',), 'clavicle': ('clavicle', 'collar', 'shoulder'),
-         'arm': rig_check.ARM, 'low': rig_check.LOW, 'hand': ('hand', 'wrist'), 'leg': rig_check.LEG, 'shin': rig_check.SHIN, 'foot': ('foot', 'ankle'), 'toe': ('toe', 'ball')}
+PARTS = {'hips': ('hips', 'pelvis', 'hip'), 'spine': ('spine', 'waist', 'abdomen'), 'chest': ('chest', 'ribs', 'thorax'), 'neck': ('neck',), 'head': ('head',), 'clavicle': ('clavicle', 'collar', 'collarbone', 'shoulder'),
+         'arm': rig_check.ARM, 'low': rig_check.LOW, 'hand': ('hand', 'wrist'), 'leg': rig_check.LEG, 'shin': rig_check.SHIN, 'foot': ('foot', 'ankle'), 'toe': ('toe', 'toebase', 'ball')}
+ORDER = ('arm', 'low', 'hand', 'leg', 'shin', 'foot', 'toe', 'clavicle', 'hips', 'spine', 'chest', 'neck', 'head')
+UNDER = {'low': 'arm', 'hand': 'low', 'shin': 'leg', 'foot': 'shin', 'toe': 'foot'}      # what each part of a limb hangs from
 MIDDLE = ('hips', 'spine', 'chest', 'neck', 'head')
 SHORT = {'arm': 'arm', 'shin': 'leg'}                       # LeftArm and LeftLeg, as Mixamo names them: the upper arm and the shin
-UNJUDGED = 'the trunk bowed or bent sideways, the arm drawn back or turned about its length, the thigh spread or turned, wrist, fingers and toes'
+UNJUDGED = 'the trunk bowed or bent sideways, the collarbone, the arm drawn back, across the body or turned about its length, the thigh spread or turned, the shin turned about its length, the foot turned or rolled, wrist, fingers and toes'
 
 
 def _side(name):
@@ -54,25 +56,66 @@ def _side(name):
 def _plain(name): return name.split(':')[-1].lower().replace(' ', '').replace('_', '').replace('-', '').replace('.', '')
 
 
+def _words(name):
+    """The words of a bone's name: LeftToeBase, left_toe_base and toe.base.L all hold toe; an eyeball holds no ball."""
+    out = []
+    for w in re.findall(r'[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+', name.split(':')[-1]):
+        w = w.lower(); side = next((x for x in ('left', 'right') if w.startswith(x) and len(w) > len(x)), ''); out += [side, w[len(side):]] if side else [w]
+    return out
+
+
+def _holds(name, words):
+    """Does a name hold one of these as a whole word, or as words that stand together (upper_arm)? Long ones that mean nothing else count inside a word too."""
+    T = _words(name); whole = {''.join(T[i:j]) for i in range(len(T)) for j in range(i + 1, min(i + 3, len(T)) + 1)}; plain = _plain(name)
+    return any(w in whole or w + 's' in whole or len(w) > 6 and w in plain for w in words)
+
+
 class Person:
-    """The bones of a person's rig by what they are: .bone['leg.L'] and so on, and the rest pose's own directions .up, .ahead and .left (armature
-    space). Everything is measured in the armature's own space, so the rig may stand anywhere, turned or scaled."""
+    """The bones of a person's rig by what they are: .bone['leg.L'] and so on, and the rest pose's own directions .up, .ahead and .left. Everything is
+    measured standing: .frame turns the armature's axes so that the trunk at rest points up Z. In most rigs that changes nothing; an FBX file, Mixamo's among them,
+    often has its bones drawn with Y up and the object turned. So the rig may also stand, lie or hang anywhere, turned or scaled."""
     def __init__(self, rig, names=None):
-        B = rig.data.bones; self.rig = rig; self.bone = {}; self.names = names = names or {}
-        for part, words in PARTS.items():
+        B = rig.data.bones; self.rig = rig; self.bone = {}; self.names = names = names or {}; known = [part + s for part in PARTS for s in (('',) if part in MIDDLE else ('.L', '.R'))]
+        for k, n in names.items():
+            if k not in known: raise ValueError(f'names= knows no part {k!r}. The parts are {", ".join(dict.fromkeys(x[:-2] + ".L/.R" if x[-2:] in (".L", ".R") else x for x in known))}')
+            if n not in B: raise ValueError(f'names={{{k!r}: {n!r}}}: {rig.name} has no bone called {n}')
+        for part in ORDER:
             for s in ('',) if part in MIDDLE else ('.L', '.R'):
-                n = names.get(part + s) or self._named(words, s, SHORT.get(part))
-                if n and n in B: self.bone[part + s] = n
+                n = names.get(part + s) or self._named(part, s)
+                if n: self.bone[part + s] = n
         self._trunk()
-        self.up = Vector((0, 0, 1)); d = Vector()
-        for s in ('.L', '.R'): d += self.toward(s) or Vector()      # the feet say which way the figure faces; without them it is -Y, as everywhere in these skills
+        top, low = self.bone.get('head') or self.bone.get('chest'), self.bone.get('hips'); d = B[top].head_local - B[low].head_local if top and low and top != low else Vector(); self.frame = Matrix.Identity(3)
+        if d.length > 1e-9 and d.normalized().z < .7:       # not up the armature's own Z: then up the one of its axes that the trunk follows
+            i = max(range(3), key=lambda j: abs(d[j])); a = Vector(); a[i] = math.copysign(1, d[i])
+            if d.normalized().dot(a) > .94: self.frame = (Quaternion((1, 0, 0), math.pi) if a.z < 0 else a.rotation_difference(Vector((0, 0, 1)))).to_matrix()
+        self.up = Vector((0, 0, 1)); d = self._front()
+        if self.frame != Matrix.Identity(3) and d.length > 1e-6:      # turned upright, it also faces -Y, as near as a quarter turn brings it: x nods and y tilts for motion.pose
+            a = round(math.atan2(-d.x, -d.y) / (math.pi / 2)) % 4; self.frame = Matrix([[round(x) for x in r] for r in Quaternion(self.up, a * math.pi / 2).to_matrix() @ self.frame]); d = self._front()
         self.ahead = Vector((0, -1, 0)) if d.length < 1e-6 or d.normalized().y < -.94 else d.normalized(); self.left = self.up.cross(self.ahead)
 
-    def _named(self, words, s, short=None):
-        """The bone of this side with such a word, the shortest name first. Without a side only bones without one: a pelvis.L or a forehead.L is not the middle
-        of anyone. short: a name that is this part when it is all there is beside the side: LeftArm, LeftLeg."""
-        own = [b.name for b in self.rig.data.bones if _side(b.name) == s]; fit = [n for n in own if any(w in _plain(n) for w in words)]
+    def _front(self):
+        """Which way the figure faces: the feet say it; without them its left and right do."""
+        d = sum((self.toward(s) or Vector() for s in ('.L', '.R')), Vector())
+        if d.length < 1e-6 and all('leg' + s in self.bone for s in ('.L', '.R')): d = (self.head(self.bone['leg.L']) - self.head(self.bone['leg.R'])).cross(self.up); d.z = 0
+        return d
+
+    def head(self, name): return self.frame @ self.rig.data.bones[name].head_local
+
+    def tail(self, name): return self.frame @ self.rig.data.bones[name].tail_local
+
+    def room(self):
+        """From the figure standing upright, as everything here is measured, to where the rig is in the scene."""
+        return self.rig.matrix_world @ self.frame.transposed().to_4x4()
+
+    def _named(self, part, s):
+        """The bone of this side that is this part by its name and hangs where such a part hangs, the shortest name first. Without a side only bones without one: a pelvis.L or a
+        forehead.L is not the middle of anyone. LeftArm and LeftLeg are upper arm and shin (SHORT) when nothing else is."""
+        own = [b.name for b in self.rig.data.bones if _side(b.name) == s]; fit = [n for n in own if _holds(n, PARTS[part])] if part in PARTS else [n for n in own if _holds(n, (part,))]; short = SHORT.get(part)
         if not fit and short: fit = [n for n in own if _plain(n) in [x + short for x in ('left', 'right', 'l', 'r')] + [short + x for x in ('left', 'right', 'l', 'r')]]
+        above = self.bone.get(UNDER.get(part, '') + s); arm = self.bone.get('arm' + s)
+        if above: fit = [n for n in fit if above in self._over(n)[1:]] or ([] if part == 'toe' else fit)
+        elif part == 'toe': fit = []
+        if part == 'clavicle': fit = [n for n in fit if arm and n in self._over(arm)[1:]]      # a shirt's collar and a shoulder pad carry no arm
         return min(fit, key=len) if fit else None
 
     def _over(self, name):
@@ -108,10 +151,10 @@ class Person:
 
     def toward(self, s):
         """Which way this foot points, flat on the ground; None without one."""
-        B = self.rig.data.bones; f = self.bone.get('foot' + s)
+        f = self.bone.get('foot' + s)
         if not f: return None
-        v = (B[self.bone['toe' + s]].tail_local if 'toe' + s in self.bone else B[f].tail_local) - B[f].head_local; v.z = 0
-        return v.normalized() if v.length > .15 * B[f].length else None
+        v = self.tail(self.bone.get('toe' + s, f)) - self.head(f); v.z = 0
+        return v.normalized() if v.length > .15 * self.rig.data.bones[f].length else None
 
     def folds(self, joint, s):
         """The directions, square to the upper bone at rest, in which a hinge may fold. An elbow: ahead. A knee: back, away from where the figure
@@ -128,17 +171,17 @@ class Person:
 
     def palm(self, s):
         """Degrees the palm is turned down at rest from thumb ahead, read off the thumb; None where there is no thumb to read."""
-        t = self._named(('thumb',), s)
+        t = self._named('thumb', s)
         if not t or 'hand' + s not in self.bone: return None
-        B = self.rig.data.bones; u = self.rest('low' + s); v = B[t].tail_local - B[self.bone['hand' + s]].head_local; v -= u * v.dot(u); way = self.ahead - u * self.ahead.dot(u)
+        u = self.rest('low' + s); v = self.tail(t) - self.head(self.bone['hand' + s]); v -= u * v.dot(u); way = self.ahead - u * self.ahead.dot(u)
         return _deg(_about(u, way, v)) * (1 if s == '.L' else -1) if min(v.length, way.length) > 1e-6 else None
 
     def rest(self, part):
         """Which way a limb points at rest: from its own joint to the next one, which is the limb even where the bone is drawn short."""
-        B = self.rig.data.bones; b = B[self.bone[part]]; part, s = part[:-2], part[-2:]
-        after = {'arm': 'low', 'low': 'hand', 'leg': 'shin', 'shin': 'foot'}.get(part); c = B[self.bone[after + s]] if after and after + s in self.bone else None
-        v = (c.head_local if c else b.tail_local) - b.head_local
-        return (v if v.length > 1e-9 else b.tail_local - b.head_local).normalized()
+        n = self.bone[part]; part, s = part[:-2], part[-2:]
+        after = {'arm': 'low', 'low': 'hand', 'leg': 'shin', 'shin': 'foot'}.get(part); c = self.bone.get(after + s) if after else None
+        v = (self.head(c) if c else self.tail(n)) - self.head(n)
+        return (v if v.length > 1e-9 else self.tail(n) - self.head(n)).normalized()
 
     def path(self, joint, s=''):
         """The bones that move this joint: from the one that bends down to, and without, the one it bends against. None where the rig lacks it."""
@@ -151,20 +194,25 @@ class Person:
 
 def _who(rig, names=None):
     """(Person or None, why not)."""
-    p = Person(rig, names); B = rig.data.bones; gone = [k + s for k in ('arm', 'low', 'leg', 'shin') for s in ('.L', '.R') if k + s not in p.bone]
+    p = Person(rig, names); gone = [k + s for k in ('arm', 'low', 'leg', 'shin') for s in ('.L', '.R') if k + s not in p.bone]
     if gone: return None, f'has no bone that reads as {", ".join(gone[:4])}: a person\'s rig needs upper arm, forearm, thigh and shin on both sides. Name them: names={{"{gone[0]}": "..."}}'
     top = p.bone.get('head') or p.bone.get('chest'); low = p.bone.get('hips')
-    if top and low and top != low and (B[top].head_local - B[low].head_local).normalized().z < .7: return None, 'has a trunk that does not stand upright at rest, so it is not measured as a person'
+    if top and low and top != low and (p.head(top) - p.head(low)).normalized().z < .7: return None, 'has a trunk that does not stand upright at rest, nor along another axis of its armature, so it is not measured as a person'
     for s in ('.L', '.R'):
-        if p.rest('leg' + s).z > -.7 or B[p.bone['low' + s]].tail_local.z < B[p.bone['shin' + s]].head_local.z: return None, 'does not stand upright at rest with its thighs down and its hands above its knees, so it is not measured as a person'
+        if p.rest('leg' + s).z > -.7 or p.tail(p.bone['low' + s]).z < p.head(p.bone['shin' + s]).z: return None, 'does not stand upright at rest with its thighs down and its hands above its knees, so it is not measured as a person'
     return p, ''
 
 
 def person(rig, names=None):
     """The rig as a Person, or None when it is not one: it needs upper arm, forearm, thigh and shin on both sides, by their names (the words
     rig_check.poses reads, and Mixamo's), a trunk that stands, thighs that hang and hands above the knees: a horse's "forearm" ends at the
-    ground, and a bird or a dinosaur leans. names={'leg.L': 'L_UpLeg'} gives the ones that are called something else; the parts are those in PARTS."""
+    ground, and a bird or a dinosaur leans. Which way the armature lies, and which of its axes is up, does not matter. names={'leg.L': 'L_UpLeg'} gives the ones that are called something else; the parts are those in PARTS."""
     return _who(rig, names)[0]
+
+
+def upright(rig):
+    """The turn from the armature's axes to those of the figure standing upright, as motion.pose takes its angles: none for most rigs, and for one that is no person's."""
+    p = person(rig); return p.frame if p else Matrix.Identity(3)
 
 
 def _deg(a): return math.degrees(a)
@@ -220,7 +268,7 @@ def _measure(p, joint, s, R):
         if f < -.85: return {'lift forward': 360 - a, 'go back': 0.0} if a > 135 else {'lift forward': 0.0, 'go back': a}      # a knee pulled past the head, a leg kicked up behind
         return {'lift forward': min(a, 90.0) if f > 0 else 0.0, 'go back': back}                # a leg spread high to the side has no number
     if joint == 'ankle':                                    # between foot and shin, so that toes turned out and a foot rolled over change nothing
-        t, c = p.rest('shin' + s), p.rest('foot' + s); d = R @ c; drawn = -t.dot(up) < .9; zero = _angle(t, c) if drawn else 90 - _deg(math.asin(max(-1, min(1, -c.dot(up)))))      # a flat sole under an upright shin; where the shin is drawn leaning, as on an animal's foot, the rest pose
+        t, c = p.rest('shin' + s), p.rest('foot' + s); d = _split(R, t)[1] @ c; drawn = -t.dot(up) < .9; zero = _angle(t, c) if drawn else 90 - _deg(math.asin(max(-1, min(1, -c.dot(up)))))      # a flat sole under an upright shin; where the shin is drawn leaning, as on an animal's foot, the rest pose
         a = _angle(t, d); over = d.dot(_flat(c, t)) < 0
         return both((360 - a if a > 90 else -a) - zero if over else a - zero, 'bend up', 'point')
     turn, swing = _split(R, up); v = swing @ up
@@ -228,20 +276,26 @@ def _measure(p, joint, s, R):
     lean = _angle(up, v); w = math.hypot(v.dot(ahead), v.dot(left)) or 1; return {**both(lean * v.dot(ahead) / w, 'bow', 'tip back'), 'turn': abs(turn), 'tilt': abs(lean * v.dot(left) / w)}
 
 
-def _turned(rig, name):
-    """How a bone stands now against its rest, as a turn about the armature's axes."""
-    pb = rig.pose.bones[name]; return (pb.matrix.to_quaternion() @ pb.bone.matrix_local.to_quaternion().inverted()).normalized()
+def _turned(p, name):
+    """How a bone stands now against its rest, as a turn about the axes of the standing figure."""
+    pb = p.rig.pose.bones[name]; F = p.frame.to_quaternion(); return (F @ pb.matrix.to_quaternion() @ pb.bone.matrix_local.to_quaternion().inverted() @ F.inverted()).normalized()
+
+
+def _shown(rig):
+    """Every look at a pose asks this first: a rig that shows its rest position, or is in edit mode, would be found without a fault whatever its clip says."""
+    import motion
+    motion._posed(rig)
 
 
 def angles(rig, names=None, who=None):
     """{(joint, side): {movement: degrees}} of the pose the rig stands in now: constraints, IK and drivers included. {} when the rig is not a person's."""
-    p = who or person(rig, names); out = {}
+    _shown(rig); p = who or person(rig, names); out = {}
     if not p: return out
     for joint in BASE:
         for s in ('.L', '.R') if joint in SIDED else ('',):
             if p.path(joint, s) is None: continue
             a, c = (p.bone[k + (s if k not in MIDDLE else '')] for k in BASE[joint])
-            out[joint, s] = _measure(p, joint, s, (_turned(rig, a).inverted() @ _turned(rig, c)).to_matrix())
+            out[joint, s] = _measure(p, joint, s, (_turned(p, a).inverted() @ _turned(p, c)).to_matrix())
     return out
 
 
@@ -255,7 +309,7 @@ def _say(p, joint, s, move, a, frame=None):
     if move in ('sideways', 'across'):
         if a <= HINGE: return None
         if move == 'across': return must(f'{who} bends {a:.0f} degrees sideways{when}: a knee is a hinge and only folds back', 'Turn or spread the thigh, and keep the shin on its one axis')
-        if joint == 'elbow': return should(f'{who} bends {a:.0f} degrees sideways{when}: an elbow is a hinge', 'Turn the upper arm about its own length first (joints.raise_arm(elbow=, turn=) does), and bend the forearm forward from there')
+        if joint == 'elbow': return should(f'{who} bends {a:.0f} degrees sideways{when}: an elbow is a hinge', 'Turn the upper arm about its own length first and bend the forearm forward from there. joints.raise_arm(rig, "L", {...}, ahead=, elbow=, turn=) does both in one call, for a wave, a salute or a hand on the hip')
         return should(f'{who} folds {a:.0f} degrees off its axis{when}: a knee is a hinge', 'Turn the thigh about its own length first, and fold the shin straight back from there (joints.bend_knee)')
     mean, most = LIMITS[joint][move]; does = DOES[move]; past = f'{who} {does} {a:.0f} degrees{when}'
     if a > most + .5:
@@ -267,7 +321,7 @@ def _say(p, joint, s, move, a, frame=None):
 
 
 def _ask(p, turns):
-    """{(joint, side, movement): {frame: degrees}} for {bone: {frame: turn about the axes at rest}}: each joint those bones have a part in, its other bones taken
+    """{(joint, side, movement): {frame: degrees}} for {bone: {frame: turn about the axes of the standing figure}}: each joint those bones have a part in, its other bones taken
     at rest."""
     out = {}
     for joint in BASE:
@@ -295,45 +349,96 @@ _TOLD = set()
 
 
 def allow(rig, bone, turns, names=None):
-    """What motion.pose asks before it keys this one bone: the findings for {frame: turn about the world's axes at rest}, the other bones of each joint
-    taken at rest. Worst of each movement only. [] for a rig that is not a person's; where it has arms and legs under names that are not known, that is said, once."""
+    """What motion.pose asks before it keys this one bone: the findings for {frame: turn about the axes of the standing figure}, the other bones of each joint
+    taken at rest. Worst of each movement only. [] for a rig that is not a person's; where it has arms and legs all the same, the reason is said, once for each rig."""
     p, why = _who(rig, names); named = lambda words: any(w in b.name.lower() for b in rig.data.bones for w in words)
     if not p:
-        if 'no bone that reads' not in why or rig.name in _TOLD or not any(w in bone.lower() for w in ('arm', 'leg', 'elbow', 'knee')) or not (named(('arm', 'elbow')) and named(('leg', 'knee', 'thigh'))): return []
-        _TOLD.add(rig.name); return finding.about([note(f'the joints of {rig.name} are not held against what people do: it {why.split(":")[0]}', 'Right for an animal. For a person, name the bones as figure.body does (upper arm.L, forearm.L, thigh.L, shin.L), or look with joints.check(rig, names={...})')], rig.name, 'motion.pose')
+        if rig.session_uid in _TOLD or not (named(('arm', 'elbow')) and named(('leg', 'knee', 'thigh', 'calf', 'shin'))): return []
+        _TOLD.add(rig.session_uid); return finding.about([note(f'the joints of {rig.name} are not held against what people do: it {why.split(":")[0]}', 'Right for an animal. For a person, name the bones as figure.body does (upper arm.L, forearm.L, thigh.L, shin.L) and draw it standing, or look with joints.check(rig, names={...})')], rig.name, 'motion.pose')
     return finding.about(_worst(p, _ask(p, {bone: turns})), rig.name, 'motion.pose')
 
 
 def _clip(rig): return rig.animation_data.action if rig.animation_data else None
 
 
-def _mean_it(rig, turns, meant, names=None):
-    """Remember in the clip which poses past a limit are meant: the joint, its angle, and the frames from the key before to the key after. Keyed again without meant=True, they are forgotten."""
+def _tracks(act, slot):
+    """{(data path, index): curve} of what one slot of a clip moves."""
+    return {(c.data_path, c.array_index): c for layer in act.layers for strip in layer.strips for bag in strip.channelbags if bag.slot == slot for c in bag.fcurves} if act and slot else {}
+
+
+def _stood(p, C, bones, f):
+    """{bone: its turn against its parent} at a frame, out of the curves of a clip: as keyed, or as the bone stands where it has no key."""
+    out = {}; F = p.frame.to_quaternion()
+    for b in bones:
+        pb = p.rig.pose.bones[b]; path = f'pose.bones["{b}"].rotation_quaternion'; rest = F @ pb.bone.matrix_local.to_quaternion()
+        q = Quaternion([C[path, i].evaluate(f) if (path, i) in C else pb.rotation_quaternion[i] for i in range(4)]) if pb.rotation_mode == 'QUATERNION' else pb.matrix_basis.to_quaternion(); out[b] = rest @ q.normalized() @ rest.inverted()
+    return out
+
+
+def _keys(C, bones): return sorted({round(k.co[0], 2) for b in bones for i in range(4) for k in (C[f'pose.bones["{b}"].rotation_quaternion', i].keyframe_points if (f'pose.bones["{b}"].rotation_quaternion', i) in C else ())})
+
+
+def _noted(act):
+    """What is meant in a clip: [joint and movement, the bones that were keyed as meant, the frame, the degrees of the whole joint there, the first key those bones had then]."""
+    return json.loads(act['meant']) if act and isinstance(act.get('meant'), str) else []
+
+
+def sound(p, what):
+    """Stop where a bone the feet depend on is scaled or moved off its place: the helpers key turns, and would walk on a shin that is a third longer than they know."""
+    off = [(n, 'scale' if any(abs(x - 1) > .005 for x in pb.scale) else 'location') for k, n in p.bone.items() if k[:-2] in ('leg', 'shin', 'foot', 'toe') or k == 'hips' for pb in (p.rig.pose.bones[n],)
+           if any(abs(x - 1) > .005 for x in pb.scale) or k != 'hips' and pb.location.length > .005 * pb.bone.length]
+    if off: n, x = off[0]; raise ValueError(f'{what}: {", ".join(dict.fromkeys(n for n, _ in off))} of {p.rig.name} {"is" if len(off) == 1 else "are"} scaled or moved by hand, so the feet would not stand where they should. Nothing was keyed. Set it back first: {p.rig.name}.pose.bones["{n}"].{x} = {(1, 1, 1) if x == "scale" else (0, 0, 0)}')
+
+
+def _mean_it(rig, keyed, meant, names=None):
+    """Remember in the clip which poses past a limit are meant: of the whole joint as it stands at that key, whatever bone was keyed. A bone keyed again at that frame without meant=True is no longer meant there."""
     act = _clip(rig); p = person(rig, names)
     if not act or not p or not (meant or 'meant' in act): return
-    import motion
-    there = {round(k.co[0]) for c in motion.of(rig) if any(c.data_path.startswith(f'pose.bones["{b}"]') for b in turns) for k in c.keyframe_points}
-    own = act['meant'].to_dict() if 'meant' in act else {}; own = {k: [list(v[i:i + 3]) for i in range(0, len(v), 3)] for k, v in own.items()}
-    for (joint, s, move), at in _ask(p, turns).items():
-        key = f'{joint}{s} {move}'; F = sorted(at); before = lambda f: max((k for k in there if k < f), default=-1e6); after = lambda f: min((k for k in there if k > f), default=1e6); own[key] = [x for x in own.get(key, []) if not any(x[0] < f < x[1] for f in F)]
-        for f in F if meant else ():
-            x = _say(p, joint, s, move, at[f], f)
-            if x and x.severity != 'note': own[key].append([before(f), after(f), at[f]])
-    own = {k: [float(a) for x in v for a in x] for k, v in own.items() if v}
-    if own: act['meant'] = own
+    own = [x for x in _noted(act) if not any(abs(x[2] - f) < .01 for b in x[1] for f in keyed.get(b, ()))]; C = _tracks(act, rig.animation_data.action_slot)
+    for joint in BASE if meant else ():
+        for s in ('.L', '.R') if joint in SIDED else ('',):
+            path = p.path(joint, s) or (); mine = [b for b in path if b in keyed]
+            for f in sorted({f for b in mine for f in keyed[b]}):
+                for move, a in _whole(p, joint, s, C, path, f).items():
+                    x = _say(p, joint, s, move, a, f)
+                    if x and x.severity != 'note': own.append([f'{joint}{s} {move}', mine, f, a, (_keys(C, mine) or [f])[0]])
+    if own: act['meant'] = json.dumps(own)
     elif 'meant' in act: del act['meant']
 
 
-def _known(act, shift=0.0): return [(k, v[i] + shift, v[i + 1] + shift, v[i + 2]) for k, v in (act['meant'].to_dict() if act and 'meant' in act else {}).items() for i in range(0, len(v), 3)]
+def _whole(p, joint, s, C, path, f):
+    """{movement: degrees} of one joint at a frame of a clip."""
+    R = Quaternion(); T = _stood(p, C, path, f)
+    for b in reversed(path): R = R @ T[b]
+    return _measure(p, joint, s, R.to_matrix())
+
+
+def _known(act, slot, when=lambda f: f):
+    """[(joint and movement, is it meant at this frame of the scene?, up to how many degrees)]: from the key before the meant one to the key after it. when: the frame of the clip that the scene's frame shows."""
+    out = []; C = _tracks(act, slot)
+    for key, bones, f, most, first in _noted(act):
+        K = _keys(C, bones)
+        if K and not any(abs(k - f) < .01 for k in K): f += K[0] - first      # the whole clip was moved
+        a, b = max((k for k in K if k < f - .01), default=-math.inf), min((k for k in K if k > f + .01), default=math.inf); out.append((key, lambda x, a=a, b=b: a - .01 <= when(x) <= b + .01, most))
+    return out
+
+
+def _shows(x):
+    """The frame of its clip that a strip shows at a frame of the scene, repeats, scale and direction included."""
+    long = (x.action_frame_end - x.action_frame_start) * x.scale or 1
+    def when(f):
+        t = f - x.frame_start; t = long if t >= x.frame_end - x.frame_start and abs(t / long - round(t / long)) < 1e-6 else t % long
+        return x.action_frame_start + (long - t if x.use_reverse else t) / x.scale
+    return when
 
 
 def _played(rig):
     """(first frame, last frame, what is meant) of what moves this rig: its clip, or the strips of its tracks when it has none. (None, None, []) when it only stands."""
     ad = rig.animation_data; act = _clip(rig)
-    if act and len(act.layers): return *(round(x) for x in act.frame_range), _known(act)
+    if act and len(act.layers): return *(round(x) for x in act.frame_range), _known(act, ad.action_slot)
     strips = [x for t in ad.nla_tracks if not t.mute for x in t.strips if not x.mute and x.action] if ad and ad.use_nla else []
     if not strips: return None, None, []
-    return math.floor(min(x.frame_start for x in strips)), math.ceil(max(x.frame_end for x in strips)), [k for x in strips for k in _known(x.action, x.frame_start - x.action_frame_start)]
+    return math.floor(min(x.frame_start for x in strips)), math.ceil(max(x.frame_end for x in strips)), [k for x in strips for k in _known(x.action, x.action_slot, _shows(x))]
 
 
 def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
@@ -342,7 +447,7 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
     keyed with pose(meant=True), or is named in meant=('shin.L', ...), is a note, as far as it was meant. It looks at the whole joint, so it also finds what no single
     key shows: neck and head that each turn a little too far, a collarbone and an arm, a foot that IK has bent. Movements without a number (UNJUDGED) it cannot judge, and says so."""
     (p, why), notes = _who(rig, names), []
-    if not p: return finding.done([note(f'no joint of {rig.name} was measured: it {why}', 'Right for an animal or a prop' if 'Name them' not in why else '')], rig.name, 'joints.check', quiet)
+    if not p: return finding.done([note(f'no joint of {rig.name} was measured: it {why}', 'Right for an animal or a prop. A person is drawn standing, with the trunk along an axis of the armature' if 'Name them' not in why else '')], rig.name, 'joints.check', quiet)
     a, b, known = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
     sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; rows, fine, seen = {}, {}, set()
     try:
@@ -352,7 +457,7 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
             for (joint, s), row in angles(rig, who=p).items():
                 seen.add((joint, s))
                 for move, a in row.items():
-                    ok = any(k == f'{joint}{s} {move}' and a <= most + 3 and (f is None or x <= f <= y) for k, x, y, most in known) or any(b in meant for b in p.path(joint, s)); (fine if ok else rows).setdefault((joint, s, move), {})[f] = a
+                    ok = any(k == f'{joint}{s} {move}' and a <= most + 3 and (f is None or inside(f)) for k, inside, most in known) or any(b in meant for b in p.path(joint, s)); (fine if ok else rows).setdefault((joint, s, move), {})[f] = a
     finally:
         if start is not None: sc.frame_set(now[0], subframe=now[1])
     notes = _worst(p, rows); notes += [note(x.seen, 'It was keyed as meant') for x in _worst(p, fine) if x.severity != 'note']
@@ -404,14 +509,15 @@ def _put(rig, turns, moves=None, meant=False, names=None, what='pose: '):
     p = person(rig, names); ready(rig, turns, what); rows = _ask(p, turns); past = finding.about(_worst(p, rows), rig.name, 'motion.pose') if not meant else []
     if any(x.severity == 'must fix' for x in past): raise ValueError(what + '; '.join(x for x in past if x.severity == 'must fix') + '. Nothing was keyed')
     if past: finding.show(past, '  ')
-    for b, t in turns.items(): _key(rig, b, t, (moves or {}).get(b))
+    for b, t in turns.items(): _key(rig, b, t, (moves or {}).get(b), p)
     _mean_it(rig, turns, meant, names)
 
 
-def _key(rig, bone, turns, moves=None):
-    """Plain keys for one bone: nothing is asked and nothing remembered."""
+def _key(rig, bone, turns, moves=None, p=None):
+    """Plain keys for one bone: nothing is asked and nothing remembered. p: the turns and moves are those of this standing figure, and are given to the armature in its own axes."""
     import motion
-    motion.pose(rig, bone, {f: tuple(_deg(a) for a in (R.to_matrix() if isinstance(R, Quaternion) else R).to_euler('XYZ')) for f, R in turns.items()}, moves, meant=None)
+    back = p.frame.transposed() if p else Matrix.Identity(3); turned = lambda R: back @ (R.to_matrix() if isinstance(R, Quaternion) else R) @ back.transposed()
+    motion.pose(rig, bone, {f: tuple(_deg(a) for a in turned(R).to_euler('XYZ')) for f, R in turns.items()}, {f: tuple(back @ Vector(v)) for f, v in moves.items()} if moves else None, meant=None)
 
 
 def _need(rig, names, *parts):
@@ -484,9 +590,9 @@ def look(rig, frames, names=None, meant=False):
 # ------------------------------------------------------------------ standing: the skeleton in numbers, its weight, and legs that reach the ground
 class Body:
     """The rest skeleton of a person in plain numbers, to place it without the scene: where every joint goes for given turns, where its weight is, which
-    turns of a leg put a foot where it is wanted, and where the soles are. Lengths and places are the armature's own."""
+    turns of a leg put a foot where it is wanted, and where the soles are. Lengths are the armature's own, places those of the standing figure (Person.frame)."""
     def __init__(self, p):
-        B = p.rig.data.bones; self.p = p; self.bones = list(B); self.head = {b.name: b.head_local.copy() for b in B}; self.tail = {b.name: b.tail_local.copy() for b in B}
+        B = p.rig.data.bones; self.p = p; self.bones = list(B); self.head = {b.name: p.head(b.name) for b in B}; self.tail = {b.name: p.tail(b.name) for b in B}
         self.share = {}; self.sole = {s: self._sole(s) for s in ('.L', '.R')}; self.floor = min((q.z for s in self.sole.values() for _, q in s), default=0.0)
         g = p.bone.get; self.ankle = {s: self.head[g('foot' + s)] if g('foot' + s) else self.tail[g('shin' + s)] for s in ('.L', '.R')}
         self.hip = {s: self.head[g('leg' + s)] for s in ('.L', '.R')}; self.tall = sum(h.z for h in self.hip.values()) / 2 - self.floor      # hip joint to ground: the length everything is scaled by
@@ -496,15 +602,15 @@ class Body:
         p = self.p; rig = p.rig; foot, toe = p.bone.get('foot' + s), p.bone.get('toe' + s); own = {x for x in (foot, toe) if x}; pts = []
         if not foot: return []
         for o in rig_check.skins(rig):
-            G = {g.index: g.name for g in o.vertex_groups if g.name in rig.data.bones}; M = rig.matrix_world.inverted() @ o.matrix_world
+            G = {g.index: g.name for g in o.vertex_groups if g.name in rig.data.bones}; M = p.room().inverted() @ o.matrix_world
             for v in o.data.vertices:
                 W = {x: sum(g.weight for g in v.groups if G.get(g.group) == x) for x in own}; most = sum(W.values())
                 if most > .5: pts.append((M @ v.co, W.get(toe, 0.0) / most))
         if pts:                                             # what lies ahead of the ball turns with the toes, the rest with the foot, however softly the two blend
-            low = min(q.z for q, _ in pts); deep = max(rig.data.bones[foot].head_local.z - low, 1e-6); a = rig.data.bones[foot].head_local; ball = rig.data.bones[toe].head_local if toe else None; d = Vector(((ball - a).x, (ball - a).y, 0)) if toe else None
+            low = min(q.z for q, _ in pts); deep = max(self.head[foot].z - low, 1e-6); a = self.head[foot]; ball = self.head[toe] if toe else None; d = Vector(((ball - a).x, (ball - a).y, 0)) if toe else None
             pts = [(toe if toe and (q - ball).dot(d) > 0 else foot, q, k) for q, k in pts if q.z - low < .3 * deep]; self.share[s] = [k for _, _, k in pts]; pts = [x[:2] for x in pts]
         if len(pts) < 8:
-            a = rig.data.bones[foot].head_local; t = rig.data.bones[toe or foot].tail_local; d = Vector((t.x - a.x, t.y - a.y, 0)); n = d.length; d = d.normalized() if n else p.ahead; w = p.up.cross(d) * .18 * n; z = min(a.z, t.z); ball = rig.data.bones[toe].head_local if toe else None
+            a = self.head[foot]; t = self.tail[toe or foot]; d = Vector((t.x - a.x, t.y - a.y, 0)); n = d.length; d = d.normalized() if n else p.ahead; w = p.up.cross(d) * .18 * n; z = min(a.z, t.z); ball = self.head[toe] if toe else None
             pts = [(toe if toe and ball and (a + d * k * n - ball).dot(d) > 0 else foot, Vector(((a + d * k * n + w * j).x, (a + d * k * n + w * j).y, z))) for k in (-.3, 0, .35, .7, 1) for j in (-1, 1)]; self.share[s] = [float(n == toe) for n, _ in pts]
         return pts
 
@@ -577,20 +683,30 @@ def _inside(q, H):
 
 def _stands(p):
     """{bone: (turn against rest, place of its head)} of the pose that stands now, as Body.place gives it for turns."""
-    return {b.name: (_turned(p.rig, b.name), p.rig.pose.bones[b.name].head.copy()) for b in p.rig.data.bones}
+    return {b.name: (_turned(p, b.name), p.frame @ p.rig.pose.bones[b.name].head) for b in p.rig.data.bones}
+
+
+def hanging(p, b, s, room=.035):
+    """The turn that lets an arm hang from a chest that stands upright, far enough out that the hand clears the hips of this figure. room: between the two, for an adult of 1.7 m."""
+    g = p.bone; k = b.tall / .87; out = p.left * (1 if s == '.L' else -1); sh = b.head[g['arm' + s]]; far = (b.head[g['low' + s]] - sh).length + (b.tail[g['low' + s]] - b.head[g['low' + s]]).length; wide = abs(b.hip[s].dot(out)) + .08 * k
+    own = {g[x] for x in ('hips', 'leg' + s)}
+    for o in rig_check.skins(p.rig):
+        G = {x.index for x in o.vertex_groups if x.name in own}; M = p.room().inverted() @ o.matrix_world
+        wide = max([wide] + [(M @ v.co).dot(out) for v in o.data.vertices if sum(x.weight for x in v.groups if x.group in G) > .8])
+    a = math.asin(max(.09, min(.7, (wide + room * k - sh.dot(out)) / far))); return p.rest('arm' + s).rotation_difference(-p.up * math.cos(a) + out * math.sin(a))
 
 
 def _rests_on(rig, p, b, now):
     """(every point of the figure that touches the lowest level, which feet are among them, whether the skin was asked), in the room. The skin that has the feet, or both hands, counts: a skirt that
     reaches the floor carries nobody. Without one only the soles are known."""
     import numpy as np
-    M = rig.matrix_world; tall = b.tall * M.median_scale; own = {n for part, n in p.bone.items() if part[:4] in ('foot', 'hand')}; P = []; dg = bpy.context.evaluated_depsgraph_get()
+    M = p.room(); tall = b.tall * M.median_scale; own = {n for part, n in p.bone.items() if part[:4] in ('foot', 'hand')}; P = []; dg = bpy.context.evaluated_depsgraph_get()
     for o in rig_check.skins(rig):
         G = {g.index for g in o.vertex_groups if g.name in own}
         if sum(1 for v in o.data.vertices if any(g.group in G and g.weight > .5 for g in v.groups)) < 8: continue
         ev = o.evaluated_get(dg); me = ev.to_mesh(); co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co); W = np.array(ev.matrix_world); P.append(co.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]); ev.to_mesh_clear()
     soles = {s: [M @ b.point(now, n, q) for n, q in b.sole[s]] for s in b.sole}; A = np.array([tuple(q) for x in soles.values() for q in x]); every = np.concatenate([*P, A]) if P else A; low = every[:, 2].min()
-    if not P: ends = [(M @ v).z for pb in rig.pose.bones if pb.bone.use_deform for v in (pb.head, pb.tail)]; low = min(low, min(ends) + .02 * tall)      # a skeleton alone: something lower than the soles says that it does not stand
+    if not P: ends = [(rig.matrix_world @ v).z for pb in rig.pose.bones if pb.bone.use_deform for v in (pb.head, pb.tail)]; low = min(low, min(ends) + .02 * tall)      # a skeleton alone: something lower than the soles says that it does not stand
     return every[every[:, 2] < low + .02 * tall], sorted(s for s, x in soles.items() if min(q.z for q in x) < low + .02 * tall), bool(P)
 
 
@@ -598,10 +714,10 @@ def balance(rig, names=None, quiet=False):
     """Would the pose that stands now fall over? {'inside': how far the centre of mass stands inside the outline of what touches the ground (feet, and any knee, hand, seat or back of the skin that is as low), as a share of the leg's
     length (under 0: outside; None: a skeleton without a skin that is not on its feet), 'centre' (in the room), 'feet': which feet are on the ground, 'notes'}. For a pose that is held: a walk, a run and a jump are falls that are
     caught, and stand outside most of the time. The weights are those of an adult's parts; what the figure carries or leans on is not counted."""
-    bpy.context.view_layer.update(); p = _need(rig, names, 'hips', 'foot.L', 'foot.R'); b = Body(p); now = _stands(p); M = rig.matrix_world; c = M @ b.weight(now); pts, feet, skin = _rests_on(rig, p, b, now); notes = []
+    _shown(rig); bpy.context.view_layer.update(); p = _need(rig, names, 'hips', 'foot.L', 'foot.R'); b = Body(p); now = _stands(p); M = p.room(); c = M @ b.weight(now); pts, feet, skin = _rests_on(rig, p, b, now); notes = []
     if not skin and not feet: return {'inside': None, 'centre': c, 'feet': feet, 'notes': finding.done([note('it does not stand on its feet, and a skeleton without a skin does not say what it rests on', 'Bind the body first, and ask again')], rig.name, 'joints.balance', quiet)}
     tall = b.tall * M.median_scale; d = _inside((c.x, c.y), _hull([(q[0], q[1]) for q in pts])) / tall
-    if d < -.005: notes.append(should(f'the weight stands {-d * tall * 100:.0f} cm outside what touches the ground: a held pose like this falls over', 'Move the hips over the standing foot, or lean something the other way'))
+    if d < -.005: notes.append(should(f'the weight stands {-d * tall * 100:.0f} cm outside what touches the ground: a held pose like this falls over', 'Move the hips over the standing foot, or lean something the other way. Right when it sits or leans on something: a chair or a wall that is not part of the figure is not seen'))
     return {'inside': d, 'centre': c, 'feet': feet, 'notes': finding.done(notes, rig.name, 'joints.balance', quiet, f'{rig.name}: the weight stands over what touches the ground')}
 
 
@@ -619,10 +735,10 @@ BACK = sum(r / (1 + r) for r in DOWN) / 4                   # over the whole bow
 def bend(rig, frames, names=None, meant=False, hang=False):
     """Bow forward: {frame: degrees the chest leans from where it stood}, 0 to 110. The small of the back and the hip joints share it as measured, the back first on the way down and the
     hips first on the way up. The feet stay where they stand and the seat goes back as far as keeps the weight over them. Keys hips, spine, chest and legs
-    on every frame. Arms and head stay as they are against the chest; hang=True keys the upper arms too, so that they hang on as they stood at rest."""
-    p = _need(rig, names, 'hips', 'spine', 'chest', 'foot.L', 'foot.R'); b = Body(p); g = p.bone
+    on every frame. Arms and head stay as they are against the chest; hang=True keys the upper arms too, so that they hang straight down from the first key to the last."""
+    p = _need(rig, names, 'hips', 'spine', 'chest', 'foot.L', 'foot.R'); b = Body(p); g = p.bone; sound(p, 'bend')
     if max(frames.values()) > 110 or min(frames.values()) < 0: raise ValueError('bend: 0 stands upright and 110 is as far as this goes: with straight legs the hands are on the floor there')
-    F = sorted(frames); rows = {}; home = {s: b.ankle[s] for s in ('.L', '.R')}; far = {s: (b.ankle[s] - b.hip[s]).length for s in home}; still = b.weight(b.place({})).dot(p.ahead); split = g['spine'] != g['chest']
+    F = sorted(frames); rows = {}; home = {s: b.ankle[s] for s in ('.L', '.R')}; far = {s: (b.ankle[s] - b.hip[s]).length for s in home}; still = b.weight(b.place({})).dot(p.ahead); split = g['spine'] != g['chest']; plumb = {s: hanging(p, b, s) for s in home if 'arm' + s in g} if hang else {}
     for i, f in enumerate(F):
         prev = F[i - 1] if i else f
         for k in range(prev + 1, f + 1) if i else [f]:
@@ -635,7 +751,7 @@ def bend(rig, frames, names=None, meant=False, hang=False):
                 off = b.weight(b.place(turns, move)).dot(p.ahead) - still
                 if abs(off) < 1e-4 * b.tall: break
                 seat += off
-            if hang: turns.update({g[n]: (hips @ part @ part if split else hips @ part).inverted() for n in ('arm.L', 'arm.R') if n in g})
+            for s, q in plumb.items(): turns[g['arm' + s]] = (hips @ part @ part if split else hips @ part).inverted() @ q
             rows[k] = dict(turns), move.copy()
     _put(rig, {n: {k: r[0][n] for k, r in rows.items()} for n in rows[F[0]][0]}, {g['hips']: {k: tuple(r[1]) for k, r in rows.items()}}, meant=meant, names=names, what='bend: ')
     return rig

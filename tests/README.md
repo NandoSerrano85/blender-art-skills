@@ -76,6 +76,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `cel_check.hero`: patches of shadow on a face | more than 3 | House: one clean edge gives 2 |
 | `rig_check.poses`: volume, stretch, crossed, girth | under 0.85, over 3.5, over 5 %, under 0.75 | House: they part the kit's sound bindings (3.04 with the arms overhead) from a plain one on the light body (4.1 to 5.3) |
 | `uv_bake.report`: stretch, squash | above 2 | House |
+| `uv_bake.unwrap`, `report`: share of the picture used | scraps join under 35 % (under 50 % with a hundred of them), a note under 35 %, a should fix under 15 % (a note when under a hundred islands already reach across the picture: their shapes are the cause) | The 15 % was asked for (issue 83), the rest is house |
+| `uv_bake.report(size=)`: space between islands | under two pixels a should fix, under four a note | Two pixels of margin was asked for (issue 83); a note, because ordinary unwraps come that close |
+| `uv_bake.unwrap`: what may join | islands under ten faces, every face within 40 degrees of the way the piece is laid, a rim of 400 edges at most | Ten was asked for (issue 83). House: 40 degrees stretches 1.3 times at most; the rim keeps it quick |
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
@@ -85,7 +88,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `motion.moments`: the picture at the join | over 0.5 % of it differs while the skeleton closes; under 0.1 % while it jumps; nothing to see under 8 of 255 levels | House |
 | `joints.LIMITS` (`motion.pose`, `joints.check`): how far a joint goes | a note from a third of the way between mean and most, a must fix past the most (the trunk: should fix) | Published: each number and its source in `references/joints.md` of the animation skill; neck and trunk: mean and three standard deviations |
 | `joints.check`: a hinge off its axis | more than 15 degrees: should fix; a knee folded 45 to 135 degrees across: must fix | House |
-| `gait.walk_notes`: stance; both feet down; slide | 55 to 67 % of the cycle; 8 % or more; 2 % of the leg in one stance | House, around published values (60 %; 20 to 24 %) |
+| `gait.walk_notes`: stance; both feet down; slide | 55 to 67 % of the cycle, under 16 frames wider by what one frame is worth over a sixteenth; 8 % or more; 2 % of the leg in one stance | House, around published values (60 %; 20 to 24 %) |
 | `gait.walk`, `gait.walk_notes`: speed² / (g × leg) | a note from 0.5; over 1 refused, or a should fix | Published: where people begin to run, and where walking ends (source U of `references/joints.md`) |
 | `gait.jump_notes`: time in the air; give of the knees; fall on the ground | 1.25 frames from `sqrt(8 h / g)`; 20 degrees; 1.1 g | Physics, and house below the 37 degrees measured in a stiff landing |
 | `runs.run`: a limb short of its place, the point of the sword, short legs | over 0.6 % of the height short (1 cm for a person); under 1 % of the height off the ground; thigh and shin under 38 % of the height | House: the kit's default bodies from 5 to 8 heads have 40 % and more and raise none of the three; wide shoulders, thick limbs or wide hips can still leave a hand or foot short, and the note says so |
@@ -191,6 +194,7 @@ The stamp names the driver once something was drawn, by a window or by an Eevee 
 Three limits of what a check can know, and what holds the line instead:
 
 - **A hole in a plain mesh is a note.** The mesh does not say whether it is a broken box or a sleeve. `mesh_check.check(objects, closed=True)`, or `-- --closed` on the command line, says that it is meant to be solid, and a hole is then a must fix.
+- **The set of a scene is a guess.** `review.blackout`, `top_with_camera` and the sheet take the set to be what is far larger than the rest and runs along the top or bottom of the frame or down both sides, walls at a side or behind everything, a floor under everything and what lies flat on it; flat pieces of one material that touch are judged as one. The tests hold a floor, a backdrop, a room, a corner seen from outside, planks and a rug; other sets can be missed, and `ground=` says it by hand.
 - **A lamp that something hides from the subject is a should fix.** `shot_check` follows straight lines and measures no brightness: a bulb in its shade is hidden too, and lights the room. `review.sheet` renders, so it can measure, and a black picture is a must fix there.
 - **A negative scale is a must fix on Blender 5.0 only.** Applying it turns the faces inside out on 5.0.0 and 5.0.1, and does not on 5.1.0, 5.1.2, 5.2.6 and 5.3.1 (measured with `transform_apply` on a cube).
 

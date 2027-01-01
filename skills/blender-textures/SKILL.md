@@ -60,14 +60,16 @@ Mistakes that `pbr.material` avoids and hand-made setups usually contain:
 
 ```python
 import uv_bake as u
-u.unwrap(low)                                   # hard objects, cut by angle. seams=True follows marked seams
+u.unwrap(low, size=2048)                        # hard objects, cut by angle; seams=True follows marked seams. size: what you will bake
 u.checker(low)                                  # render it: squares must stay square and equal in size
-u.report(low, bake=True)                        # stretch, squash, overlap, faces outside the square, wasted space
+u.report(low, bake=True, size=2048)             # stretch, squash, overlap, outside the square, space used, islands (and under ten faces)
 files = u.bake_set(low, high, 'textures/crate', size=2048)     # colour, roughness, normal (16-bit), and metal, glow, alpha, glass when the source has any
 u.pack_orm(files)                               # occlusion, roughness and metal in one picture, as glTF and game engines read them
 material_check.merge(objs)                      # an imported model: copies of one material become one, across all objects
 material_check.merge(objs, bake='tex/house')    # then each object with several materials is baked to one set, on a new UV map "atlas"
 ```
+
+A generated or much reduced model comes apart into thousands of islands, and their margins fill the picture. `unwrap` therefore fits the margin to their number (two pixels at `size`, unless so many islands would be left no room) and lets scraps join a neighbour; `margin=` sets it yourself. Under 15 % used is a should fix, which `bake_set` says before it bakes.
 
 **From a detailed model to a finished asset, in one call:**
 
