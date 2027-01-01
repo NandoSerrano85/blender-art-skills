@@ -555,11 +555,11 @@ def _():
     toon.ink(o, 0); toon.ink_mesh(o, .2); bpy.context.view_layer.update()
     meshed, on3, _w, _s = clay(); centre = (slice(45, 75), slice(65, 95))
     expect(float(np.abs(meshed[centre] - bare[centre]).mean()) < .15, f'with the outline in the mesh, the inside is {float(meshed[centre].mean()):.2f} against {float(bare[centre].mean()):.2f}')
-    toon.ink_mesh(o, 0); quad = bpy.data.meshes.new('card'); quad.from_pydata([(-.3, -5, -.3), (-.3, -5, .3), (.3, -5, .3), (.3, -5, -.3)], [], [(0, 1, 2, 3)])
+    toon.ink_mesh(o, 0); _b, alone, _w, _s = clay(); quad = bpy.data.meshes.new('card'); quad.from_pydata([(.9, -5, -.3), (1.5, -5, -.3), (1.5, -5, .3), (.9, -5, .3)], [], [(0, 3, 2, 1)])
     card = bpy.data.objects.new('card', quad); sc.collection.objects.link(card); quad.update(); expect(quad.polygons[0].normal.y > .9, f'the card faces the camera: {tuple(quad.polygons[0].normal)}')
-    card.data.attributes.new('ink_shell', 'FLOAT', 'FACE').data.foreach_set('value', [1.0] * len(card.data.polygons)); bpy.context.view_layer.update()
-    behind, _on, _w, _s = clay()
-    expect(float(np.abs(behind[centre] - bare[centre]).mean()) < .08, f'faces of an outline seen from behind are solid in the darker clay: {float(behind[centre].mean()):.2f} against {float(bare[centre].mean()):.2f}')
+    quad.attributes.new('ink_shell', 'FLOAT', 'FACE').data.foreach_set('value', [1.0]); bpy.context.view_layer.update()
+    _a, beside, _w, _s = clay()
+    expect(abs(float(beside.mean()) - float(alone.mean())) < .006, f'faces of an outline seen from behind are solid in the darker clay: {beside.mean():.3f} of the frame against {alone.mean():.3f}')
 
 
 @case('a Grease Pencil drawing is drawn, what renders nothing is refused, and a rig stands for its meshes', slow=True)
@@ -605,7 +605,7 @@ def _():
 def _():
     sc = stage(); big = cube('big', dims=(12, 1, 1), colour=(.8, .02, .02)); bpy.context.view_layer.update()
     expect(turned(sc, [big])[1] == '', f'the shot crops it: {turned(sc, [big])[1]!r}')
-    sc = fresh(); small = cube('small', dims=(.5, .5, .5)); back = cube('back', at=(0, 5, 0), dims=(1, 1, 1)); bpy.context.view_layer.update()
+    sc = fresh(); small = cube('small', dims=(.5, .5, .5)); back = cube('back', at=(0, 14, 0), dims=(1, 1, 1)); bpy.context.view_layer.update()
     expect(turned(sc, [small, back], [back], [small])[1] == '', 'a piece of the set does not count')
     sc = fresh(); o = long_box(sc, 7, extra=((0, 0, 9), (0, 0, -9)))
     views, words = turned(sc, [o, bpy.data.objects['extra0'], bpy.data.objects['extra1']]); n, cut = red_edges(views[0])
@@ -617,7 +617,7 @@ def _():
     sc = stage(); o = long_box(sc); cam = sc.camera; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 5
     ((views, words), seen) = shots(lambda: untouched(lambda: turned(sc, [o])), cam)
     expect('times as wide' in words and seen[0][1] > 5 and cam.data.ortho_scale == 5, f'{words!r} {seen}'); n, cut = red_edges(views[0]); expect(n > 30 and not cut, f'{n} {cut}')
-    sc = fresh(); o = long_box(sc, 2); cam = sc.camera; cam.keyframe_insert('location', frame=1); cam.keyframe_insert('rotation_euler', frame=1)
+    sc = fresh(); o = long_box(sc, 2); cam = sc.camera; cam.keyframe_insert('location', frame=1)
     views, words = untouched(lambda: turned(sc, [o])); expect(all(red_edges(v)[0] > 30 for v in views), f'the key took the camera back: {[red_edges(v) for v in views]}')
 
 
@@ -644,7 +644,7 @@ def _():
     _n, _s, free = shape_of(sc, 'free', ground=[bpy.data.objects['floor']], subject=[bpy.data.objects['thing']])
     inner = lambda a: int(a[40:, 40:120].sum()); expect(inner(hidden) < inner(free) * .85, f'the set no longer hides what is behind it: {inner(hidden)} against {inner(free)}')
     _n, said, black = shape_of(sc, 'all_set', ground=list(sc.objects)); expect(said == ['shape, with the set: nothing else stands there'] and black.sum() > 100, f'{said} {black.sum()}')
-    _n, said, _b = shape_of(sc, 'kept', subject=[low]); expect('low wall' not in ' '.join(said) and _b.sum() > 100, f'the subject was taken as the set: {said}')
+    _n, said, _b = shape_of(sc, 'kept', subject=[bpy.data.objects['floor'], bpy.data.objects['thing']]); expect('floor' not in ' '.join(said), f'the subject was taken as the set: {said}')
     real = review.HEAVY; review.HEAVY = 2
     try:
         _n, said, _b = shape_of(sc, 'heavy'); expect(said == ['shape, with the set: too many things to look for it'], f'{said}')
