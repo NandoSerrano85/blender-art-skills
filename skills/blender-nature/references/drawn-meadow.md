@@ -51,14 +51,22 @@ Do not give blades an outline: a line on both sides turns a blade black.
 
 ### A boulder is built differently: `land.boulder`
 
-One cut block, however well painted, reads as a cut gem. Stepped through again, the film's large rocks are made in four moves, and `land.boulder` follows them:
+One cut block, however well painted, reads as a cut gem. The film's large rocks are a main block and lower, smaller ones round it, each turned its own way and cut by planes, joined into one mass. That gives steps, ledges and a broken outline.
 
-1. **Several blocks, not one:** a main block and lower, smaller ones round it, each turned its own way, melted into one mass. This gives steps, ledges and an outline that is broken.
-2. **Planes cut each block** (on screen: a normal such as -0.97, 0.24, 0.08 and a distance).
-3. **The whole skin is chiselled** by a pattern of cells at more than one size (on screen: depths of 0.20 and 0.06 of the stone). Here every cell becomes one flat facet, about half the stone's least measure across, and a quarter of the cells a third of that size are chipped again. Near a seam a point lies between the two planes, so facets meet in a worn edge.
-4. **The paint follows the modelling, which is what makes a texture look applied and not laid over:** one tone to a facet; a dark line along some seams; a pale edge beside it on the facet that looks up; cool grey in what was cut deep; faint beds across the stone; grain; and three tones of light, the third on faces the sun only grazes. Moss gathers on what looks up and lies low.
+**What is modelled must be what is lit and what is painted.** Two ways of getting this wrong, both tried here and both visible at once:
 
-A boulder is about 15,000 faces at `detail=1`. Stand two or three together with stones from `land.rock` at their feet, and let grass grow up to them.
+- Shading a smooth skin as if it had facets (normals that say "flat" on a mesh that is not). Light and cast shadow then disagree, and lit patches float across the stone.
+- Painting seams, cracks and worn edges from a pattern that does not know where the edges are. The lines then run beside the corners instead of on them.
+
+So `land.boulder` takes everything from the mesh itself:
+
+1. The blocks are joined by a real union, so the place where two meet is a real edge.
+2. Every cut is one flat face. It is lit with exactly its own normal and has one tone.
+3. Every edge that turns by more than about 22 degrees becomes a narrow strip of its own: a single dark strip in a crevice, a rounded pale one on an outer edge. The paint only colours those strips, so a line can be nowhere but on an edge.
+4. Cracks are drawn on some facets and not on others, so a crack ends where its facet ends. Moss lies on the faces that look up.
+5. What no cut touched stays round and is lit as round.
+
+A boulder is a few hundred faces. Stand two or three together with stones from `land.rock` at their feet, and let grass grow up to them. The film's rocks are more irregular than this: its skin is also pushed in by a pattern of cells at two depths, which is not done here.
 
 ## Trees: `drawn.foliage`
 
