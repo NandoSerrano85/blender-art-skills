@@ -5,7 +5,7 @@ pitfalls table that points at a check that is gone, two copies of a shared file 
 """
 import ast, glob, json, os, re, sys
 
-from harness import Skip, case, expect, main, metric
+from harness import Skip, case, expect, main, metric, use
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.path.join(ROOT, 'skills')
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -308,7 +308,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'export')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'look', 'export')
 
 
 def plain_notes(text):
@@ -373,6 +373,209 @@ def _():
     for order in ((late, passed), (passed, late)): expect(not mutations.verdict(0, '\n'.join(order), 'test_intake')[0], f'a passing test is not: {order}')
     for text, code in (('', 1), ('Traceback: IndentationError', 1), (passed, 1), ('[test] test_intake: 0 passed, 0 failed, 0 skipped', 1), (failed.replace('test_intake', 'test_cel'), 1)):
         expect(not mutations.verdict(code, text, 'test_intake')[0], f'a crash, a run of nothing or another file\'s summary proves nothing: {text!r}')
+
+
+# ------------------------------------------------------------------ the look file: its reader and validator need no Blender
+def _look_pair(folder):
+    """A sound .glb (its JSON alone) and the sound look file that belongs to it: a fish with a toon skin, an ink shell and a plain stone."""
+    doc = {'asset': {'version': '2.0'}, 'nodes': [{'name': 'rig', 'children': [1]}, {'name': 'Fish', 'mesh': 0}, {'name': 'stone', 'mesh': 1}],
+           'meshes': [{'primitives': [{'material': 0}, {'material': 1}]}, {'primitives': [{'material': 2}]}],
+           'materials': [{'name': 'skin'}, {'name': 'ink #3a2a35'}, {'name': 'stone / ü 猫'}]}
+    fish = ['rig', 'Fish']
+    d = {'format': 'blender-art-skills/look', 'version': '1.0', 'for': 'fish.glb',
+         'view': {'transform': 'Standard', 'look': 'None', 'display': 'sRGB', 'working_space': 'Linear Rec.709', 'exposure': 0, 'gamma': 1, 'curves': False, 'white_balance': False},
+         'picture': {'width': 1200, 'height': 1500}, 'lights': {'toon light': {'towards': [-0.57735, 0.57735, 0.57735], 'follows': None}},
+         'materials': [{'name': 'skin', 'kind': 'toon', 'parts': [{'node': fish, 'primitive': 0}], 'base': '#ffe0cc', 'shadow': '#f0a9a3', 'base_picture': False, 'at': 0.02, 'soft': 0.012, 'light': 'toon light',
+                        'rim': {'colour': '#fff4dc', 'strength': 0.5, 'edge': 0.7, 'soft': 0.03}, 'not_carried': []},
+                       {'name': 'ink #3a2a35', 'kind': 'ink', 'colour': '#3a2a35', 'parts': [{'node': fish, 'primitive': 1}]},
+                       {'name': 'stone / ü 猫', 'kind': 'file', 'parts': [{'node': ['stone'], 'primitive': 0}]}],
+         'outlines': [{'node': fish, 'colour': '#3a2a35', 'in_mesh': True, 'width_m': 0.012, 'width_px': 6.25, 'not_carried': []}], 'not_carried': [], 'findings': []}
+    return d, doc
+
+
+def _look_findings(d, doc, folder):
+    """The findings of the validator on a pair written to disk: ['must fix: ...'], the notes of severity 'note' left out."""
+    import look
+    glb = os.path.join(folder, 'fish.glb'); path = os.path.join(folder, 'fish.look.json')
+    with open(glb, 'w', encoding='utf-8') as f: json.dump(doc, f)
+    with open(path, 'w', encoding='utf-8') as f: json.dump(d, f)
+    return [f'{n.severity}: {n}' for n in look.report(path, glb)['notes'] if n.severity != 'note']
+
+
+def _look_case(changes):
+    """Each change is (what, how it breaks the sound pair, severity, words of the finding). The pair left alone must give no finding at all."""
+    import copy, tempfile
+    use('blender-cel-shading')
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp); got = _look_findings(d, doc, tmp); expect(not got, f'a sound look file is faulted: {got}')
+        for what, break_, severity, words in changes:
+            d2, doc2 = copy.deepcopy((d, doc)); break_(d2, doc2); got = _look_findings(d2, doc2, tmp)
+            expect(any(g.startswith(severity) and all(w in g for w in words) for g in got), f'{what}: expected "{severity}" with {words}, got {got}')
+
+
+@case('look file: a material of the .glb with no entry is a must fix, and so is an entry that cannot be told apart')
+def _():
+    def gone(d, doc): del d['materials'][2]
+    def twice(d, doc): d['materials'].append(dict(d['materials'][0], parts=d['materials'][0]['parts']))
+    def lost(d, doc): doc['materials'][0]['name'] = 'renamed'; doc['nodes'][1]['name'] = 'renamed too'; d['outlines'] = []
+    _look_case([('no entry', gone, 'must fix', ('stone', 'no entry')), ('two entries for one material', twice, 'must fix', ('skin',)),
+                ('both the material and its node renamed', lost, 'must fix', ('renamed',))])
+
+
+@case('look file: a renamed or doubled material is found by the parts that use it, and swapped names are said')
+def _():
+    import copy, tempfile
+    use('blender-cel-shading')
+    import look
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp)
+        for what, name in (('renamed', 'skin.001'), ('doubled', 'stone / ü 猫')):
+            doc2 = copy.deepcopy(doc); doc2['materials'][0]['name'] = name
+            got = _look_findings(d, doc2, tmp); expect(not got, f'{what}: the parts should still find the entry: {got}')
+            found = look.match(d, doc2)
+            expect(found[(('rig', 'Fish'), 0)]['name'] == 'skin' and found[(('stone',), 0)]['name'] == 'stone / ü 猫', f'{what}: wrong entries {[(k, v and v["name"]) for k, v in found.items()]}')
+        order = copy.deepcopy(doc); order['materials'].reverse()
+        for m in order['meshes']:
+            for p in m['primitives']: p['material'] = 2 - p['material']
+        expect(look.match(d, order) == look.match(d, doc), 'the order of the materials in the file must not matter')
+        swapped = copy.deepcopy(doc); swapped['materials'][0]['name'], swapped['materials'][2]['name'] = swapped['materials'][2]['name'], swapped['materials'][0]['name']
+        got = _look_findings(d, swapped, tmp); expect(any('names may be swapped' in g for g in got), f'swapped names were not said: {got}')
+
+
+@case('look file: a colour, a width, a number or a field that is wrong or missing is named')
+def _():
+    def mat(k, v): return lambda d, doc: d['materials'][0].__setitem__(k, v)
+    def line(k, v): return lambda d, doc: d['outlines'][0].__setitem__(k, v)
+    def drop(k): return lambda d, doc: d['materials'][0].pop(k)
+    def picture(d, doc):
+        m = d['materials'][0]; del m['base'], m['shadow']; m.update(base_picture=True, shade_multiply=[0.5, 1.2, 0.2]); doc['materials'][0]['emissiveTexture'] = {'index': 0}
+    _look_case([('a colour that is no colour', mat('base', '#ff00zz'), 'must fix', ('base', 'colour')), ('a colour as numbers', mat('shadow', [1.5, 0, 0]), 'must fix', ('shadow',)),
+                ('a shade factor out of range', picture, 'must fix', ('shade_multiply',)),
+                ('a width of zero', line('width_m', 0), 'must fix', ('width_m', 'over 0')), ('a width below zero', line('width_px', -2), 'must fix', ('width_px',)),
+                ('at out of range', mat('at', 1.4), 'must fix', ('"at"',)), ('soft of zero', mat('soft', 0), 'must fix', ('"soft"', 'over 0')),
+                ('a number that is not finite', mat('at', float('nan')), 'must fix', ('"at"',)),
+                ('an exposure with no end', lambda d, doc: d['view'].__setitem__('exposure', float('inf')), 'must fix', ('exposure',)),
+                ('a rim strength over 1', mat('rim', {'colour': '#ffffff', 'strength': 2, 'edge': .7, 'soft': .03}), 'must fix', ('rim', 'strength')),
+                ('no shadow colour', drop('shadow'), 'must fix', ('no "shadow"',)), ('no edge', drop('at'), 'must fix', ('no "at"',)),
+                ('a light that is not listed', mat('light', 'other'), 'must fix', ('other', 'not in lights')),
+                ('a direction not of length 1', lambda d, doc: d['lights']['toon light'].__setitem__('towards', [1, 1, 1]), 'must fix', ('length 1',)),
+                ('no picture size', lambda d, doc: d['picture'].pop('height'), 'must fix', ('no "height"',)),
+                ('no outlines list', lambda d, doc: d.pop('outlines'), 'must fix', ('no "outlines"',)),
+                ('an unknown word in not_carried', lambda d, doc: d.__setitem__('not_carried', ['hair band']), 'must fix', ('not_carried',)),
+                ('a fade of no height', mat('fade', {'colour': '#ffffff', 'from': 1, 'to': 1}), 'must fix', ('same height',))])
+
+
+@case('look file: what is held against the .glb: the ink part, the picture, the outline node, the view, a bare part, an unread entry')
+def _():
+    def picture(d, doc):
+        m = d['materials'][0]; del m['base'], m['shadow']; m.update(base_picture=True, shade_multiply=[0.5, 0.4, 0.2])
+    def no_ink(d, doc): doc['meshes'][0]['primitives'].pop(); del d['materials'][1]
+    def twice(d, doc): doc['nodes'].append({'name': 'Fish', 'mesh': 1}); doc['nodes'][0]['children'].append(3); d['materials'][2]['parts'].append({'node': ['rig', 'Fish'], 'primitive': 0})
+    def unread(d, doc): d['materials'][0] = {'name': 'skin', 'kind': 'unread', 'why': 'a ramp', 'parts': d['materials'][0]['parts']}
+    _look_case([('an outline said to be in the mesh with no ink part', no_ink, 'must fix', ('no ink part',)),
+                ('a picture material with no picture in the .glb', picture, 'must fix', ('no picture',)),
+                ('an outline node that is not there', lambda d, doc: d['outlines'][0].__setitem__('node', ['rig', 'Eel']), 'must fix', ('not in the .glb',)),
+                ('an outline node that is there twice', twice, 'must fix', ('twice',)),
+                ('a light that follows a node that is not there', lambda d, doc: d['lights']['toon light'].__setitem__('follows', ['head']), 'must fix', ('follows',)),
+                ('AgX', lambda d, doc: d['view'].__setitem__('transform', 'AgX'), 'should fix', ('AgX',)),
+                ('a part with no material', lambda d, doc: doc['meshes'][1]['primitives'].append({}), 'should fix', ('no material',)),
+                ('an unread material', unread, 'should fix', ('a ramp',)),
+                ('an outline in another colour than its ink', lambda d, doc: d['outlines'][0].__setitem__('colour', '#000000'), 'should fix', ('#000000',))])
+
+
+@case('look file: whatever stands in the look file or the .glb, the reader answers with findings and does not crash')
+def _():
+    import copy, tempfile
+    use('blender-cel-shading')
+    import look
+    odd = [None, True, 5, -1, 0, 1.5, '', 'x', [], {}, [1], {'a': 1}, [[]], [{}], 10 ** 400, float('nan'), float('inf'), 'a' * 5000]
+    def places(v, at=()):
+        yield at
+        for k, x in (v.items() if isinstance(v, dict) else enumerate(v) if isinstance(v, list) else ()): yield from places(x, at + (k,))
+    def put(v, at, new):
+        v = copy.deepcopy(v)
+        if not at: return new
+        x = v
+        for k in at[:-1]: x = x[k]
+        x[at[-1]] = new; return v
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp); glb, path = os.path.join(tmp, 'fish.glb'), os.path.join(tmp, 'fish.look.json'); bad = []; tries = 0
+        def run(look_text, glb_doc, what, ours):
+            with open(path, 'w', encoding='utf-8') as f: f.write(look_text)
+            with open(glb, 'w', encoding='utf-8') as f: json.dump(glb_doc, f)
+            try:
+                r = look.report(path, glb); [f'{n}' for n in r['notes']]
+                if ours and any('TypeError' in n or 'Error:' in n and 'cannot be held' in n for n in r['notes']): bad.append((what, 'fell to the last net', str(r['notes'][0])[:120]))
+            except BaseException as e: bad.append((what, type(e).__name__, str(e)[:80]))
+        for at in places(d):
+            for v in odd: run(json.dumps(put(d, at, v)), doc, ('look', at, str(v)[:20]), True); tries += 1
+        for at in places(doc):
+            for v in odd: run(json.dumps(d), put(doc, at, v), ('glb', at, str(v)[:20]), False); tries += 1
+        run('[' * 100000 + ']' * 100000, doc, 'very deep', True); run('1' * 10000, doc, 'a very long number', True)
+        loop = copy.deepcopy(doc); loop['nodes'][1]['children'] = [0]; run(json.dumps(d), loop, 'nodes in a loop', False)
+        expect(not bad, f'{len(bad)} of {tries}: {bad[:5]}')
+        chain = copy.deepcopy(doc); start = len(chain['nodes'])
+        chain['nodes'] += [{'name': f'n{i}', 'children': [start + i + 1]} for i in range(1500)] + [{'name': 'end'}]
+        expect(len(look.node_paths(chain)[-1]) == 1501, 'a sound chain of 1500 nodes')
+        got = _look_findings(d, chain, tmp); expect(not got, f'{got}')
+
+
+@case('look file: for, follows, width_px, shells without a line, doubled entries, spare entries and later words')
+def _():
+    def gone(*at):
+        def f(d, doc):
+            x = d
+            for k in at[:-1]: x = x[k]
+            del x[at[-1]]
+        return f
+    def flat_line(d, doc): d['outlines'][0]['in_mesh'] = False
+    def spare(d, doc): d['materials'].append({'name': 'ghost', 'kind': 'file', 'parts': []})
+    def outline_why(d, doc): d['outlines'][0] = {'node': ['rig', 'Fish'], 'why': 'a ramp'}
+    _look_case([('no "for"', gone('for'), 'must fix', ('no "for"',)), ('"for" a number', lambda d, doc: d.__setitem__('for', 3), 'must fix', ('"for"',)),
+                ('the name of another .glb', lambda d, doc: d.__setitem__('for', 'eel.glb'), 'should fix', ('eel.glb',)),
+                ('no "follows"', gone('lights', 'toon light', 'follows'), 'must fix', ('no "follows"',)), ('no "width_px"', gone('outlines', 0, 'width_px'), 'must fix', ('no "width_px"',)),
+                ('a shell with no outline', lambda d, doc: d.__setitem__('outlines', []), 'should fix', ('ink shell', 'no outline')),
+                ('a shell said to be drawn by the engine', flat_line, 'should fix', ('draw that line too',)),
+                ('two outlines for one node', lambda d, doc: d['outlines'].append(dict(d['outlines'][0])), 'must fix', ('two outlines',)),
+                ('an entry for a material the .glb lacks', spare, 'should fix', ('ghost',)),
+                ('two entries of one name', lambda d, doc: d['materials'].append(dict(d['materials'][2], parts=[])), 'must fix', ('two entries are named',)),
+                ('a material that did not arrive', lambda d, doc: d['materials'][2].__setitem__('why', 'procedural'), 'should fix', ('does not arrive', 'procedural')),
+                ('an outline that could not be read', outline_why, 'should fix', ('could not be read', 'a ramp')),
+                ('a new kind in 1.0', lambda d, doc: d['materials'][2].__setitem__('kind', 'glass'), 'must fix', ('glass',))])
+    import copy, tempfile
+    use('blender-cel-shading')
+    import look
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp)
+        later = copy.deepcopy(d); later['version'] = '1.3'; later['not_carried'] = ['glitter']; later['materials'][2]['kind'] = 'glass'
+        got = _look_findings(later, doc, tmp); expect(not got, f'words added by a later 1.x must not stop a build: {got}')
+        capitals = copy.deepcopy(d); capitals['materials'][0]['base'] = '#FFE0CC'; capitals['outlines'][0]['colour'] = '#3A2A35'
+        got = _look_findings(capitals, doc, tmp); expect(not got, f'capitals are a colour too: {got}')
+        line = copy.deepcopy(d); line['materials'][0]['base'] = '#ffe0cc\n'; got = _look_findings(line, doc, tmp); expect(any('base' in g for g in got), f'a colour with a line break passed: {got}')
+
+
+@case('look file: curves, white balance and what the writer did not understand are reported')
+def _():
+    def view(key): return lambda d, doc: d['view'].__setitem__(key, True)
+    _look_case([('a curve on the view', view('curves'), 'should fix', ('curves True',)), ('white balance', view('white_balance'), 'should fix', ('white_balance True',)),
+                ('something not understood', lambda d, doc: d['findings'].append('view layer: Material Override is set to clay'), 'should fix', ('not understood', 'clay'))])
+
+
+@case('look file: another format, another version and a file that is not JSON are refused; a later 1.x with new fields is read')
+def _():
+    import tempfile
+    use('blender-cel-shading')
+    import look
+    with tempfile.TemporaryDirectory() as tmp:
+        d, doc = _look_pair(tmp)
+        later = dict(d, version='1.7', extra={'new': True}); got = _look_findings(later, doc, tmp); expect(not got, f'a later 1.x is read: {got}')
+        for what, bad, word in (('version 2', dict(d, version='2.0'), 'version'), ('another format', dict(d, format='something'), 'not a look file'), ('a list', [1], 'not a look file')):
+            got = _look_findings(bad, doc, tmp); expect(any(g.startswith('must fix') and word in g for g in got), f'{what}: {got}')
+        path = os.path.join(tmp, 'broken.look.json')
+        with open(path, 'w') as f: f.write('{"format": ')
+        for p in (path, os.path.join(tmp, 'not there.look.json')):
+            r = look.report(p); expect(len(r['notes']) == 1 and r['notes'][0].severity == 'must fix' and r['notes'][0].check == 'look.validate', f'{p}: {r["notes"]}')
+        expect(look.beside('/a/fish.v2.glb') == '/a/fish.v2.look.json', look.beside('/a/fish.v2.glb'))
 
 
 @case('a fault that never ends is stopped with all that it started, told with its last words, and the line is put back')

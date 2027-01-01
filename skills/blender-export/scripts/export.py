@@ -17,7 +17,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'export.py needs Blender 5.0 or
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__': sys.path.insert(0, HERE)        # blender -P does not look beside the script
-import finding, leaving, rig_check
+import finding, leaving, look, rig_check
 from finding import must, note, should
 
 # ------------------------------------------------------------------ the targets
@@ -213,6 +213,7 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shar
     """Make the stand-ins of the still objects."""
     dg = bpy.context.evaluated_depsgraph_get(); dg.update()
     rows, meshes, meshnames = _gather(chosen, dg)
+    copied = {m for r in rows if r['instance'] and r['mesh'] is not None for m in meshes[r['mesh']].materials if m}
     originals = {o.name: o for o in chosen}; parents = {o.name: o.parent.name if o.parent in chosen else None for o in chosen}
     data = {o.name: o.data for o in chosen}; props = {o.name: {k: o[k] for k in o.keys()} for o in chosen}; kinds = {o.name: o.type for o in chosen}
     for o in chosen: _free(o, renamed)
@@ -255,7 +256,7 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shar
         if p in nodes: o.parent = nodes[p][0]; o.matrix_parent_inverse = Matrix.Identity(4); o.matrix_basis = nodes[p][1].inverted() @ node
         else: o.matrix_basis = node
     if dropped_lights: notes.append(should(f'the light {", ".join(dropped_lights[:6])} is not in the file: lights="drop" was asked', 'Light the scene in the program that opens it'))
-    return made
+    return made, copied
 
 
 def _shaped(meshes, shaped, key, node, world, shift, factor, name):
@@ -271,6 +272,28 @@ def _shaped(meshes, shaped, key, node, world, shift, factor, name):
 
 
 # ------------------------------------------------------------------ writing
+def _look(path, objects, copied, baked, notes, unit):
+    """Toon materials and outlines are in no .glb: write them beside it, as motion.export_gltf does (look.py). copied: the materials of
+    scattered and instanced copies, which none of the objects need carry."""
+    beside = look.beside(path); carriers = []
+    for m in sorted(copied, key=lambda m: m.name):                   # look.py reads materials off objects: one for each, for the time of the writing
+        me = bpy.data.meshes.new('look carrier'); me.materials.append(m); carriers.append(bpy.data.objects.new('look carrier', me))
+    everything = [*objects, *carriers]
+    try:
+        if not look.drawn(everything):
+            if os.path.isfile(beside): notes.append(should(f'{os.path.basename(beside)} lies beside the file and nothing here is drawn as cel: it is from an earlier export', 'Delete it, or an engine will apply it'))
+            return
+        lined = [m.name for m in copied if leaving.drawn(m) == 'ink']
+        if lined: notes.append(should(f'the outline of the scattered copies ({", ".join(lined[:4])}) is described for none of them: the look file names nodes of objects, not of copies', 'Let the engine outline them'))
+        if abs(unit - 1) > 1e-6: notes.append(should('the outline widths in the look file are in Blender units, and the unit scale is not 1', 'Scale them by the unit scale in the engine'))
+        try: look.write(everything, beside, glb=path, quiet=True, baked={o.name for o in baked})
+        except (OSError, ValueError) as e:
+            old = f'. The {os.path.basename(beside)} that is there is from before and describes another look: delete it' if os.path.isfile(beside) else ''
+            notes.append(should(f'the look file was not written, so an engine has nothing to rebuild the cel look from: {e}{old}', 'Put that right and call toon.look(meshes, path)'))
+    finally:
+        for o in carriers: me = o.data; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
+
+
 def _gltf(path, opts, apply_modifiers, compress, instancing):
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
                               export_apply=apply_modifiers, export_yup=True, export_extras=True, export_lights=opts['lights'], export_cameras=opts['cameras'],
@@ -360,14 +383,20 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     expect = dict(clips=clips, lights=0, size=None)
     with _untouched() as renamed:
         _show(objs)
+        if gltf:                                                 # an outline modifier is drawn by the engine from the look file: in the .glb it would be drawn twice
+            for o in bpy.data.objects:
+                line = look._modifier(o)
+                if line: line[0].show_viewport = False
+            bpy.context.view_layer.update()
         collection = bpy.data.collections.new('export stand-ins'); sc.collection.children.link(collection)
         shared = {o.data for o in as_is if o.type == 'MESH'}
-        made = _stand(still, renamed, notes, gltf, shift, factor, lights, collection, shared)
+        made, copied = _stand(still, renamed, notes, gltf, shift, factor, lights, collection, shared)
         vl.update()
         if bake: notes += _bake(made, bake, size, renamed)
         _told(made, as_is, notes, bool(bake))
         vl.update()
         out = made + as_is
+        out_names = list(objs)
         # a normal map without stored tangents is left to each reader to work out, and they do not all do it alike
         opts['tangents'] = any(n.type == 'NORMAL_MAP' for o in out for s in o.material_slots if s.material and s.material.node_tree for n in s.material.node_tree.nodes)
         expect['lights'] = sum(o.type == 'LIGHT' for o in out) if lights == 'keep' else 0
@@ -382,6 +411,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
             if gltf: _gltf(path, opts, apply_modifiers, compress, instancing)
             elif ending == '.fbx': _fbx(path, opts, apply_modifiers, unreal, not as_is)
             else: _usd(path, opts)
+    if gltf: _look(path, out_names, copied, [o for o in objs if why[o] is None and o in still], notes, unit)
     if not check: return dict(path=path, notes=notes)
     r = report(path, target, scope=scope, clips=expect['clips'], lights=expect['lights'], size=expect['size'], budget=budget)
     if compress and 'KHR_draco_mesh_compression' not in r['required']:
@@ -724,6 +754,9 @@ def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budge
     big = [f'{k} ({v[0]} x {v[1]})' for k, v in r['pictures'].items() if v and max(v) > side]
     if big: N.append(should(f'the picture {", ".join(big[:4])} is larger than {side}', 'Bake or save it smaller, or give budget='))
     if r['megabytes'] > mb: N.append(should(f'{r["megabytes"]:.1f} MB, over the {mb} MB set for a {scope} on {target}', 'Smaller pictures weigh the most; then fewer triangles'))
+    r['look'] = None
+    if ending in ('.glb', '.gltf') and os.path.isfile(look.beside(path)):
+        r['look'] = look.beside(path); N += look.report(r['look'], glb=path)['notes']
     r['notes'] = finding.about(r['notes'] + N, os.path.basename(path), 'export.report'); r['path'] = path; r['target'] = target
     if not quiet: finding.show(r['notes'], '  ')
     return r

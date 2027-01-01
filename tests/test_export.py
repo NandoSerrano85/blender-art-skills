@@ -206,6 +206,27 @@ def _():
 
 
 # ------------------------------------------------------------------ lights and cameras
+@case('toon materials and ink outlines go beside the .glb as a look file, as motion.export_gltf writes it, and the report names it')
+def _():
+    use('blender-cel-shading'); import toon, look
+    hero = box('hero', material=toon.toon('skin', '#ffe0cc')); hero.scale = (2, 2, 2); toon.ink(hero, .01); bpy.context.view_layer.update()
+    r = export.scene(out('toon.glb')); beside = out('toon.look.json')
+    expect(r['look'] == beside and os.path.isfile(beside), f'no look file: {r["look"]}')
+    expect(r['triangles'] == 12, f'{r["triangles"]} triangles: the outline of the modifier is drawn from the look file, not held in the .glb')
+    d = look.load(beside); near(d['outlines'][0]['width_m'], .02, 1e-6, 'a line of .01 on a thing scaled twice is .02 wide'); expect(d['for'] == 'toon.glb', d['for'])
+    expect([m['name'] for m in d['materials'] if m['kind'] == 'toon'] == ['skin'], f'{d["materials"]}'); expect(not [n for n in r['notes'] if n.severity == 'must fix'], str(r['notes']))
+    expect(export.report(out('toon.glb'))['look'] == beside, 'a later report does not find it'); expect(hero.modifiers[0].show_viewport, 'the outline was left switched off')
+    hero.data.materials.clear(); hero.data.materials.append(paint('plain')); hero.modifiers.clear()
+    named(export.scene(out('toon.glb'))['notes'], 'toon.look.json', 'earlier export')
+    # a scattered thing with its own toon material has its entry too
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    leaf = mesh('leaf', [(0, 0, 0), (.2, 0, 0), (.1, 0, .4)], [(0, 1, 2)], material=toon.toon('leaf green', '#4c8c3c'), linked=False)
+    field = mesh('field', [(x, 0, 0) for x in range(3)], []); scatter(field, leaf)
+    r = export.scene(out('leaves.glb')); expect(r['look'] and [m['name'] for m in look.load(r['look'])['materials']] == ['leaf green'], f'{r["look"]} {r["notes"]}')
+    expect(not [n for n in r['notes'] if n.severity == 'must fix'], str(r['notes']))
+    expect(not [x for x in [*bpy.data.objects, *bpy.data.meshes] if x.name.startswith('look carrier')], 'a helper of the writing was left behind')
+
+
 @case('a light arrives with its strength in glTF units, a warm lamp keeps its colour under 1, and what is dropped is named')
 def _():
     box('floor', 4, 4, .1)

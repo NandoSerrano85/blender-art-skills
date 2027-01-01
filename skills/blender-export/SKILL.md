@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `leaving`, `rig_check`, `export` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `leaving`, `look`, `rig_check`, `export` in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -43,7 +43,7 @@ From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blen
 
 ## Materials
 
-Colours and pictures plugged straight into the Principled BSDF travel. Procedural nodes do not: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it: for ink and toon in an engine, see blender-cel-shading. An FBX takes only pictures that are files on disk.
+Colours and pictures plugged straight into the Principled BSDF travel. Procedural nodes do not: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it. Beside a .glb or .gltf a look file (`yard.look.json`, as `motion.export_gltf` writes it) holds its colours and outlines for the engine to rebuild (blender-cel-shading, its look-file reference), and outline modifiers are left out of the mesh. An FBX takes only pictures that are files on disk.
 
 ## Sizes and budgets
 
