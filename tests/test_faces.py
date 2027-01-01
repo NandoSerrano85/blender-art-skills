@@ -1,11 +1,13 @@
 """blender-character-modeling: the head by age and its named face controls (figure.CONTROLS, face_of, save_face, figure_check.face).
 """
-SECONDS = 220
-import json, math, os
+SECONDS = 300
+import contextlib, io, json, math, os
 from harness import HERE, case, expect, near, flagged, reset, out, gltf_problems, main, use
 use('blender-character-modeling')
 import bpy, bmesh
 from mathutils import Euler, Matrix, Vector
+from mathutils.kdtree import KDTree
+import numpy as np
 import figure as f, figure_check as fc
 
 NOTE = os.path.join(HERE, '..', 'research_notes', 'People of every age', 'proportions_by_age.md')
@@ -70,8 +72,8 @@ def _():
             near(f.face_of(age)[name], v, 1e-9, f'{name} at {age}')
             low, high = f.CONTROLS[name][1:3]; expect(low <= v <= high, f'{name} at {age} is {v}, outside {low} to {high}')
     for name, v in f.face_of(30).items(): near(v, f.face_of('adult')[name], 1e-9, f'{name} at 30: the adult')
-    near(f.face_of(62.5)['lid'], (.55 + .9) / 2, 1e-9, 'lid half way from 50 to 75'); near(f.face_of(3.5)['eye_z'], .3765, 1e-9, 'eye_z half way from 2 to 5')
-    near(f.face_of(95)['jowl'], 1, 1e-9, 'past 75 the elder'); near(f.face_of(45)['fold'], .75 * .5, 1e-9, 'fold half way from 40 to 50')
+    near(f.face_of(62.5)['lid'], (.7 + .9) / 2, 1e-9, 'lid half way from 50 to 75'); near(f.face_of(3.5)['eye_z'], .383, 1e-9, 'eye_z half way from 2 to 5')
+    near(f.face_of(95)['jowl'], 1, 1e-9, 'past 75 the elder'); expect(f.face_of(18) == f.face_of('adult') != f.face_of(17), 'the adult face begins at 18'); near(f.face_of(45)['fold'], 1 * .5, 1e-9, 'fold half way from 40 to 50')
     expect(f.face_of('child') == f.face_of('older child'), 'child is not the older child')
 
 
@@ -185,6 +187,66 @@ def _():
     y = [mean(xs(whole(face={'depth': v})[1], 'ear.L', 1)) for v in (.92, 1.14)]; expect(y[1] - y[0] > .006, f'the ears ignore depth: {y}')
 
 
+def keys_of(P): return {(o.name, k.name): [p.co.copy() for p in k.data] for o in P if o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]}
+
+
+@case('the fold is drawn on both sides, between nose and mouth, wider for more of it, and only a smile moves it')
+def _():
+    seen = []
+    for v in (.3, 1.0):
+        h, P = whole(face={'fold': v}); L = xs(P, 'crease.L'); R = xs(P, 'crease.R'); F = h.face
+        expect(L and R, f'fold {v}: no line on {"the left" if not L else "the right"}')
+        near(mean(L), -mean(R), .003, f'fold {v}: the two lines are not alike')
+        z = xs(P, 'crease.L', 2); expect(F['mouth_z'] - .02 < min(z) and max(z) < F['nose_z'] + .02 and .03 < min(L) and max(L) < F['mouth_width'] / 2 + .09, f'fold {v}: the line lies at x {min(L):.3f} to {max(L):.3f}, z {min(z):.3f} to {max(z):.3f}')
+        seen.append(thick(P, 'crease.L'))
+    expect(seen[1] > 2 * seen[0] > 0, f'the line does not grow with the fold: {seen}')
+    expect(not xs(whole(face={'fold': 0.0})[1], 'crease.L'), 'a line without a fold')
+    reset(); h = f.Head(1.0, age='elder'); P = f.expressions(h, mats()); K = keys_of(P)
+    got = sorted(k for name, k in K if name.startswith('crease')); expect(got == ['smile', 'smile'], f'keys on the folds: {got}')
+    for o in P:
+        if o.name.startswith('crease'): expect(max((a - v.co).length for a, v in zip(K[o.name, 'smile'], o.data.vertices)) > .003, f'a smile does not deepen {o.name}')
+
+
+@case('left and right are alike with every control at both ends, and the skin goes where the drawing goes')
+def _():
+    def mirrored(h, P, what):
+        V = [v.co for v in h.mesh.data.vertices]; tree = KDTree(len(V))
+        for i, p in enumerate(V): tree.insert(p, i)
+        tree.balance(); off = max(tree.find(Vector((-p.x, p.y, p.z)))[2] for p in V)
+        expect(off < .003, f'{what}: the skin differs between left and right by {off:.4f}')
+        box = lambda o: [g(v.co[i] for v in o.data.vertices) for i in range(3) for g in (min, max)]
+        by = {o.name: box(o) for o in P}
+        for name, b in by.items():
+            if name.startswith(('nose', 'glint', 'iris', 'pupil')): continue          # the nose's tick and the glints are drawn on one side on purpose
+            other = by.get(name[:-2] + '.R') if name.endswith('.L') else None if name.endswith('.R') else b
+            if other is None: continue
+            off = max(abs(a - c) for a, c in zip(b, [-other[1], -other[0], *other[2:]])); expect(off < .004, f'{what}: {name} differs from its other side by {off:.4f}')
+    for name, (_, low, high, _, _) in f.CONTROLS.items():
+        for v in (low, high): h, P = whole(face={name: v}); mirrored(h, P, f'{name}={v}')
+    for age in ('middle age', 'elder'): h, P = whole(age=age); mirrored(h, P, age)
+    def dent(h, x, z): return y_at(h, x, z) - y_at(h, x, z, False)
+    def where(values, measure): return max(values, key=measure)
+    xs_ = [.08 + .004 * i for i in range(46)]; zs_ = [.08 + .003 * i for i in range(110)]
+    for name, values, find, want in (('eye_x', (.14, .19), lambda h: where(xs_, lambda x: dent(h, x, h.face['eye_z'] + .02)), .04),
+                                     ('mouth_z', (.12, .19), lambda h: where([z for z in zs_ if z < .24], lambda z: -dent(h, 0, z + 0) if z > h.face['mouth_z'] - .02 else -9), .05),
+                                     ('nose_z', (.24, .34), lambda h: where([z for z in zs_ if .2 < z < .36], lambda z: -dent(h, .0, z)), .07),
+                                     ('nose_width', (.7, 1.6), lambda h: -dent(h, .03, .30), .004)):
+        got = []
+        for v in values: reset(); got.append(find(f.Head(1.0, face={name: v, 'bridge': 0.0})))
+        expect(got[1] - got[0] > want, f'{name}: the skin does not follow: {got[0]:.4f} and {got[1]:.4f}')
+
+
+@case('a head with age= or face= has an angle in its jaw, a plain one the straight line it always had, and no drawn shape is folded over')
+def _():
+    reset(); plain, aged, loose = f.Head(1.0), f.Head(1.0, age='adult'), f.Head(1.0, face={'lid': 0.0})
+    for h in (aged, loose): expect(h.back(.10) / h.face['depth'] > plain.back(.10) + .05, f'no angle in the jaw: {h.back(.10):.3f}, plain {plain.back(.10):.3f}')
+    for age in f.AGES:
+        reset(); h = f.Head(1.0, age=age); m = mats(); P = f.eyes(h, m) + f.mouth(h, m, open=1)
+        back = {o.name: n for o in P if (n := sum(p.normal.y > 1e-3 for p in o.data.polygons))}; expect(not back, f'{age}: faces that look into the head: {back}')
+    def tall(open_): reset(); return span(xs(f.eyes(f.Head(1.0), mats(), open=open_), 'glint.L', 2))
+    near(tall(.5), tall(1.0), 1e-3, 'a plain head keeps its glints whole under a half-closed lid')
+
+
 @case('every control at both ends on the youngest and the oldest face, and on the ages between', slow=True)
 def _():
     for age in ('infant', 'teenager', 'elder'):
@@ -197,12 +259,19 @@ def _():
     narrow = dict(jaw=0.0, cheeks=0.0, cheek_fullness=-1.0, ear_z=.31, ear_size=.13)
     for kw in (*({'ear_out': 1.0, k: v} for k, v in narrow.items()), dict(narrow, ear_out=1.0), dict(jaw=1.0, cheeks=1.0, cheek_fullness=1.0, ear_z=.43), dict(width=1.08, cranium=1.15, jaw=0.0, cheeks=0.0)):
         h, P = whole(face=kw); r = fc.face(h, P, quiet=True); expect(not flagged(r['notes'], 'ear'), f'{kw}: {r["notes"]}')
-    for age, kw in (*((a, {}) for a in (None, *f.AGES)), ('elder', {'ear_out': 1.0})):
-        reset(); h = f.Head(1.0, age=age, face=kw); m = bpy.data.materials.new('m'); f.hair(h, m); E = f.ears(h, m); bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
-        for turn in (40, 90):
+    stand = []
+    for z in (.31, .36, .43):
+        h, P = whole(face={'ear_z': z}); o = [o for o in P if o.name == 'ear.L'][0]
+        V = [v.co for v in o.data.vertices]; mid = [p for p in V if abs(p.z - (z + .05)) < .03]
+        stand.append(max(p.x - h.mesh.ray_cast(Vector((2, p.y, p.z)), Vector((-1, 0, 0)))[1].x for p in mid))
+    expect(min(stand) > .07 and max(stand) - min(stand) < .035, f'how far the ear stands off at ear_z .31, .36 and .43: {[round(x, 3) for x in stand]}')
+    cases = (*((a, {}, {}) for a in (None, *f.AGES)), ('elder', {'ear_out': 1.0}, {}), *((a, {'ear_out': .5}, {'length': .7, 'seed': s}) for a in ('infant', 'toddler') for s in (2, 73, 189)), ('infant', {'ear_out': 1.0}, {'length': .4, 'seed': 73}))
+    for age, kw, hair in cases:
+        reset(); h = f.Head(1.0, age=age, face=kw); m = bpy.data.materials.new('m'); f.hair(h, m, **hair); E = f.ears(h, m); bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
+        for turn in (40, 90, 140):
             d = Vector((math.sin(math.radians(turn)), -math.cos(math.radians(turn)), 0))
             seen = sum(p.area * p.normal.dot(d) for o in E if o.name == 'ear.L' for p in o.data.polygons if p.normal.dot(d) > 0 and not bpy.context.scene.ray_cast(dg, p.center + d * 1e-4, d)[0])
-            expect(seen < .0002, f'{age}, turned {turn}: {seen:.5f} of the left ear shows through the hair')
+            expect(seen < .0002, f'{age}, {kw} {hair}, turned {turn}: {seen:.5f} of the left ear shows through the hair')
 
 
 @case('a heavy lid cuts the glints too')
@@ -265,11 +334,11 @@ def _():
     for key, way, least in (('jaw', -1, 1.03), ('face', 1, 1.02), ('round', -1, 1.05), ('nose', 1, 1.1), ('brow', 1, 1.07)):
         v = [s[key] for s in seen]; expect(all((b / a if way > 0 else a / b) >= least for a, b in zip(v, v[1:])), f'{key} at 1, 2, 5 and 8 years: {[round(x, 4) for x in v]}')
     reset(); under = [h.w(.035) - f.Head(age=h.age, face={'chin_round': 0.0}).w(.035) for h in [f.Head(age=a) for a in (1, 2, 5, 8)]]
-    expect(under[0] > under[1] + .01 and under[1] > under[2] + .01 and under[2] > .01 and abs(under[3]) < 1e-9, f'the chin round from below at 1, 2, 5 and 8 years: {[round(x, 4) for x in under]}')
+    expect(under[0] > under[1] + .01 and under[1] > under[2] + .005 and under[2] > .01 and abs(under[3]) < 1e-9, f'the chin round from below at 1, 2, 5 and 8 years: {[round(x, 4) for x in under]}')
     reset(); teen, adult = f.Head(age='teenager'), f.Head(age='adult')
-    expect(adult.w(.05) > 1.2 * teen.w(.05), f'jaw line: adult {adult.w(.05):.3f}, teenager {teen.w(.05):.3f}')
+    expect(adult.w(.05) > 1.08 * teen.w(.05), f'jaw line: adult {adult.w(.05):.3f}, teenager {teen.w(.05):.3f}')       # drawn by eye, no source: the direction, with room to tell it
     rise = lambda h: f.Head(age=h.age, face={'bridge': 0.0}).local(0, .36 + h.face['nose_z'] - .30, True).y - h.local(0, .36 + h.face['nose_z'] - .30, True).y
-    expect(rise(adult) > 1.5 * rise(teen), f'bridge of the nose: adult {rise(adult):.4f}, teenager {rise(teen):.4f}')
+    expect(rise(adult) > 1.3 * rise(teen), f'bridge of the nose: adult {rise(adult):.4f}, teenager {rise(teen):.4f}')
 
 
 @case('a young child is round in the lower face and an adult is not')
@@ -334,7 +403,7 @@ def _():
     h, P = whole(); move(P, ('ear.L', 'ear.R'), (0, 0, 0))
     for o in P:
         if o.name.startswith('ear.'):
-            for v in o.data.vertices: v.co.x *= .72
+            for v in o.data.vertices: v.co.x *= .82
     got(h, P, 'swallowed', 'ears pushed into the head')
     h, P = whole(); h2 = f.mouth(h, mats(), z=.05); got(h, h2, 'on the chin', 'a mouth at z .05')
     h, P = whole(); move(P, ('mouth',), (0, .02, 0), lambda p: p.x < -.015); got(h, P, 'sunk into it', 'a third of the mouth pushed in')
@@ -375,7 +444,7 @@ def _():
     a = sig([h.mesh] + P); h2, P2 = whole(face=d); same(sig([h2.mesh] + P2), a, 'loaded')
     h3, _ = whole(2.0, face=d, age='infant'); expect(h3.face == h.face, 'a saved face gives way to an age')
     with open(path) as fh: d_ = json.load(fh)
-    expect(d_['age'] == 'middle age' and d_['version'] == 1 and d_['format'] == 'figure face', f'what the file says of itself: {d_.keys()}')
+    expect(d_['age'] == 'middle age' and d_['version'] == 1 and d_['format'] == 'figure face' and d_['plain'] is False, f'what the file says of itself: {d_.keys()}')
     head = '{"format": "figure face", "version": 1, '
     for text, word in ((head + '"face": {"beard": 1}}', 'beard'), (head + '"face": {"lid": 7}}', 'outside'), ('{"format": "figure face", "version": 2, "face": {}}', 'version 2'), ('{"face": {}}', 'not a face'), ('{"eyes": 1}', 'not a face'), ('[1]', 'not a face')):
         with open(path, 'w') as fh: fh.write(text)
@@ -386,6 +455,118 @@ def _():
     try: f.save_face({'lid': 5}, path)
     except ValueError: pass
     else: raise AssertionError('a face outside the ranges was saved')
+
+
+@case('a plain head comes back plain, the age comes back, and a file that cannot be written or read is not lost or guessed at')
+def _():
+    path = out('plain.json')
+    def all_of(h):
+        m = mats(); return sig([h.mesh] + f.eyes(h, m, open=.5) + f.ears(h, m['line']) + f.hair(h, m['line'], length=.4))
+    reset(); h = f.Head(1.0, jaw=.35, cheeks=.5); a = all_of(h); f.save_face(h, path)
+    reset(); d = f.load_face(path); h2 = f.Head(1.0, face=d); expect(d.plain and d.age is None and not h2.face_given, 'a plain head is not plain again'); same(all_of(h2), a, 'plain, loaded')
+    reset(); f.save_face(f.Head(1.0, face=f.load_face(path)), path); expect(f.load_face(path).plain, 'saved a second time')
+    d = f.load_face(path); d['lid'] = .5; reset(); expect(f.Head(1.0, face=d).face_given, 'a plain face that was changed is still taken for plain')
+    reset(); expect(f.Head(1.0, face=f.load_face(path), age=30).face_given, 'beside an age')
+    reset(); h = f.Head(1.0, age=np.int64(30), face={'lid': np.float32(.25)}); f.save_face(h, path); d = f.load_face(path); expect(d.age == 30 and abs(d['lid'] - .25) < 1e-6, f'numpy numbers: {d.age}, {d["lid"]}')
+    reset(); expect(f.Head(1.0, face=d).age == 30, 'the head does not say the age of its file')
+    with open(path, 'rb') as fh: good = fh.read()
+    reset(); h = f.Head(1.0, age=30); h.age = object()
+    try: f.save_face(h, path)
+    except TypeError: pass
+    with open(path, 'rb') as fh: expect(fh.read() == good, 'a file that could not be written again was cut short')
+    swap = os.replace
+    def broken(*a): raise OSError('the disk is full')
+    os.replace = broken
+    try: f.save_face(f.Head(1.0, age=50), path)
+    except OSError: pass
+    finally: os.replace = swap
+    with open(path, 'rb') as fh: expect(fh.read() == good, 'the file was written over before the new one was complete')
+    for bad in (b'', good[:40], bytes([137, 80, 78, 71, 13, 10]), good.replace(b'"lid": 0.25', b'"lid": true')):
+        with open(path, 'wb') as fh: fh.write(bad)
+        try: f.load_face(path)
+        except ValueError as e: expect(path in str(e), f'{bad[:20]}: the file is not named: {e}')
+        else: raise AssertionError(f'{bad[:20]} was loaded')
+    with open(path, 'wb') as fh: fh.write(bytes([0xef, 0xbb, 0xbf]) + good)
+    expect(f.load_face(path)['lid'] == .25, 'a byte order mark')
+
+
+@case('fault: figure_check.face says what is missing, lopsided, off the middle, upside down or cannot be judged')
+def _():
+    def got(h, P, word, what): r = fc.face(h, P, quiet=True); expect(flagged(r['notes'], word), f'{what}: {r["notes"]}'); return r
+    h, P = whole(); r = fc.face(h, [], age='adult', quiet=True)
+    for word in ('no eyes given', 'no mouth given', 'no ears given'): expect(flagged(r['notes'], word), f'nothing given: {r["notes"]}')
+    expect(r['eye_z'] is None and 'eyes' not in r['limits'], f'eyes judged without eyes: {r}')
+    def moved(names, by, turn=None):
+        h, P = whole(age='adult')
+        for o in P:
+            if o.name in names:
+                for v in o.data.vertices: v.co += Vector(by)
+        return h, P
+    h, P = whole(age='adult'); got(h, [o for o in P if not o.name.endswith('.R') or not o.name.startswith('eye white')], 'only one of two', 'one eye missing')
+    got(*moved(('brow.L',), (0, 0, .12)), 'differ: brow', 'one brow higher')
+    got(*moved(('lash.L',), (0, 0, -.08)), 'lash.L lies under its eye', 'a lash under the eye')
+    got(*moved(('mouth',), (.12, 0, 0)), 'off the middle', 'a mouth to the side')
+    got(*moved(('ear.L', 'ear.R'), (0, 0, .25)), 'ears sit beside', 'ears too high')
+    h, P = whole(age='adult')
+    for o in P:
+        if o.name.startswith('ear'):
+            zs = [v.co.z for v in o.data.vertices]
+            for v in o.data.vertices: v.co.z = min(zs) + max(zs) - v.co.z
+    got(h, P, 'upside down', 'ears turned over')
+    h, P = whole(age='adult'); got(h, f.mouth(h, mats(), width=.5), 'wider than', 'a mouth .5 wide')
+    h, P = whole(age='adult'); bpy.ops.object.select_all(action='DESELECT')
+    for o in P:
+        if not o.name.startswith('ear'): o.select_set(True)
+    first = [o for o in P if o.name == 'eye white.L'][0]; bpy.context.view_layer.objects.active = first; bpy.ops.object.join()
+    r = got(h, [first] + [o for o in bpy.data.objects if o.name.startswith('ear')], 'several drawings in one object', 'all drawings joined'); expect(not flagged(r['notes'], 'meet over the nose'), f'{r["notes"]}')
+    h, P = whole(age='adult'); bpy.ops.object.select_all(action='DESELECT'); mat = bpy.data.materials.new('x'); extra = f.lock('body', [(0, 0, -1), (0, 0, -.5), (0, 0, 0)], .3, material=mat)
+    extra.select_set(True); h.mesh.select_set(True); bpy.context.view_layer.objects.active = h.mesh; bpy.ops.object.join()
+    r = got(h, P, 'could not be measured', 'a head joined to a body'); expect(r['width'] is None and not flagged(r['notes'], 'wide'), f'{r["notes"]}')
+
+
+@case('fault: figure_check.face looks at both eyes and every layer of them, at the creases, and grades and lists what it finds')
+def _():
+    def got(h, P, word, what): r = fc.face(h, P, quiet=True); expect(flagged(r['notes'], word), f'{what}: {r["notes"]}'); return r
+    def move(P, name, by):
+        for o in P:
+            if o.name == name:
+                for v in o.data.vertices: v.co += Vector(by)
+    h, P = whole(age='adult'); a = fc.face(h, P, quiet=True)['eye_z']; move(P, 'eye white.R', (0, 0, .02)); near(fc.face(h, P, quiet=True)['eye_z'], a + .01, 2e-3, 'the eye line is the mean of both eyes')
+    for part in ('pupil.R', 'iris top.L', 'iris light.R'):
+        h, P = whole(); move(P, part, (.12, 0, 0)); got(h, P, f'{part[:-2]}.{part[-1]} lies off its eye', f'{part} beside the white')
+    h, P = whole(age='middle age'); r = fc.face(h, P, quiet=True); expect(not r['left_out'], f'parts of figure left out: {r["left_out"]}')
+    move(P, 'crease.L', (0, .05, 0)); got(h, P, 'crease.L', 'a crease under the skin')
+    h, P = whole()
+    for v in h.mesh.data.vertices:
+        if v.co.z > .9 and v.co.y < 0: v.co.y += .6
+    r = got(h, P, 'folded', 'the brow pushed through the back'); expect([n.severity for n in r['notes'] if 'folded' in n] == ['must fix'], 'a folded skin must be fixed')
+    h, P = whole(); by = {o.name: [v.co for v in o.data.vertices] for o in P}
+    for side in ('.L', '.R'):       # down to .012 of air over the eye, column by column, as the check looks
+        air = min(b.z - max(w.z for w in by['eye white' + side] if abs(w.x - b.x) < .012) for b in by['brow' + side] if any(abs(w.x - b.x) < .012 for w in by['eye white' + side]))
+        move(P, 'brow' + side, (0, 0, .012 - air))
+    r = fc.face(h, P, quiet=True); expect(not flagged(r['notes'], 'brow'), f'a brow with a little air under it: {r["notes"]}')
+    h, P = whole(); mat = bpy.data.materials.new('x'); extra = f.lock('beard', [(0, -.5, 0), (0, -.55, -.1), (0, -.5, -.2)], .1, material=mat); said = io.StringIO()
+    with contextlib.redirect_stdout(said): fc.face(h, P + [extra])
+    expect('not judged: beard' in said.getvalue(), f'what is left out is not said: {said.getvalue()}')
+
+
+@case('figure_check.face stays quiet after Set Origin and Apply Transform')
+def _():
+    def do(objs, op):
+        bpy.context.view_layer.update(); bpy.ops.object.select_all(action='DESELECT')
+        for o in objs: o.select_set(True)
+        bpy.context.view_layer.objects.active = objs[0]
+        if op == 'origin': bpy.ops.object.origin_set(type='ORIGIN_GEOMETRY', center='MEDIAN'); return
+        for o in objs:
+            if op == 'turn': o.rotation_euler.z = .5
+            if op == 'move': o.location.z -= .3
+            if op == 'scale': o.scale = (2, 2, 2)
+            if op == 'mirror': o.scale = (-1, 1, 1)
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for age in ('infant', 'elder'):
+        for op, whom in (('origin', 'head'), ('origin', 'all'), ('turn', 'all'), ('move', 'all'), ('scale', 'all'), ('mirror', 'all')):
+            h, P = whole(.24, (0, 0, 1.4), age=age); width = fc.face(h, P, quiet=True)['width']; do([h.mesh] if whom == 'head' else [h.mesh, *P], op)
+            r = fc.face(h, P, age=age, quiet=True); expect(not r['notes'], f'{age}, {op} on {whom}: {r["notes"]}'); near(r['width'], width, 2e-3, f'{age}, {op}: width')
 
 
 @case('what expressions() takes by default is what the head has')

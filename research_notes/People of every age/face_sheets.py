@@ -41,12 +41,13 @@ def head(**kw):
     return h
 
 
-def cel(age, turn):
-    """The same head with the kit's hair, in cel shading with a line round it; the elder's hair grey."""
+def cel(age, turn, hair_on=True):
+    """The same head in cel shading with a line round it, with the kit's hair or bare; the elder's hair grey."""
     hue = dict(skin='#eab99a', white='#f4f2ee', iris='#5a3822', iris_low='#8a5a34', pupil='#160d0a', glint='#ffffff', lash='#2a1a14', brow='#4a2f20', line='#8a4038', inside='#5a1c1c', tongue='#b8605a', fold='#b07a66')
     hair = '#b9b5ae' if age == 'elder' else '#4a3022'
     m = {k: toon.flat(k, v) for k, v in hue.items() if k != 'skin'}; skin = toon.toon('skin', hue['skin'], toon.shadow_of(hue['skin']))
-    h = f.Head(1.0, age=age, material=skin); f.eyes(h, m); f.mouth(h, m); f.nose(h, m['fold']); f.ears(h, skin); f.hair(h, toon.toon('hair', hair, toon.shadow_of(hair)))
+    h = f.Head(1.0, age=age, material=skin); f.eyes(h, m); f.mouth(h, m); f.nose(h, m['fold']); f.ears(h, skin)
+    if hair_on: f.hair(h, toon.toon('hair', hair, toon.shadow_of(hair)))
     a = math.radians(turn - 38); toon.light((math.sin(a) * .6, -math.cos(a) * .6, .6))
     for o in [o for o in bpy.data.objects if o.type == 'MESH' and (o == h.mesh or o.name.startswith(('ear.', 'hair', 'fringe')))]: toon.ink(o, .0045)
 
@@ -70,13 +71,14 @@ def sheet(rows, cols, cells, px, top, left, out):
     page.quantize(128, dither=Image.Dither.NONE).save(out, optimize=True); print(out, os.path.getsize(out) // 1000, 'kB')     # a palette: the repository stays light
 
 
-def ages(folder, tmp, px=230):
+def ages(folder, tmp, px=210):
     cells = {}; names = list(f.AGES)
     for k, age in enumerate(names):
         c, s = scene(px); head(age=age)
         for r, turn in enumerate((0, 40, 90)): cells[r, k] = shoot(c, s, turn, os.path.join(tmp, f'{k}_{r}.png'))
-        c, s = scene(px); cel(age, 30); c.data.ortho_scale = 1.6; cells[3, k] = shoot(c, s, 30, os.path.join(tmp, f'{k}_cel.png'))
-    sheet(4, len(names), cells, px, [f'{n} ({f.AGES[n]["years"]})' for n in names], ('front', 'three quarters', 'side', 'cel, with hair'), os.path.join(folder, 'face_ages.png'))
+        for r, hair_on in ((3, True), (4, False)):
+            c, s = scene(px); cel(age, 30, hair_on); c.data.ortho_scale = 1.6 if hair_on else 1.22; cells[r, k] = shoot(c, s, 30, os.path.join(tmp, f'{k}_cel{r}.png'))
+    sheet(5, len(names), cells, px, [f'{n} ({f.AGES[n]["years"]})' for n in names], ('front', 'three quarters', 'side', 'cel, with hair', 'cel, bare'), os.path.join(folder, 'face_ages.png'))
 
 
 # the view that shows a control best: 0 the front, 40 three quarters, 90 the side
