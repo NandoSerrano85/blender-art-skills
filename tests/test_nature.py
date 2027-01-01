@@ -419,6 +419,7 @@ def _():
     edge = d[(s > .4) & (s < .6)]; between(edge.std(), .12, .9, 'how far the border wanders, in metres'); between(float((s > .5).mean()), .08, .2, 'share of the ground that is path')
     between(np.ptp(P[:, 2]), .2, .9, 'rise of the field'); near(np.ptp(P[:, 0]), 20, 1e-4, 'its size')
     plain = land.ground((20, 20), relief=.5); expect(attr(plain, 'soil').max() == 0, 'a ground without a path has earth')
+    sunk = (P[:, 2] - np.array([v.co.z for v in plain.data.vertices]))[s > .99]; expect(sunk.mean() < -.02, f'the path does not lie lower than the field: {sunk.mean():.3f} m'); expect(sunk.std() > .001, 'the path keeps every small rise of the field')
     circles = land.keep_off(g); tufts = [land.tuft(seed=i) for i in range(4)]; c = flora.cover(g, tufts, per_m2=30, contrast=.2, avoid=circles); Q = np.array([v.co[:] for v in c.data.vertices])
     expect(len(Q) > 5000, f'only {len(Q)} tufts grew'); between(float((land._to_line(Q[:, :2], land._curve(np.array(line, float))) < .6).mean()), 0, .002, 'share of the tufts that stand in the middle of the path')
     g.location = (5, 0, 0); moved = land.keep_off(g); near(moved[0][0] - circles[0][0], 5, 1e-4, 'the circles after the ground was moved')
