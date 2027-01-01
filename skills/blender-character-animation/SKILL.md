@@ -58,6 +58,14 @@ m.join(paths, '/tmp/look.webp', times=3)               # the file to open and wa
 
 First and last key hold the same value, and the clip is rendered one frame short of the repeat. A clip for a game is the opposite: it keeps the repeated pose as its last key. `check_loop` compares both position and speed at the join; with `posed=True` also of the skeleton as constraints, IK and drivers leave it, which is where a loop with sound curves still jumps. Springs start from rest and so never close by themselves: `follow` runs the clip four times and keeps the last. If a movement truly travels (a wheel, a windmill), end on a turn that looks the same as the start, with linear keys: a quarter turn for four blades.
 
+## Running with a sword
+
+`runs.run(rig, 'trail')` keys a run with the sword drawn, `'ready'` one with it sheathed and both hands on it, `'travel'` one with it sheathed and one arm free, on a `figure.body` rig built with `runs.with_sword(body.bones)`. It returns the speed at which the feet do not skate. The rule behind all three: the legs run, the hand on the weapon stays locked near the hip. Before changing them or keying another carry, read `references/sword-runs.md`.
+
+## Attacks and spells
+
+Four poses: wind-up, swing, hit, settle. The strike is 1 to 3 frames for every weapon; a heavy one has a longer wind-up and a longer hold, never a slower swing. For timings by weapon, casting, and a sword with magic on it, read `references/combat.md`. For hovering, flying and moving things with the mind, read `references/flight-and-telekinesis.md`.
+
 ## Anime timing
 
 `on_twos(r)` holds every drawing for two frames. Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter.
