@@ -1,0 +1,16 @@
+[
+ {"query": "make a turntable animation of my blender model", "should_trigger": true},
+ {"query": "I want a looping 360 spin of this product rendered from blender as a webp", "should_trigger": true},
+ {"query": "do a slow push in on the scene in blender and ease it properly", "should_trigger": true},
+ {"query": "cut these folders of blender renders into one video with cross fades", "should_trigger": true},
+ {"query": "put a title card and a lower third on my blender render sequence", "should_trigger": true},
+ {"query": "add my music track to the rendered frames in blender and export an mp4", "should_trigger": true},
+ {"query": "make a short portfolio showreel of the three models I built in blender", "should_trigger": true},
+ {"query": "use blender's video sequencer from python to join shots", "should_trigger": true},
+ {"query": "a crane shot that rises over my blender diorama", "should_trigger": true},
+ {"query": "make my character walk across the room in blender", "should_trigger": false},
+ {"query": "light and frame one product render in blender", "should_trigger": false},
+ {"query": "rig this creature and give it an idle loop", "should_trigger": false},
+ {"query": "trim and transcode a video file with ffmpeg", "should_trigger": false},
+ {"query": "design a slide presentation about our quarterly results", "should_trigger": false}
+]

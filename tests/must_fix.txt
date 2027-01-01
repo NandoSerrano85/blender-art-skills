@@ -138,6 +138,33 @@ shot_check: the subject is outside the frame: the picture will show only backgro
 shot_check: the world is filled with air that has no end, and a sun shines from in
 shot_check: {} flashes {} times in one second: more than three can set off a seizu
 shot_check: {} is a sun with strength {}. A sun is measured in watts per square me
+show_check: shot {} starts at frame {}, which leaves a gap or an overlap that no c
+show_check: sound and picture differ in length: {} samples at {} where the picture
+show_check: the camera goes under the floor on frames {}
+show_check: the edit has sound and no sound track was written
+show_check: the edit says {} frames and the frames do not: {} missing, {} over
+show_check: the film cannot be opened ({})
+show_check: the film has {} s of sound for {} s of picture
+show_check: the film holds {} frames and the edit says {}
+show_check: the film is gone ({})
+show_check: the film is {} x {} and the edit says {} x {}
+show_check: the film lasts {} s and the edit says {} s
+show_check: the film plays at {} pictures a second and the edit says {}
+show_check: the film's pictures are not the ones of the edit (frames {})
+show_check: the film's sound is silent and the sound track is not
+show_check: the frames of shot {} are gone ({})
+show_check: the last frame is the first one again, so the loop stops for a frame a
+show_check: the last picture is the first one over again
+show_check: the shots end at frame {} and the edit says {}
+show_check: the sound track is gone ({})
+show_check: the sound {} is never heard: it starts at sample {} of {}
+show_check: the steps of the turn are not equal: {} degrees after frame {} where {
+show_check: the subject leaves the picture on frames {}
+show_check: the turntable should have {} frames and has {}
+show_check: {} cannot be read on frame {}: contrast {} to 1 against the picture be
+show_check: {} does not fit the picture even at its smallest size
+show_check: {} draws nothing
+show_check: {} on frames {}
 uv_bake: no UV layer: nothing can be baked or painted
 uv_bake: {} faces have no area in the unwrap: they get one smeared pixel
 uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other

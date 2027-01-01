@@ -30,6 +30,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
+| Turntables, camera moves, shots cut into a film, titles, sound | `blender-presentation` | show_check |
 | Rigs, weights, keys, loops, follow-through, export | `blender-character-animation` | rig_check |
 
 Run a stage's own check before the review: it reports in a second what the picture hides. Every note says how bad it is: **must fix** (the result is wrong or a later step fails), **should fix**, or a note that a person decides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
@@ -84,9 +85,7 @@ The measurements (burnt-out areas, crushed blacks, tonal range, edge distance, c
 
 While you work, render the view that answers the question at hand: `review.mask`, `regions`, `blackout`, `clay`, `stages`, `lineup`, `three_lights`, `top_with_camera`. When to ask which, and the checklist: `references/views.md`.
 
-## A character made from drawings
-
-It is not reported as done without an overlay of every drawn view and its score: `scripts/drawing.py` measures the drawing, renders the model at its scale, lays one over the other and says how much too wide or narrow at which height. Order, calls and what the drawing has to be told: `references/drawings.md`.
+A character made from drawings is not reported as done without an overlay of every drawn view and its score: `scripts/drawing.py` measures the drawing, renders the model at its scale, lays one over the other and says how much too wide or narrow at which height. Order, calls and what the drawing has to be told: `references/drawings.md`.
 
 ## What makes it look professional
 
