@@ -10,12 +10,12 @@ from statistics import NormalDist
 # PMC7452688, US children, NHANES III 1988-1994. NHANES3: non-Hispanic white and Mexican-American. NHANES3_BLACK: non-Hispanic black,
 # from the same two tables. Mean sitting height and leg length, cm
 # age: (sitting boys, sitting girls, leg boys, leg girls)
-NHANES3 = {2: (51.02, 50.20, 36.65, 36.48), 3: (53.73, 53.03, 41.39, 41.21), 5: (59.20, 58.57, 50.02, 49.85), 7: (64.62, 64.09, 57.50, 57.31),
+NHANES3 = {2: (51.02, 50.20, 36.65, 36.48), 2.5: (52.37, 51.61, 39.03, 38.86), 3: (53.73, 53.03, 41.39, 41.21), 5: (59.20, 58.57, 50.02, 49.85), 7: (64.62, 64.09, 57.50, 57.31),
            9: (69.77, 69.87, 64.26, 64.13), 11: (74.91, 75.83, 70.45, 70.13), 13: (80.53, 80.95, 76.19, 74.10), 15: (86.05, 84.24, 80.74, 75.90), 18: (92.93, 87.00, 85.26, 76.86)}
-NHANES3_BLACK = {2: (50.05, 48.87, 37.59, 37.86), 3: (53.07, 52.11, 42.93, 42.89), 5: (58.93, 58.38, 52.43, 52.34), 7: (64.21, 64.20, 60.16, 60.63),
+NHANES3_BLACK = {2: (50.05, 48.87, 37.59, 37.86), 2.5: (51.57, 50.50, 40.28, 40.38), 3: (53.07, 52.11, 42.93, 42.89), 5: (58.93, 58.38, 52.43, 52.34), 7: (64.21, 64.20, 60.16, 60.63),
                  9: (69.04, 69.88, 67.15, 67.94), 11: (74.03, 75.50, 73.90, 73.94), 13: (79.47, 80.22, 79.81, 77.93), 15: (84.59, 83.05, 84.16, 79.60), 18: (90.52, 85.15, 88.12, 79.99)}
-# the same tables, standard deviations, ages 2 and 3: (sitting, leg) for white boys, white girls, black boys, black girls
-NHANES3_SD = {2: ((2.04, 2.07), (2.16, 2.18), (2.05, 2.01), (2.00, 2.04)), 3: ((2.15, 2.33), (2.35, 2.41), (2.26, 2.32), (2.23, 2.33))}
+# the same tables, standard deviations, ages 2, 2.5 and 3: (sitting, leg) for white boys, white girls, black boys, black girls
+NHANES3_SD = {2: ((2.04, 2.07), (2.16, 2.18), (2.05, 2.01), (2.00, 2.04)), 2.5: ((2.09, 2.20), (2.26, 2.30), (2.16, 2.16), (2.12, 2.18)), 3: ((2.15, 2.33), (2.35, 2.41), (2.26, 2.32), (2.23, 2.33))}
 # PMC5385114, supplement tables 1 and 2 (290 white children, Ohio, 1930s-50s): sitting height / height = a*age^2 + b*age + c, boys, girls
 WEINBERG = ((.00074, -.01837, .64185), (.00086, -.02190, .65248))
 # PMC13021503: foot length, cm, (boys, height), (girls, height): at 11.7 and later (14.8 boys, 18.3 girls)
@@ -111,9 +111,9 @@ if __name__ == '__main__':
     print('Weinberg curves (white, 1930s-50s), leg share boys / girls:', '; '.join(f'age {x}: {pair(*(1 - (k[0] * x * x + k[1] * x + k[2]) for k in WEINBERG))}' for x in (1, 2, 3, 5)))
 
     def spread(s, ss, l, sl, r): H = s + l; return ((s * sl) ** 2 + (l * ss) ** 2 - 2 * s * l * r * ss * sl) ** .5 / H ** 2      # SD of l/(s+l), delta method
-    print('\nSD of the leg share at 2 and 3: the ceiling (sitting and leg not correlated) and with a correlation of .4; share of each group at or under a limit,')
+    print('\nSD of the leg share at 2, 2.5 and 3: the ceiling (sitting and leg not correlated) and with a correlation of .4; share of each group at or under a limit,')
     print('with the limit read at seat level and then with a crotch that reads .005 and .01 higher than seat level (that offset is not measured for children)')
-    for a in (2, 3):
+    for a in (2, 2.5, 3):
         for i, name in enumerate(GROUPS):
             tab, sex = (NHANES3 if i < 2 else NHANES3_BLACK), i % 2
             sm, ss, lm, sl = tab[a][sex], NHANES3_SD[a][i][0], tab[a][2 + sex], NHANES3_SD[a][i][1]
