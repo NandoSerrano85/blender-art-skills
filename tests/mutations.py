@@ -3632,7 +3632,7 @@ FIXES = [
      '-mix(.0952, .082) / old,', '-mix(.0952, .082),',
      'test_character', 'upper arm, buttocks'),
     ('age: the lines of the skill dress a child', ['skills/blender-character-modeling/references/dressing-children.md'],
-     't > sleeve and q.x > .9 * S.x', 't > sleeve - 9',
+     "top = max(neck.z, J['shoulder.L'].z + .03 * H)", "top = neck.z - .012 * H",
      'test_character', 'cut a shirt and shorts'),
 ]
 

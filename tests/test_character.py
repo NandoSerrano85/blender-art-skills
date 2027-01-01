@@ -939,7 +939,7 @@ def _():
     b = f.body(age=5); g = {'f': f, 'b': b, 'Vector': Vector}; exec(code, g); J = b.joints
     zs = [v.co.z for v in g['shirt'].data.vertices]; expect(max(zs) - min(zs) > .8 * (J['neck'].z - J['hips'].z), f'the shirt is a band: {min(zs):.2f} to {max(zs):.2f}')
     over = [v.co.z for v in g['shirt'].data.vertices if .5 * J['shoulder.L'].x < abs(v.co.x) < .8 * J['shoulder.L'].x]
-    expect(max(over) > J['shoulder.L'].z, f'the shirt leaves the shoulders bare: it ends at {max(over):.3f}, under the shoulder joints at {J["shoulder.L"].z:.3f}')
+    expect(max(over) > J['neck'].z, f'the shirt leaves the shoulders bare: over them it ends at {max(over):.3f}, under the base of the neck at {J["neck"].z:.3f}')
     expect(max(abs(v.co.x) for v in g['shirt'].data.vertices) < J['elbow.L'].x and len(g['shorts'].data.vertices) > 100, 'short sleeves end above the elbow, and there are shorts')
 
 
