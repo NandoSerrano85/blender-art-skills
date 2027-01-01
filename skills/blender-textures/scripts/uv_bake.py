@@ -266,11 +266,12 @@ def _crowded(objs, size=None, used=True, hits=None, shared=False):
         else: out.append(should(what, fewer.capitalize() if shared else 'Unwrap it again with unwrap(obj, size=the size you bake), which joins scraps and fits the margin to their number, or join loose parts in the model'))
     if not size: return out
     fix = fewer if shared else 'bake a larger picture, or join loose parts: so many islands leave no room for more' if n > (CAP * size / APART) ** 2 else f'unwrap it with unwrap(obj, size={size}), or bake a larger picture'
-    if not _near(objs, size) or stacked(): return out
+    wide = _near(objs, size)                                # once: on a mesh of half a million triangles it takes seconds
+    if not wide or stacked(): return out
     close = _near(objs, size, APART)
     if close: out.append(should(f'{len(close):,} of {n:,} islands lie under two pixels apart in a picture of {size}: their colours bleed into each other as soon as it is made half as large', fix[0].upper() + fix[1:]))
     else:
-        close = _near(objs, size)
+        close = wide
         out.append(note(f'{len(close):,} of {n:,} islands have a margin under two pixels in a picture of {size} (under four between them): colours may bleed when it is made a quarter as large', fix[0].upper() + fix[1:]))
     return out
 
