@@ -1,0 +1,507 @@
+"""blender-presentation: turntables, camera moves, the edit, titles and sound. No case needs ffmpeg or a graphics context: pictures are
+Cycles at one sample, or painted here, and the checks read frame folders and the edit list."""
+import json, math, os, shutil, wave
+
+from harness import case, expect, flagged, main, metric, near, out, reset, use
+
+use('blender-presentation')
+import bpy
+import numpy as np
+from mathutils import Vector
+import show, show_check, studio, motion
+
+
+# ------------------------------------------------------------------ what the cases are made of
+def fresh(name):
+    d = out(name); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    return d
+
+
+def box(name, size, at, colour=(.5, .2, .1)):
+    me = bpy.data.meshes.new(name); x, y, z = (s / 2 for s in size)
+    v = [(sx * x, sy * y, sz * z) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+    me.from_pydata(v, [], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
+    o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (*colour, 1)
+    me.materials.append(m); bpy.context.view_layer.update()
+    return o
+
+
+def quick():
+    """Cycles, one sample, no denoiser: a picture in a second on any machine."""
+    sc = studio.settings('draft'); sc.cycles.samples = 1; sc.cycles.use_denoising = False
+    return sc
+
+
+def plank(at=(5, 2, .15)):
+    """A long thing far off its origin, with a tall part at one end: what a framing on the resting shape gets wrong."""
+    return [box('plank', (3, .4, .3), at), box('post', (.3, .3, 1.4), (at[0] + 1.2, at[1], at[2] + .85), (.1, .3, .6))]
+
+
+def turned(folder='turn', objs=None, frames=8, **kw):
+    objs = objs or plank(); quick()
+    return show.turntable(objs, fresh(folder), frames=frames, size=(160, 120), **kw)
+
+
+def flat(folder, colour, count=12, size=(160, 90), paint=None):
+    """A folder of frames of one colour (0..255), or painted by paint(frame) -> (rows, columns, 3)."""
+    d = fresh(folder)
+    for i in range(count):
+        a = paint(i) if paint else np.full((size[1], size[0], 3), colour, np.float32)
+        show._save(a, os.path.join(d, f'{i:04d}.png'))
+    return d
+
+
+def tone(path, seconds, rate=48000, level=.5, channels=1):
+    """A tone written by Python: a cosine, so its first sample is already loud."""
+    t = np.arange(int(round(seconds * rate))) / rate; a = (np.cos(2 * math.pi * 440 * t) * level * 32767).astype('<i2')
+    with wave.open(path, 'wb') as w: w.setnchannels(channels); w.setsampwidth(2); w.setframerate(rate); w.writeframes(np.repeat(a, channels).tobytes())
+    return path
+
+
+def samples(path):
+    with wave.open(path) as w: return np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, w.getnchannels()), w.getframerate()
+
+
+def subject_and_camera(dof=False):
+    objs = plank((0, 0, .15)); cam = studio.camera(objs, azimuth=30, elevation=15, size=(320, 240))
+    cam.data.dof.use_dof = dof
+    return objs, cam
+
+
+def serious(notes): return [n for n in notes if n.severity != 'note']
+
+
+def scene_as_found():
+    sc = bpy.context.scene
+    return (sorted(o.name for o in bpy.data.objects), sorted(w.name for w in bpy.data.worlds), len(bpy.data.meshes), len(bpy.data.materials), len(bpy.data.lights), len(bpy.data.cameras), len(bpy.data.actions),
+            sc.camera, sc.world, sc.frame_start, sc.frame_end, sc.frame_current, sc.render.resolution_x, sc.render.resolution_y, sc.render.filepath,
+            [(o.name, o.parent, [round(v, 6) for row in o.matrix_world for v in row]) for o in sorted(sc.objects, key=lambda o: o.name)])
+
+
+# ------------------------------------------------------------------ turntable
+@case('a turntable turns the subject once in equal steps, holds a long one off its origin in every frame, and leaves the scene as it was')
+def _():
+    objs = plank(); quick(); before = scene_as_found()
+    r = show.turntable(objs, fresh('turn'), frames=8, size=(160, 120))
+    expect(scene_as_found() == before, f'the turntable left the scene changed:\n{before}\n{scene_as_found()}')
+    expect(r['angles'] == [45.0 * k for k in range(8)], f'8 frames are 8 steps of 45 degrees, and not the ninth: {r["angles"]}')
+    expect(all(b[0] > 0 and b[1] > 0 and b[2] < 1 and b[3] < 1 for b in r['box']), f'the subject leaves the picture: {r["box"]}')
+    expect(max(b[2] - b[0] for b in r['box']) > .7, f'the camera stands needlessly far off: {r["box"]}')
+    expect(r['lamps'][0] and all(l == r['lamps'][0] for l in r['lamps']), 'the lamps turned, or there were none')
+    a, b = (show._load(os.path.join(out('turn'), f'{k:04d}.png')) for k in (0, 2))
+    expect(np.abs(a - b).mean() > 2, 'the pictures a quarter turn apart are the same: nothing turned')
+    got = show_check.turntable(out('turn'), quiet=True); expect(not got, f'a sound turntable is faulted: {got}')
+    metric('turntable: widest share of the picture', max(b[2] - b[0] for b in r['box']), better=None)
+
+
+@case('a turntable frames a tall thing, and a thing far from its origin, inside the picture')
+def _():
+    r = turned('tall', [box('mast', (.2, .2, 6), (-40, 30, 3))])
+    expect(all(0 < b[1] and b[3] < 1 and b[3] - b[1] > .6 for b in r['box']), f'a tall thing: {r["box"]}')
+    expect(all(abs((b[0] + b[2]) / 2 - .5) < .1 for b in r['box']), f'the axis does not go through the thing: {r["box"]}')
+
+
+@case('a turntable turns a rig and the mesh it bends as one, and puts both back')
+def _():
+    objs = plank((1, 1, .15)); body = objs[0]; arm = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(arm)
+    body.modifiers.new('bend', 'ARMATURE').object = arm; objs[1].parent = arm
+    expect({o.name for o in show._roots(objs)} == {'plank', 'rig'}, f'what is turned: {[o.name for o in show._roots(objs)]}')
+    before = scene_as_found(); turned('rig', objs); expect(objs[1].parent == arm and body.parent is None, 'a parent was not put back')
+    expect(scene_as_found()[-1] == before[-1], 'an object did not go back to its place')
+
+
+@case('a turntable that fails half way leaves the scene as it was')
+def _():
+    objs = plank(); quick(); before = scene_as_found(); keep = show._blown
+    def boom(*a):
+        raise RuntimeError('half way')
+    show._blown = boom
+    try:
+        try: show.turntable(objs, fresh('turn'), frames=4, size=(80, 60)); failed = False
+        except RuntimeError: failed = True
+    finally: show._blown = keep
+    expect(failed, 'the failure was swallowed')
+    expect(scene_as_found() == before, f'after a failure the scene is changed:\n{before}\n{scene_as_found()}')
+
+
+@case('a turntable refuses a folder that holds frames of something else, and removes only its own of an earlier turn')
+def _():
+    objs = plank(); quick(); d = flat('mine', 128, count=2)
+    try: show.turntable(objs, d, frames=4, size=(80, 60)); refused = False
+    except ValueError: refused = True
+    expect(refused and len(os.listdir(d)) == 2, 'frames that no turntable wrote were removed or written over')
+    d = fresh('turn'); show.turntable(objs, d, frames=6, size=(80, 60)); show.turntable(objs, d, frames=4, size=(80, 60))
+    expect(sorted(f for f in os.listdir(d) if f.endswith('.png')) == [f'{k:04d}.png' for k in range(4)], f'left-overs of the longer turn: {os.listdir(d)}')
+
+
+@case('turntable check: a doubled frame, unequal steps, lamps that move, a subject out of the picture and missing frames are found')
+def _():
+    turned('turn', frames=8); good = json.load(open(os.path.join(out('turn'), 'turntable.json')))
+    def with_(change, files=()):
+        d = fresh('broken'); shutil.copytree(out('turn'), d, dirs_exist_ok=True); r = json.loads(json.dumps(good)); change(r)
+        for a, b in files: shutil.copyfile(os.path.join(d, a), os.path.join(d, b))
+        with open(os.path.join(d, 'turntable.json'), 'w') as f: json.dump(r, f)
+        return show_check.turntable(d, quiet=True)
+    def doubled(r): r['angles'] = [360 / 7 * k % 360 for k in range(8)]
+    expect(flagged(with_(doubled), 'first one again'), 'eight frames over 360 degrees with both ends was not found')
+    expect(flagged(with_(lambda r: None, files=[('0000.png', '0007.png')]), 'first one over again'), 'a picture copied over the last was not found')
+    def uneven(r): r['angles'][3] += 9
+    expect(flagged(with_(uneven), 'not equal', 'after frame'), 'one step of 54 degrees was not found')
+    def lamp(r): name = sorted(r['lamps'][5])[0]; r['lamps'][5][name][3] += .5
+    expect(flagged(with_(lamp), 'lamps move'), 'a lamp that moved was not found')
+    def outside(r): r['box'][2][2] = 1.04; r['box'][3] = None
+    expect(flagged(with_(outside), 'leaves the picture', '2 to 3'), 'a subject outside the picture was not found')
+    expect(flagged(with_(lambda r: r.update(box=[[.45, .45, .55, .55]] * 8)), 'third of the picture'), 'a speck of a subject was not noted')
+    os.remove(os.path.join(fresh('broken2'), '..', 'broken', '0004.png')) if os.path.isfile(os.path.join(out('broken'), '0004.png')) else None
+    expect(flagged(show_check.turntable(out('broken'), quiet=True), 'should have 8 frames and has 7'), 'a missing frame was not found')
+
+
+@case('a lamp that hangs on the subject turns with it, and the turntable check says so')
+def _():
+    objs = plank(); lamp = bpy.data.objects.new('head lamp', bpy.data.lights.new('head lamp', 'POINT')); bpy.context.scene.collection.objects.link(lamp)
+    lamp.data.energy = 200; lamp.location = (6, 1, 2); bpy.context.view_layer.update(); lamp.parent = objs[0]; lamp.matrix_parent_inverse = objs[0].matrix_world.inverted()
+    turned('lamp', objs, frames=4)
+    expect(flagged(show_check.turntable(out('lamp'), quiet=True), 'head lamp', 'lamps move'), 'a lamp turning with the subject was not found')
+
+
+@case('over-exposure is measured under Standard and under AgX: a strong lamp burns out the first and not the second')
+def _():
+    shares = {}
+    for view in ('Standard', 'AgX'):
+        for name, power in (('soft', 1.5), ('hard', 12.0)):
+            reset(); o = box('white', (1, 1, 1), (0, 0, .5), (.9, .9, .9)); sc = quick(); sc.view_settings.view_transform = view; sc.view_settings.look = 'None'
+            studio.sun(20, 30, power)
+            r = show.turntable([o], fresh(f'{view}_{name}'), frames=4, size=(120, 120))
+            shares[view, name] = max(r['blown']); got = show_check.turntable(out(f'{view}_{name}'), quiet=True)
+            expect(flagged(got, 'white to the top', view) == (shares[view, name] > .02), f'{view} {name}: share {shares[view, name]}, findings {got}')
+    expect(shares['Standard', 'hard'] > .2 and shares['AgX', 'hard'] < .02 and shares['Standard', 'soft'] < .02, f'shares burnt out: {shares}')
+    metric('turntable: burnt out under a strong sun, Standard', shares['Standard', 'hard'], better=None)
+
+
+# ------------------------------------------------------------------ camera moves
+@case('the ease rests at both ends: speed and acceleration are nothing there, and the speed peaks at 1.875 times the average')
+def _():
+    h = 1e-3; v = lambda u: (show.ease(u + h) - show.ease(u - h)) / (2 * h); a = lambda u: (v(u + h) - v(u - h)) / (2 * h)
+    expect(show.ease(0) == 0 and show.ease(1) == 1 and abs(v(0)) < 1e-4 and abs(v(1)) < 1e-4 and abs(a(.002)) < .2 and abs(a(.998)) < .2, 'the ease does not rest at its ends')
+    near(v(.5), 1.875, .01, 'the peak speed')
+
+
+@case('every move starts and ends at rest, without a jolt, level, with the subject in the picture and the focus on it')
+def _():
+    for kind in show.MOVES:
+        reset(); objs, cam = subject_and_camera(dof=True)
+        show.move(cam, kind, 1, 48, subject=objs)
+        got = serious(show_check.move(cam, objs, 1, 48, quiet=True)); expect(not got, f'{kind}: {got}')
+        sc = bpy.context.scene; sc.frame_set(1); a = cam.matrix_world.translation.copy(); sc.frame_set(48); b = cam.matrix_world.translation.copy()
+        expect((a - b).length > .05, f'{kind}: the camera did not move')
+        expect(cam.data.dof.focus_object is None and cam.data.animation_data.action, f'{kind}: the focus was not keyed')
+
+
+@case('a push ends nearer than it starts, a pull the other way, a crane rises, an orbit swings by its degrees')
+def _():
+    objs, cam = subject_and_camera(); base = cam.location.copy(); look = Vector((0, 0, .775)); sc = bpy.context.scene
+    def ends(kind, **kw):
+        cam.animation_data_clear(); cam.location = base; bpy.context.view_layer.update()
+        show.move(cam, kind, 1, 24, subject=objs, **kw); got = []
+        for f in (1, 24): sc.frame_set(f); got.append(cam.matrix_world.translation - look)
+        return got
+    a, b = ends('push'); expect(a.length > b.length * 1.2, f'push: {a.length:.2f} to {b.length:.2f}')
+    a, b = ends('pull'); expect(b.length > a.length * 1.2, f'pull: {a.length:.2f} to {b.length:.2f}')
+    a, b = ends('crane', amount=10); expect(b.z > a.z + .2, f'crane: {a.z:.2f} to {b.z:.2f}')
+    a, b = ends('orbit', amount=40); near(math.degrees(a.xy.angle(b.xy)), 40, 1, 'the arc of the orbit')
+
+
+@case('a crane that would start under the floor rises less, and keeps one smooth path')
+def _():
+    objs, cam = subject_and_camera(); show.move(cam, 'crane', 1, 48, subject=objs, amount=70)
+    sc = bpy.context.scene; sc.frame_set(1); expect(cam.matrix_world.translation.z >= -1e-6, f'starts under the floor at {cam.matrix_world.translation.z:.3f}')
+    got = serious(show_check.move(cam, objs, 1, 48, quiet=True)); expect(not got, f'{got}')
+
+
+@case('a second move keeps the first in a clip, and a camera on a parent or a constraint is refused')
+def _():
+    objs, cam = subject_and_camera(); show.move(cam, 'push', 1, 24, subject=objs); show.move(cam, 'orbit', 1, 24, subject=objs)
+    expect(any('push' in t.name for t in cam.animation_data.nla_tracks), 'the keys of the first move are gone')
+    cam.parent = objs[0]
+    for bad in (dict(kind='orbit', start=1, end=24), dict(kind='spin', start=1, end=24), dict(kind='push', start=1, end=2)):
+        try: show.move(cam, subject=objs, **bad); refused = False
+        except ValueError: refused = True
+        expect(refused, f'accepted: {bad}')
+
+
+def keyed(cam, places, aim=(0, 0, .6), roll=None):
+    """Keys of our own making, straight lines between frames: a fault to order."""
+    cam.animation_data_clear(); cam.rotation_mode = 'XYZ'; cam.data.lens, cam.data.shift_x, cam.data.shift_y = 40, 0, 0; locs, rots = {}, {}
+    for f, p in places.items():
+        q = (Vector(aim) - Vector(p)).to_track_quat('-Z', 'Y'); e = q.to_euler()
+        if roll: e = (q.to_matrix() @ __import__('mathutils').Matrix.Rotation(math.radians(roll), 3, 'Z')).to_euler()
+        locs[f], rots[f] = tuple(p), tuple(e)
+    motion.key(cam, 'location', locs, ease='LINEAR'); motion.key(cam, 'rotation_euler', rots, ease='LINEAR')
+
+
+def line(a, b, n=24, how=lambda u: u):
+    return {f: Vector(a).lerp(Vector(b), how((f - 1) / (n - 1))) for f in range(1, n + 1)}
+
+
+@case('move check: a jolt at the ends, a jerk in the middle, a leaning horizon and a subject out of the picture are found')
+def _():
+    objs, cam = subject_and_camera(); a, b = (-3, -9, 3), (3, -9, 3)
+    keyed(cam, line(a, b, how=show.ease)); got = serious(show_check.move(cam, objs, 1, 24, quiet=True)); expect(not got, f'a sound move is faulted: {got}')
+    keyed(cam, line(a, b)); got = show_check.move(cam, objs, 1, 24, quiet=True)
+    expect(flagged(got, 'starts at a jolt') and flagged(got, 'stops at a jolt'), f'straight keys start and stop at full speed: {got}')
+    keyed(cam, line(a, b, how=lambda u: show.ease(2 * u) / 2 if u < .5 else .5 + show.ease(2 * u - 1) / 2 if u < .75 else 1.0))
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'jerk'), 'a move that stops dead in the middle was not found')
+    keyed(cam, line(a, b, how=show.ease), roll=8); expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'horizon leans 8'), 'a lean of 8 degrees was not found')
+    got = show_check.move(cam, objs, 1, 24, roll=8, quiet=True); expect(not flagged(got, 'horizon'), f'a lean that is meant is still faulted: {got}')
+    keyed(cam, line(a, b, how=show.ease), aim=(6, 0, .6)); got = show_check.move(cam, objs, 1, 24, quiet=True)
+    expect(any(n.severity == 'must fix' and 'leaves the picture' in n for n in got), f'a camera aimed past the subject: {got}')
+    keyed(cam, line(a, a)); expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'does not move'), 'a still camera is not noted')
+
+
+@case('move check: under the floor, through a wall, through the subject, inside a thing and something in the way are found')
+def _():
+    objs, cam = subject_and_camera()
+    keyed(cam, line((0, -9, 3), (0, -9, -1), how=show.ease))
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'under the floor'), 'a camera that sinks under the floor')
+    keyed(cam, line((-4, -9, 2), (4, -9, 2), how=show.ease)); wall = box('wall', (.2, 3, 6), (0, -9, 2))
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'passes through wall'), 'a move through a wall')
+    wall.location = (0, -4.5, 1)                            # now beside the path, and between camera and subject
+    wall.scale = (10, .1, 1); bpy.context.view_layer.update()
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'wall stands between'), 'a wall in front of the subject')
+    bpy.data.objects.remove(wall); room = box('crate', (2, 2, 2), (0, -9, 2)); keyed(cam, line((-.3, -9, 2), (.3, -9, 2), how=show.ease))
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'stands inside crate'), 'a camera inside a closed thing')
+    bpy.data.objects.remove(room); keyed(cam, line((-6, 0, .15), (6, 0, .15), how=show.ease), aim=(0, 0, .15))
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'passes through the subject'), 'a move through the subject')
+
+
+@case('move check: depth of field with the focus off the subject is found')
+def _():
+    objs, cam = subject_and_camera(dof=True); keyed(cam, line((-3, -9, 3), (3, -9, 3), how=show.ease)); cam.data.dof.focus_distance = 2.0
+    expect(flagged(show_check.move(cam, objs, 1, 24, quiet=True), 'focus is not on the subject'), 'a focus at 2 m on a subject 9 m off')
+    cam.data.dof.focus_distance = 9.5
+    got = show_check.move(cam, objs, 1, 24, quiet=True); expect(not flagged(got, 'focus'), f'a sound focus is faulted: {got}')
+
+
+# ------------------------------------------------------------------ the edit
+@case('cut and write: shots follow one another, a loop starts again, a cross-fade takes its share, and the edit file carries it all')
+def _():
+    red, blue = flat('red', (200, 40, 40), 6), flat('blue', (40, 40, 200), 30)
+    e = show.cut([{'folder': red, 'loop': True, 'length': 20}, {'folder': blue, 'cross': 4, 'first': 2, 'length': 24}], fps=24)
+    expect(e['length'] == 40 and [s['start'] for s in e['shots']] == [0, 16], f'20 + 24 - 4 = 40: {e["length"]} {e["shots"]}')
+    p = show.write(e, os.path.join(fresh('film'), 'film.webp')); d = show.load_edit(p)
+    frames = sorted(os.listdir(d['frames'])); expect(len(frames) == 40 and os.path.getsize(d['film']) > 100, f'{len(frames)} frames')
+    px = lambda f: [int(round(v)) for v in show._load(os.path.join(d['frames'], f'f{f:05d}.png'))[45, 80, :3]]
+    expect(px(0) == [200, 40, 40] and px(16) == [200, 40, 40] and px(39) == [40, 40, 200], f'the colours are changed: {px(0)} {px(16)} {px(39)}')
+    expect(px(18) == [120, 40, 120], f'half way through the fade: {px(18)}')
+    raw = json.load(open(p)); expect(raw['shots'][0]['folder'] == '../red' and raw['frames'] == 'film_frames', f'paths relative to the edit file: {raw["shots"][0]["folder"]}, {raw["frames"]}')
+    got = serious(show_check.film(p, quiet=True)); expect(not got, f'a sound film is faulted: {got}')
+    from PIL import Image
+    im = Image.open(d['film']); expect(getattr(im, 'n_frames', 1) > 1, 'the film does not move')
+
+
+@case('cut refuses what cannot be put together: no frames, a gap in the numbers, two sizes, a length or a fade that does not fit', needs='pillow')
+def _():
+    a, b = flat('a', 100, 6), flat('b', 100, 6, size=(90, 90)); g = flat('gap', 100, 5); os.remove(os.path.join(g, '0002.png'))
+    for shots in ([], [fresh('empty')], [g], [a, b], [{'folder': a, 'length': 9}], [{'folder': a, 'first': 6}], [{'folder': a, 'cross': 2}], [a, {'folder': a, 'cross': 6}], [{'folder': a, 'speed': 2}]):
+        try: show.cut(shots); refused = False
+        except ValueError: refused = True
+        expect(refused, f'accepted: {shots}')
+    for dst in ('film.avi', 'film'):
+        try: show.write(show.cut([a]), os.path.join(fresh('film'), dst)); refused = False
+        except ValueError: refused = True
+        expect(refused, f'wrote {dst}')
+
+
+@case('an MP4 without ffmpeg is refused before any work; with it, the sound is muxed on', needs='pillow')
+def _():
+    import subprocess
+    a = flat('a', 100, 12); t = tone(os.path.join(fresh('snd'), 't.wav'), .2); e = show.cut([a], sounds=[show.sound(t)]); d = fresh('film')
+    keep = shutil.which, subprocess.run, motion.join; calls = []
+    try:
+        shutil.which = lambda name: None
+        try: show.write(e, os.path.join(d, 'film.mp4')); refused = False
+        except ValueError as x: refused = 'ffmpeg' in str(x)
+        expect(refused and not os.listdir(d), 'an MP4 without ffmpeg must be refused before anything is written')
+        shutil.which = lambda name: '/usr/bin/ffmpeg'
+        motion.join = lambda paths, dst, **k: open(dst, 'w').close()
+        subprocess.run = lambda args, **k: calls.append(args)
+        show.write(e, os.path.join(d, 'film.mp4'))
+    finally: shutil.which, subprocess.run, motion.join = keep
+    expect(calls and os.path.join(d, 'film.wav') in calls[0] and '-shortest' in calls[0] and calls[0][-1] == os.path.join(d, 'film.mp4'), f'the sound was not put into the MP4: {calls}')
+
+
+# ------------------------------------------------------------------ sound
+@case('sound is as long as the picture to the sample, and lands on the sample asked for, at any rate it comes in')
+def _():
+    d = fresh('snd'); t = tone(os.path.join(d, 't.wav'), .25); slow = tone(os.path.join(d, 'slow.wav'), .5, rate=44100, channels=2)
+    facts = show.mix([show.sound(t, sample=12345)], 24, 24, os.path.join(d, 'mix.wav')); a, rate = samples(facts['file'])
+    loud = np.nonzero(np.abs(a[:, 0]) > 1000)[0]
+    expect(rate == 48000 and len(a) == 48000 and loud[0] == 12345 and loud[-1] == 12345 + 12000 - 1, f'{len(a)} samples at {rate}, heard {loud[0]} to {loud[-1]}')
+    facts = show.mix([show.sound(slow, at=.5)], 48, 24, os.path.join(d, 'mix.wav')); a, _ = samples(facts['file']); loud = np.nonzero(np.abs(a[:, 1]) > 200)[0]
+    expect(len(a) == 96000 and abs(int(loud[0]) - 24000) <= 2 and facts['sounds'][0]['samples'] == 24000, f'a 44100 sound: starts at {loud[0]}, {facts["sounds"][0]["samples"]} samples')
+    facts = show.mix([], 100, 30000 / 1001, os.path.join(d, 'mix.wav')); expect(facts['samples'] == round(100 * 48000 * 1001 / 30000), f'at 29.97 a second: {facts["samples"]}')
+    facts = show.mix([show.sound(t, sample=-6000)], 24, 24, os.path.join(d, 'mix.wav')); expect(facts['sounds'][0]['heard'] == 6000, f'a sound that starts before the film: {facts["sounds"]}')
+
+
+@case('sound refuses a file that is not there or not a sound')
+def _():
+    d = fresh('snd'); open(os.path.join(d, 'x.wav'), 'w').write('not a sound')
+    for bad in (lambda: show.sound(os.path.join(d, 'none.wav')), lambda: show.mix([show.sound(os.path.join(d, 'x.wav'))], 24, 24, os.path.join(d, 'm.wav'))):
+        try: bad(); refused = False
+        except ValueError: refused = True
+        expect(refused, 'accepted')
+
+
+def film(shots=None, **kw):
+    """A film written from flat frames, and its edit file."""
+    shots = shots or [flat('a', (60, 70, 90), 48)]
+    return show.write(show.cut(shots, **kw), os.path.join(fresh('film'), 'film.webp'))
+
+
+def faults(p, change=None):
+    if change:
+        with open(p) as f: d = json.load(f)
+        change(d)
+        with open(p, 'w') as f: json.dump(d, f)
+    return show_check.film(p, quiet=True)
+
+
+@case('film check: a track of another length, a sound never heard, one clipped, cut or silent are found', needs='pillow')
+def _():
+    d = fresh('snd'); t = tone(os.path.join(d, 't.wav'), .5); loud = tone(os.path.join(d, 'l.wav'), .5, level=.8); quiet = tone(os.path.join(d, 'q.wav'), .5, level=0)
+    p = film(sounds=[show.sound(t)]); expect(not serious(faults(p)), f'{faults(p)}')
+    with wave.open(p.replace('.edit.json', '.wav'), 'wb') as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(4 * 95999))
+    expect(flagged(faults(p), 'differ in length', '95999', '96000'), f'one sample short: {faults(p)}')
+    os.remove(p.replace('.edit.json', '.wav')); expect(flagged(faults(p), 'sound track is gone'), 'a missing track')
+    expect(flagged(faults(film(sounds=[show.sound(t, at=9)])), 'never heard'), 'a sound after the end')
+    expect(flagged(faults(film(sounds=[show.sound(loud), show.sound(loud)])), 'clipped'), 'two loud sounds over each other')
+    expect(flagged(faults(film(sounds=[show.sound(t, at=1.75)])), 'is cut'), 'a sound that runs past the end')
+    expect(flagged(faults(film(sounds=[show.sound(quiet)])), 'silent'), 'a silent track')
+    p = film(sounds=[show.sound(t)]); expect(flagged(faults(p, lambda d: d.pop('track')), 'no sound track'), 'sound without a track')
+
+
+@case('film check: frames missing, a gap between shots, shots gone and shots too short or long are found', needs='pillow')
+def _():
+    p = film(); os.remove(os.path.join(os.path.dirname(p), 'film_frames', 'f00007.png'))
+    expect(flagged(faults(p), '1 missing'), 'a missing frame')
+    def gap(d): d['shots'][0]['start'] = 3
+    expect(flagged(faults(film(), gap), 'gap or an overlap'), 'a gap at the start')
+    def longer(d): d['length'] = 60
+    expect(flagged(faults(film(), longer), 'shots end at frame 48'), 'an edit that says more frames than the shots hold')
+    p = film(); shutil.rmtree(show.load_edit(p)['shots'][0]['folder']); expect(flagged(faults(p), 'frames of shot a are gone'), 'a shot folder gone')
+    expect(flagged(faults(film([flat('a', 90, 12)])), 'held 0.50 s'), 'a shot of half a second')
+    expect(flagged(faults(film([{'folder': flat('a', 90, 4), 'loop': False}, {'folder': flat('b', 90, 4), 'length': 320, 'loop': True}])), 'shot a is held'), 'a short shot beside a loop')
+
+
+# ------------------------------------------------------------------ titles
+LONG = 'A very long title that will not fit on one line of any picture and goes on to say more than a title should'
+
+
+@case('titles sit inside the safe area at 16:9, 1:1 and 9:16, long ones wrap, and other scripts than Latin are set')
+def _():
+    widest = 0
+    for size in ((640, 360), (480, 480), (360, 640), (1920, 800)):
+        top, right, bottom, left = show.safe_margins(size)
+        for words in ('Maple', LONG, 'Ελληνικά и кириллица', '漢字ひらがなカタカナだけで書かれた長い題名です空白はありません', '한글 제목', 'two\nlines'):
+            for position in ('lower', 'centre', 'upper'):
+                _, _, info = show.layout(show.title(words, position=position), size); x0, y0, x1, y1 = info['ink']
+                expect(not info['overflow'] and x1 > x0 + 10, f'{size} {words[:12]}: {info}')
+                expect(x0 >= left - 1 and x1 <= size[0] - right + 1 and y0 >= top - 1 and y1 <= size[1] - bottom + 1, f'{size} {position} "{words[:12]}": letters at {info["ink"]}, safe {left, top, size[0] - right, size[1] - bottom}')
+                widest = max(widest, len(info['lines']))
+    expect(widest >= 3, 'the long title never wrapped')
+    expect(show.safe_margins((360, 640)) == (96, pytest_near(64.8), pytest_near(224), 18), f'the margins of a tall picture: {show.safe_margins((360, 640))}')
+
+
+def pytest_near(v):
+    class N(float):
+        def __eq__(self, o): return abs(o - float(self)) < 1e-6
+    return N(v)
+
+
+@case('a title in a script that Blender cannot set is refused with the way out, and a picture of the words goes in instead')
+def _():
+    for words in ('مرحبا', 'שלום', 'हिन्दी', 'বাংলা', 'ខ្មែរ', 'x\ue000', 'a\x07b'):
+        try: show.title(words); refused = ''
+        except ValueError as e: refused = str(e)
+        expect(refused, f'{words!r} was accepted')
+        if words == 'مرحبا': expect('right to left' in refused and 'image=' in refused, refused)
+    for words in ('ไทย', 'naïve – “quoted”', '100 %'): show.title(words)
+    d = fresh('img'); a = np.zeros((40, 900, 4), np.float32); a[10:30, 100:800] = 255; p = show._save(a, os.path.join(d, 'words.png'))
+    _, _, info = show.layout(show.title(image=p), (320, 180)); x0, _, x1, _ = info['ink']
+    expect(info['shrunk'] and x0 >= 15 and x1 <= 305, f'a picture of words wider than the film: {info}')
+    e = show.cut([flat('a', (20, 20, 20), 48)], titles=[show.title(image=p)]); q = show.write(e, os.path.join(fresh('film'), 'film.webp'))
+    expect(not serious(faults(q)), f'{faults(q)}')
+
+
+@case('film check: a title that cannot be read on some frames is found, with the frame, and a plate behind it puts it right', needs='pillow')
+def _():
+    def turns_white(i): return np.full((90, 160, 3), 235 if 30 <= i < 40 else 30, np.float32)
+    shot = flat('a', 0, 60, paint=turns_white)
+    t = lambda **k: [show.title('Read me', at=0, length=60, size=.16, **k)]
+    got = faults(film([shot], titles=t())); bad = [n for n in got if 'cannot be read' in n]
+    expect(bad and bad[0].severity == 'must fix' and 'frame 30' in bad[0], f'white letters on a picture that turns white: {got}')
+    got = serious(faults(film([shot], titles=t(box=True)))); expect(not got, f'with a plate: {got}')
+    got = faults(film([flat('a', (128, 128, 128), 60)], titles=t())); expect(any('faint' in n and n.severity == 'should fix' for n in got), f'white on middle grey is between 3 and 4.5: {got}')
+    expect(not serious(faults(film([flat('a', (10, 10, 10), 60)], titles=t()))), 'white on black is faulted')
+
+
+@case('contrast is counted as WCAG does: black and white 21 to 1, the same colour 1 to 1')
+def _():
+    words, _, _ = show.layout(show.title('XXXX', size=.2), (320, 180))
+    near(show_check.contrast(np.zeros((180, 320, 3), np.float32), words), 21, .05, 'white on black')
+    near(show_check.contrast(np.full((180, 320, 3), 255, np.float32), words), 1, .001, 'white on white')
+
+
+@case('film check: a title outside the safe area, too big for the picture, too short, past the end or over another is found', needs='pillow')
+def _():
+    base = [flat('a', (10, 10, 10), 96)]
+    def with_(*titles): return faults(film(base, titles=list(titles)))
+    words = np.zeros((16, 80, 4), np.float32); words[:] = 255; edge = show._save(words, os.path.join(fresh('img'), 'w.png'))
+    expect(flagged(with_(show.title(image=edge, length=60, safe=(0, 0, 0, 0))), 'outside the safe area', 'leave out safe='), 'a title on the bottom edge')
+    expect(flagged(with_(show.title(('words ' * 200).strip(), length=90, size=.2)), 'does not fit'), 'a page of words')
+    expect(flagged(with_(show.title(LONG, length=90, size=.2)), 'made smaller'), 'a long title is noted when it shrinks')
+    expect(flagged(with_(show.title('A fairly long title to read', length=20)), 'takes about'), 'twenty frames for 27 characters')
+    expect(flagged(with_(show.title('Maple', at=80, length=60)), 'runs on past'), 'past the end')
+    expect(flagged(with_(show.title('One', length=60), show.title('Two', length=60)), 'over each other'), 'two titles in one place')
+    got = serious(with_(show.title('One', length=60), show.title('Two', length=60, position='upper'))); expect(not got, f'two titles apart: {got}')
+
+
+@case('a title fades in and out, and its time to read is counted at full strength')
+def _():
+    t = show.title('x', at=10, length=20, fade=4)
+    got = [round(show._fade(t, f), 2) for f in (9, 10, 13, 14, 25, 26, 29, 30)]
+    expect(got == [0, .2, .8, 1, 1, .8, .2, 0], f'{got}')
+    e = show.cut([flat('a', 0, 96)], titles=[show.title('twelve chars', at=0)])
+    expect(e['titles'][0]['length'] == 36 + 12, f'without length= it stays long enough to read: {e["titles"][0]["length"]}')
+
+
+# ------------------------------------------------------------------ the sequencer
+@case("the same film as strips in Blender's sequencer gives the same pictures, and Standard keeps the colours")
+def _():
+    red, blue = flat('red', (200, 40, 40), 24), flat('blue', (40, 40, 200), 24); d = fresh('snd')
+    p = film([red, {'folder': blue, 'cross': 6}], titles=[show.title('Same', at=8, length=30, box=True)], sounds=[show.sound(tone(os.path.join(d, 't.wav'), .3))])
+    s = show.to_sequencer(p); bpy.context.window.scene = s
+    expect(s.view_settings.view_transform == 'Standard' and s.frame_end == 42, f'{s.view_settings.view_transform}, {s.frame_end}')
+    s.render.image_settings.file_format = 'PNG'; worst = 0.0
+    for f in (0, 12, 20, 21, 30, 41):
+        s.frame_set(1 + f); s.render.filepath = os.path.join(d, f'seq{f}.png'); bpy.ops.render.render(write_still=True)
+        a = show._load(s.render.filepath)[..., :3]; b = show._load(os.path.join(os.path.dirname(p), 'film_frames', f'f{f:05d}.png'))[..., :3]
+        worst = max(worst, float(np.abs(a - b).mean()))
+    expect(worst < 1.0, f'the sequencer and the film differ by {worst:.2f} of 255 on average')
+    expect(any(x.type == 'SOUND' for x in s.sequence_editor.strips), 'no sound strip')
+    metric('sequencer against the film: mean difference', worst, better='lower')
+
+
+@case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')
+def _():
+    import subprocess, sys
+    p = film(titles=[show.title('x', length=40, color='#3c465a')]); j = os.path.join(fresh('cmd'), 'n.json')
+    r = subprocess.run([sys.executable, show_check.__file__, '--', p, '--json', j], capture_output=True, text=True, timeout=300)
+    expect(r.returncode == 1 and os.path.isfile(j) and 'cannot be read' in r.stdout, f'exit {r.returncode}: {r.stdout[-400:]} {r.stderr[-400:]}')
+    good = film(); r = subprocess.run([sys.executable, show_check.__file__, '--', good], capture_output=True, text=True, timeout=300)
+    expect(r.returncode == 0, f'exit {r.returncode}: {r.stdout[-400:]} {r.stderr[-400:]}')
+
+
+main()

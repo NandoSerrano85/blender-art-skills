@@ -80,6 +80,7 @@ Contrast as [WCAG 1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-mi
 | **Removing a strip silently removes the effect built on it** | tested |
 | **The sequencer's output goes through the scene's view transform.** A new scene has AgX: a stored (128, 64, 191) comes out as (122, 89, 177). With `view_settings.view_transform = 'Standard'` it comes out as stored | tested |
 | `bpy.context.sequencer_scene` exists (the scene the sequencer editor shows) and is None in background; rendering a scene that has strips uses them | tested |
+| `bpy.ops.render.render(scene=other)` of a scene of strips, called from a scene that had rendered a turntable, wrote an empty picture; with that scene made the window's scene first, the same strips matched our frames (seen on 5.3.1 while building; not in the probe) | tested |
 | 5.3 adds `duration`, `content_start`, `left_handle` and more and says `frame_start` and `frame_final_*` go away in Blender 6.0; 5.0 has only the old names. A script for both may set a strip up through the constructor and needs neither | tested (the warnings) |
 
 So the film is put together by us, in numpy, from the frame folders: the same result on every version, exact sizes, and tests that need no renderer. `show.to_sequencer` then builds the same film as strips, with the view set to Standard, for a person to go on with in Blender.
