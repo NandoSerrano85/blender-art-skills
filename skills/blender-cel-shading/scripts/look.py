@@ -22,7 +22,7 @@ file. Every constant that reaches a material's output is a field or must be what
 The same file sits in blender-cel-shading (the source) and blender-character-animation, whose motion.export_gltf writes it; edit the source
 and run `python tools/package.py sync`. Only write() needs Blender.
 """
-import json, math, os, re, struct
+import collections, json, math, os, re, struct
 import finding, leaving
 from finding import must, should, note
 
@@ -201,7 +201,7 @@ def validate(d, glb=None):
         if not _fields(o, OUTLINE, where, N): continue
         drawn_.append(o['node']); unknown(o['not_carried'], where)
         if 'width_blender_m' in o: _fields(o, {'width_blender_m': _rule(0, above=True)}, where, N)
-    twice = sorted({'/'.join(n) for n in drawn_ if drawn_.count(n) > 1})
+    twice = sorted('/'.join(n) for n, k in collections.Counter(map(tuple, drawn_)).items() if k > 1)
     if twice: N.append(must(f'wrong in the look file: two outlines for the node {", ".join(twice[:4])}', 'Write the file again'))
     for x in (d['findings'] if _words(d.get('findings')) else [])[:20]:
         N.append(should(f'not understood by the look file: {x[:400]}', 'Set it back, or check the picture in the engine against the render'))
@@ -248,15 +248,16 @@ def _against(d, mats, outlines, doc, glb, N):
     undrawn = sorted({'/'.join(p) for p, _ in ink if p not in told}); flat_ = sorted({'/'.join(p) for p, _ in ink if p in told and told[p].get('in_mesh') is False})
     if undrawn: N.append(should(f'the .glb holds an ink shell on {", ".join(undrawn[:4])} with no outline in the look file', 'Write the look file again beside this .glb'))
     if flat_: N.append(should(f'the .glb holds an ink shell on {", ".join(flat_[:4])}, and the look file says to draw that line too', 'Write the look file again beside this .glb'))
+    times = collections.Counter(map(tuple, paths))
     for o in outlines:
         name = '/'.join(o['node'])
-        if paths.count(o['node']) != 1: N.append(must(f'the outline node {name} is {"not in the .glb" if o["node"] not in paths else "in the .glb twice"}', 'Write the look file again beside this .glb, and give objects names of their own'))
+        if times[tuple(o['node'])] != 1: N.append(must(f'the outline node {name} is {"not in the .glb" if o["node"] not in paths else "in the .glb twice"}', 'Write the look file again beside this .glb, and give objects names of their own'))
         elif o.get('in_mesh'):
             colours = [c for p, c in ink if list(p) == o['node']]
             if not colours: N.append(must(f'no ink part in the .glb for the outline of {name}, said to be in the mesh', 'Export again, then write the look file'))
             elif o['colour'].lower() not in colours: N.append(should(f'the outline of {name} is {o["colour"]} and its ink material {colours[0]}', 'The outline colour is the one to draw'))
     for l in d['lights'].values():
-        if l.get('follows') is not None and paths.count(l['follows']) != 1: N.append(must(f'the node {"/".join(l["follows"])} that a light follows is not in the .glb once', 'Write the look file again beside this .glb'))
+        if l.get('follows') is not None and times[tuple(l['follows'])] != 1: N.append(must(f'the node {"/".join(l["follows"])} that a light follows is not in the .glb once', 'Write the look file again beside this .glb'))
 
 
 def report(path, glb=None):
@@ -1082,7 +1083,8 @@ def build(objects, glb=None):
     for e in entries: left.update(e.get('not_carried', ())); 'strength' in e and left.add('strength')
     for line in outlines: left.update(line.get('not_carried', ()))
     names = {q[-1] for q in paths}
-    if any(c.type == 'CURVE' and c.data.materials and c.data.materials[0] and c.data.materials[0].name.startswith('line ') and c.name not in names for o in objects for c in o.children): left.add('creases')
+    given = set(objects)
+    if any(c.type == 'CURVE' and c.parent in given and c.data.materials and c.data.materials[0] and c.data.materials[0].name.startswith('line ') and c.name not in names for c in bpy.data.objects): left.add('creases')
     w = scene.world
     if w and w.node_tree and any(n.type == 'VALTORGB' for n in w.node_tree.nodes): left.add('sky')
     suns = [o for o, _ in _suns(scene, depsgraph)] if casting else []
