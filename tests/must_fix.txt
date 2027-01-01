@@ -25,6 +25,7 @@ figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled aw
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
 figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
+garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
 intake: has the action "{}" and no slot of it: nothing will play
 intake: material "{}" has a picture node with no picture in it, wired to {}: t
 intake: material "{}" uses a picture and the mesh has no UV map: the picture c

@@ -254,7 +254,7 @@ def tshirt(body, sleeve=None, length=0.0, collar=1.0, offset=None, **kw):
     whose upper arm is mostly inside its trunk), a round neck (collar: 1 is a close
     crew neck, more is wider). The sizes come from the body's joints."""
     J = body.joints; H = _height(body); S = _Skin(body); hem = J['hips'].z - .03 * H - length
-    offset = offset if offset is not None else .011 * H * _roomy(body)
+    offset = offset if offset is not None else .016 * H * _roomy(body)
     sleeve = sleeve if sleeve is not None else .5 + .25 * (_roomy(body) - 1)
     mid, radius, foot = _neck(S, J, H); radius = radius * collar + offset
     def where(p, skin):
@@ -273,7 +273,7 @@ def trousers(body, length=1.0, rise=0.0, offset=None, **kw):
     def where(p, skin):
         if skin.share(p, ARM) > .5: return -1.0
         return min(top - p.z, p.z - low)
-    return from_body(body, where, offset if offset is not None else .008 * H * _roomy(body), name=kw.pop('name', 'trousers'), **kw)
+    return from_body(body, where, offset if offset is not None else .007 * H * _roomy(body), name=kw.pop('name', 'trousers'), **kw)
 
 
 # ------------------------------------------------------------------ the test in poses
@@ -333,11 +333,13 @@ def _evaluated(obj, dg):
 
 
 class _Cloth:
-    """All the garments as they stand: one tree for rays, and where their edges are."""
+    """All the garments as they stand: one tree for rays, and where their edges are (as lines: the points of a rim lie centimetres apart)."""
     def __init__(self, objects, dg):
         P, F, edge = [], [], []
         for o in objects:
-            p, f, marks = _evaluated(o, dg); n = len(P); F += [tuple(i + n for i in x) for x in f]; P += p; edge += [q for q, m in zip(p, marks) if m > .99]
+            p, f, marks = _evaluated(o, dg); n = len(P); F += [tuple(i + n for i in x) for x in f]; P += p
+            for a, b in {(min(a, b), max(a, b)) for x in f for a, b in zip(x, x[1:] + x[:1]) if marks[a] > .99 and marks[b] > .99}:
+                steps = int((p[a] - p[b]).length / EVERY) + 1; edge += [p[a].lerp(p[b], k / steps) for k in range(steps + 1)]
         self.tree = BVHTree.FromPolygons(P, F); self.edge = KDTree(max(len(edge), 1))
         for i, q in enumerate(edge or [Vector((1e9, 0, 0))]): self.edge.insert(q, i)
         self.edge.balance()
@@ -400,6 +402,7 @@ def _covered(cloth, s, over):
     return cloth.over(p, n, over)
 
 
+EVERY = .002       # metres between the points that stand for a garment's edge
 FLOOR = .6e-4      # square metres of skin that may show on a figure of 1.7 m before it is a fault (house: under a square centimetre is a sliver at an edge)
 
 
@@ -456,6 +459,33 @@ def _back(rig, cloth, i, way):
     return back.normalized() if back.length else Vector()
 
 
+def wear_over(outer, inner, clearance=None):
+    """Keep one garment outside another where both cover the same place: every point of `outer` that lies under `inner`, or closer over it than
+    `clearance` (left out: the outer cloth's thickness and a millimetre of a person), moves out along its own normal. The turned-back facing of a
+    hem counts as part of its garment. Returns how many points moved."""
+    bpy.context.view_layer.update(); clearance = clearance if clearance is not None else outer.get('thickness', .005) * 1.2
+    M = inner.matrix_world; P = [M @ v.co for v in inner.data.vertices]; tree = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in inner.data.polygons])
+    reach = 4 * max(inner.get('offset', .01), outer.get('offset', .01)); N = outer.matrix_world.to_3x3(); back = outer.matrix_world.inverted(); moved = 0
+    normals = [v.normal.copy() for v in outer.data.vertices]; W = outer.matrix_world
+    for v, n in zip(outer.data.vertices, normals):
+        p = W @ v.co; n = (N @ n).normalized(); top = None; start = p - n * reach
+        if abs(n.length) < .5: continue
+        for _ in range(6):                                  # the furthest out of the inner cloth along this line
+            hit, normal, _, _ = tree.ray_cast(start, n, reach * 2 - (start - (p - n * reach)).length)
+            if hit is None: break
+            if normal.dot(n) > .3: top = (hit - p).dot(n)
+            start = hit + n * 1e-5
+        if top is not None and top > -clearance: v.co = back @ (p + n * (top + clearance)); moved += 1
+    outer.data.update()
+    return moved
+
+
+def _stack(garments):
+    """Garments given innermost first: each is kept over every one before it."""
+    for j in range(1, len(garments)):
+        for i in range(j): wear_over(garments[j], garments[i])
+
+
 def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
     """Test in a pose, fix at rest: where clip_test finds skin showing, the cloth nearest the place is moved, at rest, the way that becomes outward
     in that pose, by what is missing and a little more, easing off round it, and tried again. most: never further than this beyond where it was grown (left out: a
@@ -483,6 +513,8 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
             for i, (x, way) in extra.items():
                 x = min(x, most - had[i]); had[i] += x; c.data.vertices[i].co += way * x
             c.data.update()
+        _stack(garments)
+    _stack(garments)
     return clip_test(body, garments, poses, quiet=quiet)
 
 

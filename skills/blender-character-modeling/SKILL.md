@@ -63,6 +63,22 @@ Volume first: hair stands off the skull by a twentieth to a tenth of the head. T
 
 ## Clothes
 
+For a figure that moves, use `garment.py`: cloth grown from the rigged skin (through `figure.garment`), cut along clean edges, hemmed, weighted like the skin beneath, and tried in poses.
+
+```python
+import garment as g                                                  # body: figure.retopo(b), bound with motion.bind_auto
+shirt = g.tshirt(body);  legs = g.trousers(body, length=1)           # sized from the joints; collar, cuffs and waist have hems
+band = g.from_body(body, where, offset, hem='hard', thickness=.006)  # your own place: where(p, skin) metres inside it; skin.share(p, g.ARM)
+g.let_out(body, [legs, shirt])                                       # test in poses, fix at rest; list garments innermost first
+g.clip_test(body, [legs, shirt])                                     # arms up, deep sit, stride, twist, or a clip's frame numbers
+g.pin(buckle, legs)                                                  # rigid parts on one bone
+g.hide_under(body, [legs, shirt])                                    # last: skin that no pose shows is deleted, so the .glb and .fbx agree
+```
+
+A Mask modifier is not written to a `.glb` (it is to an `.fbx`), so `hide_under` deletes faces, or pushes them 3 mm in with `how='push'`. Proved so far: a T-shirt and trousers on an adult, a child and a chibi. Not here yet: skirt, jacket, socks, shoes, cape, loose cloth.
+
+For stills, and for what `garment.py` does not cover:
+
 - Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt; shape keys hang along). About a second a frame for 10,000 points.
 - Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
 - Folds start at points of tension (armpit, elbow, crotch, belt) and fade out. A few long ones are better than many small ones.
