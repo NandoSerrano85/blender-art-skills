@@ -12,13 +12,13 @@ import look                                  # plain Python, no Blender: for a b
 look.report('fish.look.json', 'fish.glb')['notes']
 ```
 
-Export first, then write the look file: the entries are those of the file's materials. Write it again after any change to a material, a light, an outline or the camera.
+Export first, then write the look file: the entries are those of the file's materials. Write it again after any change to a material, a light, an outline or the camera. A look file at that path is written over; any other file there is left alone and the writer stops. `a.glb` and `a.gltf` in one folder would share `a.look.json`. When `export_gltf` cannot write the file it says so, and says that an older one beside the `.glb` now describes another look.
 
 ## The file
 
 It is UTF-8 JSON. The writer reads every value from the material nodes, modifiers and meshes, not from the arguments of `toon.toon`.
 
-**Version.** `"format": "blender-art-skills/look"`, `"version": "1.0"`. A reader refuses another first number. Within 1.x, fields are only added, and a reader skips fields it does not know.
+**Version.** `"format": "blender-art-skills/look"`, `"version": "1.0"`. A reader refuses another first number. Within 1.x, fields are only added, and so are words of `not_carried` and values of `kind`: a reader skips what it does not know. The validator reports an unknown word as a note in a file of a later 1.x, and as a must fix in a 1.0 file.
 
 ## Units, axes, colour
 
@@ -26,13 +26,13 @@ It is UTF-8 JSON. The writer reads every value from the material nodes, modifier
 - Colours are `#rrggbb`, sRGB, rounded to the nearest of 256 steps. A colour outside 0 to 1 (a linear tuple, a hand edit) is not clipped: the entry is `unread` and `why` gives the value. **Turn colours into linear light before any mixing.** The picture is written back as sRGB with no tone mapping.
 - Node colours are in Blender's working space. The writer accepts `Linear Rec.709` (the default on 5.0.1 and 5.3.1) and refuses another.
 - The writer records the view transform, look, exposure, gamma, working space and display. Colours are true under `Standard`, `None`, 0, 1, `sRGB`. The validator reports anything else.
-- Values are those of the current frame. Animation of a value is not carried.
+- Values are those of the current frame. Animation of a value is not carried: `animation` is listed when an action, an NLA strip or a driver moves a material, a light, its cast sun or an outline's thickness. A light that turns with its parent or bone is carried by `follows`.
 
 ## How the values are read
 
 The writer follows the wiring from the active output, as `leaving.py` does. Node names are not used, so a material from an older `.blend` reads the same when its wiring is the kit's.
 
-**Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make.
+**Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make: a muted node or link, a wired volume or displacement, a Material Output for Eevee that is not the active one, a picture read through another socket than its colour, and a picture with any point less than opaque (Blender darkens the colour there).
 
 ## Fields
 
@@ -41,9 +41,10 @@ Top level. All are required unless marked "if".
 | Field | Meaning | Range |
 |---|---|---|
 | `format`, `version` | see above | |
-| `for` | file name of the `.glb`, or `null` if none was read | |
+| `for` | file name of the `.glb` the file was written for, or `null` if none was read. A file of another name is reported | text or `null` |
 | `view` | `transform`, `look`, `display`, `working_space` (strings), `exposure`, `gamma` (numbers) | as read from the scene |
 | `picture` | `width`, `height`: pixels of the rendered picture, the resolution percentage included | whole, over 0 |
+| `lights.<name>` | the key is the light's name; two lights of one name (one linked from another file) get keys of their own | |
 | `lights.<name>.towards` | unit vector from the surface to the light | length 1 ± 0.001 |
 | `lights.<name>.follows` | `null`: `towards` is in world axes. Else the path of the node the light turns with: `towards` is in that node's axes, and L = node world rotation × `towards`. Only written when a `.glb` was read | path or `null` |
 | `materials` | list, below | |
@@ -57,10 +58,11 @@ Every material entry has `name`, `kind` and `parts`.
 | Field | Meaning | Range |
 |---|---|---|
 | `name` | the material's name in the `.glb`. With no `.glb`, its name in Blender | not empty |
-| `kind` | `toon`, `ink`, `file` (the `.glb` already holds its look) or `unread` | |
+| `kind` | `toon`, `ink`, `file` (not drawn by the look file: use the `.glb`'s own material, and see `why`) or `unread` | |
 | `parts` | `[{"node": path, "primitive": 0}]`: where the `.glb` uses it. Empty when no `.glb` was read | |
 | `why` | `unread` only: why the writer cannot describe it | text, not empty |
 | `strength` | `file`, if not 1: strength of a flat colour, which no `.glb` holds | 0 or more |
+| `why` | `file`, if the `.glb` does not hold the look: procedural nodes, a wired strength, a flat colour over 1, or nodes that arrive plain white | text, not empty |
 
 Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 
@@ -78,7 +80,7 @@ Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 | `highlight` (if used) | `colour`, `strength`, `edge` (value of n·h), `soft` | strength 0 to 1; edge -1 to 1; soft over 0, to 2 |
 | `rim` (if used) | `colour`, `strength`, `edge` (value of 1 - n·v), `soft` | strength, edge 0 to 1; soft over 0, to 2 |
 
-`cast` is worked out from the material's second step and the sun of that light: `at` = step centre × π / sun energy, `soft` = step width × π / sun energy. With the kit's sun (energy 100) that is 0.0628 and 0.0251, whatever `at` says. A ball alone with `cast=True` matched this within 0.01 % of its pixels. The writer needs exactly one sun, facing along the light. With none, Blender draws the surface all in shadow; with more, the edge is not one number. Both are `unread`.
+`cast` is worked out from the material's second step and the sun of that light: `at` = step centre × π / sun energy, `soft` = step width × π / sun energy. With the kit's sun (energy 100) that is 0.0628 and 0.0251, whatever `at` says. A ball alone with `cast=True` matched this within 0.01 % of its pixels. The sun's energy is taken with its colour, exposure and Diffuse factor. The writer needs exactly one sun that renders (a sun in a hidden collection does not), facing along the light, with angle 0 and no light linking. With none, Blender draws the surface all in shadow; otherwise the edge is not one number. All are `unread`.
 
 **What each material becomes.** The first column is `leaving.drawn`.
 
@@ -93,17 +95,19 @@ Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 
 An `ink` entry has `colour`. It exists only when the material is in the `.glb`. Widths belong to objects, so they are in `outlines`, one entry per outlined node. `outlines[].colour` is the one to draw.
 
+An outline that is there and cannot be described (an ink material that is not the kit's, a shell that cannot be measured) is listed as `{"node": …, "why": …}` with no other field. All other entries carry every field below except `width_blender_m`.
+
 | `outlines[]` field | Meaning | Range |
 |---|---|---|
 | `node` | node path in the `.glb` (object names when none was read) | not empty |
 | `colour` | line colour | colour |
-| `in_mesh` | true: the `.glb` holds the shell (`toon.ink_mesh`). Draw it flat, hide back faces. False: the outline was a modifier and is not in the file | true or false |
-| `width_m` | width of the line in metres: how far the shell stands from the skin, or the modifier's thickness times the object's scale | over 0 |
+| `in_mesh` | true: the `.glb` holds the shell (`toon.ink_mesh`, or an export with Apply Modifiers). Draw it flat, hide back faces. False: the outline was a modifier and is not in the file | true or false |
+| `width_m` | width of the line in metres, in the world: how far the shell stands from the skin, or the part of the modifier's thickness that grows outward, times the scale of the object or of the node that draws it. With two outline modifiers, the wider. This is the width that counts | over 0 |
 | `width_blender_m` | only where Blender's render differs (modifiers that reshape the shell) | over 0 |
-| `width_px` | the width in pixels of the rendered picture, measured at the object's origin; `null` without a camera or behind it | over 0, or `null` |
+| `width_px` | the same width in pixels of the rendered picture, at the object's origin: a hint for that one picture. `null` without a camera or behind it | over 0, or `null` |
 | `not_carried` | `tapered_lines`, `uneven_scale` (then `width_m` is the mean) | list |
 
-For `in_mesh: false`, draw the line by pushing each point along its smooth vertex normal and showing back faces only.
+For `in_mesh: false`, draw the line by pushing each point along a smooth normal and showing back faces only. A `.glb` has one point for each side of a hard edge, so join the normals of the points at one place first, or the line tears on a cube. `width_m` is in the world as the scene stood: an engine that scales the character scales the line with it.
 
 ## How a surface is shaded (the contract)
 
@@ -116,7 +120,9 @@ All in linear light. n is the interpolated normal from the `.glb`, normalised, a
 5. highlight: colour = mix(colour, highlight.colour, strength × S(n·h; edge, soft))
 6. rim: colour = mix(colour, rim.colour, strength × S(1 - n·v; edge, soft) × S(lit; 0, 0.2))
 
-With a picture: base is the picture, shadow is picture × `shade_multiply`.
+With a picture: base is the picture, shadow is picture × `shade_multiply`. Read it with the UV set and wrap mode that the `.glb` gives its `emissiveTexture` (`texCoord`, sampler). With an orthographic camera, v is the view direction, the same everywhere.
+
+The file describes colour, not shape. A modifier other than Armature (Subdivision, Bevel) is not in the exported mesh unless the export applies it, and such a form looks unlike the render whatever the look file says.
 
 `fade` is by world height. It moves over the figure if the engine moves or scales the character up or down.
 
@@ -136,14 +142,14 @@ Plain Python, no Blender. It reads the look file and, if given, the `.glb`.
 
 | Severity | Finding |
 |---|---|
-| must | not this format or another first version number; a required field missing or of the wrong type; a number not finite or out of range; a colour that is not `#rrggbb`; `light` that is not in `lights`; `towards` not of length 1 |
+| must | not this format or another first version number; a required field missing or of the wrong type; a number not finite or out of range; a colour that is not `#rrggbb`; `light` that is not in `lights`; `towards` not of length 1; two entries of one name; two outlines for one node |
 | must | with the `.glb`: a used material without exactly one entry; `in_mesh: true` with no ink primitive on that node; `base_picture` with no `emissiveTexture`; an outline or `follows` node that is not there or is there twice |
-| should | an `unread` entry; a view other than the one above; a part list that disagrees with the name; a mesh primitive with no material (the engine's default is used); an outline colour that differs from its ink entry |
+| should | an `unread` entry, or a `why` on a file entry or an outline; a view other than the one above; a part list that disagrees with the name; a mesh primitive with no material (the engine's default is used); an outline colour that differs from its ink entry; a `.glb` of another name than `for`; an ink shell with no outline, or with `in_mesh: false`; an entry for a material the `.glb` does not use |
 | note | each `not_carried` item |
 
 ## Not carried
 
-A closed list. The file names only what the scene has: `band`, `paint`, `brush`, `hatch`, `dots`, `tapered_lines`, `uneven_scale`, `creases` (only when the lines are not in the `.glb`: a whole-scene export writes them as meshes with `file` materials), `cast_by_others`, `world_light`, `other_lamps` (both move a `cast` edge), `sky`, `light_follows` (a parented light and no `.glb`), `strength`, `animation`. Anti-aliasing and the finish pass (`finish.apply`) are never carried. Materials and outlines list their own items too.
+A closed list. The file names only what the scene has: `band`, `paint`, `brush`, `hatch`, `dots`, `tapered_lines` (the line's width varies over the object), `uneven_scale`, `creases` (only when the lines are not in the `.glb`: a whole-scene export writes them as meshes with `file` materials), `cast_by_others`, `world_light`, `other_lamps` (both move a `cast` edge), `sky`, `light_follows` (a parented light and no `.glb`), `strength`, `animation`. Anti-aliasing and the finish pass (`finish.apply`) are never carried. Materials and outlines list their own items too.
 
 ## Filled example
 
@@ -177,7 +183,7 @@ Values are made up to show the shape.
 | `base` | glTF `baseColorFactor`, linear | `MeshToonMaterial.color` | `base_color` |
 | `shadow` | `shadeColorFactor`, linear | custom: `gradientMap` gives a grey multiple only | `shadow_color` |
 | `at` | `shadingShiftFactor` = -`at` | step in `gradientMap` at u = (`at` + 1) / 2 | not known. `steps` is the number of bands |
-| `soft` | `shadingToonyFactor` = 1 - `soft`/2. A straight ramp, not smoothstep | hard step only (`NearestFilter`) | not known |
+| `soft` | `shadingToonyFactor` = 1 - `soft`/2. A straight ramp, not smoothstep | a ramp of 256 texels or more in `gradientMap` (nearest filter); grey only | not known |
 | `deep` | none | custom, or a third grey step | `steps` adds bands; no colour for one is documented |
 | `rim` | `parametricRimColorFactor`, `parametricRimLiftFactor` = 1 - `edge`, a high `parametricRimFresnelPowerFactor`. It adds light, also on the shadow side: not the same blend | custom | `rim` (units not known) |
 | `highlight` | no control that follows the light | custom | `highlight` (units not known) |
@@ -185,7 +191,7 @@ Values are made up to show the shape.
 | `fade`, `cast` | none | custom | not known |
 | light | one directional light | one directional light; intensity π returns the flat colour | not known |
 | outline colour | `outlineColorFactor`, with `outlineLightingMixFactor` = 0 | `userData.outlineParameters.color`, linear | not known |
-| `width_m` | `outlineWidthMode` `worldCoordinates`, factor = `width_m` | custom (inflated shell) | not known |
+| `width_m` | `outlineWidthMode` `worldCoordinates`, factor = `width_m` | nothing to do with `in_mesh: true` (the shell is in the file); else custom | not known |
 | `width_px` | `screenCoordinates`, factor = 2 × px / H | `OutlineEffect` thickness = 2 × px / H | `outline={{ width: px }}` |
 | view transform | renderer without tone mapping | `NoToneMapping`, sRGB output (both defaults) | tone mapping shifts saturated colours |
 
@@ -217,7 +223,7 @@ Values are made up to show the shape.
 
 ## How close a rebuild comes
 
-A reader that shares no code with the writer (`tests/look_rebuild.py`) rebuilt the materials from the `.glb` and the look file alone, in Blender. One scene with a full toon ball, a ball with `cast=True`, a picture material, an open bowl, an uneven torus, a soft ball and a flat ball: 0.23 % of the figure's pixels differed by more than 8 of 255 (Blender 5.0.1 and 5.3.1), all on outlines that had been rebuilt from `width_m`. This measures that the file is complete for those parts. It does not measure how an engine's own shader will look.
+**In Blender.** A throwaway script (not in the repository) that shares no code with the writer rebuilt one scene of seven objects from the `.glb` and the look file alone: 0.23 % of the figure's pixels differed by more than 8 of 255 (Blender 5.0.1 and 5.3.1), on outlines rebuilt from `width_m`. The suite keeps smaller cases (`tests/look_rebuild.py`), which rebuild the materials inside the scene and read no `.glb`. Neither measures how an engine's own shader will look.
 
 **In three.js.** A `ShaderMaterial` written from the formula (`tests/look_three.js`, three 0.188.0, headless Chromium with SwiftShader, no GPU) drew a scene from the `.glb`, the look file and the camera. Against the Blender 5.3.1 render of the same seven objects, the share of the figure's pixels that differ by more than 8 of 255:
 
