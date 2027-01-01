@@ -22,6 +22,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| An FBX of a mesh cut into triangles has lost its shape keys or its custom normals | A Triangulate modifier that is applied drops the keys; the exporter's own cut drops the normals | Cut a copy of the mesh with `rig_check.triangles_kept` and export that | eye |
 | Bones move, the character does not | No mesh has an Armature modifier that points at this rig | Bind with `motion.bind`, `motion.bind_chain` or `motion.bind_auto` | `rig_check.check` |
 | One part (hair, a shoe) stays in place | That mesh has no Armature modifier | Bind it too; `motion.copy_weights` gives clothes the weights of the skin beneath | `rig_check.skin_notes` |
 | A mesh moves twice as far as the bones | Two Armature modifiers, or parented to a bone and also deformed by the same rig | Keep one modifier and parent the mesh to the armature object | `rig_check.check` |

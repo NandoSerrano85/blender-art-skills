@@ -7,18 +7,20 @@
 
 What is written is a stand-in of each thing, made from the evaluated scene and thrown away afterwards: modifiers at their render level, a
 scatter or a collection instance as real nodes that share one mesh, scale in the points and not on the node, nothing that is hidden from the
-render. The scene is left as it was, also when the export fails. Things that move (keys, drivers, constraints, a rig, shape keys) and what is
+render. The scene is left as it was, also when the export fails. A file is written over only when an earlier export wrote it (a hidden
+record beside the target says so). What was written is opened again and rendered beside the scene (compare.py): a material that looks
+different is a must fix. Things that move (keys, drivers, constraints, a rig, shape keys) and what is
 parented with them go out as they are; a character is written by motion.export_gltf or motion.export_fbx (blender-character-animation).
 The levels of detail that issue 48 also named are a job of their own and are not made here.
 """
-import contextlib, importlib, json, math, os, re, shutil, struct, sys, tempfile
+import contextlib, hashlib, importlib, json, math, os, re, shutil, struct, sys, tempfile, zlib
 import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'export.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__': sys.path.insert(0, HERE)        # blender -P does not look beside the script
-import finding, leaving, look, rig_check
+import compare, finding, leaving, look, rig_check
 from finding import must, note, should
 
 # ------------------------------------------------------------------ the targets
@@ -43,6 +45,7 @@ CARRIED = SOLID | {'EMPTY', 'LIGHT', 'CAMERA', 'ARMATURE', 'LATTICE'}
 SIMULATED = {'CLOTH', 'SOFT_BODY', 'FLUID', 'DYNAMIC_PAINT', 'EXPLODE'}
 # Targets that are known to read a light a file requires (KHR_lights_punctual), so nobody needs to be warned.
 READS_LIGHTS = {'three', 'godot', 'bevy'}
+MOST_LOOKED = 3000                                             # a scene of more objects is not opened again to be compared: it costs as much as the export
 AREA_SPOT = math.radians(170)                                  # an area light is written as a spot this wide: glTF has no area light
 
 
@@ -147,8 +150,8 @@ def _shape(inst):
 
 def _can_change():
     """Is there anything in the file that could make one frame differ from another?"""
-    if bpy.data.actions: return True
-    if any(getattr(x.animation_data, 'drivers', None) for kind in (bpy.data.objects, bpy.data.meshes, bpy.data.shape_keys, bpy.data.node_groups) for x in kind if x.animation_data): return True
+    if bpy.data.actions or bpy.data.particles: return True
+    if any(getattr(x.animation_data, 'drivers', None) for kind in (bpy.data.objects, bpy.data.meshes, bpy.data.shape_keys, bpy.data.node_groups, bpy.data.curves, bpy.data.metaballs, bpy.data.lattices, bpy.data.cameras) for x in kind if x.animation_data): return True
     return any(m.type in ('WAVE', 'BUILD', 'OCEAN', 'MESH_CACHE', 'MESH_SEQUENCE_CACHE', 'NODES') for o in bpy.data.objects for m in o.modifiers)
 
 
@@ -158,6 +161,7 @@ def _changing(chosen):
     sc = bpy.context.scene
     if not _can_change(): return {}
     a, b = sc.frame_start, sc.frame_end
+    now = (sc.frame_current, sc.frame_subframe)
     frames = sorted({sc.frame_current, *(round(a + (b - a) * f) for f in (0, .13, .37, .5, .71, 1))})
     tops = {o.as_pointer(): o for o in chosen}; seen = {}
     for f in frames:
@@ -165,10 +169,11 @@ def _changing(chosen):
         for inst in dg.object_instances:
             top = tops.get((inst.parent if inst.is_instance else inst.object).original.as_pointer())
             if top is None: continue
-            key = (top, inst.object.original.name, inst.is_instance, tuple(inst.persistent_id) if inst.is_instance else ())
+            key = (top, inst.object.original.name, inst.is_instance, tuple(inst.persistent_id) if inst.is_instance else (), inst.object.type)
             seen.setdefault(key, {})[f] = _shape(inst)
+    sc.frame_set(now[0], subframe=now[1])                       # the stand-ins are made from the frame that was set, not from the last one looked at
     out = {}
-    for (top, name, instance, _), at in seen.items():
+    for (top, name, instance, _, _), at in seen.items():
         placed = len({v[0] for v in at.values()}) > 1 or len(at) < len(frames); pointed = len({v[1] for v in at.values()}) > 1
         if placed or pointed:
             old = out.get((top.name, name, instance), (top, False, False))
@@ -208,6 +213,36 @@ def _uncarried(chosen, dg, notes, ending):
         if shifted: notes.append(must(f'the shift of the camera {", ".join(shifted[:4])} is in no .glb or .fbx: its picture is framed differently', 'Aim the camera instead of shifting it, or set the shift in the program that opens the file'))
 
 
+def _keyed_values():
+    """[(owner, property, index or None, value)] of everything that has keys of its own: a change of frame puts the keyed value back, also
+    where it was changed by hand and not keyed yet."""
+    out = []
+    owners = [x for kind in ('objects', 'lights', 'cameras', 'meshes', 'materials', 'worlds', 'scenes', 'shape_keys', 'curves', 'node_groups') for x in getattr(bpy.data, kind)]
+    owners += [x.node_tree for kind in ('materials', 'worlds', 'lights') for x in getattr(bpy.data, kind) if getattr(x, 'node_tree', None)]
+    for x in owners:
+        ad = getattr(x, 'animation_data', None)
+        if not ad: continue
+        actions = [(ad.action, getattr(ad, 'action_slot', None))] + [(s.action, getattr(s, 'action_slot', None)) for t in ad.nla_tracks for s in t.strips]
+        curves = []
+        for action, slot in actions:
+            if not action or slot is None: continue
+            for layer in action.layers:
+                for strip in layer.strips:
+                    bag = strip.channelbag(slot)
+                    if bag: curves += list(bag.fcurves)
+        for c in curves:
+            path = c.data_path
+            cut = path.rfind('["') if path.endswith('"]') else path.rfind('.') + 1
+            head, prop = path[:cut].rstrip('.'), path[cut:]
+            try:
+                owner = x.path_resolve(head) if head else x
+                value = owner[json.loads(prop[1:-1])] if prop[0] == '[' else getattr(owner, prop)
+                index = c.array_index if hasattr(value, '__len__') and not isinstance(value, str) else None
+                out.append((owner, prop, index, value[index] if index is not None else value))
+            except (AttributeError, TypeError, ValueError, KeyError, IndexError): continue
+    return out
+
+
 @contextlib.contextmanager
 def _untouched():
     """Whatever is done inside, the scene is afterwards as it was: names, selection, active object and its mode, frame, transforms, visibility,
@@ -215,7 +250,7 @@ def _untouched():
     sc, vl = bpy.context.scene, bpy.context.view_layer
     mode = vl.objects.active.mode if vl.objects.active else 'OBJECT'
     if mode != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
-    kinds = ('objects', 'meshes', 'materials', 'images', 'lights', 'cameras', 'collections', 'node_groups', 'worlds', 'actions')
+    kinds = ('objects', 'meshes', 'materials', 'images', 'lights', 'cameras', 'collections', 'node_groups', 'worlds', 'actions', 'armatures', 'curves', 'textures', 'scenes')
     old = {k: {x.session_uid for x in getattr(bpy.data, k)} for k in kinds}
     chosen, active, frame = {o for o in vl.objects if o.select_get()}, vl.objects.active, (sc.frame_current, sc.frame_subframe)
     seen = [(o, o.hide_viewport) for o in bpy.data.objects]; eyes = [(o, o.hide_get()) for o in vl.objects]; pickable = [(o, o.hide_select) for o in sc.objects]
@@ -226,19 +261,22 @@ def _untouched():
         for c in layer.children: walk(c)
     walk(vl.layer_collection)
     mods = [(o, [(m, m.show_viewport, getattr(m, 'levels', None)) for m in o.modifiers]) for o in bpy.data.objects]
-    # what a change of frame would put back to the keys, also where it had been changed by hand
-    placed = [(o, o.location.copy(), o.rotation_euler.copy(), o.rotation_quaternion.copy(), tuple(o.rotation_axis_angle), o.scale.copy()) for o in bpy.data.objects]
-    posed = [(b, b.location.copy(), b.rotation_euler.copy(), b.rotation_quaternion.copy(), tuple(b.rotation_axis_angle), b.scale.copy()) for o in bpy.data.objects if o.pose for b in o.pose.bones]
-    shapes = [(k, k.value) for s in bpy.data.shape_keys for k in s.key_blocks]
-    lamps = [(o, o.data) for o in bpy.data.objects if o.type == 'LIGHT']
+    lamps = [(o, o.data) for o in bpy.data.objects if o.type in ('LIGHT', 'MESH')]            # data that is swapped for the time of the export
     unit, simpler = sc.unit_settings.scale_length, sc.render.simplify_subdivision; renamed = []
+    span = (sc.frame_start, sc.frame_end, sc.render.fps, sc.render.fps_base)
+    keyed = _keyed_values() if _can_change() else []
+    fine = [(p, p.display_percentage) for p in bpy.data.particles]
+    round_ = [(c, c.resolution_u) for c in bpy.data.curves if hasattr(c, 'resolution_u')]
+    balls = [(b, b.resolution) for b in bpy.data.metaballs]
     try: yield renamed
     finally:
         for o, d in lamps: o.data = d
         for k in kinds:
             new = [x for x in getattr(bpy.data, k) if x.session_uid not in old[k]]
             if new: bpy.data.batch_remove(new)
-        for thing, name in reversed(renamed): thing.name = name
+        for thing, name in reversed(renamed):
+            try: thing.name = name
+            except ReferenceError: pass                          # made during the export, and gone with it
         for o, was in mods:
             ours = {m for m, _, _ in was}
             for m in [m for m in o.modifiers if m not in ours]: o.modifiers.remove(m)
@@ -246,6 +284,10 @@ def _untouched():
                 m.show_viewport = on
                 if m.type in ('SUBSURF', 'MULTIRES'): m.levels = n
         sc.unit_settings.scale_length, sc.render.simplify_subdivision = unit, simpler
+        sc.frame_start, sc.frame_end, sc.render.fps, sc.render.fps_base = span
+        for x, v in fine: x.display_percentage = v
+        for x, v in round_: x.resolution_u = v
+        for x, v in balls: x.resolution = v
         for layer, h in shut: layer.hide_viewport = h
         for c, a, b in shown: c.hide_viewport, c.hide_select = a, b
         for o, h in seen:                                        # written only where it differs: each write costs time that grows with the scene
@@ -254,12 +296,12 @@ def _untouched():
             if o.hide_select != h: o.hide_select = h
         for o, h in eyes:
             if o.hide_get() != h: o.hide_set(h)
-        sc.frame_set(frame[0], subframe=frame[1])
-        for things in (placed, posed):
-            for o, loc, eul, quat, axis, scale in things:
-                if (o.location, o.rotation_euler, o.rotation_quaternion, tuple(o.rotation_axis_angle), o.scale) != (loc, eul, quat, axis, scale):
-                    o.location, o.rotation_euler, o.rotation_quaternion, o.rotation_axis_angle, o.scale = loc, eul, quat, axis, scale
-        for k, v in shapes: k.value = v
+        if (sc.frame_current, sc.frame_subframe) != frame or keyed: sc.frame_set(frame[0], subframe=frame[1])
+        for owner, prop, index, value in keyed:
+            try:
+                if index is None: setattr(owner, prop, value) if prop[0] != '[' else owner.__setitem__(json.loads(prop[1:-1]), value)
+                else: (getattr(owner, prop) if prop[0] != '[' else owner[json.loads(prop[1:-1])])[index] = value
+            except (AttributeError, TypeError, ValueError, KeyError, IndexError): pass          # read only, or gone
         vl.update()
         for o in vl.objects: o.select_set(o in chosen)
         vl.objects.active = active
@@ -287,6 +329,12 @@ def _show(objects):
             if m.type in ('SUBSURF', 'MULTIRES') and m.levels != m.render_levels: m.levels = m.render_levels
     r = bpy.context.scene.render
     if r.use_simplify: r.simplify_subdivision = r.simplify_subdivision_render
+    for p in bpy.data.particles:
+        if p.display_percentage != 100: p.display_percentage = 100
+    for c in bpy.data.curves:
+        if getattr(c, 'render_resolution_u', 0) and c.resolution_u != c.render_resolution_u: c.resolution_u = c.render_resolution_u
+    for b in bpy.data.metaballs:
+        if b.resolution != b.render_resolution: b.resolution = b.render_resolution
     bpy.context.view_layer.update()
 
 
@@ -319,9 +367,11 @@ def _gather(still, dg):
             if any(_same(x, M) for x in twice.get((holder, source), ())): continue
         instance = inst.is_instance and not (o.original == top and o.type == 'MESH' and top.type != 'MESH' and _same(M, top.matrix_world))
         row = dict(owner=owners[top.as_pointer()], matrix=M, instance=instance, mesh=None, source=o.original.name)
+        bare = not inst.is_instance and o.original == top and top.is_instancer and not top.show_instancer_for_render          # it carries its copies and is not drawn
         # geometry that nodes instance arrives as a passing object that answers to the instancer's name: only its own data is the geometry
         passing = inst.is_instance and o.original == top
-        if o.type in SOLID:
+        if o.type in SOLID and bare: row['name'] = o.original.name
+        elif o.type in SOLID:
             if passing and not isinstance(o.data, bpy.types.Mesh): continue
             slots = tuple(m.original if m else None for m in o.data.materials) if passing else tuple(s.material.original if s.material else None for s in o.material_slots)
             key = (o.data.as_pointer() if o.data else source, tuple(m.as_pointer() if m else 0 for m in slots))
@@ -341,8 +391,19 @@ def _gather(still, dg):
     return rows, meshes, names
 
 
-def _light(data, gltf, notes=None, name=''):
-    """A copy of a light that the file can hold, and what was changed, in words."""
+def _looking(world):
+    """How a lamp or a camera is turned, from the way it looks and its top. Taken apart, a mirrored matrix turns both round."""
+    M = world.to_3x3(); z = (M @ Vector((0, 0, 1))).normalized(); y = M @ Vector((0, 1, 0)); y = (y - z * y.dot(z)).normalized()
+    return Matrix((y.cross(z), y, z)).transposed().to_quaternion()
+
+
+def _camera(data, metres):
+    d = data.copy(); d.ortho_scale *= metres; d.clip_start *= metres; d.clip_end *= metres; d.dof.focus_distance *= metres
+    return d
+
+
+def _light(data, gltf, notes=None, name='', metres=1.0):
+    """A copy of a light that the file can hold, and what was changed, in words. metres: how long one unit of the scene is."""
     notes = [] if notes is None else notes
     d = data.copy(); said = []
     colour = Vector(d.color); power = d.energy
@@ -358,6 +419,13 @@ def _light(data, gltf, notes=None, name=''):
     if d.use_temperature: colour = Vector(a * b for a, b in zip(colour, d.temperature_color)); d.use_temperature = False
     power *= 2 ** d.exposure; d.exposure = 0
     if d.type == 'AREA' and not d.normalize: power *= d.area_shape_area if hasattr(d, 'area_shape_area') else d.size * (d.size_y if d.shape in ('RECTANGLE', 'ELLIPSE') else d.size)
+    elif d.type in ('POINT', 'SPOT') and not getattr(d, 'normalize', True):          # Blender's exporter stops with an error at this on 5.0
+        power *= 4 * math.pi * d.shadow_soft_size ** 2 if d.shadow_soft_size > 0 else 4.0
+        d.normalize = True
+    if d.type != 'SUN':                                          # watts fall off over distances, and the distances shrink to metres
+        power *= metres ** 2; d.shadow_soft_size *= metres
+        if d.use_custom_distance: d.cutoff_distance *= metres
+        if d.type == 'AREA': d.size *= metres; d.size_y *= metres
     peak = max(colour)
     if peak > 1: colour /= peak; power *= peak                  # glTF allows no light colour over 1: the strength takes it
     if gltf and d.type == 'AREA':
@@ -368,11 +436,13 @@ def _light(data, gltf, notes=None, name=''):
     return d, said
 
 
-def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shared, bake, flat):
+def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shared, bake, flat, metres, checking, baked):
     """Make the stand-ins of the still objects."""
     dg = bpy.context.evaluated_depsgraph_get(); dg.update()
     rows, meshes, meshnames = _gather(chosen, dg)
     copied = {m for r in rows if r['instance'] and r['mesh'] is not None for m in meshes[r['mesh']].materials if m}
+    asis = {key: me.copy() for key, me in meshes.items()} if checking else {}          # as the scene has them, to compare the file with
+    swapped = _as_alpha(meshes.values(), renamed)
     originals = {o.session_uid: o for o in chosen}; within = set(chosen)
     parents = {o.session_uid: o.parent.session_uid if o.parent in within else None for o in chosen}
     names = {o.session_uid: o.name for o in chosen}; twice = sorted({n for n in names.values() if list(names.values()).count(n) > 1}) if len(set(names.values())) < len(names) else []
@@ -381,10 +451,13 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shar
     props = {o.session_uid: {k: o[k] for k in o.keys()} for o in chosen}; kinds = {o.session_uid: o.type for o in chosen}
     for o in chosen: _free(o, renamed)
     for d in {o.data for o in chosen if o.type in ('MESH', 'LIGHT', 'CAMERA') and o.data not in shared}: _free(d, renamed)          # the stand-ins carry the data names too
-    if bake: notes += _bake(rows, meshes, names, collection, renamed, *bake)
-    def frame(M, uniform):
+    if bake:
+        mine = {os.path.realpath(bpy.path.abspath(i.filepath, library=i.library)) for i in bpy.data.images if i.source in ('FILE', 'TILED') and i.filepath}
+        notes += _bake(rows, meshes, names, collection, renamed, *bake, mine, baked)
+    def frame(M, uniform, looking=False):
         """The node a thing gets: where it is and how it is turned, and its size only when instances share a mesh."""
         loc, rot, scale = M.decompose()
+        if looking: return Matrix.LocRotScale((loc - shift) * factor, _looking(M), (1, 1, 1))
         s = scale.x if uniform and M.to_3x3().determinant() > 0 and max(abs(x - scale.x) for x in scale) < 1e-4 * max(abs(scale.x), 1e-9) else 1.0
         return Matrix.LocRotScale((loc - shift) * factor, rot, (s, s, s))
     uses = {}
@@ -396,14 +469,15 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shar
     for r in rows:                                               # the objects themselves first, so that their instances have a parent to hang on
         if r['instance']: continue
         uid = r['owner']; name = names[uid]; kind = kinds[uid]; src = originals[uid]; M = r['matrix']
-        node = frame(M, False); what = None
+        node = frame(M, False, kind in ('LIGHT', 'CAMERA')); what = None
+        if kind == 'CAMERA' and M.determinant() < 0: notes.append(should(f'{name} is mirrored: its picture in the render is flipped left to right, and no file holds that', 'Take the mirroring off the camera'))
         if kind in SOLID and r['mesh'] is not None:
             what = _shaped(meshes, shaped, r['mesh'], node, M, shift, factor, meshnames[r['mesh']])
         elif kind == 'LIGHT':
             if lights == 'drop': dropped_lights.append(name); continue
-            what, said = _light(data[uid], gltf, notes, name); what.name = datanames[uid]
+            what, said = _light(data[uid], gltf, notes, name, metres); what.name = datanames[uid]
             notes += [should(f'{name} is {s}') for s in said]
-        elif kind == 'CAMERA': what = data[uid].copy(); what.name = datanames[uid]
+        elif kind == 'CAMERA': what = _camera(data[uid], metres); what.name = datanames[uid]
         o = new(name, what); nodes[uid] = (o, node)
         for k, v in props[uid].items():
             try: o[k] = v
@@ -415,7 +489,7 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shar
         name = f'{names[owner]}_{r["name"]}_{count[owner]:04d}_i'
         if 'lamp' in r:
             if lights == 'drop': dropped_lights.append(r['name']); continue
-            node = frame(r['matrix'], False); what, said = _light(r['lamp'], gltf, notes, r['name'])
+            node = frame(r['matrix'], False, True); what, said = _light(r['lamp'], gltf, notes, r['name'], metres)
             notes += [should(f'{r["name"]} is {s}') for s in said if not any(f'{r["name"]} is {s}' == n for n in notes)]
         else:
             node = frame(r['matrix'], uses[r['mesh']] > 1)
@@ -434,7 +508,24 @@ def _stand(chosen, renamed, notes, gltf, shift, factor, lights, collection, shar
         else: o.matrix_basis = node
     if deep: notes.append(note('parents deeper than two levels are hung on the top one: every thing stands where it did (Blender\'s FBX exporter places a third level wrong for Unity)'))
     if dropped_lights: notes.append(should(f'the light {", ".join(dropped_lights[:6])} is not in the file: lights="drop" was asked', 'Light the scene in the program that opens it'))
-    return made, copied
+    sides = []
+    if checking:
+        done = set()
+        for r in sorted((r for r in rows if r['mesh'] is not None and r['mesh'] in asis), key=lambda r: r['instance']):
+            if r['mesh'] in done: continue
+            done.add(r['mesh']); uid = r['owner']; i = rows.index(r)
+            at = nodes.get(uid if not r['instance'] else (uid, i))
+            if at is None: continue
+            # the object itself shows what the render shows, also what hangs on its own shape (generated coordinates after modifiers)
+            itself = originals[uid] if not r['instance'] and _alone(originals[uid]) else None
+            sides.append((at[0].name, itself, asis[r['mesh']], r['matrix'], [m.name for m in meshes[r['mesh']].materials if m]))
+    return made, copied, sides, swapped
+
+
+def _alone(o):
+    """Can the object be rendered by itself as it is rendered in the scene?"""
+    return (o.instance_type == 'NONE' and not o.particle_systems and o.visible_camera and not o.is_holdout and not o.is_shadow_catcher
+            and not any(m.type == 'NODES' for m in o.modifiers))
 
 
 def _shaped(meshes, shaped, key, node, world, shift, factor, name):
@@ -492,7 +583,7 @@ def _fbx(path, opts, apply_modifiers, unreal, still):
     # one take, the scene's frames, with everything in it: a take for each action mixes them up between the objects and loses their order.
     bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'} | ({'LIGHT'} if opts['lights'] else set()) | ({'CAMERA'} if opts['cameras'] else set()),
                              apply_scale_options='FBX_SCALE_NONE' if unreal else 'FBX_SCALE_UNITS', bake_space_transform=still and not unreal, use_mesh_modifiers=apply_modifiers,
-                             use_triangles=not apply_modifiers, mesh_smooth_type='FACE', use_custom_props=True, path_mode='COPY', embed_textures=True, add_leaf_bones=False,
+                             use_triangles=False, mesh_smooth_type='FACE', use_custom_props=True, path_mode='COPY', embed_textures=True, add_leaf_bones=False,
                              bake_anim=not still, bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False)
 
 
@@ -502,37 +593,55 @@ def _usd(path, opts):
                           relative_paths=True, convert_world_material=False)
 
 
-def _named_files(path):
-    """The files beside a .gltf or .usda that it names: what an earlier export of this file wrote, and may be written again."""
+def _digest(path):
+    with open(path, 'rb') as f: return hashlib.sha256(f.read()).hexdigest()
+
+
+def _record(folder, tag):
+    """What earlier exports wrote into a folder: {name: digest}. Kept in a hidden file, and the only thing that allows writing over one."""
+    path = os.path.join(folder, f'.{tag}.export.json')
     try:
-        with open(path, 'rb') as f: data = f.read()
-        if path.lower().endswith('.gltf'):
-            from urllib.parse import unquote
-            doc = json.loads(data)
-            return {os.path.normpath(unquote(x['uri'])) for x in doc.get('buffers', []) + doc.get('images', []) if 'uri' in x and not x['uri'].startswith('data:')}
-        if path.lower().endswith('.usda'): return {os.path.normpath(x) for x in re.findall(r'@([^@\n]+)@', data.decode('utf-8', 'replace'))}
-    except (OSError, ValueError, AttributeError, KeyError, TypeError): pass
-    return set()
+        with open(path, encoding='utf-8') as f: held = json.load(f)
+        return path, {k: v for k, v in held.items() if isinstance(v, str)}
+    except (OSError, ValueError, AttributeError): return path, {}
+
+
+def _ours(folder, name, record):
+    """Is the file there one that an export wrote, and unchanged since?"""
+    to = os.path.join(folder, name)
+    return os.path.isfile(to) and not os.path.islink(to) and record.get(name) == _digest(to)
+
+
+def _refuse_target(path):
+    if os.path.islink(path): raise ValueError(f'{path} is a link: nothing was changed. Give the path of a file')
+    if os.path.isdir(path): raise ValueError(f'{path} is a folder, and a folder is never written over: nothing was changed. Give the name of a file')
 
 
 @contextlib.contextmanager
 def _staged(path):
     """Write into a folder of our own beside the target, and move the files over only when all of them are there. A failed export leaves
-    what was there; a file that no earlier export of this target wrote is never written over."""
+    what was there. A file is written over only when the record says an export wrote it and it is as that export left it."""
     target = os.path.abspath(path); folder, name = os.path.split(target)
+    _refuse_target(target)
     with tempfile.TemporaryDirectory(prefix='.export-', dir=folder) as box:
         new, old = os.path.join(box, 'new'), os.path.join(box, 'old'); os.makedirs(new)
         yield os.path.join(new, name)
         if not os.path.isfile(os.path.join(new, name)): raise RuntimeError(f'the exporter wrote no file at {path}')
-        made = sorted((os.path.relpath(os.path.join(at, f), new) for at, _, files in os.walk(new) for f in files), key=lambda r: r == name)   # the target itself last
-        ours = _named_files(target) | {name}
-        def differs(r):
-            with open(os.path.join(new, r), 'rb') as a, open(os.path.join(folder, r), 'rb') as b: return a.read() != b.read()
-        clash = [r for r in made if r not in ours and os.path.lexists(os.path.join(folder, r)) and differs(r)]
-        if clash: raise ValueError(f'this export would write over {", ".join(clash[:4])} in {folder}, which an earlier export of {name} did not write: nothing was changed. Write into another folder')
+        made = sorted((os.path.relpath(os.path.join(at, f), new).replace(os.sep, '/') for at, _, files in os.walk(new) for f in files), key=lambda r: r == name)   # the target itself last
+        where, record = _record(folder, name)
+        clash, same = [], set()
+        for r in made:
+            to = os.path.join(folder, r); above = os.path.dirname(to)
+            if os.path.lexists(above) and not os.path.isdir(above): clash.append(os.path.relpath(above, folder))
+            elif not os.path.lexists(to) or _ours(folder, r, record): continue
+            elif os.path.isfile(to) and not os.path.islink(to) and _digest(to) == _digest(os.path.join(new, r)): same.add(r)      # left as it is, and not ours
+            else: clash.append(r)
+        if clash: raise ValueError(f'this export would write over {", ".join(dict.fromkeys(clash[:4]))} in {folder}, which no export of {name} wrote (or which was changed since): nothing was changed. '
+                                   'Write under another name or into another folder, or move that file away')
         moved = []
         try:
             for r in made:
+                if r in same: continue
                 to = os.path.join(folder, r); os.makedirs(os.path.dirname(to), exist_ok=True)
                 kept = None
                 if os.path.lexists(to): kept = os.path.join(old, r); os.makedirs(os.path.dirname(kept), exist_ok=True); os.replace(to, kept)
@@ -543,6 +652,8 @@ def _staged(path):
                 if os.path.lexists(to): os.remove(to)
                 if kept: os.replace(kept, to)
             raise
+        record.update({r: _digest(os.path.join(folder, r)) for r in made if r not in same})
+        with open(where, 'w', encoding='utf-8') as f: json.dump(record, f, indent=0)
 
 
 def prop(obj, path, target=None, bake=None, size=2048, lights='keep', compress=None, instancing=False, check=True, budget=None):
@@ -561,6 +672,7 @@ def scene(path, target=None, bake=None, size=1024, lights='keep', compress=None,
 
 def _write(path, objs, target, scope, root, bake, size, lights, compress, instancing, check, budget):
     preset = PRESETS[target]; ending = os.path.splitext(path)[1].lower(); gltf = ending in ('.glb', '.gltf'); notes = []
+    _refuse_target(os.path.abspath(path))
     if lights not in ('keep', 'drop'): raise ValueError(f'lights is "keep" or "drop", not {lights!r}')
     if compress not in (None, 'draco'): raise ValueError(f'compress is None or "draco", not {compress!r}')
     if compress and not preset['draco']: raise ValueError(f'the target "{target}" does not read Draco: export without compress=')
@@ -588,7 +700,14 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         if as_is: notes.append(must(f'the unit scale of the scene is {unit:g}, and things that move cannot be converted: they can arrive {1 / unit:g} times too large', 'Set the unit scale to 1 and scale the scene to match'))
         else: notes.append(note(f'the unit scale of the scene is {unit:g}: the file is converted to metres'))
     if target == 'unreal' and as_is: notes.append(should('things that move go out in metres, as FBX Units Scale writes them, not in centimetres', 'Let Unreal convert the units on import ("Convert Scene Unit")'))
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    folder = os.path.dirname(os.path.abspath(path)); os.makedirs(folder, exist_ok=True)
+    stray = sorted(x for x in os.listdir(folder) if x.startswith('.export-') and os.path.isdir(os.path.join(folder, x)))
+    if stray: notes.append(should(f'the folder {", ".join(stray[:3])} lies beside the file: an export was interrupted, and its "old" folder holds the files from before it', 'Take back what is needed and delete the folder'))
+    if len(objs) > 3000: print(f'exporting {len(objs):,} objects: this takes from a few seconds to some minutes')
+    if sc.background_set: notes.append(must(f'the background scene {sc.background_set.name} shows in the render and is not in the file', 'Link its collections into this scene for the export'))
+    if vl.material_override: notes.append(must(f'the view layer renders everything with {vl.material_override.name} (Material Override): the file holds the objects\' own materials', 'Take the override off, or assign that material'))
+    def odd(layer): return [*([layer.collection.name] if layer.holdout or layer.indirect_only else []), *(n for c in layer.children if not c.exclude for n in odd(c))]
+    if odd(vl.layer_collection): notes.append(should(f'the collection {", ".join(odd(vl.layer_collection)[:4])} is set to Holdout or Indirect Only, and is written as ordinary things', 'Exclude it from the view layer for the export'))
     clips, starts = _clips(as_is); shift = root.matrix_world.translation.copy() if root is not None else Vector()
     modified = [o for o in as_is if any(m.type != 'ARMATURE' and m.show_render for m in o.modifiers)]
     keyed = [o for o in as_is if o.type == 'MESH' and o.data.shape_keys]
@@ -601,6 +720,10 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     if instancers: notes.append(must(f'{", ".join(instancers[:4])} moves (or hangs on what moves) and instances other things, or scatters them with geometry nodes: those copies are not written', 'Make them real objects first'))
     if scope == 'prop' and as_is and shift.length > 1e-6: notes.append(should(f'{root.name} moves, so it is written where it stands, not at the origin'))
     if as_is: shift = Vector()
+    zooming = [o.name for o in objs if o.type == 'CAMERA' and _keyed(o.data)]
+    if zooming: notes.append(should(f'the animation of the camera {", ".join(zooming[:4])} (lens, focus) is not in the file: it arrives as at frame {sc.frame_current}'))
+    driven = [o.name for o in objs if o.type in SOLID and any(getattr(getattr(x, 'animation_data', None), 'drivers', None) for x in (o, o.data))]
+    if driven: notes.append(should(f'{", ".join(driven[:4])} has a driver, which no file holds: check what it does over the frames, also between the few that are compared'))
     if lights == 'keep':
         animated = [o.name for o in objs if o.type == 'LIGHT' and o.data.animation_data]
         if animated: notes.append(should(f'the animation of the light {", ".join(animated[:4])} is not in the file'))
@@ -616,6 +739,11 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     if ending == '.fbx' and clips: notes.append(note(f'the FBX holds one take, frames {sc.frame_start} to {sc.frame_end} of the scene, with everything that moves in it: the names of the actions are not kept'))
     if ending == '.usda' and as_is: notes.append(must(f'this USD export holds no movement: {", ".join(o.name for o in as_is[:4])} is written as at frame {sc.frame_current}', 'Write a .glb or .fbx for what moves'))
     expect = dict(clips=([sc.name] if ending == '.fbx' else [] if ending == '.usda' else clips) if clips else [], lights=0, size=None)
+    keyshapes = {o.data for o in as_is if o.type == 'MESH' and o.data.shape_keys and ending != '.usda'}
+    expect['shapes'] = sum(len(m.shape_keys.key_blocks) - 1 for m in keyshapes)
+    held = [a.name for a in bpy.data.actions if a.frame_range[1] - a.frame_range[0] < 1e-6]          # a pose on one key: nothing is lost
+    if clips and set(clips) <= set(held): expect['clips'] = []
+    baked = set()
     with _untouched() as renamed:
         _show(objs)
         changing = _changing(objs)
@@ -629,26 +757,48 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         collection = bpy.data.collections.new('export stand-ins'); sc.collection.children.link(collection)
         shared = {o.data for o in as_is if o.type == 'MESH'}
         flat = ending == '.fbx' and not as_is and not unreal
-        made, copied = _stand(still, renamed, notes, gltf, shift, factor, lights, collection, shared, (bake, size) if bake else None, flat)
+        made, copied, sides, swapped = _stand(still, renamed, notes, gltf, shift, factor, lights, collection, shared, (bake, size) if bake else None, flat, unit if not as_is else 1.0, check, baked)
         vl.update()
         out = made + as_is
         if lights == 'keep':
+            converted = {}
             for o in as_is:                                      # a lamp that moves needs the same conversion as one that stands
                 if o.type != 'LIGHT': continue
-                o.data, said = _light(o.data, gltf, notes, o.name); notes += [should(f'{o.name} is {x}') for x in said]
+                if o.data not in converted:
+                    was = o.data; name = was.name; converted[was], said = _light(was, gltf, notes, o.name); _free(was, renamed); converted[was].name = name
+                    notes += [should(f'{o.name} is {x}') for x in said]
+                    o.data = converted[was]
+                else: o.data = converted[o.data]
         used = [m for m in dict.fromkeys(s.material for o in out for s in o.material_slots) if m]
-        _told(made, as_is, notes, bool(bake))
+        _told(made, as_is, notes)
+        # every material of the scene that goes out, under its own name: the originals, not the stand-ins' baked or rewired ones
+        originals = {}
+        for o in objs:
+            for slot in o.material_slots:
+                if slot.material: originals.setdefault(slot.material.name.removesuffix(' (kept aside)'), slot.material)
+        for name, m in swapped.items(): originals.setdefault(name, m)
+        for *_, mesh, _matrix_, _names in sides:
+            for m in mesh.materials:
+                if m: originals.setdefault(m.name.removesuffix(' (kept aside)'), m)
         if ending == '.fbx':
             glossy = [m.name for m in used if _principled_has(m, 'Metallic') or _principled_has(m, 'Transmission Weight')]
             if glossy: notes.append(should(f'{", ".join(glossy[:4])} is metal or glass, which an FBX does not carry reliably: it can arrive as a painted surface', 'Set metal or glass in the engine, or write a .glb'))
         white = {m.name for m in used if _plain(m, 1.0) or _missing(m)}; grey = {m.name for m in used if _plain(m, .8)}
         faint, veiled = _faint_sheen(used) if gltf else ([], [])
+        extra = _unsaid(used) if gltf else []
+        if extra: notes.append(should(f'{"; ".join(extra[:4])}: no place for this in a .glb, it arrives without', 'Bake it into the colour, or set it in the engine'))
         if veiled: notes.append(should(f'the sheen of {", ".join(veiled[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material, or give the sheen one plain strength'))
-        if ending == '.fbx' and apply_modifiers:
+        if ending == '.fbx':                                     # the exporter's own cut into triangles loses custom normals
+            cut = {}
             for o in out:
                 if o.type != 'MESH': continue
-                m = o.modifiers.new('export triangles', 'TRIANGULATE')
-                if hasattr(m, 'keep_custom_normals'): m.keep_custom_normals = True
+                if apply_modifiers and not o.data.shape_keys:
+                    m = o.modifiers.new('export triangles', 'TRIANGULATE')
+                    if hasattr(m, 'keep_custom_normals'): m.keep_custom_normals = True
+                    continue
+                if o.data not in cut:                            # a modifier that is applied loses the shape keys: cut a copy instead
+                    was = o.data; name = was.name; cut[was] = rig_check.triangles_kept(was); _free(was, renamed); cut[was].name = name
+                o.data = cut[o.data]
         vl.update()
         # a normal map without stored tangents is left to each reader to work out, and they do not all do it alike
         opts['tangents'] = any(n.type == 'NORMAL_MAP' for m in used if m.node_tree for n in m.node_tree.nodes)
@@ -668,15 +818,67 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
                 else: _usd(staged, opts)
         finally:
             for socket, value in faint: socket.default_value = value
+        found, compared, missed, why_not = {}, set(), set(originals), ''
+        if check and len(made) + len(as_is) > MOST_LOOKED: why_not = f'the file has more than {MOST_LOOKED:,} things'
+        elif check:
+            for o in made: bpy.data.objects.remove(o)
+            found, compared, missed, why_not = _compare(path, sides, as_is, renamed)
+        _judge(originals, found, compared, missed, why_not, notes, bool(bake), baked)
     if gltf: _look(path, list(objs), copied, [o for o in still], notes, unit)
-    if not check: return dict(path=path, notes=notes)
-    r = report(path, target, scope=scope, clips=expect['clips'], lights=expect['lights'], size=expect['size'], budget=budget, white=white | grey if ending == '.fbx' else white)
+    if not check:
+        for f in notes: f.check = f.check or 'export.' + scope
+        return dict(path=path, notes=finding.about(notes, os.path.basename(path), 'export.' + scope))
+    r = report(path, target, scope=scope, clips=expect['clips'], lights=expect['lights'], size=expect['size'], budget=budget, white=white | grey if ending == '.fbx' else white, shapes=expect['shapes'], held=held)
     if compress and 'KHR_draco_mesh_compression' not in r['required']:
         r['notes'].append(must('Draco compression was asked for and is not in the file: this Blender cannot compress (the exporter only logs it and writes the file plain)', 'Use a full Blender, or compress with a tool of the target', check='export.' + scope))
     for f in notes: f.check = f.check or 'export.' + scope
     r['notes'] = finding.about(notes, os.path.basename(path), 'export.' + scope) + r['notes']
     print(f'{path} ({target}): {r["triangles"]:,} triangles, {" x ".join(f"{x:.3g}" for x in r["size"])} m, {r["megabytes"]:.2f} MB'); finding.show(r['notes'], '  ')
     return r
+
+
+def _output(mat):
+    """The output node that counts: the active one of those with a surface."""
+    nt = getattr(mat, 'node_tree', None)
+    outs = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links] if nt else []
+    return next((n for n in outs if n.is_active_output), outs[0] if outs else None)
+
+
+def _cutout(mat):
+    """(Principled node, factor socket, is the factor the transparency) of a leaf card: Principled and plain Transparent through a Mix Shader."""
+    out = _output(mat); found = _behind(out.inputs['Surface']) if out else None
+    if not found or found[2] or found[0].type != 'MIX_SHADER' or leaving.drawn(mat) is not None: return None
+    mix = found[0]; sides = [_behind(i) for i in list(mix.inputs)[1:3]]
+    if not all(x and not x[2] for x in sides): return None
+    clear = [k for k, x in enumerate(sides) if x[0].type == 'BSDF_TRANSPARENT']
+    if len(clear) != 1 or sides[1 - clear[0]][0].type != 'BSDF_PRINCIPLED': return None
+    through, solid = sides[clear[0]][0], sides[1 - clear[0]][0]
+    colour = through.inputs['Color']; alpha = solid.inputs['Alpha']
+    if colour.links or min(colour.default_value[:3]) < .999 or alpha.links or alpha.default_value < .999: return None
+    return solid, mix.inputs[0], clear[0] == 1
+
+
+def _as_alpha(meshes, renamed):
+    """No exporter follows a Mix Shader with a Transparent shader: for the time of the export such a material is a copy that says the same
+    with the Alpha input. Returns {name: the original material}."""
+    copies = {}
+    for me in meshes:
+        for i, m in enumerate(me.materials):
+            if m is None or (m not in copies and _cutout(m) is None): continue
+            if m not in copies:
+                name = m.name; new = m.copy(); _free(m, renamed); new.name = name; nt = new.node_tree
+                solid, factor, backwards = _cutout(new); alpha = solid.inputs['Alpha']
+                if factor.links:
+                    source = factor.links[0].from_socket
+                    if backwards:
+                        less = nt.nodes.new('ShaderNodeMath'); less.operation = 'SUBTRACT'; less.inputs[0].default_value = 1
+                        nt.links.new(source, less.inputs[1]); source = less.outputs[0]
+                    nt.links.new(source, alpha)
+                else: alpha.default_value = 1 - factor.default_value if backwards else factor.default_value
+                nt.links.new(solid.outputs[0], _output(new).inputs['Surface'])
+                copies[m] = new
+            me.materials[i] = copies[m]
+    return {new.name: old for old, new in copies.items()}
 
 
 def _lit_world(sc):
@@ -726,9 +928,7 @@ def _lost_nodes(mat):
     """The nodes between the values of a material and its surface that no file holds, by kind. The list of what is understood is closed:
     a surface (Principled, Emission, Background, with or without a transparent part); plain values; a picture (on the mesh's own UV map,
     moved by a Mapping node or not); a colour attribute; a normal map; one channel of a picture; a multiplication by a plain value."""
-    nt = getattr(mat, 'node_tree', None)
-    outs = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links] if nt else []
-    out = next((n for n in outs if n.is_active_output), outs[0] if outs else None)
+    out = _output(mat)
     if out is None or leaving.drawn(mat) is not None: return []       # nothing, or a cel look, which leaving.note describes
     lost, seen = [], set()
 
@@ -744,7 +944,7 @@ def _lost_nodes(mat):
         if not found: return
         n, o, g = found
         if n.type == 'UVMAP' or (n.type == 'TEX_COORD' and o.name == 'UV'): return
-        if n.type == 'MAPPING' and n.inputs['Vector'].links and not any(n.inputs[k].links for k in ('Location', 'Rotation', 'Scale')): where(n.inputs['Vector'], g); return
+        if n.type == 'MAPPING' and n.vector_type in ('POINT', 'TEXTURE') and n.inputs['Vector'].links and not any(n.inputs[k].links for k in ('Location', 'Rotation', 'Scale')): where(n.inputs['Vector'], g); return
         refuse(n)
 
     def value(socket, groups):
@@ -785,9 +985,8 @@ def _lost_nodes(mat):
 
 
 def _principled(mat):
-    nt = getattr(mat, 'node_tree', None)
-    outs = [n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL' and n.inputs['Surface'].links] if nt else []
-    found = _behind(outs[0].inputs['Surface']) if outs else None
+    out = _output(mat)
+    found = _behind(out.inputs['Surface']) if out else None
     return found[0] if found and found[0].type == 'BSDF_PRINCIPLED' else None
 
 
@@ -800,6 +999,20 @@ def _plain(mat, level):
     """Is the material really a plain white (or grey) one, so that arriving as such is no loss?"""
     p = _principled(mat)
     return bool(p and not p.inputs['Base Color'].links and all(abs(x - level) < 2e-3 for x in p.inputs['Base Color'].default_value[:3]))
+
+
+def _unsaid(materials):
+    """Plain values of a Principled shader that glTF has no place for."""
+    out = []
+    for m in materials:
+        p = _principled(m)
+        if p is None: continue
+        def v(k): i = p.inputs.get(k); return None if i is None or i.links else i.default_value
+        what = [k for k in ('Subsurface Weight', 'Thin Film Thickness', 'Diffuse Roughness') if (v(k) or 0) > 1e-4]
+        tint = p.inputs.get('Coat Tint')
+        if tint is not None and not tint.links and (v('Coat Weight') or 0) > 0 and min(tint.default_value[:3]) < .999: what.append('Coat Tint')
+        if what: out.append(f'{m.name} ({", ".join(what)})')
+    return out
 
 
 def _faint_sheen(materials):
@@ -818,11 +1031,12 @@ def _faint_sheen(materials):
     return faint, veiled
 
 
-def _bake(rows, meshes, names, collection, renamed, folder, size):
+def _bake(rows, meshes, names, collection, renamed, folder, size, mine, baked):
     """Bake the materials that only Blender can read into pictures, once for each mesh, on the thing as it stands: before its size is put
     into the points, so that object and world coordinates are those of the render."""
     u = _need('blender-textures', 'uv_bake'); mc = _need('blender-textures', 'material_check'); notes, stems, kept = [], set(), []
     said = {m.as_pointer(): m.name for me in meshes.values() for m in me.materials if m}
+    where, record = _record(folder, 'bake')
     for key, me in meshes.items():
         users = [r for r in rows if r['mesh'] == key]
         mats = [m for m in me.materials if m]
@@ -836,8 +1050,10 @@ def _bake(rows, meshes, names, collection, renamed, folder, size):
         if len(users) > 1 and any(n.type in ('OBJECT_INFO', 'NEW_GEOMETRY') for m in mats for n in m.node_tree.nodes):
             notes.append(should(f'{who} and {len(users) - 1} more share one mesh and one set of pictures, and the material reads where an object is or a number of its own: they all get the pattern of {who}', 'Give them meshes of their own before the export'))
         stem = base = bpy.path.clean_name(who); k = 2
-        while stem.lower() in stems: stem = f'{base}_{k}'; k += 1
+        while stem.lower() in stems or not _free_stem(folder, stem, record, mine, u): stem = f'{base}_{k}'; k += 1
         stems.add(stem.lower())
+        if stem != base and not stem.lower().startswith(tuple(x for x in stems if x != stem.lower())):
+            notes.append(note(f'the pictures of {who} are named {stem}_...: pictures named {base}_... are there already that no export wrote or that a material reads, and they are left alone'))
         o = bpy.data.objects.new(who, me); collection.objects.link(o); o.matrix_world = first['matrix']
         # unwrap puts the scale into the points: done on a spare, and only the UV map brought back
         spare = bpy.data.objects.new('export unwrap', me.copy()); collection.objects.link(spare); spare.matrix_world = first['matrix']
@@ -848,7 +1064,11 @@ def _bake(rows, meshes, names, collection, renamed, folder, size):
         atlas = me.uv_layers.get('atlas') or me.uv_layers.new(name='atlas'); atlas.data.foreach_set('uv', uv)
         me.uv_layers['atlas'].active_render = not old
         me.uv_layers.active = me.uv_layers['atlas']
-        u.bake_set(o, None, os.path.join(folder, stem), size=size)
+        baked.update(said[m.as_pointer()] for m in mats)
+        written = u.bake_set(o, None, os.path.join(folder, stem), size=size)
+        record.update({os.path.basename(f): _digest(f) for f in written.values()})
+        os.makedirs(folder, exist_ok=True)
+        with open(where, 'w', encoding='utf-8') as f: json.dump(record, f, indent=0)
         for name in old: me.uv_layers.remove(me.uv_layers[name])
         me.uv_layers['atlas'].active_render = True
         if len(mats) == 1: kept.append((me, mats[0]))
@@ -862,30 +1082,113 @@ def _bake(rows, meshes, names, collection, renamed, folder, size):
     return notes
 
 
+def _free_stem(folder, stem, record, mine, u):
+    """May a bake write pictures of this name? Not over one that no export wrote, and never over one that a picture of the scene reads."""
+    for kind in u.MAPS:
+        name = f'{stem}_{kind}.png'; to = os.path.abspath(os.path.join(folder, name))
+        if not os.path.lexists(to): continue
+        if not _ours(folder, name, record) or os.path.realpath(to) in mine: return False
+    return True
+
+
 def _missing(mat):
     """The pictures a material reads that are not on disk."""
     return [n.image.name for n in (mat.node_tree.nodes if mat.node_tree else ()) if n.type == 'TEX_IMAGE' and n.image and n.image.source == 'FILE' and not n.image.packed_file
             and not os.path.isfile(bpy.path.abspath(n.image.filepath, library=n.image.library)) and any(x.links for x in n.outputs)]
 
 
-def _told(made, as_is, notes, baking):
-    """Name the materials that will not arrive as they look."""
-    seen = set()
+def _told(made, as_is, notes):
+    """Name the materials that will not arrive as they look, where that is certain. Returns {material name: what the node list doubts}."""
+    seen, doubted = set(), {}
     for o in list(made) + list(as_is):
-        for s in o.material_slots:
-            m = s.material
+        for slot in o.material_slots:
+            m = slot.material
             if m is None or m in seen: continue
             seen.add(m); said = leaving.note(m)
             if said: notes.append(said.of(m.name)); continue
             gone = _missing(m)
-            if gone: notes.append(must(f'{m.name}: the picture {", ".join(gone[:3])} is missing from disk', 'Give its path again, or pack it')); continue
-            lost = _lost_nodes(m)
-            if not lost: continue
-            how = 'Pass bake="folder" to bake it' if not baking else 'Bake it by hand (uv_bake.bake_set)'
-            if any(x.startswith('procedural ') for x in lost): notes.append(must(f'{m.name} is built from procedural nodes ({", ".join(x.removeprefix("procedural ") for x in lost[:3])}), which no file holds: it arrives without them', how))
-            else: notes.append(must(f'{m.name}: {", ".join(lost[:3])} on the way to the surface is in no file: it arrives without it', how))
+            if gone: notes.append(must(f'{m.name}: the picture {", ".join(gone[:3])} is missing from disk', 'Give its path again, or pack it'))
     for o in list(made) + list(as_is):
-        if o.type == 'MESH' and not any(s.material for s in o.material_slots): notes.append(should(f'{o.name} has no material: it arrives as the reader\'s default, often plain white', 'Give it a material'))
+        if o.type == 'MESH' and not any(x.material for x in o.material_slots): notes.append(should(f'{o.name} has no material: it arrives as the reader\'s default, often plain white', 'Give it a material'))
+    return doubted
+
+
+def _doubts(m, baking):
+    """(the procedural textures among the nodes of a material that are not followed, all of those nodes, what to do about them)."""
+    lost = _lost_nodes(m)
+    how = 'Pass bake="folder" to bake it' if not baking else 'Bake it by hand (uv_bake.bake_set)'
+    return [x.removeprefix('procedural ') for x in lost if x.startswith('procedural ')], lost, how
+
+
+def _compare(path, sides, as_is, renamed):
+    """Open the written file and render each mesh of it beside the same mesh of the scene. sides: rows of _stand, for what stands still.
+    Returns ({name of a material: (object, mean, share)} for those that look different, {names compared}, {names that were not}, why not)."""
+    rows = []
+    for name, itself, mesh, matrix, mats in sides: rows.append((name, itself, mesh, matrix, mats))
+    for o in as_is:
+        if o.type != 'MESH' or any(m.type == 'ARMATURE' for m in o.modifiers): continue
+        mesh = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())) if any(m.show_render for m in o.modifiers) else o.data.copy()
+        mats = [x.material for x in o.material_slots]
+        for i, m in enumerate(mats):
+            if i < len(mesh.materials): mesh.materials[i] = m
+        rows.append((o.name, None, mesh, o.matrix_world.copy(), [m.name.removesuffix(' (kept aside)') for m in mats if m]))
+    def judged(mesh): return any(m and leaving.drawn(m) is None and not _missing(m) for m in mesh.materials)
+    kinds = {}                                                   # one thing for each set of materials and way of being made: a look, not each copy of it
+    for r in rows:
+        if r[4] and judged(r[2]): kinds.setdefault((tuple(r[4]), tuple(m.type for m in r[1].modifiers) if r[1] else (), not r[2].uv_layers), r)
+    rows = list(kinds.values())
+    every = {n for r in rows for n in r[4]}
+    if not rows: return {}, set(), set(), ''
+    for o in as_is: _free(o, renamed)                            # the importer gives its objects the names that the file holds
+    for g in bpy.data.node_groups:                               # the importer takes a group of the scene by this name for its own, and stops
+        if g.name.startswith('glTF'): _free(g, renamed)
+    before = {o.session_uid for o in bpy.data.objects}; pictures_before = {i.name for i in bpy.data.images}
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            if path.lower().endswith('.fbx'):                    # the importer unpacks pictures beside the file it reads: read a copy
+                twin = os.path.join(folder, os.path.basename(path)); shutil.copyfile(path, twin); bpy.ops.import_scene.fbx(filepath=twin)
+            elif path.lower().endswith('.usda'): bpy.ops.wm.usd_import(filepath=os.path.abspath(path))
+            else: bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
+        except Exception as e:
+            said = next((x for x in reversed(str(e).splitlines()) if 'Error:' in x), type(e).__name__)
+            return {}, set(), every, f'the file could not be opened again here ({said[:160]})'
+        bpy.context.view_layer.update()
+        for i in bpy.data.images:                                # the scene's pictures keep their colour under a hole apart from the alpha: read these alike
+            if i.name not in pictures_before and i.alpha_mode == 'CHANNEL_PACKED': i.alpha_mode = 'STRAIGHT'
+        def plain(x): return re.sub(r'\W', '_', x)
+        got = {plain(o.name): o for o in bpy.data.objects if o.session_uid not in before and o.type == 'MESH'}
+        pairs, mats, missed = [], {}, set()
+        for k, (name, itself, mesh, matrix, names) in enumerate(rows):
+            other = got.get(plain(name))
+            if other is None: missed.update(names); continue
+            twin = bpy.data.objects.new('export compare scene side', mesh); twin.matrix_world = matrix
+            pairs.append((k, itself or twin, compare.box(mesh, matrix), other)); mats[k] = (name, names)
+        different, done, left = compare.differing(pairs)
+    found, compared = {}, set()
+    for k in done:
+        name, names = mats[k]; compared.update(names)
+        for n in names:
+            if k in different: found.setdefault(n, (name, *different[k]))
+    for k in left: missed.update(mats[k][1])
+    return found, compared, missed - compared, 'there was no time for all of them' if left else 'their mesh was not found in the file again' if missed else ''
+
+
+def _judge(materials, found, compared, missed, why, notes, baking, baked):
+    """The notes about looks: from the comparison where there was one, from the node list where there was not."""
+    for name, m in materials.items():
+        if leaving.drawn(m) is not None or _missing(m): continue
+        procedural, lost, how = _doubts(m, baking)
+        seen = ''
+        if name in found:
+            where, mean, share = found[name]
+            seen = f' (rendered from the file, {where} differs from the scene by {mean:.2f} of full white on average, {share:.0%} of it clearly)'
+            if name in baked: notes.append(must(f'{name} was baked and still does not look as it does in the scene{seen}', 'Bake larger (size=), or look at a pattern that modifiers stretch')); continue
+        elif name in compared or name in baked: continue
+        if procedural: notes.append(must(f'{name} is built from procedural nodes ({", ".join(procedural[:3])}), which no file holds: it arrives without them{seen}', how))
+        elif lost: notes.append(must(f'{name}: {", ".join(lost[:3])} on the way to the surface is in no file: it arrives without it{seen}', how))
+        elif seen and not any(v[0] == where and n != name and _doubts(materials[n], baking)[1] for n, v in found.items()):
+            notes.append(must(f'{name} does not arrive as it looks{seen}', how + ', or keep to what travels (see the skill)'))
+    if missed and why: notes.append(should(f'{", ".join(sorted(missed)[:5])} was not compared with the scene by looking: {why}', 'Open the file in the target and look'))
 
 
 # ------------------------------------------------------------------ reading the file back
@@ -932,6 +1235,7 @@ def _broken(path):
         if data[:18] == b'Kaydara FBX Binary' and data[-16:] != FBX_FOOT: return ['the file is cut off: the end that every binary FBX has is not there']
         return []
     if ending == '.usda':
+        if b'\x00' in data: return ['the file is broken: it holds empty bytes']
         text = re.sub(r'"(?:\\.|[^"\\\n])*"|@[^@\n]*@|#[^\n]*', '', data.decode('utf-8', 'replace')); open_ = []
         for c in re.findall(r'[{}()\[\]]', text):
             if c in '{([': open_.append(c)
@@ -983,13 +1287,13 @@ def _points(doc, blob, path, i):
     return raw[(np.arange(a['count'])[:, None] * step + np.arange(12))].copy().view('<f4').reshape(-1, 3).astype(np.float64)
 
 
-def _read_gltf(path, white=()):
+def _read_gltf(path, white=(), held=()):
     with open(path, 'rb') as f: data = f.read()
     blob = b''
     if data[:4] == b'glTF':
         n = struct.unpack('<I', data[12:16])[0]; doc = json.loads(data[20:20 + n]); blob = data[28 + n:]
     else: doc = json.loads(data)
-    r = rig_check.gltf_report(path, rigged=bool(doc.get('skins')), white=white)          # the same read-back that motion.export_gltf uses
+    r = rig_check.gltf_report(path, held, rigged=bool(doc.get('skins')), white=white)          # the same read-back that motion.export_gltf uses
     nodes, meshes, acc, views = doc.get('nodes', []), doc.get('meshes', []), doc.get('accessors', []), doc.get('bufferViews', [])
     users, found = {}, {}
     for n in nodes:
@@ -1038,7 +1342,8 @@ def _read_gltf(path, white=()):
                 p = os.path.join(os.path.dirname(os.path.abspath(path)), unquote(x['uri'])); megabytes += os.path.getsize(p) if os.path.isfile(p) else 0
     used = {p.get('material') for m in meshes for p in m.get('primitives', [])}
     if None in used: r['notes'].append(should('a part of a mesh has no material: it arrives as the reader\'s default', 'Give every face a material'))
-    return dict(r, triangles=triangles, size=size, megabytes=megabytes / 1e6, pictures=pictures, scaled=scaled,
+    keyed = sum(len(m['primitives'][0].get('targets', [])) for m in meshes if m.get('primitives'))
+    return dict(r, shape_keys=keyed, triangles=triangles, size=size, megabytes=megabytes / 1e6, pictures=pictures, scaled=scaled,
                 clips=list(r['animations']), light_count=sum('KHR_lights_punctual' in n.get('extensions', {}) for n in nodes),
                 used=list(doc.get('extensionsUsed', [])))
 
@@ -1056,8 +1361,8 @@ def _instances(doc, blob, attributes, count):
     return [Matrix.LocRotScale(Vector(t), Quaternion((q[3], q[0], q[1], q[2])), Vector(s)) for t, q, s in zip(T, R, S)]
 
 
-def _read_fbx(path, white=()):
-    r = rig_check.fbx_report(path)
+def _read_fbx(path, white=(), held=()):
+    r = rig_check.fbx_report(path, held)
     from io_scene_fbx import parse_fbx
     root, _ = parse_fbx.parse(path)
     def kids(e, name): return [c for c in e.elems if c.id == name]
@@ -1185,11 +1490,18 @@ def _read_usda(path):
     blank = [k for k, v in materials.items() if v == 'blank']
     if blank: notes.append(must(f'{", ".join(blank[:4])} has no colour and no picture in the file', 'Bake it (bake="folder")'))
     megabytes = (os.path.getsize(path) + sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(os.path.dirname(os.path.abspath(path)), 'textures')) for f in fs if f in pictures)) / 1e6
-    return dict(materials=materials, triangles=triangles, size=size, megabytes=megabytes, pictures=pictures, scaled=scaled, clips=[], light_count=lights,
+    return dict(materials=materials, triangles=triangles, size=size, megabytes=megabytes, pictures=pictures, scaled=scaled, clips=[], light_count=lights, shape_keys=0,
                 required=[], used=[], lights=[], notes=notes)
 
 
-def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budget=None, quiet=True, white=()):
+def _unread(path, target, broken, quiet):
+    notes = finding.about([must(f'{os.path.basename(path)}: {x}', 'Write the file again, and send all of it') for x in broken[:4]], os.path.basename(path), 'export.report')
+    if not quiet: finding.show(notes, '  ')
+    return dict(path=path, target=target, triangles=0, size=[0.0, 0.0, 0.0], materials={}, pictures={}, scaled={}, clips=[], light_count=0, shape_keys=0, required=[], used=[], lights=[],
+                look=None, megabytes=os.path.getsize(path) / 1e6, notes=notes)
+
+
+def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budget=None, quiet=True, white=(), shapes=0, held=()):
     """Read a written file and say what is really in it: {'triangles', 'size' [x, y, z] in metres with Blender's axes (Z up), 'materials'
     {name: how it arrives}, 'pictures' {name: (width, height)}, 'scaled' {node: scale left on it}, 'clips', 'light_count', 'required',
     'megabytes', 'notes'}. target and scope ('prop' or 'scene') choose the budget. What you expect may be given, and is checked: clips (names
@@ -1198,12 +1510,11 @@ def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budge
     target = _target(path, target); preset = PRESETS[target]; ending = os.path.splitext(path)[1].lower()
     if scope not in ('prop', 'scene'): raise ValueError(f'scope is "prop" or "scene", not {scope!r}')
     broken = _broken(path)
-    if broken:
-        notes = finding.about([must(f'{os.path.basename(path)}: {x}', 'Write the file again, and send all of it') for x in broken[:4]], os.path.basename(path), 'export.report')
-        if not quiet: finding.show(notes, '  ')
-        return dict(path=path, target=target, triangles=0, size=[0.0, 0.0, 0.0], materials={}, pictures={}, scaled={}, clips=[], light_count=0, required=[], used=[], lights=[],
-                    look=None, megabytes=os.path.getsize(path) / 1e6, notes=notes)
-    r = _read_gltf(path, white) if ending in ('.glb', '.gltf') else _read_fbx(path, white) if ending == '.fbx' else _read_usda(path)
+    if broken: return _unread(path, target, broken, quiet)
+    try: r = _read_gltf(path, white, held) if ending in ('.glb', '.gltf') else _read_fbx(path, white, held) if ending == '.fbx' else _read_usda(path)
+    except (ValueError, KeyError, IndexError, TypeError, struct.error, zlib.error, UnicodeError, EOFError, AssertionError, SyntaxError) as e:
+        broken = [f'the file cannot be read: it is damaged ({type(e).__name__})']
+        return _unread(path, target, broken, quiet)
     if target in READS_LIGHTS and r['required'] == ['KHR_lights_punctual']: r['notes'] = [n for n in r['notes'] if not n.startswith('the file requires KHR_lights_punctual')]
     N = []
     for name, s in list(r['scaled'].items())[:6]:
@@ -1217,6 +1528,7 @@ def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budge
             N.append(must(f'the file measures {" x ".join(f"{x:.3g}" for x in r["size"])} m and should measure {" x ".join(f"{x:.3g}" for x in want)} m', 'Check the scale of the objects and what was hidden from the render'))
     gone = [c for c in clips if c not in r['clips']]
     if gone: N.append(must(f'the clip {", ".join(gone[:4])} is not in the file (it holds {", ".join(r["clips"][:4]) or "none"})', 'Check that it is the current action of its object, or on a track'))
+    if r['shape_keys'] < shapes: N.append(must(f'{shapes} shape keys were to be written and {r["shape_keys"]} are in the file: the others were dropped', 'Apply or take off the modifiers of that thing'))
     if r['light_count'] < lights: N.append(must(f'{lights} lights were to be written and {r["light_count"]} are in the file: the others were dropped', 'Use sun, point or spot lights, and a format that holds them'))
     cannot = [e for e in r['required'] if e in preset['unread']]
     if cannot: N.append(must(f'the file requires {", ".join(cannot)}, which {target} does not read: it refuses the file', 'Export without that compression or format'))

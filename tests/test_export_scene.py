@@ -115,6 +115,7 @@ def _():
                 me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); total += sum(len(p.vertices) - 2 for p in me.polygons); bpy.data.meshes.remove(me)
         return total
     bpy.ops.object.text_add(); bpy.ops.curve.primitive_bezier_circle_add(location=(4, 0, 0)); bpy.context.object.data.bevel_depth = .1; bpy.ops.object.metaball_add(location=(8, 0, 0))
+    ball = bpy.context.object.data; ball.resolution = ball.render_resolution = .2
     want = counted()
     for name in ('s.glb', 's.fbx', 's.usda'):
         r = export.scene(out(name)); expect(r['triangles'] == want, f'{name}: {r["triangles"]} triangles, the scene has {want}')

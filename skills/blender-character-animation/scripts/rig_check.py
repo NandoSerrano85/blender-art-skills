@@ -13,6 +13,7 @@ Each note names the fault and the cure. What each looks like when the character 
 """
 import importlib, json as _json, math, re, struct, os, sys
 import bpy
+import bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
@@ -382,6 +383,19 @@ def _ends(acc, views, blob, i):
     v = views[a['bufferView']]; at = v.get('byteOffset', 0) + a.get('byteOffset', 0); step = v.get('byteStride') or 4 * k
     if _packed(acc, views, i) or at + step * (a['count'] - 1) + 4 * k > len(blob): return None     # compressed, or not in this file's own bytes
     return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
+
+
+def triangles_kept(me):
+    """A copy of a mesh cut into triangles, with its shape keys and custom normals. An FBX exporter that cuts them itself loses the custom
+    normals, and a triangulate modifier that it applies loses the shape keys."""
+    out = me.copy(); normals = {}
+    if out.has_custom_normals: normals = {(p.index, me.loops[i].vertex_index): tuple(me.corner_normals[i].vector) for p in me.polygons for i in p.loop_indices}
+    bm = bmesh.new(); bm.from_mesh(out); was = bm.faces.layers.int.new('face before')
+    for i, f in enumerate(bm.faces): f[was] = i
+    bmesh.ops.triangulate(bm, faces=bm.faces[:]); bm.to_mesh(out); bm.free()
+    face = [0] * len(out.polygons); out.attributes['face before'].data.foreach_get('value', face); out.attributes.remove(out.attributes['face before'])
+    if normals: out.normals_split_custom_set([normals[(face[p.index], out.loops[i].vertex_index)] for p in out.polygons for i in p.loop_indices])
+    return out
 
 
 def gltf_report(path, held=(), rigged=True, white=()):

@@ -11,6 +11,12 @@ cel_check: {} has lost its light: the empty it reads was deleted or renamed, so 
 cel_check: {} receive cast shadows, which only Eevee can do: in Cycles they rende
 cel_check: {} wait for a cast shadow but there is no sun: they come out all in sh
 cel_check: {} {} shaded softly by the renderer
+export: the background scene {} shows in the render and is not in the file
+export: the view layer renders everything with {} (Material Override): the fil
+export: {} does not arrive as it looks{}
+export: {} shape keys were to be written and {} are in the file: the others we
+export: {} was baked and still does not look as it does in the scene{}
+export: {}: {} on the way to the surface is in no file: it arrives without it{
 figure_check: bones with no length: {}. Blender deletes them, and everything parente
 figure_check: joints outside the skin of {}: {}
 figure_check: joints that a pose is measured by are missing: {}
@@ -179,7 +185,6 @@ export: {} lights were to be written and {} are in the file: the others were d
 export: {} moves (or hangs on what moves) and instances other things, or scatt
 export: {}: the picture {} is missing from disk
 export: {}: {}
-export: {}: {} on the way to the surface is in no file: it arrives without it
 look: missing in the look file: {} has no "{}"
 look: missing in the look file: {} is lit by "{}", which is not in lights
 look: no entry for the material {} of the .glb, or more than one

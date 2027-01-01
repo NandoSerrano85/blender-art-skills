@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `leaving`, `look`, `rig_check`, `export` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `leaving`, `look`, `rig_check`, `compare`, `export` in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -30,8 +30,12 @@ From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blen
 
 1. **Ask where it goes.** The target sets the format and the budgets: `web`, `three`, `godot`, `bevy` (.glb, .gltf), `unity`, `unreal` (.fbx), `usd` (.usda).
 2. **Make it ready:** real size in metres (a prop for a game has its origin where it should turn and stand), a UV map or `bake=`, every material on something a file can hold.
-3. **Export** with `export.prop` or `export.scene`. The scene is left as it was. A failed export keeps the files that were there, and a file beside the target that no export of it wrote is never written over.
+3. **Export** with `export.prop` or `export.scene`. The scene is left as it was (changes not keyed yet included), and a person's files are safe, see below.
 4. **Read the notes.** `must fix` means the file is wrong whatever was meant. Then open the file in the target and look: nothing here was run in Unity, Unreal or Bevy, and what is said of them is recorded from others (marked R in the research note of the repository).
+
+## Files that are already there
+
+Nothing is deleted, and a file is written over only when an earlier export wrote it and it has not been changed since. The export keeps that record in a hidden file beside the target (`.yard.glb.export.json`; for `bake=` folders `.bake.export.json`). Any other file in the way, the target itself included, stops the export with its name: choose another name or folder, or move the file. A target that is a folder or a link is refused. A bake never writes over a picture that no export wrote, or one that a picture of the scene reads: it takes another name and says so. An interrupted export can leave a hidden `.export-...` folder with the files of before in `old/`; the next export names it.
 
 ## What goes out
 
@@ -39,18 +43,26 @@ From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blen
 - Only what a render shows. Hidden with the eye or in the viewport is still rendered, so it is written; hidden from the render (the scale figure) is left out and named.
 - Modifiers as the **render** uses them (on or off, level, Simplify). Geometry-nodes scatters and collection instances become nodes that share one mesh (unevenly scaled copies cannot, and are counted in a note), with the lamps inside them. `instancing=True` writes `EXT_mesh_gpu_instancing` (web, three).
 - Scale, shear and mirroring go into the points, so no node is scaled.
-- Things that move (keys, drivers, NLA, constraints on something that moves, shape keys, physics) and what is parented with them go out as they are, and an unapplied scale on them is a must fix. What changes over a few sampled frames with no clip or shape key to hold it (a driver, a wave, a moving boolean cutter, an animated instance source, a simulation) is a must fix: bake it to keys first. Clips that start at different times keep their times. An FBX holds one take of the scene's frames, without the action names; a USD holds no movement. A **rigged character** belongs to `motion.export_gltf` or `motion.export_fbx` of blender-character-animation.
+- Particles are written in full also when the viewport shows a part of them, curves and metaballs at their render resolution, and an instancer that the render does not show is left out.
+- Lamps and cameras are converted with the unit scale (watts, sizes, clip distances), and look where they look in the scene, mirrored or not.
+- Things that move (keys, drivers, NLA, constraints on something that moves, shape keys, physics) and what is parented with them go out as they are, and an unapplied scale on them is a must fix. What changes over a few sampled frames with no clip or shape key to hold it (a driver, a wave, a moving boolean cutter, an animated instance source, a simulation) is a must fix: bake it to keys first. Only those few frames are looked at: a blink or a flash between them is missed, so drivers are named even when the samples agree. Clips that start at different times keep their times. Shape keys are written, to FBX too. An FBX holds one take of the scene's frames, without the action names; a USD holds no movement. A **rigged character** belongs to `motion.export_gltf` or `motion.export_fbx` of blender-character-animation.
 - **Not carried, each named as a must fix:** hair curves and particle hair, volumes, grease pencil, point clouds, camera shift (glTF and FBX).
 - For Unity (`.fbx`, nothing moving), parents deeper than two levels are hung on the top one: Blender's FBX exporter places a third level wrong there.
 - Lights: sun and point strengths in glTF units (1 W of sun is 683 lux, 100 W of point is 5435 cd); an area light is written to glTF as a wide spot (too bright close by, see pitfalls); the world is not in any of the files. `lights='drop'` leaves them out.
 
 ## Materials
 
-What travels: plain values; a picture on the UV map (moved by a Mapping node or not); a colour attribute; a normal map; one channel of a picture; a multiplication by a plain value. Anything else on the way to the surface (noise, a ramp, Hue/Saturation, a mix of colours or shaders, another shader) is a must fix: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it. Beside a .glb or .gltf a look file (`yard.look.json`, as `motion.export_gltf` writes it) holds its colours and outlines for the engine to rebuild (blender-cel-shading, its look-file reference), and outline modifiers are left out of the mesh. An FBX takes only pictures that are files on disk, and does not carry metal or glass reliably.
+What travels: plain values; a picture on the UV map (moved by a Mapping node or not); a colour attribute; a normal map; one channel of a picture; a multiplication by a plain value. A leaf card (Principled and a plain Transparent shader in a Mix Shader) is handed over as alpha. Anything else on the way to the surface is lost: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it. Beside a .glb or .gltf a look file (`yard.look.json`, as `motion.export_gltf` writes it) holds its colours and outlines for the engine to rebuild (blender-cel-shading, its look-file reference), and outline modifiers are left out of the mesh. An FBX takes only pictures that are files on disk, and does not carry metal or glass reliably.
+
+**The export looks at what it wrote** (`check=True`, the default): the file is opened again and, for each set of materials, one mesh of it is rendered small beside the same mesh of the scene. A material that looks different is a must fix, whatever the cause, and one that looks the same is not, whatever its nodes. It does not see what does not show in that light: a sheen at a grazing angle, light through skin, a difference smaller than a few hundredths. Rigged meshes are not compared. Where the comparison could not be made (more than 3,000 things, over a minute of rendering, `check=False`), the notes go by the list above, which is less sure.
 
 ## Sizes and budgets
 
 Numbers are metres and Z up in `report`, whatever the file's axes. A file that is cut off, empty or missing its `.bin` is a must fix. `size=` checks the measure you meant. `budget=(triangles, picture side, megabytes)` replaces the defaults, which are house values. Web: `compress='draco'` where the reader has a decoder; check `required` in the report, because a Blender without the Draco library writes the file plain.
+
+## How long it takes
+
+Measured on 5.3 with linked copies of a box, in seconds: 1,000 things 2.6 (0.5 with `check=False`), 2,900 things 12 (3), 2,900 with a mesh each 56 (10). The time grows faster than the count: 8,000 take 20, and over 3,000 nothing is compared.
 
 ## Not here
 
