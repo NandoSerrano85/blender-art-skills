@@ -345,7 +345,8 @@ def _():
     raises(lambda: drawing.studio([o], t, out('lost'), views='front', samples=1), 'changed by hand')
     expect(abs(o.location.x - .1) < 1e-6, f'the pose set by hand was lost: {o.location.x}')
     o.location.x = 0; said = io.StringIO()
-    with contextlib.redirect_stdout(said): drawing.sweep((o.location, 'x'), [.5, 1.0], out('keyed.png'), subject=[o], cell=64, samples=1)
+    with captions() as written, contextlib.redirect_stdout(said): drawing.sweep((o.location, 'x'), [.5, 1.0], out('keyed.png'), subject=[o], cell=64, samples=1)
+    expect(any('(did not hold)' in w for w in written), f'the picture of a value that did not hold says so: {written}')
     expect('did not stay as set' in said.getvalue() or 'every picture is the same' in said.getvalue(), f'an animated value: {said.getvalue()[-400:]}')
 
 
@@ -691,7 +692,7 @@ def _():
     legs = drawing.trace(kept('legs', person()), 1.70)
     moved = person(); moved[SOLES - 420:SOLES + 2] = np.roll(moved[SOLES - 420:SOLES + 2], 2, axis=1)
     r, said = over(moved, legs); expect(not any('too narrow' in n or 'too wide' in n for n in said), f'legs 4 mm to the side are no fault: {said}')
-    r, said = over(turned(person(waist=.36), 3)); has(said, 'leans'); has(said, 'too wide'); expect(not any('(left of' in n for n in said), f'of a leaning model no side is named: {said}')
+    r, said = over(turned(person(waist=.36), 3)); has(said, 'leans'); has(said, 'laid at that best fit'); has(said, 'too wide'); expect(not any('(left of' in n for n in said), f'of a leaning model no side is named: {said}')
     r, said = over(person(paper=PALE), view='front'); expect(not any(n.severity != 'note' for n in r['notes']), f'the same figure: {said}')
     r, said = over(person(), soles=SOLES + 3); expect(not any('too narrow' in n or 'too wide' in n for n in said), f'where an outline runs level, a few pixels are no fault: {said}')
     neck = drawing.trace(kept('asdrawn', figure()), 1.70)
@@ -707,6 +708,8 @@ def _():
     loose = person(head=False); loose = with_(loose, (250, 25, 350, 115), c=SKIN)
     r, said = over(loose); expect(not any('mm shorter' in n for n in said), f'a part of the model that stands free is the model: {said}')
     r, said = over(with_(person(), (560, 300, 570, 500), c=SKIN)); expect(not any('left out' in n for n in said), f'a part of the model that stands apart counts: {said}')
+    open_ = figure(); open_[450:520, 270:330, :3] = .85
+    r = drawing.overlay(drawing.trace(kept('open', open_), 1.70, holes='gap'), kept('plain_render', open_), out('pair_over.png')); expect(r['only_render'] < .001, f'a gap of the render stays a gap: {r["only_render"]}')
     with captions() as seen: r = drawing.overlay(neck, built(WRONG), out('pair_over.png'))
     expect(any('+156 mm' in s for s in seen), f'the picture is labelled with the sign of the sentence: {seen}')
     blank, m = np.full((400, 100, 3), .5, np.float32), np.zeros((400, 100), bool); m[50:350, 30:70] = True

@@ -4532,6 +4532,9 @@ FIXES = [
     ('drawing: the command takes curves and hair too', ['skills/blender-art-director/scripts/drawing.py'], 'if review._shows(o) and not o.hide_render]          # curves', "if o.type == 'MESH' and not o.hide_render]          # curves", 'test_drawing', 'colour set by hand'),
     ('drawing: the command names the single views', ['skills/blender-art-director/scripts/drawing.py'], "if given['--view'] not in NAMED:", 'if False:', 'test_drawing', 'colour set by hand'),
     ('drawing: a nearly black ground is refused', ['skills/blender-art-director/scripts/drawing.py'], 'if not clear and float(np.mean(paper)) < .2:', 'if False:', 'test_drawing', 'no figure, a frame'),
+    ('drawing: a gap of the render stays a gap', ['skills/blender-art-director/scripts/drawing.py'], "render, None, (), 'gap', everything=True", "render, None, (), 'fill', everything=True", 'test_drawing', 'pair with, and where'),
+    ('drawing: laying at the best fit is said', ['skills/blender-art-director/scripts/drawing.py'], "notes.append(should(f'laid on soles and middle line the two agree", "(should(f'laid on soles and middle line the two agree", 'test_drawing', 'pair with, and where'),
+    ('drawing: a value that did not hold is marked on the sheet', ['skills/blender-art-director/scripts/drawing.py'], "('  (did not hold)' if held and not held[i] else '')", "''", 'test_drawing', 'leave files and hand-made'),
     # ---- issue 21, review round 2
     ('age: the floors of a child hold between the presets', [C + 'figure_check.py'],
      't = (years - a) / (c - a); return', 't = 0.0 if years < c else 1.0; return',
