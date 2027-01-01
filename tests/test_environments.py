@@ -4,7 +4,7 @@ slope and height, copies obey their rules and stand on the ground, and environme
 import math
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out
-use('blender-environments', 'blender-lighting-render')
+use('blender-environments', 'blender-lighting-render', 'blender-modeling', 'blender-nature', 'blender-textures')
 import bpy, bmesh
 from mathutils import Matrix, Vector
 import environment_check as ec, scene
@@ -466,6 +466,20 @@ def _():
     box = block('smoke', 300, 60, z=-10); m = bpy.data.materials.new('smoke'); nt = m.node_tree; nt.nodes.clear(); nt.links.new(nt.nodes.new('ShaderNodeVolumePrincipled').outputs[0], nt.nodes.new('ShaderNodeOutputMaterial').inputs['Volume']); box.data.materials.append(m); bpy.context.view_layer.update()
     named(ec.horizon(cam, quiet=True), 'end of the ground')
     bpy.data.objects.remove(box); bpy.data.objects.remove(g); g = scene.ground(120, relief=1, seed=3, backdrop_rise=16); cam.location.z = scene.height_at(0, -42, on=g) + 1.7; air.fog(visibility=1500); quiet(ec.horizon(cam, quiet=True), 'end of the ground')
+
+
+@case('the boulders, grass rings and light in SKILL.md run: stones are closed with flat faces, and the grass thins with distance')
+def _():
+    import os, bmesh as bm_
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skills', 'blender-environments', 'SKILL.md')).read(); first, second = [part.split('```')[0] for part in text.split('```python\n')[1:3]]
+    mine = sources((6, 10), (5, 12), (4, 8)); mine.name = 'trees'; space = {}; exec(first, space); exec(second, space)
+    for i in range(4):
+        me = bpy.data.objects[f'rock{i}'].data; b = bm_.new(); b.from_mesh(me); open_ = sum(e.is_boundary for e in b.edges); b.free(); expect(not open_, f'rock{i} has {open_} open edges')
+        at = me.attributes.get('sharp_edge'); flat = 0 if at is None else sum(x.value for x in at.data); expect(flat > 30, f'rock{i} has {flat} sharp edges: it is an egg')
+    def per_m2(o, on): A = sum(p.area for p in bpy.data.objects[on].data.polygons); return bpy.data.objects[o]['count'] / A
+    near_, mid, far = per_m2('grass near', 'patch'), per_m2('grass far 0', 'far0'), per_m2('grass far 1', 'far1'); expect(near_ > 2.5 * mid and mid > 2.5 * far, f'grass per m2: {near_:.1f}, {mid:.1f}, {far:.2f}')
+    expect(all(bpy.data.objects[n].hide_render for n in ('far0', 'far1')), 'a ring the grass grows on is rendered'); expect(any(o.get('air') == 'fog' for o in bpy.data.objects), 'no fog')
+    named_ = [n for n in ec.check(space['cam'], quiet=True) if n.severity != 'note']; expect(not named_, f'{named_}')
 
 
 if __name__ == '__main__':

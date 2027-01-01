@@ -49,14 +49,46 @@ ec.check(cam)
 
 `scatter(collection, on, count= or per_m2=, slope, height, patches, keep_clear_of, spacing, seen_by, size, upright)`: instances by rules. Each object or child collection of the collection is one piece, its origin over its foot; a tree of several objects is one child collection. `per_m2` is the density where the rules allow; `spacing` (by default about the pieces' own width) caps it. Sources stay where they are: do not link their collection, or hide them with the eye (`hide_set`) or by excluding the collection, never with `hide_render` or `hide_viewport`, which empties every copy. `keep_clear_of` takes an earlier scatter too, and measures to a piece's origin. The copies are turned at random about their own axis and pressed in until no rim hangs.
 
-- **Plants:** grow them with blender-nature (`tree.grow`, `detail=.05` to `.1` for a wood) and put each tree in its own child collection. Lawn, meadow and flowers: its `flora.cover(patch, clumps, per_m2, patch=)` on the foreground patch, `avoid=` for trunks and paths. Grass ends where the patch does: give `foreground_patch(reach=35)` or so, and fewer, larger clumps farther out.
-- **Rocks:** `build.blob` and `build.roughen` of blender-modeling, three or more, with other seeds. Small ones on the patch: `on=[ground, patch]`.
+- **Plants:** grow them with blender-nature (`tree.grow`, `detail=.05` to `.1` for a wood) and put each tree in its own child collection. Lawn, meadow and flowers: its `flora.cover(patch, clumps, per_m2, patch=)` on the foreground patch, `avoid=` for trunks and paths.
+- **Rocks:** three or more, from the code under "Boulders, grass and light". Noise on a ball gives eggs: a boulder needs flat faces. Small ones on the patch: `on=[ground, patch]`.
 - **For the picture:** thin near the hero (`keep_clear_of` a circle), leave a lane for the eye, clumps not a carpet (`patches`), trees at the frame's edge to hold it.
 - Trees stop near `slope=(0, 25)` on gentle land for the picture's sake; this is taste, not botany.
 
 ## Export
 
 Scattered copies are geometry nodes: glTF writes them only with `export_gn_mesh=True`, and FBX arrives empty. The layers are procedural: bake them (blender-textures) first. Delete the scale figure, or export with `use_renderable=True`.
+
+## Boulders, grass and light
+
+Tried on the scene above (5.3, Cycles): the boulders read as stone, no line shows where the grass ends, and the hills stand apart. Needs blender-modeling, blender-nature, blender-textures and blender-lighting-render on the path.
+
+```python
+import bmesh, numpy as np, build, flora, procedural, studio, air
+from mathutils import Vector
+def boulder(name, seed):                                             # a blob cut by nine planes: flat faces, sharp ridges, then small chips
+    o = build.blob(name, [((0, 0, .28), .5), ((.34, .1, .2), .34), ((-.3, -.12, .17), .3)], voxel=.05); bm = bmesh.new(); bm.from_mesh(o.data)
+    rng, mid = np.random.default_rng(seed), Vector((0, 0, .25))
+    for _ in range(9):
+        n = Vector(rng.normal(size=3)); n.z = abs(n.z) * .7; n.normalize(); far = max((v.co - mid).dot(n) for v in bm.verts)
+        bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=mid + n * far * rng.uniform(.62, .86), plane_no=n, clear_outer=True)
+        bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4]); bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .09], cuts=2, use_grid_fill=True)
+    bm.to_mesh(o.data); bm.free(); build.roughen(o, .025, scale=5, seed=seed); build.smooth_by_angle(o, 28)
+    o.data.materials.clear(); o.data.materials.append(stone); o.users_collection[0].objects.unlink(o); return o
+stone = procedural.stone('boulder', color='#7c776d', dark='#4a463f', size=.6, moss=.25)
+scene.scatter([boulder(f'rock{i}', i + 3) for i in range(4)], [g, patch], count=250, size=(.2, 1.1), patches=(8, .35), seen_by=cam, sink=.06, name='rocks')
+
+grass = [flora.clump('meadow', seed=i) for i in range(4)]
+flora.cover(patch, grass, per_m2=25, patch=2, contrast=.7, name='grass near')
+for k, (reach, per_m2, grow) in enumerate(((55, 6, 1.1), (110, 1.5, 1.4))):     # grass that ends with the patch draws a line: two thinner rings hide it
+    far = scene.foreground_patch(cam, g, reach=reach, px=14, relief=0, lift=0, name=f'far{k}'); far.hide_render = True
+    flora.cover(far, [flora.clump('meadow', seed=10 + i) for i in range(3)], per_m2=per_m2, patch=4 + 3 * k, contrast=.8, size=(.7 * grow, 1.1 * grow), seed=5 + k, name=f'grass far {k}')
+
+studio.daylight(elevation=14, azimuth=-70, expose=.8)                 # low and from the side: long shadows show the shape of the land
+air.fog(visibility=1500)                                             # haze: the far hill stands behind the near trees
+```
+
+A flat, high sun is the usual reason a good landscape looks dull. Below 10 degrees this scene went dark without more `expose`.
 
 ## Composition
 
