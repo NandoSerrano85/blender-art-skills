@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: meadow-valley
+expected_outcome: |
+  valley.blend holds a camera standing a little above ground that rises behind the subject, so that no sky shows below eye level, ground fine enough near the camera, and at least 40 things standing on it without floating.
