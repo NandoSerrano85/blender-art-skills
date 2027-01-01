@@ -17,8 +17,8 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 
 ```python
 import studio as s
-s.window(objs, side=-62);  s.panes(objs, -52, 24, 4.2, opening=.6)      # soft window, then sun through its bars
 cam = s.camera(objs, azimuth=5, elevation=21, lens=80, margin=1.1, fstop=4, focus=cup, size=(1600, 1200))
+s.window(objs, side=-62);  s.panes(objs, -52, 24, 4.2, opening=.6)      # soft window, then sun through its bars
 s.render('/tmp/test.png', 'draft');   s.render('/tmp/final.png', 'final')
 ```
 

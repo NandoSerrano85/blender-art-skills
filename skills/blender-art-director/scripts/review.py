@@ -964,12 +964,13 @@ def _values(obj, mesh, name, channel, groups):
 
 
 def _mask_words(v, areas, corners, mean):
-    """What the caption says of a mask. One painted in three meanings (0, 0.5 and 1, as toon.paint's) is told by the share of each:
-    a single share of white would read a map with no white on it as partly white."""
+    """What the caption says of a mask. Where a fair share of the surface is near 0.5, as in a map painted with three meanings (toon.paint's,
+    also one that subdivision or a soft border has blended), it gives black, mid grey and white by bands: one share of white would read a map
+    with no white on it as partly white. Any other mask is told by its mean value."""
     c = np.clip(v, 0, 1)[corners]; w = np.repeat(areas[:, None] / 3, 3, 1); whole = max(float(w.sum()), 1e-30)
-    black, mid, white = (float(w[np.abs(c - level) <= 0.05].sum()) / whole for level in (0.0, 0.5, 1.0))
-    if mid > 0.005 and black + mid + white > 0.99: return f'black on {black:.0%}, mid grey on {mid:.0%}, white on {white:.0%} of its surface'
-    return f'white on {mean:.0%} of its surface'
+    share = lambda where: float(w[where].sum()) / whole
+    if share(np.abs(c - 0.5) <= 0.05) > 0.15: return f'black on {share(c < 0.25):.0%}, mid grey on {share((c >= 0.25) & (c <= 0.75)):.0%}, white on {share(c > 0.75):.0%} of its surface'
+    return f'mean value {mean:.0%}'
 
 
 def _mask_faults(v, areas, corners, obj, name):
