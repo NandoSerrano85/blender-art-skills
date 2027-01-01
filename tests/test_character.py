@@ -703,6 +703,9 @@ def dress_up(heads, height, light, applied):
     skin, worn = in_layers(heads, height, light, applied); what = f'{heads} heads, {"light" if light else "fine"} skin, thickness {"applied" if applied else "as a modifier"}'
     r = mesh_check.layers([skin, *worn], quiet=True); bad = [n for n in r['notes'] if n.severity != 'note']
     expect(not bad, f'{what}: sound clothes get {bad}')
+    for two in ((worn[0], worn[2]), (worn[1], worn[2])):
+        r = mesh_check.layers(two, quiet=True); expect(not any(n.severity == 'must fix' for n in r['notes']), f'{what}: {[str(n)[:80] for n in r["notes"]]}')
+    r = mesh_check.layers(worn[:2], quiet=True); expect(not r['pairs'] and all(n.severity == 'note' for n in r['notes']), f'{what}, trousers and shirt alone: {[str(n) for n in r["notes"]]}')
     for front in (-1, 1):
         z, undo = holed(skin, worn[-1], front, height / 1.6); r = mesh_check.layers([skin, *worn], quiet=True)
         expect(any(p['outer'] == 'coat' and abs(p['at'][2] - z) < .1 * height / 1.6 + .05 for p in r['pairs']), f'{what}: a hole in the {"chest" if front < 0 else "back"} of the coat is not found: {r["pairs"]}')

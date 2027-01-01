@@ -454,6 +454,7 @@ def _without_lining(bm, skins):
     closed = _closed(bm)
     if not closed or not skins: return bm
     bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm); thick = NEAR * _span(bm); lining, rest, seen = [], [], set()
+    shell = sum(f.calc_area() for f in bm.faces if f.index in closed)
     for first in bm.faces:
         if first.index in seen or first.index not in closed: continue
         stretch, todo = [first], [first]; seen.add(first.index)
@@ -473,7 +474,7 @@ def _without_lining(bm, skins):
             hit, face, i, far = tree.ray_cast(c - n * 2e-4 * thick, -n, thick)
             if i == f.index: hit, face, i, far = tree.ray_cast(hit - n * 2e-4 * thick, -n, thick)      # a bent quad: its middle lies beside its own triangles
             if hit is not None and face.dot(n) < -FACING: looking += area
-        if looking > .6 * whole: lining += stretch
+        if whole > .1 * shell and looking > .6 * whole: lining += stretch      # a few faces taken out of a shell would open it, and its lining would count
         else: rest.append(stretch)
     if not lining: return bm
     inside = {v for f in lining for v in f.verts}
@@ -678,7 +679,7 @@ def layers(stack, quiet=False, tol=None):
     with _shown(everything), as_rendered(everything):
         built = [_layer(g) for g in groups]
     bms = [bm for bm, _ in built]; inside_out = [n for _, names_ in built for n in names_]
-    for k in range(1, len(bms)):
+    for k in range(len(bms)):
         if bms[k].faces: bms[k] = _without_lining(bms[k], [_Skin(bm) for bm in bms[:k] if bm.faces])
     if inside_out: notes.append(must(f'{", ".join(inside_out)}: the faces point inward, so nothing can be said of what pokes through', 'Turn them outward (Mesh > Normals > Recalculate Outside), then run this again', object=inside_out[0]))
     empty = [names[i] for i, bm in enumerate(bms) if not bm.faces]
