@@ -18,7 +18,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 | `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10, node with the Khronos glTF validator | The run fails |
 | anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
-CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there.
+CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over two jobs for each version (`--share 1/2`, whole files, dealt out by the seconds in `SECONDS` of `tests/run.py`; correct those when one job takes much longer than the other), because machines differ: the same suite took 21 to 46 minutes, with a limit of 60. A static test holds that the shares in the workflow make up the whole.
 
 ## Which numbers depend on the machine
 
@@ -90,6 +90,11 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `nature_check.packing`: florets | nearest neighbour under 0.75 of an even spacing | House: 137.508 degrees gives 0.94, 137.3 and 137.6 give 0.67 and 0.63 |
 | `nature_check.repeats` | over 5 copies of a tree, 3 the same way round, cover from under 3 tufts | House |
 | `nature_check.wind`: the frame after the loop | over 0.05 % of the plant's size away from the first | House: what the wind makes closes to a few thousandths of a millimetre |
+| `environment_check.horizon` | any direction just under eye height that runs off the ground into sky | Geometry: the sea's horizon from 1.7 m is 4.7 km away, a modelled ground ends long before |
+| `environment_check.footing` | a point of the lowest rim more than 3 % of the height above the ground (at least 1 cm, at most 5 cm); the ground higher than half the thing's height | House: what `scatter` places passes, a piece lifted 10 cm does not |
+| `environment_check.repeats`, `unseen` | over 25 % with a twin close by, over 12 copies of one source, over 60 of two; over 60 % of 50 or more copies out of the picture | House |
+| `environment_check.budget` | over the faces and instances asked; a note over 50 million | House |
+| `environment_check.foreground`, `sizes` | ground cells over 60 px; a figure under 1.5 or over 1.95 m; a pattern under 5 mm or over 5 m | House; 1.7 m is the reference figure of the issue |
 | `figure_check.anatomy`: joint heights, limb lengths, joint spacing | outside `ADULT`, from 6.5 heads up (6.4 as measured; the kit's own 6.5-head body is held to them) | Measured: ANSUR II, 4,082 men and 1,986 women, as shares of height; each range holds the men's and the women's mean. Three rows are derived, not measured: shoulder height (the joint taken 0.02 to 0.03 under the acromion), upper arm (acromion to elbow less that drop) and shoulder joints apart (no survey measures it; the range is wide for that reason) |
 | `figure_check.anatomy`: breadths and depths | more than a fifth under `GIRTH`, from 5 heads up; no ceiling | The means are measured (ANSUR II); the fifth is house: it lets the kit's slim build pass and stops a stick. Thigh and calf are the thickest of several sections, mean of breadth and depth: the kit's thigh reads 0.101 this way and 0.093 on one section at mid thigh, which is the "20 % under" of the audit |
 | `figure_check.anatomy`: any build | forearm over 1.05 of the upper arm; thigh to shin outside 0.75 to 1.3; foot under 0.10 of the height; shoulder joints under 1.3 times the hip joints; heel under 0.012 of the height; calf under 1.1 times the ankle; ribs under 1.15 times as wide as deep | House, set between measured people and the kit's chibi. The last two are what round tubes lack: the kit's bodies measure 1.14 to 1.72 and 1.28 to 1.90, tubes 1.0 |
@@ -111,7 +116,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. It prints how many are listed and how many are caught; all must be. It works on up to four at a time, each in a copy of its own (`-j 1` for one at a time), and writes no compiled Python, because two quick edits of the same length look alike to Python's cache and the second would run the first one's code. The verdict is read from the harness's summary line, not from the last line of output, since Blender's own messages can come out after it. CI runs it on Blender 5.3. Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. It prints how many are listed and how many are caught; all must be. It works on up to four at a time, each in a copy of its own (`-j 1` for one at a time), and writes no compiled Python, because two quick edits of the same length look alike to Python's cache and the second would run the first one's code. The verdict is read from the harness's summary line, not from the last line of output, since Blender's own messages can come out after it. An entry that has not ended after twenty minutes is stopped and counts as not caught: a line undone can make a loop that never ends. What a test started is stopped with it, also when the run itself is stopped. The run ends with the five slowest entries. CI runs the table on Blender 5.3 in three jobs (`--share 1/3` and so on). Add an entry with every fix.
 
 `python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
 

@@ -23,7 +23,7 @@ RESULTS = os.path.join(ROOT, 'tests', 'out', 'results')     # one file per test 
 MAX_LESSONS, MAX_LINES, MAX_FIELD = 25, 190, 400
 FIELDS = ('Saw', 'Cause', 'Do', 'Proof'); OPTIONAL = ('Close when',)
 TESTS = {'blender-modeling': ['test_modeling'], 'blender-character-modeling': ['test_character'], 'blender-textures': ['test_textures', 'test_fetch'],
-         'blender-lighting-render': ['test_lighting'], 'blender-cel-shading': ['test_cel'], 'blender-character-animation': ['test_animation'], 'blender-art-director': ['test_director'], 'blender-nature': ['test_nature']}
+         'blender-lighting-render': ['test_lighting'], 'blender-cel-shading': ['test_cel'], 'blender-character-animation': ['test_animation'], 'blender-art-director': ['test_director'], 'blender-nature': ['test_nature'], 'blender-environments': ['test_environments']}
 HEAD = """# Lessons: {skill}
 
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
@@ -181,7 +181,7 @@ def status(a=None):
         _, lessons = parse(open(path_of(s), encoding='utf-8').read()) if os.path.exists(path_of(s)) else ('', [])
         files = TESTS.get(s, []); cases = [(r['file'], c) for r in (R or {}).get('files', []) if r['file'] in files for c in r['cases']]
         n = {k: sum(c['status'] == k for _, c in cases) for k in ('pass', 'fail', 'skip')}
-        print(f'{s}\n  lessons: {len(lessons)} of {MAX_LESSONS}' + (f'   tests: {n["pass"]} pass, {n["fail"]} fail, {n["skip"]} skipped' if R else ''))
+        print(f'{s}\n  lessons: {len(lessons)} of {MAX_LESSONS}' + ('   tests: not in this run' if R and not cases else f'   tests: {n["pass"]} pass, {n["fail"]} fail, {n["skip"]} skipped' if R else ''))
         for f, c in cases:
             if c['status'] == 'fail': print(f'  FAILING  {c["name"]}: {c["message"][:140]}')
         aims = {k: v for k, v in B.items() if k.split(' / ')[0] in files and v.get('better')}
