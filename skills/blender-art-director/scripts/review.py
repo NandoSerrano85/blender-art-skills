@@ -9,8 +9,9 @@ the top. The foot of the sheet says which Blender, engine, device and view made 
     blender -b scene.blend -P review.py -- /tmp/review.png --json /tmp/review.json                  # from a terminal
 """
 import colorsys, contextlib, math, os, re, sys, tempfile
-import bmesh, bpy
+import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'review.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+import bmesh                                             # only there once bpy is loaded, and Blender 4 must meet the sentence above first
 import numpy as np
 from mathutils import Euler, Matrix, Quaternion, Vector
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
