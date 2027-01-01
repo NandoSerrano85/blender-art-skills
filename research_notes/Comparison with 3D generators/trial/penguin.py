@@ -320,6 +320,7 @@ def clothes(green):
         soft_folds = N.fractal(V((c.x * 13, c.y * 13, c.z * 7)), 1, 2, 3) * .0018 + math.sin((c.z + abs(c.x) * .5) * 95 + 4 * N.noise(c * 6)) * .0016 * math.exp(-((c.z - .30) / .05) ** 2)
         if arm and t > -.010 and r < .042: v.co -= way * .022 * soft((.040 - r) / .010)        # the sleeve is open: the flipper comes out of a dark hole
         else: v.co += nrm * (crease + soft_folds - .0030 * hem - .0022 * seam)
+    LOW['shirt'] = quads.remesh(sh, 2300, sharp=False, quiet=True); LOW['shirt'].name = 'shirt light'; LOW['shirt'].hide_render = True; LOW['shirt'].hide_set(True)      # with fewer, a sleeve lost its end
     # the scarf: a folded band round the neck, low at the front, with a knot of two rolls
     n, m = 144, 32
     def scarf(k, a):
