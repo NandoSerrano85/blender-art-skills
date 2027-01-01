@@ -335,13 +335,11 @@ def _grow(me, co, plan, bare, length, tip, segments, jitter, seed):
 
 
 def _crossing(verts, faces):
-    """The numbers of the faces that pass through another one, whichever of its two diagonals a bent quad is cut along: a check and an exporter may differ."""
+    """The numbers of the faces that pass through another one, whichever of its two diagonals a bent quad is cut along."""
     import mesh_check
-    me = bpy.data.meshes.new('crossing'); cut = bpy.data.meshes.new('crossing cut')
-    try:
-        me.from_pydata([v[:] for v in verts], [], faces); me.calc_loop_triangles(); T = [(x.vertices[:], x.polygon_index) for x in me.loop_triangles]; cut.from_pydata([v[:] for v in verts], [], [t for t, _ in T])
-        return set(mesh_check.crossing(me)) | {T[i][1] for i in mesh_check.crossing(cut)}
-    finally: bpy.data.meshes.remove(me); bpy.data.meshes.remove(cut)
+    me = bpy.data.meshes.new('crossing')
+    try: me.from_pydata([v[:] for v in verts], [], faces); return mesh_check.crossing(me)
+    finally: bpy.data.meshes.remove(me)
 
 
 def _dressed(obj, me, M, g, rigs, name, material, segments):

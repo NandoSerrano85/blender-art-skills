@@ -454,31 +454,58 @@ def _around(solid, me):
     return out
 
 
-def _cut(bm):
-    """Cut the faces into the triangles that Blender draws and that the glTF and STL exports write (OBJ cuts in its own way, FBX leaves it to the reader). A bent quad is another surface along its other diagonal,
-    and the operator left to itself takes the one that looks better, so what it finds crossing is not what crosses in the file."""
-    kinds = {}; bm.normal_update()
-    for a, b in zip(tris := bm.calc_loop_triangles(), tris[1:]):
-        f = a[0].face
-        if f is b[0].face and len(f.verts) == 4: first = f.loops[0]; kinds.setdefault('FIXED' if first in a and first in b else 'ALTERNATE', []).append(f)
-    many = [f for f in bm.faces if len(f.verts) > 4]
-    for how, faces in kinds.items(): bmesh.ops.triangulate(bm, faces=faces, quad_method=how)
-    if many: bmesh.ops.triangulate(bm, faces=many, ngon_method='EAR_CLIP')
+def _of(what, key, kind, wide=1):
+    import numpy as np
+    a = np.empty(len(what) * wide, kind); what.foreach_get(key, a); return a.reshape(-1, wide) if wide > 1 else a
+
+
+def _cuts(me):
+    """The points of a mesh, its triangles, and the face of each triangle: (V, T, of). T is the cut that Blender draws and that the glTF and STL exports write, corner for corner, for the crossing
+    test hears the order of the corners. After them come the two triangles along the other diagonal of each bent quad, numbered -1 - face: another surface, which an FBX export or a
+    reader of a file with quads may make of it."""
+    import numpy as np
+    me.calc_loop_triangles(); tris = me.loop_triangles; V, T, of = _of(me.vertices, 'co', np.float32, 3).astype(float), _of(tris, 'vertices', np.int32, 3), _of(tris, 'polygon_index', np.int32)
+    if not len(of): return V, T, of
+    quad = _of(me.polygons, 'loop_total', np.int32) == 4; start = _of(me.polygons, 'loop_start', np.int32)[quad]; C = _of(me.loops, 'vertex_index', np.int32)[start[:, None] + np.arange(4)]; N = _of(me.polygons, 'normal', np.float32, 3)[quad]
+    first = (_of(tris, 'loops', np.int32, 3)[quad[of]].reshape(-1, 2, 3) == start[:, None, None]).any(2).all(1)      # both triangles have the first corner: the other diagonal joins the second and the last
+    X = np.where(first[:, None, None], C[:, [[0, 1, 3], [1, 2, 3]]], C[:, [[0, 1, 2], [0, 2, 3]]]); A = V[X[:, :, 0]]; n = np.cross(V[X[:, :, 1]] - A, V[X[:, :, 2]] - A); size = np.ptp(V, axis=0).max()
+    bend = np.abs(((V[C] - A[:, :1]) * n[:, :1]).sum(2)).max(1) > 1e-6 * size * np.linalg.norm(n[:, 0], axis=1)            # a flat quad is the same surface either way
+    there = bend & ((n * N[:, None]).sum(2) > 0).all(1)                                                                 # the other diagonal of a hollow quad runs outside it: nobody cuts there
+    return V, np.concatenate([T, X[there].reshape(-1, 3)]), np.concatenate([of, -1 - np.repeat(np.flatnonzero(quad)[there], 2)])
+
+
+def _sheet(V, T, of):
+    """A bmesh of these triangles, their corners in order. Its layer `was` has the face that each came from."""
+    import numpy as np
+    me = bpy.data.meshes.new('cut'); me.vertices.add(len(V)); me.vertices.foreach_set('co', V.astype(np.float32).ravel()); me.loops.add(3 * len(T)); me.loops.foreach_set('vertex_index', T.ravel())
+    me.polygons.add(len(T)); me.polygons.foreach_set('loop_start', np.arange(0, 3 * len(T), 3, np.int32)); me.attributes.new('was', 'INT', 'FACE').data.foreach_set('value', of); me.update(calc_edges=True)
+    bm = bmesh.new(); bm.from_mesh(me); bpy.data.meshes.remove(me); bm.faces.ensure_lookup_table(); return bm
+
+
+def _through(bm):
+    """The pairs of faces of a _sheet that pass through each other within one skin, as the numbers that `was` has for them. The two ways to cut one quad do not count."""
+    bm.faces.ensure_lookup_table(); bm.faces.index_update(); bm.normal_update(); was = bm.faces.layers.int['was']; of = {f.index: i for i, fs in enumerate(face_islands(bm)) for f in fs}; tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
+    out = [(f[was], g[was]) for f, g in ((bm.faces[i], bm.faces[j]) for i, j in tree.overlap(tree) if i < j and of[i] == of[j]) if f.normal.length > .5 and g.normal.length > .5]
+    return [(i, j) for i, j in out if i != -1 - j]
 
 
 def self_hits(obj, quiet=False):
-    """Where a mesh passes through itself. {'inside': faces that cross another face of the same connected skin, 'between': faces that cross
-    another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
+    """Where a mesh passes through itself. {'inside': faces that cross another face of the same connected skin, 'other': when there are none, how many would
+    with a bent quad cut along its other diagonal, 'between': faces that cross another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
     that face inward and are not a hollow inside another, 'shells', 'where': the middle of the first crossing in the world, 'notes'}.
-    Crossings between shells are how hair, buttons and handles are built and slicers merge them; inside one skin they break bakes, cloth and prints."""
-    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); _without_ink(bm, [s.material for s in ev.material_slots]); ev.to_mesh_clear(); out = {'inside': 0, 'between': 0, 'flat': 0, 'double': 0, 'inverted': 0, 'shells': 0, 'where': None}; notes = []
+    It looks at the triangles that Blender draws and that the .glb and .stl hold. Crossings between shells are how hair, buttons and handles are built and slicers merge them; inside one skin they break bakes, cloth and prints."""
+    import numpy as np
+    dg = bpy.context.evaluated_depsgraph_get(); ev = obj.evaluated_get(dg); me = ev.to_mesh(); V, T, of_ = _cuts(me); bm = bmesh.new(); bm.from_mesh(me); was = bm.faces.layers.int.new('was')
+    for i, f in enumerate(bm.faces): f[was] = i
+    _without_ink(bm, [s.material for s in ev.material_slots]); ev.to_mesh_clear(); out = {'inside': 0, 'other': 0, 'between': 0, 'flat': 0, 'double': 0, 'inverted': 0, 'shells': 0, 'where': None}; notes = []
     if len(bm.faces):
         c = [v.co for v in bm.verts]; lo, hi = [min(p[i] for p in c) for i in range(3)], [max(p[i] for p in c) for i in range(3)]; mid = (Vector(lo) + Vector(hi)) / 2; k = 1000 / max((Vector(hi) - Vector(lo)).length, 1e-12)
         bm.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-mid))                                     # at a fixed size, so that the tolerances mean the same on a ring and on a ship
         bm.faces.ensure_lookup_table(); same = {}
         for f in bm.faces: same.setdefault(tuple(sorted(tuple(round(x, 2) + 0.0 for x in v.co) for v in f.verts)), []).append(f)
         twice = [f for fs in same.values() for f in fs[1:]]; out['double'] = len(twice); bmesh.ops.delete(bm, geom=twice, context='FACES')      # a weld would swallow them unseen
-        _cut(bm); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-3); bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        stay = np.isin(np.where(of_ < 0, -1 - of_, of_), [f[was] for f in bm.faces]); bm.free(); T, of_ = T[stay], of_[stay]; V = (V - np.array(mid)) * k; drawn = of_ >= 0                      # without the outline and the copies
+        bm = _sheet(V, T[drawn], of_[drawn]); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-3); bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
         bm.faces.ensure_lookup_table(); bm.faces.index_update(); bm.normal_update(); shells = face_islands(bm); of = {f.index: i for i, fs in enumerate(shells) for f in fs}; out['shells'] = len(shells)
         tree = BVHTree.FromBMesh(bm, epsilon=1e-6); inside, between, flat = set(), set(), set()
         for i, j in {tuple(sorted(p)) for p in tree.overlap(tree)}:
@@ -490,6 +517,8 @@ def self_hits(obj, quiet=False):
             for _, n, j, _ in tree.find_nearest_range(m, 1e-3):
                 g = bm.faces[j]
                 if j != f.index and abs(n.dot(f.normal)) > .9999 and not set(f.verts) & set(g.verts): flat.add(f.index); break
+        if not inside and not drawn.all():
+            way = _sheet(V, T, of_); bmesh.ops.remove_doubles(way, verts=way.verts[:], dist=1e-3); out['other'] = len({max(i, -1 - i) for p in _through(way) if min(p) < 0 for i in p}); way.free()
         out['inside'], out['between'], out['flat'] = len(inside), len(between), len(flat); first_ = next(iter(sorted(inside) or sorted(flat) or sorted(between)), None)
         if first_ is not None: out['where'] = tuple(round(x, 4) for x in obj.matrix_world @ (bm.faces[first_].calc_center_median() / k + mid))
         solid = None
@@ -500,6 +529,7 @@ def self_hits(obj, quiet=False):
             if not _around(solid, i): out['inverted'] += 1                 # facing inward is right for the inner wall of a hollow
     bm.free(); spot = f' (first at {", ".join(f"{x:.3g}" for x in out["where"])})' if out['where'] else ''
     if out['inside']: notes.append(must(f'{out["inside"]} faces pass through the same skin{spot}', 'Pull the folds apart, or fuse them (build.fuse) and lay quads over the result: bakes, cloth and slicers all go wrong there'))
+    if out['other']: notes.append(should(f'{out["other"]} faces would pass through the same skin if a bent quad among them were cut along its other diagonal, as an .fbx or a program that opens an .obj may do', 'Triangulate the mesh itself (Ctrl+T in Edit Mode) and check again, or flatten those quads'))
     if out['double'] or out['flat']: notes.append(must(f'{out["double"] + out["flat"]} faces lie exactly on top of others' + ('' if out['inside'] or not out['flat'] else spot), 'Delete the copies, or move one part off by a hair: two faces in one place flicker'))
     if out['inverted']: notes.append(must(f'{out["inverted"]} closed shell{"s" * (out["inverted"] > 1)} facing inward and not inside another', 'Recalculate normals outside, shell by shell'))
     if out['between']: notes.append(note(f'{out["between"]} faces cross into another shell', 'Fine for a picture, a game and most slicers, which merge them; for resin and for glass join them with a boolean union'))
@@ -511,13 +541,9 @@ WALLS = {'filament': .0012, 'resin': .0006, 'nylon powder': .001, 'binder jet': 
 
 
 def crossing(me):
-    """The numbers of the faces of a mesh that pass through another face of the same connected skin. Quicker than self_hits(), and without its welding:
-    for a mesh fresh from a remesher."""
-    bm = bmesh.new(); bm.from_mesh(me); k = 1000 / max(1e-12, max((v.co.length for v in bm.verts), default=1)); bm.transform(Matrix.Scale(k, 4)); was = bm.faces.layers.int.new('was')
-    for f in bm.faces: f[was] = f.index
-    _cut(bm); bm.faces.index_update()
-    of = {f.index: i for i, fs in enumerate(face_islands(bm)) for f in fs}; bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
-    out = {bm.faces[i][was] for pair in tree.overlap(tree) if of[pair[0]] == of[pair[1]] for i in pair}; bm.free(); return out
+    """The numbers of the faces of a mesh that pass through another face of the same connected skin, whichever of its two diagonals a bent quad is cut along: a file may have either.
+    Quicker than self_hits(), and without its welding: for a mesh fresh from a remesher."""
+    V, T, of = _cuts(me); bm = _sheet(V * 1000 / max(1e-12, abs(V).max() if len(V) else 1), T, of); out = {max(i, -1 - i) for p in _through(bm) for i in p}; bm.free(); return out
 
 
 def untangle(me):

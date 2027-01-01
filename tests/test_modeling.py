@@ -573,21 +573,46 @@ def _():
     expect(mesh_check.self_hits(joined(ball('h'), ball('i', at=(.06, 0, 0), inward=True)), quiet=True)['inverted'] == 1, 'one of two balls inside out went unnoticed')
 
 
-@case('a bent quad is cut as the export cuts it: what crosses in the .glb is found before, and nothing else is')
-def _():
-    import random, tempfile; R = random.Random(3); key = lambda faces: sorted(tuple(sorted(f)) for f in faces)
-    V = [(0, 0, -1), (1, 0, -1), (1, 1, -1), (0, 1, -1), (0, 0, 1), (1, 0, 0), (1, 1, 1), (0, 1, 0), (.45, .45, -1), (.55, .45, -1), (.55, .55, -1), (.45, .55, -1), (.5, .5, .5)]          # a box with a bent top, and a spike from its floor to between the two ways to cut the top
+def _spike(name, swap=0, roll=0):
+    """A box with a bent top, and a spike from its floor to between the two ways to cut that top. swap: the other two corners are the high ones; roll: the top starts at its next corner."""
+    V = [(0, 0, -1), (1, 0, -1), (1, 1, -1), (0, 1, -1), (0, 0, 1), (1, 0, 0), (1, 1, 1), (0, 1, 0), (.45, .45, -1), (.55, .45, -1), (.55, .55, -1), (.45, .55, -1), (.5, .5, .5)]
     F = [(4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (0, 8, 9, 1), (1, 9, 10, 2), (2, 10, 11, 3), (3, 11, 8, 0), (8, 12, 9), (9, 12, 10), (10, 12, 11), (11, 12, 8)]
+    return b.add(name, [(x, y, 1 - z if swap and 3 < i < 8 else z) for i, (x, y, z) in enumerate(V)], [F[0][roll:] + F[0][:roll]] + F[1:])
+
+
+def _there_and_back(o, kind='glb'):
+    """What self_hits finds in the file that an export of this object writes."""
+    import tempfile; path = f'{tempfile.mkdtemp()}/x.{kind}'; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); was = set(bpy.data.objects)
+    if kind == 'glb': bpy.ops.export_scene.gltf(filepath=path, use_selection=True); bpy.ops.import_scene.gltf(filepath=path)
+    elif kind == 'stl': bpy.ops.wm.stl_export(filepath=path, export_selected_objects=True); bpy.ops.wm.stl_import(filepath=path)
+    else: bpy.ops.export_scene.fbx(filepath=path, use_selection=True, use_triangles=True); bpy.ops.import_scene.fbx(filepath=path)
+    new = [x for x in bpy.data.objects if x not in was]; n = sum(mesh_check.self_hits(x, quiet=True)['inside'] for x in new if x.type == 'MESH')
+    for x in new: bpy.data.objects.remove(x)
+    return n
+
+
+@case('a bent quad is cut as the file will have it: what crosses in the .glb and .stl is a must, what may cross in an .fbx is told too')
+def _():
+    import random; R = random.Random(3); told = 0
     for swap in (0, 1):
         for roll in (0, 1):
-            me = bpy.data.meshes.new('spike'); me.from_pydata([(x, y, 1 - z if swap and 3 < i < 8 else z) for i, (x, y, z) in enumerate(V)], [], [F[0][roll:] + F[0][:roll]] + F[1:]); o = bpy.data.objects.new('spike', me); bpy.context.collection.objects.link(o); bpy.context.view_layer.update()
-            got = len(mesh_check.crossing(me)), mesh_check.self_hits(o, quiet=True)['inside']; path = tempfile.mkdtemp() + '/spike.glb'; bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.ops.export_scene.gltf(filepath=path, use_selection=True); was = set(bpy.data.objects); bpy.ops.import_scene.gltf(filepath=path); g = next(x for x in bpy.data.objects if x not in was)
-            there = mesh_check.self_hits(g, quiet=True)['inside']; expect(got == ((5, 6) if swap == roll else (0, 0)) and there == got[1], f'top {swap}, first corner {roll}: {got[0]} faces and {got[1]} triangles cross here, {there} in the file')
-    for n in range(40):                                     # bent, hollow and many-sided faces: the same triangles as Blender's own
-        bm = bmesh.new()
+            o = _spike(f'spike{swap}{roll}', swap, roll); r = mesh_check.self_hits(o, quiet=True); files = {k: _there_and_back(o, k) for k in ('glb', 'stl', 'fbx')}; told += files['fbx'] > 0 == r['inside']
+            expect((r['inside'], r['other']) == ((6, 0) if swap == roll else (0, 5)) and files['glb'] == files['stl'] == r['inside'] and len(mesh_check.crossing(o.data)) == 5, f'top {swap}, first corner {roll}: {r["inside"]} triangles and {r["other"]} faces here, {files} in the files')
+            expect(flagged(r['notes'], 'pass through the same skin') if r['inside'] else [n.severity for n in r['notes']] == ['should fix'] and 'other diagonal' in r['notes'][0], f'{r["notes"]}')
+    expect(told, 'the mesh has no case in which only the .fbx crosses itself')
+    uneven = 0
+    for n in range(60):                                     # crumpled sheets: the count itself is the same in the file, which takes the corners of each triangle in the same order
+        o = b.add(f'sheet{n}', [(x + R.gauss(0, .45), y + R.gauss(0, .45), R.gauss(0, .45)) for y in range(5) for x in range(5)], [(5 * y + x, 5 * y + x + 1, 5 * y + x + 6, 5 * y + x + 5) for y in range(4) for x in range(4)])
+        here, there = mesh_check.self_hits(o, quiet=True)['inside'], _there_and_back(o); uneven += here > 0; expect(here == there, f'sheet {n}: {here} here, {there} in the file')
+    expect(uneven > 20, f'only {uneven} of the sheets cross themselves')
+    for n in range(40):                                     # bent, hollow and many-sided faces: the triangles are Blender's own, and nothing is laid outside a hollow quad
+        at = bpy.data.meshes.new('bent'); V, F = [], []
         for k in range(12):
-            turns = sorted(R.random() * 6.283 for _ in range(R.randint(3, 8))); bm.faces.new([bm.verts.new((4 * k + (r := R.uniform(.2, 1)) * math.cos(t), r * math.sin(t), R.gauss(0, .1))) for t in turns])
-        me = bpy.data.meshes.new('bent'); bm.to_mesh(me); me.calc_loop_triangles(); mesh_check._cut(bm); expect(key([v.index for v in f.verts] for f in bm.faces) == key(t.vertices for t in me.loop_triangles), f'set {n} of faces is cut in another way'); bm.free()
+            c = R.randint(3, 8); turns = sorted(R.random() * 6.283 for _ in range(c)); F.append(tuple(range(len(V), len(V) + c))); V += [(4 * k + (q := R.uniform(.2, 1)) * math.cos(t), q * math.sin(t), R.gauss(0, .1)) for t in turns]
+        at.from_pydata(V, [], F); _, T, of = mesh_check._cuts(at); own = [tuple(t) for t, f in zip(T.tolist(), of) if f >= 0]; expect(own == [tuple(t.vertices) for t in at.loop_triangles], f'set {n} of faces is cut in another way')
+        for f in {-1 - f for f in of.tolist() if f < 0}:
+            two = [set(t) for t, g in zip(T.tolist(), of) if g == -1 - f]; mine = [set(t) for t, g in zip(T.tolist(), of) if g == f]; N = at.polygons[f].normal; expect(len(two) == 2 and two[0] | two[1] == set(F[f]) and not any(t in mine for t in two), f'set {n}, face {f}: {two} against {mine}')
+            expect(all((Vector(V[t[1]]) - Vector(V[t[0]])).cross(Vector(V[t[2]]) - Vector(V[t[0]])).dot(N) > 0 for t, g in zip(T.tolist(), of) if g == -1 - f), f'set {n}, face {f}: cut outside itself')
 
 
 @case('the print check tells shells that cross from shells apart, finds a wedge that thins out, and keeps a hollow')
@@ -688,12 +713,15 @@ def _():
     expect(pts(b.tufts(o, .3, seed=1)) != pts(b.tufts(o, .3, seed=2)) and pts(b.tufts(o, .3, seed=1)) == pts(b.tufts(o, .3, seed=1)), 'seed=')
     up = lambda c, m: m.z > .5; tops = [sum((v.co for v in x.data.vertices if v.co.z > .52), Vector()) / 4 for x in (b.tufts(o, .3, where=up, segments=1, jitter=.9, seed=s) for s in range(4))]; expect(max(math.hypot(t.x, t.y) for t in tops) > .01, 'jitter= turns no tuft')
     # leaning tufts on a plain ball cross; clear= takes some out, along both diagonals, and leaves the rest where they were
-    import bmesh
-    ball = bpy.data.objects.new('ball', bpy.data.meshes.new('ball')); bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1); bm.to_mesh(ball.data); bm.free(); bpy.context.scene.collection.objects.link(ball)
+    import random; R = random.Random(2); V = [(0, 0, 1)] + [((r := R.uniform(.96, 1.04)) * math.sin(a) * math.cos(t), r * math.sin(a) * math.sin(t), r * math.cos(a)) for a in (math.pi * i / 16 for i in range(1, 16)) for t in (math.pi * j / 12 for j in range(24))] + [(0, 0, -1)]
+    at = lambda i, j: 1 + 24 * i + j % 24; ball = b.add('ball', V, [(0, at(0, j), at(0, j + 1)) for j in range(24)] + [(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)) for i in range(14) for j in range(24)] + [(at(14, j + 1), at(14, j), 361) for j in range(24)])
+    # an uneven one: on a round ball the tufts only touch, and whether that is told hangs on the rounding; and the sphere operator numbers its points anew in every run
     X = lambda x: len(b._crossing([v.co for v in x.data.vertices], [tuple(q.vertices) for q in x.data.polygons])); wild, tidy = b.tufts(ball, .2, lean=(0, 0, -2)), b.tufts(ball, .2, lean=(0, 0, -2), clear=True)
     expect(X(wild) > 0 and X(tidy) == 0, f'{X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(set(pts(tidy)) < set(pts(wild)) and len(tidy.data.polygons) > .8 * len(wild.data.polygons), 'clear= moved or lost the sound ones')
     ball.data.flip_normals(); k = dict(where=lambda c, m: float(abs(c.z) < .8), tip=.8, jitter=.4, segments=1); wild, tidy = b.tufts(ball, .2, **k), b.tufts(ball, .2, clear=True, **k)      # inside a hollow they all lean into each other
     expect(X(wild) > 500 and X(tidy) == 0, f'in a hollow {X(wild)} faces cross without clear=, {X(tidy)} with it'); expect(len(tidy.data.polygons) > .4 * len(wild.data.polygons), 'clear= took out more than one of two neighbours')
+    V = [v.co[:] for v in tidy.data.vertices]; F = [tuple(p.vertices) for p in tidy.data.polygons]; way = {'first': [(0, 1, 2), (0, 2, 3)], 'second': [(0, 1, 3), (1, 2, 3)]}      # seen without b._crossing: every quad cut one way, and the other
+    for w, two in way.items(): n = mesh_check.self_hits(b.add(w, V, [t for f in F for t in ([tuple(f[i] for i in t) for t in two] if len(f) == 4 else [f])]), quiet=True)['inside']; expect(not n, f'cut from the {w} corner, {n} triangles cross after clear=')
     import contextlib, io
     prism = b.add('wrung', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, .2, .5), (1, 0, -.5), (1, 1, .5), (0, 1, .5)], [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)])
     for o_, said in ((prism, True), (o, False)):
