@@ -33,7 +33,12 @@ paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(pa
 m.join(paths, '/tmp/look.webp', times=3)               # the file to open and watch
 ```
 
-`pose` turns bones about the world's axes at rest, whichever way they were drawn: for a figure facing -Y, x nods, z turns, y tilts.
+`pose` turns bones about the world's axes at rest, whichever way they were drawn: for a figure facing -Y, x nods, z turns, y tilts (also on an imported person whose bones have Y up; any other rig that is turned in its object: its own axes). On a person's rig it refuses what no measured person does, unless `meant=True` (numbers and sources: `references/joints.md`). `walk` and `jump` key plain bones, and stop at Euler bones, IK and control rigs.
+```python
+import joints, gait;  joints.raise_arm(r, 'L', {1: 0, 12: 90}, elbow=90, turn=90)      # collarbone included; also bend_elbow, bend_knee, look(r, {1: (0,0,0), 12: (10,50,0)}), bend(r, {1: 0, 20: 60}, hang=True) for hanging arms
+joints.check(r);  joints.balance(r)                              # the whole clip against what joints do; would this held pose fall over? Bones under other names: names={'leg.L': 'L_UpLeg', ...}
+w = gait.walk(r);  gait.walk_notes(r)                            # one cycle on the spot: move the figure at w['speed']; travel=True walks off. The notes judge any walk. Likewise gait.jump(r, height=.3) and jump_notes(r). Both leave the scene's frame range: set frame_end to w['end'] - 1 before a render
+```
 
 ## Order of work
 
@@ -72,12 +77,12 @@ Four poses: wind-up, swing, hit, settle. The strike is 1 to 4 frames for every w
 
 ## Rig notes
 
-- Few bones, well placed: hips, spine, chest, neck, head, a collarbone and three bones to an arm, three and a toe to a leg. Joints sit where the body's are, not in the middle of the flesh: the hip joint in the front half of the pelvis, the pelvis bone starting between the hip joints, the ankle over the back third of the foot. `figure.body` gives these; lift the arm past the shoulder's height with the collarbone as well as the upper arm, as a person does.
+- Few bones, well placed: hips, spine, chest, neck, head, a collarbone and three bones to an arm, three and a toe to a leg. Joints sit where the body's are, not in the middle of the flesh: the hip joint in the front half of the pelvis, the pelvis bone starting between the hip joints, the ankle over the back third of the foot. `figure.body` gives these; `joints.raise_arm` lifts the collarbone with the arm, as a person does.
 - Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`.
 - Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating, and `motion.foot_strip` shows it and adds up a slow creep that stays under the line on each frame. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
 - Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
-- `bind_auto` holds at every joint on the kit's default builds from 3.5 to 8 heads: collarbone, shoulders, hips, trunk, ankles and toes included (ten builds across that range are tested). Other builds hold less well (under 3.5 heads the knee folds; limbs a third thicker fold a little at the hip; arms built far below the A-pose stretch an edge at the shoulder). The light skin subdivided (`figure.retopo(body)`, the default) stretches one edge under the arm in a shrug when bound directly: bind the lightest one (`subdivide=0`) and `carry_weights` onto it instead, which holds everywhere from five heads up. On a rig of five bones or more a point follows at most four, and a bone under 3 % of a point gives its share to its parent; a rig of up to four bones is left as it is, and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
+- `bind_auto` holds at every joint on the kit's default builds from 3.5 to 8 heads: collarbone, shoulders, hips, trunk, ankles and toes included (ten builds across that range are tested). Other builds hold less well (under 3.5 heads the knee folds; arms built far below the A-pose stretch an edge at the shoulder). The light skin subdivided (`figure.retopo(body)`, the default) stretches one edge under the arm in a shrug when bound directly: bind the lightest one (`subdivide=0`) and `carry_weights` onto it instead, which holds everywhere from five heads up. On a rig of five bones or more a point follows at most four, and a bone under 3 % of a point gives its share to its parent; a rig of up to four bones is left as it is, and a limb as thick as it is long folds at a full bend whatever the weights: `rig_check.stress(r, body)` bends every joint the way it really goes and names the bone, so keep those poses smaller. Legs fused into one skin cannot be parted by weights at all: `figure_check.parted` finds them.
 - Clothes take the skin's weights with `copy_weights`. A wide skirt needs its own bones, or simulation.
 
 ## Export
