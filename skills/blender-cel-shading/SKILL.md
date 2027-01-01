@@ -13,6 +13,8 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
+`review` is in blender-art-director: add its `scripts` folder to the path as well. Not installed? Skip that look, or render the view yourself.
+
 ```python
 import toon as t
 t.setup((1200, 1500));  t.light((-.6, -.6, .6), cast=True)                     # Eevee, exact colours, one light direction for the picture
@@ -31,7 +33,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 1. **Choose the shadow colour.** Not a darker version of the base: shift its hue (skin toward rose, green toward teal, yellow toward orange, white toward lavender) and keep it saturated. `toon` does this by itself; set `shadow=` for the important parts. All shadows in a picture should lean toward one common colour.
 2. **Simplify the shadow shape.** One clean edge across a form. If small bumps break it into crumbs, smooth the *normals*, not the mesh: `round_normals(obj, amount=.6)` shades a face or a tree crown as if it were a ball. This is the biggest single improvement for faces.
 3. **Aim the light for the drawing,** not for physics. One direction per character, turned until the shadow flatters it. From the front and above, slightly to a side, suits most faces. Give a character its own light with `light(..., name=)` and `toon(..., light=)`.
-4. **Paint light and shade where they belong.** `paint(obj, value)` with `toon(paint='shade')` keeps the neck, the hollow of an ear or the underside of a fringe in shadow whatever the lamp does.
+4. **Paint light and shade where they belong.** `paint(obj, value)` with `toon(paint='shade')` keeps the neck, the hollow of an ear or the underside of a fringe in shadow whatever the lamp does. Before you judge the toon render, look at the painted map alone: `review.mask(obj, 'shade')` of blender-art-director (black stays in shadow, mid grey is left to the lamp, white stays lit).
 5. **Two tones, seldom three.** A `deep` tone only in large dark places. `soft` near 0.01 is a cel; 0.1 and above turns into soft 3D.
 6. **Line weight has rank.** Outer outline of the main subject thickest, parts thinner, inner details thinnest, far things thin and paler. Coloured ink, a very dark relative of what it surrounds, is friendlier than black.
 
