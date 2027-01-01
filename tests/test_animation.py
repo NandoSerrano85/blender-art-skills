@@ -7,7 +7,7 @@ use('blender-modeling', 'blender-character-modeling', 'blender-character-animati
 import bpy
 import numpy as np
 from mathutils import Vector, Euler, Quaternion, Matrix
-import build as b, figure as f, motion as m, rig_check as rc, studio as s, finding
+import build as b, figure as f, motion as m, rig_check as rc, runs, studio as s, finding
 
 ARM = {'root': ((0, 0, 0), (0, 0, .2), None), 'upper': ((0, 0, .2), (0, 0, .6), 'root'), 'lower': ((0, 0, .6), (0, 0, 1.0), 'upper')}
 TWO_SIDES = {'root': ((0, 0, 0), (0, 0, .5), None), 'arm.L': ((.1, 0, .5), (.6, 0, .5), 'root'), 'arm.R': ((-.1, 0, .5), (-.6, 0, .5), 'root')}
@@ -1502,6 +1502,396 @@ def _():
         if abs(v.co.x) > wide and sum(g.weight for g in v.groups if names[g.group].endswith('.R' if v.co.x > 0 else '.L')) > .02: leak += 1
     expect(off == 0, f'{off} points whose weights do not add up to 1')
     expect(leak == 0, f'{leak} points away from the middle follow bones of the other side')
+
+
+def runner(heads=6, height=1.6):
+    return m.rig('hero', runs.with_sword(f.body(height, heads).bones))
+
+
+def posed(rig, frame):
+    """{bone: (head, tail)} in the world on one frame."""
+    bpy.context.scene.frame_set(frame); return {p.name: (rig.matrix_world @ p.head, rig.matrix_world @ p.tail) for p in rig.pose.bones}
+
+
+def apart(a, c):
+    """The gap between two bones, each a (head, tail)."""
+    k = [i / 24 for i in range(25)]; return min((a[0].lerp(a[1], i) - c[0].lerp(c[1], j)).length for i in k for j in k)
+
+
+@case('runs: every carry closes, leaves the ground twice a cycle, and plants its feet at the speed it names')
+def _():
+    worst = 0
+    for heads in (5, 6, 7.5):
+        rig = runner(heads)
+        for style in runs.STYLES:
+            r = runs.run(rig, style, clip=f'{style}{heads}'); n = r['frames']; what = f'{style} at {heads} heads'
+            expect(not m.loop_notes(rig, n), f'{what}: {m.loop_notes(rig, n)}'); expect(not rc.motion_notes(rig, quiet=True), f'{what}: {rc.motion_notes(rig, quiet=True)}')
+            expect(r['reach'] < .01, f'{what}: a limb falls {r["reach"] * 1000:.0f} mm short ({r["short"]})')
+            step = r['speed'] / bpy.context.scene.render.fps; ball = {s: [posed(rig, i)['toe.' + s][0] for i in range(1, n + 2)] for s in 'LR'}; floor = min(q.z for v in ball.values() for q in v)
+            air = [i for i in range(n) if all(v[i].z > floor + .012 for v in ball.values())]; expect(len(air) >= 2, f'{what}: in the air on frames {air}, so it is a walk')
+            for v in ball.values():
+                for a, c in zip(v, v[1:]):
+                    if a.z < floor + .006 and c.z < floor + .006: worst = max(worst, abs((c.y - a.y) - step))
+    expect(worst < .008, f'a planted foot skates {worst * 1000:.1f} mm a frame when the body moves at the speed run() gives'); metric('runs: planted foot against the ground', worst * 1000, better='lower', unit='mm a frame')
+
+
+@case('runs: a drawn sword stays low behind the hip, off the ground and clear of the legs')
+def _():
+    for hand, sign in (('R', -1), ('L', 1)):
+        rig = m.rig('hero', runs.with_sword(f.body(1.6, 6).bones, side='L' if hand == 'R' else 'R')); r = runs.run(rig, 'trail', clip='trail' + hand, hand=hand); seat = []
+        for i in range(1, r['frames'] + 1):
+            q = posed(rig, i); grip, tip = q['sword']; hip = q['hips'][0]
+            expect(tip.z > .04, f'{hand}: the point is {tip.z * 100:.0f} cm off the ground on frame {i}'); expect(tip.z < hip.z and tip.y > hip.y and grip.x * sign > 0, f'{hand}: the blade is not low, behind and on its own side on frame {i}')
+            legs = min(apart(q['sword'], q[f'{b_}.{hand}']) for b_ in ('thigh', 'shin', 'foot')); expect(legs > .05, f'{hand}: the blade comes within {legs * 100:.0f} cm of the leg bones on frame {i}')
+            seat.append(q['hand.' + hand][0] - hip)
+        drift = max((a - c).length for a in seat for c in seat); expect(drift < .05, f'{hand}: the sword hand wanders {drift * 100:.0f} cm against the hips: it should be locked')
+
+
+@case('runs: a sheathed sword never leaves its scabbard, and the hands that hold it stay on it')
+def _():
+    rig = runner()
+    for style in ('ready', 'travel'):
+        r = runs.run(rig, style, clip=style)
+        for i in range(1, r['frames'] + 1):
+            q = posed(rig, i); sw, sc_ = q['sword'], q['scabbard']; line = (sc_[1] - sc_[0]).normalized()
+            expect(max((sw[0] - sc_[0]).length, (sw[1] - sc_[1]).length) < 1e-4, f'{style}: sword and scabbard part on frame {i}')
+            for hand in ('LR' if style == 'ready' else 'L'):
+                palm = q['hand.' + hand][0].lerp(q['hand.' + hand][1], .5) - sc_[0]; off = (palm - line * palm.dot(line)).length
+                expect(off < .03 and abs(palm.dot(line)) < .2, f'{style}: the {hand} hand is {off * 100:.0f} cm off the scabbard on frame {i}')
+            expect((line.z > .5) if style == 'ready' else (line.z < 0), f'{style}: the scabbard points the wrong way on frame {i}')
+
+
+@case('runs: the free arm goes forward with the other side\'s foot')
+def _():
+    rig = runner(); r = runs.run(rig, 'travel', clip='travel'); half = r['frames'] // 2; a, c = posed(rig, 1), posed(rig, 1 + half)
+    expect(a['toe.L'][0].y < a['toe.R'][0].y, 'the left foot should be in front on the first frame')
+    expect(a['hand.R'][0].y < c['hand.R'][0].y - .2, 'the right hand should be well forward as the left foot lands and back half a cycle later')
+
+
+_BODY = {}
+
+
+def sword_bones(heads=6, side='L'):
+    """The bones of a figure of 1.6 m with a sword, the body built once for each number of heads: it takes seconds."""
+    if heads not in _BODY: _BODY[heads] = f.body(1.6, heads).bones
+    return runs.with_sword(_BODY[heads], side=side)
+
+
+def run_poses(heads=6, style='trail', hand='R', **change):
+    """A new rig of 1.6 m with one run on it: (rig, what run() said, the posed bones of each frame of the cycle)."""
+    rig = m.rig(f'hero{len(bpy.data.objects)}', sword_bones(heads, 'L' if hand == 'R' else 'R'))
+    r = runs.run(rig, style, clip=f'{style}{len(bpy.data.actions)}', hand=hand, quiet=True, **change)
+    return rig, r, [posed(rig, i) for i in range(1, r['frames'] + 1)]
+
+
+def along(q, bone): return (q[bone][1] - q[bone][0]).normalized()
+
+
+def refused(run, *words):
+    """The call stops with one sentence that holds these words, and starts no clip."""
+    was = len(bpy.data.actions)
+    try: run(); expect(False, f'accepted: {words}')
+    except (ValueError, TypeError, KeyError) as e: expect(all(w in str(e) for w in words), f'{e}'); expect(len(bpy.data.actions) == was, f'a clip was started before it was refused: {e}')
+
+
+@case('runs: knees fold forward and elbows back, the head stays up, and the trunk rises and falls')
+def _():
+    for style in runs.STYLES:
+        rig, r, P = run_poses(style=style); height = [q['hips'][0].z for q in P]
+        for i, q in enumerate(P):
+            for s in 'LR':
+                thigh, shin, upper, fore = (along(q, f'{b_}.{s}') for b_ in ('thigh', 'shin', 'upper arm', 'forearm'))
+                expect(thigh.cross(shin).x > 0, f'{style}: the {s} knee bends backwards on frame {i + 1}')
+                expect(math.degrees(thigh.angle(shin)) <= 126, f'{style}: the {s} knee folds {math.degrees(thigh.angle(shin)):.0f} degrees on frame {i + 1}')
+                middle = q[f'upper arm.{s}'][0].lerp(q[f'forearm.{s}'][1], .5); elbow = q[f'forearm.{s}'][0] - middle
+                expect(elbow.y > -.005 or elbow.x * (1 if s == 'L' else -1) > .05, f'{style}: the {s} elbow bends the wrong way on frame {i + 1}')
+            head, chest = along(q, 'head'), along(q, 'chest')
+            expect(math.degrees(head.angle(Vector((0, 0, 1)))) < math.degrees(chest.angle(Vector((0, 0, 1)))) - 5, f'{style}: the head hangs with the trunk on frame {i + 1}')
+        bob = (max(height) - min(height)) / 1.6; expect(.012 < bob < .05, f'{style}: the hips rise and fall {bob:.1%} of the height')
+        n = r['frames']; low = min(range(n // 2), key=lambda i: height[i]) / n; top = max(range(n // 2), key=lambda i: height[i]) / n
+        expect(.08 <= low <= .27 and .34 <= top <= .5, f'{style}: lowest at phase {low:.2f} and highest at {top:.2f}: they belong mid stance and mid flight')
+
+
+@case('runs: the swinging thigh does not whip forward in one frame, and the travelling run lands on a leg that is nearly under it')
+def _():
+    for style, most in (('trail', 34), ('ready', 31), ('travel', 26)):           # degrees a frame at 24; before the foot path was lowered 39, 46 and 34
+        rig, r, P = run_poses(style=style); swing = [math.degrees(math.atan2(-along(q, 'thigh.L').y, -along(q, 'thigh.L').z)) for q in P]
+        step = max(abs(a - c) for a, c in zip(swing, swing[1:] + swing[:1])); expect(step < most, f'{style}: the thigh moves {step:.0f} degrees in one frame')
+        if style == 'travel':
+            knee = math.degrees(along(P[0], 'thigh.L').angle(along(P[0], 'shin.L'))); expect(knee < 50, f'travel crouches: the knee is bent {knee:.0f} degrees as the foot lands')
+
+
+@case('runs: the weight goes over the planted foot, the other hip drops, and the chest turns against the hips by the angle named')
+def _():
+    for style in runs.STYLES:
+        S = runs.STYLES[style]; rig, r, P = run_poses(style=style); n = r['frames']; mid = [round(.18 * n), round(.68 * n)]
+        for i, side in zip(mid, (1, -1)):                           # the left foot is down first, and left is +x
+            q = P[i]; expect(q['hips'][0].x * side > .008, f'{style}: the hips are {q["hips"][0].x * 100:.1f} cm to the side on frame {i + 1}, away from the planted foot')
+            drop = (q['thigh.L'][0].z - q['thigh.R'][0].z) * side; expect(drop > .002, f'{style}: the hip of the swinging leg does not drop on frame {i + 1} ({drop * 1000:.1f} mm)')
+        yaw = lambda v: math.degrees(math.atan2(v.y, v.x))
+        turn = max(abs(yaw(q['upper arm.L'][0] - q['upper arm.R'][0]) - yaw(q['thigh.L'][0] - q['thigh.R'][0])) for q in P)
+        expect(abs(turn - S['twist']) < 1.5, f'{style}: the chest turns {turn:.1f} degrees against the hips, not {S["twist"]}')
+
+
+@case('runs: the hand is on the hilt, the drawn blade swings once a cycle, and the sheathed one stays by the hip')
+def _():
+    for style in ('trail', 'ready'):
+        rig, r, P = run_poses(style=style)
+        for i, q in enumerate(P):
+            guard, point = q['sword']; hilt = guard - (point - guard).normalized() * .055 * 1.6; palm = q['hand.R'][0].lerp(q['hand.R'][1], .5)
+            expect((palm - hilt).length < .025, f'{style}: the sword hand is {(palm - hilt).length * 100:.0f} cm from the middle of the hilt on frame {i + 1}')
+    rig, r, P = run_poses(style='trail'); steep = [math.degrees(math.atan2(along(q, 'sword').y, -along(q, 'sword').z)) for q in P]
+    rises = sum(1 for a, c, d in zip(steep, steep[1:] + steep[:1], steep[2:] + steep[:2]) if c > a and c >= d)
+    expect(rises == 1 and 12 < max(steep) - min(steep) < 24, f'the blade swings {rises} times a cycle, {max(steep) - min(steep):.0f} degrees in all')
+
+
+@case('runs: the heel lifts before it leaves and the toes stay on the ground')
+def _():
+    rig, r, P = run_poses(style='trail'); at = int(runs.STYLES['trail']['stance'] * r['frames'])                                  # the last frame with the left foot down
+    foot, toe = along(P[at], 'foot.L'), along(P[at], 'toe.L'); first = along(P[1], 'foot.L')
+    expect(foot.z < first.z - .25, f'the heel has not lifted as the foot leaves ({foot.z:.2f} against {first.z:.2f})')
+    expect(toe.z - along(P[1], 'toe.L').z > -.2, f'the toes point into the ground as the heel lifts ({toe.z:.2f})')
+
+
+@case('runs: a left hander runs as the mirror of a right hander')
+def _():
+    for style in runs.STYLES:
+        a, ra, R = run_poses(style=style); c, rc_, L = run_poses(style=style, hand='L'); half = ra['frames'] // 2; worst = (0, '')
+        for i in range(ra['frames']):
+            for name, (head, tail) in R[(i + half) % ra['frames']].items():
+                other = name[:-1] + ('R' if name.endswith('.L') else 'L') if name[-2:] in ('.L', '.R') else name
+                for p, q in zip((head, tail), L[i][other]): worst = max(worst, ((Vector((-p.x, p.y, p.z)) - q).length, f'{name} on frame {i + 1}'))
+        expect(worst[0] < .002, f'{style}: the left hander is {worst[0] * 1000:.0f} mm from the mirror image at {worst[1]}')
+
+
+@case('runs: no hand, forearm or scabbard goes into a thigh or shin, on five builds')
+def _():
+    from mathutils.bvhtree import BVHTree
+    for heads, build in ((5, {}), (6, {}), (8, {}), (6, {'limbs': 1.4}), (6, {'hips': 1.3})):
+        body = f.body(1.6, heads, **build); rig = m.rig('hero', runs.with_sword(body.bones)); m.bind_auto(body.mesh, rig, [k for k in body.bones if k != 'root'])
+        names = {g.index: g.name for g in body.mesh.vertex_groups}; main = [names[max(v.groups, key=lambda g: g.weight).group] if v.groups else '' for v in body.mesh.data.vertices]
+        legs = {s: [list(p.vertices) for p in body.mesh.data.polygons if all(main[i] in (f'thigh.{s}', f'shin.{s}') for i in p.vertices)] for s in 'LR'}
+        for style in runs.STYLES:
+            r = runs.run(rig, style, clip=f'{style}{len(bpy.data.actions)}', quiet=True)
+            for i in range(1, r['frames'] + 1):
+                bpy.context.scene.frame_set(i); ev = body.mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); points = [v.co.copy() for v in me.vertices]; ev.to_mesh_clear()
+                q = posed(rig, i)
+                for s in 'LR':
+                    tree = BVHTree.FromPolygons(points, legs[s])
+                    for bone, thick, start in (('scabbard', .027, .12), ('forearm.L', .018, 0), ('forearm.R', .018, 0), ('hand.L', .012, 0), ('hand.R', .012, 0)):
+                        for j in range(13):
+                            p = q[bone][0].lerp(q[bone][1], start + (1 - start) * j / 12); near_, normal, _n, gap = tree.find_nearest(p)
+                            deep = thick - (gap if (p - near_).dot(normal) > 0 else -gap)
+                            expect(gap > .12 or deep < .006, f'{style}, {heads} heads {build}: {bone} is {deep * 1000:.0f} mm into the {s} leg on frame {i}')
+        for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+
+
+@case('runs: a cycle lasts as long at any frame rate, and a scaled rig is given the speed it really has')
+def _():
+    sc = bpy.context.scene; rig, r, _p = run_poses()
+    for fps in (30, 60, 18):
+        sc.render.fps = fps; again, q, _p = run_poses()
+        expect(q['frames'] == max(9, round(12 * fps / 24)), f'{fps} frames a second: {q["frames"]} frames a cycle')
+        near(q['speed'], r['speed'], .01 * r['speed'], f'speed at {fps} frames a second'); expect(not q['notes'], f'{q["notes"]}')
+        near(q['speed'], q['stride'] * fps / q['frames'], 1e-6, 'speed against stride')
+    sc.render.fps = 24; big = m.rig('big', runs.with_sword(f.body(1.6, 6).bones)); big.scale = (2, 2, 2); q = runs.run(big, quiet=True)
+    near(q['speed'], 2 * r['speed'], .01, 'speed of a rig scaled by 2'); near(q['stride'], 2 * r['stride'], .01, 'stride of a rig scaled by 2'); expect(not q['notes'], f'{q["notes"]}')
+    turned = m.rig('turned', runs.with_sword(f.body(1.6, 6).bones)); turned.rotation_euler = (0, 0, 2.0); turned.location = (3, 4, 1); q = runs.run(turned, quiet=True)
+    near(q['speed'], r['speed'], .01, 'speed of a turned and moved rig'); expect(not q['notes'], f'{q["notes"]}')
+
+
+@case('runs: a planted foot stays put between the frames too, and a shorter run in the same clip leaves no old keys behind')
+def _():
+    sc = bpy.context.scene
+    for style in runs.STYLES:
+        rig, r, _p = run_poses(style=style); step = r['speed'] / sc.render.fps; n = r['frames']; feet = []
+        for k in range(4 * n + 1):
+            sc.frame_set(1 + k // 4, subframe=k % 4 / 4); feet.append(rig.pose.bones['toe.L'].head.copy())
+        floor = min(p.z for p in feet); down = [p.y - step * k / 4 for k, p in enumerate(feet[:int(runs.STYLES[style]['stance'] * n * 4)]) if p.z < floor + .006]
+        expect(max(down) - min(down) < .009, f'{style}: the planted foot strays {(max(down) - min(down)) * 1000:.0f} mm between the frames')
+    rig, r, _p = run_poses(style='travel'); name = rig.animation_data.action.name; head = rig.pose.bones['head']; head.scale = (1, 1, 1); head.keyframe_insert('scale', frame=30)
+    runs.run(rig, 'travel', clip=name, frames=10, quiet=True)
+    last = max(k.co[0] for c in m.of(rig) if c.data_path.endswith(('rotation_quaternion', 'location')) for k in c.keyframe_points)
+    expect(last == 11, f'keys go to frame {last:g} after a run of 10 frames'); expect(any(k.co[0] == 30 for c in m.of(rig) if c.data_path.endswith('scale') for k in c.keyframe_points), 'a key that was not run() is gone')
+    expect(not m.loop_notes(rig, 10, posed=True), f'{m.loop_notes(rig, 10, posed=True)}')
+
+
+@case('fault: a run whose limbs fall short, whose legs are too short or whose point meets the ground says so, and a sound one does not')
+def _():
+    for frames in (9, 12, 13, 14, 16, 24, 48):
+        for heads in (5, 6, 8):
+            for change in ({}, {'lean': 25}):
+                rig, r, _p = run_poses(heads, frames=frames, **change)
+                expect(r['reach'] < .006 and not r['notes'], f'trail at {heads} heads, {frames} frames, {change}: {r["notes"]}')
+    for style in runs.STYLES:
+        for heads in (5, 6, 8):
+            rig, r, _p = run_poses(heads, style); expect(not r['notes'] and r['reach'] < .006, f'{style} at {heads} heads: {r["notes"]}')
+    rig, r, _p = run_poses(front=.9, back=.9)
+    expect(r['reach'] > .1 and flagged(r['notes'], 'short of its place') and r['notes'][0].severity == 'should fix' and r['notes'][0].check == 'runs.run', f'{r["reach"]}: {r["notes"]}')
+    rig, r, _p = run_poses(3, 'ready'); expect(flagged(r['notes'], 'hand.R', 'short') and flagged(r['notes'], 'legs are'), f'{r["notes"]}')
+    rig, r, P = run_poses(3); expect(flagged(r['notes'], 'legs are'), f'{r["notes"]}'); expect(min(q['sword'][1].z for q in P) > .02, 'the point of the drawn sword meets the ground at 3 heads')
+    long = m.rig('long', runs.with_sword(f.body(1.6, 6).bones, length=1.2)); r = runs.run(long, quiet=True); expect(flagged(r['notes'], 'point', 'ground'), f'{r["notes"]}')
+    huge = m.rig('huge', runs.with_sword(f.body(1.6, 6).bones, length=3)); r = runs.run(huge, 'travel', quiet=True); expect(flagged(r['notes'], 'scabbard', 'ground'), f'{r["notes"]}')
+    rig, r, _p = run_poses(front=.52, back=.64); worst = max(r['short'], key=r['short'].get)
+    expect(.01 < r['reach'] < .05 and r['notes'] and r['notes'][0].startswith(f'{worst} falls'), f'short by {r["reach"] * 1000:.0f} mm on {worst}: {r["notes"]}')
+
+
+@case('fault: a run that would key nothing or key it wrong is refused with one sentence, before a clip is started')
+def _():
+    rig = runner()
+    for kw, word in (({'frames': 0}, 'frames=0'), ({'frames': -4}, 'frames=-4'), ({'frames': 2}, 'frames=2'), ({'frames': 8}, 'frames=8'), ({'frames': 12.5}, 'whole number'), ({'hand': 'left'}, "'left'")):
+        refused(lambda: runs.run(rig, 'trail', clip='x', **kw), word)
+    refused(lambda: runs.run(rig, 'trail', clip='x', hand='L'), 'scabbard', "side='R'")
+    m.ik(rig, 'shin.L'); refused(lambda: runs.run(rig, clip='x'), 'shin.L', 'constraint')
+    rig.pose.bones['shin.L'].constraints[0].mute = True; runs.run(rig, clip='y', quiet=True)
+    rig.pose.bones['hand.R'].rotation_mode = 'XYZ'; refused(lambda: runs.run(rig, clip='x'), 'hand.R', 'QUATERNION')
+    lying = m.rig('lying', {k: (Vector((v[0][0], v[0][2], -v[0][1])), Vector((v[1][0], v[1][2], -v[1][1])), v[2]) for k, v in runs.with_sword(f.body(1.6, 6).bones).items()})
+    refused(lambda: runs.run(lying, clip='x'), 'upright')
+    for kw in ({'lean': None}, {'front': -.5, 'back': .2}, {'front': 0, 'back': 0}, {'back': 0}, {'hips': 0}, {'bob': -.1}, {'stance': .4}, {'twist': float('nan')}, {'sway': '3'}, {'start': None}):
+        other = runner(); refused(lambda: runs.run(other, clip='x', **kw), next(iter(kw)))
+    other = runner(); m.rig('spare', ARM); c = other.pose.bones['hand.R'].constraints.new('COPY_ROTATION'); c.influence = 0; runs.run(other, clip='z', quiet=True); c.influence = 1; refused(lambda: runs.run(other, clip='x'), 'hand.R')
+    bones = runs.with_sword(f.body(1.6, 6).bones); a_, c_ = (Vector(v) for v in bones['hand.R'][:2]); bones['finger.R'] = (c_, c_ + (c_ - a_) * .6 + Vector((0, -.01, 0)), 'hand.R')
+    fingered = m.rig('fingered', bones); m.ik(fingered, 'finger.R', 3); refused(lambda: runs.run(fingered, clip='x'), 'hand.R', 'constraint')
+    driven = runner(); driven.pose.bones['forearm.L'].driver_add('rotation_quaternion', 1).driver.expression = '0'; refused(lambda: runs.run(driven, clip='x'), 'forearm.L', 'driver')
+    refused(lambda: runs.with_sword(f.body(1.6, 6).bones, length=0), 'length'); refused(lambda: runs.with_sword(f.body(1.6, 6).bones, length=-1), 'length'); refused(lambda: runs.with_sword(f.body(1.6, 6).bones, side='left'), "'left'")
+
+
+@case('runs: the check for skating that the reference shows passes on a run in place, and leaves the scene as it was')
+def _():
+    text = open(os.path.join(SKILLS, 'blender-character-animation', 'references', 'sword-runs.md')).read(); code = text.split('## Checking the feet')[1].split('```python')[1].split('```')[0]
+    rig, r, _p = run_poses(); was = (set(o.name for o in bpy.data.objects), set(a.name for a in bpy.data.actions), rig.parent, rig.matrix_world.copy())
+    space = {'bpy': bpy, 'm': m, 'rig': rig, 'r': r}; import rig_check; space['rig_check'] = rig_check; exec(compile(code, 'sword-runs.md', 'exec'), space)
+    expect(not space['found']['notes'], f'{space["found"]["notes"]}'); bpy.context.view_layer.update()
+    expect((set(o.name for o in bpy.data.objects), set(a.name for a in bpy.data.actions), rig.parent) == was[:3] and (rig.matrix_world.translation - was[3].translation).length < 1e-6, 'the check left something behind')
+
+
+def pitch(q, bone):
+    """How far a bone leans forward of upright, degrees."""
+    d = along(q, bone); return math.degrees(math.atan2(-d.y, d.z))
+
+
+@case('runs: at 60 frames a cycle no joint jumps, and the ankles bend no further than ankles do')
+def _():
+    for style in runs.STYLES:
+        rig, r, _p = run_poses(style=style, frames=60); was = {}; worst = (0, '')
+        for i in range(1, 62):
+            bpy.context.scene.frame_set(i)
+            for p in rig.pose.bones:
+                q = p.rotation_quaternion.copy()
+                if p.name in was: turn = math.degrees(was[p.name].rotation_difference(q).angle) % 360; worst = max(worst, (min(turn, 360 - turn), f'{p.name} on frame {i}'))
+                was[p.name] = q
+        expect(worst[0] < 12, f'{style}: {worst[1]} turns {worst[0]:.0f} degrees in one frame of 60 a cycle')
+        rig, r, P = run_poses(style=style, frames=120); bones = rig.data.bones
+        rest = math.degrees((bones['shin.L'].tail_local - bones['shin.L'].head_local).angle(bones['foot.L'].tail_local - bones['foot.L'].head_local))
+        bent = [math.degrees(along(q, 'shin.L').angle(along(q, 'foot.L'))) - rest for q in P]; down = int(runs.STYLES[style]['stance'] * 120) + 1
+        expect(max(bent[:down]) < 30 and max(bent[down:]) < 20, f'{style}: the ankle bends {max(bent[:down]):.0f} degrees in stance and {max(bent[down:]):.0f} in the swing')
+        knee = [math.degrees(along(q, 'thigh.L').angle(along(q, 'shin.L'))) for q in P]; expect(max(knee) < 126, f'{style}: the knee folds {max(knee):.0f} degrees'); stuck = sum(k > 124.9 for k in knee) / len(knee)
+        expect(stuck < .11, f'{style}: the knee sits at its limit for {stuck:.0%} of the cycle')
+        z = [q['toe.L'][0].z for q in P]; swing = z[down:] + z[:1]; turns = sum((b - a > 1e-5) != (c - b > 1e-5) for a, b, c in zip(swing, swing[1:], swing[2:]))
+        expect(turns == 1 and max(z) - min(z) > .14, f'{style}: the swinging foot rises {(max(z) - min(z)) * 100:.0f} cm and turns back {turns} times: once up, once down, 14 cm or more')
+
+
+@case('runs: at every number of frames it accepts the feet leave the ground twice, and a rate too low for the cycle says so')
+def _():
+    for style in runs.STYLES:
+        for n in range(9, 49):
+            rig, r, P = run_poses(style=style, frames=n); floor = min(q[f'toe.{s}'][0].z for q in P for s in 'LR')
+            air = [i for i, q in enumerate(P) if all(q[f'toe.{s}'][0].z > floor + .012 for s in 'LR')]
+            expect(any(i < n / 2 for i in air) and any(i >= n / 2 for i in air), f'{style} in {n} frames: in the air on {air}')
+    sc = bpy.context.scene; sc.render.fps = 12; rig, r, _p = run_poses()
+    expect(r['frames'] == 9 and flagged(r['notes'], '12 frames a second', '0.75 s instead of 0.50') and r['notes'][0].severity == 'note', f'{r["notes"]}')
+    rig, r, _p = run_poses(frames=9); expect(not r['notes'], f'frames were asked for: {r["notes"]}')
+    sc.render.fps = 60; sc.render.fps_base = 2; rig, r, _p = run_poses(); expect(r['frames'] == 15 and not r['notes'], f'60 over 2 is 30 a second: {r["frames"]} frames, {r["notes"]}')
+
+
+@case('runs: trunk, arms and scabbard are held to their angles, and the hands to their places')
+def _():
+    for style, cycle in (('trail', 12), ('ready', 14), ('travel', 16)):
+        S = runs.STYLES[style]; rig, r, P = run_poses(style=style); expect(r['frames'] == cycle, f'{style}: {r["frames"]} frames a cycle at 24 a second')
+        for i, q in enumerate(P):
+            for bone, share in (('spine', .75), ('chest', 1), ('neck', .55), ('head', .15)):
+                b_ = rig.data.bones[bone]; drawn = math.degrees(math.atan2(-(b_.tail_local - b_.head_local).y, (b_.tail_local - b_.head_local).z))      # as the bone lies at rest
+                near(pitch(q, bone) - drawn, S['lean'] * share, 3, f'{style}: {bone} forward on frame {i + 1}, degrees')
+            tilt = math.degrees(math.asin((q['upper arm.L'][0] - q['upper arm.R'][0]).normalized().z)); expect(abs(tilt) < S['roll'] * .6 + .5, f'{style}: the shoulders tilt {tilt:.1f} degrees on frame {i + 1}')
+        yaw = lambda q, bone: math.degrees(math.atan2((q[bone][1] - q[bone][0]).x, -(q[bone][1] - q[bone][0]).y))
+        expect(max(yaw(q, 'spine') for q in P) - min(yaw(q, 'spine') for q in P) > 3, f'{style}: the spine does not turn')
+        swing = [math.degrees(math.atan2(along(q, 'scabbard').z, along(q, 'scabbard').y)) for q in P]
+        span = max(swing) - min(swing); expect(.5 * S['sway'] < span < 1.4 * S['sway'], f'{style}: the scabbard swings {span:.1f} degrees, made for {S["sway"]}')
+        if style == 'trail':
+            for i, q in enumerate(P):
+                palm = q['hand.L'][0].lerp(q['hand.L'][1], .5); expect(palm.z > q['chest'][0].z - .05, f'trail: the free hand is at {palm.z * 100:.0f} cm on frame {i + 1}, below the chest at {q["chest"][0].z * 100:.0f}')
+            continue
+        for i, q in enumerate(P):
+            mouth, end_ = q['scabbard']; line = (end_ - mouth).normalized(); palm = q['hand.L'][0].lerp(q['hand.L'][1], .5)
+            expect(.02 < (palm - mouth).dot(line) < .08, f'{style}: the scabbard hand is {(palm - mouth).dot(line) * 100:.0f} cm down the scabbard from its mouth on frame {i + 1}')
+            expect(along(q, 'hand.L').z < -.4, f'{style}: the scabbard hand is turned over on frame {i + 1}')
+            if style == 'ready':
+                middle = q['upper arm.R'][0].lerp(q['forearm.R'][1], .5); expect(q['forearm.R'][0].x - middle.x < -.02, f'ready: the elbow of the sword arm points inward on frame {i + 1}')
+    rig, r, P = run_poses(style='travel'); y = [q['hand.R'][0].y for q in P]; expect(max(y) - min(y) > .3, f'travel: the free arm swings only {(max(y) - min(y)) * 100:.0f} cm')
+
+
+@case('runs: the scabbard stays close to the body')
+def _():
+    from mathutils.bvhtree import BVHTree
+    body = f.body(1.6, 6); rig = m.rig('hero', runs.with_sword(body.bones)); m.bind_auto(body.mesh, rig, [k for k in body.bones if k != 'root'])
+    names = {g.index: g.name.split('.')[0] for g in body.mesh.vertex_groups}; main = [names[max(v.groups, key=lambda g: g.weight).group] if v.groups else '' for v in body.mesh.data.vertices]
+    trunk = [list(p.vertices) for p in body.mesh.data.polygons if all(main[i] in ('thigh', 'shin', 'hips', 'spine') for i in p.vertices)]
+    for style, most in (('trail', .078), ('ready', .135), ('travel', .114)):                 # to its middle line; it is about 3 cm thick
+        r = runs.run(rig, style, clip=style, quiet=True); worst = 0
+        for i in range(1, r['frames'] + 1):
+            bpy.context.scene.frame_set(i); ev = body.mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], trunk); ev.to_mesh_clear()      # not the hand that holds it
+            q = posed(rig, i)['scabbard']; worst = max(worst, min(tree.find_nearest(q[0].lerp(q[1], j / 24))[3] for j in range(25)))
+        expect(worst < most, f'{style}: the scabbard floats {worst * 100:.1f} cm from the body')
+
+
+@case('runs: what is left on the rig does not get into the run, and keys that will are named')
+def _():
+    rig, r, clean = run_poses()
+    other = runner(); other.pose.bones['chest'].scale = (1.1, 1.1, 1.1); other.pose.bones['root'].rotation_quaternion = Quaternion((0, 0, 1), .5); other.pose.bones['hand.L'].location = (.1, 0, 0)
+    r = runs.run(other, clip='a', quiet=True); q = posed(other, 1); far_ = max((q[k][1] - clean[0][k][1]).length for k in q); expect(far_ < 1e-4 and not r['notes'], f'a pose left on the rig moves the run by {far_ * 100:.0f} cm: {r["notes"]}')
+    m.pose(other, 'root', move={1: (0, 0, 0), 13: (0, -1, 0)}); r = runs.run(other, clip='a', quiet=True)
+    expect(flagged(r['notes'], 'keys', 'root') and r['notes'][0].severity == 'note', f'{r["notes"]}')
+    third = runner(); m.clip(third, 'b'); third.pose.bones['chest'].scale = (1.2, 1.2, 1.2); third.pose.bones['chest'].keyframe_insert('scale', frame=1); r = runs.run(third, quiet=True); expect(flagged(r['notes'], 'keys', 'chest'), f'{r["notes"]}')
+
+
+@case('runs: a run replaces the run it overlaps, whatever the rig is called, and leaves one that only follows it')
+def _():
+    rig, r, _p = run_poses(style='travel', start=5); keys = lambda: sorted({round(k.co[0]) for c in m.of(rig) for k in c.keyframe_points})
+    expect(keys() == list(range(5, 22)), f'start=5 keyed {keys()}'); name = rig.animation_data.action.name; expect(name.startswith('travel'), f'clip= gave {name}')
+    rig.name = 'renamed'; runs.run(rig, 'travel', clip=name, start=5, frames=10, quiet=True); expect(keys() == list(range(5, 16)), f'after a rename and 10 frames: {keys()}')
+    runs.run(rig, 'travel', clip=name, start=1, frames=9, quiet=True); expect(keys() == list(range(1, 11)), f'another start over the same frames: {keys()}')
+    runs.run(rig, 'travel', clip=name, start=10, frames=9, quiet=True); expect(keys() == list(range(1, 20)), f'a run after a run: {keys()}')
+
+
+@case('runs: the rate and the size are those the rig really has')
+def _():
+    rig, r, _p = run_poses(); now = bpy.context.scene; there = bpy.data.scenes.new('game'); there.render.fps = 60
+    lone = runner(); now.collection.objects.unlink(lone) if lone.name in now.collection.objects else None
+    for c in list(lone.users_collection): c.objects.unlink(lone)
+    there.collection.objects.link(lone); q = runs.run(lone, quiet=True); expect(q['frames'] == 30, f'a rig in a scene at 60 a second got {q["frames"]} frames')
+    third = bpy.data.scenes.new('film'); third.collection.objects.link(lone); refused(lambda: runs.run(lone, clip='x'), 'frame rates')
+    for scale, speed in (((1, 2, 1), 2), ((1, 1, 2), 1), ((2, 1, 1), 1)):
+        big = runner(); big.scale = scale; q = runs.run(big, quiet=True); near(q['speed'], speed * r['speed'], .01, f'speed of a rig scaled by {scale}')
+
+
+@case('runs: a rig without the sword bones, or a setting that does not exist, is named')
+def _():
+    rig = m.rig('bare', f.body(1.6, 6).bones)
+    try: runs.run(rig); expect(False, 'a rig without a sword was accepted')
+    except KeyError as e: expect('scabbard' in str(e) and 'with_sword' in str(e), str(e))
+    rig = runner()
+    try: runs.run(rig, 'trail', leen=3); expect(False, 'an unknown setting was accepted')
+    except TypeError as e: expect('leen' in str(e), str(e))
+
+
+@case('runs: three clips reach a game file under their own names, each one closed')
+def _():
+    body = f.body(1.6, 6); rig = m.rig('hero', runs.with_sword(body.bones)); m.bind_auto(body.mesh, rig, [k for k in body.bones if k != 'root'])
+    for name in ('sword', 'scabbard'):
+        o = b.box(name + ' part', (.03, .03, .03), at=rig.data.bones[name].head_local); b.bake(o); m.bind(o, rig, name)
+    for style in runs.STYLES: runs.run(rig, style, clip='run_' + style)
+    r = m.export_gltf(out('runs.glb'), rig); print(r['animations'])
+    expect({'run_' + k for k in runs.STYLES} <= set(r['animations']), f'clips in the file: {r["animations"]}'); expect(not flagged(r['notes'], 'loop'), f'{r["notes"]}')
 
 
 @case('whole poses: the light body bound as the docs say holds in all eighteen but the turned wrist, which needs a twist bone')
