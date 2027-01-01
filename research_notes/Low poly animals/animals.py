@@ -38,7 +38,7 @@ def fox(leg=0.0, muzzle=1.0, fat=1.0):
     lp.colour(body, BLACK, where=lambda c, n, p: p == 'last end')
     tail = lp.limb('tail', [(0, y, z + leg, r * fat) for y, z, r in ((.22, .33, .03), (.30, .31, .062), (.40, .255, .082), (.49, .205, .062), (.585, .20, .008))], sides=8, budget=120)
     lp.colour(tail, '#d4651f'); lp.colour(tail, WHITE, where=lambda c, n, p: c.y > .475)
-    ears = lp.limb('ears', [(.05, -.283, .49 + leg, .042, .03), (.08, -.295, .555 + leg, .036, .038), (.118, -.325, .63 + leg, .003)], sides=6, mirror=True, budget=80)
+    ears = lp.limb('ears', [(.05, -.283, .49 + leg, .042, .03), (.08, -.295, .555 + leg, .036, .038), (.118, -.325, .63 + leg, .003)], sides=6, mirror=True, face=(1, 0, 0), budget=80)
     _cup(ears, .555 + leg)
     lp.colour(ears, '#d4651f'); lp.colour(ears, '#5a2d1c', where=lambda c, n, p: n.y < -.35 and c.z < .585 + leg)
     lp.colour(ears, DARK, where=lambda c, n, p: c.z > .575 + leg or n.y > .5)
@@ -78,7 +78,7 @@ def horse():
     fore = lp.limb('forelock', [(0, -.90, 2.12, .05, .025), (0, -1.0, 2.07, .055, .018), (0, -1.07, 1.95, .006)], sides=4, quiet=True); lp.colour(fore, mane)
     tail = lp.limb('tail', [(0, .72, 1.36, .06), (0, .83, 1.30, .082, .075), (0, .93, 1.15, .11, .095), (0, 1.01, .92, .125, .11), (0, 1.04, .66, .11, .09), (0, 1.01, .44, .065, .05)], sides=8, budget=120, quiet=True)
     lp.colour(tail, mane)
-    ears = lp.limb('ears', [(.065, -.88, 2.08, .045, .03), (.08, -.875, 2.19, .036, .022), (.098, -.88, 2.31, .004)], sides=4, mirror=True, budget=60, quiet=True)
+    ears = lp.limb('ears', [(.065, -.88, 2.08, .045, .03), (.08, -.875, 2.19, .036, .022), (.098, -.88, 2.31, .004)], sides=4, mirror=True, face=(1, 0, 0), budget=60, quiet=True)
     lp.colour(ears, coat); lp.colour(ears, mane, where=lambda c, n, p: c.z > 2.2 or n.y < -.4)
     return [body, crest, fore, tail, ears, *eyes(-.985, 1.975, .135, .038, .024)]
 
@@ -94,7 +94,7 @@ def hen():
     lp.colour(body, '#e9a81e', where=lambda c, n, p: p.endswith('leg') and c.z < .10 or c.y < -.19 and p != 'hind leg')
     lp.colour(body, '#d9a23a', where=lambda c, n, p: p == 'last end')
     wings = lp.limb('wings', [(.045, -.10, .278, .004, .014), (.112, -.045, .266, .016, .058), (.122, .048, .265, .016, .052), (.085, .175, .305, .002)],
-                    sides=6, mirror=True, quiet=True)       # folded: the front sunk in the breast, the lower edge up to a point
+                    sides=6, mirror=True, quiet=True, face=(1, 0, 0))       # folded: the front sunk in the breast, the lower edge up to a point
     lp.colour(wings, dark)
     tail = lp.limb('tail', [(0, .17, .35, .045, .05), (0, .255, .42, .026, .07), (0, .335, .475, .006, .022)], sides=6, quiet=True); lp.colour(tail, dark)
     comb = lp.limb('comb', [(0, -.175, .47, .012, .02), (0, -.17, .51, .011, .035), (0, -.135, .535, .004, .012)], sides=4, quiet=True); lp.colour(comb, '#c9261e')
@@ -125,9 +125,9 @@ def mascot():
     hood = lp.shell('hood', body, lambda c, n, p: p in ('body', 'first end') and c.y > -.17 and c.z > .53 - max(0, c.y) * .5 and n.z > -.35, .03, lift=.008,
                     move=_peak, budget=400, quiet=True)
     lp.colour(hood, hoodc)
-    ears = lp.limb('ears', [(.17, -.07, .78, .075, .045), (.235, -.025, .93, .05, .03), (.30, .055, 1.05, .006)], sides=4, mirror=True, budget=60, quiet=True)
+    ears = lp.limb('ears', [(.17, -.07, .78, .075, .045), (.235, -.025, .93, .05, .03), (.30, .055, 1.05, .006)], sides=4, mirror=True, face=(1, 0, 0), budget=60, quiet=True)
     lp.colour(ears, hoodc); lp.colour(ears, cream, where=lambda c, n, p: n.y < -.4 and c.z < .93)
-    arms = lp.limb('arms', [(.27, -.08, .42, .05, .06), (.37, -.10, .34, .055, .065), (.415, -.115, .26, .02, .025)], sides=6, mirror=True, budget=80, quiet=True)
+    arms = lp.limb('arms', [(.27, -.08, .42, .05, .06), (.37, -.10, .34, .055, .065), (.415, -.115, .26, .02, .025)], sides=6, mirror=True, face=(1, 0, 0), budget=80, quiet=True)
     lp.colour(arms, coat)
     eye = []                                                   # looking forward: these sit on the flat of the face
     for label, x, z, path, hexed in (('eyes', .105, .50, ((-.315, .04), (-.337, .048), (-.348, .018)), BLACK), ('eyes glint', .092, .515, ((-.343, .012), (-.355, .007)), WHITE)):

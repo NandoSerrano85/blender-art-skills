@@ -1,5 +1,5 @@
 """lowpoly.py (modeling): the strip method, legs, limbs, shells, colours, reference planes, the triangle budget and the silhouette measure."""
-import math, os, re, sys
+import contextlib, io, math, os, re, sys
 
 from harness import ROOT, case, expect, flagged, main, metric, near, out, use
 
@@ -233,7 +233,7 @@ def _():
     expect(world(150, 90).y > .5, 'the side picture has its nose to the left as seen from +X, so right of the middle is +Y')
     expect(e.hide_render and e.hide_select and all(e.lock_location) and e.color[3] < .5 and e.location.x < 0, 'not faded, locked and out of the way')
     f = lp.reference(path, 'front', height=1); bpy.context.view_layer.update()
-    expect(f.location.y > 0 and abs(f.matrix_world.to_3x3().col[0].x - 1) < 1e-5, 'the front picture does not face -Y')
+    expect(f.hide_render and f.location.y > 0 and abs(f.matrix_world.to_3x3().col[0].x - 1) < 1e-5, 'the front picture does not face -Y')
     raises(lambda: lp.reference(path, 'top', height=1), "'front' or 'side'"); raises(lambda: lp.reference(path + 'x', 'side', height=1), 'no picture')
     raises(lambda: lp.reference(path, 'side', height=1, top=80, sole=20), 'top above sole')
 
@@ -295,11 +295,17 @@ def _():
 @case('loops that would wring the body are refused by name')
 def _():
     swapped = list(POINTS); swapped[2] = (.02, .43, .28)
-    raises(lambda: dog_of(swapped), 'loop 2', 'swapped')
+    raises(lambda: dog_of(swapped), 'z_low is above z_high')
     order = list(POINTS); order[1], order[2] = order[2], order[1]
     raises(lambda: dog_of(order), 'doubles back', 'in order')
     leaning = list(POINTS); leaning[4] = ((-.30, .52), (-.22, .30)); leaning[5] = ((-.22, .56), (-.36, .40))
     raises(lambda: dog_of(leaning), 'cross')
+    for k in (0, 4, 5):                                       # a leaning loop the wrong way round is named, also the first
+        q = [((p[0], p[2]), (p[0], p[1])) if len(p) == 3 else p for p in POINTS]; q[k] = q[k][::-1]
+        raises(lambda: dog_of(q), f'loop {k} of points', 'wrong way round')
+    raises(lambda: dog_of([(y, b, a) for y, a, b in POINTS[:4]], WIDTHS[:4], legs=[]), 'change the two round')
+    mirrored = [(-p[0], p[1], p[2]) if len(p) == 3 else tuple((-y, z) for y, z in p) for p in POINTS]
+    raises(lambda: dog_of(mirrored, legs=[lp.leg(.12, .09), lp.leg(-.18, .11, end='hind')]), 'faces +Y', 'y -> -y')
     raises(lambda: dog_of(POINTS + [POINTS[0]], WIDTHS + [WIDTHS[0]]), 'same place')
     raises(lambda: lp.from_side_outline('x', [(0, .3), (1, .3), (1, .5), (0, .5)], [.1] * 4), 'polygon', '(y, z_low, z_high)')
     raises(lambda: lp.from_side_outline('x', POINTS, WIDTHS, legs=lp.leg(-.1, .09)), 'a list')
@@ -314,25 +320,32 @@ def _():
 @case('every stance keeps its shape: where the joints stand, how thick the leg is at each, where the foot points')
 def _():
     body = [(.6, .5, .8), (0, .5, .82), (-.6, .5, .8)]
-    want = {  # stance, end: {joint: (height, width, depth)} for a leg .1 wide under a belly at .5 m, and how far the sole reaches forward and back
-        ('paw', 'front'): ({'elbow': (.35, None, .076), 'wrist': (.14, .042, .048), 'paw': (.045, .056, .06), 'sole': (0, .072, .104)}, -.102, .002),
-        ('paw', 'hind'): ({'knee': (.37, None, .10), 'hock': (.20, .044, .06), 'paw': (.045, .052, .06), 'sole': (0, .068, .10)}, -.065, .035),
-        ('hoof', 'front'): ({'wrist': (.25, .042, .05), 'fetlock': (.085, .034, .04), 'coronet': (.035, .044, .048), 'sole': (0, .06, .068)}, -.064, .004),
-        ('flat', 'front'): ({'ankle': (.11, .076, .076), 'sole': (0, .10, .18)}, -.19, -.01),
-        ('bird', 'hind'): ({'hock': (.25, .026, .026), 'ankle': (.045, .022, .022), 'sole': (0, .068, .16)}, -.14, .02)}
+    want = {  # a leg .1 wide, foot at x .12, under a belly .5 m up: {joint: (x, y, z, width, depth)}, the toe and the heel of the sole
+    ('bird', 'front') : ({'feathers': (0.121, 0.01, 0.36, 0.06, 0.068), 'hock': (0.121, 0.045, 0.25, 0.026, 0.026), 'ankle': (0.12, -0.005, 0.045, 0.022, 0.022), 'sole': (0.12, -0.06, 0.0, 0.068, 0.16)}, -0.14, 0.02) ,
+    ('bird', 'hind') : ({'feathers': (0.121, 0.01, 0.36, 0.06, 0.068), 'hock': (0.121, 0.045, 0.25, 0.026, 0.026), 'ankle': (0.12, -0.005, 0.045, 0.022, 0.022), 'sole': (0.12, -0.06, 0.0, 0.068, 0.16)}, -0.14, 0.02) ,
+    ('column', 'front') : ({'knee': (0.121, 0.0, 0.275, 0.068, 0.094), 'ankle': (0.12, 0.0, 0.08, 0.092, 0.092), 'sole': (0.12, -0.01, 0.0, 0.108, 0.116)}, -0.068, 0.048) ,
+    ('column', 'hind') : ({'knee': (0.121, 0.0, 0.275, 0.068, 0.094), 'ankle': (0.12, 0.0, 0.08, 0.092, 0.092), 'sole': (0.12, -0.01, 0.0, 0.108, 0.116)}, -0.068, 0.048) ,
+    ('flat', 'front') : ({'knee': (0.121, 0.0, 0.275, 0.068, 0.088), 'ankle': (0.12, 0.0, 0.11, 0.076, 0.076), 'sole': (0.12, -0.1, 0.0, 0.1, 0.18)}, -0.19, -0.01) ,
+    ('flat', 'hind') : ({'knee': (0.121, 0.0, 0.275, 0.068, 0.088), 'ankle': (0.12, 0.0, 0.11, 0.076, 0.076), 'sole': (0.12, -0.1, 0.0, 0.1, 0.18)}, -0.19, -0.01) ,
+    ('hoof', 'front') : ({'elbow': (0.154, 0.0, 0.43, 0.018, 0.08), 'wrist': (0.141, -0.005, 0.25, 0.042, 0.05), 'cannon': (0.137, 0.0, 0.21, 0.03, 0.036), 'fetlock': (0.127, 0.0, 0.085, 0.034, 0.04), 'coronet': (0.123, -0.02, 0.035, 0.044, 0.048), 'sole': (0.12, -0.03, 0.0, 0.06, 0.068)}, -0.064, 0.004) ,
+    ('hoof', 'hind') : ({'knee': (0.156, -0.035, 0.435, 0.014, 0.104), 'hock': (0.145, 0.065, 0.3, 0.042, 0.06), 'cannon': (0.141, 0.055, 0.25, 0.028, 0.036), 'fetlock': (0.127, 0.045, 0.09, 0.036, 0.042), 'coronet': (0.123, 0.025, 0.035, 0.042, 0.046), 'sole': (0.12, 0.015, 0.0, 0.058, 0.066)}, -0.018, 0.048) ,
+    ('paw', 'front') : ({'elbow': (0.143, 0.0, 0.35, 0.039, 0.076), 'wrist': (0.129, -0.005, 0.14, 0.042, 0.048), 'paw': (0.123, -0.025, 0.045, 0.056, 0.06), 'sole': (0.12, -0.05, 0.0, 0.072, 0.104)}, -0.102, 0.002) ,
+    ('paw', 'hind') : ({'knee': (0.144, -0.05, 0.37, 0.035, 0.1), 'hock': (0.133, 0.08, 0.2, 0.044, 0.06), 'paw': (0.123, 0.03, 0.045, 0.052, 0.06), 'sole': (0.12, -0.015, 0.0, 0.068, 0.1)}, -0.065, 0.035) ,
+    }
+    expect(set(want) == set(lp.STANCES), f'a stance without its numbers here: {set(lp.STANCES) ^ set(want)}')
     for (stance, end), (joints, front, back) in want.items():
         bpy.ops.wm.read_factory_settings(use_empty=True)
         o = lp.from_side_outline('s', body, [.3, .34, .3], legs=[lp.leg(0, .1, end=end, stance=stance, x=.12)], quiet=True)
         name = f'{end} leg'; got = o['joints'][f'{end}.L']
         leg = {v for p in o.data.polygons if o['parts'][o.data.attributes['part'].data[p.index].value] == name for v in p.vertices}
         co = [o.data.vertices[i].co for i in leg if o.data.vertices[i].co.x > 0]
-        for joint, (z, wide, deep) in joints.items():
-            near(got[joint][2], z, .002, f'{stance} {end}: height of the {joint}')
+        for joint, (x, y, z, wide, deep) in joints.items():
+            for k, (have, ask) in enumerate(zip(got[joint], (x, y, z))): near(have, ask, .003, f'{stance} {end}: {"xyz"[k]} of the {joint}')
             ring = [c for c in co if abs(c.z - got[joint][2]) < 2e-4]
-            if wide: near(max(c.x for c in ring) - min(c.x for c in ring), wide, .003, f'{stance} {end}: width at the {joint}')
-            near(max(c.y for c in ring) - min(c.y for c in ring), deep, .004, f'{stance} {end}: depth at the {joint}')
+            near(max(c.x for c in ring) - min(c.x for c in ring), wide, .003, f'{stance} {end}: width at the {joint}')
+            near(max(c.y for c in ring) - min(c.y for c in ring), deep, .003, f'{stance} {end}: depth at the {joint}')
         sole = [c.y for c in co if abs(c.z) < 1e-6]
-        near(min(sole), front, .004, f'{stance} {end}: toe'); near(max(sole), back, .004, f'{stance} {end}: heel')
+        near(min(sole), front, .003, f'{stance} {end}: toe'); near(max(sole), back, .003, f'{stance} {end}: heel')
     for stance in ('paw', 'hoof'):                            # seen from the front the legs lean in to the ground
         bpy.ops.wm.read_factory_settings(use_empty=True)
         j = lp.from_side_outline('l', body, [.3, .34, .3], legs=[lp.leg(0, .1, stance=stance, x=.12)], quiet=True)['joints']['front.L']
@@ -514,6 +527,190 @@ def _():
     with open(bad, 'w') as f: f.write('not a picture')
     images = len(bpy.data.images)
     raises(lambda: lp.reference(bad, 'front', height=1), 'PNG or JPEG'); expect(len(bpy.data.images) == images, 'an empty image stayed behind')
+
+
+def joints_of(obj, part): return [tuple(v) for _, v in sorted(obj['joints'][part].to_dict().items())]
+
+
+@case('the spine, neck and tail follow the loops from the tail to the head, whatever curls over what; hip and shoulder lie in the body')
+def _():
+    o = dog()
+    mids = [tuple(round((a + b) / 2, 4) for a, b in zip((0, p[0], p[1]) if len(p) == 3 else (0, *p[0]), (0, p[0], p[2]) if len(p) == 3 else (0, *p[1]))) for p in POINTS]
+    chain = joints_of(o, 'tail') + joints_of(o, 'spine') + joints_of(o, 'neck')
+    expect(all(math.dist(a, b) < 1e-3 for a, b in zip(chain, mids)) and len(chain) == len(mids), f'not the middles of the loops, tail to head: {chain}')
+    expect(max(p[1] for p in joints_of(o, 'neck')) < -.12 and min(p[1] for p in joints_of(o, 'tail')) > .18, 'the chain is not cut where the legs stand')
+    for leg, y, name in (('front.L', -.12, 'shoulder'), ('hind.R', .18, 'hip')):
+        x, at, z = o['joints'][leg][name]; below = min(z_ for n, (_, _, z_) in o['joints'][leg].to_dict().items() if n != name)
+        expect(abs(at - y) < 1e-4 and (x > 0) == leg.endswith('L') and abs(x) < .1 and .27 < z < .42 and z > below, f'{leg}: the {name} at ({x}, {at}, {z}) is not inside the body over the leg')
+    turned = dog_of(POINTS[::-1], WIDTHS[::-1])
+    expect(joints_of(turned, 'neck') == joints_of(o, 'neck') and joints_of(turned, 'tail') == joints_of(o, 'tail'), 'the order of the loops changed the chain')
+    curl = [((-.10, .66), (-.10, .70)), ((.15, .70), (.16, .75)), ((.34, .62), (.39, .66)), ((.38, .48), (.44, .46)), (.28, .28, .42), (0, .26, .42), (-.18, .26, .44), ((-.28, .56), (-.34, .36)), (-.45, .40, .50)]
+    o = dog_of(curl, [.03, .035, .04, .05, .16, .15, .17, .13, .07], legs=[lp.leg(-.15, .08), lp.leg(.2, .1, end='hind')])
+    tail = joints_of(o, 'tail'); expect(tail[0][2] > .65 and tail[0][1] < 0 and len(tail) == 5, f'a tail over the back does not run from its tip: {tail}')
+    expect(all(p[2] < .4 for p in joints_of(o, 'spine')), f'the tail is in the spine: {joints_of(o, "spine")}')
+    neck = [(.3, .3, .45), (.1, .25, .5), (-.1, .3, .5), ((-.14, .56), (-.24, .44)), ((-.08, .72), (-.18, .72)), ((-.1, .84), (-.16, .8)), (-.3, .78, .9)]   # folded back over the body
+    o = dog_of(neck, [.1, .25, .2, .1, .08, .08, .04], legs=[lp.leg(0, .07, end='hind', stance='bird', x=.07)])
+    got = joints_of(o, 'neck'); expect(got[-1][2] > .8 and got[-1][1] < -.25 and joints_of(o, 'tail')[0][1] > .2 and joints_of(o, 'spine'), f'a bird without front legs: neck {got}, tail {joints_of(o, "tail")}')
+    up = lp.from_side_outline('penguin', [((.12, .05), (-.12, .05)), ((.18, .3), (-.18, .3)), ((.12, .55), (-.12, .55)), ((.08, .7), (-.1, .7)), ((.04, .8), (-.05, .8))], [.3, .42, .3, .2, .1], quiet=True)
+    zs = [p[2] for p in joints_of(up, 'spine')]; expect(zs == sorted(zs) or zs == sorted(zs, reverse=True), f'an upright body: the spine jumps: {zs}')
+
+
+@case('a second palette() on the same picture repaints everything that is on it, and the saved .blend and the .glb keep the colours')
+def _():
+    def shows(o):
+        mat = o.data.materials[0]; tex = next(n for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE'); w, h = tex.image.size; px = list(tex.image.pixels)
+        uv = next(u for u in o.data.uv_layers if u.active_render).data; got = set()
+        for p in o.data.polygons:
+            i = p.loop_indices[0]; k = 4 * (min(h - 1, int(uv[i].uv.y * h)) * w + min(w - 1, int(uv[i].uv.x * w))); got.add('#' + ''.join(f'{round(c * 255):02x}' for c in px[k:k + 3]))
+        return got
+    def ball(name, hexed, x=0):
+        bpy.ops.mesh.primitive_uv_sphere_add(location=(x, 0, 0)); o = bpy.context.object; o.name = name; lp.colour(o, hexed); return o
+    a, t, e = ball('fox', '#d4651f'), ball('tail', '#ffffff', 3), ball('ears', '#3a2418', 6)
+    path = out('shared.png'); lp.palette([a, t, e], path)
+    lp.colour(a, '#111111', where=lambda c, n, p: c.z < -.5); lp.palette(a, path)
+    other = ball('red', '#ff0000', 9); lp.palette(other, path)
+    want = {'fox': {'#d4651f', '#111111'}, 'tail': {'#ffffff'}, 'ears': {'#3a2418'}, 'red': {'#ff0000'}}
+    blend = out('shared.blend'); bpy.ops.wm.save_as_mainfile(filepath=blend); bpy.ops.wm.open_mainfile(filepath=blend)
+    got = {n: shows(bpy.data.objects[n]) for n in want}
+    expect(got == want and len({o.data.materials[0].name for o in bpy.data.objects if o.type == 'MESH'}) == 1, f'after saving and opening: {got}')
+    glb = out('shared.glb'); bpy.ops.export_scene.gltf(filepath=glb, export_format='GLB'); bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=glb)
+    got = {o.name: shows(o) for o in bpy.context.scene.objects if o.type == 'MESH'}
+    expect(got == want, f'read back from the .glb: {got}')
+    mine = out('mine.png'); img = bpy.data.images.new('mine', 4, 4); img.filepath_raw = mine; img.file_format = 'PNG'; img.save()
+    m = bpy.data.materials.new('own'); m.use_nodes = True; tex = m.node_tree.nodes.new('ShaderNodeTexImage'); tex.image = img
+    o = b.box('box', (1, 1, 1)); o.data.materials.clear(); o.data.materials.append(m)
+    raises(lambda: lp.palette(ball('c', '#00ff00'), mine), 'did not make', 'another path')
+    r, g = ball('r', '#ff0000'), ball('g', '#00ff00', 3); lp.palette(r, out('one.png')); lp.palette(g, out('two.png'))
+    bpy.ops.object.select_all(action='DESELECT'); r.select_set(True); g.select_set(True); bpy.context.view_layer.objects.active = r; bpy.ops.object.join()
+    lp.palette(r, out('joined.png')); expect(shows(r) == {'#ff0000', '#00ff00'}, f'joined from two palettes: {shows(r)}')
+
+
+@case('a limb that leaves sideways has wide along Y whatever it rises, and face= turns it')
+def _():
+    for rise in (0, 20, 45, 70):
+        a = math.radians(rise)
+        o = lp.limb('wing', [(.05, 0, .4, .10, .008), (.05 + .3 * math.cos(a), 0, .4 + .3 * math.sin(a), .12, .008)], sides=4, quiet=True)
+        near(o.dimensions.y, .24, .002, f'rising {rise} degrees: the wing is this wide along Y')
+    o = lp.limb('ear', [(0, 0, 0, .05, .01), (.05, 0, .2, .04, .01)], sides=4, face=(1, 0, 0), quiet=True)
+    expect(o.dimensions.y < .025 and o.dimensions.x > .12, f'face= did not turn it: {tuple(o.dimensions)}')
+    o = lp.limb('tail', [(0, 0, .3, .06, .02), (0, .3, .3, .06, .02)], sides=4, quiet=True); near(o.dimensions.x, .12, .002, 'a tail is wide along X')
+    raises(lambda: lp.limb('x', [(0, 0, 0, .1), (1, 0, 0, .1)], face=(1, 0, 0)), 'across')
+    o = lp.limb('round', [(0, 0, 0, .05), (0, 0, .3, .05)], quiet=True); expect(len(o.data.vertices) == 24, f'12 sides unasked: {len(o.data.vertices)} points')
+
+
+@case('a shell takes patches that touch at a corner, says what to do where it folds, and picks its faces where they are in the world')
+def _():
+    o = dog()
+    s = lp.shell('spots', o, lambda c, n, p: p == 'body' and c.z > .3 and ((c.y > .02) == (c.x > 0)), .008, lift=.002, quiet=True)
+    expect(faults(s) == (0, 0, 0), f'patches corner to corner: {faults(s)}')
+    raises(lambda: lp.shell('sock', o, lambda c, n, p: p == 'front leg' and c.z < .12, .01, quiet=True), 'rim', 'n.z > -.9')
+    sock = lp.shell('sock', o, lambda c, n, p: p == 'front leg' and c.z < .12 and n.z > -.9, .005, quiet=True)
+    expect(crossing(sock) == 0, 'the sock without its sole crosses itself')
+    plate = b.box('plate', (1, 1, .1)); plate.location = (0, 0, 2)
+    s = lp.shell('top', plate, lambda c, n, p: c.z > 2.04, .01, quiet=True)
+    near(min(p.z for p in world_points(s)), 2.05, .002, 'where= is asked with places in the world')
+
+
+@case('a build leaves nothing behind, refuses what is open or flat, names the part, and says when the numbers look like centimetres')
+def _():
+    before = (len(bpy.data.objects), len(bpy.data.meshes))
+    dog(); expect((len(bpy.data.objects), len(bpy.data.meshes)) == (before[0] + 1, before[1] + 1), 'the trial skins stayed in the file')
+    def skin(points, faces):
+        m = lp._Mesh(); [m.point(p) for p in points]; m.faces(faces, 'x'); return m
+    cube = [(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+    sides = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    thin = lp._unsound(skin([(0, 0, 0), (1, 0, 0), (0, 1, 0), (.5, 0, 0)], [(0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3)]))
+    expect(thin and 'no area' in thin[0], f'a face without area passed: {thin}')
+    two = skin(cube + [(x + 5, y, z) for x, y, z in cube], [])
+    two.faces(sides, 'sound'); two.faces([tuple(k + 8 for k in f) for f in sides], 'hook'); two.v[15] = Vector((4.5, .5, .5))
+    raises(lambda: lp._fit('thing', None, [0], lambda c: (two, None), 'advice'), 'pass through', 'in the hook')
+    expect(lp._unsound(skin(cube, sides)) is None, f'a cube is sound: {lp._unsound(skin(cube, sides))}')
+    expect('open' in lp._unsound(skin(cube, sides[:5]))[0], 'open edges passed')
+    raises(lambda: lp.limb('hook', [(0, 0, 0, .2), (0, .3, 0, .2), (0, 0, .1, .2)], quiet=True), 'in the hook')
+    raises(lambda: lp.from_side_outline('u', [((.5, .9), (.5, .6)), ((0, .9), (0, .6)), ((-.2, .75), (-.2, .45)), ((0, .5), (0, .2)), ((.5, .5), (.5, .2))], [.2] * 5, legs=[lp.leg(.25, .1)]), 'passes there twice', 'thinner')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): lp.from_side_outline('cm', [(30, 20, 40), (-30, 20, 40)], [15, 15])
+    expect('centimetres' in said.getvalue(), f'76 m of dog without a word: {said.getvalue()}')
+    tiny = lambda p: tuple(tiny(q) for q in p) if isinstance(p, tuple) else p * .02
+    o = lp.from_side_outline('flea', [tiny(p) for p in POINTS], [w * .02 for w in WIDTHS], legs=[lp.leg(-.0024, .0018), lp.leg(.0036, .0022, end='hind')], quiet=True)
+    expect(crossing(o) == 0, 'a dog of 1.5 cm')
+    big = dog(); off = max((v.co - w.co * .02).length for v, w in zip(o.data.vertices, big.data.vertices))
+    expect(len(o.data.vertices) == len(big.data.vertices) and off < 2e-5, f'a dog of 1.5 cm is not the dog made small: a point is {off * 1000:.2f} mm off')
+
+
+@case('ring_body holds its budget and its roundness, mass stays in range, own joints get no shoulder, spent keeps objects apart, materials are matt')
+def _():
+    side, top = [(-.4, .05, .15), (0, 0, .35), (.4, .05, .1)], [(-.4, .05), (-.1, .3), (.4, .04)]
+    o = lp.ring_body('seal', side, top, sides=16, budget=300, quiet=True); expect(lp.spent(o)['triangles'] <= 300, 'ring_body dropped the budget')
+    wide = lambda r: sum(abs(v.co.x) for v in lp.ring_body('r', side, top, round=r, quiet=True).data.vertices)
+    expect(wide(.5) > wide(1.0) * 1.05, 'ring_body dropped round=')
+    raises(lambda: lp.leg(0, .1, mass=2.0), '0.5 to 1.5')
+    own = [('knee', 0, .2, .03, .03), ('sole', 0, 0, .04, .04)]
+    expect(lp.leg(0, .1, joints=own)['mass'] == 1 and lp.leg(0, .1, joints=own, mass=1.2)['mass'] == 1.2, 'own joints= got a shoulder unasked')
+    where = lp.spent([dog(), lp.limb('tail', [(0, 0, .3, .05), (0, .2, .3, .02)], quiet=True)])['where']
+    expect('d body' not in where and 'dog body' in where and 'tail' in where, f'parts of several objects merged: {where}')
+    o = dog(); lp.colour(o, '#c06020'); near(o.data.materials[0].node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value, .85, 1e-6, 'matt')
+    near(lp.compare(o, [(y, z * 1.06) for y, z in [(.30, .30), (.02, .28), (-.46, .42), (-.46, .48), (.02, .43), (.30, .38)]], quiet=True)['missing'], 1, 1, 'measured')
+    strip = [(-.5, 0), (-.5, 1), (.5, 1), (.5, 0)]
+    plain = b.box('slab', (.1, 1, .95), at=(0, 0, .475))
+    expect(lp.compare(plain, strip, quiet=True)['notes'], 'five per cent of the outline missing went unsaid')
+
+
+@case('the count is what renders also for sources, curves and collections, and the check says it')
+def _():
+    def col(name, *objects, parent=None):
+        c = bpy.data.collections.new(name); (parent or bpy.context.scene.collection).children.link(c)
+        for o in objects:
+            for old in list(o.users_collection): old.objects.unlink(o)
+            c.objects.link(o)
+        return c
+    def herd(c):
+        e = bpy.data.objects.new('herd', None); bpy.context.scene.collection.objects.link(e); e.instance_type = 'COLLECTION'; e.instance_collection = c; return e
+    of = lambda o, **k: sum(n for _, n, _ in mesh_check.triangles([o], **k))
+    cube = b.box('cube', (1, 1, 1)); cube.modifiers.clear(); m = cube.modifiers.new('s', 'SUBSURF'); m.levels = 1; m.render_levels = 2
+    src = col('src', cube); e = herd(src); bpy.context.view_layer.layer_collection.children['src'].exclude = True
+    expect(of(e) == 192, f'an instanced source at its viewport level: {of(e)}, not 192'); expect(m.levels == 1, 'its level was not put back')
+    src.hide_viewport = True; expect(of(e) == 192, 'a source collection hidden in the viewport'); expect(src.hide_viewport, 'and hidden again')
+    part = col('part', b.box('spare', (1, 1, 1)), parent=src); part.hide_render = True
+    expect(of(e) == 192, f'a child collection off for renders was counted with its parent: {of(e)}')
+    src.hide_render = True; expect(of(e) == 0, f'a source collection off for renders was counted: {of(e)}')
+    plain = b.box('plain', (1, 1, 1)); n = of(plain)
+    kept = col('parent'); col('spare', plain, parent=kept); kept.hide_render = True
+    expect(of(plain) == 0, 'a parent collection off for renders still counts')
+    expect(of(plain, hidden=True) == n, 'hidden=True does not count what it was asked for')
+    kept.hide_render = False; plain.hide_render = True
+    rows, total = mesh_check.check([plain], budget=5, hidden=True, quiet=True); expect(total == n and any(r[0] == 'budget' for r in rows), f'check(hidden=True) counts {total}')
+    plain.hide_render = False; col2 = col('closed', plain); col2.hide_viewport = True; expect(of(plain) == n, 'a hidden collection was not counted')
+    col2.hide_viewport = False; plain.hide_set(True); expect(of(plain) == n and plain.hide_get(), 'a closed eye was not counted')
+    curve = bpy.data.curves.new('w', 'CURVE'); curve.dimensions = '3D'; curve.bevel_depth = .02; curve.resolution_u = 2; curve.render_resolution_u = 16
+    sp = curve.splines.new('BEZIER'); sp.bezier_points.add(1); sp.bezier_points[1].co = (1, 1, 0)
+    for p in sp.bezier_points: p.handle_left_type = p.handle_right_type = 'AUTO'
+    w = bpy.data.objects.new('w', curve); bpy.context.scene.collection.objects.link(w); fine = of(w); curve.render_resolution_u = 2
+    expect(fine > of(w) * 4 and curve.resolution_u == 2, f'the render resolution of a curve: {fine} against {of(w)}')
+    ball = bpy.data.metaballs.new('mb'); ball.elements.new(); mb = bpy.data.objects.new('mb', ball); bpy.context.scene.collection.objects.link(mb)
+    surf = (bpy.ops.surface.primitive_nurbs_surface_sphere_add(), bpy.context.object)[1]
+    def once(o):
+        ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); me.calc_loop_triangles(); n = len(me.loop_triangles); ev.to_mesh_clear(); return n
+    bpy.context.view_layer.update()
+    for o in (mb, surf, w): expect(of(o) == once(o) > 20, f'{o.type} counted {of(o)}, and it has {once(o)}')
+    seen = col('curves', w); k = of(herd(seen)); expect(k == of(w), f'an instanced curve counted {k}, itself {of(w)}')
+    plain.hide_set(False); extra = b.box('extra', (1, 1, 1))
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): rows, total = mesh_check.check([plain, extra], budget=n)
+    expect('over the' in said.getvalue().splitlines()[-1], f'the summary line is silent: {said.getvalue()}')
+    expect(f'plain {n:,} (50%)' in str(next(r for r in rows if r[0] == 'budget')[2][0]), 'the shares are not of the total')
+    rows, _ = mesh_check.check([plain], budget=0, quiet=True); expect(any(r[0] == 'budget' for r in rows), 'budget=0 was taken as none')
+
+
+@case('a fault entry whose case cannot import something in the copy is called hollow, not caught')
+def _():
+    import mutations
+    root = out('hollow'); os.makedirs(os.path.join(root, 'tests'), exist_ok=True)
+    lines = ['print("ModuleNotFoundError: No module named animals")', 'print("[test] x: 0 passed, 1 failed, 0 skipped on Blender 5.3.1")', 'raise SystemExit(1)']
+    with open(os.path.join(root, 'tests', 'x.py'), 'w') as f: f.write(chr(10).join(lines))
+    with open(os.path.join(root, 'f.py'), 'w') as f: f.write('a = 1')
+    caught, said = mutations.one(('w', ['f.py'], 'a = 1', 'a = 2', 'x', 'y'), root, dict(os.environ))
+    expect(not caught and said.startswith('HOLLOW'), f'{caught}: {said}')
 
 
 @case('the example on the low-poly page runs and keeps its budget')

@@ -103,8 +103,8 @@ def check(objects=None, budget=None, quiet=False, expect_size=None, json=None, c
         if flat: notes.append(should(f'{len(flat)} faces with no area', 'dissolve degenerate'))
         flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
         if flipped: notes.append(must(f'{len(flipped)} edges between faces that point opposite ways', 'recalculate normals'))
-        hidden = sum(1 for e in whole_skin.skin.edges if len(e.link_faces) == 2 and not e.is_contiguous) if doubles and not flipped else 0      # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
-        if bm.faces and not flipped and not hidden and not edge and not solid and whole_skin.skin.calc_volume(signed=True) < 0:
+        opposed = sum(1 for e in whole_skin.skin.edges if len(e.link_faces) == 2 and not e.is_contiguous) if doubles and not flipped else 0      # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
+        if bm.faces and not flipped and not opposed and not edge and not solid and whole_skin.skin.calc_volume(signed=True) < 0:
             inward = sum(1 for part in parts if sum(l[0].vert.co.dot(l[1].vert.co.cross(l[2].vert.co)) for f in part for l in _fan(f)) < 0)
             if inward < len(parts): notes.append(must(f'{inward} of {len(parts)} pieces face inward, among them the largest', 'recalculate normals outside, piece by piece'))
             elif _room(o): notes.append(note('every face points inward: right for a room seen from inside, and the camera or other things are inside it', 'Recalculate normals outside if it is seen from outside too'))
@@ -118,7 +118,7 @@ def check(objects=None, budget=None, quiet=False, expect_size=None, json=None, c
         if whole_skin.twins: notes.append(should(f'{whole_skin.double} faces lie on another face that points the same way: the two flicker', 'Merge by distance: it keeps one of each pair (intake.clean does)' if all(v in ends for t in whole_skin.twins for f in t for v in f.verts) else 'Delete one of each pair by hand: they touch a card or another part, and a merge leaves those points alone'))
         if doubles - seams: notes.append(should(f'{doubles - seams} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
         if apart: notes.append(note(f'{apart} points lie on each other where separate parts touch', 'leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead'))
-        if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
+        if opposed: notes.append(must(f'once those points are merged, {opposed} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
         s = o.matrix_world.to_scale()
         if min(s) < 0:                                      # 5.0.0 and 5.0.1 leave the faces reversed when the scale is applied; 5.1.0 and later turn them back (measured)
             if bpy.app.version < (5, 1): notes.append(must('negative scale: the object is a mirror image of its mesh. It renders right, but applying the scale on this Blender (5.0) turns every face inside out', 'Apply the scale, then recalculate the normals'))
@@ -160,7 +160,7 @@ def check(objects=None, budget=None, quiet=False, expect_size=None, json=None, c
                     if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
     limit = 2_000_000 if budget is None else budget
     if budget is not None:                                    # counted as an engine gets them: the render's modifiers, instances, curves as meshes
-        cost = triangles(asked); total = sum(n for _, n, _ in cost)
+        cost = triangles(asked, hidden); total = sum(n for _, n, _ in cost)
     if over_budget(total, limit):
         worst = sorted(cost if budget is not None else [(r[0], r[1], {}) for r in rows], key=lambda c: -c[1])[:3]
         named = ', '.join(f'{name} {n:,} ({n / total:.0%}' + ('' if len(parts) < 2 else ', of it ' + ', '.join(f'{p} {k:,}' for p, k in sorted(parts.items(), key=lambda x: -x[1])[:3])) + ')' for name, n, parts in worst)
@@ -269,17 +269,26 @@ def _room(o):
 def over_budget(triangles, budget): return triangles > budget
 
 
-def triangles(objects=None):
+def triangles(objects=None, hidden=False):
     """[(object name, triangles, {part: triangles})] as an engine gets them: the modifiers of the final render applied, instances counted where
-    their instancer stands, curves and text as the meshes they become. What renders counts, hidden in the viewport or not; what is switched
-    off for renders does not, also as the source of an instanced collection. Parts are those lowpoly.py names."""
-    objects = [o for o in (objects or bpy.context.scene.objects) if not o.hide_render]
+    their instancer stands, curves and text as the meshes they become. What renders counts, hidden in the viewport or not; what is
+    switched off for renders (the object, or every collection that holds it) does not, also as the source of an instanced collection;
+    hidden=True counts what it is asked for all the same. Sources of instances are taken at their render settings too. Parts are those
+    lowpoly.py names."""
+    shown = _rendered(); renders = lambda o: not o.hide_render and (o.name in shown or not o.users_collection)
+    objects = [o for o in (objects or bpy.context.scene.objects) if hidden or renders(o)]
+    every = {o.name_full: o for o in (*objects, *bpy.context.scene.objects, *(x for c in bpy.data.collections for x in c.objects))}
+    every = list(every.values())
     wanted = {o.name: o for o in objects}; count = {o.name: 0 for o in objects}; parts = {o.name: {} for o in objects}; known = {}
-    with _in_view(), as_rendered(objects):
-        for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+    with _shown([o for o in every if o in objects or not o.hide_render]), _open_collections(), as_rendered(every):
+        dg = bpy.context.evaluated_depsgraph_get(); where = lambda i: (i.object.original.name, (i.parent if i.is_instance else i.object).original.name, tuple(round(x, 5) for row in i.matrix_world for x in row))
+        converted = {where(i) for i in dg.object_instances if i.object.type == 'MESH' and i.object.original.type != 'MESH'}
+        for inst in dg.object_instances:
             ob = inst.object; owner = (inst.parent if inst.is_instance else ob).original.name
+            if ob.type != 'MESH' and where(inst) in converted: continue          # Blender lists a curve, text, surface or metaball also as the mesh it becomes: once is enough
             if owner not in wanted or ob.type not in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): continue
-            if inst.is_instance and inst.parent.original.instance_type == 'COLLECTION' and ob.original.hide_render: continue
+            if inst.is_instance and inst.parent.original.instance_type == 'COLLECTION' and not hidden:
+                if ob.original.hide_render or ob.original.name not in _rendered(inst.parent.original.instance_collection): continue
             key = (ob.original.name, ob.data.as_pointer() if ob.data else 0)          # one object can instance many meshes
             if key not in known:
                 me = ob.to_mesh(); own = {}
@@ -297,21 +306,13 @@ def triangles(objects=None):
 
 
 @contextlib.contextmanager
-def _in_view():
-    """What renders is put into the viewport for as long as this lasts: hidden objects and collections are not in the depsgraph otherwise."""
-    def walk(layer):
-        yield layer
-        for child in layer.children: yield from walk(child)
-    flags = [(o, 'hide_viewport') for o in bpy.context.scene.objects if not o.hide_render] + [(c, 'hide_viewport') for c in bpy.data.collections if not c.hide_render] + \
-            [(l, 'hide_viewport') for l in walk(bpy.context.view_layer.layer_collection) if not l.collection.hide_render]
-    was = [(x, a, getattr(x, a)) for x, a in flags if getattr(x, a)]
-    eyes = [o for o in bpy.context.view_layer.objects if not o.hide_render and o.hide_get()]
-    for x, a, _ in was: setattr(x, a, False)
-    for o in eyes: o.hide_set(False)
+def _open_collections():
+    """Collections that render are shown in the viewport for as long as this lasts: an instanced one is empty while it is hidden there."""
+    was = [c for c in bpy.data.collections if c.hide_viewport and not c.hide_render]
+    for c in was: c.hide_viewport = False
     try: yield
     finally:
-        for o in eyes: o.hide_set(True)
-        for x, a, v in was: setattr(x, a, v)
+        for c in was: c.hide_viewport = True
         bpy.context.view_layer.update()
 
 
@@ -348,12 +349,15 @@ def _flat_side(f, e):
 def as_rendered(objects):
     """The objects with the subdivision and the modifiers of the final render, for as long as this lasts: what the viewport shows may be a lighter one."""
     was = [(m, m.show_viewport, getattr(m, 'levels', None)) for o in objects for m in o.modifiers]
+    curves = [(o.data, o.data.resolution_u) for o in objects if o.type in ('CURVE', 'SURFACE', 'FONT') and o.data.render_resolution_u]
+    for c, _ in curves: c.resolution_u = c.render_resolution_u
     for m, _, level in was:
         m.show_viewport = m.show_render
         if level is not None and hasattr(m, 'render_levels'): m.levels = m.render_levels
     bpy.context.view_layer.update()
     try: yield
     finally:
+        for c, level in curves: c.resolution_u = level
         for m, show, level in was:
             m.show_viewport = show
             if level is not None: m.levels = level
@@ -574,13 +578,14 @@ def _shown(objects):
         bpy.context.view_layer.update()
 
 
-def _rendered():
-    """The names of the objects that some collection shows to the render."""
-    found, todo = set(), [bpy.context.scene.collection]
+def _rendered(root=None):
+    """The names of the objects that some collection shows to the render: of the scene, or of the collection root and what it instances."""
+    found, todo, seen = set(), [root or bpy.context.scene.collection], set()
     while todo:
         c = todo.pop()
-        if c.hide_render: continue
-        found |= {o.name for o in c.objects}; todo += c.children
+        if c.hide_render or c.name_full in seen: continue
+        seen.add(c.name_full); found |= {o.name for o in c.objects}; todo += c.children
+        if root: todo += [o.instance_collection for o in c.objects if o.instance_type == 'COLLECTION' and o.instance_collection and not o.hide_render]
     return found
 
 
