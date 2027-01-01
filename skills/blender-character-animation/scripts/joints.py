@@ -435,7 +435,7 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
     its tracks, or the pose that stands now when there is neither). Past the mean is a note, past the most or a knee sideways a must fix, an elbow sideways a should fix. What was
     keyed with pose(meant=True), or is named in meant=('shin.L', ...), is a note, as far as it was meant. It looks at the whole joint, so it also finds what no single
     key shows: neck and head that each turn a little too far, a collarbone and an arm, a foot that IK has bent. Movements without a number (UNJUDGED) it cannot judge, and says so."""
-    _shown(rig); (p, why), notes = _who(rig, names), []
+    (p, why), notes = _who(rig, names), []
     if not p: return finding.done([note(f'no joint of {rig.name} was measured: it {why}', 'Right for an animal or a prop. A person is drawn standing, with the trunk along an axis of the armature' if 'Name them' not in why else '')], rig.name, 'joints.check', quiet)
     a, b, known = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
     sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; rows, fine, seen = {}, {}, set()

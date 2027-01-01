@@ -2184,6 +2184,11 @@ def _():
     for name, call in (('look', lambda: joints.look(rig, {1: (0, 0, 0), 9: (0, 120, 0)})), ('raise_arm', lambda: joints.raise_arm(rig, 'L', {1: 0, 9: 150}, ahead=-90)), ('raise_arm with an elbow', lambda: joints.raise_arm(rig, 'L', {1: 0, 9: 90}, elbow={1: 0, 9: -60})), ('bend_knee', lambda: joints.bend_knee(rig, 'L', {1: 0, 9: -60}))):
         e = said(call); expect('Nothing was keyed' in e and name.split()[0] in e, f'{name}: {e}'); expect(not keys(), f'{name} left {keys()} keys')
     joints.look(rig, {1: (0, 0, 0), 9: (0, 120, 0)}, meant=True); expect(keys() and not hard(joints.check(rig, quiet=True)), 'a look that is meant')
+    odd = {n: f'b{i}' for i, n in enumerate(f.body(1.6, 6).bones)}; reset(); rig = m.rig('rig', {odd[n]: (a, b_, odd.get(up)) for n, (a, b_, up) in f.body(1.6, 6).bones.items()}); m.clip(rig, 'a')      # names that say nothing
+    N = {k + s: odd[n + s] for s in ('.L', '.R') for k, n in (('arm', 'upper arm'), ('low', 'forearm'), ('hand', 'hand'), ('leg', 'thigh'), ('shin', 'shin'), ('foot', 'foot'), ('toe', 'toe'))}; N.update(hips=odd['hips'], spine=odd['spine'], chest=odd['chest'], neck=odd['neck'], head=odd['head'])
+    for name, call in (('bend_knee', lambda **kw: joints.bend_knee(rig, 'L', {1: 0, 9: -60}, names=N, **kw)), ('look', lambda **kw: joints.look(rig, {1: (0, 0, 0), 9: (0, 120, 0)}, names=N, **kw)), ('raise_arm', lambda **kw: joints.raise_arm(rig, 'L', {1: 0, 9: 90}, elbow={1: 0, 9: -60}, names=N, **kw))):
+        e = said(call); expect('Nothing was keyed' in e and not keys(), f'{name} with names=: {e}')
+    joints.look(rig, {1: (0, 0, 0), 9: (0, 120, 0)}, names=N, meant=True); expect(not hard(joints.check(rig, quiet=True, names=N)), 'a look that is meant, with names='); w = gait.walk(rig, names=N); r = gait.walk_notes(rig, quiet=True, names=N); expect(not r['notes'], f'{r["notes"]}')
 
 
 @case('a raised arm with a bent elbow begins hanging straight, its turn is towards standing up, and ahead and turn may change on the way')
