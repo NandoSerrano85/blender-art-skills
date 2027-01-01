@@ -6,7 +6,7 @@ python3 sheet.py judged out.jpg: the penguin whose picture the owner judged (bef
 the input picture, and ours now and Meshy 7."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, *['..'] * 3, 'tools'))
-ROWS = {'teapot': ('an_illustration_of_a_teapot', 30, 12), 'chest': ('an_antique_chest', -30, 14), 'penguin': ('a_baby_penguin_wearing_a_blue_hat', 12, 8)}
+ROWS = {'teapot': ('an_illustration_of_a_teapot', 30, 12), 'chest': ('an_antique_chest', -30, 14), 'penguin': ('a_baby_penguin_wearing_a_blue_hat', 0, 5)}
 NAMES = ('Input picture', 'Ours', 'Meshy 7', 'Hunyuan3D 2.1', 'TRELLIS.2'); CELL, GAP, PAPER = 560, 10, (232, 227, 217)
 
 
