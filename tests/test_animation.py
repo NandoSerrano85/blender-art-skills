@@ -227,7 +227,7 @@ def _():
     metric('6 heads, arms built 70 degrees down: worst edge growth at the shoulder', each['upper arm']['stretch'], better='lower')
     # Builds off the defaults, and a finer skin. Wide shoulders, a fine skin and limbs a third thicker hold: thick
     # ones folded at the hip (19 %) until hips were bound over a wider band.
-    for label, build, least in (('wide shoulders', dict(shoulders=1.3), .2), ('thick limbs', dict(limbs=1.3), .2), ('a skin of 7 mm steps', dict(voxel=.007), .2)):
+    for label, build, least in (('wide shoulders', dict(shoulders=1.3), .2), ('thick limbs', dict(limbs=1.3), .27), ('a skin of 7 mm steps', dict(voxel=.007), .2)):
         each, r = bent(height=1.6, heads=6, **build)
         expect(r['pinch'] > least and (least < .2 or not r['notes']), f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
         metric(f'6 heads, {label}: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'6 heads, {label}: worst edge growth', r['stretch'], better='lower')
