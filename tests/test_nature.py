@@ -1092,6 +1092,7 @@ def _():
     level, leant, flat = facets(lean=0, flakes=0), facets(lean=10, flakes=0), facets(lean=0, flakes=1)
     expect(sum(map(len, flat)) > 1.15 * sum(map(len, level)), f'flakes=1 makes no more facets: {sum(map(len, flat))} and {sum(map(len, level))}')
     turned = float(np.median([np.degrees(np.arccos(np.clip((b @ a.T).max(1), -1, 1))).mean() for a, b in zip(level, leant)])); between(turned, 3.0, 12.0, 'degrees that the faces of a boulder turn when it leans by 10')
+    land.boulder((1.2, 3.0, .8), seed=11, soft=0, tufts=False)      # the first build of this one is torn by its flakes
     raises(lambda: land.boulder(lean=40), 'from 0 to 20'); raises(lambda: land.boulder(flakes=2), 'from 0 to 1')
 
 

@@ -46,7 +46,7 @@ Do not give blades an outline: a line on both sides turns a blade black.
 4. **One tone to a face,** between a cool grey (#9B9F9F) and a warm stone (#CDC3AD; both greys not verified). Faces in shade take the shade tint, which is why they turn blue.
 5. **Moss where the stone looks up** (#4B8033 to #88B64C, not verified). One number moves the line: `moss=`.
 6. **Paint over the faces.** Seen close, the film's boulder is not flat colour: soft blotches, pale brush strokes, cool grey-blue where it is weathered or turned from the light, and a few thin dark cracks that fork and stop. It lays this on from three sides, so it needs no unwrapping. `painted('rock')` does the same in the stone's own space.
-7. **Edges are worn.** The faces are flat but meet softly. `land.rock` rounds every cut edge and lets the large faces decide the shading; `soft=0` keeps the edges crisp.
+7. **Edges are worn.** The faces are flat but meet softly. Every cut edge is taken off into a narrow strip; `soft=0` keeps the edges crisp. The paint draws the pale line inside that strip: the mesh says how far across a strip each point is (`across`), noise in the paint says how wide the line is there and where it is rubbed out, and in shade it is nearly gone. A line of one width round every facet reads as a net.
 8. **Moss is patches, not a lid.** Soft-edged, lighter in the middle, only on part of what looks up, with grass growing in it. Small stones lie at the foot, and the stone is darker where it meets the ground.
 
 ### A boulder is built differently: `land.boulder`
@@ -62,11 +62,17 @@ So `land.boulder` takes everything from the mesh itself:
 
 1. The blocks are joined by a real union, so the place where two meet is a real edge. Slivers are taken out, and a skin that is not closed is built again.
 2. Every cut is one flat face. It is lit with exactly its own normal and has one tone.
-3. An outer edge that turns by more than 15 degrees is worn off into a narrow flat face, which the paint makes pale. A crevice that turns by more than 32 degrees becomes a narrow dark strip. The paint only colours those strips, so a line can be nowhere but on an edge.
+3. An outer edge that turns by more than 15 degrees is worn off into a narrow flat face, in which the paint draws its pale line. A crevice that turns by more than 32 degrees becomes a narrow dark strip. The paint only colours those strips, so a line can be nowhere but on an edge.
 4. Cracks are drawn on some facets and not on others, so a crack ends where its facet ends. Moss lies on the faces that look up.
 5. What no cut touched stays round and is lit as round.
 
-A boulder is a few hundred faces. Stand two or three together with stones from `land.rock` at their feet, and let grass grow up to them. The film's rocks are more irregular than this: its skin is also pushed in by a pattern of cells at two depths, which is not done here.
+A boulder is a few hundred faces. Stand two or three together with stones from `land.rock` at their feet, and let grass grow up to them. **Weathered, not only cut.** After the first cuts each block is flaked: up to eight second cuts, each tilted a little off a first one, 0.11 or 0.035 of the block's smallest side deep (the film's two depths, as shares; `flakes=`). The stack then leans 6 degrees to one side and is cut flat again where it stands, so no bed of it is level (`lean=`). The film's skin is also pushed in by a pattern of cells, which is not done here.
+
+### One paint for stones and boulders
+
+`painted('rock')` is what both builders wear, and both hand it the same things: one tone to a face, strips with `across`, flat faces lit as flat. `land.WEATHER` holds its numbers, each 0 to 1: `line_vary`, `line_break`, `line_shade`, `patches`, `tear`, `blots`, `lichen`. From a second film (Kristof Dedene, Ghibli style procedural rocks, transcript only) come three of them: patches with edges soft in one place and hard in the next, which cross the facets; those patches tearing the edge of the shade; and large washes with a darker rim. Its strength of all three was tried and was too much here: at meadow distance the facets turned to mud, and rings read as targets. The defaults are low; look at the stones at the distance of your picture.
+
+On a slope, `on=` fits a plane to the ground under the base, leans the stone with it (`tilt=`, at most 45 degrees) and sinks it until no point of the base is in the air. At 25 degrees 15 to 19 % of a stone's points are below the ground (the base itself is sunk on purpose); upright it was about 60 %.
 
 ## Trees: `drawn.foliage`
 
