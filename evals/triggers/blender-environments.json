@@ -1,0 +1,16 @@
+[
+ {"query": "build me a mountain valley landscape in blender with rocks and pine trees on the slopes", "should_trigger": true},
+ {"query": "my blender terrain looks flat and fake close to the camera", "should_trigger": true},
+ {"query": "scatter boulders over a hillside in blender without them floating", "should_trigger": true},
+ {"query": "the ground in my blender outdoor scene just ends and you see sky under the horizon", "should_trigger": true},
+ {"query": "make an outdoor environment for my game level in blender", "should_trigger": true},
+ {"query": "blend grass, dirt and rock on a blender terrain by slope and height", "should_trigger": true},
+ {"query": "a whole landscape shot in blender, golden hour, looking down a meadow to hills", "should_trigger": true},
+ {"query": "a path winding through a forest into a valley, in blender", "should_trigger": true},
+ {"query": "render a view of distant mountains across a valley in blender", "should_trigger": true},
+ {"query": "a field of grass swaying in the wind in blender", "should_trigger": false},
+ {"query": "grow a realistic oak tree in blender with python", "should_trigger": false},
+ {"query": "light my product shot in blender with a softbox", "should_trigger": false},
+ {"query": "model a wooden garden bench in blender", "should_trigger": false},
+ {"query": "design an environment variable loader in python", "should_trigger": false}
+]
