@@ -51,12 +51,12 @@ def crate():
     o = b.box('crate', (1, 1, 1), round=.05); o.data.materials.append(bpy.data.materials.new('wood')); return o
 
 
-@case('fault: edited normals that snap on and off are reported for the game target, and with none stated, as a should fix')
+@case('fault: edited normals that snap on and off are a should fix for the game target, and a note with none stated')
 def _():
     for planes in (False, True):
         o = flat_front(head(f'head {planes}'), planes); got = shade(o)
         expect(snaps(got) and got[0].severity == 'should fix' and got[0].object == o.name, f'planes={planes}: {got}')
-    o = flat_front(head()); expect(snaps(shade(o, None)) and flagged(shade(o, None), 'no target is stated'), f'with none stated: {shade(o, None)}')
+    o = flat_front(head()); got = shade(o, None); expect(snaps(got) and got[0].severity == 'note' and flagged(got, 'no target is stated'), f'with none stated: {got}')
     expect(not shade(o, 'drawn') and not shade(o, 'film'), 'a face drawn for one light was reported for a target that chooses its light')
     try: fc.face_shade([o], 'anime', quiet=True); expect(False, 'a target that does not exist was taken')
     except ValueError: pass
@@ -80,6 +80,55 @@ def _():
     o = flat_front(head('turned head')); o.data.transform(Matrix.Rotation(math.radians(90), 4, 'X')); o.rotation_euler = (math.radians(-90), 0, 0)      # Y up in the mesh, stood up by the object
     bpy.context.view_layer.update(); expect(snaps(shade(o)), f'turned: {shade(o)}')
     o = t.round_normals(head('inked head')); o.data.materials.append(bpy.data.materials.new('skin')); t.ink_mesh(o, .003); expect(not shade(o), f'an outline in the mesh: {shade(o)}')
+
+
+@case('fault: a small drawn patch on a round face is found')
+def _():
+    o = t.round_normals(head()); n = own_normals(o); per = [None] * len(o.data.vertices)
+    for l, c in zip(o.data.loops, [c.vector.copy() for c in o.data.corner_normals]): per[l.vertex_index] = c
+    for i in sorted(range(len(n)), key=lambda i: n[i].y)[:int(.22 * sum(k.y < -.25 for k in n))]: per[i] = Vector((0, -1, 0))
+    o.data.normals_split_custom_set_from_vertices(per); expect(snaps(shade(o)), f'a fifth of the front straight ahead: {shade(o)}')
+    o = flat_front(head('turned away')); o.data.transform(Matrix.Rotation(math.pi, 4, 'Z')); expect(snaps(shade(o)), f'a head that looks away: {shade(o)}')
+
+
+def applied(o):
+    bpy.context.view_layer.objects.active = o
+    for m in list(o.modifiers): bpy.ops.object.modifier_apply(modifier=m.name)
+    return o
+
+
+def smooth(o, on=True): o.data.polygons.foreach_set('use_smooth', [on] * len(o.data.polygons)); return o
+
+
+def weighted(o): o.modifiers.new('w', 'WEIGHTED_NORMAL').weight = 100; return o
+
+
+def through_gltf(o):
+    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); p = out('quiet.glb'); bpy.ops.export_scene.gltf(filepath=p, use_selection=True)
+    bpy.data.objects.remove(o); bpy.ops.import_scene.gltf(filepath=p); return bpy.context.selected_objects[0]
+
+
+def worn(o, wide, high):
+    p = b.box('plate', (wide, .006, high)); p.location = (0, -.125, .12); bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); p.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.object.join(); return o
+
+
+@case('low-poly and box shaped heads, weighted normals, glasses and a mask hear nothing')
+def _():
+    def box(bevel, seg=3): return applied(b.box('head', (.24, .22, .24), round=bevel, segments=seg))
+    def ball(n): bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=n, radius=.12); o = bpy.context.object; o.name = 'head'; return o
+    made = [('flat low-poly through glTF', lambda: through_gltf(smooth(ball(2), False))), ('weighted low-poly', lambda: weighted(smooth(ball(2))))]
+    for bevel, seg in ((.005, 3), (.02, 3), (.045, 2), (.06, 3)):
+        made += [(f'box {bevel} {seg}', lambda bevel=bevel, seg=seg: weighted(smooth(box(bevel, seg)))),
+                 (f'box {bevel} {seg} through glTF', lambda bevel=bevel, seg=seg: through_gltf(weighted(smooth(box(bevel, seg))))),
+                 (f'flat box {bevel} through glTF', lambda bevel=bevel, seg=seg: through_gltf(smooth(box(bevel, seg), False)))]
+    for what, wide, high in (('glasses', .16, .05), ('mask', .18, .14)):
+        made += [(f'{what}, then round', lambda w=wide, h=high: t.round_normals(worn(smooth(head()), w, h))),
+                 (f'{what} on a round head', lambda w=wide, h=high: worn(t.round_normals(head()), w, h)),
+                 (f'{what}, weighted', lambda w=wide, h=high: weighted(worn(smooth(head()), w, h)))]
+    for name, make in made:
+        for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+        got = shade(make()); expect(not got, f'{name}: {got}')
 
 
 @case('fault: a ball over ears that stick out is a note, and a head without such parts hears nothing')

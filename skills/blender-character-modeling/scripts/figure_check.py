@@ -592,7 +592,7 @@ def pose(joints, quiet=False):
 # Edited normals and the mouth: the two mixes of blender-art-director's references/targets.md that cannot work. The limits were measured:
 # research_notes/Drawn game or film/face_normals.md.
 SUNS = [(math.sin(math.radians(a)) * .906, -math.cos(math.radians(a)) * .906, .423) for a in range(0, 360, 5)]       # all round, 25 degrees up
-SNAPS = .10            # of a face part: so much more than under its own normals changes between lit and shade in 5 degrees. Sound cases: .026 at most
+SNAPS = .10            # of a face part or its front half: so much more changes between lit and shade in 5 degrees than under its own normals or its large faces. Sound: .026 at most
 ASIDE = .05            # of a face part: turned over 75 degrees from its own normals. A head in a ball: 0; a ball round ears that stick out: .12
 FAN = 12               # triangles meeting at one point at the mouth. Sound heads, triangulated, decimated or remeshed: 10 at most
 
@@ -603,7 +603,8 @@ def _face_parts(objects, kinds=None):
 
 
 def _normals(obj):
-    """(edited, own, share of the surface, per corner) of the object as it renders, or None when no normals were edited. A drawn outline is left out."""
+    """(edited, [own, own pulled to the large faces], share of the surface, in the front half, in the largest piece), all per corner, of the object as it
+    renders, or None when no normals were edited. A drawn outline is left out. The front of the head is toward -Y."""
     import numpy as np
     ink = [m for m in obj.modifiers if m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport]
     for m in ink: m.show_viewport = False
@@ -613,13 +614,29 @@ def _normals(obj):
         if not me.has_custom_normals or not me.polygons: return None
         shell = {i for i, m in enumerate(me.materials) if m and m.name.startswith('ink ')}
         read = lambda: np.array([c.vector for c in me.corner_normals], float)
-        edited = read(); W = np.zeros(len(me.loops))
+        M = np.array(obj.matrix_world, float); co = np.array([v.co for v in me.vertices], float) @ M[:3, :3].T + M[:3, 3]
+        place = np.unique(np.round(co, 5), axis=0, return_inverse=True)[1].ravel()          # a file splits points at hard edges: one place, one point
+        root = list(range(int(place.max()) + 1))
+
+        def find(i):
+            while root[i] != i: root[i] = root[root[i]]; i = root[i]
+            return i
+        for i, k in me.edge_keys: root[find(int(place[i]))] = find(int(place[k]))
+        edited = read(); W = np.zeros(len(me.loops)); front = np.zeros(len(me.loops), bool); piece = np.zeros(len(me.loops), int)
+        middle = (co[:, 1].min() + co[:, 1].max()) / 2
         for p in me.polygons:
-            if p.material_index not in shell: W[p.loop_start:p.loop_start + p.loop_total] = p.area / p.loop_total
+            at = slice(p.loop_start, p.loop_start + p.loop_total); vs = list(p.vertices)
+            front[at] = co[vs, 1].mean() < middle; piece[at] = find(int(place[vs[0]]))
+            if p.material_index not in shell: W[at] = p.area / p.loop_total
         me.attributes.remove(me.attributes['custom_normal']); me.update(); own = read()
+        pull = np.zeros((int(place.max()) + 1, 3))                 # by area, strongly: a large flat face keeps its direction up to its edge
+        for p in me.polygons:
+            pull[place[list(p.vertices)]] += np.array(p.normal) * p.area ** 4
+        broad = pull[place[[l.vertex_index for l in me.loops]]]
         turn = np.array(obj.matrix_world.to_3x3().inverted_safe().transposed(), float)
         to_world = lambda n: (lambda v: v / np.maximum(np.linalg.norm(v, axis=1), 1e-9)[:, None])(n @ turn.T)
-        return to_world(edited), to_world(own), W / max(W.sum(), 1e-12)
+        main = piece == np.bincount(piece, weights=W).argmax()
+        return to_world(edited), [to_world(own), to_world(broad)], W / max(W.sum(), 1e-12), front, main
     finally: bpy.data.meshes.remove(me)
 
 
@@ -630,21 +647,37 @@ def _jump(normals, share):
     return float(np.abs(lit - np.roll(lit, 1)).max())
 
 
+def _measure(obj):
+    """(jump as edited, jump without the edit, share turned far aside) of a face part, or None when no normals were edited. The jump is the worse
+    of the whole part and its front half, so that a small drawn patch is not lost in the back of a head. Without the edit is the larger of the mesh's
+    own normals and those pulled to its large faces: a flat face of a box turns lit at once because it is flat. Aside is counted on the largest piece only, so that
+    glasses or a mask joined to a head are not taken for a part of its shape."""
+    import numpy as np
+    got = _normals(obj)
+    if got is None: return None
+    edited, without, share, front, main = got
+    halves = [share] + ([share * front / (share * front).sum()] if (share * front).sum() else [])
+    now, was = max(((_jump(edited, s), max(_jump(n, s) for n in without)) for s in halves), key=lambda v: v[0] - v[1])
+    turned = (edited * without[0]).sum(1) < math.cos(math.radians(75))
+    return now, was, float(share[turned & main].sum() / max(share[main].sum(), 1e-12))
+
+
 def face_shade(objects, target=None, quiet=False):
     """Do the edited normals of these face parts hold up under a sun that moves round the head? Edited normals are no fault in themselves: a
     ball or an egg (toon.round_normals) gives one clean edge that moves smoothly. Flat groups of one direction turn from lit to shade at once,
-    and a ball over a part that sticks out lights that part as if it were the ball. Looked at for the game target, and with none stated, as the
-    usual one; 'drawn' and 'film' light a face on purpose and hear nothing. A drawn patch on under about a third of the front is not found."""
+    and a ball over a part that sticks out lights that part as if it were the ball. Snapping is a should fix for a stated game target, and a note
+    with none stated: an older figure that nobody gave a target does not turn red. 'drawn' and 'film' light a face on purpose and hear nothing. A
+    drawn patch on under about a fifth of the front is not found."""
     finding.target(target); notes = []
     if target in ('drawn', 'film'): return notes
-    why = 'the game target has a free camera and a sun that moves' if target else 'no target is stated, so it is held to the usual one, the game'
+    why = 'the game target has a free camera and a sun that moves' if target else 'this holds for a game with a sun that moves, and no target is stated'
     for o in objects:
-        got = _normals(o)
+        got = _measure(o)
         if got is None: continue
-        edited, own, share = got; now, was = _jump(edited, share), _jump(own, share); aside = float(share[(edited * own).sum(1) < math.cos(math.radians(75))].sum())
+        now, was, aside = got
         if now - was > SNAPS:
-            notes.append(should(f'the edited normals of {o.name} make {now:.0%} of it change between lit and shade as the sun turns 5 degrees ({was:.0%} with its own): shapes drawn for one light snap on and off, and {why}',
-                                "Round them (toon.round_normals), which moves smoothly, or say target='drawn' and keep the light fixed", object=o.name))
+            notes.append((should if target else note)(f'the edited normals of {o.name} make {now:.0%} of the face change between lit and shade as the sun turns 5 degrees ({was:.0%} without the edit): shapes drawn for one light snap on and off, and {why}',
+                                                      "Round them (toon.round_normals), which moves smoothly, or say target='drawn' and keep the light fixed", object=o.name))
         if aside > ASIDE:
             notes.append(note(f'{aside:.0%} of {o.name} has its normal turned more than 75 degrees from the surface: such a part, an ear in a ball, is shaded by a shape it does not have, dark toward the sun and lit from behind',
                               'Round the head without the parts that stick out, or make them parts of their own', object=o.name))
@@ -671,7 +704,7 @@ def _mouth_fan(obj):
 
 def mouth_fan(objects, quiet=False):
     """A mouth built as a fan of triangles needs edited normals, or the light breaks into a star round it (the source of references/targets.md
-    says so; the kit builds no such mouth, so this is for a head that came from elsewhere or was made by hand). Reports a point in the mouth
+    says so, and research_notes shows it; the kit builds no such mouth, so this is for a head from elsewhere or made by hand). Reports a point in the mouth
     area where FAN or more triangles meet while the normals there are the mesh's own. A fan of long four-sided faces is not found."""
     notes = []
     for o in objects:

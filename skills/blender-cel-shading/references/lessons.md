@@ -7,7 +7,7 @@ proof. A lesson is deleted when a script or a check makes it automatic. At most 
 - Saw: A measure of how far edited normals had been turned read zero on a head that was plainly rounded.
 - Cause: Once a mesh has custom normals, `vertex.normal` and `vertex_normals` give those back, not the surface's (Blender 5.0.1 and 5.3.1).
 - Do: To compare with the surface, take a copy of the mesh, remove its `custom_normal` attribute and read `corner_normals`, as `figure_check.face_shade` does; or use bmesh `normal_update()`.
-- Proof: tests/test_target.py "fault: edited normals that snap on and off are reported for the game target, and with none stated, as a should fix"
+- Proof: tests/test_target.py "fault: edited normals that snap on and off are a should fix for the game target, and a note with none stated"
 
 ## 2026-12-25 Without a graphics context Eevee ends the process
 - Saw: A script stopped in the middle of the first Eevee render with no Python error and no picture.
