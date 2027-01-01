@@ -1,6 +1,6 @@
 # A drawn meadow
 
-How an anime field is put together: ground, path, grass, boulders, trees and the light that joins them. `scripts/land.py` builds the first four; `drawn.crown` does the trees.
+How an anime field is put together: ground, path, grass, boulders, trees and the light that joins them. `scripts/land.py` builds the first four; `drawn.foliage` does the trees.
 
 The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, so the numbers below are the ones its code panels show on screen. It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
 
@@ -17,7 +17,10 @@ The film paints the field in the material, not in the mesh:
 
 1. Soft noise stretched along one direction makes brush strokes. A step through it mixes **two greens** (#6CAD42 and #AAD152 on screen). The film blends over a wide band (0.28 to 0.72); `painted('turf')` uses a narrower one for a cleaner cel.
 2. A second mask says where the **earth** is. Its border is torn by noise at two sizes, so a path looks worn rather than ruled. Earth is two tones too (#DAC388, #ECDAA2), with a few pale pebbles.
-3. The path lies a little lower and flatter than the field.
+3. The earth is not one colour: soft blotches, bleached streaks, darker damp patches, fine grit, and real pebbles that throw their own small shadows.
+4. The path lies a little lower than the field.
+
+Flat, evenly coloured earth is the first thing that gives a built scene away. So `land.ground` treads the path in: a bed 7 cm below the turf, two ruts beside a middle that stands, and lumps. It writes how low the earth lies as the attribute `damp`, and the paint is darker there, so the ruts read as ruts even where the light is flat. `land.pebbles(ground)` lays the stones.
 
 `land.ground(size, path=[...])` stores the mask as the attribute `soil` and the material tears its edge further. `land.keep_off(ground)` gives the same mask to `flora.cover(avoid=...)`.
 
@@ -42,9 +45,20 @@ Do not give blades an outline: a line on both sides turns a blade black.
 5. **Moss where the stone looks up** (#4B8033 to #88B64C). One number moves the line: `moss=`.
 6. The film also lays a painted crack texture over it from three sides. `land.rock` has no cracks yet.
 
-## Trees: `drawn.crown`
+## Trees: `drawn.foliage`
 
-The film builds a tree as a trunk of rings with a radius each, limbs that fork into the crown, and a **table of about eleven balls** (place, width, height) that say where the crown is. Some 1,500 cards of leaf clusters are scattered over the balls, and **each card takes the shading of the ball it sits on**. That gives two clean tones across thousands of leaves, and a leafy outline. `drawn.crown` works the same way from a grown tree. Bark is two browns (#6E5A48, #9E866B); the leaf paint starts from #569E40.
+The film builds a tree as a trunk of rings with a radius each, limbs that fork into the crown, and a **table of about eleven balls** (place, width, height) that say where the crown is. Some 1,500 cards of leaf clusters are scattered over the balls, and **each card takes the shading of the ball it sits on**. That gives clean tones across thousands of leaves, and a leafy outline.
+
+`drawn.foliage(tree, land.painted('leaf'))` does this from a grown tree, with real leaves in place of pictures of leaves:
+
+- About eleven balls, found from where the tree's own leaves are, wide enough to overlap into a closed crown.
+- Clusters only on the outside of the heap, never where one ball is inside another. Otherwise lit leaves poke through a shaded side as crumbs.
+- Every leaf of a cluster has one normal, halfway between its ball's and the whole crown's. The border between tones is then made of whole leaves.
+- **Three tones, from the sun's direction alone:** deep shade under each ball, a middle tone, and yellow-green leaves where the sun is full on. Leaves take no cast shadow from each other, which would break the tones up.
+- A dark ball inside each mass, so that no sky shows through.
+- Each cluster has its own tint between two greens.
+
+`drawn.crown` is the plainer way: solid masses with leaves on the rim only. Bark is two browns (#6E5A48, #9E866B); the leaf paint starts from #569E40.
 
 ## Light
 

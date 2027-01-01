@@ -79,6 +79,33 @@ def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
     bpy.data.meshes.remove(o.data); return _finish(t, kit, normals, name, material, len(pick))
 
 
+def foliage(t, material, masses=None, cards=1600, leaves=18, size=None, seed=1, name=None):
+    """Replaces the leaves of a Tree by clusters of drawn leaves over a few big balls, the way a painted tree in a game is made: every
+    cluster is shaded as the ball it sits on, so the crown shows a lit top and a dark underside on each mass, with leaves along every
+    border. masses: how many balls (about 11). cards: how many clusters; leaves: leaves in each; size: a cluster across, in metres (else
+    an eleventh of the crown). The attributes 'open' (0 under a ball, 1 on top) and 'tint' (one value to a cluster) are for the
+    material: land.painted('leaf'). -> object"""
+    if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
+    if t.species in ('palm', 'willow', 'birch', 'spruce', 'poplar'): raise ValueError(f'the crown of a {t.species} is not a heap of round masses: use drawn.crown, or give its own leaves a flat material')
+    if cards < 1 or leaves < 1 or (masses is not None and masses < 1) or (size is not None and size <= 0): raise ValueError(f'cards={cards}, leaves={leaves} and masses={masses} one or more, size={size} in metres above 0')
+    rng = np.random.default_rng(seed * 37 + 1); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; span = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); mid = P.mean(0)
+    w, C = _groups(P, masses or 11, rng); _bare(t, t.spec['trunk'] * .09); keep = [i for i in range(len(C)) if (w == i).sum() >= 4]
+    R = np.array([np.maximum(np.std(P[w == i], axis=0) * 1.9 * rng.uniform(.9, 1.15), span * .07) * (1, 1, .85) for i in keep]); C = C[keep]; S = size or span / 11
+    kit = parts.Kit(); normals, opens, tints = [], [], []; V0, F0 = parts.ball(2)
+    for c, r in zip(C, R): v = V0 * r * .9 + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), .1)); tints.append(np.zeros(len(v)))      # a dark inside, so that no sky shows through a gap
+    share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0
+    for _ in range(cards):
+        i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d; inside = (((p - C) / R) ** 2).sum(1) < 1; inside[i] = False
+        if inside.any() or d[2] < -.85: continue                                                                # hidden in another ball, or right underneath
+        nrm = unit(d / R[i]); soft = unit(nrm * .5 + unit(p - mid) * .5); a = unit(np.cross(nrm, rng.normal(size=3))); b = np.cross(nrm, a); tint = rng.random(); op = float(np.clip(.5 + .55 * d[2], 0, 1)); made += 1
+        for j in range(leaves):                                                                                # a golden angle apart, tips lifted off the ball: from the side they are the leafy edge
+            q = 2.39996 * j + rng.uniform(0, .6); out = a * math.cos(q) + b * math.sin(q); l = S * rng.uniform(.22, .36); v, f = parts.blade(l, l * .62, 'ovate', stations=3, fold=.12, droop=.2)
+            kit.add(v, f, at=frame(p + out * S * .55 * math.sqrt((j + .5) / leaves) + nrm * S * rng.uniform(-.04, .06), unit(out + nrm * rng.uniform(.1, .8)), nrm)); normals.append(np.repeat(soft[None], len(v), 0)); opens.append(np.full(len(v), op)); tints.append(np.full(len(v), tint))
+    o = _finish(t, kit, normals, name or f'{t.wood.name} foliage', material, made * leaves)
+    for key, val in (('open', opens), ('tint', tints)): o.data.attributes.new(key, 'FLOAT', 'POINT').data.foreach_set('value', np.concatenate(val).astype(np.float32))
+    return o
+
+
 def _finish(t, kit, normals, name, material, count):
     done = kit.object(name, [material], link=False); done.data.normals_split_custom_set_from_vertices(np.concatenate(normals).tolist()); o = done
     for c in t.leaves.users_collection: c.objects.link(o)

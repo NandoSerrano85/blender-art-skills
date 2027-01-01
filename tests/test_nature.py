@@ -417,7 +417,8 @@ def _():
     line = [(-10, -2), (0, 1), (10, -1)]; g = land.ground((20, 20), path=line, width=2.4, relief=.5); me = g.data; s = attr(g, 'soil'); P = np.array([v.co[:] for v in me.vertices])
     d = land._to_line(P[:, :2], land._curve(np.array(line, float))); expect(s[d < .3].min() > .5, 'the middle of the path is not earth'); expect(s[d > 3.5].max() == 0, 'earth far from the path')
     edge = d[(s > .4) & (s < .6)]; between(edge.std(), .12, .9, 'how far the border wanders, in metres'); between(float((s > .5).mean()), .08, .2, 'share of the ground that is path')
-    between(np.ptp(P[:, 2]), .2, .9, 'rise of the field'); near(np.ptp(P[:, 0]), 20, 1e-4, 'its size')
+    between(np.ptp(P[:, 2]), .2, .9, 'rise of the field'); near(np.ptp(P[:, 0]), 20, 1e-4, 'its size'); damp = attr(g, 'damp'); expect(damp[s == 0].max() == 0 and damp[s > .9].max() > .6, 'damp earth is not on the path alone')
+    flat = land.ground((20, 20), path=line, width=2.4, relief=0); z = np.array([v.co.z for v in flat.data.vertices]); fs = attr(flat, 'soil'); between(float(z[fs == 0].mean() - z[fs > .95].mean()), .04, .12, 'how far the path is trodden in, in metres'); between(float(z[fs > .95].std()), .008, .04, 'ruts and lumps on the path')
     plain = land.ground((20, 20), relief=.5); expect(attr(plain, 'soil').max() == 0, 'a ground without a path has earth')
     circles = land.keep_off(g); tufts = [land.tuft(seed=i) for i in range(4)]; c = flora.cover(g, tufts, per_m2=30, contrast=.2, avoid=circles); Q = np.array([v.co[:] for v in c.data.vertices])
     expect(len(Q) > 5000, f'only {len(Q)} tufts grew'); between(float((land._to_line(Q[:, :2], land._curve(np.array(line, float))) < .6).mean()), 0, .002, 'share of the tufts that stand in the middle of the path')
@@ -435,12 +436,33 @@ def _():
     expect(not np.allclose(P, [v.co[:] for v in land.tuft(height=.3, blades=9, seed=3).data.vertices]), 'two seeds gave one tuft'); raises(lambda: land.tuft(blades=0), 'one or more')
 
 
+@case('pebbles are small separate stones that lie on the path, at its height, each with a tone')
+def _():
+    g = land.ground((20, 20), path=[(-10, -2), (0, 1), (10, -1)], relief=.4); p = land.pebbles(g, 40, size=(.05, .15), seed=2); me = p.data; P = np.array([v.co[:] for v in me.vertices]); G = np.array([v.co[:] for v in g.data.vertices]); s = attr(g, 'soil')
+    stones = islands(p, 0); expect(len(stones) == 40 and p['count'] == 40, f'{len(stones)} stones for 40'); near(max(np.ptp(q[:, :2], axis=0).max() for q in stones), .15, .03, 'the largest pebble across')
+    for q in stones[::4]:
+        k = np.argmin(np.hypot(*(G[:, :2] - q[:, :2].mean(0)).T)); expect(s[k] > .5, 'a pebble lies in the grass'); between(q[:, 2].min() - G[k, 2], -.03, .03, 'a pebble against the ground under it')
+    expect(len(set(np.round(attr(p, 'tone'), 3))) > 8, 'the pebbles are all of one tone'); raises(lambda: land.pebbles(land.ground((6, 6))), 'no path'); raises(lambda: land.pebbles(p), 'not a ground')
+
+
+@case('drawn foliage covers a few balls with clusters of leaves, each cluster shaded as one and lit from above on its ball')
+def _():
+    t = tree.grow('oak', detail=.1, seed=3); wood = len(t.wood.data.polygons); o = drawn.foliage(t, land.painted('leaf'), cards=600, leaves=10, seed=2); me = o.data
+    expect(t.leaves == o and o.parent == t.wood and o.get('nature') == 'crown', 'the foliage did not take the place of the leaves'); expect(len(t.wood.data.polygons) < wood, 'the twigs were left on')
+    between(t.facts['leaves'], 2500, 6000, 'leaves'); between(len(me.polygons), 10000, 60000, 'faces'); op, tint = attr(o, 'open'), attr(o, 'tint'); P = np.array([v.co[:] for v in me.vertices]); N = np.array([c.vector[:] for c in me.corner_normals]); lv = np.array([l.vertex_index for l in me.loops])
+    leafy = tint > 0; between(len(set(np.round(tint[leafy], 4))), 300, 600, 'clusters with a tint of their own')
+    one = np.where(np.isclose(tint, tint[leafy][-1]))[0]; n1 = N[np.isin(lv, one)]; expect(np.allclose(n1, n1[0], atol=1e-3), 'the leaves of one cluster are not shaded as one')
+    expect(np.corrcoef(op[leafy], P[leafy][:, 2])[0, 1] > .2, 'clusters on top of the crown are not the open ones')
+    span = np.ptp(P, axis=0); between(span[2] / max(span[0], span[1]), .4, 1.4, 'height of the crown against its width'); expect(nc.check(t, quiet=True) is not None, 'the check could not read the tree')
+    raises(lambda: drawn.foliage(tree.grow('palm', detail=.1), land.painted('leaf')), 'not a heap of round masses'); raises(lambda: drawn.foliage(t, land.painted('leaf'), cards=0), 'one or more')
+
+
 @case('one pair of tints colours the whole picture: tones() gives the two colours of a paint, and painted() is kept, not made twice')
 def _():
     lit, dark = land.tones('#569e40'); v = lambda h: [int(h[i:i + 2], 16) for i in (1, 3, 5)]
     expect(all(a >= b for a, b in zip(v(lit), v(dark))) and v(dark)[2] > v(dark)[0], f'shade should be darker and bluer than light: {lit} {dark}'); expect(land.tones('#ffffff', '#ffffff', '#ffffff') == ('#ffffff', '#ffffff'), 'white paint under white tints is not white')
     a, b = land.painted('rock'), land.painted('rock'); expect(a == b, 'the same paint was made twice'); expect(land.painted('rock', shade='#404040') != a, 'another tint gave the same material')
-    expect(all(land.painted(k).node_tree.nodes for k in land.PAINT), 'a paint has no nodes'); raises(lambda: land.painted('snow'), 'no paint'); raises(lambda: land.painted('turf', colors=('#fff',)), 'takes 4')
+    expect(all(land.painted(k).node_tree.nodes for k in land.PAINT), 'a paint has no nodes'); raises(lambda: land.painted('snow'), 'no paint'); raises(lambda: land.painted('turf', colors=('#fff',)), 'takes 5')
     s = land.sun((-.6, -.4, .7)); d = s.rotation_quaternion @ __import__('mathutils').Vector((0, 0, 1)); expect(d.x < 0 and d.y < 0 and d.z > 0, 'the sun does not stand where it was put'); raises(lambda: land.sun((1, 0, -1)), 'above the ground')
 
 
