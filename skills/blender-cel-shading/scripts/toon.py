@@ -6,6 +6,7 @@
     red = t.toon('red', '#e2574c')                          # the shadow colour is worked out, or give your own
     t.ink(obj, 0.012);  t.creases(obj, 0.008)               # outline, then the lines inside the form
     t.ink_mesh(obj, 0.012)                                  # the outline inside the mesh itself, for a file that leaves Blender
+    t.look(objects, 'fish.look.json')                       # the look as data beside fish.glb
 
 A toon material is not inside an exported .glb or .fbx: its tones are worked out from the light, in Blender. A flat() colour is, marked unlit.
 What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check.leaving() says it for the scene at hand.
@@ -186,6 +187,14 @@ def flat(name, color, strength=1.0, light=False):
     n.nt.links.new(one.outputs[0], out.inputs['Surface'])
     mat.diffuse_color = lin(color)
     return mat
+
+
+def look(objects, path, glb=None):
+    """The look of these objects as data beside their .glb: 'fish.look.json' for 'fish.glb'. It holds the colours, the shadow edge, the light,
+    the outline widths and more, read from the materials themselves, for an engine to rebuild what the .glb does not hold. The fields, the
+    shading formula and what is left out: references/look-file.md. Returns look.report(path): the checks of the file against the .glb."""
+    import look as lk
+    return lk.write(objects, path, glb)
 
 
 # ------------------------------------------------------------------ lines

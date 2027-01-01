@@ -16,7 +16,8 @@ SHARED = {'finding.py': ('blender-art-director', ('blender-cel-shading', 'blende
           'quads.py': ('blender-modeling', ('blender-textures',)),
           'finish.py': ('blender-lighting-render', ('blender-cel-shading',)),
           'nodes.py': ('blender-textures', ('blender-nature',)),
-          'leaving.py': ('blender-cel-shading', ('blender-textures', 'blender-character-animation'))}
+          'leaving.py': ('blender-cel-shading', ('blender-textures', 'blender-character-animation')),
+          'look.py': ('blender-cel-shading', ('blender-character-animation',))}
 
 
 def script(skill, name, skills=None): return os.path.join(skills or SKILLS, skill, 'scripts', name)

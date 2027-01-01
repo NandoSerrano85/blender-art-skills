@@ -1,10 +1,10 @@
 """blender-cel-shading: flat colours come out exactly as chosen, shadows are two clean tones that follow the light, outlines have the width
 asked for, and cel_check catches each fault it claims to catch. The pictures need Eevee, which needs a graphics context (see run.py).
 """
-import colorsys, math
+import colorsys, math, os
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels, Skip, gltf_problems, have
 use('blender-modeling', 'blender-cel-shading', 'blender-lighting-render')
-import bpy
+import bpy, bmesh
 import numpy as np
 from mathutils import Vector
 import build as b, toon as t, cel_check as cc, studio as s
@@ -640,6 +640,262 @@ def _():
     t.light((0, -1, 0)); o.data.materials.clear(); o.data.materials.append(t.toon('p', '#cc8877', picture=paint_picture())); a = render('toon_picture', [o]); h, w = a.shape[:2]
     for x, want in ((.4, '#e2574c'), (.6, '#4c8fe2')): near(float(np.abs(a[h // 2, int(x * w), :3] - srgb(want)).max()), 0, .02, f'the paint {want} in the light')
     t.light((0, 1, 0)); a = render('toon_picture_dark', [o]); dark = a[h // 2, int(.4 * w), :3]; expect(dark.sum() < .92 * srgb('#e2574c').sum() and dark[0] > dark[2], f'the shadow of the red paint is {hexs(dark)}')
+
+
+# ------------------------------------------------------------------ the look file, written from the materials
+def _look(objs, name='l', glb=False):
+    """Write the look of these objects (beside a .glb of the whole scene when asked): (the dictionary, the report)."""
+    import look, json
+    stem = out(name)
+    for old in (stem + '.glb', stem + '.look.json'): os.path.exists(old) and os.remove(old)
+    if glb: bpy.ops.export_scene.gltf(filepath=stem + '.glb', export_format='GLB')
+    r = t.look(objs, stem + '.look.json')
+    return look.load(stem + '.look.json'), r
+
+
+def _mats(d): return {m['name']: m for m in d['materials']}
+
+
+def _lit(direction=(-.6, -.6, .6), cast=False):
+    t.setup((400, 400)); t.light(direction, cast=cast); bpy.context.scene.render.dither_intensity = 0
+
+
+@case('look file: every field is what the material was made with, read back from its nodes')
+def _():
+    _lit(); o = ball(material=t.toon('full', '#e2574c', shadow='#802040', deep='#400a20', deep_at=-.4, at=.1, soft=.05, shine=.6, shine_size=.2, highlight='#ffeedd', rim=.5, rim_color='#ccddff', rim_width=.25, fade=('#aaccee', -1.0, 2.0)))
+    d, r = _look([o]); m = _mats(d)['full']
+    expect(m['kind'] == 'toon', f'{m}')
+    want = {'base': '#e2574c', 'shadow': '#802040', 'at': .1, 'soft': .05, 'base_picture': False, 'light': 'toon light'}
+    expect({k: m[k] for k in want} == want, f'{m}')
+    expect(m['deep'] == {'colour': '#400a20', 'at': -.4, 'soft': .05}, f'{m["deep"]}')
+    expect(m['fade'] == {'colour': '#aaccee', 'from': -1.0, 'to': 2.0}, f'{m["fade"]}')
+    near(m['highlight']['edge'], 1 - .2 * .2 * .5, 1e-5, 'highlight edge'); near(m['highlight']['soft'], .004 + .05 * .1, 1e-5, 'highlight soft')
+    expect(m['highlight']['colour'] == '#ffeedd' and abs(m['highlight']['strength'] - .6) < 1e-5, f'{m["highlight"]}')
+    expect(m['rim'] == {'colour': '#ccddff', 'strength': .5, 'edge': .75, 'soft': .03}, f'{m["rim"]}')
+    want = np.array((-.6, .6, .6)) / np.linalg.norm((.6, .6, .6))
+    expect(np.abs(np.array(d['lights']['toon light']['towards']) - want).max() < 1e-4, f'the light in glTF axes is {d["lights"]}')
+    expect(d['picture'] == {'width': 400, 'height': 400} and d['view']['transform'] == 'Standard' and not d['outlines'] and not d['not_carried'], f'{d["picture"]} {d["view"]} {d["not_carried"]}')
+
+
+@case('look file: a value changed by hand is the value in the file')
+def _():
+    _lit(); mat = t.toon('skin', '#ffe0cc', shadow='#f0a9a3'); o = ball(material=mat)
+    mix = next(n for n in mat.node_tree.nodes if n.bl_idname == 'ShaderNodeMix'); mix.inputs[6].default_value = t.lin('#123456')
+    step = next(n for n in mat.node_tree.nodes if n.bl_idname == 'ShaderNodeMapRange'); step.inputs[1].default_value = .3; step.inputs[2].default_value = .5
+    d, r = _look([o]); m = _mats(d)['skin']
+    expect(m['shadow'] == '#123456' and m['base'] == '#ffe0cc' and m['at'] == .4 and m['soft'] == .2, f'the edit is not in the file: {m}')
+    expect(mat['cel']['shadow'] == '#f0a9a3', 'the note the kit left on the material is old: the file must not be read from it')
+
+
+def _edit(mat, kind, socket, value, nth=0):
+    n = [n for n in mat.node_tree.nodes if n.bl_idname == 'ShaderNode' + kind][nth]; n.inputs[socket].default_value = value
+
+
+def _spoilt():
+    """Hand edits that the file has no field for: (what, how it is made, words of the reason)."""
+    def wire(mat, frm, to, i): mat.node_tree.links.new(frm.outputs[0], to.inputs[i])
+    def nodes(mat, kind): return [n for n in mat.node_tree.nodes if n.bl_idname == 'ShaderNode' + kind]
+    def emission(m): _edit(m, 'Emission', 'Strength', .6)
+    def extra(m):
+        mix = m.node_tree.nodes.new('ShaderNodeHueSaturation'); em = nodes(m, 'Emission')[0]; src = em.inputs['Color'].links[0].from_socket
+        m.node_tree.links.new(src, mix.inputs['Color']); m.node_tree.links.new(mix.outputs[0], em.inputs['Color'])
+    def normal(m):
+        dot = next(n for n in nodes(m, 'VectorMath') if n.operation == 'DOT_PRODUCT'); bump = m.node_tree.nodes.new('ShaderNodeNormalMap')
+        m.node_tree.links.new(bump.outputs[0], dot.inputs[0])
+    def gate(m):
+        n = [n for n in nodes(m, 'MapRange') if abs(n.inputs[1].default_value + .1) < 1e-5][0]; n.inputs[2].default_value = .9
+    def undriven(m): m.node_tree.animation_data.drivers.remove(m.node_tree.animation_data.drivers[0])
+    def bright(m): nodes(m, 'Mix')[0].inputs[7].default_value = (2.0, .5, .5, 1)
+    def hard(m): n = nodes(m, 'MapRange')[0]; n.inputs[1].default_value = n.inputs[2].default_value = .02
+    def muted(m): nodes(m, 'Mix')[0].mute = True
+    return [('emission strength', emission, ('Strength', '0.6')), ('a node put in', extra, ('Mix',)), ('a normal map wired in', normal, ('NewGeometry',)),
+            ('the rim gate', gate, ('From Max', '0.9')), ('a light direction no longer driven', undriven, ('light',)), ('a colour over 1', bright, ('outside 0 to 1',)),
+            ('an edge of no width', hard, ('wide',)), ('a muted node', muted, ('muted',))]
+
+
+@case('look file: an edit that no field can hold makes the entry unread, and says where')
+def _():
+    for what, spoil, words in _spoilt():
+        bpy.ops.wm.read_factory_settings(use_empty=True); _lit()
+        good = t.toon('good', '#e2574c', rim=.5); bad = t.toon('bad', '#e2574c', rim=.5)
+        spoil(bad); d, r = _look([ball(material=good), ball(material=bad, name='b2', at=(2, 0, 0))]); m = _mats(d)
+        expect(m['good']['kind'] == 'toon', f'{what}: the untouched twin must still be read: {m["good"]}')
+        expect(m['bad']['kind'] == 'unread' and all(w in m['bad']['why'] for w in words), f'{what}: {m["bad"]}')
+        expect(any(n.severity == 'should fix' and 'bad' in n for n in r['notes']), f'{what}: not said: {r["notes"]}')
+
+
+@case('look file: a picture as the colour is held as the factor on it, also where a channel of the base is nought')
+def _():
+    _lit()
+    img = bpy.data.images.new('paint', 8, 8); img.pixels = [.8, .5, .2, 1] * 64; img.pack()
+    red = t.toon('red picture', '#ff0000', shadow='#a00000', picture=img); o = ball(material=red)
+    d, r = _look([o]); m = _mats(d)['red picture']
+    expect(m['kind'] == 'toon' and m['base_picture'] and 'base' not in m and 'shadow' not in m, f'{m}')
+    near(m['shade_multiply'][0], t.lin('#a00000')[0] / 1.0, 1e-4, 'the factor on red'); expect(m['shade_multiply'][1:] == [0, 0], f'{m["shade_multiply"]}')
+
+
+@case('look file: PBR, flat, glow, mixed and ink beside toon: each becomes its kind, and a scene with no toon says so by having none')
+def _():
+    _lit()
+    pbr = bpy.data.materials.new('wood'); pbr.use_nodes = True
+    mixed = bpy.data.materials.new('mixed'); mixed.use_nodes = True; nt = mixed.node_tree; bsdf = nt.nodes['Principled BSDF']; add = nt.nodes.new('ShaderNodeAddShader'); s = nt.nodes.new('ShaderNodeShaderToRGB'); e = nt.nodes.new('ShaderNodeEmission')
+    d_ = nt.nodes.new('ShaderNodeBsdfDiffuse'); nt.links.new(d_.outputs[0], s.inputs[0]); nt.links.new(s.outputs[0], e.inputs[0]); nt.links.new(bsdf.outputs[0], add.inputs[0]); nt.links.new(e.outputs[0], add.inputs[1]); nt.links.new(add.outputs[0], nt.nodes['Material Output'].inputs[0])
+    mats = [pbr, t.flat('red flat', '#e2574c'), t.flat('dim', '#e2574c', strength=.5), t.flat('lamp', '#ffffff', light=True), mixed]
+    objs = [ball(name=f'o{i}', material=m, at=(i * 2, 0, 0)) for i, m in enumerate(mats)]
+    d, r = _look(objs, glb=True); m = _mats(d)
+    expect({k: v['kind'] for k, v in m.items()} == {'wood': 'file', 'red flat': 'file', 'dim': 'file', 'lamp': 'file', 'mixed': 'unread'}, f'{m}')
+    expect(m['dim']['strength'] == .5 and 'strength' not in m['red flat'] and d['not_carried'] == ['strength'] and not d['lights'] and not d['outlines'], f'{m["dim"]} {d["not_carried"]}')
+    expect(not [n for n in r['notes'] if n.severity == 'must fix'], f'{r["notes"]}')
+
+
+@case('look file: two materials alike, one material on two objects, a linked copy, and names with spaces, slashes and other letters')
+def _():
+    _lit()
+    a = t.toon('skin one', '#ffe0cc'); b_ = t.toon('skin/two ü 猫', '#ffe0cc')
+    x, y = ball(name='left ball', material=a), ball(name='right/ball', material=b_, at=(2, 0, 0)); z = ball(name='third', material=a, at=(4, 0, 0))
+    copy = z.copy(); copy.name = 'linked copy'; bpy.context.scene.collection.objects.link(copy); copy.location.x = 6
+    d, r = _look([x, y, z, copy], glb=True); m = _mats(d)
+    expect(set(m) == {'skin one', 'skin/two ü 猫'}, f'{list(m)}')
+    parts = sorted(tuple(p['node']) for p in m['skin one']['parts'])
+    expect(parts == [('left ball',), ('linked copy',), ('third',)] and [p['node'] for p in m['skin/two ü 猫']['parts']] == [['right/ball']], f'{parts} {m["skin/two ü 猫"]["parts"]}')
+    expect(not [n for n in r['notes'] if n.severity == 'must fix'], f'{r["notes"]}')
+    left = _look([x, y], name='some', glb=True)[1]          # the file holds four objects and only two were given: the materials are all there
+    expect(not [n for n in left['notes'] if n.severity == 'must fix'], f'{left["notes"]}')
+    gone = _look([y], name='short', glb=True)[1]
+    expect(any(n.severity == 'must fix' and 'skin one' in n for n in gone['notes']), f'a material of the .glb with no entry was not named: {gone["notes"]}')
+
+
+@case('look file: a file that is there is written over whole, and a place that cannot be written is said')
+def _():
+    import look
+    _lit(); o = ball(material=t.toon('skin', '#ffe0cc')); path = out('over.look.json')
+    with open(path, 'w') as f: f.write('old ' * 10000)
+    t.look([o], path); expect(_mats(look.load(path))['skin']['base'] == '#ffe0cc' and not os.path.exists(path + '.part'), 'the old file was not replaced')
+    blocked = out('a_folder.look.json'); os.makedirs(blocked, exist_ok=True)
+    for bad in (os.path.join(path, 'x.look.json'), blocked):  # a folder that is a file, and a file that is a folder: both also stop a user who may write anywhere
+        try: t.look([o], bad); expect(False, f'{bad} was written')
+        except OSError as e: expect('could not be written' in str(e), str(e))
+    expect(not os.path.exists(blocked + '.part'), 'a part of a file was left behind')
+
+
+@case('look file: a cast shadow edge is one value of n.L worked out from the sun, and without one sun there is none')
+def _():
+    _lit(cast=True); o = ball(material=t.toon('c', '#ffe0cc', cast=True, at=-.3)); world = bpy.context.scene.world; bpy.context.scene.world = None
+    d, r = _look([o]); m = _mats(d)['c']
+    near(m['cast']['at'], 2 * math.pi / 100, 1e-5, 'cast.at'); near(m['cast']['soft'], .8 * math.pi / 100, 1e-5, 'cast.soft')
+    expect(m['at'] == -.3 and d['not_carried'] == ['cast_by_others'], f'{m} {d["not_carried"]}')
+    sun = next(x for x in bpy.data.objects if x.type == 'LIGHT'); sun.data.energy = 50
+    near(_mats(_look([o])[0])['c']['cast']['at'], 2 * math.pi / 50, 1e-5, 'cast.at with half the sun')
+    w = bpy.data.worlds.new('w'); bpy.context.scene.world = w; L = bpy.data.lights.new('p', 'POINT'); bpy.context.scene.collection.objects.link(bpy.data.objects.new('p', L))
+    expect({'world_light', 'other_lamps'} <= set(_look([o])[0]['not_carried']), 'what else moves the edge was not listed')
+    second = sun.copy(); bpy.context.scene.collection.objects.link(second)
+    m = _mats(_look([o])[0])['c']; expect(m['kind'] == 'unread' and '2 suns' in m['why'] and 'base' not in m, f'{m}')
+    bpy.data.objects.remove(second); bpy.data.objects.remove(sun)
+    m = _mats(_look([o])[0])['c']; expect(m['kind'] == 'unread' and '0 suns' in m['why'], f'{m}')
+
+
+@case('look file: outline widths, from a modifier and from the mesh, under scale, taper and a modifier that thins them')
+def _():
+    _lit(); bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 600, 900
+    cam = bpy.data.cameras.new('cam'); cam.type = 'ORTHO'; cam.ortho_scale = 9; c = bpy.data.objects.new('cam', cam); bpy.context.scene.collection.objects.link(c)
+    c.location = (0, -10, 0); c.rotation_euler = (math.pi / 2, 0, 0); bpy.context.scene.camera = c
+    mat = t.toon('m', '#ffe0cc')
+    def one(name, at): return ball(name=name, material=mat, at=at)
+    plain, shell, even, uneven, thin = one('plain', (-3, 0, 0)), one('shell', (0, 0, 0)), one('even', (3, 0, 0)), one('uneven', (0, 0, 2)), one('tapered', (3, 0, 2))
+    t.ink(plain, .02); t.ink_mesh(shell, .03, '#224466'); even.scale = (2, 2, 2); t.ink(even, .02); uneven.scale = (3, 1, .5); t.ink(uneven, .02); t.ink(thin, .04, taper=(-.5, .5))
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(-3, 0, 2)); cube = bpy.context.object; cube.name = 'cube'; cube.data.materials.append(mat)
+    cube.modifiers.new('s', 'SUBSURF').levels = 2; t.ink_mesh(cube, .05)
+    d, r = _look([plain, shell, even, uneven, thin, cube]); o = {x['node'][-1]: x for x in d['outlines']}
+    expect(not o['plain']['in_mesh'] and o['shell']['in_mesh'] and o['shell']['colour'] == '#224466', f'{o}')
+    near(o['plain']['width_m'], .02, 1e-5, 'a modifier'); near(o['shell']['width_m'], .03, .001, 'a shell'); near(o['even']['width_m'], .04, 1e-5, 'under scale 2')
+    near(o['uneven']['width_m'], .02 * 4.5 / 3, 1e-5, 'the mean under uneven scale'); expect(o['uneven']['not_carried'] == ['uneven_scale'] and not o['even']['not_carried'], f'{o["uneven"]} {o["even"]}')
+    expect('tapered_lines' in o['tapered']['not_carried'], f'{o["tapered"]}')
+    near(o['cube']['width_m'], .05, .004, 'the cube holds the width as stored'); expect(o['cube']['width_blender_m'] < .035 and 'width_blender_m' not in o['shell'], f'{o["cube"]} {o["shell"]}')
+    near(o['plain']['width_px'], .02 * 900 / 9, .01, 'pixels, the longer side fitting'); cam.sensor_fit = 'HORIZONTAL'
+    near({x['node'][-1]: x for x in _look([plain])[0]['outlines']}['plain']['width_px'], .02 * 600 / 9, .01, 'pixels, the width fitting')
+    cam.type = 'PERSP'; c.location = (0, 10, 0); expect(_look([plain])[0]['outlines'][0]['width_px'] is None, 'behind the camera there is no width')
+    bpy.context.scene.camera = None; expect(_look([plain])[0]['outlines'][0]['width_px'] is None, 'no camera, no width')
+
+
+@case('look file: crease lines are named only when the .glb does not hold them, and a world of colour bands as a sky')
+def _():
+    _lit(); bpy.ops.mesh.primitive_cube_add(); o = bpy.context.object; o.data.materials.append(t.toon('m', '#ffe0cc')); t.creases(o, .02)
+    expect(_look([o])[0]['not_carried'] == ['creases'], 'the lines are not in a file of the object alone')
+    d, r = _look([o] + list(o.children), glb=True); expect(d['not_carried'] == [] and 'line #3a2a35' in _mats(d), f'{d["not_carried"]} {list(_mats(d))}')
+    t.sky(); expect(_look([o])[0]['not_carried'] == ['creases', 'sky'], f'{_look([o])[0]["not_carried"]}')
+
+
+@case('look file: a light that turns with a bone is written in the bone\'s axes, and without the .glb it is said to be left out')
+def _():
+    import look
+    _lit((-1, -1, 1)); o = ball(material=t.toon('m', '#ffe0cc')); arm = bpy.data.armatures.new('a'); rig = bpy.data.objects.new('rig', arm); bpy.context.scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); e = arm.edit_bones.new('head'); e.head, e.tail = (0, 0, 0), (.3, .2, 1); e.roll = .7; bpy.ops.object.mode_set(mode='OBJECT')
+    lamp = bpy.data.objects['toon light']; lamp.parent = rig; lamp.parent_type = 'BONE'; lamp.parent_bone = 'head'; bpy.context.view_layer.update()
+    at_rest = np.array(lamp.matrix_world.to_3x3().col[2].normalized())
+    pb = rig.pose.bones['head']; pb.rotation_mode = 'XYZ'; pb.rotation_euler = (1.4, .3, -1.2); bpy.context.view_layer.update()
+    posed = np.array(lamp.matrix_world.to_3x3().col[2].normalized()); expect(np.abs(posed - at_rest).max() > .2, 'the pose must turn the light')
+    d, r = _look([o], glb=True); l = d['lights']['toon light']
+    expect(l['follows'] == ['rig', 'head'], f'{l}')
+    # the .glb stores the bone where the pose has it at this frame or at rest; either way node turn x towards must be the light as it stands there
+    doc = look.gltf(out('l.glb')); got = np.array(look.node_turn(doc, l['follows'], l['towards']))
+    q = next(n for n in doc['nodes'] if n.get('name') == 'head')
+    want = [np.array((v[0], v[2], -v[1])) for v in (at_rest, posed)]
+    expect(min(np.abs(got - w).max() for w in want) < 1e-3, f'{got} is neither the rest {want[0]} nor the pose {want[1]}')
+    expect(d['not_carried'] == [], f'{d["not_carried"]}')
+    d, r = _look([o]); expect(d['lights']['toon light']['follows'] is None and d['not_carried'] == ['light_follows'], f'{d["lights"]} {d["not_carried"]}')
+
+
+def _rebuilt(objs, stored_normal=False, edit=None):
+    """Render these, then rebuild every material from the look file alone (tests/look_rebuild.py) and render again: the share of the figure's
+    pixels that differ by more than 8 of 255."""
+    import look_rebuild
+    d, _ = _look(objs, name='rebuild', glb=True); edit and edit(d)
+    sc = bpy.context.scene
+    def shot(n):
+        sc.render.filepath = out(n + '.png'); bpy.ops.render.render(write_still=True); return pixels(sc.render.filepath)
+    a = shot('original'); look_rebuild.apply(d, stored_normal); b_ = shot('rebuilt')
+    on = (a[..., 3] > .5) | (b_[..., 3] > .5)
+    return float((np.abs(a - b_).max(-1)[on] > 8.5 / 255).mean())
+
+
+def _stage(cast=False):
+    bpy.ops.wm.read_factory_settings(use_empty=True); _lit(cast=cast)
+    sc = bpy.context.scene; sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'; sc.eevee.taa_render_samples = 16
+    cam = bpy.data.cameras.new('cam'); cam.type = 'ORTHO'; cam.ortho_scale = 2.6; c = bpy.data.objects.new('cam', cam); sc.collection.objects.link(c)
+    c.location = (0, -6, 0); c.rotation_euler = (math.pi / 2, 0, 0); sc.camera = c
+
+
+def _smooth(o):
+    o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons)); return o
+
+
+@case('look file: a toon ball rebuilt from the file alone looks as it did', needs='eevee', slow=True)
+def _():
+    _stage(); o = _smooth(ball(radius=1, material=t.toon('full', '#e2574c', deep=True, shine=.5, rim=.5, fade=('#aaccee', -1, 1))))
+    share = _rebuilt([o]); metric('look file: rebuilt ball, pixels that differ', share, 'lower'); expect(share < .005, f'{share:.2%} of the ball differs')
+    _stage(); o = _smooth(ball(radius=1, material=t.toon('full', '#e2574c', deep=True, shine=.5, rim=.5)))
+    def blunt(d): del d['materials'][0]['rim']
+    expect(_rebuilt([o], edit=blunt) > .02, 'the comparison does not see a rim that is left out')
+
+
+@case('look file: cast=True moves the shadow edge of the object itself, and the file\'s cast edge rebuilds it', needs='eevee', slow=True)
+def _():
+    def run(edit=None):
+        _stage(cast=True); bpy.context.scene.world = None
+        return _rebuilt([_smooth(ball(radius=1, material=t.toon('c', '#ffe0cc', shadow='#802040', cast=True, at=-.3)))], edit=edit)
+    share = run(); expect(share < .005, f'{share:.2%} differs')
+    def without(d): del d['materials'][0]['cast']
+    share = run(without); expect(share > .02, f'without the cast edge the rebuild should differ, and {share:.2%} does')
+
+
+@case('look file: looking into an open bowl, the normal of a back face is the stored one negated', needs='eevee', slow=True)
+def _():
+    def run(stored):
+        _stage(); o = _smooth(ball(radius=1, material=t.toon('in', '#70b060', rim=.6, shine=.5)))
+        bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -.1], context='FACES'); bm.to_mesh(o.data); bm.free()
+        return _rebuilt([o], stored_normal=stored)
+    share = run(False); expect(share < .005, f'{share:.2%} differs')
+    share = run(True); expect(share > .1, f'with the normal as stored the inside should be wrong, and {share:.2%} differs')
 
 
 main()
