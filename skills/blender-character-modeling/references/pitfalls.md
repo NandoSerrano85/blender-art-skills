@@ -42,6 +42,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A drawn face cannot blink or speak in the engine | Eyes and mouth were rebuilt for each picture, so the file holds one face | `figure.expressions()` builds them with shape keys; set them with `express()` | eye |
 | Pinches at the crown and under the chin once the head is subdivided or rigged | `figure.Head` closes its top and bottom with one 96-sided face each | Fill the two small caps with quads, or leave the head unsubdivided (it is dense already) | `mesh_check.check` |
 | UVs, weights or colours are gone after a remesh | A voxel remesh makes a new mesh and drops every data layer; it also ignores modifiers and shape keys | Remesh early, unwrap and weight afterwards; use Multiresolution once the clean base exists | eye |
+| A child's face reads as a small adult, although the eyes are large | A pointed chin and a flat lower face: the plain head's jaw runs in a V. Big eyes alone do not make a child | `figure.Head(age=...)`: full lower cheeks, a low eye line, chin set back, small nose and mouth. Look at the outline, not at the eyes | eye |
+| An old face reads as an adult with lines, or as lumps | The shape did not change: lids, eyes, nose, lips, ears and jaw line say age first. Several small bumps side by side read as damage | `figure.Head(age='elder')`: shapes broad and shallow, one fold from nose to mouth | eye |
+| A face by age is wrong where it can be told: a grown head as round as a child's, grown eyes low, a child's eyes half way up | The head was built without an age, or with another one | `figure.Head(age=...)`; `face=` for one value | `figure_check.face` (only these; the rest of an age is drawn by eye) |
+| Drawn eyes, brows or mouth sunk in the skin, on each other or off the face; ears in the air; a folded skin | Controls or hand-given places pushed together | Bring them back inside the ranges of `figure.CONTROLS`, and set ears with `figure.ears` on the same head | `figure_check.face` |
 
 ## Body and joints
 

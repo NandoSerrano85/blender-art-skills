@@ -419,9 +419,9 @@ The values behind `figure.Head(age=...)`. Written before the builder. All length
 | eyes | `eye_height` | .175 | .170 | .170 | .168 | .162 | .150 | .138 | .115 | .105 | .092 | E |
 | eyes | `eye_tilt` (degrees) | 4 | 3 | 3 | 4 | 4 | 4 | 4 | 4 | 2 | -2 | E |
 | eyes | `eye_depth` (socket) | 1 | .6 | .65 | .7 | .8 | .9 | 1.0 | 1.1 | 1.3 | 1.8 | E |
-| eyes | `lid` (heavy upper lid) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | .35 | .6 | E |
+| eyes | `lid` (heavy upper lid) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | .35 | .75 | E |
 | eyes | `brow_height` | .16 | .15 | .155 | .16 | .16 | .155 | .15 | .14 | .14 | .155 | E |
-| eyes | `brow_weight` | 1 | .55 | .6 | .75 | .85 | .95 | 1.1 | 1.3 | 1.2 | .9 | E |
+| eyes | `brow_weight` | 1 | .55 | .6 | .75 | .85 | .95 | 1.1 | 1.3 | 1.2 | .75 | E |
 | ears | `ear_z` | .36 | .33 | .34 | .35 | .36 | .38 | .39 | .40 | .40 | .39 | E |
 | ears | `ear_size` | .17 | .17 | .17 | .172 | .172 | .17 | .17 | .17 | .18 | .205 | E |
 | ears | `ear_out` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | E |
@@ -431,11 +431,11 @@ The values behind `figure.Head(age=...)`. Written before the builder. All length
 | nose | `nose_width` | 1 | .85 | .85 | .85 | .9 | .95 | 1.0 | 1.1 | 1.2 | 1.35 | E |
 | mouth | `mouth_z` | .165 | .140 | .142 | .148 | .152 | .165 | .170 | .175 | .170 | .165 | E |
 | mouth | `mouth_width` | .075 | .060 | .062 | .066 | .070 | .078 | .083 | .090 | .092 | .092 | E |
-| mouth | `mouth_curve` (up at the corners) | .5 | .55 | .55 | .55 | .55 | .5 | .45 | .35 | .2 | -.05 | E |
+| mouth | `mouth_curve` (up at the corners) | .5 | .55 | .55 | .55 | .55 | .5 | .45 | .35 | .2 | -.2 | E |
 | mouth | `lips` (fullness) | 1 | 1.2 | 1.2 | 1.15 | 1.1 | 1.1 | 1.1 | .95 | .7 | .35 | E |
 | cheeks | `cheeks` (width of the lower face) | .5 | .95 | .9 | .75 | .6 | .45 | .35 | .2 | .25 | .25 | E |
 | cheeks | `cheekbone` | 0 | 0 | 0 | 0 | 0 | .15 | .3 | .7 | .5 | .8 | E |
-| cheeks | `cheek_fullness` | 0 | 1 | .85 | .55 | .3 | .1 | 0 | -.2 | -.25 | -.7 | E |
+| cheeks | `cheek_fullness` | 0 | 1 | .85 | .55 | .2 | .1 | 0 | -.2 | -.25 | -.7 | E |
 | cheeks | `fold` (nose to mouth) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .05 | .45 | 1 | E |
 | jaw and chin | `jaw` (0 pointed, 1 square) | .35 | .35 | .35 | .32 | .32 | .30 | .35 | .62 | .65 | .6 | E |
 | jaw and chin | `chin` (forward) | 0 | -.7 | -.6 | -.5 | -.35 | -.15 | 0 | .35 | .35 | .5 | E |
@@ -447,3 +447,18 @@ The values behind `figure.Head(age=...)`. Written before the builder. All length
 - **Eyes at .47 or higher** at ages 6.9 to 9: that is where grown people have them; the measured children have .35 to .42.
 - **Eyes under .43** from 18 years: measured adults have .46 to .54.
 - Nothing else. Every other value in 6b has no measurement behind its amount, and from 9 to 18 and under 6.9 years the eye line has none either.
+
+### 6d. What was built, and how it looks
+
+`figure.Head(age=...)` builds the table of 6b; `face_sheets.py` in this folder makes both pictures: bare heads at one size, so that only the face can tell the age.
+
+![The nine ages: front, three quarters, side](face_ages.png)
+
+![Every control at both ends](face_controls.png)
+
+Judged by the builder, and once by a second agent that saw only four unlabelled heads (15, 25, 50 and 75 years, shuffled): it put them in the right order, unsure only between 15 and 25.
+
+- **Reads:** the children against the adults, by full cheeks, low large eyes, a short chin and a small nose. The elder, by small lidded eyes, a long nose, the fold beside it, thin lips, a downturned mouth.
+- **Weak:** 1, 2 and 5 years can hardly be told apart, and 8 is close to them. Teenager against adult is mostly eye size and brows. Middle age is the fold, and a little in the eyes. The elder has no wrinkles and dark brows and hair is not part of this (phases 4, and issue 18).
+- **Of the kit's head, as it was before:** the ears are plain paddles, the nose from the front is one tick, the crown is pointed, faint bands cross the forehead, and drawn anime eyes stay large at every age.
+- **Controls that show little** in flat light: `brow_ridge`, `eye_depth`, `bridge`, `lips`, `cheekbone`, `jowl`.

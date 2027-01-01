@@ -3,13 +3,14 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
 
     import figure as f
     h = f.Head(size=.24, at=(0,0,1.36))                              # h.mesh; tune with jaw=, cheeks=, cranium=, nose=
+    k = f.Head(age='elder', face={'jowl': .5})                       # or an age, and named controls (CONTROLS); save_face, load_face
     f.eyes(h, dict(white=, iris=, iris_low=, pupil=, glint=, lash=, brow=))
     f.hair(h, mat, fringe=7, length=.2, part=.15)
     b = f.body(height=1.6, heads=6)                                   # b.mesh, b.joints (ready for a rig)
     c = f.body(age='child')                                           # or an age: 'infant' to 'elder', or years; heads= still wins
     f.garment(b.mesh, lambda p: .5 < p.z < .85, .012, name='shirt')
 """
-import math, random
+import json, math, random
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'figure.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
@@ -30,17 +31,158 @@ def _curve(knots):
 
 
 # ------------------------------------------------------------------ head
+# Named face controls: (group, lowest, highest, what Head() builds without it, what it does). Lengths are head heights: 1 from chin to
+# crown. The ranges were chosen so that nothing tears, crosses or leaves the skin at either end (tests/test_faces.py), not measured.
+CONTROLS = {
+    'width':          ('upper skull', .84, 1.08, 1.0, 'factor on the width of the whole head'),
+    'depth':          ('upper skull', .92, 1.14, 1.0, 'factor on the depth of the whole head, face to back'),
+    'cranium':        ('upper skull', .85, 1.15, 1.0, 'size of the upper and back of the skull'),
+    'forehead':       ('upper skull', -1.0, 1.0, 0.0, 'how far the forehead bulges; under 0 it slopes back'),
+    'brow_ridge':     ('upper skull', 0.0, 1.0, 0.0, 'a ridge of bone over the eyes'),
+    'temple':         ('upper skull', 0.0, 1.0, 0.0, 'hollow temples'),
+    'eye_z':          ('eyes', .35, .50, .40, 'height of the middle of the eyes above the chin'),
+    'eye_x':          ('eyes', .14, .19, .168, 'middle of each eye from the middle line'),
+    'eye_width':      ('eyes', .12, .18, .165, 'width of a drawn eye'),
+    'eye_height':     ('eyes', .08, .19, .175, 'height of a drawn eye'),
+    'eye_tilt':       ('eyes', -6.0, 10.0, 4.0, 'degrees: outer corner up'),
+    'eye_depth':      ('eyes', 0.0, 2.0, 1.0, 'depth of the eye sockets'),
+    'lid':            ('eyes', 0.0, 1.0, 0.0, 'a heavy upper lid that covers more of the eye'),
+    'brow_height':    ('eyes', .12, .20, .16, 'how far the brows sit over the eyes'),
+    'brow_weight':    ('eyes', .5, 1.6, 1.0, 'thickness of the brows'),
+    'ear_z':          ('ears', .31, .43, .36, 'height of the ears'),
+    'ear_size':       ('ears', .13, .22, .17, 'size of the ears'),
+    'ear_out':        ('ears', 0.0, 1.0, 0.0, 'how far the ears stand off'),
+    'nose':           ('nose', 0.0, 2.0, 1.0, 'size of the tip of the nose'),
+    'nose_z':         ('nose', .25, .34, .30, 'height of the tip of the nose: lower is a longer nose'),
+    'bridge':         ('nose', 0.0, 2.0, 1.0, 'height of the bridge of the nose'),
+    'nose_width':     ('nose', .7, 1.6, 1.0, 'width of the nose'),
+    'mouth_z':        ('mouth', .13, .19, .165, 'height of the mouth'),
+    'mouth_width':    ('mouth', .055, .11, .075, 'width of the mouth'),
+    'mouth_curve':    ('mouth', -.5, 1.0, .5, 'corners of the mouth: up over 0, down under it'),
+    'lips':           ('mouth', 0.0, 1.6, 1.0, 'fullness of the lips'),
+    'cheeks':         ('cheeks', 0.0, 1.0, .5, 'width of the lower face'),
+    'cheekbone':      ('cheeks', 0.0, 1.0, 0.0, 'cheekbones that stand out'),
+    'cheek_fullness': ('cheeks', -1.0, 1.0, 0.0, 'round cheeks over 0, hollow under it'),
+    'fold':           ('cheeks', 0.0, 1.0, 0.0, 'the fold from the nose past the mouth'),
+    'jaw':            ('jaw and chin', 0.0, 1.0, .35, '0 a pointed chin, 1 a square jaw'),
+    'chin':           ('jaw and chin', -1.0, 1.0, 0.0, 'how far the chin stands forward'),
+    'jowl':           ('jaw and chin', 0.0, 1.0, 0.0, 'a sagging jaw line'),
+}
+
+# The head by age: research_notes/People of every age/proportions_by_age.md, section 6. Columns as AGES: 1, 2, 5, 8, 12, 15, the
+# adult, 50 and 75 years. Only part of this has a source. From it: width and depth (calculated at 1 to 8 years, measured from 11.7), and
+# eye_z at 8, 12 and from 18 (weak for children). For old age only the direction of a change is sourced. EVERY OTHER VALUE IS DRAWN BY EYE,
+# not measured. A control that is not listed stays at its neutral.
+_FACES = {
+    'width':          (.974, .955, .961, .942, .916, .896, .896, .896, .896),
+    'depth':          (1.098, 1.076, 1.083, 1.062, 1.032, 1.01, 1.01, 1.01, 1.01),
+    'forehead':       (.8, .7, .5, .3, .1, 0, 0, 0, 0),
+    'brow_ridge':     (0, 0, 0, 0, .1, .2, .45, .5, .55),
+    'temple':         (0, 0, 0, 0, 0, 0, .15, .35, .8),
+    'eye_z':          (.37, .375, .385, .40, .435, .455, .47, .47, .47),
+    'eye_x':          (.170, .170, .168, .166, .160, .156, .150, .150, .148),
+    'eye_width':      (.170, .170, .168, .165, .158, .150, .138, .134, .128),
+    'eye_height':     (.170, .170, .168, .162, .150, .138, .115, .105, .092),
+    'eye_tilt':       (3, 3, 4, 4, 4, 4, 4, 2, -2),
+    'eye_depth':      (.6, .65, .7, .8, .9, 1.0, 1.1, 1.3, 1.8),
+    'lid':            (0, 0, 0, 0, 0, 0, .1, .35, .75),
+    'brow_height':    (.15, .155, .16, .16, .155, .15, .14, .14, .155),
+    'brow_weight':    (.55, .6, .75, .85, .95, 1.1, 1.3, 1.2, .75),
+    'ear_z':          (.33, .34, .35, .36, .38, .39, .40, .40, .39),
+    'ear_size':       (.17, .17, .172, .172, .17, .17, .17, .18, .205),
+    'ear_out':        (0, 0, 0, 0, 0, 0, 0, 0, .1),
+    'nose':           (.6, .65, .7, .8, .9, 1.0, 1.2, 1.35, 1.6),
+    'nose_z':         (.265, .267, .27, .275, .29, .295, .292, .285, .27),
+    'bridge':         (.2, .25, .35, .55, .8, 1.0, 1.4, 1.5, 1.7),
+    'nose_width':     (.85, .85, .85, .9, .95, 1.0, 1.1, 1.2, 1.35),
+    'mouth_z':        (.140, .142, .148, .152, .165, .170, .175, .170, .165),
+    'mouth_width':    (.060, .062, .066, .070, .078, .083, .090, .092, .092),
+    'mouth_curve':    (.55, .55, .55, .55, .5, .45, .35, .2, -.2),
+    'lips':           (1.2, 1.2, 1.15, 1.1, 1.1, 1.1, .95, .7, .35),
+    'cheeks':         (.95, .9, .75, .6, .45, .35, .2, .25, .25),
+    'cheekbone':      (0, 0, 0, 0, .15, .3, .7, .5, .8),
+    'cheek_fullness': (1, .85, .55, .2, .1, 0, -.2, -.25, -.7),
+    'fold':           (0, 0, 0, 0, 0, 0, .05, .45, 1),
+    'jaw':            (.35, .35, .32, .32, .30, .35, .62, .65, .6),
+    'chin':           (-.7, -.6, -.5, -.35, -.15, 0, .35, .35, .5),
+    'jowl':           (0, 0, 0, 0, 0, 0, 0, .4, 1),
+}
+
+
+def face_of(age):
+    """The face controls for an age: one of the names in AGES ('child' too) or a number of years, as age_of takes it. Returns a dictionary
+    with every name in CONTROLS, between two ages read off a straight line. Head(age=...) uses it; take it to mix two ages by hand. Much of it
+    is drawn by eye and not measured: see the note, section 6."""
+    years = age_of(age)['years']
+    rows = [r['years'] for r in AGES.values()]                          # the columns of _FACES
+    knots = [*((a, i) for i, a in enumerate(rows[:6])), (18, 6), (40, 6), (rows[7], 7), (rows[8], 8)]      # the adult lasts from 18 to 40, as in age_of
+    at = min(years, rows[8])
+    for (a, i), (c, j) in zip(knots, knots[1:]):
+        if at <= c:
+            t = (at - a) / (c - a)
+            return {k: (_FACES[k][i] + (_FACES[k][j] - _FACES[k][i]) * t) if k in _FACES else v[3] for k, v in CONTROLS.items()}
+
+
+def _face(age, given, direct):
+    """Every control: what was given by hand, else the age's, else the neutral one."""
+    given = dict(given or {})
+    for k, v in direct.items():
+        if v is None: continue
+        if k in given: raise ValueError(f'Head: {k} is given twice, as {k}= and in face=')
+        given[k] = v
+    odd = sorted(set(given) - set(CONTROLS))
+    if odd: raise ValueError(f'Head: no face control called {", ".join(odd)}. There are: {", ".join(CONTROLS)}')
+    for k, v in given.items():
+        low, high = CONTROLS[k][1:3]
+        if direct.get(k) is None:                          # jaw=, cheeks=, cranium= and nose= by hand were never limited, and are not now
+            if not low <= v <= high: raise ValueError(f'Head: {k}={v} is outside {low} to {high} ({CONTROLS[k][4]})')
+    return {**({k: v[3] for k, v in CONTROLS.items()} if age is None else face_of(age)), **given}
+
+
+def save_face(face, path):
+    """Write a face to a file so that it can be used again. face: a Head (all its controls are written) or a dictionary of controls."""
+    d = dict(getattr(face, 'face', face)); _face(None, d, {})
+    with open(path, 'w', encoding='utf-8') as fh: json.dump({'face': d}, fh, indent=1)
+    return d
+
+
+def load_face(path):
+    """Read a face written by save_face. Returns the controls, for Head(face=...): on any size of head, beside any age."""
+    with open(path, encoding='utf-8') as fh: d = json.load(fh)
+    if not isinstance(d, dict) or not isinstance(d.get('face'), dict): raise ValueError(f'load_face: {path} is not a face written by save_face')
+    _face(None, d['face'], {})
+    return d['face']
+
+
 class Head:
     """An illustrated head: big cranium, small chin, flat face planes, and the shallow eye sockets that make drawn eyes sit in the face.
     jaw 0 is a sharp chin, 1 a square one. cheeks widens the lower face (young, cute). nose is the size of the tip. Realistic heads need
-    sculpting over this: see references/heads.md."""
+    sculpting over this: see references/heads.md.
+    age: a preset of figure.body ('toddler') or years: the face of that age (face_of), much of it drawn by eye. face: named controls
+    (CONTROLS), also jaw=, cheeks=, cranium= and nose= by name; what is given by hand wins over the age. The controls in use are .face, and
+    eyes(), mouth(), nose(), ears() and hair() take their places and sizes from it unless you pass your own."""
 
-    def __init__(self, size=0.24, at=(0, 0, 0), jaw=0.35, cheeks=0.5, cranium=1.0, nose=1.0, material=None, name='head', segments=96, rows=80):
-        self.size, self.at = size, Vector(at)
+    _SIDE = .3659                   # half the width of a head of no controls at the height of its ears (z .36)
+
+    def __init__(self, size=0.24, at=(0, 0, 0), jaw=None, cheeks=None, cranium=None, nose=None, material=None, name='head', segments=96, rows=80, age=None, face=None):
+        self.size, self.at, self.age = size, Vector(at), age
+        F = self.face = _face(age, face, dict(jaw=jaw, cheeks=cheeks, cranium=cranium, nose=nose))
+        jaw, cheeks, cranium, nose = F['jaw'], F['cheeks'], F['cranium'], F['nose']
         c, k = cheeks * 0.05, cranium
         self.w = _curve([(0, .004), (.012, .040 + .06 * jaw), (.045, .092 + .08 * jaw), (.13, .200 + .06 * jaw + c * .6), (.26, .302 + .03 * jaw + c), (.42, .365 + c * .4), (.58, .385 * k), (.74, .365 * k), (.87, .275 * k), (.955, .155 * k), (1, .012)])
         self.front = _curve([(0, -.335), (.012, -.366), (.045, -.386), (.12, -.392), (.22, -.402), (.33, -.412), (.44, -.408), (.55, -.425), (.68, -.425), (.80, -.365), (.90, -.255), (.965, -.13), (1, .035)])
         self.back = _curve([(0, -.327), (.015, -.285), (.05, -.20), (.12, -.05), (.22, .12), (.33, .28), (.46, .385 * k), (.60, .43 * k), (.74, .41 * k), (.86, .32 * k), (.955, .19 * k), (1, .055)])
+        plain = self.w
+        # where the ears were drawn to sit: the side of a head of no controls at their height. Without age= and face= they stay as they were
+        self.face_given = age is not None or bool(face)       # such a head sets its ears a little deeper: a plain one's only just touch
+        self._side = (lambda z: Head._SIDE) if self.face_given else plain
+        bell = lambda z, z0, s: math.exp(-((z - z0) / s) ** 2)
+        wide, front, back = self.w, self.front, self.back
+        self.w = lambda z: F['width'] * (wide(z) - .017 * F['temple'] * bell(z, .61, .14) + .020 * F['cheekbone'] * bell(z, .37, .08)
+                                         + .036 * F['jowl'] * bell(z, .13, .085)
+                                         + (.055 * max(0, F['cheek_fullness']) * bell(z, .15, .12) + .016 * min(0, F['cheek_fullness']) * bell(z, .24, .10)))
+        self.front = lambda z: F['depth'] * (front(z) - .030 * F['forehead'] * bell(z, .74, .13) - .028 * F['chin'] * bell(z, .065, .055))
+        self.back = lambda z: F['depth'] * back(z)
         self.nose = nose
         zs = [(.5 - .5 * math.cos(math.pi * i / rows)) * .55 + .45 * i / rows for i in range(rows + 1)]
         v = [self.point(6.283185 * j / segments, z, 0, True) for z in zs for j in range(segments)]
@@ -56,9 +198,20 @@ class Head:
         x = w * math.copysign(abs(s) ** p, s)
         y = mid - (mid - fr) * abs(c) ** p if c > 0 else mid + (bk - mid) * abs(c) ** p
         if features and c > 0:
-            g = lambda x0, z0, sx, sz: math.exp(-((x - x0) / sx) ** 2 - ((z - z0) / sz) ** 2)
-            y -= self.nose * (.034 * g(0, .305, .026, .026) + .014 * g(0, .36, .022, .060)) - .016 * (g(.165, .42, .085, .075) + g(-.165, .42, .085, .075))
-            y -= .010 * (g(.20, .25, .08, .07) + g(-.20, .25, .08, .07)) + .008 * g(0, .165, .05, .02) - .010 * g(0, .125, .06, .018)
+            F = self.face; g = lambda x0, z0, sx, sz: math.exp(-((x - x0) / sx) ** 2 - ((z - z0) / sz) ** 2)
+            both = lambda x0, z0, sx, sz: g(x0, z0, sx, sz) + g(-x0, z0, sx, sz)
+            up, low, mz, wn = F['nose_z'] - .30, F['mouth_z'] - .165, F['mouth_z'], F['nose_width']
+            ex, ez = .165 + (F['eye_x'] - .168), .42 + (F['eye_z'] - .40)
+            long = .060 + .5 * max(0, F['eye_z'] - .40 - up)                 # the bridge reaches up to eyes that sit higher
+            y -= self.nose * (.034 * g(0, .305 + up, .026 * wn, .026) + .014 * F['bridge'] * g(0, .36 + up, .022 * wn, long)) - .016 * F['eye_depth'] * both(ex, ez, .085, .075)
+            y -= .010 * both(.20, .25 + .5 * low, .08, .07) + F['lips'] * (.008 * g(0, mz, .05, .02) - .010 * g(0, .125 + low, .06, .018))
+            y -= .022 * F['brow_ridge'] * (both(.13, ez + .10, .09, .035) + .6 * g(0, ez + .09, .06, .04))
+            y -= .020 * F['cheekbone'] * both(.24, .35, .07, .05) + .022 * F['cheek_fullness'] * both(.21, .23, .085, .075)
+            y -= .016 * F['jowl'] * both(.17, .10, .08, .065)
+            if F['fold']:                                                   # a groove from the wing of the nose to past the corner of the mouth
+                a0, b0 = Vector((.050 * wn, F['nose_z'])), Vector((F['mouth_width'] / 2 + .045, mz - .025)); q = Vector((abs(x), z)); d = b0 - a0
+                t = max(0, min(1, (q - a0).dot(d) / d.length_squared)); off = q - a0 - d * t; side = (off.x * -d.y + off.y * d.x) / d.length
+                y += F['fold'] * math.sin(math.pi * (.08 + .84 * t)) * (.016 * math.exp(-(off.length / .016) ** 2) - .007 * math.exp(-((side - .028) / .022) ** 2 - (off.length - abs(side)) ** 2 / .0004))
         return Vector((x, y, z))
 
     def point(self, a, z, out=0.0, features=False):
@@ -113,10 +266,14 @@ def _clip(poly, by):
     return poly
 
 
-def eyes(head, m, x=.168, z=.40, width=.165, height=.175, tilt=4, look=(0, 0), open=1.0, brow=.16, brow_tilt=6, lash=.024):
+def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0), open=None, brow=None, brow_tilt=6, lash=.024):
     """Drawn anime eyes in layers: white, iris with a lit lower half, pupil, two glints, a heavy upper lash with a flick, a light lower lash,
     the fold of the lid and a brow. m: a dict of materials (white, iris, iris_low, pupil, glint, lash, brow). look moves the irises, from
-    -1 to 1. open: 1 wide, 0.5 calm, 0 closed (a single curved lash)."""
+    -1 to 1. open: 1 wide, 0.5 calm, 0 closed (a single curved lash). What is not given (x, z, width, height, tilt, open, brow) is the
+    head's own (.face): its age and controls."""
+    F = head.face; x = F['eye_x'] if x is None else x; z = F['eye_z'] if z is None else z; width = F['eye_width'] if width is None else width
+    height = F['eye_height'] if height is None else height; tilt = F['eye_tilt'] if tilt is None else tilt
+    brow = F['brow_height'] if brow is None else brow; open = 1.0 - .4 * F['lid'] if open is None else open
     made = []; oval = lambda cx, cz, a, b, n=40: [(cx + a * math.cos(6.283185 * i / n), cz + b * math.sin(6.283185 * i / n)) for i in range(n)]
     for s, side in ((1, 'L'), (-1, 'R')):
         ct, st = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
@@ -143,31 +300,36 @@ def eyes(head, m, x=.168, z=.40, width=.165, height=.175, tilt=4, look=(0, 0), o
             made.append(head.stroke('lower lash.' + side, [put(u, dn(u) - .03) for u in (.05, .35, .65, .90)], [.02 * lash, .30 * lash, .40 * lash, .15 * lash], m['lash'], .0110)); top = hi
             made.append(head.stroke('fold.' + side, [put(u, up(u * .92) + .27) for u in (-.55, -.1, .4, .85)], [.03 * lash, .22 * lash, .25 * lash, .04 * lash], m.get('fold', m['lash']), .0110))
         bz = z + height * .5 * max(top, .5) + brow * .42; bt = math.tan(math.radians(brow_tilt))
-        made.append(head.stroke('brow.' + side, [(s * (x + (u - .02) * width * .62), bz - (u * u) * .020 - u * .5 * bt * width) for u in (-1, -.4, .3, 1)], [.013, .017, .014, .002], m['brow'], .012))
+        made.append(head.stroke('brow.' + side, [(s * (x + (u - .02) * width * .62), bz - (u * u) * .020 - u * .5 * bt * width) for u in (-1, -.4, .3, 1)], [w * F['brow_weight'] for w in (.013, .017, .014, .002)], m['brow'], .012))
     return made
 
 
-def mouth(head, m, z=.165, width=.075, smile=.5, open=0.0, x=0.0):
-    """m: dict(line=, inside=, tongue=). open 0 is a line, 1 a happy open mouth."""
+def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0):
+    """m: dict(line=, inside=, tongue=). open 0 is a line, 1 a happy open mouth. z, width and smile not given are the head's own."""
+    F = head.face; z = F['mouth_z'] if z is None else z; width = F['mouth_width'] if width is None else width; smile = F['mouth_curve'] if smile is None else smile
+    full = .4 + .6 * F['lips']
     c = lambda u: z + smile * .030 * (u * u - .45)
-    if open <= 0: return [head.stroke('mouth', [(x + u * width / 2, c(u)) for u in (-1, -.5, 0, .5, 1)], [.002, .0062, .0052, .0062, .002], m['line'], .010)]
+    if open <= 0: return [head.stroke('mouth', [(x + u * width / 2, c(u)) for u in (-1, -.5, 0, .5, 1)], [w * full for w in (.002, .0062, .0052, .0062, .002)], m['line'], .010)]
     h = width * .72 * open; U = [-1 + 2 * i / 20 for i in range(21)]
     top, low = [(x + u * width / 2, c(u)) for u in U], [(x + u * width / 2 * .98, c(u) - h * (1 - abs(u) ** 2.4) ** .7) for u in reversed(U)]
     ring = (top + low)[::-1]; lo = lambda u: c(u) - h * (1 - abs(u) ** 2.4) ** .7 + .001
     V = [-.60 + 1.2 * i / 14 for i in range(15)]; t = [(x + u * width / 2, lo(u)) for u in V] + [(x + u * width / 2, lo(u) + h * .42 * (1 - (u / .61) ** 2)) for u in reversed(V)]
-    return [head.decal('mouth', ring, m['inside'], .006), head.decal('tongue', t, m['tongue'], .008), head.stroke('lip', top[::4] + [top[-1]], [.003, .0075, .0075, .003], m['line'], .011)]
+    return [head.decal('mouth', ring, m['inside'], .006), head.decal('tongue', t, m['tongue'], .008), head.stroke('lip', top[::4] + [top[-1]], [w * full for w in (.003, .0075, .0075, .003)], m['line'], .011)]
 
 
-def nose(head, material, z=.300, size=1.0, side=1):
+def nose(head, material, z=None, size=None, side=1):
     """The nose of a drawn face: one short tick on the shadow side. Give the head nose=0.4 and soften its normals, so that no crumbs of shading
-    collect round it."""
+    collect round it. z and size not given are the head's own."""
+    z = head.face['nose_z'] if z is None else z; size = head.face['nose_width'] if size is None else size
     return [head.stroke('nose', [(side * .004 * size, z + .030 * size), (side * .015 * size, z + .006 * size), (side * .002 * size, z - .004 * size)], [.001, .0075 * size, .002], material, .010)]
 
 
-def ears(head, material, inner=None, size=.17, z=.36):
+def ears(head, material, inner=None, size=None, z=None):
+    F = head.face; z = F['ear_z'] if z is None else z; grown = F['ear_size'] / .17; size = F['ear_size'] if size is None else size
+    move = head.w(z) - head._side(z) - (.008 if head.face_given else 0)     # the side of the head there, against the head of no age: the ears stay on it
     out = []
     for s, n in ((1, 'L'), (-1, 'R')):
-        P = [head.at + Vector((s * x, y, z + dz)) * head.size for x, y, dz in ((.352, .02, -.085), (.392, .035, -.02), (.418, .06, .06), (.400, .075, .10))]
+        P = [head.at + Vector((s * (x + move + F['ear_out'] * off), y * F['depth'], z + dz * grown)) * head.size for x, y, dz, off in ((.352, .02, -.085, 0), (.392, .035, -.02, .012), (.418, .06, .06, .035), (.400, .075, .10, .038))]
         o = build.tube('ear.' + n, P, [r * head.size * size / .17 for r in (.022, .046, .058, .030)], 20, flat=.42, face=(s * .85, -.55, 0), steps=6, material=material); out.append(o)
         if inner:
             Q = [p + Vector((s * .010, -.022, 0)) * head.size for p in P[1:]]; out.append(build.tube('ear in.' + n, Q, [r * head.size for r in (.012, .030, .010)], 14, flat=.3, face=(s * .85, -.55, 0), steps=6, material=inner))
@@ -205,10 +367,11 @@ def on_head(head, a0, a1, z0, z1, lift=.05, drop=0.0, flick=0.0, points=8):
     return P
 
 
-def hair(head, material, fringe=7, fringe_z=.52, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5):
+def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5):
     """A whole head of hair in the order it is drawn: a cap, the back, the sides that frame the face, then the fringe on top. part: where the
     parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. Change fringe and sides by hand with lock(on_head(...)):
     three sizes of lock, few big ones, some middle, a few thin strays, read as designed. Equal ones read as a comb."""
+    fringe_z = .52 + (head.face['eye_z'] - .40) if fringe_z is None else fringe_z      # clear of eyes that sit higher
     r = random.Random(seed); S = head.size; made = []
     out = lambda p: Vector((p.x - head.at.x, p.y - head.at.y, max(0, p.z - head.at.z - .55 * S) * 1.1))
     N, M = 64, 26; v = []; hl = lambda a: .74 if abs(a) < .62 else .74 - .26 * min(1, (abs(a) - .62) / .75)      # the cap stops at the hairline
@@ -764,7 +927,7 @@ def expressions(head, m, eye={}, lips={}):
     """The drawn face again, with shape keys: blink.L, blink.R, brows up, brows angry, brows sad, smile, sad, open, wide and round (an o).
     Call it instead of eyes() and mouth(), with the same dict of materials; eye and lips are the settings for those two. Every part that a key moves carries that key,
     so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts."""
-    eye, lips = dict(eye), dict(lips); made = eyes(head, m, **eye); width, high, z = eye.get('width', .165), eye.get('height', .175), eye.get('z', .40); x0, tilt = eye.get('x', .168), math.radians(eye.get('tilt', 4))
+    F = head.face; eye, lips = dict(eye), dict(lips); made = eyes(head, m, **eye); width, high, z = eye.get('width', F['eye_width']), eye.get('height', F['eye_height']), eye.get('z', F['eye_z']); x0, tilt = eye.get('x', F['eye_x']), math.radians(eye.get('tilt', F['eye_tilt']))
     if eye.get('open', 1) < .3: raise ValueError('expressions: build the eyes open (open=.3 or more); blink closes them')
     bpy.context.view_layer.update()
     def key(o, name, to):
@@ -790,9 +953,9 @@ def expressions(head, m, eye={}, lips={}):
             o = by.get(t.name.split('.')[0] + ('.L' if '.L' in t.name else '.R' if '.R' in t.name else ''))
             if o and len(o.data.vertices) == len(t.data.vertices): key(o, name, [v.co for v in t.data.vertices])
             old = t.data; bpy.data.objects.remove(t); bpy.data.meshes.remove(old)
-    brows = [o for o in made if o.name.startswith('brow')]; bt, up = eye.get('brow_tilt', 6), eye.get('brow', .16)
+    brows = [o for o in made if o.name.startswith('brow')]; bt, up = eye.get('brow_tilt', 6), eye.get('brow', F['brow_height'])
     for name, change in (('brows up', {'brow': up + .12}), ('brows angry', {'brow_tilt': bt - 28, 'brow': up - .06}), ('brows sad', {'brow_tilt': bt + 24, 'brow': up + .03})): swap(brows, name, eyes(head, m, **{**eye, **change}))
-    smile, w = lips.pop('smile', .5), lips.pop('width', .075); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made += mm
+    smile, w = lips.pop('smile', F['mouth_curve']), lips.pop('width', F['mouth_width']); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made += mm
     for name, change in (('smile', dict(smile=1.3, width=w * 1.15)), ('sad', dict(smile=-1.1, width=w * .9)), ('open', dict(open=1.4)), ('wide', dict(width=w * 1.6, open=.16)), ('round', dict(width=w * .6, open=1.6, smile=0))): swap(mm, name, mouth(head, m, **{**lips, **shut, **change}))
     return made
 

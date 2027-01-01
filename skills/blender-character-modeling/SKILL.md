@@ -29,13 +29,13 @@ Write down: height in heads, the largest shape in the outline (round, square, tr
 
 ```python
 b = f.body(age='toddler')             # 'infant', 'toddler', 'young child', 'child', 'preteen', 'teenager', 'adult', 'middle age', 'elder', or years
-h = f.Head(size=b.head_size, at=b.head_at)
+h = f.Head(size=b.head_size, at=b.head_at, age='toddler')      # the face of that age; without age= the plain young-drawn head
 fc.check(b, age='toddler')            # say the age again: it is never guessed
 ```
 
 An age sets the head count, the crotch height, the height against the grown person and the back from a table of sources (`research_notes/People of every age` in the repository). The hips from 8 years come from seated measurements. The rest is drawn by eye, not measured: hips under 8, shoulders, waist, belly, neck and limb thickness, and the waist and limbs of the old. Without `height=` the ages stand in true proportion to a 1.6 m adult. `heads=`, `height=`, `hips=`, `shoulders=`, `limbs=` beside it win. `stoop=` 35 to 45 bends an old back by that many degrees, measured on the outline of the elder's skin (the elder preset has 35). Above 35 it is for stills with the dense skin: the light skin of `retopo` cuts through the bend, and from 40 the chest folds on a rig. Keep 35 for a figure that moves. A source calls more than 40 degrees abnormal, with means of 43 and 52 in women; 45 is the most the kit builds, and on a chibi the degrees do not hold. `age='adult'` is the table's 8 heads; a real adult is 7 to 7.5 (the table above), so pass `heads=7.5` for an ordinary one. **Do not make a child by scaling an adult down.**
 
-Teenager, adult and middle age look much alike in the body; what tells them apart is mostly the face, which these presets do not build yet.
+Teenager, adult and middle age look much alike in the body; the face tells them apart. `Head(age=...)` sets head width and eye line from sources where there are any; **nose, mouth, cheeks, jaw, chin, lids, ears and all of old age are drawn by eye**. No wrinkles yet, and hair stays yours to choose. `face={...}` changes a named control (`f.CONTROLS`: 36, each with its range) and wins over the age; `jaw=`, `cheeks=`, `cranium=`, `nose=` too. `f.save_face(h, path)` and `face=f.load_face(path)` reuse a face on any head. Eyes, mouth, nose, ears, hair and `expressions()` follow the head. `fc.face(h, parts, age=...)` finds torn skin and drawn things that sit wrong, and only three things about age: a grown head too wide, grown eyes too low, a child of 7 to 9 with eyes too high.
 
 What `fc.check(b, age=...)` does under 18: it compares legs, arms, shoulders, hips and thighs with the kit's own child of that age, and names what is far off. A head count more than 0.4 from the age's is a style of its own and gets one note. The floors of grown people are lowered where the kit's child does not reach them. Nothing here was measured on children. Two limits come from measured ones: at exactly 2 years the crotch at most 0.475 of the height, at 1 to 2 years at most 6.5 heads (pass `head=` if the body has no `head_size`). Silence is not proof that the figure reads as that age: look at it.
 
