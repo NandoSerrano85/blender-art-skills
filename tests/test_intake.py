@@ -737,7 +737,7 @@ def _():
 
 @case('points on each other are judged by the size of the mesh itself, and a second skin or loose points are no texture seam')
 def _():
-    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=120, v_segments=60, radius=1); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[3000]], context='FACES'); o = _placed(bm); o.scale = (1000,) * 3; bpy.context.view_layer.update(); expect(_says(o, '4 open edges in a thing', closed=True) and not _says(o, 'on top of each other'), f'a hole in a ball at scale 1000: {_says(o, "", closed=True)}')
+    bm = bmesh.new(); bmesh.ops.create_uvsphere(bm, u_segments=120, v_segments=60, radius=1); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[min(bm.faces, key=lambda f: f.calc_center_median().y ** 2 + f.calc_center_median().z ** 2)], context='FACES'); o = _placed(bm); o.scale = (1000,) * 3; bpy.context.view_layer.update(); expect(_says(o, '4 open edges in a thing', closed=True) and not _says(o, 'on top of each other'), f'a hole in a ball at scale 1000: {_says(o, "", closed=True)}')
     import random; R = random.Random(1); o = _split({}); o.scale = (.01,) * 3
     for v in o.data.vertices: v.co += Vector([R.uniform(-1e-6, 1e-6) for _ in range(3)])
     bpy.context.view_layer.update(); expect(not _says(o, 'open edges') and not _says(o, 'stray'), f'a split box at scale 0.01: {_says(o, "")}')
