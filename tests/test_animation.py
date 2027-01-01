@@ -1,7 +1,7 @@
 """blender-character-animation: rigs, weights, keys and loops do what the skill says on this Blender, and rig_check catches each rigging
 fault it claims to catch.
 """
-import math, os
+import math, os, shutil
 from harness import case, expect, near, between, metric, flagged, main, use, out, reset, Skip, gltf_problems, SKILLS
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-textures', 'blender-lighting-render')
 import bpy
@@ -463,11 +463,11 @@ def _():
         for k in range(im.n_frames): im.seek(k); im.load(); long += im.info['duration']
         near(long, 1000 * 3 * 8 / 30, 11, f'milliseconds of {name}: 8 frames at 30 a second, three times')
         if name.endswith('webp'): expect(im.n_frames == 12, f'{im.n_frames} pictures, 12 expected')
-    seen = {}; run = subprocess.run
+    seen = {}; run, which = subprocess.run, shutil.which
     def stand_in(cmd, **k): seen.update(cmd=cmd, files=sorted(os.listdir(os.path.dirname(cmd[cmd.index('-i') + 1]))))       # no test needs ffmpeg: what it would be given is looked at instead
-    subprocess.run = stand_in
+    subprocess.run, shutil.which = stand_in, lambda name: '/usr/bin/ffmpeg'          # with the program: without it Blender writes the MP4 itself
     try: m.join(m.frames(out('pace'), at=[1, 3]), out('look.mp4'), times=3)
-    finally: subprocess.run = run
+    finally: subprocess.run, shutil.which = run, which
     expect(seen['files'] == [f'{k:05d}.png' for k in range(6)] and float(seen['cmd'][seen['cmd'].index('-framerate') + 1]) == 15, f'{seen}')
 
 

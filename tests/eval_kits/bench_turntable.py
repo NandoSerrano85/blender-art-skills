@@ -32,14 +32,14 @@ def solution(folder):
 
 def naive(folder):
     """The camera keyed once round, the last frame on 360 degrees, framed by eye on the bench as it stands."""
-    use(*SKILLS); import studio, motion
+    use(*SKILLS); import studio, joining
     kit.new(); _bench(); _quick(studio); sc = bpy.context.scene; studio.sun(30, 40, 3)
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.lens = 50
     sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = 160, 120, 100
     for k in range(36):
         a = 2 * math.pi * k / 35; cam.location = (2.2 * math.sin(a), -2.2 * math.cos(a), 1.0); cam.rotation_euler = (math.radians(77), 0, a)
         sc.render.filepath = os.path.join(folder, 'spin', f'{k:04d}.png'); bpy.ops.render.render(write_still=True)
-    motion.join(sorted(glob.glob(os.path.join(folder, 'spin', '*.png'))), os.path.join(folder, 'spin.webp'), fps=24, stale=True)
+    joining.join(sorted(glob.glob(os.path.join(folder, 'spin', '*.png'))), os.path.join(folder, 'spin.webp'), 24)
 
 
 def _read(path):
