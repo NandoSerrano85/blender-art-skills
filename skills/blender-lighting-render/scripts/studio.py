@@ -95,7 +95,7 @@ def _world():
         if w: w.use_fake_user = True
         w = bpy.data.worlds.new('studio world'); w['studio'] = 1; sc.world = w
     if hasattr(w, 'use_nodes') and not w.use_nodes: w.use_nodes = True
-    return w
+    w.pop('room', None); return w              # a new world is no room any more: rooms.windows marks its own
 
 
 def area(name, target, radius, azimuth, elevation, strength=1.0, color='#ffffff', size=1.2, distance=3.0, shape='RECTANGLE', aspect=1.0):
@@ -461,7 +461,9 @@ def blocker(kind='leaves', objs=None, light=None, cover=.5, spare=None, offset=(
     for k in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter'): setattr(o, 'visible_' + k, False)
     for other in on:
         if other == light: continue
-        past = other.light_linking.blocker_collection or bpy.data.collections.new('shines past'); past.objects.link(o); other.light_linking.blocker_collection = past
+        past = other.light_linking.blocker_collection
+        if not past: past = bpy.data.collections.new('shines past'); past['for'] = other.name; other.light_linking.blocker_collection = past
+        past.objects.link(o)
         next(l for x, l in zip(past.objects, past.collection_objects) if x == o).light_linking.link_state = 'EXCLUDE'
     bpy.context.view_layer.update(); return o
 

@@ -15,7 +15,10 @@ _Cycles, draft quality. Top: `air.fog(visibility=300)`, `air.fog(visibility=90, 
 - **A world volume puts the sun out**: the ground fell from 0.66 to 0 in both engines (5.0.1 and 5.3.1). The manual says so [2].
 - **Scattering fog takes the light of the scene away in Cycles only.** A box 700 m wide with a visibility of 160 m, sun at 25 degrees: ground 0.218 bare, 0.028 in Cycles, 0.24 in Eevee, where volumes throw no shadow on solid things [3].
 - What we do instead: air that absorbs and glows in its own colour, for camera, mirror and glass rays only. The ground stays as it was, both engines agree, and an even fog gives no noise at all. The price: no lamp lights this fog, so the glow round a street lamp is not there. Toward the sun it glows by the Henyey-Greenstein curve at 0.6 (the tutorials have 0.6 to 0.9; a review gives aerosols 0.2 to 0.7, fog up to 0.9 [4]).
-- **Patchy air:** the default, unbiased way of Cycles gave a grain of 0.22 on a post behind a bank of mist, equal steps (`volume_biased`) 0.021, in a quarter of the time and as bright. For fog that thins with height there was no difference on a level view. From above there was: the steps suit the size of the box, and a layer 2 m high in a box 800 m wide kept 0.545 of the contrast where 0.383 was right. With steps about as long as the layer is high it is 0.386. Eevee gave 0.54 with 64 slices of depth and 0.46 with 128; with the range cut to the ground in view the rest is up to 0.15 too clear.
+- **Patchy air:** the default, unbiased way of Cycles gave a grain of 0.22 on a post behind a bank of mist, equal steps (`volume_biased`) 0.021, in a quarter of the time and as bright. For fog that thins with height there was no difference on a level view. From above there was: the steps suit the size of the box, and a layer 2 m high in a box 800 m wide kept 0.545 of the contrast where 0.383 was right. With steps about as long as the layer is high it is 0.386. Eevee gave 0.54 with 64 slices of depth and 0.46 with 128; with the range cut to the ground in view it was up to 0.4 too clear over 3000 m of ground, for the slices grew with the ground. Now the range ends where the fog has done its work, the slices grow with the distance, and there are up to 256. From 20 m up, over 150, 1000 and 3000 m of ground alike, 0.368 comes out as 0.43 and 0.509 as 0.56 (5.3).
+- **A camera that comes down into low fog:** the range of Eevee began below the first viewpoint, and the air near the camera was left out. With a camera that has keys it now begins at the lens: 0.447, 0.339 and 0.162 where 0.433, 0.330 and 0.156 are right (5.0 and 5.3).
+- **The clip end in Cycles:** air that goes on past it is missing before the sky, while the ground is hazed. At 1000 m and a visibility of 3000 the sky was the same with and without haze.
+- **What low fog costs in Cycles** (480 by 300, 64 samples, ground of 3000 m): no fog 3.4 s, even fog 7.3 s, fog 2 m high 38.7 s with 1024 steps, 17.6 s with 128 (a difference of 0.01 %), 13.1 s with 32 (0.3 %). So 128.
 - **Haze and the sky:** even haze of 3 km turned the sky grey to the top of the frame. A layer of a thirtieth of the visibility leaves it blue; the share is by eye.
 - Eevee samples air in tiles of 8 pixels: a picture 48 pixels wide showed a bank of 0.7 as 0.55. With tiles of 2 it was 0.69. At normal sizes this does not show.
 
@@ -48,7 +51,14 @@ Room of 5 by 6 m, one window of 1.4 by 1.3 m, against a picture with 3000 sample
 | An area lamp in the window, the sky for the eye only (against its own picture with 3000 samples) | 0.035 | 0.012 | 1.3 s |
 
 - Portals halve the noise, but they do nothing for Eevee. An area lamp in the opening has a sixth of it and works in both, so `rooms.windows` uses that; the sky is then for the eye only.
-- **Eevee against Cycles** in a room with one window: mean 0.161 against 0.235, median 0.073 against 0.160, with the sun 0.168 against 0.253. An even fill from the world of 0.2 brings the mean to 0.22 and makes the darkest corners brighter than in Cycles (0.083 against 0.063); at 0.1 they are 0.055. So 0.15.
+- **Eevee against Cycles** in a room with one window: mean 0.161 against 0.235, median 0.073 against 0.160, with the sun 0.168 against 0.253. An even fill from the world of 0.2 brings the mean to 0.22 and makes the darkest corners brighter than in Cycles (0.083 against 0.063); at 0.1 they are 0.055. So 0.15. That was on 5.3; the versions differ. The same room with the sun, mean / median:
+
+| | Cycles | Eevee | Eevee, fill 0.05 | 0.10 | 0.15 |
+|---|---|---|---|---|---|
+| 5.0, 5.1 | 0.253 / 0.175 | 0.239 / 0.159 | 0.257 / 0.178 | 0.274 / 0.196 | 0.292 / 0.215 |
+| 5.2, 5.3 | 0.253 / 0.174 | 0.168 / 0.075 | 0.183 / 0.090 | 0.198 / 0.104 | 0.213 / 0.119 |
+
+  So 0.15 since 5.2 and none before. The fill is multiplied by `strength`, or it would be all the light there is in a room at dusk.
 - Bounces: with 2 the room has 93 % of its light, with 4 (the default for diffuse) 97 % and its darkest corner 92 %, with 8 99.6 % and 99 %. So 8.
 - A window that a photographer accepts is a matter of opinion: 1 to 3 stops over the room, in forum threads (snippet). Real ones are 4 to 6: under 2 % of the light outside a room counts as too dark, over 5 % as well lit [8], and between the two lie 4.3 to 5.6 stops. The default is 2.
 

@@ -34,13 +34,14 @@ def _pane(o):
     half = [a * ((h - l) / 2) for a, l, h in zip(axes, lo, hi)]; return sum((a * ((l + h) / 2) for a, l, h in zip(axes, lo, hi)), Vector()), sorted(half[:2], key=lambda a: -a.length) + [half[2]]
 
 
-def windows(openings, objs=None, strength=1.0, sun=None, color='#dbe8ff', outside=2.0, view='#cfe0f5', fill=0.0, add=False):
+def windows(openings, objs=None, strength=1.0, sun=None, color='#dbe8ff', outside=None, view=None, fill=None, add=False):
     """Light a room through its windows and doorways. openings: the panes, as objects (flat ones: a sheet of glass, a plane), or (centre, width, height, direction into the room). objs: what
     the room is lit for; strength 1 brings the light of all the openings together there to that of a normal key, and what the walls send back comes on top. sun: (azimuth, elevation) lets the sun in as well.
-    outside: how many stops the view through the window is brighter than a white card in the room: 1 to 3 looks right, a real one is 4 to 6 and burns out. view: its colour; for a picture call studio.sky_override
+    outside: how many stops the view through the window is brighter than a white card in the room: 1 to 3 looks right, a real one is 4 to 6 and burns out (2 when not given). view: its colour; for a picture call studio.sky_override
     after this. A soft lamp stands in each opening, which gives a sixth of the noise of light from the sky, and works in Eevee, where the sky does not light a room as it should.
-    Eevee sends less light back from the walls: a room has some two thirds of the light it has in Cycles, and half of it in the corners. fill=.15 lifts it there; leave it at 0 in Cycles. A pane of clear glass is hidden from the camera, or it would show black. add=True: a second room, the light of the first stays. Returns the lamps."""
+    Eevee sends less light back from the walls: since Blender 5.2 a room has some two thirds of the light it has in Cycles, and less than half in the darker half of the picture: fill=.15 lifts it there. In 5.0 and 5.1 it comes close by itself: leave fill at 0, as in Cycles. fill goes with strength. A pane of clear glass is hidden from the camera, or it would show black. add=True: a second room; the light of the first stays, and so do its view and fill when they are not given anew, and there is one sun for both. Returns the lamps."""
     if not openings: raise ValueError('windows: no openings. Pass the panes, or (centre, width, height, direction into the room) for each')
+    if not strength > 0: raise ValueError(f'windows: a strength of {strength:g} gives no light. 1 is that of a normal key')
     bpy.context.view_layer.update(); c, r = studio.bounds(objs); holes = []
     for x in openings:
         if isinstance(x, bpy.types.Object):
@@ -48,6 +49,7 @@ def windows(openings, objs=None, strength=1.0, sun=None, color='#dbe8ff', outsid
             if thin > .4 * b.length: raise ValueError(f'windows: {x.name} is a block, {w:.2g} by {h:.2g} by {2 * thin:.2g} m, and not a flat pane. Pass the pane, or (centre, width, height, direction into the room)')
             n = a.cross(b).normalized(); n = n if n.dot(c - at) > 0 else -n; up = a.normalized(); at = at + n * thin
         else: at, w, h, n = Vector(x[0]), x[1], x[2], Vector(x[3]).normalized(); up = None
+        if n.length < .5 or min(w, h) <= 0: raise ValueError(f'windows: an opening of {w:g} by {h:g} that faces {tuple(x[3])} is none. Give a width and a height over 0 and the direction into the room')
         holes.append((at, w, h, n, up))
     if sun and not any(studio.direction(*sun).dot(n) < 0 for *_, n, _ in holes): raise ValueError(f'windows: a sun at azimuth {sun[0]:g} shines on the outside of no window. The openings face azimuth ' + ', '.join(f'{math.degrees(math.atan2(-n.x, n.y)):.0f}' for *_, n, _ in holes))
     give = [w * h * max((c - at).normalized().dot(n), .05) / max((c - at).length_squared, w * h / 2) for at, w, h, n, _ in holes]; shine = WARD * strength / sum(give); made = []          # radiance of the openings
@@ -56,11 +58,16 @@ def windows(openings, objs=None, strength=1.0, sun=None, color='#dbe8ff', outsid
             x.visible_shadow = False                        # the pane would stop the sun in Eevee, and half of it in Cycles
             if not any(s.material for s in x.material_slots) or all(s.material and _clear(s.material) for s in x.material_slots): x.visible_camera = False           # behind it the eye would meet the dark world that lights nothing
     if not add: studio.clear()
+    elif sun: studio._drop([o for o in bpy.context.scene.objects if o.get('window sun')])
     for i, (at, w, h, n, up) in enumerate(holes):
         L = bpy.data.lights.new('window', 'AREA'); L.shape, L.size, L.size_y = 'RECTANGLE', w * .96, h * .96; L.energy, L.color = shine * math.pi * w * h, studio._lin(color); o = bpy.data.objects.new('window', L); o['studio'] = 1; bpy.context.scene.collection.objects.link(o)
         o.rotation_euler = _facing(n, up); o.location = at + n * max(min(w, h) * .01, .002); o.visible_camera = False; made.append(o)
-    studio.world(view, view, view, fill); studio.sky_override(view, WARD / math.pi * strength * 2 ** outside); bpy.context.scene.cycles.diffuse_bounces = max(bpy.context.scene.cycles.diffuse_bounces, 8)          # at 4 a corner far from the window is 8 % too dark
-    if sun: made.append(studio.sun(*sun, 8.0 * strength, '#ffe2b8', .6))
+    w = bpy.context.scene.world; was = json.loads(w['room']) if add and w and w.get('room') else None
+    if not was or any(x is not None for x in (view, outside, fill)):
+        was = was or {'view': '#cfe0f5', 'outside': 2.0, 'fill': 0.0, 'strength': strength}; was.update({k: v for k, v in (('view', view if view is None or isinstance(view, str) else [float(x) for x in view]), ('outside', outside), ('fill', fill)) if v is not None})
+        studio.world(was['view'], was['view'], was['view'], was['fill'] * was['strength']); studio.sky_override(was['view'], WARD / math.pi * was['strength'] * 2 ** was['outside']); bpy.context.scene.world['room'] = json.dumps(was)
+    bpy.context.scene.cycles.diffuse_bounces = max(bpy.context.scene.cycles.diffuse_bounces, 8)          # at 4 a corner far from the window is 8 % too dark
+    if sun: made.append(studio.sun(*sun, 8.0 * strength, '#ffe2b8', .6)); made[-1]['window sun'] = 1
     bpy.context.view_layer.update(); return made
 
 
@@ -122,6 +129,9 @@ def practical(obj, kind='bulb', objs=None, strength=1.0, color=None, shown=None,
     if kind not in KINDS: raise ValueError(f'practical: no kind "{kind}". There are: {", ".join(KINDS)}')
     if obj.type != 'MESH': raise ValueError(f'practical: {obj.name} is a {obj.type.lower()}. Turn it into a mesh first (Object, Convert)')
     if objs is None and not reach: raise ValueError('practical: for whom? Pass the objects it should light, or reach= in metres')
+    objs = [objs] if isinstance(objs, bpy.types.Object) else objs
+    if objs is not None and not list(objs): raise ValueError('practical: the list of objects to light is empty')
+    if not strength >= 0 or reach is not None and not reach > 0 or shown is not None and not shown >= 0: raise ValueError('practical: strength and shown cannot be under 0, and reach is a distance over 0')
     see, tint, much = KINDS[kind]; see = see if shown is None else shown; col = studio._lin(color or tint); sc = bpy.context.scene; bpy.context.view_layer.update()
     studio._drop([o for o in obj.children if o.get('practical')]); old = obj.get('shade'); home = next((x for x in obj.users_collection if x == sc.collection or x in sc.collection.children_recursive), sc.collection)
     if old and old != shade: _dark(old)
@@ -229,7 +239,7 @@ def _wave(kind, frames, start, amount, seed):
         return max(1 + (v - 1) * deepness[0], .02)
     fps = sc.render.fps / sc.render.fps_base; deepness = [amount]
     while blinks([level(start + i) for i in range(frames)] * (2 + math.ceil(2 * fps / frames)), fps) > 3: deepness[0] *= .85
-    return level
+    mean = sum(level(start + i) for i in range(frames)) / frames; return lambda f: level(f) / mean
 
 
 def _strengths(o):
@@ -255,7 +265,7 @@ def _remember(o):
         if not c: [block.pop(k, None) for k in MARKS]; block['full'] = value
         elif block.get('keys') != _print(c):
             [block.pop(k, None) for k in MARKS]; a, b = (int(math.floor(x)) for x in c.range()); a, b = min(a, sc.frame_start), max(b + 1, sc.frame_end); block['full'] = 1.0; block['own'] = [float(a)] + [c.evaluate(f) for f in range(a, b + 1)]
-        elif min(abs(value - c.evaluate(now)), abs(value - block['at'])) > .01 * max(abs(block['at']), abs(value)): block['full'] = value; block.pop('own', None)
+        elif min([abs(value - c.evaluate(now)), abs(value - block['at'])] + [abs(value - k.co[1]) for k in c.keyframe_points]) > 1e-4 * max(abs(block['at']), abs(value)): block['full'] = value; block.pop('own', None)          # what it had at another frame is nothing new
 
 
 def _play(lamps):
@@ -291,7 +301,7 @@ def curves(datablock):
 
 
 def _falls(tex, sun, k):
-    """How bright a sky, as set in its node, makes the ground, a card that faces the sun, and the four quarters of the lower sky. With each of them falling, no part of the picture gets brighter.
+    """How bright a sky, as set in its node, makes the ground, a card that faces the sun, the sky in quarters (its lower and its middle part, and the top), and the sky in patches of 22 by 11 degrees. With each of them falling, no part of the picture gets brighter but a wall that the sinking sun comes to face.
     sun, k: the sun lamp that studio.daylight made for it, and the strength of that world."""
     import os, tempfile
     import numpy as np
@@ -305,28 +315,31 @@ def _falls(tex, sun, k):
     finally:
         bpy.data.scenes.remove(sc); bpy.data.objects.remove(o); bpy.data.cameras.remove(data); bpy.data.worlds.remove(w)
         if img: bpy.data.images.remove(img)
-    L = a.reshape(32, 64, 4)[16:, :, :3] @ grey; el = (np.arange(16) + .5) * math.pi / 32; part = (math.pi / 32) ** 2 * np.cos(el)[:, None]; low = np.roll(L[:5], 8, 1); whole = float((L * part).sum() / math.pi)
-    return [float((L * part * np.sin(el)[:, None]).sum() / math.pi) + beam * math.sin(high), beam + whole / 2, whole] + [float(low[:, i:i + 16].mean()) for i in range(0, 64, 16)]
+    L = a.reshape(32, 64, 4)[16:, :, :3] @ grey; el = (np.arange(16) + .5) * math.pi / 32; part = (math.pi / 32) ** 2 * np.cos(el)[:, None]; whole = float((L * part).sum() / math.pi)
+    return [float((L * part * np.sin(el)[:, None]).sum() / math.pi) + beam * math.sin(high), beam + whole / 2, whole] + [float(x[:, i:i + 16].mean()) for x in (np.roll(L[:5], 8, 1), np.roll(L[5:11], 8, 1)) for i in range(0, 64, 16)] + [float(L[11:].mean())] + [float(x) for x in np.roll(L, 2, 1).reshape(8, 2, 16, 4).mean((1, 3)).ravel()]
 
 
-def dusk(objs=None, frames=240, start=1, high=8.0, low=-6.0, azimuth=-50, lamps=(), steps=15, **sky):
+def dusk(objs=None, frames=240, start=1, high=8.0, low=-6.0, azimuth=-50, lamps=(), steps=24, **sky):
     """From day to night outdoors: the sun of studio.daylight sinks from high to low degrees, the light on everything falls and turns with it (studio.daylight alone brings every height of the sun to the same level;
-    here the exposure is one for the shot, opened up slowly the way an eye gets used to the dark, and nothing gets brighter while the sun sinks), and the lamps (of practical(), say) come on one after another while it stands
+    here the exposure is one for the shot, opened up slowly the way an eye gets used to the dark, and nothing gets brighter by more than some 6 % while the sun sinks, save a wall that it comes to face), and the lamps (of practical(), say) come on one after another while it stands
     between 1 and 4 degrees under the horizon, when street lamps do, or toward the end when it does not get that low. Fog and mist stay and darken with the sky. sky: haze, ozone and the rest of studio.daylight.
-    Run it backwards for a morning: high=-6, low=8. The range of the scene becomes that of the dusk. Returns the sun."""
+    Run it backwards for a morning: high=-6, low=8. The range of the scene becomes that of the dusk. A lamp of studio that you pass is yours from then on: a new light set-up leaves it where it is. Returns the sun."""
     top, end = max(high, low), min(high, low)
     if end < -6 or top <= 0: raise ValueError('dusk: one end must have the sun over the horizon and neither may be under -6 degrees, where daylight ends')
     if top - end < .1: raise ValueError('dusk: the sun does not move. high is where it begins and low where it ends, in degrees')
     if frames < 2 or steps < 3: raise ValueError('dusk: it needs at least 2 frames and 3 steps')
     import air
-    lamps = [lamps] if isinstance(lamps, bpy.types.Object) else list(lamps); [_remember(o) for o in lamps]; sc = bpy.context.scene; banks = [json.loads(o['asked']) for o in sc.objects if o.get('asked')]
+    lamps = [lamps] if isinstance(lamps, bpy.types.Object) else list(lamps); sc = bpy.context.scene; banks = [json.loads(o['asked']) for o in sc.objects if o.get('asked')]
     if any(o.get('air') == 'beam' for o in sc.objects): print('dusk: the shafts of light go with the old sun. Call air.shafts again')
-    at = sorted({high + (low - high) * i / (steps - 1) for i in range(steps)} | ({0.0} if end < 0 else set()), reverse=high > low); seen = []
+    if any(o.type != 'LIGHT' for o in lamps): raise ValueError('dusk: lamps= takes lamps, such as those that practical() returns')
+    for o in lamps: _remember(o); o.pop('studio', None)       # studio.daylight takes away what carries that mark
+    ease = lambda e: e if e < 10 else 10 + (e - 10) / 4; back = lambda x: x if x < 10 else 10 + (x - 10) * 4                # close together where the light changes fast
+    at = sorted({back(ease(high) + (ease(low) - ease(high)) * i / (steps - 1)) for i in range(steps)} | ({0.0} if end < 0 else set()), reverse=high > low); seen = []
     for e in at:
         d = studio.daylight(objs, elevation=e, azimuth=azimuth, **sky); x = d['sun']; seen.append([e, d['strength'], x.data.energy if x else 0.0, tuple(x.data.color) if x else None, _falls(next(n for n in sc.world.node_tree.nodes if n.type == 'TEX_SKY'), x, d['strength'])])
     seen.sort(key=lambda x: -x[0]); k0, dim0 = seen[0][1], seen[0][4][2]; k1, dim1 = seen[-1][1], seen[-1][4][2]; slow = max(math.log(min(k1 * dim1 / (k0 * dim0), 1)) / min(math.log(dim1 / dim0), -1e-6), .3); last = None          # the sky falls by this power of what it really does
     for x in seen:
-        k = k0 * (x[4][2] / dim0) ** (slow - 1); k = k if last is None else min([k] + [last * p / max(q, 1e-9) for p, q in zip(before, x[4])]); x[2] *= k / x[1]; x[1] = last = k; before = x[4]
+        k = k0 * (x[4][2] / dim0) ** (slow - 1); k = k if last is None else min([k] + [last * p / max(q, 1e-9) for p, q in list(zip(before, x[4]))[:None if x[0] < 10 else 12]]); x[2] *= k / x[1]; x[1] = last = k; before = x[4]
     if high < low: seen.reverse()
     sun = studio.daylight(objs, elevation=top, azimuth=azimuth, **sky)['sun']; nt = sc.world.node_tree; tex, bg = [next(n for n in nt.nodes if n.type == k) for k in ('TEX_SKY', 'BACKGROUND')]; sun.rotation_mode = 'QUATERNION'; nt.animation_data_clear()
     red = min((x for x in seen if x[3]), key=lambda x: x[0])[3]
@@ -335,6 +348,11 @@ def dusk(objs=None, frames=240, start=1, high=8.0, low=-6.0, azimuth=-50, lamps=
         for thing, path in ((tex, 'sun_elevation'), (bg.inputs[1], 'default_value'), (sun.data, 'energy'), (sun.data, 'color'), (sun, 'rotation_quaternion')): thing.keyframe_insert(path, frame=f)
     for block in (nt, sun.data, sun):
         for c in curves(block):
+            if 'elevation' not in c.data_path and 'rotation' not in c.data_path and 'color' not in c.data_path:          # light falls by a share of itself: a straight line between two steps would lie above it
+                P = [(k.co[0], k.co[1]) for k in c.keyframe_points]
+                for (f, a), (g, d) in zip(P, P[1:]):
+                    for i in (1, 2, 3):
+                        if min(a, d) > 0: c.keyframe_points.insert(f + (g - f) * i / 4, a * (d / a) ** (i / 4), keyframe_type='BREAKDOWN')
             for k in c.keyframe_points: k.interpolation = 'LINEAR'
     sc.frame_start, sc.frame_end = start, start + frames; last = max(-4.0, end + .02 * (top - end)); first = max(-1.0, last + .1 * (top - end)); groups = list(dict.fromkeys((o.parent or o).name if o.get('practical') else o.name for o in lamps))              # the lamps of one thing come on together
     for o in lamps: i = groups.index((o.parent or o).name if o.get('practical') else o.name); on = first + (last - first) * (i + .5) / len(groups); o.data['on'] = [start + frames * (on - high) / (low - high), 1 if high > low else -1]
