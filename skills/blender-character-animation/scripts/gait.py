@@ -14,7 +14,7 @@ import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'gait.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion
 import finding, joints, motion, rig_check
-from finding import note, should
+from finding import should
 
 LEG = .87                                                   # hip joint to ground of the adult of 1.7 m that the lengths below were measured on, in metres
 # One cycle of one leg, as shares of it: the heel lands at 0, the other foot leaves at 0.10 and lands at 0.50, this one leaves at 0.60.
@@ -222,7 +222,7 @@ def jump(rig, height=None, name='jump', start=1, names=None):
         T, hips = posture(lean, arms, elbow); lo, hi = base - .5 * k, base + .6 * k; seat['at'] = Vector()
         for _ in range(16): m = (lo + hi) / 2; x = stand(T, hips, (ahead, m), least)[2]; lo, hi = (m, hi) if x < e else (lo, m)
         return (lo + hi) / 2
-    TOP = (4, 150, 15); DOWN_ = (33, 20, 45); mix = lambda a, c, t: tuple(x + (y - x) * t for x, y in zip(a, c)); LAND = mix(TOP, DOWN_, .35); up = tall(6, 48, *TOP); low = tall(KNEE_LAND, 35, *LAND); deep = base - DIP * k
+    TOP = (4, 150, 15); DOWN_ = (33, 65, 35); mix = lambda a, c, t: tuple(x + (y - x) * t for x, y in zip(a, c)); LAND = mix(TOP, DOWN_, .35); up = tall(6, 48, *TOP); low = tall(KNEE_LAND, 35, *LAND); deep = base - DIP * k
     def deepest():                                          # where a soft landing ends: the knees at 15 + 55 degrees
         T, hips = posture(*DOWN_); lo, hi = base - .6 * k, base; seat['at'] = Vector()
         for _ in range(14): m = (lo + hi) / 2; x = stand(T, hips, (ahead, m), 0)[3]; lo, hi = (lo, m) if x < KNEE_LAND + SOFT else (m, hi)
@@ -230,12 +230,14 @@ def jump(rig, height=None, name='jump', start=1, names=None):
     soft = deepest(); t_dip = .40 * slow; t_push = (up - deep) / (PUSH * v); air = (v + math.sqrt(v * v + 2 * grav * (up - low))) / grav; fall = grav * air - v; t_take = 2 * (low - soft) / fall * .9; t_rise = .62 * slow
     A = t_dip; B = A + t_push; C = B + air; D = C + t_take; E = D + t_rise; n = math.ceil(E * F.fps); READY = (0, 0, ELBOW[0]); BACK = (33, -45, 20)
     grounded = lambda t, pose, z, least: stand(*posture(*pose), (ahead, z), least); seat['at'] = Vector(); take = grounded(B, TOP, up, 6); seat['at'] = Vector(); touch = grounded(C, LAND, low, KNEE_LAND)
+    def swung(pose, t):                                     # the arms go back in the first part of the dip and are on their way up before its lowest point
+        turn = .55 * A; x = _ease(t / turn) if t < turn else _ease((t - turn) / (B - turn)); return (pose[0], *mix(READY if t < turn else BACK, BACK if t < turn else TOP, x)[1:])
     def relative(x): T, move = x[0], x[1]; P = b.place(T, move); return {s: (P[g['foot' + s]][1] - P[g['leg' + s]][1], P[g['foot' + s]][0]) for s in home}
     r0, r1 = relative(take), relative(touch); rows = {}; seat['at'] = Vector()
     for i in range(n + 1):
         t = min(i / F.fps, E) if i < n else E
-        if t < A: x = _ease(t / A); r = grounded(t, mix(READY, BACK, x), base + (deep - base) * x, min(rest, 4))
-        elif t <= B: x = (t - A) / t_push; r = grounded(t, mix(BACK, TOP, _ease(x)), _cubic(x, deep, up, 0, v * t_push), 6)
+        if t < A: x = _ease(t / A); r = grounded(t, swung(mix(READY, BACK, x), t), base + (deep - base) * x, min(rest, 4))
+        elif t <= B: x = (t - A) / t_push; r = grounded(t, swung(mix(BACK, TOP, _ease(x)), t), _cubic(x, deep, up, 0, v * t_push), 6)
         elif t < C:
             x = (t - B) / air; pose = mix(TOP, LAND, _ease(x)); T, hips = posture(*pose); e = (take[2] * (1 - x) + touch[2] * x); z = up + v * (t - B) - grav * (t - B) ** 2 / 2; move = take[1].lerp(touch[1], x); bow = math.sin(math.pi * x); toes(T, e * (1 - bow * .7))
             for _ in range(25):                             # in the air the feet hang from the hips, drawn up a little in the middle
