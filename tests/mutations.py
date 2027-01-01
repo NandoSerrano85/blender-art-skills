@@ -6,9 +6,11 @@ that carries it, what the line looked like before (or the plainest way to break 
 happens on a copy of the repository in a temporary folder, so nothing here is changed. Exits 1 if a broken skill still passes its test,
 or if a fix's line can no longer be found (then the entry is out of date: bring it back in step with the code).
 
+`--share 2/3` runs the second third of the table, so that CI can spread it over several jobs.
+
 Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, os, queue, re, shutil, subprocess, sys, tempfile
+import concurrent.futures, os, queue, re, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -2372,6 +2374,27 @@ FIXES = [
     ('look file: a squashed parent is not followed', [K + 'look.py', A + 'look.py'],
      "if min(sizes) <= 0 or _scale(sizes)[1]: return out, ['light_follows']", "if False: return out, ['light_follows']",
      'test_cel', 'an instance is as wide in pixels'),
+    ('the shares of the suite make up the whole suite', ['tests/run.py'],
+     "return sorted(shares[int(m[1]) - 1])", "return sorted(shares[int(m[1]) - 1])[1:]",
+     'test_static', 'CI runs every test file on each Blender'),
+    ('the suite refuses an option that it does not know', ['tests/run.py'],
+     "if odd: sys.exit(", "if False: sys.exit(",
+     'test_static', 'the runners refuse a share'),
+    ('a share that is accepted keeps the numbers of the other', ['tests/run.py'],
+     "if words or share else {}", "if words else {}",
+     'test_static', 'the numbers of one share'),
+    ('a program that outlives its test is stopped', ['tests/mutations.py'],
+     "finally: end(p); " "p.wait(); RUNNING", "finally: p.poll() is None and end(p); p.wait(); RUNNING",
+     'test_static', 'a fault that never ends'),
+    ('a stopped run of the fault table ends its tests', ['tests/mutations.py'],
+     "STOP.set(); " "[end(p) for p in list(RUNNING)]; raise", "STOP.set(); raise",
+     'test_static', 'a run of the fault table that is stopped'),
+    ('a closed terminal ends the tests too', ['tests/mutations.py'],
+     "for name in ('SIGTERM', " "'SIGHUP'):", "for name in ('SIGTERM',):",
+     'test_static', 'a run of the fault table that is stopped'),
+    ('the status of a skill whose tests did not run says so', ['tools/learn.py'],
+     "if R and not cases else", "if False else",
+     'test_static', 'the status tells'),
 ]
 
 
@@ -2384,7 +2407,30 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-def one(entry, copy, env):
+LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
+RUNNING, STOP = set(), threading.Event()
+
+
+def end(p):
+    """Stop a test and what it started (a check run as a command, node, Godot): it leads a process group of its own. Also when the test itself
+    has ended: what it started may not have."""
+    try: os.killpg(p.pid, signal.SIGKILL)
+    except AttributeError: p.kill()                         # Windows has no groups
+    except (ProcessLookupError, PermissionError): pass      # nothing is left of the group (macOS says "not permitted" when only ended ones are)
+
+
+def run_test(command, env, limit):
+    """(exit code, or None when it had to be stopped; what it printed)."""
+    with tempfile.TemporaryFile() as out:                   # a file, not a pipe: a pipe is waited for until the last program that holds it has ended
+        p = subprocess.Popen(command, stdout=out, stderr=subprocess.DEVNULL, env=env, start_new_session=True); RUNNING.add(p)
+        if STOP.is_set(): end(p)                            # an interrupt came while it was being started
+        try: code = p.wait(limit)
+        except subprocess.TimeoutExpired: code = None
+        finally: end(p); p.wait(); RUNNING.discard(p)
+        out.seek(0); return code, out.read().decode('utf-8', 'replace')
+
+
+def one(entry, copy, env, limit=LIMIT):
     """Undo one fix in this copy, run the test that guards it, put the fix back. (whether it was caught, the line to print)."""
     what, files, fixed, broken, test, piece = entry
     texts = {f: open(os.path.join(copy, f), encoding='utf-8').read() for f in files}
@@ -2392,34 +2438,60 @@ def one(entry, copy, env):
     if missing: return False, f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'
     for f, t in texts.items():
         with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t.replace(fixed, broken))
-    p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, errors='replace', env=env)
-    for f, t in texts.items():
-        with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
-    caught, says = verdict(p.returncode, p.stdout, test)
+    try: code, said = run_test([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], env, limit)
+    finally:
+        for f, t in texts.items():
+            with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
+    if code is None:
+        last = ([l for l in said.splitlines() if l.startswith('[test]')] or ['nothing'])[-1]
+        return False, f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" had not ended after {limit} s and was stopped. Break the line in a way that ends. Last said: {last}'
+    caught, says = verdict(code, said, test)
     return caught, f'caught       {what}' if caught else f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {says}'
 
 
+def shared(entries, text):
+    """The entries of one share, '2/3' being the second of three. Every third one, not a block: entries of one skill stand together, and the
+    slow ones (those that render) would all fall into one share."""
+    m = re.fullmatch(r'(\d+)/(\d+)', text)
+    if not m or not 1 <= int(m[1]) <= int(m[2]): sys.exit(f'--share takes a number out of a number, such as 2/3, not {text!r}')
+    return entries[int(m[1]) - 1::int(m[2])]
+
+
 def main():
-    args = sys.argv[1:]; jobs = min(4, os.cpu_count() or 1)
+    args = sys.argv[1:]; jobs = min(4, os.cpu_count() or 1); share = None
+    if '--share' in args: k = args.index('--share'); share = args[k + 1] if k + 1 < len(args) else ''; del args[k:k + 2]
     if '-j' in args: k = args.index('-j'); jobs = max(1, int(args[k + 1])); del args[k:k + 2]
+    odd = [a for a in args if a.startswith('-')]
+    if odd: sys.exit(f'not understood: {" ".join(odd)}. Known: -j 4, --share 2/3 (once, with a space), and words from an entry or its test')
     words = [w.lower() for w in args]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
+    if share is not None: todo = shared(todo, share)
+    if not todo: sys.exit('no entry to run: nothing matches ' + ' '.join(args) + (f' in share {share}' if share else ''))
+    for name in ('SIGTERM', 'SIGHUP'):                      # a closed terminal or `timeout` ends the run as Ctrl-C does, tests and copies with it
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN: signal.signal(getattr(signal, name), signal.default_int_handler)
+    took = {}
     tmp = tempfile.mkdtemp(prefix='mutations_'); copies = queue.Queue(); bad = 0
     # no compiled code is written: Python tells a changed file by its size and the whole second, and two entries in one second whose
     # edits add the same number of letters look the same to it, so the second would run the code of the first
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1'); env.setdefault('SKILLS_TEST_EEVEE', '0')
     def run(entry):                                         # each worker has a copy of the repository to itself
         copy = copies.get()
+        if STOP.is_set(): copies.put(copy); return False, f'not run      {entry[0]}'
         shutil.rmtree(os.path.join(copy, 'tests', 'out'), ignore_errors=True)      # what an earlier entry wrote would make a missing file look present
+        start = time.time()
         try: return one(entry, copy, env)
-        finally: copies.put(copy)
+        finally: took[entry[0]] = time.time() - start; copies.put(copy)
     try:
         for k in range(jobs):
             copy = os.path.join(tmp, f'repo{k}'); copies.put(copy)
             shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns('.git', 'out', 'dist', '__pycache__', 'research_notes', 'reports', 'images'))
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-            for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
+            try:
+                for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
+            except KeyboardInterrupt:                       # a group of its own does not hear the signal
+                STOP.set(); [end(p) for p in list(RUNNING)]; raise
     finally: shutil.rmtree(tmp, ignore_errors=True)
     print(f'\n{len(todo) - bad} of {len(todo)} fixes are guarded by a test that fails without them.')
+    print('Slowest: ' + '; '.join(f'{what} {s:.0f} s' for what, s in sorted(took.items(), key=lambda t: -t[1])[:5]))
     sys.exit(1 if bad else 0)
 
 
