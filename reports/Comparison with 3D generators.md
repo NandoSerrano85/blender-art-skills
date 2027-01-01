@@ -37,13 +37,13 @@
 
 | Penguin | Ours | Meshy 7 | Hunyuan3D 2.1 | TRELLIS.2 |
 |---|---|---|---|---|
-| triangles | 48,998 | 1,944,830 | 40,000 | 297,397 |
-| triangles that pair up to quads | 71% | 41% | 48% | 53% |
+| triangles | 49,090 | 1,944,830 | 40,000 | 297,397 |
+| triangles that pair up to quads | 74% | 41% | 48% | 53% |
 | separate objects, materials | 23, 14 | 1, 1 | 1, 1 | 1, 1 |
-| picture used; pixels per size | 27%; 625 | 66%; 664 | 59%; 700 | 91%; 1,375 |
-| light in the colour | 1.05 | 1.07 | 1.60 | 1.01 |
+| picture used; pixels per size | 29%; 667 | 66%; 664 | 59%; 700 | 91%; 1,375 |
+| light in the colour | 1.07 | 1.07 | 1.60 | 1.01 |
 
-Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and the chest still reads 1.36 and the penguin 1.05, from what is painted pale or dark on which side. So differences of this size say nothing about any of the four, and the direction explains at most 9 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
+Light is how much brighter the colour picture is on the side of the model where it is brightest, over the whole model. Paint does this too: ours have no light in them, because they are baked without any, and the chest still reads 1.36 and the penguin 1.07, from what is painted pale or dark on which side. So differences of this size say nothing about any of the four, and the direction explains at most 9 percent of the brightness in all of them but Meshy's teapot. An earlier version of this page took the worst single part and claimed that the generators paint light in; measured this way, it cannot be told. By eye, Hunyuan's penguin has darker folds painted into its trousers.
 
 A .glb file holds triangles only, so quads are counted by pairing triangles back up. In Blender, `hero.check` passes all three of ours with nothing listed: more than 99 percent of the chest's faces are quads there. None of the twelve files has bones. Every row that was measured is in `research_notes/Comparison with 3D generators/trial/tables.md`.
 
@@ -55,14 +55,14 @@ A .glb file holds triangles only, so quads are counted by pairing triangles back
 | Does it fit a game or a web page? | Ours (25,000 to 49,000 triangles) and Hunyuan (40,000). Meshy as downloaded has 1.9 million and needs a remesh first |
 | Does it react to light as its materials should? | Ours, by its files: Meshy's have a colour picture and nothing else, so gloss and metal are missing; the others have no normal picture. These are the files of the public set; an export from Meshy itself may hold more |
 | Is it like the photo? | Ours on the teapot, Meshy on the chest and the penguin, as the owner judged the first round. The owner accepted the new chest; the newest penguin waits for judgement. Where they still fall short is listed below the table. On the teapot ours still differs in a flared foot and a thicker spout |
-| Fine surface: grain, tufts of fur | Meshy, by less than before. Its grain and fur are finer. Ours has real strands on the bobble, the flipper edges and the trousers, with finer hairs painted into the normal map, and a varnish that shines, which Meshy's file cannot |
-| Use of the picture | The generators: 59 to 91 percent against our 27 to 58. The penguin is the lowest, down from 51 percent in the first round: its strands come apart into many small pieces. Pixels per size stay close to the others' all the same, but for TRELLIS.2's penguin |
+| Fine surface: grain, tufts of fur | Meshy, by less than before. Its grain and fur are finer. Ours has real strands on the bobble, the flipper edges and the trousers' hems, with short fur drawn into the colour and normal maps, and a varnish that shines, which Meshy's file cannot |
+| Use of the picture | The generators: 59 to 91 percent against our 29 to 58. The penguin is the lowest, down from 51 percent in the first round: its strands come apart into many small pieces. Pixels per size stay close to the others' all the same, but for TRELLIS.2's penguin |
 | Does it always work? | None. TRELLIS.2 turned the penguin into a flat panel, Hunyuan set the teapot on a floor. Our checks refused three penguin bakes in a row for a bad brim and pompom before one passed, and then passed a bobble full of pale specks, which was only seen by looking. They also passed a pair of trousers with 12 faces that cross in the exported file: a bent quad is cut in two along one diagonal by the check and along the other by the export. The comparison tool saw it, twice: the second time it was three faces of bare skin at the tip of a flipper. Tufts, and the skin they grow on, are now tested along both |
 | Time | The generators, by far, counting the writing. A build with its bake takes three to twelve minutes for each, with other work running on four processor cores |
 
-**Where the chest and the penguin still lose to Meshy 7, by our own eyes.** Chest: Meshy's grain is finer and follows the picture board by board, where ours is one pattern of streaks. The weave of our front panel is flatter. Its lid sweeps out over the rim in one curve; ours still shows a step. Penguin: Meshy's beak is sharper and more like the picture's, its scarf has a better knot, and the dark band along its flippers shows more. The fur on our trousers is coarser than the picture's hair and reads as scales up close; Meshy's is flatter but does not draw the eye. Our flippers are thin seen from the side. **Where ours is nearer to the picture:** the bobble of cut yarn, the finely ribbed hat, the eyes in their sockets with iris and catchlight, the gloss of the shirt and the boots, the warm colour of the wood.
+**Where the chest and the penguin still lose to Meshy 7, by our own eyes.** Chest: Meshy's grain is finer and follows the picture board by board, where ours is one pattern of streaks. The weave of our front panel is flatter. Its lid sweeps out over the rim in one curve; ours still shows a step. Penguin: Meshy's head and scarf sit more naturally, and its trousers read as one soft fur, where ours are smooth and a little blotchy on top with separate spikes at the hems. Our shirt lacks the picture's fine grain. The flippers' dark band is stronger than the picture's and shows as a dark back from behind. **Where ours is nearer to the picture:** the knot of the scarf, the diamond of the beak, the bobble of cut yarn, the finely ribbed hat, the eyes with iris and catchlight, the toes, and the gloss of the shirt and boots. On the chest: the warm colour of the wood.
 
-The trousers' fuzz is both shape and picture: short strands on the light mesh, longest where the front view has its outline, and finer hairs baked into the normal and colour maps. The flippers have strands only along their edges.
+The trousers' fur is both shape and picture: long thin strands on the light mesh round the outline and the hems, and short fur in the colour and normal maps elsewhere. Fine strands as shape under the maps were tried and baked as dark spots. The strands at the hems are open where they stand in the trousers, which is why the file counts 283 loose pieces and 2.1 percent open edges.
 
 ## What the comparison changed in the skills
 
