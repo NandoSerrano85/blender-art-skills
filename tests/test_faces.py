@@ -1,5 +1,6 @@
 """blender-character-modeling: the head by age and its named face controls (figure.CONTROLS, face_of, save_face, figure_check.face).
 """
+SECONDS = 220
 import json, math, os
 from harness import HERE, case, expect, near, flagged, reset, out, gltf_problems, main, use
 use('blender-character-modeling')

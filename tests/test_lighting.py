@@ -1,6 +1,7 @@
 """blender-lighting-render: every light setup exposes a subject sensibly at any size, the camera frames what it is given, the settings do what
 they say, and shot_check catches each fault it claims to catch.
 """
+SECONDS = 520
 import math, os
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels, have
 use('blender-modeling', 'blender-lighting-render', 'blender-art-director')
