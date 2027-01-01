@@ -1,0 +1,45 @@
+# From sculpt to finished mesh: what Blender 5 does without a window
+
+Measured on the `bpy` module, Blender 5.0.1 and 5.3.1, 4-core Linux, 1 January 2027, on five meshes made by `probe.py`: a sculpted ball (82,000 triangles, 29 cm), a rock with flat cuts (114 cm), a creature with 6 mm ears (51 cm), a mesh of five shells (56 cm) and the kit's head. Distances are from 20,000 surface samples, both ways. Numbers came out the same on both versions unless said.
+
+## Voxel remesh
+- 0.1 to 0.3 s for 20,000 to 300,000 faces out; 1.5 s from a 1.3 million face input (Decimate to 65,000 takes 16 s, so voxel comes first).
+- Follows the sculpt within 0.2 to 7 mm on these meshes. All quads, no use as a finished mesh: 37 to 61 % of the points are poles.
+- Overlapping shells become one skin. A floating shell stays its own.
+- A hole is not closed: a ball with one hole became 72 shells of junk. Fill holes first.
+- A 2 mm plate survives a 4 mm voxel.
+
+## QuadriFlow
+- **It refuses any mesh with an edge under 0.0001 Blender units** ("needs to be manifold and have face normals that point in a consistent direction"), and a voxel skin has such edges. It does nothing but print a warning and return `CANCELLED`. Scaled to about 100 units it accepted every mesh. `quads.remesh` already scales to 10 units.
+- 0.9 s at 2,000 faces, 4 s at 6,000, 13 s at 16,000. Ball: p99 0.96 mm at 2,000, 0.30 mm at 8,000.
+- The face count lands within about 10 % of the target.
+- The same input and seed give the same mesh; another seed gives another.
+- `use_mesh_symmetry` does nothing unless the mesh itself has `use_mirror_x` set; with it the two halves match to 0.0 mm.
+- `use_preserve_sharp` on the rock left 22 non-manifold edges. Not a default.
+- An input denser than about 8 times the target does not help and can hurt (ball: 3 s and p99 0.9 mm at 100,000 faces in, 13 s and 1.1 mm at 350,000).
+- **It can lose whole parts, and differently on each input.** Creature at 2,000 faces, worst point of the sculpt from the result: 39 mm with an input of 8 or 32 times the target, 200 mm with 4 or 16. At 6,000: 7 mm at 8 times, 37 mm at 16 times. Once it made spikes 85 mm off the head.
+- So a default cannot be one run: try two or three inputs and keep the one that stays nearest.
+
+## Shrinkwrap after it
+`NEAREST_SURFACEPOINT`, `PROJECT` and `TARGET_PROJECT` changed the distances by under 0.1 mm: the points already lie on the surface and the error is the chord between them. `NEAREST_VERTEX` gave worse corners (p95 19 degrees off square against 13). Only a face budget buys small features.
+
+## Decimate
+Nearest to the sculpt by far (ball 4,000 triangles: 0.6 mm against 4 mm for 2,000 quads), 0.1 to 1.2 s, but triangles with poles at 60 to 95 % of the points. Not a route to a quad skin.
+
+## Measuring "what was lost"
+Where shells overlap, part of the sculpt lies inside another shell and no skin should reach it: counted, that read as 41 mm "lost" on the five-shell mesh. Samples inside another closed shell have to be left out of the sculpt-to-result direction.
+
+## Multires and its bake
+- `multires_subdivide`: level 4 of 1,900 faces (490,000) in 0.5 s.
+- `multires_reshape` from a dense copy that was shrinkwrapped: 0.1 s, p99 from 1.5 mm to 0.02 mm. This is the way from a skin to multires levels. A Shrinkwrap applied above Multires finishes without error but is not how the levels are written.
+- Bake: `scene.render.bake.use_multires = True`, `bake.type = 'NORMALS'`, `object.bake_image()`, on both versions. The old `render.use_bake_multires` is gone.
+
+## What the skills already have
+`quads.remesh` (QuadriFlow with retries and the scale-up), `quads.fit` (how far the light mesh strays) and `uv_bake.bake_hero_asset`. Run on the creature, `quads.remesh` lost up to 203 mm at 2,000 faces and 52 mm at 6,000.
+
+## Decisions
+1. Extend `quads`: `quads.skin` is holes filled, voxel skin, `quads.remesh`, laid back on the sculpt; `quads.compare` is the two-way report in mm and % with the lost parts. `remesh` gets a `mirror` argument.
+2. Input to QuadriFlow 8 times the target; a second try at 24 and a third at 4 when a point of the sculpt stays over 1 % of the size away; keep the best.
+3. A part counts as lost where the sculpt is farther from the result than 1 % of its size or half a quad, whichever is more.
+4. Symmetry only when asked (`symmetric=True`), with the mesh flag set; say when the sculpt itself is not symmetric.
+5. Shrinkwrap `NEAREST_SURFACEPOINT` in the hand retopology set-up.
