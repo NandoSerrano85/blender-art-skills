@@ -155,6 +155,12 @@ nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any woo
 nature_check: {} branches are thicker than the branch they grow from, the worst {} t
 nature_check: {} branches start outside the branch they belong to, the farthest by {
 nature_check: {} faces with every leaf real, over the limit of {}
+nature_check: the painted meadow is rendered with {}: every surface comes out in the
+nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
+nature_check: the sky lights the painted meadow with {}: its shadows fade, and soon 
+nature_check: the sun of the painted meadow stands below the horizon: everything is 
+nature_check: the leaves read a sun that is not in this scene: their light and shade
+nature_check: {} edges of this rock are open: its skin has a hole
 environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}

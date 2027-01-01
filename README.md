@@ -17,7 +17,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
 | [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
-| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind |
+| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
 | [blender-environments](skills/blender-environments/SKILL.md) | Ground, layers, scatter by rules, checks for a whole outdoor scene |
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
@@ -132,4 +132,4 @@ These are billed model runs and have not been run yet. What has been run is each
 - Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
 - Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 
-MIT licence.
+MIT licence. The method and some numbers of one character-modeling reference come from Andrew DiZenzo's anime-pilot, whose MIT notice is in `skills/blender-character-modeling/references/anime-pilot-licence.txt`.

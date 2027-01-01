@@ -58,5 +58,9 @@
  {
   "query": "an old oak on a hill with grass blowing in the wind, blender",
   "should_trigger": true
+ },
+ {
+  "query": "an anime meadow in blender with a dirt path, painted grass and a couple of boulders, like a Ghibli background",
+  "should_trigger": true
  }
 ]
