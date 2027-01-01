@@ -119,25 +119,35 @@ def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=No
 def _unlaid(drawn, overlays, objects):
     """A character made from drawings is not done until every drawn view has been laid over them, as the model is now, and what those
     overlays found is put right. drawn: the views, or {view: the drawing's file}."""
-    files = drawn if isinstance(drawn, dict) else {}
+    same = lambda v: 'left' if v == 'side' else v
+    files = {same(k): v for k, v in drawn.items()} if isinstance(drawn, dict) else {}
     views = [drawn] if isinstance(drawn, str) else list(drawn) or [o['view'] for o in overlays]
-    laid = {o['view']: o for o in overlays}; out = []
-    for v in views:
-        o = laid.get(v)
-        if not o or o.get('agree') is None:
-            out.append(must(f'made from drawings, and no overlay of the drawn {v} view has a score', "Render it with drawing.studio and lay it over with drawing.overlay(view=...); pass the results as overlays="))
-            continue
-        if v in files and os.path.basename(files[v]) != o.get('drawing'): out.append(must(f'the overlay of the {v} view was laid over another drawing ({o.get("drawing")})', 'Lay it over the one that was given for this view'))
-        parts = o.get('parts')
-        if not parts: out.append(should(f'the {v} overlay is of a render that studio did not make: nothing ties it to this model', 'Render with drawing.studio'))
-        else:
-            import drawing
-            changed = [x.name for x in objects if x.name not in parts or parts[x.name] != drawing.shape(x)]
-            if changed: out.append(must(f'the {v} overlay is not of the model as it is now ({", ".join(changed[:4])} changed or was not in it)', 'Render and lay it over again'))
-        score = f'the {v} view agrees {o["agree"]:.1%} with its drawing'
-        out.append(should(score, 'Put right what its overlay names') if o['agree'] < .9 else note(score))
-        out += [finding.Finding(f.severity, f'{v} view: {f.seen}', f.fix) for f in o.get('notes', []) if f.severity != 'note']
+    out = []
+    for v in {same(v): v for v in views}.values():
+        laid = [o for o in overlays if same(o['view']) == same(v)]
+        if not laid: out.append(must(f'made from drawings, and no overlay of the drawn {v} view has a score', "Render it with drawing.studio and lay it over with drawing.overlay(view=...); pass the results as overlays="))
+        for o in laid: out += _one_overlay(v, o, files, objects)          # every one counts: a bust sheet and a full figure, this round and the last
     return out
+
+
+def _one_overlay(v, o, files, objects):
+    if o.get('agree') is None: return [must(f'made from drawings, and an overlay of the drawn {v} view has no score', 'Put right what it says and lay it over again')]
+    import drawing
+    out = []
+    v_ = 'left' if v == 'side' else v
+    if v_ in files and (os.path.basename(files[v_]) != o.get('drawing') or drawing.digest(files[v_]) not in (None, o.get('digest'))):
+        out.append(must(f'the overlay of the {v} view was laid over another drawing ({o.get("drawing")})', 'Lay it over the one that was given for this view'))
+    parts = o.get('parts')
+    if not parts: out.append(should(f'the {v} overlay is of a render that studio did not make: nothing ties it to this model', 'Render with drawing.studio'))
+    else:
+        now = drawing.prints(objects, o.get('frame'))
+        changed = [x for x in now if parts.get(x) != now[x]]
+        if changed: out.append(must(f'the {v} overlay is not of the model as it is now ({", ".join(changed[:4])} changed or was not in it)', 'Render and lay it over again'))
+    score = f'the {v} view agrees {o["agree"]:.1%} with its drawing'
+    unread = 1 - o.get('judged', 1)
+    if unread > .2: out.append(should(f'{unread:.0%} of the heights of the {v} view could not be judged', 'Read why in its overlay; name the gaps (holes=) or pose the model as drawn'))
+    out.append(should(score, 'Put right what its overlay names') if o['agree'] < .9 else note(score))
+    return out + [finding.Finding(f.severity, f'{v} view: {f.seen}', f.fix) for f in o.get('notes', []) if f.severity != 'note']
 
 
 def _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces):

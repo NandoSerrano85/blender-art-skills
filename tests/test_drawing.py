@@ -211,10 +211,10 @@ def _():
     expect(.84 < r['agree'] < .89 and any(n.severity == 'should fix' and 'silhouettes agree' in n for n in r['notes']), f'{r["agree"]} {said}')
     hidden = drawing.trace(kept('asdrawn', figure()), 1.70, leave_out=[(361, SOLES - 260, 420, SOLES - 40)])
     r, said, musts = over(laid('one_side', filled(figure(), 360, SOLES - 250, 400, SOLES - 50)), hidden)
-    expect(not any('too wide' in n for n in said) and any('hold what was left out' in n for n in said), f'beside a left-out box nothing is judged: {said}')
+    expect(not any('too wide' in n for n in said) and any('something is left out there' in n for n in said), f'beside a left-out box nothing is judged: {said}')
     arms = drawing.trace(kept('person', person()), 1.70)
     r, said, musts = over(laid('fat', person(waist=.38), paper=PALE), arms)
-    expect(any('the trunk (arms apart) is' in n and 'too wide' in n for n in musts), f'a waist 46 % too wide between arms that are right: {said}')
+    expect(any('the trunk is' in n and 'too wide' in n for n in musts), f'a waist 46 % too wide between arms that are right: {said}')
     got = hero._unlaid(('front',), [{'view': 'front', 'agree': None}], [])
     expect([f.severity for f in got] == ['must fix'], f'an overlay with no score is no overlay: {got}')
 
@@ -409,20 +409,23 @@ def _():
 INK, PALE = (.12, .10, .13), .92
 
 
-def person(tail=False, waist=.26, arms=True, spikes=False, hat=False, raised=False, cape=False, head=True, fill=SKIN, paper=PALE, line=3, k=1.0):
+def person(tail=False, waist=.26, arms=True, spikes=False, hat=False, raised=False, cape=False, head=True, fill=SKIN, paper=PALE, line=3, k=1.0, skin=None, heads=None, ink=INK, truth=False):
     """A scripted figure of 1.70 m at 2 mm a pixel (k times finer): round head, arms held off the body, legs apart, soft edges. Lengths in m."""
     s = 3; h, w = int(H * k) * s, int(W * k) * s; y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     X = (x / s / k - W / 2) * MM / 1000; Z = (SOLES - y / s / k) * MM / 1000
-    def oval(cx, cz, rx, rz): return ((X - cx) / rx) ** 2 + ((Z - cz) / rz) ** 2 <= 1
+    hh = 1.70 / heads if heads else .23                                   # the head's height; the body below is squeezed to leave it room
+    Zh = Z; Z = Z * (1.47 / (1.70 - hh)) if heads else Z
+    def oval(cx, cz, rx, rz, Z=None): return ((X - cx) / rx) ** 2 + (((Zh if Z is None else Z) - cz) / rz) ** 2 <= 1
     def slab(cx, z0, z1, wide): return (np.abs(X - cx) <= wide / 2) & (Z >= z0) & (Z <= z1)
     def limb(ax, az, bx, bz, r):
         t = np.clip(((X - ax) * (bx - ax) + (Z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
         return (X - ax - t * (bx - ax)) ** 2 + (Z - az - t * (bz - az)) ** 2 <= r * r
     m = slab(0, 1.40, 1.50, .09) | slab(0, 1.22, 1.43, .34) | slab(0, 1.05, 1.23, waist) | slab(0, .84, 1.06, .30)
     m |= slab(-.085, 0, .86, .11) | slab(.085, 0, .86, .11)
-    if head: m |= oval(0, 1.585, .085, .115)
-    if arms: m |= limb(-.17, 1.39, -.40, .86, .035) | limb(.17, 1.39, .40, .86, .035)
-    if tail: m |= oval(.12, 1.47, .045, .13) | limb(.05, 1.64, .12, 1.56, .03)
+    top = oval(0, 1.70 - hh / 2, hh * .37, hh / 2) if head else np.zeros_like(m)
+    held = limb(-.17, 1.39, -.40, .86, .035) | limb(.17, 1.39, .40, .86, .035) if arms else np.zeros_like(m)
+    body = m; m = m | top | held; bare = top | held
+    if tail: m |= oval(.12, 1.47, .045, .13, Z) | limb(.05, 1.64, .12, 1.56, .03)
     if spikes:
         for c in (-.05, 0, .05): m |= (np.abs(X - c) <= .025 * np.clip((1.745 - Z) / .085, 0, 1)) & (Z >= 1.66) & (Z <= 1.745)
     if hat: m |= slab(0, 1.66, 1.745, .17) | slab(0, 1.66, 1.68, .30)
@@ -435,9 +438,11 @@ def person(tail=False, waist=.26, arms=True, spikes=False, hat=False, raised=Fal
         for _ in range(line * s): e[1:] &= e[:-1].copy(); e[:-1] &= e[1:].copy(); e[:, 1:] &= e[:, :-1].copy(); e[:, :-1] &= e[:, 1:].copy()
         inner = cover(e)
     else: inner = whole
+    if skin is not None:                                                  # pale head and arms, the clothes in fill
+        share = cover(bare) / np.maximum(whole, 1e-6); fill = np.array(fill, np.float32) + (np.array(skin, np.float32) - np.array(fill, np.float32)) * share[..., None]
     a = np.empty((h // s, w // s, 4), np.float32); a[...] = (paper, paper, paper, 1)
-    a[..., :3] += (np.array(INK, np.float32) - paper) * whole[..., None] + (np.array(fill, np.float32) - np.array(INK, np.float32)) * inner[..., None]
-    return a
+    a[..., :3] += (np.array(ink, np.float32) - paper) * whole[..., None] + (np.array(fill, np.float32) - np.array(ink, np.float32)) * inner[..., None]
+    return (a, whole > .5, cover(body) > .5) if truth else a
 
 
 def cut_out(a, paper=PALE):
@@ -534,6 +539,49 @@ def _():
     for n, v in got.items(): print(f'  {n}: {v}')
     metric('drawing: kinds of drawing read right', sum(v == 'right' for v in got.values()), better='higher')
     expect(not wrong, '; '.join(f'{n}: {v}' for n, v in wrong.items()))
+
+
+NAVY, FAIR = (.2, .2, .35), (.95, .78, .66)                               # dark clothes, pale skin: the case the owner has
+
+
+def measured(a, mask, body, rows_unread=0.0):
+    """What is wrong with the reading of a coloured figure against the numbers it was drawn from, as words; '' when nothing is."""
+    t = drawing.trace(kept('coloured', a), 1.70)
+    if not t['mm_per_px']: return f'refused: {[str(n)[:70] for n in t["notes"]]}'
+    got = t['silhouette']['mask']; share = (got & mask).sum() / (got | mask).sum(); wrong = []
+    if share < .97: wrong.append(f'the figure read shares {share:.1%} with the figure drawn')
+    if abs(t['mm_per_px'] / (1700 / np.ptp(np.nonzero(mask.any(1))[0])) - 1) > .01: wrong.append(f'the scale is {t["mm_per_px"]:.3f}')
+    ys = np.nonzero(mask.any(1))[0]
+    for r in t['rows']:
+        y = int(round(t['bottom'] - r['z'] * 1000 / t['mm_per_px'] - .5))
+        if not ys[0] + 6 < y < ys[-1] - 6: continue
+        xs = np.nonzero(mask[y])[0]; true = (xs[-1] + 1 - xs[0]) * MM
+        level = np.ptp([np.ptp(np.nonzero(mask[k])[0]) for k in (y - 3, y, y + 3)]) * MM > 3 * MM          # an outline that runs level there
+        if r['width'] is not None and not level and abs(r['width'] - true) > 3 * MM: wrong.append(f'at {r["z"]:.2f} m the width is {r["width"]:.0f}, drawn {true:.0f}')
+        if body is not None and r['apart'] and r['trunk'] is not None and not level:
+            runs = drawing._stretches(body[y]); true = (runs[-1][1] - runs[0][0]) * MM if runs else 0
+            if abs(r['trunk'] - true) > 4 * MM: wrong.append(f'at {r["z"]:.2f} m the trunk is {r["trunk"]:.0f}, drawn {true:.0f}')
+    unread = np.mean([r['width'] is None for r in t['rows']])
+    if unread > rows_unread: wrong.append(f'{unread:.0%} of the rows have no width')
+    return '; '.join(wrong[:3])
+
+
+@case('drawing: coloured figures of two to eight heads, pale head and arms beside dark clothes, are read as drawn: without a line, with a thin one, scaled down, as a cut-off bust')
+def _():
+    wrong = {}
+    for heads in (2, 3, 5, 7, 8):
+        for name, k in (('no line', dict(line=0)), ('line 1', dict(line=1, ink=(.25, .2, .2))), ('line 3', dict(line=3)), ('line 2 at half', dict(line=1, k=.5)), ('cape', dict(line=0, cape=True))):
+            a, mask, body = person(fill=NAVY, skin=FAIR, paper=.93, heads=heads, truth=True, **k)
+            if 'k' in k:
+                big = person(fill=NAVY, skin=FAIR, paper=.93, heads=heads, line=2)          # a drawing with a line of 2, scaled to half
+                h, w = big.shape[:2]; a = (big[0:h:2, 0:w:2] + big[1:h:2, 0:w:2] + big[0:h:2, 1:w:2] + big[1:h:2, 1:w:2]) / 4
+                a = a.astype(np.float32)
+                t = drawing.trace(kept('coloured', a), 1.70)
+                said = '' if t['mm_per_px'] and abs(t['mm_per_px'] / (2 * MM) - 1) < .015 and (t['silhouette']['mask'] & mask).sum() / (t['silhouette']['mask'] | mask).sum() > .95 else f'{t["mm_per_px"]}'
+            else: said = measured(a, mask, None if k.get('cape') else body)          # under a cape the trunk is the cape
+            if said: wrong[f'{heads} heads, {name}'] = said
+    for n, v in wrong.items(): print(f'  {n}: {v}')
+    expect(not wrong, f'{len(wrong)} read wrongly: ' + '; '.join(f'{n}: {v}' for n, v in list(wrong.items())[:4]))
 
 
 if __name__ == '__main__': main()

@@ -11,7 +11,7 @@ they agree. The loop is anime-pilot's (Andrew DiZenzo, MIT, https://github.com/a
 Pictures are in pixels from the top left, boxes are (x0, y0, x1, y1) with x1 and y1 outside. Where the picture does not say (cut off, two
 figures, a background that is not plain, a glow, something narrow standing highest) there is a must fix and no number.
 """
-import contextlib, json as json_, math, os, sys, tempfile
+import contextlib, hashlib, json as json_, math, os, sys, tempfile
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'drawing.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
@@ -102,37 +102,47 @@ def _paper(a):
 def _spread(d, r):
     """The largest value within r pixels, either way."""
     out = d.copy()
-    for k in range(1, r + 1): np.maximum(out[k:], d[:-k], out[k:]); np.maximum(out[:-k], d[k:], out[:-k])
+    for k in range(1, r + 1): np.maximum(out[k:], d[:-k], out=out[k:]); np.maximum(out[:-k], d[k:], out=out[:-k])
     wide = out.copy()
-    for k in range(1, r + 1): np.maximum(wide[:, k:], out[:, :-k], wide[:, k:]); np.maximum(wide[:, :-k], out[:, k:], wide[:, :-k])
+    for k in range(1, r + 1): np.maximum(wide[:, k:], out[:, :-k], out=wide[:, k:]); np.maximum(wide[:, :-k], out[:, k:], out=wide[:, :-k])
     return wide
 
 
-def _half_step(d, low):
-    """The edge at half the step from the paper to the figure, as a renderer's half covered pixel is: what lies outside that, and is reached
-    from outside without crossing a stronger pixel, is blur and not figure."""
-    weak = low & (d < .5 * _spread(np.where(low, d, 0), 5))
-    label, area, box = _pieces(~low | weak); h, w = d.shape
-    if not len(area): return low
-    out = (box[:, 0] == 0) | (box[:, 1] == 0) | (box[:, 2] == w) | (box[:, 3] == h)
-    return low & ~(weak & out[label] & (label >= 0))
+def _peel(d, low):
+    """Blur off the edge: at most three pixels, each next to the paper, under half of the strongest near it, and with a stronger one inward of
+    it, so that the values fall steadily to the paper. A flat pale area is never taken, however dark its neighbour, nor a line cut through."""
+    mask = low.copy(); v = np.pad(d, 1); strong = _spread(np.where(low, d, 0), 3)
+    for _ in range(3):
+        m = np.pad(mask, 1); take = np.zeros(mask.shape, bool)
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            out = m[1 + dy:m.shape[0] - 1 + dy, 1 + dx:m.shape[1] - 1 + dx]; into = m[1 - dy:m.shape[0] - 1 - dy, 1 - dx:m.shape[1] - 1 - dx]
+            take |= ~out & into & (v[1 - dy:v.shape[0] - 1 - dy, 1 - dx:v.shape[1] - 1 - dx] > 1.12 * d)
+        take &= mask & (d < .5 * strong)
+        if not take.any(): break
+        mask &= ~take
+    return mask
 
 
 def _none(finding_, notes): return {'mask': None, 'notes': notes + [finding_]}
 
 
 def _soft(d, mask):
-    """The share of the left and right edges that have no step: the figure fades into the paper."""
-    y, a, b = _runs(mask); wide = (b - a >= 10) & (a >= 4) & (b <= mask.shape[1] - 4); y, a, b = y[wide], a[wide], b[wide]
+    """The share of the left and right edges facing the paper round the figure that have no step: the figure fades into the paper. mask has
+    its closed areas filled."""
+    label, area, box = _pieces(~mask); h, w = mask.shape
+    if not len(area): return 0.0
+    round_ = ((box[:, 0] == 0) | (box[:, 1] == 0) | (box[:, 2] == w) | (box[:, 3] == h))[label] & (label >= 0)
+    y, a, b = _runs(mask); wide = (b - a >= 10) & (a >= 4) & (b <= w - 4); y, a, b = y[wide], a[wide], b[wide]
     if not len(y): return 0.0
     inside = np.concatenate([d[y, a + 3], d[y, b - 4]]); outside = np.concatenate([d[y, a - 4], d[y, b + 3]])
-    return float(((inside - outside) < .35 * inside).mean())
+    faces = np.concatenate([round_[y, a - 4], round_[y, b + 3]])
+    return float(((inside - outside) < .35 * inside)[faces].mean()) if faces.any() else 0.0
 
 
 def _where(box, x0, y0): return f'({box[0] + x0}, {box[1] + y0}, {box[2] + x0}, {box[3] + y0})'
 
 
-def _silhouette(path, box, leave_out, holes):
+def _silhouette(path, box, leave_out, holes, everything=False):
     """The figure in a picture: {'mask', 'doubt', 'out' (left out), 'paper', 'rgb', 'notes'} in the pixels of the whole picture; 'mask' is None
     when no figure can be told apart."""
     a = review.load(path) if isinstance(path, str) else path; H, W = a.shape[:2]
@@ -153,9 +163,15 @@ def _silhouette(path, box, leave_out, holes):
         t = max(STEP, NOISE * noise); low = (d > t) & ~out
         if t > .45: return _none(must('the edge of the picture is not paper (a frame, a border, a patterned ground): what is figure cannot be told', 'Give box= inside the frame, or cut the figure out on a transparent background'), notes)
         if t > .2: notes.append(should(f'the paper is so noisy that only what differs from it by {t:.0%} is read as the figure', 'Pale edges can be lost: use a cleaner scan or picture'))
-        fg = _half_step(d, low) if low.mean() <= .85 else low
+        fg = _peel(d, low) if low.mean() <= .85 else low
+    if everything and clear and fg.any(): return {'mask': fg, 'doubt': np.zeros_like(fg), 'out': out, 'paper': [float(v) for v in paper], 'clear': True, 'rgb': a, 'box': (x0, y0, x1, y1), 'notes': notes}
     label, area, boxes = _pieces(fg)
     if not len(area) or area.max() < 20: return _none(must('no figure: nothing differs from the paper', 'Check the picture and the box'), notes)
+    for i in range(len(area)):                                  # a thin ring round nearly the whole picture is a frame, not the figure
+        bx = boxes[i]
+        if bx[2] - bx[0] > .85 * w and bx[3] - bx[1] > .85 * h and area[i] < .12 * (bx[2] - bx[0]) * (bx[3] - bx[1]) and len(area) > 1:
+            area[i] = 0; label[label == i] = -1; notes.append(note('a frame round the picture is left out'))
+    if area.max() < 20: return _none(must('no figure: nothing but a frame differs from the paper', 'Check the picture and the box'), notes)
     main = int(area.argmax()); mb = boxes[main]; tall = mb[3] - mb[1]; body = label == main
     twins = [i for i in range(len(area)) if i != main and area[i] > .15 * area[main] and boxes[i][3] - boxes[i][1] > .5 * tall]
     if twins: return _none(must(f'{1 + len(twins)} figures stand in the picture, and it does not say which one is meant', 'Give box=(x0, y0, x1, y1) round one of them'), notes)
@@ -185,7 +201,6 @@ def _silhouette(path, box, leave_out, holes):
     if len(lost) > len(big): notes.append(note(f'{len(lost) - len(big)} small separate mark(s) are left out (a speck, a letter)'))
     mask = mine[label] & (label >= 0)
     if d is not None:
-        if _soft(d, mask) > .15: return _none(must('much of the outline fades into the paper without a step (a glow, a shadow, a soft wash): where the figure ends cannot be told', 'Cut the figure out (transparent background) or use a drawing with a clean ground'), notes)
         pale, _, pb = _pieces((d > max(.025, 3 * noise)) & ~out | mask)
         k = pale[np.nonzero(mask)][0] if mask.any() else -1
         if k >= 0:
@@ -212,6 +227,7 @@ def _silhouette(path, box, leave_out, holes):
                 notes.append(note('the figure is an outline round paper: what it closes in at the middle line counts as figure', "Say holes='fill' or holes='gap', or holes=[(x, y), ...] for the gaps"))
             elif holes == 'ask': doubt = enclosed
             if doubt.any(): notes.append(note(f'{doubt.sum() / mask.sum():.1%} of the figure is closed in by it and has the colour of the paper: pale clothes or a gap, the picture does not say, so it counts for neither', "Say holes='fill' or holes='gap', or holes=[(x, y), ...] for the gaps"))
+    if d is not None and _soft(d, mask) > .15: return _none(must('much of the outline fades into the paper without a step (a glow, a shadow, a soft wash): where the figure ends cannot be told', 'Cut the figure out (transparent background) or use a drawing with a clean ground'), notes)
     spans = np.where(mask.any(1), w - mask[:, ::-1].argmax(1) - mask.argmax(1), 0).sum()
     if d is not None and mask.sum() < .25 * spans: return _none(must('only lines are drawn and they close nothing in: neither the inside nor the middle line can be told', 'Use a drawing with a closed outline or filled shapes'), notes)
     full = lambda m: _put(m, (H, W), x0, y0)
@@ -266,9 +282,14 @@ def _figure(s, marks):
         enough = np.nonzero(wide >= .055 * H)[0]
         if not enough.size or enough[0] > .02 * H:
             return None, [must('something narrower than a neck stands highest (a line, a spike, a raised arm, a weapon): the crown cannot be told', 'Give marks=(crown row, soles row), or leave_out= the thing')]
-        head = wide[:max(4, int(.12 * H))].max(); crest = wide[:max(2, int(.025 * H))]; at = np.nonzero(crest)[0]
+        k = max(2, int(.025 * H)); peak, deep, step = 0, k, False             # the head's own curve: down to where it is widest for the first time
+        for i, v in enumerate(wide[:int(.55 * H)]):
+            if i > k and i < int(.2 * H) and v > 1.5 * wide[i - 3] > 0: step = True      # a brim: the width jumps before it ever fell
+            if v > peak: peak, deep = v, i + 1
+            elif v < .9 * peak: break
+        oval = peak * math.sqrt(max(0.0, 1 - (1 - min(1.0, k / deep)) ** 2)); crest = wide[:max(2, int(.025 * H))]; at = np.nonzero(crest)[0]
         if crest.max() > .22 * H: notes.append(should('the highest part is as wide as shoulders: a hat, something joined to the head, or a head too pale to be seen', 'Check the height: marks=(crown row, soles row)'))
-        elif crest.max() < .6 * head or sum(len(_stretches(part[k])) > 1 for k in at) > len(at) / 2: notes.append(should('the top of the figure is much narrower than what is under it, or in several points (a hat, spikes, a bun, or a head too pale to be seen): the crown, and with it the scale, may be wrong', 'Give marks=(crown row, soles row)'))
+        elif step or crest.max() < .6 * oval or sum(len(_stretches(part[k])) > 1 for k in at) > len(at) / 2: notes.append(should('the top of the figure is much narrower than what is under it, or in several points (a hat, spikes, a bun, or a head too pale to be seen): the crown, and with it the scale, may be wrong', 'Give marks=(crown row, soles row)'))
         if abs(float(np.median(((left + right) / 2)[at])) - body) > .08 * H: notes.append(should('what stands highest is far to the side of the body: a raised arm or a weapon', 'Leave it out (leave_out=) or give marks='))
         span = lambda a, b: _extent(mask, bottom - max(1, int(b * H)), bottom - int(a * H))
         foot, shin = span(0, .015), span(.06, .14)
@@ -281,6 +302,9 @@ def _figure(s, marks):
         feet = _extent(mask, bottom - max(2, H // 20), bottom)
         if feet and abs((feet[0] + feet[1]) / 2 - mid) > .03 * H:
             notes.append(should('the head does not stand over the middle of the feet: a drawing turned on the page, or a figure that leans', 'Level the drawing; of a leaning pose, trust the rows less'))
+        if H >= 200:
+            low_ = wide[-max(2, int(.012 * H)):]
+            if low_.max() <= .012 * H: notes.append(should(f'the lowest thing drawn is only {int(low_.max())} pixels wide (the end of a line, a blade, a toe point): the soles, and with them the scale, may be read too low', 'Give marks=(crown row, soles row), or leave_out= the thing'))
     if abs(mid - body) > .08 * H: notes.append(should('the middle line, read at the head, lies far from the middle of the body', 'Leave out what stands beside the head (leave_out=)'))
     return {'top': top, 'bottom': bottom, 'middle': mid}, notes
 
@@ -299,6 +323,7 @@ def _core(line, mid):
     runs = _stretches(line)
     if not runs: return None, []
     on = [r for r in runs if r[0] - 1 <= mid < r[1] + 1]
+    if len(runs) == 2 and abs((runs[0][1] + runs[1][0]) / 2 - mid) < .06 * (runs[1][1] - runs[0][0]): on = runs          # two legs
     if not on: on = [r for r in (max((r for r in runs if r[1] <= mid), default=None), min((r for r in runs if r[0] > mid), default=None)) if r]
     return (on[0][0], on[-1][1]), [r for r in runs if r not in on]
 
@@ -329,6 +354,31 @@ def _arms_joined(rows):
         r['core'] = [None, None]; r['joined'] = True
 
 
+def _behind(mask, f):
+    """[(first, past the last)] rows of the lower half where, over one level edge, the figure becomes more than twice and a half as wide."""
+    H = f['bottom'] - f['top']; wide = np.where(mask.any(1), mask.shape[1] - mask[:, ::-1].argmax(1) - mask.argmax(1), 0); out = []; y = f['top'] + int(.4 * H)
+    while y < f['bottom']:
+        before = wide[y - 4]
+        if before and wide[y] > 2.5 * before and wide[y] > .4 * H:
+            end = y
+            while end < mask.shape[0] and wide[end] > 1.6 * before: end += 1
+            out.append((y - 3, end)); y = end + 4
+        else: y += 1
+    return out
+
+
+def _sticker(s, H):
+    """Whether the outer few pixels of the figure are one even light band, unlike what lies inside them."""
+    if s.get('clear') or H < 200: return False
+    mask = s['mask']; value = s['rgb'][..., :3].mean(-1); paper = float(np.mean(s['paper']))
+    def inner(m, n):
+        for _ in range(n): e = m.copy(); e[1:] &= m[:-1]; e[:-1] &= m[1:]; e[:, 1:] &= m[:, :-1]; e[:, :-1] &= m[:, 1:]; m = e
+        return m
+    in2 = inner(mask, 2); in5 = inner(in2, 3); ring = value[in2 & ~in5]; deep = value[inner(in5, 6) & ~inner(in5, 11)]
+    if ring.size < 100 or deep.size < 100: return False
+    return float(np.median(ring)) > paper + .02 and float(np.mean(np.abs(ring - np.median(ring)) < .03)) > .85 and float(np.median(np.abs(deep - np.median(ring)))) > .15
+
+
 def _lines(mask, H):
     """Where a thin upright line stands: as high as a third of the figure and a few pixels wide, which no part of a body is."""
     at = np.zeros(mask.shape, bool); t = max(2, int(.006 * H))
@@ -350,8 +400,9 @@ def trace(picture, height, rows=40, box=None, leave_out=(), marks=None, holes='a
     stretches, as (from, to) from the middle line)}], 'notes', ...}, in millimetres; None where a left-out box hides the edge. When the
     picture does not say, 'mm_per_px' is None, 'rows' is empty and the notes hold a must fix."""
     if not height > 0 or rows < 1: raise ValueError('height is in metres and over 0, rows at least 1')
+    if isinstance(holes, str) and holes not in ('ask', 'fill', 'gap'): raise ValueError(f"holes is 'ask', 'fill', 'gap' or a list of points and boxes, not {holes!r}")
     s = _silhouette(picture, box, leave_out, holes)
-    t = {'picture': picture if isinstance(picture, str) else None, 'mm_per_px': None, 'rows': [], 'notes': s['notes'], 'height': height, 'marks': marks, 'leave_out': [tuple(b) for b in leave_out]}
+    t = {'picture': picture if isinstance(picture, str) else None, 'digest': digest(picture) if isinstance(picture, str) else None, 'mm_per_px': None, 'rows': [], 'notes': s['notes'], 'height': height, 'marks': marks, 'leave_out': [tuple(b) for b in leave_out]}
     if s['mask'] is not None:
         f, more = _figure(s, marks); t['notes'] += more
         if f:
@@ -360,8 +411,15 @@ def trace(picture, height, rows=40, box=None, leave_out=(), marks=None, holes='a
             else:
                 if px < 200: t['notes'].append(should(f'one pixel of this drawing is {mm:.0f} mm', 'A width is no surer than twice that: use a larger drawing'))
                 t.update(f, mm_per_px=mm, silhouette=s)
+                t['unsure_height'] = not marks and any(w in n for n in more for w in ('the highest part', 'the top of the figure', 'what stands highest', 'under the feet', 'the lowest thing'))
                 lines = _heights(s['mask'], f, rows); half = max(1, int((_rows_of(s['mask'])[1] - _rows_of(s['mask'])[0]) / rows / 8))
                 found = [_measure(s['mask'], s['doubt'], s['out'], f['middle'], y, half) for y in lines]; _arms_joined(found)
+                behind = _behind(s['mask'], f)
+                if behind:
+                    t['notes'].append(should('something several times as wide as the figure above it lies behind or under it (a floor, a meadow, a shadow): the widths there are not given', 'Cut the figure out, or give the thing as leave_out='))
+                    for y, r in zip(lines, found):
+                        if r and any(a <= y < b for a, b in behind): r['e'] = [None, None]; r['core'] = None
+                if _sticker(s, px): t['notes'].append(should('an even light band runs all round the figure (a sticker edge): it is counted with the figure', 'Use the drawing without it, or cut the figure out'))
                 thin = _lines(s['mask'], px)
                 if thin.any():
                     t['notes'].append(should('a thin upright line stands at the figure (a height line, a centre line, a staff): where it is the outermost thing, the width is not given', 'Rub it out, or give it as leave_out='))
@@ -414,8 +472,7 @@ def _views(views):
 @contextlib.contextmanager
 def _still(sc, subject):
     """Blinking and wind off (shape keys named for them are muted, and said), the seed the same in every frame."""
-    keys = [k for o in subject if getattr(o.data, 'shape_keys', None) for k in o.data.shape_keys.key_blocks
-            if finding.named(k.name, 'blink', 'wind', 'gust') or finding.named(k.name, 'eye') and finding.named(k.name, 'close', 'closed')]
+    keys = _set_aside(subject)
     places = [(k, 'mute') for k in keys] + ([(sc.cycles, 'seed'), (sc.cycles, 'use_animated_seed')] if hasattr(sc, 'cycles') else [])
     with review._kept(places):
         for k in keys: k.mute = True
@@ -441,14 +498,59 @@ def _pose(saved):
     bpy.context.view_layer.update()
 
 
+def _by_hand(frame):
+    """The animated values that are not what their curve gives at this frame: a render would put them back. Nothing is changed."""
+    from bpy_extras import anim_utils
+    lost = set()
+    for block, users in bpy.data.user_map().items():
+        for it in (block, getattr(block, 'node_tree', None), getattr(block, 'shape_keys', None)):
+            ad = getattr(it, 'animation_data', None)
+            if not ad or not ad.action or not ad.action_slot: continue
+            bag = anim_utils.action_get_channelbag_for_slot(ad.action, ad.action_slot)
+            for curve in bag.fcurves if bag else ():
+                try:
+                    v = it.path_resolve(curve.data_path)
+                    if hasattr(v, '__len__') and not isinstance(v, str): v = v[curve.array_index]
+                except (ValueError, IndexError): continue
+                key = curve.evaluate(frame)
+                if not curve.mute and isinstance(v, (int, float)) and abs(float(v) - (round(key) if isinstance(v, int) else key)) > 1e-4: lost.add(f'{it.name} {curve.data_path}')
+    return sorted(lost)
+
+
 def shape(o):
-    """A short print of the shape of a mesh as it is now: points and the box round them, in millimetres. An overlay keeps it, so that
-    hero.check can tell whether the model has changed since."""
+    """A checksum of the points of a mesh as it is now, to the millimetre. An overlay keeps it, so that hero.check can tell whether the model
+    has changed since."""
     ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); n = len(me.vertices)
     co = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', co); ev.to_mesh_clear()
-    if not n: return [0]
     co = co.reshape(n, 3) @ np.array(o.matrix_world.to_3x3(), np.float32).T + np.array(o.matrix_world.translation, np.float32)
-    return [n] + [int(round(float(v) * 1000)) for v in (*co.min(0), *co.max(0))]
+    return hashlib.sha1(np.round(co * 1000).astype(np.int64).tobytes()).hexdigest()[:16]
+
+
+def _set_aside(objects):
+    """The shape keys of blinking and wind, which are muted for a render and for its print."""
+    return [k for o in objects if getattr(o.data, 'shape_keys', None) for k in o.data.shape_keys.key_blocks
+            if finding.named(k.name, 'blink', 'wind', 'gust') or finding.named(k.name, 'eye') and finding.named(k.name, 'close', 'closed')]
+
+
+def prints(objects, frame):
+    """{name: shape} of the meshes at this frame, with blinking and wind set aside. The frame, the pose and the keys are as before after it."""
+    sc = bpy.context.scene; now, sub = sc.frame_current, sc.frame_subframe; posed = _posed(sc); keys = _set_aside(objects)
+    with review._kept([(k, 'mute') for k in keys]):
+        try:
+            for k in keys: k.mute = True
+            if frame is not None and frame != now and not _by_hand(now + sub): sc.frame_set(frame)
+            bpy.context.view_layer.update()
+            return {o.name: shape(o) for o in objects if o.type == 'MESH'}
+        finally:
+            if sc.frame_current != now: sc.frame_set(now, subframe=sub)
+            _pose(posed)
+
+
+def digest(path):
+    """A checksum of a file, or None."""
+    try:
+        with open(path, 'rb') as f: return hashlib.sha1(f.read()).hexdigest()[:16]
+    except (OSError, TypeError): return None
 
 
 def _free(path):
@@ -491,8 +593,8 @@ def studio(subject, drawing, folder, views='full', times=1, samples=16):
              'use_compositing': False, 'use_sequencer': False, 'use_multiview': False}
     out = {}; frame, sub = sc.frame_current, sc.frame_subframe
     moves = any(v.get('frame') is not None for v in want); posed = _posed(sc)
-    sc.frame_set(frame, subframe=sub); lost = [x.name if hasattr(x, 'name') else k for (x, k, a), (_, _, b) in zip(posed, _posed(sc)) if a != b]; _pose(posed)
-    if lost: raise ValueError(f'{", ".join(sorted(set(lost))[:5])}: changed by hand and animated, so a render would show the keyed value instead. Key the change, or take the animation off')
+    lost = _by_hand(sc.frame_current + sc.frame_subframe)
+    if lost: raise ValueError(f'{", ".join(lost[:5])}: changed by hand and animated, so a render would show the keyed value instead. Key the change, or take the animation off')
     with review._marker_cameras_off(sc), review._kept([(r, k) for k in plain] + [(sc, 'camera'), (sc, 'world')] + [(o, 'hide_render') for o in others]), _still(sc, subject):
         try:
             sc.collection.objects.link(cam); sc.collection.objects.link(sun); sc.camera = cam; sc.world = world
@@ -528,7 +630,7 @@ def studio(subject, drawing, folder, views='full', times=1, samples=16):
                 root = max((o for o in subject if o.type == 'MESH'), key=lambda o: len(o.data.vertices), default=subject[0])
                 said = {**finding.stamp(), 'mm_per_px': mm, 'view': v['name'], 'soles': H / 2 - (lo.z - middle.z) * 1000 / mm,
                         'axis': W / 2 + (root.matrix_world.translation - middle).dot(right) * 1000 / mm, 'tall': tall,
-                        'drawing': os.path.basename(drawing.get('picture') or ''), 'parts': {o.name: shape(o) for o in subject if o.type == 'MESH'}}
+                        'drawing': os.path.basename(drawing.get('picture') or ''), 'parts': {o.name: shape(o) for o in subject if o.type == 'MESH'}, 'frame': sc.frame_current}
                 for p in (on, cp): finding.mark(p, said)
                 out[v['name']] = cp
         finally:
@@ -587,7 +689,8 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     marks = drawing['marks']; said = (finding.marked(render) or {}) if isinstance(render, str) else {}
     claimed = view or said.get('view') or os.path.basename(render).split('.')[0]
     out = {'agree': None, 'only_render': None, 'only_drawing': None, 'rows': [], 'path': None, 'view': claimed,
-           'drawing': os.path.basename(drawing['picture'] or ''), 'parts': said.get('parts')}
+           'drawing': os.path.basename(drawing['picture'] or ''), 'parts': said.get('parts'),
+           'frame': said.get('frame'), 'digest': drawing.get('digest')}
     notes = list(drawing['notes'])
     if json: _apart([json], [drawing['picture'], render, path]); _free(json)
     def done():
@@ -595,9 +698,10 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
         if json: finding.write(json, out['notes'])
         return out
     _apart([path], [drawing['picture'], render]); _free(path)
+    if not path.lower().endswith('.png'): raise ValueError(f'{path}: the overlay is a PNG, give it that ending')
     if not drawing.get('mm_per_px'): return done()
     if said.get('view') and claimed != said['view']: notes.append(must(f'the render shows the {said["view"]} view and is laid over the drawing as the {claimed} view', 'Render the view that was drawn'))
-    r = _silhouette(render, None, (), 'gap'); notes += r['notes']
+    r = _silhouette(render, None, (), 'gap', everything=True); notes += r['notes']
     if r['mask'] is None: return done()
     mm, s = drawing['mm_per_px'], drawing['silhouette']; known = said.get('mm_per_px')
     ys = _rows_of(r['mask'])
@@ -630,9 +734,7 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     else:
         dy = round(drawing['top'] - rf['top'] * f)
         notes.append(should("the bust is laid with the model's highest point on its crown mark: hair or a hat that stands higher moves everything", 'Give crown= (the height of the drawn crown on the model, metres above its soles)'))
-    columns = np.nonzero(r['mask'].any(0))[0]
-    if known and 'axis' in said and columns[0] <= said['axis'] <= columns[-1]: axis = said['axis']
-    else: axis = _middle(r['mask'], rf['top'], rf['bottom'])[0]
+    axis = _middle(r['mask'], rf['top'], rf['bottom'])[0]                                    # as the drawing's middle is read
     dx = round(drawing['middle'] - axis * f)
     dys, dxs = np.nonzero(D); bx0, by0, bx1, by1 = s['box']
     below = marks is not None and not whole or dys.max() + 1 >= by1          # a bust says nothing about what is under it
@@ -659,9 +761,16 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
     off = None
     if whole and known and not render_marks:
         off = ((soles - ys[0]) * f - (drawing['bottom'] - dys.min())) * mm          # all that is drawn against all that is built
-        if abs(off) > max(.01 * H * 1000, 3 * mm):
-            notes.append(must(f'the model is {abs(off):.0f} mm {"taller" if off > 0 else "shorter"} than the drawn figure', f'Make it {H:.2f} m first: the widths below are read with the two laid at their best fit'))
-        else: off = None
+        if abs(off) <= max(.01 * H * 1000, 3 * mm): off = None
+    if off is not None:
+        words = f'the model is {abs(off):.0f} mm {"taller" if off > 0 else "shorter"} than the drawn figure'
+        if drawing.get('unsure_height'):
+            notes.append(should('the height of the drawing is in doubt (see what is said of its top and soles): settle that before the model is changed', 'Give marks=(crown row, soles row) to trace'))
+            notes.append(should(words, 'Only after the marks: the widths below are read with the two laid at their best fit'))
+        else:
+            top_ = abs(ys[0] * f + by + Y0 - dys.min()) * mm; foot = abs(soles * f + by + Y0 - drawing['bottom']) * mm
+            where = 'head and trunk lie right at the best fit, so the difference is at the legs or feet' if top_ < .3 * abs(off) else 'feet and legs lie right at the best fit, so the difference is at the head or trunk' if foot < .3 * abs(off) else 'the difference is spread over the height'
+            notes.append(must(words, f'Make it {H:.2f} m first ({where}): the widths below are read with the two laid at their best fit'))
     move = (by - here[0], bx - here[1]); apart_mm = (abs(move[0]) * mm, abs(move[1]) * mm)
     if off is not None or best - laid > .03:
         if off is None: notes.append(should(f'laid on soles and middle line the two agree {laid:.1%}, and {best:.1%} when moved {apart_mm[1]:.0f} mm sideways and {apart_mm[0]:.0f} mm up or down: they are laid at that best fit', 'Something on one figure and not on the other (hair to one side, a tail, feet) pulls the anchor'))
@@ -679,25 +788,47 @@ def overlay(drawing, render, path, marks=None, render_marks=None, height=None, r
 
     gone, doubt = canvas(s['out']), canvas(s['doubt']); base = drawing['bottom'] - Y0
     lines = [y - Y0 for y in _heights(D, drawing, rows)]; half = max(1, int((dys.max() - dys.min()) / rows / 8))
-    d_rows = [_measure(dm, doubt, gone, mid, y, half) for y in lines]; m_rows = [_measure(rm, np.zeros_like(rm), gone, mid, y, half) for y in lines]
-    _arms_joined(d_rows); _arms_joined(m_rows); left_out = []
-    for y, d, m in zip(lines, d_rows, m_rows):
-        if not d and not m or below and y > dys.max() - Y0: continue
+    near_ = max(2, int(.012 * (drawing['bottom'] - drawing['top'])))              # this far round a row, parts must not join or end
+    lean = [_lean(m, *_rows_of(m)) * mm for m in (dm, rm)]; leans = abs(lean[1] - lean[0]) > .02 * H * 1000
+    if leans: notes.append(should(f'from the feet to the head the model leans {abs(lean[1] - lean[0]):.0f} mm further to the {"right" if lean[1] > lean[0] else "left"} of the picture than the drawing', 'Stand it as it is drawn: the widths below hold, which side to change does not'))
+    for y, here_ in zip(lines, range(len(lines))):
+        if not 0 <= y < size[0] or below and y > dys.max() - Y0: continue
+        d, m = _measure(dm, doubt, gone, mid, y, half), _measure(rm, np.zeros_like(rm), gone, mid, y, half)
+        if not d and not m: continue
         row = {'z': round((base - y - .5) * mm / 1000, 4), 'drawing': None, 'model': None, 'left': None, 'right': None, 'difference': None,
-               'trunk': None, 'arms': bool((d and d['apart']) or (m and m['apart'])), 'joined': bool((d and d.get('joined')) or (m and m.get('joined')))}
+               'parts': {}, 'why': None, 'level': _level(dm, rm, y) * mm}
+        out['rows'].append(row)
         for name, q in (('drawing', d), ('model', m)):
             if q and None not in q['e']: row[name] = (q['e'][1] - q['e'][0]) * mm
-        for side, i, sign in (('left', 0, -1), ('right', 1, 1)):
-            if d and m and None not in (d['e'][i], m['e'][i]): row[side] = sign * (m['e'][i] - d['e'][i]) * mm          # more is wider
-        if row['left'] is not None and row['right'] is not None: row['difference'] = row['left'] + row['right']
-        elif (d and d['left_out']) or (m and m['left_out']): left_out.append(row['z'])
-        if d and m and d['core'] and m['core'] and None not in d['core'] and None not in m['core']:
-            a, b = d['core'], m['core']; row['trunk'] = {'drawing': (a[1] - a[0]) * mm, 'model': (b[1] - b[0]) * mm, 'left': (a[0] - b[0]) * mm, 'right': (b[1] - a[1]) * mm}
-        row['level'] = _level(dm, rm, y) * mm
-        out['rows'].append(row)
-    if left_out: notes.append(note(f'{len(left_out)} of {rows} rows between {min(left_out):.2f} and {max(left_out):.2f} m hold what was left out: no width there', 'Judge them in the picture'))
-    flagged = _say(out['rows'], notes, max(H, said.get('tall', 0) if not whole else H), mm)
+        runs = [[_stretches(fig[k]) for k in (y - near_, y, y + near_) if 0 <= k < size[0]] for fig in (dm, rm)]
+        ds, ms = _stretches(dm[y]), _stretches(rm[y])
+        if (d and d['left_out']) or (m and m['left_out']): row['why'] = 'left'
+        if doubt[y].any(): row['why'] = 'gap' if len(ms) > len(ds) else 'closed'
+        elif not ms and ds and row['why'] is None:
+            if all(not r for r in runs[1]): row['parts']['missing'] = (-row['drawing'], row['drawing'], 0.0, 0.0, 0.0)
+            else: row['why'] = 'parts'
+            continue
+        elif len({len(r) for fig in runs for r in fig}) > 1 or any(a[1] <= b[0] or b[1] <= a[0] for a, b in zip(ds, ms)): row['why'] = row['why'] or 'parts'
+        if row['why'] == 'left' and len(ds) == len(ms) == 1 and None not in d['e']: pass
+        if row['why'] in ('parts', 'gap', 'closed') or len(ds) != len(ms): continue
+        for i, (a_, b_) in enumerate(zip(ds, ms)):
+            if gone[y, max(0, min(a_[0], b_[0]) - 4):max(a_[1], b_[1]) + 4].any(): row['why'] = 'left'; continue
+            side = 'left' if (a_[0] + a_[1]) / 2 < mid else 'right'
+            if len(ds) == 1: name = ''
+            elif a_[0] - 1 <= mid < a_[1] + 1: name = 'trunk'
+            elif len(ds) in (2, 4) and i in (len(ds) // 2 - 1, len(ds) // 2): name = f'leg on the {side}'
+            else: name = f'part apart on the {side}'
+            left, right = (a_[0] - b_[0]) * mm, (b_[1] - a_[1]) * mm
+            row['parts'][name] = (left + right, (a_[1] - a_[0]) * mm, (b_[1] - b_[0]) * mm, left, right)
+        if row['parts'] and row['why'] is None:
+            row['left'], row['right'] = (-(m['e'][0] - d['e'][0]) * mm, (m['e'][1] - d['e'][1]) * mm) if None not in (*d['e'], *m['e']) else (None, None)
+            if row['left'] is not None: row['difference'] = row['left'] + row['right']
+    judged_rows = [r for r in out['rows'] if r['why'] is None or r['parts']]
+    out['judged'] = len(judged_rows) / max(1, len(out['rows']))
+    _unjudged([r for r in out['rows'] if r not in judged_rows], notes, rows, H)
+    flagged = _say(out['rows'], notes, max(H, said.get('tall', 0) if not whole else H), mm, leans)
     words = f'the silhouettes agree {out["agree"]:.1%}; {out["only_render"]:.1%} is only in the render, {out["only_drawing"]:.1%} only in the drawing'
+    if out['judged'] < 1: words += f'; only {out["judged"]:.0%} of the heights could be judged'
     if out['agree'] < AGREE: notes.append(should(words, 'Work from the large to the small: outline, then jaw, waist and hem'))
     else: notes.append(note(words))
     paper = np.array(s['paper'], np.float32)
@@ -721,58 +852,61 @@ def _level(dm, rm, y):
     return worst if worst > 3 else 0
 
 
-def _say(rows, notes, H, mm):
+def _lean(mask, top, bottom):
+    """How far, in pixels, the head stands to the right of the middle between the feet."""
+    feet = _extent(mask, bottom - max(2, (bottom - top) // 20), bottom)
+    return _middle(mask, top, bottom)[0] - (feet[0] + feet[1]) / 2 if feet else 0.0
+
+
+WHY = {'parts': 'the drawing and the model do not have the same parts side by side there (an arm, hand or leg joins or ends at another height)',
+       'gap': 'the model shows a gap where the drawing is closed in and has the colour of the paper',
+       'closed': 'the drawing is closed in there and has the colour of the paper: pale clothes or a gap', 'left': 'something is left out there'}
+
+
+def _unjudged(rows, notes, total, H):
+    """One finding for the heights where nothing can be said, and why."""
+    if not rows: return
+    step = H / total; said = []
+    for why in WHY:
+        zs = sorted(r['z'] for r in rows if r['why'] == why); spans = []
+        for z in zs:
+            if spans and z - spans[-1][1] < 1.6 * step: spans[-1][1] = z
+            else: spans.append([z, z])
+        if spans: said.append(', '.join(f'{a:.2f} to {b:.2f} m' if b > a else f'at {a:.2f} m' for a, b in spans[:4]) + (f' and {len(spans) - 4} more places' if len(spans) > 4 else '') + f': {WHY[why]}')
+    words = f'{len(rows)} heights are not judged: ' + '; '.join(said)
+    if any(r['why'] == 'gap' for r in rows): notes.append(should(words, "Say holes='gap' if the drawing's closed areas are gaps, or holes=[(x, y), ...]; then trace and lay over again"))
+    else: notes.append(note(words, 'Judge them in the picture'))
+
+
+def _say(rows, notes, H, mm, leans=False):
     """One finding for each stretch of heights that is wrong one way: the trunk first, then the rest, each the worst first. Returns
     [(z, mm)] of them in that order."""
     line = max(2 * mm, .005 * H * 1000); floor = max(3 * mm, FAR * H * 1000); found = []
-    def bands(value):
+    def bands(name):
         out, last, before = [], 0, 0.0
         for row in rows:
-            v = value(row); kind = 0
+            v = row['parts'].get(name); kind = 0
             if v is not None and abs(v[0]) > max(line, row['level']): kind = 1 if v[0] > 0 else -1
             if kind:
                 if kind != last or abs(v[0] - before) > max(2 * line, .2 * abs(v[0])): out.append([])          # a step is another thing to mend
-                out[-1].append((row, *v)); before = v[0]
+                out[-1].append((row, v)); before = v[0]
             last = kind
         return out
-    def trunk(row):
-        t = row['trunk']
-        return (t['model'] - t['drawing'], t) if t and row['arms'] else None
-    def outer(row):
-        if row['drawing'] is None and row['model'] is None: return None
-        if row['difference'] is not None: v = row['difference']
-        else:
-            one = [x for x in (row['left'], row['right']) if x is not None]
-            if one: v = one[0]
-            elif row['model'] is None and row['left'] is None and row['right'] is None: v = -row['drawing']
-            else: return None
-        t = row['trunk']
-        if t and row['arms'] and abs(v - (t['model'] - t['drawing'])) <= line: return None          # the trunk's own error, said already
-        return (v, None)
-    for part, value in ((0, trunk), (1, outer)):
-        for band in bands(value):
-            row, v, t = max(band, key=lambda x: abs(x[1])); z = row['z']; zs = [b[0]['z'] for b in band]
+    names = sorted({n for row in rows for n in row['parts']}, key=lambda n: (n != 'trunk', n != '', n))
+    for name in names:
+        for band in bands(name):
+            row, (v, drawn, built, left, right) = max(band, key=lambda x: abs(x[1][0])); z = row['z']; zs = [b[0]['z'] for b in band]
             span = f'at {z:.2f} m' + (f' (from {min(zs):.2f} to {max(zs):.2f} m)' if len(zs) > 1 else '')
             word = 'wide' if v > 0 else 'narrow'; verb = 'Narrow' if v > 0 else 'Widen'; off = f'{abs(v):.0f}'
-            if part == 0:
-                drawn, built = t['drawing'], t['model']; big = abs(v) > WIDE * drawn and abs(v) > floor
-                numbers = f'{abs(v) / drawn:.0%}; drawn {drawn:.0f}, built {built:.0f} mm'
-                fix = f'{verb} it there by {off} mm (left of the picture {round(t["left"]):+d}, right {round(t["right"]):+d})'
-                made = must(f'{span}: the trunk (arms apart) is {off} mm too {word} ({numbers})', fix) if big else should(f'{span}: the trunk (arms apart) is {off} mm too {word} ({numbers})', fix)
+            if name == 'missing':
+                big = True; made = must(f'{span}: the drawing is {drawn:.0f} mm wide and the model is not there', 'Build it')
             else:
-                drawn, built = row['drawing'], row['model']
-                what = 'the outermost reach, arms included, is ' if row['arms'] else ''
-                if row['joined']: what = 'the trunk is not known here (arms joined to it); the whole width is '
-                if built is None and row['left'] is None and row['right'] is None:
-                    big = True; made = must(f'{span}: the drawing is {drawn:.0f} mm wide and the model is not there', 'Build it')
-                elif row['difference'] is None:
-                    side = 'left' if row['left'] is not None else 'right'; big = abs(v) > floor; fix = f'{verb} it there by {off} mm'
-                    made = must(f'{span}: {what}{off} mm too {word} on the {side} of the picture', fix) if big else should(f'{span}: {what}{off} mm too {word} on the {side} of the picture', fix)
-                else:
-                    big = abs(v) > WIDE * drawn and abs(v) > floor; numbers = f'{abs(v) / drawn:.0%}; drawn {drawn:.0f}, built {built:.0f} mm'
-                    fix = f'{verb} it there by {off} mm (left of the picture {round(row["left"]):+d}, right {round(row["right"]):+d})'
-                    made = must(f'{span}: {what}{off} mm too {word} ({numbers})', fix) if big else should(f'{span}: {what}{off} mm too {word} ({numbers})', fix)
-            found.append((not big, part, -abs(v), made, (z, v)))
+                big = abs(v) > WIDE * drawn and abs(v) > floor
+                what = f'the {name} is ' if name else ''
+                numbers = f'{abs(v) / drawn:.0%}; drawn {drawn:.0f}, built {built:.0f} mm'
+                fix = f'{verb} it there by {off} mm' + ('' if leans else f' (left of the picture {round(left):+d}, right {round(right):+d})')
+                made = must(f'{span}: {what}{off} mm too {word} ({numbers})', fix) if big else should(f'{span}: {what}{off} mm too {word} ({numbers})', fix)
+            found.append((not big, names.index(name), -abs(v), made, (z, v)))
     found.sort(key=lambda x: x[:3]); notes += [x[3] for x in found]
     return [x[4] for x in found]
 
@@ -887,8 +1021,9 @@ def _command():
         if js: _apart([js], [picture, bpy.data.filepath, sheet]); _free(js)
         t = trace(picture, height, box=numbers(given['--box']) if given['--box'] else None, leave_out=left, marks=numbers(given['--marks']) if given['--marks'] else None, holes=given['--holes'])
         if not t['mm_per_px']: return t['notes']
-        subject = [o for o in bpy.context.scene.objects if o.type == 'MESH' and not o.hide_render]
+        subject = [o for o in bpy.context.scene.objects if review._shows(o) and not o.hide_render]          # curves and hair too
         if bpy.context.scene.camera: subject = [o for o in subject if o not in review._set_pieces(bpy.context.scene, ())]          # the floor and the walls are not the figure
+        if given['--view'] not in NAMED: raise ValueError(f'--view is one of {", ".join(NAMED)}, not {given["--view"]}')
         shot = studio(subject, t, folder, views=given['--view'])
         return overlay(t, shot[given['--view']], sheet, crown=float(given['--crown']) if given['--crown'] else None)['notes']
     notes = finding.run(work); finding.show(notes)
