@@ -268,7 +268,7 @@ def beak(skin):
         return at(MID + x, v, yb - .074 * t - .016 * (1 - abs(c)) * (1 - max(0, t) * .6) * max(0, s))      # and a ridge along the top
     def lower(k, a):
         t, w, corner, deep = L[k]; c, s = math.cos(a), math.sin(a); x = w * c; q = (x / w) ** 2; top = min(corner + 30 * (1 - q) ** 1.0 * (1 - max(0, t) * .35), deep - 12)
-        v = top - (top - corner) * 0 + (deep - top) * (-s) if s < 0 else top + 2 * s
+        v = top + (deep - top) * (-s) if s < 0 else top + 2 * s
         return at(MID + x, v, yb - .010 - .050 * t)
     out = []
     for name, f_, rows in (('beak upper', upper, len(U)), ('beak lower', lower, len(L))):
@@ -427,7 +427,7 @@ def limbs():
     for s, k in ((1, 'L'), (-1, 'R')):
         # the middle of the flipper, from the shoulder to the tip: pixel, depth, half width in pixels, half thickness in metres
         R = [(MID + s * 234, 858, -.040, 52, .029), (MID + s * 269, 930, -.042, 64, .031), (MID + s * 314, 1010, -.046, 62, .028), (MID + s * 356, 1085, -.046, 47, .022), (MID + s * 381, 1140, -.044, 24, .013), (MID + s * 388, 1161, -.043, 10, .006)]
-        pts = [V((*at(u, v, y), w, h)) if False else None for u, v, y, w, h in R]; path = [at(u, v, y) for u, v, y, w, h in R]
+        path = [at(u, v, y) for u, v, y, w, h in R]
         S_ = [tuple(q) for q in b.spline(path, 5)]; W = [tuple(q) for q in b.spline([V((px(w), h, 0)) for u, v, y, w, h in R], 5)]
         def f_(j, t, S_=S_, W=W, s=s):
             c = V(S_[j]); d = (V(S_[min(j + 1, len(S_) - 1)]) - V(S_[max(j - 1, 0)])).normalized(); wide = V((0, 1, 0)).cross(d).normalized()
