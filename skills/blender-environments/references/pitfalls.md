@@ -22,6 +22,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| A second call, in one scene of a file, takes the hills out of another | Looking through `bpy.data.objects`, not the scene | Look in `bpy.context.scene.objects` | `environment_check.backdrop` of that scene |
+| Woods stay in the air or sunk after the ridges are made again | Copies keep their places; the land under them moved | Scatter them again: the call says which | eye |
 | No far hills, though they were made | The camera's clip end is nearer than they stand | `ridges` and `picture` raise it; after a new camera set `clip_end` | `environment_check.backdrop` |
 | A range that never shows | Nearer land or trees stand higher | `above=` higher, or a lower `backdrop_rise` | `environment_check.backdrop` |
 | The far hills are gone in white | Haze meant for a garden or a valley | `visibility=` 5000 and more | `environment_check.backdrop` |

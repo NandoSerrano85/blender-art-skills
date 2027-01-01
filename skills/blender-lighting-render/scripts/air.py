@@ -23,7 +23,9 @@ def clear():
     if sc.get('before the air'):
         was = json.loads(sc['before the air']); cam = bpy.data.objects.get(was.pop('camera', None) or ''); end = was.pop('clip_end', None)
         for k, v in was.items(): setattr(sc.cycles if k in ('volume_biased', 'volume_max_steps') else sc.eevee, k, v)
-        if cam and cam.type == 'CAMERA' and end: cam.data.clip_end = max([end] + [(o.matrix_world @ Vector(c) - cam.matrix_world.translation).length * 1.05 for o in sc.objects if o.get('environment') == 'backdrop' and not o.hide_render for c in o.bound_box])      # what stands far behind stays in reach
+        if cam and cam.type == 'CAMERA' and end:
+            reach = max([end] + [(o.matrix_world @ Vector(c) - cam.matrix_world.translation).length * 1.05 for o in sc.objects if o.get('environment') == 'backdrop' and not o.hide_render for c in o.bound_box]); cam.data.clip_end = reach      # what stands far behind stays in reach
+            if reach > end * 1.001: print(f'air: the clip end of {cam.name} was {end:.4g} before the air and is left at {reach:.4g}, for a backdrop stands that far')
         del sc['before the air']
 
 

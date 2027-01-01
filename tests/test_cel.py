@@ -97,6 +97,9 @@ def _():
         t.light(from_); m = t.toon('land', '#c04030', shadow='#401008', layers=[('right', '#30a050', '#0a3a18'), ('far', '#3050c0', '#0c1448')]); me.materials.clear(); me.materials.append(m)
         sc.render.filepath = out('layers.png'); bpy.ops.render.render(write_still=True); a = pixels(sc.render.filepath)
         for column, colour in zip((30, 100, 145), want): near(float(np.abs(a[40, column, :3] - srgb(colour)).max()), 0, .03, f'column {column}, light from z {from_[2]}: {hexs(a[40, column, :3])} instead of {colour}')
+    soft = me.attributes.new('soft', 'FLOAT', 'POINT'); soft.data.foreach_set('value', [min(1.0, max(0.0, float(p[0]) / 2 + .5)) for p in V])          # a mask that fades over 2 m, as painted ones do
+    t.light((0, 0, 1)); m = t.toon('soft land', '#c04030', shadow='#401008', layers=[('soft', '#30a050', '#0a3a18')]); me.materials.clear(); me.materials.append(m); sc.render.filepath = out('soft.png'); bpy.ops.render.render(write_still=True); a = pixels(sc.render.filepath)
+    first = [int(np.argmax(row)) for row in np.abs(a[:, :, :3] - srgb('#30a050')).max(2) < .03 if row.any()]; expect(len(first) > 60 and np.ptp(first) >= 4, f'the edge of a layer is ruled: over {len(first)} rows it starts at columns {min(first, default=0)} to {max(first, default=0)}')
 
 
 # ------------------------------------------------------------------ pictures

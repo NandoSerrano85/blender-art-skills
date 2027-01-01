@@ -18,7 +18,7 @@ import scene
 
 #: What the two looks differ in. Every key can be given to valley().
 LOOKS = {
-    'real': dict(sun=(11, -68), visibility=7000, expose=.9, samples=64, meadow=.88, flower_height=.5, grass=32.0, flowers=1.4, trees=14,
+    'real': dict(sun=(12, -75), visibility=7000, expose=1.2, samples=64, meadow=.88, flower_height=.5, grass=32.0, flowers=1.4, trees=14,
                  colors={'soil': '#5a5038', 'grass': '#536427', 'rock': '#77726a', 'path': '#8d7a58'},
                  ridges=('#33422c', '#3a4838', '#425047'), above=(1.8, 3.0, 4.2)),
     'cel': dict(sun=(38, -38), visibility=0, expose=0.0, samples=16, meadow=1.0, flower_height=.3, grass=6.0, flowers=2.0, trees=14,
@@ -49,6 +49,27 @@ def _pbr(name, color, rough=.95):
     b.inputs['Base Color'].default_value = nodes.lin(color); b.inputs['Roughness'].default_value = rough; b.inputs['Specular IOR Level'].default_value = .1; return m
 
 
+def _sky_picture(seed):
+    """A clear sky with thin high cloud, as a panorama: the cloud is drawn on a flat layer overhead, so it thins and closes up toward the horizon as real
+    cirrus does. For studio.sky_override: the light stays that of the sky model."""
+    w, h = 4096, 2048; el = (np.arange(h) + .5) / h * math.pi - math.pi / 2; az = (np.arange(w) + .5) / w * 2 * math.pi
+    rise = np.maximum(np.sin(el), 0.0)[:, None]; flat = (np.cos(el)[:, None] / (rise + .07)); x, y = flat * np.cos(az)[None], flat * np.sin(az)[None]
+    table = np.random.default_rng(seed).random((256, 256))
+    def value(a, b):
+        i, j = np.floor(a).astype(int), np.floor(b).astype(int); u, v = a - i, b - j; u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+        at = lambda p, q: table[p % 256, q % 256]
+        return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v
+    def fbm(a, b): return sum(value(a * 2 ** k + 17 * k, b * 2 ** k + 31 * k) * .5 ** k for k in range(6)) / 1.97
+    bend = fbm(x * .35, y * .35) - .5; a, b = x * .8 + y * .6, y * .8 - x * .6                  # long streaks, lying across the view, and bent
+    streak = fbm(a * .45 + bend * 2.5, b * 2.4 + bend * 5.0); wide = fbm(x * .3 + 9.0, y * .3 + 4.0)
+    ease = lambda v, lo, hi: (lambda t: t * t * (3 - 2 * t))(np.clip((v - lo) / (hi - lo), 0, 1))
+    cloud = ease(streak, .47, .74) * ease(wide, .36, .62) * ease(rise, .015, .09)
+    t = np.clip(el / math.radians(28), 0, 1)[:, None, None] ** .7
+    blue = np.array((.80, .84, .87)) * (1 - t) + np.array((.28, .49, .81)) * t
+    rgb = blue + (np.array((.99, .96, .92)) - blue) * (cloud[:, :, None] * .85)
+    img = bpy.data.images.new('valley sky', w, h, alpha=True); img.pixels.foreach_set(np.dstack([rgb, np.ones((h, w))]).astype(np.float32).ravel()); img.pack(); return img
+
+
 def _settings(look, changes):
     """The settings of a look with the changes, all of them checked before anything is built."""
     import scene as sc_
@@ -74,7 +95,9 @@ def _settings(look, changes):
 def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     """The valley: ground rising behind, a path that leads the eye, a tree at the left edge and groups beyond, rocks on a third, grass and flowers at the feet,
     three ridges with woods behind, light last. look: 'real' or 'cel'; any key of LOOKS[look] can be changed. detail: of the trees' leaves.
+    The drawn look sets the view transform to Standard and the camera's clip end to 6000 m or more.
     -> {'camera', 'ground', 'patch', 'ridges', 'look', 'settings'}"""
+    if len(size) != 2 or not all(int(x) == x and x >= 16 for x in size): raise ValueError(f'size={size!r}: (width, height) in pixels, 16 or more')
     s = _settings(look, changes); cel = look == 'cel'; sc = bpy.context.scene
     if any(o.get('environment') == 'ground' for o in sc.objects): raise ValueError('there is a ground in this scene already: build the valley in an empty one')
     import tree, flora, studio, air
@@ -92,6 +115,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     # 2. the ground in detail
     patch = scene.foreground_patch(cam, g, seed=seed)
     scene.paint_path([g, patch], line, seed=seed)
+    if cel: scene.paint_path([g, patch], line, width=.55, rough=.05, name='middle', seed=seed + 1)          # a second tone down the middle, where fewer feet go
     C = s['colors']
     drawn_patches = [dict(name='patches', color=C['patches'])] if cel else []                      # painted patches: a drawn field is never one green
     scene.layered_ground([g, patch], [dict(name='soil', color=C['soil']), dict(name='grass', color=C['grass'], grain=.18), *drawn_patches, dict(name='rock', color=C['rock'], grain=1.2, bump=.2),
@@ -99,7 +123,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
                          {'grass': dict(slope=(0, 30), noise=(11, s['meadow'])), 'rock': dict(slope=(16, 90)), 'path': dict(paint='path', slope=(0, 40)), **({'patches': dict(slope=(0, 30), noise=(6, .42))} if cel else {})}, seed=seed)
     if cel:
         import toon
-        drawn_ground = toon.toon('drawn land', C['soil'], layers=[('mask.' + n, C[n], toon.shadow_of(C[n], .64 if n in ('grass', 'patches') else .74)) for n in ('grass', 'patches', 'rock', 'path')], cast=True, at=.1)
+        drawn_ground = toon.toon('drawn land', C['soil'], layers=[('mask.' + n, C[n], toon.shadow_of(C[n], .64 if n in ('grass', 'patches') else .74)) for n in ('grass', 'patches', 'rock', 'path')] + [('middle', '#d3b577')], cast=True, at=.1)
         for o in (g, patch): o.data.materials.clear(); o.data.materials.append(drawn_ground)
 
     # 3. detail, largest first; each keeps clear of what came before
@@ -114,7 +138,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
         where = collection or bpy.context.scene.collection
         if not cel: return tree.grow(species, seed=sd, height=height, detail=detail, collection=where, at=at or (0, 0, 0))
         t = tree.grow('beech' if species == 'birch' else species, seed=sd, height=height, detail=detail, collection=where, at=at or (0, 0, 0), materials=(bark, leaves[i % 4]))
-        m = leaves[i % 4] if not dark else toon.toon(f'near leaf {i}', ('#2f6b34', '#457f30')[i % 2], shadow=('#17392b', '#234a2c')[i % 2], at=.15)
+        m = leaves[i % 4] if not dark else toon.toon(f'near leaf {i}', ('#2f6b34', '#457f30')[i % 2], shadow=('#21493a', '#2f5a38')[i % 2], at=.15)
         drawn.crown(t, m, seed=sd); t.wood.data.materials.clear(); t.wood.data.materials.append(bark); return t
 
     def on_ground(x, y): return (x, y, scene.height_at(x, y, on=g) - .05)
@@ -122,7 +146,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     if cel:
         bpy.context.view_layer.update()
         for t in hero: toon.ink(t.wood, toon.px(2.0, t.wood), color='#3b3340')                # one rule for lines: what is near has them, the framing trunks as the boulders
-    to_sun = studio.direction(s['sun'][1], s['sun'][0]); flat_ = math.hypot(to_sun.x, to_sun.y); back = min(21.0, 5.5 * flat_ / max(to_sun.z, .05))       # where a crown stands 7.5 m up, so far its shadow reaches
+    to_sun = studio.direction(s['sun'][1], s['sun'][0]); flat_ = math.hypot(to_sun.x, to_sun.y); back = min(19.0, 5.5 * flat_ / max(to_sun.z, .05))       # where a crown stands 7.5 m up, so far its shadow reaches
     at = (-4.5 + to_sun.x / flat_ * back, -61.0 + to_sun.y / flat_ * back)
     shade = grow('birch', 8.5, seed + 7, at=on_ground(*at), i=2, detail=.1)                       # outside the frame: its shadow breaks up the wide near ground
     kinds = bpy.data.collections.new('tree kinds')
@@ -148,11 +172,11 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     feet += [(line[-1][0], line[-1][1], 1.0)] + [(o.location.x, o.location.y, o.scale.x * .6) for o in placed] + [(EYE[0], EYE[1], .6)]
     if s['grass']:
         if cel:
-            blade = [toon.flat('drawn blade', '#92bf50'), toon.flat('drawn dry', '#689d42')]
+            blade = [toon.flat('drawn blade', '#b4d06a'), toon.flat('drawn dry', '#4f8434')]
             tufts = [flora.clump('meadow', seed=i, materials=blade, blades=14) for i in range(4)]
         else: tufts = [flora.clump('meadow', seed=i) for i in range(4)]
         flora.cover(patch, tufts, per_m2=s['grass'], patch=2.5, contrast=.75 if cel else .65, avoid=feet, seed=seed, name='grass near')
-        for i, (reach, per_m2, grow_) in enumerate(((50, .24, 1.15), (90, .06, 1.5))):
+        for i, (reach, per_m2, grow_) in enumerate(((50, .24, 1.15), (90, .06, 1.5), (130, .12, 1.6))):
             ring = scene.foreground_patch(cam, g, reach=reach, px=14, relief=0, lift=0, name=f'far{i}'); ring.hide_render = True
             more = [flora.clump('meadow', seed=10 + j, **(dict(materials=blade, blades=14) if cel else {})) for j in range(3)]
             flora.cover(ring, more, per_m2=per_m2 * s['grass'], patch=4 + 3 * i, contrast=.85, size=(.7 * grow_, 1.1 * grow_), avoid=feet, seed=seed + 5 + i, name=f'grass far {i}')
@@ -172,12 +196,12 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
         c = bpy.data.collections.new(f'far kind {i}'); woods.children.link(c)
         t = tree.grow(sp, seed=seed + 30 + i, height=h, detail=.02, collection=c)
         m = toon.toon(f'far crown {i}', ('#3f6f55', '#527f5c', '#5c8a4e', '#6a8f4a')[i], at=.15) if cel else far_leaf
-        drawn.crown(t, m, edge=0.0 if cel or sp == 'spruce' else .35, leaf=None if cel or sp == 'spruce' else .9); t.wood.data.materials.clear(); t.wood.data.materials.append(m)      # real, a ragged edge: a bare mass is a ball
+        drawn.crown(t, m, edge=0.0 if cel or sp == 'spruce' else .4, leaf=None if cel or sp == 'spruce' else .9, masses=None if cel or sp == 'spruce' else 26); t.wood.data.materials.clear(); t.wood.data.materials.append(m)      # real, a ragged edge: a bare mass is a ball
     scene.scatter(woods, behind[0], count=500, patches=(90, .45), spacing=5, size=(.6, 1.2), seen_by=cam, seed=seed, name='far woods')
     scene.scatter(woods, g, count=70, slope=(0, 35), patches=(22, .25), keep_clear_of=[(0, -40, 100), grove], seen_by=cam, seed=seed + 1, size=(.3, .8), spacing=3, name='crest wood')
     if cel:
         for i, (o, c) in enumerate(zip(behind, s['ridges'])):
-            m = toon.toon(f'drawn ridge {i}', c, shadow=toon.shadow_of(c, .9), at=.3 if i < 2 else -.15); o.data.materials.clear(); o.data.materials.append(m)
+            m = toon.toon(f'drawn ridge {i}', c, shadow=toon.shadow_of(c, .9), at=.3 if i < 2 else .6); o.data.materials.clear(); o.data.materials.append(m)
 
     # 5. light last
     elevation, azimuth = s['sun']
@@ -188,7 +212,7 @@ def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
             toon.cloud(f'cloud {i}', (x, 2300, z), k, haze='#dcecf4', seed=seed + i).visible_shadow = False
         cam.data.clip_end = max(cam.data.clip_end, 6000)
     else:
-        studio.daylight(elevation=elevation, azimuth=azimuth, expose=s['expose']); sc.render.engine = 'CYCLES'; sc.cycles.samples = s['samples']; sc.cycles.use_denoising = True
+        studio.daylight(elevation=elevation, azimuth=azimuth, expose=s['expose']); studio.sky_override(_sky_picture(seed), strength=.72); sc.render.engine = 'CYCLES'; sc.cycles.samples = s['samples']; sc.cycles.use_denoising = True
     if s['visibility']: air.fog(visibility=s['visibility'])
     bpy.context.view_layer.update()
     return {'camera': cam, 'ground': g, 'patch': patch, 'ridges': behind, 'look': look, 'settings': s}

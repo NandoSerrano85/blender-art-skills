@@ -40,6 +40,8 @@ air.fog(visibility=7000)
 ec.check(cam)
 ```
 
+A shore or a plain (code below): make the ground with `backdrop_rise=0`, lay a flat plane at a height under the land for the sea, and put far land behind it with ridges from 1500 m and `above` under 1.5. The open horizon is then meant: leave what the check says of it.
+
 ## The drawn ground and its path
 
 Drawn, the ground keeps the masks of the layered one and gets one flat colour for each (`layers=` of `toon.toon`, blender-cel-shading). A layer of painted patches keeps a field from being one green.
@@ -57,6 +59,17 @@ for o in (g, patch): o.data.materials.clear(); o.data.materials.append(land)
 ```
 
 Then `toon.light(direction, cast=True)` for the sun and `toon.setup(size)` for the Standard view and Eevee.
+
+For that shore, with a camera `cam` and a ground `g` made with `backdrop_rise=0`:
+
+```python
+import bpy, scene
+bpy.ops.mesh.primitive_plane_add(size=8000, location=(0, 0, -1.0))
+sea = bpy.context.object; sea.name = 'sea'
+water = bpy.data.materials.new('water'); b = next(n for n in water.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+b.inputs['Base Color'].default_value = (.02, .08, .1, 1); b.inputs['Roughness'].default_value = .12; sea.data.materials.append(water)
+scene.ridges(cam, g, distances=(1500, 2400, 3600), above=(.4, .8, 1.2))
+```
 
 ## The whole of it in one script
 

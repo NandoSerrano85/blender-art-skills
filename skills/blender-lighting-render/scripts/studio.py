@@ -20,12 +20,18 @@ def _lin(c):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v)
 
 
+def _is_backdrop(o):
+    """What blender-environments marks as far behind: its ridges and pictures, and what is scattered on one of them."""
+    on = o.get('ground') if o.get('environment') == 'scatter' else None
+    return o.get('environment') == 'backdrop' or on is not None and on.get('environment') == 'backdrop'
+
+
 def _subject(objs):
     """The objects given, or all of the scene but what is marked as a backdrop (scene.ridges and scene.picture of blender-environments): hills and pictures far
     behind are no part of what is photographed, and their hidden feet are no floor. A scene of nothing else keeps them."""
     if objs: return list(objs)
     every = [o for o in bpy.context.scene.objects if o.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} and not o.hide_render and not o.get('studio')]
-    return [o for o in every if o.get('environment') != 'backdrop'] or every
+    return [o for o in every if not _is_backdrop(o)] or every
 
 
 def _behind():
@@ -433,6 +439,8 @@ def sunset(objs=None, azimuth=165, elevation=2.5, haze=2.0, ozone=3.0, disc=2.5,
     c, r = bounds(objs); far = max([r * 60] + [(p - c).length * 1.1 for p in _behind()]); R = far * math.tan(math.radians(disc / 2)); n = 64; way = direction(azimuth, elevation)
     me = bpy.data.meshes.new('sun disc'); me.from_pydata([(R * math.cos(6.283185 * i / n), R * math.sin(6.283185 * i / n), 0) for i in range(n)], [], [tuple(range(n))])
     o = bpy.data.objects.new('sun disc', me); o['studio'] = 1; bpy.context.scene.collection.objects.link(o); o.location = c + way * far; o.rotation_euler = (-way).to_track_quat('Z', 'Y').to_euler()
+    cam = bpy.context.scene.camera; reach = (o.location - cam.matrix_world.translation).length * 1.05 if cam else 0
+    if cam and cam.data.clip_end < reach: print(f'sunset: the clip end of {cam.name} goes from {cam.data.clip_end:.4g} to {reach:.4g}, for the disc stands that far'); cam.data.clip_end = reach
     m = bpy.data.materials.new('sun disc'); nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; co, noise, mul, em, out = N('ShaderNodeTexCoord'), N('ShaderNodeTexNoise'), N('ShaderNodeMath'), N('ShaderNodeEmission'), N('ShaderNodeOutputMaterial')
     mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = glow * 2; noise.inputs['Scale'].default_value = 3.0 / R; noise.inputs['Detail'].default_value = 8; em.inputs[0].default_value = (1, .36, .07, 1)
     for a, b in ((co.outputs['Object'], noise.inputs['Vector']), (noise.outputs[0], mul.inputs[0]), (mul.outputs[0], em.inputs[1]), (em.outputs[0], out.inputs[0])): nt.links.new(a, b)

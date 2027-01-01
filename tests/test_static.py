@@ -394,6 +394,14 @@ def _():
                 expect(re.fullmatch(r'\d\d-[a-z0-9-]+\.md', g), f'{where}/graders/{g}: name graders NN-few-words.md')
                 gm = re.match(r'---\n(.*?)\n---', open(os.path.join(at, 'graders', g), encoding='utf-8').read(), re.S); expect(gm, f'{where}/graders/{g} has no front matter')
                 t = re.search(r'^type: (\w+)$', gm[1], re.M); expect(t and t[1] in types, f'{where}/graders/{g}: type must be one of {sorted(types)}'); kinds.append(t[1])
+                f_ = re.search(r'^focus:\n((?:  .+\n?)+)', gm[1] + '\n', re.M)
+                if f_:                                                      # a slip in here shows only in a billed run
+                    keys_ = dict(re.findall(r'^  (\w+): (.+)$', f_[1], re.M))
+                    if 'path' in keys_:
+                        expect(keys_.get('source') == 'file', f'{where}/graders/{g}: focus with a path needs source: file')
+                        named_ = [x for x in graders if re.search(r'^type: file_exists$', open(os.path.join(at, 'graders', x), encoding='utf-8').read(), re.M) and keys_['path'] in open(os.path.join(at, 'graders', x), encoding='utf-8').read()]
+                        expect(named_, f'{where}/graders/{g}: focus reads {keys_["path"]}, and no file_exists grader asks for it')
+                    else: expect(set(keys_) <= {'source'}, f'{where}/graders/{g}: focus has {sorted(keys_)}')
             expect(kinds.count('llm') <= 2, f'{where}: at most two graders that ask a model; count the rest from files')
             expect(any(k in ('regex', 'file_exists') for k in kinds), f'{where}: at least one grader must read a file, not ask a model')
             kit = os.path.join(kits, c.replace('-', '_') + '.py'); expect(os.path.exists(kit), f'{where} has no kit at tests/eval_kits/{c.replace("-", "_")}.py')
