@@ -76,6 +76,24 @@ def _():
     body, rig = figure('adult'); expect(g.poses_of(body)['deep sit']['thigh.L'][0] == -95, 'a grown person no longer sits as deep')
 
 
+@case('chibi: the sleeve goes with the arm as one ring, closes no edge on itself and does not stand off on top')
+def _():
+    body, rig, shirt, legs = dressed('chibi'); J = body.joints; tree = g._Skin(body).tree
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(shirt.data); bad = sum(1 for e in bm.edges if len(e.link_faces) > 2); bm.free()
+    expect(bad == 0, f'{bad} edges of the shirt have three faces: the cuff is pinched under the arm')
+    marks = [d.value for d in shirt.data.attributes['garment_edge'].data]; arm = shirt.vertex_groups['upper arm.L'].index
+    a = J['shoulder.L']; d = (J['elbow.L'] - a).normalized()
+    cuff = [v for v in shirt.data.vertices if marks[v.index] > .99 and v.co.x > .15 and v.co.z > .35]
+    S = g._Skin(body); cuff = [v for v in cuff if S.share(v.co, g.ARM) > .5]      # the one point in the armpit stays with the trunk
+    follow = min(sum(x.weight for x in v.groups if x.group == arm) for v in cuff)
+    expect(follow > .85, f'a point of the cuff takes only {follow:.2f} of the upper arm: with the arms up the sleeve ends in a spike')
+    top = [v.co for v in cuff if (v.co - a - d * (v.co - a).dot(d)).normalized().z > .6]
+    gap = max((p - tree.find_nearest(p)[0]).length for p in top)
+    expect(gap < .016, f'the top of the sleeve stands {gap * 1000:.0f} mm off a 1 m figure')
+    metric('chibi: the top of the sleeve opening off the skin (mm)', gap * 1000, better='lower', unit='mm')
+
+
 @case('fault: clothes made too tight are reported, by area and place, as a must fix')
 def _():
     body, rig, shirt, legs = dressed('adult')

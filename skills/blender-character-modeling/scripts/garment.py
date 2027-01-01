@@ -185,6 +185,10 @@ def from_body(body, where, offset, thickness=None, hem='soft', name='garment', m
 
 def _weigh(obj, rig, W):
     """At most four bones a point, summing to 1, and the rig's Armature first in the stack."""
+    _groups(obj, W); _attach(obj, rig)
+
+
+def _groups(obj, W):
     groups = {}
     for i, w in enumerate(W):
         top = sorted(w.items(), key=lambda x: -x[1])[:4]; s = sum(x for _, x in top)
@@ -193,7 +197,6 @@ def _weigh(obj, rig, W):
             if x / s > .005:
                 if n not in groups: groups[n] = obj.vertex_groups.get(n) or obj.vertex_groups.new(name=n)
                 groups[n].add([i], x / s, 'REPLACE')
-    _attach(obj, rig)
 
 
 def _attach(obj, rig):
@@ -250,12 +253,31 @@ def _neck(S, J, H):
     return mid, wide + .008 * H, z
 
 
+def _cap_sleeves(cloth, S, J, sleeve, few):
+    """On a figure of few heads the upper arm lies half in the trunk, and a sleeve weighted like the skin under it is pulled between the two:
+    with the arms up its top stands as a spike and the shoulder notches. The whole ring goes with the arm instead, more toward the cuff, and
+    the top of the opening comes down toward the arm, so that it does not stand off like a tube."""
+    names = {g.index: g.name for g in cloth.vertex_groups}; W = [{names[g.group]: g.weight for g in v.groups} for v in cloth.data.vertices]
+    for side in 'LR':
+        a = J['shoulder.' + side]; long = (J['elbow.' + side] - a).length; d = (J['elbow.' + side] - a).normalized()
+        for v in cloth.data.vertices:
+            u = (v.co - a).dot(d) / long
+            if v.co.x * a.x <= 0 or u <= 0 or S.share(v.co, ARM) <= .5: continue
+            k = min(1.0, u / (.7 * sleeve)); k = few * k * k * (3 - 2 * k); arm = 'upper arm.' + side
+            W[v.index] = {n: w * (1 - k) for n, w in W[v.index].items()}; W[v.index][arm] = W[v.index].get(arm, 0) + k
+            off = v.co - a - d * (v.co - a).dot(d)
+            if off.normalized().z < .2: continue                   # only the top: under the arm the room is needed in a deep sit
+            gap = (v.co - S.tree.find_nearest(v.co)[0]).length; near_cuff = min(1.0, max(0.0, (u / sleeve - .45) / .55))
+            v.co -= off.normalized() * max(0.0, gap - .3 * cloth['offset']) * near_cuff * few
+    cloth.vertex_groups.clear(); _groups(cloth, W); cloth.data.update()
+
+
 def tshirt(body, sleeve=None, length=0.0, collar=1.0, offset=None, **kw):
-    """A T-shirt: down to the top of the hips (length: metres lower), sleeves to `sleeve` of the upper arm (left out: .5, and .6 on a chibi), a round neck (collar: 1 is a close
+    """A T-shirt: down to the top of the hips (length: metres lower), sleeves to `sleeve` of the upper arm (left out: .5, and .8 on a chibi), a round neck (collar: 1 is a close
     crew neck, more is wider). The sizes come from the body's joints."""
     J = body.joints; H = _height(body); S = _Skin(body); hem = J['hips'].z - .03 * H - length
     offset = offset if offset is not None else .016 * H * _roomy(body)
-    few = _few_heads(body); sleeve = sleeve if sleeve is not None else .5 + .1 * few
+    few = _few_heads(body); sleeve = sleeve if sleeve is not None else .5 + .3 * few
     mid, radius, foot = _neck(S, J, H); radius = radius * collar + offset; top = None
     if few:                                                    # a short neck stands in the shoulders: cloth that climbs it ends in two points beside it
         beside = [p.z for p in S.co if 1.6 * radius < abs(p.x - mid.x) + offset < 2.4 * radius and abs(p.y - mid.y) < .5 * radius]
@@ -265,7 +287,9 @@ def tshirt(body, sleeve=None, length=0.0, collar=1.0, offset=None, **kw):
         if skin.share(p, ARM) > .5: return (a - p).dot(d)
         a, b = Vector((p.x - mid.x, p.y - mid.y)).length - radius, foot - p.z; collar_edge = (a + b + math.hypot(a - b, .012 * H)) / 2      # the larger of the two, rounded: no point at the shoulders
         return min(p.z - hem, collar_edge, H if top is None or abs(p.x - mid.x) > 2 * radius else top - p.z)
-    return from_body(body, where, offset, name=kw.pop('name', 't-shirt'), **kw)
+    shirt = from_body(body, where, offset, name=kw.pop('name', 't-shirt'), **kw)
+    if few: _cap_sleeves(shirt, S, J, sleeve, few)
+    return shirt
 
 
 def trousers(body, length=1.0, rise=0.0, offset=None, **kw):

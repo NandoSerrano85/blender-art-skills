@@ -25,7 +25,7 @@ Skin that was under cloth at rest, has none over it in the pose and has cloth ju
 | Figure | Needs |
 |---|---|
 | Adult 7.5 heads, `age=` bodies from toddler to elder | the defaults: shirt 0.016 of the height off the skin, trousers 0.007 |
-| Chibi 2.5 heads | 1.6 times that room, sleeves to 0.6 of the upper arm (both the default), and `let_out` |
+| Chibi 2.5 heads | 1.6 times that room, sleeves to 0.8 of the upper arm that go with the arm as one ring (both the default), and `let_out` |
 | Chibi in a deep sit | 62° at the hip (`g.poses_of(body)`), not 95°: deeper, the shirt is folded between belly and thighs |
 | A collar on a short neck | closes no higher than the shoulders beside it (1.5 cm higher made two points) |
 | A hem under subdivision | creased it keeps 95 % of its thickness; uncreased 63 % (hard) to 83 % (soft) |
