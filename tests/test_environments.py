@@ -832,8 +832,9 @@ def _():
     near(float(np.abs(after[0] - before[0]).max()), 0, .01, 'floor, height and foot of the haze, with and without the backdrop')
     near(float(np.abs(after[1] - before[1]).max()), 0, .01, 'where studio.camera() stands'); expect(after[2] == before[2], f'the subject became {after[2]}'); near(after[3], before[3], .01, 'the radius of the scene'); near(after[5], before[5], 0, 'points of the surface')
     far = max((v - Vector(after[1])).length for o in made for v in [o.matrix_world @ Vector(c) for c in o.bound_box]); expect(after[4] > far, f'the clip end of a new camera is {after[4]:.0f} m and a ridge lies {far:.0f} m off')
-    box = air.fog(visibility=7000); wide = max((box.matrix_world @ Vector(c)).y for c in box.bound_box) - cam.location.y; expect(wide > 2000, f'the haze reaches {wide:.0f} m, short of the far ridge')
-    cam.data.clip_end = 100; air.clear(); air.fog(visibility=7000); air.clear(); expect(cam.data.clip_end > 2000, f'air.clear() left a clip end of {cam.data.clip_end:.0f} m')
+    small = studio.camera([cube], size=(320, 180)); reach = max((o.matrix_world @ Vector(c) - small.location).length for o in made for c in o.bound_box); expect(small.data.clip_end > reach, f'a new camera on a small subject clips at {small.data.clip_end:.0f} m, short of a ridge at {reach:.0f} m'); bpy.data.objects.remove(small); bpy.context.scene.camera = cam
+    box = air.fog([cube], visibility=7000); wide = max((box.matrix_world @ Vector(c)).y for c in box.bound_box) - cam.location.y; expect(wide > 2000, f'the haze reaches {wide:.0f} m, short of the far ridge')
+    air.clear(); cam.data.clip_end = 100; air.fog(visibility=7000); air.clear(); expect(cam.data.clip_end > 2000, f'air.clear() left a clip end of {cam.data.clip_end:.0f} m')
 
 
 @case('the review takes what stands round the subject, backdrop too, for set')
@@ -875,10 +876,10 @@ def _():
 @case('a picture keeps its sides, its shape and its horizon, and draws its lowest row down to the ground')
 def _():
     g, cam = daylit(); sc = bpy.context.scene; W, H = 1280, 720; a = np.ones((H, W, 4), np.float32); a[..., :3] = (.5, .3, .1); a[216:, :, :3] = (.1, .2, .8)          # its horizon at .3
-    a[396:468, 320:392, :3] = (1, 1, 1); a[:3, :, :3] = (0, 1, 0); im = bpy.data.images.new('marked', W, H, alpha=True); im.pixels.foreach_set(a.ravel()); im.pack()
+    a[300:480, 240:420, :3] = (1, 1, 1); a[:3, :, :3] = (0, 1, 0); im = bpy.data.images.new('marked', W, H, alpha=True); im.pixels.foreach_set(a.ravel()); im.pack()
     p = scene.picture(im, cam, distance=600, on=g, horizon=.3); px = render('marked.png')
     white = np.argwhere((px[96:] > .9).all(2)); expect(len(white) > 20, f'the mark is not seen ({len(white)} pixels)'); rows, cols = white[:, 0], white[:, 1]
-    expect(cols.mean() < 150, f'the mark, painted left of the middle, is seen at column {cols.mean():.0f} of 320'); near((cols.max() - cols.min() + 1) / (rows.max() - rows.min() + 1), 1.0, .2, 'width over height of a square mark')
+    expect(cols.mean() < 150, f'the mark, painted left of the middle, is seen at column {cols.mean():.0f} of 320'); near((cols.max() - cols.min() + 1) / (rows.max() - rows.min() + 1), 1.0, .1, 'width over height of a square mark')
     middle = px[:, 160]; land = int(np.flatnonzero(np.abs(middle - (.1, .2, .8)).max(1) > .1).max()); near(land / 180, .5, .04, 'the row of the horizon of the picture, for a level camera')
     bpy.data.objects.remove(p); cam.location.z += 40; cam.rotation_euler.x = math.radians(72); bpy.context.view_layer.update(); p = scene.picture(im, cam, distance=600, on=g, horizon=.02)
     uv = [d.uv.copy() for d in p.data.uv_layers[0].data]; low = co(p)[0][2]; bottom = cam.location.z - (co(p)[2][2] - cam.location.z) * .02 / .98
@@ -918,7 +919,7 @@ def _():
 def _():
     g, cam = daylit(); made = scene.ridges(cam, g, above=(2, 4, 6), color=('#803020', '#208030', '#203080'))
     low = [crest(cam, r) for r in made]; expect(abs(np.corrcoef(low[0], low[1])[0, 1]) < .9 and abs(np.corrcoef(low[1], low[2])[0, 1]) < .9, 'the ridges have one outline'); expect(min(c.std() for c in low) > .15, f'a crest is ruled: {[round(float(c.std()), 2) for c in low]} degrees')
-    V = co(made[2]); rows = V.reshape(-1, 240, 3)[:17, :, 2]; bumps = float(np.abs(np.diff(rows[8], 2)).mean() / np.ptp(rows[:, 120])); expect(bumps > .004, f'the face of a ridge is smooth: {bumps:.4f}')
+    V = co(made[2]); rows = V.reshape(-1, 240, 3)[:17, :, 2]; bumps = float(np.abs(np.diff(rows[8], 2)).mean() / np.ptp(rows[:, 120])); expect(bumps > .017, f'the face of a ridge is smooth: {bumps:.4f}')
     sunlight(azimuth=180, elevation=40); px = render('ridge_colours.png', 8); sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); corners = scene.frame_of(cam)
     for k, r in enumerate(made):
         got = []
@@ -1009,10 +1010,10 @@ def _stands(v):
     share, rows = surface_seen(v); expect(share > .04 and min(rows) < 10 and max(rows) - min(rows) > 30, f'the path: {share:.3f} of the picture, rows {min(rows, default=0)} to {max(rows, default=0)} of 90')
     for r in v['ridges']: expect(shows(cam).get(r.name, 0) > 20, f'{r.name} is not seen')
     stones = [o for o in sc.objects if o.name.startswith('boulder ')]; expect(len(stones) == 4, f'{len(stones)} boulders'); quiet(ec.footing(stones, on=[g, v['patch']], quiet=True), 'float'); quiet(ec.footing(stones, on=[g, v['patch']], quiet=True), 'buried')
-    big = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and max((o.matrix_world @ Vector(c)).z for c in o.bound_box) - min((o.matrix_world @ Vector(c)).z for c in o.bound_box) > 5 and o.get('environment') not in ('ground', 'backdrop')]
-    middle = [np.mean([o.matrix_world @ Vector(c) for c in o.bound_box], axis=0) for o in big]; framing = [m for m in middle if m[0] < -6 and cam.location.y < m[1] < -35 and abs(m[0]) < 20]; expect(framing, 'no tree frames the left side')
+    big = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and max((o.matrix_world @ Vector(c)).z for c in o.bound_box) - min((o.matrix_world @ Vector(c)).z for c in o.bound_box) > 5 and o.get('environment') not in ('ground', 'backdrop') and not o.get('air')]
+    middle = [np.mean([o.matrix_world @ Vector(c) for c in o.bound_box], axis=0) for o in big]; framing = [m for m in middle if math.dist(m[:2], (-12.5, -46)) < 4]; expect(framing, 'no oak frames the left side')
     from bpy_extras.object_utils import world_to_camera_view
-    outside = [m for m in middle if math.dist(m[:2], cam.location[:2]) < 40 and not 0 < world_to_camera_view(sc, cam, Vector((m[0], m[1], cam.location.z))).x < 1]; expect(outside, 'no tree outside the frame to throw its shadow in')
+    outside = [m for m in middle if math.dist(m[:2], cam.location[:2]) < 25 and min(math.dist(m[:2], (-12.5, -46)), math.dist(m[:2], (-8, -41))) > 6 and not 0 < world_to_camera_view(sc, cam, Vector((m[0], m[1], cam.location.z))).x < 1]; expect(outside, 'no tree outside the frame to throw its shadow in')
     for name, least in (('grass near', 0), ('flowers', 10)):
         dg = bpy.context.evaluated_depsgraph_get(); P = np.array([i.matrix_world.translation for i in dg.object_instances if i.is_instance and i.parent.original.name == name]); expect(len(P) > least, f'{len(P)} of {name}')
         way = np.array(scene.smooth_line(__import__('valley').PATH)); a_, b_ = way[:-1], way[1:]; e = b_ - a_; t = np.clip(((P[:, None, :2] - a_) * e).sum(2) / (e * e).sum(1), 0, 1); off = np.linalg.norm(P[:, None, :2] - (a_ + t[..., None] * e), axis=2).min(1)
