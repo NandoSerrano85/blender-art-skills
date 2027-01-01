@@ -2,7 +2,7 @@
 
     import environment_check as ec
     ec.check(camera)                    # every check below; findings with a severity (finding.py)
-    ec.drawn(); ec.footing(); ec.horizon(camera); ec.foreground(camera); ec.repeats(); ec.unseen(camera); ec.budget(faces=2e7); ec.sizes()
+    ec.drawn(); ec.footing(); ec.horizon(camera); ec.backdrop(camera); ec.foreground(camera); ec.repeats(); ec.unseen(camera); ec.budget(faces=2e7); ec.sizes()
 
 Run as a program: blender -b scene.blend -P environment_check.py -- --json out.json. No check changes the scene."""
 import math, os, sys
@@ -79,7 +79,7 @@ def horizon(camera=None, quiet=False):
         if _cast(start, way, dg) is None: open_.add(k)                                                   # only what misses it asks the whole scene, which is slow among many instances
     share = len(open_) / max(1, len(columns))
     if open_: out.append(should(f'the end of the ground shows across {share * 100:.0f} % of the picture: there is sky below eye level',
-                                'raise the land behind the subject (scene.ground backdrop_rise=), make the ground larger, or hide the edge with trees; leave it when an open horizon is meant', object=camera.name))
+                                'put ridges behind it (scene.ridges(camera)), raise the land behind the subject (scene.ground backdrop_rise=), or hide the edge with trees; leave it when an open horizon is meant', object=camera.name))
     return finding.done(out, camera.name, 'environment_check.horizon', quiet, 'the ground closes the view below eye level')
 
 
@@ -198,6 +198,56 @@ def budget(faces=None, instances=None, quiet=False):
     return finding.done(out, '', 'environment_check.budget', quiet, f'{n:,} instances, {drawn:,} faces drawn, {held:,} held')
 
 
+def backdrop(camera=None, quiet=False):
+    """What stands behind the ground (scene.ridges, scene.picture): seen at all, inside the clip end of the camera, not lost in the haze; and of a picture,
+    not coarse, not cutting into the land, and lit from where the sun of the scene is."""
+    camera = _camera(camera); bpy.context.view_layer.update(); sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); out = []; corners = scene.frame_of(camera)
+    things = [o for o in sc.objects if o.get('environment') == 'backdrop' and _shown(o)]
+    if not things: return finding.done([], '', 'environment_check.backdrop', quiet, 'no backdrop to judge')
+    from bpy_extras.object_utils import world_to_camera_view
+    eye = np.array(camera.matrix_world.translation); fwd = np.array(scene.ray(camera, .5, .5, corners)[1]); fwd = fwd[:2] / max(1e-9, math.hypot(*fwd[:2])); right = np.array((fwd[1], -fwd[0]))
+    air_ = [o for o in sc.objects if o.get('air') == 'fog' and _shown(o)]; rng = np.random.default_rng(1)
+    suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and o.data.energy > 0 and _shown(o) and not o.get('air')]
+    for o in things:
+        reach = float(o['distance'])
+        if camera.data.clip_end < reach: out.append(must(f'it stands {reach:.0f} m off, beyond the clip end of {camera.name} ({camera.data.clip_end:.0f} m): it is cut away', f'camera.data.clip_end = {reach * 1.4:.0f}', object=o.name)); continue
+        co, tri = scene.Surface(o).co, scene.Surface(o).tri; T = co[tri]; A = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+        pick = rng.choice(len(T), 3000, p=A / A.sum()); a, b = np.sqrt(rng.random(3000)), rng.random(3000)
+        P = T[pick, 0] * (1 - a)[:, None] + T[pick, 1] * (a * (1 - b))[:, None] + T[pick, 2] * (a * b)[:, None]
+        seen = []
+        for p in P:
+            q = world_to_camera_view(sc, camera, Vector(p))
+            if not (q.z > 0 and 0 <= q.x <= 1 and 0 <= q.y <= 1): continue
+            hit = _cast(Vector(eye), (Vector(p) - Vector(eye)).normalized(), dg)
+            if hit and hit[2].original == o: seen.append(p)
+            if len(seen) >= 40: break
+        if not seen: out.append(should('it is never in the picture: nearer land hides it, or it lies outside the frame', 'raise it (above= on scene.ridges), lower what stands before it, or leave it out', object=o.name)); continue
+        if air_:
+            kept = 0.0
+            for p in seen:
+                through = 1.0
+                for box in air_:
+                    h = box.get('height', 0.0); path = eye + (p - eye) * ((np.arange(64) + .5) / 64)[:, None]
+                    mean = float(np.exp(-np.maximum(path[:, 2] - box['low'], 0) / h).mean()) if h else 1.0
+                    through *= math.exp(-box['density'] * mean * float(np.linalg.norm(p - eye)))
+                kept = max(kept, through)
+            if kept < .08: out.append(should(f'it is lost in the haze: {kept * 100:.0f} % of its contrast is left', f'a longer visibility= in air.fog, or a nearer backdrop than {reach:.0f} m', object=o.name))
+        if o.get('backdrop') != 'picture': continue
+        per = (corners[0][1] - corners[0][2]).length / (sc.render.resolution_x * sc.render.resolution_percentage / 100)
+        big = o['pixel'] / (reach * per)
+        if big > 2: out.append(should(f'the picture is coarse: one of its pixels covers {big:.1f} pixels of the render', 'a larger image, or a smaller render', object=o.name))
+        half = float(np.abs((co[:, :2] - eye[:2]) @ right).max())
+        for g in _grounds():
+            D = scene.Surface(g).co[:, :2] - eye[:2]
+            if ((D @ fwd > reach + 1) & (np.abs(D @ right) < half)).any(): out.append(must(f'it stands {reach:.0f} m off and {g.name} reaches farther: it cuts into the land', 'make it again, farther off, after the ground is final', object=o.name)); break
+        if 'light' in o and suns:
+            sun = max(suns, key=lambda s: s.data.energy); way = np.array(sun.matrix_world.to_3x3() @ Vector((0, 0, 1)))[:2]
+            if math.hypot(*way) > .15:                                     # a sun nearly overhead comes from no side
+                there = math.degrees(math.atan2(way @ right, way @ fwd)); off = abs((o['light'] - there + 180) % 360 - 180)
+                if off > 50: out.append(should(f'its light comes from {o["light"]:.0f} degrees and the sun of the scene from {there:.0f}: {off:.0f} apart', f'turn the sun to it, or take a picture lit from the side of the sun (0 ahead, 90 right, -90 left)', object=o.name))
+    return finding.done(out, '', 'environment_check.backdrop', quiet, f'{len(things)} backdrops stand behind the ground')
+
+
 def foreground(camera=None, quiet=False, most=60):
     """Is the ground under the lens fine enough? Measures how many pixels one cell of the ground covers where the picture shows it nearest."""
     camera = _camera(camera); bpy.context.view_layer.update(); sc = bpy.context.scene; corners = scene.frame_of(camera); out = []; land = _land()
@@ -250,7 +300,7 @@ def check(camera=None, faces=None, instances=None, quiet=False):
     """Every check, on the scene as it is."""
     camera = camera or bpy.context.scene.camera; out = []
     if camera is None: out.append(note('no camera in the scene: the picture was not checked'))
-    else: out += horizon(camera, quiet) + foreground(camera, quiet) + unseen(camera, quiet)
+    else: out += horizon(camera, quiet) + backdrop(camera, quiet) + foreground(camera, quiet) + unseen(camera, quiet)
     finding.about([f for f in out if not f.check], check='environment_check.check')
     return out + drawn(quiet) + footing(quiet=quiet) + repeats(quiet) + sizes(camera, quiet) + budget(faces, instances, quiet)
 

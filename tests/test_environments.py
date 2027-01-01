@@ -676,5 +676,133 @@ def _():
         for w in walls: bpy.data.objects.remove(w)
 
 
+# ------------------------------------------------------------------ the backdrop
+def open_land(yaw=0, rise=0, at=(0, 0, 0), size=200):
+    """A ground whose end shows, and a camera at eye height on it, turned by yaw."""
+    g = scene.ground(size, relief=2, backdrop_rise=rise, seed=3, at=at); c, s_ = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    x, y = at[0] + size * .35 * s_, at[1] - size * .35 * c
+    return g, camera((x, y, scene.height_at(x, y, on=g) + 1.7), lens=32, size=(320, 180), yaw=yaw)
+
+
+def shows(cam, columns=96, rows=240):
+    """What the picture shows: {object name: pixels of a columns x rows grid}, None for the sky."""
+    sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); corners = scene.frame_of(cam); n = {}
+    for u in (np.arange(columns) + .5) / columns:
+        for v in (np.arange(rows) + .5) / rows:
+            eye, way = scene.ray(cam, u, v, corners); ok, _, _, _, o, _ = sc.ray_cast(dg, eye, way)
+            n[o.name if ok else None] = n.get(o.name if ok else None, 0) + 1
+    return n
+
+
+def elevation(cam, o):
+    """Degrees above eye level of the highest point of an object within the middle of the view."""
+    P = co(o) - np.array(cam.matrix_world.translation); f = np.array(cam.matrix_world.to_quaternion() @ Vector((0, 0, -1)))[:2]; f /= np.linalg.norm(f)
+    d = np.hypot(P[:, 0], P[:, 1]); ahead = (P[:, :2] @ f) > d * math.cos(math.radians(25))
+    return float(np.degrees(np.arctan2(P[ahead, 2], d[ahead])).max())
+
+
+def render(path, samples=6):
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = samples; sc.cycles.use_denoising = False; sc.view_settings.view_transform = 'Standard'; sc.render.filepath = out(path); bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(sc.render.filepath, check_existing=False); w, h = im.size; px = np.array(im.pixels[:]).reshape(h, w, 4)[..., :3]; bpy.data.images.remove(im); return px
+
+
+def sunlight(azimuth=-60, elevation=30):
+    import studio
+    studio.daylight(elevation=elevation, azimuth=azimuth)
+
+
+@case('ridges close an open horizon: three ranges beyond the ground, each standing higher than the one before, all of them seen')
+def _():
+    for yaw, rise, at, size in ((0, 0, (0, 0, 0), 200), (130, 0, (0, 0, 0), 200), (-75, 12, (300, -200, 40), 120)):
+        bpy.ops.wm.read_factory_settings(use_empty=True); g, cam = open_land(yaw, rise, at, size)
+        if not rise: named(ec.horizon(cam, quiet=True), 'end of the ground')
+        made = scene.ridges(cam, g); bpy.context.view_layer.update(); quiet(ec.horizon(cam, quiet=True), 'end of the ground')
+        el = [elevation(cam, r) for r in made]; expect(len(made) == 3 and el[0] + .5 < el[1] < el[2] - .5, f'yaw {yaw}: the crests stand {np.round(el, 1)} degrees up')
+        expect(el[0] > elevation(cam, g) + .5, f'yaw {yaw}: the first ridge ({el[0]:.1f} degrees) does not stand over the ground ({elevation(cam, g):.1f})')
+        seen = shows(cam); share = [seen.get(r.name, 0) / (96 * 240) for r in made]; expect(min(share) > .008, f'yaw {yaw}: shares of the picture {np.round(share, 3)}')
+        d = [float(np.hypot(*(co(r)[:, :2] - np.array(cam.location)[:2]).T).max()) for r in made]; expect(d[0] < d[1] < d[2] < cam.data.clip_end, f'reach {np.round(d)} m, clip end {cam.data.clip_end:.0f}')
+        P = co(made[0]) - np.array(cam.location); far = np.hypot(*(co(g)[:, :2] - np.array(cam.location)[:2]).T).max(); expect(np.hypot(P[:, 0], P[:, 1]).min() > min(far, 150), f'a ridge comes to {np.hypot(P[:, 0], P[:, 1]).min():.0f} m')
+        metric(f'crest of the farthest ridge, yaw {yaw}', el[2], unit='deg')
+
+
+@case('ridges close the view from a height too, and over a ground whose edge lies far below the camera')
+def _():
+    g, cam = open_land(); cam.location.z += 25; cam.rotation_euler.x = math.radians(80); bpy.context.view_layer.update(); named(ec.horizon(cam, quiet=True), 'end of the ground')
+    scene.ridges(cam, g); quiet(ec.horizon(cam, quiet=True), 'end of the ground')
+
+
+@case('ridges are refused where they cannot stand: inside the ground, under the camera, not one behind the other')
+def _():
+    g, cam = open_land(); n = len(bpy.data.objects)
+    raises(lambda: scene.ridges(cam, g, distances=(80, 900, 2000)), 'beyond the ground')
+    raises(lambda: scene.ridges(cam, g, distances=(900, 500, 2000)), 'farther than')
+    raises(lambda: scene.ridges(cam, g, above=(1, 2)), 'one for each')
+    cam.rotation_euler.x = 0; bpy.context.view_layer.update(); raises(lambda: scene.ridges(cam, g), 'straight down')
+    expect(len(bpy.data.objects) == n, 'a refusal left something behind')
+
+
+@case('a ridge changes nothing in the foreground: it throws no shadow and shuts out no sky')
+def _():
+    g, cam = open_land(); sunlight(azimuth=180, elevation=4); scene.layered_ground(g, [dict(name='soil', color='#808080', bump=0)]); low = render('ridge_off.png')[:40].mean()
+    made = scene.ridges(cam, g, above=(6, 9, 12)); high = render('ridge_on.png')[:40].mean(); near(high / low, 1, .04, 'light on the ground before the lens, with the sun behind ridges 12 degrees high')
+    for r in made: expect(not r.visible_shadow and not r.visible_diffuse, f'{r.name} takes part in the light')
+
+
+@case('haze sets the ridges apart: the farther one is closer to the colour of the sky')
+def _():
+    import air
+    g, cam = open_land(); sunlight(azimuth=-60, elevation=25); made = scene.ridges(cam, g, color=('#25301c',) * 3); air.fog(visibility=5000, height=0)
+    px = render('ridge_haze.png', 12); sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); corners = scene.frame_of(cam); got = {r.name: [] for r in made}; sky = []
+    for i in range(0, 320, 4):
+        for j in range(60, 180):
+            eye, way = scene.ray(cam, (i + .5) / 320, (j + .5) / 180, corners); at = eye; name = None
+            for _ in range(3):
+                ok, where, _, _, o, _ = sc.ray_cast(dg, at, way)
+                if not ok: break
+                if o.get('air'): at = where + way * .01; continue
+                name = o.name; break
+            if name in got: got[name].append(px[j, i])
+            elif name is None and j < 130: sky.append(px[j, i])
+    far = [float(np.linalg.norm(np.median(got[r.name], axis=0) - np.median(sky, axis=0))) for r in made]
+    expect(far[0] > far[1] * 1.15 > far[2] * 1.32, f'distance from the sky in colour, near to far: {np.round(far, 3)}')
+
+
+def painted(w=640, h=360, top=(.1, .2, .8), low=(.5, .3, .1), name='view'):
+    """A picture of two flat colours, sky above the middle and land below."""
+    im = bpy.data.images.new(name, w, h, alpha=True); a = np.ones((h, w, 4), np.float32); a[h // 2:, :, :3] = top; a[:h // 2, :, :3] = low; im.pixels.foreach_set(a.ravel()); im.pack(); return im
+
+
+@case('a picture backdrop fills the view behind the ground with its own colours, its horizon at eye level, lit by nothing')
+def _():
+    g, cam = open_land(yaw=40); sunlight(); im = painted(); p = scene.picture(im, cam, distance=600, on=g); quiet(ec.horizon(cam, quiet=True), 'end of the ground')
+    px = render('picture.png'); near(float(np.abs(px[170, 40:280] - (.1, .2, .8)).max()), 0, .03, 'the sky of the picture at the top of the frame')
+    eye = cam.matrix_world.translation; edge = [float(np.linalg.norm(co(p)[i][:2] - np.array(eye)[:2])) for i in range(4)]; expect(min(edge) >= 599, f'the plane stands {min(edge):.0f} m off')
+    seen = shows(cam); expect(seen.get(None, 0) == 0, f'{seen.get(None)} pixels of sky beside the picture'); expect(not p.visible_shadow and not p.visible_diffuse, 'the picture takes part in the light')
+    mid = render('picture_mid.png')[:, 160]; change = int(np.flatnonzero(np.abs(mid - (.1, .2, .8)).max(1) > .1).max()); near(change / 180, .5, .04, 'the row where the land of the picture ends, for a level camera')
+    for other in (painted(200, 400, name='tall'), painted(900, 200, name='wide')):
+        bpy.data.objects.remove(p); p = scene.picture(other, cam, distance=600, on=g); expect(shows(cam).get(None, 0) == 0, f'{other.name}: sky beside the picture'); v = co(p); aspect = p['pixel'] and float(np.linalg.norm(v[1] - v[0])) / other.size[0]; near(aspect, p['pixel'], p['pixel'] * .01, 'metres to a pixel')
+
+
+@case('a backdrop that cannot be seen as meant is named: beyond the clip end, never in the picture, lost in haze')
+def _():
+    import air
+    g, cam = open_land(); sunlight(); made = scene.ridges(cam, g); quiet(ec.backdrop(cam, quiet=True), 'clip end'); quiet(ec.backdrop(cam, quiet=True), 'never in the picture'); expect(not ec.backdrop(cam, quiet=True), f'a sound backdrop: {ec.backdrop(cam, quiet=True)}')
+    cam.data.clip_end = 1000; named(ec.backdrop(cam, quiet=True), 'clip end'); cam.data.clip_end = 5000
+    air.fog(visibility=700, height=0); named(ec.backdrop(cam, quiet=True), 'lost in the haze'); air.fog(visibility=8000, height=0); quiet(ec.backdrop(cam, quiet=True), 'lost in the haze')
+    air.clear(); wall = block('wall', 300, 120, at=(0, cam.location.y + 250, -10)); named(ec.backdrop(cam, quiet=True), 'never in the picture'); named(ec.check(cam, quiet=True), 'never in the picture')
+
+
+@case('a picture that does not suit the scene is named: its light from another side, too coarse, cutting into the land')
+def _():
+    g, cam = open_land(); sunlight(azimuth=-60); p = scene.picture(painted(1280, 720), cam, distance=600, on=g, light=-120); quiet(ec.backdrop(cam, quiet=True), 'light'); quiet(ec.backdrop(cam, quiet=True), 'coarse')
+    import studio
+    sun = next(o for o in bpy.context.scene.objects if o.type == 'LIGHT' and o.data.type == 'SUN'); f = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1)); right = cam.matrix_world.to_quaternion() @ Vector((1, 0, 0))
+    to = sun.matrix_world.to_3x3() @ Vector((0, 0, 1)); bearing = math.degrees(math.atan2(to.dot(right), to.dot(f)))
+    p['light'] = bearing + 30; quiet(ec.backdrop(cam, quiet=True), 'light'); p['light'] = bearing + 100; named(ec.backdrop(cam, quiet=True), 'light'); p['light'] = bearing + 360; quiet(ec.backdrop(cam, quiet=True), 'light')
+    bpy.data.objects.remove(p); p = scene.picture(painted(100, 56, name='small'), cam, distance=600, on=g); named(ec.backdrop(cam, quiet=True), 'coarse')
+    bpy.data.objects.remove(p); raises(lambda: scene.picture(painted(), cam, distance=60, on=g), 'beyond the ground')
+    p = scene.picture(painted(1280, 720), cam, distance=600, on=g); g.scale = (10, 10, 1); bpy.context.view_layer.update(); named(ec.backdrop(cam, quiet=True), 'cuts into the land')
+
+
 if __name__ == '__main__':
     main()
