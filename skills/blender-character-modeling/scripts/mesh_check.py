@@ -14,6 +14,7 @@ code 1 while a must fix stands, and  -- --json out.json  writes the list to a fi
 """
 import contextlib, math, os, sys
 import bpy, bmesh
+from mathutils import geometry
 if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding
@@ -402,83 +403,216 @@ def _parts_told_apart(P, pieces, used, least):
     return N
 
 
-FACING = .5                                                 # the cosine: a point is through a layer when the layer under it faces the same way, within 60 degrees
+FACING = .5                                                 # the cosine: two faces look the same way when within 60 degrees
+REACH = .03                                                 # of the outer layer's size: a piece that lies this close over it, and nowhere under, is worth a word
+
+
+def _outward(m, v, group):
+    """How far this Solidify modifier takes the skin out at vertex v of a bmesh: a negative thickness grows the other way, and a vertex group thins it."""
+    t = max(m.thickness * (1 + m.offset) / 2, -m.thickness * (1 - m.offset) / 2)
+    if group is None: return t
+    w = v[group[0]].get(group[1], 0); w = 1 - w if m.invert_vertex_group else w
+    return t * (m.thickness_vertex_group + (1 - m.thickness_vertex_group) * w)
 
 
 def _layer(objects):
-    """One bmesh of the side of these objects that is seen from outside, in the world. A Solidify modifier would add a lining whose faces point the other
-    way, so it is switched off (inside as_rendered, which puts it back) and the points are moved out by as much as it adds outward. Outlines are left out."""
-    walls = {o: [m for m in o.modifiers if m.type == 'SOLIDIFY' and m.show_viewport] for o in objects}
-    for m in (m for ms in walls.values() for m in ms): m.show_viewport = False
-    bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); out = bmesh.new()
+    """One bmesh of the side of these objects that is seen from outside, in the world, and the names of the closed ones that are inside out. A Solidify
+    modifier would add a lining whose faces point the other way, so it is switched off (inside as_rendered, which puts it back) and the points are moved
+    out by as much as it adds outward. Outlines are left out."""
+    walls = {o: [m for m in o.modifiers if m.type == 'SOLIDIFY' and m.show_viewport and not m.use_flip_normals] for o in objects}
+    for m in (m for o in objects for m in o.modifiers if m.type == 'SOLIDIFY'): m.show_viewport = False
+    bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); out = bmesh.new(); inward = []
     for o in objects:
         ev = o.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); _without_ink(bm, [s.material for s in ev.material_slots]); ev.to_mesh_clear()
-        thick = sum(m.thickness * (1 + m.offset) / 2 for m in walls[o] if not m.use_flip_normals); bm.normal_update()
-        if thick:
-            for v, n in [(v, v.normal.copy()) for v in bm.verts]: v.co += n * thick
+        bm.normal_update(); deform = bm.verts.layers.deform.active; move = [0.0] * len(bm.verts)
+        for m in walls[o]:
+            g = o.vertex_groups.get(m.vertex_group) if m.vertex_group and deform else None
+            for i, v in enumerate(bm.verts): move[i] += _outward(m, v, (deform, g.index) if g else None)
+        for v, n, t in [(v, v.normal.copy(), t) for v, t in zip(bm.verts, move) if t]: v.co += n * t
         bm.transform(o.matrix_world)
         if o.matrix_world.determinant() < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        if bm.faces and all(e.is_manifold for e in bm.edges) and bm.calc_volume(signed=True) < 0: inward.append(o.name)
         tmp = bpy.data.meshes.new('layer'); bm.to_mesh(tmp); bm.free(); out.from_mesh(tmp); bpy.data.meshes.remove(tmp)
-    bmesh.ops.remove_doubles(out, verts=out.verts[:], dist=1e-6 * _span(out))
-    out.normal_update(); out.verts.ensure_lookup_table(); out.verts.index_update(); return out
+    if out.verts: bmesh.ops.remove_doubles(out, verts=out.verts[:], dist=1e-6 * _span(out))
+    out.normal_update()
+    for seq in (out.verts, out.edges, out.faces): seq.ensure_lookup_table(); seq.index_update()
+    return out, inward
 
 
-def _standing_out(inner, tree, tol):
-    """[(point, how far), ...]: the points of inner that stand outside the layer in `tree`. Such a point has the front of that layer straight under it
-    (against its own normal) and nothing of the layer over it. And from where the inner skin comes through the layer, running alongside it, there is a
-    way to it along edges whose points are all like that. The last is what tells a fold that pokes through from a hand held in front of a shirt,
-    a leg that goes on past a hem, or the underside of a boot below one."""
-    outside, over = set(), {}
+def _closed(bm):
+    """The faces of the shells with no open edge: a solid, such as a garment closed by a floor at its hem."""
+    return {f.index for p in _patches(bm.verts) if not any(v.is_boundary for v in p) for v in p for f in v.link_faces}
+
+
+class _Skin:
+    """A layer as something to hold points against."""
+    def __init__(self, bm):
+        self.bm, self.tree, self.closed, self.near = bm, BVHTree.FromBMesh(bm), _closed(bm), 1e-6 * _span(bm)
+
+    def nearest(self, p):
+        """(how far, on which side (+ in front), whether it is the open edge of the sheet that is nearest: p is then past its end, the nearest face)"""
+        q, m, i, d = self.tree.find_nearest(p); f = self.bm.faces[i]
+        end = any(e.is_boundary and (q - geometry.intersect_point_line(q, e.verts[0].co, e.verts[1].co)[0]).length <= self.near for e in f.edges)
+        return d, (p - q).dot(m), end, i
+
+    def crossing(self, e):
+        """Where this edge goes through the layer: (the face of the layer) or None."""
+        a, b = e.verts; way = b.co - a.co; long = way.length
+        if not long: return None
+        i = self.tree.ray_cast(a.co, way / long, long)[2]
+        return None if i is None else self.bm.faces[i]
+
+
+def _patches(points, cut=()):
+    """The points, in the groups that edges join, not going over an edge of `cut`."""
+    left, out = set(points), []
+    while left:
+        v = left.pop(); patch, todo = [v], [v]
+        while todo:
+            for e in todo.pop().link_edges:
+                if e in cut: continue
+                for w in e.verts:
+                    if w in left: left.remove(w); patch.append(w); todo.append(w)
+        out.append(patch)
+    return out
+
+
+WAYS = [Vector((math.sqrt(1 - z * z) * math.cos(a), math.sqrt(1 - z * z) * math.sin(a), z)) for z, a in ((1 - (2 * i + 1) / 96, i * math.pi * (3 - math.sqrt(5))) for i in range(96))]
+
+
+def _seen(p, n, skins, tol):
+    """Can this place be looked at from outside, past these layers? The fold of a crotch or an armpit that shuts on itself cannot."""
+    start = p + n * max(tol * .5, skins[-1].near)
+    return any(w.dot(n) > .2 and all(s.tree.ray_cast(start, w)[0] is None for s in skins) for w in WAYS)
+
+
+def _crossed(points, skin):
+    """{edge at one of the points: the face of `skin` it goes through}"""
+    found = ((e, skin.crossing(e)) for e in {e for v in points for e in v.link_edges})
+    return {e: f for e, f in found if f is not None}
+
+
+def _alongside(e, face): return any(g.normal.dot(face.normal) > FACING for g in e.link_faces)
+
+
+def _stands_out(inner, skin, tol, under_it):
+    """([(point, how far), ...] that poke through, [...] that only pass squarely through a closed shell): the points of inner that stand outside the layer
+    `skin`: in front of it, not past its open edge, with the back of nothing of it over them, and joined to a place where the inner mesh goes through it.
+    A hand held in front of a shirt or a leg that goes on past a hem is joined to no such place. A closed shell, such as a shirt with a floor at its hem,
+    has no open edge to be past: there a point counts only with the front of the layer straight under it and a way through that runs alongside."""
+    far, over = {}, set()
     for v in inner.verts:
-        p, n = v.co, v.normal
-        q, m, _, d = tree.find_nearest(p)
-        if q is None or (p - q).dot(m) <= 0: continue
-        outside.add(v)
-        hit, face, _, _ = tree.ray_cast(p, -n)
-        if hit is not None and face.dot(n) > FACING and tree.ray_cast(p + n * tol, n)[0] is None: over[v] = d
-    todo = []
-    for v in over:                                          # where the skin comes through: an edge from such a point that crosses the layer
-        for e in v.link_edges:
-            way = e.other_vert(v).co - v.co; long = way.length
-            if not long: continue
-            hit, face, _, _ = tree.ray_cast(v.co, way / long, long)
-            if hit is not None and any(f.normal.dot(face) > FACING for f in e.link_faces): todo.append(v); break      # alongside: a limb that leaves by a hem crosses it squarely
-    seen = set(todo)
-    while todo:
-        for e in todo.pop().link_edges:
-            for w in e.verts:
-                if w in over and w not in seen: seen.add(w); todo.append(w)
-    return [(v.co.copy(), over[v]) for v in seen if over[v] > tol]
+        d, side, end, i = skin.nearest(v.co)
+        if side <= 0 or end: continue
+        hit, face, _, _ = skin.tree.ray_cast(v.co + v.normal * tol, v.normal)
+        if hit is not None and face.dot(v.normal) > 0: continue          # the back of cloth is cover; the front of another leg is not
+        hit, face, _, _ = skin.tree.ray_cast(v.co, -v.normal)
+        under = hit is not None and face.dot(v.normal) > FACING
+        if not under and skin.bm.faces[i].normal.dot(v.normal) < -FACING: continue   # the nearest of the layer looks back at it: that is round another limb
+        far[v] = d
+        if under or i not in skin.closed: over.add(v)
+    cut = _crossed(far, skin)
+    def through(v, shut): return any(e in cut and (_alongside(e, cut[e]) if cut[e].index in skin.closed else not shut) for e in v.link_edges)
+    found = {v for p in _patches(over) if any(through(v, False) for v in p) for v in p}
+    square = lambda v: any(e in cut and cut[e].index in skin.closed and not _alongside(e, cut[e]) for e in v.link_edges)
+    passed = [v for p in _patches(set(far) - found) if any(square(v) for v in p) for v in p]
+    return tuple([(v.co.copy(), far[v]) for v in group if far[v] > tol and _seen(v.co, v.normal, under_it, tol)] for group in (found, passed))
+
+
+def _dipped(outer, cloth, skin, tol, under_it):
+    """[(point, how far), ...]: the points of the outer mesh that have gone under the inner layer `skin`, between its points, where only they can show
+    it. What cannot be seen from outside is left out, and a patch that takes in its open edge is a hem or a collar that ends inside."""
+    deep, up, closed = {}, {}, cloth.closed
+    for v in outer.verts:
+        if any(f.index in closed for f in v.link_faces): continue          # the floor of a closed garment lies inside what it is worn on
+        hit, face, _, _ = skin.tree.ray_cast(v.co, v.normal)
+        if hit is None or face.dot(v.normal) <= FACING: continue
+        d = skin.nearest(v.co)[0]; over, facing, _, _ = cloth.tree.ray_cast(v.co + v.normal * tol, v.normal)
+        if d > tol and (over is None or facing.dot(v.normal) <= 0): deep[v], up[v] = d, hit
+    cut = _crossed(deep, skin)
+    return [(v.co.copy(), deep[v]) for p in _patches(deep) if not any(v.is_boundary for v in p) and any(e in cut for v in p for e in v.link_edges)
+            for v in p if _seen(up[v], v.normal, under_it, tol)]
+
+
+def _all_round(inner, skin, tol, reach):
+    """[(point, how far), ...]: pieces of the inner layer that lie close over `skin` and nowhere pass under it, so that nothing crosses to tell."""
+    out = []
+    for piece in _patches(inner.verts):
+        over, under = [], False
+        for v in piece:
+            d, side, end, _ = skin.nearest(v.co)
+            if end or d <= tol: continue
+            if side < 0: under = True; break
+            hit, face, _, _ = skin.tree.ray_cast(v.co, -v.normal)
+            if d <= reach and hit is not None and face.dot(v.normal) > FACING: over.append((v.co.copy(), d))
+        if over and not under and not any(skin.crossing(e) for v in piece for e in v.link_edges): out += over
+    return out
+
+
+def _turned_in(outer, skin):
+    """Do the two layers mostly look opposite ways where they are close? Then the faces of one of them point inward."""
+    against = with_ = 0
+    for f in outer.faces:
+        turn = skin.tree.find_nearest(f.calc_center_median())[1].dot(f.normal); against += turn < -FACING; with_ += turn > FACING
+    return against > with_
 
 
 def layers(stack, quiet=False, tol=None):
-    """Where one layer pokes through another: skin through trousers, trousers through a shirt. stack: the layers from the innermost out, each an object or
-    a list of objects that count as one. Each is held against every layer after it. Only what is named is looked at, so things that are meant to sink
-    into each other (an eye in a head, a button in cloth) are simply left out. The end of a sleeve, a hem or a collar is not a fault, and layers that
-    only touch are none. Faces must point outward: that is what says which side of a sheet is outside. A thickness given by a Solidify modifier is counted;
-    one already applied into the mesh leaves a lining that faces the body, which is then read as a side of its own.
-    tol: metres a point may stand out unreported (default: a thousandth of the outer layer's largest side). The outer layer must be a skin or a sheet
-    that a ray can meet: hair, fur and other loose strands cover nothing.
-    A spike so steep that its sides stand across the layer (over 60 degrees) is not seen, and neither is a loose piece that stands out of it whole.
-    Returns {'pairs': [{'inner', 'outer', 'points', 'depth' (metres), 'at' (the deepest place, in the world)}], 'notes'}: a pair is listed only when it has points."""
-    groups = [list(g) if isinstance(g, (list, tuple)) else [g] for g in stack]
+    """Where one layer pokes through another: skin through trousers, trousers through a shirt. stack: the layers from the innermost out, each an object (or
+    what figure.body returns) or a list of them that count as one. Each is held against every layer after it, both ways round: points of the inner one that
+    stand out, and points of the outer one that have gone under it between the inner one's points. Only what is named is looked at, so things that are
+    meant to sink into each other (an eye in a head, a button in cloth) are simply left out; what is hidden from the render is left out too. The end of a
+    sleeve, a hem or a collar is not a fault, and layers that only touch are none. A piece that lies close over a layer and nowhere goes under it is a
+    note. Faces must point outward: that is what says which side of a sheet is outside, and layers that face inward get a must fix in place of an answer.
+    A thickness given by a Solidify modifier is counted; one already applied into the mesh leaves a lining that faces the body, read as a side of its own.
+    tol: metres a point may stand out unreported (default: a thousandth of the outer layer's largest side).
+    Not seen: a bump or dent that slips between the points of both layers; hair, fur and other loose strands as an outer layer, which cover nothing; a
+    piece that stands outside whole and well clear. What only goes squarely through a closed shell is a note, since a floor at a hem looks the same; a closed outer layer is not looked
+    at for dents between the inner one's points; what cannot be seen from outside (a crotch shut on itself) is left out.
+    Returns {'pairs': [{'inner', 'outer', 'points' (of the inner one, standing out), 'under' (of the outer one, gone under), 'depth' (metres), 'at' (the
+    deepest place, in the world)}], 'notes'}: a pair is listed only when it has points."""
+    groups = [[getattr(o, 'mesh', o) for o in (g if isinstance(g, (list, tuple)) else [g])] for g in stack]
     if len(groups) < 2: raise ValueError('give two layers or more, the innermost first: layers([body, trousers, shirt])')
-    odd = [o.name for g in groups for o in g if o.type != 'MESH']
-    if odd: raise ValueError(f'these are not meshes: {", ".join(odd)}')
-    names = [g[0].name + (f' and {len(g) - 1} more' if len(g) > 1 else '') for g in groups]; pairs, notes = [], []
+    odd = [str(getattr(o, 'name', o)) for g in groups for o in g if getattr(o, 'type', None) != 'MESH']
+    if odd: raise ValueError(f'these are not mesh objects: {", ".join(odd)}')
+    hidden = [o.name for g in groups for o in g if o.hide_render]; groups = [g for g in ([o for o in g if not o.hide_render] for g in groups) if g]
+    names = [g[0].name + (f' and {len(g) - 1} more' if len(g) > 1 else '') for g in groups]; pairs, notes, used = [], [], 0.0
+    if hidden: notes.append(note(f'hidden from the render, so not looked at: {", ".join(hidden)}', 'Show them if they are part of the picture'))
     with as_rendered([o for g in groups for o in g]):
-        bms = [_layer(g) for g in groups]
+        built = [_layer(g) for g in groups]
+    bms = [bm for bm, _ in built]; inside_out = [n for _, names_ in built for n in names_]
+    if inside_out: notes.append(must(f'{", ".join(inside_out)}: the faces point inward, so nothing can be said of what pokes through', 'Turn them outward (Mesh > Normals > Recalculate Outside), then run this again', object=inside_out[0]))
+    empty = [names[i] for i, bm in enumerate(bms) if not bm.faces]
+    if empty: notes.append(must(f'{", ".join(empty)}: no faces, so no layer to hold anything against', 'Give the layer its mesh, or leave it out'))
+    skins = [_Skin(bm) if bm.faces else None for bm in bms]
     for j in range(1, len(groups)):
-        if not bms[j].faces: continue
-        tree = BVHTree.FromBMesh(bms[j]); size = max(max(v.co[i] for v in bms[j].verts) - min(v.co[i] for v in bms[j].verts) for i in range(3))
         for i in range(j):
-            got = _standing_out(bms[i], tree, size * .001 if tol is None else tol)
-            if not got: continue
-            at, depth = max(got, key=lambda g: g[1]); pairs.append({'inner': names[i], 'outer': names[j], 'points': len(got), 'depth': depth, 'at': tuple(round(x, 4) for x in at)})
-            notes.append(should(f'{len(got):,} points of {names[i]} stand through {names[j]}, up to {depth * 1000:.1f} mm, the furthest at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
+            if inside_out or not skins[i] or not skins[j]: continue
+            size = max(max(v.co[k] for v in bms[j].verts) - min(v.co[k] for v in bms[j].verts) for k in range(3))
+            fine = size * .001 if tol is None else tol; used = max(used, fine)
+            if _turned_in(bms[j], skins[i]):
+                notes.append(must(f'{names[i]} and {names[j]} face opposite ways: the faces of one of them point inward, so nothing can be said of what pokes through', 'Turn them outward (Mesh > Normals > Recalculate Outside), then run this again', object=groups[j][0].name)); continue
+            there = [s for s in skins[:j + 1] if s]                  # what is outside layer j does not count as hiding a fault
+            (got, passed), dip = _stands_out(bms[i], skins[j], fine, there), _dipped(bms[j], skins[j], skins[i], fine, there)
+            if passed:
+                at, depth = max(passed, key=lambda g: g[1])
+                notes.append(note(f'{names[i]} passes squarely through the closed {names[j]}: {len(passed):,} points, up to {depth * 1000:.1f} mm beyond it, as at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
+                                  'Right where that is the floor of a hem or an end; a fault where it goes through a side', object=groups[i][0].name))
+            if not got and not dip and not passed:
+                lies = _all_round(bms[i], skins[j], fine, max(REACH * size, 3 * fine))
+                if lies:
+                    at, depth = max(lies, key=lambda g: g[1])
+                    notes.append(note(f'{names[i]} lies outside {names[j]} and nowhere goes under it: {len(lies):,} points, up to {depth * 1000:.1f} mm over, as at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
+                                      'Right where it is meant to be worn over it; otherwise the inner layer is too wide all the way round', object=groups[i][0].name))
+                continue
+            if not got and not dip: continue
+            at, depth = max(got + dip, key=lambda g: g[1]); pairs.append({'inner': names[i], 'outer': names[j], 'points': len(got), 'under': len(dip), 'depth': depth, 'at': tuple(round(x, 4) for x in at)})
+            seen = ([f'{len(got):,} points of {names[i]} stand through {names[j]}'] if got else []) + ([f'{len(dip):,} points of {names[j]} have gone under {names[i]}'] if dip else [])
+            notes.append(should(f'{" and ".join(seen)}, up to {depth * 1000:.1f} mm, the furthest at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
                                 'Draw the inner layer in there, widen the outer one, or hide what is covered with a Mask modifier', object=groups[i][0].name))
     for bm in bms: bm.free()
-    finding.done(notes, '', 'mesh_check.layers', quiet, f'{", ".join(names)}: no layer stands through one over it')
+    finding.done(notes, '', 'mesh_check.layers', quiet, f'{", ".join(names)}: nothing found over {used * 1000:.2g} mm; not looked for: what slips between the points of both layers, '
+                 'hair and loose strands, a piece that stands outside whole and well clear')
     return {'pairs': pairs, 'notes': notes}
 
 

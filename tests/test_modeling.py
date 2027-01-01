@@ -1155,8 +1155,8 @@ def _():
 
 @case('layers that end, touch or sink, and sheets, are not taken for a layer poking through')
 def _():
-    def clean(what, *stack):
-        r = through(*stack); expect(not r['pairs'] and not r['notes'], f'{what}: {r["pairs"]}')
+    def clean(what, *stack, noted=''):
+        r = through(*stack); expect(not r['pairs'] and (flagged(r['notes'], noted) and len(r['notes']) == 1 and r['notes'][0].severity == 'note' if noted else not r['notes']), f'{what}: {r["pairs"]} {r["notes"]}')
         for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     leg = lambda: tube('skin', .1, 0, .4, ends=True)
     for wall in (None, .004):
@@ -1164,17 +1164,17 @@ def _():
         clean('a shirt that only touches', leg(), tube('shirt', .1, .05, .35, wall=wall))
         clean('a shirt 0.2 mm off, cut into other facets', leg(), tube('shirt', .1002, .05, .35, around=47, up=31, wall=wall))
         clean('legs wider than the shirt beyond where it ends', tube('skin', lambda z: .1 + max(0, .05 - z) + max(0, z - .35), 0, .4, ends=True), tube('shirt', .11, .05, .35, wall=wall))
-    clean('tapered legs going up into a closed top', tube('trousers', lambda z: .06 + z * .15, 0, .3, ends=True), tube('shirt', .11, .2, .5, ends=True))
-    clean('thighs that narrow steeply out of a closed top', tube('trousers', lambda z: .02 + z * .35, 0, .25, ends=True), tube('shirt', .11, .2, .5, ends=True))
+    clean('tapered legs going up into a closed top', tube('trousers', lambda z: .06 + z * .15, 0, .3, ends=True), tube('shirt', .11, .2, .5, ends=True), noted='passes squarely through the closed')
+    clean('thighs that narrow steeply out of a closed top', tube('trousers', lambda z: .02 + z * .35, 0, .25, ends=True), tube('shirt', .11, .2, .5, ends=True), noted='passes squarely through the closed')
     hand = b.box('hand', (.06, .02, .08), at=(0, -.135, .2), round=.008)
     clean('a hand held in front of a shirt', [leg(), hand], tube('shirt', .11, .05, .35, wall=.003))
     patch = flat('patch', 0, -.04, .04); patch.data.transform(Matrix.Rotation(math.radians(90), 4, 'Y')); patch.data.transform(Matrix.Diagonal((1, .08, 1, 1))); patch.data.transform(Matrix.Translation((.13, 0, 0))); patch.data.transform(Matrix.Translation((0, 0, .2))); patch.data.transform(Matrix.Rotation(1, 4, 'Z'))
     clean('a fold that another part of the same layer covers', tube('skin', .1, 0, .4, ends=True, push=fold), [tube('shirt', .11, .05, .35), patch])
     strands = b.add('fringe', [(x + dx, dy, .23) for x in (-.06, 0, .06) for dx, dy in ((-.004, -.004), (.004, -.004), (.004, .004), (-.004, .004))] + [(x, 0, .19) for x in (-.06, 0, .06)],
                     [(4 * k + i, 12 + k, 4 * k + (i + 1) % 4) for k in range(3) for i in range(4)] + [(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3) for k in range(3)])
-    clean('a fringe that hangs out below a closed hem', strands, tube('shirt', .11, .2, .5, ends=True))
+    clean('a fringe that hangs out below a closed hem', strands, tube('shirt', .11, .2, .5, ends=True), noted='passes squarely through the closed')
     clean('a sheet that goes on past the edge of the one over it', flat('under', 0, -1, 1), flat('over', .01, -.5, .5))
-    clean('two sheets whose faces point down', flat('under', 0, -1, 1, down=True), flat('over', .01, -.5, .5, down=True))
+    clean('two sheets whose faces point down', flat('under', 0, -1, 1, down=True), flat('over', -.01, -.5, .5, down=True))
     eye = b.box('eye', (.05, .05, .05), at=(0, -.1, .2), round=.02)
     skin, shirt = leg(), tube('shirt', .11, .05, .35)
     clean('a part sunk into the body that is not named', skin, shirt)
