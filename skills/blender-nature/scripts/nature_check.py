@@ -272,9 +272,9 @@ def meadow(objects=None, quiet=False):
         suns = [o for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render and o.data.energy * _luma(o.data.color) * 2 ** o.data.exposure >= 50]
         if not suns: out.append(must('no strong sun lights the painted meadow: it comes out in the shade tint', 'land.sun(direction), or a sun of 50 or more'))
         elif all(o.matrix_world.col[2].z <= 0 for o in suns): out.append(must('the sun of the painted meadow stands below the horizon: everything is in shade', 'land.sun(direction) with a direction above the ground'))
-        lamps = [o.name for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type != 'SUN' and not o.hide_render]
+        lamps = [o.name for o in bpy.context.view_layer.objects if o.type == 'LIGHT' and o.data.type != 'SUN' and not o.hide_render and o.data.energy > 0]
         if lamps: out.append(note(f'lamps besides the sun ({", ".join(lamps[:3])}) fill the shadows of the painted meadow', 'hide them from the render'))
-        elif len(suns) > 1: out.append(should(f'{len(suns)} strong suns: each fills the shadows of the other', 'keep one and hide the rest from the render'))
+        if len(suns) > 1: out.append(should(f'{len(suns)} strong suns: each fills the shadows of the other', 'keep one and hide the rest from the render'))
         sky = _sky(sc.world)
         if sky is None: out.append(note('the sky is made of a picture or nodes, so its brightness is not checked', 'if the shadows of the meadow are missing, it is brighter than 1'))
         elif sky > 1.6: out.append(must(f'the sky lights the painted meadow with {sky:.1f}: its shadows fade, and soon are gone', 'Lower the world to a brightness of 1 or less'))

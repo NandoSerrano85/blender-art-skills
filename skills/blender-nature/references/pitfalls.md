@@ -67,7 +67,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A crown lit from another side than the ground | A toon material reads `toon.light`, not `land.sun` | `toon.light` with the same direction, without `cast=True` | eye |
 | Grass on the path | `flora.cover` was not given the path | `avoid=land.keep_off(ground)`, asked for after the ground is scaled or turned | eye |
 | The meadow glows white in a .glb, or the path is gone | A file cannot hold the paint; `tree.plain` gives one flat colour | Keep it in Blender, or bake (blender-textures) | eye |
-| `mesh_check`: smooth shading across hard edges on a worn rock | It reads the faces; the rock has normals of its own, taken from its large faces | Leave them; `soft=0` for crisp edges | eye |
+| `mesh_check`: smooth shading across hard edges on a worn rock or boulder, and on 5.0 faces with no area on a boulder | It reads the faces; the rock has normals of its own, taken from its large faces | Leave them; `soft=0` for crisp edges | eye |
+| A few boulders in a hundred have a slit or a loose scrap of edges in the base | The joining of the blocks leaves it there; a slit is 1 to 2 mm wide and does not show | For a closed mesh (printing) take another `seed`, or close the holes of the base | eye |
 
 ## Version traps
 

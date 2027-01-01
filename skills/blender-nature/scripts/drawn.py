@@ -90,10 +90,13 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
     material: land.painted('leaf'). -> object"""
     if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
     if t.species in ('palm', 'willow', 'birch', 'spruce', 'poplar'): raise ValueError(f'the crown of a {t.species} is not a heap of round masses: use drawn.crown, or give its own leaves a flat material')
+    def real(x): return isinstance(x, (int, float, np.integer, np.floating))
+    if not (real(seed) and math.isfinite(seed) and seed == int(seed)): raise ValueError(f'seed={seed!r}: a whole number is wanted')
+    seed = int(seed)
     def whole(x):
         try: return float(x) == int(x) >= 1
         except (TypeError, ValueError, OverflowError): return False
-    if not all(whole(x) for x in (cards, leaves, *(() if masses is None else (masses,)))) or (size is not None and not (isinstance(size, (int, float)) and 0 < size < math.inf)): raise ValueError(f'cards={cards}, leaves={leaves} and masses={masses} one or more, size={size} in metres above 0')
+    if not all(whole(x) for x in (cards, leaves, *(() if masses is None else (masses,)))) or (size is not None and not (real(size) and 0 < size < math.inf)): raise ValueError(f'cards={cards}, leaves={leaves} and masses={masses} one or more, size={size} in metres above 0')
     if t.leaves.get('nature') == 'crown': raise ValueError('this tree has a drawn crown already, which would be read as its leaves: grow it again')
     if masses is not None and masses > 100: raise ValueError(f'masses={masses} is more balls than a crown is made of: about 11, at most 100')
     rng = np.random.default_rng((seed * 37 + 1) % 2**63); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; span = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); mid = P.mean(0)
@@ -145,8 +148,8 @@ def trunk(t, depth=.6, plates=None, roots=5, flare=.45, seed=1):
     a plate, 1 in a furrow) and 'barked' are for land.painted('bark'), which then paints exactly what is modelled. -> the wood"""
     import bmesh
     def real(x): return isinstance(x, (int, float, np.integer, np.floating)) and math.isfinite(x)
-    if not (all(real(x) for x in (depth, flare, roots, seed)) and depth >= 0 and flare >= 0 and roots == int(roots) >= 0 and seed == int(seed) and (plates is None or (real(plates) and plates == int(plates) and 3 <= plates <= 400))):
-        raise ValueError(f'depth={depth} and flare={flare} 0 or more, roots={roots} a whole number from 0, plates={plates} None, or three or more (at most 400), seed={seed} a whole number')
+    if not (all(real(x) for x in (depth, flare, roots, seed)) and 0 <= depth <= 3 and 0 <= flare <= 3 and roots == int(roots) >= 0 and seed == int(seed) and (plates is None or (real(plates) and plates == int(plates) and 3 <= plates <= 400))):
+        raise ValueError(f'depth={depth} and flare={flare} 0 or more and at most 3, roots={roots} a whole number from 0, plates={plates} None, or three or more (at most 400), seed={seed} a whole number')
     if 'furrow' in t.wood.data.attributes: raise ValueError('the bark of this tree is modelled already')
     me = t.wood.data.copy(); bm = bmesh.new(); bm.from_mesh(me); rad = bm.verts.layers.float['radius']; grain = bm.verts.layers.float_vector['grain']; axis = bm.verts.layers.int['axis']; top = max(v[rad] for v in bm.verts); thick = top * .28
     stem = max(bm.verts, key=lambda v: v[rad])[axis]; faces = [f for f in bm.faces if all(v[rad] > thick for v in f.verts)]; bmesh.ops.subdivide_edges(bm, edges=list(dict.fromkeys(e for f in faces for e in f.edges)), cuts=3, use_grid_fill=True)

@@ -62,7 +62,7 @@ So `land.boulder` takes everything from the mesh itself:
 
 1. The blocks are joined by a real union, so the place where two meet is a real edge.
 2. Every cut is one flat face. It is lit with exactly its own normal and has one tone.
-3. Every edge that turns by more than about 22 degrees becomes a narrow strip of its own: a single dark strip in a crevice, a rounded pale one on an outer edge. The paint only colours those strips, so a line can be nowhere but on an edge.
+3. An outer edge that turns by more than 15 degrees is worn off into a narrow flat face, which the paint makes pale. A crevice that turns by more than 32 degrees becomes a narrow dark strip. The paint only colours those strips, so a line can be nowhere but on an edge.
 4. Cracks are drawn on some facets and not on others, so a crack ends where its facet ends. Moss lies on the faces that look up.
 5. What no cut touched stays round and is lit as round.
 

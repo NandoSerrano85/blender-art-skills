@@ -3,11 +3,11 @@ Every surface is paint in two flat tones, and the whole picture shares one tint 
 That one pair is what makes separate things read as one painting. Eevee only: a real sun casts the shadows, and the material turns its
 light into a clean edge. Units are metres.
 
-    import land, flora
+    import land, drawn, flora, tree
     land.sun((-.6, -.4, .7)); g = land.ground((30, 30), path=[(-15, -2), (-3, 1), (4, -1), (15, 3)])
-    land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5); land.pebbles(g)
-    flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=40, contrast=.3, avoid=land.keep_off(g))
-    t = tree.grow('oak', detail=.15); drawn.foliage(t, land.painted('leaf')); t.wood.data.materials[0] = land.painted('bark')      # with: import tree, drawn
+    land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5, on=g); land.pebbles(g)
+    land.verge(g); flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=90, contrast=.3, avoid=land.keep_off(g))
+    t = tree.grow('oak', detail=.15, at=(7, 10, 0)); drawn.foliage(t, land.painted('leaf')); drawn.trunk(t); t.wood.data.materials[0] = land.painted('bark')
 """
 import math
 import bpy
@@ -104,6 +104,10 @@ def sun(direction=(-.6, -.4, .7), name='land sun'):
     return o
 
 
+def _material(m):
+    if m is not None and not isinstance(m, bpy.types.Material): raise ValueError(f'material={m!r} is not a material: give one, or None for the paint')
+
+
 def _lamp():
     """The sun the leaves read: the land.sun of the scene in hand, whatever its name, else a sun of the user's strong enough to light the
     paint, else a new one. A second sun beside the user's own would fill the shadows."""
@@ -179,6 +183,7 @@ def ground(size=(30, 30), path=None, width=2.4, relief=.4, seed=1, cell=.2, at=(
     rises are made; what a field gets depends on its size, about half of it on 8 m and 1.3 times it on 30 m. cell: the size of one face.
     The path is trodden in: a bed below the turf with a bank, two ruts and lumps. The attribute 'soil' is 1 on the path and 0 in the grass,
     with a torn border, and 'damp' is high where the earth lies low; keep_off(ground) gives the path to flora.cover. -> object"""
+    _material(material)
     size = _numbers('size (metres in x and y)', size, 2); cell = _number('cell', cell); width = _number('width', width); relief = _number('relief', relief, 0); seed = _number('seed', seed, whole=True); at = _numbers('at', at, 3)
     if min(size) <= 0 or cell <= 0 or width <= 0: raise ValueError(f'size={tuple(size)}, cell={cell}, width={width}: metres, more than 0')
     nx, ny = max(2, round(size[0] / cell)), max(2, round(size[1] / cell))
@@ -320,6 +325,33 @@ def _cut_stone(bm, layers, rng, half, cuts, chips, detail, at, full, number, squ
     mine = [f for f in bm.faces if f[stone] == number]
 
 
+def _beds(me, moss, seed, rng, count):
+    """Places for moss on the tops of a rock, chosen by area, so that the middle of a wide face gets its share: -> up to `count` of
+    (point, normal of the face, way to the nearest edge of the face, smallest side of the stone it is on)."""
+    me.calc_loop_triangles(); V = np.array([v.co[:] for v in me.vertices]); T = np.array([t.vertices[:] for t in me.loop_triangles]); a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
+    n = np.cross(b - a, c - a); area = np.linalg.norm(n, axis=1); n = unit(n); top = np.flatnonzero((n[:, 2] > .9) & (area > 1e-9))
+    if not len(top): return []
+    head = np.arange(len(V))                                 # which stone a point belongs to
+    def root(i):
+        while head[i] != i: head[i] = head[head[i]]; i = head[i]
+        return i
+    for e in me.edges: head[root(e.vertices[0])] = root(e.vertices[1])
+    stone = np.array([root(i) for i in range(len(V))]); across = {s: float(np.ptp(V[stone == s], axis=0).min()) for s in set(stone.tolist())}
+    sides = {}
+    for p in me.polygons:
+        for key in p.edge_keys: sides.setdefault(key, []).append(np.array(p.normal[:]))
+    rim = np.array([key for key, f in sides.items() if len(f) != 2 or float(f[0] @ f[1]) < .985]); from_, along = V[rim[:, 0]], V[rim[:, 1]] - V[rim[:, 0]]; long_ = np.maximum((along * along).sum(1), 1e-12)
+    i = rng.choice(top, count * 30, p=area[top] / area[top].sum()); s, t = np.sqrt(rng.random(len(i))), rng.random(len(i)); P = a[i] * (1 - s)[:, None] + b[i] * (s * (1 - t))[:, None] + c[i] * (s * t)[:, None]
+    up = n[i, 2] + (_noise(P[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(P[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1); grows = np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) > .5      # where the paint is moss too
+    out = []
+    for point, face in zip(P[grows], i[grows]):
+        room = float(np.linalg.norm(point - from_ - along * np.clip(((point - from_) * along).sum(1) / long_, 0, 1)[:, None], axis=1).min()); size = across[stone[T[face, 0]]]
+        if room < .02 * size: continue                       # on the very rim there is no room for a cushion
+        out.append((point, n[face], room, size))
+        if len(out) == count: break
+    return out
+
+
 def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='rock', material=None, detail=4, on=None, soft=1.0, tufts=True):
     """A boulder as a painter blocks it in: a rounded block cut by planes into a few flat faces, some flakes broken off, smaller stones at
     its foot. size: width, depth and height of the boulder in metres (the stones at its foot stand out beyond it). cuts: how many planes; chips: 0 none, 1 many flakes. moss: 0 none, 1 thick, on
@@ -327,10 +359,11 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     only x and y of `at` count and it is sunk until no edge of its base is in the air. Attributes: 'tone' (how light the stone
     of each face is, one value to a cut face) and 'moss'. -> object"""
     import bmesh
+    _material(material)
     if on is not None and getattr(on, 'type', None) != 'MESH': raise ValueError(f'on={on!r} is no mesh object to stand on')
     size = _numbers('size (width, depth, height)', size, 3); at = _numbers('at', at, 3); turn = _number('turn', turn)
     if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
-    soft = _number('soft', soft, 0); cuts = _number('cuts', cuts, 0, whole=True); feet = _number('feet', feet, 0, whole=True); detail = _number('detail', detail, 1, 6, whole=True); seed = _number('seed', seed, whole=True); chips = _number('chips', chips, 0, 1); moss = _number('moss', moss, 0, 1)
+    soft = _number('soft', soft, 0, 5); cuts = _number('cuts', cuts, 0, whole=True); feet = _number('feet', feet, 0, whole=True); detail = _number('detail', detail, 1, 6, whole=True); seed = _number('seed', seed, whole=True); chips = _number('chips', chips, 0, 1); moss = _number('moss', moss, 0, 1)
     rng = np.random.default_rng((seed * 811 + 3) % 2**63); a = np.array([size[0] / 2, size[1] / 2, size[2] / 1.36]); bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone')
     layers = _stone(bm, layers, rng, a, cuts, chips, detail, full=size)
     for i in range(feet):
@@ -359,13 +392,13 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
         base = V[V[:, 2] < size[2] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
         try: o['on'] = on.name; o.location.z = float(np.min(height(on, at[0] + base[:, 0] * c - base[:, 1] * q, at[1] + base[:, 0] * q + base[:, 1] * c))) - .02 * size[2]
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
-    mv = np.empty(len(V), np.float32); me.attributes['moss'].data.foreach_get('value', mv); grown = np.where((mv > .9 * (.45 + .55 * moss)) & (vn.reshape(-1, 3)[:, 2] > .9))[0]
-    if tufts and len(grown):
+    if tufts and moss:
         k = parts.Kit(); up = []
-        for i in grown[rng.permutation(len(grown))[:max(4, round(size[0] * size[1] * 14))]]: _blades(k, up, rng, V[i] - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
-        for i in grown[rng.permutation(len(grown))[:max(5, round(size[0] * size[1] * 34 * moss))]]:      # and cushions of real shape on the painted moss, so that a stone is not mossy by colour alone
-            lift = unit(vn.reshape(-1, 3)[i]); r = float(min(size)) * rng.uniform(.07, .13); _cushion(k, up, rng, V[i] + (rng.normal(0, r * .5), rng.normal(0, r * .5), 0), lift, r, r * rng.uniform(.35, .6), 1)
-        g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a')), painted('moss')]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
+        for point, lift, room, across in _beds(me, moss, seed, rng, max(4, round(size[0] * size[1] * 14))): _blades(k, up, rng, point - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
+        for point, lift, room, across in _beds(me, moss, seed, rng, max(5, round(size[0] * size[1] * 34 * moss))):      # and cushions of real shape on the painted moss, so that a stone is not mossy by colour alone
+            r = min(across * rng.uniform(.07, .13), room / 1.2); _cushion(k, up, rng, point, lift, r, r * rng.uniform(.35, .6), 1)      # as large as its stone, and no wider than its face
+        if up:
+            g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a')), painted('moss')]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
     return o
 
 
@@ -376,12 +409,15 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     height; land.rock is for stones. size: width, depth and height in metres. blocks: how many are joined. cuts: planes through each.
     chisel: 0 none, 1 many corners and edges broken off. tufts: the moss is real cushions with grass in them; False paints it on. soft: how worn the edges are, 0 leaves them sharp and unmarked. detail: how
     round the uncut parts are (.5, 1 or 2). moss: 0 none, 1 thick. on: a ground to stand on, as for rock. Attributes for the paint:
-    'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'moss'. A few hundred faces. -> object"""
+    'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'moss'. A few hundred faces. On a very flat size (its height
+    a tenth of its width or less) a small block can stand free beside the others. One seed gives one shape, but Blender 5.0 and 5.3
+    can cut its flat faces into different points. -> object"""
     import bmesh
+    _material(material)
     if on is not None and getattr(on, 'type', None) != 'MESH': raise ValueError(f'on={on!r} is no mesh object to stand on')
     size = _numbers('size (width, depth, height)', size, 3); at = _numbers('at', at, 3); turn = _number('turn', turn)
     if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
-    blocks = _number('blocks', blocks, 1, 12, whole=True); cuts = _number('cuts', cuts, 0, whole=True); seed = _number('seed', seed, whole=True); chisel = _number('chisel', chisel, 0, 1); moss = _number('moss', moss, 0, 1); detail = _number('detail', detail, .2, 3); soft = _number('soft', soft, 0)
+    blocks = _number('blocks', blocks, 1, 12, whole=True); cuts = _number('cuts', cuts, 0, whole=True); seed = _number('seed', seed, whole=True); chisel = _number('chisel', chisel, 0, 1); moss = _number('moss', moss, 0, 1); detail = _number('detail', detail, .2, 3); soft = _number('soft', soft, 0, 5)
     rng = np.random.default_rng((seed * 613 + 11) % 2**63); a = np.array([size[0] * .36, size[1] * .40, size[2] / 1.36]); small = float(min(size)); level = 3 if detail < .75 else 4 if detail < 1.5 else 5; turn0 = rng.uniform(0, 6.28); made = []
     for i in range(blocks):                                 # a main block, and lower and smaller ones round it, each turned its own way: steps, ledges and a broken outline
         bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone'); q = turn0 + 2 * math.pi * (i + rng.uniform(-.3, .3)) / max(1, blocks - 1); f = rng.uniform(.45, .8)
@@ -435,7 +471,8 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
                 for i in range(many):                       # many small cushions pressed together, higher toward the heart of the patch: a lumpy mat, not a disc
                     off = (u * rng.normal() + w * rng.normal()) * wide * .45; q = heart + off; q = mid + (q - mid) * min(1.0, .9 * reach / max(np.linalg.norm(q - mid), 1e-9)); near = math.exp(-(np.linalg.norm(off) / wide) ** 2 * 2); tall = thick * rng.uniform(.8, 1.3) * (.55 + .9 * near)
                     q = np.array(skin.find_nearest(Vector(q))[0])      # on the rock: a patch that runs past the edge of its face would hang in the air
-                    _cushion(k, top, rng, q, fn_, rng.uniform(.045, .085) * (.7 + .6 * near), tall, 0, near)
+                    r = rng.uniform(.045, .085) * (.7 + .6 * near); tall = min(tall, .8 * r)      # a cushion is wider than it is high, however large the boulder
+                    _cushion(k, top, rng, q, fn_, r, tall, 0, near)
                     if rng.random() < .22 * moss + .05: _blades(k, top, rng, q + fn_ * tall * .5, rng.uniform(.06, .13), 5, .04, .013, mat=1)
         g = k.object(f'{name} moss', [painted('moss'), painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(top).tolist()); g.parent = o; g['land'] = 'moss'
     return o
@@ -446,6 +483,7 @@ def pebbles(ground, count=70, size=(.05, .17), seed=1, name='pebbles', material=
     smallest and the largest, in metres, whatever the scale of the ground. They are laid where the ground is now. Every call adds a layer
     of its own. -> object"""
     import bmesh
+    _material(material)
     a = ground.data.attributes.get('soil')
     if a is None: raise ValueError(f'{ground.name} has no attribute "soil": it is not a ground from land.ground')
     count = _number('count', count, 1, whole=True); size = _numbers('size (smallest, largest)', size, 2); seed = _number('seed', seed, whole=True)
@@ -490,7 +528,7 @@ def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, materi
     """One tuft of drawn grass for flora.cover: a few broad blades that end in a point and bend outward, each blade a strip of four rows.
     They stand a golden angle apart, so none hides another. Every blade is shaded as if it looked straight up: the light then adds no
     noise to a field (its colours still differ, foot to tip), and only cast shadows divide it. Make four or more with different seeds. -> object"""
-    height, spread, width = _number('height', height), _number('spread', spread), _number('width', width); blades = _number('blades', blades, whole=True); seed = _number('seed', seed, whole=True)
+    _material(material); height, spread, width = _number('height', height), _number('spread', spread), _number('width', width); blades = _number('blades', blades, whole=True); seed = _number('seed', seed, whole=True)
     if height <= 0 or blades < 1 or spread <= 0 or width <= 0: raise ValueError(f'height={height}, spread={spread} and width={width} in metres above 0, blades={blades} one or more')
     rng = np.random.default_rng((seed * 57 + 5) % 2**63); k = parts.Kit(); up = []; _blades(k, up, rng, (0, 0, 0), height, blades, spread, width)
     o = k.object(name or f'tuft {seed}', [material or painted('grass')], collection, link); o.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); o['nature'] = 'tuft'; return o
@@ -501,7 +539,7 @@ def verge(ground, per_m2=350, height=.26, seed=1, name='verge', material=None):
     This is that strip for a ground from land.ground: short tufts, many and tall by the turf, few and low on the path. Use it with
     flora.cover(avoid=land.keep_off(ground)), which ends the tall grass at the border. per_m2: tufts on a square metre
     where they stand thickest. Every call adds a layer of its own. -> object; o['count'] says how many."""
-    a = ground.data.attributes.get('soil')
+    _material(material); a = ground.data.attributes.get('soil')
     if a is None: raise ValueError(f'{ground.name} has no attribute "soil": it is not a ground from land.ground')
     per_m2 = _number('per_m2', per_m2); height = _number('height', height); seed = _number('seed', seed, whole=True)
     if per_m2 <= 0 or height <= 0: raise ValueError(f'per_m2={per_m2} and height={height} must both be more than 0')
