@@ -731,8 +731,8 @@ def shares_wrong(ci):
 def _():
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
     def edited(old, new): expect(ci.count(old) == 1, f'the workflow has {old!r} once'); return shares_wrong(ci.replace(old, new))
-    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
-    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
+    row = "- {blender: '5.3', python: '3.13', faults: '5/5'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
+    for old, new in ((row, '# ' + row), (row, row.replace('5/5', '2/5')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
                      (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'), (when, "if: matrix.part == 'faults'"), (when, '# ' + when), (when, 'if: false'), (limit, limit + '\n    continue-on-error: true'),
                      (limit, limit + '\n    if: false'), ('run.py --strict --share', 'run.py --share'), ('bpy==${{ matrix.blender }}.*', 'bpy==5.3.*'), ('  pull_request:\n', "  pull_request:\n    paths: ['skills/**']\n"), ('  pull_request:\n', '')):
         expect(edited(old, new), f'this edit loses tests, and nothing is said: {new!r}')
