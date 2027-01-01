@@ -640,7 +640,7 @@ def _clay(sc, width, samples, scatter=True, keep=()):
             for m in shells: m.show_render = False
             paint((0.55, 0.55, 0.55), False); _clear_behind(bpy.context.view_layer.material_override, only='ink_shell')
             a = shoot(width, samples)
-            def dim(): on = fit(_alpha(sc, _shown(sc), 200)[..., None], a.shape[1], a.shape[0])[..., 0] > 0.5; return bool(on.any()) and np.percentile(a[..., :3][on], 98) < 0.3
+            def dim(): on = fit(_alpha(sc, _shown(sc), width)[..., None], a.shape[1], a.shape[0])[..., 0] > 0.5; return bool(on.any()) and np.percentile(a[..., :3][on], 98) < 0.3
             if np.percentile(a[..., :3], 98) < 0.6 and not _lamps_of(sc) and dim():      # a toon scene carries its light in its materials
                 d = bpy.data.lights.new('review sun', 'SUN'); d.energy = 3.0; sun = bpy.data.objects.new('review sun', d)
                 try:

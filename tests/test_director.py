@@ -929,6 +929,8 @@ def _():
     r = sc.render; r.use_border = r.use_crop_to_border = True; r.border_min_x, r.border_max_x = 0, 1
     for high in (.02, .01):
         r.border_min_y, r.border_max_y = 0, high; review.sheet(out(f'sliver{int(high * 1000)}.png'), cell=560, samples=1, turns=False); expect(os.path.exists(out(f'sliver{int(high * 1000)}.png')), f'{high}')
+    bpy.ops.wm.read_factory_settings(use_empty=True); sc = stage((1920, 1080), lit=False); cube('box'); r = sc.render; r.use_border = r.use_crop_to_border = True
+    r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0, 1, 0, .005; review.sheet(out('thin.png'), samples=1); expect(os.path.exists(out('thin.png')), 'a border of half a percent, with no lamp')
 
 
 @case('planks, a room corner seen from outside and a rug are the set, and a sheet with no set says so when the subject merges')

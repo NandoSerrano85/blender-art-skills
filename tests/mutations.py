@@ -2994,6 +2994,9 @@ FIXES = [
     ('too many regions to tell by colour is said', ['skills/blender-art-director/scripts/review.py'],
      'if len(keys) > 30: found.append', 'if False: found.append',
      'test_director', 'more regions than flat colours'),
+    ('the look for a dark scene renders no smaller than the clay', ['skills/blender-art-director/scripts/review.py'],
+     '_alpha(sc, _shown(sc), width)[..., None]', '_alpha(sc, _shown(sc), 200)[..., None]',
+     'test_director', 'mask pair without its brackets'),
 ]
 
 
