@@ -1110,6 +1110,14 @@ def _():
     objs[0].modifiers.clear(); bpy.context.scene.render.film_transparent = True; bpy.context.scene.render.image_settings.color_mode = 'RGBA'; show.turntable(objs, fresh('clear'), frames=4, size=(160, 120)); expect(not [o for o in bpy.data.objects if o.name.startswith('sweep')] and show._load(os.path.join(out('clear'), '0000.png'))[2, 2, 3] < 1, 'a backdrop for a transparent render')
 
 
+@case('a piece left out of subject= and standing inside it is said by name; a plinth under it, a dome round it and a plant beside it are not')
+def _():
+    body = box('body', (1, 1, 2), (0, 0, 1.2)); hem = box('hem', (.8, .1, .3), (0, -.2, .9)); box('plinth', (1, 1, .08), (0, 0, .16)); box('dome', (9, 9, 6), (0, 0, 2.5)); box('plant', (.4, .4, .8), (2, 0, .4))
+    bpy.context.view_layer.update(); quick(); turned('left', [body], frames=4); r = json.load(open(os.path.join(out('left'), 'turntable.json')))
+    got = show_check.turntable(out('left'), quiet=True); expect(r['left'] == ['hem'] and flagged(got, 'hem stands inside') and [n for n in got if 'hem stands' in n and n.severity == 'should fix'], f'{r["left"]} {got}')
+    quick(); turned('whole', [body, hem], frames=4); expect(not flagged(show_check.turntable(out('whole'), quiet=True), 'stands inside'), 'said though nothing is left out')
+
+
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')
 def _():
     import subprocess, sys

@@ -66,6 +66,7 @@ def turntable(folder, quiet=False):
                               'lower the lamps or the exposure; under Standard a flat white tone that is meant so can stay'))
     if r.get('jump', 0) > .01:
         N.append(should(f'the subject itself does not come back to where it started: at the join {", ".join(r.get("jumping", [])[:3])} jumps by {r["jump"]:.0%} of the subject\'s size', 'make its animation a loop that fits a whole number of times into the turn'))
+    if r.get('left'): N.append(should(f'{", ".join(r["left"][:5])} stands inside the subject and does not turn with it', 'give it to subject= too, or hide it from the render (hide_render)'))
     wide = [b[2] - b[0] for b in r['box'] if b is not None]
     if wide and min(wide) < .08 * max(wide): N.append(note('the subject all but vanishes at some frames of the turn: it is flat', 'give it thickness, or show it from the front'))
     if r.get('unmeasured'): N.append(should(f'strand hair on {", ".join(r["unmeasured"][:3])} is not measured, so it may leave the picture unseen', 'look at the frames (show.sheet), and raise margin= if it is cut'))
@@ -139,16 +140,7 @@ def _holds(thing, p):
     return True
 
 
-def _materials(o):
-    return [s.material for s in o.material_slots if s.material and s.material.use_nodes and s.material.node_tree]
-
-
-def _no_surface(o):
-    """A fog or a smoke box: every material gives a volume and no surface."""
-    def bare(m):
-        out = m.node_tree.get_output_node('ALL')
-        return out is not None and not out.inputs['Surface'].is_linked and out.inputs['Volume'].is_linked
-    got = _materials(o); return bool(got) and len(got) == len(o.material_slots) and all(bare(m) for m in got)
+_materials, _no_surface = show._materials, show._no_surface
 
 
 def _glass(o):

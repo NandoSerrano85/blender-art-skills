@@ -381,6 +381,32 @@ def _needs_any(m):
     return any(True for _ in _pointed(m)) or any(p.type == 'POINTER' and p.fixed_type and p.fixed_type.identifier == 'Collection' and getattr(m, p.identifier) for p in m.bl_rna.properties)
 
 
+def _materials(o):
+    return [s.material for s in o.material_slots if s.material and s.material.use_nodes and s.material.node_tree]
+
+
+def _no_surface(o):
+    """A fog or a smoke box: every material gives a volume and no surface."""
+    def bare(m):
+        out = m.node_tree.get_output_node('ALL')
+        return out is not None and not out.inputs['Surface'].is_linked and out.inputs['Volume'].is_linked
+    got = _materials(o); return bool(got) and len(got) == len(o.material_slots) and all(bare(m) for m in got)
+
+
+def _left_inside(turned):
+    """What renders, is not part of the subject and stands within its box: most likely a piece that was left out of subject=. A floor, a
+    plinth or a table lies under the box, a backdrop reaches round it, a thing beside it lies outside."""
+    sc = bpy.context.scene; mine = {x.name for x in turned}; cloud = _cloud(studio.shown())
+    own = [v for n, v in cloud.items() if n in mine]
+    if not own: return []
+    own = np.concatenate(own); lo, hi = own.min(0), own.max(0); slack = .05 * float(np.linalg.norm(hi - lo)); out = []
+    for name, v in cloud.items():
+        o = sc.objects[name]
+        if name in mine or o.get('studio') or name.split('.')[0] == 'sweep' or not o.visible_camera or _no_surface(o): continue
+        if (v.min(0) >= lo - slack).all() and (v.max(0) <= hi + slack).all() and v.max(0)[2] > lo[2] + slack: out.append(name)
+    return sorted(out)
+
+
 def _apart(a, b):
     """The largest distance from a point of one set to the nearest of the other, both ways."""
     worst = 0.0
@@ -562,6 +588,8 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
                 inverse = pivot.matrix_world.inverted() @ world @ basis.inverted() if o.parent else pivot.matrix_world.inverted()
                 o.parent = pivot; o.parent_type = 'OBJECT'; o.matrix_parent_inverse = inverse
             _measure(pivot, turned, axis, frames)
+            sc.frame_set(1); bpy.context.view_layer.update(); left = _left_inside(turned)
+            if left: print(f'turntable: {", ".join(left[:5])} stands inside the subject and does not turn with it. Give it to subject= too, or hide it from the render')
             _keys(pivot, 'rotation_euler', {1: 0.0, frames + 1: 2 * math.pi}, index=2)
             sc.frame_start, sc.frame_end = 1, frames
             still = None
@@ -571,10 +599,10 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
                 elif np.abs(at - still).max() > 1e-5 * max(1.0, float(np.abs(still).max())): raise ValueError(f'turntable: {camera.name} moves (frame {f}): on a turntable the camera stands still. Leave camera= out, or stop what moves it')
             paths = _render(temp, frames, fps) if _look else []
             if not _look:
-                record_jump = round(max(jumps.values(), default=0.0), 4); return {'jump': record_jump}          # measured and posed, nothing rendered: for the tests
+                record_jump = round(max(jumps.values(), default=0.0), 4); return {'jump': record_jump, 'left': left}          # measured and posed, nothing rendered: for the tests
             record = {'kind': 'turntable', 'frames': frames, 'fps': fps, 'size': list(size), 'axis': [round(v, 5) for v in axis], 'view transform': sc.view_settings.view_transform,
                       'files': [os.path.basename(p) for p in paths], 'angles': [], 'lamps': [], 'box': [], 'blown': [], 'sunk': [], 'jump': round(max(jumps.values(), default=0.0), 4),
-                      'jumping': sorted(n for n, v in jumps.items() if v > .01),
+                      'jumping': sorted(n for n, v in jumps.items() if v > .01), 'left': left,
                       'unmeasured': sorted(o.name for o in whole if any(p.settings.type == 'HAIR' and p.settings.render_type == 'PATH' for p in o.particle_systems))}
             for k, path in enumerate(paths):
                 sc.frame_set(1 + k); bpy.context.view_layer.update(); P = surface_points(whole)

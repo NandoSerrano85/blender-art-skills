@@ -3740,6 +3740,12 @@ FIXES = [
     ('no backdrop for a transparent render', [P + 'show.py'],
      'and not sc.render.film_transparent:\n                studio.sweep', ':\n                studio.sweep',
      'test_presentation', 'back channels'),
+    ('a piece left inside the subject is said', [P + 'show_check.py'],
+     "if r.get('left'): N.append(", 'if False: N.append(',
+     'test_presentation', 'left out of subject'),
+    ('what lies under the subject is not left inside', [P + 'show.py'],
+     ' and v.max(0)[2] > lo[2] + slack: out.append(name)', ': out.append(name)',
+     'test_presentation', 'left out of subject'),
     # ---- issue 32: the narrow review views
     ('a mask that selects nothing is found', ['skills/blender-art-director/scripts/review.py'],
      'if hi <= 0.02:', 'if False:',
