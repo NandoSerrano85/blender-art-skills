@@ -49,9 +49,10 @@ import scene, toon                                                   # a scene w
 patch = scene.foreground_patch(cam, g)
 way = scene.smooth_line([(2, -74), (0, -60), (4, -45), (-2, -30), (1, -15)])
 scene.paint_path([g, patch], way, width=1.6)
-scene.layered_ground([g, patch], [dict(name=n) for n in ('soil', 'grass', 'patches', 'path')],
+colours = {'soil': '#9c8a55', 'grass': '#7fae45', 'patches': '#71a23e', 'path': '#e2c98c'}
+scene.layered_ground([g, patch], [dict(name=n, color=c) for n, c in colours.items()],
                      {'grass': dict(slope=(0, 30), noise=(11, 1.0)), 'patches': dict(slope=(0, 30), noise=(6, .4)), 'path': dict(paint='path', slope=(0, 40))})
-land = toon.toon('drawn land', '#9c8a55', layers=[('mask.grass', '#7fae45'), ('mask.patches', '#71a23e'), ('mask.path', '#e2c98c')], cast=True, at=.1)
+land = toon.toon('drawn land', colours['soil'], layers=[('mask.' + n, colours[n]) for n in ('grass', 'patches', 'path')], cast=True, at=.1)
 for o in (g, patch): o.data.materials.clear(); o.data.materials.append(land)
 ```
 

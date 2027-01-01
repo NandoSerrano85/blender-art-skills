@@ -84,6 +84,21 @@ def _():
     expect({round(x.value) for x in a.data} == {0, 1}, 'paint did not write both values')
 
 
+@case('layers paint other colours where an attribute is over a half, each over those before it, with its own shadow tone')
+def _():
+    n = 40; V = [(x / n * 4 - 2, y / n * 2 - 1, 0) for y in range(n + 1) for x in range(n + 1)]
+    F = [(y * (n + 1) + x, y * (n + 1) + x + 1, (y + 1) * (n + 1) + x + 1, (y + 1) * (n + 1) + x) for y in range(n) for x in range(n)]
+    me = bpy.data.meshes.new('land'); me.from_pydata(V, [], F); o = bpy.data.objects.new('land', me); bpy.context.scene.collection.objects.link(o)
+    for name, f in (('right', lambda p: float(p[0] > 0)), ('far', lambda p: float(p[0] > 1))):
+        a = me.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', [f(p) for p in V])
+    sc = bpy.context.scene; cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam; cam.location = (0, 0, 5); cam.data.type = 'ORTHO'; cam.data.ortho_scale = 4
+    sc.render.resolution_x, sc.render.resolution_y = 160, 80; sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.cycles.use_denoising = False; sc.view_settings.view_transform = 'Standard'
+    for from_, want in (((0, 0, 1), ('#c04030', '#30a050', '#3050c0')), ((0, 0, -1), ('#401008', '#0a3a18', '#0c1448'))):
+        t.light(from_); m = t.toon('land', '#c04030', shadow='#401008', layers=[('right', '#30a050', '#0a3a18'), ('far', '#3050c0', '#0c1448')]); me.materials.clear(); me.materials.append(m)
+        sc.render.filepath = out('layers.png'); bpy.ops.render.render(write_still=True); a = pixels(sc.render.filepath)
+        for column, colour in zip((30, 100, 145), want): near(float(np.abs(a[40, column, :3] - srgb(colour)).max()), 0, .03, f'column {column}, light from z {from_[2]}: {hexs(a[40, column, :3])} instead of {colour}')
+
+
 # ------------------------------------------------------------------ pictures
 @case('a flat colour in the picture is the colour on the palette', needs='eevee', slow=True)
 def _():

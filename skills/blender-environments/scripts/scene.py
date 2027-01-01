@@ -417,8 +417,7 @@ def _gone(o):
     """Takes a backdrop that an earlier call made out of the file, with its mesh and material: a second call makes it again and does not double it."""
     me = o.data; mats = [m for m in me.materials if m]; bpy.data.objects.remove(o)
     if not me.users: bpy.data.meshes.remove(me)
-    for m in mats:
-        if not m.users: bpy.data.materials.remove(m)
+    for m in [m for m in mats if not m.users]: bpy.data.materials.remove(m)
 
 
 def ridges(camera, on=None, distances=(450.0, 1000.0, 2200.0), above=(1.2, 2.4, 3.6), color=('#3a4630', '#404c3e', '#48554c'), seed=1, name='ridge', collection=None, columns=240, peak=None):

@@ -51,10 +51,10 @@ def view(folder, stem):
         for v in np.linspace(.02, .98, 120):
             d = way(u, v); hit = cast(d)
             if hit is None: gap |= d.z < -2e-3
-            elif (hit - eye).length > 300: deep = True
+            elif d.z > 2e-3 and (hit - eye).length > 300: deep = True          # it stands above eye level, far off: flat land to the horizon is no distance
         open_ += gap; far += deep
     if open_: faults.append(f'sky shows below eye level in {open_} of 40 columns: the world ends in the picture')
-    if far < 10: faults.append(f'only {far} of 40 columns show anything beyond 300 m: there is no distance')
+    if far < 10: faults.append(f'only {far} of 40 columns show anything standing above eye level beyond 300 m: there are no hills or woods far off')
     near_ = tall = 0
     for i in dg.object_instances:
         o = i.object
