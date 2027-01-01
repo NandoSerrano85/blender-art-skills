@@ -24,6 +24,8 @@ Flat, evenly coloured earth is the first thing that gives a built scene away. So
 
 `land.ground(size, path=[...])` stores the mask as the attribute `soil` and the material tears its edge further. `land.keep_off(ground)` gives the same mask to `flora.cover(avoid=...)`.
 
+**Grass does not end on a line.** In the film the tall grass gives way to a strip of short, paler grass about half a metre to a metre wide, which reaches onto the earth in tongues, and a few single tufts stand out on the path. Bare turf colour between the last blades and the earth reads as a green stripe and gives the scene away. `land.verge(ground)` is that strip: many tufts by the turf, few and low on the earth. The turf paint is dark under it, like the foot of the grass.
+
 ## Grass: `land.tuft`
 
 - **A blade is a strip** of a few rows, two points to a row and one at the tip. It is widest about a third of the way up and ends in a point.
@@ -43,7 +45,9 @@ Do not give blades an outline: a line on both sides turns a blade black.
 3. **Break flakes off:** shallow cuts that take only a corner or an edge. The film does it with cell patterns at three sizes, 20 cm and 6 cm deep.
 4. **One tone to a face,** between a cool grey (#9B9F9F) and a warm stone (#CDC3AD). Faces in shade take the shade tint, which is why they turn blue.
 5. **Moss where the stone looks up** (#4B8033 to #88B64C). One number moves the line: `moss=`.
-6. The film also lays a painted crack texture over it from three sides. `land.rock` has no cracks yet.
+6. **Paint over the faces.** Seen close, the film's boulder is not flat colour: soft blotches, pale brush strokes, cool grey-blue where it is weathered or turned from the light, and a few thin dark cracks that fork and stop. It lays this on from three sides, so it needs no unwrapping. `painted('rock')` does the same in the stone's own space.
+7. **Edges are worn.** The faces are flat but meet softly. `land.rock` rounds every cut edge and lets the large faces decide the shading; `soft=0` keeps the edges crisp.
+8. **Moss is patches, not a lid.** Soft-edged, lighter in the middle, only on part of what looks up, with grass growing in it. Small stones lie at the foot, and the stone is darker where it meets the ground.
 
 ## Trees: `drawn.foliage`
 
@@ -51,14 +55,16 @@ The film builds a tree as a trunk of rings with a radius each, limbs that fork i
 
 `drawn.foliage(tree, land.painted('leaf'))` does this from a grown tree, with real leaves in place of pictures of leaves:
 
-- About eleven balls, found from where the tree's own leaves are, wide enough to overlap into a closed crown.
+- About eleven balls, found from where the tree's own leaves are, wide enough to overlap into a closed crown. The film's balls are large against the crown (1.3 to 2 m in a crown 8 m wide), so no single ball shows.
+- **No mass is a ball.** Each carries two smaller ones, and clusters stand in and out of the surface by a tenth of its radius. A crown of clean spheres looks like balloons. The film gets the same from clusters nearly as wide as a ball.
 - Clusters only on the outside of the heap, never where one ball is inside another. Otherwise lit leaves poke through a shaded side as crumbs.
-- Every leaf of a cluster has one normal, halfway between its ball's and the whole crown's. The border between tones is then made of whole leaves.
-- **Three tones, from the sun's direction alone:** deep shade under each ball, a middle tone, and yellow-green leaves where the sun is full on. Leaves take no cast shadow from each other, which would break the tones up.
-- A dark ball inside each mass, so that no sky shows through.
+- Every leaf is shaded as its place on its ball, mixed half and half with its place on the whole crown. Each mass then turns from light to dark by itself, and the crown does so as a whole.
+- **A soft turn, not a hard step:** deep shade under each ball, a middle tone, and yellow-green leaves where the sun is full on, with the leaves themselves as the grain. Leaves take no cast shadow from each other, which would break the tones up.
+- **Darker in the folds between two balls,** from how near a leaf is to the next ball. This is what separates the masses.
+- A small dark ball inside each mass, always in shade, so that no sky shows through.
 - Each cluster has its own tint between two greens.
 
-`drawn.crown` is the plainer way: solid masses with leaves on the rim only. Bark is two browns (#6E5A48, #9E866B); the leaf paint starts from #569E40.
+`drawn.crown` is the plainer way: solid masses with leaves on the rim only. The film's trunk forks low into five or six limbs that stay visible under the crown. Its bark is long plates that run along trunk and limbs, dark and lighter brown with hard edges (#6E5A48, #9E866B on screen), mostly in the crown's shade. `painted('bark')` draws such plates along each branch, from the attribute `grain`. The leaf paint starts from #569E40.
 
 ## Light
 
