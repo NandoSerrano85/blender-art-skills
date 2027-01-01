@@ -441,20 +441,30 @@ def _():
     expect(not np.allclose(P, [v.co[:] for v in land.tuft(height=.3, blades=9, seed=3).data.vertices]), 'two seeds gave one tuft'); raises(lambda: land.tuft(blades=0), 'one or more')
 
 
-@case('a boulder is one closed mass of its exact size on a flat base, not a single block, chiselled into flat facets that meet in seams')
+@case('a boulder is one solid of its exact size, and what is modelled is what is lit and painted: flat facets lit as flat, with the paint on their real edges')
 def _():
     import bmesh
     for size in ((2.6, 1.9, 1.2), (1.2, 3.0, .8)):
-        b = land.boulder(size, seed=3, tufts=False); P = places(b); expect(np.allclose(np.ptp(P, axis=0), size, rtol=1e-3), f'{size}: it is {np.ptp(P, axis=0)}'); near(P[:, 2].min(), 0, 1e-6, 'its base'); between(float((P[:, 2] < 1e-6).mean()), .02, .3, 'share of its points that stand on the ground')
-        bm = bmesh.new(); bm.from_mesh(b.data); vol = bm.calc_volume(signed=True); expect(all(e.is_manifold for e in bm.edges) and vol > 0, 'the boulder is open or inside out'); hull = bmesh.ops.convex_hull(bm, input=bm.verts[:]); bmesh.ops.delete(bm, geom=list(hull['geom_interior']) + [f for f in bm.faces if f not in hull['geom']], context='FACES'); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        between(vol / abs(bm.calc_volume(signed=True)), .45, .93, 'how much of its hull the boulder fills: 1 would be a single block'); bm.free(); expect(len(islands(b, 0)) == 1, 'the blocks were not pressed into one mass')
-    tone, seam, hollow = attr(b, 'tone'), attr(b, 'seam'), attr(b, 'hollow'); N = np.zeros((len(P), 3)); lv = np.array([l.vertex_index for l in b.data.loops]); N[lv] = np.array([c.vector[:] for c in b.data.corner_normals])
-    between(len(set(np.round(tone, 4))), 12, 400, 'facets with a tone of their own'); between(float((seam > .8).mean()), .03, .35, 'share of the skin that is seam'); expect(hollow.max() > .8 and (hollow == 0).mean() > .3, 'no hollows, or nothing but hollows')
-    inner = (seam == 0) & (P[:, 2] > .05) & (tone > .01) & (tone < .99); t, many = np.unique(np.round(tone[inner], 4), return_counts=True); spread = [np.linalg.norm(N[inner & np.isclose(tone, t[i], atol=1e-4)].std(0)) for i in np.argsort(-many)[:6]]; expect(many.max() > 40 and np.median(spread) < .2, f'the large facets are not shaded flat: their normals spread {np.round(spread, 2)}')
-    same, other, smooth = places(land.boulder(size, seed=3, tufts=False)), places(land.boulder(size, seed=4, tufts=False)), land.boulder(size, seed=3, chisel=0, tufts=False)
-    expect(np.allclose(same, P), 'one seed gave two boulders'); expect(len(other) != len(P) or not np.allclose(other, P), 'two seeds gave one boulder'); expect(attr(smooth, 'seam').max() == 0, 'chisel=0 still cut facets')
+        b = land.boulder(size, seed=3, tufts=False); P = places(b); expect(np.allclose(np.ptp(P, axis=0), size, rtol=1e-3), f'{size}: it is {np.ptp(P, axis=0)}'); near(P[:, 2].min(), 0, 1e-6, 'its base')
+        bm = bmesh.new(); bm.from_mesh(b.data); vol = bm.calc_volume(signed=True); expect(all(e.is_manifold for e in bm.edges) and vol > 0, 'the boulder is open or inside out'); bm.free(); expect(len(islands(b, 0)) == 1, 'the blocks were not joined into one solid')
+    me = b.data; tone, seam, worn = attr(b, 'tone'), attr(b, 'seam'), attr(b, 'worn'); area = np.array([p.area for p in me.polygons]); N = np.array([c.vector[:] for c in me.corner_normals]); facets = [p for p in me.polygons if not seam[p.index] and not worn[p.index] and abs(tone[p.index] - .6) > 1e-6]
+    between(len(facets), 12, 200, 'cut facets'); between(len(set(np.round(tone[[p.index for p in facets]], 4))), 10, 200, 'tones on them'); expect(sum(p.area for p in facets) > .45 * area.sum(), 'the cut facets are not most of what one sees')
+    flat = max(max(abs((P[i] - np.array(p.center)) @ np.array(p.normal)) for i in p.vertices) for p in facets if p.area > .003 * area.sum()); expect(flat < 4e-3, f'a cut facet is bent by {flat * 1000:.1f} mm')      # slivers left by the rounding are not looked at
+    lit = max(np.degrees(np.arccos(np.clip(N[i] @ np.array(p.normal), -1, 1))) for p in facets for i in p.loop_indices); expect(lit < 2, f'a facet is lit as if it were turned {lit:.0f} degrees from where it is')
+    strips = (seam + worn) > 0; between(float(area[strips].sum() / area.sum()), .03, .25, 'share of the skin that is strips along the edges'); expect(worn.sum() > 40 and seam.sum() >= 1, f'{int(worn.sum())} faces of worn edge and {int(seam.sum())} of crevice')
+    edge = {k: i for i, k in enumerate(me.edge_keys)}; side = {}
+    for p in me.polygons:
+        for k in p.edge_keys: side.setdefault(k, []).append(p.index)
+    turn = []
+    for p in me.polygons:                                                                                    # a strip lies where the shape really turns: the faces across it look different ways
+        if not strips[p.index] or p.area < 1e-4: continue
+        near_ = {q for k in p.edge_keys for q in side[k] if not strips[q]}; n = [np.array(me.polygons[q].normal) for q in near_]
+        if len(n) >= 2: turn.append(np.degrees(np.arccos(np.clip(min(a @ c for a in n for c in n), -1, 1))))
+    expect(len(turn) > 10 and np.median(turn) > 15, f'strips lie where the shape does not turn: the faces beside them differ by {np.median(turn):.0f} degrees')
+    same, other, sharp = places(land.boulder(size, seed=3, tufts=False)), places(land.boulder(size, seed=4, tufts=False)), land.boulder(size, seed=3, soft=0, tufts=False)
+    expect(np.allclose(same, P), 'one seed gave two boulders'); expect(len(other) != len(P) or not np.allclose(other, P), 'two seeds gave one boulder'); expect(attr(sharp, 'worn').sum() == 0 and attr(sharp, 'seam').sum() == 0, 'soft=0 still made strips')
     g = land.ground((12, 12), relief=.6); stood = land.boulder((2, 1.5, 1), at=(2, 1, 9), on=g, moss=.8); z = land.height(g, 2, 1); between(stood.location.z - z, -.25, .02, 'a boulder on a ground, against the ground under its middle'); expect(any(c.get('land') == 'moss' for c in stood.children), 'no blades of grass in the moss of a boulder')
-    coarse = land.boulder(size, seed=3, detail=.5, tufts=False); between(len(coarse.data.polygons) / len(b.data.polygons), .15, .4, 'faces at half the detail'); raises(lambda: land.boulder((1, 0, 1)), 'metres above 0'); raises(lambda: land.boulder(blocks=0), 'blocks')
+    one = land.boulder(size, seed=3, blocks=1, tufts=False); expect(attr(one, 'seam').sum() == 0, 'a boulder of one block has a crevice'); raises(lambda: land.boulder((1, 0, 1)), 'metres above 0'); raises(lambda: land.boulder(blocks=0), 'blocks')
 
 
 @case('a verge is short grass that thins out from the turf onto the path, lower the farther it stands on the earth')
