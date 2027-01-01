@@ -4,7 +4,7 @@
 
 ## How far a joint goes
 
-Degrees, from a person who stands with the arms hanging, palms to the thighs. From a third of the way between **mean** and **most**, `joints.check` and `motion.pose` say something; past **most**, `pose` refuses. The most is about three standard deviations over the mean, so a third is about one, which one person in six passes (derived). `meant=True` lets a pose through, for a contortionist, a cartoon, a broken arm: on its own frames and up to its own angle.
+Degrees, from a person who stands with the arms hanging, palms to the thighs. From a third of the way between **mean** and **most**, `joints.check` and `motion.pose` say something; past **most**, `pose` refuses. The most is about three standard deviations over the mean, so a third is about one, which one person in six passes (derived). `meant=True` lets a pose through, for a contortionist, a cartoon, a broken arm: on its own frames and up to its own angle. It is kept for the whole joint as it stood at that key, from the key before it to the key after, also when the whole clip is moved in time or plays on a strip that begins late, repeats or runs slower. Keys squeezed or stretched in time by hand, and a clip read back from a file, have to be marked again.
 
 | Joint | Movement | Mean | Most | Source |
 |---|---|---|---|---|
@@ -26,9 +26,9 @@ The mean is that of women and men of 20 to 44, halved between them; the most is 
 
 **The palm** is read off the thumb. On a rig without one its zero is not known, and the forearm is only noted.
 
-**Who is asked.** A rig with upper arms, forearms, thighs and shins on both sides, by the names of this kit, Rigify's or Mixamo's, that stands upright at rest. A dinosaur or a horse is not a person, and `joints.check` says so.
+**Who is asked.** A rig with upper arms, forearms, thighs and shins on both sides, by the names of this kit, Rigify's or Mixamo's, drawn standing. Up is where its trunk points at rest: the armature's own Z, or, where the trunk follows another axis (bones with Y up in an object that is turned and scaled, as FBX files often arrive), that one. No real Mixamo file was at hand: its layout is emulated, and a rig of this kit was sent through Blender's own FBX exporter and importer. A dinosaur, a horse or a rig drawn leaning is not judged; `joints.check` says so, and `pose` says it once for each rig that has arms and legs. A toe has to hang from the foot and a collarbone to carry the arm, whatever a bone is called.
 
-**Missing, so without a rule:** the arm drawn back, across the body and turned about its length; the thigh to the side and turned; wrist, fingers, toes; how far the whole trunk bows and bends to the side (F measured the lower back alone: about 21 degrees each way).
+**Missing, so without a rule:** the collarbone; the arm drawn back, across the body and turned about its length; the thigh to the side and turned; the shin turned about its length; the foot turned or rolled; wrist, fingers, toes; how far the whole trunk bows and bends to the side (F measured the lower back alone: about 21 degrees each way).
 
 ## Joints that move together
 
@@ -79,7 +79,7 @@ One cycle is two steps. 0 is the heel of one foot landing.
 | Faster | stride and steps a minute grow in the same share, from 98 steps a minute on | V |
 | Too fast | speed² / (g × leg) over 1: the body would leave the ground. People run from about 0.5 | U |
 
-`walk` takes the knee curve and the feet, and works the height of the hips out of them. What that leaves, on an adult of 24 frames: in the swing the knee stays within 5 degrees of its curve, in the first tenth of the cycle it is up to 10 over it, and the ankle folds 16 degrees where T measured 9.5. Lengths follow the leg, times its square root, as a pendulum (derived). Under 98 steps a minute, where V does not hold, the same share goes on down to half the usual stride, and shorter steps keep that pace (house). A chibi must lift its large feet higher: its knee bends 88 degrees in the swing at 3.5 heads, 113 at 2.5, and its ankle folds up to 25.
+`walk` takes the knee curve and the feet, and works the height of the hips out of them. What that leaves, on an adult of 24 frames: in the swing the knee stays within 5 degrees of its curve (6 to 8 at 30 and 60 frames a second, 11 to 15 at 4.5 heads, up to 26 at 12 a second), in the first tenth of the cycle it is up to 10 over it, and the ankle folds 16 degrees where T measured 9.5. The hips stay near their highest for about 5 of the 12 frames of a step; a rounder arc, as animators draw it, was tried and took knee and ankle further from what was measured. Lengths follow the leg, times its square root, as a pendulum (derived). Under 98 steps a minute, where V does not hold, the same share goes on down to half the usual stride, and shorter steps keep that pace (house). A chibi must lift its large feet higher: its knee bends 88 degrees in the swing at 3.5 heads, 113 at 2.5, and its ankle folds up to 25.
 
 ## Jump and landing
 
@@ -91,16 +91,16 @@ One cycle is two steps. 0 is the heel of one foot landing.
 | Landing | the knee is bent 15 degrees at the touch, then gives 55 more; 10 and 37 in a stiff landing | R |
 | Balance | the centre of mass lies over the feet; the weight of each part of the body | S |
 
-The feet leave and land on whole frames, and the height is set to fit: `jump` returns it. House: the swing of the arms in the jump, how far the trunk leans in the dip, heels that lift so that the ankle folds 24 degrees at most, how long dip and rising take, and when the foot rolls.
+The feet leave and land on whole frames, and the height is set to fit: `jump` returns it. House: the swing of the arms in the jump, how far the trunk leans in the dip, heels that lift so that the ankle folds 24 degrees at most, how long dip and rising take, and when the foot rolls: the heels come up over the last three frames before take-off, 35 degrees at the end, and the toes touch before the heels.
 
 ## Lines of the checks
 
-`walk_notes`: a foot stands 55 to 67 %, both 8 % or more, two bends with the larger over 40 degrees, hips highest between 35 and 85 % of the step, slide under 2 % of the leg in one stance, speed² / (g × leg) under 1, and a note from 0.5. Several cycles are judged one by one. `jump_notes`: air time within 1.25 frames of gravity, 20 degrees of give, no fall over 1.1 g on the ground. The targets are sourced; the margins are house values. `balance` reports a centre of mass outside the outline of what touches the ground: feet, and any other part of the skin that is as low. A skeleton without a skin that is not on its feet gets no verdict.
+`walk_notes`: a foot stands 55 to 67 %, both 8 % or more, two bends with the larger over 40 degrees, hips highest between 35 and 85 % of the step, slide under 2 % of the leg in one stance, speed² / (g × leg) under 1, and a note from 0.5. A cycle of under 16 frames may stand longer or shorter by what one frame is worth, and under 12 `walk` says that they are too few. A figure that is moved through the room walks on ground that stands still. Several cycles are judged one by one; a foot has landed when it was up for two fifths of its longest swing. `jump_notes`: air time within 1.25 frames of gravity, 20 degrees of give, no fall over 1.1 g on the ground. The targets are sourced; the margins are house values. `balance` reports a centre of mass outside the outline of what touches the ground: feet, and any other part of the skin that is as low. A skeleton without a skin that is not on its feet gets no verdict.
 
 ## Sources, all opened
 
 - **A** Normal joint range of motion, 674 people: archive.cdc.gov/www_cdc_gov/ncbddd/jointrom/index.html; the largest values: stacks.cdc.gov/view/cdc/153156
-- **B** Neck, 122 adults: pmc.ncbi.nlm.nih.gov/articles/PMC9967952 | **C** Neck, 23 athletes: PMC13002324 | **D** Trunk turn, MRI: PMC10904216
+- **B** Neck, 122 adults: pmc.ncbi.nlm.nih.gov/articles/PMC9967952 | **C** Neck, 23 athletes: PMC13002324, a narrow sample: young, 103 kg and 184 cm on average, so older or smaller people may differ | **D** Trunk turn, MRI: PMC10904216
 - **E** Turn of the top of the neck, a review: PMC11881816 | **F** Side bend of the lower back, 82 people: PMC10867432
 - **G** Collarbone, shoulder blade and arm: PMC12222106 | **H** Share of the shoulder blade (abstract): PMC3377910 | **I** Lower back and pelvis in a bow: PMC5639918
 - **K** Gait course, University of Oklahoma: ouhsc.edu/bserdac/dthompso/web/gait/terms.htm and the pages of its knmatics folder; knee curve: ouhsc.edu/bserdac/dthompso/web/pk/kneegraf.htm
