@@ -1,12 +1,12 @@
 # Baking and UVs: when it goes wrong
 
-Prepare: both models in the same place, scale applied, the light one unwrapped without overlaps, with a triangulate modifier if it goes to a game engine, so that both programs split the quads the same way. Run `uv_bake.report(low)` before baking: it names overlapping faces, faces outside the 0 to 1 square, faces with no area, and stretched or squashed areas. `bake_set` does not run it for you. Then `bake_set`.
+Prepare: both models in the same place, scale applied, the light one unwrapped without overlaps, with a triangulate modifier if it goes to a game engine, so that both programs split the quads the same way. Run `uv_bake.report(low)` before baking: it names overlapping faces, faces outside the 0 to 1 square, faces with no area, and stretched or squashed areas. `bake_set` does not run it for you: before it bakes it says only how much of the picture is used and whether islands lie too close. Then `bake_set`.
 
 What `bake_set` writes, as PNG files side by side: colour, normal, roughness and occlusion, and a plain material on the light model made of them.
 
 - **Metallic** is added by itself when the source has any metal, that is a Metallic input that is linked or above 0. Cycles has no bake pass for metallic, so the value is shown through an Emission node, baked as emission, and the material is put back.
 - **The normal map** is baked to a float buffer and saved as a 16-bit PNG. The other maps have 8 bits a channel.
-- **Margin** is a sixty-fourth of the image size unless you pass `margin=`: 16 pixels at 1K, 32 at 2K, 64 at 4K. Blender's own default is 16 at any size; 32 at 4K is reported as a common studio choice.
+- **Margin** (how far the colour is spread past the edge of an island) is a sixty-fourth of the image size unless you pass `margin=`: 16 pixels at 1K, 32 at 2K, 64 at 4K. It fills only pixels that no island covers, so it may be wider than the space between two islands. Blender's own default is 16 at any size; 32 at 4K is reported as a common studio choice.
 - **For glTF**, `uv_bake.pack_orm(files)` takes what `bake_set` returned and joins occlusion, roughness and metallic into the red, green and blue of one picture, `<name>_orm.png`. A missing map gets its neutral value: no occlusion, roughness 0.5, not metal. It only writes the file: the baked material keeps the separate pictures, and its occlusion picture is not connected.
 
 | What you see | Usual cause |
@@ -29,3 +29,7 @@ What `bake_set` writes, as PNG files side by side: colour, normal, roughness and
 | Painted pixels gone after reopening | The image was never saved. Images are saved apart from the .blend |
 
 Several tiles (UDIM) are for heroes seen very close, and glTF cannot carry them. One 2K tile is enough for most props; keep the texture density of neighbouring objects within about a factor of two.
+
+Many small parts (a generated or reduced model): `unwrap(obj, size=...)` fits the space round the islands to their number, never under two pixels at `size` unless there are so many that it would leave them no room (`report` then says how many lie too close). Where only the space is missing (a small picture), the islands are packed again with two pixels each, as boxes, which takes no time at any number of islands; their sizes against each other stay. The space costs a little of the picture. A few long or thin islands can leave most of it empty whatever the packing: cut them shorter, or bake larger. Measured on Blender 5.0 on 2,000 bent strips of one to four faces (2,553 islands): 3.7 % of the picture used with 0.008 round each, 51 % now. On a ball of 500,000 triangles with small lettering, reduced to 20,000 and baked at 2048, the fine contrast kept in a render went from 33 % to 68 % (Blender 5.0). Scraps join a neighbour only where every face stays within 40 degrees of the way the joined piece is laid, so nothing is stretched more than 1.3 times.
+
+Why not xatlas, which the generators use: it is a compiled library that Blender does not ship, so every user of the skill would have to install it into Blender's own Python. With the margin fitted, Blender's own tools use enough of the picture without it. What that gives up is shape: on the model of issue 83, xatlas squashed 1.14 to 1 where Smart UV Project squashed 1.46.

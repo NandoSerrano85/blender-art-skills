@@ -1,8 +1,8 @@
 # Every row that was measured
 
-Written by `tools/compare.py` on 31 December 2026, Blender 5.3.1. "-" is a picture the file does not have, or a check left out on a mesh of over a million faces.
+Written by `tools/compare.py` on 1 January 2027, Blender 5.3.1. "-" is a picture the file does not have, or a check left out on a mesh of over a million faces.
 
-Ours were built with the code of this commit. All three were built twice and the files are the same byte for byte. (The first chest was not: the walls of its base moulding crossed, and QuadriFlow gave it a few faces more or less each time. The base now brings its own grid.)
+The teapot and the chest were built with the code of this commit; the penguin's column is the accepted file, built at commit 20a6f0c. All three were built twice and the files are the same byte for byte. (The first chest was not: the walls of its base moulding crossed, and QuadriFlow gave it a few faces more or less each time. The base now brings its own grid.)
 
 ## Teapot
 
@@ -14,7 +14,7 @@ Ours were built with the code of this commit. All three were built twice and the
 | loose pieces | 9 | 1 | 1 | 45 |
 | materials | 2 | 1 | 1 | 1 |
 | open edges | 0.5% | 0.0% | 0.0% | 1.2% |
-| faces that pass through their own skin | 0 | - | 0 | 254 |
+| faces that pass through their own skin | 0 | - | 0 | 247 |
 | points without four edges | 3% | 63% | 49% | 71% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
@@ -36,7 +36,7 @@ Ours were built with the code of this commit. All three were built twice and the
 | loose pieces | 161 | 1 | 1 | 197 |
 | materials | 8 | 1 | 1 | 1 |
 | open edges | 1.4% | 0.0% | 0.0% | 0.4% |
-| faces that pass through their own skin | 0 | - | 0 | 146 |
+| faces that pass through their own skin | 0 | - | 0 | 123 |
 | points without four edges | 18% | 65% | 72% | 72% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
@@ -52,20 +52,20 @@ Ours were built with the code of this commit. All three were built twice and the
 
 | | Ours | Meshy-7 | Hunyuan3D-2.1 | TRELLIS.2-4B |
 |---|---|---|---|---|
-| triangles | 48,992 | 1,944,830 | 40,000 | 297,397 |
-| quads (in the file, or that its triangles pair up to) | 63% | 41% | 48% | 53% |
-| separate objects | 29 | 1 | 1 | 1 |
-| loose pieces | 29 | 1 | 1 | 1 |
-| materials | 15 | 1 | 1 | 1 |
-| open edges | 0.8% | 0.0% | 0.0% | 0.0% |
+| triangles | 49,090 | 1,944,830 | 40,000 | 297,397 |
+| quads (in the file, or that its triangles pair up to) | 74% | 41% | 48% | 53% |
+| separate objects | 23 | 1 | 1 | 1 |
+| loose pieces | 283 | 1 | 1 | 1 |
+| materials | 14 | 1 | 1 | 1 |
+| open edges | 2.1% | 0.0% | 0.0% | 0.0% |
 | faces that pass through their own skin | 0 | - | 0 | 0 |
-| points without four edges | 38% | 63% | 59% | 55% |
+| points without four edges | 28% | 63% | 59% | 55% |
 | pictures | color, normal, roughness, metallic, ao | color | color, roughness, metallic | color, roughness, metallic |
 | colour picture | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 | 2048 x 2048 |
 | UVs claimed twice | 0.0% | 0.0% | 0.0% | 0.0% |
-| picture used | 26% | 66% | 59% | 91% |
-| pixels of colour per size | 630 | 664 | 700 | 1,375 |
-| spread of roughness | 0.14 | - | 0.02 | 0.17 |
-| light in the colour, whole model: bright side to dark side | 1.28 | 1.07 | 1.60 | 1.01 |
-| how much of the brightness that light explains | 2% | 0% | 3% | 0% |
+| picture used | 29% | 66% | 59% | 91% |
+| pixels of colour per size | 667 | 664 | 700 | 1,375 |
+| spread of roughness | 0.16 | - | 0.02 | 0.17 |
+| light in the colour, whole model: bright side to dark side | 1.07 | 1.07 | 1.60 | 1.01 |
+| how much of the brightness that light explains | 1% | 0% | 3% | 0% |
 | bones | 0 | 0 | 0 | 0 |

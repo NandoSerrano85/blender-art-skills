@@ -76,6 +76,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `cel_check.hero`: patches of shadow on a face | more than 3 | House: one clean edge gives 2 |
 | `rig_check.poses`: volume, stretch, crossed, girth | under 0.85, over 3.5, over 5 %, under 0.75 | House: they part the kit's sound bindings (3.04 with the arms overhead) from a plain one on the light body (4.1 to 5.3) |
 | `uv_bake.report`: stretch, squash | above 2 | House |
+| `uv_bake.unwrap`, `report`: share of the picture used | scraps join under 35 % (under 50 % with a hundred of them), a note under 35 %, a should fix under 15 % (a note when under a hundred islands already reach across the picture: their shapes are the cause) | The 15 % was asked for (issue 83), the rest is house |
+| `uv_bake.report(size=)`: space between islands | under two pixels a should fix, under four a note | Two pixels of margin was asked for (issue 83); a note, because ordinary unwraps come that close |
+| `uv_bake.unwrap`: what may join | islands under ten faces, every face within 40 degrees of the way the piece is laid, a rim of 400 edges at most | Ten was asked for (issue 83). House: 40 degrees stretches 1.3 times at most; the rim keeps it quick |
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
 | `show_check.turntable`: burnt out, small in the frame, steps | over 2 % of the subject white; under .35 of the frame; a step more than 2 % off | The first is `review.measure`'s line; the others are house |
 | `show_check.move`: jolt, jerk, horizon | an end at over 35 % of the fastest speed; third difference over max(.25, 100 / n²) of it; over 0.5 degrees | House, set so that `show.ease` passes and a linear or stitched move does not |
