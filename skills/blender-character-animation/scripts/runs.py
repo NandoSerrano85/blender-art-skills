@@ -17,7 +17,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'runs.py needs Blender 5.0 or l
 from mathutils import Vector, Matrix, Quaternion
 import finding
 from finding import should, note
-import motion
+import joints, motion
 
 # frames: one cycle at 24 frames a second; run() scales it to the scene's rate. lean: the trunk forward, degrees. twist: how far the chest turns
 # against the hips, each way. roll: how far the hip on the swinging side drops, degrees. bob: rise and fall, in leg lengths.
@@ -31,6 +31,7 @@ STYLES = {
 FEWEST = 9                                                  # frames a cycle: with eight no frame has both feet in the air
 KNEE = 125                                                  # the furthest the knee of the swinging leg folds, degrees
 SHORT = .38                                                 # legs (thigh and shin) under this share of the height are too short for these carries
+WHIP = 470                                                  # an upper arm that turns so fast, in degrees a cycle, whips. The pumping arm of `travel` turns at 341 to 366 at its fastest (5 to 8 heads)
 SPINE = ('hips', 'spine', 'chest')
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 
@@ -234,15 +235,17 @@ def run(rig, style='trail', clip=None, start=1, hand='R', quiet=False, **change)
         def arm(s, wrist, elbow, palm):
             l1, l2 = B['upper arm.' + s].length, B['forearm.' + s].length; e, at = _two(P['upper arm.' + s], wrist, l1, l2, elbow)
             short['hand.' + s] = max(short.get('hand.' + s, 0), _over(P['upper arm.' + s], wrist, l1, l2))
-            u = (e - P['upper arm.' + s]).normalized(); q = _aim(T['upper arm.' + s] - H['upper arm.' + s], u)
-            square = lambda v: v - u * v.dot(u); have, want = square(q @ -Y), square(at - e)      # an elbow folds ahead at rest, and here along the forearm (never quite straight: _two)
-            D['upper arm.' + s] = Quaternion(u, math.atan2(u.dot(have.cross(want)), have.dot(want))) @ q      # so the arm is turned about its own length until the two agree
+            # The arm is aimed, then turned about its own length until the elbow folds towards the forearm. At rest it folds to the front; from
+            # an arm drawn straight to the front, up.
+            rest = (T['upper arm.' + s] - H['upper arm.' + s]).normalized(); folds = -Y if rest.cross(Y).length > 1e-5 else Z
+            aimed = _aim(rest, e - P['upper arm.' + s]); along = aimed @ rest
+            D['upper arm.' + s] = Quaternion(along, joints._about(along, aimed @ folds, at - e)) @ aimed
             D['forearm.' + s] = _aim(T['forearm.' + s] - H['forearm.' + s], at - e)
             P['forearm.' + s], P['hand.' + s] = e, at; D['hand.' + s] = _aim(T['hand.' + s] - H['hand.' + s], palm if palm is not None else at - e)
         sw = -out                                           # the sword hand's side
         def pump(s, k, wide):                               # an arm that swings against the leg of its own side: forward and up across, back past the hip
             sx = 1 if s == 'L' else -1; g = .5 - .5 * k; v = Vector((sx * (.095 + .055 * g), -.200 + .300 * g, .020 - .165 * g))
-            arm(s, chest(v.x * wide, v.y, v.z), Vector((sx * .35, .8, -.55)), None)
+            arm(s, chest(v.x * wide, v.y, v.z), _turn(X, S['lean'] - 16) @ Vector((sx * .35, .8, -.55)), None)      # the elbow points back and down from the chest, however far that leans
         swing = c if hand == 'R' else -c                    # the sword hand's own swing, 1 forward, -1 back: an arm is forward when the other side's foot lands
         if style == 'trail':                                # the sword arm is locked low behind the hip; the free hand is up in front and barely moves
             # the blade swings once a cycle: under the hand as the other side's foot lands, trailing out behind half a cycle later
@@ -281,6 +284,10 @@ def run(rig, style='trail', clip=None, start=1, hand='R', quiet=False, **change)
         if (z - H['root'].z) * up < .01 * size:
             under = 'under' if z < H['root'].z else 'off'
             notes.append(should(f'the {what} is {abs(z - H["root"].z) * up * 100:.0f} cm {under} the ground', 'Make a shorter blade (with_sword(length=)) or raise hips'))
+    for s in 'LR':                                              # an elbow thrown from one side to the other: the joints are in order on every frame, and only the speed tells
+        q = [D['clavicle.' + s].inverted() @ D['upper arm.' + s] for D, _ in done.values()]; a = [math.degrees(x.rotation_difference(y).angle) for x, y in zip(q, q[1:])]
+        a = [min(x, 360 - x) for x in a]; most = max(a)
+        if most * N > WHIP: notes.append(should(f'upper arm.{s} whips: it turns {most:.0f} degrees from frame {start + a.index(most):g} to the next', 'Bring lean, twist and roll nearer to those of the style'))
     if 'frames' not in change and N > round(S['frames'] * fps / 24):
         seen = f'at {fps:g} frames a second the cycle is {N} frames, {N / fps:.2f} s instead of {S["frames"] / 24:.2f}'
         notes.append(note(seen, 'Fewer frames never show both feet in the air. Play it faster, or render at 18 frames a second or more'))

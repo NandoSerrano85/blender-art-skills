@@ -1681,20 +1681,45 @@ def _():
     expect(toe.z - along(P[1], 'toe.L').z > -.2, f'the toes point into the ground as the heel lifts ({toe.z:.2f})')
 
 
-@case('runs: every joint stays inside what people do, in every style, for either hand, at any frame rate, and the elbows fold on their hinge')
+@case('runs: every joint stays inside what people do, in every style, for either hand, at four frame rates and leaned far over: elbows on their hinge, and no arm that whips')
 def _():
     sc = bpy.context.scene
-    for fps, heads, hands in ((24, 7.5, 'RL'), (24, 5, 'RL'), (60, 6, 'RL')):
+    def held(style, heads, hand, **change):
+        rig, r, _P = run_poses(heads, style, hand, **change); who = f'{style} {change or ""}, {heads} heads, hand {hand}, {sc.render.fps} a second'; B, N = rig.data.bones, r['frames']; was, most = {}, 0
+        past = [x for x in joints.check(rig, quiet=True) if x.severity != 'note']; expect(not past, f'{who}: {past}')
+        for i in range(1, N + 2):                           # N + 1 is the first pose again, so the join is in it
+            sc.frame_set(i)
+            for s in ('.L', '.R'):
+                a, b = ((rig.pose.bones[n + s].matrix @ B[n + s].matrix_local.inverted()).to_quaternion() for n in ('upper arm', 'forearm'))
+                rest = [(B[n + s].tail_local - B[n + s].head_local).normalized() for n in ('upper arm', 'forearm')]; hinge = (a @ rest[0].cross(Vector((0, -1, 0)))).normalized()
+                off = math.degrees(math.asin(max(-1, min(1, hinge.dot(b @ rest[1]))))); expect(abs(off) < 1, f'{who}: the elbow{s} stands {off:.1f} degrees off its hinge at {i}')
+                q = a.inverted() @ b; wring = (math.degrees(2 * math.atan2(Vector((q.x, q.y, q.z)).dot(rest[1]), q.w)) + 180) % 360 - 180; expect(abs(wring) < 90, f'{who}: the forearm{s} is turned {wring:.0f} degrees about itself against the upper arm at {i}')
+                q = rig.pose.bones['upper arm' + s].rotation_quaternion.copy(); turn = math.degrees(was[s].rotation_difference(q).angle) % 360 if s in was else 0; was[s] = q; most = max(most, min(turn, 360 - turn) * N)
+        expect(most < 430, f'{who}: an upper arm turns at {most:.0f} degrees a cycle'); return [x for x in r['notes'] if 'whips' in x]      # the pumping arm of travel does 378 at most, and 416 on a chibi
+    for fps, heads in ((24, 7.5), (24, 5), (12, 6), (30, 6), (60, 6), (24, 3.5)):
         sc.render.fps = fps
-        for hand in hands:
-            for style in runs.STYLES:
-                rig, r, P = run_poses(heads, style, hand); past = [x for x in joints.check(rig, quiet=True) if x.severity != 'note']
-                expect(not past, f'{style}, {heads} heads, hand {hand}, {fps} a second: {past}'); was = {}
-                for i in range(1, r['frames'] + 2):         # the turn of the upper arm about its own length runs on evenly, over the join too
-                    sc.frame_set(i)
-                    for n in ('upper arm.L', 'upper arm.R'):
-                        q = rig.pose.bones[n].rotation_quaternion.copy(); turn = math.degrees(was[n].rotation_difference(q).angle) % 360 if n in was else 0; was[n] = q
-                        expect(min(turn, 360 - turn) < 1000 / fps, f'{style}, {heads} heads, hand {hand}: {n} turns {min(turn, 360 - turn):.0f} degrees in one frame of {fps} a second, at {i}')
+        for hand in 'RL':
+            for style in runs.STYLES: expect(not held(style, heads, hand), f'{style} is said to whip')
+    sc.render.fps = 24
+    for lean in (-10, 35, 40, 60): expect(not held('travel', 6, 'R', lean=lean) and not held('travel', 7.5, 'L', lean=lean), f'travel at lean {lean} is said to whip')
+    r = run_poses(6, 'travel', twist=60)[1]; expect([x.severity for x in r['notes'] if 'upper arm.R whips' in x] == ['should fix'], f'an arm that whips is not named: {r["notes"]}')
+    r = run_poses(6, 'ready', roll=45)[1]; expect(any('upper arm.L whips' in x for x in r['notes']), f'the hand on the scabbard throws its elbow about: {r["notes"]}')
+
+
+@case('runs: arms drawn straight to the front fold up, and turn as steadily as any others')
+def _():
+    sc = bpy.context.scene
+    for lean in (0, 1e-6, .0005):                           # exactly ahead, off by what rounding leaves, and a little to the side
+        for style in runs.STYLES:
+            bones = dict(sword_bones(6, 'L'))
+            for s in ('.L', '.R'):
+                d = Vector((lean if s == '.L' else -lean, -1, 0)).normalized(); at = Vector(bones['upper arm' + s][0])
+                for n in ('upper arm', 'forearm', 'hand'): a, b, up = bones[n + s]; to = at + d * (Vector(b) - Vector(a)).length; bones[n + s] = (at, to, up); at = to
+            rig = m.rig(f'ahead{len(bpy.data.objects)}', bones); r = runs.run(rig, style, clip=f'ahead{len(bpy.data.actions)}', quiet=True); past = [x for x in [*r['notes'], *joints.check(rig, quiet=True)] if x.severity != 'note']; expect(not past, f'{style}, arms {lean} off: {past}'); was = {}
+            for i in range(1, r['frames'] + 2):
+                sc.frame_set(i)
+                for n in ('upper arm.L', 'upper arm.R'):
+                    q = rig.pose.bones[n].rotation_quaternion.copy(); turn = math.degrees(was[n].rotation_difference(q).angle) % 360 if n in was else 0; was[n] = q; expect(min(turn, 360 - turn) * r['frames'] < 430, f'{style}, arms {lean} off: {n} turns {turn:.0f} degrees at {i}')
 
 
 @case('runs: a left hander runs as the mirror of a right hander')

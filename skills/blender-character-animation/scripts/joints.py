@@ -160,7 +160,7 @@ class Person:
         """The directions, square to the upper bone at rest, in which a hinge may fold. An elbow: ahead. A knee: back, away from where the figure
         faces, or from where its own foot points; anything between the two is the same knee, since a foot may stand turned out from it."""
         t = self.rest(BASE[joint][0] + s)
-        if joint == 'elbow': return [_flat(self.ahead, t)]
+        if joint == 'elbow': return [_flat(self.ahead if t.cross(self.ahead).length > 1e-5 else self.up, t)]      # an arm drawn straight ahead folds up
         own = self.toward(s); return [_flat(-self.ahead, t)] + ([_flat(-own, t)] if own and own.dot(self.ahead) < .9999 else [])
 
     def fold(self, joint, s):
