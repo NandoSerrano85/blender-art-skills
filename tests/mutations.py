@@ -2114,6 +2114,12 @@ FIXES = [
     ('look file: what the validator finds is in the export report', [A + 'motion.py'],
      "r['look'] = written; r['notes'] += said", "r['look'] = written",
      'test_animation', 'writes the look file of toon meshes'),
+    ('look file: another working space is refused', [K + 'look.py', A + 'look.py'],
+     'if space != WORKING: raise', 'if False: raise',
+     'test_cel', 'working space other'),
+    ('look file: two materials of one name are refused', [K + 'look.py', A + 'look.py'],
+     'if mats.setdefault(s.material.name, s.material) != s.material: raise', 'if mats.setdefault(s.material.name, s.material) is None: raise',
+     'test_cel', 'working space other'),
 ]
 
 

@@ -844,6 +844,22 @@ def _():
     d, r = _look([o]); expect(d['lights']['toon light']['follows'] is None and d['not_carried'] == ['light_follows'], f'{d["lights"]} {d["not_carried"]}')
 
 
+@case('look file: a working space other than Linear Rec.709 is refused, and so are two materials of one name')
+def _():
+    _lit(); o = ball(material=t.toon('skin', '#ffe0cc')); lib = out('lib.blend'); bpy.data.libraries.write(lib, {o.data.materials[0]})
+    with bpy.data.libraries.load(lib, link=True) as (have_, want): want.materials = ['skin']
+    linked = next(m for m in bpy.data.materials if m.library); other = ball(name='other', material=linked, at=(2, 0, 0))
+    def refused(objs, *words):
+        path = out('refused.look.json'); os.path.exists(path) and os.remove(path)
+        try: t.look(objs, path)
+        except ValueError as e: expect(all(w in str(e) for w in words) and not os.path.exists(path), f'{e}; written: {os.path.exists(path)}'); return
+        expect(False, f'not refused: {words}')
+    refused([o, other], 'two materials are called skin')
+    expect(_mats(_look([other])[0])['skin']['base'] == '#ffe0cc', 'the linked material alone is read')
+    bpy.ops.wm.set_working_color_space(working_space='ACEScg'); expect(bpy.data.colorspace.working_space != 'Linear Rec.709', 'the working space did not change')
+    refused([o], 'Linear Rec.709', bpy.data.colorspace.working_space)
+
+
 def _rebuilt(objs, stored_normal=False, edit=None):
     """Render these, then rebuild every material from the look file alone (tests/look_rebuild.py) and render again: the share of the figure's
     pixels that differ by more than 8 of 255."""
