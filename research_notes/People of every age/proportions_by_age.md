@@ -410,55 +410,58 @@ The values behind `figure.Head(age=...)`. Written before the builder. All length
 | upper skull | `width` (factor; head .770 wide at 1) | 1 | .974 | .955 | .961 | .942 | .916 | .896 | .896 | .896 | .896 | S |
 | upper skull | `depth` (factor; head .881 deep at 1) | 1 | 1.098 | 1.076 | 1.083 | 1.062 | 1.032 | 1.01 | 1.01 | 1.01 | 1.01 | S |
 | upper skull | `cranium` | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | E |
-| upper skull | `forehead` | 0 | .8 | .7 | .5 | .3 | .1 | 0 | 0 | 0 | 0 | E |
+| upper skull | `forehead` | 0 | 1 | 0.8 | 0.5 | 0.2 | 0.1 | 0 | 0 | 0 | -0.2 | E |
 | upper skull | `brow_ridge` | 0 | 0 | 0 | 0 | 0 | .1 | .2 | .45 | .5 | .55 | E |
-| upper skull | `temple` (hollow) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .15 | .35 | .8 | E |
-| eyes | `eye_z` | .40 | .355 | .368 | .385 | .4 | .435 | .455 | .48 | .48 | .475 | S at 8, 12, adult; else E |
+| upper skull | `temple` (hollow) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.15 | 0.5 | 0.9 | E |
+| eyes | `eye_z` | .40 | 0.345 | 0.365 | 0.388 | 0.4 | 0.435 | 0.455 | 0.47 | 0.47 | 0.47 | S at 8, 12, adult; else E |
 | eyes | `eye_x` | .168 | .178 | .174 | .167 | .161 | .158 | .155 | .149 | .149 | .147 | E |
-| eyes | `eye_width` | .165 | .177 | .173 | .165 | .157 | .153 | .149 | .136 | .132 | .126 | E |
-| eyes | `eye_height` | .175 | .178 | .173 | .163 | .152 | .145 | .136 | .112 | .102 | .09 | E |
-| eyes | `eye_tilt` (degrees) | 4 | 3 | 3 | 4 | 4 | 4 | 4 | 4 | 2 | -2 | E |
+| eyes | `eye_width` | .165 | 0.18 | 0.175 | 0.168 | 0.16 | 0.155 | 0.15 | 0.13 | 0.13 | 0.126 | E |
+| eyes | `eye_height` | .175 | 0.19 | 0.182 | 0.165 | 0.148 | 0.143 | 0.138 | 0.098 | 0.095 | 0.085 | E |
+| eyes | `eye_tilt` (degrees) | 4 | 2 | 3 | 4 | 4 | 4 | 5 | 4 | 0 | -4 | E |
 | eyes | `eye_depth` (socket) | 1 | .6 | .65 | .7 | .8 | .9 | 1.0 | 1.1 | 1.3 | 1.8 | E |
-| eyes | `lid` (heavy upper lid) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | .35 | .75 | E |
-| eyes | `brow_height` | .16 | .15 | .155 | .16 | .16 | .155 | .15 | .14 | .14 | .155 | E |
-| eyes | `brow_weight` | 1 | .5 | .6 | .8 | .95 | 1 | 1.1 | 1.35 | 1.2 | .5 | E |
+| eyes | `lid` (heavy upper lid) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.1 | 0.55 | 0.9 | E |
+| eyes | `brow_height` | .16 | 0.165 | 0.16 | 0.16 | 0.155 | 0.155 | 0.15 | 0.14 | 0.14 | 0.155 | E |
+| eyes | `brow_weight` | 1 | 0.5 | 0.55 | 0.7 | 0.85 | 0.95 | 0.95 | 1.5 | 1.3 | 0.6 | E |
 | ears | `ear_z` | .36 | .33 | .34 | .35 | .36 | .38 | .39 | .40 | .40 | .39 | E |
-| ears | `ear_size` | .17 | .17 | .17 | .172 | .172 | .17 | .17 | .17 | .18 | .205 | E |
+| ears | `ear_size` | .17 | 0.16 | 0.165 | 0.172 | 0.175 | 0.172 | 0.17 | 0.17 | 0.19 | 0.215 | E |
 | ears | `ear_out` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | E |
-| nose | `nose` (size of the tip) | 1 | .45 | .55 | .7 | .85 | .95 | 1 | 1.35 | 1.45 | 1.6 | E |
-| nose | `nose_z` (height of the tip) | .30 | .255 | .262 | .273 | .283 | .29 | .292 | .3 | .29 | .272 | E |
+| nose | `nose` (size of the tip) | 1 | 0.2 | 0.3 | 0.55 | 0.75 | 0.8 | 0.85 | 0.9 | 0.95 | 1.05 | E |
+| nose | `nose_z` (height of the tip) | .30 | 0.242 | 0.255 | 0.272 | 0.282 | 0.29 | 0.295 | 0.292 | 0.28 | 0.265 | E |
 | nose | `bridge` | 1 | .1 | .2 | .4 | .65 | .85 | 1 | 1.8 | 1.85 | 1.9 | E |
-| nose | `nose_width` | 1 | .75 | .78 | .85 | .92 | .97 | 1 | 1.2 | 1.25 | 1.4 | E |
-| mouth | `mouth_z` | .165 | .13 | .137 | .149 | .158 | .165 | .168 | .182 | .175 | .168 | E |
-| mouth | `mouth_width` | .075 | .056 | .06 | .068 | .075 | .08 | .083 | .092 | .093 | .093 | E |
-| mouth | `mouth_curve` (up at the corners) | .5 | .55 | .55 | .55 | .55 | .5 | .45 | .35 | .2 | -.2 | E |
-| mouth | `lips` (fullness) | 1 | 1.2 | 1.2 | 1.15 | 1.1 | 1.1 | 1.1 | .95 | .7 | .35 | E |
-| cheeks | `cheeks` (width of the lower face) | .5 | 1 | .9 | .68 | .5 | .42 | .35 | .2 | .25 | .25 | E |
+| nose | `nose_width` | 1 | 0.7 | 0.75 | 0.85 | 0.9 | 0.95 | 1 | 1.2 | 1.3 | 1.4 | E |
+| mouth | `mouth_z` | .165 | 0.122 | 0.134 | 0.15 | 0.158 | 0.165 | 0.168 | 0.182 | 0.175 | 0.168 | E |
+| mouth | `mouth_width` | .075 | 0.055 | 0.058 | 0.068 | 0.078 | 0.08 | 0.083 | 0.095 | 0.095 | 0.095 | E |
+| mouth | `mouth_curve` (up at the corners) | .5 | 0.6 | 0.6 | 0.55 | 0.55 | 0.5 | 0.45 | 0.3 | 0 | -0.35 | E |
+| mouth | `lips` (fullness) | 1 | 0.8 | 0.9 | 1 | 1 | 1 | 1.1 | 0.9 | 0.6 | 0.3 | E |
+| cheeks | `cheeks` (width of the lower face) | .5 | 1 | 0.9 | 0.65 | 0.5 | 0.45 | 0.35 | 0.2 | 0.25 | 0.25 | E |
 | cheeks | `cheekbone` | 0 | 0 | 0 | 0 | 0 | .15 | .3 | .7 | .5 | .8 | E |
-| cheeks | `cheek_fullness` | 0 | 1 | .8 | .45 | .15 | .05 | 0 | -.25 | -.25 | -.7 | E |
-| cheeks | `fold` (nose to mouth) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .05 | .45 | 1 | E |
-| jaw and chin | `jaw` (0 pointed, 1 square) | .35 | .55 | .5 | .4 | .32 | .3 | .3 | .85 | .82 | .7 | E |
-| jaw and chin | `chin` (forward) | 0 | -1 | -.8 | -.45 | -.15 | -.05 | 0 | .6 | .55 | .6 | E |
-| jaw and chin | `jowl` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .4 | 1 | E |
+| cheeks | `cheek_fullness` | 0 | 1 | 0.72 | 0.4 | 0 | 0 | 0.1 | -0.3 | -0.5 | -0.8 | E |
+| cheeks | `fold` (nose to mouth) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.75 | 1 | E |
+| jaw and chin | `jaw` (0 pointed, 1 square) | .35 | 0.5 | 0.42 | 0.33 | 0.32 | 0.3 | 0.3 | 0.8 | 0.75 | 0.65 | E |
+| jaw and chin | `chin` (forward) | 0 | -0.2 | -0.2 | -0.15 | -0.1 | -0.05 | 0 | 0.6 | 0.55 | 0.6 | E |
+| jaw and chin | `chin_round` (round from below) | 0 | 1 | 0.75 | 0.4 | 0 | 0 | 0 | 0 | 0 | 0 | E |
+| jaw and chin | `jowl` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0.7 | 1 | E |
 
 ### 6c. What a check may say
 
-- **A grown head wider than .74** of its height (`age` 15 and over): wider than the measured grown heads (.66 to .73).
-- **Eyes at .47 or higher** at ages 6.9 to 9: that is where grown people have them; the measured children have .35 to .42.
+- **A grown head wider than .74** of its height (`age` 15 and over): wider than the measured grown heads are on average (.66 to .73).
+- **Eyes at .47 or higher** at ages 6.9 to 9: that is where grown people have them; the measured children have .35 to .42 (a difference of group means).
 - **Eyes under .43** from 18 years: measured adults have .46 to .54.
 - Nothing else. Every other value in 6b has no measurement behind its amount, and from 9 to 18 and under 6.9 years the eye line has none either.
 
+**These are limits on means, and single people lie outside them.** In the twins [6], girls of 18.3 have a breadth of 14.6 ± 0.52 cm and a head height of 20.8 ± 1.03 cm: a ratio of about .70 with a spread of .03 to .04, so **about 11 to 19 % of those girls are over .74** (boys of 14.8: 3 to 9 %; a calculation for a correlation of 0 to .5 between the two and a normal spread, not a count). For that reason each is a note and never more. A realistic head of another build needs limits of its own.
+
 ### 6d. What was built, and how it looks
 
-`figure.Head(age=...)` builds the table of 6b; `face_sheets.py` in this folder makes both pictures: bare heads at one size, so that only the face can tell the age.
+`figure.Head(age=...)` builds the table of 6b; `face_sheets.py` in this folder makes both pictures: heads at one size, bare so that only the face can tell the age, and one row in cel shading with hair (grey for the elder).
 
-![The nine ages: front, three quarters, side](face_ages.png)
+![The nine ages: front, three quarters, side, and cel shaded with hair](face_ages.png)
 
 ![Every control at both ends](face_controls.png)
 
-Judged by the builder. A second agent that saw only four unlabelled heads (15, 25, 50 and 75 years, shuffled), built with the first values of this table, put them in the right order.
+Judged by the builder in cel and clay. In the first review two readers without labels put nine shuffled heads of this table's predecessor, and of the reviewer's variant, in the right order; the present values merge the two and have not been read blind.
 
-- **Reads:** the children against the adults, by full cheeks, low large eyes, a short chin and a small nose. From 1 to 8 years the lower face narrows and lengthens and the chin comes forward. The adult against the teenager by a square jaw line, a longer lower face and the bridge of the nose. The elder by small lidded eyes, thin brows, a long nose, the fold beside it and a downturned mouth.
-- **Weak:** 1 against 2 years is slight, and 8 against 12. Middle age is the fold, and a little in the eyes. The elder has no wrinkles and hair is not part of this (phase 4, and issue 18).
-- **Of the kit's head, as it was before:** the ears are plain paddles, the nose from the front is one tick, the crown is pointed, faint bands cross the forehead, and drawn anime eyes stay large at every age.
-- **Controls that show little** in flat light: `brow_ridge`, `eye_depth`, `bridge`, `lips`, `cheekbone`, `jowl`.
+- **Reads:** the infant and the toddler by a chin that is round from below, full cheeks, low large eyes and a very small nose and mouth; at 5 and 8 the lower face narrows and lengthens. The adult against the teenager by a square jaw line, small eyes, heavy brows and the bridge of the nose. Middle age and the elder by a drawn fold from nose to mouth, lids, a downturned mouth, and in the elder thin brows and a long nose.
+- **Weak:** 1 against 2 years is slight, and 8 against 12. Adult against middle age with hair is close. The elder has no wrinkles beyond the fold, and hair is the user's choice (phase 4, and issue 18).
+- **Of the kit's head, as it was before:** the ears are plain paddles, the nose from the front is one tick with a small patch of shade under a grown one, the crown is pointed, faint bands cross the forehead, and drawn anime eyes stay large at every age.
+- **Controls that show little** in flat light, but in clay and from the side: `brow_ridge`, `eye_depth`, `bridge`, `lips`, `cheekbone`.

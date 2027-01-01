@@ -1,5 +1,6 @@
-"""The two pictures of section 6: the nine ages from the front, three quarters and the side (face_ages.png), and every face control at
-both ends (face_controls.png). Bare heads with ears, all at one size, so that only the face can tell the age.
+"""The two pictures of section 6: the nine ages from the front, three quarters and the side and in cel shading with hair (face_ages.png),
+and every face control at both ends (face_controls.png). Heads with ears, all at one size and bare but for the last row, so that only the
+face can tell the age.
 
     python "research_notes/People of every age/face_sheets.py" [ages|controls] [--out FOLDER]
 
@@ -9,7 +10,8 @@ import math, os, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'skills', 'blender-character-modeling', 'scripts'))
 import bpy
 from mathutils import Vector
-import figure as f
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'skills', 'blender-cel-shading', 'scripts'))
+import figure as f, toon
 from PIL import Image, ImageDraw, ImageFont
 
 COLOURS = dict(skin=(.72, .45, .33), white=(.80, .80, .78), iris=(.10, .045, .02), iris_low=(.24, .12, .05), pupil=(.006, .004, .004), glint=(.95, .95, .95),
@@ -39,6 +41,16 @@ def head(**kw):
     return h
 
 
+def cel(age, turn):
+    """The same head with the kit's hair, in cel shading with a line round it; the elder's hair grey."""
+    hue = dict(skin='#eab99a', white='#f4f2ee', iris='#5a3822', iris_low='#8a5a34', pupil='#160d0a', glint='#ffffff', lash='#2a1a14', brow='#4a2f20', line='#8a4038', inside='#5a1c1c', tongue='#b8605a', fold='#b07a66')
+    hair = '#b9b5ae' if age == 'elder' else '#4a3022'
+    m = {k: toon.flat(k, v) for k, v in hue.items() if k != 'skin'}; skin = toon.toon('skin', hue['skin'], toon.shadow_of(hue['skin']))
+    h = f.Head(1.0, age=age, material=skin); f.eyes(h, m); f.mouth(h, m); f.nose(h, m['fold']); f.ears(h, skin); f.hair(h, toon.toon('hair', hair, toon.shadow_of(hair)))
+    a = math.radians(turn - 38); toon.light((math.sin(a) * .6, -math.cos(a) * .6, .6))
+    for o in [o for o in bpy.data.objects if o.type == 'MESH' and (o == h.mesh or o.name.startswith(('ear.', 'hair', 'fringe')))]: toon.ink(o, .0045)
+
+
 def shoot(c, s, turn, path):
     """turn: degrees round the head from the front. The key light comes from over the camera's left shoulder."""
     a = math.radians(turn); look = Vector((0, .02, .5))
@@ -58,16 +70,17 @@ def sheet(rows, cols, cells, px, top, left, out):
     page.quantize(128, dither=Image.Dither.NONE).save(out, optimize=True); print(out, os.path.getsize(out) // 1000, 'kB')     # a palette: the repository stays light
 
 
-def ages(folder, tmp, px=270):
+def ages(folder, tmp, px=230):
     cells = {}; names = list(f.AGES)
     for k, age in enumerate(names):
         c, s = scene(px); head(age=age)
         for r, turn in enumerate((0, 40, 90)): cells[r, k] = shoot(c, s, turn, os.path.join(tmp, f'{k}_{r}.png'))
-    sheet(3, len(names), cells, px, [f'{n} ({f.AGES[n]["years"]})' for n in names], ('front', 'three quarters', 'side'), os.path.join(folder, 'face_ages.png'))
+        c, s = scene(px); cel(age, 30); c.data.ortho_scale = 1.6; cells[3, k] = shoot(c, s, 30, os.path.join(tmp, f'{k}_cel.png'))
+    sheet(4, len(names), cells, px, [f'{n} ({f.AGES[n]["years"]})' for n in names], ('front', 'three quarters', 'side', 'cel, with hair'), os.path.join(folder, 'face_ages.png'))
 
 
 # the view that shows a control best: 0 the front, 40 three quarters, 90 the side
-VIEW = dict(depth=90, forehead=90, brow_ridge=40, temple=0, eye_depth=40, cranium=90, bridge=90, nose=90, nose_z=0, chin=90, jowl=40, fold=25,
+VIEW = dict(depth=90, forehead=90, brow_ridge=40, temple=0, eye_depth=40, cranium=90, bridge=90, nose=90, nose_z=0, chin=90, chin_round=25, jowl=40, fold=25,
             cheekbone=25, cheek_fullness=40, ear_out=0, lips=40)
 
 

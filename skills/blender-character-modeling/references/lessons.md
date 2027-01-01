@@ -6,7 +6,7 @@ proof. A lesson is deleted when a script or a check makes it automatic. At most 
 ## 2027-01-01 Large eyes do not make a child's face
 - Saw: Heads built for 1 to 8 years with large low eyes still read as small adults.
 - Cause: The plain head's lower face runs in a V to a pointed chin, and `jaw=` alone does not round it. The outline says age before the eyes do.
-- Do: Widen the lower face itself (`face={'cheek_fullness': 1}`, as `age=` does), and look at the ages side by side without labels.
+- Do: Widen the lower face itself and round the chin from below (`face={'cheek_fullness': 1, 'chin_round': 1}`, as `age=` does), and look at the ages side by side without labels, in cel as well as clay.
 - Proof: tests/test_faces.py "a young child is round in the lower face and an adult is not"
 
 ## 2027-01-01 Cut clothes by the joints: a child is not a narrow adult
