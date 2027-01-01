@@ -1223,6 +1223,13 @@ def _():
         joining.join(order, dst, 24); expect(flagged(show_check.film(p, quiet=True), 'pictures are not'), f'not seen: {len(set(order))} pictures')
 
 
+@case('after a turn a part hidden on screen stands where it stood; a rigid body that follows its parent is taken')
+def _():
+    r = _rod(); shy = box('shy', (.3, .3, .3), (0, 1, .2)); shy.hide_viewport = True; quick(); bpy.context.view_layer.update(); had = np.array(shy.matrix_world)
+    turned('shy', [r, shy], frames=6); bpy.context.view_layer.update(); expect(np.abs(np.array(shy.matrix_world) - had).max() < 1e-6, f'{shy.matrix_world}')
+    bpy.context.view_layer.objects.active = r; bpy.ops.rigidbody.object_add(); r.rigid_body.kinematic = True; show._turning([r])
+
+
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')
 def _():
     import subprocess, sys

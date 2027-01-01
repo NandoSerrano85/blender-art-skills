@@ -14,6 +14,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A part of the subject stays where it was | A constraint or a simulation places it, not its parent | Mute it, bake it, or turn what it follows | `show.turntable` refuses |
 | A hole or a mirrored half slides about as the thing turns | The cutter or mirror object stayed where it was | `show.turntable` turns it along; by hand, parent it to the spin | `show.turntable` |
 | A part stands still, or turns twice as far | A constraint in world space, Child Of inside the subject, a baked simulation, a driver that reads the world | Mute or apply it; `show.turntable` names the part | `show.turntable` refuses |
+| A turn is right at 90 degrees and wrong later | A limit, a late influence, a parent's NLA strip | Fix what is named with its frame | `show.turntable` measures every frame |
+| A sound boolean is refused | Float and Manifold give the points in another order | Compare as sets where the order does not fit | `show.turntable` does |
+| A pattern swims over the turning subject | Coordinates or a projector that stays behind | Give it to subject= or use object coordinates of itself | `show_check.turntable` |
 | Fog or grass of the set counts as the subject | The edge was read with the whole scene rendered | Read it in a scene of the subject alone; `show.turntable` does | `show_check.turntable` |
 | The whole set goes round | The subject shares a parent with floor, walls and props | Turn the subject, not the parent | `show.turntable` |
 | A jump at the join although the steps are equal | The subject's own animation does not fit the turn | Loop it a whole number of times in `frames` | `show_check.turntable` |
