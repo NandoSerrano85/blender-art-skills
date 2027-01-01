@@ -20,6 +20,7 @@ _only = quads._only
 MARGIN = .008                                               # the space round every island, as a share of the picture, while there is room for it
 APART = 2                                                   # pixels: the least of that space at the size that will be baked, so two islands lie at least twice this apart
 ENOUGH, CROWDED = .35, .15                                  # the share of the picture used: under the first it is packed again or noted, under the second it is a should fix
+FEW = 8                                                     # islands: this few are packed as boxes. Their own shapes took 25 s on a cone, for a few parts in a hundred of the picture on a cylinder and none on the cone
 WIDEST = .1                                                 # the widest margin that can be asked for
 HALF, HEAP = .5, 100                                        # under this share used, with at least so many scraps, joining and packing again is tried too
 CAP = .18                                                   # over the root of the number of islands: the widest margin that still leaves them room
@@ -118,9 +119,9 @@ def _pack(obj, margin):
     (ADD), the scale they were given is measured, and they are packed once or twice more when that left the margin off."""
     _only(obj); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
     bpy.ops.object.mode_set(mode='OBJECT'); start = _uvs(obj); before = max(_uv_area(obj), 1e-12); add = margin * math.sqrt(before / FILL)
-    last = None
+    last = None; boxes = {'shape_method': 'AABB'} if _islands(obj)[1] <= FEW else {}
     for _ in range(6):
-        _put(obj, start); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.pack_islands(rotate=True, margin_method='ADD', margin=add); bpy.ops.object.mode_set(mode='OBJECT')
+        _put(obj, start); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.uv.pack_islands(rotate=True, margin_method='ADD', margin=add, **boxes); bpy.ops.object.mode_set(mode='OBJECT')
         scale = math.sqrt(_uv_area(obj) / before); got = add * scale       # got: the margin as it came out, once the islands were scaled to fit
         if margin * .98 <= got <= margin * 1.04 or not scale: break
         x, y = 1 / add, 1 / got                             # these two lie close to a straight line, so the third try usually has it

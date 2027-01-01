@@ -600,6 +600,11 @@ def cylinder(sides=32):
     return b.add('cylinder', [(x, y, z) for z in (0, 1) for x, y in at], F + [tuple(range(sides))[::-1], tuple(range(sides, 2 * sides))])
 
 
+def cone(sides=32):
+    at = [(math.cos(math.tau * i / sides), math.sin(math.tau * i / sides), 0) for i in range(sides)]
+    return b.add('cone', at + [(0, 0, 2)], [(i, (i + 1) % sides, sides) for i in range(sides)] + [tuple(range(sides))[::-1]])
+
+
 def posts(n=40):
     V, F = [], []
     for i in range(n):
@@ -618,7 +623,7 @@ def smart(o):
 
 @case('a plain prop at any size is not packed again, keeps what it used and is done at once')
 def _():
-    for name, make in (('cube', lambda: b.box('cube', (1, 1, 1), round=0)), ('crate', lambda: b.box('crate', (1, .6, .4), round=.03)), ('cylinder', cylinder)):
+    for name, make in (('cube', lambda: b.box('cube', (1, 1, 1), round=0)), ('crate', lambda: b.box('crate', (1, .6, .4), round=.03)), ('cylinder', cylinder), ('cone', cone)):
         o = make(); b.bake(o); main_ = smart(o)
         for size in (2048, 1024, 128):
             packs, pack = [], u._pack; u._pack = lambda *a: packs.append(a) or pack(*a)
@@ -627,7 +632,7 @@ def _():
             expect(not packs or size == 128, f'{name} at {size} was packed again'); expect(u._uv_area(o) > main_ * (.95 if size > 128 else .65), f'{name} at {size}: {u._uv_area(o):.1%} used, {main_:.1%} before')      # two pixels of 128 are a wide margin
             expect(not u._near([o], size), f'{name} at {size}: islands under two pixels of margin')
         t = time.time(); u.unwrap(o, margin=.004); t = time.time() - t
-        expect(t < 12, f'{name}: a margin that was asked for took {t:.0f} s'); expect(not closer(o, .0076) and closer(o, .0095), f'{name}: margin=.004 did not leave .008 between the islands')
+        expect(t < 5, f'{name}: a margin that was asked for took {t:.0f} s'); expect(not closer(o, .0076) and closer(o, .0095), f'{name}: margin=.004 did not leave .008 between the islands')
 
 
 @case('a second layout that uses less of the picture than the first is not kept')
