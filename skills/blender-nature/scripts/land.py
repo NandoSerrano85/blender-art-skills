@@ -212,6 +212,21 @@ def keep_off(ground, more=0.0):
     r = float(float(ground.get('cell', .25)) * .75 * wide + _number('more', more)); return [(float(x), float(y), r) for x, y, _ in P]
 
 
+def _weld(bm, short):
+    """Draws the two ends of every edge shorter than `short` together, where that leaves one closed skin. Merging points by distance alone
+    also welds two sheets that pass close by, or two stones, and then three faces share an edge."""
+    import bmesh
+    near = lambda v: {e.other_vert(v) for e in v.link_edges}
+    for _ in range(4):                                       # one weld can make room for the next
+        done = 0
+        for e in list(bm.edges):
+            if not e.is_valid or e.calc_length() >= short or len(e.link_faces) != 2: continue
+            a, b = e.verts; third = {v for f in e.link_faces if len(f.verts) == 3 for v in f.verts} - {a, b}
+            if near(a) & near(b) != third or any(b in f.verts for f in a.link_faces if f not in e.link_faces): continue
+            bmesh.ops.weld_verts(bm, targetmap={b: a}); done += 1
+        if not done: return
+
+
 def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), full=None, number=0):
     """Adds one block with rounded edges to a bmesh and cuts it with planes, as a mason would: every cut leaves one flat face with crisp edges."""
     import bmesh
@@ -243,16 +258,16 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     import bmesh
     size = _numbers('size (width, depth, height)', size, 3); at = _numbers('at', at, 3); turn = _number('turn', turn)
     if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
-    cuts = _number('cuts', cuts, 0, whole=True); feet = _number('feet', feet, 0, whole=True); detail = _number('detail', detail, 1, 6, whole=True); seed = _number('seed', seed, whole=True); chips = _number('chips', chips, 0, 1); moss = _number('moss', moss, 0, 1)
+    soft = _number('soft', soft, 0); cuts = _number('cuts', cuts, 0, whole=True); feet = _number('feet', feet, 0, whole=True); detail = _number('detail', detail, 1, 6, whole=True); seed = _number('seed', seed, whole=True); chips = _number('chips', chips, 0, 1); moss = _number('moss', moss, 0, 1)
     rng = np.random.default_rng((seed * 811 + 3) % 2**63); a = np.array([size[0] / 2, size[1] / 2, size[2] / 1.36]); bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone')
     _stone(bm, layers, rng, a, cuts, chips, detail, full=size)
     for i in range(feet):
         f = rng.uniform(.28, .45); q = rng.uniform(0, 2 * math.pi); _stone(bm, layers, rng, a * f * rng.uniform(.85, 1.25, 3) * (1, 1, .8), max(3, cuts // 2), chips, max(1, detail - 1), (math.cos(q) * a[0] * .88, math.sin(q) * a[1] * .88), number=i + 1)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(min(size)) * 2e-3); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(min(size)) * 2e-3)      # where two cuts all but meet
+    _weld(bm, float(min(size)) * 4e-3)      # where two cuts all but meet
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); hard = list(dict.fromkeys(e for f in bm.faces if f[layers[0]] for e in f.edges))
     for f in bm.faces: f.smooth = True
     if soft > 0:                                            # worn edges: a stone that has lain there for an age
-        bmesh.ops.bevel(bm, geom=hard, offset=soft * min(size) * .06, segments=2, profile=.5, affect='EDGES'); bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(min(size)) * 2e-3); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(min(size)) * 2e-3)
+        bmesh.ops.bevel(bm, geom=hard, offset=soft * min(size) * .06, segments=2, profile=.5, affect='EDGES'); _weld(bm, float(min(size)) * 4e-3)
         main = list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == 0 for v in f.verts)); lo = np.min([v.co[:] for v in main], 0); hi = np.max([v.co[:] for v in main], 0); k = np.asarray(size) / np.maximum(hi - lo, 1e-9); mid = (lo + hi) / 2
         for v in bm.verts: v.co = ((v.co.x - mid[0]) * k[0], (v.co.y - mid[1]) * k[1], max(v.co.z - lo[2], 0.0) * k[2])      # rounding takes a little off: the boulder is brought back to its size, in the middle of its place
     else:
@@ -296,7 +311,7 @@ def pebbles(ground, count=70, size=(.05, .17), seed=1, name='pebbles', material=
     for i in range(count):
         w = size[0] + (size[1] - size[0]) * rng.random() ** 2                                     # many small ones and a few large
         _stone(bm, layers, rng, np.array([w, w * rng.uniform(.6, .95), w * rng.uniform(.35, .6)]) / 2, 3, 0, 2, at=at[i], full=None, number=i)
-    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(size[0]) * .01); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(size[0]) * .01)
+    _weld(bm, float(size[0]) * .02)
     bm.faces.ensure_lookup_table(); tones_ = rng.uniform(.25, 1, count)
     for f in bm.faces: f.smooth = True
     for v in bm.verts: v.co.z += under[v.link_faces[0][layers[1]]] - .004
@@ -335,13 +350,18 @@ def verge(ground, per_m2=110, height=.22, seed=1, name='verge', material=None):
     where they stand thickest. -> object; o['count'] says how many."""
     a = ground.data.attributes.get('soil')
     if a is None: raise ValueError(f'{ground.name} has no attribute "soil": it is not a ground from land.ground')
+    per_m2 = _number('per_m2', per_m2); height = _number('height', height); seed = _number('seed', seed, whole=True)
     if per_m2 <= 0 or height <= 0: raise ValueError(f'per_m2={per_m2} and height={height} must both be more than 0')
-    me = ground.data; s = np.empty(len(me.vertices), np.float32); a.data.foreach_get('value', s); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); cell = float(ground.get('cell', .2))
+    bpy.context.view_layer.update(); W = np.array(ground.matrix_world); me = ground.data; s = np.empty(len(me.vertices), np.float32); a.data.foreach_get('value', s); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3]      # in the world: the tufts keep their size on a scaled ground
+    cell = float(ground.get('cell', .2)) * math.sqrt(abs(np.linalg.det(W[:2, :2])))      # the side of a face as it is now
     rng = np.random.default_rng(seed * 263 + 11); band = np.where((s > .02) & (s < .97))[0]
     if not len(band): raise ValueError(f'{ground.name} has no path, so no verge')
-    want = np.clip(1.1 - s[band], 0, 1) ** 1.6 * (.35 + .65 * _noise(P[band, :2] / .6, seed + 6)); n = rng.poisson(per_m2 * cell * cell * want); i = np.repeat(band, n)      # thinner toward the path, and in patches
+    want = np.clip(1.1 - s[band], 0, 1) ** 1.6 * (.35 + .65 * _noise(P[band, :2] / .6, seed + 6)); many = per_m2 * cell * cell * want
+    if many.sum() > 200_000: raise ValueError(f'{many.sum():,.0f} tufts is more than the limit of 200,000: lower per_m2')
+    n = rng.poisson(many); i = np.repeat(band, n)      # thinner toward the path, and in patches
     if not len(i): raise ValueError('no tuft grew: raise per_m2')
-    Q = P[i] + np.column_stack([rng.uniform(-cell / 2, cell / 2, (len(i), 2)), np.full(len(i), -.008)]); q = rng.uniform(0, 2 * math.pi, len(i)); M = [parts.frame((0, 0, 0), (math.cos(x), math.sin(x), 0), (0, 0, 1))[:3, :3] for x in q]
+    Q = P[i] + np.column_stack([rng.uniform(-.5, .5, (len(i), 2)) * cell, np.zeros(len(i))]); Q[:, 2] = globals()['height'](ground, Q[:, 0], Q[:, 1], missing=Q[:, 2]) - .008      # on the surface, not at the height of the nearest point
+    q = rng.uniform(0, 2 * math.pi, len(i)); M = [parts.frame((0, 0, 0), (math.cos(x), math.sin(x), 0), (0, 0, 1))[:3, :3] for x in q]
     pale = material or painted('grass', colors=('#69a83b', '#c4de63', '#e3d25a'), name='painted verge'); src = [tuft(height, 7, .07, .02, seed * 10 + j, f'{name} tuft {j}', pale, link=False) for j in range(4)]
     o = tree._points(name, Q, M, rng.uniform(.75, 1.15, len(i)) * (1 - .6 * s[i]), rng.integers(0, 4, len(i)), {'limb': rng.random(len(i)), 'reach': np.zeros(len(i))}, src); bpy.context.scene.collection.objects.link(o)
-    o.matrix_world = ground.matrix_world.copy(); o['nature'] = 'cover'; o['count'] = len(i); o['faces'] = len(i) * len(src[0].data.polygons); return o
+    o['nature'] = 'cover'; o['count'] = len(i); o['faces'] = len(i) * len(src[0].data.polygons); return o

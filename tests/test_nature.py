@@ -489,8 +489,13 @@ def flat_share(r): return sum(p.area for p in r.data.polygons if len(p.vertices)
 def _():
     for size in ((6, 1, .5), (3, 1, .6), (1.5, 1.2, .9), (.2, .2, 2)):
         for seed in range(6):
-            r = land.rock(size, seed=seed, feet=0); P = places(r); got = np.ptp(P, axis=0)
+            r = land.rock(size, seed=seed, feet=0, soft=seed % 2); P = places(r); got = np.ptp(P, axis=0)
             expect(np.allclose(got, size, rtol=1e-3), f'{size}, seed {seed}: {got}'); near(P[:, 0].max(), size[0] / 2, size[0] * .01, 'it is not in the middle of its place'); bpy.data.objects.remove(r)
+    import bmesh
+    bulk = []
+    for seed in range(6):
+        r = land.rock((6, 1, .5), seed=seed, feet=0, chips=0, tufts=False); bm = bmesh.new(); bm.from_mesh(r.data); bulk.append(bm.calc_volume() / 3.0); bm.free()
+    expect(np.mean(bulk) > .58, f'a long boulder is cut to a thin shape and stretched back to its size: it fills {np.mean(bulk):.2f} of its box')
     plain, cut = [np.mean([flat_share(land.rock(cuts=c, chips=0, feet=0, seed=k)) for k in range(4)]) for c in (0, 10)]; expect(cut > plain + .2, f'ten cuts leave no more flat faces than none: {cut:.2f} and {plain:.2f}')
     whole, chipped = [np.mean([len([p for p in land.rock(cuts=0, chips=c, feet=0, seed=k).data.polygons if len(p.vertices) > 4]) for k in range(4)]) for c in (0, 1)]; expect(chipped > whole + 5, f'chips=1 breaks no flakes off: {chipped} faces and {whole}')
     r = land.rock((2, 1, 1), at=(5, -3, 2), turn=90, feet=0); bpy.context.view_layer.update(); W = np.array([r.matrix_world @ v.co for v in r.data.vertices])
@@ -500,8 +505,13 @@ def _():
 @case('a drawn rock has no doubled points and no face without area, and every tuft stands on feet of its own')
 def _():
     for seed in range(40):
-        r = land.rock(seed=seed); P = places(r); E = np.array([e.vertices for e in r.data.edges]); short = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).min(); area = min(p.area for p in r.data.polygons)
+        r = land.rock(seed=seed, soft=seed % 2); P = places(r); E = np.array([e.vertices for e in r.data.edges]); short = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).min(); area = min(p.area for p in r.data.polygons)
         expect(short > 1e-3 and area > 1e-8, f'seed {seed}: an edge of {short:.2g} m, a face of {area:.2g} m2'); bpy.data.objects.remove(r)
+    for size in ((1.5, 1.2, .9), (6, 1, .5), (.2, .2, 2)):
+        for seed in range(12):
+            r = land.rock(size, seed=seed, tufts=False); faces = np.zeros(len(r.data.edges), int)
+            for l in r.data.loops: faces[l.edge_index] += 1
+            expect((faces == 2).all(), f'{size}, seed {seed}: {(faces > 2).sum()} edges with three faces or more, {(faces < 2).sum()} open'); bpy.data.objects.remove(r)
     feet = [places(t)[attr(t, 'along') < .01][:, :2].reshape(-1, 2, 2).mean(1) for t in (land.tuft(seed=1), land.tuft(seed=2))]; expect(np.linalg.norm(feet[0] - feet[1], axis=1).max() > .01, 'two tufts stand on one pattern of feet')
 
 
@@ -635,6 +645,16 @@ def _():
     sun.rotation_quaternion = (1, 0, 0, 0); before = at(shot(), 0, 0)
     for v in bark.data.vertices: v.co.x += .4                                  # as the wind moves it; the grain stays with the points
     bark.data.update(); after = at(shot(), .4, 0); near(float(np.abs(after - before).mean()), 0, .02, 'how much the bark slid over its branch')
+
+
+@case('a verge keeps the size of its tufts and lies on a ground that was scaled, turned and moved just before; odd input is refused')
+def _():
+    g = land.ground((20, 20), path=[(-10, 0), (10, 0)], relief=.6); g.scale = (3, 3, 2); g.rotation_euler[2] = math.radians(90); g.location = (0, 0, 5)
+    v = land.verge(g, per_m2=20, height=.2, seed=2); bpy.context.view_layer.update(); W = np.array(v.matrix_world); Q = np.array([p.co[:] for p in v.data.vertices]) @ W[:3, :3].T + W[:3, 3]
+    src = [o for o in v.modifiers['place'].node_group and bpy.data.collections[f'{v.name} parts'].objects]; tall = max(max(p.co.z for p in o.data.vertices) for o in src) * max(attr(v, 'size')) * max(v.matrix_world.to_scale())
+    between(float(tall), .1, .35, 'how tall the tallest tuft of the verge is on a ground scaled by 3'); between(float(np.ptp(Q[:, 1])), 45, 61, 'how far the verge runs along the turned path')
+    d = Q[:, 2] - land.height(g, Q[:, 0], Q[:, 1], missing=Q[:, 2]); expect(np.abs(d).max() < .08, f'a tuft is {np.abs(d).max():.2f} m off the ground')
+    raises(lambda: land.verge(g, per_m2=float('nan')), 'a number'); raises(lambda: land.verge(g, per_m2=1e6), 'limit'); raises(lambda: land.verge(g, seed=1.5), 'whole number'); raises(lambda: land.rock(soft=-1), '0 or more')
 
 
 @case('a rock throws a clean shadow on the painted ground, bluer and darker than the light', needs='eevee', slow=True)
