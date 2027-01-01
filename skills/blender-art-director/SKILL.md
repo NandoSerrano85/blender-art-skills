@@ -52,9 +52,7 @@ r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000)      # from the detai
 hero.check(r['parts'], figure=light)                            # every check that applies, the worst first
 ```
 
-A face or an eye blurred beside big plain parts: `weight={'eye': 8}` on `hero.build` gives it more of the pictures (blender-textures).
-
-The checks measure whether it can be delivered, not whether it is beautiful or like its model: review it as below. `references/hero.md` has the order of work and what each limit rests on.
+A face or an eye blurred beside big plain parts: `weight={'eye': 8}` on `hero.build` gives it more of the pictures (blender-textures). The checks measure whether it can be delivered, not whether it is beautiful or like its model: review it as below. `references/hero.md` has the order of work and what each limit rests on.
 
 ## Running the scripts
 

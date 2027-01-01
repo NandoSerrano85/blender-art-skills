@@ -2,7 +2,7 @@
 it shows only from below, on one copy of many or on a skinned mesh; a sound file is not called faulty; a file with another claim on it is
 not written over.
 """
-SECONDS = 450
+SECONDS = 370
 import json, math, os, re, shutil
 import numpy as np
 from harness import case, expect, near, main, out, gltf_json
