@@ -276,7 +276,8 @@ def hat(skin):
         return rings(name, (len(prof.rows), f_), n, mat=mat, ends=ends)
     def brim(rows):
         def prof(k, a):
-            t, off = rows[k]; lo, hi = smooth_of(a, 0), smooth_of(a, 1); z = lo + (hi - lo) * t; return z, radius(a, z) + off
+            t, off = rows[k]; lo, hi = smooth_of(a, 0), smooth_of(a, 1); z = lo + (hi - lo) * t; side = abs(math.cos(a)) ** 4
+            low_r = radius(a, z); return z, low_r + (min(low_r, radius(a, hi) + .006) - low_r) * side * .5 + off * (1 - .35 * side)
         prof.rows = rows; return prof
     B = [(.06, -.002), (.0, .012), (.03, .022), (.12, .029), (.35, .031), (.6, .030), (.82, .026), (.94, .019), (1.0, .010), (.96, .002)]
     apex = .950
@@ -290,7 +291,7 @@ def hat(skin):
     for name, prof, mat, deep, ends in (('hat brim', brim(B), gold, .034, (False, False)), ('hat crown', crown(C), blue, .034, (False, True))):
         hi = surf('h', prof, ribs * 8, deep, mat, ends); lo = surf(name, prof, ribs * 2, deep * .45, mat, ends); out.append(light(hi, lo)); hi.name = name
     centre = at(776, 184, .040); R = px(134, .040)
-    pom = b.pompom('pompom', R, count=1050, length=R * .62, at=centre, fill=.52, seed=3, material=bob); bpy.context.view_layer.update()
+    pom = b.pompom('pompom', R, count=1050, length=R * .74, at=centre, fill=.34, seed=3, material=bob); bpy.context.view_layer.update()
     b.bake(pom); pom.data.transform(pom.matrix_world); pom.matrix_world = Matrix()
     def tips(q):                                              # the cut ends catch the light, deep in the ball it is dark; no two strands quite alike
         t = soft(((q - centre).length / R - .5) / .5); way = (q - centre).normalized(); n_ = N.noise(way * 22); m_ = N.noise(way * 55)
