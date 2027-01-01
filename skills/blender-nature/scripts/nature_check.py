@@ -275,6 +275,12 @@ def meadow(objects=None, quiet=False):
         if sky is None: out.append(note('the sky is made of a picture or nodes, so its brightness is not checked', 'if the shadows of the meadow are missing, it is brighter than 1'))
         elif sky > 1.6: out.append(must(f'the sky lights the painted meadow with {sky:.1f}: its shadows are gone', 'Lower the world to a brightness of 1 or less'))
         if sc.view_settings.view_transform != 'Standard': out.append(should(f'the view transform is {sc.view_settings.view_transform}: the painted colours turn grey', 'Set it to Standard'))
+    for o in paint:
+        for x in o.material_slots:
+            m = x.material
+            if not (m and m.get('land') == 'leaf' and m.node_tree.animation_data): continue
+            lamps = [d.driver.variables[0].targets[0].id for d in m.node_tree.animation_data.drivers]
+            if any(a is None or a.name not in sc.objects for a in lamps): out.append(must('the leaves read a sun that is not in this scene: their light and shade are wrong', "Paint them again here: land.painted('leaf')").of(o.name))
     grounds = [o for o in sc.objects if o.type == 'MESH' and o.get('land') == 'ground']
     for o in mine:
         if o.get('land') != 'rock' or not grounds or not len(o.data.vertices): continue

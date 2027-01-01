@@ -5,8 +5,9 @@ light into a clean edge. Units are metres.
 
     import land, flora
     land.sun((-.6, -.4, .7)); g = land.ground((30, 30), path=[(-15, -2), (-3, 1), (4, -1), (15, 3)])
-    land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5)
+    land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5); land.pebbles(g)
     flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=40, contrast=.3, avoid=land.keep_off(g))
+    t = tree.grow('oak', detail=.15); drawn.foliage(t, land.painted('leaf')); t.wood.data.materials[0] = land.painted('bark')      # with: import tree, drawn
 """
 import math
 import bpy
@@ -19,9 +20,11 @@ from parts import unit
 from nodes import Nodes, lin
 
 SUN, SHADE = '#fff3dc', '#8093c4'                           # what the lit and the shaded paint are multiplied by, everywhere in one picture
-PAINT = {'turf': ('#6cad42', '#aad152', '#dac388', '#ecdaa2'),                       # two greens, two earths
+PAINT = {'turf': ('#6cad42', '#aad152', '#bf9f68', '#dac388', '#ecdaa2'),            # two greens; damp, plain and bleached earth
          'rock': ('#9b9f9f', '#cdc3ad', '#4b8033', '#88b64c'),                       # shaded and lit stone, two mosses
-         'grass': ('#4f8f33', '#b9dc5c', '#e3d25a')}                                 # foot, tip, and the tip of the few dry blades
+         'grass': ('#4f8f33', '#b9dc5c', '#e3d25a'),                                 # foot, tip, and the tip of the few dry blades
+         'leaf': ('#3f8f38', '#5fae3e', '#b4d95a'),                                  # two greens that clusters vary between, and the leaves the sun is full on
+         'bark': ('#6e5a48', '#9e866b')}                                             # furrow and ridge
 
 
 def _hash(i, j, seed):
@@ -99,25 +102,50 @@ def sun(direction=(-.6, -.4, .7), name='land sun'):
     return o
 
 
+def _sun_here(name='land sun'):
+    """The land.sun of the scene in hand, or None."""
+    return next((x for x in bpy.context.scene.objects if x.get('land sun') == name and x.type == 'LIGHT' and x.data.type == 'SUN'), None)
+
+
 def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
     """The paint of one kind of surface, lit in two flat tones. kind: 'turf' is ground, two greens in brushed patches and two earths where
-    the attribute 'soil' says path; 'rock' has one tone to a face, from 'tone', and moss where 'moss' says so; 'grass' runs from foot to tip
-    along 'along', and a few tufts are dry. colors: the kind's own, in the order of land.PAINT. sun, shade: the two tints; keep one pair
-    for a whole picture. It needs Eevee, land.sun() (or one sun of 50 or more) and a sky no brighter than 1. -> material"""
+    the attribute 'soil' says path: blotched, streaked and speckled earth, darker where 'damp' says the ground lies low; 'rock' has one
+    tone to a face, from 'tone', and moss where 'moss' says so; 'grass' runs from foot to tip along 'along', and a few tufts are dry;
+    'bark' is furrowed along the 'grain' of a tree's wood; 'leaf' is for drawn.foliage, in three tones from the sun's direction alone, so
+    that leaves throw no crumbs of shadow on each other. colors: the kind's own, in the order of land.PAINT. sun, shade: the two tints;
+    keep one pair for a whole picture. It needs Eevee, land.sun() (or one sun of 50 or more) and a sky no brighter than 1. -> material"""
     if kind not in PAINT: raise ValueError(f'no paint {kind!r}; there are {", ".join(sorted(PAINT))}')
     c = tuple(colors or PAINT[kind])
     if len(c) != len(PAINT[kind]): raise ValueError(f'{kind} takes {len(PAINT[kind])} colours, in the order of land.PAINT[{kind!r}]; got {len(c)}')
     for x in (*c, sun, shade): _lin(x)
-    m, new = green._own(name or f'painted {kind}', str((kind, c, sun, shade)))
-    if not new: return m
+    lamp = (_sun_here() or globals()['sun']()) if kind == 'leaf' else None           # the leaves read where this very sun stands, so each sun has a leaf paint of its own
+    m, new = green._own(name or f'painted {kind}', str((kind, c, sun, shade) if lamp is None else (kind, c, sun, shade, lamp.name)))
+    if not new:
+        if lamp is not None:                                 # a sun that was deleted and made again keeps its name: point at the new one
+            for d in m.node_tree.animation_data.drivers: d.driver.variables[0].targets[0].id = lamp
+        return m
     n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, co=n.scaled(rot=(0, 0, turn)))), lo, hi)      # turned first, then stretched: a Mapping node on its own stretches first
+    off = lambda v, k: n.math('MULTIPLY', n.math('SUBTRACT', v, .5), k)
+    if kind == 'leaf':                                      # lit by where the sun stands and by the ball a cluster sits on, never by the shadow of the leaf beside it
+        way = n.add('CombineXYZ')
+        for i in range(3):
+            d = way.inputs[i].driver_add('default_value').driver; d.type, d.expression = 'SCRIPTED', 'v'; v = d.variables.new(); v.name, v.type = 'v', 'SINGLE_PROP'; v.targets[0].id, v.targets[0].data_path = lamp, f'matrix_world[2][{i}]'
+        unit_way = n.add('VectorMath', {0: way.outputs[0]}, operation='NORMALIZE').outputs['Vector']; facing = n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: unit_way}, operation='DOT_PRODUCT').outputs['Value']; l = n.math('ADD', facing, off(attr('open'), .9))
+        half, full = n.ramp(l, -.14, .0), n.ramp(l, .40, .54); between = _hex([.42 * a + .58 * b for a, b in zip(lin(shade), lin(sun))]); deep = _hex([.8 * a for a in lin(shade)])
+        paint = n.mix(n.math('MULTIPLY', full, .8), n.mix(attr('tint'), c[0], c[1]), c[2]); col = n.mix(1.0, paint, n.mix(half, deep, n.mix(full, between, sun)), 'MULTIPLY')
+        out = n.add('Emission', {'Color': col}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
     if kind == 'turf':
-        path = n.ramp(n.math('ADD', attr('soil'), n.math('MULTIPLY', n.math('SUBTRACT', n.noise(2.3, 4), .5), .55)), .47, .53)      # the border is torn, not drawn with a ruler
-        earth = n.mix(n.math('MULTIPLY', n.ramp(n.cells(1.1), .075, .06), .8), n.mix(brush(.9, 1.1, .40, .60), c[2], c[3]), '#cfc8b6')      # a few pale pebbles
-        paint = n.mix(path, n.mix(brush(.55, .6), c[0], c[1]), earth)
+        soil = n.math('ADD', attr('soil'), off(n.noise(2.3, 4), .55)); path = n.ramp(soil, .47, .53)                    # the border is torn, not drawn with a ruler
+        grass = n.mix(n.math('ADD', n.math('MULTIPLY', n.ramp(n.noise(.22, 2), .35, .65), .65), n.math('MULTIPLY', brush(.55, .6, .40, .60), .35)), c[0], c[1])      # large soft blotches with brush strokes across them
+        grass = n.mix(n.math('MULTIPLY', n.ramp(n.noise(42, 1), .70, .76), .45), grass, '#d4e67c')                                                   # specks of light on the turf
+        earth = n.mix(n.ramp(n.noise(.45, 3), .30, .70), c[3], c[4]); earth = n.mix(n.math('MULTIPLY', brush(.9, 1.1, .56, .64), .6), earth, c[4])   # blotches, then bleached streaks
+        earth = n.mix(n.math('MULTIPLY', n.ramp(n.math('ADD', attr('damp'), off(n.noise(1.3, 3), .6)), .42, .72), .6), earth, c[2])               # darker where it lies low: the ruts read as ruts
+        earth = n.mix(n.math('MULTIPLY', n.ramp(n.noise(70, 1), .62, .80), .30), earth, c[2]); earth = n.mix(n.math('MULTIPLY', n.ramp(n.cells(1.1), .075, .06), .8), earth, '#cfc8b6')      # grit, and a few pale pebbles
+        rim = n.math('MULTIPLY', path, n.math('SUBTRACT', 1.0, n.ramp(soil, .58, .80))); paint = n.mix(path, grass, n.mix(n.math('MULTIPLY', rim, .55), earth, '#8f8a4e'))      # a damp, greenish edge under the grass
     elif kind == 'rock':
-        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), n.math('MULTIPLY', n.math('SUBTRACT', n.noise(3.5, 2), .5), .25)), .15, .85), c[0], c[1])
-        moss = n.ramp(n.math('ADD', attr('moss'), n.math('MULTIPLY', n.math('SUBTRACT', n.noise(9, 3), .5), .5)), .47, .53); paint = n.mix(moss, stone, n.mix(brush(2.5, .4), c[2], c[3]))
+        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(3.5, 2), .25)), .15, .85), c[0], c[1])
+        moss = n.ramp(n.math('ADD', attr('moss'), off(n.noise(9, 3), .5)), .47, .53); paint = n.mix(moss, stone, n.mix(brush(2.5, .4), c[2], c[3]))
+    elif kind == 'bark': paint = n.mix(n.ramp(n.noise(1, 2, co=n.scaled(9, 9, .6, co=n.add('Attribute', attribute_name='grain').outputs['Vector'])), .42, .58), c[0], c[1])
     else:
         dry = n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
     seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)})}); lit = n.ramp(n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0], 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
@@ -125,17 +153,18 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
     m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
 
 
-def ground(size=(30, 30), path=None, width=2.4, relief=.4, seed=1, cell=.25, at=(0, 0, 0), name='ground', material=None):
+def ground(size=(30, 30), path=None, width=2.4, relief=.4, seed=1, cell=.2, at=(0, 0, 0), name='ground', material=None):
     """A field with gentle rises and, if asked for, a worn path. size: metres in x and y. path: (x, y) points the path runs through, as
     seen from above, measured from the middle of the field; width: how wide it is trodden, four cells or more. relief: metres, how high the
     rises are made; what a field gets depends on its size, about half of it on 8 m and 1.3 times it on 30 m. cell: the size of one face.
-    The attribute 'soil' is 1 on the path and 0 in the grass, with a torn border; keep_off(ground) gives it to flora.cover. -> object"""
+    The path is trodden in: a bed below the turf with a bank, two ruts and lumps. The attribute 'soil' is 1 on the path and 0 in the grass,
+    with a torn border, and 'damp' is high where the earth lies low; keep_off(ground) gives the path to flora.cover. -> object"""
     size = _numbers('size (metres in x and y)', size, 2); cell = _number('cell', cell); width = _number('width', width); relief = _number('relief', relief, 0); seed = _number('seed', seed, whole=True); at = _numbers('at', at, 3)
     if min(size) <= 0 or cell <= 0 or width <= 0: raise ValueError(f'size={tuple(size)}, cell={cell}, width={width}: metres, more than 0')
     nx, ny = max(2, round(size[0] / cell)), max(2, round(size[1] / cell))
     if nx * ny > 1_000_000: raise ValueError(f'{nx * ny:,} faces is more than a ground needs: raise cell= (it is {cell} m)')
     X, Y = np.meshgrid((np.arange(nx + 1) / nx - .5) * size[0], (np.arange(ny + 1) / ny - .5) * size[1]); P = np.stack([X.ravel(), Y.ravel()], 1)
-    big = relief * (_noise(P / 11, seed) - .5) * 1.5; small = relief * (_noise(P / 3.7, seed + 1) - .5) * .3; soil = np.zeros(len(P))
+    big = relief * (_noise(P / 11, seed) - .5) * 1.5; small = relief * (_noise(P / 3.7, seed + 1) - .5) * .3; soil = np.zeros(len(P)); bed = np.zeros(len(P)); damp = np.zeros(len(P))
     if path is not None:
         line = np.asarray(path, float)
         if line.ndim != 2 or line.shape[0] < 2 or line.shape[1] != 2 or not np.isfinite(line).all(): raise ValueError('path is two or more (x, y) points')
@@ -143,21 +172,26 @@ def ground(size=(30, 30), path=None, width=2.4, relief=.4, seed=1, cell=.25, at=
         d = _to_line(P, _curve(line)) + ((_noise(P / 1.7, seed + 2) - .5) * .6 + (_noise(P / .45, seed + 3) - .5) * .2) * min(width, 3.0)      # torn at two sizes, and never torn through
         t = np.clip((d - (width / 2 - .35)) / .7, 0, 1); soil = 1 - t * t * (3 - 2 * t)
         if soil.max() < .5: raise ValueError(f'the path does not cross the field: its points are measured from the middle of it, and it is {size[0]:g} by {size[1]:g} m')
+        mid = _to_line(P, _curve(line)); track = min(.45, width * .2)
+        rut = np.exp(-((mid - track) / .17) ** 2) * (.55 + .9 * _noise(P / 2.3, seed + 4)); lump = _noise(P / .7, seed + 5) - .5      # two ruts beside a middle that stands, and lumps
+        bed = -.07 * soil - .035 * rut * soil + .03 * lump * soil; damp = np.clip(.25 + .6 * rut - .9 * lump, 0, 1) * soil
     i, j = np.meshgrid(np.arange(nx), np.arange(ny)); a = (j * (nx + 1) + i).ravel(); F = np.stack([a, a + 1, a + nx + 2, a + nx + 1], 1)
-    me = bpy.data.meshes.new(name); me.from_pydata(np.column_stack([P, big + small * (1 - soil) - .04 * soil]).tolist(), [], F.tolist()); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); _value(me, 'soil', soil)
+    me = bpy.data.meshes.new(name); me.from_pydata(np.column_stack([P, big + small * (1 - soil) + bed]).tolist(), [], F.tolist()); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); _value(me, 'soil', soil); _value(me, 'damp', damp)
     me.materials.append(material or painted('turf')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o['land'] = 'ground'; o['cell'] = float(max(size[0] / nx, size[1] / ny)); return o
 
 
-def height(ground, x, y):
+def height(ground, x, y, missing=None):
     """The z of the ground under the world places x, y (numbers, or arrays of one length), as the ground is now: moved, turned, scaled or
-    sculpted. Any mesh object will do. -> a number or an array. A place that is not over it is refused."""
+    sculpted. Any mesh object will do. -> a number or an array. A place that is not over it is refused, unless missing says what to
+    take there (a number, or one for each place)."""
     bpy.context.view_layer.update(); e = ground.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = e.to_mesh(); W = ground.matrix_world
     V = [W @ v.co for v in me.vertices]; bvh = BVHTree.FromPolygons(V, [tuple(p.vertices) for p in me.polygons]); e.to_mesh_clear(); top = max(v.z for v in V) + 1.0
     xs, ys = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float)); out = []
-    for a, b in zip(xs.ravel(), ys.ravel()):
+    other = None if missing is None else np.broadcast_to(np.asarray(missing, float), xs.shape).ravel()
+    for i, (a, b) in enumerate(zip(xs.ravel(), ys.ravel())):
         hit = bvh.ray_cast(Vector((a, b, top)), Vector((0, 0, -1)))[0]
-        if hit is None: raise ValueError(f'({a:.2f}, {b:.2f}) is not over {ground.name}')
-        out.append(hit.z)
+        if hit is None and other is None: raise ValueError(f'({a:.2f}, {b:.2f}) is not over {ground.name}')
+        out.append(other[i] if hit is None else hit.z)
     return out[0] if xs.ndim == 0 else np.array(out).reshape(xs.shape)
 
 
@@ -226,6 +260,32 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
         try: o.location.z = float(np.min(height(on, at[0] + base[:, 0] * c - base[:, 1] * q, at[1] + base[:, 0] * q + base[:, 1] * c))) - .02 * size[2]
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
     return o
+
+
+def pebbles(ground, count=70, size=(.05, .17), seed=1, name='pebbles', material=None):
+    """Small stones lying on the path of a ground, as one object: real shapes, so that each throws its own little shadow. size: the
+    smallest and the largest, in metres, whatever the scale of the ground. They are laid where the ground is now. -> object"""
+    import bmesh
+    a = ground.data.attributes.get('soil')
+    if a is None: raise ValueError(f'{ground.name} has no attribute "soil": it is not a ground from land.ground')
+    count = _number('count', count, 1, whole=True); size = _numbers('size (smallest, largest)', size, 2); seed = _number('seed', seed, whole=True)
+    if not 0 < size[0] <= size[1]: raise ValueError(f'size={tuple(size)}: the smallest and the largest pebble in metres above 0')
+    bpy.context.view_layer.update(); W = np.array(ground.matrix_world); me = ground.data
+    s = np.empty(len(me.vertices), np.float32); a.data.foreach_get('value', s); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = (P.reshape(-1, 3) @ W[:3, :3].T + W[:3, 3])[s > .8]      # in the world: a pebble keeps its size on a scaled ground
+    if not len(P): raise ValueError(f'{ground.name} has no path for pebbles to lie on')
+    rng = np.random.default_rng((seed * 409 + 7) % 2**63); reach = float(ground.get('cell', .2)) / 2 * np.linalg.norm(W[:2, :2], axis=0).max(); bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone')
+    chosen = P[rng.integers(0, len(P), count)]; at = chosen[:, :2] + rng.uniform(-reach, reach, (count, 2)); under = height(ground, at[:, 0], at[:, 1], missing=chosen[:, 2])
+    for i in range(count):
+        w = size[0] + (size[1] - size[0]) * rng.random() ** 2                                     # many small ones and a few large
+        _stone(bm, layers, rng, np.array([w, w * rng.uniform(.6, .95), w * rng.uniform(.35, .6)]) / 2, 3, 0, 2, at=at[i], full=None, number=i)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(size[0]) * .01); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(size[0]) * .01)
+    bm.faces.ensure_lookup_table(); tones_ = rng.uniform(.25, 1, count)
+    for f in bm.faces: f.smooth = True
+    for v in bm.verts: v.co.z += under[v.link_faces[0][layers[1]]] - .004
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); new = bpy.data.meshes.new(name); tone = [tones_[f[layers[1]]] for f in bm.faces]; bm.to_mesh(new); bm.free()
+    _value(new, 'tone', tone, 'FACE'); _value(new, 'moss', np.zeros(len(new.vertices)))
+    for k in ('cut', 'stone'): new.attributes.remove(new.attributes[k])
+    new.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, new); bpy.context.scene.collection.objects.link(o); o['land'] = 'pebbles'; o['count'] = count; return o
 
 
 def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, material=None, collection=None, link=True):

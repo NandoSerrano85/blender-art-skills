@@ -150,3 +150,4 @@ nature_check: {} faces with every leaf real, over the limit of {}
 nature_check: the painted meadow is rendered with {}: every surface comes out in the
 nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
 nature_check: the sky lights the painted meadow with {}: its shadows are gone
+nature_check: the leaves read a sun that is not in this scene: their light and shade
