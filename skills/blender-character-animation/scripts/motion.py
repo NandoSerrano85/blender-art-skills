@@ -482,7 +482,7 @@ def pose(rig, bone, rotate=None, move=None, stretch=None, meant=False):
     import joints
     pb = rig.pose.bones[bone]; rest = pb.bone.matrix_local.to_3x3(); past = [] if meant or not rotate else joints.allow(rig, bone, {f: Euler([math.radians(a) for a in e], 'XYZ').to_matrix() for f, e in rotate.items()})
     if any(f.severity == 'must fix' for f in past): raise ValueError('pose: ' + '; '.join(f for f in past if f.severity == 'must fix') + '. Nothing was keyed')
-    if past: finding.done(past, rig.name, 'motion.pose')
+    if past: finding.show(past, '  ')
     for f, e in (rotate or {}).items():
         q = Euler([math.radians(a) for a in e], 'XYZ').to_matrix()
         pb.rotation_quaternion = (rest.inverted() @ q @ rest).to_quaternion(); pb.keyframe_insert('rotation_quaternion', frame=f)

@@ -161,7 +161,7 @@ def allow(rig, bone, turns, names=None):
             for f, R in turns.items():
                 for move, a in _measure(p, joint, s, R).items():
                     if a > worst.get((joint, s, move), (0, 0))[0]: worst[joint, s, move] = a, f
-    return [x for (j, s, k), (a, f) in worst.items() if (x := _say(j, s, k, a, f))]
+    return finding.about([x for (j, s, k), (a, f) in worst.items() if (x := _say(j, s, k, a, f))], rig.name, 'motion.pose')
 
 
 def _clip(rig): return rig.animation_data.action if rig.animation_data else None
