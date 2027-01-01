@@ -12,7 +12,8 @@ import numpy as np
 from mathutils import Vector
 import figure as f
 
-HEADS = (2, 2.5, 3, 4, 4.2, 4.5, 4.6, 5, 5.5, 6, 6.2, 6.5, 7, 7.5, 8, 8.5)
+# 2 heads is left out: the skin has gaps across the hips there and outer() stops at them, which gives a false width
+HEADS = (2.5, 3, 4, 4.2, 4.5, 4.6, 5, 5.5, 6, 6.2, 6.5, 7, 7.5, 8, 8.5)
 
 
 def clear():
