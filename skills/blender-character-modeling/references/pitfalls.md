@@ -19,6 +19,18 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Hips that swing like a gate | The hip joints are as far apart as the hips are wide | The joints lie a tenth of the height apart; the width of the hips is flesh and the top of the thigh bones | `figure_check.anatomy` |
 | A stick figure with good joints | Waist, chest, thigh or calf more than a fifth under a measured adult | Thicken it; a slim adult's waist is 0.15 of the height wide, the thigh 0.10 thick | `figure_check.anatomy` |
 
+## People of every age
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A child that reads as a small adult: the head | An adult head count on a small figure. The largest difference under about 8 years | `figure.body(age=...)`: 4.65 heads at 1, 5 at 2, 6 at 5, 6.7 at 8 | `figure_check.by_age`, at 1 to 2 years only |
+| A child that reads as a small adult: the legs | Under about 5 years the legs are shorter against the body: the crotch is at 0.37 of the height at 1 and 0.42 at 2, not 0.48 | `figure.body(age=...)`. From about 8 years the leg share is the adult's | `figure_check.by_age`, at 2 years only |
+| A child that reads as a small adult though head and legs are right | A nipped waist, a flat belly, round shoulder caps, a long neck: an adult's forms, shrunk | Fill the waist, let a baby's belly stand ahead of its chest, narrow the shoulders, shorten the neck. The age presets do (by eye, not measured) | eye |
+| A child that is an adult made smaller | `scale` keeps every proportion | Build it with `age=`. Scale only between people of one age | `figure_check.by_age` at 2, else eye |
+| Shorts torn off the outer thighs, bare shoulders on a child | `where()` cut by a width or height that suits an adult: a small child's hips are wider than its shoulder joints are apart | Tell arm from trunk by the distance to the arm's joints (`research_notes/People of every age/seven_ages.py`) | eye |
+| An old person who reads as any adult | The body of 75 differs little: 3 % less height, from the trunk, and a slightly rounder back | `stoop=40` to 45 for a clear stoop in a still, and look from the side. For a figure that moves keep 35: from 40 the chest folds on the rig. Face, skin and hair are not built yet | eye |
+| A head that floats behind a stooped neck | Placed at x = 0, y = 0, `neck_top` | `figure.Head(at=b.head_at)` | eye |
+
 ## Head and face
 
 | What you see | Why | Put it right | Caught by |

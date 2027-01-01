@@ -9,6 +9,12 @@ proof. A lesson is deleted when a script or a check makes it automatic. At most 
 - Do: sample along the edges of a mesh before asking how near something is to its border.
 - Proof: tests/test_garment.py "fault: a snug cuff whose very edge bites into the skin is not reported"
 
+## 2027-01-01 Cut clothes by the joints: a child is not a narrow adult
+- Saw: Shorts that fitted the adult came out on the infant and the toddler as a strip over the crotch.
+- Cause: The where() of figure.garment took everything within .95 of the shoulder joint's x. That is 16 % narrower than an infant's hips, and 8 % narrower than an adult's, where the loss went unnoticed.
+- Do: Tell arm from trunk by the distance to the segments between the arm's joints, and take heights from the joints.
+- Proof: tests/test_character.py "age: a cut at the shoulder joints takes far more off the hips of an infant than of an adult"
+
 ## 2026-12-25 Check the bone list before building the rig
 - Saw: IK refused to bend a leg and poses did not mirror; both faults were already in the list of bones.
 - Cause: Straight limbs, a missing partner and left named on the wrong side cannot be seen in a mesh and are cheap to fix only before the rig exists.

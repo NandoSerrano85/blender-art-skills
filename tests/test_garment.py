@@ -7,12 +7,12 @@ import bpy
 from mathutils import Vector
 import figure as f, garment as g, motion as m, gait
 
-BUILDS = {'adult': (1.7, 7.5), 'chibi': (1.0, 2.5), 'child': (1.15, 4.5)}      # with figure.body(age=...) the child can be named by its age
+BUILDS = {'adult': (1.7, 7.5), 'chibi': (1.0, 2.5), 'child': (None, None)}      # the child is figure.body(age='child')
 
 
 def figure(which):
     """The light skin of a body, bound: what is seen, and what the clothes are grown from."""
-    reset(); height, heads = BUILDS[which]; fine = f.body(height, heads, name=which)
+    reset(); height, heads = BUILDS[which]; fine = f.body(height, heads, name=which, age='child' if which == 'child' else None)
     light = f.retopo(fine); bpy.data.objects.remove(fine.mesh); rig = m.rig('rig', light.bones); m.bind_auto(light.mesh, rig)
     return light, rig
 
@@ -42,8 +42,8 @@ def proof(which):
     last = g.let_out(body, [legs, shirt], poses, quiet=True)
     expect(len(last['poses']) == 1 + len(g.POSES) + walk['frames'], f'{which}: {len(last["poses"])} poses were looked at')
     bare = g._Cloth([shirt], bpy.context.evaluated_depsgraph_get()); top = max((body.mesh.matrix_world @ v.co).z for v in body.mesh.data.vertices)
-    crown = [body.mesh.matrix_world @ v.co for v in body.mesh.data.vertices if (body.mesh.matrix_world @ v.co).z > top - .035 * BUILDS[which][0]]
-    expect(crown and not any(bare.over(p, Vector((p.x, p.y - body.joints['neck'].y, 0)).normalized(), .06 * BUILDS[which][0]) for p in crown), f'{which}: the collar is closed round the top of the neck')
+    crown = [body.mesh.matrix_world @ v.co for v in body.mesh.data.vertices if (body.mesh.matrix_world @ v.co).z > top - .035 * g._height(body)]
+    expect(crown and not any(bare.over(p, Vector((p.x, p.y - body.joints['neck'].y, 0)).normalized(), .06 * g._height(body)) for p in crown), f'{which}: the collar is closed round the top of the neck')
     expect(last['clean'] and not shown(last), f'{which}: skin shows through a T-shirt and trousers: {shown(last)} cm²')
     if which != 'chibi': expect(first['clean'], f'{which}: as grown, before anything is let out, skin shows: {shown(first)} cm²')
     metric(f'{which}: skin shown as grown, worst pose (cm²)', max((p['area'] for p in first['poses'].values()), default=0) * 1e4, better='lower', unit='cm²')

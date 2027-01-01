@@ -25,6 +25,22 @@ Write down: height in heads, the largest shape in the outline (round, square, tr
 | 7 to 7.5 | real adult | eyes at half the height of the head |
 | 8 and more | heroic, fashion | small head, long legs |
 
+## People of every age
+
+```python
+b = f.body(age='toddler')             # 'infant', 'toddler', 'young child', 'child', 'preteen', 'teenager', 'adult', 'middle age', 'elder', or years
+h = f.Head(size=b.head_size, at=b.head_at)
+fc.check(b, age='toddler')            # say the age again: it is never guessed
+```
+
+An age sets the head count, the crotch height, the height against the grown person and the back from a table of sources (`research_notes/People of every age` in the repository). The hips from 8 years come from seated measurements. The rest is drawn by eye, not measured: hips under 8, shoulders, waist, belly, neck and limb thickness, and the waist and limbs of the old. Without `height=` the ages stand in true proportion to a 1.6 m adult. `heads=`, `height=`, `hips=`, `shoulders=`, `limbs=` beside it win. `stoop=` 35 to 45 bends an old back by that many degrees, measured on the outline of the elder's skin (the elder preset has 35). Above 35 it is for stills with the dense skin: the light skin of `retopo` cuts through the bend, and from 40 the chest folds on a rig. Keep 35 for a figure that moves. A source calls more than 40 degrees abnormal, with means of 43 and 52 in women; 45 is the most the kit builds, and on a chibi the degrees do not hold. `age='adult'` is the table's 8 heads; a real adult is 7 to 7.5 (the table above), so pass `heads=7.5` for an ordinary one. **Do not make a child by scaling an adult down.**
+
+Teenager, adult and middle age look much alike in the body; what tells them apart is mostly the face, which these presets do not build yet.
+
+What `fc.check(b, age=...)` does under 18: it compares legs, arms, shoulders, hips and thighs with the kit's own child of that age, and names what is far off. A head count more than 0.4 from the age's is a style of its own and gets one note. The floors of grown people are lowered where the kit's child does not reach them. Nothing here was measured on children. Two limits come from measured ones: at exactly 2 years the crotch at most 0.475 of the height, at 1 to 2 years at most 6.5 heads (pass `head=` if the body has no `head_size`). Silence is not proof that the figure reads as that age: look at it.
+
+Dress children plainly, and do not cut clothes by widths that suit an adult: `references/dressing-children.md` has the lines that cut a shirt and shorts.
+
 ## The kit
 
 ```python
@@ -45,6 +61,8 @@ parts = f.expressions(h, mats);  f.express(parts, {'smile': 1, 'blink.L': 1})   
 The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. It is still a base: no muscles and no face, and mittens until `retopo(fingers=True)`. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
 
 Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. For a face that moves use `expressions()`: ten keys (blinks, brows, smile, open mouth ...) that glTF and FBX carry as morph targets. They live on the drawn parts, and a hero bake does not carry them over: bake the body, keep the face parts as they are.
+
+Given drawings of one character to match, or a face that stays close but off, work from `references/from-drawings.md`: measure the drawings, lay each render over them, and check the face against its table of anime proportions. It takes its method and marked numbers from anime-pilot, under `references/anime-pilot-licence.txt`.
 
 The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
 
@@ -93,6 +111,7 @@ A drawn face with switchable features needs no special mesh. A face that deforms
 ```python
 import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
+fc.by_age(body, 2)                                   # is a figure that is meant to be a toddler built as a small adult?
 fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
 fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes'); names are read word by word, kinds={'hair': [quiff]} for the rest) and standing in an A or T pose
