@@ -1287,7 +1287,7 @@ def _():
     land._blocks = lambda *a: (calls.append(1), built(*a))[1]
     try:
         seeds = [((1.6, 1.2, .9), s, .5) for s in (0, 7, 9, 14, 21, 23)] + [((1.6, 1.2, .9), 4, 1), ((1.6, 1.2, .9), 13, 1), ((2.6, 1.9, 1.2), 4, .5), ((2.6, 1.9, 1.2), 7, .5), ((20, 15, 10), 0, .5), ((20, 15, 10), 5, 1), ((20, 15, 10), 6, .5), ((20, 15, 10), 12, 1)]
-        for size, seed, soft in seeds: reset(); calls.clear(); land.boulder(size, seed=seed, soft=soft, tufts=False, lean=0); expect(len(calls) == 1, f'{size}, seed {seed}, soft {soft}: {len(calls)} builds')
+        for (size, seed, soft), lean in ((k, lean) for k in seeds for lean in (0, 3)): reset(); calls.clear(); land.boulder(size, seed=seed, soft=soft, tufts=False, lean=lean); expect(len(calls) == 1, f'{size}, seed {seed}, soft {soft}, lean {lean}: {len(calls)} builds')
     finally: land._blocks = built
     mend = land._clean; land._clean = lambda bm, tol: None
     try:
