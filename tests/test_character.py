@@ -670,7 +670,7 @@ def _():
     for name in ('eyebrow', 'righteyebrow', 'leftover', 'eyelid'): expect(not finding.named(name, *fc.KINDS['eyes']), f'{name} was taken for an eye')
 
 
-def dressed(heads, height, light, applied):
+def in_layers(heads, height, light, applied):
     """A body of the kit in trousers, shirt and coat grown from it, as somebody would dress it; applied: the thickness made into mesh."""
     for o in list(bpy.data.objects): bpy.data.objects.remove(o)
     body = f.body(height=height, heads=heads); J = body.joints; s = height / 1.6; hip = J['hip.L'].z; shoulder = J['shoulder.L']
@@ -700,7 +700,7 @@ def holed(skin, coat, front, s):
 
 
 def dress_up(heads, height, light, applied):
-    skin, worn = dressed(heads, height, light, applied); what = f'{heads} heads, {"light" if light else "fine"} skin, thickness {"applied" if applied else "as a modifier"}'
+    skin, worn = in_layers(heads, height, light, applied); what = f'{heads} heads, {"light" if light else "fine"} skin, thickness {"applied" if applied else "as a modifier"}'
     r = mesh_check.layers([skin, *worn], quiet=True); bad = [n for n in r['notes'] if n.severity != 'note']
     expect(not bad, f'{what}: sound clothes get {bad}')
     for front in (-1, 1):
