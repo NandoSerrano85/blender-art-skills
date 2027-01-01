@@ -161,15 +161,16 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         rim = n.math('MULTIPLY', path, n.math('SUBTRACT', 1.0, n.ramp(soil, .56, .72))); paint = n.mix(path, grass, n.mix(n.math('MULTIPLY', rim, .35), earth, '#9a9552'))      # a little damp right under its edge
     elif kind == 'rock':
         w = worn_by; xyz = n.add('SeparateXYZ', {'Vector': n.co}).outputs['Z']
-        torn = n.add('VectorMath', {0: n.co, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 3.2, 'Detail': 3.0}).outputs[1], 'Scale': .45}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
-        soft_ = n.ramp(n.noise(1.7, 1, co=n.scaled(rot=(1.1, .4, .7))), .42, .62, .004, .13)      # the edge of a patch is hard in one place and soft in the next
+        k = attr('grain_k'); far_ = n.add('VectorMath', {0: n.co, 'Scale': n.math('ADD', k, n.math('LESS_THAN', k, 1e-6))}, operation='SCALE').outputs[0]      # a large rock shows more marks than a small one, and larger ones: as the square root of its size
+        torn = n.add('VectorMath', {0: far_, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': far_, 'Scale': 3.2, 'Detail': 3.0}).outputs[1], 'Scale': .45}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+        soft_ = n.ramp(n.noise(1.7, 1, co=n.scaled(rot=(1.1, .4, .7), co=far_)), .42, .62, .004, .13)      # the edge of a patch is hard in one place and soft in the next
         own_ = n.add('VectorMath', {0: torn, 1: n.add('VectorMath', {0: n.add('NewGeometry').outputs['True Normal'], 'Scale': 7.0}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]      # every plane has patches of its own: a patch ends where its plane ends
         dabs = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(1.9, 2, co=own_), .53), soft_), .5, clamp=True)      # brush patches
         low = n.math('ADD', n.math('DIVIDE', n.math('SUBTRACT', n.noise(2.6, 2, co=n.scaled(rot=(.6, 1.9, .3), co=own_)), .56), soft_), .5, clamp=True)
         stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3), .25)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75), .18), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
         stone = n.mix(n.math('MULTIPLY', dabs, w['patches']), stone, '#2e2a1f', 'ADD'); stone = n.mix(n.math('MULTIPLY', low, w['patches']), stone, '#dadde7', 'MULTIPLY')      # lighter and darker, whatever the tone under it
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .6), stone, '#8b97a6')                                                   # cool grey where the stone is weathered
-        where = n.add('ObjectInfo').outputs['Random']; gen = n.add('VectorMath', {0: n.add('TexCoord').outputs['Generated'], 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.1, 'Detail': 3.0}).outputs[1], 'Scale': .34}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+        where = attr('wash'); gen = n.add('VectorMath', {0: n.add('TexCoord').outputs['Generated'], 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.1, 'Detail': 3.0}).outputs[1], 'Scale': .34}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
         for i, wash in enumerate(('#9c86ad', '#869f78', '#7e9bc6')):      # three large washes, as watercolour dries: pale inside, darker at the rim; every stone has them elsewhere
             spot = n.add('CombineXYZ', {k: n.math('ADD', n.math('FRACT', n.math('MULTIPLY', where, 7.31 * (i + 1) + 3.17 * j)), .17) for j, k in enumerate(('X', 'Y', 'Z'))}).outputs[0]
             d = n.add('VectorMath', {0: gen, 1: spot}, operation='DISTANCE').outputs['Value']; rim = n.math('MULTIPLY', n.ramp(d, .27, .30), n.ramp(d, .36, .33))
@@ -179,10 +180,11 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         crack = n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)), n.ramp(attr('tone'), .30, .36))      # cracked facets and whole ones: a crack ends where its facet ends
         stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
         up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']
-        clumps = n.math('MULTIPLY', n.ramp(n.noise(2.2, 2, co=n.scaled(rot=(.3, .8, 1.4))), .62 - .18 * w['lichen'], .68 - .18 * w['lichen']), n.ramp(up, -.1, .3))      # lichen: round spots in colonies, never underneath
+        clumps = n.math('MULTIPLY', n.ramp(n.noise(2.2, 2, co=n.scaled(rot=(.3, .8, 1.4), co=far_)), .62 - .18 * w['lichen'], .68 - .18 * w['lichen']), n.ramp(up, -.1, .3))      # lichen: round spots in colonies, never underneath
         hub = attr('hub'); middle = n.math('DIVIDE', n.add('VectorMath', {0: n.co, 1: n.add('Attribute', attribute_name='mid').outputs['Vector']}, operation='DISTANCE').outputs['Value'], hub)
         clumps = n.math('MULTIPLY', clumps, n.math('MAXIMUM', n.math('LESS_THAN', hub, 1e-6), n.ramp(middle, .7, 1.0)))      # and not in the middle of the broadest plane: by its edges, on the other faces
-        grain = off(n.noise(40, 2), .5); spots = n.math('MAXIMUM', n.ramp(n.math('ADD', n.cells(8, co=warp), grain), .34, .28), n.ramp(n.math('ADD', n.cells(21, co=warp), grain), .32, .26)); pale = n.mix(n.ramp(n.noise(1.5, 1), .50, .56), '#c6ceb0', '#c4b684')
+        flecks = n.add('VectorMath', {0: far_, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': far_, 'Scale': 2.5, 'Detail': 2.0}).outputs[1], 'Scale': .35}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
+        grain = off(n.noise(40, 2, co=far_), .5); spots = n.math('MAXIMUM', n.ramp(n.math('ADD', n.cells(8, co=flecks), grain), .34, .28), n.ramp(n.math('ADD', n.cells(21, co=flecks), grain), .32, .26)); pale = n.mix(n.ramp(n.noise(1.5, 1, co=far_), .50, .56), '#c6ceb0', '#c4b684')
         stone = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', clumps, spots), min(1.0, 2.5 * w['lichen'])), stone, pale)
         stone = n.mix(n.math('MULTIPLY', n.ramp(attr('seam'), .4, .6), .85), stone, '#4a4340')      # a boulder: a dark line in the crevice where two blocks meet
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(1, 2, co=n.scaled(1.2, 1.2, 11, rot=(.22, .12, 0))), .60, .66), .22), stone, '#84878a'); stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(55, 1), .58, .80), .16), stone, '#6f6a64')      # beds of the stone, and grain
@@ -202,9 +204,9 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
     if kind == 'rock':
         full = n.ramp(light, 2.4, 45.0); tint = n.mix(lit, shade, n.mix(full, _hex([.5 * a + .5 * b for a, b in zip(lin(shade), lin(sun))]), sun))      # a third tone on the faces the light only grazes
         # the worn outer edges are pale, where they look up or out: wide here and thin there, rubbed out in places, and faint or gone in shade
-        wide = n.math('MULTIPLY', n.ramp(n.noise(4.5, 1, co=n.scaled(rot=(2.0, .5, 1.0))), .38, .62), w['line_vary']); half = n.math('SUBTRACT', 1.0, n.math('MULTIPLY', wide, .85))
+        wide = n.math('MULTIPLY', n.ramp(n.noise(4.5, 1, co=n.scaled(rot=(2.0, .5, 1.0), co=far_)), .38, .62), w['line_vary']); half = n.math('SUBTRACT', 1.0, n.math('MULTIPLY', wide, .85))
         line = n.ramp(n.math('SUBTRACT', n.math('ABSOLUTE', attr('across')), half), .12, -.12)
-        kept = n.ramp(n.noise(2.6, 2, co=n.scaled(rot=(.9, 2.2, .2))), .24 + .5 * w['line_break'] - .03, .24 + .5 * w['line_break'] + .03)
+        kept = n.ramp(n.noise(2.6, 2, co=n.scaled(rot=(.9, 2.2, .2), co=far_)), .24 + .5 * w['line_break'] - .03, .24 + .5 * w['line_break'] + .03)
         seen_by = n.math('MULTIPLY', lit, n.math('ADD', .5, n.math('MULTIPLY', full, .5))); strength = n.math('ADD', w['line_shade'], n.math('MULTIPLY', seen_by, 1.0 - w['line_shade']))
         line = n.math('MULTIPLY', n.math('MULTIPLY', n.math('MULTIPLY', n.math('MULTIPLY', attr('worn'), n.ramp(up, -.2, .5)), line), kept if w['line_break'] else 1.0), strength)
         stone = n.mix(n.math('MULTIPLY', line, .8), stone, '#f1e9d6')
@@ -429,16 +431,47 @@ def _cut_stone(bm, layers, rng, half, cuts, chips, detail, at, full, number, squ
         cut_by(len(planes) + k, n, reach_ - FLAKES[k % 2] * 2 * float(a.min()) * second.uniform(.8, 1.2))
 
 
+def _across(me, small, kind, cut, fn, V, lv, start, tot):
+    """Where every corner of a worn strip lies across it: the strip runs between two facets, and a point of it is on the one (+) or on
+    the other (-), as far from the middle as half the gap between them there, in half widths of a boulder's worn strip. Taken from the
+    facets and not from each face of the strip, so that the triangles of one strip agree. Where three strips meet there is no line (99)."""
+    m = len(me.polygons); corners = [lv[start[i]:start[i] + tot[i]].tolist() for i in range(m)]
+    head = list(range(m))                                    # which facet a face belongs to: the joining can leave one flat face in pieces, and what no plane cut is round and in many
+    def root(i):
+        while head[i] != i: head[i] = head[head[i]]; i = head[i]
+        return i
+    sides = {}
+    for i in np.flatnonzero(kind != 2):
+        for a, b in zip(corners[i], corners[i][1:] + corners[i][:1]): sides.setdefault((min(a, b), max(a, b)), []).append(i)
+    for f in sides.values():
+        if len(f) == 2 and kind[f[0]] == kind[f[1]] and cut[f[0]] == cut[f[1]] and (cut[f[0]] == 0 or fn[f[0]] @ fn[f[1]] > .999): head[root(f[0])] = root(f[1])
+    at, rim = {}, {}                                         # the facets that a point lies on, and the outline of each
+    for i in np.flatnonzero(kind != 2):
+        for v in corners[i]: at.setdefault(v, set()).add(root(i))
+    for (a, b), f in sides.items():
+        for g in {root(i) for i in f}:
+            if sum(root(i) == g for i in f) == 1: rim.setdefault(g, []).append((a, b))
+    rim = {g: (V[[a for a, _ in e]], V[[b for _, b in e]] - V[[a for a, _ in e]]) for g, e in rim.items()}
+    across = np.zeros(len(lv))
+    for i in np.flatnonzero(kind == 2):
+        two = set().union(*(at.get(v, set()) for v in corners[i]))
+        if len(two) != 2: across[start[i]:start[i] + tot[i]] = 99; continue
+        low = min(two)
+        for k, v in enumerate(corners[i]):
+            if len(at.get(v, ())) != 1: continue                 # on both, where the strip closes, or on neither: the middle
+            g = next(iter(at[v])); other = max(two) if g == low else low; p, along = rim[other]
+            gap = np.linalg.norm(V[v] - p - along * np.clip(((V[v] - p) * along).sum(1) / np.maximum((along * along).sum(1), 1e-18), 0, 1)[:, None], axis=1).min()
+            across[start[i] + k] = (1 if g == low else -1) * gap / 2 / (small * .022)
+    return across
+
+
 def _skin(me, small, kind, cut):
     """What the paint and the light read on the finished skin of a stone, alike for land.rock and land.boulder. kind: 1 a strip in a
     crevice, 2 a strip on a worn edge, 0 neither; cut: above 0 on a face that a plane cut. -> (facet faces, vertex normals that leave them
     flat). The attribute 'across' says how far a point of a strip is from its middle, in half widths of a boulder's worn strip."""
     m, n = len(me.polygons), len(me.vertices); area = np.empty(m, np.float32); me.polygons.foreach_get('area', area); fn = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', fn); fn = fn.reshape(-1, 3)
     lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); tot = np.empty(m, np.int32); me.polygons.foreach_get('loop_total', tot); start = np.empty(m, np.int32); me.polygons.foreach_get('loop_start', start)
-    V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float); across = np.zeros(len(lv))
-    for i in np.flatnonzero(kind == 2):
-        at = slice(start[i], start[i] + tot[i]); q = V[lv[at]]; e = np.roll(q, -1, 0) - q; along = unit(e[np.linalg.norm(e, axis=1).argmax()]); side = q @ unit(np.cross(fn[i], along))
-        across[at] = (side - (side.max() + side.min()) / 2) / (small * .022)
+    V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float); across = _across(me, small, kind, cut, fn, V, lv, start, tot)
     me.attributes.new('across', 'FLOAT', 'CORNER').data.foreach_set('value', across.astype(np.float32))
     fc = np.empty(m * 3, np.float32); me.polygons.foreach_get('center', fc); fc = fc.reshape(-1, 3); mid = np.zeros((m, 3)); hub = np.zeros(m)
     flat = np.flatnonzero((kind == 0) & (cut > 0) & (fn[:, 2] > -.99))
@@ -452,22 +485,32 @@ def _skin(me, small, kind, cut):
     return facet, unit(acc)
 
 
-def _stand(o, on, V, height_):
+def _marks(me, size, seed):
+    """What the paint reads of the whole stone: 'grain_k', how much finer than on a rock of 2.6 m its marks are drawn, and 'wash', where
+    its blots are, from the seed and not from its name."""
+    m = len(me.polygons); _value(me, 'grain_k', np.full(m, np.clip(math.sqrt(2.6 / float(max(size))), .35, 3.0)), 'FACE'); _value(me, 'wash', np.full(m, np.random.default_rng((seed * 859 + 41) % 2**63).random()), 'FACE')
+
+
+def _stand(o, on, me, V, height_):
     """Stands a stone on a ground: it leans with the slope under it, and is sunk until no point of its base is in the air. V: its points as
     built, level, on z = 0; height_: how high it is."""
     base = V[V[:, 2] < height_[0] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); turn = Quaternion((0, 0, 1), o.rotation_euler.z); at = np.array(o.location)
     R = np.array(turn.to_matrix()); P = base @ R.T; h = height(on, at[0] + P[:, 0], at[1] + P[:, 1]); a = np.linalg.lstsq(np.column_stack([P[:, :2], np.ones(len(P))]), h, rcond=None)[0][:2]      # the slope: a plane through the ground under its base
     slope = math.atan(float(np.hypot(*a))); lean = min(slope, math.radians(45)) * height_[1]
+    if slope > math.radians(45): print(f'note: {o.name}: the ground here falls {math.degrees(slope):.0f} degrees; a stone leans 45 at most, so it is sunk deeper there')
+    if slope > 1e-4:                                          # no further than its own weight allows: the middle of it stays over its base
+        me.calc_loop_triangles(); tri = V[np.array([t.vertices[:] for t in me.loop_triangles])]; vol = np.einsum('ij,ij->i', tri[:, 0], np.cross(tri[:, 1], tri[:, 2])); mid = (tri.sum(1) * vol[:, None]).sum(0) / (4 * vol.sum())
+        down = -(R[:2, :2].T @ a) / math.hypot(*a); reach = float(((base[:, :2] - mid[:2]) @ down).max()); lean = min(lean, math.atan(.8 * max(reach, 0) / max(float(mid[2]), 1e-9)))
     if lean > 1e-4: turn = Quaternion(Vector((a[1], -a[0], 0)), lean) @ turn
     o.rotation_euler = turn.to_euler(); P = base @ np.array(turn.to_matrix()).T
     o.location.z = float(np.min(height(on, at[0] + P[:, 0], at[1] + P[:, 1]) - P[:, 2])) - .02 * height_[0]; o['on'] = on.name
 
 
-def _beds(me, moss, seed, rng, count):
+def _beds(me, moss, seed, rng, Z, count):
     """Places for moss on the tops of a rock, chosen by area, so that the middle of a wide face gets its share: -> up to `count` of
     (point, normal of the face, way to the nearest edge of the face, smallest side of the stone it is on)."""
     me.calc_loop_triangles(); V = np.array([v.co[:] for v in me.vertices]); T = np.array([t.vertices[:] for t in me.loop_triangles]); a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
-    n = np.cross(b - a, c - a); area = np.linalg.norm(n, axis=1); n = unit(n); top = np.flatnonzero((n[:, 2] > .9) & (area > 1e-9))
+    n = np.cross(b - a, c - a); area = np.linalg.norm(n, axis=1); n = unit(n); top = np.flatnonzero((n @ Z > .9) & (area > 1e-9))
     if not len(top): return []
     head = np.arange(len(V))                                 # which stone a point belongs to
     def root(i):
@@ -480,7 +523,7 @@ def _beds(me, moss, seed, rng, count):
         for key in p.edge_keys: sides.setdefault(key, []).append(np.array(p.normal[:]))
     rim = np.array([key for key, f in sides.items() if len(f) != 2 or float(f[0] @ f[1]) < .985]); from_, along = V[rim[:, 0]], V[rim[:, 1]] - V[rim[:, 0]]; long_ = np.maximum((along * along).sum(1), 1e-12)
     i = rng.choice(top, count * 30, p=area[top] / area[top].sum()); s, t = np.sqrt(rng.random(len(i))), rng.random(len(i)); P = a[i] * (1 - s)[:, None] + b[i] * (s * (1 - t))[:, None] + c[i] * (s * t)[:, None]
-    up = n[i, 2] + (_noise(P[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(P[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1); grows = np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) > .5      # where the paint is moss too
+    up = n[i] @ Z + (_noise(P[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(P[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1); grows = np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) > .5      # where the paint is moss too
     out = []
     for point, face in zip(P[grows], i[grows]):
         room = float(np.linalg.norm(point - from_ - along * np.clip(((point - from_) * along).sum(1) / long_, 0, 1)[:, None], axis=1).min()); size = across[stone[T[face, 0]]]
@@ -494,8 +537,8 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     """A boulder as a painter blocks it in: a rounded block cut by planes into a few flat faces, some flakes broken off, smaller stones at
     its foot. size: width, depth and height of the boulder in metres (the stones at its foot stand out beyond it). cuts: how many planes; chips: 0 none, 1 many flakes. moss: 0 none, 1 thick, on
     what looks up, with small blades of grass in it (tufts=False leaves them out). soft: how worn the edges are, 0 crisp. turn: degrees about the upright. It stands on z = 0 of `at` with a flat base; on: a ground to stand on instead, then
-    only x and y of `at` count, it leans with the slope (tilt: 1 all the way, 0 upright, at most 45 degrees) and is sunk until no edge of
-    its base is in the air. The paint, its attributes and the worn edges are those of land.boulder. -> object"""
+    only x and y of `at` count, it leans with the slope (tilt: a share, 1 all the way, 0 upright; at most 45 degrees, and a tall stone less,
+    so that it does not tip over) and is sunk until no edge of its base is in the air. The paint, its attributes and the worn edges are those of land.boulder. -> object"""
     import bmesh
     _material(material)
     if on is not None and getattr(on, 'type', None) != 'MESH': raise ValueError(f'on={on!r} is no mesh object to stand on')
@@ -525,18 +568,20 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     if soft > 0: me.normals_split_custom_set_from_vertices(level.tolist())      # the large faces are lit flat, and only the strips turn from one to the next
     N = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', N); key = own + 1000 * which; light = _hash(key.astype(np.int64), key.astype(np.int64) * 7 + 1, seed)
     _value(me, 'tone', np.where(own > 0, np.clip(.5 + (light - .5) + .25 * N.reshape(-1, 3)[:, 2], 0, 1), .6), 'FACE')      # one tone to a cut face, as if each had been painted in one stroke
-    _value(me, 'worn', kind == 2, 'FACE'); _value(me, 'seam', kind == 1, 'FACE')
+    _value(me, 'worn', kind == 2, 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _marks(me, size, seed)
     for k in ('cut', 'stone', 'strip'): me.attributes.remove(me.attributes[k])
-    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn); up = vn.reshape(-1, 3)[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(V[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1)
-    _value(me, 'moss', np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) if moss else np.zeros(len(V)))      # in patches, on whatever leans less than about 50 degrees: about half of that at moss=1, a third at .4
-    me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'; o['stones'] = feet + 1
-    if on is not None:
-        try: _stand(o, on, V, (size[2], tilt))
+    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn)
+    o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'; o['stones'] = feet + 1
+    if on is not None:                                      # first it stands and leans, then it is said what looks up
+        try: _stand(o, on, me, V, (size[2], tilt))
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
+    Z = np.array(o.rotation_euler.to_matrix())[2]; up = vn.reshape(-1, 3) @ Z + (_noise(V[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(V[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1)
+    _value(me, 'moss', np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) if moss else np.zeros(len(V)))      # in patches, on whatever leans less than about 50 degrees: about half of that at moss=1, a third at .4
+    me.materials.append(material or painted('rock'))
     if tufts and moss:
         k = parts.Kit(); up = []
-        for point, lift, room, across in _beds(me, moss, seed, rng, max(4, round(size[0] * size[1] * 14))): _blades(k, up, rng, point - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
-        for point, lift, room, across in _beds(me, moss, seed, rng, max(5, round(size[0] * size[1] * 34 * moss))):      # and cushions of real shape on the painted moss, so that a stone is not mossy by colour alone
+        for point, lift, room, across in _beds(me, moss, seed, rng, Z, max(4, round(size[0] * size[1] * 14))): _blades(k, up, rng, point - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
+        for point, lift, room, across in _beds(me, moss, seed, rng, Z, max(5, round(size[0] * size[1] * 34 * moss))):      # and cushions of real shape on the painted moss, so that a stone is not mossy by colour alone
             r = min(across * rng.uniform(.07, .13), room / 1.2); _cushion(k, up, rng, point, lift, r, r * rng.uniform(.35, .6), 1)      # as large as its stone, and no wider than its face
         if up:
             g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a')), painted('moss')]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
@@ -593,7 +638,7 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     height; land.rock is for stones. size: width, depth and height in metres. blocks: how many are joined. cuts: planes through each.
     chisel: 0 none, 1 many corners and edges broken off. tufts: the moss is real cushions with grass in them; False paints it on. soft: how worn the edges are, 0 leaves them sharp and unmarked. detail: how
     round the uncut parts are (.5, 1 or 2). moss: 0 none, 1 thick. flakes: 0 none, 1 many: shallow second cuts at two depths. lean:
-    degrees the whole stack has settled to one side, so that nothing in it is level. on, tilt: a ground to stand on, as for rock.
+    degrees (0 to 20) the whole stack has settled, toward the sun, so that nothing in it is level. on, tilt: a ground to stand on, as for rock.
     Attributes for the paint: 'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'across', 'moss'. A few hundred faces. The skin is one closed
     solid without slivers: a build that is not (a loose block, a tear) is built again with the blocks drawn closer, and one that never
     closes raises by its seed. Slabs thinner than about a sixth of their length are not promised: a few raise, and a few come out with
@@ -624,14 +669,17 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     rim = {k for i in np.flatnonzero(facet) for k in me.polygons[int(i)].edge_keys}; had = [e.use_edge_sharp for e in me.edges]; (me.attributes.get('sharp_edge') or me.attributes.new('sharp_edge', 'BOOLEAN', 'EDGE')).data.foreach_set('value', [h or e.key in rim for h, e in zip(had, me.edges)])      # a facet's corners are its own, or a sliver of one cannot hold its normal
     me.normals_split_custom_set(np.where(facet[own][:, None], fn[own], np.where((kind[own] == 0)[:, None], rnd[lv], vn[lv])).tolist())      # a facet is lit as exactly the flat face it is; only the narrow strips turn from one facet to the next
     plane = (np.round(fn * 9).astype(np.int64) * (73, 179, 283)).sum(1); far = np.round((fn * fc.reshape(-1, 3)).sum(1) * 8 / small).astype(np.int64); light = _hash(plane, far, seed)
+    _marks(me, size, seed)
     _value(me, 'tone', np.where(facet, np.clip(.5 + (light - .5) + .25 * fn[:, 2], 0, 1), .6), 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _value(me, 'worn', kind == 2, 'FACE')      # one tone to a facet; slivers share one
-    V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float); up = vn[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35
-    _value(me, 'moss', np.clip((up - .72) * 4, 0, 1) * (.32 + .5 * moss) * (V[:, 2] > .05 * size[2]) if moss and not tufts else np.zeros(n))      # painted on only where it is not modelled
-    me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = Vector(at); o.rotation_euler.z = math.radians(turn); o['land'] = 'boulder'
-    if on is not None:
-        try: _stand(o, on, V, (size[2], tilt))
+    V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float)
+    o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = Vector(at); o.rotation_euler.z = math.radians(turn); o['land'] = 'boulder'
+    if on is not None:                                      # first it stands and leans, then it is said what looks up
+        try: _stand(o, on, me, V, (size[2], tilt))
         except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
-    tops = [p for p in me.polygons if facet[p.index] and p.normal.z > .72 and p.center.z > .25 * size[2] and p.area > .007 * size[0] * size[1]]
+    Z = np.array(o.rotation_euler.to_matrix())[2]; up = vn @ Z + (_noise(V[:, :2] * 3.0, seed) - .5) * .35
+    _value(me, 'moss', np.clip((up - .72) * 4, 0, 1) * (.32 + .5 * moss) * (V[:, 2] > .05 * size[2]) if moss and not tufts else np.zeros(n))      # painted on only where it is not modelled
+    me.materials.append(material or painted('rock'))
+    tops = [p for p in me.polygons if facet[p.index] and np.array(p.normal) @ Z > .72 and p.center.z > .25 * size[2] and p.area > .007 * size[0] * size[1]]
     if len(tops) and tufts and moss:                        # moss as it grows: cushions of real shape in a patch or two on each face that looks up, grass standing in them
         k = parts.Kit(); top = []; thick = .035 + .03 * small
         from mathutils.bvhtree import BVHTree
