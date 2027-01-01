@@ -2,7 +2,7 @@
 
     import environment_check as ec
     ec.check(camera)                    # every check below; findings with a severity (finding.py)
-    ec.footing(); ec.horizon(camera); ec.foreground(camera); ec.repeats(); ec.unseen(camera); ec.budget(faces=2e7); ec.sizes()
+    ec.drawn(); ec.footing(); ec.horizon(camera); ec.foreground(camera); ec.repeats(); ec.unseen(camera); ec.budget(faces=2e7); ec.sizes()
 
 Run as a program: blender -b scene.blend -P environment_check.py -- --json out.json. No check changes the scene."""
 import math, os, sys
@@ -22,8 +22,13 @@ def _camera(camera):
 
 
 def _grounds(on=None):
-    if on is not None: return [on]
-    return [o for o in bpy.context.scene.objects if o.get('environment') == 'ground']
+    """The grounds of the scene: those given; else what scene.ground made and what a scatter was laid on."""
+    if on is not None: return [on] if isinstance(on, bpy.types.Object) else list(on)
+    here = bpy.context.scene.objects; made = [o for o in here if o.get('environment') == 'ground']
+    return made + [g for g in dict.fromkeys(s.get('ground') for s in _scatters()) if g is not None and g not in made and here.get(g.name) == g]
+
+
+def _shown(o): return not o.hide_render and o.visible_get()
 
 
 def _scatters(): return [o for o in bpy.context.scene.objects if o.get('environment') == 'scatter' and o.visible_get()]
@@ -31,7 +36,8 @@ def _scatters(): return [o for o in bpy.context.scene.objects if o.get('environm
 
 def _land():
     """The ground and patches that render, each as a tree of its own."""
-    return [scene.Surface(o) for o in bpy.context.scene.objects if o.get('environment') in ('ground', 'patch') and not o.hide_render and o.visible_get()]
+    patches = [o for o in bpy.context.scene.objects if o.get('environment') == 'patch']
+    return [scene.Surface(o) for o in _grounds() + patches if _shown(o)]
 
 
 def _cast(eye, way, dg, reach=1e7):
@@ -77,7 +83,7 @@ def _standing(objects=None):
         parts = scene.pieces(s); shapes = []
         for c, objs, origin in parts: shapes.append(scene.piece_points(objs, origin))
         for n, (k, M) in enumerate(scene.placements(s)):
-            if shapes[k] is not None: out.append((f'{s.name} #{n}', parts[k][0].name, M, shapes[k], s.name))
+            if shapes[k] is not None: out.append((f'{s.name} #{n}', parts[k][0].name, M, shapes[k], s))
     for o in [o for o in (objects or []) if o.get('environment') != 'scatter']:
         objs = scene._family(o, {x.name for x in bpy.data.objects}); P = scene.piece_points(objs, o.matrix_world.translation)
         if P is None: continue
@@ -86,21 +92,30 @@ def _standing(objects=None):
 
 
 def footing(objects=None, on=None, quiet=False):
-    """Things that float or are buried. Looks at every scatter in the scene, or at the objects given. A thing floats when a point of its lowest rim is
-    above the ground by more than 3 % of its height (at least 1 cm), and is buried when the ground stands higher than its middle."""
-    bpy.context.view_layer.update(); grounds = [scene.Surface(g) for g in _grounds(on)]; out = []
+    """Things that float or are buried. Looks at every scatter in the scene, each against the ground it was laid on, or at the objects given:
+    things placed by hand are only looked at when given. A thing floats when a point of its lowest rim is above the ground by more than 3 % of
+    its height (at least 1 cm, at most 5 cm), and is buried when the ground stands higher than its middle. on: judge against this ground."""
+    bpy.context.view_layer.update(); out = []; read = {}
+    def surface(g):
+        if g not in read: read[g] = scene.Surface(g)
+        return read[g]
+    patches = [o for o in bpy.context.scene.objects if o.get('environment') == 'patch' and _shown(o)]
+    def under(owner):
+        own = owner.get('ground') if owner is not None and on is None else None
+        base = [own] if own is not None else _grounds(on)
+        return [surface(g) for g in base + [p for p in patches if p.get('ground') in base and p not in base]]
     things = _standing(objects)
-    if not things: return finding.done([note('there is nothing to check: no scatter in the scene and no objects given')], '', 'environment_check.footing', quiet)
-    if not grounds: return finding.done([note('there is no ground made by scene.ground: pass on=', 'nothing was checked')], '', 'environment_check.footing', quiet)
+    if not things: return finding.done([note('there is nothing to check: no scatter in the scene and no objects given', 'pass what was placed by hand: footing([rock, bench])')], '', 'environment_check.footing', quiet)
+    if not all(under(t[4]) for t in things): return finding.done([note('there is no ground made by scene.ground: pass on=', 'nothing was checked')], '', 'environment_check.footing', quiet)
     floating, buried, off = {}, {}, {}
     for name, source, M, P, owner in things:
-        W = P @ np.array(M)[:3, :3].T + np.array(M)[:3, 3]; h = float(np.ptp(W[:, 2])); low = scene.foot(W); gaps = []
+        grounds = under(owner); W = P @ np.array(M)[:3, :3].T + np.array(M)[:3, 3]; h = float(np.ptp(W[:, 2])); low = scene.foot(W); gaps = []
         for x, y, z in low.tolist():
             z0 = [g.height(x, y) for g in grounds]; z0 = [v for v in z0 if v is not None]
             if z0: gaps.append((z - max(z0), z))
-        key = owner or name
+        key = owner.name if owner else name
         if not gaps: off.setdefault(key, []).append(name); continue
-        gap = max(g for g, _ in gaps); tol = max(.01, .03 * h)
+        gap = max(g for g, _ in gaps); tol = max(.01, min(.05, .03 * h))
         mx, my = float(W[:, 0].mean()), float(W[:, 1].mean()); mid = [g.height(mx, my) for g in grounds]; mid = [v for v in mid if v is not None]
         if gap > tol: floating.setdefault(key, []).append((gap, name))
         elif mid and max(mid) > float(W[:, 2].min()) + .5 * h: buried.setdefault(key, []).append(name)
@@ -122,7 +137,20 @@ def repeats(quiet=False):
         alike = (k[pick] == k[j]) & (np.abs((yaw[pick] - yaw[j] + np.pi) % (2 * np.pi) - np.pi) < math.radians(12)) & (np.abs(size[pick] / np.maximum(size[j], 1e-9) - 1) < .08)
         if alike.mean() > .25: out.append(should(f'{alike.mean() * 100:.0f} % stand beside a twin: the same thing, turned and sized the same', 'scatter with a random turn and size=(.7, 1.3), from three or more sources', object=s.name))
         if len(parts) == 1 and n > 12: out.append(should(f'{n} copies of one thing ({parts[0][0].name}): the eye finds one shape at once', 'give scatter three or more sources with other seeds or shapes', object=s.name))
+        elif len(parts) == 2 and n > 60: out.append(should(f'{n} copies of only two things: the eye soon knows both', 'give scatter three or more sources with other seeds or shapes', object=s.name))
     return finding.done(out, '', 'environment_check.repeats', quiet, 'no repeat stands out')
+
+
+def drawn(quiet=False):
+    """Copies that a render will not show, because their source is hidden from it. The viewport can still show them."""
+    bpy.context.view_layer.update(); out = []; total = 0
+    for s in [o for o in bpy.context.scene.objects if o.get('environment') == 'scatter' and _shown(o)]:
+        pl = scene.placements(s); total += len(pl); parts = scene.pieces(s)
+        gone = {k for k, (c, objs, origin) in enumerate(parts) if scene.hidden(objs)}
+        n = sum(k in gone for k, _ in pl)
+        if n: out.append(must(f'{n} of {len(pl)} copies will not be rendered: their source ({", ".join(parts[k][0].name for k in sorted(gone))}) is hidden from the render or the viewport',
+                              'clear hide_render and hide_viewport on the source; to hide a source, use the eye (hide_set) or keep its collection out of the scene', object=s.name))
+    return finding.done(out, '', 'environment_check.drawn', quiet, f'the sources of {total} copies can be rendered')
 
 
 def unseen(camera=None, quiet=False, most=.6):
@@ -194,6 +222,18 @@ def sizes(camera=None, quiet=False):
     for m in {m for o in sc.objects if o.type == 'MESH' for m in o.data.materials if m and m.get('environment') == 'layers'}:
         for layer, g in zip(m['layers'], m['grain']):
             if not .005 <= g <= 5: out.append(should(f'the pattern of layer "{layer}" repeats every {g:g} m: {"finer than a picture can show" if g < .005 else "larger than any pebble or clod"}', 'grain= is in metres: .05 to 1 for soil, turf and gravel', object=m.name))
+    wearing = {}
+    for o in sc.objects:
+        if o.type == 'MESH':
+            for m in o.data.materials:
+                if m and m.get('environment') == 'layers': wearing.setdefault(tuple(m['layers']), []).append(o)
+    for names, objs in wearing.items():
+        for layer in names[1:]:
+            most = 0.0
+            for o in objs:
+                a = o.data.attributes.get('mask.' + layer)
+                if a is not None and len(a.data): v = np.empty(len(a.data), np.float32); a.data.foreach_get('value', v); most = max(most, float(v.max()))
+            if most < .35: out.append(note(f'the layer "{layer}" shows nowhere: no point of the ground fits its mask', 'widen its slope=, height= or noise=, or leave the layer out', object=objs[0].name))
     return finding.done(out, '', 'environment_check.sizes', quiet, 'sizes are believable')
 
 
@@ -203,7 +243,7 @@ def check(camera=None, faces=None, instances=None, quiet=False):
     if camera is None: out.append(note('no camera in the scene: the picture was not checked'))
     else: out += horizon(camera, quiet) + foreground(camera, quiet) + unseen(camera, quiet)
     finding.about([f for f in out if not f.check], check='environment_check.check')
-    return out + footing(quiet=quiet) + repeats(quiet) + sizes(camera, quiet) + budget(faces, instances, quiet)
+    return out + drawn(quiet) + footing(quiet=quiet) + repeats(quiet) + sizes(camera, quiet) + budget(faces, instances, quiet)
 
 
 if __name__ == '__main__':

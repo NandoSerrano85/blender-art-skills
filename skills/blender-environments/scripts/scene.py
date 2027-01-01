@@ -5,19 +5,21 @@
     scene.scale_figure((2, -30), on=g)                                       # 1.7 m, not rendered: the ruler of the scene
     patch = scene.foreground_patch(camera, g)                                # a dense piece under the lens
     scene.layered_ground([g, patch], [dict(name='soil', color='#6b533a'), dict(name='grass', color='#4e6b2c'), dict(name='rock', color='#77726a')],
-                         {'grass': dict(slope=(0, 32), noise=(6, .7)), 'rock': dict(slope=(40, 90))})
+                         {'grass': dict(slope=(0, 32), noise=(6, .7)), 'rock': dict(slope=(22, 90))})
     scene.scatter([pine, fir], g, per_m2=.03, slope=(0, 25), patches=(25, .5), keep_clear_of=[(0, 0, 8), path], seen_by=camera)
 
 Nothing here uses an operator, changes the selection or the mode, or moves or deletes anything that was there before."""
-import contextlib, math
+import contextlib, math, zlib
 import bpy, bmesh
 import numpy as np
 from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 if bpy.app.version < (5, 0): raise RuntimeError(f'scene.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import nodes
 
 PERSON = 1.7
+GEOMETRY = ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META')
 
 
 # ------------------------------------------------------------------ reading surfaces
@@ -95,8 +97,10 @@ def ground(size=200.0, relief=None, backdrop_rise=None, near=None, at=(0, 0, 0),
     flat, for a house or a pond. near and level are counted from `at`. -> object"""
     sx, sy = (size, size) if np.isscalar(size) else size
     if not (sx > 0 and sy > 0): raise ValueError(f'size={size}: a ground needs a width and a depth in metres')
-    big = max(sx, sy); relief = big * .015 if relief is None else relief; rise = big * .08 if backdrop_rise is None else backdrop_rise; hill = hill or big / 4
-    cell = cell or max(.005, big / 1000); near = (0.0, -sy * .35) if near is None else near
+    big = max(sx, sy); relief = big * .015 if relief is None else relief; rise = big * .08 if backdrop_rise is None else backdrop_rise; hill = big / 4 if hill is None else hill
+    cell = max(.005, big / 1000) if cell is None else cell
+    if not (cell > 0 and hill > 0): raise ValueError(f'cell={cell} and hill={hill} are metres, more than 0')
+    near = (0.0, -sy * .35) if near is None else near
     if relief < 0 or rise < 0: raise ValueError(f'relief={relief} and backdrop_rise={rise} cannot be less than 0')
     if not (abs(near[0]) <= sx / 2 and abs(near[1]) <= sy / 2): raise ValueError(f'near={tuple(near)} lies off a ground of {sx} by {sy} m')
     X = _axis(-sx / 2, sx / 2, near[0], cell, .03, max(cell, big / 40)); Y = _axis(-sy / 2, sy / 2, near[1], cell, .03, max(cell, big / 40))
@@ -104,16 +108,33 @@ def ground(size=200.0, relief=None, backdrop_rise=None, near=None, at=(0, 0, 0),
     x, y = np.meshgrid(X, Y); off = Vector((seed * 11.7, seed * 5.3, seed * 2.9))
     wave = lambda k: np.array([noise.noise(Vector((a / k, b / k, 0)) + off) for a, b in zip(x.ravel().tolist(), y.ravel().tolist())]).reshape(x.shape)
     r = wave(hill) + .35 * wave(hill / 3.1); r = (r - r.min()) / max(1e-9, r.max() - r.min()) * relief
-    for lx, ly, lr in level:
-        w = _smooth((np.hypot(x - lx, y - ly) - lr) / max(lr, 1e-6)); mean = float((r * (1 - w)).sum() / max(1e-9, (1 - w).sum())); r = mean + (r - mean) * w
     # the rise: from just behind the middle to the far edge, and in the outer fifth on either side, farther than the camera
     ys = near[1] + (sy / 2 - near[1]) * .45; back = _smooth((y - ys) / max(1e-9, sy / 2 - ys))
     side = _smooth((np.abs(x) - sx * .3) / (sx * .2)) * _smooth((y - near[1]) / max(1e-9, (sy / 2 - near[1]) * .6))
     z = r + rise * np.maximum(back, .7 * side) * (1 + .3 * wave(hill / 1.7))
+    z = _level(x, y, z, level)
     i0, j0 = int(np.abs(Y - near[1]).argmin()), int(np.abs(X - near[0]).argmin()); z -= z[i0, j0]
     n, m = len(Y), len(X); V = np.stack([x, y, z], -1).reshape(-1, 3)
     F = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(n - 1) for j in range(m - 1)]
     o = _add(name, V.tolist(), F, collection); o.location = at; o['environment'] = 'ground'; bpy.context.view_layer.update(); return o
+
+
+def _level(x, y, z, places):
+    """Makes each (x, y, radius) flat, fading out to twice the radius. Places whose flat circles touch share one height."""
+    places = [tuple(map(float, p)) for p in places]
+    if not places: return z
+    if any(r <= 0 for _, _, r in places): raise ValueError(f'level={places}: (x, y, radius), the radius in metres more than 0')
+    group = list(range(len(places)))
+    for i, a in enumerate(places):
+        for j, b in enumerate(places[:i]):
+            if math.hypot(a[0] - b[0], a[1] - b[1]) < a[2] + b[2]: old, new = group[i], group[j]; group = [new if g == old else g for g in group]
+    keep = np.ones(z.shape); num = np.zeros(z.shape); den = np.zeros(z.shape)
+    for g in set(group):
+        w = np.ones(z.shape)
+        for (lx, ly, lr), k in zip(places, group):
+            if k == g: w = w * _smooth((np.hypot(x - lx, y - ly) - lr) / lr)
+        f = 1 - w; target = float((z * f).sum() / max(1e-9, f.sum())); pull = f / (w + 1e-9); keep *= w; num += pull * target; den += pull
+    return np.where(den > 0, z * keep + (1 - keep) * num / np.maximum(den, 1e-300), z)
 
 
 # ------------------------------------------------------------------ the camera's view
@@ -135,7 +156,8 @@ def ray(camera, u, v, corners=None):
 def foreground_patch(camera, on=None, reach=None, relief=.02, px=4.0, lift=.004, seed=1, name='patch', collection=None, limit=500000):
     """A dense piece of ground under the lens, laid on the ground where the camera sees it nearest, because a large ground fails close to the lens.
     Its cells are about `px` pixels of the picture as the scene is set now. reach: how far from the camera it goes (four times the nearest ground in
-    the picture). relief: metres of small bumps it carries, fading to nothing at its border, so no step shows. lift: metres above the ground.
+    the picture; all the ground in the picture when the camera looks down at it). px is raised by itself, and said, when the patch would take
+    more than `limit` points. relief: metres of small bumps it carries, fading to nothing at its border, so no step shows. lift: metres above the ground.
     Give it the same material as the ground: layered_ground([ground, patch], ...). -> object"""
     on = the_ground(on); S = Surface(on); sc = bpy.context.scene; bpy.context.view_layer.update(); corners = frame_of(camera)
     if corners[1]: raise ValueError('an orthographic camera has no near ground: a finer cell= on the ground does what a patch would')
@@ -146,24 +168,30 @@ def foreground_patch(camera, on=None, reach=None, relief=.02, px=4.0, lift=.004,
             if p is not None: P.append(p)
     if not P: raise ValueError(f'{camera.name} does not see {on.name}: aim it first')
     flat = np.array([(p.x - eye.x, p.y - eye.y) for p in P]); r = np.hypot(*flat.T); r0 = max(.05, float(r.min()) * .85)
-    reach = reach or min(float(r.max()), r0 * 4 + 1)
+    foot = S.hit(eye.x, eye.y); down_in = foot is not None and eye.z > foot[0].z and bool(in_view(camera, [foot[0]], [0.0], corners)[0])      # the ground under the camera is in the picture
+    if down_in: r0 = .02
+    if reach is None: reach = float(r.max()) if down_in or float(r.max()) <= 3 * (r0 * 4 + 1) else r0 * 4 + 1
     if reach <= r0: raise ValueError(f'reach={reach} ends before the nearest ground in the picture, {r0:.1f} m away')
     _, ahead = ray(camera, .5, .5, corners); mid = math.atan2(ahead.y, ahead.x) if math.hypot(ahead.x, ahead.y) > 1e-3 else math.atan2(flat[:, 1].mean(), flat[:, 0].mean())
     a = (np.arctan2(flat[:, 1], flat[:, 0]) - mid + math.pi) % (2 * math.pi) - math.pi; a = a[(r >= r0) & (r <= reach * 1.05)] if ((r >= r0) & (r <= reach * 1.05)).any() else a
     lo, hi = float(a.min()) - .08, float(a.max()) + .08
-    if hi - lo > 5.5: lo, hi = -math.pi, math.pi              # looking down at its own feet: all round
+    if hi - lo > 5.5 or down_in: lo, hi = -math.pi, math.pi              # looking down at its own feet: all round
     c = corners[0]; per_px = (c[1] - c[2]).length / (sc.render.resolution_x * sc.render.resolution_percentage / 100)      # metres a pixel covers, one metre away
-    step = px * per_px; down = max(0.0, eye.z - float(np.mean([p.z for p in P])))
-    na = max(2, math.ceil((hi - lo) / (step * math.hypot(1, down / r0))) + 1); R = [r0]
-    while R[-1] < reach and len(R) * na <= limit: R.append(R[-1] + max(.005, step * math.hypot(R[-1], down)))
-    if len(R) * na > limit: raise ValueError(f'the patch would take more than {limit:,} points: a shorter reach=, or a larger px=')
+    down = max(0.0, eye.z - float(np.mean([p.z for p in P]))); ref = max(r0, down) if down_in else r0; asked = px
+    while True:
+        step = px * per_px; na = max(2, math.ceil((hi - lo) / (step * math.hypot(1, down / ref))) + 1); R = [r0]
+        while R[-1] < reach and len(R) * na <= limit: R.append(R[-1] + max(.005, step * math.hypot(R[-1], down)))
+        if len(R) * na <= limit: break
+        if px > 1000: raise ValueError(f'the patch would take more than {limit:,} points: a shorter reach=, or a larger limit=')
+        px *= 1.2
+    if px != asked: print(f'{name}: cells of {px:.1f} pixels in place of {asked:g}, to stay within {limit:,} points')
     R = np.array(R); R[-1] = reach; A = np.linspace(lo, hi, na) + mid; off = Vector((seed * 3.7, seed * 9.1, 0))
     V, known, nz, gz = [], np.full((len(R), na), -1), [], []
     for i, rr in enumerate(R.tolist()):
         for j, t in enumerate(A.tolist()):
             x, y = eye.x + rr * math.cos(t), eye.y + rr * math.sin(t); h = S.hit(x, y)
             if h is None: continue
-            fade = min(1.0, (reach - rr) / (.25 * (reach - r0)), (rr - r0) / (.1 * (reach - r0)))
+            fade = min(1.0, (reach - rr) / (.25 * (reach - r0)), 1.0 if down_in else (rr - r0) / (.1 * (reach - r0)))
             if hi - lo < 6.2: fade = min(fade, min(j, na - 1 - j) / max(1.0, .08 * na))
             bump = (noise.noise(Vector((x / .35, y / .35, 0)) + off) + .5 * noise.noise(Vector((x / .09, y / .09, 0)) - off)) / 1.5 + .5
             known[i, j] = len(V); V.append((x, y, h[0].z + lift + relief * max(0.0, fade) * min(1.0, max(0.0, bump)))); nz.append(h[1].z); gz.append(h[0].z)
@@ -188,22 +216,44 @@ def _band(x, band, fade):
 
 def layer_weights(o, rules, seed=1):
     """How much of one layer each point of `o` wears, 0 to 1, from the shape of the ground itself, never from a bumped or displaced normal."""
-    me = o.data; n = len(me.vertices); co = np.empty(n * 3); me.vertices.foreach_get('co', co); M = np.array(o.matrix_world); P = co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+    me = o.data; n = len(me.vertices); bpy.context.view_layer.update(); M = np.array(o.matrix_world)
+    with present([o]):
+        ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); shaped = ev.to_mesh()
+        try:
+            if len(shaped.vertices) != n: raise ValueError(f'{o.name}: its modifiers make {len(shaped.vertices):,} points of {n:,}, and a mask is written on the points: apply them first (or keep only modifiers that move points)')
+            co = np.empty(n * 3); shaped.vertices.foreach_get('co', co); vn = np.empty(n * 3); shaped.vertex_normals.foreach_get('vector', vn)
+        finally: ev.to_mesh_clear()
+    P = co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
     if 'ground_nz' in me.attributes:                           # a patch: the slope and height of the ground under it
         nz = np.empty(n, np.float32); z = np.empty(n, np.float32); me.attributes['ground_nz'].data.foreach_get('value', nz); me.attributes['ground_z'].data.foreach_get('value', z)
     else:
-        vn = np.empty(n * 3); me.vertex_normals.foreach_get('vector', vn); vn = vn.reshape(-1, 3) @ np.linalg.inv(M[:3, :3]); nz = np.abs(vn[:, 2]) / np.maximum(1e-12, np.linalg.norm(vn, axis=1)); z = P[:, 2]
+        vn = vn.reshape(-1, 3) @ np.linalg.inv(M[:3, :3]); nz = np.abs(vn[:, 2]) / np.maximum(1e-12, np.linalg.norm(vn, axis=1)); z = P[:, 2]
     w = np.ones(n); fade = rules.get('fade', 6.0)
     if 'slope' in rules: w *= _band(np.degrees(np.arccos(np.clip(nz, -1, 1))), rules['slope'], fade)
     if 'height' in rules: w *= _band(np.asarray(z, float), rules['height'], rules.get('fade', max(.2, float(np.ptp(z)) * .08)))
     if 'noise' in rules:
         metres, cover = rules['noise']; off = Vector((seed * 5.1, seed * 13.3, 0)); d = np.array([noise.noise(Vector((p[0] / metres, p[1] / metres, 0)) + off) + .45 * noise.noise(Vector((p[0] / metres * 2.7, p[1] / metres * 2.7, 0)) - off) for p in P.tolist()])
         w *= _smooth((d - (.5 - cover) * .8) / .25 + .5) if 0 < cover < 1 else float(cover >= 1)
-    if 'paint' in rules:
-        a = me.attributes.get(rules['paint'])
-        if a is None or a.domain != 'POINT': raise ValueError(f'{o.name} has no painted attribute "{rules["paint"]}" on its points')
-        v = np.empty(len(a.data) * (4 if 'COLOR' in a.data_type else 1), np.float32); a.data.foreach_get('color' if 'COLOR' in a.data_type else 'value', v); w *= np.clip(v[::4] if 'COLOR' in a.data_type else v, 0, 1)
+    if 'paint' in rules: w *= _painted(o, rules['paint'])
     return w
+
+
+def _painted(o, key):
+    """What was painted on the points of `o` under this name, 0 to 1: a number or colour attribute (on points or face corners), or a vertex group."""
+    me = o.data; n = len(me.vertices); a = me.attributes.get(key)
+    if a is not None and a.domain in ('POINT', 'CORNER') and a.data_type in ('FLOAT', 'FLOAT_COLOR', 'BYTE_COLOR'):
+        colour = 'COLOR' in a.data_type; v = np.empty(len(a.data) * (4 if colour else 1), np.float32); a.data.foreach_get('color' if colour else 'value', v); v = v[::4] if colour else v
+        if a.domain == 'CORNER':
+            at = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', at); v = np.bincount(at, v, n) / np.maximum(1, np.bincount(at, None, n))
+        return np.clip(v, 0, 1)
+    g = o.vertex_groups.get(key)
+    if g is not None:
+        v = np.zeros(n)
+        for p in me.vertices:
+            for e in p.groups:
+                if e.group == g.index: v[p.index] = e.weight
+        return v
+    raise ValueError(f'{o.name} has no painted attribute or vertex group "{key}" on its points or corners')
 
 
 def layered_ground(on, layers, masks=None, seed=1, name='land', replace=False):
@@ -226,15 +276,23 @@ def layered_ground(on, layers, masks=None, seed=1, name='land', replace=False):
         if o.data.users > 1: raise ValueError(f'{o.name} shares its mesh with another object, and the masks are written on the mesh: give it a copy of its own')
         if not replace and any(m and not m.get('environment') for m in o.data.materials): raise ValueError(f'{o.name} has a material of its own ({o.data.materials[0].name}): replace=True to put the layers in its place')
     bpy.context.view_layer.update()
-    for o in objs:
-        for i, l in enumerate(layers[1:], 1):
-            a = o.data.attributes.get('mask.' + l['name']) or o.data.attributes.new('mask.' + l['name'], 'FLOAT', 'POINT'); a.data.foreach_set('value', layer_weights(o, masks.get(l['name'], {}), seed + i).astype(np.float32))
+    for o in objs:                                             # everything that can be refused, before anything is written
+        taken = [k for k in ('mask.' + x for x in names[1:]) if k in o.data.attributes and k not in o.data.get('masks', [])]
+        if taken: raise ValueError(f'{o.name} already has an attribute "{taken[0]}" that this did not write: rename it, or the layer')
+    weights = [[layer_weights(o, masks.get(l['name'], {}), seed + i).astype(np.float32) for i, l in enumerate(layers[1:], 1)] for o in objs]
+    for o, ws in zip(objs, weights):
+        for l, w in zip(layers[1:], ws):
+            a = o.data.attributes.get('mask.' + l['name']) or o.data.attributes.new('mask.' + l['name'], 'FLOAT', 'POINT'); a.data.foreach_set('value', w)
+        o.data['masks'] = sorted(set(o.data.get('masks', [])) | {'mask.' + x for x in names[1:]})
+    old = {m for o in objs for m in o.data.materials if m and m.get('environment') == 'layers'}
     mat = _material(layers, name)
     patches = [o for o in objs if o.get('environment') == 'patch']; close = None
     if patches: close = mat.copy(); close.name = mat.name + ' close'; close.displacement_method = 'BOTH'
     for o in objs:
         o.data.materials.clear(); o.data.materials.append(close if o in patches else mat)
         o.data.polygons.foreach_set('material_index', np.zeros(len(o.data.polygons), np.int32))
+    for m in old:
+        if not m.users: bpy.data.materials.remove(m)
     return mat
 
 
@@ -311,7 +369,16 @@ def _sources(what):
             with present([s]): out.append((s, s.matrix_world.translation.copy(), _family(s, {o.name for o in bpy.data.objects})))
         if not out[-1][2]: raise ValueError(f'the collection {s.name} is empty: there is nothing to scatter')
     if not out: raise ValueError('scatter needs at least one thing to spread: objects, or a collection')
-    return out
+    real = [x for x in out if any(o.type in GEOMETRY for o in x[2])]
+    if not real: raise ValueError(f'{out[0][0].name} has no real geometry to stand on (only instances or empties)')
+    if len(real) < len(out): print('left out, nothing to draw: ' + ', '.join(x[0].name for x in out if x not in real))
+    return real
+
+
+def hidden(objects):
+    """True when nothing of a piece would be drawn: every object with geometry is hidden from the render or the viewport. The copies of such a
+    source are empty; the eye (hide_set), an excluded collection or an unlinked one hide the source and not its copies."""
+    real = [o for o in objects if o.type in GEOMETRY]; return bool(real) and all(o.hide_render or o.hide_viewport for o in real)
 
 
 def piece_points(objects, origin, most=3000):
@@ -319,7 +386,7 @@ def piece_points(objects, origin, most=3000):
     P = []
     with present(objects):
         for o in objects:
-            if o.type not in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): continue
+            if o.type not in GEOMETRY or o.hide_render or o.hide_viewport: continue
             co = _mesh(o)[0]
             if len(co): P.append(co)
     if not P: return None
@@ -355,26 +422,38 @@ def placements(o):
 
 def _clearance(items, margin):
     """A function (x, y) -> True where something must stay clear."""
-    tests = []; bpy.context.view_layer.update()
+    tests, circles = [], []; bpy.context.view_layer.update()
     def segment(a, b, r):
         a, b = np.array(a, float), np.array(b, float); ab = b - a
         tests.append(lambda p: np.linalg.norm(p - a - ab * min(1.0, max(0.0, float((p - a) @ ab) / max(1e-12, float(ab @ ab))))) < r)
+    everything = {o.name for o in bpy.data.objects}
     for it in items:
-        if isinstance(it, bpy.types.Object):
-            if it.type in ('MESH', 'CURVE', 'SURFACE', 'FONT'):
-                co, tri, _, edges = _mesh(it); flat = co.copy(); flat[:, 2] = 0
-                if len(tri):
-                    tree = BVHTree.FromPolygons(flat.tolist(), tri.tolist())
-                    tests.append(lambda p, tree=tree: tree.find_nearest(Vector((p[0], p[1], 0)), max(margin, 1e-6))[0] is not None)
-                else:
+        if isinstance(it, bpy.types.Object) and it.get('environment') == 'scatter':          # an earlier scatter: round each of its copies
+            wide = []
+            for c, objs, origin in pieces(it):
+                P = piece_points(objs, origin); wide.append(0.0 if P is None else float(np.hypot(P[:, 0], P[:, 1]).max()))
+            circles += [(M.translation.x, M.translation.y, wide[k] * max(M.to_scale()) + margin) for k, M in placements(it)]
+        elif isinstance(it, bpy.types.Object):
+            for o in _family(it, everything):                   # a house and what is parented to it
+                if o.type in ('MESH', 'CURVE', 'SURFACE', 'FONT'):
+                    co, tri, _, edges = _mesh(o); flat = co.copy(); flat[:, 2] = 0
+                    if len(tri):
+                        tree = BVHTree.FromPolygons(flat.tolist(), tri.tolist())
+                        tests.append(lambda p, tree=tree: tree.find_nearest(Vector((p[0], p[1], 0)), max(margin, 1e-6))[0] is not None)
+                        continue
+                    if not len(edges): raise ValueError(f'{o.name} has neither faces nor edges: there is nothing to keep clear of')
+                    if margin <= 0: raise ValueError(f'{o.name} is a line: give margin= in metres, how far to stay from it')
                     for i, j in edges: segment(co[i, :2], co[j, :2], margin)
-                if margin <= 0 and not len(tri): raise ValueError(f'{it.name} is a line: give margin= in metres, how far to stay from it')
-            else:
-                if margin <= 0: raise ValueError(f'{it.name} is a point: give margin= in metres, how far to stay from it')
-                q = it.matrix_world.translation.xy; segment(q, q, margin)
-        elif len(it) == 3: segment(it[:2], it[:2], it[2] + margin)
+                elif o is it:
+                    if margin <= 0: raise ValueError(f'{o.name} is a point: give margin= in metres, how far to stay from it')
+                    q = o.matrix_world.translation.xy; circles.append((q.x, q.y, margin))
+        elif len(it) == 3: circles.append((it[0], it[1], it[2] + margin))
         elif len(it) == 5: segment(it[:2], it[2:4], it[4] + margin)
         else: raise ValueError(f'keep_clear_of takes objects, (x, y, radius) and (x0, y0, x1, y1, half width); got {it!r}')
+    if circles:
+        tree = KDTree(len(circles)); widest = max(c[2] for c in circles)
+        for i, (x, y, _) in enumerate(circles): tree.insert((x, y, 0), i)
+        tree.balance(); tests.append(lambda p: any(d < circles[i][2] for _, i, d in tree.find_range((p[0], p[1], 0), widest)))
     return lambda p: any(t(p) for t in tests)
 
 
@@ -395,15 +474,25 @@ def scatter(collection, on=None, count=None, per_m2=None, slope=None, height=Non
 
     collection: a collection (each object or child collection in it is one piece) or a list of objects and collections. A piece stands on its
     lowest point, with its origin over the foot; its own scale and turn are kept; the sources are not moved, hidden or changed.
-    count or per_m2 (of the ground the rules allow): how many. slope: most degrees, or (least, most). height: (lowest, highest) in world metres,
+    on: the ground, or [ground, patch, ...]: places are drawn on the first, and a piece stands on whichever is highest under it.
+    count: how many. per_m2: how many to a square metre where the rules allow them fully, so that slope, height, patches, keep_clear_of and
+    seen_by leave the density as it is and lower the number. slope: most degrees, or (least, most). height: (lowest, highest) in world metres,
     either may be None. Both soften over `fade` (degrees, metres). patches: (metres across, share of the ground) so they come in company.
-    keep_clear_of: objects (a path, a house, a pond: their outline seen from above), (x, y, radius), or (x0, y0, x1, y1, half width) for a lane;
-    margin: metres more round each. spacing: least distance between two (half the usual width of a piece). seen_by: a camera; only what can be
+    keep_clear_of: objects (a path, a house, a pond: their outline seen from above, with their children), an earlier scatter (round each of its
+    copies), (x, y, radius), or (x0, y0, x1, y1, half width) for a lane; margin: metres more round each. Measured to where a piece's origin
+    stands: add half its width to margin if its side must stay out too. spacing: least distance between two (half the sum of their two
+    half widths). seen_by: a camera; only what can be
     in its picture is built (shadows from outside the frame are lost). size: smallest and largest copy. upright: 1 grows straight up, 0 square to
-    the ground. sink: metres pressed into the ground beyond what is needed to leave no gap (1 % of the height).
+    the ground. The name is mixed into the seed, so that two scatters with one seed do not stand on each other. sink: metres pressed into the ground beyond what is needed to leave no gap (1 % of the height).
 
     -> object; o['count'] says how many found room, o['asked'] how many were asked."""
-    on = the_ground(on); S = Surface(on); src = _sources(collection); rng = np.random.default_rng(seed)
+    ons = [the_ground(on)] if on is None or isinstance(on, bpy.types.Object) else list(on)
+    on = ons[0]; S = Surface(on); over = [Surface(o) for o in ons[1:]]; src = _sources(collection)
+    for x, _, objs in src:
+        if hidden(objs): raise ValueError(f'{x.name} is hidden from the render, and so would every copy of it be: hide a source with the eye (hide_set), or keep its collection out of the scene')
+    unique, k = name, 0
+    while unique in bpy.data.objects: k += 1; unique = f'{name}.{k:03d}'
+    rng = np.random.default_rng([seed, zlib.crc32(unique.encode())])
     if (count is None) == (per_m2 is None): raise ValueError('say how many: count= or per_m2=, one of them')
     if size[0] <= 0 or size[1] < size[0]: raise ValueError(f'size={size}: the smallest and the largest copy, both more than 0')
     shape = []
@@ -422,10 +511,6 @@ def scatter(collection, on=None, count=None, per_m2=None, slope=None, height=Non
     flat = S.area * S.normal[:, 2]; can &= flat > 0
     if not can.any(): raise ValueError(f'no part of {on.name} has a slope of {slope} degrees' + (f' at heights {height}' if height else ''))
     idx = np.flatnonzero(can); cum = np.cumsum(flat[idx]); area = float(cum[-1])
-    asked = int(count if count is not None else round(area * per_m2))
-    if asked < 1: raise ValueError(f'{asked} copies asked for on {area:.0f} m2: nothing to do')
-    if asked > limit: raise ValueError(f'{asked:,} copies is more than the limit of {limit:,}')
-    if spacing is None: spacing = float(np.median([s['r'] for s in shape])) * (size[0] + size[1]) / 2
     clear = _clearance(keep_clear_of, margin); corners = None
     if seen_by is not None: bpy.context.view_layer.update(); corners = frame_of(seen_by)
     off = Vector((seed * 7.3, seed * 3.1, 0)); thick = None
@@ -434,39 +519,64 @@ def scatter(collection, on=None, count=None, per_m2=None, slope=None, height=Non
         if patches[0] <= 0 or not 0 < patches[1] <= 1: raise ValueError(f'patches={patches}: metres across, and the share of the ground they cover (0 to 1)')
         probe = rng.uniform(S.co[:, :2].min(0), S.co[:, :2].max(0), (4000, 2)); thick = np.quantile([wave(a, b) for a, b in probe.tolist()], [1 - patches[1], 1])
     soft = lambda x, lo, hi: (1 if lo is None else float(_smooth((x - lo) / fade + .5))) * (1 if hi is None else float(_smooth((hi - x) / fade + .5)))
-    out, cells = [], {}; tries = 0; most = max(2000, asked * 40)
-    while len(out) < asked and tries < most:
-        batch = min(4096, most - tries); tries += batch
+
+    def draw(rng, batch):
+        """Candidate places: points, their triangles, piece, size, turn, and whether the camera could see them."""
         f = idx[np.minimum(np.searchsorted(cum, rng.uniform(0, area, batch)), len(idx) - 1)]; T = S.co[S.tri[f]]
         r1, r2 = np.sqrt(rng.random(batch)), rng.random(batch); P = T[:, 0] * (1 - r1)[:, None] + T[:, 1] * (r1 * (1 - r2))[:, None] + T[:, 2] * (r1 * r2)[:, None]
-        pick = rng.integers(0, len(src), batch); s = rng.uniform(size[0], size[1], batch); yaw = rng.uniform(0, 2 * math.pi, batch); luck = rng.random(batch)
-        seen = np.ones(batch, bool)
+        pick = rng.integers(0, len(src), batch); s = rng.uniform(size[0], size[1], batch); seen = np.ones(batch, bool)
         if corners:
             rad = np.array([max(shape[k]['r'], shape[k]['high'] / 2) for k in pick]) * s; up = np.array([shape[k]['high'] / 2 for k in pick]) * s
             seen = in_view(seen_by, P + np.c_[np.zeros((batch, 2)), up], rad, corners)
+        return P, f, pick, s, seen
+
+    def chance(p, nz):
+        """How likely the rules let a thing stand here, 0 to 1."""
+        c = soft(math.degrees(math.acos(min(1.0, nz))), slope[0] if slope[0] > 0 else None, slope[1] if slope[1] < 90 else None) * soft(p[2], zlo, zhi)
+        if thick is not None:
+            d = wave(p[0], p[1])
+            if d < thick[0]: return 0.0
+            c *= .25 + .75 * min(1.0, (d - thick[0]) / max(1e-9, (thick[1] - thick[0]) * .6))
+        return 0.0 if clear(p[:2]) else c
+
+    if count is None:
+        P, f, _, _, seen = draw(np.random.default_rng([seed, 2]), 20000)
+        asked = int(round(area * per_m2 * sum(chance(p, S.normal[t, 2]) for p, t, ok in zip(P, f, seen) if ok) / len(P)))
+    else: asked = int(count)
+    if asked < 1: raise ValueError(f'{asked} copies asked for on {area:.0f} m2: nothing to do (the rules leave nothing, or per_m2 is very small)')
+    if asked > limit: raise ValueError(f'{asked:,} copies is more than the limit of {limit:,}')
+    wide = [g['r'] for g in shape]; cell = max(wide) * size[1] if spacing is None else spacing
+    out, cells = [], {}; tries = 0; most = max(2000, asked * 40)
+    while len(out) < asked and tries < most:
+        batch = min(4096, most - tries); tries += batch
+        P, f, pick, s, seen = draw(rng, batch); yaw = rng.uniform(0, 2 * math.pi, batch); luck = rng.random(batch)
         for i in range(batch):
             if len(out) >= asked: break
             if not seen[i]: continue
-            p, nz = P[i], S.normal[f[i], 2]
-            chance = soft(math.degrees(math.acos(min(1.0, nz))), slope[0] if slope[0] > 0 else None, slope[1] if slope[1] < 90 else None) * soft(p[2], zlo, zhi)
-            if thick is not None:
-                d = wave(p[0], p[1])
-                if d < thick[0]: continue
-                chance *= .25 + .75 * min(1.0, (d - thick[0]) / max(1e-9, (thick[1] - thick[0]) * .6))
-            if luck[i] >= chance or clear(p[:2]): continue
-            if spacing > 0:
-                key = (int(math.floor(p[0] / spacing)), int(math.floor(p[1] / spacing)))
-                if any((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < spacing * spacing for a in (-1, 0, 1) for b in (-1, 0, 1) for q in cells.get((key[0] + a, key[1] + b), ())): continue
+            p = P[i]
+            if luck[i] >= chance(p, S.normal[f[i], 2]): continue
+            mine = wide[pick[i]] * s[i]
+            if cell > 0:
+                key = (int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell)))
+                if any((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 < ((mine + q[2]) / 2 if spacing is None else spacing) ** 2 for a in (-1, 0, 1) for b in (-1, 0, 1) for q in cells.get((key[0] + a, key[1] + b), ())): continue
             g = shape[pick[i]]; axis = Vector(S.normal[f[i]]).lerp(Vector((0, 0, 1)), upright).normalized()
             R = Vector((0, 0, 1)).rotation_difference(axis).to_matrix() @ Matrix.Rotation(yaw[i], 3, 'Z')
             origin = np.array(p) - np.array(R) @ (0, 0, g['low'] * s[i])          # the point under its origin comes to the chosen place, however it leans
             base = (g['foot'] * s[i]) @ np.array(R).T + origin
-            ground_z = [S.height(a, b) for a, b in base[:, :2].tolist()]
-            low = np.array([c for c, h in zip(base[:, 2], ground_z) if h is not None]) - np.array([h for h in ground_z if h is not None])
-            if not len(low) or len(low) < len(base): continue                     # part of its foot would hang over the edge
-            drop = float(low.max()) + (g['high'] * .01 * s[i] if sink is None else sink)
-            if float(low.min()) - drop < -g['high'] * s[i] * .45: continue        # it would be half buried here: ground too broken for this piece
-            if spacing > 0: cells.setdefault(key, []).append((p[0], p[1]))
+            low = []
+            for a, b, c in base.tolist():
+                z0 = S.height(a, b)
+                if z0 is None: break                              # part of its foot would hang over the edge
+                for o2 in over:
+                    z1 = o2.height(a, b)
+                    if z1 is not None: z0 = max(z0, z1)
+                low.append(c - z0)
+            if len(low) < len(base): continue
+            drop = max(low) + (g['high'] * .01 * s[i] if sink is None else sink)
+            if min(low) - drop < -g['high'] * s[i] * .45: continue        # it would be half buried here: ground too broken for this piece
+            mx, my = base[:, :2].mean(0); z0 = max((z for z in (o2.height(mx, my) for o2 in [S] + over) if z is not None), default=None)
+            if z0 is not None and z0 > float(base[:, 2].min()) - drop + .5 * g['high'] * s[i]: continue      # a bump would swallow its middle
+            if cell > 0: cells.setdefault(key, []).append((p[0], p[1], mine))
             out.append(((origin[0], origin[1], origin[2] - drop), int(pick[i]), tuple(R.to_euler()), float(s[i])))
     if not out: raise ValueError(f'nothing found room on {on.name}: the rules (slope, height, patches, keep_clear_of, seen_by) leave nothing')
     o = _instancer(name, out, src, into); o['environment'] = 'scatter'; o['ground'] = on; o['asked'] = asked; o['count'] = len(out)

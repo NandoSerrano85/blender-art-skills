@@ -150,3 +150,4 @@ nature_check: {} faces with every leaf real, over the limit of {}
 environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}
+environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from

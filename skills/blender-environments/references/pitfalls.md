@@ -20,16 +20,27 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Rocks and trees hover, most on slopes | The ground changed after the scatter, or they were placed by hand at z = 0 | Scatter again; `scatter` presses each in until no rim hangs | `environment_check.footing` |
+| Rocks and trees hover, most on slopes | The ground changed after the scatter, or they were placed by hand at z = 0 | Scatter again; `scatter` presses each in until no rim hangs. Pass what you placed by hand: `footing([rock])` | `environment_check.footing` |
+| Copies in the viewport, none in the render | Their source has `hide_render` or `hide_viewport` | Hide with the eye, or keep the collection out of the scene | `environment_check.drawn` |
+| Small stones vanish near the camera | They stand on the ground, and the patch lies over it | `scatter(..., on=[ground, patch])` | eye |
+| A layer named and nowhere to be seen | No part of the ground fits its mask | Widen `slope=`, `height=` or `noise=` | `environment_check.sizes` |
 | Only the tops show | Placed at the height of another ground | `height_at`, or scatter again | `environment_check.footing` |
 | The same rock twice side by side | One or two sources, one turn, one size | Three or more sources, `size=(.7, 1.3)` | `environment_check.repeats` |
 | Millions of faces, most behind the camera | Scattered over the whole ground | `seen_by=camera`; `detail=` smaller for far trees | `environment_check.unseen` |
 | The render runs out of memory or takes an hour | Too many copies or too fine sources | `budget(faces=)` early, and coarser sources far off | `environment_check.budget` |
 | A tree stands beside its place, or its crown without its trunk | Its origin is not over its foot, or its parts are separate pieces | Move the geometry over the origin; one child collection a tree | eye |
-| A second tree stands in the picture that nobody placed | The source collection is linked to the scene | Do not link it, or hide the sources | eye |
+| A second tree stands in the picture that nobody placed | The source collection is linked to the scene | Do not link it, or hide the sources with the eye | eye |
 | Trees stand like a fence | An even scatter | `patches=`, and `keep_clear_of` a lane for the eye | eye |
 
 `environment_check.check` runs all of these that need no more to be said.
+
+## Export
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| No trees in the engine | Copies are geometry nodes instances | glTF: `export_gn_mesh=True`; FBX does not carry them | eye |
+| The ground arrives white | The layers are procedural nodes | Bake them first (blender-textures) | eye |
+| A mannequin stands in the level | `hide_render` alone does not keep it out | Delete it, or `use_renderable=True` | eye |
 
 ## Version traps
 

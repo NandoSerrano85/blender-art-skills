@@ -113,7 +113,7 @@ def _():
 @case('the patch refuses what it cannot do, and says why')
 def _():
     g = scene.ground(40); cam = camera((0, -12, 2)); cam.rotation_euler.x = math.radians(150); bpy.context.view_layer.update(); raises(lambda: scene.foreground_patch(cam, g), 'does not see')
-    cam.rotation_euler.x = math.radians(85); raises(lambda: scene.foreground_patch(cam, g, reach=.5), 'ends before'); raises(lambda: scene.foreground_patch(cam, g, px=.2, reach=30), 'would take more than')
+    cam.rotation_euler.x = math.radians(85); raises(lambda: scene.foreground_patch(cam, g, reach=.5), 'ends before'); raises(lambda: scene.foreground_patch(cam, g, reach=30, limit=1), 'would take more than')
     cam.data.type = 'ORTHO'; bpy.context.view_layer.update(); raises(lambda: scene.foreground_patch(cam, g), 'orthographic')
 
 
@@ -173,7 +173,7 @@ def _():
     for x, y in zip(sorted(got, key=key), sorted(want, key=key)): expect(x[0] == y[0] and max(abs(x[1][i][j] - y[1][i][j]) for i in range(4) for j in range(4)) < 1e-3, f'{x[0]} is drawn elsewhere than it was placed')
     expect(len({k for k, _ in scene.placements(s)}) >= 10, 'not every piece was picked'); notes = ec.footing(quiet=True); expect(not notes, f'{notes}')
     yaws = [M.to_euler().z for _, M in scene.placements(s)]; expect(np.std(yaws) > 1, 'all turned one way'); P = places(s); D = np.linalg.norm(P[:, None, :2] - P[None, :, :2], axis=2) + np.eye(len(P)) * 99; expect(D.min() >= 1.6 - 1e-4, f'two stand {D.min():.2f} m apart, spacing 1.6')
-    t = scene.scatter(c, g, count=120, spacing=1.6, seed=2, name='again'); expect(np.allclose(places(t), P), 'the same seed placed them elsewhere')
+    bpy.data.objects.remove(s); s = scene.scatter(c, g, count=120, spacing=1.6, seed=2); expect(np.allclose(places(s), P), 'the same call placed them elsewhere')
     s.location.z += 5; bpy.context.view_layer.update(); named(ec.footing(quiet=True), 'float above')
 
 
@@ -274,6 +274,188 @@ def _():
     scene.scatter(sources(), g, count=80, spacing=2, seen_by=cam); before = snapshot(); frame = bpy.context.scene.frame_current; cols = len(bpy.data.collections); meshes = len(bpy.data.meshes)
     notes = ec.check(cam, faces=10 ** 8, quiet=True); expect(not notes, f'{notes}'); expect(snapshot() == before and bpy.context.scene.frame_current == frame and len(bpy.data.collections) == cols and len(bpy.data.meshes) == meshes, 'the check changed the file')
     bpy.context.scene.camera = None; bare = ec.check(quiet=True); named(bare, 'no camera'); expect(all(n.check for n in bare), f'{bare}')
+
+
+# ------------------------------------------------------------------ what review found
+@case('per_m2 is the density where the rules allow: the camera, patches and keep-clear lower the number, not crowd it')
+def _():
+    g = sheet(200, n=40); g['environment'] = 'ground'; cam = camera((0, -90, 1.7)); c = sources()
+    every = scene.scatter(c, g, per_m2=.05, spacing=0, name='every'); seen = scene.scatter(c, g, per_m2=.05, spacing=0, seen_by=cam, name='seen')
+    inside = lambda s: int(scene.in_view(cam, places(s) + (0, 0, 1), np.full(len(places(s)), 1.0)).sum())
+    between(inside(seen) / inside(every), .85, 1.15, 'copies in the picture, with seen_by and without'); between(every['asked'] / (.05 * 200 * 200), .98, 1.02, 'asked on the whole sheet')
+    half = scene.scatter(c, g, per_m2=.05, spacing=0, keep_clear_of=[(0, -100, 0, 100, 50)], name='half'); between(half['asked'] / every['asked'], .45, .55, 'half the sheet kept clear')
+    part = scene.scatter(c, g, per_m2=.05, spacing=0, patches=(20, .4), name='part'); between(part['asked'] / every['asked'], .15, .42, 'patches over 40 %')
+
+
+@case('a source hidden from the render is refused, and hidden later is a must fix; the eye and an unlinked collection are fine')
+def _():
+    g = sheet(30); g['environment'] = 'ground'; c = bpy.data.collections.new('src'); bpy.context.scene.collection.children.link(c)
+    a, b = block('a', 1, 1, collection=c), block('b', 1, 2, collection=c)
+    for key in ('hide_render', 'hide_viewport'):
+        setattr(a, key, True); raises(lambda: scene.scatter(c, g, count=20), 'hidden from the render'); setattr(a, key, False)
+    a.hide_set(True); b.hide_set(True); s = scene.scatter(c, g, count=20); quiet(ec.drawn(quiet=True), 'rendered'); b.hide_render = True
+    notes = ec.drawn(quiet=True); named(notes, 'will not be rendered'); expect(notes[0].severity == 'must fix', f'{notes}'); named(ec.check(quiet=True), 'will not be rendered')
+
+
+@case('a size that would never end is refused before anything is built')
+def _():
+    real = scene._axis
+    def guarded(lo, hi, at, cell, grow, most):
+        assert cell > 0, f'cell={cell} reached the loop that never ends'
+        return real(lo, hi, at, cell, grow, most)
+    scene._axis = guarded
+    try:
+        for k in (dict(cell=-1), dict(cell=0), dict(hill=-5), dict(hill=0)): raises(lambda: scene.ground(20, **k), 'more than 0')
+    finally: scene._axis = real
+
+
+@case('what is kept clear: an earlier scatter, a thing with its children; and a mesh with nothing to keep clear of is refused')
+def _():
+    g = sheet(60); g['environment'] = 'ground'; trees = scene.scatter(sources((3, 6)), g, count=30, name='trees'); T = places(trees)[:, :2]
+    wide = [1.5 * math.sqrt(2) * M.to_scale().x for _, M in scene.placements(trees)]
+    stones = scene.scatter([block('stone', .2, .2, link=False)], g, count=600, spacing=0, keep_clear_of=[trees], margin=2, name='stones'); S = places(stones)[:, :2]
+    gap = (np.linalg.norm(S[:, None] - T[None], axis=2) - np.array(wide)[None]).min(); expect(gap >= 2 - 1e-3, f'a stone {gap:.2f} m from the edge of a tree, margin 2')
+    house = block('house', 4, 3, at=(0, 0, 0)); wing = block('wing', 6, 2, at=(15, 0, 0)); wing.parent = house; bpy.context.view_layer.update()
+    s = scene.scatter([bpy.data.objects['stone']], g, count=900, spacing=0, keep_clear_of=[house], name='round'); P = places(s)
+    inwing = ((np.abs(P[:, 0] - 15) < 3) & (np.abs(P[:, 1]) < 3)).sum(); expect(not inwing, f'{inwing} stand inside the wing parented to the house')
+    dust = mesh('dust', [(0, 0, 0), (1, 1, 0)]); raises(lambda: scene.scatter([bpy.data.objects['stone']], g, count=5, keep_clear_of=[dust]), 'neither faces nor edges')
+
+
+@case('a level place is flat where the land rises too, and two that overlap stay flat')
+def _():
+    def span(g, x, y, r): P = co(g); inside = np.hypot(P[:, 0] - x, P[:, 1] - y) <= r; return float(np.ptp(P[inside, 2]))
+    g = scene.ground(200, relief=6, backdrop_rise=16, level=[(0, 60, 10)]); expect(span(g, 0, 60, 10) < .01, f'{span(g, 0, 60, 10):.2f} m of height inside the level place')
+    g = scene.ground(200, relief=6, backdrop_rise=16, level=[(0, 60, 10), (14, 60, 6), (-40, -20, 8)], name='two')
+    for x, y, r in ((0, 60, 10), (14, 60, 6), (-40, -20, 8)): expect(span(g, x, y, r) < .01, f'({x}, {y}): {span(g, x, y, r):.3f} m inside a level place')
+    raises(lambda: scene.ground(40, level=[(0, 0, 0)]), 'radius')
+
+
+@case('copies are judged against the ground they were laid on, whatever else is in the scene')
+def _():
+    mine = sheet(40, 20, name='mine'); s = scene.scatter(sources(), mine, count=50, spacing=1); cam = camera((0, -15, 0)); cam.location.z = 10; bpy.context.view_layer.update()
+    said = lambda: ec.footing(quiet=True)
+    expect(not said(), f'only my own mesh: {said()}'); other = sheet(10, name='elsewhere', at=(200, 0, 0)); other['environment'] = 'ground'; expect(not said(), f'with another ground far off: {said()}')
+    for z in (12, -12): other.location = (0, 0, z); other.scale = (6, 6, 1); bpy.context.view_layer.update(); expect(not said(), f'with a ground {z} m away above or below: {said()}')
+    s.location.z += .3; bpy.context.view_layer.update(); named(said(), 'float above')
+    bpy.data.objects.remove(other); named(ec.sizes(camera((0, 0, -8)), quiet=True), 'under the ground')
+
+
+@case('a tall thing may not float: the leeway stops at 5 cm')
+def _():
+    g = sheet(40); g['environment'] = 'ground'
+    tall = block('mast', 1, 20, at=(0, 0, .3)); named(ec.footing([tall], quiet=True), 'float above'); tall.location.z = .03; bpy.context.view_layer.update(); quiet(ec.footing([tall], quiet=True), 'float above')
+
+
+@case('two scatters with one seed do not stand on each other')
+def _():
+    g = sheet(40); g['environment'] = 'ground'; c = sources(); A, B = (places(scene.scatter(c, g, count=100)) for _ in range(2))
+    D = np.linalg.norm(A[:, None, :2] - B[None, :, :2], axis=2).min(1); expect((D < .05).sum() < 3, f'{(D < .05).sum()} of the second stand on one of the first')
+
+
+@case('the patch fits itself to large pictures, and covers all the ground in the picture when the camera looks down')
+def _():
+    g = scene.ground(200, relief=1, seed=4); cam = camera((0, -40, scene.height_at(0, -40, on=g) + 1.7), size=(3840, 2160)); p = scene.foreground_patch(cam, g); expect(len(p.data.vertices) <= 500000, f'{len(p.data.vertices)} points')
+    s = bpy.context.scene; s.render.resolution_x, s.render.resolution_y = 1280, 720
+    for pitch in (0, 15, 30):
+        cam.location.z = scene.height_at(0, -40, on=g) + 3; cam.rotation_euler.x = math.radians(pitch); bpy.context.view_layer.update(); p = scene.foreground_patch(cam, g, name=f'p{pitch}'); tree = scene.Surface(p).tree; bare = 0; where = []
+        for u in np.linspace(.01, .99, 30):
+            for v in np.linspace(.01, .99, 30):
+                o, d = scene.ray(cam, u, v)
+                if tree.ray_cast(o, d)[0] is None: bare += 1; h = scene.Surface(g).tree.ray_cast(o, d)[0]; where.append((round(float(u), 3), round(float(v), 3), h and (round(math.hypot(h.x, h.y + 40), 3), round(math.degrees(math.atan2(h.y + 40, h.x)), 1))))
+        expect(not bare, f'pitch {pitch}: {bare} of 900 places in the picture have no patch: {where}')
+        under = [tree.ray_cast(Vector((.03 * math.cos(t), -40 + .03 * math.sin(t), cam.location.z)), Vector((0, 0, -1)))[0] for t in (.5, 2.1, 3.7, 5.3)]
+        if pitch == 0: expect(all(u is not None for u in under), 'a hole in the patch under the camera')
+
+
+@case('layers read the ground as it renders, and say when a modifier makes that impossible')
+def _():
+    o = sheet(20, n=40); m = o.modifiers.new('twist', 'SIMPLE_DEFORM'); m.deform_method = 'TWIST'; m.angle = math.pi; m.deform_axis = 'X'
+    layers = [dict(name='soil', color='#6b533a'), dict(name='rock', color='#777777')]; scene.layered_ground(o, layers, {'rock': dict(slope=(25, 90))})
+    w = attr(o, 'mask.rock'); expect(w.max() > .99 and w.min() < .01, f'the twisted sheet wears rock from {w.min():.2f} to {w.max():.2f}')
+    o2 = sheet(20, name='coarse'); o2.modifiers.new('more', 'SUBSURF').subdivision_type = 'SIMPLE'; raises(lambda: scene.layered_ground(o2, layers), 'apply them first'); expect(not o2.data.materials and 'mask.rock' not in o2.data.attributes, 'a refusal changed the object')
+
+
+@case('a layer no point wears is named')
+def _():
+    g = sheet(20); g['environment'] = 'ground'; cam = camera((0, -5, 2)); layers = [dict(name='soil', color='#6b533a'), dict(name='rock', color='#777777')]
+    scene.layered_ground(g, layers, {'rock': dict(slope=(40, 90))}); named(ec.sizes(cam, quiet=True), 'shows nowhere'); scene.layered_ground(g, layers); quiet(ec.sizes(cam, quiet=True), 'shows nowhere')
+
+
+@case('layers take vertex paint and vertex groups, never write over an attribute of yours, and leave no material behind')
+def _():
+    o = sheet(10, n=10); layers = [dict(name='a', color='#888888'), dict(name='b', color='#444444')]; right = co(o)[:, 0] > 0
+    col = o.data.color_attributes.new('dab', 'BYTE_COLOR', 'CORNER'); at = np.array([l.vertex_index for l in o.data.loops]); col.data.foreach_set('color', np.repeat(right[at].astype(np.float32), 4))
+    scene.layered_ground(o, layers, {'b': dict(paint='dab')}); w = attr(o, 'mask.b'); expect(np.array_equal(w > .5, right), 'paint on face corners is not followed')
+    o.vertex_groups.new(name='grp').add([int(i) for i in np.flatnonzero(right)], 1.0, 'REPLACE'); n = len(bpy.data.materials)
+    for _ in range(3): scene.layered_ground(o, layers, {'b': dict(paint='grp')})
+    expect(np.array_equal(attr(o, 'mask.b') > .5, right), 'a vertex group is not followed'); expect(len(bpy.data.materials) == n, f'{len(bpy.data.materials) - n} materials left over')
+    o2 = sheet(10, name='two'); a = o2.data.attributes.new('mask.b', 'FLOAT', 'FACE'); a.data.foreach_set('value', np.full(len(a.data), .25, np.float32))
+    raises(lambda: scene.layered_ground(o2, layers), 'did not write'); expect(attr(o2, 'mask.b').min() == .25 and o2.data.attributes['mask.b'].domain == 'FACE' and not o2.data.materials, 'the attribute was touched')
+
+
+@case('two things for a hundred show, and a stray empty beside the sources is left out')
+def _():
+    g = sheet(60); g['environment'] = 'ground'; c = sources((1, 1), (1.4, 2)); e = bpy.data.objects.new('stray', None); c.objects.link(e)
+    s = scene.scatter(c, g, count=200); expect(s['count'] == 200 and len(scene.pieces(s)) == 2, 'the empty was not left out'); named(ec.repeats(quiet=True), 'only two things')
+
+
+@case('things on the patch stand on it, not in it')
+def _():
+    g = sheet(60, n=60); g['environment'] = 'ground'; cam = camera((0, -20, 1.7), pitch=75); patch = scene.foreground_patch(cam, g, reach=12, relief=.08)
+    stone = block('stone', .1, .03, link=False); s = scene.scatter([stone], [g, patch], count=5000, spacing=0, size=(1, 1), seen_by=cam); S = scene.Surface(patch)
+    sunk = [p for p in places(s) if (h := S.height(p[0], p[1])) is not None and p[2] + .03 < h]; on = [p for p in places(s) if S.height(p[0], p[1]) is not None]
+    expect(len(on) > 100 and len(sunk) < .02 * len(on), f'{len(sunk)} of {len(on)} stones are under the patch'); quiet(ec.footing([s], quiet=True), 'under the ground')
+
+
+@case('size and sink are heard, and the tries are enough where the rules leave little room')
+def _():
+    g = sheet(100); g['environment'] = 'ground'; c = [block('b', 1, 2, link=False)]
+    s = scene.scatter(c, g, count=30, size=(2, 2), sink=.3); M = [M for _, M in scene.placements(s)]; near(min(m.to_scale().x for m in M), 2, 1e-5, 'size'); near(max(m.to_scale().x for m in M), 2, 1e-5, 'size'); near(places(s)[:, 2].mean(), -.3, 1e-4, 'sink')
+    lane = scene.scatter(c, g, count=1500, spacing=0, keep_clear_of=[(-5, -60, -5, 60, 45)], name='lane'); expect(lane['count'] == 1500, f'{lane["count"]} of 1500 found room on a tenth of the sheet')
+
+
+@case('the ground rises at the sides too, the patch comes down to the ground at its border, and slope counts the scale of the ground')
+def _():
+    g = scene.ground(200, relief=0, backdrop_rise=20)
+    for x in (-95, 95): expect(scene.height_at(x, 0, on=g) > 5, f'at x={x} the side stands {scene.height_at(x, 0, on=g):.1f} m')
+    flat = sheet(100, name='flat'); cam = camera((0, -20, 1.7), pitch=80); p = scene.foreground_patch(cam, flat, reach=10, relief=.1); z = co(p)[:, 2]; r = np.hypot(co(p)[:, 0], co(p)[:, 1] + 20)
+    expect(z[r > r.max() - .01].max() < .006 and z.max() > .03, f'the border stands {z[r > r.max() - .01].max():.3f} m up; the highest {z.max():.3f}')
+    steep = sheet(20, 20, name='scaled', at=(300, 0, 0)); steep.scale = (1, 1, 3); bpy.context.view_layer.update()
+    scene.layered_ground(steep, [dict(name='soil', color='#6b533a'), dict(name='rock', color='#777777')], {'rock': dict(slope=(40, 90))}); near(attr(steep, 'mask.rock').min(), 1, 1e-6, 'a 20 degree sheet scaled 3 up is 47 degrees')
+
+
+@case('a ground that ends just under eye level, far off, is still seen to end')
+def _():
+    g = scene.ground(4000, relief=0, backdrop_rise=0, near=(0, -1400)); cam = camera((0, -1400, 1.7)); named(ec.horizon(cam, quiet=True), 'end of the ground')
+
+
+@case('a pattern just past either limit is named')
+def _():
+    g = sheet(20); g['environment'] = 'ground'; cam = camera((0, -5, 2))
+    for grain, text in ((6.0, 'larger than any'), (.004, 'finer than')): scene.layered_ground(g, [dict(name='a', color='#888888', grain=grain)]); named(ec.sizes(cam, quiet=True), text)
+
+
+@case('each layer has its own colour where its mask says, and its own bump and roughness')
+def _():
+    o = sheet(10, n=20); p = o.data.attributes.new('right', 'FLOAT', 'POINT'); p.data.foreach_set('value', (co(o)[:, 0] > 0).astype(np.float32))
+    m = scene.layered_ground(o, [dict(name='red', color='#c01010', rough=.31, bump=.013), dict(name='green', color='#10c010', rough=.57, bump=.037)], {'green': dict(paint='right')})
+    said = {round(float(i.default_value), 3) for n in m.node_tree.nodes if n.type == 'MATH' for i in n.inputs if not i.is_linked}; expect({.31, .57, .013, .037} <= said, f'rough and bump in the shader: {sorted(said)}')
+    d = next(n for n in m.node_tree.nodes if n.type == 'DISPLACEMENT'); near(d.inputs['Scale'].default_value, 1, 1e-6, 'displacement scale')
+    sc = bpy.context.scene; cam = camera((0, 0, 10), pitch=0, size=(64, 32)); cam.data.type = 'ORTHO'; cam.data.ortho_scale = 10
+    light = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(light); light.data.energy = 2; light.rotation_euler.x = math.radians(50)
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = 8; sc.view_settings.view_transform = 'Standard'; sc.render.filepath = out('layers.png'); bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(sc.render.filepath); px = np.array(im.pixels[:]).reshape(32, 64, 4); left, right = px[8:24, 6:26, :3].mean((0, 1)), px[8:24, 38:58, :3].mean((0, 1))
+    expect(left[0] > 2 * left[1] and right[1] > 2 * right[0], f'left renders {left.round(2)}, right {right.round(2)}')
+
+
+@case('the code in SKILL.md runs, and shows every layer it names')
+def _():
+    import os, math as m
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skills', 'blender-environments', 'SKILL.md')).read(); code = text.split('```python\n')[1].split('```')[0]
+    mine = sources((6, 10), (5, 12), (4, 8)); mine.name = 'trees'; space = {}
+    exec(code, space); s = bpy.data.objects['scatter']; between(s['count'] / s['asked'], .7, 1.0, 'trees that found room of those asked')
+    g = bpy.data.objects['ground']; patch = bpy.data.objects['patch']
+    for layer in ('grass', 'rock'): expect(max(attr(g, 'mask.' + layer).max(), attr(patch, 'mask.' + layer).max()) > .9, f'the example shows no {layer}')
 
 
 if __name__ == '__main__':
