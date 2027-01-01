@@ -39,8 +39,14 @@ three lights need to be told what to show, so they stay their own calls.
 - A scene with no lamp at all that comes out near black (a toon scene, a room lit by a glowing panel) gets a sun for the clay view, and the
   picture says so. Glowing meshes give no light in clay. Where the lamps burn the grey to white, the exposure is lowered for that
   picture, and it says by how much.
-- The shape panel of `review.sheet` leaves the set out, and says so. A sheet without blackout and top view says why. A rig, an empty or a
-  lamp alone is nothing to draw.
+- The shape panel of `review.sheet` leaves the set out and names it on the panel; the numbers about the subject are of the same shape.
+  `ground=` changes this panel as it changes the blackout. With too many things to look for the set, the panel says so. A sheet without
+  blackout and top view says why.
+- The turned views of the sheet keep one distance. What the shot holds whole stays whole: all three step back together (an orthographic
+  camera widens), the focus goes along, and the panels and the list say how far. What the shot cuts on purpose does not count.
+- A scene that puts nothing into the render (only a rig, an empty, a lamp, a mesh without faces, a curve without thickness) is refused.
+  Missing picture files are looked for where the render reads them: active outputs, the world, lamps, the compositor; a missing linked
+  file is said too.
 - `clay(scatter=False)` takes out whatever comes ten or more times: instances, collections, shared meshes. Fence posts and the leaves of a
   tree count too. The picture names what was taken; `keep=[...]` holds it back.
 - Hair curves, point clouds, volumes, particle hair and drawn (Grease Pencil) lines have no faces to copy: `regions`, `stages`, `lineup` and

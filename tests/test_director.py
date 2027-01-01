@@ -41,8 +41,21 @@ def _():
 
 @case('a saturated colour is not called burnt out, and is said for what it is')
 def _():
-    p = picture(); p[:30, :, :3] = (1.0, .9, .8); got = review.measure(p)
-    expect(not [t for ok, t in got if not ok and 'burnt' in t] and any('saturated colour, not white' in t for _, t in got), f'{got}')
+    p = picture(); p[:30, :, :3] = (1.0, .45, .2); got = review.measure(p)
+    expect(not [t for ok, t in got if not ok and 'burnt' in t] and any('saturated' in t and 'maximum' in t for _, t in got), f'{got}')
+    expect([t.severity for ok, t in got if not ok and 'maximum' in t] == ['note'], f'it is a note, not a line that says all is well: {got}')
+    for white in ((1.0, 1.0, .98), (1.0, .9, .8), (1.0, 1.0, .6)):          # warm light: blue, and then green, never get there
+        p = picture(); p[:30, :, :3] = white; expect(flagged(review.measure(p), 'burnt out to white'), f'{white} is white to the eye')
+
+
+@case('a backdrop of one plain colour is not burnt, the same colour on an object is, and a transparent background is not black')
+def _():
+    p = picture(); p[:30, :, :3] = (1.0, .96, .85); nothing = np.zeros(p.shape[:2], np.float32); everything = nothing + 1
+    got = review.measure(p, solid=nothing); expect(not flagged(got, 'burnt') and flagged(got, 'backdrop colour'), f'{got}')
+    expect(flagged(review.measure(p, solid=everything), 'burnt out to white'), 'the same cream on an object')
+    p[:30, :, :3] = 1.0; expect(flagged(review.measure(p, solid=nothing), 'burnt out to white'), 'a plain white backdrop stays a should fix')
+    p = np.dstack([picture(), np.ones((60, 100), np.float32)]) if picture().shape[-1] == 3 else picture(); p[:40] = 0
+    expect(not flagged(review.measure(p), 'pure black'), f'what is transparent is not black: {review.measure(p)}')
 
 
 @case('fault: the subject touches the frame, is tiny, or melts into the background')
@@ -380,9 +393,9 @@ def _():
     stage(); cube('floor', at=(0, 0, -1), dims=(30, 30, .1)); cube('wall', at=(0, 3, 0), dims=(30, .1, 30)); cube('thing')
     v = out('set_out.png'); notes = review.sheet(v, cell=160, samples=1, turns=False)
     shape = review.load(v)[:120, 320:480, 0]; dark_ = float((shape[40:] < .3).mean())
-    expect(0 < dark_ < .25, f'the set is in the shape panel: {dark_:.0%} is black'); expect(any('no blackout' in t and 'no more than one thing' in t for _, t in notes), f'{notes}')
+    expect(0 < dark_ < .25, f'the set is in the shape panel: {dark_:.0%} is black'); expect((True, 'no blackout or top view: one thing only') in notes, f'{notes}')
     cube('touching', at=(1, 0, 0)); bpy.context.view_layer.update()
-    notes = review.sheet(v, cell=64, samples=1, turns=False); expect(any('stand together as one group' in t for _, t in notes), f'two things side by side: the reason is not said: {notes}')
+    notes = review.sheet(v, cell=64, samples=1, turns=False); expect((True, 'no blackout or top view: one group only') in notes, f'two things side by side: the reason is not said: {notes}')
 
 
 @case('fault: a picture file that a material asks for and that is not there is a must fix', slow=True)
@@ -404,16 +417,200 @@ def _():
     expect(tuple(round(x, 4) for x in sc.camera.location) == (0, -10, 0), f'the camera was left moved: {tuple(sc.camera.location)}')
 
 
-@case('the sheet draws every quick eval scene, and says so where there is nothing to draw', slow=True)
+@case('the sheet draws every eval scene with a clay and a shape panel that show it, and refuses the one with only a rig', slow=True)
 def _():
-    import importlib, math as m
-    for name in ('barrel_on_budget', 'mug_from_brief', 'chibi_with_shirt', 'clean_imported_house', 'feet_stay_planted'):
-        k = importlib.import_module('eval_kits.' + name); d = out('sheet_' + name); k.solution(d); sc = bpy.context.scene
-        cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.location, cam.rotation_euler = (0, -30, 8), (m.radians(75), 0, 0)
+    import glob, importlib, math as m
+    names = sorted(os.path.basename(f)[:-3] for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'eval_kits', '*.py')))
+    for name in (n for n in names if n not in ('__init__', 'kit')):
+        bpy.ops.wm.read_factory_settings(use_empty=True); k = importlib.import_module('eval_kits.' + name); k.solution(out('sheet_' + name)); sc = bpy.context.scene; bpy.context.view_layer.update()
+        P = [o.matrix_world @ Vector(c) for o in sc.objects if o.type == 'MESH' and not o.hide_render for c in o.bound_box] or [Vector()]
+        lo, hi = Vector(map(min, zip(*P))), Vector(map(max, zip(*P))); size = max((hi - lo).length, .1)
+        cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.data.clip_end = size * 20
+        cam.rotation_euler = (m.radians(75), 0, 0); cam.location = (lo + hi) / 2 + Vector((0, -m.sin(m.radians(75)), m.cos(m.radians(75)))) * size * 1.8
         sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.render.resolution_x, sc.render.resolution_y = 320, 240; bpy.context.view_layer.update()
-        if name == 'feet_stay_planted': raises(ValueError, lambda: review.sheet(out(name + '.png'), cell=64, samples=1), 'nothing to draw'); continue
-        notes = review.sheet(out(name + '.png'), cell=64, samples=1)
-        broken = [t for ok, t in notes if not ok and 'left out' in t]; expect(not broken and os.path.getsize(out(name + '.png')) > 200, f'{name}: {broken}')
+        v = out(name + '.png')
+        if name == 'feet_stay_planted': raises(ValueError, lambda: review.sheet(v, cell=64, samples=1), 'nothing to draw'); continue
+        review.sheet(v, cell=64, samples=1); a = review.load(v); clay, shape = a[:48, 192:256, :3], a[:48, 128:192, 0]
+        expect(clay.max() > .3, f'{name}: the clay panel is black ({clay.max():.2f})'); expect(.02 < float((shape < .3).mean()) < .9, f'{name}: the shape panel shows nothing or only black ({float((shape < .3).mean()):.3f})')
+
+
+@case('a picture is missing only where the render reads it: not on what is off, on a dead end, muted or on another output', slow=True)
+def _():
+    sc = stage(); gone = os.path.join(out('not_there'), 'gone.png')
+    old = cube('old', at=(3, 0, 0), colour=(.5, .5, .5)); picture_on(old, gone); old.hide_render = True; bpy.context.view_layer.update()
+    expect(lost() == [], f'an object that is off for the render: {lost()}')
+    o = cube('hero', colour=(.5, .5, .5)); tree = o.data.materials[0].node_tree; n = picture_on(o, gone, wired=False); base = tree.nodes['Principled BSDF'].inputs['Base Color']
+    mix = tree.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; tree.links.new(n.outputs['Color'], mix.inputs[6]); expect(lost() == [], f'a mix that leads nowhere: {lost()}')
+    tree.links.new(mix.outputs[2], base); expect(len(lost()) == 1, 'through a mix that reaches the output')
+    mix.mute = True; n.mute = True; expect(lost() == [], f'a muted picture node: {lost()}')
+    mix.mute = False; n.mute = False; other = tree.nodes.new('ShaderNodeOutputMaterial'); tree.links.remove(base.links[0])
+    second = tree.nodes.new('ShaderNodeBsdfDiffuse'); tree.links.new(n.outputs['Color'], second.inputs['Color']); tree.links.new(second.outputs[0], other.inputs['Surface'])
+    tree.nodes['Material Output'].is_active_output = True; expect(lost() == [], f'an output that is not the active one: {lost()}')
+    tree.links.new(n.outputs['Color'], base); o.hide_viewport = True; bpy.context.view_layer.update()
+    expect(len(lost()) == 1 and o.hide_viewport, f'off in the viewport, but it renders: {lost()}')
+
+
+@case('fault: missing pictures are found in the world, a lamp, a group, the compositor and a film; packed ones are not missing', slow=True)
+def _():
+    sc = stage(); gone = os.path.join(out('not_there'), 'gone.png'); o = cube('c', colour=(.5, .5, .5))
+    def image(name, source='FILE', path=gone): i = bpy.data.images.new(name, 4, 4); i.source = source; i.filepath = path; return i
+    w = sc.world.node_tree; n = w.nodes.new('ShaderNodeTexEnvironment'); n.image = image('sky'); w.links.new(n.outputs['Color'], w.nodes['Background'].inputs['Color'])
+    d = bpy.data.objects['sun'].data; d.use_nodes = True; t = d.node_tree; n = t.nodes.new('ShaderNodeTexImage'); n.image = image('gobo'); t.links.new(n.outputs['Color'], next(x for x in t.nodes if x.type == 'EMISSION').inputs['Color'])
+    g = bpy.data.node_groups.new('g', 'ShaderNodeTree'); g.interface.new_socket('Color', in_out='OUTPUT', socket_type='NodeSocketColor')
+    n = g.nodes.new('ShaderNodeTexImage'); n.image = image('grouped'); g.links.new(n.outputs['Color'], g.nodes.new('NodeGroupOutput').inputs[0])
+    tree = o.data.materials[0].node_tree; use_ = tree.nodes.new('ShaderNodeGroup'); use_.node_tree = g; tree.links.new(use_.outputs[0], tree.nodes['Principled BSDF'].inputs['Base Color'])
+    film = cube('film', at=(2, 0, 0), colour=(.5, .5, .5)); picture_on(film, gone + '.mp4', 'MOVIE', 'clip')
+    comp = bpy.data.node_groups.new('comp', 'CompositorNodeTree'); comp.interface.new_socket('Image', in_out='OUTPUT', socket_type='NodeSocketColor'); sc.compositing_node_group = comp
+    n = comp.nodes.new('CompositorNodeImage'); n.image = image('overlay'); comp.links.new(n.outputs[0], comp.nodes.new('NodeGroupOutput').inputs[0])
+    kept = cube('kept', at=(-2, 0, 0), colour=(.5, .5, .5)); png(out('was_there.png')); packed = bpy.data.images.load(out('was_there.png')); packed.pack(); packed.filepath = gone
+    k = kept.data.materials[0].node_tree; n = k.nodes.new('ShaderNodeTexImage'); n.image = packed; k.links.new(n.outputs['Color'], k.nodes['Principled BSDF'].inputs['Base Color'])
+    bpy.context.view_layer.update(); f = lost(); names = sorted(x.split('"')[1] for x in f)
+    expect(names == ['clip', 'gobo', 'grouped', 'overlay', 'sky'], f'{f}')
+    expect(len(lost(composited=False)) == 4, f'with a finished picture the compositor is not run: {lost(composited=False)}')
+
+
+@case('tiles and the frames of a sequence are looked up as the render names them', slow=True)
+def _():
+    sc = stage(); o = cube('c', colour=(.5, .5, .5)); folder = out('tiles')
+    for name in ('uv_u1_v1.png', 'uv_u2_v1.png', 'ud.1001.png', 'seq_0001.png'): png(os.path.join(folder, name))
+    a = picture_on(o, os.path.join(folder, 'uv_<UVTILE>.png'), 'TILED', 'uv').image; a.filepath = os.path.join(folder, 'uv_<UVTILE>.png'); a.tiles.new(1002); expect(lost() == [], f'both tiles are there: {lost()}')
+    a.filepath = os.path.join(folder, 'uv_<UVTILE>.png'); a.tiles.new(1002); a.tiles.new(1011); expect(len(lost()) == 1 and 'u1_v2' in lost()[0], f'{lost()}'); a.tiles.remove(a.tiles.get(1011))
+    a.filepath = os.path.join(folder, 'ud.<UDIM>.png'); a.tiles.new(1002); expect(len(lost()) == 1 and '1002' in lost()[0], f'the second UDIM tile is not there: {lost()}')
+    a.source = 'FILE'; a.filepath = os.path.join(folder, 'seq_0000.png'); a.source = 'SEQUENCE'
+    n = next(x for x in o.data.materials[0].node_tree.nodes if x.type == 'TEX_IMAGE'); n.image_user.frame_duration = 3; n.image_user.frame_start = 1
+    sc.frame_set(1); expect(lost() == [], f'the frame that is drawn is there: {lost()}')
+    sc.frame_set(2); expect(len(lost()) == 1 and 'seq_0002' in lost()[0], f'{lost()}')
+
+
+@case('a linked picture is read from the folder of its file, and a linked file that is gone is said', slow=True)
+def _():
+    sc = stage(); folder = out('linked'); lib = os.path.join(folder, 'part.blend'); png(os.path.join(folder, 'tex.png'))
+    o = cube('part', colour=(.5, .5, .5)); picture_on(o, '//tex.png', name='tex'); bpy.data.libraries.write(lib, {o}, path_remap='NONE')
+    bpy.data.images.remove(bpy.data.images['tex']); bpy.data.objects.remove(o)
+    with bpy.data.libraries.load(lib, link=True) as (have_, get): get.objects = ['part']
+    sc.collection.objects.link(get.objects[0]); bpy.context.view_layer.update(); expect(lost() == [], f'{lost()}')
+    os.remove(lib); f = review._lost_files(sc); expect([x.severity for x in f] == ['should fix'] and 'part.blend' in f[0], f'{f}')
+
+
+@case('the clay view is not black without a lamp where the exposure has to come down, and a small hot subject is darkened too', slow=True)
+def _():
+    sc = stage(lit=False); sc.view_settings.view_transform = 'Standard'; sc.view_settings.exposure = 1; sc.world.node_tree.nodes['Background'].inputs['Color'].default_value = (0, 0, 0, 1)
+    glow = mat('glow', (.5, .5, .5), **{'Emission Strength': 2.0}); ball('g', r=1.5, mats=[glow]); bpy.context.view_layer.update()
+    a, found, _words = untouched(lambda: review._clay(sc, 160, 4)); expect(a[..., :3].max() > .5 and not [f for f in found if 'black' in f], f'{a[..., :3].max():.2f} {found}')
+    sc = fresh(); sc.view_settings.view_transform = 'Standard'; ball('small', r=.45); bpy.data.objects['sun'].data.energy = 40; bpy.context.view_layer.update()
+    a, found, words = untouched(lambda: review._clay(sc, 160, 4)); on = a[..., :3][np.abs(a[..., :3] - a[2, 2, :3]).max(-1) > .05]
+    expect(on.size and on.size < a[..., :3].size * .05 and float((on.min(-1) > .99).mean()) < .1, f'{on.size / a[..., :3].size:.3f} of the frame, {float((on.min(-1) > .99).mean()):.2f} of it white; {words}')
+
+
+@case('the darker clay is the same clay: no outline shell, seen through from behind, not too dark, and the stops it says', slow=True)
+def _():
+    use('blender-cel-shading'); import toon
+    sc = stage(); sc.view_settings.view_transform = 'Standard'; o = ball('inked', r=1.2, mats=[mat('skin', (.8, .6, .5))]); bpy.data.objects['sun'].data.energy = 30; bpy.context.view_layer.update()
+    def clay():
+        (got, seen) = shots(lambda: review._clay(sc, 160, 8), sc.camera); a = got[0][..., :3]; on = np.abs(a - a[2, 2]).max(-1) > .05
+        return a, on, got[2], min(x[3] for x in seen)
+    bare, on, words, stops = clay()
+    expect(words and f'exposure {stops:g} stops' in words[-1], f'rendered at {stops}, said {words}'); expect(.4 < float(np.median(bare[on])) < .92, f'median {float(np.median(bare[on])):.2f}')
+    toon.ink(o, .2); bpy.context.view_layer.update(); expect(review._outlines(sc.objects, sc.render.engine), 'no outline to test with')
+    shelled, on2, _w, _s = clay(); expect(abs(float(on2.mean()) - float(on.mean())) < .006, f'the shell shows in the darker clay: {on2.mean():.3f} against {on.mean():.3f}')
+    toon.ink(o, 0); toon.ink_mesh(o, .2); bpy.context.view_layer.update()
+    meshed, on3, _w, _s = clay(); centre = (slice(45, 75), slice(65, 95))
+    expect(float(np.abs(meshed[centre] - bare[centre]).mean()) < .15, f'with the outline in the mesh, the inside is {float(meshed[centre].mean()):.2f} against {float(bare[centre].mean()):.2f}')
+    toon.ink_mesh(o, 0); quad = bpy.data.meshes.new('card'); quad.from_pydata([(-.3, -5, -.3), (-.3, -5, .3), (.3, -5, .3), (.3, -5, -.3)], [], [(0, 1, 2, 3)])
+    card = bpy.data.objects.new('card', quad); sc.collection.objects.link(card); quad.update(); expect(quad.polygons[0].normal.y > .9, f'the card faces the camera: {tuple(quad.polygons[0].normal)}')
+    card.data.attributes.new('ink_shell', 'FLOAT', 'FACE').data.foreach_set('value', [1.0] * len(card.data.polygons)); bpy.context.view_layer.update()
+    behind, _on, _w, _s = clay()
+    expect(float(np.abs(behind[centre] - bare[centre]).mean()) < .08, f'faces of an outline seen from behind are solid in the darker clay: {float(behind[centre].mean()):.2f} against {float(bare[centre].mean()):.2f}')
+
+
+@case('a Grease Pencil drawing is drawn, what renders nothing is refused, and a rig stands for its meshes', slow=True)
+def _():
+    sc = stage(); bpy.ops.object.grease_pencil_add(type='MONKEY', radius=2); bpy.context.view_layer.update()
+    review.sheet(out('gp.png'), cell=64, samples=1, turns=False); review.sheet(out('gp.png'), cell=64, samples=1)
+    refused = lambda: raises(ValueError, lambda: review.sheet(out('none.png'), cell=64, samples=1), 'nothing to draw')
+    sc = fresh(); me = bpy.data.meshes.new('empty'); sc.collection.objects.link(bpy.data.objects.new('empty', me)); refused()
+    line = bpy.data.curves.new('line', 'CURVE'); line.dimensions = '3D'; sp = line.splines.new('POLY'); sp.points.add(1); sp.points[1].co = (1, 0, 0, 1)
+    l = bpy.data.objects.new('line', line); sc.collection.objects.link(l); refused()
+    unseen = cube('unseen'); unseen.visible_camera = False; bpy.context.view_layer.update(); refused()
+    col = bpy.data.collections.new('off'); sc.collection.children.link(col); x = cube('away'); sc.collection.objects.unlink(x); col.objects.link(x); bpy.context.view_layer.layer_collection.children['off'].exclude = True; refused()
+    line.bevel_depth = .1; bpy.context.view_layer.update(); review.sheet(out('curve.png'), cell=64, samples=1, turns=False)
+    sc = fresh(); rig = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); sc.collection.objects.link(rig); body = cube('body'); body.parent = rig; bpy.context.view_layer.update()
+    review.sheet(out('rigged.png'), cell=64, samples=1, turns=False, subject=[rig])
+
+
+def long_box(sc, length=7.0, extra=()):
+    o = cube('long', dims=(.6, length, .6), colour=(.8, .02, .02))
+    for i, at in enumerate(extra): cube(f'extra{i}', at=at, dims=(.3, .3, .3))
+    bpy.context.view_layer.update(); return o
+
+
+def red_edges(a): red = (a[..., 0] > a[..., 1] * 1.6) & (a[..., 0] > .15); return int(red.sum()), int(red[:, 0].sum() + red[:, -1].sum())
+
+
+def turned(sc, subject, walls=(), things=None):
+    return review._turned(subject, sc.camera, 160, 120, walls, subject if things is None else things)
+
+
+@case('the turned views step back by one factor for all three, take the focus along, and say how far', slow=True)
+def _():
+    sc = stage(); o = long_box(sc, 12); cam = sc.camera; cam.data.dof.use_dof = True; cam.data.dof.focus_distance = 10
+    ((views, words), seen) = shots(lambda: untouched(lambda: turned(sc, [o])), cam)
+    k = seen[0][0] / 10; expect(len({x[0] for x in seen}) == 1 and k > 1.15 and words == f'camera {k:.1f} times as far', f'{seen} {words!r}')
+    expect(abs(seen[0][2] - 10 * k) < .02 and round(cam.data.dof.focus_distance, 3) == 10, f'focus {seen[0][2]} for a camera {k:.2f} times as far')
+    for v in views: n, cut = red_edges(v); expect(n > 30 and not cut, f'{n} red, {cut} at the edges')
+    notes, said = captions(lambda: review.sheet(out('far.png'), cell=160, samples=1, ground=[]))
+    expect((True, f'turned views: {words}') in notes and words in said, f'{notes} {said}')
+
+
+@case('what the shot cuts on purpose, and the set, do not move the turned camera; other things behind the camera do not stop it', slow=True)
+def _():
+    sc = stage(); big = cube('big', dims=(12, 1, 1), colour=(.8, .02, .02)); bpy.context.view_layer.update()
+    expect(turned(sc, [big])[1] == '', f'the shot crops it: {turned(sc, [big])[1]!r}')
+    sc = fresh(); small = cube('small', dims=(.5, .5, .5)); back = cube('back', at=(0, 5, 0), dims=(1, 1, 1)); bpy.context.view_layer.update()
+    expect(turned(sc, [small, back], [back], [small])[1] == '', 'a piece of the set does not count')
+    sc = fresh(); o = long_box(sc, 7, extra=((0, 0, 9), (0, 0, -9)))
+    views, words = turned(sc, [o, bpy.data.objects['extra0'], bpy.data.objects['extra1']]); n, cut = red_edges(views[0])
+    expect(words and n > 30 and not cut, f'{words!r} {n} {cut}')
+
+
+@case('an orthographic camera widens for the turned views, and a camera with a key on its place still turns', slow=True)
+def _():
+    sc = stage(); o = long_box(sc); cam = sc.camera; cam.data.type = 'ORTHO'; cam.data.ortho_scale = 5
+    ((views, words), seen) = shots(lambda: untouched(lambda: turned(sc, [o])), cam)
+    expect('times as wide' in words and seen[0][1] > 5 and cam.data.ortho_scale == 5, f'{words!r} {seen}'); n, cut = red_edges(views[0]); expect(n > 30 and not cut, f'{n} {cut}')
+    sc = fresh(); o = long_box(sc, 2); cam = sc.camera; cam.keyframe_insert('location', frame=1); cam.keyframe_insert('rotation_euler', frame=1)
+    views, words = untouched(lambda: turned(sc, [o])); expect(all(red_edges(v)[0] > 30 for v in views), f'the key took the camera back: {[red_edges(v) for v in views]}')
+
+
+def shape_of(sc, name, **k):
+    v = out(name + '.png'); notes, said = captions(lambda: review.sheet(v, cell=160, samples=1, turns=False, **k))
+    head = len(finding.caption('x', 160)); black = review.load(v)[:120, 320:480, 0] < .3
+    return notes, [s for s in said if s.startswith('shape')], black
+
+
+@case('the numbers beside the shape panel are of the same shape, and the words stand above the picture', slow=True)
+def _():
+    sc = stage(); cube('floor', at=(0, 0, -1), dims=(30, 30, .1)); cube('car', dims=(3, 1, 1)); bpy.context.view_layer.update()
+    notes, said, black = shape_of(sc, 'car'); expect(said == ['shape, left out as the set: floor'], f'{said}')
+    expect(not [t for ok, t in notes if not ok and ('touches or leaves' in t)], f'the floor is counted with the car: {notes}')
+    sc = fresh(); cube('floor', at=(0, 0, -1), dims=(30, 30, .1)); cube('high', at=(0, 0, 2.45), dims=(1, .2, .35)); bpy.context.view_layer.update()
+    notes, said, black = shape_of(sc, 'high'); head = len(finding.caption(said[0], 160)); rows = int((black[head:, 72:88].sum(1) > 8).sum())
+    expect(rows >= 4, f'the words lie on the picture: {rows} rows of the piece at the top show under them')
+
+
+@case('the shape panel says what it left out or why nothing was, the set still hides, and a subject is never the set', slow=True)
+def _():
+    sc = stage(); cube('floor', at=(0, 0, -1), dims=(30, 30, .1)); cube('thing'); low = cube('low wall', at=(0, -2, -.3), dims=(8, .1, .7)); bpy.context.view_layer.update()
+    _n, said, hidden = shape_of(sc, 'hides', ground=[low, bpy.data.objects['floor']])
+    _n, _s, free = shape_of(sc, 'free', ground=[bpy.data.objects['floor']], subject=[bpy.data.objects['thing']])
+    inner = lambda a: int(a[40:, 40:120].sum()); expect(inner(hidden) < inner(free) * .85, f'the set no longer hides what is behind it: {inner(hidden)} against {inner(free)}')
+    _n, said, black = shape_of(sc, 'all_set', ground=list(sc.objects)); expect(said == ['shape, with the set: nothing else stands there'] and black.sum() > 100, f'{said} {black.sum()}')
+    _n, said, _b = shape_of(sc, 'kept', subject=[low]); expect('low wall' not in ' '.join(said) and _b.sum() > 100, f'the subject was taken as the set: {said}')
+    real = review.HEAVY; review.HEAVY = 2
+    try:
+        _n, said, _b = shape_of(sc, 'heavy'); expect(said == ['shape, with the set: too many things to look for it'], f'{said}')
+        _n, said, _b = shape_of(sc, 'heavy2', ground=[bpy.data.objects['floor']]); expect(said == ['shape, left out as the set: floor'], f'{said}')
+    finally: review.HEAVY = real
 
 
 @case('a mask is read from vertex groups, point, face, corner and colour attributes, at any size and turn, and a pixel shows the value', slow=True)
@@ -857,7 +1054,7 @@ def _():
     said = io.StringIO()
     with contextlib.redirect_stdout(said): review.sheet(out('sh_char.png'), cell=64, turns=False, samples=1)
     panels = [l for l in said.getvalue().splitlines() if 'on the right' in l]
-    expect(not any('blackout' in l for l in panels) and 'no blackout or view from above in this sheet' in said.getvalue(), said.getvalue())
+    expect(not any('blackout' in l for l in panels) and 'no blackout or top view: one group only' in said.getvalue(), said.getvalue())
 
 
 @case('white paint and snow are not burnt out under the three lights, which differ and use the view of the scene', slow=True)
