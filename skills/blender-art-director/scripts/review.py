@@ -437,9 +437,13 @@ def clay(scene=None, path=None, scatter=True, width=1000, samples=24):
 
 
 # ---- blackout
+def _listed(objs): return [objs] if isinstance(objs, bpy.types.Object) else list(objs or ())
+
+
 def _blackout(sc, width, subject, ground):
-    subject = [o for o in (subject or ()) if _shows(o)]
-    left = _set_pieces(sc, subject) if ground == 'auto' else [o for o in (ground or ())]
+    subject = [o for o in _listed(subject) if _shows(o)]
+    ground = ground if ground == 'auto' else _listed(ground)
+    left = _set_pieces(sc, subject) if ground == 'auto' else ground
     black = [o for o in _shown(sc) if o not in left]; found = []
     with _through(sc) as (cam, paint):
         paint((0, 0, 0), True)

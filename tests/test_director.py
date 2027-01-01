@@ -377,7 +377,7 @@ def _():
 def _():
     sc = stage(); o = cube('hero', dims=(1, 1, 1)); rock = cube('rock', at=(0, 1.5, 0), dims=(2.4, .5, 2.4))
     f = sound(untouched(lambda: review.blackout(path=out('bk_merged.png'), subject=[o], ground=None, width=240))); expect(flagged(f, 'merges with') and f[0].severity == 'should fix', f'{f}')
-    rock.location.x = 3.5; bpy.context.view_layer.update(); v = review.blackout(path=out('bk_free.png'), subject=[o], ground=None, width=240); expect(v.findings == [], f'{v.findings}')
+    rock.location.x = 3.5; bpy.context.view_layer.update(); v = review.blackout(path=out('bk_free.png'), subject=o, ground=None, width=240); expect(v.findings == [], f'{v.findings}')
     a = review.load(v)[:120, :, 0]; expect(a.shape[1] == 160 and abs(float(a[60, 80])) < .02 and abs(float(a[5, 5]) - .5) < .02, f'black on grey: {a[60, 80]}, {a[5, 5]}')
     floor = cube('floor', at=(0, 0, -.55), dims=(40, 40, .1)); sc.camera.location = (0, -10, 3); sc.camera.rotation_euler = (math.pi / 2 - .29, 0, 0); bpy.context.view_layer.update()
     v = untouched(lambda: review.blackout(path=out('bk_floor.png'), subject=[o], width=240)); expect(v.findings == [] and float(review.load(v)[110, 5, 0]) > .45, f'the floor is the set and stays grey: {v.findings}')
