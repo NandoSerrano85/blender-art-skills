@@ -589,7 +589,9 @@ def export_gltf(path, rig, meshes=None, check=True):
     rig_check.gltf_report(path): what the file really contains, with notes on anything lost.
     The file holds the mesh, the skin, the shape keys and the clips. It does not hold a look that Blender works out: a cel material arrives white,
     a procedural one blank, and an outline made by a modifier (toon.ink) is not written. The notes say so for each; toon.ink_mesh puts the
-    outline in the mesh, where it is exported as a second part of the same mesh."""
+    outline in the mesh, where it is exported as a second part of the same mesh.
+    When the meshes have toon materials or outlines, the look is written beside the file (fish.glb: fish.look.json, see look.py): the colours,
+    the shadow edge, the light and the outline widths, for the engine to rebuild. The report's 'look' is its path, or None."""
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise RuntimeError('This Blender has no glTF exporter: enable the add-on "glTF 2.0 format" (io_scene_gltf2).')
     meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
@@ -611,7 +613,16 @@ def export_gltf(path, rig, meshes=None, check=True):
         for t, was in faint: t.default_value = was
         for o, was in before: o.select_set(was)
         vl.objects.active = active
-    if not check: return path
+    import look                                             # a toon material and a modifier's outline are not in the file: they go in a file beside it
+    said, written = [], None
+    if look.drawn(meshes):
+        try: lk = look.write(meshes, look.beside(path), glb=path, quiet=True); said, written = lk['notes'], lk['path']
+        except (OSError, ValueError) as e:
+            old = f'. The {os.path.basename(look.beside(path))} that is there is from before and describes another look: delete it' if os.path.isfile(look.beside(path)) else ''
+            said = [should(f'the look file was not written, so an engine has nothing to rebuild the cel look from: {e}{old}', 'Put that right and call toon.look(meshes, path)')]
+    elif os.path.isfile(look.beside(path)): said = [should(f'{os.path.basename(look.beside(path))} lies beside the file and nothing here is drawn as cel: it is from an earlier export', 'Delete it, or an engine will apply it')]
+    if not check:
+        finding.show(finding.about(said, os.path.basename(path), 'motion.export'), '  '); return path
     import rig_check
     r = rig_check.gltf_report(path, held=[a.name for a in _held([rig, *_faces(meshes)])])
     keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
@@ -621,6 +632,7 @@ def export_gltf(path, rig, meshes=None, check=True):
     if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
     if veiled: r['notes'].append(should(f'the sheen of {", ".join(sorted(veiled)[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material (hero.build), or give the sheen one plain strength'))
     if keys > r['shape_keys']: r['notes'].append(must(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written', 'Apply or remove it first'))
+    r['look'] = written; r['notes'] += said
     print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
