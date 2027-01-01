@@ -782,6 +782,8 @@ def _():
     eye = cam.matrix_world.translation; edge = [float(np.linalg.norm(co(p)[i][:2] - np.array(eye)[:2])) for i in range(4)]; expect(min(edge) >= 599, f'the plane stands {min(edge):.0f} m off')
     seen = shows(cam); expect(seen.get(None, 0) == 0, f'{seen.get(None)} pixels of sky beside the picture'); expect(not p.visible_shadow and not p.visible_diffuse, 'the picture takes part in the light')
     mid = render('picture_mid.png')[:, 160]; change = int(np.flatnonzero(np.abs(mid - (.1, .2, .8)).max(1) > .1).max()); near(change / 180, .5, .04, 'the row where the land of the picture ends, for a level camera')
+    bpy.data.objects.remove(p); cam.location.z += 25; bpy.context.view_layer.update(); p = scene.picture(im, cam, distance=600, on=g, horizon=.02); quiet(ec.horizon(cam, quiet=True), 'end of the ground'); expect(shows(cam).get(None, 0) == 0, f'{shows(cam).get(None)} pixels of sky under a picture with its horizon at its foot')
+    cam.location.z -= 25; bpy.context.view_layer.update()
     for other in (painted(200, 400, name='tall'), painted(900, 200, name='wide')):
         bpy.data.objects.remove(p); p = scene.picture(other, cam, distance=600, on=g); expect(shows(cam).get(None, 0) == 0, f'{other.name}: sky beside the picture'); v = co(p); aspect = p['pixel'] and float(np.linalg.norm(v[1] - v[0])) / other.size[0]; near(aspect, p['pixel'], p['pixel'] * .01, 'metres to a pixel')
 
@@ -856,6 +858,13 @@ def _():
         wide = o.modifiers['ink'].thickness * o.scale.x / toon.px(1, o); between(wide, 1.5, 3.5, f'{o.name}: the line in pixels at 320 x 180')
     bad = [n for n in cel_check.check(quiet=True) if n.severity != 'note']; expect(not bad, f'{bad}')
     for o in (v['ground'], v['patch']): expect(cel_check._toon(o.data.materials[0]), f'{o.name} is not drawn')
+    nt = v['ground'].data.materials[0].node_tree; out_ = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'); reached, todo = set(), [out_]
+    while todo:                                                                                   # the colours that the picture can actually get
+        n = todo.pop()
+        for i in n.inputs:
+            for l in i.links: todo.append(l.from_node)
+            if not i.is_linked and i.type == 'RGBA': reached.add(tuple(round(x, 3) for x in i.default_value[:3]))
+    for name in ('soil', 'grass', 'rock', 'path', 'patches'): expect(tuple(round(x, 3) for x in toon.lin(v['settings']['colors'][name])[:3]) in reached, f'the {name} colour never reaches the picture')
 
 
 @case('a setting that the valley does not know is refused before anything is built')
