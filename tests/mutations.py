@@ -1916,6 +1916,9 @@ FIXES = [
     ('the views put the hidden flags back', ['skills/blender-art-director/scripts/review.py'],
      " + [(o, k) for o in sc.objects for k in ('hide_render', 'is_holdout')]):", '):',
      'test_director', 'the top view draws'),
+    ('clay lights a scene that has no lamp', ['skills/blender-art-director/scripts/review.py'],
+     'if np.percentile(a[..., :3], 98) < 0.3 and not _lamps_of(sc):', 'if False:',
+     'test_director', 'a clay view with no light'),
 ]
 
 

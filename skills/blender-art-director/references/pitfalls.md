@@ -33,7 +33,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A mix with a mask is faint, even, or stronger than asked | The values are one grey, or run outside 0 to 1 | Map the range to 0 to 1 before it mixes anything | `review.mask` |
 | Something the brief asks for cannot be found in the picture | It is outside the frame, hidden, or a few pixels large | Name the regions and their least share, and move the camera or the thing | `review.regions` |
 | The shapes run into one black patch | Things overlap from this side, or stand against a rock, a wall or a hedge | Open space behind them, or move the camera | `review.blackout` |
-| The clay view is black | It is lit by the scene's own lamps, and none reaches what the camera sees | Light the scene first, or judge form on `review.stages` | `review.clay` |
+| The clay view is black | The scene has lamps, and none of them reaches what the camera sees | Light the scene first, or judge form on `review.stages` | `review.clay` |
 | Much was built that no picture shows | It was laid out without the camera | Look from above, and keep only what casts a shadow or shows in a reflection | `review.top_with_camera` |
 | One model is a toy or a giant beside the others | It was made in another unit, or by eye alone | Line them up beside the person and set real sizes | `review.lineup` |
 | A material that looked right burns out or turns black elsewhere | It was only judged under one light | Look at it under a soft, a hard and a back light before accepting it | `review.three_lights` |

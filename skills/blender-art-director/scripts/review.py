@@ -395,6 +395,9 @@ def _names(objs, most=6): return ', '.join(sorted(o.name for o in objs)[:most]) 
 
 
 # ---- clay
+def _lamps_of(sc): return [o for o in sc.objects if o.type == 'LIGHT' and not o.hide_render]
+
+
 @contextlib.contextmanager
 def _scatter_off(sc):
     """Without what is scattered: instancers of every kind, and objects that share one mesh with at least nine others (build.scatter)."""
@@ -416,12 +419,17 @@ def _clay(sc, width, samples, scatter=True):
         with _through(sc) as (cam, paint):
             paint((0.55, 0.55, 0.55), False)
             a = shoot(width, samples)
+            if np.percentile(a[..., :3], 98) < 0.3 and not _lamps_of(sc):      # a toon scene carries its light in its materials
+                d = bpy.data.lights.new('review sun', 'SUN'); d.energy = 3.0; sun = bpy.data.objects.new('review sun', d)
+                try: sc.collection.objects.link(sun); sun.rotation_euler = (math.radians(50), 0, math.radians(-35)); a = shoot(width, samples)
+                finally: bpy.data.objects.remove(sun); bpy.data.lights.remove(d)
     found = [should(f'the clay view is black: its brightest point is {a[..., :3].max():.3f}', 'Nothing lights what the camera sees, so no form can be judged')] if a[..., :3].max() < 0.02 else []
     return a[..., :3], found
 
 
 def clay(scene=None, path=None, scatter=True, width=1000, samples=24):
-    """The shot in plain grey, under its own lamps: form, density and gaps, without the help of colour. scatter=False takes out what is
+    """The shot in plain grey, under the scene's own lamps (a scene without any, as a toon scene, gets a sun for this picture): form,
+    density and gaps, without the help of colour. scatter=False takes out what is
     scattered (instances, and objects that share a mesh by the ten or more), to see the ground it stands on. One picture; returns its path."""
     with _on(scene) as sc:
         a, found = _clay(sc, width, samples, scatter)

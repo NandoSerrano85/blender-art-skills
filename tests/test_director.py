@@ -397,8 +397,10 @@ def _():
 
 @case('fault: a clay view with no light says so; the scatter can be left out; the scene stays', slow=True)
 def _():
-    sc = stage(lit=False); next(n for n in sc.world.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = 0; cube('a'); f = sound(untouched(lambda: review.clay(path=out('clay_dark.png'), width=160))); expect(flagged(f, 'clay view is black'), f'{f}')
-    sc.world = bpy.data.worlds.new('lit'); g = cube('ground', at=(0, 0, -1), dims=(6, 6, .2)); src = cube('pebble', at=(90, 0, 0), dims=(.5, .5, 1.2)); b.scatter('pebbles', [src], g, 20, seed=2, up=1); src.hide_render = True
+    sc = stage(lit=False); next(n for n in sc.world.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value = 0; cube('a')
+    v = untouched(lambda: review.clay(path=out('clay_nolamp.png'), width=160)); expect(v.findings == [] and float(review.load(v)[:120, :, 0].max()) > .3, f'a scene without lamps gets a sun for the clay: {v.findings}')
+    dead = bpy.data.objects.new('dead', bpy.data.lights.new('dead', 'SUN')); sc.collection.objects.link(dead); dead.data.energy = 0; f = sound(untouched(lambda: review.clay(path=out('clay_dark.png'), width=160))); expect(flagged(f, 'clay view is black'), f'{f}')
+    bpy.data.objects.remove(dead); sc.world = bpy.data.worlds.new('lit'); g = cube('ground', at=(0, 0, -1), dims=(6, 6, .2)); src = cube('pebble', at=(90, 0, 0), dims=(.5, .5, 1.2)); b.scatter('pebbles', [src], g, 20, seed=2, up=1); src.hide_render = True
     sc.camera.location = (0, -10, 4); sc.camera.rotation_euler = (math.pi / 2 - .38, 0, 0)
     on = review.load(untouched(lambda: review.clay(path=out('clay_on.png'), width=160))); none = review.load(untouched(lambda: review.clay(path=out('clay_off.png'), width=160, scatter=False)))
     changed = float((np.abs(on[:120] - none[:120]).max(-1) > .05).mean()); expect(changed > .01, f'the scatter was not left out: {changed:.3f} of the picture differs')
