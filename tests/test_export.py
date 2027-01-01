@@ -408,7 +408,8 @@ def _():
     o = box('crate', material=m); o.data.uv_layers.new(); folder = out('sep'); shutil.rmtree(folder, ignore_errors=True)
     r = export.prop(o, os.path.join(folder, 'crate.gltf')); expect(list(r['pictures'].values()) == [(16, 16)], str(r['pictures']))
     os.remove(next(os.path.join(folder, f) for f in os.listdir(folder) if f.endswith('.png')))
-    named(export.report(os.path.join(folder, 'crate.gltf'))['notes'], 'not beside the file', severity='must fix')
+    r = export.report(os.path.join(folder, 'crate.gltf')); named(r['notes'], 'not beside the file', severity='must fix')
+    expect(all(n.check for n in r['notes']), f'a note that does not say which check found it: {[n for n in r["notes"] if not n.check]}')     # the kit's own watch is off on 5.0
 
 
 @case('three.js opens the exported scene, with its scatter and its lights', needs='three.js', slow=True)
