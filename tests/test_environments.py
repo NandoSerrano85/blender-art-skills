@@ -1,13 +1,14 @@
 """blender-environments: the ground is one surface that is fine where the camera stands and rises behind, the patch lies on it, layers follow
 slope and height, copies obey their rules and stand on the ground, and environment_check names each fault that is put into a scene on purpose.
 """
-import math
+import math, os, sys
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out
-use('blender-environments', 'blender-lighting-render', 'blender-modeling', 'blender-nature', 'blender-textures')
+use('blender-environments', 'blender-lighting-render', 'blender-modeling', 'blender-nature', 'blender-textures', 'blender-cel-shading')
 import bpy, bmesh
 from mathutils import Matrix, Vector
 import environment_check as ec, scene
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples'))
 
 
 def raises(f, text):
@@ -689,16 +690,18 @@ def shows(cam, columns=96, rows=240):
     sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); corners = scene.frame_of(cam); n = {}
     for u in (np.arange(columns) + .5) / columns:
         for v in (np.arange(rows) + .5) / rows:
-            eye, way = scene.ray(cam, u, v, corners); ok, _, _, _, o, _ = sc.ray_cast(dg, eye, way)
+            eye, way = scene.ray(cam, u, v, corners); ok, where, _, _, o, _ = sc.ray_cast(dg, eye, way)
+            while ok and o.get('air'): ok, where, _, _, o, _ = sc.ray_cast(dg, where + way * .01, way)
             n[o.name if ok else None] = n.get(o.name if ok else None, 0) + 1
     return n
 
 
 def elevation(cam, o):
-    """Degrees above eye level of the highest point of an object within the middle of the view."""
+    """Degrees above eye level of the outline of an object against the sky: the mean over the middle of the view, direction by direction."""
     P = co(o) - np.array(cam.matrix_world.translation); f = np.array(cam.matrix_world.to_quaternion() @ Vector((0, 0, -1)))[:2]; f /= np.linalg.norm(f)
-    d = np.hypot(P[:, 0], P[:, 1]); ahead = (P[:, :2] @ f) > d * math.cos(math.radians(25))
-    return float(np.degrees(np.arctan2(P[ahead, 2], d[ahead])).max())
+    d = np.hypot(P[:, 0], P[:, 1]); a = np.arctan2(P[:, 0] * f[1] - P[:, 1] * f[0], P[:, :2] @ f); keep = np.abs(a) < math.radians(25); up = np.degrees(np.arctan2(P[keep, 2], d[keep])); a = a[keep]
+    k = ((a + math.radians(25)) / math.radians(50) * 20).astype(int).clip(0, 19)
+    return float(np.mean([up[k == i].max() for i in range(20) if (k == i).any()]))
 
 
 def render(path, samples=6):
@@ -802,6 +805,81 @@ def _():
     bpy.data.objects.remove(p); p = scene.picture(painted(100, 56, name='small'), cam, distance=600, on=g); named(ec.backdrop(cam, quiet=True), 'coarse')
     bpy.data.objects.remove(p); raises(lambda: scene.picture(painted(), cam, distance=60, on=g), 'beyond the ground')
     p = scene.picture(painted(1280, 720), cam, distance=600, on=g); g.scale = (10, 10, 1); bpy.context.view_layer.update(); named(ec.backdrop(cam, quiet=True), 'cuts into the land')
+
+
+# ------------------------------------------------------------------ the whole valley, from one script
+SMALL = dict(size=(320, 180), detail=.02, grass=4.0, flowers=.2, trees=6)
+
+
+def surface_seen(v, columns=80, rows=90):
+    """Share of the picture where the first thing is a ground or patch with the path on it, and rows of the picture in which the path is seen."""
+    cam = v['camera']; sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); corners = scene.frame_of(cam); n = 0; rows_ = set()
+    paint = {o.name: np.array([a.value for a in o.data.attributes['path'].data]) for o in (v['ground'], v['patch'])}
+    for i in range(columns):
+        for j in range(rows):
+            eye, way = scene.ray(cam, (i + .5) / columns, (j + .5) / rows, corners); ok, where, _, face, o, _ = sc.ray_cast(dg, eye, way)
+            while ok and o.get('air'): ok, where, _, face, o, _ = sc.ray_cast(dg, where + way * .01, way)
+            if ok and o.name in paint and paint[o.name][list(o.original.data.polygons[face].vertices)].mean() > .6: n += 1; rows_.add(j)
+    return n / (columns * rows), rows_
+
+
+def _valley(look):
+    import valley
+    bpy.context.scene.world = bpy.data.worlds.new('w'); return valley.build(look, **SMALL)
+
+
+def _stands(v):
+    sc = bpy.context.scene; cam = v['camera']; g = v['ground']
+    notes = [n for n in ec.check(cam, quiet=True) if n.severity != 'note']; expect(not notes, f'{v["look"]}: {notes}')
+    near(cam.location.z - scene.height_at(cam.location.x, cam.location.y, on=g), 1.7, .05, 'the camera above the ground')
+    share, rows = surface_seen(v); expect(share > .04 and min(rows) < 10 and max(rows) - min(rows) > 30, f'the path: {share:.3f} of the picture, rows {min(rows, default=0)} to {max(rows, default=0)} of 90')
+    for r in v['ridges']: expect(shows(cam).get(r.name, 0) > 20, f'{r.name} is not seen')
+    expect(bpy.data.objects['grass near']['count'] > 150, f'{bpy.data.objects["grass near"]["count"]} tufts at the feet')
+    expect(bpy.data.objects['far woods']['count'] > 100, f'{bpy.data.objects["far woods"]["count"]} trees on the first ridge')
+    P = places(bpy.data.objects['far woods']); expect(np.hypot(*(P[:, :2] - np.array(cam.location)[:2]).T).min() > 300, 'the far woods are not far')
+
+
+@case('the valley builds from one script with real materials: nothing to fix, a path that leads in, ridges with woods behind')
+def _():
+    v = _valley('real'); _stands(v); sc = bpy.context.scene; expect(sc.render.engine == 'CYCLES', sc.render.engine)
+    expect(any(o.get('air') == 'fog' for o in sc.objects), 'no haze'); expect(any(o.type == 'LIGHT' for o in sc.objects), 'no sun')
+    raises(lambda: __import__('valley').build('real', **SMALL), 'already')
+
+
+@case('the same script with the drawn settings: flat materials, lines round the boulders, Standard view, nothing to fix')
+def _():
+    import cel_check
+    v = _valley('cel'); _stands(v); sc = bpy.context.scene; expect(sc.view_settings.view_transform == 'Standard', sc.view_settings.view_transform)
+    lined = [o for o in sc.objects if o.name.startswith('boulder') and o.modifiers.get('ink')]; expect(len(lined) == 4, f'{len(lined)} boulders with a line')
+    import toon
+    for o in lined:
+        wide = o.modifiers['ink'].thickness * o.scale.x / toon.px(1, o); between(wide, 1.5, 3.5, f'{o.name}: the line in pixels at 320 x 180')
+    bad = [n for n in cel_check.check(quiet=True) if n.severity != 'note']; expect(not bad, f'{bad}')
+    for o in (v['ground'], v['patch']): expect(cel_check._toon(o.data.materials[0]), f'{o.name} is not drawn')
+
+
+@case('a setting that the valley does not know is refused before anything is built')
+def _():
+    import valley
+    n = len(bpy.data.objects); raises(lambda: valley.build('real', grasss=3), 'no setting grasss'); raises(lambda: valley.build('oil'), "look='oil'"); expect(len(bpy.data.objects) == n, 'something was built')
+
+
+@case('the drawn ground renders the colours of its settings: path, grass and ridges', needs='eevee')
+def _():
+    v = _valley('cel'); sc = bpy.context.scene; sc.render.engine = 'BLENDER_EEVEE'; sc.eevee.taa_render_samples = 4; sc.render.filepath = out('drawn_valley.png'); bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(sc.render.filepath, check_existing=False); px = np.array(im.pixels[:]).reshape(180, 320, 4)[..., :3]
+    rgb = lambda c: np.array([int(c[i:i + 2], 16) / 255 for i in (1, 3, 5)]); C = v['settings']['colors']; flat = px.reshape(-1, 3)
+    for name in ('path', 'grass'):
+        share = float((np.abs(flat - rgb(C[name])).max(1) < .025).mean()); expect(share > (.03 if name == 'path' else .12), f'{share * 100:.1f} % of the picture is the {name} colour {C[name]}')
+    share = float((np.abs(flat - rgb(v['settings']['ridges'][0])).max(1) < .05).mean()); expect(share > .002, f'{share * 100:.2f} % of the picture is the colour of the first ridge')
+
+
+@case('the backdrop code in references/assembly.md runs: ridges, and woods of three kinds on the first of them that are seen and not one cone in a row')
+def _():
+    text = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skills', 'blender-environments', 'references', 'assembly.md'), encoding='utf-8').read(); code = text.split('```python\n')[1].split('```')[0]
+    g, cam = open_land(); sunlight(); space = {'g': g, 'cam': cam}; exec(code, space); woods = bpy.data.objects['far woods']
+    expect(woods['count'] > 100, f'{woods["count"]} trees'); faces = sum(len(o.data.polygons) for c, objs, _ in scene.pieces(woods) for o in objs if o.type == 'MESH' and o.get('nature') != 'wood'); between(faces / 3, 300, 40000, 'faces of one far crown')
+    seen = shows(cam); expect(any(n and n.startswith('ridge') for n in seen), f'no ridge in the picture: {seen}'); quiet(ec.repeats(quiet=True), 'only two things'); quiet(ec.horizon(cam, quiet=True), 'end of the ground')
 
 
 if __name__ == '__main__':

@@ -370,7 +370,7 @@ def ridges(camera, on=None, distances=(450.0, 1000.0, 2200.0), above=(1.2, 2.4, 
     """Ranges of hills far behind the ground, one behind the other, for the horizon a ground of a few hundred metres cannot reach. Each is real land, lit by
     the sun, and goes down far enough that no sky shows between it and the edge of the ground. Set the camera first; the air makes them pale (air.fog of
     blender-lighting-render). distances: metres from the camera, each farther than the one before, the first beyond the ground. above: for each, how many
-    degrees its crest stands, in the mean, over the skyline of the ground (the crest varies from about half to one and a half of that). color: one for each,
+    degrees its crest stands, in the mean over the picture, above the skyline of the ground (it varies from under half to about one and a half of that). color: one for each,
     or one for all. The clip end of the camera is raised when needed, and said. They throw no shadow. -> [objects], the nearest first"""
     distances, above = [float(d) for d in distances], [float(a) for a in above]; color = [color] * len(distances) if isinstance(color, str) else list(color)
     if not distances or len(above) != len(distances) or len(color) != len(distances): raise ValueError(f'distances, above and color: one for each ridge, got {len(distances)}, {len(above)} and {len(color)}')
@@ -385,8 +385,9 @@ def ridges(camera, on=None, distances=(450.0, 1000.0, 2200.0), above=(1.2, 2.4, 
     for i, (R, up, c) in enumerate(zip(distances, above, color)):
         off = Vector((seed * 4.1 + i * 31.7, seed * 2.3 - i * 17.9, 0))
         def wave(a, b=0.0): return noise.noise(Vector((a, b, 0)) + off) + .5 * noise.noise(Vector((a * 2.9, b * 2.9, 0)) - off) + .22 * noise.noise(Vector((a * 8.3, b * 8.3, 0)) + off)
-        line = np.array([wave(a * 3.4) - .45 * abs(noise.noise(Vector((a * 9, 0, 0)) + off)) - .2 * abs(noise.noise(Vector((a * 23, 5.5, 0)) + off)) for a in A.tolist()])      # the folded terms give notches and spurs, not domes; line = (line - line.min()) / max(1e-9, float(np.ptp(line)))
-        crest = eye[2] + R * np.tan(np.radians(sky + up * (.45 + 1.1 * line))); foot = _foot(eye, R, low); h = float((crest - foot).max())
+        line = np.array([wave(a * 3.4) - .45 * abs(noise.noise(Vector((a * 9, 0, 0)) + off)) - .2 * abs(noise.noise(Vector((a * 23, 5.5, 0)) + off)) for a in A.tolist()])      # the folded terms give notches and spurs, not domes
+        view = line[np.abs(A) <= half]; line = (line - view.mean()) / max(1e-9, float(view.std()))          # counted over what the picture spans, so that above= is what is seen
+        crest = eye[2] + R * np.tan(np.radians(sky + up * np.clip(1 + .28 * line, .4, 1.7))); foot = _foot(eye, R, low); h = float((crest - foot).max())
         deep = min(max(2.0 * h, .08 * R), R - (distances[i - 1] if i else extent) - 10)
         V = []
         for k in range(K + 2):

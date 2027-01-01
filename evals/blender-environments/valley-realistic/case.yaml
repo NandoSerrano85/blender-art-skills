@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: valley-realistic
+expected_outcome: |
+  valley.blend holds a camera at the height of a person looking over meadow, trees and rocks to woods and hills hundreds of metres off, no sky below eye level, and valley.png is a 960 by 540 render of it that reads as a place.

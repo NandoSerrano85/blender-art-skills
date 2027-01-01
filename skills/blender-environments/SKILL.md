@@ -1,6 +1,6 @@
 ---
 name: blender-environments
-description: Build whole outdoor scenes in Blender with Python - the ground as one surface that rises behind the subject, a dense patch under the lens, layered soil, grass and rock by slope and height, things spread by rules as instances, a 1.7 m figure for size, and checks for the faults of a landscape. Use for a landscape, valley, meadow, hillside, outdoor environment, level or backdrop, and when ground looks flat, faceted or like a tile, the world ends in the picture, scattered things float or repeat, or nothing shows how big the place is. Not for growing the trees and grass themselves or a flat drawn meadow (blender-nature), nor for sky, air and water.
+description: Build whole outdoor scenes in Blender with Python - the ground as one surface that rises behind the subject, a dense patch under the lens, layered soil, grass and rock by slope and height, things spread by rules as instances, a 1.7 m figure for size, and checks for the faults of a landscape. Use for a landscape, valley, meadow, hillside, outdoor environment, level or backdrop, and when ground looks flat, faceted or like a tile, the world ends in the picture or the horizon is bare, scattered things float or repeat, or nothing shows how big the place is. Not for growing the trees and grass themselves or a flat drawn meadow (blender-nature), nor for sky, air and water.
 ---
 
 # Blender environments
@@ -32,15 +32,12 @@ ec.check(cam)
 
 ## Order of work
 
-1. **References, three or four.** Say what the place is, where one stands, what the eye goes to.
-2. **Block out:** `ground`, the camera, `scale_figure`, the big shapes. Look through the camera from now on; nothing is built where it does not look.
-3. **Detail:** patch, layers, then one scatter at a time, largest first; each keeps clear of what came before.
-4. **Light last** (blender-lighting-render: `daylight`, `golden_hour`, `overcast`), then `ec.check` and look at the render.
+References; block out (`ground`, camera, `scale_figure`) and look through the camera from then on; patch, layers, then one scatter at a time, largest first; the backdrop; light last (blender-lighting-render: `daylight`, `golden_hour`, `overcast`); `ec.check` and the art director's review. **Read `references/assembly.md` before building a whole scene**; the repository's `examples/valley.py` does it all once, realistic or drawn. What is known about composing the view: `references/learning.md`.
 
 ## Ground
 
 - `ground(size, relief, backdrop_rise, near=(x, y))`: fine where the camera stands, coarse far off. `near` is where the camera will be; the ground there has height `at[2]`. Default relief 1.5 % and rise 8 % of the size. `level=[(x, y, r)]` keeps a place flat for a house or a pond.
-- The rise behind the subject hides where the ground ends: a piece a few hundred metres wide stops far short of the real horizon. For an open horizon (sea, plain) give `backdrop_rise=0` and read `ec.horizon` as a note to yourself.
+- The rise behind the subject hides where the ground ends. For hills on the horizon use a backdrop (below); for sea or plain give `backdrop_rise=0` and read `ec.horizon` as a note to yourself.
 - `foreground_patch(camera, ground, reach, relief, px)`: a large ground fails close to the lens. Aim the camera and set the picture size first. One patch for one view.
 - `layered_ground(on, layers, masks)`: first layer under all; `slope` in degrees, `height` in metres, `noise=(metres, share)`, `paint=` an attribute you painted (a path). Loose soil slides off beyond about 35 to 40 degrees: rock there. A gentle land rarely passes 30, so start rock lower to see any.
 - This makes rolling land, not mountains: there are two smooth waves and no ledge, gully or ridge, and rock on a steep slope is only colour and a few centimetres. Cliffs and peaks need a model.
@@ -57,9 +54,9 @@ ec.check(cam)
 - **For the picture:** thin near the hero (`keep_clear_of` a circle), leave a lane for the eye, clumps not a carpet (`patches`), trees at the frame's edge to hold it.
 - Trees stop near `slope=(0, 25)` on gentle land for the picture's sake; this is taste, not botany.
 
-## Export
+## Backdrop
 
-Scattered copies are geometry nodes: glTF writes them only with `export_gn_mesh=True`, and FBX arrives empty. The layers are procedural: bake them (blender-textures) first. Delete the scale figure, or export with `use_renderable=True`.
+After the camera: `ridges(camera, ground)` puts three ranges of hills behind the ground, lit by the sun and deep enough that no sky shows under them; haze sets them apart. `picture(path, camera, distance=600, light=-90)` stands a photograph or painting there instead. Far woods are crown masses scattered on a ridge. Code and choices: `references/assembly.md`.
 
 ## Boulders, grass and light
 
@@ -95,17 +92,15 @@ air.fog(visibility=1500)                                             # haze: the
 
 For a morning use `visibility=900`, for a hazy day 2000 to 4000. A flat, high sun is the usual reason a good landscape looks dull. Below 10 degrees this scene went dark without more `expose`.
 
-## Composition
-
-Little is measured (`references/learning.md`). Decide where the horizon sits on purpose, usually off the middle; give near, middle and far each something; put the figure or hero where the ground leads the eye. Judge in the render, grey and small.
-
 ## Air, sky and water
 
 Not built here. Sky and sun are blender-lighting-render's, and so is air you can see: its `air.fog(visibility=)` in metres (900 a misty morning, 2000 to 4000 haze) after the light and the camera are set, `air.mist` for a bank before a row of hills. It does more for depth than anything else. Do not make it blue over a garden: tens of metres of air have no colour to see. Water belongs to its own skill.
 
+Copies are geometry nodes, layers are procedural: before an export read the table in `references/pitfalls.md`.
+
 ## Check
 
-`environment_check.check(cam, faces=)`: the end of the ground in the picture, coarse ground under the lens, copies whose source is hidden from the render, scattered things floating, buried or off the edge (pass what you placed by hand: `ec.footing([rock])`), twins side by side, things the camera never sees, faces and instances, the camera under the ground, the figure's size, patterns of absurd size. Then look: would a person take it for a place?
+`environment_check.check(cam, faces=)`: the end of the ground in the picture, a backdrop that is clipped, hidden or lost in haze, a picture that is coarse, cuts the land or is lit from the wrong side, coarse ground under the lens, copies whose source is hidden from the render, scattered things floating, buried or off the edge (pass what you placed by hand: `ec.footing([rock])`), twins side by side, things the camera never sees, faces and instances, the camera under the ground, the figure's size, patterns of absurd size. Then look: would a person take it for a place?
 
 ## Learn and improve
 

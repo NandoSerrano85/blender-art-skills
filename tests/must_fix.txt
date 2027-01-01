@@ -154,3 +154,5 @@ environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}
 environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
+environment_check: it stands {} m off and {} reaches farther: it cuts into the land
+environment_check: it stands {} m off, beyond the clip end of {} ({} m): it is cut away

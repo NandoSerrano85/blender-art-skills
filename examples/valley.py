@@ -1,17 +1,19 @@
-"""A whole valley, put together in the order of references/assembly.md, once with real materials and once drawn. One script, two sets of settings.
+"""A whole valley, put together in the order of blender-environments/references/assembly.md, once with real materials and once drawn. One script,
+two sets of settings.
 
-    import landscape
-    v = landscape.valley('real')                               # or 'cel'; v['camera'], v['ground'], v['ridges'] ...
-    v = landscape.valley('cel', size=(1920, 1080), sun=(28, 60), grass=8, colors={'grass': '#6fae4e'})
-    bpy.context.scene.render.filepath = 'valley.png'; bpy.ops.render.render(write_still=True)
+    python valley.py real valley.png              # Cycles; SPP=24 for a quick look
+    python valley.py cel valley_drawn.png         # Eevee, flat colours
+    PCT=50 python valley.py real valley.png       # half the size
 
-It builds into the scene as it is, which must hold no ground yet. Needs the scripts of blender-nature, blender-modeling and blender-lighting-render on the path,
-blender-textures for 'real' and blender-cel-shading for 'cel'."""
-import math
+As a module: valley.build('cel', size=(1920, 1080), sun=(28, -40), grass=8, colors={'grass': '#6fae4e'}) builds into the scene as it is, which must hold no ground yet."""
+import math, os, sys
+K = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skills') + os.sep
+if '--' in sys.argv: sys.argv = [__file__] + sys.argv[sys.argv.index('--') + 1:]       # blender -b -P file.py -- arguments
+for d in ('blender-environments', 'blender-nature', 'blender-modeling', 'blender-textures', 'blender-lighting-render', 'blender-cel-shading'): sys.path.append(K + d + '/scripts')
 import bpy, bmesh
 import numpy as np
 from mathutils import Vector, noise
-if bpy.app.version < (5, 0): raise RuntimeError(f'landscape.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+if bpy.app.version < (5, 0): raise RuntimeError(f'valley.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import scene
 
 #: What the two looks differ in. Every key can be given to valley().
@@ -101,13 +103,13 @@ def _toon_ground(mat, names, colors, patches=None):
     nt.links.new(a_from, tone.inputs[6]); nt.links.new(b_from, tone.inputs[7]); return m
 
 
-def valley(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
+def build(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     """The valley: ground rising behind, a path that leads the eye, a tree at the left edge and groups beyond, rocks on a third, grass and flowers at the feet,
     three ridges with woods behind, light last. look: 'real' or 'cel'; any key of LOOKS[look] can be changed. detail: of the trees' leaves.
     -> {'camera', 'ground', 'patch', 'ridges', 'look', 'settings'}"""
     if look not in LOOKS: raise ValueError(f'look={look!r}: there are {", ".join(LOOKS)}')
     unknown = set(changes) - set(LOOKS[look])
-    if unknown: raise ValueError(f'valley has no setting {", ".join(sorted(unknown))}; there are {", ".join(sorted(LOOKS[look]))}')
+    if unknown: raise ValueError(f'the valley has no setting {", ".join(sorted(unknown))}; there are {", ".join(sorted(LOOKS[look]))}')
     s = {**LOOKS[look], **changes}; s['colors'] = {**LOOKS[look]['colors'], **changes.get('colors', {})}; cel = look == 'cel'; sc = bpy.context.scene
     if any(o.get('environment') == 'ground' for o in sc.objects): raise ValueError('there is a ground in this scene already: build the valley in an empty one')
     import tree, flora, studio, air
@@ -214,3 +216,10 @@ def valley(look='real', size=(1280, 720), detail=.05, seed=1, **changes):
     if s['visibility']: air.fog(visibility=s['visibility'])
     bpy.context.view_layer.update()
     return {'camera': cam, 'ground': g, 'patch': patch, 'ridges': behind, 'look': look, 'settings': s}
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 3 or sys.argv[1] not in LOOKS: sys.exit(f'python valley.py {"|".join(LOOKS)} out.png')
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    v = build(sys.argv[1], **({'samples': int(os.environ['SPP'])} if 'SPP' in os.environ else {}))
+    sc = bpy.context.scene; sc.render.resolution_percentage = int(os.environ.get('PCT', 100)); sc.render.filepath = os.path.abspath(sys.argv[2]); bpy.ops.render.render(write_still=True)

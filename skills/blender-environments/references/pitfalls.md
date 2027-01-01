@@ -18,6 +18,20 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Near and far look equally sharp and dark | No air between them | `air.fog(visibility=)` of blender-lighting-render, thousands of metres for haze | eye |
 | A blue haze over a garden | Tens of metres of air have no colour to see | Grey or no air there; `visibility=900` to 4000 for a landscape | eye |
 
+## Backdrop
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| No far hills, though they were made | The camera's clip end is nearer than they stand | `ridges` and `picture` raise it; after a new camera set `clip_end` | `environment_check.backdrop` |
+| A range that never shows | Nearer land or trees stand higher | `above=` higher, or a lower `backdrop_rise` | `environment_check.backdrop` |
+| The far hills are gone in white | Haze meant for a garden or a valley | `visibility=` 5000 and more | `environment_check.backdrop` |
+| A photograph with shadows that go the other way | Its sun stood elsewhere | Turn your sun to it, or take another picture | `environment_check.backdrop` |
+| A soft, blocky horizon | One pixel of the picture covers several of the render | A larger picture | `environment_check.backdrop` |
+| The picture slices through the hill | The ground was changed or scaled afterwards | Make it again, farther off | `environment_check.backdrop` |
+| The far woods are one cone stamped in a row | One or two sources, even spacing | Three kinds and heights, `patches=` | `environment_check.repeats` |
+| Ridges as smooth lumps in bright air | No haze, one colour | `air.fog`, or a paler, bluer colour each | eye |
+| A flat, empty sky | The sky model has no clouds | A picture backdrop with sky; drawn, `toon.cloud` | eye |
+
 ## Things on the ground
 
 | What you see | Why | Put it right | Caught by |
@@ -35,6 +49,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The render runs out of memory or takes an hour | Too many copies or too fine sources | `budget(faces=)` early, and coarser sources far off | `environment_check.budget` |
 | A tree stands beside its place, or its crown without its trunk | Its origin is not over its foot, or its parts are separate pieces | Move the geometry over the origin; one child collection a tree | eye |
 | A second tree stands in the picture that nobody placed | The source collection is linked to the scene | Do not link it, or hide the sources with the eye | eye |
+| A drawn outline many times too wide on a thing just placed | `toon.px` measures where the object stood before the view layer was updated | `bpy.context.view_layer.update()` first | eye |
 | Trees stand like a fence | An even scatter | `patches=`, and `keep_clear_of` a lane for the eye | eye |
 
 `environment_check.check` runs all of these that need no more to be said.
