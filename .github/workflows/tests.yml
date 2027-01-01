@@ -46,7 +46,10 @@ jobs:
       matrix:
         include:
           - {blender: '5.3', python: '3.13'}
-          - {blender: '5.3', python: '3.13', part: 'faults'}          # the fault table alone: with the suite before it, one job no longer fits the limit
+          # The fault table, in three jobs beside the suite: in one it no longer fits the limit. tests/test_static.py holds that no share is missing.
+          - {blender: '5.3', python: '3.13', part: 'faults1', share: '1/3'}
+          - {blender: '5.3', python: '3.13', part: 'faults2', share: '2/3'}
+          - {blender: '5.3', python: '3.13', part: 'faults3', share: '3/3'}
           - {blender: '5.2', python: '3.13'}
           - {blender: '5.1', python: '3.13'}
           - {blender: '5.0', python: '3.11'}
@@ -67,9 +70,9 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           echo "GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64" >> "$GITHUB_ENV"
       - run: python tests/run.py --strict
-        if: matrix.part != 'faults'
-      - run: python tests/mutations.py          # undo each fix in a copy: its test must fail
-        if: matrix.part == 'faults'
+        if: ${{ !matrix.share }}
+      - run: python tests/mutations.py --share ${{ matrix.share }}          # undo each fix in a copy: its test must fail
+        if: ${{ matrix.share }}
       - run: python tools/learn.py status
         if: always()
       - uses: actions/upload-artifact@v4

@@ -375,5 +375,18 @@ def _():
         expect(not mutations.verdict(code, text, 'test_intake')[0], f'a crash, a run of nothing or another file\'s summary proves nothing: {text!r}')
 
 
+@case('the shares of the fault table make up the whole table, and CI runs every one of them')
+def _():
+    import mutations
+    ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); asked = re.findall(r"share: '(\d+/\d+)'", ci)
+    expect(asked and 'mutations.py --share ${{ matrix.share }}' in ci, 'CI runs the fault table in shares')
+    run = [e[0] for text in asked for e in mutations.shared(mutations.FIXES, text)]
+    expect(sorted(run) == sorted(e[0] for e in mutations.FIXES), f'{len(run)} of {len(mutations.FIXES)} entries run in CI with the shares {asked}: each entry has to run once')
+    for wrong in ('0/3', '4/3', '3', '', 'a/b'):
+        try: mutations.shared([1], wrong)
+        except SystemExit: continue
+        expect(False, f'--share {wrong!r} is refused, not run as nothing')
+
+
 if __name__ == '__main__':
     main()

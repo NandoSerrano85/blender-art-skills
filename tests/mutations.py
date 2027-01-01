@@ -6,9 +6,11 @@ that carries it, what the line looked like before (or the plainest way to break 
 happens on a copy of the repository in a temporary folder, so nothing here is changed. Exits 1 if a broken skill still passes its test,
 or if a fix's line can no longer be found (then the entry is out of date: bring it back in step with the code).
 
+`--share 2/3` runs the second third of the table, so that CI can spread it over several jobs.
+
 Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, os, queue, re, shutil, subprocess, sys, tempfile
+import concurrent.futures, os, queue, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -1861,10 +1863,21 @@ def one(entry, copy, env):
     return caught, f'caught       {what}' if caught else f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {says}'
 
 
+def shared(entries, text):
+    """The entries of one share, '2/3' being the second of three. Every third one, not a block: entries of one skill stand together, and the
+    slow ones (those that render) would all fall into one share."""
+    m = re.fullmatch(r'(\d+)/(\d+)', text)
+    if not m or not 1 <= int(m[1]) <= int(m[2]): sys.exit(f'--share takes a number out of a number, such as 2/3, not {text!r}')
+    return entries[int(m[1]) - 1::int(m[2])]
+
+
 def main():
-    args = sys.argv[1:]; jobs = min(4, os.cpu_count() or 1)
+    args = sys.argv[1:]; jobs = min(4, os.cpu_count() or 1); share = None
+    if '--share' in args: k = args.index('--share'); share = args[k + 1] if k + 1 < len(args) else ''; del args[k:k + 2]
     if '-j' in args: k = args.index('-j'); jobs = max(1, int(args[k + 1])); del args[k:k + 2]
     words = [w.lower() for w in args]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
+    if share is not None: todo = shared(todo, share)
+    took = {}
     tmp = tempfile.mkdtemp(prefix='mutations_'); copies = queue.Queue(); bad = 0
     # no compiled code is written: Python tells a changed file by its size and the whole second, and two entries in one second whose
     # edits add the same number of letters look the same to it, so the second would run the code of the first
@@ -1872,8 +1885,9 @@ def main():
     def run(entry):                                         # each worker has a copy of the repository to itself
         copy = copies.get()
         shutil.rmtree(os.path.join(copy, 'tests', 'out'), ignore_errors=True)      # what an earlier entry wrote would make a missing file look present
+        start = time.time()
         try: return one(entry, copy, env)
-        finally: copies.put(copy)
+        finally: took[entry[0]] = time.time() - start; copies.put(copy)
     try:
         for k in range(jobs):
             copy = os.path.join(tmp, f'repo{k}'); copies.put(copy)
@@ -1882,6 +1896,7 @@ def main():
             for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
     finally: shutil.rmtree(tmp, ignore_errors=True)
     print(f'\n{len(todo) - bad} of {len(todo)} fixes are guarded by a test that fails without them.')
+    print('Slowest: ' + '; '.join(f'{what} {s:.0f} s' for what, s in sorted(took.items(), key=lambda t: -t[1])[:5]))
     sys.exit(1 if bad else 0)
 
 
