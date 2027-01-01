@@ -395,6 +395,21 @@ def _():
     expect(face3d.Face.RINGS == dict(eye=(7, 13, 5), mouth=(6, 16, 7)), 'a light face changed the rings of every later one')
 
 
+
+@case('ears of the modelled face: the head never shows through the bowl, they stand off as asked, and more relief cuts deeper')
+def ears3d():
+    def shape(**k):
+        h = face3d.Face(1, (0, 0, 0), style='anime'); o = h.ears(None, **k)[0]; return h, o, [v.co.copy() for v in o.data.vertices]
+    deep = {}
+    for nm, k in dict(plain={}, wide=dict(size=1.12, width=1.42, flare=42, relief=1.7, tilt=10, at=(.286, -.012, .345))).items():
+        h, o, P = shape(**k); skin, _ = bvh(h.mesh); hol = [d.value for d in o.data.attributes['hollow'].data]; seen = poked = 0
+        for v, d in zip(P, hol):                                              # from the side, the ear has to be met before the head
+            if d < .5: continue
+            seen += 1; hit = skin.ray_cast(Vector((2, v.y, v.z)), Vector((-1, 0, 0)))[0]; poked += hit is not None and hit.x > v.x + .001
+        expect(seen > 60, f'{nm}: the bowl has only {seen} points'); expect(poked == 0, f'{nm}: the head shows through {poked} of {seen} points of the bowl')
+        metric(f'how far {nm} ears reach out, in head units', max(v.x for v in P), .02); deep[nm] = max(v.x for v in P); mesh = mesh_check.self_hits(o, quiet=True); expect(mesh['inside'] == 0, f'{nm}: the ear passes through itself: {mesh}')
+    between(deep['wide'], .37, .43, 'reach of a wide ear'); expect(deep['wide'] > deep['plain'] + .03, f'width and flare do not show: {deep}')
+
 @case('eyeballs show only between the lids, from the front and from the side, and shut lids cover them')
 def _():
     for open_, style in ((1.05, 'natural'), (1, 'natural'), (.6, 'natural'), (0, 'natural'), (1, 'anime'), (0, 'anime')):

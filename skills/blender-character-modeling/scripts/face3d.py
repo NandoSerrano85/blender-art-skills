@@ -270,11 +270,15 @@ class Face(figure.Head):
         if m['low'] < .02: return None
         z0 = m['z'] - m['low']; y0 = max(float(self.surface(0, m['z'])), float(self.surface(0, z0 - .02))) + .054; s = self.size; r = m['w']
         return build.blob('tongue', [(self._put(x, y0 + dy, z0 + dz), (r * .42 * s, .040 * s, m['low'] * .34 * s)) for x, dy, dz in ((-r * .20, .012, .006), (r * .20, .012, .006), (0, -.004, .002))], .004 * s / .24, 8, material)
-    def ears(self, material, size=1.0, at=(.292, -.005, .352), flare=28, tilt=8, inner=None):
-        """Ears with a rolled rim, an inner ridge, a bowl, the small flap in front of it and a lobe. at: the middle of the edge that joins the head."""
-        out = []; na, nr = 72, 22; H, Wd = .108 * size, .100 * size
+    def ears(self, material, size=1.0, at=(.292, -.005, .352), flare=28, tilt=8, inner=None, width=1.0, relief=1.0):
+        """Ears with a rolled rim, an inner ridge that forks at the top, a bowl, the small flap in front of it and a lobe. at: the middle of the edge that joins the head.
+        flare: degrees they stand off the head. width: how far they reach back. relief: how deep the forms are cut; 1.6 or more for an ear that must read from afar.
+        The 'hollow' attribute is 1 where an ear is deep: paint it darker."""
+        out = []; na, nr = 72, 22; H, Wd = .108 * size, .100 * size * width; big = _ease(relief - 1)
+        turn = np.linspace(0, math.pi, 241); rows = np.linspace(0, 1, 101); tab = [self._plain(turn, np.full(241, z)) for z in rows]
+        def skull(y, z): i = min(99, max(0, int(z * 100))); k = min(1, max(0, z * 100 - i)); lo, hi = (float(np.interp(y, np.maximum.accumulate(tab[j][1]), tab[j][0])) for j in (i, i + 1)); return lo * (1 - k) + hi * k      # half width of the head at a depth and height
         for s, nm in ((1, 'L'), (-1, 'R')):
-            fl, ti = math.radians(flare), math.radians(tilt); back = Vector((s * math.sin(fl), math.cos(fl), 0)); outw = Vector((s * math.cos(fl), -math.sin(fl), 0)); up = Vector((0, 0, 1)); up, back = up * math.cos(ti) + back * math.sin(ti), back * math.cos(ti) - up * math.sin(ti); v, hol = [], []
+            fl, ti = math.radians(flare), math.radians(tilt); back = Vector((s * math.sin(fl), math.cos(fl), 0)); outw = Vector((s * math.cos(fl), -math.sin(fl), 0)); up = Vector((0, 0, 1)); up, back = up * math.cos(ti) + back * math.sin(ti), back * math.cos(ti) - up * math.sin(ti); v, hol, cut = [], [], {}
             def rim(q): u, w = math.cos(q), math.sin(q); return (.46 + .54 * u) * (1 - .26 * max(0, -w) ** 1.5) + .03, w * (1.0 if w > 0 else .98) + .02
             for side in (0, 1):
                 for i in range(nr + 1):
@@ -283,9 +287,13 @@ class Face(figure.Head):
                         q = TAU * j / na; u, w = rim(q); cu, cw = .34, -.06; u, w = cu + (u - cu) * k, cw + (w - cw) * k; front = _ease((.10 - u) / .14)
                         g = lambda a, c, x, y: math.exp(-((u - a) / x) ** 2 - ((w - c) / y) ** 2)
                         roll = math.exp(-((k - .90) / .085) ** 2) * (1 - float(front)) * float(_ease((w + .72) / .3)); ridge = math.exp(-((math.hypot((u - .30) / .36, (w - .06) / .52) - 1) / .20) ** 2) * float(_ease((u - .28) / .18)); bowl = g(.30, -.06, .20, .34) + .55 * g(.52, .42, .16, .20)
-                        h = .020 * roll + .012 * ridge - .030 * bowl + .016 * g(.10, -.12, .07, .13) + .010 * g(.42, -.78, .22, .20)
-                        if side: h = -.020 * (1 - k ** 4) - .010 * g(.35, 0, .3, .5) if k < 1 else h
-                        p = Vector(at); p.x *= s; p = p + back * u * Wd + up * w * H + outw * h * size; v.append(self.at + p * self.size); hol.append(0 if side else min(1, bowl * .9 + .5 * math.exp(-((k - .74) / .06) ** 2) * (1 - float(front))))
+                        fork = math.exp(-((u - .34 - .45 * (w - .42)) / .13) ** 2) * float(_ease((w - .30) / .20) * _ease((.80 - w) / .24)); crus = math.exp(-((w - .16 - .25 * (.30 - u)) / .09) ** 2) * float(_ease((u + .06) / .12) * _ease((.40 - u) / .22)) * big; trough = math.exp(-((k - .70) / .10) ** 2) * (1 - float(front)) * big
+                        h = (.020 * roll + .012 * (ridge + .45 * fork * big * (1 - ridge)) - .030 * bowl * (1 - .25 * big) + .016 * g(.10, -.12, .07, .13) + .010 * g(.42, -.78, .22, .20) + .007 * crus - .004 * trough) * (1 + (relief - 1) * (.8 if bowl > .5 else 1))
+                        if not side: cut[i, j] = h
+                        else: h = min(-.020 * (1 - k ** 4) - .010 * g(.35, 0, .3, .5), cut[i, j] - .012 * (1 - k ** 4)) if k < 1 else h      # the back follows the front: no cut goes through
+                        p = Vector(at); p.x *= s; p = p + back * u * Wd + up * w * H + outw * h * size
+                        if not side: floor = skull(p.y, p.z) + .011; p.x += (s * float(-_smin(-s * p.x, -floor, .012)) - p.x) * float(_ease((1 - k) / .22))      # the bowl never sinks into the head
+                        v.append(self.at + p * self.size); hol.append(0 if side else min(1, max(0, bowl * .9 + .5 * math.exp(-((k - .74) / .06) ** 2) * (1 - float(front)) + big * (.5 * trough - .5 * max(ridge * (1 - bowl), fork) - .5 * crus))))
             n1 = (nr + 1) * na; f = [tuple(sd * n1 + c for c in (i * na + j, i * na + (j + 1) % na, (i + 1) * na + (j + 1) % na, (i + 1) * na + j)) for sd in (0, 1) for i in range(1, nr) for j in range(na)] + [(sd * n1, sd * n1 + na + j, sd * n1 + na + (j + 1) % na) for sd in (0, 1) for j in range(na)]
             f = [q if max(q) < n1 else q[::-1] for q in f]; same = {n1 + nr * na + j: nr * na + j for j in range(na)}; f = [tuple(same.get(c, c) for c in q) for q in f]
             used = sorted({c for q in f for c in q}); ren = {c: i for i, c in enumerate(used)}; o = build.add('ear.' + nm, [v[c] for c in used], [tuple(ren[c] for c in q) for q in f], material=material); build._outward(o)
