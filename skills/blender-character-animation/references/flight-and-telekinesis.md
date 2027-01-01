@@ -8,7 +8,7 @@ Three ways to show a power that has no visible cause, taken on 31 December 2026 
 
 - **Hang from the chest, not the feet.** Chest up, legs loose, one knee a little higher than the other, toes pointing down, arms a little away from the body as if for balance. Straight legs side by side look like a figure on a stand.
 - **Going up:** the feet leave last. A short dip, then the chest rises and the legs trail.
-- **Hovering (own):** rise and fall 2 to 4 % of the height over 2 to 3 seconds, with a slower sideways drift of another length, so that the two do not repeat together. The chest leads, the hips follow 3 to 5 frames later, the feet 3 to 5 after that. Then `follow` on hair and cloth with a low `hang`.
+- **Hovering (own):** rise and fall 2 to 4 % of the height over 2 to 3 seconds, with a slower sideways drift of another length, so that the two do not move together. A loop closes only when its length holds a whole number of both: 2 seconds up and down and 3 seconds of drift make a 6 second clip. The chest leads, the hips follow 3 to 5 frames later, the feet 3 to 5 after that. Then `follow` on hair and cloth with a low `hang`.
 - **Coming down is a choice.** Gentle: toes first, then the knees take the weight. As an attack: in the game stepped through, the drop from hover to impact takes about half a second, against a much slower rise.
 - **Shadow:** without one on the ground nobody can tell how high the character is.
 

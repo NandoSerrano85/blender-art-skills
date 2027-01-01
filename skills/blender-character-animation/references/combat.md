@@ -2,18 +2,18 @@
 
 How well-liked combat animations are timed and posed, by weapon, and how magic is added. Taken on 31 December 2026 from videos chosen by likes, likes per view and what the comments praise, then stepped through on screen. Timings are in frames at 24 a second, good to about one frame where a row says "stepped" and to two or three where it says "sampled". Nothing from the videos is copied: no file, rig or motion data. Running with a sword is in `sword-runs.md`.
 
-There is no builder for these yet. Key them with `motion.pose`, in the order given in SKILL.md.
+Lines marked (own) are this skill's advice and were not seen in a video. There is no builder for these yet. Key them with `motion.pose`, in the order given in SKILL.md.
 
 ## What every good strike has
 
 1. **Four poses: wind-up, swing, hit, settle.** If the four read as silhouettes, the attack works before any in-between exists.
-2. **The strike itself is 1 to 3 frames, whatever the weapon.** Weight is not a slow swing. It is a long wind-up, a fast strike and a long hold after it.
+2. **The strike itself is 1 to 4 frames, whatever the weapon.** Weight is not a slow swing. It is a long wind-up, a fast strike and a long hold after it.
 3. **Hold the hit pose.** It is where the eye reads what happened. The holds measured here run from 5 frames to 31.
 4. **Smear the blade on the swing frames.** Stretch it along its arc for 1 or 2 frames, then back to its true shape.
 5. **The weapon travels on an arc** and the body leads it: hips, chest, arm, weapon.
 6. **For a player's own attack, jump into the wind-up on the first frame.** A smooth start feels like lag. An enemy's wind-up is the opposite: long and clear, so that it can be dodged.
-7. **Stop on impact.** Freeze both fighters for a few frames when a hit lands. This belongs in the game, not in the clip: a clip with the stop baked in also stops when it misses.
-8. **Let the hold be cut short.** Keep the settle at the end of the clip, so that a game can cancel it into a step, a dodge or the next attack.
+7. **Stop on impact.** Freeze both fighters for a few frames when a hit lands. This belongs in the game, not in the clip: a clip with the stop baked in also stops when it misses (own).
+8. **Let the hold be cut short.** Keep the settle at the end of the clip, so that a game can cancel it into a step, a dodge or the next attack (own).
 
 ## By weapon
 
@@ -39,7 +39,7 @@ Kicks and acrobatics (capoeira): the hands reach the ground before the legs leav
 - **A cast is a strike without a weapon.** Same four poses. The gesture throws, lifts or pulls, and the effect appears on the hit pose, not before it.
 - **Quick casts release 5 to 8 frames after they start; big ones about 12.** Seen in a game with seven casters: a dip or a turn, then the release.
 - **The body finishes early and the effect goes on.** After the release the caster holds a calm pose for a second or more while the effect plays. That contrast reads as power.
-- **Give each caster one gesture and one floating thing.** An orb or a book that lags behind the hand (`motion.follow`) moves in the idle too, so that the magic is there before the cast.
+- **Give each caster one gesture and one floating thing (own).** An orb or a book that lags behind the hand (`motion.follow`) moves in the idle too, so that the magic is there before the cast.
 - **Big spells change the light of the whole picture** for a frame or two: a flash, then the colour of the element.
 
 ## The magic swordsman
@@ -52,7 +52,7 @@ Sword timing for the body, magic timing for the effect. In the clip stepped thro
 4. **Each hit is bigger than the last,** and the target rises with it. Then a pause in the air of about 3 frames.
 5. **The finisher changes colour,** here from blue to white, and its shape: one large slash instead of arcs. Then the fighter holds still while it fades.
 
-Keep the effect on objects of its own, bound to the `sword` bone or left in the scene, never in the body's mesh: a game replaces it with its own effect, and the clip must read without it.
+(own) Keep the effect on objects of its own, bound to the `sword` bone or left in the scene, never in the body's mesh: a game replaces it with its own effect, and the clip must read without it.
 
 ## What the comments praise
 
