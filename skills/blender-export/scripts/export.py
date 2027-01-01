@@ -590,7 +590,7 @@ def _read_fbx(path):
         if e.id == b'Video':
             c = kids(e, b'Content'); b = c[0].props[0] if c and c[0].props and isinstance(c[0].props[0], bytes) else b''
             pictures[name(e)] = _picture_size(b) if b else None
-    if grey: r['notes'].append(should(f'{", ".join(grey[:4])} arrives as plain grey with no picture. That is all an FBX holds of a material built from procedural nodes', 'Bake it (bake="folder") unless grey was meant'))
+    if grey: r['notes'].append(should(f'{", ".join(grey[:4])} arrives as plain grey with no picture: a material built from procedural nodes looks like this in an FBX', 'Bake it (bake="folder") unless grey was meant'))
     scaled = dict(r['scaled'])
     return dict(r, materials=materials, triangles=triangles, size=size, megabytes=os.path.getsize(path) / 1e6, pictures=pictures, scaled=scaled,
                 clips=[a.split('|')[-1] for a in r['animations']], light_count=lights, required=[], used=[], lights=[])
