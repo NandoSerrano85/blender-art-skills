@@ -1177,7 +1177,8 @@ def _():
     expect('nothing found over' in said.getvalue(), f'only notes, and no line that says what was not looked for: {said.getvalue()}')
     coat.data.transform(Matrix.Diagonal((.82, .82, 1, 1))); r = through(skin, shirt, coat)              # now the coat is inside the shirt, and the fold is through both: nothing hides it
     expect([(p['inner'], p['outer']) for p in r['pairs']] == [('skin', 'shirt'), ('skin', 'coat')], f'each layer is held against every one after it: {r}')
-    bpy.data.objects.remove(coat); r = through(tube('open', .2, .05, .35), skin, shirt); expect(any(p['inner'] == 'skin' for p in r['pairs']), f'a bad pair before it stops the later ones: {r}')
+    bpy.data.objects.remove(coat); turned = tube('turned', .105, .05, .35); turned.data.flip_normals(); r = through(turned, skin, shirt)
+    expect(any(n.severity == 'must fix' for n in r['notes']) and any((p['inner'], p['outer']) == ('skin', 'shirt') for p in r['pairs']), f'a bad pair before it stops the later ones: {r}')
     gone()
     for thickness, offset, out in ((-.004, -1, .004), (.004, -1, 0), (.004, 0, .002)):
         skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset = thickness, offset
@@ -1240,10 +1241,34 @@ def _():
     belt = tube('belt', .104, .18, .22, up=8); belt.modifiers.new('w', 'SOLIDIFY').thickness = .006; belt.modifiers['w'].offset = 1
     bpy.context.view_layer.objects.active = belt; bpy.ops.object.modifier_apply(modifier='w'); skin = tube('skin', .1, 0, .4, ends=True, push=fold)
     r = through(skin, belt); expect(r['pairs'] and not any(n.severity == 'must fix' for n in r['notes']), f'a belt with its thickness applied: {r["notes"]}'); gone()
+    turns = [math.pi * k / 20 - math.pi / 2 for k in range(20)] + [math.pi / 2 + math.pi * k / 4 for k in range(4)]      # a round belt, cut finer on its outer half than on its inner
+    turns = [t + math.pi for t in turns]; m, n = len(turns), 64
+    ring = b.add('ring', [((.112 + .008 * math.cos(t)) * math.cos(a), (.112 + .008 * math.cos(t)) * math.sin(a), .2 + .008 * math.sin(t)) for a in (2 * math.pi * k / n for k in range(n)) for t in turns],
+                 [(i * m + k, ((i + 1) % n) * m + k, ((i + 1) % n) * m + (k + 1) % m, i * m + (k + 1) % m) for i in range(n) for k in range(m)])
+    r = through(tube('skin', .1, 0, .4, ends=True), ring); expect(not any(n.severity != 'note' for n in r['notes']), f'a closed ring cut finer on the side that looks at the skin: {r["notes"]}'); gone()
     skin, shirt, coat = tube('skin', .1, 0, .4, ends=True), tube('shirt', .11, .05, .35), tube('coat', .6, .05, .35)
     out = io.StringIO()
     with contextlib.redirect_stdout(out): mesh_check.layers([skin, coat, shirt])
     expect('over 1.2 mm' in out.getvalue(), out.getvalue())
+
+
+@case('fault: layers keeps to its limits: an outline built as mesh, the floor of a closed shell, a flaring layer and a layer partly inside out')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .104, .05, .35)
+    bm = bmesh.new(); bm.from_mesh(shirt.data); bm.normal_update(); ink = bm.faces.layers.int.new('ink_shell')
+    got = bmesh.ops.duplicate(bm, geom=bm.faces[:])['geom']; bm.normal_update()
+    for v in [g for g in got if isinstance(g, bmesh.types.BMVert)]: v.co.xy *= 1.2
+    for f in [g for g in got if isinstance(g, bmesh.types.BMFace)]: f[ink] = 1; f.normal_flip()
+    bm.to_mesh(shirt.data); bm.free(); r = through(skin, shirt); expect(r['pairs'], f'an outline put into the mesh hides what is under it: {r}'); gone()
+    coat = tube('closed coat', .11, -.05, .45, ends=True)
+    for v in coat.data.vertices:
+        if v.co.x > .09 and abs(v.co.z - .2) < .04: v.co.xy *= .85
+    r = through(tube('skin', .1, 0, .4, ends=True), coat); expect(all(p['under'] == 0 for p in r['pairs']), f'dents of a closed shell, which the line says are not looked for: {r}'); gone()
+    r = through(tube('skin', .1, 0, .4, ends=True), tube('flare', lambda z: .1 + (z - .2) * 1.3, .16, .24)); expect(r['pairs'], f'a layer that leans 52 degrees from the one it crosses: {r}'); gone()
+    for part, must in ((.65, True), (.35, False)):
+        shirt = tube('shirt', .11, .05, .35); bm = bmesh.new(); bm.from_mesh(shirt.data); bm.faces.ensure_lookup_table()
+        bmesh.ops.reverse_faces(bm, faces=[f for f in bm.faces if (math.atan2(f.calc_center_median().y, f.calc_center_median().x) / (2 * math.pi)) % 1 < part]); bm.to_mesh(shirt.data); bm.free()
+        r = through(tube('skin', .1, 0, .4, ends=True), shirt); expect(any(n.severity == 'must fix' for n in r['notes']) == must, f'{part:.0%} of the faces turned inward: {r["notes"]}'); gone()
 
 
 @case('fault: layers never gives the all-clear to faces turned inward, a layer without faces or one that stands outside all round')
