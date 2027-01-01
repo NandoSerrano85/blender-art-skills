@@ -1830,7 +1830,7 @@ FIXES = [
     ('sides that touch are found though their points are not quite the same', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], "dist=dist)['targetmap']; by = {}; out = set()", "dist=0)['targetmap']; by = {}; out = set()", 'test_intake', 'what lies on an open edge'),
     ('pieces are counted with the seams closed', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'face_islands(self.skin) if', 'face_islands(self.bm) if', 'test_intake', 'modifiers: a hole is told'),
     ('a card is not told as a hole', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'if e.link_faces[0] not in whole_skin.there)): notes', 'if True)): notes', 'test_intake', 'touches itself'),
-    ('a skin with some sides turned round is not called inside out', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'not flipped and not hidden and not edge', 'not flipped and not edge', 'test_intake', 'a split skin with some sides'),
+    ('a skin with some sides turned round is not called inside out', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'not flipped and not opposed and not edge', 'not flipped and not edge', 'test_intake', 'a split skin with some sides'),
     ('the normals are found though an outline was taken out', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'turned[l.face] + l', 'sum(len(f.verts) for f in list(bm.faces)[:list(bm.faces).index(l.face)][::2]) + l', 'test_intake', 'hard edges are splits'),
     ('a second skin on the first is told', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'if whole_skin.twins: notes', 'if False: notes', 'test_intake', 'points on each other are judged'),
     ('distances are judged in the measure of the mesh', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], 'whole_skin = _closed_up(bm, wide * 1e-5)', 'whole_skin = _closed_up(bm, size * 1e-5)', 'test_intake', 'points on each other are judged'),
@@ -2463,7 +2463,7 @@ FIXES = [
      '            o.hide_viewport = viewport\n', '',
      'test_modeling', 'shows what is hidden'),
     ('layers: a collection left out of the render hides its layers', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'],
-     '        if c.hide_render: continue\n', '',
+     '        if c.hide_render or c.name_full in seen: continue\n', '        if c.name_full in seen: continue\n',
      'test_modeling', 'shows what is hidden'),
     ('layers: dents in a closed shell are said not to be looked for', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'],
      'if shut: missed.append(', 'if False: missed.append(',
@@ -5614,11 +5614,14 @@ FIXES = [
      'cost = triangles(asked, hidden)', 'cost = triangles(asked)',
      'test_lowpoly', 'count is what renders also'),
     ('mutations: an entry whose case cannot import is hollow', ['tests/mutations.py'],
-     'if caught and ' 'gone: return False', 'if 0: return False',
+     'if gone and ' 'code is not None', 'if 0 and code is not None',
      'test_lowpoly', 'called hollow'),
     ('mesh_check: a curve, text, surface or metaball counts once', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'],
      "if ob.type != 'MESH' and where(inst) in converted: continue", "if False: continue",
      'test_lowpoly', 'count is what renders also'),
+    ('mutations: a case that loses its import only through the fault has caught it', ['tests/mutations.py'],
+     'code, said = run_test(command, env, limit); ' 'gone = lost(said)', 'gone = lost(said)',
+     'test_lowpoly', 'called hollow'),
 ]
 
 
@@ -5664,7 +5667,8 @@ def one(entry, copy, env, limit=LIMIT):
     for f, t in texts.items():
         with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t.replace(fixed, broken))
     if piece in DRAWN and 'SKILLS_TEST_EEVEE' not in os.environ: env = dict(env, SKILLS_TEST_EEVEE='1')
-    try: code, said = run_test([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], env, limit)
+    command = [sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece]
+    try: code, said = run_test(command, env, limit)
     finally:
         for f, t in texts.items():
             with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
@@ -5672,8 +5676,10 @@ def one(entry, copy, env, limit=LIMIT):
         last = ([l for l in said.splitlines() if l.startswith('[test]')] or ['nothing'])[-1]
         return False, f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" had not ended after {limit} s and was stopped. Break the line in a way that ends. Last said: {last}'
     caught, says = verdict(code, said, test)
-    gone = re.search(r'^.*\b(ModuleNotFoundError|ImportError):.*$', said, re.M)
-    if caught and gone: return False, f'HOLLOW       {what}: {test} "{piece}" cannot import something here ({gone[0].strip()[:120]}), so it fails with the fault or without it. Point the entry at a case that runs'
+    lost = lambda text: re.search(r'^.*\b(ModuleNotFoundError|ImportError):.*$', text, re.M)
+    if caught and lost(said):       # the lost import may be the fault itself: only a case that loses it with the fix in place too proves nothing
+        code, said = run_test(command, env, limit); gone = lost(said)
+        if gone and code is not None and verdict(code, said, test)[0]: return False, f'HOLLOW       {what}: {test} "{piece}" cannot import something here ({gone[0].strip()[:120]}), so it fails with the fault or without it. Point the entry at a case that runs'
     return caught, f'caught       {what}' if caught else f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {says}'
 
 

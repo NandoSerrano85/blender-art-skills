@@ -703,15 +703,18 @@ def _():
     rows, _ = mesh_check.check([plain], budget=0, quiet=True); expect(any(r[0] == 'budget' for r in rows), 'budget=0 was taken as none')
 
 
-@case('a fault entry whose case cannot import something in the copy is called hollow, not caught')
+@case('a fault entry whose case cannot import something in the copy is called hollow; one whose fault is the lost import is caught')
 def _():
     import mutations
     root = out('hollow'); os.makedirs(os.path.join(root, 'tests'), exist_ok=True)
-    lines = ['print("ModuleNotFoundError: No module named animals")', 'print("[test] x: 0 passed, 1 failed, 0 skipped on Blender 5.3.1")', 'raise SystemExit(1)']
-    with open(os.path.join(root, 'tests', 'x.py'), 'w') as f: f.write(chr(10).join(lines))
-    with open(os.path.join(root, 'f.py'), 'w') as f: f.write('a = 1')
-    caught, said = mutations.one(('w', ['f.py'], 'a = 1', 'a = 2', 'x', 'y'), root, dict(os.environ))
-    expect(not caught and said.startswith('HOLLOW'), f'{caught}: {said}')
+    def run(always):                                          # a stand-in test: it loses an import always, or only with the fault in f.py
+        lines = ['import os', f'lost = {always} or "a = 2" in open(os.path.join(os.path.dirname(__file__), "..", "f.py")).read()',
+                 'if lost: print("ModuleNotFoundError: No module named animals")', 'print(f"[test] x: {int(not lost)} passed, {int(lost)} failed, 0 skipped on Blender 5.3.1")', 'raise SystemExit(int(lost))']
+        with open(os.path.join(root, 'tests', 'x.py'), 'w') as f: f.write(chr(10).join(lines))
+        with open(os.path.join(root, 'f.py'), 'w') as f: f.write('a = 1')
+        return mutations.one(('w', ['f.py'], 'a = 1', 'a = 2', 'x', 'y'), root, dict(os.environ))
+    caught, said = run(True); expect(not caught and said.startswith('HOLLOW'), f'a case that cannot run in the copy: {said}')
+    caught, said = run(False); expect(caught and said.startswith('caught'), f'a fault that is the lost import: {said}')
 
 
 @case('the example on the low-poly page runs and keeps its budget')
