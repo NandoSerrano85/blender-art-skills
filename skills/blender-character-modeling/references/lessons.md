@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-01 A clip test that says "clean" must also say how much it looked at
+- Saw: a chibi proof was "clean" while the test looked at 2 % of the skin under its shirt, and a shirt with a 319 cm² hole was "clean" too.
+- Cause: a fixed reach (3 % of the height) for cloth that stood 4 % off, and a pose test cannot miss skin that never had cloth over it.
+- Do: take the reach from the garment, report the share judged, count the openings, and hold the test against rays of its own in tests/test_garment.py (`seen`).
+- Proof: tests/test_garment.py "the eye and the clip test agree: sound clothes show nothing, tight clothes and a hole show"
+
 ## 2027-01-01 More room is the costly way to stop a chibi's clothes showing skin
 - Saw: at 2.6 times an adult's room the clip test was clean and the shirt was a box that stood open at the sides with the arms up.
 - Cause: a long sleeve over an arm that lies in the trunk, and a deep sit the body cannot make without folding the cloth between belly and thigh, were both answered with offset.
