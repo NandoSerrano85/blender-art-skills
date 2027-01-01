@@ -385,3 +385,65 @@ After the second review the full texts of [5], [6], [7], [8] and [22], and the s
 | 22 | Grabcika and others 2024, head and face of the same Latvian children, ages 1–15 | https://pmc.ncbi.nlm.nih.gov/articles/PMC11429820/ |
 | 23 | Weinberg and others 2017, 290 white US children followed at 3 months to 20 years, 1930s–1950s (with its supplement) | https://pmc.ncbi.nlm.nih.gov/articles/PMC5385114/ |
 | 24 | Edmond and others 2019, arm lengths and girths of 377 US clinic patients and siblings, 0–17 (not split by sex; acromion to elbow crease to wrist crease) | https://pmc.ncbi.nlm.nih.gov/articles/PMC7543216/ |
+
+## 6. The head by age (phase 3)
+
+The values behind `figure.Head(age=...)`. Written before the builder. All lengths are in **head units**: the head is 1 from chin to crown, z from the chin, x from the middle line. Ages: infant 1 y, toddler 2, young child 5, older child 8, preteen 12, teenager 15, adult 18 to 40, middle age 50, elder 75; straight lines between.
+
+### 6a. What has a source
+
+| What | Value at 1, 2, 5, 8, 12, 15, adult | Source and strength |
+|---|---|---|
+| Head width over head height (ears excluded) | .75, .735, .74, .725, .705, .69, .69 | **1 to 8 y: calculated**, head width [22] over height, times the preset's heads (`ratios.py`: .74–.76, .73–.74, .72–.75, .72–.74); the head count is itself calculated (1a), so this is not a measurement of the ratio. **Measured** on the twins [6]: .70 / .72 at 11.7, .68 / .70 at 14.8 / 18.3. Adults [1]: .66 / .68 at 7.5 heads, .70 / .73 at 8. Middle and old age: no figure, the adult's |
+| Head depth over head width | 1.29 | **Measured**, [22] ages 1 to 12; [1] adults 200 / 154 and 190 / 148 mm. Used at every age |
+| Eye line, up from the chin | –, –, –, .40 (6.9 y: .35–.42), .435 (11 y: .42–.45), –, .47 (.46–.54) | Table 1c turned upside down: one population of children [8], a difference of two means, **weak**. Adults [1]. Values at 1, 2, 5 and 15 are **drawn by eye** along the measured direction (a child's eyes sit lower) |
+| Face length, nose root to chin | about .45, .47, .50, .505, –, –, .52 | Calculated from [22] and [1] (`ratios.py`). **Not built as a control**: the kit has no nose root of its own; it agrees with eye lines that rise with age |
+| Old age: direction only | larger eye sockets, less bone beside the nose and in front of the chin, sagging jaw line, deeper folds from nose to mouth, thinner lips, smaller eye openings, longer nose | Reviews and two small samples [16, 17, 19]. The **direction** is sourced; **every amount is drawn by eye** |
+| Growing up: direction only | eyes large against the face, nose and mouth small, round face, high forehead, full cheeks | [4], an experiment on how cute faces look, and [3]. **Amounts drawn by eye** |
+
+### 6b. The controls, age by age
+
+`E` = drawn by eye, not measured. `S` = from the sources above (6a). Neutral is what `Head()` builds without `age` or `face`.
+
+| Group | Control | Neutral | 1 | 2 | 5 | 8 | 12 | 15 | adult | 50 | 75 | Mark |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| upper skull | `width` (factor; head .770 wide at 1) | 1 | .974 | .955 | .961 | .942 | .916 | .896 | .896 | .896 | .896 | S |
+| upper skull | `depth` (factor; head .881 deep at 1) | 1 | 1.098 | 1.076 | 1.083 | 1.062 | 1.032 | 1.01 | 1.01 | 1.01 | 1.01 | S |
+| upper skull | `cranium` | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | E |
+| upper skull | `forehead` | 0 | .8 | .7 | .5 | .3 | .1 | 0 | 0 | 0 | 0 | E |
+| upper skull | `brow_ridge` | 0 | 0 | 0 | 0 | 0 | .1 | .2 | .45 | .5 | .55 | E |
+| upper skull | `temple` (hollow) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .15 | .35 | .8 | E |
+| eyes | `eye_z` | .40 | .37 | .375 | .385 | .40 | .435 | .455 | .47 | .47 | .47 | S at 8, 12, adult; else E |
+| eyes | `eye_x` | .168 | .170 | .170 | .168 | .166 | .160 | .156 | .150 | .150 | .148 | E |
+| eyes | `eye_width` | .165 | .170 | .170 | .168 | .165 | .158 | .150 | .138 | .134 | .128 | E |
+| eyes | `eye_height` | .175 | .170 | .170 | .168 | .162 | .150 | .138 | .115 | .105 | .092 | E |
+| eyes | `eye_tilt` (degrees) | 4 | 3 | 3 | 4 | 4 | 4 | 4 | 4 | 2 | -2 | E |
+| eyes | `eye_depth` (socket) | 1 | .6 | .65 | .7 | .8 | .9 | 1.0 | 1.1 | 1.3 | 1.8 | E |
+| eyes | `lid` (heavy upper lid) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | .35 | .6 | E |
+| eyes | `brow_height` | .16 | .15 | .155 | .16 | .16 | .155 | .15 | .14 | .14 | .155 | E |
+| eyes | `brow_weight` | 1 | .55 | .6 | .75 | .85 | .95 | 1.1 | 1.3 | 1.2 | .9 | E |
+| ears | `ear_z` | .36 | .33 | .34 | .35 | .36 | .38 | .39 | .40 | .40 | .39 | E |
+| ears | `ear_size` | .17 | .17 | .17 | .172 | .172 | .17 | .17 | .17 | .18 | .205 | E |
+| ears | `ear_out` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .1 | E |
+| nose | `nose` (size of the tip) | 1 | .6 | .65 | .7 | .8 | .9 | 1.0 | 1.2 | 1.35 | 1.6 | E |
+| nose | `nose_z` (height of the tip) | .30 | .265 | .267 | .27 | .275 | .29 | .295 | .292 | .285 | .27 | E |
+| nose | `bridge` | 1 | .2 | .25 | .35 | .55 | .8 | 1.0 | 1.4 | 1.5 | 1.7 | E |
+| nose | `nose_width` | 1 | .85 | .85 | .85 | .9 | .95 | 1.0 | 1.1 | 1.2 | 1.35 | E |
+| mouth | `mouth_z` | .165 | .140 | .142 | .148 | .152 | .165 | .170 | .175 | .170 | .165 | E |
+| mouth | `mouth_width` | .075 | .060 | .062 | .066 | .070 | .078 | .083 | .090 | .092 | .092 | E |
+| mouth | `mouth_curve` (up at the corners) | .5 | .55 | .55 | .55 | .55 | .5 | .45 | .35 | .2 | -.05 | E |
+| mouth | `lips` (fullness) | 1 | 1.2 | 1.2 | 1.15 | 1.1 | 1.1 | 1.1 | .95 | .7 | .35 | E |
+| cheeks | `cheeks` (width of the lower face) | .5 | .95 | .9 | .75 | .6 | .45 | .35 | .2 | .25 | .25 | E |
+| cheeks | `cheekbone` | 0 | 0 | 0 | 0 | 0 | .15 | .3 | .7 | .5 | .8 | E |
+| cheeks | `cheek_fullness` | 0 | 1 | .85 | .55 | .3 | .1 | 0 | -.2 | -.25 | -.7 | E |
+| cheeks | `fold` (nose to mouth) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .05 | .45 | 1 | E |
+| jaw and chin | `jaw` (0 pointed, 1 square) | .35 | .35 | .35 | .32 | .32 | .30 | .35 | .62 | .65 | .6 | E |
+| jaw and chin | `chin` (forward) | 0 | -.7 | -.6 | -.5 | -.35 | -.15 | 0 | .35 | .35 | .5 | E |
+| jaw and chin | `jowl` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | .4 | 1 | E |
+
+### 6c. What a check may say
+
+- **A grown head wider than .74** of its height (`age` 15 and over): wider than the measured grown heads (.66 to .73).
+- **Eyes at .47 or higher** at ages 6.9 to 9: that is where grown people have them; the measured children have .35 to .42.
+- **Eyes under .43** from 18 years: measured adults have .46 to .54.
+- Nothing else. Every other value in 6b has no measurement behind its amount, and from 9 to 18 and under 6.9 years the eye line has none either.
