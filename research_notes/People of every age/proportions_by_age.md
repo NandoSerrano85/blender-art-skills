@@ -25,7 +25,7 @@ Research note for issue 21, phase 1. No builder and no skill file is changed by 
 | Young child, 5 y | .18–.20 / .17–.19 (5.1–5.6 / 5.4–5.8) C[7] | **.458 / .460** C[5] | .542 / .540 C[5] | – | span .99 / .99 at 5.6 y C[10] |
 | Older child, 8–9 y | .16–.17 / .15–.16 (5.9–6.3 / 6.1–6.5, age 8) C[7] | **.479 / .479** C[5] | .521 / .521 C[5]; 8.7 / 9.0 y Iran .519 / .538, 9 y China .545 / .546 C[8,9] | – | upper arm at 8 y .198 / .206 C[8] |
 | Older child, 11–12 y | at 11.7 y .139 / .132 (7.2 / 7.5) C[6], definition not stated | .485 / .480 (11 y) C[5] | .515 / .520 C[5] | .379 / .385 C[6] | upper arm .203 / .208 C[8] |
-| Teenager, 14–18 y | .128 / .125 (7.8 / 8.0) C[6], same doubt | .484 / .474 (15 y), .478 / .469 (18 y) C[5] | .516 / .526 (15 y) C[5] | .382 / .399 C[6] | upper arm at 14 y .207 / .209 C[8] |
+| Teenager, 14–18 y | .128 / .125 (7.8 / 8.0; boys at 14.8, girls at 18.3) C[6], same doubt | .484 / .474 (15 y), .478 / .469 (18 y) C[5] | .516 / .526 (15 y) C[5] | .382 / .399 C[6] | upper arm at 14 y .207 / .209 C[8] |
 | Adult | .143 to .125 (7 to 8) R[3,2] | crotch height .482 / .480 M[1]; by sitting height, at 18: .478 / .469 C[5] | about .52 C (1 less crotch) | about .39 C | upper arm .191 / .191, forearm .153 / .148, hand .110 / .111, span 1.033 / 1.019 M[1] |
 | Middle age | no separate figure found | | | | |
 | Elder | no separate figure found (height falls, table 1d) | | | | |
