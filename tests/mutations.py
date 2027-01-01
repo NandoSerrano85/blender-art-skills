@@ -2166,7 +2166,7 @@ FIXES = [
      'normals.append(unit(soft[x][None] + np.sign(v[:, :1])', 'normals.append(unit(v - v.mean(0) + 0 * np.sign(v[:, :1])',
      'test_nature', 'drawn foliage covers'),
     ('clusters on top of a ball are the open ones', [N + 'drawn.py'],
-     'op = np.clip(.5 + .5 * own[:, 2], 0, 1) *', 'op = np.full(leaves, .5) *',
+     'np.clip(.5 + .5 * own[:, 2], 0, 1) * (.3 + .7', 'np.full(len(at), .5) * (.3 + .7',
      'test_nature', 'drawn foliage covers'),
     ('the meadow check sees what was made a moment ago', [N + 'nature_check.py'],
      'bpy.context.view_layer.update()                          # or what', 'pass                                                    # or what',

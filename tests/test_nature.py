@@ -488,12 +488,15 @@ def _():
 
 @case('drawn foliage covers a few balls with clusters of leaves, each cluster shaded as one and lit from above on its ball')
 def _():
-    t = tree.grow('oak', detail=.1, seed=3); wood = len(t.wood.data.polygons); o = drawn.foliage(t, land.painted('leaf'), cards=600, leaves=10, seed=2); me = o.data
+    t = tree.grow('oak', detail=.1, seed=3); wood = len(t.wood.data.polygons); o = drawn.foliage(t, land.painted('leaf'), cards=600, leaves=10, seed=2, full=False); me = o.data
     expect(t.leaves == o and o.parent == t.wood and o.get('nature') == 'crown', 'the foliage did not take the place of the leaves'); expect(len(t.wood.data.polygons) < wood, 'the twigs were left on')
     between(t.facts['leaves'], 2500, 6000, 'leaves'); between(len(me.polygons), 10000, 60000, 'faces'); op, tint = attr(o, 'open'), attr(o, 'tint'); P = np.array([v.co[:] for v in me.vertices]); N = np.array([c.vector[:] for c in me.corner_normals]); lv = np.array([l.vertex_index for l in me.loops])
     leafy = tint > 0; between(len(set(np.round(tint[leafy], 4))), 250, 600, 'clusters with a tint of their own')
     one = np.where(leafy)[0][-18:]; n1 = N[np.isin(lv, one)]; bend = np.degrees(np.arccos(np.clip((n1 @ n1.T).min(), -1, 1))); between(bend, 8, 50, 'degrees between the shading of the two halves of one folded leaf')
-    flat = drawn.foliage(tree.grow('oak', detail=.1, seed=3), land.painted('leaf'), cards=600, leaves=10, seed=2, twigs=False); between(len(flat.data.polygons) / len(me.polygons), .2, .6, 'faces of flat leaves against sprigs')
+    flat = drawn.foliage(tree.grow('oak', detail=.1, seed=3), land.painted('leaf'), cards=600, leaves=10, seed=2, twigs=False, full=False); between(len(flat.data.polygons) / len(me.polygons), .2, .6, 'faces of flat leaves against sprigs')
+    thick = drawn.foliage(tree.grow('oak', detail=.1, seed=3), land.painted('leaf'), cards=600, leaves=10, seed=2); T = places(thick); tt = attr(thick, 'tint') > 0; expect(len(thick.data.polygons) > 1.3 * len(me.polygons), 'a full crown has no more leaves than a thin one')
+    balls = T[~tt].reshape(-1, 42, 3); Ct = balls.mean(1); Rt = np.linalg.norm(balls - Ct[:, None], axis=2).max(1); Q = T[tt][::7]; e = np.linalg.norm(Q[:, None] - Ct[None], axis=2) / (Rt[None] / .56); far = e.min(1); between(float((far < .9).mean()), .2, .9, 'share of the leaf points that lie inside the outer layer')
+    expect(float(np.quantile(far, .995)) < 1.45, f'leaves hang in the air, {np.quantile(far, .995):.2f} ball radii from the middle of the nearest ball')
     C = P[~leafy].reshape(-1, 42, 3).mean(1); expect(len(C) >= 20, f'{len(C)} balls: the masses carry no smaller ones'); r = np.linalg.norm(P[leafy][:, None] - C[None], axis=2).min(1); between(r.std() / r.mean(), .2, .9, 'how unevenly the leaves stand off the middle of their ball')
     expect(np.corrcoef(op[leafy], P[leafy][:, 2])[0, 1] > .2, 'clusters on top of the crown are not the open ones')
     span = np.ptp(P, axis=0); between(span[2] / max(span[0], span[1]), .4, 1.4, 'height of the crown against its width'); expect(nc.check(t, quiet=True) is not None, 'the check could not read the tree')
