@@ -249,6 +249,69 @@ def _weld(bm, short):
         bmesh.ops.weld_verts(bm, targetmap=into)
 
 
+def _width(f):
+    """How wide a face is across its longest edge."""
+    return 2 * f.calc_area() / max(max(e.calc_length() for e in f.edges), 1e-12)
+
+
+def _clean(bm, tol):
+    """Takes out what is narrower than `tol` and leaves the skin closed: a short edge is drawn together, and a face of almost no width is
+    given to the neighbour on its longest edge. The shape moves by less than tol."""
+    import bmesh
+    for _ in range(8):
+        _weld(bm, tol); done = 0
+        for f in [f for f in bm.faces if _width(f) < tol]:
+            if not f.is_valid or _width(f) >= tol: continue
+            for e in sorted(f.edges, key=lambda e: -e.calc_length()):
+                if len(e.link_faces) != 2: continue
+                g = next(x for x in e.link_faces if x != f)
+                if len(set(f.edges) & set(g.edges)) != 1 or len(set(f.verts) & set(g.verts)) != 2: continue      # they would close a hole between them
+                try: bmesh.utils.face_join((g, f))
+                except ValueError: continue
+                done += 1; break
+        loose = [v for v in bm.verts if not v.link_faces]; bmesh.ops.delete(bm, geom=loose, context='VERTS')
+        middle = [v for v in bm.verts if len(v.link_edges) == 2 and v.calc_edge_angle(0) < .02]      # a point in the middle of a straight edge
+        if middle: bmesh.ops.dissolve_verts(bm, verts=middle)
+        if not done and not loose and not middle: break
+    bm.normal_update()
+
+
+def flaws(me, small):
+    """What is wrong with the skin of a stone, counted by place, so that a seam of doubled points is not a hole: -> {'open': edges that
+    do not have two faces, loose ones too; 'parts': connected pieces; 'thin': faces narrower than a 2,000th of `small`; 'back': the share
+    of the skin whose triangles face against their own face}. small: the smallest side of the stone, in metres."""
+    V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3)
+    at = np.unique(np.round(V / (small * 2e-5)).astype(np.int64), axis=0, return_inverse=True)[1].ravel().tolist()
+    uses = {}; head = list(range(len(V)))
+    def root(i):
+        while head[i] != i: head[i] = head[head[i]]; i = head[i]
+        return i
+    def pair(a, b): return (a, b) if a < b else (b, a)
+    for e in me.edges:
+        a, b = at[e.vertices[0]], at[e.vertices[1]]
+        if a != b: uses.setdefault(pair(a, b), 0); head[root(a)] = root(b)
+    thin = 0
+    for f in me.polygons:
+        ids = list(f.vertices); w = [at[i] for i in ids]
+        for a, b in zip(w, w[1:] + w[:1]):
+            if a != b: uses[pair(a, b)] = uses.get(pair(a, b), 0) + 1; head[root(a)] = root(b)
+        q = V[ids]; thin += 2 * f.area / max(float(np.linalg.norm(q - np.roll(q, 1, 0), axis=1).max()), 1e-12) < small * 5e-4
+    me.calc_loop_triangles(); whole = max(sum(f.area for f in me.polygons), 1e-12)
+    back = sum(t.area for t in me.loop_triangles if t.normal.dot(me.polygons[t.polygon_index].normal) < 0) / whole
+    return {'open': sum(n != 2 for n in uses.values()), 'parts': len({root(i) for pair_ in uses for i in pair_}), 'thin': int(thin), 'back': float(back)}
+
+
+def _flawed(bm, small, parts_):
+    me = bpy.data.meshes.new('probe'); bm.to_mesh(me); got = flaws(me, small); bpy.data.meshes.remove(me)
+    return {k: v for k, v in got.items() if (k == 'parts' and v > parts_) or (k == 'back' and v > .003) or (k in ('open', 'thin') and v)}
+
+
+def _steep(bm):
+    """An edge that turns by more than about 60 degrees is a sharp edge. The stones carry normals of their own, so nothing is lit otherwise."""
+    for e in bm.edges:
+        if len(e.link_faces) == 2 and e.calc_face_angle(0) > 1.04: e.smooth = False
+
+
 def _inset(face, sharp, off):
     """The corners of a convex face, cut back by `off` from each of its sharp edges. Nothing is left of a face narrower than that."""
     poly = [v.co.copy() for v in face.verts]; mid = face.calc_center_median()
@@ -377,6 +440,9 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
         for e in hard: e.smooth = False                     # a cut face is flat, and its edge is an edge
     main = list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == 0 for v in f.verts)); lo = np.min([v.co[:] for v in main], 0); hi = np.max([v.co[:] for v in main], 0); k = np.asarray(size) / np.maximum(hi - lo, 1e-9); mid = (lo + hi) / 2
     for v in bm.verts: v.co = ((v.co.x - mid[0]) * k[0], (v.co.y - mid[1]) * k[1], max(v.co.z - lo[2], 0.0) * k[2])      # merging and wearing take a little off: the boulder is brought back to exactly its size, in the middle of its place
+    _clean(bm, float(min(size)) * 1.5e-3); bad = _flawed(bm, float(min(size)), feet + 1)
+    if bad: bm.free(); raise ValueError(f'rock(size={tuple(float(x) for x in size)}, seed={seed}, soft={soft}) did not close ({bad}): take another seed')
+    _steep(bm)
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); m = len(me.polygons); me.update()
     if soft > 0:                                            # the large faces decide the shading: flat faces stay flat, and their edges turn softly
         area = np.empty(m, np.float32); me.polygons.foreach_get('area', area); fn = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', fn); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); tot = np.empty(m, np.int32); me.polygons.foreach_get('loop_total', tot)
@@ -387,7 +453,7 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     for k in ('cut', 'stone'): me.attributes.remove(me.attributes[k])
     V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn); up = vn.reshape(-1, 3)[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35; patch = np.clip(.5 + (_noise(V[:, :2] * 2.6, seed + 3) - .5) * 2.6, 0, 1)
     _value(me, 'moss', np.clip((up - .5) / .3, 0, 1) * np.minimum((.45 + .55 * moss) * (.5 + .9 * patch), 1) if moss else np.zeros(len(V)))      # in patches, on whatever leans less than about 50 degrees: about half of that at moss=1, a third at .4
-    me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'
+    me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'; o['stones'] = feet + 1
     if on is not None:
         base = V[V[:, 2] < size[2] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
         try: o['on'] = on.name; o.location.z = float(np.min(height(on, at[0] + base[:, 0] * c - base[:, 1] * q, at[1] + base[:, 0] * q + base[:, 1] * c))) - .02 * size[2]
@@ -402,6 +468,43 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     return o
 
 
+def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevices):
+    """The skin of a boulder, worn, joined, repaired and scaled to its size. -> (a BMesh with 'cut', 'stone' and 'strip', the random
+    numbers as they stand after it)"""
+    import bmesh
+    small = float(min(size))
+    rng = np.random.default_rng((seed * 613 + 11) % 2**63); shake = np.random.default_rng((seed * 131 + attempt) % 2**63); a = np.array([size[0] * .36, size[1] * .40, size[2] / 1.36]); small = float(min(size)); level = 3 if detail < .75 else 4 if detail < 1.5 else 5; turn0 = rng.uniform(0, 6.28); made = []
+    for i in range(blocks):                                 # a main block, and lower and smaller ones round it, each turned its own way: steps, ledges and a broken outline
+        bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone'); q = turn0 + 2 * math.pi * (i + rng.uniform(-.3, .3)) / max(1, blocks - 1); f = rng.uniform(.45, .8)
+        spot = (rng.uniform(-.1, .1) * size[0], rng.uniform(-.08, .08) * size[1]) if i == 0 else (math.cos(q) * a[0] * rng.uniform(.55, .9), math.sin(q) * a[1] * rng.uniform(.55, .9))
+        if i: spot = (spot[0] * pull + shake.uniform(-1, 1) * small * .004 * attempt, spot[1] * pull + shake.uniform(-1, 1) * small * .004 * attempt)      # a loose block is drawn in; a second try shakes the side blocks a little
+        layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8)      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
+        if i: bmesh.ops.rotate(bm, verts=bm.verts[:], cent=(spot[0], spot[1], 0), matrix=Matrix.Rotation(rng.uniform(0, 3.14), 3, 'Z'))
+        _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        if soft > 0: bm, layers = _worn(bm, layers, soft * small * .022, small, mark=True)      # a block is convex, so its edges are worn off it before the joining: a bevel of the joined rock folds
+        else: bm.faces.layers.int.new('strip')
+        bmesh.ops.translate(bm, vec=(0, 0, -small * .004 * (i + 1 + .3 * attempt)), verts=bm.verts[:])      # each into the ground by its own depth: bases in one plane are what the joining tears
+        tmp = bpy.data.meshes.new('boulder block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
+    for part in made[1:]: m = made[0].modifiers.new('one', 'BOOLEAN'); m.operation, m.object, m.solver = 'UNION', part, 'MANIFOLD' if bpy.app.version >= (4, 5) else 'EXACT'      # one closed solid: where two blocks meet there is a real edge (the exact solver left holes and folds)
+    bpy.context.view_layer.update(); whole = bpy.data.meshes.new_from_object(made[0].evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    for part in made: d = part.data; bpy.data.objects.remove(part); bpy.data.meshes.remove(d)
+    bm = bmesh.new(); bm.from_mesh(whole); bpy.data.meshes.remove(whole); cutl = bm.faces.layers.int.get('cut')
+    if cutl is None: bm.free(); raise RuntimeError('this Blender lost the marks of the cut faces when it joined the blocks: land.boulder cannot tell its facets')
+    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(.3), verts=bm.verts[:], edges=bm.edges[:], delimit={'NORMAL'})      # the pieces of one cut that the joining left are one facet again
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=small * 1e-4, plane_co=(0, 0, 0), plane_no=(0, 0, 1), clear_inner=True)      # cut off flat where it stands
+    base = bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)['faces']
+    for f in base: f[bm.faces.layers.int['cut']] = 1; f[bm.faces.layers.int['strip']] = 0      # a cut face like any other, not the strip it was filled from
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); _clean(bm, small * 1.5e-3); cutl = bm.faces.layers.int['cut']; strip = bm.faces.layers.int['strip']
+    for outward, mark, wide, steps, bend in ((False, 1, .03, 1, 32),):      # the crevices become narrow strips of their own, which is what the paint draws the dark line on; their width is a share of the faces beside them, so none overshoots
+        edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(bend) and e.is_convex == outward and not any(f[strip] for f in e.link_faces) and any(f[cutl] > 0 for f in e.link_faces) and max(v.co.z for v in e.verts) > small * .01 and e.calc_length() > 3 * soft * small * wide]      # not the rim it stands on, and no edge too short to carry a strip
+        if edges and soft > 0 and crevices:
+            for f in bmesh.ops.bevel(bm, geom=edges, offset=min(6 * soft, 30), offset_type='PERCENT', segments=steps, profile=.5, affect='EDGES')['faces']: f[strip] = mark
+    P = np.array([v.co[:] for v in bm.verts]); lo, hi = P.min(0), P.max(0); k = size / np.maximum(hi - (lo[0], lo[1], 0), 1e-9)
+    for v in bm.verts: v.co = ((v.co.x - (lo[0] + hi[0]) / 2) * k[0], (v.co.y - (lo[1] + hi[1]) / 2) * k[1], max(v.co.z, 0.0) * k[2])      # flat where it stands, and exactly as large as asked
+    _clean(bm, small * 1.5e-3); _steep(bm)
+    return bm, rng
+
+
 def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='boulder', material=None, detail=1.0, on=None, tufts=True, soft=1.0):
     """A large rock: a few cut blocks of different heights joined into one solid, as the film builds its rocks. Every facet is one
     flat face of the mesh and every edge a real edge, so light, shadow and paint all fall where the shape is: a facet has one tone and
@@ -409,38 +512,24 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     height; land.rock is for stones. size: width, depth and height in metres. blocks: how many are joined. cuts: planes through each.
     chisel: 0 none, 1 many corners and edges broken off. tufts: the moss is real cushions with grass in them; False paints it on. soft: how worn the edges are, 0 leaves them sharp and unmarked. detail: how
     round the uncut parts are (.5, 1 or 2). moss: 0 none, 1 thick. on: a ground to stand on, as for rock. Attributes for the paint:
-    'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'moss'. A few hundred faces. On a very flat size (its height
-    a tenth of its width or less) a small block can stand free beside the others. One seed gives one shape, but Blender 5.0 and 5.3
-    can cut its flat faces into different points. -> object"""
+    'tone' (one to a facet), 'seam' (1 on a crevice), 'worn' (1 on a worn edge), 'moss'. A few hundred faces. The skin is one closed
+    solid without slivers: a build that is not (a loose block, a tear) is built again with the blocks drawn closer, and one that never
+    closes raises by its seed. One seed gives one shape, but Blender 5.0 and 5.3 can cut its flat faces into different points.
+    -> object"""
     import bmesh
     _material(material)
     if on is not None and getattr(on, 'type', None) != 'MESH': raise ValueError(f'on={on!r} is no mesh object to stand on')
     size = _numbers('size (width, depth, height)', size, 3); at = _numbers('at', at, 3); turn = _number('turn', turn)
     if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
     blocks = _number('blocks', blocks, 1, 12, whole=True); cuts = _number('cuts', cuts, 0, whole=True); seed = _number('seed', seed, whole=True); chisel = _number('chisel', chisel, 0, 1); moss = _number('moss', moss, 0, 1); detail = _number('detail', detail, .2, 3); soft = _number('soft', soft, 0, 5)
-    rng = np.random.default_rng((seed * 613 + 11) % 2**63); a = np.array([size[0] * .36, size[1] * .40, size[2] / 1.36]); small = float(min(size)); level = 3 if detail < .75 else 4 if detail < 1.5 else 5; turn0 = rng.uniform(0, 6.28); made = []
-    for i in range(blocks):                                 # a main block, and lower and smaller ones round it, each turned its own way: steps, ledges and a broken outline
-        bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone'); q = turn0 + 2 * math.pi * (i + rng.uniform(-.3, .3)) / max(1, blocks - 1); f = rng.uniform(.45, .8)
-        spot = (rng.uniform(-.1, .1) * size[0], rng.uniform(-.08, .08) * size[1]) if i == 0 else (math.cos(q) * a[0] * rng.uniform(.55, .9), math.sin(q) * a[1] * rng.uniform(.55, .9))
-        layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8)      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
-        if i: bmesh.ops.rotate(bm, verts=bm.verts[:], cent=(spot[0], spot[1], 0), matrix=Matrix.Rotation(rng.uniform(0, 3.14), 3, 'Z'))
-        _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
-        if soft > 0: bm, layers = _worn(bm, layers, soft * small * .022, small, mark=True)      # a block is convex, so its edges are worn off it before the joining: a bevel of the joined rock folds
-        else: bm.faces.layers.int.new('strip')
-        tmp = bpy.data.meshes.new(f'{name} block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
-    for part in made[1:]: m = made[0].modifiers.new('one', 'BOOLEAN'); m.operation, m.object, m.solver = 'UNION', part, 'MANIFOLD' if bpy.app.version >= (4, 5) else 'EXACT'      # one closed solid: where two blocks meet there is a real edge (the exact solver left holes and folds)
-    bpy.context.view_layer.update(); whole = bpy.data.meshes.new_from_object(made[0].evaluated_get(bpy.context.evaluated_depsgraph_get()))
-    for part in made: d = part.data; bpy.data.objects.remove(part); bpy.data.meshes.remove(d)
-    bm = bmesh.new(); bm.from_mesh(whole); bpy.data.meshes.remove(whole); cutl = bm.faces.layers.int.get('cut')
-    if cutl is None: bm.free(); raise RuntimeError('this Blender lost the marks of the cut faces when it joined the blocks: land.boulder cannot tell its facets')
-    bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(.3), verts=bm.verts[:], edges=bm.edges[:], delimit={'NORMAL'})      # the pieces of one cut that the joining left are one facet again
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); strip = bm.faces.layers.int['strip']
-    for outward, mark, wide, steps, bend in ((False, 1, .03, 1, 32),):      # the crevices become narrow strips of their own, which is what the paint draws the dark line on; their width is a share of the faces beside them, so none overshoots
-        edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(bend) and e.is_convex == outward and not any(f[strip] for f in e.link_faces) and any(f[cutl] > 0 for f in e.link_faces) and max(v.co.z for v in e.verts) > small * .01 and e.calc_length() > 3 * soft * small * wide]      # not the rim it stands on, and no edge too short to carry a strip
-        if edges and soft > 0:
-            for f in bmesh.ops.bevel(bm, geom=edges, offset=min(6 * soft, 30), offset_type='PERCENT', segments=steps, profile=.5, affect='EDGES')['faces']: f[strip] = mark
-    P = np.array([v.co[:] for v in bm.verts]); lo, hi = P.min(0), P.max(0); k = size / np.maximum(hi - (lo[0], lo[1], 0), 1e-9)
-    for v in bm.verts: v.co = ((v.co.x - (lo[0] + hi[0]) / 2) * k[0], (v.co.y - (lo[1] + hi[1]) / 2) * k[1], max(v.co.z, 0.0) * k[2])      # flat where it stands, and exactly as large as asked
+    small = float(min(size)); pull = 1.0; crevices = True
+    for attempt in range(16):                                # almost every seed is sound at once; the rest are built again, never handed out torn
+        bm, rng = _blocks(size, blocks, cuts, chisel, detail, soft * (1 - .04 * max(attempt - 3, 0)), seed, pull, attempt, crevices); bad = _flawed(bm, small, 1)
+        if not bad: break
+        bm.free()
+        if 'parts' in bad: pull *= .85
+        crevices = attempt < 6                               # at last without the strips in the crevices, whose bevel is what tears
+    else: raise ValueError(f'boulder(size={tuple(float(x) for x in size)}, seed={seed}, soft={soft}) did not close ({bad}): take another seed')
     for f in bm.faces: f.smooth = True
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.update(); m = len(me.polygons); n = len(me.vertices); kind = np.empty(m, np.int32); me.attributes['strip'].data.foreach_get('value', kind); was = np.empty(m, np.int32); me.attributes['cut'].data.foreach_get('value', was)
     for key in ('strip', 'cut', 'stone'): me.attributes.remove(me.attributes[key])
@@ -448,7 +537,7 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     # no facet is the base, on whose many corners 5.0 cannot hold a normal, nor a face of no area
     facet = (kind == 0) & (was > 0) & (area > 1e-6 * small * small) & (fn[:, 2] > -.99); acc = np.zeros((n, 3)); np.add.at(acc, lv, np.repeat(fn * (area * facet)[:, None] + fn * 1e-6, tot, 0)); vn = unit(acc); own = np.repeat(np.arange(m), tot)
     rnd = np.zeros((n, 3)); np.add.at(rnd, lv, np.repeat(fn * area[:, None], tot, 0)); rnd = unit(rnd)      # what no cut touched stays round, and is lit as round
-    rim = {k for i in np.flatnonzero(facet) for k in me.polygons[int(i)].edge_keys}; me.attributes.new('sharp_edge', 'BOOLEAN', 'EDGE').data.foreach_set('value', [e.key in rim for e in me.edges])      # a facet's corners are its own, or a sliver of one cannot hold its normal
+    rim = {k for i in np.flatnonzero(facet) for k in me.polygons[int(i)].edge_keys}; had = [e.use_edge_sharp for e in me.edges]; (me.attributes.get('sharp_edge') or me.attributes.new('sharp_edge', 'BOOLEAN', 'EDGE')).data.foreach_set('value', [h or e.key in rim for h, e in zip(had, me.edges)])      # a facet's corners are its own, or a sliver of one cannot hold its normal
     me.normals_split_custom_set(np.where(facet[own][:, None], fn[own], np.where((kind[own] == 0)[:, None], rnd[lv], vn[lv])).tolist())      # a facet is lit as exactly the flat face it is; only the narrow strips turn from one facet to the next
     plane = (np.round(fn * 9).astype(np.int64) * (73, 179, 283)).sum(1); far = np.round((fn * fc.reshape(-1, 3)).sum(1) * 8 / small).astype(np.int64); light = _hash(plane, far, seed)
     _value(me, 'tone', np.where(facet, np.clip(.5 + (light - .5) + .25 * fn[:, 2], 0, 1), .6), 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _value(me, 'worn', kind == 2, 'FACE')      # one tone to a facet; slivers share one

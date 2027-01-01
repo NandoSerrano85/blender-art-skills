@@ -7,6 +7,7 @@ from harness import ROOT, case, expect, near, between, metric, flagged, main, us
 use('blender-nature')
 import bpy
 import re
+from mathutils import Matrix
 import drawn, flora, green, land, nature_check as nc, parts, tree, wind
 from parts import unit
 
@@ -406,7 +407,7 @@ def _():
     more = land.rock((1.6, 1.2, .9), seed=3, feet=2, soft=0); expect(len(more.data.vertices) > len(P), 'the stones at its foot are missing')
     worn = land.rock((1.6, 1.2, .9), seed=3, feet=0); W = np.array([v.co[:] for v in worn.data.vertices]); bm = bmesh.new(); bm.from_mesh(worn.data); expect(all(e.is_manifold for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the worn rock is open or inside out'); bm.free()
     large = lambda o: sum(sorted((p.area for p in o.data.polygons), reverse=True)[:14]) / sum(p.area for p in o.data.polygons)
-    crisp = land.rock((1.6, 1.2, .9), seed=3, feet=0, soft=0); expect(large(worn) < large(crisp) - .08 and not any(e.use_edge_sharp for e in worn.data.edges), f'the edges of the worn rock are not rounded: {large(worn):.2f} of the skin in its large faces, {large(crisp):.2f} when crisp'); near(W[:, 2].max(), .9, 1e-3, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
+    crisp = land.rock((1.6, 1.2, .9), seed=3, feet=0, soft=0); bm = bmesh.new(); bm.from_mesh(worn.data); bm.normal_update(); marked = [e.calc_face_angle(0) for e in bm.edges if not e.smooth]; bm.free(); expect(len(marked) <= 4 and all(a > 1.04 for a in marked), f'edges of the worn rock are marked sharp: {marked}'); expect(large(worn) < large(crisp) - .08, f'the edges of the worn rock are not rounded: {large(worn):.2f} of the skin in its large faces, {large(crisp):.2f} when crisp'); near(W[:, 2].max(), .9, 1e-3, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
     kids = [c for c in worn.children if c.get('land') == 'moss']; expect(len(kids) == 1 and len(kids[0].data.polygons) > 40, 'no blades of grass in the moss'); expect(not land.rock(seed=3, tufts=False).children and not land.rock(seed=3, moss=0).children, 'blades where none were asked for, or without moss')
     raises(lambda: land.rock((1, 0, 1)), 'metres above 0'); raises(lambda: land.rock(moss=2), 'from 0 to 1')
 
@@ -1031,6 +1032,75 @@ def _():
     for o in [o for o in sc.objects if o.type == 'MESH']: bpy.data.objects.remove(o)
     card(rock, 0, 0, half=3.9, tone=0, moss=0, seam=0, worn=0); mix = [x for x in rock.node_tree.nodes if x.bl_idname == 'ShaderNodeMix' and len(x.inputs) > 7 and np.allclose(x.inputs[7].default_value[:3], land.lin('#463d37')[:3], atol=2e-3)]; whole = shot()
     rock.node_tree.links.remove(mix[0].inputs[0].links[0]); mix[0].inputs[0].default_value = 0; changed = int((np.abs(whole - shot()).sum(2) > .03).sum()); expect(changed < 10, f'a facet that should be whole has cracks: {changed} pixels')
+
+
+def _hurt_boulder(how):
+    import bmesh, finding
+    reset(); o = land.boulder(seed=3, tufts=False); bm = bmesh.new(); bm.from_mesh(o.data); how(bm); bm.to_mesh(o.data); bm.free()
+    return ' / '.join(str(f) for f in finding.every(nc.check(quiet=True)))
+
+
+def _flaws(me, small):
+    """What is wrong with a stone's skin, counted by place and with code of the test's own: (open edges, loose pieces included; parts;
+    faces of almost no width; the share of triangles that face against their face)"""
+    V = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); at = np.unique(np.round(V / (small * 2e-5)).astype(np.int64), axis=0, return_inverse=True)[1].ravel().tolist()
+    uses = {}; head = list(range(len(V)))
+    def root(i):
+        while head[i] != i: head[i] = head[head[i]]; i = head[i]
+        return i
+    for e in me.edges:
+        a, b = sorted((at[e.vertices[0]], at[e.vertices[1]]))
+        if a != b: uses.setdefault((a, b), 0); head[root(a)] = root(b)
+    thin = 0
+    for f in me.polygons:
+        w = [at[i] for i in f.vertices]
+        for a, b in zip(w, w[1:] + w[:1]):
+            if a != b: uses[tuple(sorted((a, b)))] += 1
+        q = V[list(f.vertices)]; thin += 2 * f.area / max(float(np.linalg.norm(q - np.roll(q, 1, 0), axis=1).max()), 1e-12) < small * 5e-4
+    me.calc_loop_triangles(); back = sum(t.area for t in me.loop_triangles if t.normal.dot(me.polygons[t.polygon_index].normal) < 0) / sum(f.area for f in me.polygons)
+    return sum(n != 2 for n in uses.values()), len({root(k[0]) for k in uses}), int(thin), float(back)
+
+
+@case('a drawn stone is one closed solid without slivers: the seeds that came out torn or split, and a sweep over sizes and soft', slow=True)
+def _():
+    torn = [((1.6, 1.2, .9), 23, .5), ((1.6, 1.2, .9), 27, .5), ((20, 15, 10), 5, .5), ((1.6, 1.2, .9), 23, 1), ((1.6, 1.2, .9), 4, 1), ((1.6, 1.2, .9), 25, 1), ((6, .6, .8), 6, 0)]
+    split = [((3, 2.5, .15), seed, .5) for seed in (5, 9, 26, 36)]
+    sweep = [(size, seed, soft) for size in ((1.6, 1.2, .9), (3, 2.5, .15), (6, .6, .8), (20, 15, 10)) for soft in (.25, .5, 1) for seed in range(5)]
+    for size, seed, soft in torn + split + sweep:
+        reset(); o = land.boulder(size, seed=seed, soft=soft, tufts=False); what = f'boulder {size} seed {seed} soft {soft}'
+        open_, parts, thin, back = _flaws(o.data, min(size)); expect(open_ == 0 and parts == 1 and thin == 0 and back < .006, f'{what}: {open_} open edges, {parts} parts, {thin} slivers, {back:.4f} backward')
+        expect(np.allclose(np.ptp(places(o), axis=0), size, rtol=2e-2), f'{what}: it is {np.ptp(places(o), axis=0)}')
+    for size, seed, soft in [(size, seed, soft) for size in ((1.6, 1.2, .9), (3, 2.5, .15), (6, .6, .8)) for soft in (0, .5, 1) for seed in range(6)]:
+        reset(); o = land.rock(size, seed=seed, soft=soft, tufts=False); open_, parts, thin, back = _flaws(o.data, min(size))
+        expect(open_ == 0 and parts == 3 and thin == 0 and back < .006, f'rock {size} seed {seed} soft {soft}: {open_} open edges, {parts} parts, {thin} slivers, {back:.4f} backward')
+
+
+@case('an ordinary boulder is sound at the first build, and a stone that stays torn is refused by its name, never handed out')
+def _():
+    built = land._blocks; calls = []
+    land._blocks = lambda *a: (calls.append(1), built(*a))[1]
+    try:
+        for seed in (0, 7, 9, 21, 23): reset(); calls.clear(); land.boulder((1.6, 1.2, .9), seed=seed, soft=.5, tufts=False); expect(len(calls) == 1, f'seed {seed} needed {len(calls)} builds')
+    finally: land._blocks = built
+    mend = land._clean; land._clean = lambda bm, tol: None
+    try:
+        reset(); raises(lambda: land.boulder((3, 2.5, .15), seed=1, soft=.5, tufts=False), 'seed=1, soft=0.5) did not close'); raises(lambda: land.rock((3, 2.5, .15), seed=1, soft=.5, tufts=False), 'seed=1, soft=0.5) did not close')
+        expect(len(bpy.context.scene.objects) == 0, 'a refused stone was left in the scene')
+    finally: land._clean = mend
+
+
+@case('mesh_check has nothing to say about a drawn stone, and nature_check reports a hole, a sliver and a loose piece in one')
+def _():
+    import finding; use('blender-modeling'); import mesh_check
+    for what, make in (('boulder', lambda: land.boulder(seed=3, tufts=False)), ('rock', lambda: land.rock(tufts=False))):
+        reset(); o = make(); got = mesh_check.check([o], quiet=True); expect(not [str(f) for f in finding.every(got)], f'{what}: {[str(f) for f in finding.every(got)]}')
+    import bmesh
+    def hole(bm): bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[max(bm.faces, key=lambda f: f.calc_area())], context='FACES_ONLY')
+    def sliver(bm): bm.faces.new([bm.verts.new(p) for p in ((0, 0, 3), (1, 0, 3), (.5, 1e-5, 3))])
+    def scrap(bm): bmesh.ops.create_cube(bm, size=.1, matrix=Matrix.Translation((0, 0, 3)))
+    said = _hurt_boulder(hole); expect('are open: its skin has a hole' in said, f'a hole was not reported: {said}')
+    said = _hurt_boulder(sliver); expect('have almost no width' in said, f'a sliver was not reported: {said}')
+    said = _hurt_boulder(scrap); expect('loose pieces where 1 belong' in said, f'a loose piece was not reported: {said}')
 
 
 main()

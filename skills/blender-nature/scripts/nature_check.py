@@ -289,6 +289,10 @@ def meadow(objects=None, quiet=False):
     for o in mine:
         if o not in stones or not len(o.data.vertices): continue
         grounds = [g for g in sc.objects if g.type == 'MESH' and (g.get('land') == 'ground' or g.name == o.get('on'))]
+        got = land.flaws(o.data, float(max(np.ptp(_places(o.data), axis=0).min(), 1e-6))); whole = o.get('stones', 1 if o['land'] == 'boulder' else None)
+        if got['open']: out.append(must(f'{got["open"]} edges of this rock are open: its skin has a hole', 'make it again with land.rock or land.boulder, or close the holes').of(o.name))
+        if got['thin']: out.append(should(f'{got["thin"]} faces of this rock have almost no width: they shade and bake as dirt', 'make it again, or merge by distance').of(o.name))
+        if whole and got['parts'] > whole: out.append(should(f'this rock is in {got["parts"]} loose pieces where {whole} belong', 'make it again, or take out what floats').of(o.name))
         P = _places(o.data); W = np.array(o.matrix_world); B = P[P[:, 2] < P[:, 2].min() + 1e-3 * max(np.ptp(P[:, 2]), 1e-6)] @ W[:3, :3].T + W[:3, 3]
         under = lambda g: land.height(g, B[:, 0], B[:, 1], missing=np.nan)
         if any(np.nanmin(B[:, 2] - h, initial=np.inf) <= .05 for h in (under(s) for s in stones if s != o and s.matrix_world.translation.z < o.matrix_world.translation.z)): continue      # it rests on another rock
