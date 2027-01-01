@@ -222,6 +222,14 @@ def _():
     expect(all(r == runs[NAMES[0]] and r[0] for r in runs.values()), 'the first two paragraphs of "## Running the scripts" differ between skills')
 
 
+@case('the page says how many face controls there are')
+def _():
+    tree = ast.parse(read('blender-character-modeling', 'scripts', 'figure.py'))
+    n = next(len(a.value.keys) for a in tree.body if isinstance(a, ast.Assign) and getattr(a.targets[0], 'id', '') == 'CONTROLS')
+    said = re.findall(r'`f\.CONTROLS`: (\d+)', read('blender-character-modeling', 'SKILL.md'))
+    expect(said == [str(n)], f'the page says {said} face controls; figure.CONTROLS has {n}')
+
+
 @case('every skill names its own check and its pitfalls in SKILL.md')
 def _():
     for s in NAMES:

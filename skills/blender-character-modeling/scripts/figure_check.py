@@ -10,6 +10,7 @@
     fc.proportions(body.bones, head=body.head_size)   # height in heads, leg and arm share, and what looks wrong for that build
     fc.parted(body.mesh, body.joints)                 # legs fused into one skin, which no weights can part
     fc.anatomy(body)                                  # joint heights, limb lengths, breadths and side profile against measured people
+    fc.face(head, parts, age='elder')                 # a head torn by its controls, drawn things off the skin or in each other, and its age
     fc.by_age(body, 2)                                # a figure that is meant to be young: is it a small adult? (only where a limit holds)
     fc.loops(body.mesh, body.bones)                   # rings of edges round each joint: what a bend folds along
     fc.fit(light.mesh, body.mesh, body.head_size)     # how closely a light skin from figure.retopo follows the body
@@ -557,6 +558,169 @@ def by_age(body, age, head=None, quiet=False):
         notes.append(note(f'{name} is {r["heads"]:.1f} heads tall: a child of {years:g} year{"s" * (years != 1)} is about 4.6 to 5.1. A head this small reads as a small adult', 'Give it a larger head: figure.body(age=...) sets the head count'))
     _say(quiet, notes, f'{name}: nothing against an age of {years:g} was found' + (f' (limits held: {", ".join(held)})' if held else ' (no limit holds at this age)'), name, 'by_age')
     return r
+
+
+# The face against an age, only where something was measured: research_notes/People of every age/proportions_by_age.md, section 6c.
+GROWN_HEAD = .74            # head width over its height (ears excluded) from 15 years, at most: measured grown heads are .66 to .73
+CHILD_EYES = .47            # the middle of the eyes above the chin, in head heights, at 6.9 to 9 years, under this: those children .35 to .42
+GROWN_EYES = .43            # and from 18 years at least this: measured adults .46 to .54
+
+
+def _frame(head):
+    """The map from the world into the head's own space (head heights, x to its left, z up from the chin, -y out of the face), found from
+    the head's points themselves: figure.Head keeps them as built, in the mesh's order. So a head measures the same however it came to
+    stand where it does: turned, moved, scaled, hung on a bone, its origin set elsewhere or its transform applied. None when the mesh no
+    longer has those points (joined to something, remeshed, a face or an edge cut in): then nothing can be measured."""
+    import numpy as np
+    mesh = head.mesh
+    if len(mesh.data.vertices) != len(head.shape): return None
+    M = mesh.matrix_world
+    X = np.array([(*(M @ v.co), 1.0) for v in mesh.data.vertices]); Y = np.array([tuple(p) for p in head.shape])
+    keep = np.ones(len(X), bool)
+    for _ in range(4):                       # a few points that were moved by hand must not tilt the whole frame: fit on the three quarters that agree
+        A = np.linalg.lstsq(X[keep], Y[keep], rcond=None)[0]; off = np.linalg.norm(X @ A - Y, axis=1); keep = off <= max(np.percentile(off, 75), 1e-5)
+    return lambda world: Vector(np.array((*world, 1.0)) @ A)
+
+
+def _own(frame, o):
+    """The points of an object in the head's own space."""
+    return [frame(o.matrix_world @ v.co) for v in o.data.vertices]
+
+
+# what figure draws on a face or sets on it: only these are judged, whatever else is handed in
+_DRAWN = ('eye white', 'iris', 'iris light', 'iris top', 'pupil', 'glint', 'glint low', 'lash', 'lower lash', 'fold', 'brow', 'mouth', 'tongue', 'lip', 'nose', 'crease')
+_PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', 'ear in')      # the same on both sides; the irises and glints move with the look
+
+
+def face(head, parts=(), age=None, quiet=False):
+    """Is a head of figure.Head sound, and is it the age it is meant to be? head: the Head. parts: what is drawn or set on it. Judged are the
+    parts that figure makes, by their names (eyes, brows, mouth, nose, ears); anything else (hair, glasses, a beard, an earring) is left
+    out and listed. Everything is measured in the head's own space, found from its points, so the head may be turned, moved, scaled or
+    posed, with its parts, its origin set or its transform applied. A head joined to something else or remeshed cannot be measured, and
+    neither can drawings joined into one object: that is said, and nothing about proportions. age: a preset of figure.body or years, never
+    guessed (load_face gives a saved one back as .age). Returns {'width': head width over height, 'eye_z': the middle of the eyes above the
+    chin in head heights (both None when they could not be measured), 'limits': what was held for this age, 'left_out': names of parts not
+    judged, 'notes'}.
+
+    Sound: the skin is closed and does not pass through itself; no drawn thing is sunk into it, hangs off it, or lies on another one (eye on
+    eye, brow on eye, nose on eye, mouth on nose); the iris and pupil lie in their eye, the mouth is not down on the chin, the ears touch
+    the head and are not swallowed by it. Eyes, a mouth and ears that were not given are named; left and right agree; the mouth and nose
+    are on the middle line.
+    Age: three limits, notes, where something was measured: from 15 years a head no wider than .74 of its height, at 6.9 to 9 years eyes
+    under .47 of it, from 18 eyes at least .43 up. They are held against means of measured groups: single people lie outside them (the note,
+    6c). EVERYTHING ELSE about a face by age is drawn by eye (nose, mouth, cheeks, jaw, chin, lids, ears, the whole of old age) and nothing
+    here judges it: silence does not mean that the face reads as that age. Look at it. A realistic head of another build needs limits of its
+    own."""
+    from figure import age_of
+    import mesh_check
+    bpy.context.view_layer.update(); mesh = head.mesh; notes = []
+    uses = {}
+    for p in mesh.data.polygons:
+        for e in p.edge_keys: uses[e] = uses.get(e, 0) + 1
+    torn = sum(n != 2 for n in uses.values())
+    if torn: notes.append(must(f'the skin of {mesh.name} is torn: {torn} edges are not shared by two faces', 'Build the head again with figure.Head; do not delete faces from it'))
+    through_itself = mesh_check.self_hits(mesh, quiet=True)['inside']
+    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', 'Bring the control that was changed last back toward its neutral'))
+    frame = _frame(head)
+    if frame is None:
+        notes.append(note(f'{mesh.name} could not be measured: it no longer has the points figure.Head built (joined, remeshed or cut)', 'Check the face before joining or remeshing it'))
+        _say(quiet, notes, '', mesh.name, 'face')
+        return {'width': None, 'eye_z': None, 'limits': [], 'left_out': [o.name for o in parts if o != mesh], 'notes': notes}
+    P = _own(frame, mesh); faces = [tuple(p.vertices) for p in mesh.data.polygons]
+    if sum(P[f[0]].dot(P[f[i]].cross(P[f[i + 1]])) for f in faces for i in range(1, len(f) - 1)) < 0: faces = [f[::-1] for f in faces]     # a mirrored transform, applied, turns the faces
+    tree = BVHTree.FromPolygons(P, faces)
+    front, drawn, ears_, left_out, joined = {}, [], [], [], []
+    for o in parts:
+        if o == mesh: continue
+        bits = o.name.split('.'); kind, side = bits[0], next(('.' + b for b in bits[1:] if b in ('L', 'R')), '')
+        if o.type != 'MESH' or kind not in _DRAWN + ('ear', 'ear in'): left_out.append(o.name); continue
+        V = _own(frame, o)
+        xs_, zs_ = [v.x for v in V], [v.z for v in V]
+        if (side and min(xs_) < -.03 and max(xs_) > .03) or (kind not in ('ear', 'ear in') and max(zs_) - min(zs_) > .25): joined.append(o.name); continue     # both sides, or a quarter of a head tall: several drawings in one
+        if kind in ('ear', 'ear in'): ears_.append((o, V))
+        else: drawn.append((o, V))
+        front.setdefault(kind + side, []).extend((v.x, v.z) for v in V)
+    if joined: notes.append(note(f'cannot be judged, several drawings in one object: {", ".join(joined[:6])}', 'Check the face before joining its parts'))
+    else:
+        for what, kinds_ in (('eyes', ('eye white', 'lash')), ('mouth', ('mouth',)), ('ears', ('ear',))):
+            if not any(k.split('.')[0] in kinds_ for k in front): notes.append(note(f'no {what} given: nothing is said about them', f'Pass what figure.{what}() returned in parts'))
+    sunk, off = [], []
+    for o, V in drawn:
+        under = far = 0
+        for v in V:
+            p, n, _, d = tree.find_nearest(v)
+            if (v - p).dot(n) < -.001: under += 1
+            elif d > .06: far += 1
+        if under > .03 * len(V): sunk.append(o.name)
+        if far > .03 * len(V): off.append(o.name)
+    if sunk: notes.append(should(f'drawn on the face but sunk into it: {", ".join(sunk[:6])}', 'Keep them inside the face: bring eye_z, eye_x, mouth_z or their sizes toward neutral'))
+    if off: notes.append(should(f'hanging off the face: {", ".join(off[:6])}', 'Keep them inside the outline of the face'))
+    loose, gone = [], []
+    for o, V in ears_:
+        if o.name.startswith('ear in'): continue
+        out = [(v - (t := tree.find_nearest(v))[0]).dot(t[1]) >= 0 for v in V]      # which points lie outside the skin: most of an ear does
+        if all(out): loose.append(o.name)
+        elif sum(out) < .6 * len(out): gone.append(o.name)
+    if loose: notes.append(should(f'{", ".join(loose)} does not touch the head', 'Lower ear_out, or build the ears with figure.ears on this head'))
+    if gone: notes.append(should(f'{", ".join(gone)} is swallowed by the head', 'Build the ears with figure.ears on this head'))
+    box = lambda k: (min(x for x, _ in front[k]), max(x for x, _ in front[k]), min(z for _, z in front[k]), max(z for _, z in front[k]))
+    def meet(a, b):
+        A, B = box(a), box(b); return A[0] < B[1] and B[0] < A[1] and A[2] < B[3] and B[2] < A[3]
+    odd, one = [], []
+    for kind in _PAIRED:
+        L_, R_ = front.get(kind + '.L'), front.get(kind + '.R')
+        if bool(L_) != bool(R_): one.append(kind)
+        elif L_:
+            (a0, a1, b0, b1), (c0, c1, d0, d1) = box(kind + '.L'), box(kind + '.R')
+            if abs((a0 + a1 + c0 + c1) / 2) > .03 or abs((b0 + b1 - d0 - d1) / 2) > (.06 if kind == 'brow' else .03): odd.append(kind)      # one brow is often raised a little on purpose
+    if one: notes.append(should(f'there is only one of two: {", ".join(one)}', 'Draw both sides; figure.eyes and figure.ears do'))
+    if odd: notes.append(should(f'left and right differ: {", ".join(odd)}', 'Move the one that was moved back, or mirror the other'))
+    for o, V in ears_:
+        if o.name.startswith('ear in'): continue
+        middle = (min(v.z for v in V) + max(v.z for v in V)) / 2
+        if not .2 < middle < .56: notes.append(should(f'{o.name} sits {middle:.2f} of the head above the chin: ears sit beside the eyes and nose', 'Build it with figure.ears on this head'))
+        elif sum(v.z for v in V[:20]) > sum(v.z for v in V[-20:]): notes.append(should(f'{o.name} is upside down: its lobe is on top', 'Build it with figure.ears on this head'))
+    crossed = []
+    for k in ('mouth', 'lip', 'nose'):
+        if k in front:
+            x0, x1 = box(k)[:2]
+            if abs(x0 + x1) / 2 > .03: crossed.append(f'the {k} is off the middle of the face')
+            if x1 - x0 > .2: crossed.append(f'the {k} is wider than a face has room for')
+    for side in ('.L', '.R'):
+        white = front.get('eye white' + side)
+        if not white: continue
+        if min(abs(x) for x, _ in white) < .008: crossed.append('the eyes meet over the nose')
+        x0, x1, z0, z1 = box('eye white' + side)
+        lash_ = front.get('lash' + side)
+        if lash_ and sum(z for _, z in lash_) / len(lash_) < (z0 + z1) / 2: crossed.append(f'the lash{side} lies under its eye')
+        for k in ('iris', 'iris light', 'iris top', 'pupil'):
+            got = front.get(k + side)
+            if got and not (x0 < sum(x for x, _ in got) / len(got) < x1 and z0 < sum(z for _, z in got) / len(got) < z1): crossed.append(f'the {k}{side} lies off its eye')
+        # the brow against the eye under it, column by column: a tilted brow may end lower than the top of the eye without touching it
+        if any(z < max((wz for wx, wz in white if abs(wx - x) < .012), default=-9) + .004 for x, z in front.get('brow' + side, ())): crossed.append(f'the brow{side} lies on its eye')
+        if 'nose' in front and meet('nose', 'eye white' + side): crossed.append('the nose lies on an eye')
+    lips = [z for k in ('mouth', 'lip') for _, z in front.get(k, ())]
+    if lips and max(lips) < .10: crossed.append('the mouth is drawn on the chin')
+    if 'nose' in front and 'mouth' in front and box('mouth')[3] > box('nose')[2] - .004: crossed.append('the mouth reaches the nose')
+    if crossed: notes.append(should(', '.join(dict.fromkeys(crossed)), 'Move eye_z, eye_x, brow_height, nose_z or mouth_z apart, or make the eyes smaller'))
+    width = max(p.x for p in P) - min(p.x for p in P)
+    whites = [front[k] for k in ('eye white.L', 'eye white.R') if k in front]
+    eye_z = sum((min(z for _, z in w) + max(z for _, z in w)) / 2 for w in whites) / len(whites) if whites else None
+    held = []
+    if age is not None:
+        years = age_of(age)['years']
+        if years >= 15:
+            held.append('width')
+            if width > GROWN_HEAD: notes.append(note(f'{mesh.name} is {width:.2f} as wide as it is high: grown heads measure .66 to .73 on average. A head this round reads young', "figure.Head(age=...) narrows it, or face={'width': .9}"))
+        if 6.9 <= years <= 9 and eye_z is not None:
+            held.append('eyes')
+            if eye_z >= CHILD_EYES: notes.append(note(f'the eyes are {eye_z:.2f} of the head above the chin: where grown people have them (.46 to .54); children of 7 have .35 to .42', "Lower them: figure.Head(age=...) does, or face={'eye_z': .4}"))
+        if years >= 18 and eye_z is not None:
+            held.append('eyes')
+            if eye_z < GROWN_EYES: notes.append(note(f'the eyes are {eye_z:.2f} of the head above the chin: measured grown people have .46 to .54 on average, and eyes this low read young', "figure.Head(age=...) raises them, or face={'eye_z': .47}"))
+    aside = f' (not judged: {", ".join(left_out[:6])}{" ..." if len(left_out) > 6 else ""})' if left_out else ''
+    _say(quiet, notes, f'{mesh.name}: the face is sound' + (f' (limits by age held: {", ".join(held)})' if held else '') + aside, mesh.name, 'face')
+    return {'width': width, 'eye_z': eye_z, 'limits': held, 'left_out': left_out, 'notes': notes}
 
 
 def pose(joints, quiet=False):
