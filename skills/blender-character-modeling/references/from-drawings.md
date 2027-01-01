@@ -10,8 +10,8 @@ It is the method of Andrew DiZenzo's anime-pilot, https://github.com/andrewtdiz/
 
 1. **Drawings you can measure.** Front, side and back of the whole body, without perspective, at one scale, feet on one line, arms a little away from the body. A turnaround of the head (front, three quarter, side, back), because a full figure gives the face too few pixels. Plain background in a colour the character does not wear. One pretty picture in perspective is not enough: ask for these.
 2. **Numbers with a name and a source.** For each curve take 6 to 12 points, more only where it bends: "half width of the waist, front drawing". Take widths and heights from the front and only depth from the side, since drawn views never agree fully. Measure to the outer edge of a drawn outline.
-3. **A render that can be compared:** `blender -b --python studio.py`, an orthographic camera or a very long lens, the drawing's grey as background, one light, the same millimetres to a pixel as the drawing, twice the size you will look at. Blinking, wind and random seeds off, so that any difference is your change.
-4. **Overlay.** Lines only the drawing has in one colour, lines only the render has in another. The repository's `compare.py` does this for pictures from any program. Read it as an instruction: "the jaw is 6 pixels outside on both sides, at 0.8 mm a pixel" means widen two rows by 5 mm.
+3. **A render that can be compared:** a script of your own that renders with an orthographic camera or a very long lens, the drawing's grey as background, one light, the same millimetres to a pixel as the drawing, twice the size you will look at. Blinking, wind and random seeds off, so that any difference is your change.
+4. **Overlay.** Lines only the drawing has in one colour, lines only the render has in another. anime-pilot's own `compare.py` does this for pictures from any program (this repository's `tools/compare.py` is something else: it compares finished models). Read it as an instruction: "the jaw is 6 pixels outside on both sides, at 0.8 mm a pixel" means widen two rows by 5 mm.
 5. **One change a round, a round under a minute.** Go from large to small: outline, then jaw, waist and hem, then features, then colour. For a matter of taste (eye size, shade colour), render five values side by side and choose.
 
 Keep a whole figure on screen from the first hour, rough parts and all. A bald head or missing hands is all anyone sees.
@@ -30,7 +30,7 @@ Heights are from the chin, as a share of chin to crown without hair. Two charact
 | Brows, tip of the nose, mouth | 50 %, 26 %, 13.5 % up |
 | Face width at the eyes | 60 % of the head's height |
 | Width at the mouth | 70 % of that, then a small pointed chin |
-| One eye | 27 % of the face's width; 0.58 as high as wide for a cool look, 0.65 for a gentle one |
+| One eye | 27 % of the face's width; 0.58 as high as wide for a cool look, 0.65 for a gentle one. `figure.eyes` draws 1.06 unless told: give `height=` 0.58 to 0.65 of `width` |
 | Between the eyes | 1.1 to 1.3 eye widths |
 | Nose | stands out 7 % of the head's height, and shows only from the side |
 | Whole figure | 6.5 heads |
@@ -45,7 +45,7 @@ The usual faults: eyes too small, too high or too close together, a jaw too wide
 
 The kit draws eyes as flat shapes; these are the layers a close-up needs, from the back: a white that is slightly blue; an iris in flat bands, dark under the lid and pale at the bottom, with a dark rim; **the lid's shadow across white and iris**, which sets the eye into the head; one large light and two or three small ones; the upper lashes as one bold shape, thick in the middle; a fine lower line. Eyes glisten because the layers move differently as the view turns: the iris drifts toward the viewer and the lights run the other way.
 
-A blink is 0.075 s down, 0.10 s shut and 0.18 s up, every 2 to 4 seconds at uneven times.
+A blink takes 3 to 5 frames at 24 a second (blender-character-animation), every 2 to 4 seconds at uneven times: close faster than you open.
 
 ## Body, hair and clothes
 
@@ -53,7 +53,7 @@ A blink is 0.075 s down, 0.10 s shut and 0.18 s up, every 2 to 4 seconds at unev
 - **Loose cloth** is a sheet through cross-sections, with a few broad folds that grow toward the hem. Make lengths depend on one number, so that a shorter coat is one edit.
 - **Hair:** a shell traced from the three views, at least 6 mm off the skull, then locks on it that are widest in the middle and end in a point, unequal in width and length. Front locks must lie 5 to 15 mm off the chest, in motion too.
 - **Draw seams, wrinkles and kneecaps; do not model them.** Spend the triangles on round outlines, since a corner in the silhouette shows at once in this style.
-- **Build with the arms about 60 degrees down,** near how they are carried. From a T-pose the shoulders fold badly.
+- **Do not build from a T-pose:** the shoulders fold badly. anime-pilot builds with the arms about 60 degrees down; this kit's `body(arms=38)` is its tested default, and at 60 and more the rings of `figure.retopo` cross.
 
 ## Before calling it done
 

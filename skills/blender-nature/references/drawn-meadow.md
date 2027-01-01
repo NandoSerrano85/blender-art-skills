@@ -2,7 +2,7 @@
 
 How an anime field is put together: ground, path, grass, boulders, trees and the light that joins them. `scripts/land.py` builds the first four; `drawn.foliage` does the trees.
 
-The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, so the numbers below are the ones its code panels show on screen. It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
+The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, and no link to the film was kept: the numbers below are the ones its code panels showed on screen, and cannot be checked from here. It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
 
 ## What makes it read as painted
 
@@ -31,9 +31,9 @@ Flat, evenly coloured earth is the first thing that gives a built scene away. So
 - **A blade is a strip** of a few rows, two points to a row and one at the tip. It is widest about a third of the way up and ends in a point.
 - **It bends with the square of its height**, so the foot stands and the tip leans.
 - **A tuft is a handful of blades a golden angle apart** (2.399 radians), each farther out than the last by the square root of its number. None hides another.
-- **Tufts stand on a grid, each moved within its cell** and turned at random. `flora.cover` does the same job in patches.
+- **The film's tufts stand on a grid, each moved within its cell** and turned at random. `flora.cover` places them at random instead, in patches.
 - **Colour runs from a dark foot to a light tip.** A few blades are dry and yellow.
-- **Every blade is shaded as if it looked straight up.** A field lit by its real blade normals flickers into noise; with one normal it is one calm tone that only cast shadows divide.
+- **Every blade is shaded as if it looked straight up.** A field lit by its real blade normals flickers into noise; with one normal the light adds none. The colours still differ, foot to tip and tuft to tuft, so a thick field stays lively, and far off it reads as a fine even texture. Cover thinly there.
 - The film draws about 11,000 blades near the camera and lets their height fall away toward the rim of that patch. Here: cover thickly what the camera sees, and thinly beyond.
 
 Do not give blades an outline: a line on both sides turns a blade black.
@@ -67,5 +67,7 @@ The film builds a tree as a trunk of rings with a radius each, limbs that fork i
 `drawn.crown` is the plainer way: solid masses with leaves on the rim only. The film's trunk forks low into five or six limbs that stay visible under the crown. Its bark is long plates that run along trunk and limbs, dark and lighter brown with hard edges (#6E5A48, #9E866B on screen), mostly in the crown's shade. `painted('bark')` draws such plates along each branch, from the attribute `grain`. The leaf paint starts from #569E40.
 
 ## Light
+
+The paint reads one sun of 50 or more, in Eevee, under a world no brighter than 1, with the view transform Standard. `nature_check.check()` reports what is off. Nothing of it travels in a glTF or FBX file.
 
 The film's sun stands at about 45 degrees, from the left and a little in front. With the sun behind the camera everything is lit and flat; with it behind the trees everything is shade. From the side, every crown and stone shows both tones and shadows cross the ground.

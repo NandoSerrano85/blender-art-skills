@@ -75,7 +75,7 @@ mesh_check: {} edges are shared by more than two faces after the modifiers
 mesh_check: {} edges between faces that point opposite ways
 mesh_check: {} edges shared by more than two faces
 mesh_check: {} faces lie exactly on top of others
-mesh_check: {} faces pass through the same skin{}
+mesh_check: {} triangles pass through the same skin{}
 mesh_check: {} faces, over the hero budget of {}
 mesh_check: {} of {} pieces face inward, among them the largest
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
@@ -147,3 +147,7 @@ nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any woo
 nature_check: {} branches are thicker than the branch they grow from, the worst {} t
 nature_check: {} branches start outside the branch they belong to, the farthest by {
 nature_check: {} faces with every leaf real, over the limit of {}
+nature_check: the painted meadow is rendered with {}: every surface comes out in the
+nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
+nature_check: the sky lights the painted meadow with {}: its shadows are gone
+nature_check: the leaves read a sun that is not in this scene: their light and shade

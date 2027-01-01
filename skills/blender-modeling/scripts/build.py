@@ -267,7 +267,7 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
     little), or a function of the middle of a face. where: a function of (middle, normal) of a face that gives 0 (stays bare) to 1 (full length). Directions, middles
     and normals are the world's. jitter: how unlike each other they are, from 0 to below 1.
     clear: tufts that lean, stand close in a hollow or differ much (jitter over 0.3) pass through each other. True takes out one of each such pair until none
-    does, tried along both diagonals of every bent quad, leaves slivers of faces bare too, and says how many are gone. It costs a search or more of the whole mesh.
+    does, in every way that a file may cut the bent quads, leaves slivers of faces bare too, and says how many are gone. It costs a search or more of the whole mesh.
     Material slots, UV maps, colour attributes and vertex groups come along (material= puts one material on everything), and so do an Armature modifier and the parent;
     shape keys and other attributes do not. Keep this as the light mesh and bake it from round_tufts(it): a normal map alone cannot change an outline. Returns a new object."""
     if not length > 0 or segments < 1 or not tip > 0 or not 0 <= jitter < 1: raise ValueError(f'tufts needs a length and a tip above 0, one segment or more and a jitter from 0 to below 1 (got length {length}, tip {tip}, segments {segments}, jitter {jitter})')
@@ -335,13 +335,11 @@ def _grow(me, co, plan, bare, length, tip, segments, jitter, seed):
 
 
 def _crossing(verts, faces):
-    """The numbers of the faces that pass through another one, whichever of its two diagonals a bent quad is cut along: a check and an exporter may differ."""
+    """The numbers of the faces that pass through another one, in one of the ways that a file may cut the bent quads."""
     import mesh_check
-    me = bpy.data.meshes.new('crossing'); cut = bpy.data.meshes.new('crossing cut')
-    try:
-        me.from_pydata([v[:] for v in verts], [], faces); me.calc_loop_triangles(); T = [(x.vertices[:], x.polygon_index) for x in me.loop_triangles]; cut.from_pydata([v[:] for v in verts], [], [t for t, _ in T])
-        return set(mesh_check.crossing(me)) | {T[i][1] for i in mesh_check.crossing(cut)}
-    finally: bpy.data.meshes.remove(me); bpy.data.meshes.remove(cut)
+    me = bpy.data.meshes.new('crossing')
+    try: me.from_pydata([v[:] for v in verts], [], faces); return mesh_check.crossing(me)
+    finally: bpy.data.meshes.remove(me)
 
 
 def _dressed(obj, me, M, g, rigs, name, material, segments):

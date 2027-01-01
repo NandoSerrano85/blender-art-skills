@@ -70,12 +70,14 @@ The rest of a drawn meadow is in `land`, for Eevee:
 ```python
 import land
 land.sun((-.6, -.4, .7));  g = land.ground((30, 30), path=[(-15, -2), (-3, 1), (15, 3)])       # the attribute 'soil' is the path
-land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5);  land.pebbles(g)                             # a block cut by planes into flat faces; small stones on the path
+land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5, on=g);  land.pebbles(g)                                         # a block cut into flat faces; stones on the path
 flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=40, contrast=.3, avoid=land.keep_off(g));  land.verge(g)   # tall grass, then the short strip onto the path
 t = tree.grow('oak', detail=.15);  drawn.foliage(t, land.painted('leaf'));  t.wood.data.materials[0] = land.painted('bark')
 ```
 
-- **One pair of tints for the picture.** Every paint is multiplied by a sun tint where it is lit and by a shade tint elsewhere, cast shadows included. `land.painted(kind)` does this for turf, rock, grass, bark and leaf. For a material from blender-cel-shading, give it the two colours of `land.tones('#569e40')`.
+- **Set up the picture:** Eevee, view transform Standard (AgX greys the paint), a world no brighter than 1, one sun. `nature_check.check()` reports each.
+- **Blender only.** A glTF or FBX file cannot hold the paint: turf and rock glow white in a `.glb`, and `tree.plain` turns the ground one green, without its path.
+- **One pair of tints for the picture.** Every paint is multiplied by a sun tint where it is lit and by a shade tint elsewhere, cast shadows included. `land.painted(kind)` does this for turf, rock, grass, bark and leaf. For a crown or bark, give a toon material the two colours of `land.tones('#569e40')`, and call `toon.light` with the sun's direction, without `cast=True`.
 - **Leaves in clusters.** `drawn.foliage` covers about eleven balls, each with two smaller ones on it, with clusters of small leaves that stand in and out of them. Every leaf is shaded as its place on its ball: each mass turns softly from a lit top to a dark underside, darker still in the folds between masses, and the outline is lumpy and leafy. It is the look of a tree in an anime game; `drawn.crown` is the plainer one of a painted background. About 140,000 faces at the defaults: lower `cards=` or `leaves=` for the distance.
 - **The path is trodden in:** a bed below the turf, two ruts, lumps, and earth that is darker where it lies low. Grass never ends on a line: `land.verge` is the strip of short, pale tufts that thins out onto the earth.
 - **A rock is worn and painted:** rounded edges (`soft=0` for crisp ones), blotches, cool grey weathering, a few cracks, darker toward the ground, moss in soft patches with blades of grass in it.
@@ -92,7 +94,7 @@ Then look. Render the tree black on white at 100 pixels high: can you name it? `
 
 ## Not here yet
 
-Realistic rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. Drawn ground and boulders have no check yet: look at them.
+Realistic rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. `nature_check` judges a drawn meadow's surroundings, not its looks: look at it.
 
 ## Learn and improve
 

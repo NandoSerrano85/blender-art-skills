@@ -403,7 +403,7 @@ def _():
     expect(len(same.data.vertices) == len(P) and np.allclose([v.co[:] for v in same.data.vertices], P), 'one seed gave two rocks'); expect(len(other.data.vertices) != len(P) or not np.allclose([v.co[:] for v in other.data.vertices], P), 'two seeds gave one rock')
     more = land.rock((1.6, 1.2, .9), seed=3, feet=2, soft=0); expect(len(more.data.vertices) > len(P), 'the stones at its foot are missing')
     worn = land.rock((1.6, 1.2, .9), seed=3, feet=0); W = np.array([v.co[:] for v in worn.data.vertices]); bm = bmesh.new(); bm.from_mesh(worn.data); expect(all(e.is_manifold for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the worn rock is open or inside out'); bm.free()
-    expect(len(W) > 1.5 * len(P) and not any(e.use_edge_sharp for e in worn.data.edges), 'the edges of the worn rock are not rounded'); near(W[:, 2].max(), .9, .04, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
+    expect(len(W) > 1.5 * len(P) and not any(e.use_edge_sharp for e in worn.data.edges), 'the edges of the worn rock are not rounded'); near(W[:, 2].max(), .9, 1e-3, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
     kids = [c for c in worn.children if c.get('land') == 'moss']; expect(len(kids) == 1 and len(kids[0].data.polygons) > 40, 'no blades of grass in the moss'); expect(not land.rock(seed=3, tufts=False).children and not land.rock(seed=3, moss=0).children, 'blades where none were asked for, or without moss')
     raises(lambda: land.rock((1, 0, 1)), 'metres above 0'); raises(lambda: land.rock(moss=2), 'from 0 to 1')
 
@@ -423,6 +423,7 @@ def _():
     between(np.ptp(P[:, 2]), .2, .9, 'rise of the field'); near(np.ptp(P[:, 0]), 20, 1e-4, 'its size'); damp = attr(g, 'damp'); expect(damp[s == 0].max() == 0 and damp[s > .9].max() > .6, 'damp earth is not on the path alone')
     flat = land.ground((20, 20), path=line, width=2.4, relief=0); z = np.array([v.co.z for v in flat.data.vertices]); fs = attr(flat, 'soil'); between(float(z[fs == 0].mean() - z[fs > .95].mean()), .04, .12, 'how far the path is trodden in, in metres'); between(float(z[fs > .95].std()), .008, .04, 'ruts and lumps on the path')
     plain = land.ground((20, 20), relief=.5); expect(attr(plain, 'soil').max() == 0, 'a ground without a path has earth')
+    sunk = (P[:, 2] - np.array([v.co.z for v in plain.data.vertices]))[s > .99]; expect(sunk.mean() < -.02, f'the path does not lie lower than the field: {sunk.mean():.3f} m'); expect(sunk.std() > .001, 'the path keeps every small rise of the field')
     circles = land.keep_off(g); tufts = [land.tuft(seed=i) for i in range(4)]; c = flora.cover(g, tufts, per_m2=30, contrast=.2, avoid=circles); Q = np.array([v.co[:] for v in c.data.vertices])
     expect(len(Q) > 5000, f'only {len(Q)} tufts grew'); between(float((land._to_line(Q[:, :2], land._curve(np.array(line, float))) < .6).mean()), 0, .002, 'share of the tufts that stand in the middle of the path')
     g.location = (5, 0, 0); moved = land.keep_off(g); near(moved[0][0] - circles[0][0], 5, 1e-4, 'the circles after the ground was moved')
@@ -478,6 +479,119 @@ def _():
     a, b = land.painted('rock'), land.painted('rock'); expect(a == b, 'the same paint was made twice'); expect(land.painted('rock', shade='#404040') != a, 'another tint gave the same material')
     expect(all(land.painted(k).node_tree.nodes for k in land.PAINT), 'a paint has no nodes'); raises(lambda: land.painted('snow'), 'no paint'); raises(lambda: land.painted('turf', colors=('#fff',)), 'takes 5')
     s = land.sun((-.6, -.4, .7)); d = s.rotation_quaternion @ __import__('mathutils').Vector((0, 0, 1)); expect(d.x < 0 and d.y < 0 and d.z > 0, 'the sun does not stand where it was put'); raises(lambda: land.sun((1, 0, -1)), 'above the ground')
+
+
+def flat_share(r): return sum(p.area for p in r.data.polygons if len(p.vertices) > 4 and abs(p.normal.z) < .9) / sum(p.area for p in r.data.polygons)
+
+
+@case('the boulder has exactly the width, depth and height asked for, also when it is long or flat; cuts and chips both shape it; turn and at place it')
+def _():
+    for size in ((6, 1, .5), (3, 1, .6), (1.5, 1.2, .9), (.2, .2, 2)):
+        for seed in range(6):
+            r = land.rock(size, seed=seed, feet=0); P = places(r); got = np.ptp(P, axis=0)
+            expect(np.allclose(got, size, rtol=1e-3), f'{size}, seed {seed}: {got}'); near(P[:, 0].max(), size[0] / 2, size[0] * .01, 'it is not in the middle of its place'); bpy.data.objects.remove(r)
+    plain, cut = [np.mean([flat_share(land.rock(cuts=c, chips=0, feet=0, seed=k)) for k in range(4)]) for c in (0, 10)]; expect(cut > plain + .2, f'ten cuts leave no more flat faces than none: {cut:.2f} and {plain:.2f}')
+    whole, chipped = [np.mean([len([p for p in land.rock(cuts=0, chips=c, feet=0, seed=k).data.polygons if len(p.vertices) > 4]) for k in range(4)]) for c in (0, 1)]; expect(chipped > whole + 5, f'chips=1 breaks no flakes off: {chipped} faces and {whole}')
+    r = land.rock((2, 1, 1), at=(5, -3, 2), turn=90, feet=0); bpy.context.view_layer.update(); W = np.array([r.matrix_world @ v.co for v in r.data.vertices])
+    expect(np.allclose(np.ptp(W, axis=0), (1, 2, 1), rtol=1e-3) and np.allclose((W.max(0) + W.min(0)) / 2, (5, -3, 2.5), atol=.02), f'turned and placed, it is {np.ptp(W, axis=0)} at {(W.max(0) + W.min(0)) / 2}')
+
+
+@case('a drawn rock has no doubled points and no face without area, and every tuft stands on feet of its own')
+def _():
+    for seed in range(40):
+        r = land.rock(seed=seed); P = places(r); E = np.array([e.vertices for e in r.data.edges]); short = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1).min(); area = min(p.area for p in r.data.polygons)
+        expect(short > 1e-3 and area > 1e-8, f'seed {seed}: an edge of {short:.2g} m, a face of {area:.2g} m2'); bpy.data.objects.remove(r)
+    feet = [places(t)[attr(t, 'along') < .01][:, :2].reshape(-1, 2, 2).mean(1) for t in (land.tuft(seed=1), land.tuft(seed=2))]; expect(np.linalg.norm(feet[0] - feet[1], axis=1).max() > .01, 'two tufts stand on one pattern of feet')
+
+
+@case('a rock given a ground stands on it: no edge of its base in the air, on a scaled, turned and moved ground too')
+def _():
+    g = land.ground((20, 20), relief=1.2); g.scale = (1.5, 1, 2); g.rotation_euler[2] = .7; g.location = (3, 0, 1); rng = np.random.default_rng(5)
+    for k, (x, y) in enumerate(rng.uniform(-6, 6, (25, 2))):
+        r = land.rock((1.6, 1.2, .9), at=(x + 3, y, 99), turn=k * 31, seed=k % 5, on=g); bpy.context.view_layer.update(); W = np.array([r.matrix_world @ v.co for v in r.data.vertices]); base = W[places(r)[:, 2] < 1e-3]
+        air = base[:, 2] - land.height(g, base[:, 0], base[:, 1]); expect(air.max() <= 0, f'at {x:.1f}, {y:.1f} there is {air.max():.3f} m of air under the base'); expect(W[:, 2].max() > land.height(g, x + 3, y) + .2, 'it was sunk out of sight'); bpy.data.objects.remove(r)
+    flat = land.ground((4, 4), relief=0, at=(0, 0, 2)); near(land.height(flat, 0, 0), 2.0, .05, 'the height of a flat ground')
+    before = len(bpy.data.objects), len(bpy.data.meshes); raises(lambda: land.rock(on=flat, at=(9, 9, 0)), 'not over'); expect((len(bpy.data.objects), len(bpy.data.meshes)) == before, 'a refused rock stayed in the file')
+
+
+@case('keep_off follows a ground that was turned and scaled: no grass stands on the earth')
+def _():
+    line = [(-10, -2), (0, 1), (10, -1)]
+    for scale, turn in (((2, 2, 2), 0), ((1, 1, 1), 90), ((3, 1, 1), 30)):
+        g = land.ground((20, 20), path=line); g.scale = scale; g.rotation_euler[2] = math.radians(turn); g.location = (4, 1, 0)
+        c = flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=8, contrast=.2, avoid=land.keep_off(g)); bpy.context.view_layer.update()
+        Q = np.array([c.matrix_world @ v.co for v in c.data.vertices]); W = np.array(g.matrix_world.inverted()); L = Q @ W[:3, :3].T + W[:3, 3]
+        on = float((land._to_line(L[:, :2], land._curve(np.array(line, float))) < .6).mean()); expect(on < .002, f'scale {scale}, turned {turn}: {on:.1%} of the tufts stand in the middle of the path'); bpy.data.objects.remove(g); bpy.data.objects.remove(c)
+
+
+@case('land.sun stands in the scene you are in, leaves an object of yours with its name alone, and points where you say under a turned parent')
+def _():
+    from mathutils import Vector
+    first = reset(); other = bpy.data.objects.new('land sun', bpy.data.lights.new('land sun', 'POINT')); first.collection.objects.link(other)
+    a = land.sun((-1, 0, 1)); expect(a != other and a.data.type == 'SUN' and other.data.type == 'POINT', 'a light of the user was taken for the sun'); expect(land.sun((-1, 0, 1)) == a, 'a second sun was made')
+    way = lambda o: tuple(round(float(v), 2) + 0.0 for v in o.matrix_world.to_3x3().normalized() @ Vector((0, 0, 1)))
+    b_scene = bpy.data.scenes.new('B'); bpy.context.window.scene = b_scene; b = land.sun((1, 0, 1)); bpy.context.view_layer.update()
+    expect(b.name in b_scene.objects and b != a, 'the second scene got no sun'); bpy.context.window.scene = first; bpy.context.view_layer.update(); expect(way(a) == (-.71, 0, .71), f'the sun of the first scene was turned: {way(a)}')
+    p = bpy.data.objects.new('turned', None); first.collection.objects.link(p); p.rotation_euler = (1, 0, 2); a.parent = p; land.sun((0, -1, 1)); bpy.context.view_layer.update(); expect(way(a) == (0, -.71, .71), f'under a turned parent it points {way(a)}')
+
+
+@case('odd input to the drawn meadow is refused in words, and a width the faces cannot hold is not drawn in pieces')
+def _():
+    for f, text in ((lambda: land.rock(cuts=1.5), 'whole number'), (lambda: land.rock(size=(1, 1)), '3 numbers'), (lambda: land.ground(30), '2 numbers'), (lambda: land.ground((float('nan'), 3)), '2 numbers'),
+                    (lambda: land.ground((10, 10), path=[(0, float('nan')), (1, 1)]), 'two or more'), (lambda: land.ground((10, 10), path=[(40, 40), (50, 50)]), 'does not cross'), (lambda: land.ground((10, 10), path=[(-5, 0), (5, 0)], width=.5), 'breaks into pieces'),
+                    (lambda: land.tones('red'), 'not a colour'), (lambda: land.painted('turf', colors=('a', 'b', 'c', 'd', 'e')), 'not a colour'), (lambda: land.sun((1, 1)), '3 numbers'), (lambda: land.tuft(blades=2.5), 'whole number')): raises(f, text)
+    land.rock(seed=-3); land.ground((4, 4), seed=-3); land.tuft(seed=-3); land.ground((10, 10), path=[(-5, 0), (5, 0)], width=.5, cell=.1)
+    expect(land.tones('#fff') == land.tones('#ffffff'), "'#fff' is not white"); expect(land.tones('#ffffff', sun=(2, 2, 2))[0] == '#ffffff', 'a tint above 1 made no colour')
+
+
+def _top(sc, path, side, px):
+    """The scene seen straight from above, everything lit."""
+    cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); cam.data.type = 'ORTHO'; cam.data.ortho_scale = side; cam.location = (0, 0, 10); sc.camera = cam
+    sc.render.engine = 'BLENDER_EEVEE'; sc.render.resolution_x = sc.render.resolution_y = px; sc.view_settings.view_transform = 'Standard'; sc.render.filepath = out(path); bpy.ops.render.render(write_still=True); return pixels(sc.render.filepath)[:, :, :3]
+
+
+@case('the paints show what they are told: earth on the path, moss where it grows, a tone to a face, a blade from dark foot to light tip, a few dry tufts', needs='eevee', slow=True)
+def _():
+    sc = reset(); sc.world.color = (1, 1, 1); land.sun((0, 0, 1))
+    def card(kind, x, y, half, **values):
+        me = bpy.data.meshes.new('card'); me.from_pydata([(x - half, y - half, 0), (x + half, y - half, 0), (x + half, y + half, 0), (x - half, y + half, 0)], [], [(0, 1, 2, 3)])
+        for k, v in values.items(): land._value(me, k, [v] * 4)
+        me.materials.append(land.painted(kind)); o = bpy.data.objects.new('card', me); sc.collection.objects.link(o); return o
+    rows = [('turf', dict(soil=0)), ('turf', dict(soil=1)), ('rock', dict(tone=0, moss=0)), ('rock', dict(tone=1, moss=0)), ('rock', dict(tone=0, moss=1)), ('grass', dict(along=0)), ('grass', dict(along=1))]
+    for i, (kind, values) in enumerate(rows): card(kind, i - 3, 3, .45, **values)
+    dry = [card('grass', (i % 12) * .6 - 3.3, -(i // 12) * .45, .15, along=1) for i in range(72)]
+    a = _top(sc, 'land_paint.png', 8, 320); at = lambda x, y: a[int(160 - y * 40) - 12:int(160 - y * 40) + 13, int(160 + x * 40) - 12:int(160 + x * 40) + 13].reshape(-1, 3).mean(0)
+    field, earth, dark_stone, lit_stone, moss, foot, tip = [at(i - 3, 3) for i in range(7)]
+    expect(field[1] > field[0] and earth[0] > earth[1] > earth[2], f'field {field}, path {earth}'); expect(lit_stone.sum() > dark_stone.sum() + .15, f'two tones of stone: {dark_stone} {lit_stone}')
+    expect(moss[1] > moss[2] + .15 and dark_stone[1] < dark_stone[2] + .1, f'moss {moss} on stone {dark_stone}'); expect(tip.sum() > foot.sum() + .3, f'foot {foot}, tip {tip}')
+    yellow = np.mean([at(o.data.vertices[0].co.x + .15, o.data.vertices[0].co.y + .15)[0] > at(o.data.vertices[0].co.x + .15, o.data.vertices[0].co.y + .15)[1] * .97 for o in dry]); between(float(yellow), .03, .35, 'share of the tufts that are dry')
+
+
+@case('the brush strokes of the field are turned, not all stripes along Y', needs='eevee', slow=True)
+def _():
+    sc = reset(); sc.world.color = (1, 1, 1); land.sun((0, 0, 1)); land.ground((24, 24), relief=0)
+    g = _top(sc, 'land_strokes.png', 20, 256)[:, :, 1]; dx, dy = g[1:-1, 2:] - g[1:-1, :-2], g[:-2, 1:-1] - g[2:, 1:-1]      # rows run downward, so up is the row before
+    across = .5 * math.degrees(math.atan2(2 * (dx * dy).sum(), (dx * dx).sum() - (dy * dy).sum())); along = (across + 90) % 180
+    metric('drawn turf: direction of the strokes, degrees from X', along); between(along, 30, 75, 'direction of the strokes, degrees from X')
+
+
+@case('fault: a drawn meadow in the wrong surroundings is named, each fault on its own, and other scenes are left in silence')
+def _():
+    def build():
+        sc = reset(); sc.render.engine = 'BLENDER_EEVEE'; sc.view_settings.view_transform = 'Standard'; land.sun(); g = land.ground((10, 10), relief=.8)
+        return sc, g, land.rock(on=g, at=(1, 1, 0))
+    def said(severity, word):
+        notes = nc.check(quiet=True); expect(len(notes) == 1 and notes[0].severity == severity and word in notes[0], f'one "{severity}" about {word!r} was expected: {notes}')
+    sc, g, r = build(); bpy.context.view_layer.update(); before = sorted(o.name for o in bpy.data.objects), len(bpy.data.meshes), r.matrix_world.copy()
+    expect(nc.check(quiet=True) == [], f'a sound meadow was faulted: {nc.check(quiet=True)}'); expect((sorted(o.name for o in bpy.data.objects), len(bpy.data.meshes), r.matrix_world) == before, 'the check changed the scene')
+    sc.render.engine = 'CYCLES'; said('must fix', 'CYCLES')
+    sc, g, r = build(); sc.objects['land sun'].data.energy = 5; said('must fix', 'no strong sun')
+    sc, g, r = build(); bpy.data.objects.remove(sc.objects['land sun']); said('must fix', 'no strong sun')
+    sc, g, r = build(); land.sun((1, 0, 1), name='another'); said('should fix', '2 strong suns')
+    sc, g, r = build(); sc.world = bpy.data.worlds.new('bright'); sc.world.use_nodes = True; bg = sc.world.node_tree.nodes['Background']; bg.inputs['Color'].default_value = (1, 1, 1, 1); bg.inputs['Strength'].default_value = 3; said('must fix', 'shadows are gone')
+    sc, g, r = build(); sc.view_settings.view_transform = 'AgX'; said('should fix', 'view transform')
+    sc, g, r = build(); r.location.z += .5; said('should fix', 'of air under'); expect(nc.check(r, quiet=True), 'a rock given by itself is not looked at')
+    sc = reset(); sc.render.engine = 'CYCLES'; tree.grow('birch', height=3, detail=.05); expect(not [n for n in nc.check(quiet=True) if 'meadow' in n], 'a scene without a meadow was told about one'); expect(nc.meadow(quiet=True) == [], 'meadow() spoke of a scene without one')
 
 
 @case('a rock throws a clean shadow on the painted ground, bluer and darker than the light', needs='eevee', slow=True)
