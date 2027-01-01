@@ -510,7 +510,7 @@ def _():
 
 @case('tiny islands join a neighbour where that costs little stretch')
 def _():
-    o = crumpled(); join = u._join; u._join = lambda obj: 0
+    o = crumpled(); join = u._join; u._join = lambda *a: 0
     try: u.unwrap(o); was = u.report(o, quiet=True)
     finally: u._join = join
     u.unwrap(o); r = u.report(o, quiet=True)
@@ -685,7 +685,7 @@ def _():
 @case('scraps join in a model that is under half used with a hundred of them, or under 35 % used with any')
 def _():
     def calls(o):
-        got, join = [], u._join; u._join = lambda obj: got.append(1) or join(obj)
+        got, join = [], u._join; u._join = lambda *a: got.append(1) or join(*a)
         try: u.unwrap(o)
         finally: u._join = join
         return len(got)
