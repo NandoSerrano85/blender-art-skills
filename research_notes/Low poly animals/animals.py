@@ -33,7 +33,7 @@ def fox(leg=0.0, muzzle=1.0, fat=1.0):
     body = lp.from_side_outline('fox', [up(p) for p in points], widths,
         legs=[lp.leg(-.135, .085 * fat, x=.07 * fat), lp.leg(.155, .11 * fat, end='hind', x=.08 * fat)], budget=1000)
     lp.colour(body, '#d4651f')
-    lp.colour(body, WHITE, where=lambda c, n, p: p == 'body' and (n.z < -.25 and c.y < -.08 or c.y < -.33 and c.z < .43 + leg or c.y < -.17 and n.y < -.3 and c.z < .36 + leg))
+    lp.colour(body, WHITE, where=lambda c, n, p: p == 'body' and (n.z < -.25 and c.y < -.08 and abs(c.x) < .055 * fat or c.y < -.33 and c.z < .43 + leg or c.y < -.17 and n.y < -.3 and c.z < .36 + leg and abs(c.x) < .075 * fat))
     lp.colour(body, DARK, where=lambda c, n, p: p.endswith('leg') and c.z < .125 + leg * .4)
     lp.colour(body, BLACK, where=lambda c, n, p: p == 'last end')
     tail = lp.limb('tail', [(0, y, z + leg, r * fat) for y, z, r in ((.22, .33, .03), (.30, .31, .062), (.40, .255, .082), (.49, .205, .062), (.585, .20, .008))], sides=8, budget=120)
@@ -76,11 +76,11 @@ def horse():
     crest = lp.shell('mane', body, lambda c, n, p: p == 'body' and abs(c.x) < .1 and n.z > .15 and n.y > -.25 and -.93 < c.y < -.36, .05, lift=.006, move=_crest, budget=200, quiet=True)
     lp.colour(crest, mane)
     fore = lp.limb('forelock', [(0, -.90, 2.12, .05, .025), (0, -1.0, 2.07, .055, .018), (0, -1.07, 1.95, .006)], sides=4, quiet=True); lp.colour(fore, mane)
-    tail = lp.limb('tail', [(0, .68, 1.43, .06), (0, .88, 1.36, .10, .09), (0, 1.02, .98, .13, .11), (0, 1.04, .66, .11, .09), (0, 1.01, .44, .065, .05)], sides=8, budget=120, quiet=True)
+    tail = lp.limb('tail', [(0, .72, 1.36, .06), (0, .83, 1.30, .082, .075), (0, .93, 1.15, .11, .095), (0, 1.01, .92, .125, .11), (0, 1.04, .66, .11, .09), (0, 1.01, .44, .065, .05)], sides=8, budget=120, quiet=True)
     lp.colour(tail, mane)
     ears = lp.limb('ears', [(.065, -.88, 2.08, .045, .03), (.08, -.875, 2.19, .036, .022), (.098, -.88, 2.31, .004)], sides=4, mirror=True, budget=60, quiet=True)
     lp.colour(ears, coat); lp.colour(ears, mane, where=lambda c, n, p: c.z > 2.2 or n.y < -.4)
-    return [body, crest, fore, tail, ears, *eyes(-.985, 1.985, .108, .035, .022)]
+    return [body, crest, fore, tail, ears, *eyes(-.985, 1.975, .135, .038, .024)]
 
 
 def hen():
