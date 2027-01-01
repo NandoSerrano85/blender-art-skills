@@ -1,7 +1,7 @@
 """blender-textures: materials are wired correctly, downloaded sets are recognised whatever the site calls its files, unwraps and bakes
 hold up - and material_check and uv_bake.report catch each texturing fault they claim to catch.
 """
-import inspect, math, os, random, time
+import contextlib, inspect, io, math, os, random, time
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels
 use('blender-modeling', 'blender-textures', 'blender-lighting-render')
 import bpy
@@ -1130,6 +1130,60 @@ def _():
     finally: u._cover, u.DENSE = was, dense
 
 
+@case('fault: weights are kept for their own unwrap only, pixels adds up two slots of one material, and a slip or a starved part is said')
+def _():
+    def ball():
+        o = b.blob('ball', [((0, 0, 0), (.3, .3, .3))], voxel=.03); b.bake(o)
+        for n in 'ab': o.data.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
+        for f in o.data.polygons: f.material_index = int(f.center.x > 0)
+        return o
+    def uneven(o): return flagged(u.report(o, quiet=True)['notes'], 'density')
+    def smart(o):
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(); bpy.ops.object.mode_set(mode='OBJECT')
+    o = ball(); u.unwrap(o, weight={'a': 16}); u.unwrap(o, layer='light'); o.data.uv_layers.active = o.data.uv_layers['UVMap']
+    expect(not uneven(o), 'an unwrap in another layer took the weights of the first away')
+    for face in o.data.uv_layers['UVMap'].data: face.uv *= .5
+    expect(not uneven(o), 'the same unwrap, half the size, is taken for a new one')
+    smart(o); expect(not uneven(o) and not np.ptp(u._weight_of(o.data)), "weights of the unwrap before are held against Blender's own")
+    u.unwrap(o, weight={'a': 16}); u.unwrap_together([o]); expect(not [a for a in o.data.attributes if a.name.startswith('uv weight')], 'unwrap_together leaves the old weights on the mesh')
+    o = ball(); o.data.materials[1] = o.data.materials[0]; u.unwrap(o); r = u.pixels([o]); near(sum(x['pixels'] for x in r.values()), u._uv_area(o) * 2048 ** 2, 2000, 'pixels of two slots that hold one material')
+    near(sum(x['m2'] for x in u.pixels([o], 512).values()), sum(x['m2'] for x in r.values()), 1e-9, 'surface'); near(sum(x['pixels'] for x in u.pixels([o], 512).values()) * 16 / sum(x['pixels'] for x in r.values()), 1, .001, 'pixels at a quarter of the size')
+    o.scale = (2, 2, 2); bpy.context.view_layer.update(); near(sum(x['m2'] for x in u.pixels([o]).values()) / sum(x['m2'] for x in r.values()), 4, .01, "the object's scale counts")
+    o = ball()
+    def refused(words, **k):
+        try: u.unwrap(o, **k)
+        except ValueError as e: expect(words in str(e), str(e)); return
+        raise AssertionError(f'accepted: {k}')
+    refused('weight is a dict', weight=4); refused('weight is a dict', weight=['a']); refused('no part and no material', weight={bpy.data.objects.new('a', None): 2})
+    refused('multiply to 4096', weight={o: 64, 'a': 64})
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): u.unwrap(o, weight={o: 8})
+    expect('one object alone has nothing to weigh against' in said.getvalue() and 'what each part got' in said.getvalue(), said.getvalue())
+    o = ball(); o.data.materials[0] = bpy.data.materials.get(o.name) or bpy.data.materials.new(o.name); near(float(u._factors([o], u._weighed({o.name: 2}, [o]))[0].max()), 2, 0, 'a name that the object and its material both carry counts once')
+    o = ball(); o.data.materials[0] = bpy.data.materials.new('crumb')
+    for f in o.data.polygons: f.material_index = 1
+    o.data.polygons[0].material_index = 0; said = io.StringIO()
+    with contextlib.redirect_stdout(said): u.unwrap(o, weight={'crumb': 1 / 64}, size=256)
+    expect('crumb: only' in said.getvalue(), f'a part with a few pixels is not named: {said.getvalue()}')
+    bare = b.add('bare', [], []); u.unwrap_together([ball(), bare], weight={'a': 4})
+
+
+@case('fault: a weight cuts an island where it changes, follows the material of a hero part and stays on scraps joined with a margin given')
+def _():
+    def board():
+        bpy.ops.mesh.primitive_grid_add(x_subdivisions=20, y_subdivisions=20, size=1); o = bpy.context.object
+        for n in 'ab': o.data.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
+        for f in o.data.polygons: f.material_index = int(f.center.x > 0)
+        return o
+    o = board(); u.unwrap(o, weight={'b': 4}); r = u.pixels([o]); a, b_ = r[f'{o.name} / a'], r[f'{o.name} / b']
+    near(b_['per metre'] / a['per metre'], 2, .05, 'one flat island of two weights'); expect(u.overlap([o]) < .001, 'its halves lie over each other')
+    o = board(); r = u.bake_hero_asset(o, out('hero/weigh2'), faces=400, size=64, ao_samples=1, quiet=True, weight={'b': 16}); got = r['pixels']
+    dense = {k.split(' / ')[-1]: v['per metre'] for k, v in got.items()}
+    near(dense['b'] / dense['a'], 4, .5, f'pixels along a metre of b over those of a: {got}')
+    expect(u.DENSE < 500_000, 'half a million triangles are unwrapped without a word about the time')
+
+
 @case('a weight per material gives a face more of the picture, and the unwrap is still sound')
 def _():
     def figure():
@@ -1147,7 +1201,7 @@ def _():
         near(face['per metre'] / cloth['per metre'], math.sqrt(w), .03 * math.sqrt(w), f'pixels along a metre of the face over those of the cloth at weight {w}')
         expect(r['stretch'] < 1.5 and not flagged(r['notes'], 'density'), f'the weight is taken for an uneven unwrap: {r["stretch"]:.2f}, {r["notes"]}')
         expect(not r['overlap'] > .001 and not u._near([o], 2048) and u._uv_area(o) > used - .12, f'weight {w}: overlap {r["overlap"]:.3f}, {u._uv_area(o):.2f} used against {used:.2f}')
-    u.unwrap(o); expect('uv weight' not in o.data.attributes, 'the weights of the last unwrap are left on the mesh')
+    u.unwrap(o); expect(not [a for a in o.data.attributes if a.name.startswith('uv weight')], 'the weights of the last unwrap are left on the mesh')
     for weight, words in (({'nose': 2}, 'no part and no material'), ({'face': 0}, 'a number from'), ({'face': '2'}, 'a number from'), ({'face': 100}, 'a number from')):
         try: u.unwrap(figure(), weight=weight)
         except ValueError as e: expect(words in str(e), str(e)); continue
@@ -1177,17 +1231,26 @@ def _():
     o = b.blob('ball', [((0, 0, 0), (.5, .5, .5))], voxel=.035, smooth=0, material=bpy.data.materials.new('a')); b.bake(o); b.roughen(o, .03, 25)
     o.data.materials.append(bpy.data.materials.new('z'))
     for f in o.data.polygons: f.material_index = int(f.center.x > 0)
-    joined = []; real = u._join
-    u._join = lambda *a: joined.append(real(*a)) or joined[-1]
+    joined = []; join = u._join
+    u._join = lambda *a: joined.append(join(*a)) or joined[-1]
     try: u.unwrap(o, weight={'z': 4}, size=512)
-    finally: u._join = real
+    finally: u._join = join
     expect(joined and joined[0] > 20, f'nothing was joined, so the case tries nothing: {joined}')
-    own = u._islands(o)[0]; w = u._weight_of(o.data); mixed = sum(1 for i in range(own.max() + 1) if np.ptp(w[own == i]) > 0)
-    me = o.data; uv, face, after = u._loops(me); flat = np.zeros(len(me.polygons)); np.add.at(flat, face, uv[:, 0] * uv[after, 1] - uv[after, 0] * uv[:, 1]); flat = np.abs(flat) / 2
-    real = np.array([f.area for f in me.polygons]); n = own.max() + 1; dense = np.sqrt(np.bincount(own, flat, n) / np.bincount(own, real * w, n)); off = dense / np.median(dense)
-    expect(off.min() > .7 and off.max() < 1.3, f'an island is {off.min():.2f} to {off.max():.2f} times as dense as its weight says')
+    def told(o):
+        own = u._islands(o)[0]; w = u._weight_of(o.data); mixed = sum(1 for i in range(own.max() + 1) if np.ptp(w[own == i]) > 0)
+        me = o.data; uv, face, after = u._loops(me); flat = np.zeros(len(me.polygons)); np.add.at(flat, face, uv[:, 0] * uv[after, 1] - uv[after, 0] * uv[:, 1]); flat = np.abs(flat) / 2
+        given = np.array([4.0 if f.material_index else 1.0 for f in me.polygons])          # by the material, not by what the mesh says of it
+        real = np.array([f.area for f in me.polygons]); n = own.max() + 1; dense = np.sqrt(np.bincount(own, flat, n) / np.bincount(own, real * given, n)); off = dense / np.median(dense)
+        return off, mixed, np.ptp(w)
+    off, mixed, spread = told(o)
+    expect(spread == 3 and off.min() > .7 and off.max() < 1.3, f'an island is {off.min():.2f} to {off.max():.2f} times as dense as its weight says')
     metric('weights: densest island over its weight', off.max(), 'lower')
     expect(not mixed, f'{mixed} islands hold faces of two weights'); r = u.pixels([o]); near(r[f'{o.name} / z']['per metre'] / r[f'{o.name} / a']['per metre'], 2, .15, 'pixels along a metre, z over a, at weight 4')
+    o.data = o.data.copy(); del joined[:]; u._join = lambda *a: joined.append(join(*a)) or joined[-1]
+    try: u.unwrap(o, weight={'z': 4}, size=512, margin=.008)
+    finally: u._join = join
+    off, mixed, spread = told(o); expect(joined and joined[0] > 20, f'nothing was joined with a margin given: {joined}')
+    expect(spread == 3 and not mixed and off.min() > .7 and off.max() < 1.3, f'with margin= given: weights {spread} apart, {mixed} islands of two, {off.min():.2f} to {off.max():.2f} times as dense as asked')
 
 
 @case('bake_hero_asset and hero.build: a weighted part gets more of the five pictures, and it is said what each got')

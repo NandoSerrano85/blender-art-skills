@@ -45,8 +45,8 @@ def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048, we
     if margin is not None and not 0 <= margin <= WIDEST: raise ValueError(f'margin is a share of the picture from 0 to {WIDEST}, not {margin!r}')
     if not isinstance(size, (int, float, np.integer, np.floating)) or not size >= 8 or size != int(size): raise ValueError(f'size is the side of the picture that will be baked, in pixels, not {size!r}')
     size = int(size); factor = _factors([obj], _weighed(weight, [obj]))[0] if weight else None; _only(obj)
+    if factor is not None and len(factor) and np.ptp(factor) == 0 and factor[0] != 1: finding.show([note(f'{obj.name}: every face weighs the same, so nothing changes: one object alone has nothing to weigh against', 'Weigh one of its materials, or unwrap it together with the others (unwrap_together)')])
     if obj.data.users > 1: obj.data = obj.data.copy()
-    _keep_weight(obj, None)
     tris = len(obj.data.loops) - 2 * len(obj.data.polygons)
     if tris > DENSE: finding.show([note(f'{obj.name}: {tris:,} triangles take some time to unwrap (15 s for 500,000 on four cores, more on a rough shape or a slower machine)', 'A mesh this dense is usually the detailed model: make a light one (quads.remesh, or figure.retopo for a body) and bake the detail onto it')])
     s = obj.scale.copy()
@@ -54,10 +54,10 @@ def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048, we
         from mathutils import Matrix
         obj.data.transform(Matrix.Diagonal((*s, 1))); obj.scale = (1, 1, 1)
         if s.x * s.y * s.z < 0: obj.data.flip_normals()
-    uv = obj.data.uv_layers.get(layer) or obj.data.uv_layers.new(name=layer); obj.data.uv_layers.active = uv
+    uv = obj.data.uv_layers.get(layer) or obj.data.uv_layers.new(name=layer); obj.data.uv_layers.active = uv; _keep_weight(obj, None)
     with _square(obj): _lay(obj, angle, margin, seams, size, factor)
     _keep_weight(obj, factor)
-    if weight: _tell(pixels([obj], size), size)
+    if weight: got = pixels([obj], size); _tell(got, size); finding.show(_starved(got, size))
     return stretch(obj)
 
 
@@ -693,12 +693,13 @@ def unwrap_together(objs, gap=1 / 128, cut=True, weight=None, factors=None):
     for o in objs:
         if o.data.users > 1: o.data = o.data.copy()
     with _square(*objs): _together(objs, gap, cut, factors)
+    if weight: finding.show(_starved(pixels(objs), 2048))
 
 
 def _together(objs, gap, cut, factors=None):
     """The work of unwrap_together, on parts that are ready for it."""
     for o in objs:
-        _keep_weight(o, None)
+        for at in [a.name for a in o.data.attributes if a.name.startswith(WEIGHED)]: o.data.attributes.remove(o.data.attributes[at])
         while len(o.data.uv_layers): o.data.uv_layers.remove(o.data.uv_layers[0])
         o.data.uv_layers.new(name='UVMap')
         if cut: patches(o)
@@ -728,6 +729,7 @@ WEIGHTS = (1 / 64, 64)                                      # the least and the 
 def _weighed(weight, objs, materials=None):
     """weight= in one shape, {('object' or 'material' or 'name', name): factor}, or a refusal that says what there is. materials: those to be found on the
     objects, when they are not the ones they wear."""
+    if not hasattr(weight, 'items'): raise ValueError(f'weight is a dict, {{part, material or its name: how many times the pixels}}, not {weight!r}')
     there = {('object', o.name) for o in objs} | {('material', m.name) for m in (_sources(objs) if materials is None else materials)}
     out = {}
     for key, w in weight.items():
@@ -736,6 +738,8 @@ def _weighed(weight, objs, materials=None):
         name = key if isinstance(key, str) else key.name
         if not any(n == name and kind in ('name', k) for k, n in there): raise ValueError(f'weight names {name!r}, which is no part and no material here. There are: {", ".join(sorted({n for _, n in there}))}')
         out[kind, name] = float(w)
+    for o, f in zip(objs, _factors(objs, out)):
+        if len(f) and not WEIGHTS[0] <= f.min() <= f.max() <= WEIGHTS[1]: raise ValueError(f'{o.name}: the weights of the part and of its material multiply to {f.max() if f.max() > WEIGHTS[1] else f.min():.5g}, outside {WEIGHTS[0]:.3g} to {WEIGHTS[1]}')
     return out
 
 
@@ -758,29 +762,49 @@ def _of_faces(obj, key, kind):
 def _scale(obj, factor):
     """Make every island as many times larger in area as its faces weigh, each about its own middle, and cut an island where the weight changes.
     The islands then lie over each other: pack them."""
+    if not len(obj.data.polygons): return
     own, n, _ = _islands(obj); uv, face, _ = _loops(obj.data); kinds, kind = np.unique(factor, return_inverse=True)
     group = own[face] * len(kinds) + kind.ravel()[face]; many = np.bincount(group, minlength=n * len(kinds))
     mid = np.stack([np.bincount(group, uv[:, i], n * len(kinds)) for i in (0, 1)], 1) / np.maximum(many, 1)[:, None]
     _put(obj, mid[group] + (uv - mid[group]) * np.sqrt(factor[face])[:, None])
 
 
+WEIGHED = 'uv weight '                                      # and the name of the UV layer it belongs to
+
+
+def _face_areas(me):
+    """The area of every face in the active unwrap."""
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype(np.float64)
+    start = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get('loop_start', start); many = np.empty(len(me.polygons), np.int64); me.polygons.foreach_get('loop_total', many)
+    face = np.repeat(np.arange(len(many)), many); loop = start[face] + np.arange(len(face)) - np.repeat(np.cumsum(many) - many, many)
+    after = np.where(loop + 1 < start[face] + many[face], loop + 1, start[face]); a, b = uv[loop] - uv[start[face]], uv[after] - uv[start[face]]
+    return np.abs(np.bincount(face, a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], len(many))) / 2
+
+
 def _keep_weight(obj, factor):
-    """Write the weights on the mesh, so that report() does not take the difference they make for an uneven unwrap; None takes them off."""
-    me = obj.data; at = me.attributes.get('uv weight')
+    """Write the weights of the active UV layer on the mesh, each with the area its face has there now, so that report() does not take the difference
+    they make for an uneven unwrap; None takes them off. Call it when the unwrap is done but for moving and scaling all of it alike."""
+    me = obj.data; name = WEIGHED + me.uv_layers.active.name; at = me.attributes.get(name)
     if at: me.attributes.remove(at)
-    if factor is not None and np.ptp(factor) > 0: me.attributes.new('uv weight', 'FLOAT', 'FACE').data.foreach_set('value', np.asarray(factor, np.float32))
+    if factor is not None and len(factor) and np.ptp(factor) > 0:
+        me.attributes.new(name, 'FLOAT2', 'FACE').data.foreach_set('vector', np.stack([factor, _face_areas(me)], 1).astype(np.float32).ravel())
 
 
 def _weight_of(me):
-    at = me.attributes.get('uv weight'); a = np.ones(len(me.polygons), np.float32)
-    if at and at.domain == 'FACE' and len(at.data) == len(a): at.data.foreach_get('value', a)
-    return a
+    """The weight of every face in the active unwrap: 1 where none is kept, and everywhere once the unwrap is no longer the weighted one (its faces have
+    not all grown or shrunk alike since)."""
+    ones = np.ones(len(me.polygons), np.float32); at = me.attributes.get(WEIGHED + me.uv_layers.active.name)
+    if not at or at.domain != 'FACE' or at.data_type != 'FLOAT2' or len(at.data) != len(ones): return ones
+    kept = np.empty(len(ones) * 2, np.float32); at.data.foreach_get('vector', kept); w, then = kept.reshape(-1, 2).T; now = _face_areas(me); real = then > 1e-10
+    if not real.any(): return ones
+    grew = now[real] / then[real]; middle = np.median(grew)
+    return w if then[real][np.abs(grew - middle) > .05 * middle].sum() <= .02 * then[real].sum() else ones
 
 
 def pixels(objs, size=2048):
     """What each part really got of a picture of `size`: {name: {'pixels', 'per metre' (pixels along a metre), 'm2' (its surface)}}. An object with faces
     of more than one material has a row for each, 'object / material'; a baked material is named after the one it stands for."""
-    out = {}
+    out, area_of = {}, {}
     for o in objs:
         me = o.data; uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2).astype(np.float64)
         me.calc_loop_triangles(); n = len(me.loop_triangles); L = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(-1, 3)]
@@ -792,6 +816,7 @@ def pixels(objs, size=2048):
         for i in used:
             m = o.material_slots[i].material if i < len(o.material_slots) else None; pick = slot == i; got, area = float(flat[pick].sum()), float(real[pick].sum())
             name = o.name if len(used) < 2 else f'{o.name} / {m.get("source", m.name) if m else "no material"}'
+            before = area_of.get(name, (0.0, 0.0)); area_of[name] = got, area = before[0] + got, before[1] + area          # two slots may hold one material
             out[name] = {'pixels': int(round(got)), 'per metre': math.sqrt(got / area) if area else 0.0, 'm2': area}
     return out
 
@@ -800,6 +825,13 @@ def _tell(got, size):
     whole = sum(r['pixels'] for r in got.values()) or 1
     print(f'what each part got of the {size} x {size} picture:')
     for name, r in sorted(got.items(), key=lambda x: -x[1]['pixels']): print(f'  {name}: {r["pixels"]:,} pixels ({r["pixels"] / size ** 2:.1%}), {r["per metre"]:,.0f} to a metre')
+
+
+STARVED = 256                                               # pixels: a part with fewer than a square of 16 has no picture to speak of
+
+
+def _starved(got, size):
+    return [should(f'{name}: only {r["pixels"]:,} pixels of the {size} x {size} picture', 'Weigh it more, or the others less, or bake larger') for name, r in got.items() if r['m2'] and r['pixels'] < STARVED]
 
 
 def _uv_area(obj):
@@ -976,6 +1008,7 @@ def bake_hero_asset(high, out, faces=12000, low=None, size=2048, mode='pbr_ultra
     for l in lows: l.hide_render = False; l.hide_set(False)
     got = {p.name if k == l.name else k.replace(l.name, p.name, 1): v for p, l in zip(parts, lows) for k, v in pixels([l], size).items()}
     if weight and not quiet: _tell(got, size)
+    if weight: notes += finding.about(_starved(got, size), lows[0].name, 'uv_bake.bake_hero_asset')
     _judge(lows, size, notes); total = sum(len(l.data.polygons) for l in lows); finding.about(notes, lows[0].name, 'uv_bake.bake_hero_asset')
     if not quiet:
         print(f'{len(lows)} parts, {total:,} faces, {len({s.material for l in lows for s in l.material_slots})} materials, {len(files)} pictures of {size}: {out}_*.png'); finding.show([n for n in notes if n not in crowd])      # those were shown before the bake

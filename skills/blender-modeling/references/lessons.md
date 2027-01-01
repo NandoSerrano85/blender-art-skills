@@ -5,8 +5,8 @@ proof. A lesson is deleted when a script or a check makes it automatic. At most 
 
 ## 2027-01-01 Being outside the layer over it does not make a point a fault
 - Saw: Counting every point of the inner layer on the outer side of the outer one named every arm beyond its sleeve, every leg under a hem and a hand held in front of the chest.
-- Cause: "Outside" is also where a layer ends. A fault is where the skin comes through: the front of the layer lies straight under the point, and the skin there is joined to a place where it crosses that layer.
-- Do: Run mesh_check.layers with the layers innermost first, faces outward. It is silent for hems, collars and what only touches; loose strands cover nothing, so do not name them as the outer layer.
+- Cause: "Outside" is also where a layer ends. A fault is where the inner mesh goes through the layer over it, at any angle; past the layer's open edge is past its end, and only the back of cloth is cover (the other trouser leg is not).
+- Do: Run mesh_check.layers with the layers innermost first, faces outward, and read the line it prints: it names the tolerance and what was not looked for. Loose strands cover nothing, so do not name them as the outer layer. Try a change to it on a limb square through a sheet, two legs side by side and a dent between points: a check tried only on gentle bumps passed all three.
 - Proof: tests/test_modeling.py "layers that end, touch or sink, and sheets, are not taken for a layer poking through"
 
 ## 2026-12-25 Subdivision pinches where lathes and tubes close

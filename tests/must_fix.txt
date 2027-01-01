@@ -149,6 +149,9 @@ mesh_check: {} mm² of its skin sit on a wall thinner than {} mm, in {} place{}:
 mesh_check: {} loose pieces are joined in {} object{}: none can be chosen, moved o
 uv_bake: {} of {} found nothing of the detailed model: those pixels hold a flat
 mesh_check: the thickness modifier throws {} points up to {} times its thickness a
+mesh_check: {} and {} face opposite ways: the faces of one of them point inward, s
+mesh_check: {}: no faces, so no layer to hold anything against
+mesh_check: {}: the faces point inward, so nothing can be said of what pokes throu
 nature_check: the leaves object places nothing
 nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
 nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood

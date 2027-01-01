@@ -3,10 +3,11 @@
 The second half is fault injection: every case builds one deliberately broken mesh - the mistakes beginners and generated scripts make -
 and fails unless the checker names the fault. A checker that stays silent on a broken model is worse than no checker.
 """
-import math
+import contextlib, io, math
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-modeling', 'blender-textures')
 import bpy, bmesh
+from types import SimpleNamespace
 from mathutils import Matrix, Vector
 import build as b, mesh_check
 
@@ -727,7 +728,7 @@ def _():
 
 @case('tufts measure in the world, start from the shape the modifiers give, and carry slots, UVs, weights and rig along')
 def _():
-    import math
+    import contextlib, math
     from mathutils import Vector
     o = b.box('slab', (1, 1, 1), round=0); o.scale = (10, 1, .1); o.rotation_euler = (0, 0, .5); o.location = (5, 0, 0); t = b.tufts(o, .3, jitter=0, segments=1); w = [t.matrix_world @ v.co for v in t.data.vertices]      # just moved, and Blender not told yet
     R = o.matrix_world.to_3x3().normalized().transposed(); q = [R @ (v - Vector((5, 0, 0))) for v in w]
@@ -1126,6 +1127,95 @@ def flat(name, z, x0, x1, n=20, lift=None, down=False):
 def through(*stack, **kw): return mesh_check.layers(list(stack), quiet=True, **kw)
 
 
+def rod(name, radius, z0, z1, x=0, bump=0, side=0, closed=True):
+    """A round rod along z at x, with a bulge `bump` high half way up, on the side at angle `side`."""
+    def push(a, z): return bump * math.exp(-((math.remainder(a - side, 2 * math.pi) * radius) ** 2 + (z - (z0 + z1) / 2) ** 2) / .02 ** 2)
+    o = tube(name, radius, z0, z1, around=96, up=100, ends=closed, push=push if bump else None)
+    o.data.transform(Matrix.Translation((x, 0, 0))); return o
+
+
+def dented(name, z, dent, m=80): return flat(name, z, -.5, .5, n=m, lift=lambda x, y: -dent * math.exp(-(x * x + y * y) / .03 ** 2))
+
+
+def gone():
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+
+
+@case('fault: a limb squarely through a layer, a bulge facing the other leg and a dent between the inner points are all reported')
+def _():
+    r = through(rod('arm', .05, -.3, .2), flat('cloak', 0, -.5, .5, n=80))
+    expect(len(r['pairs']) == 1 and r['pairs'][0]['points'] > 1000, f'an arm 200 mm through a cloak: {r}'); near(r['pairs'][0]['depth'], .2, .003, 'how far the arm stands out')
+    gone()
+    for facing in (True, False):                            # the bulges look at the other leg, or away from it
+        legs = [rod('leg', .05, 0, .5, x, .009, math.pi if (x > 0) == facing else 0) for x in (.07, -.07)]
+        r = through(legs, [rod('trousers', .056, .03, .47, x, closed=False) for x in (.07, -.07)])
+        expect(len(r['pairs']) == 1, f'bulges 3 mm through trousers, facing each other {facing}: {r}'); between(r['pairs'][0]['points'], 40, 70, 'points of the two bulges'); near(r['pairs'][0]['depth'], .003, .0004, 'how far they stand out')
+        gone()
+    r = through(b.box('body', (1, 1, .2), at=(0, 0, -.1)), dented('cloth', .01, .02))
+    expect(len(r['pairs']) == 1 and r['pairs'][0]['points'] == 0 and r['pairs'][0]['under'] > 4 and flagged(r['notes'], 'gone under'), f'cloth dips 10 mm into a box between its corners: {r}')
+    near(r['pairs'][0]['depth'], .01, .0005, 'how far the cloth has gone under')
+
+
+@case('layers: moved, turned, scaled and mirrored objects, tol=, three layers, thickness as Solidify gives it')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    plain = through(skin, shirt)['pairs'][0]
+    for M, k in ((Matrix.Translation((2, -1, 3)), 1), (Matrix.Rotation(1.1, 4, 'Y'), 1), (Matrix.Scale(2, 4), 2), (Matrix.Diagonal((-1, 1, 1, 1)), 1)):
+        for o in (skin, shirt): o.matrix_world = M
+        bpy.context.view_layer.update(); r = through(skin, shirt)
+        expect(len(r['pairs']) == 1, f'{M}: {r}'); p = r['pairs'][0]; near(p['depth'], .008 * k, .0004 * k, 'depth of the fold after the move'); near(p['points'], plain['points'], 3, 'points')
+        near((Vector(p['at']) - M @ Vector(plain['at'])).length, 0, .008 * k, 'where it is reported, in the world')
+    for o in (skin, shirt): o.matrix_world = Matrix()
+    skin.matrix_world = Matrix.Translation((.005, 0, 0)); bpy.context.view_layer.update()      # one object moved against the other
+    expect(through(skin, shirt)['pairs'][0]['depth'] > .009, 'moving the skin alone changed nothing'); skin.matrix_world = Matrix(); bpy.context.view_layer.update()
+    expect(not through(skin, shirt, tol=.02)['pairs'], 'tol=.02 and an 8 mm fold is still reported'); expect(through(skin, shirt, tol=0)['pairs'], 'tol=0')
+    coat = tube('coat', .13, .1, .3)
+    r = through(skin, shirt, coat); expect([(p['inner'], p['outer']) for p in r['pairs']] == [('skin', 'shirt')], f'three layers, the fold under the coat: {r}')
+    bpy.data.objects.remove(shirt); tight = tube('shirt', .112, .05, .35); coat.data.transform(Matrix.Diagonal((.85, .85, 1, 1)))
+    r = through(skin, tight, coat); expect({(p['inner'], p['outer']) for p in r['pairs']} == {('skin', 'shirt'), ('skin', 'coat')} and flagged(r['notes'], 'shirt lies outside coat'), f'the skin through shirt and coat, the shirt all round outside the coat: {r}')
+    gone()
+    for thickness, offset, out in ((-.004, -1, .004), (.004, -1, 0), (.004, 0, .002)):
+        skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset = thickness, offset
+        r = through(skin, shirt); near(r['pairs'][0]['depth'], .008 - out, .0004, f'through cloth with thickness {thickness} and offset {offset}'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); g = shirt.vertex_groups.new(name='thin'); g.add(list(range(len(shirt.data.vertices))), 0, 'REPLACE')
+    m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset, m.vertex_group = .012, 1, 'thin'
+    near(through(skin, shirt)['pairs'][0]['depth'], .008, .0004, 'a vertex group takes the thickness away')
+
+
+@case('layers: split faces, an ink outline and a finer tol= change nothing they should not')
+def _():
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    plain = through(skin, shirt)['pairs'][0]
+    for o in (skin, shirt):                                 # every face by itself, as many files come in
+        bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.split_edges(bm, edges=bm.edges[:]); bm.to_mesh(o.data); bm.free()
+    r = through(skin, shirt); expect(r['pairs'] and r['pairs'][0]['points'] == plain['points'], f'with split faces: {r}'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+    ink = shirt.modifiers.new('ink', 'SOLIDIFY'); ink.thickness, ink.offset, ink.use_flip_normals = .004, 1, True
+    r = through(skin, shirt); near(r['pairs'][0]['depth'], .008, .0003, 'an outline is counted as thickness'); expect(ink.show_viewport, 'the outline was left switched off'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=lambda a, z: fold(a, z) * 10.15 / 18), tube('shirt', .11, .05, .35)
+    expect(not through(skin, shirt)['pairs'] and through(skin, shirt, tol=0)['pairs'], 'a fold 0.15 mm out: under the usual tolerance, over tol=0')
+
+
+@case('fault: layers never gives the all-clear to faces turned inward, a layer without faces or one that stands outside all round')
+def _():
+    for turned in ('shirt', 'skin', 'both'):
+        skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
+        for o in (skin, shirt):
+            if turned in (o.name, 'both'): o.data.flip_normals()
+        r = through(skin, shirt); expect(any(n.severity == 'must fix' and 'inward' in n for n in r['notes']), f'{turned} turned inside out: {r["notes"]}'); gone()
+    r = through(tube('trousers', .115, 0, .3), tube('shirt', .11, .2, .5))
+    expect(not r['pairs'] and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'nowhere goes under'), f'trousers 5 mm wider than the shirt all round: {r}'); gone()
+    r = through(tube('skin', .1, 0, .4, ends=True), b.add('bare', [], [])); expect(any(n.severity == 'must fix' and 'no faces' in n for n in r['notes']), f'an outer layer without faces: {r["notes"]}'); gone()
+    skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); shirt.hide_render = True
+    r = through(skin, shirt); expect(not r['pairs'] and flagged(r['notes'], 'hidden from the render'), f'a hidden shirt: {r}'); shirt.hide_render = False
+    try: through('skin', shirt); expect(False, 'a name in place of an object was taken')
+    except ValueError as e: expect('not mesh objects: skin' in str(e), str(e))
+    expect(through(SimpleNamespace(mesh=skin), shirt)['pairs'], 'what figure.body returns is not taken for its mesh')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): mesh_check.layers([tube('under', .1, 0, .4, ends=True), tube('over', .11, .05, .35)])
+    expect('nothing found over 0.3 mm' in said.getvalue() and 'not looked for' in said.getvalue(), said.getvalue())
+
+
 @case('fault: a layer that pokes through the one over it is reported, with how many points and how far')
 def _():
     skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35)
@@ -1151,6 +1241,8 @@ def _():
     legs = tube('trousers', lambda z: .12 - max(0, .2 - z) * .45 - max(0, z - .26) * .45, .05, .35, ends=True)
     r = through(legs, tube('shirt', .11, .2, .5, ends=True))
     expect(len(r['pairs']) == 1, f'hips 10 mm wider than the shirt: {r}'); near(r['pairs'][0]['depth'], .01, .001, 'how far the hips stand out, legs below the hem left out')
+    r = through(legs, tube('open shirt', .11, .2, .5))
+    expect(len(r['pairs']) == 1, f'the same out of an open hem: {r}'); near(r['pairs'][0]['depth'], .01, .001, 'how far the hips stand out of the open shirt')
 
 
 @case('layers that end, touch or sink, and sheets, are not taken for a layer poking through')
