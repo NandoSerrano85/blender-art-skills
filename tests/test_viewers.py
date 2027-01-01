@@ -108,12 +108,13 @@ def look_scene(folder):
     """One object for each part of the formula, before a camera 16 m off: full toon with fade, a cast edge with a modifier's line, a picture
     with its line in the mesh, an open bowl seen from inside, a flat colour."""
     sc = bpy.context.scene; t.setup((900, 300)); t.light((-.6, -.6, .6), cast=True); sc.render.dither_intensity = 0; sc.world = None
-    img = bpy.data.images.new('paint', 64, 64); img.pixels = [c for y in range(64) for x in range(64) for c in ((.82, .55, .24, 1) if x % 16 < 8 else (.35, .63, .78, 1))]; img.pack()
+    img = bpy.data.images.new('paint', 64, 64)                                   # unlike itself turned over or mirrored
+    img.pixels = [c for y in range(64) for x in range(64) for c in ((.82, .55, .24, 1) if (x + y // 3) % 16 < 8 else (.35, .63, .78, 1) if y < 40 else (.55, .75, .35, 1))]; img.pack()
     def smooth(o, mat): o.data.materials.append(mat); bpy.context.view_layer.objects.active = o; bpy.ops.object.shade_smooth(); return o
     def sphere(x, mat): bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=.9, location=(x, 0, 0)); return smooth(bpy.context.object, mat)
-    a = sphere(-4.2, t.toon('full', '#e2574c', deep=True, shine=.4, rim=.5, fade=('#aaccee', -1, 1)))
-    b_ = sphere(-2.1, t.toon('skin', '#ffe0cc', shadow='#f0a9a3', cast=True, at=-.2)); t.ink(b_, .04)
-    bpy.ops.mesh.primitive_monkey_add(size=1.9); c = smooth(bpy.context.object, t.toon('picture', '#c88c3c', picture=img, at=.15, soft=.05)); t.ink_mesh(c, .04, '#203050')
+    a = sphere(-4.2, t.toon('full', '#e2574c', soft=.35, deep=True, shine=.6, rim=.9, fade=('#aaccee', -1, 1)))
+    b_ = sphere(-2.1, t.toon('skin', '#ffe0cc', shadow='#f0a9a3', cast=True, at=-.2)); t.ink(b_, .07)
+    bpy.ops.mesh.primitive_monkey_add(size=1.9); c = smooth(bpy.context.object, t.toon('picture', '#c88c3c', picture=img, at=.15, soft=.05)); t.ink_mesh(c, .07, '#203050')
     d = sphere(2.1, t.toon('inside', '#70b060', rim=.6, shine=.5))
     bm = bmesh.new(); bm.from_mesh(d.data); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -.1], context='FACES'); bm.to_mesh(d.data); bm.free()
     e = sphere(4.2, t.flat('flat', '#6040a0'))
@@ -132,21 +133,60 @@ def away_from_edges(a, reach=2):
 
 @case('three.js draws the look from the .glb and the look file alone, and away from edges it is Blender\'s render', needs=('three.js', 'eevee'), slow=True)
 def _():
-    objs = look_scene(out('')); glb = write(out('look.glb')); file = out('look.look.json'); t.look(objs, file, glb=glb)
+    objs = look_scene(out('')); bpy.context.scene.render.filter_size = .01; glb = write(out('look.glb'))      # each pixel sampled once, at its centre, here and in three.js
     sc = bpy.context.scene; sc.render.filepath = out('look_blender.png'); bpy.ops.render.render(write_still=True); a = pixels(sc.render.filepath); inside = away_from_edges(a)
-    camera = json.dumps({'position': [0, 0, 16], 'fov': math.degrees(2 * math.atan(18 / 60 * 300 / 900))})
-    def differ(look_file, name):
-        r = subprocess.run(['node', os.path.join(HERE, 'look_three.js'), glb, look_file, out(name), camera], capture_output=True, text=True, timeout=600)
-        expect(os.path.isfile(out(name)), f'three.js drew nothing: {r.stdout[-600:]} {r.stderr[-600:]}')
-        return float((np.abs(a - pixels(out(name))).max(-1)[inside] > 8.5 / 255).mean())
-    os.path.exists(out('look_three.png')) and os.remove(out('look_three.png'))
-    share = differ(file, 'look_three.png'); metric('three.js: look rebuilt from the file, pixels away from edges that differ', share, better='lower')
-    expect(inside.sum() > 40000, f'only {inside.sum()} pixels to compare'); expect(share < .005, f'{share:.2%} of the pixels away from edges differ by more than 8 of 255')
-    with open(file, encoding='utf-8') as f: d = json.load(f)
-    for e in d['materials']: e.pop('cast', None); e.pop('rim', None)
-    with open(out('blunt.look.json'), 'w', encoding='utf-8') as f: json.dump(d, f)
-    os.path.exists(out('look_blunt.png')) and os.remove(out('look_blunt.png'))
-    blunt = differ(out('blunt.look.json'), 'look_blunt.png'); expect(blunt > .02, f'without the cast edge and the rim the picture should differ, and {blunt:.2%} does')
+    camera = json.dumps({'position': [0, 0, 16], 'fov': math.degrees(2 * math.atan(18 / 60 * 300 / 900)), 'antialias': False})
+    file = out('look.look.json'); t.look(objs, file, glb=glb)
+    sc = bpy.context.scene; sc.render.filepath = out('look_blender.png'); bpy.ops.render.render(write_still=True); a = pixels(sc.render.filepath); inside = away_from_edges(a)
+    camera = json.dumps({'position': [0, 0, 16], 'fov': math.degrees(2 * math.atan(18 / 60 * 300 / 900)), 'antialias': False})
+    def measure(change=None, name='look_three'):
+        """The picture three.js draws from the .glb and the look file (changed, if asked), held against Blender's part by part: the share
+        that differ of the pixels away from edges and of the whole figure, and for each ink colour its number of pixels over Blender's."""
+        with open(file, encoding='utf-8') as f: d = json.load(f)
+        if change: change(d)
+        with open(out(name + '.json'), 'w', encoding='utf-8') as f: json.dump(d, f)
+        png = out(name + '.png'); os.path.exists(png) and os.remove(png)
+        r = subprocess.run(['node', os.path.join(HERE, 'look_three.js'), glb, out(name + '.json'), png, camera], capture_output=True, text=True, timeout=600)
+        expect(os.path.isfile(png), f'three.js drew nothing: {r.stdout[-600:]} {r.stderr[-600:]}')
+        b = pixels(png)
+        def count(p, colour): return int(((np.abs(p[..., :3] - colour).max(-1) < 14 / 255) & (p[..., 3] > .5)).sum())
+        lines = []
+        for hexa in ('#3a2a35', '#203050'):
+            colour = np.array([int(hexa[k:k + 2], 16) / 255 for k in (1, 3, 5)]); seen = count(a, colour)
+            expect(seen > 150, f'only {seen} pixels of the line {hexa} in the Blender render'); lines.append(count(b, colour) / seen)
+        off = np.abs(a - b).max(-1) > 8.5 / 255
+        return float(off[inside].mean()), float(off[(a[..., 3] > .99) & (b[..., 3] > .99)].mean()), lines
+    def faults(share, whole, lines): return (['a tone or a picture'] if share > .0005 else []) + (['an edge or a rim'] if whole > .003 else []) + [f'line {i}' for i, x in enumerate(lines) if abs(x - 1) > .08]
+    share, whole, lines = measure()
+    metric('three.js: look rebuilt from the file, pixels away from edges that differ', share, better='lower')
+    expect(inside.sum() > 40000, f'only {inside.sum()} pixels to compare')
+    metric('three.js: look rebuilt from the file, pixels of the whole figure that differ', whole, better='lower')
+    expect(not faults(share, whole, lines), f'{faults(share, whole, lines)}: {share:.3%} of the pixels away from edges and {whole:.3%} of the figure differ by more than 8 of 255, ink pixels {lines} of Blender\'s')
+    def drop(*path):
+        def f(d):
+            for e in d['materials']:
+                if path[0] in e: e.pop(path[0])
+        return f
+    def each(key, change):
+        def f(d):
+            for e in d['materials']:
+                if key in e: e[key] = change(e[key])
+        return f
+    def lines_(change):
+        def f(d): change(d['outlines'])
+        return f
+    def turned(d):
+        x, y, z = d['lights']['toon light']['towards']; c, s_ = math.cos(math.radians(4)), math.sin(math.radians(4)); d['lights']['toon light']['towards'] = [x * c + z * s_, y, -x * s_ + z * c]
+    def recoloured(d):
+        for e in d['materials']:
+            if e['kind'] == 'ink': e['colour'] = '#ff0000'
+        for line in d['outlines']: line['colour'] = '#ff0000'
+    left_out = {'no cast': drop('cast'), 'no rim': drop('rim'), 'no highlight': drop('highlight'), 'no deep': drop('deep'), 'no fade': drop('fade'),
+                'soft three times': each('soft', lambda v: min(2, v * 3)), 'at moved': each('at', lambda v: v + .08), 'light turned 4 degrees': turned,
+                'no modifier outline': lines_(lambda o: o.clear()), 'outline five times': lines_(lambda o: [l.update(width_m=l['width_m'] * 5) for l in o]), 'outline red': recoloured,
+                'picture shade plain': each('shade_multiply', lambda v: [1, 1, 1])}
+    passed = [what for i, (what, change) in enumerate(left_out.items()) if not faults(*measure(change, f'blunt{i}'))]
+    expect(not passed, f'the comparison does not notice: {passed}')
 
 
 FIXED = {(s, k): os.path.join(HERE, 'fixtures', f'blender531_{s}_{k}.glb') for s in ('ball', 'arm') for k in ('draco', 'meshopt')}

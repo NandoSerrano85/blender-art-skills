@@ -4,7 +4,8 @@
 //   node tests/look_three.js scene.glb scene.look.json out.png '{"position":[0,0,16],"fov":20}'
 //
 // The camera is the only thing it is told besides the two files (neither is about the shot): it stands at `position` in glTF axes and
-// looks down -Z with the vertical field of view `fov`. Installing: see tests/view_gltf.js.
+// looks down -Z with the vertical field of view `fov`. "antialias": false samples each pixel once, at its centre. Installing: see tests/view_gltf.js.
+// It draws the frame the file rests at: a light's `follows` and shape keys are ignored.
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright');
 const [glb, look, png, camera] = process.argv.slice(2);
 const PAGE=`<!doctype html><body style="margin:0">
@@ -13,7 +14,8 @@ const PAGE=`<!doctype html><body style="margin:0">
 import * as THREE from 'three'; import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 try {
 const L=await (await fetch('/look')).json(); const W=L.picture.width,H=L.picture.height;
-const R=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true}); R.setPixelRatio(1); R.setSize(W,H); R.setClearColor(0,0); document.body.appendChild(R.domElement);
+const C=JSON.parse(new URLSearchParams(location.search).get('camera'));
+const R=new THREE.WebGLRenderer({antialias:C.antialias!==false,alpha:true,preserveDrawingBuffer:true}); R.setPixelRatio(1); R.setSize(W,H); R.setClearColor(0,0); document.body.appendChild(R.domElement);
 const gltf=await new GLTFLoader().loadAsync('/glb'); const scene=new THREE.Scene(); scene.add(gltf.scene); scene.updateMatrixWorld(true);
 const vert=\`uniform float push; varying vec3 vN; varying vec3 vP; varying vec2 vUv;
 void main(){ vUv=uv; vec4 w=modelMatrix*vec4(position,1.0); vN=normalize(transpose(inverse(mat3(modelMatrix)))*normal); w.xyz+=vN*push; vP=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }\`;
@@ -67,7 +69,6 @@ for(const m of meshes){ const e=byName[m.material.name]; used[m.material.name]=e
   if(e.kind==='toon') m.material=toon(e,m.material); else if(e.kind==='ink') m.material=ink(e.colour,0,THREE.FrontSide); else if(e.kind!=='file') throw new Error('no way to draw '+e.name); }
 for(const line of L.outlines){ if(line.in_mesh) continue; const name=line.node[line.node.length-1]; let node=null; gltf.scene.traverse(o=>{if(o.userData.name===name)node=o});
   const parts=node.isMesh?[node]:node.children.filter(c=>c.isMesh); for(const p of parts){ const s=new THREE.Mesh(p.geometry,ink(line.colour,line.width_m,THREE.BackSide)); p.add(s); } }
-const C=JSON.parse(new URLSearchParams(location.search).get('camera'));
 const cam=new THREE.PerspectiveCamera(C.fov,W/H,0.1,100); cam.position.set(...C.position);
 R.render(scene,cam); window.result={png:R.domElement.toDataURL('image/png'),used};
 } catch(e) { window.result={error:String(e&&e.stack||e)}; }
@@ -75,7 +76,7 @@ R.render(scene,cam); window.result={png:R.domElement.toDataURL('image/png'),used
 (async()=>{
   const server=http.createServer((q,r)=>{const u=q.url.split('?')[0]; if(u==='/'){r.writeHead(200,{'Content-Type':'text/html'});return r.end(PAGE);}
     const f=u==='/glb'?glb:u==='/look'?look:u.startsWith('/three/')?path.join(__dirname,'node_modules',u):null;
-    if(!f||!fs.existsSync(f)){r.writeHead(404);return r.end();} r.writeHead(200,{'Content-Type':f.endsWith('.js')?'text/javascript':'application/octet-stream'}); fs.createReadStream(f).pipe(r);});
+    if(!f||!fs.existsSync(f)){if(u!=='/favicon.ico'){console.log('look_three: not found: '+(f||u)); process.exitCode=1; r.writeHead(404); r.end(); return process.exit(1);} r.writeHead(404);return r.end();} r.writeHead(200,{'Content-Type':f.endsWith('.js')?'text/javascript':'application/octet-stream'}); fs.createReadStream(f).pipe(r);});
   await new Promise(d=>server.listen(0,'127.0.0.1',d));
   const b=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']}); const p=await b.newPage();
   p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,600))});
