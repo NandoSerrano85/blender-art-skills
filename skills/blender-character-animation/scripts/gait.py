@@ -80,7 +80,17 @@ class _Figure:
 
     def key(self, rows, travel=None):
         """Write {frame: (turns, move of the hips)}; travel {frame: move} goes on the bone above the hips, where an engine looks for it."""
-        g = self.g; top = self.rig.data.bones[g['hips']].parent; act = joints._clip(self.rig); said = list(act.get('meant', []))
+        g = self.g; top = self.rig.data.bones[g['hips']].parent; act = joints._clip(self.rig); own = tuple(f'pose.bones["{n}"]' for n in next(iter(rows.values()))[0])
+        if 'gait' in act:                                   # a clip of this name that was keyed here before: what it had beyond these frames, and its way through the room, would stay in it
+            for c in list(motion.of(self.rig)):
+                old = [x for x in c.keyframe_points if round(x.co[0]) not in rows] if c.data_path.startswith(own) else []
+                for x in reversed(old): c.keyframe_points.remove(x, fast=True)
+                if old: c.update()
+            if top and act.get('travel'):
+                for bag in [bag for layer in act.layers for strip in layer.strips for bag in strip.channelbags if bag.slot == self.rig.animation_data.action_slot]:
+                    for c in [c for c in bag.fcurves if c.data_path == f'pose.bones["{top.name}"].location']: bag.fcurves.remove(c)
+                self.rig.pose.bones[top.name].location = (0, 0, 0)
+        act['travel'] = bool(travel); said = list(act.get('meant', []))
         for n in next(iter(rows.values()))[0]:
             joints._put(self.rig, n, {f: r[0][n] for f, r in rows.items()}, {f: tuple(r[1] + (travel[f] if travel and not top else Vector())) for f, r in rows.items()} if n == g['hips'] else None, meant=True)
         if said: act['meant'] = said
@@ -322,7 +332,7 @@ def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
     if after and out['rise'] > .01:
         out['highest'], out['lowest'] = after[0]
         if any(not .35 <= hi <= .85 for hi, _ in after): notes.append(should('the hips are not highest over the standing leg', 'They are lowest while both feet are down and highest as the other leg swings past: turn the up and down of the hips by half a step'))
-    elif out['rise'] <= .01: notes.append(should(f'the hips stay at one height (they move {out["rise"]:.1%} of the leg)', 'They rise and fall twice in a cycle, by about a twentieth of the leg'))
+    elif out['rise'] <= .01 and min(max(V) - min(V) for V in reach.values()) > .7 * leg: notes.append(should(f'the hips stay at one height (they move {out["rise"]:.1%} of the leg)', 'They rise and fall twice in a cycle, by about a twentieth of the leg'))
     mid = lambda key, s: [x[key][s] - sum(y[key][s] for y in film) / n for x in film]
     for s in b.sole:
         A, L = mid('arm', s), mid('leg', s); big = max(A) - min(A)

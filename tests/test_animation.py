@@ -1707,6 +1707,7 @@ def _():
     w, r = walks(rig, travel=True); expect(not r['notes'], f'{r["notes"]}'); first = [tuple(k.co) for c in m.of(rig) for k in c.keyframe_points]; w, r = walks(rig, travel=True)
     again = [tuple(k.co) for c in m.of(rig) for k in c.keyframe_points]; expect(len(again) == len(first) and max(abs(x - y) for p, q in zip(first, again) for x, y in zip(p, q)) < 1e-4, 'a second call gives another walk')
     expect('meant' not in w['action'], 'a walk that is keyed by a helper is still asked about its joints'); expect(sc.frame_current == 7 and [o.name for o in bpy.data.objects] == own, 'the scene was changed'); sc.frame_set(w['start']); a = rig.pose.bones['hips'].head.copy(); sc.frame_set(w['end']); near((rig.pose.bones['hips'].head - a).length, w['stride'], .001, 'how far a cycle goes')
+    w = gait.walk(rig, frames=16); expect(tuple(w['action'].frame_range) == (1, 17), f'a shorter walk of the same name keeps old keys: {tuple(w["action"].frame_range)}'); expect(not any(c.data_path == 'pose.bones["root"].location' and abs(k.co[1]) > 1e-6 for c in m.of(rig) for k in c.keyframe_points), 'a walk on the spot still travels'); expect(m.export_gltf(out('walk_again.glb'), rig)['closed'] == {'walk': True}, 'keyed again, the clip does not close in the file')
 
 
 @case('a walk exports as a clip of one cycle that closes')
@@ -1730,7 +1731,9 @@ def _():
     swing = {1: (-25, 0, 0), 13: (18, 0, 0), 25: (-25, 0, 0)}; other = {1: (18, 0, 0), 13: (-25, 0, 0), 25: (18, 0, 0)}
     n = plain({'thigh.L': swing, 'thigh.R': other, 'shin.L': {1: (0, 0, 0), 19: (50, 0, 0), 25: (0, 0, 0)}, 'shin.R': {1: (0, 0, 0), 7: (50, 0, 0), 13: (0, 0, 0), 25: (0, 0, 0)}}); expect(any('knee bends once' in x for x in n), f'{n}')
     n = plain({'thigh.L': swing, 'thigh.R': other}); expect(any('never bends more' in x for x in n), f'{n}')
-    n = plain({'upper arm.L': swing, 'upper arm.R': other, 'head': {1: (0, 0, 0), 25: (0, 0, 0)}}); expect(any('never leaves the ground' in x for x in n) and any('stay at one height' in x for x in n), f'{n}')
+    n = plain({'upper arm.L': swing, 'upper arm.R': other, 'head': {1: (0, 0, 0), 25: (0, 0, 0)}}); expect(any('never leaves the ground' in x for x in n) and not any('stay at one height' in x for x in n), f'{n}')
+    def flat(rig, n): [setattr(k, 'co', (k.co[0], 0)) for c in m.of(rig) if '"hips"' in c.data_path and c.data_path.endswith('location') for k in c.keyframe_points]
+    fault(flat, 'stay at one height'); reset(); _, rig = person(bind=True); _, r = walks(rig, stride=.6); expect(not r['notes'], f'short steps: {r["notes"]}')
 
 
 @case('a jump hangs as long as its height asks and is taken up by the knees, from chibi to adult', slow=True)
