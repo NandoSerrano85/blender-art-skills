@@ -1,7 +1,9 @@
 """python3 sheet.py teapot|chest|penguin: one row of the report's picture, row_<subject>.png: the input picture, ours, and the three generators, all with the camera and
 light of tools/compare.py, turned the way the input picture is.   python3 sheet.py all out.jpg: the three rows under one line of names.
 python3 sheet.py before chest|penguin: the input picture, before/<subject>.glb (the same go.py run in a checkout of the commit to compare with) and ours, with the
-same camera and light, as before_<subject>.png.   python3 sheet.py both out.jpg: the two of them under one line of names."""
+same camera and light, as before_<subject>.png.   python3 sheet.py both out.jpg: the two of them under one line of names.
+python3 sheet.py judged out.jpg: the penguin whose picture the owner judged (before/penguin_judged.glb, the same go.py run in a checkout of commit 0fbcddd) between
+the input picture, and ours now and Meshy 7."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, *['..'] * 3, 'tools'))
 ROWS = {'teapot': ('an_illustration_of_a_teapot', 30, 12), 'chest': ('an_antique_chest', -30, 14), 'penguin': ('a_baby_penguin_wearing_a_blue_hat', 12, 8)}
@@ -31,9 +33,18 @@ def together(out, rows, names):
     w.save(out, quality=88)
 
 
+def judged(out):
+    from PIL import Image
+    folder, turn, up = ROWS['penguin']; files = ['before/penguin_judged.glb', 'ours/penguin.glb', f'arena/{folder}/Meshy-7.glb']
+    cells = [Image.open(f'arena/in/{folder}.jpg').convert('RGB').resize((CELL, CELL), Image.LANCZOS)] + [shot(f, turn, up) for f in files]
+    w = Image.new('RGB', (GAP + len(cells) * (CELL + GAP), CELL + GAP), PAPER); [w.paste(i, (GAP + k * (CELL + GAP), 0)) for k, i in enumerate(cells)]; w.save('judged.png')
+    together(out, ['judged.png'], ('Input picture', 'Ours, as judged', 'Ours now', 'Meshy 7'))
+
+
 if __name__ == '__main__':
     what, *more = sys.argv[1:]
-    if what == 'all': together(more[0], [f'row_{s}.png' for s in ROWS], NAMES)
+    if what == 'judged': judged(more[0])
+    elif what == 'all': together(more[0], [f'row_{s}.png' for s in ROWS], NAMES)
     elif what == 'both': together(more[0], ['before_chest.png', 'before_penguin.png'], ('Input picture', 'Ours before', 'Ours now'))
     elif what == 'before': row(more[0], True)
     else: row(what)
