@@ -66,6 +66,7 @@ def turntable(folder, quiet=False):
                               'lower the lamps or the exposure; under Standard a flat white tone that is meant so can stay'))
     if r.get('jump', 0) > .01:
         N.append(should(f'the subject itself does not come back to where it started: at the join {", ".join(r.get("jumping", [])[:3])} jumps by {r["jump"]:.0%} of the subject\'s size', 'make its animation a loop that fits a whole number of times into the turn'))
+    if r.get('slides'): N.append(should(f'a pattern slides over the surface: {"; ".join(r["slides"][:3])}, which does not turn', 'give it to subject= too, or use the coordinates of the object itself'))
     if r.get('left'): N.append(should(f'{", ".join(r["left"][:5])} stands inside the subject and does not turn with it', 'give it to subject= too, or hide it from the render (hide_render)'))
     wide = [b[2] - b[0] for b in r['box'] if b is not None]
     if wide and min(wide) < .08 * max(wide): N.append(note('the subject all but vanishes at some frames of the turn: it is flat', 'give it thickness, or show it from the front'))
@@ -331,13 +332,17 @@ def _film_file(e, N):
         if 'heard' in got and got['heard'] < total / fps - .05: N.append(must(f'the film has {got["heard"]:.2f} s of sound for {total / fps:.2f} s of picture', 'write the film again'))
     if mp4 and (e.get('track') or {}).get('peak', 0) > .01 and got.get('loudest', 1.0) < .001: N.append(must('the film\'s sound is silent and the sound track is not', 'write the film again'))
     wrong = []
+    def flat(x): return x[..., :3] * (x[..., 3:] / 255 if x.shape[-1] == 4 and not mp4 else 1)
+    meant = {f: flat(show._load(p)) for f, p in ((f, os.path.join(e.get('frames') or '', f'f{f:05d}.png')) for f in at) if os.path.isfile(p)}
     for f, shown in got.get('pictures', {}).items():
-        meant = os.path.join(e.get('frames') or '', f'f{f:05d}.png')
-        if not os.path.isfile(meant): continue
-        a = show._load(meant); b = shown[:H, :W]
-        if b.shape[:2] != a.shape[:2]: continue
-        def flat(x): return x[..., :3] * (x[..., 3:] / 255 if x.shape[-1] == 4 and not mp4 else 1)
-        if np.abs(flat(a) - flat(b)).mean() > 20: wrong.append(f)
+        if f not in meant: continue
+        a = meant[f]; b = flat(shown[:H, :W])
+        if b.shape != a.shape: continue
+        off = np.abs(a - b).mean() > 20
+        for other in meant.values():                        # a small thing on a plain ground: only where two pictures differ
+            where = np.abs(a - other).max(-1) > 40
+            if where.sum() >= 20 and np.abs(b - other)[where].mean() < np.abs(b - a)[where].mean(): off = True
+        if off: wrong.append(f)
     if wrong: N.append(must(f'the film\'s pictures are not the ones of the edit (frames {_runs(wrong)})', 'write the film again with show.write'))
     if not mp4 and abs(got['seconds'] - total / fps) > max(.012, .5 / fps): N.append(must(f'the film lasts {got["seconds"]:.2f} s and the edit says {total / fps:.2f} s', 'write the film again'))
 

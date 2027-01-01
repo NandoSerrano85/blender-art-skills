@@ -44,12 +44,14 @@ def _opaque(path, copy):
     with open(path, 'rb') as f: head = f.read(26)
     if not (head[:8] == b'\x89PNG\r\n\x1a\n' and head[25] in (3, 4, 6)): shutil.copyfile(path, copy); return
     import numpy as np
-    img = bpy.data.images.load(os.path.abspath(path)); img.colorspace_settings.name = 'Non-Color'; img.alpha_mode = 'STRAIGHT'; w, h = img.size
-    a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); a[3::4] = 1
-    out = bpy.data.images.new('opaque', w, h, alpha=False); out.colorspace_settings.name = 'Non-Color'; out.pixels.foreach_set(a)
-    out.file_format = 'PNG'; out.filepath_raw = copy
-    try: out.save()
-    finally: bpy.data.images.remove(out)
+    before = set(bpy.data.images)
+    try:
+        img = bpy.data.images.load(os.path.abspath(path)); img.colorspace_settings.name = 'Non-Color'; img.alpha_mode = 'STRAIGHT'; w, h = img.size
+        a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); a[3::4] = 1
+        out = bpy.data.images.new('opaque', w, h, alpha=False); out.colorspace_settings.name = 'Non-Color'; out.pixels.foreach_set(a)
+        out.file_format = 'PNG'; out.filepath_raw = copy; out.save()
+    finally:
+        for x in set(bpy.data.images) - before: bpy.data.images.remove(x)
 
 
 def _program(d, count, dst, fps, scale, sound):

@@ -10,7 +10,7 @@ film; an MP4 is written by the ffmpeg program where there is one, and by Blender
 
 A film is put together here, in numpy, from frame folders that were rendered before: the same result on every Blender, and no colour is
 changed on the way. to_sequencer() builds the same film as strips, to go on with in Blender."""
-import contextlib, hashlib, json, math, os, re, shutil, struct, tempfile, unicodedata, wave
+import contextlib, hashlib, json, math, os, re, shutil, struct, tempfile, time, unicodedata, wave
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'show.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
@@ -147,6 +147,38 @@ def _clear(temp):
     if not (os.path.isdir(aside) and os.listdir(aside)): shutil.rmtree(temp, ignore_errors=True)
 
 
+def _alive(pid):
+    if os.name == 'nt':                                     # signal 0 is not a question there
+        import ctypes
+        h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
+        if h: ctypes.windll.kernel32.CloseHandle(h)
+        return bool(h)
+    try: os.kill(pid, 0)
+    except ProcessLookupError: return False
+    except OSError: return True
+    return True
+
+
+@contextlib.contextmanager
+def _claimed(who, lock):
+    """One run at a time writes to a place: a small file with the process and the time says who. What a run that is gone left behind is
+    taken over, and said."""
+    said = f'{who}: another run is writing here ({lock}). Wait for it, or remove that file if no run is left'
+    for _ in range(2):
+        try: fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY); break
+        except FileExistsError:
+            try:
+                with open(lock, encoding='utf-8') as f: pid = int(f.read().split()[0])
+            except (OSError, ValueError, IndexError): pid = None
+            if (pid and _alive(pid)) or (pid is None and time.time() - os.path.getmtime(lock) < 60): raise ValueError(said) from None
+            print(f'{who}: a run that is gone left {lock}; taken over'); os.remove(lock)
+    else: raise ValueError(said)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f: f.write(f'{os.getpid()} {time.strftime("%Y-%m-%dT%H:%M:%S")}')
+    try: yield
+    finally:
+        if os.path.exists(lock): os.remove(lock)
+
+
 def _shown(subject):
     """The objects a picture is of: the ones given (one object or a list), or everything that renders and is neither lamp, camera, backdrop
     nor something the studio made. A given object of a kind that cannot be measured is refused by name, never left out."""
@@ -181,8 +213,21 @@ def _children():
 @contextlib.contextmanager
 def _as_rendered():
     """For the time of a measurement the viewport shows what a render shows: what is hidden from view only, and modifiers off on screen only."""
-    keep = []
+    keep, shut = [], []
+    def layers():
+        todo = [((), bpy.context.view_layer.layer_collection)]
+        while todo:
+            path, c = todo.pop()
+            if c.exclude or c.collection.hide_render: continue
+            todo += [(path + (k.name,), k) for k in c.children]
+            yield path, c
+    def layer(path):
+        c = bpy.context.view_layer.layer_collection
+        for name in path: c = c.children[name]
+        return c
     try:
+        for c in [c.collection for _, c in layers() if c.collection.hide_viewport]: keep.append((c, 'hide_viewport', True)); c.hide_viewport = False
+        for path in [path for path, c in layers() if c.hide_viewport]: shut.append(path); layer(path).hide_viewport = False
         for o in bpy.context.view_layer.objects:
             if o.hide_render: continue
             if o.hide_viewport: keep.append((o, 'hide_viewport', True)); o.hide_viewport = False
@@ -195,6 +240,7 @@ def _as_rendered():
         for owner, name, value in reversed(keep):
             if name: setattr(owner, name, value)
             else: owner.hide_set(value)
+        for path in shut: layer(path).hide_viewport = True
         bpy.context.view_layer.update()
 
 
@@ -220,10 +266,11 @@ def _outline(ob, few):
     return [Vector(co[i].tolist()) for i in sorted(keep)]
 
 
-def _cloud(seen, full=False):
-    """{object that renders: its points in the world now}, instances counted to the object that makes them. full: every point, else a
-    sample that is the same each time."""
-    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); out, known = {}, {}
+def _cloud(seen, full=False, per=400, marks=None):
+    """{object that renders: its points in the world now}, instances counted to the object that makes them. full: every point, else at
+    most `per` of them, the same ones each time. marks={} is filled with the middle and the box corners of each, which do not depend on the
+    order of the points."""
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); out, known, nine = {}, {}, {}
     for inst in dg.object_instances:
         top = inst.parent if inst.is_instance else inst.object
         if top is None or top.original.name not in seen: continue
@@ -231,12 +278,18 @@ def _cloud(seen, full=False):
         if ob.type not in SOLID: continue
         key = (ob.data.as_pointer() if ob.data else ob.name, inst.is_instance)
         if key not in known:
-            co = _co(ob)
-            if not full and len(co) > 400: co = co[::len(co) // 400]
-            known[key] = co.astype(np.float64)
-        M = np.array(inst.matrix_world, np.float64)
-        out.setdefault(top.original.name, []).append(known[key] @ M[:3, :3].T + M[:3, 3])
-    return {n: np.concatenate(v) for n, v in out.items()}
+            co = _co(ob).astype(np.float64); mark = None
+            if marks is not None and len(co):
+                lo, hi = co.min(0), co.max(0)
+                mark = np.array([co.mean(0)] + [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+            if not full and len(co) > per: co = co[::-(-len(co) // per)]
+            known[key] = co, mark
+        M = np.array(inst.matrix_world, np.float64); co, mark = known[key]
+        out.setdefault(top.original.name, []).append(co @ M[:3, :3].T + M[:3, 3])
+        if mark is not None: nine.setdefault(top.original.name, []).append(mark @ M[:3, :3].T + M[:3, 3])
+    if marks is not None: marks.update({n: np.array((v.min(0), v.max(0), v.mean(0))) for n, v in ((n, np.concatenate(v)) for n, v in nine.items())})
+    out = {n: np.concatenate(v) for n, v in out.items()}
+    return out if full else {n: v[::-(-len(v) // per)] if len(v) > per else v for n, v in out.items()}
 
 
 def surface_points(objs):
@@ -288,10 +341,11 @@ def _needs(o):
     for m in o.modifiers:
         if not m.show_render: continue
         out += [(t, f'modifier {m.name}') for t in _pointed(m)]
+        if m.type == 'UV_PROJECT': out += [(p.object, f'modifier {m.name}') for p in m.projectors if p.object]
         if m.type == 'NODES' and m.node_group: out += [(t, f'modifier {m.name}') for t in _node_objects(m)]
     for c in list(o.constraints) + [c for b in (o.pose.bones if o.pose else []) for c in b.constraints]:
         if c.mute or c.influence == 0: continue
-        out += [(t, f'constraint {c.name}') for t in [getattr(c, 'target', None)] + [x.target for x in getattr(c, 'targets', [])] if t]
+        out += [(t, f'constraint {c.name}') for t in list(_pointed(c)) + [x.target for x in getattr(c, 'targets', [])] if t]
     for slot in o.material_slots:
         m = slot.material
         if m and m.use_nodes: out += [(t, f'material {m.name}') for t in _textured(m.node_tree, set())]
@@ -356,14 +410,10 @@ def _turning(objs):
         for t, how in _needs(x):
             if t.name in helpers and t.type != 'ARMATURE': raise ValueError(f'turntable: {x.name} would move with the subject: both use {t.name} ({how}). Give {x.name} a {t.type.lower()} of its own')
     for x in turned.values():
-        if x.rigid_body and x.rigid_body.type == 'ACTIVE': raise ValueError(f'turntable: {x.name} is an active rigid body, which the simulation places and no parent turns. Bake it to keys or take the rigid body off')
+        rb, world = x.rigid_body, bpy.context.scene.rigidbody_world
+        if rb and rb.type == 'ACTIVE' and not rb.kinematic and world and world.enabled: raise ValueError(f'turntable: {x.name} is an active rigid body, which the simulation places and no parent turns. Bake it to keys or take the rigid body off')
         for m in x.modifiers:
             if m.type in ('CLOTH', 'SOFT_BODY') and m.show_render and not m.point_cache.is_baked: raise ValueError(f'turntable: {x.name} has {m.name}, which would simulate again while it turns. Apply it at the frame you want')
-    for r in roots:
-        p = r.parent
-        while p:
-            if p.constraints or (p.animation_data and (p.animation_data.action or p.animation_data.drivers)): raise ValueError(f'turntable: {r.name} hangs on {p.name}, which moves and holds other things than the subject. Give {p.name} to subject= too, or unparent {r.name}')
-            p = p.parent
     return roots, list(turned.values())
 
 
@@ -373,7 +423,10 @@ def _held_by(o):
     if o.animation_data and o.animation_data.drivers: got.append('a driver')
     got += [f'the modifier {m.name}' for m in o.modifiers if m.show_render and (_needs_any(m) or m.type in ('CLOTH', 'SOFT_BODY', 'NODES'))]
     if o.parent and o.parent_type in ('VERTEX', 'VERTEX_3'): got.append('a vertex parent')
-    if any(m.type == 'PARTICLE_SYSTEM' and m.particle_system.settings.type == 'EMITTER' for m in o.modifiers): got.insert(0, 'particles that simulate and do not turn with it (bake them into geometry, or turn without them)')
+    parts = [m.particle_system.settings for m in o.modifiers if m.type == 'PARTICLE_SYSTEM']
+    if any(p.type == 'EMITTER' or p.render_type in ('OBJECT', 'COLLECTION') for p in parts):
+        placed = ', nor do the instances they place' if any(p.render_type in ('OBJECT', 'COLLECTION') for p in parts) else ''
+        got.insert(0, f'particles that simulate and do not turn with it{placed} (bake them into geometry, or turn without them)')
     return ', '.join(got[:2]) or 'something that reads a place in the world'
 
 
@@ -418,33 +471,86 @@ def _apart(a, b):
     return worst
 
 
-def _measure(pivot, turned, axis, frames):
-    """Turns the pivot by hand on the subject's own frames and compares every point: what belongs to the subject must be where a rigid turn
-    puts it, and everything else that renders must not have moved. Refuses by name what fails."""
-    sc = bpy.context.scene; seen = studio.shown(); mine = {x.name for x in turned}
-    for f in sorted({1, 1 + frames // 3, 1 + 2 * frames // 3}):
-        sc.frame_set(f); pivot.rotation_euler.z = 0.0; bpy.context.view_layer.update(); before = _cloud(seen)
-        own = [v for n, v in before.items() if n in mine]
+def _same(want, got, tol):
+    """Are two {name: points} the same shape in the same place? By the order of the points first; then as sets, over all of them at once,
+    for a solver gives the same points in another order, and blades of a fan change places. The sets need every point, not a sample."""
+    if want.keys() == got.keys() and all(want[n].shape == got[n].shape and (not len(want[n]) or np.abs(got[n] - want[n]).max() <= tol) for n in want): return True
+    if not want or not got: return False
+    a, b = np.concatenate(list(want.values())), np.concatenate(list(got.values()))
+    if a.shape == b.shape:                                  # cheap and enough where it holds: sorted along a slant, they pair off
+        way = np.array((.5377, .6131, .5781))
+        if not len(a) or np.abs(a[np.argsort(a @ way)] - b[np.argsort(b @ way)]).max() <= tol: return True
+    return len(a) > 0 and len(b) > 0 and _apart(a, b) <= tol
+
+
+def _sample(seen):
+    return max(16, min(400, 200000 // max(1, len(seen))))
+
+
+def _posed(frames):
+    """Before the turntable is put in: where everything stands on every frame."""
+    sc = bpy.context.scene; seen = studio.shown(); out = {}
+    for f in range(1, frames + 1):
+        sc.frame_set(f); marks = {}; out[f] = _cloud(seen, per=_sample(seen), marks=marks), marks
+    sc.frame_set(1); return out
+
+
+def _measure(pivot, turned, axis, frames, base):
+    """Turns the pivot by hand and compares every point: what belongs to the subject must be where a rigid turn puts it, everything else
+    that renders must not have moved, and with the pivot at 0 the subject must be where it was before the pivot went in. A few angles are
+    tried first, then every frame at its own angle. Refuses by name what fails."""
+    sc = bpy.context.scene; seen = studio.shown(); mine = {x.name for x in turned}; per = _sample(seen); centre = np.array((axis[0], axis[1], 0.0))
+    def turn(P, a):
+        c, s = math.cos(a), math.sin(a); return (P - centre) @ np.array(((c, s, 0), (-s, c, 0), (0, 0, 1))) + centre
+    def posed(a, full=False, marks=None):
+        pivot.rotation_euler.z = a; bpy.context.view_layer.update(); return _cloud(seen, full=full, per=per, marks=marks)
+    def compare(f, a, before, scale):
+        tol = 1e-3 * max(1e-3, scale[0]) + 1e-6 * scale[1]; now = posed(a)
+        def fits(name, was, is_):
+            if was is None or is_ is None: return False
+            want = turn(was, a) if name in mine else was
+            return want.shape == is_.shape and (not len(want) or np.abs(is_ - want).max() <= tol)
+        if all(fits(n, before.get(n), now.get(n)) for n in set(before) | set(now)): return
+        was, is_ = posed(0.0, True), posed(a, True)          # by order it does not fit: as sets, with every point
+        whole = _same({n: turn(v, a) for n, v in was.items() if n in mine}, {n: v for n, v in is_.items() if n in mine}, tol)
+        for name in sorted(set(was) | set(is_)):
+            w, i, o = was.get(name), is_.get(name), sc.objects[name]
+            if name in mine and whole: continue
+            if w is not None and i is not None and _same({name: turn(w, a) if name in mine else w}, {name: i}, tol): continue
+            if name not in mine:
+                reads = next((t.name for t, _ in _needs(o) if t.name in mine), None)
+                raise ValueError(f'turntable: {name} moves with the subject{f", both use {reads}" if reads else ""}, and it is not part of it. Add it to subject=, or cut what ties it to the subject')
+            same = w is not None and i is not None and w.shape == i.shape
+            if same and np.abs(i - w).max() <= tol: how = 'stands still while the rest turns'
+            elif same and np.abs(i - turn(w, 2 * a)).max() <= tol: how = 'turns twice as far as the rest'
+            else: how = 'does not turn as one with the rest'
+            raise ValueError(f'turntable: {name} {how} (frame {f}): it has {_held_by(o)}. Apply or remove that, or give subject= what it reads')
+    def scale_of(before):
+        own = [v for n, v in before.items() if n in mine and len(v)]
         if not own: raise ValueError('there is nothing to show: nothing of the subject renders')
-        own = np.concatenate(own); tol = 1e-3 * max(1e-3, float(np.linalg.norm(own.max(0) - own.min(0)))) + 1e-6 * float(np.abs(own).max())
-        centre = np.array((axis[0], axis[1], 0.0))
-        def turn(P, a):
-            c, s = math.cos(a), math.sin(a); return (P - centre) @ np.array(((c, s, 0), (-s, c, 0), (0, 0, 1))) + centre
-        for degrees in (37, 90, 180):
-            a = math.radians(degrees); pivot.rotation_euler.z = a; bpy.context.view_layer.update(); now = _cloud(seen)
-            for name in sorted(set(before) | set(now)):
-                was, is_ = before.get(name), now.get(name); o = sc.objects[name]
-                want = None if was is None else (turn(was, a) if name in mine else was)
-                if want is not None and is_ is not None and want.shape == is_.shape and np.abs(is_ - want).max() <= tol: continue
-                same = was is not None and is_ is not None and was.shape == is_.shape
-                if name not in mine:
-                    reads = next((t.name for t, _ in _needs(o) if t.name in mine), None)
-                    raise ValueError(f'turntable: {name} moves with the subject{f", both use {reads}" if reads else ""}, and it is not part of it. Add it to subject=, or cut what ties it to the subject')
-                if same and np.abs(is_ - was).max() <= tol: how = 'stands still while the rest turns'
-                elif same and np.abs(is_ - turn(was, 2 * a)).max() <= tol: how = 'turns twice as far as the rest'
-                else: how = 'does not turn as one with the rest'
-                raise ValueError(f'turntable: {name} {how}: it has {_held_by(o)}. Apply or remove that, or give subject= what it reads')
+        own = np.concatenate(own); return float(np.linalg.norm(own.max(0) - own.min(0))), float(np.abs(own).max())
+    for f in sorted({1, 1 + frames // 3, 1 + 2 * frames // 3}):         # quick: most of what fails, fails here
+        sc.frame_set(f); before = posed(0.0); scale = scale_of(before)
+        for degrees in (37, 90, 180): compare(f, math.radians(degrees), before, scale)
+    for f in range(1, frames + 1):                                      # and every frame that will be rendered, at its angle
+        sc.frame_set(f); marks = {}; before = posed(0.0, marks=marks); scale = scale_of(before); tol = 1e-3 * max(1e-3, scale[0]) + 1e-6 * scale[1]
+        was, were = base[f]
+        for name in sorted(mine & (set(was) | set(before))):
+            w, i = was.get(name), before.get(name)
+            if w is not None and i is not None and w.shape == i.shape and (not len(w) or np.abs(i - w).max() <= tol): continue
+            if name in were and name in marks and np.abs(marks[name] - were[name]).max() <= tol: continue
+            raise ValueError(f'turntable: {name} is not where your animation puts it once the turntable is in (frame {f}): it hangs on something that moves and holds more than the subject. Give that to subject= too, or unparent it')
+        compare(f, 2 * math.pi * (f - 1) / frames, before, scale)
     pivot.rotation_euler.z = 0.0
+
+
+def _slides(turned):
+    """[object and what it reads]: patterns that are read from something which does not turn, and so move over the surface."""
+    names = {x.name for x in turned}; out = []
+    for x in turned:
+        uv = {f'modifier {m.name}' for m in x.modifiers if m.type in ('UV_PROJECT', 'UV_WARP')}
+        out += [f'{x.name} reads {t.name}' for t, how in _needs(x) if t.name not in names and (how.startswith('material ') or how in uv)]
+    return sorted(set(out))
 
 
 @contextlib.contextmanager
@@ -545,6 +651,12 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
     sc = bpy.context.scene; folder = os.path.abspath(folder); os.makedirs(folder, exist_ok=True)
     objs = _shown(subject); mine = os.path.join(folder, 'turntable.json')
     _turning(objs)                                           # what is refused without trying is refused before a file is made
+    with _claimed('turntable', os.path.join(folder, '.lock')): return _turn(objs, folder, frames, elevation, lens, margin, size, fps, camera, light, backdrop, axis, _look)
+
+
+def _earlier(folder):
+    """What an earlier turntable wrote into a folder, {name: mark}. Refuses what is in the way."""
+    mine = os.path.join(folder, 'turntable.json')
     old = {}                                                # frames that an earlier turntable wrote here: these and no others are replaced
     if os.path.isfile(mine):
         try:
@@ -556,9 +668,14 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
     stray = sorted(f for f in os.listdir(folder) if re.fullmatch(r'\d+\.png', f) and f not in old)
     if stray: raise ValueError(f'turntable: {folder} already holds {len(stray)} frames that no turntable wrote ({stray[0]}). Give it an empty folder')
     for n, m in old.items(): _replaceable('turntable', os.path.join(folder, n), m)
+    return old
+
+
+def _turn(objs, folder, frames, elevation, lens, margin, size, fps, camera, light, backdrop, axis, _look):
+    sc = bpy.context.scene; mine = os.path.join(folder, 'turntable.json'); old = _earlier(folder)
     temp = tempfile.mkdtemp(prefix='.rendering-', dir=folder)          # a new folder; an earlier turn stays until this one is whole
     try:
-        with _restored() as parents, _as_rendered():
+        with _as_rendered(), _restored() as parents:
             for m in sc.timeline_markers: m.camera = None
             sc.render.use_border = sc.render.use_crop_to_border = sc.render.use_sequencer = False
             roots, turned = _turning(objs); whole = [x for x in turned if x.type in SOLID | {'ARMATURE', 'EMPTY'}]
@@ -569,7 +686,8 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
             seen = studio.shown(); mine_ = {x.name for x in turned}
             start_ = _cloud(seen, full=True); sc.frame_set(frames + 1); end_ = _cloud(seen, full=True); sc.frame_set(1)     # the subject's own loop, before it is turned
             wide = float(np.linalg.norm(np.ptp(np.concatenate([v for n, v in start_.items() if n in mine_]), axis=0))) or 1.0
-            jumps = {n: _apart(v, end_[n]) / wide if n in end_ and len(end_[n]) else 1.0 for n, v in start_.items() if n in mine_ and len(v)}
+            one, two = ({n: v for n, v in c.items() if n in mine_ and len(v)} for c in (start_, end_))
+            jumps = {} if _same(one, two, 1e-3 * wide) else {n: _apart(v, two[n]) / wide if n in two else 1.0 for n, v in one.items()}
             dots = _dots(_swept(P, axis))
             if camera is None:
                 camera = studio.camera(dots, azimuth=0, elevation=elevation, lens=lens, margin=margin, size=size)
@@ -580,6 +698,7 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
             if backdrop and light == 'auto' and not any(o.name.split('.')[0] == 'sweep' for o in sc.objects) and not sc.render.film_transparent:
                 studio.sweep(dots)
             for o in dots: bpy.data.objects.remove(o)
+            base = _posed(frames)
             pivot = bpy.data.objects.new('turntable spin', None); sc.collection.objects.link(pivot); pivot.location = (axis[0], axis[1], 0)
             bpy.context.view_layer.update()
             held = [(o, o.matrix_world.copy(), o.matrix_basis.copy()) for o in roots]
@@ -587,22 +706,25 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
                 parents.append((o, o.parent, o.parent_type, o.parent_bone, o.matrix_parent_inverse.copy()))
                 inverse = pivot.matrix_world.inverted() @ world @ basis.inverted() if o.parent else pivot.matrix_world.inverted()
                 o.parent = pivot; o.parent_type = 'OBJECT'; o.matrix_parent_inverse = inverse
-            _measure(pivot, turned, axis, frames)
+            _measure(pivot, turned, axis, frames, base)
+            slides = _slides(turned)
+            if slides: print(f'turntable: a pattern slides over the surface: {"; ".join(slides[:3])}, which does not turn')
             sc.frame_set(1); bpy.context.view_layer.update(); left = _left_inside(turned)
             if left: print(f'turntable: {", ".join(left[:5])} stands inside the subject and does not turn with it. Give it to subject= too, or hide it from the render')
             _keys(pivot, 'rotation_euler', {1: 0.0, frames + 1: 2 * math.pi}, index=2)
             sc.frame_start, sc.frame_end = 1, frames
             still = None
             for f in range(1, frames + 1):                      # the camera stands still: asked of its place on every frame, whatever might move it
-                sc.frame_set(f); at = np.array(camera.matrix_world)
+                sc.frame_set(f); lensed = camera.calc_matrix_camera(bpy.context.evaluated_depsgraph_get(), x=size[0], y=size[1])
+                at = np.concatenate([np.array(camera.matrix_world).ravel(), np.array(lensed).ravel()])
                 if still is None: still = at
-                elif np.abs(at - still).max() > 1e-5 * max(1.0, float(np.abs(still).max())): raise ValueError(f'turntable: {camera.name} moves (frame {f}): on a turntable the camera stands still. Leave camera= out, or stop what moves it')
+                elif np.abs(at - still).max() > 1e-5 * max(1.0, float(np.abs(still).max())): raise ValueError(f'turntable: {camera.name} moves or changes its lens (frame {f}): on a turntable the camera stands still. Leave camera= out, or stop what moves it')
             paths = _render(temp, frames, fps) if _look else []
             if not _look:
-                record_jump = round(max(jumps.values(), default=0.0), 4); return {'jump': record_jump, 'left': left}          # measured and posed, nothing rendered: for the tests
+                record_jump = round(max(jumps.values(), default=0.0), 4); return {'jump': record_jump, 'left': left, 'slides': slides}          # measured and posed, nothing rendered: for the tests
             record = {'kind': 'turntable', 'frames': frames, 'fps': fps, 'size': list(size), 'axis': [round(v, 5) for v in axis], 'view transform': sc.view_settings.view_transform,
                       'files': [os.path.basename(p) for p in paths], 'angles': [], 'lamps': [], 'box': [], 'blown': [], 'sunk': [], 'jump': round(max(jumps.values(), default=0.0), 4),
-                      'jumping': sorted(n for n, v in jumps.items() if v > .01), 'left': left,
+                      'jumping': sorted(n for n, v in jumps.items() if v > .01), 'left': left, 'slides': slides,
                       'unmeasured': sorted(o.name for o in whole if any(p.settings.type == 'HAIR' and p.settings.render_type == 'PATH' for p in o.particle_systems))}
             for k, path in enumerate(paths):
                 sc.frame_set(1 + k); bpy.context.view_layer.update(); P = surface_points(whole)
@@ -613,6 +735,7 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
         record['marks'] = {n: _mark(os.path.join(temp, n)) for n in record['files']}
         made = os.path.join(temp, 'turntable.json')
         with open(made, 'w', encoding='utf-8') as f: json.dump(record, f, indent=1)
+        if _earlier(folder) != old: raise ValueError(f'turntable: {folder} changed while the turn was rendered. Nothing there was touched; render into another folder')
         _swap([(os.path.join(temp, n), os.path.join(folder, n)) for n in record['files']] + [(made, mine)], [os.path.join(folder, n) for n in old if n not in record['files']], temp)
     finally: _clear(temp)
     return record
@@ -1019,6 +1142,9 @@ def _guard(edit, dst):
     for path in inputs + [s['folder'] for s in edit['shots']]:
         if _real(path) in {_real(p) for p in outputs} or (_real(path) + os.sep).startswith(_real(folder) + os.sep): raise ValueError(f'write: {path} is an input of the film and would be written over. Give the film another name')
     marks = old.get('marks', {})
+    for kind, names in (('frames', old.get('wrote', [])), ('strips', old.get('strips', []))):
+        for f in names:
+            if re.fullmatch(r'f\d{5}\.png|(plate|title|ground)\d+\.png', str(f)): _replaceable('write', os.path.join(folder, f), (marks.get(kind) or {}).get(f))
     _replaceable('write', dst, marks.get('film'))
     if edit['sounds'] or marks.get('wav'): _replaceable('write', wav, marks.get('wav'))
     old['wrote'] = [f for f in old.get('wrote', []) if re.fullmatch(r'f\d{5}\.png', str(f))]
@@ -1044,9 +1170,14 @@ def write(edit, dst, background=None):
     if under is None and ext != '.webp':
         for path in sorted({p for s in run['shots'] for p in s['files']}):
             if _png_size(path)[1] and (_load(path)[..., 3] < 254.5).any(): raise ValueError(f'write: {path} is transparent, which a {ext[1:]} film does not keep. Say background="#rrggbb", or write .webp')
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    with _claimed('write', dst + '.lock'): return _write(edit, run, placed, dst, ext, under, background)
+
+
+def _write(edit, run, placed, dst, ext, under, background):
     old = _guard(edit, dst)
     meta, wav, folder = dst + '.edit.json', dst + '.wav', dst + '.frames'
-    os.makedirs(os.path.dirname(dst), exist_ok=True); cache = {}; names = []
+    cache = {}; names = []
     temp = tempfile.mkdtemp(prefix='.writing-', dir=os.path.dirname(dst))          # everything is made here first: a run that stops leaves the earlier film whole
     try:
         for f in range(edit['length']):
@@ -1065,12 +1196,13 @@ def write(edit, dst, background=None):
         joining.join([os.path.join(temp, n) for n in names], made, edit['fps'], sound=os.path.join(temp, 'track.wav') if ext == '.mp4' and edit['sounds'] else None)
         if not os.path.isfile(made): raise ValueError(f'write: no film was made at {dst}')
         os.makedirs(folder, exist_ok=True)
-        edit['film'] = dst; edit['marks'] = {'film': _mark(made)}
+        edit['film'] = dst; edit['marks'] = {'film': _mark(made), 'frames': {n: _mark(os.path.join(temp, n)) for n in names}}
         pairs = [(os.path.join(temp, n), os.path.join(folder, n)) for n in names] + [(made, dst)]
         gone = [os.path.join(folder, f) for f in old.get('wrote', []) + old.get('strips', []) if f not in names]
         if edit['sounds']: edit['marks']['wav'] = _mark(os.path.join(temp, 'track.wav')); edit['track']['file'] = wav; pairs.append((os.path.join(temp, 'track.wav'), wav))
         elif old.get('marks', {}).get('wav'): gone.append(wav)
         listed = os.path.join(temp, 'edit.json'); save_edit(edit, listed, base=os.path.dirname(meta)); pairs.append((listed, meta))
+        if _guard(edit, dst) != old: raise ValueError(f'write: what is at {dst} or beside it changed while the film was made. Nothing there was touched; give another name')
         _swap(pairs, [p for p in gone if os.path.isfile(p)], temp)
         return meta
     finally: _clear(temp)
@@ -1088,13 +1220,14 @@ def to_sequencer(edit_path, name='film'):
     if os.path.splitext(edit_path)[1].lower() != '.json': edit_path += '.edit.json'
     os.makedirs(folder, exist_ok=True); grounds = {}; under = _rgb(edit['background']) if edit.get('background') else None
     if under is not None:                                   # transparent frames: copies on the background, as write() laid them
-        with open(edit_path, encoding='utf-8') as f: listed = set(json.load(f).get('strips', []))
+        with open(edit_path, encoding='utf-8') as f: record = json.load(f)
+        listed = set(record.get('strips', [])); theirs = (record.get('marks') or {}).get('strips') or {}
         for path in (p for s in edit['shots'] for p in frame_files(s['folder'])):
             if path in grounds or not _png_size(path)[1]: continue
             a = _load(path)
             if (a[..., 3] >= 254.5).all(): continue
             made = os.path.join(folder, f'ground{len(grounds)}.png')
-            if os.path.basename(made) not in listed and os.path.lexists(made): raise ValueError(f'to_sequencer: {made} is there and this film did not write it. Move it away')
+            name_ = os.path.basename(made); _replaceable('to_sequencer', made, theirs.get(name_) if name_ in listed else None)
             grounds[path] = _save(over(np.broadcast_to(under, a.shape[:2] + (3,)), a), made)
     sc = bpy.data.scenes.new(name)
     sc.render.resolution_x, sc.render.resolution_y = W, H; sc.render.resolution_percentage = 100
@@ -1112,9 +1245,9 @@ def to_sequencer(edit_path, name='film'):
     channel = 4
     with open(edit_path, encoding='utf-8') as f: record = json.load(f)
     ours = set(record.get('strips', [])); names = [f'{label}{i}.png' for i in range(len(edit['titles'])) for label in ('plate', 'title')]
+    theirs = (record.get('marks') or {}).get('strips') or {}
     for n in names:                                         # asked before the first is written
-        if n not in ours and os.path.exists(os.path.join(folder, n)) and (n.startswith('title') or edit['titles'][int(n[5:-4])].get('box')):
-            raise ValueError(f'to_sequencer: {os.path.join(folder, n)} is there and this film did not write it. Move it away')
+        if n.startswith('title') or edit['titles'][int(n[5:-4])].get('box'): _replaceable('to_sequencer', os.path.join(folder, n), theirs.get(n) if n in ours else None)
     for i, t in enumerate(edit['titles']):
         words, plate, _ = layout(t, (W, H)); n = max(1, min(t['length'], edit['length'] - t['at']))
         for label, layer in (('plate', plate), ('title', words)):        # two strips, faded one after the other, as write() does
@@ -1124,6 +1257,7 @@ def to_sequencer(edit_path, name='film'):
             for f in range(t['at'], t['at'] + n):
                 s.blend_alpha = _fade(t, f); s.keyframe_insert('blend_alpha', frame=1 + f)
     record['strips'] = sorted(ours | {n for n in names if os.path.isfile(os.path.join(folder, n))} | {os.path.basename(p) for p in grounds.values()})
+    record.setdefault('marks', {})['strips'] = {n: _mark(os.path.join(folder, n)) for n in record['strips'] if os.path.isfile(os.path.join(folder, n))}
     with open(edit_path, 'w', encoding='utf-8') as f: json.dump(record, f, indent=1)
     if edit.get('track'): ed.strips.new_sound('sound', edit['track']['file'], channel, 1)
     return sc

@@ -1,6 +1,6 @@
 """blender-presentation: turntables, camera moves, the edit, titles and sound. No case needs ffmpeg or a graphics context: pictures are
 Cycles at one sample, or painted here, and the checks read frame folders and the edit list."""
-import contextlib, io, json, math, os, shutil, wave
+import contextlib, io, json, math, os, shutil, subprocess, sys, wave
 
 from harness import case, expect, flagged, main, metric, near, out, reset, use
 
@@ -870,7 +870,7 @@ def _():
     open(dst + '.wav', 'w').write('mine'); refusal('not the file', lambda: show.write(show.cut([a], sounds=[show.sound(t)]), dst)); expect(bytes_of(dst + '.wav') == b'mine', 'a wav of a person was replaced'); os.remove(dst + '.wav')
     other = os.path.join(d, 'g.webp'); open(other + '.edit.json', 'w').write('{"mine": 1}'); refusal('not an edit list', lambda: show.write(show.cut([a]), other))
     p = show.write(show.cut([a], titles=[show.title('x', box=True)]), dst)
-    mine = os.path.join(dst + '.frames', 'title0.png'); open(mine, 'w').write('mine'); refusal('did not write', lambda: show.to_sequencer(p)); expect(bytes_of(mine) == b'mine', 'a title picture of a person was replaced')
+    mine = os.path.join(dst + '.frames', 'title0.png'); open(mine, 'w').write('mine'); refusal('not the file that was written here', lambda: show.to_sequencer(p)); expect(bytes_of(mine) == b'mine', 'a title picture of a person was replaced')
     os.remove(mine); show.to_sequencer(p); show.to_sequencer(p, name='again'); show.write(show.load_edit(p), dst)
     expect(not os.path.exists(mine) and not [f for f in os.listdir(d) if f.startswith('.')], f'left over: {os.listdir(d)}')
     turn = fresh('turn'); open(os.path.join(turn, 'turntable.json'), 'w').write('{"my": "notes"}'); objs = plank(); quick()
@@ -1116,6 +1116,111 @@ def _():
     bpy.context.view_layer.update(); quick(); turned('left', [body], frames=4); r = json.load(open(os.path.join(out('left'), 'turntable.json')))
     got = show_check.turntable(out('left'), quiet=True); expect(r['left'] == ['hem'] and flagged(got, 'hem stands inside') and [n for n in got if 'hem stands' in n and n.severity == 'should fix'], f'{r["left"]} {got}')
     quick(); turned('whole', [body, hem], frames=4); expect(not flagged(show_check.turntable(out('whole'), quiet=True), 'stands inside'), 'said though nothing is left out')
+
+
+@case('a hold that works only between or after the first angles, and one that is keyed in late, is found on the frame where it works')
+def _():
+    r = _rod(); c = r.constraints.new('LIMIT_ROTATION'); c.use_limit_z = True; c.min_z = -math.pi / 2; c.max_z = math.pi; quick(); refusal('rod does not turn as one', lambda: turned('limit', [r], frames=8))
+    reset(); r = _rod(); c = r.constraints.new('LIMIT_ROTATION'); c.use_limit_z = True; c.min_z = c.max_z = 0.0
+    for f, v in ((10, 0.0), (12, 1.0)): c.influence = v; c.keyframe_insert('influence', frame=f)
+    quick(); refusal('frame 1', lambda: show.turntable([r], fresh('late'), frames=12, size=(96, 72), _look=False))
+
+
+@case('motion that the subject has from a shared parent, by an NLA strip, is not lost without a word; a still parent with a key or a muted hold is taken')
+def _():
+    def build(moves):
+        r = _rod(); deck = _empty('deck', (0, 0, 0)); floor = box('floor', (6, 6, .1), (0, 0, -.1)); r.parent = floor.parent = deck
+        for f, z in ((1, 0.0), (5, 1.5 if moves else 0.0), (9, 0.0)): deck.location.z = z; deck.keyframe_insert('location', frame=f)
+        a = deck.animation_data; t = a.nla_tracks.new(); t.strips.new('up', 1, a.action); a.action = None
+        return r
+    r = build(True); quick(); refusal('is not where your animation puts it', lambda: show.turntable([r], fresh('deck'), frames=8, size=(96, 72), _look=False))
+    reset(); r = build(False); r.parent.constraints.new('COPY_LOCATION').mute = True; quick(); show.turntable([r], fresh('still'), frames=8, size=(96, 72), _look=False)
+
+
+@case('a part in a collection that is off on screen only is framed and measured, and the collection is off again, also after a refusal')
+def _():
+    r = _rod(); far = box('far', (.4, .4, .4), (0, 4, .2)); k = bpy.data.collections.new('aside'); bpy.context.scene.collection.children.link(k)
+    bpy.context.scene.collection.objects.unlink(far); k.objects.link(far); k.hide_viewport = True; quick(); turned('aside', [r, far], frames=8)
+    rec = json.load(open(os.path.join(out('aside'), 'turntable.json'))); expect(k.hide_viewport and not [b for b in rec['box'] if b[0] < 0 or b[2] > 1], f'{rec["box"]}')
+    c = far.constraints.new('LIMIT_ROTATION'); c.use_limit_z = True; c.min_z = c.max_z = 0.0; refusal('far does not turn as one', lambda: turned('aside2', [r, far], frames=8)); expect(k.hide_viewport, 'left on')
+
+
+@case('an IK rig with a loose target and pole turns; a pattern read from what does not turn is said by name')
+def _():
+    r = _rod(); pole = _empty('pole', (0, 2, 1)); o = _empty('aim', (1, 1, 1))
+    rig = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(rig); bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode='EDIT'); last = None
+    for i in range(3):
+        b = rig.data.edit_bones.new(f'b{i}'); b.head = (0, .05 * (i == 1), .5 * i); b.tail = (0, .05 * (i == 0), .5 * (i + 1)); b.parent = last; last = b
+    bpy.ops.object.mode_set(mode='OBJECT'); c = rig.pose.bones['b1'].constraints.new('IK'); c.target = o; c.pole_target = pole; c.chain_count = 2
+    r.parent = rig; r.parent_type = 'BONE'; r.parent_bone = 'b1'; quick(); _, got = show._turning([rig, r]); expect({'pole', 'aim'} <= {x.name for x in got}, f'{[x.name for x in got]}')
+    show.turntable([rig, r], fresh('ik'), frames=6, size=(96, 72), _look=False)
+    reset(); bpy.ops.mesh.primitive_grid_add(size=2); g = bpy.context.object; g.name = 'sheet'; g.data.uv_layers.new(); lens = _empty('projector', (0, 0, 3)); box('stand', (.2, .2, .2), (0, 0, 3)).parent = lens
+    m = g.modifiers.new('p', 'UV_PROJECT'); m.uv_layer = g.data.uv_layers[0].name; m.projectors[0].object = lens; quick()
+    got = show.turntable([g], fresh('slide'), frames=4, size=(96, 72), _look=False); expect(got['slides'] == ['sheet reads projector'], f'{got["slides"]}')
+
+
+@case('points that come in another order, and blades that change places over a loop, are the same shape')
+def _():
+    def pts(*p): return np.array(p, float)
+    a = {'x': pts((0, 0, 0), (1, 0, 0), (0, 2, 0))}; expect(show._same(a, {'x': a['x'][::-1]}, 1e-4), 'another order')
+    expect(show._same({'a': pts((1, 0, 0)), 'b': pts((0, 1, 0))}, {'a': pts((0, 1, 0)), 'b': pts((1, 0, 0))}, 1e-4), 'changed places')
+    expect(not show._same(a, {'x': a['x'] + (0, 0, .01)}, 1e-4), 'moved'); expect(show._same({'x': pts((0, 0, 0), (0, 0, 0), (1, 0, 0))}, {'x': pts((1, 0, 0), (0, 0, 0))}, 1e-4), 'other counts')
+    for solver in ('FLOAT', 'MANIFOLD'):
+        reset(); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=1, location=(0, 0, 1)); ball = bpy.context.object
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=.5, location=(.8, 0, 1.2)); cut = bpy.context.object; cut.hide_render = True
+        m = ball.modifiers.new('b', 'BOOLEAN'); m.object = cut; m.solver = solver; quick(); show.turntable([ball], fresh(solver), frames=8, size=(96, 72), _look=False)
+    reset(); hub = _empty('hub', (0, 0, 1))
+    for i in range(3):
+        a = i * 2 * math.pi / 3; b = box(f'blade{i}', (1, .15, .05), (0, 0, 1)); b.rotation_euler.z = a; b.location = (.7 * math.cos(a), .7 * math.sin(a), 0); b.parent = hub
+    for f, z in ((1, 0.0), (9, 2 * math.pi / 3)): hub.rotation_euler.z = z; hub.keyframe_insert('rotation_euler', index=2, frame=f)
+    ac = hub.animation_data.action
+    for layer in ac.layers:
+        for strip in layer.strips:
+            for bag in strip.channelbags:
+                for fc in bag.fcurves:
+                    for k in fc.keyframe_points: k.interpolation = 'LINEAR'
+    quick(); got = show.turntable([hub], fresh('fan'), frames=8, size=(96, 72), _look=False); expect(got['jump'] == 0, f'a fan of three blades a third on: {got["jump"]}')
+
+
+@case('a changed frame or title picture of a film, and what another run writes meanwhile, are left alone; a claimed folder is refused', needs='pillow')
+def _():
+    d = fresh('film'); shots = [flat('a', 120, 4)]; e = show.cut(shots, titles=[show.title('Hi', box=True, position='centre', fade=0)]); p = show.write(e, os.path.join(d, 'f.webp')); frames = os.path.join(d, 'f.webp.frames')
+    mine = os.path.join(frames, 'f00002.png'); had = bytes_of(mine); open(mine, 'wb').write(had[:-1] + bytes([had[-1] ^ 1])); changed = bytes_of(mine)
+    refusal('not the file that was written here', lambda: show.write(e, os.path.join(d, 'f.webp'))); expect(bytes_of(mine) == changed, 'a painted frame was replaced'); open(mine, 'wb').write(had)
+    os.remove(mine); os.makedirs(mine); refusal('not the file', lambda: show.write(e, os.path.join(d, 'f.webp'))); os.rmdir(mine); open(mine, 'wb').write(had)
+    show.to_sequencer(p); title = os.path.join(frames, 'title0.png'); had = bytes_of(title); open(title, 'wb').write(b'painted')
+    for call in (lambda: show.to_sequencer(p), lambda: show.write(e, os.path.join(d, 'f.webp'))): refusal('not the file', call); expect(bytes_of(title) == b'painted', 'a painted title picture was replaced')
+    open(title, 'wb').write(had)
+    dst = os.path.join(d, 'g.webp'); keep = joining.join
+    def late(paths, made, *a, **k):
+        keep(paths, made, *a, **k); open(dst, 'w').write('theirs')
+    joining.join = late
+    try: refusal('not the file', lambda: show.write(e, dst))
+    finally: joining.join = keep
+    expect(bytes_of(dst) == b'theirs' and not [f for f in os.listdir(d) if f.startswith('.') or f.endswith('.lock')], f'{os.listdir(d)}')
+    objs = plank(); quick(); turn = fresh('turn'); keep = show._at_edge
+    def arrive(*a):
+        open(os.path.join(turn, '0000.png'), 'w').write('theirs'); return keep(*a)
+    show._at_edge = arrive
+    try: refusal('no turntable wrote', lambda: show.turntable(objs, turn, frames=4, size=(96, 72)))
+    finally: show._at_edge = keep
+    expect(os.listdir(turn) == ['0000.png'] and bytes_of(os.path.join(turn, '0000.png')) == b'theirs', f'{os.listdir(turn)}'); os.remove(os.path.join(turn, '0000.png'))
+    lock = os.path.join(turn, '.lock'); open(lock, 'w').write(f'{os.getpid()} now'); refusal('another run', lambda: show.turntable(objs, turn, frames=4, size=(96, 72))); expect(os.listdir(turn) == ['.lock'], f'{os.listdir(turn)}')
+    gone = subprocess.Popen([sys.executable, '-c', '']); gone.wait(); open(lock, 'w').write(f'{gone.pid} then'); show.turntable(objs, turn, frames=4, size=(96, 72)); expect(not os.path.exists(lock), 'the lock stays')
+
+
+@case('a lens that is keyed is refused; a film in reverse or of one picture is seen though only a small thing moves', needs='pillow')
+def _():
+    objs = plank(); quick(); cam = studio.camera(objs, azimuth=0, elevation=10, size=(160, 120))
+    for f, v in ((1, 70.0), (4, 35.0)): cam.data.lens = v; cam.data.keyframe_insert('lens', frame=f)
+    refusal('lens', lambda: show.turntable(objs, fresh('zoom'), frames=4, size=(160, 120), camera=cam))
+    def dot(i):
+        a = np.full((180, 320, 4), 128, np.float32); a[:, :, 3] = 255; a[60:130, 20 + 25 * i:50 + 25 * i, :3] = 40; return a
+    shot = flat('dot', None, 8, paint=dot); d = fresh('film'); dst = os.path.join(d, 'f.webp'); p = show.write(show.cut([shot]), dst); expect(not flagged(show_check.film(p, quiet=True), 'pictures'), 'a sound film')
+    frames = [os.path.join(dst + '.frames', f'f{i:05d}.png') for i in range(8)]
+    for order in (frames[::-1], frames[:1] * 8):
+        joining.join(order, dst, 24); expect(flagged(show_check.film(p, quiet=True), 'pictures are not'), f'not seen: {len(set(order))} pictures')
 
 
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')
