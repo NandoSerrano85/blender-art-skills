@@ -76,6 +76,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `cel_check.hero`: patches of shadow on a face | more than 3 | House: one clean edge gives 2 |
 | `rig_check.poses`: volume, stretch, crossed, girth | under 0.85, over 3.5, over 5 %, under 0.75 | House: they part the kit's sound bindings (3.04 with the arms overhead) from a plain one on the light body (4.1 to 5.3) |
 | `uv_bake.report`: stretch, squash | above 2 | House |
+| `uv_bake.unwrap`, `report`: share of the picture used | scraps join under 35 % (under 50 % with a hundred of them), a note under 35 %, a should fix under 15 % | The 15 % was asked for (issue 83), the rest is house |
+| `uv_bake.report(size=)`: space between islands | under two pixels a should fix, under four a note | Two pixels of margin was asked for (issue 83); a note, because ordinary unwraps come that close |
+| `uv_bake.unwrap`: what may join | islands under ten faces, every face within 40 degrees of the way the piece is laid, a rim of 400 edges at most | Ten was asked for (issue 83). House: 40 degrees stretches 1.3 times at most; the rim keeps it quick |
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |

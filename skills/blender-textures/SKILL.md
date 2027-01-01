@@ -69,7 +69,7 @@ material_check.merge(objs)                      # an imported model: copies of o
 material_check.merge(objs, bake='tex/house')    # then each object with several materials is baked to one set, on a new UV map "atlas"
 ```
 
-A generated or much reduced model comes apart into thousands of islands, and their margins fill the picture. `unwrap` therefore fits the margin to their number (two pixels or more at `size`) and lets scraps join a neighbour; `margin=` sets it yourself. Under 15 % used is a should fix, which `bake_set` says before it bakes.
+A generated or much reduced model comes apart into thousands of islands, and their margins fill the picture. `unwrap` therefore fits the margin to their number (two pixels at `size`, unless so many islands would be left no room) and lets scraps join a neighbour; `margin=` sets it yourself. Under 15 % used is a should fix, which `bake_set` says before it bakes.
 
 **From a detailed model to a finished asset, in one call:**
 

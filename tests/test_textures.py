@@ -5,6 +5,7 @@ import inspect, math, os, random, time
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels
 use('blender-modeling', 'blender-textures', 'blender-lighting-render')
 import bpy
+import bmesh
 import numpy as np
 import build as b, channels, procedural as p, pbr, uv_bake as u, material_check as mc, studio as s
 from mathutils import Euler, Vector
@@ -459,16 +460,14 @@ def stop(*a, **k): raise Stopped
 
 def closer(o, share, size=2048):
     """Does any island lie nearer to another than this share of the picture?"""
-    was, u.APART = u.APART, share * size / 1.9
-    try: return bool(u._near(o, size))
-    finally: u.APART = was
+    return bool(u._near([o], size, share * size / .95))
 
 
 @case('2,000 small parts use at least 30 % of the picture, and their tiny islands do not lie on each other')
 def _():
     o = small_parts(); o.scale = (3, 3, 3); o.rotation_euler = (.4, .7, .2); t = time.time(); u.unwrap(o); t = time.time() - t
     r = u.report(o, quiet=True, bake=True, size=1024)
-    expect(r['used'] >= .30, f'only {r["used"]:.1%} of the picture is used'); expect(r['islands'] >= 2000 and r['small'] >= 2000, f'{r["islands"]} islands, {r["small"]} small')
+    expect(r["used"] >= .45, f'only {r["used"]:.1%} of the picture is used'); expect(r["islands"] >= 2000 and r['small'] >= 2000, f'{r["islands"]} islands, {r["small"]} small')
     expect(not [n for n in r['notes'] if n.severity != 'note'], f'{r["notes"]}'); between(r['squash'], 1, 1.6, 'squash')
     metric('unwrap 2,000 parts: picture used', r['used'], better='higher'); metric('unwrap 2,000 parts: islands', r['islands'], better='lower'); metric('unwrap 2,000 parts: islands under ten faces', r['small'], better='lower'); metric('unwrap 2,000 parts: seconds', t, unit='s')
 
@@ -526,7 +525,7 @@ def _():
 def _():
     sheet = lambda name: b.add(name, [(x * .1, y * .1, 0) for y in range(5) for x in range(5)], [(j * 5 + i, j * 5 + i + 1, j * 5 + i + 6, j * 5 + i + 5) for j in range(4) for i in range(4)])
     def joined(o):
-        k = u._join(o); u._pack(o, .01, True); return k
+        k = u._join(o); u._pack(o, .01); return k
     o = sheet('flat'); loose_uv(o); joined(o); r = u.report(o, quiet=True)
     expect(r['islands'] == 1 and r['stretch'] < 1.01 and r['squash'] < 1.01 and r['overlap'] < .01, f'{r}')
     for name, mark in (('seam', 'use_seam'), ('sharp', 'use_edge_sharp')):
@@ -551,12 +550,15 @@ def _():
     def put(gap_):
         for f, x0 in zip(o.data.polygons, (.05, .45 + gap_)):
             for li, (x, y) in zip(f.loop_indices, ((0, 0), (.4, 0), (.4, .4), (0, .4))): lay[li].uv = (x0 + x, .05 + y)
-    put(3 / 1024); r = u.report(o, quiet=True, size=1024)
-    expect(any(n.severity == 'should fix' and 'margin under two pixels' in n and '1024' in n for n in r['notes']), f'three pixels apart is a margin of one and a half, and went unnoticed: {r["notes"]}')
-    expect(not flagged(u.report(o, quiet=True)['notes'], 'margin under'), 'no size was given, so nothing can be said of pixels')
-    put(5 / 1024); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'margin under'), 'five pixels apart is enough')
-    expect(flagged(u.report(o, quiet=True, size=256)['notes'], 'margin under'), 'and just over one pixel at 256 is not')
-    put(-.4); expect(not flagged(u.report(o, quiet=True, size=1024)['notes'], 'margin under'), 'two faces on the same spot are an overlap, and are reported as that')
+    said_of = lambda size=1024: [(n.severity, str(n)) for n in u.report(o, quiet=True, size=size)['notes'] if 'pixels apart' in n or 'margin under' in n]
+    put(1.5 / 1024); got = said_of()
+    expect(len(got) == 1 and got[0][0] == 'should fix' and 'under two pixels apart' in got[0][1] and '1024' in got[0][1], f'one and a half pixels apart went unnoticed: {got}')
+    expect(not said_of(None), 'no size was given, so nothing can be said of pixels')
+    got = [str(n) for n in u._crowded([o], 1024, shared=True) if 'apart' in n]; expect(got and 'unwrap' not in got[0].lower(), f'a part of a hero cannot be unwrapped by itself: {got}')
+    put(3 / 1024); got = said_of(); expect(len(got) == 1 and got[0][0] == 'note' and 'margin under two pixels' in got[0][1], f'three pixels apart is a note, not a fault to fix: {got}')
+    put(5 / 1024); expect(not said_of(), 'five pixels apart is enough')
+    got = said_of(256); expect(got and got[0][0] == 'should fix', f'and just over one pixel at 256 is a should fix: {got}')
+    put(-.4); expect(not said_of(), 'two faces on the same spot are an overlap, and are reported as that')
 
 
 @case('fault: under 15 % of the picture used is a should fix with the number of islands, except on a part of a hero asset')
@@ -574,14 +576,159 @@ def _():
     finally: u._shot = shot
     expect('SHOULD FIX' in text and 'picture is used' in text, f'nothing was said before the bake: {text!r}')
     parts = [b.box('crate', (1, 1, 1), round=.05, material=p.plastic())]; b.bake(parts[0]); together, pictures = u.unwrap_together, u._pictures
-    def shrunk(lows):
-        together(lows)
+    gaps = []
+    def shrunk(lows, **how):
+        gaps.append(how.get('gap', 1 / 128)); together(lows, **how)
         for l in lows:
             for x in l.data.uv_layers.active.data: x.uv = (x.uv[0] * .2, x.uv[1] * .2)
     u.unwrap_together, u._pictures = shrunk, stop
-    try: text = said(lambda: u.bake_hero_asset(parts, out('bake/empty_hero'), faces=300, size=512))
+    try: text = said(lambda: u.bake_hero_asset(parts, out('bake/empty_hero'), faces=300, size=256))
     finally: u.unwrap_together, u._pictures = together, pictures
     expect('SHOULD FIX' in text and 'picture is used' in text, f'nothing was said before the bake: {text!r}')
+    expect(gaps[0] >= 4 / 256, f'a hero baked at 256 got parts {gaps[0] * 256:.1f} pixels apart')
+
+
+def raised(call):
+    try: call()
+    except ValueError as e: return str(e)
+    return ''
+
+
+def cylinder(sides=32):
+    at = [(math.cos(math.tau * i / sides) * .4, math.sin(math.tau * i / sides) * .4) for i in range(sides)]
+    F = [(i, (i + 1) % sides, sides + (i + 1) % sides, sides + i) for i in range(sides)]
+    return b.add('cylinder', [(x, y, z) for z in (0, 1) for x, y in at], F + [tuple(range(sides))[::-1], tuple(range(sides, 2 * sides))])
+
+
+def posts(n=40):
+    V, F = [], []
+    for i in range(n):
+        o = len(V); x, y = i % 8 * .2, i // 8 * .2
+        V += [(x + dx, y + dy, z) for z in (0, 2) for dx, dy in ((0, 0), (.05, 0), (.05, .03), (0, .03))]
+        F += [tuple(o + k for k in f) for f in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))]
+    return b.add('posts', V, F)
+
+
+def smart(o):
+    """The unwrap as Smart UV Project alone makes it: the share of the picture it uses."""
+    o.data.uv_layers.active or o.data.uv_layers.new(name='UVMap'); u._only(o)
+    bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=math.radians(66), island_margin=.008); bpy.ops.object.mode_set(mode='OBJECT')
+    return u._uv_area(o)
+
+
+@case('a plain prop at any size is not packed again, keeps what it used and is done at once')
+def _():
+    for name, make in (('cube', lambda: b.box('cube', (1, 1, 1), round=0)), ('crate', lambda: b.box('crate', (1, .6, .4), round=.03)), ('cylinder', cylinder)):
+        o = make(); b.bake(o); main_ = smart(o)
+        for size in (2048, 1024, 128):
+            packs, pack = [], u._pack; u._pack = lambda *a: packs.append(a) or pack(*a)
+            try: u.unwrap(o, size=size)
+            finally: u._pack = pack
+            expect(not packs or size == 128, f'{name} at {size} was packed again'); expect(u._uv_area(o) > main_ * (.95 if size > 128 else .65), f'{name} at {size}: {u._uv_area(o):.1%} used, {main_:.1%} before')      # two pixels of 128 are a wide margin
+            expect(not u._near([o], size), f'{name} at {size}: islands under two pixels of margin')
+        t = time.time(); u.unwrap(o, margin=.004); t = time.time() - t
+        expect(t < 12, f'{name}: a margin that was asked for took {t:.0f} s'); expect(not closer(o, .0076) and closer(o, .0095), f'{name}: margin=.004 did not leave .008 between the islands')
+
+
+@case('a second layout that uses less of the picture than the first is not kept')
+def _():
+    o = posts(); o.scale = (2, 2, 2); first = smart(o)
+    expect(first < u.ENOUGH, f'the fixture uses {first:.0%}: it does not get as far as a second layout'); u.unwrap(o)
+    expect(u._uv_area(o) >= first * .999, f'{u._uv_area(o):.1%} used, where the first layout had {first:.1%}')
+
+
+@case('scraps join in a model that is under half used with a hundred of them, or under 35 % used with any')
+def _():
+    def calls(o):
+        got, join = [], u._join; u._join = lambda obj: got.append(1) or join(obj)
+        try: u.unwrap(o)
+        finally: u._join = join
+        return len(got)
+    o = crumpled(60, .03); expect(calls(o) == 1, f'about 300 scraps in a picture used {u._uv_area(o):.0%} were left as they were')
+    o = crumpled(20, .2)                                     # with a long thin blade, which leaves most of the picture empty: under a hundred scraps
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.new([bm.verts.new(v) for v in ((3, 0, 0), (3.05, 0, 0), (3.05, 0, 5), (3, 0, 5))]); bm.to_mesh(o.data); bm.free()
+    expect(calls(o) == 1, f'under 35 % used and the scraps were not looked at')
+
+
+@case('a joined island has a rim of some hundreds of edges at most, one rim, and a direction')
+def _():
+    strip = b.add('strip', [(i * .01, y, 0) for i in range(1001) for y in (0, .01)], [(2 * i, 2 * i + 2, 2 * i + 3, 2 * i + 1) for i in range(1000)]); loose_uv(strip)
+    t = time.time(); u._join(strip); t = time.time() - t
+    expect(u._islands(strip)[1] >= 3 and t < 15, f'{u._islands(strip)[1]} islands in {t:.0f} s')
+    ring = b.add('ring', [(x, y, 0) for y in range(4) for x in range(4)], [(j * 4 + i, j * 4 + i + 1, j * 4 + i + 5, j * 4 + i + 4) for j in range(3) for i in range(3) if (i, j) != (1, 1)])
+    loose_uv(ring); u._join(ring); expect(u._islands(ring)[1] >= 2, 'a ring became one island, with a rim inside and a rim outside')
+    folded = b.add('folded', [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (1, 1, 0), (0, 1, 0)], [(0, 1, 2, 3), (1, 0, 5, 4)]); loose_uv(folded)
+    expect(u._join(folded) == 0 and np.isfinite(uvs(folded)).all(), 'two faces folded onto each other were joined')
+
+
+@case('an unwrap along seams keeps its islands as the seams cut them')
+def _():
+    o = crumpled(40); join = u._join; u._join = stop
+    try:
+        for how in ({}, {'margin': .004}): u.unwrap(o, seams=True, **how)
+    except Stopped: expect(False, 'scraps were joined in an unwrap along seams')
+    finally: u._join = join
+
+
+@case('the margin has no room left for the islands when there are thousands in a small picture, so it gives way to their size')
+def _():
+    o = small_parts(); u.unwrap(o, size=256); expect(u._uv_area(o) > .30, f'only {u._uv_area(o):.0%} used')
+    got = [str(n) for n in u.report(o, quiet=True, size=256)['notes'] if 'margin under' in n or 'pixels apart' in n]
+    expect(got and 'join loose parts' in got[0] and 'unwrap it with' not in got[0].lower(), f'{got}')
+    got = [str(n) for n in u._crowded([o], 256, shared=True)]
+    expect(got and not any('unwrap(' in n for n in got), f'a part of a hero cannot be unwrapped by itself: {got}')
+    u.unwrap(o, margin=.008); got = [str(n) for n in u.report(o, quiet=True)['notes'] if 'picture is used' in n]
+    expect(got and not any('smaller margin' in n for n in got), f'{got}')
+
+
+@case('a margin or a size that cannot be is refused')
+def _():
+    o = b.box('cube', (1, 1, 1), round=0)
+    for how in ({'margin': .2}, {'margin': -.1}, {'size': 0}, {'size': None}):
+        said_ = raised(lambda: u.unwrap(o, **how)); expect(next(iter(how)) in said_, f'{how}: {said_!r}')
+
+
+@case('fault: a tenth of the picture is too little, and a sixth is not a thing to fix')
+def _():
+    o = b.box('cube', (1, 1, 1), round=0); u.unwrap(o); first = uvs(o)
+    for k, want in ((.4, True), (.52, False)):
+        o.data.uv_layers.active.data.foreach_set('uv', first * k); got = [n for n in u.report(o, quiet=True)['notes'] if n.severity == 'should fix' and 'picture is used' in n]
+        expect(bool(got) == want, f'{u._uv_area(o):.1%} used: {got}')
+
+
+@case('bake_set unwraps and checks for the size it is about to bake')
+def _():
+    o = b.box('bare', (1, 1, 1), round=0, material=p.plastic()); sizes, unwrap_, shot = [], u.unwrap, u._shot
+    while o.data.uv_layers: o.data.uv_layers.remove(o.data.uv_layers[0])
+    u.unwrap = lambda obj, **how: sizes.append(how.get('size')) or unwrap_(obj, **how); u._shot = stop
+    try: said(lambda: u.bake_set(o, None, out('bake/sized'), 128, maps=('color',)))
+    finally: u.unwrap, u._shot = unwrap_, shot
+    expect(sizes == [128], f'unwrapped for {sizes}')
+    def two(shift):
+        lay = o.data.uv_layers.active.data
+        for f in o.data.polygons:
+            for li, (x, y) in zip(f.loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))): lay[li].uv = (.02 + f.index % 3 * (.3 + 1 / 256) + x * .3 + shift, .02 + f.index // 3 * .34 + y * .3)
+    u._shot = stop
+    try:
+        two(0); text = said(lambda: u.bake_set(o, None, out('bake/sized'), 256, maps=('color',)))
+        two(.5); outside = said(lambda: u.bake_set(o, None, out('bake/sized'), 256, maps=('color',)))
+    finally: u._shot = shot
+    expect('under two pixels apart' in text, f'islands one pixel apart at 256 and nothing was said: {text!r}')
+    expect('apart' not in outside, f'an unwrap that leaves the picture was measured as if it did not: {outside!r}')
+
+
+@case('what bake_hero_asset found before the bake is in its notes, once', slow=True)
+def _():
+    parts = [b.box('crate', (1, 1, 1), round=.05, material=p.plastic())]; b.bake(parts[0]); together = u.unwrap_together
+    def shrunk(lows, **how):
+        together(lows, **how)
+        for l in lows:
+            for x in l.data.uv_layers.active.data: x.uv = (x.uv[0] * .2, x.uv[1] * .2)
+    u.unwrap_together = shrunk
+    try: notes = u.bake_hero_asset(parts, out('hero/shrunk'), faces=300, size=128, ao_samples=1, quiet=True)['notes']
+    finally: u.unwrap_together = together
+    got = [(getattr(n, 'severity', None), str(n)) for n in notes if 'picture is used' in str(n) or 'pictures is used' in str(n)]
+    expect(len(got) == 1 and got[0][0] == 'should fix', f'{got or notes}')
 
 
 @case('a bake keeps every island\'s own colour right up to its edge and one pixel past it', slow=True)
@@ -1116,7 +1263,7 @@ def _():
 @case('tufts that were smoothed away leave no normal lying almost flat, which would catch the light as a speck')
 def _():
     import bmesh
-    from mathutils import Euler, Vector
+    from mathutils import Vector
     from mathutils.kdtree import KDTree
     balls = []
     for d in (4, 6): bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=d, radius=1); balls.append(bpy.data.meshes.new('ball')); bm.to_mesh(balls[-1]); bm.free()
