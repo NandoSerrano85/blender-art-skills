@@ -3,6 +3,7 @@
 These are the cheapest tests and the ones most likely to catch a careless edit: a function renamed in a script but not in SKILL.md, a
 pitfalls table that points at a check that is gone, two copies of a shared file that have drifted apart, a lessons file grown too long.
 """
+SECONDS = 35
 import ast, glob, json, os, re, sys
 
 from harness import Skip, case, expect, main, metric, use
@@ -414,7 +415,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing')
 
 
 def plain_notes(text):
@@ -730,14 +731,25 @@ def shares_wrong(ci):
 def _():
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
     def edited(old, new): expect(ci.count(old) == 1, f'the workflow has {old!r} once'); return shares_wrong(ci.replace(old, new))
-    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '2/2'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
-    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('2/2', '1/2')), (row, "- {blender: '5.4', python: '3.13', suite: '1/2', part: 'x'}\n          " + row),
+    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
+    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
                      (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'), (when, "if: matrix.part == 'faults'"), (when, '# ' + when), (when, 'if: false'), (limit, limit + '\n    continue-on-error: true'),
                      (limit, limit + '\n    if: false'), ('run.py --strict --share', 'run.py --share'), ('bpy==${{ matrix.blender }}.*', 'bpy==5.3.*'), ('  pull_request:\n', "  pull_request:\n    paths: ['skills/**']\n"), ('  pull_request:\n', '')):
         expect(edited(old, new), f'this edit loses tests, and nothing is said: {new!r}')
     for old, new in ((when, when + '\n        timeout-minutes: 30'), (table, '- name: the fault table\n        run: python tests/mutations.py --share ${{ matrix.faults }}'), (when, 'if: matrix.faults'), (row, row.replace("'", '"')),
                      ('    timeout-minutes: 15', '    timeout-minutes: 15\n    continue-on-error: true'), (f'{table}          # undo each fix in a copy: its test must fail\n        {when}', f'- {when}\n        run: {table[7:]}')):
         expect(not edited(old, new), f'this edit loses nothing: {new!r}: {edited(old, new)}')
+
+
+@case('every test file says how long it takes, so that CI can spread the files evenly')
+def _():
+    import run
+    files = glob.glob(os.path.join(ROOT, 'tests', 'test_*.py'))
+    silent = [os.path.basename(f) for f in files if not re.search(r'(?m)^SECONDS = \d+$', open(f, encoding='utf-8').read())]
+    expect(not silent, f'a line SECONDS = (the seconds it takes on CI, tests/run.py prints them) is missing in {silent}')
+    parts = [sum(map(run.length, run.shared(files, f'{i}/4'))) for i in range(1, 5)]
+    expect(sum(parts) == sum(map(run.length, files)) and max(parts) < 1800, f'no quarter takes more than half an hour, for a slow machine doubles it and the limit is an hour: {parts}')
+    near = os.path.join(ROOT, 'tests', 'test_static.py'); expect(run.length(near) == SECONDS, 'the line of the file itself counts'); expect(run.length('no such file') == run.SECONDS, 'a file that is not there counts as the usual length')
 
 
 @case('the numbers of one share are accepted beside those of the other')

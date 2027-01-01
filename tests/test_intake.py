@@ -1,6 +1,7 @@
 """Models that arrive from outside: tests/fixtures/intake_* are deliberately broken files (tests/make_intake_fixtures.py writes them
 and lists their faults). intake.report must name every seeded fault, intake.clean must repair the safe ones, list each change and
 leave the rest reported.   python tests/test_intake.py   (with bpy)   or   blender -b --factory-startup -P tests/test_intake.py"""
+SECONDS = 12
 import math, os
 from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-modeling')

@@ -1,6 +1,7 @@
 """blender-nature: every species grows to its real size and reads as itself in outline, leaves sit on twigs, flowers have the right parts, the wind
 closes its loop, and nature_check names each fault that is put into a plant on purpose.
 """
+SECONDS = 560
 import json, math, os, random, struct
 import numpy as np
 from harness import ROOT, case, expect, near, between, metric, flagged, main, use, out, pixels, reset

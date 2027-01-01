@@ -1,5 +1,6 @@
 """blender-presentation: turntables, camera moves, the edit, titles and sound. No case needs ffmpeg or a graphics context: pictures are
 Cycles at one sample, or painted here, and the checks read frame folders and the edit list."""
+SECONDS = 115
 import contextlib, io, json, math, os, shutil, subprocess, sys, wave
 
 from harness import case, expect, flagged, main, metric, near, out, reset, use

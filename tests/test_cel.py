@@ -1,6 +1,7 @@
 """blender-cel-shading: flat colours come out exactly as chosen, shadows are two clean tones that follow the light, outlines have the width
 asked for, and cel_check catches each fault it claims to catch. The pictures need Eevee, which needs a graphics context (see run.py).
 """
+SECONDS = 310
 import colorsys, json, math, os
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels, Skip, gltf_problems, have
 use('blender-modeling', 'blender-cel-shading', 'blender-lighting-render')
