@@ -328,14 +328,19 @@ def clothes(green):
         t = 2 * math.pi * k / n; front = max(0, -math.sin(t)); cz = at(MID, 672 + 56 * front ** 2 - 14 * max(0, math.sin(t)), -.036).z; c = V((px(178) * math.cos(t), -.036 + .134 * math.sin(t), cz))
         out = V((math.cos(t), math.sin(t), 0)); fold = 1 + .10 * math.sin(3 * a + 2.2 * math.sin(2 * t) + t) + .055 * math.sin(6 * a - 2 * t + math.sin(3 * t))
         half = px(along([(0, 50), (.6, 46), (1, 37)], front)); pinch = 1 - .30 * math.exp(-((t - math.pi * 1.52) / .16) ** 2)
+        fold += .13 * math.sin(4 * a + 1.5 * math.sin(3 * t)) * math.exp(-((abs(t - math.pi * 1.52) - .34) / .2) ** 2)      # the two ends gather as they run into the knot
         return c + out * (.030 * fold * math.cos(a)) + V((0, 0, half * fold * pinch * math.sin(a)))
     vs = [scarf(k, 2 * math.pi * j / m) for k in range(n) for j in range(m)]; sc = outward(b.add('scarf', vs, [(i * m + j, ((i + 1) % n) * m + j, ((i + 1) % n) * m + (j + 1) % m, i * m + (j + 1) % m) for i in range(n) for j in range(m)], material=green))
-    yk = -.181
-    def roll(u, v, w, h, lean_): return [(at(u + lean_ * d, v + h * d * .55, yk - .003 * (1 - d * d)), (px(w * (1 - .14 * abs(d))), .014, px(h * .50))) for d in (-.8, 0, .8)]
-    kn = b.blob('scarf knot', roll(751, 725, 43, 50, -5) + roll(829, 727, 38, 50, 6) + [(at(790, 725, yk + .012), (px(58), .011, px(22)))], voxel=.0022, smooth=2, material=green)
-    for v, nrm in zip(kn.data.vertices, [v.normal.copy() for v in kn.data.vertices]):
-        u, w = proj(v.co); v.co += nrm * (.0011 * math.sin((u - 790) * .22 + (w - 730) * .07) - .0060 * math.exp(-((u - 792) / 5) ** 2))
-    LOW[kn.name] = quads.remesh(kn, 520, sharp=False, quiet=True); LOW[kn.name].name = 'scarf knot light'; return [sh, sc, kn, *cuffs]
+    # the knot: one wrap round the band, drawn in by a deep groove off its middle; its folds run up and down, a little aslant
+    K = [(700, 20, .012), (712, 34, .022), (728, 41, .028), (748, 43, .029), (764, 39, .028), (774, 32, .024), (784, 38, .027), (800, 41, .028), (815, 35, .025), (826, 20, .014)]
+    def knot(rows, n):
+        def f_(k, a):
+            u = K[0][0] + (K[-1][0] - K[0][0]) * k / (rows - 1); c, s_ = math.cos(a), math.sin(a)
+            h = along([(x, h_) for x, h_, _ in K], u); d = along([(x, d_) for x, _, d_ in K], u)
+            fold = 1 - sum(k_ * math.exp(-((u + 7 * s_ - g) / 4.5) ** 2) for g, k_ in ((722, .10), (748, .09), (774, .22), (797, .11), (813, .07)))
+            return at(u + 5 * s_, 727 + h * fold * math.copysign(abs(s_) ** .8, s_), -.186) + V((0, -d * fold * math.copysign(abs(c) ** .8, c), 0))
+        return rings('scarf knot', (rows, f_), n, mat=green)
+    kn = knot(110, 64); lo = knot(24, 24); lo.name = 'scarf knot light'; LOW['scarf knot'] = lo; lo.hide_render = True; lo.hide_set(True); return [sh, sc, kn, *cuffs]
 
 
 # --- flippers, trousers, feet
