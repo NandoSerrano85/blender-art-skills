@@ -25,6 +25,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 |---|---|---|
 | Props, furniture, buildings, food, potted plants, shrubs, rocks, scattering | `blender-modeling` | mesh_check |
 | Trees by species, flowers, grass, moss, ivy, wind in plants; a drawn meadow (painted ground, boulders, grass) | `blender-nature` | nature_check |
+| Landscapes and outdoor places: ground, layers, scatter by rules | `blender-environments` | environment_check |
 | Heads, faces, hair, bodies, clothes, sculpting, retopology | `blender-character-modeling` | figure_check |
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |

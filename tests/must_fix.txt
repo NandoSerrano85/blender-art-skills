@@ -155,3 +155,7 @@ nature_check: no strong sun lights the painted meadow: it comes out in the shade
 nature_check: the sky lights the painted meadow with {}: its shadows fade, and soon 
 nature_check: the sun of the painted meadow stands below the horizon: everything is 
 nature_check: the leaves read a sun that is not in this scene: their light and shade
+environment_check: the camera is {} m under the ground
+environment_check: {} faces drawn, over the limit of {}
+environment_check: {} instances, over the limit of {}
+environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from

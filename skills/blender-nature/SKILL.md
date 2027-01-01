@@ -1,6 +1,6 @@
 ---
 name: blender-nature
-description: Grow trees, flowers and ground cover in Blender with Python that read as their species - oak, beech, maple, cherry, pine, birch, poplar, weeping willow, spruce and palm in real metres, with limbs as thick as the crown asks for and every leaf on a twig; daisy, sunflower, tulip and poppy; grass, clover, moss, ivy and fallen leaves in patches; seasons, wind that loops, and for anime backgrounds drawn crowns, painted ground with a path, boulders cut to flat faces and grass in broad blades. Use for a forest, garden, meadow or park, and for trees, flowers or grass in any scene in Blender, and when a tree looks like a lollipop, a crown is too thin or too round, leaves float beside their branch, a scatter shows its repeats, or a scene is too heavy because of leaves. Not for realistic rocks, cliffs, terrain or water, nor for shrubs, ferns and potted plants.
+description: Grow trees, flowers and ground cover in Blender with Python that read as their species - oak, beech, maple, cherry, pine, birch, poplar, weeping willow, spruce and palm in real metres, with limbs as thick as the crown asks for and every leaf on a twig; daisy, sunflower, tulip and poppy; grass, clover, moss, ivy and fallen leaves in patches; seasons, wind that loops, and for anime backgrounds drawn crowns, painted ground with a path, boulders cut to flat faces and grass in broad blades. Use for a forest, garden, meadow or park, and for trees, flowers or grass in any scene in Blender, and when a tree looks like a lollipop, a crown is too thin or too round, leaves float beside their branch, a scatter shows its repeats, or a scene is too heavy because of leaves. For the plants of another outdoor scene, its land is blender-environments. Not for realistic rocks, cliffs, terrain or water, nor for shrubs, ferns and potted plants.
 ---
 
 # Blender nature
@@ -96,7 +96,7 @@ Then look. Render the tree black on white at 100 pixels high: can you name it? `
 
 ## Not here yet
 
-Realistic rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. `nature_check` judges a drawn meadow's surroundings, not its looks: look at it.
+Realistic rocks, cliffs, terrain (a whole landscape's ground is blender-environments), snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. `nature_check` judges a drawn meadow's surroundings, not its looks: look at it.
 
 ## Learn and improve
 
