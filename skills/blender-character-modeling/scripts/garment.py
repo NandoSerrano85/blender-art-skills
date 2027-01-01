@@ -447,16 +447,25 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
     return {'poses': out, 'clean': not any(f.severity == 'must fix' for f in notes), 'notes': notes}
 
 
+def _back(rig, cloth, i, way):
+    """The direction at rest that the pose standing now turns into `way` for point i of a garment: the move to make there."""
+    names = {g.index: g.name for g in cloth.vertex_groups if g.name in rig.data.bones}; R = rig.matrix_world; turn = Matrix(((0, 0, 0),) * 3)
+    for g in cloth.data.vertices[i].groups:
+        if g.group in names: b = rig.pose.bones[names[g.group]]; turn += (R @ b.matrix @ b.bone.matrix_local.inverted() @ R.inverted()).to_3x3() * g.weight
+    back = (cloth.matrix_world.to_3x3().inverted() @ turn.inverted_safe() @ way)
+    return back.normalized() if back.length else Vector()
+
+
 def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
-    """Test in a pose, fix at rest: where clip_test finds skin showing, the cloth nearest the place is moved out along its own rest normal by what
-    is missing and a little more, easing off round it, and tried again. most: never further than this beyond where it was grown (left out: a
+    """Test in a pose, fix at rest: where clip_test finds skin showing, the cloth nearest the place is moved, at rest, the way that becomes outward
+    in that pose, by what is missing and a little more, easing off round it, and tried again. most: never further than this beyond where it was grown (left out: a
     twenty-fifth of the height). Returns the last clip_test."""
     o = _mesh(body); garments = [garments] if isinstance(garments, bpy.types.Object) else list(garments); H = _height(body) if hasattr(body, 'bones') else max(o.dimensions)
     most = most if most is not None else H / 25; given = [[0.0] * len(c.data.vertices) for c in garments]
     for _ in range(rounds):
         found = []; res = clip_test(body, garments, poses, floor=0.0, quiet=True, found=found)
         if not found: break
-        need = [{} for _ in garments]
+        need = [{} for _ in garments]; rig = _rig(o)
         rest = {'rest': {}, **(POSES if poses is None else poses)}
         with _Posed(_rig(o)) as posed:
             for name in dict.fromkeys(f[0] for f in found):
@@ -467,25 +476,27 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
                     for _, s, got in (f for f in found if f[0] == name):
                         reach = max(got[0], .012 * H)
                         for p, i, d in tree.find_range(got[1], reach * 2):
-                            if i < n0: need[k][i] = max(need[k].get(i, 0.0), (got[0] + .002 * H) * min(1.0, 2 - d / reach))
+                            if i >= n0: continue
+                            x = (got[0] + .002 * H) * min(1.0, 2 - d / reach)
+                            if x > need[k].get(i, (0, None))[0]: need[k][i] = (x, _back(rig, c, i, s[1]))
         for c, extra, had in zip(garments, need, given):
-            normals = [v.normal.copy() for v in c.data.vertices]
-            for i, x in extra.items():
-                x = min(x, most - had[i]); had[i] += x; c.data.vertices[i].co += normals[i] * x
+            for i, (x, way) in extra.items():
+                x = min(x, most - had[i]); had[i] += x; c.data.vertices[i].co += way * x
             c.data.update()
     return clip_test(body, garments, poses, quiet=quiet)
 
 
 def hide_under(body, garments, poses=None, how='delete', depth=None, margin=None):
-    """Skin that no pose ever shows can go: it then cannot poke through, and costs nothing. Covered means: cloth over it at rest and in every pose,
-    further from every garment edge than `margin` (left out: a sixtieth of the height, so that nothing is seen up a sleeve). how='delete' takes
+    """Skin that no pose is meant to show can go: it then cannot poke through, and costs nothing. Covered means: at rest and in every pose the
+    cloth is on it (over it, or just under it where it pokes through), further from every garment edge than `margin` (left out: a sixtieth of the
+    height, so that nothing is seen up a sleeve). how='delete' takes
     those faces out of the mesh (the file then holds exactly what is seen; a Mask modifier would be left out of a .glb); how='push' keeps every
     face and moves the covered points `depth` under the cloth (3 mm on a figure of 1.7 m). Do it last, after the clothes are grown and tried:
     what is gone can no longer be grown from or tested. Returns {'faces', 'points', 'area' (m²), 'how'}."""
     o = _mesh(body); rig = _rig(o); garments = [garments] if isinstance(garments, bpy.types.Object) else list(garments)
     if how not in ('delete', 'push'): raise ValueError(f"hide_under: how is 'delete' or 'push', not {how!r}")
     if o.data.shape_keys: raise ValueError(f'hide_under: {o.name} has shape keys; hide its skin before they are made')
-    H = _height(body) if hasattr(body, 'bones') else max(o.dimensions); over, _, width = _reach(H); margin = margin if margin is not None else H / 60
+    H = _height(body) if hasattr(body, 'bones') else max(o.dimensions); over, deep, width = _reach(H); margin = margin if margin is not None else H / 60
     poses = {'rest': {}, **(poses if poses is not None else POSES)}
     covered = None
     with _Posed(rig) as posed:
@@ -493,13 +504,13 @@ def hide_under(body, garments, poses=None, how='delete', depth=None, margin=None
             posed.set(pose); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
             P, F, _ = _evaluated(o, dg); cloth = _Cloth(garments, dg); ok = [True] * len(F); N = _normals(P, F)
             if len(F) != len(o.data.polygons): raise ValueError(f'hide_under: a modifier on {o.name} changes its faces')
-            pts = {}
-            for i, p in enumerate(P):
-                got = cloth.tree.ray_cast(p + N[i] * 2e-5, N[i], over)
-                pts[i] = got[0] is not None and cloth.edge.find(got[0])[2] > margin
-            for k, f in enumerate(F):
-                mid = sum((P[i] for i in f), Vector()) / len(f); n = sum((N[i] for i in f), Vector()).normalized()
-                ok[k] = all(pts[i] for i in f) and cloth.over(mid, n, over)
+            def on(q, n):
+                """Is cloth on this skin: over it, or (where it pokes through) just under it, away from every edge?"""
+                hit = cloth.tree.ray_cast(q + n * 2e-5, n, over)[0]
+                if hit is None: got = cloth.under(q, n, deep); hit = got and got[1]
+                return hit is not None and cloth.edge.find(hit)[2] > margin
+            pts = [on(p, N[i]) for i, p in enumerate(P)]
+            for k, f in enumerate(F): ok[k] = all(pts[i] for i in f) and on(sum((P[i] for i in f), Vector()) / len(f), sum((N[i] for i in f), Vector()).normalized())
             covered = ok if covered is None else [a and b for a, b in zip(covered, ok)]
     me = o.data; faces = [k for k, c in enumerate(covered) if c]; area = sum(me.polygons[k].area for k in faces)
     keep = {i for k, p in enumerate(me.polygons) if not covered[k] for i in p.vertices}

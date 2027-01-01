@@ -1,0 +1,239 @@
+"""blender-character-modeling, garment.py: clothes grown from a rigged body keep their edges, move with the rig and do not let the skin
+through, and clip_test catches the ones that do. Child bodies are only ever dressed here.
+"""
+from harness import case, expect, near, between, metric, out, reset, main, use
+use('blender-character-modeling', 'blender-character-animation')
+import bpy
+from mathutils import Vector
+import figure as f, garment as g, motion as m, gait
+
+BUILDS = {'adult': (1.7, 7.5), 'chibi': (1.0, 2.5), 'child': (1.15, 4.5)}      # with figure.body(age=...) the child can be named by its age
+
+
+def figure(which):
+    """The light skin of a body, bound: what is seen, and what the clothes are grown from."""
+    reset(); height, heads = BUILDS[which]; fine = f.body(height, heads, name=which)
+    light = f.retopo(fine); bpy.data.objects.remove(fine.mesh); rig = m.rig('rig', light.bones); m.bind_auto(light.mesh, rig)
+    return light, rig
+
+
+def dressed(which, **k):
+    light, rig = figure(which)
+    return light, rig, g.tshirt(light, **k), g.trousers(light, **k)
+
+
+def shown(result): return {n: round(p['area'] * 1e4, 1) for n, p in result['poses'].items() if p['area']}       # cm²
+
+
+def pull_in(cloth, by):
+    normals = [v.normal.copy() for v in cloth.data.vertices]
+    for v, n in zip(cloth.data.vertices, normals): v.co -= n * by
+    cloth.data.update()
+
+
+def evaluated(obj):
+    bpy.context.view_layer.update(); return g._evaluated(obj, bpy.context.evaluated_depsgraph_get())[0]
+
+
+def proof(which):
+    body, rig, shirt, legs = dressed(which); walk = gait.walk(rig)
+    poses = {**g.POSES, **{f'walk {k}': k for k in range(walk['start'], walk['end'])}}
+    first = g.clip_test(body, [shirt, legs], poses, quiet=True)
+    last = g.let_out(body, [shirt, legs], poses, quiet=True)
+    expect(len(last['poses']) == 1 + len(g.POSES) + walk['frames'], f'{which}: {len(last["poses"])} poses were looked at')
+    expect(last['clean'] and not shown(last), f'{which}: skin shows through a T-shirt and trousers: {shown(last)} cm²')
+    if which != 'chibi': expect(first['clean'], f'{which}: as grown, before anything is let out, skin shows: {shown(first)} cm²')
+    metric(f'{which}: skin shown as grown, worst pose (cm²)', max((p['area'] for p in first['poses'].values()), default=0) * 1e4, better='lower', unit='cm²')
+
+
+@case('adult: a T-shirt and trousers let no skin through in any pose or any frame of a walk')
+def _(): proof('adult')
+
+
+@case('chibi: a T-shirt and trousers let no skin through in any pose or any frame of a walk')
+def _(): proof('chibi')
+
+
+@case('child: a T-shirt and trousers let no skin through in any pose or any frame of a walk')
+def _(): proof('child')
+
+
+@case('fault: clothes made too tight are reported, by area and place, as a must fix')
+def _():
+    body, rig, shirt, legs = dressed('adult')
+    sound = g.clip_test(body, [shirt, legs], quiet=True)
+    expect(sound['clean'] and not sound['notes'], f'sound clothes are faulted: {shown(sound)}')
+    pull_in(shirt, .022)
+    got = g.clip_test(body, [shirt, legs], quiet=True)
+    expect(not got['clean'], 'a shirt pulled 22 mm into the body passes')
+    note = got['notes'][0]
+    expect(note.severity == 'must fix' and note.check == 'garment.clip_test' and 'cm²' in note, f'the finding: {note.severity} {note.check} {note}')
+    places = got['poses']['rest']['places']
+    expect(got['poses']['rest']['area'] > .1 and any(n in places for n in ('chest', 'spine')), f'where: {places}')
+    metric('shirt pulled 22 mm in: skin shown at rest (cm²)', got['poses']['rest']['area'] * 1e4, unit='cm²')
+    snug = g.tshirt(body, offset=.002, name='snug')
+    expect(not g.clip_test(body, [snug, legs], quiet=True)['clean'], 'a shirt grown 2 mm off the skin passes')
+
+
+@case('fault: a collar, a cuff that ends and a belt that sinks in on purpose are not reported')
+def _():
+    body, rig, shirt, legs = dressed('adult')
+    waist = body.joints['hips'].z + .04
+    belt = g.from_body(body, lambda p, s: -1 if s.share(p, g.ARM) > .5 else min(p.z - waist + .025, waist + .025 - p.z), .012, hem=None, name='belt')
+    s = belt.modifiers.new('Solidify', 'SOLIDIFY'); s.thickness = .022; s.offset = -1        # its inner side lies 10 mm inside the body
+    inside = evaluated(belt); tree = g._Skin(body).tree
+    sunk = sum(1 for p in inside if (p - tree.find_nearest(p)[0]).dot(tree.find_nearest(p)[1]) < -.005)
+    expect(sunk > len(inside) * .2, f'the belt of this case does not sink into the skin: {sunk} of {len(inside)} points')
+    for wear in ([belt], [shirt, legs, belt], [shirt], [legs]):
+        got = g.clip_test(body, wear, quiet=True)
+        expect(got['clean'], f'{[o.name for o in wear]}: skin past an edge or under a sunk belt counts as shown: {shown(got)}')
+
+
+@case('the clip test puts the rig, its clip and the frame back as they were')
+def _():
+    body, rig, shirt, legs = dressed('adult'); walk = gait.walk(rig); bpy.context.scene.frame_set(5)
+    rig.pose.bones['head'].rotation_mode = 'XYZ'
+    before = {b.name: b.matrix.copy() for b in rig.pose.bones}; action = rig.animation_data.action
+    g.clip_test(body, [shirt, legs], {'up': g.POSES['arms up'], 'frame': 9}, quiet=True)
+    bpy.context.view_layer.update()
+    expect(bpy.context.scene.frame_current == 5 and rig.animation_data.action == action and rig.pose.bones['head'].rotation_mode == 'XYZ', 'the frame, the clip or a rotation mode was left changed')
+    far = max((b.matrix.translation - before[b.name].translation).length for b in rig.pose.bones)
+    expect(far < 1e-5, f'the pose was left {far:.4f} m off')
+
+
+@case('the cloth edge runs straight along the cut, and a place of your own can be grown')
+def _():
+    body, rig = figure('adult'); low, high = 1.0, 1.25
+    band = g.from_body(body, lambda p, s: -1 if s.share(p, g.ARM) > .5 else min(p.z - low, high - p.z), .012, hem=None, name='band')
+    marks = [d.value for d in band.data.attributes['garment_edge'].data]
+    edge = [band.matrix_world @ v.co for v, x in zip(band.data.vertices, marks) if x > .99]
+    off = max(min(abs(p.z - low), abs(p.z - high)) for p in edge)
+    expect(len(edge) > 20 and off < 1e-5, f'{len(edge)} edge points, the worst {off * 1000:.2f} mm off the two cuts')
+
+
+def profile(cloth, steps):
+    """[(point of the edge, the point across the hem's thickness from it)], read off the walls of the hem, which are the last faces."""
+    crease = cloth.data.attributes['crease_edge']; rings = 2 if steps == 2 else 1
+    count = sum(1 for d in crease.data if d.value > 0) // rings
+    walls = [tuple(p.vertices) for p in cloth.data.polygons][-count * steps:]; down = [{} for _ in range(steps)]
+    for j, face in enumerate(walls): down[j % steps][face[1]] = face[2]; down[j % steps][face[0]] = face[3]
+    pairs = []
+    for a in down[0]:
+        b = a
+        for step in down[:-1]: b = step[b]                  # the last step is the facing, which goes back under the cloth
+        pairs.append((a, b))
+    return pairs
+
+
+@case('hems keep their thickness when the cloth is subdivided, soft and hard')
+def _():
+    body, rig = figure('adult')
+    for hem, steps in (('soft', 4), ('hard', 2)):
+        for make in (g.tshirt, g.trousers):
+            cloth = make(body, hem=hem, name=f'{hem} {make.__name__}', subdivide=0); pairs = profile(cloth, steps)
+            co = [v.co.copy() for v in cloth.data.vertices]
+            wide = [(co[a] - co[b]).length for a, b in pairs]
+            near(sum(wide) / len(wide), cloth['thickness'], cloth['thickness'] * .05, f'{cloth.name}: the thickness at the edge')
+            sub = cloth.modifiers.new('Subdivision', 'SUBSURF'); sub.levels = sub.render_levels = 2
+            P = evaluated(cloth); worst = min((P[a] - P[b]).length / w for (a, b), w in zip(pairs, wide))
+            expect(worst > .9, f'{cloth.name}: subdivided, the hem keeps {worst:.0%} of its thickness at its thinnest')
+            metric(f'{hem} hem, {make.__name__}: thickness kept under subdivision', worst, better='higher')
+            cloth.modifiers.remove(sub)
+
+
+@case('every thickness and width of a hem follows from one number')
+def _():
+    body, rig = figure('adult')
+    for t in (.004, .008):
+        cloth = g.trousers(body, thickness=t, name=f't{t}'); co = [v.co for v in cloth.data.vertices]
+        pairs = profile(cloth, 4); near(sum((co[a] - co[b]).length for a, b in pairs) / len(pairs), t, t * .05, f'thickness={t}: across the hem')
+        walls = [tuple(p.vertices) for p in cloth.data.polygons][-len(pairs) * 4:][3::4]      # the last of the four faces beside each edge
+        facing = sum((co[w[1]] - co[w[2]]).length for w in walls) / len(walls)
+        near(facing, 3 * t, .2 * t, f'thickness={t}: the facing under the edge')
+
+
+@case('the cloth takes its weights from the skin under it: four bones at most, and it goes where the skin goes')
+def _():
+    body, rig, shirt, legs = dressed('adult')
+    for cloth in (shirt, legs):
+        totals = [(sum(x.weight for x in v.groups), len(v.groups)) for v in cloth.data.vertices]
+        expect(max(n for _, n in totals) <= 4 and min(s for s, _ in totals) > .98 and max(s for s, _ in totals) < 1.02, f'{cloth.name}: up to {max(n for _, n in totals)} bones, sums {min(s for s, _ in totals):.3f} to {max(s for s, _ in totals):.3f}')
+        expect([x.type for x in cloth.modifiers] == ['ARMATURE'] and cloth.parent == rig, f'{cloth.name}: {[x.type for x in cloth.modifiers]}')
+    sub = g.trousers(body, subdivide=1, name='smooth')
+    expect([x.type for x in sub.modifiers] == ['ARMATURE', 'SUBSURF'], f'the order of the stack: {[x.type for x in sub.modifiers]}')
+    skin = g._Skin(body).tree; rest = [skin.find_nearest(p)[3] for p in evaluated(legs)]
+    with g._Posed(rig) as posed:
+        posed.set(g.POSES['stride']); P = evaluated(legs)
+        from mathutils.bvhtree import BVHTree
+        now = BVHTree.FromPolygons(evaluated(body.mesh), [tuple(p.vertices) for p in body.mesh.data.polygons])
+        moved = sorted(abs(now.find_nearest(p)[3] - d) for p, d in zip(P, rest))
+    expect(moved[int(.95 * len(moved))] < .01, f'in a stride 5 % of the trousers drift more than {moved[int(.95 * len(moved))] * 1000:.0f} mm from the distance they had to the skin')
+
+
+@case('a buckle is pinned to one bone and moves as one piece')
+def _():
+    body, rig, shirt, legs = dressed('adult'); J = body.joints
+    mesh = bpy.data.meshes.new('buckle'); q = [Vector((x, y, z)) for x in (-.03, .03) for y in (-.005, .005) for z in (-.02, .02)]
+    mesh.from_pydata([tuple(v + Vector((0, J['hips'].y - .12, J['hips'].z))) for v in q], [], []); buckle = bpy.data.objects.new('buckle', mesh); bpy.context.scene.collection.objects.link(buckle)
+    g.pin(buckle, legs)
+    expect(len(buckle.vertex_groups) == 1 and buckle['rigid'] == buckle.vertex_groups[0].name and buckle['rigid'] in ('hips', 'spine'), f'groups {[x.name for x in buckle.vertex_groups]}')
+    before = evaluated(buckle)
+    with g._Posed(rig) as posed:
+        posed.set(g.POSES['twist']); after = evaluated(buckle)
+    bend = max(abs((after[i] - after[0]).length - (before[i] - before[0]).length) for i in range(len(before)))
+    expect(bend < 1e-5, f'the buckle bends by {bend * 1000:.3f} mm')
+    g.pin(buckle, rig, 'head'); expect([x.name for x in buckle.vertex_groups] == ['head'] and len([x for x in buckle.modifiers if x.type == 'ARMATURE']) == 1, 'pinned again, the first pin is still there')
+
+
+def triangles(objs): return sum(len(p.vertices) - 2 for o in objs for p in o.data.polygons)
+
+
+@case('hide_under takes away covered skin only, ends the poke-through it covers, and the .glb and .fbx hold the same')
+def _():
+    body, rig, shirt, legs = dressed('adult'); H = g._height(body)
+    pull_in(shirt, .0105); pull_in(legs, .0105)                  # a fit that shows skin in deep sit and stride
+    before = g.clip_test(body, [shirt, legs], quiet=True); worst = max(p['area'] for p in before['poses'].values())
+    skin = body.mesh; all_faces = len(skin.data.polygons)
+    hands = [v.co.copy() for v in skin.data.vertices if abs(v.co.x) > abs(body.joints['wrist.L'].x)]
+    feet = [v.co.copy() for v in skin.data.vertices if v.co.z < .05 * H]
+    got = g.hide_under(body, [shirt, legs])
+    expect(got['faces'] > all_faces * .25 and len(skin.data.polygons) == all_faces - got['faces'], f'{got}, of {all_faces} faces')
+    left = {tuple(round(x, 5) for x in v.co) for v in skin.data.vertices}
+    expect(all(tuple(round(x, 5) for x in p) in left for p in hands + feet), 'bare hands or feet were taken away')
+    after = g.clip_test(body, [shirt, legs], quiet=True); now = max(p['area'] for p in after['poses'].values())
+    expect(now < worst * .5, f'skin shown, worst pose: {worst * 1e4:.0f} cm² before, {now * 1e4:.0f} after')
+    metric('hide_under: share of the skin faces taken away', got['faces'] / all_faces, better='higher')
+    want = triangles([skin])
+    for kind in ('glb', 'fbx'):
+        path = out(f'hidden.{kind}'); (m.export_gltf if kind == 'glb' else m.export_fbx)(path, rig, [skin, shirt, legs], check=False)
+        had = set(bpy.data.objects); (bpy.ops.import_scene.gltf if kind == 'glb' else bpy.ops.import_scene.fbx)(filepath=path)
+        new = set(bpy.data.objects) - had; back = [o for o in new if o.type == 'MESH' and o.name.startswith(skin.name)]
+        expect(len(back) == 1 and triangles(back) == want, f'.{kind}: the skin has {triangles(back)} triangles, in Blender {want}')
+        for o in new: bpy.data.objects.remove(o)
+
+
+@case('hide_under can push the covered skin 3 mm under the cloth instead, and refuses a way it does not know')
+def _():
+    body, rig, shirt, legs = dressed('adult'); skin = body.mesh; H = g._height(body)
+    was = [v.co.copy() for v in skin.data.vertices]
+    got = g.hide_under(body, [shirt, legs], how='push')
+    moved = [(v.co - p).length for v, p in zip(skin.data.vertices, was)]; pushed = [d for d in moved if d > 1e-6]
+    expect(len(skin.data.vertices) == len(was) and len(pushed) == got['points'] > 100, f'{got}: {len(pushed)} points moved')
+    near(max(pushed), .003 * H / 1.7, 2e-5, 'how far'); near(min(pushed), .003 * H / 1.7, 2e-5, 'how far at least')
+    try: g.hide_under(body, [shirt], how='mask'); refused = False
+    except ValueError: refused = True
+    expect(refused, "how='mask' was taken: a Mask modifier is left out of a .glb")
+
+
+@case('clothes refuse a body that is not bound, and a place that is nowhere')
+def _():
+    reset(); fine = f.body(1.6, 6)
+    for what, call in (('not bound', lambda: g.tshirt(fine)), ('nowhere', None)):
+        if call is None:
+            body, rig = figure('adult'); call = lambda: g.from_body(body, lambda p, s: -1.0, .01)
+        try: call(); said = ''
+        except ValueError as e: said = str(e)
+        expect(said, f'{what}: no refusal')
+
+
+if __name__ == '__main__': main()
