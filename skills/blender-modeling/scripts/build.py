@@ -266,9 +266,10 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
     the object's scale. tip: how wide the end is against its root (0.8 cut wool, 0.3 pointed fur). lean: a direction to lie toward, longer = flatter ((0, 0, -0.8) hangs a
     little), or a function of the middle of a face. where: a function of (middle, normal) of a face that gives 0 (stays bare) to 1 (full length). Directions, middles
     and normals are the world's. jitter: how unlike each other they are, from 0 to below 1.
-    trim: a function of (end, root) of each edge along a strand's side that gives the point where that side is cut off, as scissors cut wool to one outline.
-    stray: 0 to 1, how far the roots wander inside the skin (up to a third of the way to a neighbour), so that a mesh of rings or a grid does not
-    show as rows. Rims of open sheets stay.
+    trim: a function of (end, root) of each edge along a strand's side that gives the point where that side is cut off, as scissors cut wool to one outline; a side
+    that was cut runs straight from its root to that point.
+    stray: 0 to 1, how far the roots wander on the skin (up to a third of the way to a neighbour), so that a mesh of rings or a grid does not
+    show as rows. Rims of open sheets, sharp edges (folds over 30 degrees) and points with only bare faces round them stay.
     clear: tufts that lean, stand close in a hollow or differ much (jitter over 0.3) pass through each other. True takes out one of each such pair until none
     does, in every way that a file may cut the bent quads, leaves slivers of faces bare too, and says how many are gone. It costs a search or more of the whole mesh.
     Material slots, UV maps, colour attributes and vertex groups come along (material= puts one material on everything), and so do an Armature modifier and the parent;
@@ -281,8 +282,11 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
         dg = bpy.context.evaluated_depsgraph_get(); me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)      # this also tells Blender where a freshly moved object is
         M = obj.matrix_world.copy()
         if abs(M.determinant()) < 1e-18: raise ValueError(f'{obj.name} is scaled to nothing along one axis: no tuft can grow on it')
-        if stray: _stray(me, stray, seed)
-        turn = M.inverted().to_3x3().transposed(); co = [M @ v.co for v in me.vertices]; plan = []
+        turn = M.inverted().to_3x3().transposed()
+        if stray:
+            grows = None if where is None else {i for p in me.polygons if (where(sum((M @ me.vertices[i].co for i in p.vertices), Vector()) / p.loop_total, (turn @ p.normal).normalized()) or 0) > 0 for i in p.vertices}
+            _stray(me, stray, seed, grows)
+        co = [M @ v.co for v in me.vertices]; plan = []
         for p in me.polygons:
             mid, n = sum((co[i] for i in p.vertices), Vector()) / p.loop_total, (turn @ p.normal).normalized(); k = 1.0 if where is None else where(mid, n)
             if k is None: raise ValueError(f'where= gave no number for the face at {tuple(round(x, 3) for x in mid)}: it returns 0 (bare) to 1 (full length)')
@@ -310,15 +314,17 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
         if clear and me and 'g' in locals() and (gone := wanted - g['count']): print(f'{name or obj.name}: {g["count"]} tufts; {gone} left out, because they would pass through a neighbour or stand on a sliver of a face')
 
 
-def _stray(me, much, seed):
-    """Moves the points of a mesh inside its own skin, by up to `much` of a third of their shortest edge. Rims of open sheets stay."""
+def _stray(me, much, seed, grows=None):
+    """Moves the points of a mesh about on its own surface, by up to `much` of a third of their shortest edge. Rims of open sheets, points on a sharp edge and points
+    outside `grows` stay."""
     rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(me); bm.normal_update(); moves = []
+    surface = BVHTree.FromPolygons([v.co.copy() for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces])
     for v in bm.verts:
         draw = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1)))
-        if v.is_boundary or not v.link_edges: continue
+        if v.is_boundary or not v.link_edges or (grows is not None and v.index not in grows) or any(len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(30) for e in v.link_edges): continue
         way = draw - v.normal * draw.dot(v.normal); most = much * min(e.calc_length() for e in v.link_edges) / 3
-        if way.length: moves.append((v, way * min(1.0, most / way.length)))
-    for v, by in moves: v.co += by
+        if way.length: moves.append((v, v.co + way * min(1.0, most / way.length)))
+    for v, to in moves: v.co = surface.find_nearest(to)[0]
     bm.to_mesh(me); bm.free(); me.update()
 
 
@@ -337,15 +343,21 @@ def _grow(me, co, plan, bare, length, tip, segments, jitter, seed, trim=None):
         way = n + bend + turned * loose
         if way.dot(n) < 0.25: way += n * (0.25 - way.dot(n))                  # never back into the skin it grows from
         way = way.normalized() * length * k * (1 + jitter * longer); end = 1 + (tip - 1) * k; shares = [1.0]
+        shares += [(1 + (end - 1) * (t := s / segments if segments == 1 else 1.0 if s == segments else 0.86 * s / (segments - 1))) * (1 - 0.45 * k * (s == segments > 1)) for s in range(1, segments + 1)]      # with two or more, the last one rounds the end off
+        steps = [1.0 if s == segments else 0.86 * s / (segments - 1) if segments > 1 else s / segments for s in range(segments + 1)]
+        tips, cuts = {}, {}
+        for i in p.vertices:
+            tips[i] = mid + (co[i] - mid) * shares[-1] + way
+            if trim:
+                got = trim(tips[i].copy(), co[i].copy())
+                try: got = Vector(got); ok = len(got) == 3 and all(math.isfinite(x) for x in got) and (got - co[i]).length > 1e-9 * length
+                except (TypeError, ValueError): ok = False
+                if not ok: raise ValueError(f'trim= gave no point for the end at {tuple(round(x, 3) for x in tips[i])}: it returns where the strand is cut off, three numbers away from its root')
+                if (got - tips[i]).length > 1e-9 * length: cuts[i] = got
         for s in range(1, segments + 1):
-            t = s / segments if segments == 1 else 1.0 if s == segments else 0.86 * s / (segments - 1)      # with two or more, the last one rounds the end off
-            shares.append((1 + (end - 1) * t) * (1 - 0.45 * k * (s == segments > 1))); new = [len(verts) + i for i in range(c)]
+            new = [len(verts) + i for i in range(c)]
             for i in p.vertices:
-                q = mid + (co[i] - mid) * shares[-1] + way * t
-                if trim and s == segments:
-                    at = trim(q.copy(), co[i].copy())
-                    if at is None: raise ValueError(f'trim= gave no point for the end at {tuple(round(x, 3) for x in q)}: it returns where the strand is cut off')
-                    q = Vector(at)
+                q = co[i].lerp(cuts[i], steps[s]) if i in cuts else mid + (co[i] - mid) * shares[s] + way * steps[s]
                 verts.append(q); root.append(i); level.append(s)
             for i in range(c): j = i - c + 1; faces.append((ring[i], ring[j], new[j], new[i])); corner += (L[i], L[j], L[j], L[i])
             ring = new
@@ -388,7 +400,8 @@ def _dressed(obj, me, M, g, rigs, name, material, segments):
 def round_tufts(obj, levels=2, swell=0.3, name=None):
     """The detailed copy of what tufts() or pompom() made: every tuft a round strand with a soft end, for bake_hero_asset(parts, out, low={this: obj}). The light mesh
     has four sides to a tuft; rounding alone would shrink the strand inside them and the bake would miss it, so it is swelled first: swell is how much, and never
-    wider than the root, or neighbours touch (tried on bobbles of 1 to 5 segments: none do up to a jitter of 0.3, a few from 0.45 on). Square pegs (segments=1) with wide ends still miss 2 rays of 100, so bake those from a plain copy."""
+    wider than the root, or neighbours touch (tried on bobbles of 1 to 5 segments: none do up to a jitter of 0.3, a few from 0.45 on). Square pegs of one segment with wide ends, a pompom()'s among them, still miss up to 2 rays of 100
+    in the bake; a plain copy misses none and looks square."""
     import numpy as np
     if any(obj.data.attributes.get(k) is None for k in ('tuft ring', 'tuft edge')): raise ValueError(f'{obj.name} was not made by tufts() or pompom(), or its tufts were lost on the way')
     out = obj.copy(); out.data = obj.data.copy(); out.name = name or obj.name + ' round'; out.modifiers.clear(); bpy.context.scene.collection.objects.link(out); me = out.data; n = len(me.vertices)
@@ -409,16 +422,18 @@ def round_tufts(obj, levels=2, swell=0.3, name=None):
     me.attributes['crease_edge'].data.foreach_set('value', read(me.attributes['tuft edge'].data, 'value', 1, 'f4')); me.update(); subdivide(out, levels, levels); return bake(out)
 
 
-def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=None, jitter=0.2, segments=1, seed=0, material=None, fill=0.8):
+def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=None, jitter=0.2, segments=1, seed=0, material=None, fill=0.5):
     """A bobble of cut wool: about `count` strands (in steps of 6, from 24) from a ball without rows or corners, 4 * segments + 1 quads each, every one cut off on
-    one round outline, a little unevenly as scissors leave it. radius: to that outline. length: of the strands (default: two fifths of the radius). With one segment
-    the ends widen so that together they cover `fill` squared of the outline (tip= sets the end against the root by hand instead). Strands that would pass through a neighbour are
-    left out, which happens from a jitter of about 0.4 on. The detailed model is round_tufts(it). segments=2 and more round the ends: fur more than cut yarn."""
-    if length is None: length = radius * 0.4
-    if not 0 < length < radius: raise ValueError(f'a pompom needs a radius above 0 and tufts shorter than it (got radius {radius}, length {length})')
+    one round outline, a little unevenly as scissors leave it. radius: to that outline. length: of the strands, a tenth of the radius or more (default: 0.55 of it).
+    With one segment the ends widen so that together they cover `fill` squared of the outline, and the gaps between them make it read as yarn; 0.8 is the most,
+    beyond that neighbours collide (tip= sets the end against the root by hand instead). jitter: how unlike the strands are, in where they stand and in how
+    unevenly they are cut; from about 0.5 on a strand or a few may be left out, as they would pass through a neighbour. The detailed model is round_tufts(it),
+    and a bake of it may leave 2 pixels in 100 empty. segments=2 and more round the ends: fur more than cut yarn."""
+    if length is None: length = radius * 0.55
+    if not 0.1 * radius <= length < radius: raise ValueError(f'a pompom needs a radius above 0 and tufts from a tenth of it to less than it (got radius {radius}, length {length})')
     if count < 24: raise ValueError(f'a pompom has 24 tufts or more, not {count}: fewer do not make a ball')
     if not 0 <= jitter < 1: raise ValueError(f'a jitter goes from 0 to below 1, not {jitter}')
-    if not 0 < fill <= 1: raise ValueError(f'fill goes from above 0 to 1, not {fill}')
+    if not 0 < fill <= 0.8: raise ValueError(f'fill goes from above 0 to 0.8, not {fill}')
     k = round(count / 6) + 2; r = radius - length; rnd = random.Random(seed); bm = bmesh.new()      # k points make 2 * k - 4 triangles, and each triangle three quads
     for i in range(k):
         z = 1 - (2 * i + 1) / k; a = i * math.pi * (3 - math.sqrt(5)); q = Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))      # an even spiral, as in a sunflower
@@ -432,9 +447,10 @@ def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=None, jitter=
         m = put(sum(c, Vector())); e = [half[key] if (key := tuple(sorted((v[i], v[i - 2])))) in half else half.setdefault(key, put(verts[v[i]] + verts[v[i - 2]])) for i in range(3)]
         faces += [(v[i], e[i], m, e[i - 1]) for i in range(3)]
     bm.free(); ball = add(name + ' core', verts, faces)
+    uneven = min(jitter * 0.5, 0.4) * length / radius          # never down to the root
     def cut(q, root):                                     # where the side of the strand, from its root through q, leaves the outline
-        far = radius * (1 - 0.06 * abs(noise.noise(q / radius * 9 + Vector((seed, 0, 0))))); way = q - root; a = way.length_squared; h = root.dot(way)
-        return root + way * ((math.sqrt(max(h * h + a * (far * far - root.length_squared), 0.0)) - h) / a) if a else q
+        far = radius * (1 - uneven * abs(noise.noise(q / radius * 9 + Vector((seed, 0, 0))))); way = q - root; a = way.length_squared; h = root.dot(way)
+        return root + way * ((math.sqrt(h * h + a * (far * far - root.length_squared)) - h) / a)
     # straight out (lean): the faces of the ball are skewed, and strands along their normals run into each other. No jitter here: the cut makes the strands unlike
     try: out = tufts(ball, length, tip if tip is not None else fill * radius / r if segments == 1 else 0.75, segments=segments, jitter=0.0, seed=seed, name=name, material=material, clear=True, trim=cut, lean=lambda mid: mid.normalized() * 40)
 

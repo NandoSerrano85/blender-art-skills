@@ -793,14 +793,14 @@ def _():
 @case('pompom: inside its radius, of even tufts that never cross however many; round_tufts rounds the strands and a bake still finds them')
 def _():
     p = b.pompom('bobble', .5, count=600, at=(0, 0, 2), seed=1, segments=2); ps = p.data.polygons; r = [v.co.length for v in p.data.vertices]
-    expect(len(ps) == 5400 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.47 < max(r) < .502 and min(r) > .25, f'radius {min(r):.2f} to {max(r):.3f}'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
+    expect(len(ps) == 5400 and all(f.loop_total == 4 for f in ps), f'{len(ps)} faces'); near(p.location.z, 2, 1e-6, 'its place'); expect(.47 < max(r) < .502 and min(r) > .2, f'radius {min(r):.2f} to {max(r):.3f}'); expect(not flagged(mesh_check.check([p], quiet=True)[0][0][2], 'open'), 'it is not closed')
     for n in (600, 1500, 3000): hits = mesh_check.self_hits(b.pompom('many', .5, count=n, seed=1), quiet=True)['inside']; expect(not hits, f'{hits} faces of {n} tufts pass through each other')
     even = b.pompom('even', .5, count=600, jitter=0, segments=1); caps = [f.area for f in even.data.polygons if f.index % 5 == 4]; expect(max(caps) < 2 * min(caps), f'the largest tuft is {max(caps) / min(caps):.1f} times as wide as the smallest')
     expect(not [x.name for x in (*bpy.data.objects, *bpy.data.meshes) if 'core' in x.name], 'the ball it grew on is still in the file'); expect([v.co[:] for v in p.data.vertices] != [v.co[:] for v in b.pompom('other', .5, count=600, seed=2).data.vertices], 'seed=')
     root = lambda s: {tuple(round(c, 5) for c in v.co) for v, l in zip(s.data.vertices, s.data.attributes['tuft ring'].data) if l.value == 0}; expect(root(p) != root(b.pompom('other', .5, count=600, seed=2)), 'every seed stands on the same ball')
     # the same all round: a ball made from a cube has corners where fewer tufts meet, and rows that show as a cross
     ways = [f.center.normalized() for f in even.data.polygons if f.index % 5 == 4]; from mathutils import Vector; ends = [sum(w.dot(Vector(a)) > .9 for w in ways) for a in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (.577, .577, .577), (-.577, .577, -.577), (.707, .707, 0))]; expect(max(ends) < 1.35 * min(ends), f'tufts in cones of one size: {ends}')
-    wild = b.pompom('wild', .5, count=600, jitter=.7, seed=1); hits = mesh_check.self_hits(wild, quiet=True)['inside']; expect(not hits, f'{hits} faces of very uneven tufts cross')
+    wild = b.pompom('wild', .5, count=600, jitter=.9, tip=3.0, seed=1); hits = mesh_check.self_hits(wild, quiet=True)['inside']; expect(not hits, f'{hits} faces of very uneven tufts cross')
     expect(not flagged(mesh_check.hero([p], least=1, quiet=True)['notes'], 'razor-sharp'), 'the hero check blames the light mesh for the edges of its tufts')
     fine = b.round_tufts(p); hits = mesh_check.self_hits(fine, quiet=True)['inside']; expect(not hits, f'{hits} faces of the round strands cross')
     def facts(o):                                           # metres of edge that turn by more than 50 degrees, and the volume
@@ -812,7 +812,7 @@ def _():
     for move in (Matrix.Scale(.01, 4), Matrix.Scale(30, 4), Matrix.Rotation(3, 4, 'X')):                    # as applying a transform does: nothing that was measured before may be used after
         q = p.copy(); q.data = p.data.copy(); bpy.context.scene.collection.objects.link(q); q.data.transform(move); got = facts(b.round_tufts(q))[1] / facts(q)[1]; near(got, kept / full, .003, 'what the round strands fill after a transform was applied')
     for n in (1, 3, 5): hits = mesh_check.self_hits(b.round_tufts(b.pompom('deep', .5, count=300, segments=n)), quiet=True)['inside']; expect(not hits, f'{hits} faces cross in the round copy of {n} segments')
-    wide = b.pompom('wide', .5, count=600, fill=1.0, jitter=.9, seed=1); hits = mesh_check.self_hits(wide, quiet=True)['inside']; expect(not hits, f'{hits} faces of strands that fill everything cross')
+    wide = b.pompom('wide', .5, count=600, fill=.8, jitter=.9, seed=1); hits = mesh_check.self_hits(wide, quiet=True)['inside']; expect(not hits, f'{hits} faces of strands that fill everything cross')
     sheet = b.add('sheet', *grid(12, 1.0))
     hits = mesh_check.self_hits(b.tufts(sheet, .6, tip=.15, jitter=.5, segments=1, seed=1), quiet=True)['inside']; expect(hits < 120, f'{hits} faces of long thin tufts cross: narrow ones have to turn less')
     flared = b.round_tufts(b.tufts(b.add('small', *grid(8, 1.0)), .2, tip=.9, jitter=0, segments=2), swell=.6); hits = mesh_check.self_hits(flared, quiet=True)['inside']; expect(not hits, f'{hits} faces cross: a strand of two segments was swelled wider than its root')
@@ -836,24 +836,63 @@ def _():
             c, n, _, dist = t.ray_cast(d * radius * 2, -d); hit.append(c is not None and c.length > .93 * radius)
         return sum(hit) / len(hit)
     for radius in (.09, .5, 40.0):                          # any size
-        p = b.pompom('yarn', radius, count=600, seed=1); r = [v.length for v in ends(p)]; expect(.93 * radius < min(r) and max(r) < 1.001 * radius, f'ends at {min(r) / radius:.2f} to {max(r) / radius:.2f} of the radius'); near(filled(p, radius), .8, .15, 'how much of the outline the ends fill')
+        p = b.pompom('yarn', radius, count=600, seed=1); r = [v.length for v in ends(p)]; expect(.93 * radius < min(r) and max(r) < 1.001 * radius, f'ends at {min(r) / radius:.2f} to {max(r) / radius:.2f} of the radius'); near(filled(p, radius), .25, .08, 'how much of the outline the ends fill, with gaps between them'); expect(len(ends(p)) == 4 * 600, f'{len(ends(p)) // 4} of 600 strands')
         expect(max(r) - min(r) > .01 * radius, 'cut by a machine: no strand is shorter than another'); hits = mesh_check.self_hits(p, quiet=True)['inside']; expect(not hits, f'{hits} faces cross')
         q = b.round_tufts(p); far = max(v.co.length for v in q.data.vertices); expect(.97 * radius < far < 1.05 * radius, f'the round copy reaches {far / radius:.2f} of the radius')
         def volume(x):
             import bmesh
             bm = bmesh.new(); bm.from_mesh(x.data); v = bm.calc_volume(); bm.free(); return v
         kept = volume(q) / volume(p); expect(.92 < kept < 1.15, f'the round strands of cut yarn fill {kept:.2f} of the light mesh: a bake misses thinner ones')
-    o = b.box('block', (1, 1, 1), round=0); cut = b.tufts(o, .3, jitter=.4, segments=1, trim=lambda v, root: Vector((v.x, v.y, min(v.z, .6)))); near(max(v.co.z for v in cut.data.vertices), .6, 1e-6, 'trim= cuts the ends off'); expect(min(v.co.z for v in cut.data.vertices) < -.75, 'an end that trim= does not reach was moved')
-    for bad in (dict(trim=lambda v, root: None), dict(stray=1.5), dict(stray=-.1)):
+    near(filled(b.pompom('full', .5, count=600, seed=1, fill=.8), .5), .64, .12, 'how much fill=.8 covers')
+    def width(**k): o = b.pompom('w', .5, count=600, seed=1, **k); f = [q.area for q in o.data.polygons if q.index % 5 == 4]; return sum(f) / len(f)
+    expect(width(tip=1.5) > 3 * width(tip=.5), 'tip= sets the end of a strand of one segment')
+    def spread(**k): r = [v.length for v in ends(b.pompom('u', .5, count=600, seed=1, **k))]; return (max(r) - min(r)) / .5
+    expect(spread(jitter=0) < 1e-4 < .02 < spread() and spread(jitter=.6) > 1.8 * spread(), f'unevenness: {spread(jitter=0):.3f}, {spread():.3f}, {spread(jitter=.6):.3f} of the radius at a jitter of 0, .2 and .6')
+    def by_way(seed): return [(v.normalized(), v.length) for v in ends(b.pompom('s', .5, count=600, seed=seed))][::4]
+    A, B = by_way(1), by_way(2); x = [r for _, r in A]; y = [max(B, key=lambda q: q[0].dot(d))[1] for d, _ in A]; mx, my = sum(x) / len(x), sum(y) / len(y)
+    alike = sum((i - mx) * (j - my) for i, j in zip(x, y)) / (sum((i - mx) ** 2 for i in x) * sum((j - my) ** 2 for j in y)) ** .5; expect(abs(alike) < .4, f'two seeds are cut alike: {alike:.2f}')
+    for L in (.05, .45):                                     # short and long strands: every one is there, and the light mesh does not cross itself
+        q = b.pompom('len', .5, count=600, length=L, seed=1, fill=.8); expect(len(ends(q)) == 4 * 600, f'{len(ends(q)) // 4} of 600 strands at a length of {L}'); expect(not mesh_check.self_hits(q, quiet=True)['inside'], f'strands of {L} cross')
+    for bad in (dict(fill=0), dict(fill=.9), dict(fill=1.0), dict(length=.04), dict(length=.005)):
+        try: b.pompom('bad', .5, **bad); raise AssertionError(f'{bad} was accepted')
+        except ValueError: pass
+    # trim: handed the root of each side, and the side runs straight to the cut
+    o = b.box('block', (1, 1, 1), round=0); corners = [v.co.copy() for v in o.data.vertices]; seen = []
+    def flat(v, root): seen.append(min((root - c).length for c in corners)); return Vector((v.x, v.y, min(v.z, .6)))
+    cut = b.tufts(o, .3, jitter=.4, segments=1, trim=flat); near(max(v.co.z for v in cut.data.vertices), .6, 1e-6, 'trim= cuts the ends off'); expect(min(v.co.z for v in cut.data.vertices) < -.75, 'an end that trim= does not reach was moved'); expect(max(seen) < 1e-5, 'trim= was not handed the root')
+    two = b.tufts(o, .3, jitter=0, segments=3, trim=lambda v, root: root.lerp(v, .3)); d = two.data; lv = [x.value for x in d.attributes['tuft ring'].data]
+    top = [q for q in d.polygons if all(abs(d.vertices[i].co.z - d.vertices[q.vertices[0]].co.z) < 1e-6 and lv[i] == 3 for i in q.vertices)]; expect(top, 'no ends')
+    up = lambda n: sorted(v.co.z for v, l in zip(d.vertices, lv) if l == n and v.co.z > .5); expect(max(up(1)) < min(up(2)) + 1e-6 and max(up(2)) < min(up(3)) + 1e-6, f'a ring lies beyond the one after it: {max(up(1)):.3f}, {min(up(2)):.3f} to {max(up(2)):.3f}, {min(up(3)):.3f}')
+    for got in (None, Vector((0, 0)), Vector((float('nan'), 0, 0)), 'root'):
+        try: b.tufts(o, .3, trim=lambda v, root: root if got == 'root' else got); raise AssertionError(f'trim= giving {got} was accepted')
+        except ValueError: pass
+    for bad in (dict(stray=1.5), dict(stray=-.1)):
         try: b.tufts(o, .3, **bad); raise AssertionError(f'{bad} was accepted')
         except ValueError: pass
-    for fill in (0, 1.2):
-        try: b.pompom('bad', .5, fill=fill); raise AssertionError(f'fill={fill} was accepted')
-        except ValueError: pass
-    g = b.add('sheet', *grid(12, 1.0)); roots = lambda t: [v.co.copy() for v, l in zip(t.data.vertices, t.data.attributes['tuft ring'].data) if l.value == 0]
-    flat = roots(b.tufts(g, .05, segments=1)); moved = roots(b.tufts(g, .05, segments=1, stray=1.0, seed=3)); d = [(a - c).length for a, c in zip(flat, moved)]; edge = 1.0 / 12
-    expect(max(d) <= edge / 3 + 1e-6 and sum(d) / len(d) > edge / 12, f'roots moved by up to {max(d) / edge:.2f} of an edge, {sum(d) / len(d) / edge:.2f} on average'); expect(max(abs(v.z) for v in moved) < 1e-6, 'a root left the skin'); near(max(abs(v.x) for v in moved), .5, 1e-6, 'the rim of an open sheet'); expect(moved == roots(b.tufts(g, .05, segments=1, stray=1.0, seed=3)) and moved != roots(b.tufts(g, .05, segments=1, stray=1.0, seed=4)), 'seed=')
-    expect(flat == roots(b.tufts(g, .05, segments=1, seed=3)) and [v.co.copy() for v in g.data.vertices] != moved, 'the object it grew on was moved')
+    # stray: on a sheet whose cells are twice as long as wide
+    g = b.add('sheet', *grid(12, 1.0))
+    for v in g.data.vertices: v.co.x *= 2
+    roots = lambda t: [v.co.copy() for v, l in zip(t.data.vertices, t.data.attributes['tuft ring'].data) if l.value == 0]; edge = 1.0 / 12
+    flat_ = roots(b.tufts(g, .05, segments=1))
+    rim = [i for i, a in enumerate(flat_) if abs(abs(a.x) - 1) < 1e-6 or abs(abs(a.y) - .5) < 1e-6]
+    for much in (.25, 1.0):
+        moved = roots(b.tufts(g, .05, segments=1, stray=much, seed=3)); d = [(a - c).length for a, c in zip(flat_, moved)]
+        expect(max(d) <= much * edge / 3 + 1e-6 and sum(d) / len(d) > much * edge / 12, f'stray={much}: roots moved by up to {max(d) / edge:.2f} of the shorter edge, {sum(d) / len(d) / edge:.2f} on average')
+    expect(max(abs(v.z) for v in moved) < 1e-6, 'a root left the skin'); expect(rim and all((moved[i] - flat_[i]).length < 1e-6 for i in rim), 'a point of the rim of an open sheet moved'); expect(moved == roots(b.tufts(g, .05, segments=1, stray=1.0, seed=3)) and moved != roots(b.tufts(g, .05, segments=1, stray=1.0, seed=4)), 'seed=')
+    expect(flat_ == roots(b.tufts(g, .05, segments=1, seed=3)) and [v.co.copy() for v in g.data.vertices] != moved, 'the object it grew on was moved')
+    half = roots(b.tufts(g, .05, segments=1, stray=1.0, seed=3, where=lambda c, n: 1 if c.x > 0 else 0)); expect(all((a - c).length < 1e-6 for a, c in zip(flat_, half) if a.x < -1e-6) and any((a - c).length > .01 for a, c in zip(flat_, half) if a.x > .1), 'stray moved points that only bare faces touch, or none')
+    cube = b.box('cube', (2, 2, 2), round=0); b.subdivide(cube, 3, 3); cube.modifiers[-1].subdivision_type = 'SIMPLE'; b.bake(cube)
+    on = roots(b.tufts(cube, .05, segments=1, stray=1.0, seed=2)); off = max(abs(max(abs(v.x), abs(v.y), abs(v.z)) - 1) for v in on); expect(off < 1e-5, f'a root left the cube by {off:.3f}')
+    edges_ = [v.co.copy() for v in cube.data.vertices if sum(abs(abs(c) - 1) < 1e-6 for c in v.co) >= 2]; expect(all(min((v - e).length for v in on) < 1e-6 for e in edges_), 'a point of a sharp edge moved')
+    from mathutils.bvhtree import BVHTree
+    bm_ = b.add('dome', [(x - .5, y - .5, .6 * (1 - ((x - .5) ** 2 + (y - .5) ** 2) * 2)) for y in [i / 10 for i in range(11)] for x in [j / 10 for j in range(11)]], [(i * 11 + j, i * 11 + j + 1, (i + 1) * 11 + j + 1, (i + 1) * 11 + j) for i in range(10) for j in range(10)])
+    surface = BVHTree.FromPolygons([v.co.copy() for v in bm_.data.vertices], [q.vertices[:] for q in bm_.data.polygons]); off = max(surface.find_nearest(v)[3] for v in roots(b.tufts(bm_, .05, segments=1, stray=1.0, seed=2))); expect(off < 1e-5, f'a root left a curved skin by {off:.4f}')
+    # a strand of two segments that widens is not swelled beyond its root's share
+    tall = b.tufts(b.add('tiles', *grid(4, 1.0)), .3, tip=1.6, jitter=0, segments=2)
+    def volume_of(x):
+        import bmesh
+        bm = bmesh.new(); bm.from_mesh(x.data); v = bm.calc_volume(); bm.free(); return v
+    ratio = volume_of(b.round_tufts(tall, swell=.6)) / volume_of(b.round_tufts(tall, swell=0)); expect(ratio < 1.4, f'strands of two segments that widen were swelled {ratio:.2f} times')
 
 
 @case('remesh of a thing with strands or ribs all over takes seconds, and lays its quads on the form under them')
