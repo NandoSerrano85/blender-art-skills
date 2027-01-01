@@ -9,13 +9,14 @@ What makes these runs read, taken from animation videos stepped through frame by
 | | Drawn: `trail` | Sheathed, about to draw: `ready` | Sheathed, travelling: `travel` |
 |---|---|---|---|
 | Says | Closing in, blade already out | One stroke is coming | Going somewhere, armed |
-| Cycle at 24 a second (scaled to other rates) | 12 frames | 14 frames | 16 frames |
+| Cycle at 24 a second (the same time from about 18 a second up) | 12 frames | 14 frames | 16 frames |
+| One foot down, share of the cycle | 33 % | 36 % | 37 % |
 | Trunk forward | 35 to 45 degrees | 40 to 45 degrees | 10 to 20 degrees |
 | Sword hand | Behind the hip, elbow a little bent, locked | On the grip, in front of the hip | Free: swings against the legs |
-| Other hand | In front of the chest, bent, hardly moves | On the mouth of the scabbard | On the mouth of the scabbard, keeps it from bouncing |
+| Other hand | Up before the chest, bent, hardly moves | On the mouth of the scabbard | On the mouth of the scabbard, keeps it from bouncing |
 | Blade or scabbard | Down and back, the point low beside the heel | Scabbard up behind, about 45 degrees | Scabbard back and a little down |
 | Chest against hips | A little, 5 degrees each way | Almost none, 3 | Normal, 9 |
-| Rise and fall | Small | Smallest: it glides | Normal |
+| Rise and fall | Small, about 5 cm at the head | Smallest, about 2.5: it glides | Normal, about 6 |
 
 `travel` is not from a video: none of those watched shows it. It is an ordinary run with the scabbard hand fixed. Judge it by eye before trusting it as far as the other two.
 
@@ -34,9 +35,9 @@ What makes these runs read, taken from animation videos stepped through frame by
 - **Long, low strides.** With the arms still, only the length of the stride shows speed: the rear leg goes almost straight out behind.
 - **Sheathed must stay sheathed.** The sword follows the scabbard exactly. To draw, end the run on a frame with the hand on the grip and start the draw there.
 
-## Legs, the same in all three
+## Legs
 
-One foot is down for about 36 % of the cycle (studies of running give 31 to 39 %), so both feet are in the air twice a cycle. The body is lowest in the middle of a stance and highest in the middle of a flight. The hips go over the planted foot and the other hip drops a little. The heel folds up under the seat as the leg comes through, the knee no further than 125 degrees. The planted foot passes under the body at one speed: `run()` returns that speed, and the character must move at it or the feet skate.
+The three share one shape of step, with its own length, height and share of the cycle on the ground. One foot is down for 33 to 37 % of the cycle (studies of running give 31 to 39 %), so both feet are in the air twice a cycle. The body is lowest in the middle of a stance and highest in the middle of a flight. The hips go over the planted foot and the other hip drops a little. The heel folds up under the seat as the leg comes through, the knee no further than 125 degrees. The planted foot passes under the body at one speed: `run()` returns that speed, and the character must move at it or the feet skate.
 
 ## Building it
 
@@ -52,9 +53,10 @@ m.export_gltf('/tmp/hero.glb', rig)
 
 - Change a value by name: `runs.run(rig, 'trail', lean=25, frames=14)`. A left-handed fighter: `with_sword(bones, side='R')` and `run(..., hand='L')`.
 - `notes` in the result says what came out wrong: a limb short of its place (`reach`: lower `hips`, or shorten `front` and `back`), legs too short, the point of the sword in the ground.
-- **Made for 5 to 8 heads.** Legs under 40 % of the height, as on a chibi, leave no room beside the thighs and `run()` says so. The blade is 0.42 of the height, and less on short legs (`with_sword(length=)`).
-- The keys are linear: the feet do not slide between frames, so slow motion and motion blur hold.
-- What cannot work is refused before a clip is started: a scabbard on the sword hand's side, a constraint such as IK on a bone the run keys, a bone set to Euler angles, a rig not upright and facing -Y in its own axes.
+- **Made for 5 to 8 heads.** Legs under 38 % of the height (about 4.5 heads down), as on a chibi, leave no room beside the thighs and `run()` says so. The blade is 0.42 of the height, and less on short legs (`with_sword(length=)`).
+- The keys are linear: a planted foot does not slide sideways between frames (it lifts up to 7 mm), so slow motion and motion blur hold.
+- **Keep runs on ones.** `motion.on_twos` drops one or both of the moments with both feet in the air, and the run looks like a walk or limps.
+- What cannot work is refused before a clip is started: a scabbard on the sword hand's side, a constraint, an IK chain or a driver that moves a bone the run keys, a bone set to Euler angles, a rig not upright and facing -Y in its own axes.
 - The sword bone hangs from the root, so a clip can move it between hand and scabbard without a switch. In an engine that attaches weapons to a hand socket, use the bone while a clip from here plays.
 - Hair, sash and coat come after, with `motion.follow`: with the arms still, they carry the speed.
 
