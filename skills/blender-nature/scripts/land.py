@@ -243,18 +243,34 @@ def _weld(bm, short):
         bmesh.ops.weld_verts(bm, targetmap=into)
 
 
-def _worn(bm, layers, off, least):
-    """The same stones with their edges worn: every corner on a cut edge is replaced by points a little way along its edges, and a skin
-    is stretched over them. A stone is convex, so the hull of those points is the stone with its edges taken off; a bevel folds back on
-    itself where two cuts all but meet. -> a new mesh and its layers 'cut' and 'stone'"""
+def _inset(face, sharp, off):
+    """The corners of a convex face, cut back by `off` from each of its sharp edges. Nothing is left of a face narrower than that."""
+    poly = [v.co.copy() for v in face.verts]; mid = face.calc_center_median()
+    for e in face.edges:
+        if e not in sharp: continue
+        a, b = (v.co for v in e.verts); inward = face.normal.cross(b - a).normalized()
+        if inward.dot(mid - a) < 0: inward.negate()
+        far = [(p - a).dot(inward) - off for p in poly]; got = []
+        for k, p in enumerate(poly):
+            q, x, y = poly[k - 1], far[k - 1], far[k]
+            if (x < 0) != (y < 0): got.append(q.lerp(p, x / (x - y)))
+            if y >= 0: got.append(p)
+        poly = got
+        if not poly: break
+    return poly
+
+
+def _worn(bm, layers, off, least, mark=False):
+    """The same stones with their edges worn: every face is drawn back from its cut edges, and a skin is stretched over what is left, so
+    that each edge becomes a narrow flat face. A stone is convex, so the hull of those points is the stone with its edges taken off; a
+    bevel folds back on itself where two cuts all but meet. mark: the faces that the wear made get 2 in a third layer, 'strip'.
+    -> a new mesh and its layers 'cut' and 'stone'"""
     import bmesh
-    out = bmesh.new(); new = out.faces.layers.int.new('cut'), out.faces.layers.int.new('stone')
+    bm.normal_update(); out = bmesh.new(); new = out.faces.layers.int.new('cut'), out.faces.layers.int.new('stone'); strip = out.faces.layers.int.new('strip') if mark else None
     for number in sorted({f[layers[1]] for f in bm.faces}):
-        faces = [f for f in bm.faces if f[layers[1]] == number]; sharp = {v for f in faces if f[layers[0]] for v in f.verts}; points = []
-        for v in dict.fromkeys(v for f in faces for v in f.verts):
-            if v not in sharp: points.append(v.co.copy()); continue
-            for e in v.link_edges:
-                u = e.other_vert(v); points.append(v.co.lerp(u.co, min(off / max((u.co - v.co).length, 1e-9), .45)))
+        faces = [f for f in bm.faces if f[layers[1]] == number]
+        sharp = {e for f in faces for e in f.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > .26 and any(g[layers[0]] for g in e.link_faces)}
+        points = [p for f in faces for p in _inset(f, sharp, off)]
         hull = bmesh.new()
         for p in points: hull.verts.new(p)
         bmesh.ops.remove_doubles(hull, verts=hull.verts[:], dist=least * 6e-3)      # loose points, so nothing can tear
@@ -268,6 +284,7 @@ def _worn(bm, layers, off, least):
             for v in f.verts:
                 if v not in made: made[v] = out.verts.new(v.co)
             g = out.faces.new([made[v] for v in f.verts]); g[new[0]], g[new[1]] = cut[k], number; g.smooth = True
+            if mark and float(was[k] @ n) < .999: g[out.faces.layers.int['strip']] = 2
         hull.free()
     bm.free(); out.normal_update(); return out, new
 
@@ -370,26 +387,31 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
         spot = (rng.uniform(-.1, .1) * size[0], rng.uniform(-.08, .08) * size[1]) if i == 0 else (math.cos(q) * a[0] * rng.uniform(.55, .9), math.sin(q) * a[1] * rng.uniform(.55, .9))
         layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8)      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
         if i: bmesh.ops.rotate(bm, verts=bm.verts[:], cent=(spot[0], spot[1], 0), matrix=Matrix.Rotation(rng.uniform(0, 3.14), 3, 'Z'))
-        _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); tmp = bpy.data.meshes.new(f'{name} block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
-    for part in made[1:]: m = made[0].modifiers.new('one', 'BOOLEAN'); m.operation, m.object, m.solver = 'UNION', part, 'EXACT'      # one solid: where two blocks meet there is a real edge, not two skins through each other
+        _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+        if soft > 0: bm, layers = _worn(bm, layers, soft * small * .022, small, mark=True)      # a block is convex, so its edges are worn off it before the joining: a bevel of the joined rock folds
+        else: bm.faces.layers.int.new('strip')
+        tmp = bpy.data.meshes.new(f'{name} block'); bm.to_mesh(tmp); bm.free(); part = bpy.data.objects.new(tmp.name, tmp); bpy.context.scene.collection.objects.link(part); made.append(part)
+    for part in made[1:]: m = made[0].modifiers.new('one', 'BOOLEAN'); m.operation, m.object, m.solver = 'UNION', part, 'MANIFOLD' if bpy.app.version >= (4, 5) else 'EXACT'      # one closed solid: where two blocks meet there is a real edge (the exact solver left holes and folds)
     bpy.context.view_layer.update(); whole = bpy.data.meshes.new_from_object(made[0].evaluated_get(bpy.context.evaluated_depsgraph_get()))
     for part in made: d = part.data; bpy.data.objects.remove(part); bpy.data.meshes.remove(d)
     bm = bmesh.new(); bm.from_mesh(whole); bpy.data.meshes.remove(whole); cutl = bm.faces.layers.int.get('cut')
     if cutl is None: bm.free(); raise RuntimeError('this Blender lost the marks of the cut faces when it joined the blocks: land.boulder cannot tell its facets')
     bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(.3), verts=bm.verts[:], edges=bm.edges[:], delimit={'NORMAL'})      # the pieces of one cut that the joining left are one facet again
-    _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); strip = bm.faces.layers.int.new('strip')
-    for outward, mark, wide, steps, bend in ((False, 1, .03, 1, 32), (True, 2, .028, 2, 22)):      # first the crevices, then the outer edges: each becomes a narrow strip of its own, which is what the paint draws on
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); strip = bm.faces.layers.int['strip']
+    for outward, mark, wide, steps, bend in ((False, 1, .03, 1, 32),):      # the crevices become narrow strips of their own, which is what the paint draws the dark line on; their width is a share of the faces beside them, so none overshoots
         edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(bend) and e.is_convex == outward and not any(f[strip] for f in e.link_faces) and any(f[cutl] > 0 for f in e.link_faces) and max(v.co.z for v in e.verts) > small * .01 and e.calc_length() > 3 * soft * small * wide]      # not the rim it stands on, and no edge too short to carry a strip
         if edges and soft > 0:
-            for f in bmesh.ops.bevel(bm, geom=edges, offset=soft * small * wide, segments=steps, profile=.5, affect='EDGES')['faces']: f[strip] = mark
-    _weld(bm, small * 2e-3); P = np.array([v.co[:] for v in bm.verts]); lo, hi = P.min(0), P.max(0); k = size / np.maximum(hi - (lo[0], lo[1], 0), 1e-9)
+            for f in bmesh.ops.bevel(bm, geom=edges, offset=min(6 * soft, 30), offset_type='PERCENT', segments=steps, profile=.5, affect='EDGES')['faces']: f[strip] = mark
+    P = np.array([v.co[:] for v in bm.verts]); lo, hi = P.min(0), P.max(0); k = size / np.maximum(hi - (lo[0], lo[1], 0), 1e-9)
     for v in bm.verts: v.co = ((v.co.x - (lo[0] + hi[0]) / 2) * k[0], (v.co.y - (lo[1] + hi[1]) / 2) * k[1], max(v.co.z, 0.0) * k[2])      # flat where it stands, and exactly as large as asked
     for f in bm.faces: f.smooth = True
     me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free(); me.update(); m = len(me.polygons); n = len(me.vertices); kind = np.empty(m, np.int32); me.attributes['strip'].data.foreach_get('value', kind); was = np.empty(m, np.int32); me.attributes['cut'].data.foreach_get('value', was)
     for key in ('strip', 'cut', 'stone'): me.attributes.remove(me.attributes[key])
     area = np.empty(m, np.float32); me.polygons.foreach_get('area', area); fn = np.empty(m * 3, np.float32); me.polygons.foreach_get('normal', fn); fn = fn.reshape(-1, 3); fc = np.empty(m * 3, np.float32); me.polygons.foreach_get('center', fc); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv); tot = np.empty(m, np.int32); me.polygons.foreach_get('loop_total', tot)
-    facet = (kind == 0) & (was > 0); acc = np.zeros((n, 3)); np.add.at(acc, lv, np.repeat(fn * (area * facet)[:, None] + fn * 1e-6, tot, 0)); vn = unit(acc); own = np.repeat(np.arange(m), tot)
+    # no facet is the base, on whose many corners 5.0 cannot hold a normal, nor a face of no area
+    facet = (kind == 0) & (was > 0) & (area > 1e-6 * small * small) & (fn[:, 2] > -.99); acc = np.zeros((n, 3)); np.add.at(acc, lv, np.repeat(fn * (area * facet)[:, None] + fn * 1e-6, tot, 0)); vn = unit(acc); own = np.repeat(np.arange(m), tot)
     rnd = np.zeros((n, 3)); np.add.at(rnd, lv, np.repeat(fn * area[:, None], tot, 0)); rnd = unit(rnd)      # what no cut touched stays round, and is lit as round
+    rim = {k for i in np.flatnonzero(facet) for k in me.polygons[int(i)].edge_keys}; me.attributes.new('sharp_edge', 'BOOLEAN', 'EDGE').data.foreach_set('value', [e.key in rim for e in me.edges])      # a facet's corners are its own, or a sliver of one cannot hold its normal
     me.normals_split_custom_set(np.where(facet[own][:, None], fn[own], np.where((kind[own] == 0)[:, None], rnd[lv], vn[lv])).tolist())      # a facet is lit as exactly the flat face it is; only the narrow strips turn from one facet to the next
     plane = (np.round(fn * 9).astype(np.int64) * (73, 179, 283)).sum(1); far = np.round((fn * fc.reshape(-1, 3)).sum(1) * 8 / small).astype(np.int64); light = _hash(plane, far, seed)
     _value(me, 'tone', np.where(facet, np.clip(.5 + (light - .5) + .25 * fn[:, 2], 0, 1), .6), 'FACE'); _value(me, 'seam', kind == 1, 'FACE'); _value(me, 'worn', kind == 2, 'FACE')      # one tone to a facet; slivers share one

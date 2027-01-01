@@ -403,7 +403,8 @@ def _():
     expect(len(same.data.vertices) == len(P) and np.allclose([v.co[:] for v in same.data.vertices], P), 'one seed gave two rocks'); expect(len(other.data.vertices) != len(P) or not np.allclose([v.co[:] for v in other.data.vertices], P), 'two seeds gave one rock')
     more = land.rock((1.6, 1.2, .9), seed=3, feet=2, soft=0); expect(len(more.data.vertices) > len(P), 'the stones at its foot are missing')
     worn = land.rock((1.6, 1.2, .9), seed=3, feet=0); W = np.array([v.co[:] for v in worn.data.vertices]); bm = bmesh.new(); bm.from_mesh(worn.data); expect(all(e.is_manifold for e in bm.edges) and bm.calc_volume(signed=True) > 0, 'the worn rock is open or inside out'); bm.free()
-    expect(len(W) > 1.5 * len(P) and not any(e.use_edge_sharp for e in worn.data.edges), 'the edges of the worn rock are not rounded'); near(W[:, 2].max(), .9, 1e-3, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
+    large = lambda o: sum(sorted((p.area for p in o.data.polygons), reverse=True)[:14]) / sum(p.area for p in o.data.polygons)
+    crisp = land.rock((1.6, 1.2, .9), seed=3, feet=0, soft=0); expect(large(worn) < large(crisp) - .08 and not any(e.use_edge_sharp for e in worn.data.edges), f'the edges of the worn rock are not rounded: {large(worn):.2f} of the skin in its large faces, {large(crisp):.2f} when crisp'); near(W[:, 2].max(), .9, 1e-3, 'height of the worn rock'); near(W[:, 2].min(), 0, 1e-4, 'base of the worn rock')
     kids = [c for c in worn.children if c.get('land') == 'moss']; expect(len(kids) == 1 and len(kids[0].data.polygons) > 40, 'no blades of grass in the moss'); expect(not land.rock(seed=3, tufts=False).children and not land.rock(seed=3, moss=0).children, 'blades where none were asked for, or without moss')
     raises(lambda: land.rock((1, 0, 1)), 'metres above 0'); raises(lambda: land.rock(moss=2), 'from 0 to 1')
 
@@ -448,7 +449,7 @@ def _():
         b = land.boulder(size, seed=3, tufts=False); P = places(b); expect(np.allclose(np.ptp(P, axis=0), size, rtol=1e-3), f'{size}: it is {np.ptp(P, axis=0)}'); near(P[:, 2].min(), 0, 1e-6, 'its base')
         bm = bmesh.new(); bm.from_mesh(b.data); vol = bm.calc_volume(signed=True); expect(all(e.is_manifold for e in bm.edges) and vol > 0, 'the boulder is open or inside out'); bm.free(); expect(len(islands(b, 0)) == 1, 'the blocks were not joined into one solid')
     me = b.data; tone, seam, worn = attr(b, 'tone'), attr(b, 'seam'), attr(b, 'worn'); area = np.array([p.area for p in me.polygons]); N = np.array([c.vector[:] for c in me.corner_normals]); facets = [p for p in me.polygons if not seam[p.index] and not worn[p.index] and abs(tone[p.index] - .6) > 1e-6]
-    between(len(facets), 12, 200, 'cut facets'); between(len(set(np.round(tone[[p.index for p in facets]], 4))), 10, 200, 'tones on them'); expect(sum(p.area for p in facets) > .45 * area.sum(), 'the cut facets are not most of what one sees')
+    between(len(facets), 12, 200, 'cut facets'); between(len(set(np.round(tone[[p.index for p in facets]], 4))), 10, 200, 'tones on them'); expect(sum(p.area for p in facets) > .55 * sum(p.area for p in me.polygons if p.normal.z > -.99), 'the cut facets are not most of what one sees')
     flat = max(max(abs((P[i] - np.array(p.center)) @ np.array(p.normal)) for i in p.vertices) for p in facets if p.area > .003 * area.sum()); expect(flat < 4e-3, f'a cut facet is bent by {flat * 1000:.1f} mm')      # slivers left by the rounding are not looked at
     lit = max(np.degrees(np.arccos(np.clip(N[i] @ np.array(p.normal), -1, 1))) for p in facets for i in p.loop_indices); expect(lit < 2, f'a facet is lit as if it were turned {lit:.0f} degrees from where it is')
     strips = (seam + worn) > 0; between(float(area[strips].sum() / area.sum()), .03, .25, 'share of the skin that is strips along the edges'); expect(worn.sum() > 40 and seam.sum() >= 1, f'{int(worn.sum())} faces of worn edge and {int(seam.sum())} of crevice')
@@ -711,7 +712,7 @@ def _():
             r = land.rock(seed=seed, feet=0, soft=soft, tufts=False); me = r.data; me.calc_loop_triangles(); T = [tuple(t.vertices) for t in me.loop_triangles]; tr = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], T); big = lambda i: me.loop_triangles[i].area > 5e-4
             expect(not any(t.area > 1e-4 and t.normal.dot(me.polygons[t.polygon_index].normal) < 0 for t in me.loop_triangles), f'soft={soft}, seed {seed}: a part of the skin is folded back')
             expect(not any(big(a) and big(b) and not set(T[a]) & set(T[b]) for a, b in tr.overlap(tr)), f'soft={soft}, seed {seed}: the skin passes through itself'); bpy.data.objects.remove(r)
-    expect(np.mean(lids) < .2, f'{np.mean(lids):.2f} of the width and depth is one flat top: a box with a lid')
+    expect(np.mean(lids) < .145, f'{np.mean(lids):.2f} of the width and depth is one flat top: a box with a lid')
 
 
 @case('the verge leaves no bare band between the tall grass and the earth')
@@ -747,7 +748,7 @@ def _():
 @case('a drawn rock does what its settings say: wear, moss blades on its skin, shading from its large faces; a path its width and two ruts; keep_off its margin')
 def _():
     def flat(soft): r = land.rock(seed=4, feet=0, soft=soft, tufts=False); a = sorted((p.area for p in r.data.polygons), reverse=True); return sum(a[:14]) / sum(a)
-    expect(flat(.25) > flat(1) + .01, f'soft=.25 wears as much as soft=1: {flat(.25):.2f} and {flat(1):.2f} of the skin in the large faces')
+    expect(flat(.25) > flat(1) + .05, f'soft=.25 wears as much as soft=1: {flat(.25):.2f} and {flat(1):.2f} of the skin in the large faces')
     r = land.rock(seed=4, feet=0, tufts=False); me = r.data; big = max(me.polygons, key=lambda p: p.area); n = np.array(big.normal)
     off = [np.degrees(np.arccos(min(1, float(np.array(me.corner_normals[i].vector) @ n)))) for i in big.loop_indices]; expect(np.mean(off) < 15 and max(off) > .05, f'a large face is not lit by its own direction: {np.mean(off):.1f} degrees off')
     r = land.rock(seed=2, moss=.8, feet=0); blades = [c for c in r.children if c.get('land') == 'moss'][0]; P = places(r); B = places(blades); low = attr(blades, 'along') < .01 if 'along' in blades.data.attributes else None
@@ -796,6 +797,25 @@ def _():
     code = [b for b in re.findall(r"```python\n(.*?)```", open(os.path.join(ROOT, 'skills', 'blender-nature', 'SKILL.md'), encoding='utf-8').read(), re.S) if 'import land' in b][0]
     reset(); ns = {'tree': tree, 'flora': flora}; exec(code, ns); g = ns['g']; P = places(g); trunk = np.array(ns['t'].wood.location)[:2]
     expect(attr(g, 'soil')[np.linalg.norm(P[:, :2] - trunk, axis=1) < 1.2].max() < .5, f'the oak of the recipe stands on the path, at {trunk}')
+
+
+@case('no rock folds over itself: closed, no triangle faces against its face, and next to none cross, from little wear to much; no rock hovers on a spike')
+def _():
+    import bmesh
+    from mathutils.bvhtree import BVHTree
+    def measure(o):
+        bm = bmesh.new(); bm.from_mesh(o.data); bm.normal_update(); tris = bm.calc_loop_triangles(); area = back = 0
+        for t in tris:
+            a, b, c = (x.vert.co for x in t); n = (b - a).cross(c - a); area += n.length; back += n.length if n.dot(t[0].face.normal) < -1e-9 else 0
+        F = [[x.vert.index for x in t] for t in tris]; tree = BVHTree.FromPolygons([v.co.copy() for v in bm.verts], F, all_triangles=True, epsilon=0.0); cross = sum(1 for i, j in tree.overlap(tree) if i < j and not set(F[i]) & set(F[j]))
+        opened = sum(not e.is_manifold for e in bm.edges); under = min((f.calc_center_median().z for f in bm.faces if f.normal.z < -.99), default=0) - min(v.co.z for v in bm.verts); bm.free()
+        return back / area, cross, opened, under
+    for what, make in (('rock', lambda soft, s: land.rock((1.6, 1.2, .9), feet=0, soft=soft, seed=s, tufts=False)), ('boulder', lambda soft, s: land.boulder((1.6, 1.2, .9), soft=soft, seed=s, tufts=False))):
+        for soft in (.25, 1):
+            W = []
+            for s in range(1, 13): o = make(soft, s); W.append(measure(o)); bpy.data.objects.remove(o)
+            back, cross, opened, under = (max(w[i] for w in W) for i in range(4))
+            expect(opened == 0 and back < .001 and sum(w[1] for w in W) <= 20 and under < .005, f'{what} at soft={soft}: {opened} open edges, {back:.4f} of the skin backward, {sum(w[1] for w in W)} crossing pairs, underside {under * 100:.1f} cm up')
 
 
 @case('a verge keeps the size of its tufts and lies on a ground that was scaled, turned and moved just before; odd input is refused')
