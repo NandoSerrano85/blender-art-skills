@@ -14,7 +14,7 @@ parented with them go out as they are; a character is written by motion.export_g
 The levels of detail that issue 48 also named are a job of their own and are not made here.
 """
 import contextlib, hashlib, importlib, json, math, os, re, shutil, struct, sys, tempfile, urllib.parse, zlib
-import bmesh, bpy
+import bpy, bmesh
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'export.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Matrix, Vector
