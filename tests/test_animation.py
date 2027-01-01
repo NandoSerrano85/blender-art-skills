@@ -1128,6 +1128,34 @@ def _():
     expect(len([n for n in doc['nodes'] if 'mesh' in n]) == 1, 'one node carries the mesh, so one skin moves skin and outline together')
 
 
+@case('export_gltf writes the look file of toon meshes beside the .glb, none for others, and says when one is stale or could not be written', slow=True)
+def _():
+    if not hasattr(bpy.ops.export_scene, 'gltf'): raise Skip('needs the glTF exporter (the add-on io_scene_gltf2)')
+    use('blender-cel-shading'); import toon as t, look
+    o, rig = limb(); o.data.materials.append(t.toon('skin', '#ffe0cc', shadow='#f0a9a3')); t.ink_mesh(o, .01)
+    m.pose(rig, 'lower', {1: (0, 0, 0), 13: (50, 0, 0), 25: (0, 0, 0)}); m.clip(rig, 'bend', new=False)
+    path, beside = out('looked.glb'), out('looked.look.json')
+    if os.path.isdir(beside): os.rmdir(beside)
+    if os.path.isfile(beside): os.remove(beside)
+    r = m.export_gltf(path, rig); expect(r['look'] == beside and os.path.isfile(beside), f'no look file: {r["look"]}')
+    d = look.load(beside); held = {x['name']: x for x in d['materials']}
+    expect(held['skin']['kind'] == 'toon' and held['skin']['shadow'] == '#f0a9a3' and [x['in_mesh'] for x in d['outlines']] == [True], f'{held} {d["outlines"]}')
+    expect(not [n for n in look.report(beside, path)['notes'] if n.severity == 'must fix'], f'{look.report(beside, path)["notes"]}')
+    os.remove(beside); expect(m.export_gltf(path, rig, check=False) == path and os.path.isfile(beside), 'check=False must write the look file too')
+    o.data.materials.clear(); o.data.materials.append(bpy.data.materials.new('plain')); o.modifiers.remove(o.modifiers['ink']) if 'ink' in o.modifiers else None
+    bare, rig2 = pole('bare'), rig; m.bind_chain(bare, rig2, ['upper', 'lower'])
+    r = m.export_gltf(out('no_toon.glb'), rig, [bare]); expect(r['look'] is None and not os.path.exists(out('no_toon.look.json')) and not flagged(r['notes'], 'look'), f'{r["look"]} {r["notes"]}')
+    r = m.export_gltf(path, rig, [bare]); expect(r['look'] is None and flagged(r['notes'], 'looked.look.json', 'earlier export'), f'a look file left from before went unsaid: {r["notes"]}')
+    bare.data.materials.append(t.toon('cel', '#ffe0cc')); os.remove(beside); os.makedirs(beside)
+    r = m.export_gltf(path, rig, [bare]); expect(r['look'] is None and os.path.isfile(path) and flagged(r['notes'], 'look file was not written'), f'{r["look"]} {r["notes"]}')
+    os.rmdir(beside)
+    m.export_gltf(path, rig, [bare]); bare.data.materials[0].name = 'twin'
+    with open(beside) as f: kept = f.read()
+    with open(beside, 'w') as f: f.write('not ours')
+    r = m.export_gltf(path, rig, [bare]); expect(r['look'] is None and flagged(r['notes'], 'look file was not written', 'from before', 'delete it'), f'the old file beside the new .glb went unsaid: {r["notes"]}')
+    os.remove(beside)
+
+
 @case('files that Blender 5.3 compressed itself (Draco, meshopt) are read back, say what they require, and are sound glTF')
 def _():
     # The bpy module for Blender 5.3 has no compression library, so these four were written once by the full Blender 5.3.1 build

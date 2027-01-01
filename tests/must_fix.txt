@@ -154,3 +154,21 @@ environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}
 environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
+look: missing in the look file: {} has no "{}"
+look: missing in the look file: {} is lit by "{}", which is not in lights
+look: no entry for the material {} of the .glb, or more than one
+look: no ink part in the .glb for the outline of {}, said to be in the mesh
+look: no picture in the .glb for {}, whose lit colour is a picture
+look: the .glb cannot be held against the look file: {}: {}
+look: the look file cannot be read: {}
+look: the node {} that a light follows is not in the .glb once
+look: the outline node {} is {}
+look: unknown in the look file: {} is of kind "{}"
+look: unknown in the look file: {} not_carried holds {}
+look: wrong in the look file: an entry of materials is not an object
+look: wrong in the look file: light {} "towards" is not of length 1
+look: wrong in the look file: two entries are named {}
+look: wrong in the look file: two outlines for the node {}
+look: wrong in the look file: {} "{}" is {}, not {}
+look: wrong in the look file: {} fade runs "from" {} "to" the same height
+look: wrong in the look file: {} is not an object
