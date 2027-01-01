@@ -38,7 +38,7 @@ Use these to check a drawing you were given, and to fill in what it does not sho
 
 ## Getting from drawing to model
 
-**Ask for the right drawings.** Flat views with no perspective: the body from front, side and back, drawn to one scale and standing on one line, the arms clear of the trunk; and the head on its own from front, three quarters, side and back, since a full figure leaves the face only a handful of pixels. A single posed illustration cannot be measured. A flat background in a colour the character does not wear saves work.
+**Ask for the right drawings.** Flat views with no perspective: the body from front, side and back, drawn to one scale and standing on one line, the arms clear of the trunk; and the head on its own from front, three quarters, side and back, since a full figure leaves the face only a handful of pixels. A single posed illustration cannot be measured. Draw them on an even ground whose colour appears nowhere on the character; it saves work.
 
 **Write the measurements down.** Each one gets a name and the view it was taken from, and the model is built from these values, so that a correction means editing a number. Six to twelve points describe a curve, placed closer where it turns. Artists' views disagree with each other: let the front view decide widths and heights, and use the side view for depth alone. Measure to the outside of an outline.
 
