@@ -288,35 +288,48 @@ How these were calculated (`ratios.py`):
 
 ## Phase 2: what was built, and how it looks
 
-`figure.body(age=...)` builds the preset table, and `figure_check.by_age` holds the two limits (the leg limit at exactly 2 years, as above). The picture is made by `seven_ages.py` in this folder: the nine presets as plain clothed mannequins, and the elder once more with `stoop=50`.
+`figure.body(age=...)` builds the preset table, and `figure_check.by_age` holds the two limits (the leg limit at exactly 2 years, as above). The picture is made by `seven_ages.py` in this folder: the nine presets as plain clothed mannequins, and the elder once more with `stoop=45`.
 
 ![The ages side by side](seven_ages.png)
 
-What was built beside the table, by eye and not measured (`AGES` in `figure.py`): narrower shoulders and a smaller shoulder cap, a fuller waist and a shorter neck for the young; a belly ahead of the chest at 1, 2 and 5 years; hips under 8 years; a slightly fuller waist in middle and old age; thinner limbs in old age. From about 40 the arms and feet keep their grown length while the height falls.
+What was built beside the table, by eye and not measured (`AGES` in `figure.py`): narrower shoulders and a smaller shoulder cap, a fuller waist and a shorter neck for the young; a belly ahead of the chest at 1, 2 and 5 years; hips under 8 years; slimmer limbs in the teens and in old age; a shallower chest at 15; a fuller waist in middle and old age. From about 40 the arms and feet keep their grown length while the height falls. The crotch reads within .003 of the table on Blender 5.3.1.
 
-`stoop=` is not a measured angle. It turns the line of the bones from mid-back to the neck by `stoop` less 30 degrees. The outline of the adult's back already turns about 22 degrees, and at `stoop=55` about 38 (Blender 5.3.1, slope of the outline, steepest against flattest). The skin was not calibrated to a clinical kyphosis angle.
+### Arms
 
-`figure_check.anatomy` lowers four adult floors under 10 years: hip joint height, shoulder joints apart, thigh thickness, and chest depth against waist depth. No child was measured for them. They sit just under what the presets build.
+The arm from shoulder joint to fingertip, over the height, now never falls from 1 year to the adult: .418 at 1, .420 at 2, .436 at 5, .438 at 8, .440 from 12. The column `arm` does that. Edmond [24] measures acromion tip to elbow crease to wrist crease, without the hand, on clinic patients and their siblings, so it was used as a trend and not as targets: upper arm plus forearm over the preset's own height, against age 15, is about .95 at 1 and 2 years and 1.0 to 1.05 from 5 to 12.
+
+### The back
+
+`stoop=` is the curve of the outline of the back in degrees, from waist to neck, at the middle line (slope of the outline, steepest against flattest). On the elder's body the mesh reads 34.5, 39.6 and 44.8 at 35, 40 and 45 (Blender 5.3.1). At 30 the back is as the kit builds it and reads 20 to 22. This is the skin, not a clinical angle of the spine. Only the upper back bends, from the chest to the base of the neck.
+
+Two limits of the kit:
+
+- **45 is the most.** The sources' clear stoop is 45 to 55 degrees. Past 45 the skin creases at the neck.
+- **Above 35 the light skin of `retopo` cuts through the bend** (0.22 head sizes at 40, 0.30 at 45), and `figure_check` says so. Use the dense skin for stills there.
+
+### The floors for children
+
+`figure_check.anatomy` lowers four adult floors, each only over the ages where the presets' own sound bodies do not reach it: chest depth against waist depth (2 to 6), thigh thickness (5 to 11), shoulder joints apart (7 to 9), hip joint height (7 to 7.5). No child was measured for them.
 
 ### Drawn values against the sources
 
-Looked up after the build. Nothing was changed by it except where said. Different landmarks and populations: read these as rough.
+Looked up after the build. Different landmarks and populations: read these as rough.
 
 | What | The kit | A source |
 |---|---|---|
-| Arm for its height, against the adult | 1 y .95, 2 y .94, 5 y .92, 8 y .93, 12 y .97 | upper arm plus forearm by year [24], over the preset's own height against age 15: 1 and 2 y .95, 5 y 1.02, 8 y 1.00, 12 y 1.05. The kit is short at 5 to 12 by this rough count |
 | Shoulders at 5.6 y, over the height | outer width .239 | biacromial .227 [10] does not by itself support the narrowing of .92 |
 | Shoulder height | preteen joint .803 | .820 to .827 at 12 to 14 [8], at the top of the shoulder, not the joint |
 | Thigh girth at 5.6 y | .275 | .288 [10] |
-| Upper-arm girth at 12 y | .166 (kit adult .174) | .146 to .150 at 11.7 y [6] | The crotch reads within .001 of the table on Blender 5.3.1.
+| Upper-arm girth at 12 y | about .165 (kit adult .174) | .146 to .150 at 11.7 y [6] |
 
-Judged from the picture by its builder, not by a second reader:
+### What reads in the picture
+
+Judged by the builder, not by a second reader:
 
 - Infant, toddler and young child read as young children, by head size, leg length, a straight trunk and a belly.
 - The older child reads as a child mostly by height and head size. At the same height as the adult the difference is mild. The preteen is milder still.
-- Teenager, adult and middle age can hardly be told apart without a label. The table differs by 4 % in height and 0.15 of a head.
-- The elder reads only a little from the front. The preset's back (35°) hardly shows from the side; `stoop=50` does.
-- Face, skin and hair would have to carry the difference. They are phases 3 and 4.
+- Teenager, adult and middle age can hardly be told apart without a label. The middle-aged waist is fuller (.170 against .156 of the height, still under the soldiers' .185); the table's own difference is 1 % in height. The face would have to carry it (phases 3 and 4).
+- The elder reads from the side and in three-quarter view, by the rounded upper back and the head carried forward. From the front it hardly shows. `stoop=45` reads clearly.
 
 ## 5. Not found, and where sources disagree
 

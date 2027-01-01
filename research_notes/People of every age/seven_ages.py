@@ -1,6 +1,6 @@
 """The ages side by side as plain clothed mannequins (a shirt and shorts from figure.garment, arms 66 degrees down, no face):
 seven_ages.png beside this script. From left to right: infant, toddler, young child, older child, preteen, teenager, adult,
-middle age, elder, and the elder again with stoop=50. Rows: clay at true heights, silhouette at true heights, clay and silhouette scaled to
+middle age, elder, and the elder again with stoop=45. Rows: clay at true heights in three-quarter view, silhouette at true heights, clay and silhouette scaled to
 one height, silhouette from the side scaled to one height.
 
     python "research_notes/People of every age/seven_ages.py" out.png      # needs Pillow and a graphics context (Workbench)
@@ -12,7 +12,7 @@ from mathutils import Vector
 import figure as f
 from PIL import Image, ImageDraw
 
-AGES = (*(dict(age=a) for a in ('infant', 'toddler', 'young child', 'older child', 'preteen', 'teenager', 'adult', 'middle age', 'elder')), dict(age='elder', stoop=50))
+AGES = (*(dict(age=a) for a in ('infant', 'toddler', 'young child', 'older child', 'preteen', 'teenager', 'adult', 'middle age', 'elder')), dict(age='elder', stoop=45))
 
 
 def material(name, rgb):
@@ -61,7 +61,7 @@ def picture(path, scaled, black, turn, width, height=350, **kw):
 
 
 def sheet(out, width=1500):
-    rows = [(False, False, 20), (False, True, 0), (True, False, 0), (True, True, 0), (True, True, 90)]
+    rows = [(False, False, 45), (False, True, 0), (True, False, 0), (True, True, 0), (True, True, 90)]
     with tempfile.TemporaryDirectory() as d:
         got = [picture(os.path.join(d, f'{i}.png'), s, b, t, width) for i, (s, b, t) in enumerate(rows)]
     page = Image.new('RGB', (width, sum(g.height for g in got)), (236, 234, 230)); y = 0
