@@ -1,0 +1,52 @@
+# Pitfalls: export
+
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at it in the target will.
+
+## Size and shape
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| 100 times too large or small | Drawn in centimetres or millimetres, or FBX units read twice | Scale in Blender; `target='unity'` or `'unreal'` writes FBX for each | `export.report` |
+| Collisions and particles the wrong size | A scale left on a node | Export with `export.prop`, which puts it in the points; apply it on things that move | `export.report` |
+| An object turned inside out | Mirrored by a negative scale, exported raw | `export.prop` turns the faces back | eye |
+| A prop far from its own origin | Exported where it stood in the scene | `export.prop`, not a scene export | eye |
+| Lying on its back in the engine | The file's up axis and the engine's differ | Export with the target's name; check the engine's import settings | eye |
+
+## What is missing or extra
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Scattered things are gone | The plain exporters drop geometry-nodes instances | `export.scene` makes them real | eye |
+| A scale figure or a blocker arrives | Exporters write what the viewport or the whole file holds | Hide it from the render; `export.scene` leaves it out and names it | `export.scene` |
+| Fewer polygons than the render | Subdivision at viewport level | `export.prop` uses the render level | eye |
+| No sky light, dark shadows | No file here holds the world | Set an environment in the target | `export.scene` |
+| A light is gone | glTF has sun, point and spot only; or `lights="drop"` | Area lights become spots; check the count with `lights=` | `export.report` |
+| A clip is missing | Only the current action and NLA tracks are listed | `export.report(path, clips=[...])` | `export.report` |
+| A constraint does nothing | No file holds constraints | Bake to keys first | `export.prop` |
+
+## Looks
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| White in glTF, grey in FBX | Procedural nodes are in no file | `bake=folder` | `export.prop` |
+| No picture in the FBX | The picture lives only inside the .blend | Save it as a file, or bake | `export.report` |
+| A picture missing beside a .gltf or .usda | The file names pictures that travel separately | Send the folder, or write .glb | `export.report` |
+| A cel look arrives flat | Toon shading and ink are Blender's | Rebuild it in the engine; blender-cel-shading | `export.scene` |
+| A part arrives as default white | A face with no material | Give every face one | `export.report` |
+| Shading seams on a baked normal map elsewhere | No tangents stored, each reader makes its own | `export.prop` stores them when there is a normal map | eye |
+
+## Engines and files
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The engine refuses the file | It requires an extension the engine does not read (Draco in Godot and Bevy) | Export without `compress=` | `export.report` |
+| Draco asked for, file not smaller | This Blender has no Draco library and wrote it plain | A full Blender, or the target's own tool | `export.prop` |
+| Slow to load, over budget | Large pictures first, then triangles | Smaller `size=`; lower render subdivision | `export.report` |
+
+## Version traps
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| `bpy` 5.3 writes no Draco or meshopt | The pip module ships without those libraries and only logs it | Read `required` back | `export.report` |
+| Blender 5.0 cannot import an FBX that holds a light | Its importer fails on `cast_shadow` | Open such a file in 5.1 or later, or export with `lights="drop"` | eye |
+| `export_apply` drops shape keys | Blender cannot apply a modifier and keep them | `export.scene` leaves modifiers of moving things off and says so | `export.scene` |

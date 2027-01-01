@@ -11,7 +11,7 @@
 
 Each note names the fault and the cure. What each looks like when the character moves is in references/pitfalls.md.
 """
-import json as _json, math, re, struct, os, sys
+import importlib, json as _json, math, re, struct, os, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
@@ -335,7 +335,8 @@ def slide(rig, bones, start, end, ground=None, quiet=False):
 
 def motion_notes(rig, quiet=False, game=False):
     """Faults in the keys themselves. game=True: also what an export needs (a clip with its own name)."""
-    import motion
+    try: motion = importlib.import_module('motion')          # blender-export carries this file for its read-back, without motion.py
+    except ImportError: return [note(f'{rig.name}: the keys were not checked, motion.py of blender-character-animation is not here')]
     notes = []; rows = {}
     ad = rig.animation_data
     if ad and ad.action and ad.action_slot is None:
@@ -383,13 +384,14 @@ def _ends(acc, views, blob, i):
     return struct.unpack_from(f'<{k}f', blob, at), struct.unpack_from(f'<{k}f', blob, at + step * (a['count'] - 1))
 
 
-def gltf_report(path, held=()):
+def gltf_report(path, held=(), rigged=True):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose, or None when the keys are compressed and cannot be read},
     'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
     'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one): leaving.arrives, the
     detector that material_check and cel_check.leaving use before the export. A sun's intensity is in lux, Blender's W/m2 times 683.
     held: clips known to hold one pose on one key, which motion.export_gltf looks up; without it a clip with no length counts as empty.
+    rigged=False: the file is a prop or a scene, and having no skin is right.
     Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin, with one merged clip, or with none of its look."""
     with open(path, 'rb') as f: data = f.read()
     if data[:4] == b'glTF':
@@ -423,7 +425,7 @@ def gltf_report(path, held=()):
     mats = doc.get('materials', []); parts = [p for m in doc.get('meshes', []) for p in m.get('primitives', []) if p.get('material') is not None and p['material'] < len(mats)]
     unmapped = sorted({mats[p['material']].get('name', f'material {p["material"]}') for p in parts if leaving.no_uv(mats[p['material']], p.get('attributes', {}))})
     N = out['notes']; N += leaving.file_notes(out['materials'], out['required'], out['lights'], unmapped)
-    if not out['skins']: N.append(must('no skin in the file: the mesh will not follow the bones', 'Export the armature together with the mesh, with the Armature modifier still on it'))
+    if rigged and not out['skins']: N.append(must('no skin in the file: the mesh will not follow the bones', 'Export the armature together with the mesh, with the Armature modifier still on it'))
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'push the action to an NLA track or turn on animation export'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
     if any(not n for n in out['animations']): N.append(should('an animation has no name', 'name the action, engines list clips by it'))

@@ -31,6 +31,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
 | Rigs, weights, keys, loops, follow-through, export | `blender-character-animation` | rig_check |
+| Props and scenes to glTF, FBX or USD for an engine or the web | `blender-export` | export.report |
 
 Run a stage's own check before the review: it reports in a second what the picture hides. Every note says how bad it is: **must fix** (the result is wrong or a later step fails), **should fix**, or a note that a person decides. Each one stands alone. If one is not installed, its stage can still be done by hand from the notes here.
 

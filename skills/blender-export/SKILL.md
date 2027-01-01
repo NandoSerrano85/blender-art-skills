@@ -1,0 +1,66 @@
+---
+name: blender-export
+description: Hand a Blender prop or a whole scene to another program - glTF for the web, three.js, Godot and Bevy, FBX for Unity and Unreal, USD - with what the render shows and nothing else, scale applied, scatters and instances as shared meshes, procedural materials baked when asked, and a report that reads the written file back and names what was lost. Use to export, convert or ship a model, level or scene to a game engine, web page or another 3D program, and when an exported file arrives the wrong size, turned, white or grey, without its lights or scattered things, or an engine refuses it. Not for exporting a rigged character's clips (blender-character-animation), nor for rendering pictures or videos.
+---
+
+# Blender export
+
+## Running the scripts
+
+They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and 5.3). Blender 4 and older are not supported: the scripts stop with an error there. Any agent can use them, in whichever way it can reach Blender:
+
+- **Blender from a terminal:** `blender -b -P your_scene.py`, with `sys.path.insert(0, '<this skill>/scripts')` at the top.
+- **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
+- **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
+
+These scripts call each other. Where files cannot be put on the path, send `finding`, `leaving`, `rig_check`, `export` in that order, each as a module:
+`m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
+
+```python
+import bpy, export
+export.prop(bpy.data.objects['crate'], 'out/crate.glb', bake='out/textures')     # the object and its children, its origin at the file's origin
+r = export.scene('out/yard.glb', target='godot')                                   # everything a render would show, where it stands
+r = export.report('out/yard.glb', target='bevy', size=(12, 9, 3), lights=2)        # any .glb, .gltf, .fbx, .usda: what is really in it
+for note in r['notes']: print(note.severity, note)
+```
+
+From a terminal: `blender -b -P export.py -- yard.glb godot` reads a file; `blender -b scene.blend -P export.py` tries the open scene and reports what a hand-over would lose. `--json out.json` writes the findings.
+
+## Order of work
+
+1. **Ask where it goes.** The target sets the format and the budgets: `web`, `three`, `godot`, `bevy` (.glb, .gltf), `unity`, `unreal` (.fbx), `usd` (.usda).
+2. **Make it ready:** real size in metres (a prop for a game has its origin where it should turn and stand), a UV map or `bake=`, every material on something a file can hold.
+3. **Export** with `export.prop` or `export.scene`. The scene is left as it was; a failed export keeps the file that was there.
+4. **Read the notes.** `must fix` means the file is wrong whatever was meant. Then open the file in the target and look: nothing here was run in Unity, Unreal or Bevy.
+
+## What goes out
+
+- Only what a render shows. Hidden with the eye or in the viewport is still rendered, so it is written; hidden from the render (the scale figure) is left out and named.
+- Modifiers at their **render** level. Geometry-nodes scatters and collection instances become nodes that share one mesh. `instancing=True` writes `EXT_mesh_gpu_instancing` (web, three).
+- Scale, shear and mirroring go into the points, so no node is scaled.
+- Things that move (keys, drivers, NLA, constraints, shape keys, physics) and what is parented with them go out as they are, and an unapplied scale on them is a must fix. A **rigged character** belongs to `motion.export_gltf` or `motion.export_fbx` of blender-character-animation.
+- Lights: sun and point strengths in glTF units (1 W of sun is 683 lux, 100 W of point is 5435 cd); an area light is written to glTF as a wide spot; the world is not in any of the files. `lights='drop'` leaves them out.
+
+## Materials
+
+Colours and pictures plugged straight into the Principled BSDF travel. Procedural nodes do not: pass `bake=folder` (needs blender-textures beside this skill; `size=` pixels). A cel material is not baked, because a bake paints one moment of the light into it: for ink and toon in an engine, see blender-cel-shading. An FBX takes only pictures that are files on disk.
+
+## Sizes and budgets
+
+Numbers are metres and Z up in `report`, whatever the file's axes. `size=` checks the measure you meant. `budget=(triangles, picture side, megabytes)` replaces the defaults, which are house values. Web: `compress='draco'` where the reader has a decoder; check `required` in the report, because a Blender without the Draco library writes the file plain.
+
+## Not here
+
+Levels of detail and collision shapes. USD is written as text `.usda`; `.usdz` is not.
+
+## Check
+
+`export.report(path, target)` reads the file, not the scene: triangles, size, materials and how they arrive, picture sizes, scale left on nodes, clips, lights, required extensions the target cannot read, and budgets.
+
+## Learn and improve
+
+Before starting, read `references/lessons.md` (short, newest first). When something looks wrong, find the symptom in `references/pitfalls.md`.
+
+When work with this skill goes wrong in a way the scripts did not catch, or a check raises a false alarm, fix it at the strongest level that works: the script, so that it cannot happen; else the check, so that it is reported; else one line in this file. Write a lesson only when none of those can be done yet. A lesson says what was seen, the cause, what to do, and its proof: a test that fails without the fix, or a measured number. Delete a lesson once code makes it automatic; the file holds at most 25.
+
+In the repository, `python tools/learn.py` (add, accept, retire, lint, status) keeps the file in order, and `python tests/run.py` shows on a scorecard what got better and what got worse. With the skill installed alone, add the lesson by hand, in the same form, at the top of the file.

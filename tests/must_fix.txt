@@ -154,3 +154,15 @@ environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}
 environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
+export: Draco compression was asked for and is not in the file: this Blender c
+export: the clip {} is not in the file (it holds {})
+export: the file measures {} m and should measure {} m
+export: the file requires {}, which {} does not read: it refuses the file
+export: the picture {} is named and is not beside the file
+export: {} goes out as it is ({}), with a scale of {}, {}, {} that is not appl
+export: {} has a scale of {} on its node: an unapplied scale, which an engine
+export: {} has no colour and no picture in the file
+export: {} is built from procedural nodes, which no file holds: it arrives pla
+export: {} is moved by a constraint, which no file holds
+export: {} is not baked, a set of pictures cannot hold what it has ({})
+export: {} lights were to be written and {} are in the file: the others were d
