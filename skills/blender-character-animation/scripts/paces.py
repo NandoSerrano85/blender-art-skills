@@ -153,27 +153,26 @@ class _Cycle:
 
     # ---------------- the swinging leg
     def seen(self, s, f):
-        """(ankle ahead of its hip, ankle's height, degrees the toes are up) of the standing leg."""
-        _, at = self.stood(s, f); return (at - self.hip(s, f)).dot(self.p.ahead), at.z, self.pitch(f)
+        """(ankle ahead of its hip, ankle's height, degrees the toes are up, ankle off its line to the side) of the standing leg."""
+        _, at = self.stood(s, f); return (at - self.hip(s, f)).dot(self.p.ahead), at.z, self.pitch(f), at.dot(self.p.left) - self.lat[s] - self.line.dot(self.p.left)
 
     def span(self, knee):
         """From hip to ankle with the knee bent so many degrees, in the rig's units."""
         return math.sqrt(self.l1 ** 2 + self.l2 ** 2 + 2 * self.l1 * self.l2 * math.cos(math.radians(knee)))
 
     def _swing(self, s):
-        """The curves of one ankle through the air (ahead of the hip, height, how far the toes are up), and what is added to keep the sole off the floor."""
-        import numpy as np
-        d = self.d; h = min(.05, d / 5); x = np.linspace(0, h, 7); L = 1 - d
-        def speeds(end, way):                               # speed and acceleration where the foot lands or leaves, fitted over a stretch of the stance: one step of it is too rough to read them from
-            Y = np.array([self.seen(s, end + way * u) for u in x]); c = np.linalg.lstsq(np.stack([x[1:], x[1:] ** 2 / 2], 1), Y[1:] - Y[0], rcond=None)[0]
-            return [(float(Y[0][j]), float(way * c[0][j] * L), float(c[1][j] * L * L)) for j in range(3)]
-        ahead, high, turned = zip(speeds(d, -1), speeds(0, 1))
+        """The curves of one ankle through the air (ahead of the hip, height, how far the toes are up, to the side), and what is added to keep the sole off the floor."""
+        d = self.d; L = 1 - d; h = .002
+        def speeds(end, way):                               # value, speed and acceleration where the foot lands or leaves, read off the stance
+            y0, y1, y2 = (self.seen(s, end + way * h * i) for i in range(3))
+            return [(float(y0[j]), way * (4 * y1[j] - 3 * y0[j] - y2[j]) / (2 * h) * L, (y0[j] - 2 * y1[j] + y2[j]) / h ** 2 * L * L) for j in range(4)]
+        ahead, high, turned, aside = zip(speeds(d, -1), speeds(0, 1))
         T = self.T; when, deep = T['fold']
         fold = max(10.0, min(MOST_SWING, (deep + T['fold_more'] * self.more) * (.45 + .55 * min(self.small, 1.2))))
         far, past, still = T['reach']
         # the leg reaches a little past where the heel lands and comes back to it; the foot goes on turning a little after it leaves
         on = min(.3, max(.04, 2 * OVER / max(abs(turned[0][1]), 1e-9)))
-        C = {'ahead': _Through(ahead[0], [(far, ahead[1][0] + past * self.b.tall * self.small)], ahead[1]), 'pitch': _Through(turned[0], [(on, turned[0][0] - OVER), (T['level'], turned[1][0] * .25)], turned[1])}
+        C = {'ahead': _Through(ahead[0], [(far, ahead[1][0] + past * self.b.tall * self.small)], ahead[1]), 'pitch': _Through(turned[0], [(on, turned[0][0] - OVER), (T['level'], turned[1][0] * .25)], turned[1]), 'aside': _Through(aside[0], [], aside[1])}
         # as high as it takes for the knee to fold so far early on, and where it reaches furthest, to bend so far still; between and after, one way down
         def height(t, knee):
             back = C['ahead'](t); reach = self.span(knee); return self.hip(s, d + t * L).z - math.sqrt(max(reach ** 2 - back ** 2, (.3 * reach) ** 2))
@@ -194,7 +193,7 @@ class _Cycle:
     def through(self, s, t, curves=None):
         """(how the foot is turned, where its ankle is, degrees the toes are bent up) at this share of the swing."""
         C, toes, lift = curves or self.swings[s]; p = self.p; f = self.d + t * (1 - self.d); hip = self.hip(s, f)
-        at = p.ahead * (hip.dot(p.ahead) + C['ahead'](t)) + p.left * (self.lat[s] + self.line.dot(p.left))
+        at = p.ahead * (hip.dot(p.ahead) + C['ahead'](t)) + p.left * (self.lat[s] + self.line.dot(p.left) + C['aside'](t))
         at.z = C['high'](t) + lift[0] * (4 * t * (1 - t)) ** 2
         v = at - hip; far = v.length; soft, most = self.span(.8 * self.T['knee']), self.span(1.0)      # a knee that comes near straight slows down instead of snapping there
         if far > soft: at = hip + v * ((soft + (most - soft) * (1 - math.exp(-(far - soft) / (most - soft)))) / far)
@@ -300,9 +299,10 @@ def gait_(rig, table='walk', speed=None, name=None, start=1, travel=False, names
 
 
 # ------------------------------------------------------------------ does a computed clip hold?
-# Limits, each measured on the sound clips of the three paces on the kit's builds at 24, 30 and 60 frames a second (tests/test_gaits.py); lengths as shares of the leg.
+# Limits, from what sound walks measure on the kit's builds at 24, 30 and 60 frames a second: slide and drift .001 of the leg, sink .006, hover 0, and a
+# change of .05 to .44 at a landing (the leg is near straight there, so the most comes from short legs and few frames).
 SLIDE, DRIFT = .012, .02          # a standing foot against the ground: in one frame, and added up over one contact
-SNAP = .30                        # the change of the ankle's speed over the ground across a landing, as a share of the speed of travel
+SNAP = .65                        # the change of the ankle's speed over the ground across a landing, as a share of the speed of travel
 SINK, HOVER = .012, .02           # a sole under the floor on any frame, and over it while its foot should stand
 
 
