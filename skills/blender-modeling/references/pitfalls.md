@@ -20,8 +20,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Dark smears across the flat faces of a box | Smooth shading runs over hard edges: since 4.1 smooth faces shade fully smooth unless edges are marked sharp | `build.smooth_by_angle(obj)`, or `build.bevel(obj, width)` | `mesh_check.check` |
 | Edges look cut from paper, with no line of light | Razor-sharp edges and no bevel | `build.bevel(obj, width)`, or start from `build.box`, which rounds its edges | `mesh_check.check` |
 | Edges made by a later cut shade smooth again | `build.smooth_by_angle` marks the sharp edges once and does not follow later modifiers | Call it again after `build.bake(obj)`, or use `build.bevel`, which stays live | eye |
-| Some patches shade the wrong way round | Faces point the opposite way to their neighbours | Recalculate normals (Edit Mode, Shift+N) | `mesh_check.check` |
-| The whole object shades wrongly, yet all faces agree | Every face points inward: the mesh is inside out | Recalculate normals outside | `mesh_check.check` |
+| Some patches shade the wrong way round, or the whole object does although its faces agree | Faces point the opposite way to their neighbours, or every one points inward: the mesh is inside out | Recalculate normals outside (Edit Mode, Shift+N) | `mesh_check.check` |
+| A bobble reads as a brush on a stick, or fur stands in rows | Strands of unlike length with thin ends leave no outline; tufts follow the faces they grow on | `build.pompom` (cut yarn: every strand to one outline, the ends filling it); on a mesh of rings or a grid `tufts(..., stray=1)`, `trim=` to cut | eye |
 | A hole through which the inside shows | Open edges: right for a leaf or a sheet, wrong for a bottle | Fill the hole, or give a sheet thickness with `build.solidify(obj, thickness)` | `mesh_check.check` |
 | Shading breaks along one edge, and cuts fail there | The edge is shared by more than two faces: an inner face or a fin | Delete the inner face or the fin | `mesh_check.check` |
 | A seam that shades as a hard line, or splits when moved | Points lie on top of each other | Merge by distance | `mesh_check.check` |
