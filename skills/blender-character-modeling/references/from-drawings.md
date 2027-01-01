@@ -1,60 +1,83 @@
-# An anime character from drawings
+# Matching a character to drawings
 
-A second way to the kit's: start from drawings of one character and match them, instead of starting from proportions and designing as you go. Use it when someone hands over character art, or when a face keeps looking "close, but off".
+For a character who already exists on paper: client art, a turnaround sheet, a face that has to be *that* face. The drawing is then the measure, not your taste and not the kit's defaults.
 
-It is the method of Andrew DiZenzo's anime-pilot, https://github.com/andrewtdiz/anime-pilot (MIT), a character of 253,000 triangles computed from tables of numbers, with a skill that describes how. The numbers below are his. What is added here is where each step lands in Blender and in this kit.
+**Source.** The approach and the numbers marked (P) come from Andrew DiZenzo's anime-pilot, https://github.com/andrewtdiz/anime-pilot (MIT), read at commit `acd77b1`. He computes a whole character from tables of measurements. The wording here is ours, and so is everything about Blender and this kit.
 
-## The loop
+## What the kit gives today, and what it does not
 
-**Measure a drawing, write the measurements as tables of numbers, build every part from them, render, lay the render over the drawing, change the number that is wrong.** His finding, after many rounds: judging by eye failed again and again, and laying one picture over the other did not.
+There is **no tool yet** that reads a drawing, renders at its scale or scores the match; issue 129 of this repository is for that (`review.trace`, `review.overlay`). Until it exists:
 
-1. **Drawings you can measure.** Front, side and back of the whole body, without perspective, at one scale, feet on one line, arms a little away from the body. A turnaround of the head (front, three quarter, side, back), because a full figure gives the face too few pixels. Plain background in a colour the character does not wear. One pretty picture in perspective is not enough: ask for these.
-2. **Numbers with a name and a source.** For each curve take 6 to 12 points, more only where it bends: "half width of the waist, front drawing". Take widths and heights from the front and only depth from the side, since drawn views never agree fully. Measure to the outer edge of a drawn outline.
-3. **A render that can be compared:** a script of your own that renders with an orthographic camera or a very long lens, the drawing's grey as background, one light, the same millimetres to a pixel as the drawing, twice the size you will look at. Blinking, wind and random seeds off, so that any difference is your change.
-4. **Overlay.** Lines only the drawing has in one colour, lines only the render has in another. anime-pilot's own `compare.py` does this for pictures from any program (this repository's `tools/compare.py` is something else: it compares finished models). Read it as an instruction: "the jaw is 6 pixels outside on both sides, at 0.8 mm a pixel" means widen two rows by 5 mm.
-5. **One change a round, a round under a minute.** Go from large to small: outline, then jaw, waist and hem, then features, then colour. For a matter of taste (eye size, shade colour), render five values side by side and choose.
+- `review.views` of blender-art-director uses a perspective lens and frames by the subject. For a comparison set up your own orthographic camera.
+- `tools/compare.py` compares finished models with each other, not a render with a drawing.
+- `figure.Head` is shaped by fixed curves and its few settings. It does not take a traced profile.
+- Do the overlay by hand: put the drawing and the render as two layers in any image program, or tint one and blend them with a short script.
 
-Keep a whole figure on screen from the first hour, rough parts and all. A bald head or missing hands is all anyone sees.
+## Face targets (P)
 
-## The order
+Use these to check a drawing you were given, and to fill in what it does not show. "Up" is measured from the chin, as a share of the distance from chin to crown without hair.
 
-Drawings, the render loop, skeleton, bare body, material (early: shapes can only be judged in the final look), head and face, hair, clothes, small hard things, painted shade and seams, walk and idle, swinging hair and cloth, the real scene. Get the face accepted before the clothes: it decides whether people like the character.
-
-## Face: numbers to start from and to check against
-
-Heights are from the chin, as a share of chin to crown without hair. Two characters traced from two artists came out nearly equal.
-
-| | |
+| Height on the head | |
 |---|---|
-| Middle of the eyes | 37 to 39 % up |
-| Brows, tip of the nose, mouth | 50 %, 26 %, 13.5 % up |
-| Face width at the eyes | 60 % of the head's height |
-| Width at the mouth | 70 % of that, then a small pointed chin |
-| One eye | 27 % of the face's width; 0.58 as high as wide for a cool look, 0.65 for a gentle one. `figure.eyes` draws 1.06 unless told: give `height=` 0.58 to 0.65 of `width` |
-| Between the eyes | 1.1 to 1.3 eye widths |
-| Nose | stands out 7 % of the head's height, and shows only from the side |
-| Whole figure | 6.5 heads |
+| Mouth | 13.5 % up |
+| Tip of the nose | 26 % up |
+| Centres of the eyes | 37 to 39 % up |
+| Brows | 50 % up |
 
-The usual faults: eyes too small, too high or too close together, a jaw too wide, a chin too round.
+| Widths and sizes | |
+|---|---|
+| Face across the eyes | 60 % of head height |
+| Face across the mouth | 70 % of the width at the eyes, ending in a small pointed chin |
+| Width of an eye | 27 % of face width |
+| Height of an eye | 58 % of its width reads cool, 65 % reads gentle |
+| Gap between the eyes | 1.1 to 1.3 eyes |
+| Depth of the nose | 7 % of head height; from the front it nearly vanishes |
+| Figure | six and a half heads |
 
-- **Nearly flat across the eyes, turning away sharply at the temples.** On a round face the far eye shrinks to a sliver as soon as the head turns.
-- **Shade the face as a smooth egg,** whatever its real hollows: `round_normals` of blender-cel-shading. Keep it lit, and paint the shade under the jaw and the fringe with a clean edge.
-- **The face must change between front and side.** Artists draw two different faces. Across the quarter turn, press the near cheek back to where the side drawing has it, narrow the iris to about 60 %, and outline nose, lips and chin only then. In Blender: a shape key driven by the angle between the head and the camera. Spread it over the whole quarter turn and check a sheet with a picture every 5 degrees.
+`figure.eyes` is rounder than this by default (`height` is 1.06 times `width`), so pass `height=` at 0.58 to 0.65 of `width`. When a face is wrong, look first at small or high-set or widely spaced eyes, a broad jaw and a blunt chin.
 
-## Eyes
+## Getting from drawing to model
 
-The kit draws eyes as flat shapes; these are the layers a close-up needs, from the back: a white that is slightly blue; an iris in flat bands, dark under the lid and pale at the bottom, with a dark rim; **the lid's shadow across white and iris**, which sets the eye into the head; one large light and two or three small ones; the upper lashes as one bold shape, thick in the middle; a fine lower line. Eyes glisten because the layers move differently as the view turns: the iris drifts toward the viewer and the lights run the other way.
+**Ask for the right drawings.** Flat views with no perspective: the body from front, side and back, drawn to one scale and standing on one line, the arms clear of the trunk; and the head on its own from front, three quarters, side and back, since a full figure leaves the face only a handful of pixels. A single posed illustration cannot be measured. A flat background in a colour the character does not wear saves work.
 
-A blink takes 3 to 5 frames at 24 a second (blender-character-animation), every 2 to 4 seconds at uneven times: close faster than you open.
+**Write the measurements down.** Each one gets a name and the view it was taken from, and the model is built from these values, so that a correction means editing a number. Six to twelve points describe a curve, placed closer where it turns. Artists' views disagree with each other: let the front view decide widths and heights, and use the side view for depth alone. Measure to the outside of an outline.
 
-## Body, hair and clothes
+**Render to match.** Orthographic, or a very long lens; the same number of millimetres in a pixel as the drawing, or a whole multiple; a plain background like the drawing's; a single light. Switch off whatever changes between two renders (blink, wind, random seeds).
 
-- **One solid body first,** and cloth made from it: tight cloth is the body grown by 2 mm and cut at its hems, which is what `garment` does. Sink or remove the skin under it.
-- **Loose cloth** is a sheet through cross-sections, with a few broad folds that grow toward the hem. Make lengths depend on one number, so that a shorter coat is one edit.
-- **Hair:** a shell traced from the three views, at least 6 mm off the skull, then locks on it that are widest in the middle and end in a point, unequal in width and length. Front locks must lie 5 to 15 mm off the chest, in motion too.
-- **Draw seams, wrinkles and kneecaps; do not model them.** Spend the triangles on round outlines, since a corner in the silhouette shows at once in this style.
-- **Do not build from a T-pose:** the shoulders fold badly. anime-pilot builds with the arms about 60 degrees down; this kit's `body(arms=38)` is its tested default, and at 60 and more the rings of `figure.retopo` cross.
+**Compare by laying one over the other**, not side by side. His experience, which ours bears out (a hero built by eye here came out with shoulders 46 % too wide), is that the eye misses what an overlay shows at once. Turn each difference into a distance: six pixels at 0.8 mm each is 5 mm.
 
-## Before calling it done
+**Correct one thing per round**, and keep a round short. Settle the silhouette before jaw, waist and hem, those before the features, and colour last. Where the drawing cannot decide (how dark a shade, how large an eye), put five variants on one sheet and pick.
 
-Turn the head in steps of 5 to 15 degrees and look for squashed features and a missing nose in profile. Look at the sides and back in a walk for cloth cutting through and hair that hovers. Look closely at hands, eyes and hems. Then ask someone who did not build it: after an hour your own eye accepts anything.
+**Block in the whole figure early.** Missing hands or hair draw every glance and hide real faults.
+
+## Build order
+
+1. Drawings and the comparison setup.
+2. Skeleton and bare body.
+3. Materials, already now: a shape cannot be judged under a look it will not have.
+4. Head and face. Have the face approved before any clothes.
+5. Hair, then clothes, then small rigid items.
+6. Painted shadows and seam lines.
+7. Idle and walk, then secondary motion of hair and cloth, then the final scene.
+
+## Notes by part
+
+**Head.** Keep the face almost flat from eye to eye and let it turn sharply at the temples, or the far eye becomes a thin slit in a turned view. Light it as an egg (`round_normals` of blender-cel-shading) so that no hollow breaks the shadow, and paint the shadows under chin and fringe with a hard border.
+
+**Front against side.** A drawn character's profile is not a rotation of its front. Between the two, move the near cheek in to the side drawing's line, narrow the iris to about 60 % (P), and bring in the lines of nose, lips and chin only near profile. A shape key driven by the angle to the camera does this; let it act gradually across the 90 degrees and inspect a picture every 5.
+
+**Eyes.** `figure.eyes` already draws white, iris with a lighter lower part and a darker top, pupil, two glints, lashes, lid fold and brow. A close-up asks for more: a faintly blue white, a dark rim on the iris, and the shadow the upper lid throws over white and iris, which is what seats the eye in the head. Glints that slide against the turn of the view make it look wet. `figure.expressions` has blink keys but no timing: close in a frame or two, open more slowly, 3 to 5 frames in all at 24 a second, at irregular gaps of 2 to 4 seconds (P).
+
+**Body and clothes.** Make one continuous body and derive tight clothes from it (`figure.garment`, about 2 mm out (P)), then hide the skin they cover. Wide garments want a sheet of their own with a handful of deep folds that widen downward; tie their lengths to one value. In this style draw creases, seams and knees, and save geometry for the outline, where a corner is seen at once.
+
+**Arms at rest.** Avoid a T pose, which crushes the shoulders. He models with the arms near 60 degrees below level (P). Ours rest at `body(arms=38)`; do not assume his angle carries over, because with the arms held close `figure.retopo` can fold its rings into each other (seen here at 70 degrees on a chibi and at 80 on every build).
+
+**Hair.** Trace the outer shell from the views, keep it 6 mm or more clear of the scalp (P), and lay locks over it that swell in the middle, end sharp and differ in size. In front, leave 5 to 15 mm between hair and chest (P), also while moving.
+
+## Before you call it done
+
+- Overlay every drawn view once more.
+- Turn the head a few degrees at a time: look for a crushed eye and a nose that disappears in profile.
+- Walk it and watch side and back for cloth going through and hair floating.
+- Go close to hands, eyes and hems.
+- Show it to someone who has not been building it. Your own eye has stopped seeing it.
