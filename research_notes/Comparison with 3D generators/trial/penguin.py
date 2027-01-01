@@ -261,14 +261,14 @@ def hat(skin):
     def dome(z): return .166 * max(0, 1 - (max(0, z - .725) / .226) ** 2) ** .58      # the hat's own roundness, where the head is narrower than it
     def heights(a):
         c, front = abs(math.cos(a)), math.sin(a) <= 0; y = axis.y + .165 * math.sin(a)
-        lo = along([(0, 364), (.56, 398), (.79, 462), (.95, 545), (1, 578)] if front else [(0, 548), (.7, 562), (1, 578)], c)
-        hi = along([(0, 252), (.56, 286), (.79, 336), (.95, 418), (1, 452)] if front else [(0, 432), (.7, 440), (1, 452)], c)
+        lo = along([(0, 364), (.56, 397), (.79, 456), (.95, 528), (1, 550)] if front else [(0, 532), (.7, 540), (1, 550)], c)
+        hi = along([(0, 250), (.56, 283), (.79, 328), (.95, 396), (1, 418)] if front else [(0, 412), (.7, 414), (1, 418)], c)
         return at(MID, lo, y).z, at(MID, hi, y).z
     def band_r(a, z): return max(head_r(a, z) + .003, dome(z))
     N_ = 240; Z = [heights(2 * math.pi * i / N_) for i in range(N_)]
     def smooth_of(a, k):                                    # heights and radius, evened out round the head: ray casts on a remeshed skin are rough
-        i = a / (2 * math.pi) * N_; return sum(Z[int(i + d) % N_][k] for d in range(-4, 5)) / 9
-    def radius(a, z): return sum(band_r(a + d * .07, z) for d in (-2, -1, 0, 1, 2)) / 5
+        i = a / (2 * math.pi) * N_; return sum(Z[int(i + d) % N_][k] for d in range(-11, 12)) / 23
+    def radius(a, z): return max(head_r(a, z) + .002, min(sum(band_r(a + d * .11, z) for d in range(-3, 4)) / 7, .172 - .016 * abs(math.cos(a)) ** 2))      # even all round: the head's cheeks do not show through as waves
     def surf(name, prof, n, deep, mat, ends):
         pw = .6 if n > ribs * 2 else 1.0
         def f_(k, a):
@@ -277,9 +277,9 @@ def hat(skin):
     def brim(rows):
         def prof(k, a):
             t, off = rows[k]; lo, hi = smooth_of(a, 0), smooth_of(a, 1); z = lo + (hi - lo) * t; side = abs(math.cos(a)) ** 4
-            low_r = radius(a, z); return z, low_r + (min(low_r, radius(a, hi) + .006) - low_r) * side * .5 + off * (1 - .35 * side)
+            low_r = radius(a, z); return z, low_r + (min(low_r, radius(a, hi) + .006) - low_r) * side * .5 + off * (1 - .22 * side)
         prof.rows = rows; return prof
-    B = [(.06, -.002), (.0, .012), (.03, .022), (.12, .029), (.35, .031), (.6, .030), (.82, .026), (.94, .019), (1.0, .010), (.96, .002)]
+    B = [(.06, -.002), (.0, .009), (.03, .017), (.12, .023), (.35, .025), (.6, .024), (.82, .021), (.94, .016), (1.0, .009), (.96, .002)]
     apex = .950
     def crown(rows):
         def prof(k, a):
