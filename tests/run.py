@@ -26,9 +26,9 @@ import glob, json, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, 'out'); BASE = os.path.join(HERE, 'baseline.json')
 PLAIN = {'test_static', 'test_fetch', 'test_learn'}             # these need no Blender
-# About how long each file takes, for --share only: a run prints the real times. A file that is not here counts as 100.
-SECONDS = {'test_animation': 630, 'test_lighting': 470, 'test_character': 450, 'test_cel': 280, 'test_director': 230, 'test_nature': 165, 'test_textures': 165,
-           'test_evals': 105, 'test_modeling': 70, 'test_viewers': 40, 'test_findings': 40, 'test_intake': 20, 'test_static': 10, 'test_fetch': 1}
+# About how long each file takes on CI, for --share only: a run prints the real times. A file that is not here counts as 100.
+SECONDS = {'test_lighting': 620, 'test_animation': 400, 'test_character': 325, 'test_cel': 190, 'test_nature': 160, 'test_textures': 150, 'test_director': 125,
+           'test_evals': 60, 'test_modeling': 45, 'test_viewers': 30, 'test_findings': 25, 'test_intake': 12, 'test_static': 10, 'test_fetch': 1}
 DRIFT = 0.10                                                    # a number that moves more than this against the baseline is pointed out
 
 PROBE = """
@@ -72,8 +72,10 @@ def main():
     flags = [x for x in a if x in ('--fast',)]; verbose = '-v' in a; accept = '--accept' in a; strict = '--strict' in a
     words = [x for i, x in enumerate(a) if not x.startswith('-') and (i == 0 or a[i - 1] not in ('--blender', '--share'))]
     files = sorted(f for f in glob.glob(os.path.join(HERE, 'test_*.py')) if not words or any(w in os.path.basename(f) for w in words))
-    if '--share' in a: k = a.index('--share'); files = shared(files, a[k + 1] if k + 1 < len(a) else '')
-    if not files: sys.exit('no test file matches ' + ' '.join(words))
+    if a.count('--share') > 1: sys.exit('--share is understood once: run the shares one after the other, or leave it out for all files')
+    share = (a[a.index('--share') + 1:] + [''])[0] if '--share' in a else None
+    if share is not None: files = shared(files, share)
+    if not files: sys.exit('no test file to run' + (f': nothing matches {" ".join(words)}' if words else '') + (f' in share {share}' if share else ''))
     env = dict(os.environ)
     if any(os.path.splitext(os.path.basename(f))[0] not in PLAIN for f in files) and 'SKILLS_TEST_EEVEE' not in env:
         env['SKILLS_TEST_EEVEE'] = '1' if eevee_works(blender) else '0'
@@ -102,7 +104,7 @@ def main():
     if moved: print(f'{len(moved)} measured numbers moved against the baseline:'); print('\n'.join('  ' + l for l in moved[:20]))
     if accept:
         if n['fail'] or crashed: sys.exit('Not accepting a baseline from a failing run.')
-        keep = dict(base) if words else {}                      # a partial run only replaces the numbers it measured
+        keep = dict(base) if words or share else {}             # a partial run only replaces the numbers it measured
         keep.update({k: {'value': m['value'], 'better': m['better'], 'unit': m['unit']} for k, m in now.items()})
         with open(BASE, 'w') as f: json.dump(dict(sorted(keep.items())), f, indent=1); f.write('\n')
         print(f'Baseline accepted: {len(keep)} numbers in tests/baseline.json')

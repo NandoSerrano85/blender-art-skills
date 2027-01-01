@@ -1978,6 +1978,21 @@ FIXES = [
     ('the suite refuses an option that it does not know', ['tests/run.py'],
      "if odd: sys.exit(", "if False: sys.exit(",
      'test_static', 'the runners refuse a share'),
+    ('a share that is accepted keeps the numbers of the other', ['tests/run.py'],
+     "if words or share else {}", "if words else {}",
+     'test_static', 'the numbers of one share'),
+    ('a program that outlives its test is stopped', ['tests/mutations.py'],
+     "finally: end(p); " "p.wait(); RUNNING", "finally: p.poll() is None and end(p); p.wait(); RUNNING",
+     'test_static', 'a fault that never ends'),
+    ('a stopped run of the fault table ends its tests', ['tests/mutations.py'],
+     "STOP.set(); " "[end(p) for p in list(RUNNING)]; raise", "STOP.set(); raise",
+     'test_static', 'a run of the fault table that is stopped'),
+    ('a closed terminal ends the tests too', ['tests/mutations.py'],
+     "for name in ('SIGTERM', " "'SIGHUP'):", "for name in ('SIGTERM',):",
+     'test_static', 'a run of the fault table that is stopped'),
+    ('the status of a skill whose tests did not run says so', ['tools/learn.py'],
+     "if R and not cases else", "if False else",
+     'test_static', 'the status tells'),
 ]
 
 
@@ -1990,25 +2005,27 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-LIMIT = 600         # seconds for one entry. The slowest takes about three minutes; a line undone can also make a loop that never ends
+LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
 RUNNING, STOP = set(), threading.Event()
 
 
 def end(p):
-    """Stop a test and what it started (a check run as a command, node, Godot): it leads a process group of its own."""
-    if p.poll() is not None: return
+    """Stop a test and what it started (a check run as a command, node, Godot): it leads a process group of its own. Also when the test itself
+    has ended: what it started may not have."""
     try: os.killpg(p.pid, signal.SIGKILL)
     except AttributeError: p.kill()                         # Windows has no groups
-    except ProcessLookupError: pass
+    except (ProcessLookupError, PermissionError): pass      # nothing is left of the group (macOS says "not permitted" when only ended ones are)
 
 
 def run_test(command, env, limit):
     """(exit code, or None when it had to be stopped; what it printed)."""
-    p = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors='replace', env=env, start_new_session=True); RUNNING.add(p)
-    if STOP.is_set(): end(p)                                # an interrupt came while it was being started
-    try: said, _ = p.communicate(timeout=limit); return p.returncode, said
-    except subprocess.TimeoutExpired: end(p); return None, p.communicate()[0]
-    finally: end(p); RUNNING.discard(p)
+    with tempfile.TemporaryFile() as out:                   # a file, not a pipe: a pipe is waited for until the last program that holds it has ended
+        p = subprocess.Popen(command, stdout=out, stderr=subprocess.DEVNULL, env=env, start_new_session=True); RUNNING.add(p)
+        if STOP.is_set(): end(p)                            # an interrupt came while it was being started
+        try: code = p.wait(limit)
+        except subprocess.TimeoutExpired: code = None
+        finally: end(p); p.wait(); RUNNING.discard(p)
+        out.seek(0); return code, out.read().decode('utf-8', 'replace')
 
 
 def one(entry, copy, env, limit=LIMIT):
@@ -2047,6 +2064,8 @@ def main():
     words = [w.lower() for w in args]; todo = [f for f in FIXES if not words or any(w in (f[0] + f[4] + f[5]).lower() for w in words)]
     if share is not None: todo = shared(todo, share)
     if not todo: sys.exit('no entry to run: nothing matches ' + ' '.join(args) + (f' in share {share}' if share else ''))
+    for name in ('SIGTERM', 'SIGHUP'):                      # a closed terminal or `timeout` ends the run as Ctrl-C does, tests and copies with it
+        if hasattr(signal, name) and signal.getsignal(getattr(signal, name)) != signal.SIG_IGN: signal.signal(getattr(signal, name), signal.default_int_handler)
     took = {}
     tmp = tempfile.mkdtemp(prefix='mutations_'); copies = queue.Queue(); bad = 0
     # no compiled code is written: Python tells a changed file by its size and the whole second, and two entries in one second whose
@@ -2066,7 +2085,7 @@ def main():
         with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
             try:
                 for caught, line in pool.map(run, todo): bad += not caught; print(line, flush=True)
-            except KeyboardInterrupt:                       # a group of its own does not hear Ctrl-C
+            except KeyboardInterrupt:                       # a group of its own does not hear the signal
                 STOP.set(); [end(p) for p in list(RUNNING)]; raise
     finally: shutil.rmtree(tmp, ignore_errors=True)
     print(f'\n{len(todo) - bad} of {len(todo)} fixes are guarded by a test that fails without them.')

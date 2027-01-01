@@ -387,34 +387,99 @@ def _():
         expect(not caught and 'had not ended after 3 s' in line and 'FAIL first' in line and time.time() - start < 30, f'told and stopped: {line!r} after {time.time() - start:.0f} s')
         expect(open(f, encoding='utf-8').read() == code, 'the next entry finds the line as it was')
         size = os.path.getsize(beat); time.sleep(.5); expect(size and os.path.getsize(beat) == size, 'the program that the test had started is stopped too')
+        left = code.replace('subprocess.run', 'subprocess.Popen')               # a test that has ended, while what it started holds its output
+        with open(f, 'w', encoding='utf-8') as out: out.write(left)
+        start = time.time(); caught, line = mutations.one(('a loop', ['tests/test_loop.py'], 'wait = 0', 'wait = 1', 'test_loop', 'x'), copy, dict(os.environ), limit=20)
+        expect(not caught and time.time() - start < 15, f'not waited for: {line!r} after {time.time() - start:.0f} s')
+        size = os.path.getsize(beat); time.sleep(.5); expect(os.path.getsize(beat) == size, 'what outlives its test is stopped')
 
 
 def shares_wrong(ci):
     """What is wrong with the way the workflow spreads the suite and the fault table over its jobs: a list, empty when every part runs once."""
     import mutations, run
-    ci = re.sub(r'(?m)(^|\s)#.*$', '', ci); wrong = []; steps = [' '.join(s.split()) for s in re.split(r'\n {6}- ', ci)]
-    rows = [dict(re.findall(r"(\w+): '([^']*)'", r)) for r in re.findall(r'(?m)^ {10}- \{(.*)\}\s*$', ci)]
-    for key, step in (('suite', 'run: python tests/run.py --strict --share ${{ matrix.suite }} if: ${{ matrix.suite }}'),
-                      ('faults', 'run: python tests/mutations.py --share ${{ matrix.faults }} if: ${{ matrix.faults }}')):
-        if step not in steps: wrong.append(f'no step is exactly "{step}"')
-    if 'continue-on-error' in ci: wrong.append('a job or step may fail unseen (continue-on-error)')
-    files = sorted(glob.glob(os.path.join(ROOT, 'tests', 'test_*.py')))
-    for version in ('5.0', '5.1', '5.2', '5.3'):
+    ci = re.sub(r'\n\s*\n', '\n', re.sub(r'(?m)(^|\s)#.*$', '', ci)); wrong = []
+    job = re.search(r'(?ms)^  blender:\n(.*?)(?=^ {0,2}\S|\Z)', ci); job = job[1] if job else ''
+    steps = [dict(re.findall(r'(?m)^(?: {8})?([\w-]+): (.+?) *$', s)) for s in re.split(r'\n {6}- ', job)[1:]]
+    for key, call in (('suite', 'python tests/run.py --strict --share ${{ matrix.suite }}'), ('faults', 'python tests/mutations.py --share ${{ matrix.faults }}')):
+        if not any(s.get('run') == call and s.get('if') in (f'${{{{ matrix.{key} }}}}', f'matrix.{key}') for s in steps): wrong.append(f'no step has run: {call} with if: ${{{{ matrix.{key} }}}}')
+    if not any(s.get('run', '').startswith('pip install "bpy==${{ matrix.blender }}.*"') for s in steps): wrong.append('no step installs the Blender of the row')
+    for word in ('continue-on-error', 'exclude'):
+        if re.search(rf'(?m)^[ -]*{word}:', job): wrong.append(f'a job or step may fail or be left out unseen ({word})')
+    if re.search(r'(?m)^ {4}if:', job): wrong.append('the job has a condition: where it is false nothing runs, and nothing is red')
+    if not re.search(r'(?m)^ {2}pull_request:[ ]*\n(?! {3})', ci): wrong.append('not every pull request starts a run')
+    rows = [dict(m[::2] for m in re.findall(r"""(\w+): (['"])(.*?)\2""", r)) for r in re.findall(r'(?m)^ {10}- \{(.*)\} *$', job)]
+    files = sorted(glob.glob(os.path.join(ROOT, 'tests', 'test_*.py'))); read = "rows are read as - {key: 'value', ...}, one to a line"
+    for version in sorted({'5.0', '5.1', '5.2', '5.3'} | {r.get('blender', '?') for r in rows}):
         got = [f for r in rows if r.get('blender') == version and 'suite' in r for f in run.shared(files, r['suite'])]
-        if sorted(got) != files: wrong.append(f'Blender {version}: {len(got)} of {len(files)} test files run')
-    got = [e[0] for r in rows if 'faults' in r for e in mutations.shared(mutations.FIXES, r['faults'])]
-    if sorted(got) != sorted(e[0] for e in mutations.FIXES): wrong.append(f'{len(got)} of {len(mutations.FIXES)} planted faults run')
+        if sorted(got) != files: wrong.append(f'Blender {version}: {len(got)} of {len(files)} test files run ({read})')
+    got = [e[0] for r in rows if 'faults' in r and r.get('blender') == '5.3' for e in mutations.shared(mutations.FIXES, r['faults'])]
+    if sorted(got) != sorted(e[0] for e in mutations.FIXES): wrong.append(f'{len(got)} of {len(mutations.FIXES)} planted faults run on 5.3 ({read})')
     return wrong
 
 
-@case('CI runs every test file on each Blender and every planted fault, each once, and cannot lose a share unseen')
+@case('CI runs every test file on each Blender and every planted fault, each once, and the edits that lose one are noticed')
 def _():
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
-    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '2/2'"
-    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (suite, '# ' + suite), (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'),
-                     ('if: ${{ matrix.faults }}', "if: matrix.part == 'faults'"), ('if: ${{ matrix.faults }}', '# if: ${{ matrix.faults }}'), ('    timeout-minutes: 60', '    timeout-minutes: 60\n    continue-on-error: true'),
-                     ('run.py --strict --share', 'run.py --share')):
-        expect(ci.count(old) == 1, f'the workflow has {old!r} once'); expect(shares_wrong(ci.replace(old, new)), f'this edit loses tests, and nothing is said: {new!r}')
+    def edited(old, new): expect(ci.count(old) == 1, f'the workflow has {old!r} once'); return shares_wrong(ci.replace(old, new))
+    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '2/2'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
+    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('2/2', '1/2')), (row, "- {blender: '5.4', python: '3.13', suite: '1/2', part: 'x'}\n          " + row),
+                     (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'), (when, "if: matrix.part == 'faults'"), (when, '# ' + when), (when, 'if: false'), (limit, limit + '\n    continue-on-error: true'),
+                     (limit, limit + '\n    if: false'), ('run.py --strict --share', 'run.py --share'), ('bpy==${{ matrix.blender }}.*', 'bpy==5.3.*'), ('  pull_request:\n', "  pull_request:\n    paths: ['skills/**']\n"), ('  pull_request:\n', '')):
+        expect(edited(old, new), f'this edit loses tests, and nothing is said: {new!r}')
+    for old, new in ((when, when + '\n        timeout-minutes: 30'), (table, '- name: the fault table\n        run: python tests/mutations.py --share ${{ matrix.faults }}'), (when, 'if: matrix.faults'), (row, row.replace("'", '"')),
+                     ('    timeout-minutes: 15', '    timeout-minutes: 15\n    continue-on-error: true'), (f'{table}          # undo each fix in a copy: its test must fail\n        {when}', f'- {when}\n        run: {table[7:]}')):
+        expect(not edited(old, new), f'this edit loses nothing: {new!r}: {edited(old, new)}')
+
+
+@case('the numbers of one share are accepted beside those of the other')
+def _():
+    import run, subprocess, tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ('test_static', 'test_fetch'):          # names that need no Blender; each stand-in writes a result with one number
+            result = {'file': name, 'blender': '', 'cases': [{'name': 'x', 'status': 'pass', 'message': '', 'seconds': 0, 'metrics': {'n': {'value': 2, 'better': 'lower', 'unit': ''}}}]}
+            with open(os.path.join(tmp, name + '.py'), 'w', encoding='utf-8') as f: f.write(f'import json, os\nos.makedirs({tmp!r} + "/out/results", exist_ok=True)\njson.dump({result!r}, open({tmp!r} + "/out/results/{name}.json", "w"))')
+        base = os.path.join(tmp, 'baseline.json')
+        with open(base, 'w', encoding='utf-8') as f: json.dump({f'{n} / x / n': {'value': 1, 'better': 'lower', 'unit': ''} for n in ('test_static', 'test_fetch')}, f)
+        def accept(*args):
+            go = f'import sys; sys.path.insert(0, {os.path.dirname(run.__file__)!r}); import run; run.HERE = {tmp!r}; run.OUT = {tmp!r} + "/out"; run.BASE = {base!r}; sys.argv = ["run.py", "--accept", *{args!r}]; run.main()'
+            p = subprocess.run([sys.executable, '-c', go], capture_output=True, text=True, timeout=60); expect(p.returncode == 0, p.stdout[-300:] + p.stderr[-300:])
+            return sorted(v['value'] for v in json.load(open(base, encoding='utf-8')).values())
+        expect(accept('--share', '1/2') == [1, 2], 'one share replaces its own number and keeps the other'); expect(accept() == [2, 2], 'a whole run replaces all')
+
+
+@case('the status tells a skill whose tests did not run from one that has none passing')
+def _():
+    import contextlib, io, learn, tempfile
+    keep = learn.ROOT; said = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        os.makedirs(os.path.join(tmp, 'tests', 'out'))
+        with open(os.path.join(tmp, 'tests', 'out', 'results.json'), 'w', encoding='utf-8') as f: json.dump({'files': [{'file': 'test_cel', 'cases': [{'name': 'x', 'status': 'pass', 'message': '', 'metrics': {}}]}]}, f)
+        learn.ROOT = tmp
+        try:
+            with contextlib.redirect_stdout(said): learn.status()
+        finally: learn.ROOT = keep
+    part = {s.splitlines()[0]: s for s in said.getvalue().split('\n\n') if s.strip()}
+    expect('1 pass' in part['blender-cel-shading'] and 'not in this run' in part['blender-modeling'], said.getvalue()[:400])
+
+
+@case('a run of the fault table that is stopped leaves no test and no copy behind')
+def _():
+    import mutations, signal, subprocess, tempfile, time
+    for name in ('SIGINT', 'SIGTERM', 'SIGHUP'):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'repo', 'tests')); os.mkdir(os.path.join(tmp, 'copies')); beat = os.path.join(tmp, 'beat')
+            with open(os.path.join(tmp, 'repo', 'tests', 'test_loop.py'), 'w', encoding='utf-8') as f: f.write(f'import time\ngo = 1\nwhile True:\n    open({beat!r}, "a").write("x"); time.sleep(.05)')
+            go = (f'import sys; sys.path.insert(0, {os.path.dirname(mutations.__file__)!r}); import mutations; mutations.ROOT = {os.path.join(tmp, "repo")!r}; '
+                  'mutations.FIXES = [("a loop", ["tests/test_loop.py"], "go = 1", "go = 2", "test_loop", "x")]; sys.argv = ["mutations.py"]; mutations.main()')
+            p = subprocess.Popen([sys.executable, '-c', go], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, TMPDIR=os.path.join(tmp, 'copies')), preexec_fn=lambda: [signal.signal(getattr(signal, n), signal.SIG_DFL) for n in ('SIGTERM', 'SIGHUP')])
+            try:
+                t = time.time()
+                while not os.path.exists(beat) and time.time() - t < 30: time.sleep(.05)
+                expect(os.path.exists(beat), 'the stand-in test runs'); p.send_signal(getattr(signal, name)); expect(p.wait(30) != 0, f'{name}: the run ends as one that failed')
+            finally: p.kill(); p.wait()
+            size = os.path.getsize(beat); time.sleep(.4); left = os.listdir(os.path.join(tmp, 'copies'))
+            if os.path.getsize(beat) != size: subprocess.run(['pkill', '-f', os.path.join(tmp, 'copies')])      # do not leave it running behind a failed case
+            expect(os.path.getsize(beat) == size, f'{name}: the test is still running'); expect(not left, f'{name}: left behind: {left}')
 
 
 @case('the runners refuse a share, an option or a word that would run nothing')
@@ -428,9 +493,9 @@ def _():
     for args in (['--share=1/3'], ['--Share', '1/3'], ['--share', '1/3', '--share', '2/3'], ['no such word'], ['a fault that never ends', '--share', '3/3']):
         p = subprocess.run([sys.executable, os.path.join(ROOT, 'tests', 'mutations.py'), *args], capture_output=True, text=True, timeout=60)
         expect(p.returncode == 1 and 'of 0' not in p.stdout, f'{args}: exit {p.returncode}, {p.stdout[-200:]}{p.stderr[-200:]}')
-    for args in (['--share=1/2'], ['--share'], ['--strict', '--fats']):
+    for args, word in ((['--share=1/2'], 'not understood'), (['--share'], 'takes a number'), (['--strict', '--fats'], 'not understood'), (['--share', '1/2', '--share', '2/2'], 'understood once'), (['--share', '2/2'], 'in share 2/2')):
         p = subprocess.run([sys.executable, os.path.join(ROOT, 'tests', 'run.py'), 'no_file', *args], capture_output=True, text=True, timeout=60)
-        expect(p.returncode == 1 and 'not understood' in p.stderr or 'takes a number' in p.stderr, f'run.py {args}: {p.stderr[-200:]}')
+        expect(p.returncode == 1 and word in p.stderr, f'run.py {args}: {p.stderr[-200:]}')
 
 
 if __name__ == '__main__':
