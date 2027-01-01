@@ -27,7 +27,7 @@ import glob, json, os, re, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, 'out'); BASE = os.path.join(HERE, 'baseline.json')
 PLAIN = {'test_static', 'test_fetch', 'test_learn'}             # these need no Blender
 # About how long each file takes on CI, for --share only: a run prints the real times. A file that is not here counts as 100.
-SECONDS = {'test_lighting': 620, 'test_animation': 1030, 'test_character': 325, 'test_cel': 190, 'test_nature': 160, 'test_textures': 150, 'test_export': 130, 'test_export_sees': 300, 'test_export_keeps': 120, 'test_export_scene': 130, 'test_director': 125,
+SECONDS = {'test_lighting': 620, 'test_animation': 1030, 'test_character': 325, 'test_cel': 190, 'test_nature': 160, 'test_textures': 150, 'test_export': 130, 'test_export_sees': 300, 'test_export_keeps': 120, 'test_export_scene': 130, 'test_director': 125, 'test_drawing': 60,
            'test_evals': 60, 'test_modeling': 45, 'test_viewers': 30, 'test_findings': 25, 'test_presentation': 90, 'test_intake': 12, 'test_static': 10, 'test_fetch': 1}
 DRIFT = 0.10                                                    # a number that moves more than this against the baseline is pointed out
 
