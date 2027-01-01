@@ -25,7 +25,7 @@ def report():
     for mod in ('PIL', 'numpy'):
         try: __import__(mod); print(mod, 'available')
         except ImportError: print(mod, 'missing')
-    print('ffmpeg', 'available' if shutil.which('ffmpeg') else 'missing (only needed for video)')
+    print('ffmpeg', 'available' if shutil.which('ffmpeg') else 'missing (only needed for MP4: motion.join and show.write; WebP and GIF need Pillow only)')
     if bpy.app.background:
         e = eevee_draws()
         print('Eevee', 'can draw here' if e else 'CANNOT draw here: there is no graphics context, and asking for an Eevee render ends the whole process without an error. Use Cycles, '

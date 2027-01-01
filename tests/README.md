@@ -77,6 +77,10 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check.poses`: volume, stretch, crossed, girth | under 0.85, over 3.5, over 5 %, under 0.75 | House: they part the kit's sound bindings (3.04 with the arms overhead) from a plain one on the light body (4.1 to 5.3) |
 | `uv_bake.report`: stretch, squash | above 2 | House |
 | `pbr.texel_density`: neighbours | more than 2 times apart | House |
+| `show_check.turntable`: burnt out, small in the frame, steps | over 2 % of the subject white; under .35 of the frame; a step more than 2 % off | The first is `review.measure`'s line; the others are house |
+| `show_check.move`: jolt, jerk, horizon | an end at over 35 % of the fastest speed; third difference over max(.25, 100 / n²) of it; over 0.5 degrees | House, set so that `show.ease` passes and a linear or stitched move does not |
+| `show_check.film`: contrast of a title | must fix under 3 to 1, should fix under 4.5 | Published: WCAG 2 contrast ratios; the 5th percentile round the letters is house |
+| `show_check.film`: reading time, shot length | 1.5 s or one second for 12 characters; a note under 1 s or over 12 s | House, see `research_notes/Presentation` |
 | `rig_check.stress`: volume kept, edge growth, smallest face | under 0.85, over 2.5, under 0.2 | House, from bending the kit's figures and tubes |
 | `rig_check.slide`: a planted foot | more than 5 mm a frame | House |
 | `motion.check_loop(posed=True)`: jump at the join | over 2 % of what the bone moves in the loop, taken as at least 5 % of the rig's size, or over 1 % of the rig's size | House: the 2 % is the line for curves; the floor keeps a bone that hardly moves from being held to nothing, the ceiling keeps a wide swing from hiding a jump |

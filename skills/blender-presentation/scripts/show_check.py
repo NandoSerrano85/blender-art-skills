@@ -52,7 +52,7 @@ def turntable(folder, quiet=False):
             second = show._load(os.path.join(folder, r['files'][1]))[..., :3]
             if np.abs(first - second).max() > 8: N.append(must('the last picture is the first one over again', 'take the doubled frame out, or render the turn again'))
     moved = sorted({name for places in r['lamps'][1:] for name in set(places) | set(r['lamps'][0]) if places.get(name) != r['lamps'][0].get(name)})
-    if moved: N.append(must(f'lamps move during the turn ({", ".join(moved[:3])}), so the light seems to turn with the subject', 'turn the subject only: leave lamps out of it and do not parent them to it'))
+    if moved: N.append(should(f'lamps move during the turn ({", ".join(moved[:3])}), so the light seems to turn with the subject', 'turn the subject only: leave lamps out of it and do not parent them to it; a lamp that is meant to move can stay'))
     out = [k for k, b in enumerate(r['box']) if b is None or b[0] < 0 or b[1] < 0 or b[2] > 1 or b[3] > 1]
     if out: N.append(must(f'the subject leaves the picture on frames {_runs(out)}', 'let show.turntable frame it (camera=None), or stand the camera further off'))
     elif r['box'] and max(max(b[2] - b[0], b[3] - b[1]) for b in r['box']) < .35:
@@ -125,7 +125,7 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
     if out: N.append(must(f'the subject leaves the picture on frames {_runs(out)}', 'draw the camera back (show.move does it by itself) or make the move smaller'))
     low = min(p.z for p in path[0]['P']) if floor is None else floor
     under = [p['f'] for p in path if p['at'].z < low]
-    if under: N.append(must(f'the camera goes under the floor on frames {_runs(under)}', 'end the move higher; floor= names the height of the ground'))
+    if under: N.append((should if floor is None else must)(f'the camera goes under the floor on frames {_runs(under)}', 'end the move higher; floor= names the height of the ground'))
     now = sc.frame_current; through, inside, between, soft = [], [], [], []
     try:
         for a, b in zip(path, path[1:]):
@@ -143,7 +143,7 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
                               (inside, 'the camera stands inside {}', 'move the camera out of it')):
         if found:
             name = found[0][1]; what = 'the subject' if name in mine else name
-            N.append(must(words.format(what) + f' on frames {_runs([f for f, _ in found])}', fix))
+            N.append((must if found is through or name in mine else should)(words.format(what) + f' on frames {_runs([f for f, _ in found])}', fix))
     if between: N.append(should(f'{between[0][1]} stands between the camera and the subject on frames {_runs([f for f, _ in between])}', 'go round it, or take it out of the shot'))
     for p in path:
         if p['focus'] is None: continue

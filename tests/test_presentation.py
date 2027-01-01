@@ -108,6 +108,7 @@ def _():
     objs = plank((1, 1, .15)); body = objs[0]; arm = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(arm)
     body.modifiers.new('bend', 'ARMATURE').object = arm; objs[1].parent = arm
     expect({o.name for o in show._roots(objs)} == {'plank', 'rig'}, f'what is turned: {[o.name for o in show._roots(objs)]}')
+    expect({o.name for o in show._roots([body])} == {'plank', 'rig'}, 'the rig that only a modifier names was left behind')
     before = scene_as_found(); turned('rig', objs); expect(objs[1].parent == arm and body.parent is None, 'a parent was not put back')
     expect(scene_as_found()[-1] == before[-1], 'an object did not go back to its place')
 
@@ -290,6 +291,9 @@ def _():
     red, blue = flat('red', (200, 40, 40), 6), flat('blue', (40, 40, 200), 30)
     e = show.cut([{'folder': red, 'loop': True, 'length': 20}, {'folder': blue, 'cross': 4, 'first': 2, 'length': 24}], fps=24)
     expect(e['length'] == 40 and [s['start'] for s in e['shots']] == [0, 16], f'20 + 24 - 4 = 40: {e["length"]} {e["shots"]}')
+    three = show.cut([{'folder': flat('three', (9, 9, 9), 3), 'loop': True, 'length': 7}])['shots'][0]
+    got = [os.path.basename(show._frame_of(three, f)) for f in range(7)]
+    expect(got == [f'{k % 3:04d}.png' for k in range(7)], f'three frames in a loop of seven: {got}')
     p = show.write(e, os.path.join(fresh('film'), 'film.webp')); d = show.load_edit(p)
     frames = sorted(os.listdir(d['frames'])); expect(len(frames) == 40 and os.path.getsize(d['film']) > 100, f'{len(frames)} frames')
     px = lambda f: [int(round(v)) for v in show._load(os.path.join(d['frames'], f'f{f:05d}.png'))[45, 80, :3]]
@@ -492,6 +496,28 @@ def _():
     expect(worst < 1.0, f'the sequencer and the film differ by {worst:.2f} of 255 on average')
     expect(any(x.type == 'SOUND' for x in s.sequence_editor.strips), 'no sound strip')
     metric('sequencer against the film: mean difference', worst, better='lower')
+
+
+@case('numbers that cannot be meant are refused by name, before anything is built', needs='pillow')
+def _():
+    objs = plank(); cam = studio.camera(objs); d = flat('one', (9, 9, 9), 3)
+    wav = os.path.join(fresh('snd'), 'a.wav')
+    with wave.open(wav, 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(960))
+    def refused(what, word, fn):
+        before = len(bpy.data.objects)
+        try: fn()
+        except ValueError as e: expect(word in str(e), f'{what}: refused, but by another name: {e}')
+        else: raise AssertionError(f'{what} was taken')
+        expect(len(bpy.data.objects) == before, f'{what}: something was built before it was refused')
+    for kw in ({'size': (0, 0)}, {'lens': 0}, {'fps': 0}, {'margin': -1}, {'elevation': 90}):
+        refused(f'turntable {kw}', 'turntable: size', lambda: show.turntable(objs, fresh('turn'), **{'frames': 3, 'size': (32, 32), **kw}))
+    for kw in ({'margin': 0}, {'kind': 'push', 'amount': -1}):
+        refused(f'move {kw}', 'move: margin', lambda: show.move(cam, kw.get('kind', 'orbit'), 1, 24, subject=objs, margin=kw.get('margin', 1.05), amount=kw.get('amount')))
+    for kw in ({'at': -1}, {'fade': -1}, {'length': 0}, {'size': 0}, {'box_opacity': 5}):
+        refused(f'title {kw}', 'title: at', lambda: show.title('Hello', **kw))
+    refused('a negative volume', 'volume', lambda: show.sound(wav, volume=-1))
+    refused('fps 0', 'fps', lambda: show.cut([d], fps=0))
+    refused('a shot of no frames', 'take none', lambda: show.cut([{'folder': d, 'length': 0}]))
 
 
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')

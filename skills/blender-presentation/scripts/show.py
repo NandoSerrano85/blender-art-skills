@@ -147,6 +147,7 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
     the scene has no lamp of its own. Renders with the engine, samples and view transform the scene has (studio.settings). The scene is left
     as it was, also when a render fails. Returns the record."""
     if frames < 3: raise ValueError('turntable: fewer than 3 frames is no turn')
+    if min(size) < 1 or lens <= 0 or fps <= 0 or margin <= 0 or not -90 < elevation < 90: raise ValueError('turntable: size, lens, fps and margin are above 0, and elevation lies between -90 and 90')
     sc = bpy.context.scene; folder = os.path.abspath(folder); os.makedirs(folder, exist_ok=True)
     objs = _shown(subject); mine = os.path.join(folder, 'turntable.json')
     old = []                                                # frames that an earlier turntable wrote here: these and no others are removed
@@ -212,6 +213,7 @@ def move(camera, kind, start, end, subject=None, amount=None, margin=1.05, focus
     if end - start < 2: raise ValueError('move: a move needs at least 3 frames')
     if camera.parent or camera.constraints: raise ValueError(f'move: {camera.name} hangs on a parent or a constraint, which would move it too. Use a free camera (studio.camera)')
     amount = MOVES[kind] if amount is None else amount
+    if margin <= 0 or (kind in ('push', 'pull', 'crane') and amount < 0): raise ValueError('move: margin is above 0, and amount of a push, pull or crane is not below 0 (pull is the other way of push)')
     sc = bpy.context.scene; bpy.context.view_layer.update(); objs = _shown(subject)
     P = surface_points(objs); lo = Vector([min(p[i] for p in P) for i in range(3)]); hi = Vector([max(p[i] for p in P) for i in range(3)])
     look = (lo + hi) / 2; floor = lo.z if floor is None else floor
@@ -265,6 +267,7 @@ def title(text='', at=0, length=None, position='lower', size=None, color='#fffff
     image: a PNG of words made elsewhere, for scripts Blender cannot set (it does not join or reorder letters). safe: (top, right, bottom,
     left) shares kept free; the default is 5 % all round, and for a tall phone picture what apps cover. Titles wrap and shrink to fit."""
     if position not in ('lower', 'centre', 'upper'): raise ValueError(f'title: position is lower, centre or upper, not {position}')
+    if at < 0 or fade < 0 or (length is not None and length < 1) or (size is not None and size <= 0) or not 0 <= box_opacity <= 1: raise ValueError('title: at and fade are not below 0, length is 1 frame or more, size is above 0 and box_opacity lies in 0..1')
     if not text.strip() and not image: raise ValueError('title: no words and no picture of words')
     if not image: _refuse(text)
     if font and not os.path.isfile(font): raise ValueError(f'title: there is no font file {font}')
@@ -391,6 +394,7 @@ def sound(path, at=0.0, sample=None, volume=1.0):
     """One sound of a film. at: seconds from the start of the film; sample= says it to the sample (48,000 a second) instead. Any file Blender
     can read. It is not cut to a frame."""
     if not os.path.isfile(path): raise ValueError(f'sound: there is no file {path}')
+    if not volume >= 0: raise ValueError(f'sound: volume is 0 or more, not {volume}')
     return {'path': os.path.abspath(path), 'sample': int(round(at * RATE)) if sample is None else int(sample), 'volume': float(volume)}
 
 
@@ -427,13 +431,14 @@ def cut(shots, fps=24, titles=(), sounds=()):
         cross    frames of cross-fade with the shot before (0: a cut)
     titles: from title(); sounds: from sound(). All shots must have one size."""
     if not shots: raise ValueError('cut: no shots')
+    if not fps > 0: raise ValueError(f'cut: fps is above 0, not {fps}')
     out, at, size = [], 0, None
     for i, s in enumerate(shots):
         s = {'folder': s} if isinstance(s, (str, os.PathLike)) else dict(s)
         odd = set(s) - {'folder', 'name', 'first', 'length', 'loop', 'cross'}
         if odd: raise ValueError(f'cut: a shot has no {", ".join(sorted(odd))}')
         folder = os.path.abspath(s['folder']); files = frame_files(folder)
-        first = int(s.get('first', 0)); loop = bool(s.get('loop')); length = int(s.get('length') or len(files) - first)
+        first = int(s.get('first', 0)); loop = bool(s.get('loop')); length = int(len(files) - first if s.get('length') is None else s['length'])
         name = s.get('name') or os.path.basename(folder)
         if not 0 <= first < len(files) or length < 1: raise ValueError(f'cut: {name} has {len(files)} frames; first={first} and length={length} take none of them')
         if not loop and first + length > len(files): raise ValueError(f'cut: {name} has {len(files)} frames, not the {first + length} asked for (loop=True starts again)')
