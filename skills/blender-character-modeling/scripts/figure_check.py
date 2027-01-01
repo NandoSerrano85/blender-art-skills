@@ -10,6 +10,7 @@
     fc.proportions(body.bones, head=body.head_size)   # height in heads, leg and arm share, and what looks wrong for that build
     fc.parted(body.mesh, body.joints)                 # legs fused into one skin, which no weights can part
     fc.anatomy(body)                                  # joint heights, limb lengths, breadths and side profile against measured people
+    fc.by_age(body, 2)                                # a figure that is meant to be young: is it a small adult? (only where a limit holds)
     fc.loops(body.mesh, body.bones)                   # rings of edges round each joint: what a bend folds along
     fc.fit(light.mesh, body.mesh, body.head_size)     # how closely a light skin from figure.retopo follows the body
 
@@ -259,6 +260,30 @@ ADULT = {'shoulder height': (.77, .82), 'hip height': (.50, .54), 'knee height':
 GIRTH = {k: sum(SURVEY[k]) / 2 for k in ('chest depth', 'waist breadth', 'waist depth', 'thigh thickness', 'calf thickness')}      # the mean of both; only a floor is held: a fifth under
 ADULT_FROM = 6.4        # heads, as measured: figures of six and a half heads and more are held to the adult ranges of joints and lengths
 BUILD_FROM = 4.9        # figures of five heads and more are held to a person's thickness and side view. Below that the convention is a toy's
+# What the kit's own preset of each age builds, measured on its mesh: years: (hip joint height, arm from shoulder joint to fingertip,
+# shoulder joints apart, hip breadth, thigh thickness, chest depth over waist depth), all but the last over the height. Between two
+# ages a value is read off a straight line, as figure.body reads its table. Nothing here is a measured child: a test holds these to the
+# builds. 18 is the adult.
+CHILD_SHAPE = {1: (.400, .419, .203, .2279, .1231, .939), 2: (.449, .422, .191, .2077, .1075, .955), 3: (.460, .425, .185, .1926, .0991, .967), 5: (.487, .437, .181, .1773, .0906, 1.009),
+               8: (.504, .439, .189, .1770, .0914, 1.069), 12: (.510, .441, .194, .1868, .0945, 1.099), 15: (.507, .441, .194, .1893, .0948, 1.085),
+               18: (.509, .441, .206, .2064, .1008, 1.077)}
+SHAPE_NAMES = ('hip height', 'arm', 'shoulders apart', 'hip breadth', 'thigh thickness', 'chest over waist')
+
+
+def _child_shape(years):
+    """What the preset of an age from 1 to under 18 builds ({name: value}), or None outside those ages."""
+    if years is None or not 1 <= years < 18: return None
+    knots = sorted(CHILD_SHAPE)
+    for a, c in zip(knots, knots[1:]):
+        if years <= c: t = (years - a) / (c - a); return {k: x + (y - x) * t for k, x, y in zip(SHAPE_NAMES, CHILD_SHAPE[a], CHILD_SHAPE[c])}
+
+
+# How far from the preset of its age a child's body may be before it is said. Legs only when shorter: long legs are by_age()'s matter,
+# and real children's vary too much past 2 years for a limit. Thickness only when thinner: a heavy build is a build.
+CHILD_RANGE = {'hip height': (.92, None), 'arm': (.90, 1.10), 'shoulders apart': (.83, 1.17), 'hip breadth': (.85, 1.17), 'thigh thickness': (.80, None)}
+CHILD_WORDS = {'hip height': 'the hip joint (the length of the legs)', 'arm': 'the arm from shoulder joint to fingertip', 'shoulders apart': 'the width between the shoulder joints',
+               'hip breadth': 'the breadth of the hips', 'thigh thickness': 'the thickness of the thigh'}
+STYLE_HEADS = .4        # heads: further from the age's own head count than this, a child is a style of its own and is not compared
 
 
 def _within(tree, p):
@@ -290,7 +315,7 @@ def _adrift(tree, J):
     return out
 
 
-def anatomy(body, adult=None, quiet=False):
+def anatomy(body, adult=None, quiet=False, age=None):
     """Does this figure have a person's joints, lengths and thickness? Measures a finished figure against measured people. body: anything
     with .mesh and .joints under the kit's names (shoulder.L, elbow.L, wrist.L, hand.L, hip.L, knee.L, ankle.L, and toe.L if it has one),
     in world space, standing upright and facing -Y. The height runs from the lowest point of the skin to the crown: the top of .bones, or
@@ -304,7 +329,9 @@ def anatomy(body, adult=None, quiet=False):
     measured adults (GIRTH; there is no ceiling, so a heavy build passes), a seat behind the small of the back and a chest deeper than the
     waist. From six and a half heads up, the joint heights, lengths and distances of measured adults (ADULT): a six-head figure has a
     larger head than a person and its shoulders and hips sit lower for it, so it is not held to them. adult=True holds any figure to all
-    of it, adult=False to the first group only, for a figure that is stylised on purpose. 'off' is filled either way.
+    of it, adult=False to the first group only, for a figure that is stylised on purpose. age: years, what the figure is meant to be (a body
+    from figure.body(age=) carries its own); under 18 a floor that the kit's own child of that age does not reach is lowered to just
+    under it, and unless adult is given the body is compared with that child (CHILD_RANGE). 'off' is filled either way.
 
     What it does not do: it measures a few sections, not the whole outline, so it cannot tell a well-shaped trunk or arm from a crude one
     that has these few things; muscles, the taper of the arms and the face are not looked at. It refuses, with a note, a figure whose
@@ -315,6 +342,10 @@ def anatomy(body, adult=None, quiet=False):
     import numpy as np
     none = lambda why: {'height': None, 'heads': None, 'adult': False, 'build': False, 'measures': {}, 'off': {}, 'notes': _say(quiet, [note('no anatomy check: ' + why)], '', getattr(getattr(body, 'mesh', None), 'name', ''), 'anatomy')}
     mesh = getattr(body, 'mesh', None); J = {k: np.array(v, float) for k, v in (getattr(body, 'joints', None) or {}).items()}
+    from figure import age_of
+    years = getattr(body, 'age', None) if age is None else age
+    if isinstance(years, str): years = age_of(years)['years']
+    young = _child_shape(years)
     if mesh is None or not len(mesh.data.vertices): return none('the figure has no skin to measure')
     need = [k + '.L' for k in ('shoulder', 'elbow', 'wrist', 'hand', 'hip', 'knee', 'ankle')] + ['hip.R', 'shoulder.R']; name = mesh.name
     if any(k not in J for k in need): return none(f'joints named {", ".join(k for k in need if k not in J)} are missing on {name}')
@@ -330,7 +361,7 @@ def anatomy(body, adult=None, quiet=False):
         if adrift: return none(f'the joints of {name} do not sit in its skin ({", ".join(adrift)}). It was moved, turned or scaled after it was built, or the joints are another figure\'s: apply the transform and move the joints with it, or build the body again')
     low = float(P[:, 2].min()); bones = getattr(body, 'bones', None); hd = getattr(body, 'head_size', None); neck = getattr(body, 'neck_top', None)
     top = max([float(P[:, 2].max())] + ([max(max(Vector(h).z, Vector(t).z) for h, t, _ in bones.values())] if bones else []) + ([float(neck) + .98 * hd] if neck is not None and hd else []))
-    H = max(top - low, 1e-6)
+    H = max(top - low, 1e-6) + getattr(body, 'stooped', 0)       # a stooped figure is held against the height it stands to when upright
     if (top - J['shoulder.L'][2]) / H < .15:                # a crown is a fifth of the height above the shoulder joint on an adult, more on anything smaller
         return none(f'{name} ends at the neck and nothing says where its crown is, so its height is not known. Give the body .head_size and .neck_top, or .bones with a head bone, or measure it with its head joined on')
     P = (P - (0, 0, low)) / H; J = {k: (v - (0, 0, low)) / H for k, v in J.items()}; heads = H / hd if hd else None
@@ -356,10 +387,21 @@ def anatomy(body, adult=None, quiet=False):
     seat = np.concatenate([level(hip + d) for d in (-.02, -.01, 0, .01, .02)]); seat = seat[np.abs(seat[:, 0] - mid) < hx / 2 + .06]
     ribs = level(hip + .70 * (sh - hip)); ribs = ribs[np.abs(ribs[:, 0] - mid) < sx / 2 + .04]; at_waist = core(level(waist[1]))
     back = lambda q: float(q[:, 1].max()) if len(q) else 0.0; ratio = lambda a, c: a / max(c, 1e-6)
+    def across(z):                                          # the hips at one height: out from the middle until there is a gap, which is where the arm begins
+        edge = 0.0
+        for x in np.sort(np.abs(level(z)[:, 0] - mid)):
+            if x - edge > .015: break
+            edge = x
+        return 2 * float(edge)
+    m['hip breadth'] = max(across(hip + d) for d in (0, .0125, .025, .0375, .05))
     m['heel behind the ankle'] = float(foot[:, 1].max() - J['ankle.L'][1]) if len(foot) else 0.0
     m['calf over ankle'] = ratio(m['calf thickness'], min(thick(z) for z in np.linspace(ankle + .1 * (knee - ankle), ankle + .3 * (knee - ankle), 5)))
     m['ribs breadth over depth'] = ratio(span(ribs, 0), span(ribs, 1)); m['seat behind the waist'] = back(seat) - back(at_waist)        # measured on the skin's own outline, not from a joint
-    off = {k: (min(0.0, m[k] / a - 1) or max(0.0, m[k] / c - 1)) for k, (a, c) in ADULT.items()}; off.update({k: min(0.0, m[k] / (.8 * g) - 1) for k, g in GIRTH.items()})
+    ranges = dict(ADULT); floor = {k: .8 * g for k, g in GIRTH.items()}; chest_least = 1.02
+    if young:                                               # a sound child is under some floors of grown people: there the floor is just under what the preset builds
+        for k, just in (('hip height', .99), ('shoulders apart', .98)): ranges[k] = (min(ADULT[k][0], just * young[k]), ADULT[k][1])
+        floor['thigh thickness'] = min(floor['thigh thickness'], .97 * young['thigh thickness']); chest_least = min(chest_least, .975 * young['chest over waist'])
+    off = {k: (min(0.0, m[k] / a - 1) or max(0.0, m[k] / c - 1)) for k, (a, c) in ranges.items()}; off.update({k: min(0.0, m[k] / f - 1) for k, f in floor.items()})
     notes = []
     if m['forearm'] > 1.05 * m['upper arm']: notes.append(should(f'the forearm of {name} is longer than the upper arm ({m["forearm"]:.3f} against {m["upper arm"]:.3f} of the height): on a person the upper arm is about an eighth longer', 'Move the elbow down the arm'))
     if not .75 < m['thigh'] / max(m['shin'], 1e-6) < 1.3: notes.append(should(f'thigh {m["thigh"]:.3f} and shin {m["shin"]:.3f} of the height on {name}: the knee sits near the middle of the leg on any build', 'Move the knee'))
@@ -368,16 +410,26 @@ def anatomy(body, adult=None, quiet=False):
     if m['heel behind the ankle'] < .012: notes.append(should(f'the foot of {name} has no heel behind the ankle: the shin stands on the back end of the foot. On a person a quarter of the foot lies behind the ankle'))
     if m['calf over ankle'] < 1.1: notes.append(should(f'the lower leg of {name} is as thick at the ankle as at the calf ({m["calf over ankle"]:.2f} times): a leg is a tube without the swell of the calf. On a person the calf is over one and a half times the ankle'))
     if m['ribs breadth over depth'] < 1.15: notes.append(should(f'the trunk of {name} is as deep as it is wide under the arms ({m["ribs breadth over depth"]:.2f} times): a round trunk is a tube. A rib cage is about a third wider than deep'))
-    grown = adult if adult is not None else bool(heads and heads >= ADULT_FROM); built = adult if adult is not None else bool(heads and heads >= BUILD_FROM)
+    styled = bool(young and heads and abs(heads - age_of(years)['heads']) > STYLE_HEADS)       # a child drawn with another head is a style of its own
+    grown = adult if adult is not None else bool(heads and heads >= ADULT_FROM and not styled); built = adult if adult is not None else bool(heads and heads >= BUILD_FROM)
     if grown:
-        for k, (a, c) in ADULT.items():
+        for k, (a, c) in ranges.items():
             if off[k]: notes.append(should(f'{k} of {name} is {m[k]:.3f} of the height, {"under" if off[k] < 0 else "over"} the {a} to {c} of measured adults. {_NORM[k]}'))
     if built:
         for k, g in GIRTH.items():
             if off[k]: notes.append(should(f'{k} of {name} is {m[k]:.3f} of the height, more than a fifth under a measured adult ({g}): thin for a person. On a kit body limbs= thickens arms and legs, shoulders= and hips= widen the trunk'))
         if m['seat behind the waist'] < .007: notes.append(should(f'the back of {name} runs straight down from the waist to the seat ({m["seat behind the waist"]:.3f} of the height further back): a body seen from the side is not the same front and back. The seat lies behind the small of the back'))
-        if m['chest depth'] < 1.02 * m['waist depth']: notes.append(should(f'the chest of {name} is no deeper than its waist ({m["chest depth"]:.3f} against {m["waist depth"]:.3f}): the ribcage is the deepest part of the trunk'))
-    if adult is None and heads is None:
+        if m['chest depth'] < chest_least * m['waist depth']: notes.append(should(f'the chest of {name} is no deeper than its waist ({m["chest depth"]:.3f} against {m["waist depth"]:.3f}): the ribcage is the deepest part of the trunk'))
+    if young and adult is not True and adult is not False:       # against its own age: adult ranges say nothing of a child's lengths, and under 6.4 heads are not applied
+        if styled:
+            notes.append(note(f'{name} is {heads:.1f} heads tall and the age of {years:g} is {age_of(years)["heads"]:.1f}: a style of its own, so its lengths and breadths were not compared with that age'))
+        else:
+            mine = {**m, 'arm': m['upper arm'] + m['forearm'] + m['hand']}
+            for k, (low, high) in CHILD_RANGE.items():
+                r = mine[k] / young[k]
+                if r < low or (high and r > high):
+                    notes.append(note(f'{CHILD_WORDS[k]} on {name} is {mine[k]:.3f} of the height: {abs(r - 1):.0%} {"under" if r < 1 else "over"} what figure.body(age={years:g}) builds ({young[k]:.3f})'))
+    if adult is None and heads is None and years is None:
         notes.append(note(f'the adult ranges were not checked on {name}: its head size is not known, so nothing says whether it is meant as an adult', 'Pass adult=True for a person\'s proportions, adult=False for a stylised figure'))
     _say(quiet, notes, f'{name}: reads as a body' + (f' of {heads:.1f} heads' if heads else '') + f' (shoulder {sh:.2f}, hip {hip:.2f}, knee {knee:.2f} of the height)', name, 'anatomy')
     return {'height': H, 'heads': heads, 'adult': bool(grown), 'build': bool(built), 'measures': m, 'off': off, 'notes': notes}
@@ -455,6 +507,58 @@ def segments(body, clothes=(), parts=(), needs=('eyes', 'brows', 'hair', 'clothe
     return {'found': {k: [o.name for o in v] for k, v in found.items()}, 'notes': notes}
 
 
+# The two limits by age that hold: research_notes/People of every age/proportions_by_age.md, section 4. No other age has one.
+CROTCH_AT_TWO = .475        # the crotch of a 2-year-old, over the height, at most: children are about .42, measured adults .48
+HEADS_UNDER_TWO = 6.5       # heads tall at 1 to 2 years, at most: those children are about 4.6 to 5.1 (calculated, not measured)
+
+
+def by_age(body, age, head=None, quiet=False):
+    """Is a figure that is meant to be a child built as a small adult? age: what the figure is meant to be, a preset of figure.body
+    ('toddler') or years. It is never guessed from the head count. body: anything with .mesh (the skin alone, no clothes), .joints (hips,
+    or hip.L and hip.R) and what says where the crown is (.bones, or .neck_top and .head_size, or a head on the mesh). head: the head's
+    height in metres, chin to crown; a kit body knows it (.head_size). Returns {'age': years, 'crotch': the height of the crotch over the
+    height, 'heads', 'limits': which of the two were held at this age, 'notes'}; 'crotch' and 'heads' are None where they cannot be known.
+
+    There are two limits, both a mild note, and most ages have none. At exactly 2 years: the crotch at most 0.475 of the height (a kit adult's
+    is 0.48). At 1 to 2 years: at most 6.5 heads, only when the head's height is known. From 3 years a limit that finds adult legs would
+    also call many real children wrong, and no head was measured under 11.7 years, so nothing is said. Between 1.5 and 3 years, but not at
+    2, a note says that the legs were not checked. It is a fault finder and not a
+    judge of age: silence does not mean that the figure reads as that age."""
+    from figure import age_of
+    name = getattr(getattr(body, 'mesh', None), 'name', ''); notes = []
+    if not isinstance(age, str) and not age >= 1:             # the table begins at 1: say so and let the rest of the check run
+        notes.append(note(f'not checked against its age: there are no data here for {name} under 1 year (age={age:g})'))
+        _say(quiet, notes, '', name, 'by_age'); return {'age': age, 'crotch': None, 'heads': None, 'limits': [], 'notes': notes}
+    years = age_of(age)['years']
+    held = (['crotch'] if years == 2 else []) + (['heads'] if 1 <= years <= 2 else [])
+    r = {'age': years, 'crotch': None, 'heads': None, 'limits': held, 'notes': notes}
+    mesh = getattr(body, 'mesh', None); J = {k: Vector(v) for k, v in (getattr(body, 'joints', None) or {}).items()}
+    hips = [J[k] for k in ('hips',) if k in J] or [J[k] for k in ('hip.L', 'hip.R') if k in J]
+    hd = head or getattr(body, 'head_size', None); neck = getattr(body, 'neck_top', None); bones = getattr(body, 'bones', None)
+    why = None
+    if mesh is None or not len(mesh.data.vertices): why = 'the figure has no skin to measure'
+    elif not hips: why = f'no joint called hips, hip.L or hip.R on {name}'
+    if why is None:
+        bpy.context.view_layer.update(); tree = _tree(mesh); M = mesh.matrix_world; zs = [(M @ v.co).z for v in mesh.data.vertices]; low = min(zs)
+        top = max([max(zs)] + ([max(max(Vector(h).z, Vector(t).z) for h, t, _ in bones.values())] if bones else []) + ([neck + .98 * hd] if neck is not None and hd else []))
+        H = max(top - low, 1e-6) + getattr(body, 'stooped', 0); sh = [J[k].z for k in ('shoulder.L', 'shoulder.R') if k in J]
+        if not bones and (neck is None or not hd) and sh and (top - sh[0]) / H < .15: why = f'{name} ends at the neck and nothing says where its crown is, so its height is not known'
+    if why is None:
+        r['heads'] = H / hd if hd else None
+        at = Vector((sum(J[k].x for k in ('hip.L', 'hip.R') if k in J) / 2 if 'hip.L' in J and 'hip.R' in J else hips[0].x, hips[0].y, low - .01 * H))
+        hit = tree.ray_cast(at, Vector((0, 0, 1)))[0]
+        if hit is not None and .15 < (hit.z - low) / H < max(h.z - low for h in hips) / H + .05: r['crotch'] = (hit.z - low) / H     # under a crotch there is air, and over it the pelvis
+        elif years == 2: why = f'no crotch was found under the hips of {name}: its legs are one skin, or it was moved without its joints'
+    if 1.5 < years < 3 and years != 2: notes.append(note(f'{name}: no limit on the legs holds at an age of {years:g}, only at 2 years: their length was not checked'))
+    if why is not None and years <= 2: notes.append(note('not checked against its age: ' + why))
+    if years == 2 and r['crotch'] is not None and r['crotch'] > CROTCH_AT_TWO:
+        notes.append(note(f'the crotch of {name} is {r["crotch"]:.3f} of its height up: a child of 2 years has it at about 0.42 and an adult at 0.48. Legs this long on a child read as a small adult', "Shorten the legs and lengthen the trunk: figure.body(age='toddler') builds 0.42"))
+    if 1 <= years <= 2 and r['heads'] is not None and r['heads'] > HEADS_UNDER_TWO:
+        notes.append(note(f'{name} is {r["heads"]:.1f} heads tall: a child of {years:g} year{"s" * (years != 1)} is about 4.6 to 5.1. A head this small reads as a small adult', 'Give it a larger head: figure.body(age=...) sets the head count'))
+    _say(quiet, notes, f'{name}: nothing against an age of {years:g} was found' + (f' (limits held: {", ".join(held)})' if held else ' (no limit holds at this age)'), name, 'by_age')
+    return r
+
+
 def pose(joints, quiet=False):
     """Does the figure stand as a rig needs it: an A pose (arms 20 to 60 degrees under level) or a T pose (arms level), arms and legs nearly
     straight, each arm on its own side, both sides alike? Between 10 and 20 degrees it is neither, which is said. joints: body.joints, or a dictionary with shoulder, elbow, wrist, hip, knee and ankle, each .L and .R.
@@ -483,16 +587,20 @@ def pose(joints, quiet=False):
     return r
 
 
-def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes'), kinds={}):
+def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes'), kinds={}, age=None, head=None):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
     skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges.
+    age: what the figure is meant to be, a preset of figure.body or years. Then by_age() is run too (head: the head's height, chin to crown,
+    where the body does not carry it), and anatomy() holds the floors of that age and compares the body with the kit's child of that age. It is never guessed.
     hero: True for a character that others will rig, dress and repaint: it is then also held to segments (needs= says which parts the design has, kinds= which object is what) and pose. Returns all notes."""
-    notes = []
+    notes = []; years = None
+    if age is not None:
+        got = by_age(body, age, head, quiet=True); notes += got['notes']; years = got['age']
     if getattr(body, 'bones', None):
         notes += skeleton(body.bones, quiet=True); notes += proportions(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
     notes += stance([body.mesh, *parts], quiet=True); notes += sides(body.mesh, quiet=True)['notes']
     if getattr(body, 'joints', None): notes += inside(body.mesh, body.joints, quiet=True); notes += parted(body.mesh, body.joints, quiet=True)['notes']
-    if getattr(body, 'joints', None) and 'hip.L' in body.joints and 'shoulder.L' in body.joints and not getattr(body, 'source', None): notes += anatomy(body, adult, quiet=True)['notes']
+    if getattr(body, 'joints', None) and 'hip.L' in body.joints and 'shoulder.L' in body.joints and not getattr(body, 'source', None): notes += anatomy(body, adult, quiet=True, age=years)['notes']
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
