@@ -213,8 +213,17 @@ Values are made up to show the shape.
 
 **Blender.** Measured with the `bpy` module on 5.0.1 and 5.3.1. A kit toon material arrives as a white glow. With `picture=` the picture arrives as `emissiveTexture`. An `ink_mesh` shell is a second primitive with the ink material. An `ink()` modifier is not in the file.
 
-No engine was run against a Blender render.
+**A first drawing outside Blender** is below, in "How close a rebuild comes". It is a shader written from the formula, not one of the engine controls in the table: MToon, `MeshToonMaterial` and raea were not run against a Blender render.
 
 ## How close a rebuild comes
 
 A reader that shares no code with the writer (`tests/look_rebuild.py`) rebuilt the materials from the `.glb` and the look file alone, in Blender. One scene with a full toon ball, a ball with `cast=True`, a picture material, an open bowl, an uneven torus, a soft ball and a flat ball: 0.23 % of the figure's pixels differed by more than 8 of 255 (Blender 5.0.1 and 5.3.1), all on outlines that had been rebuilt from `width_m`. This measures that the file is complete for those parts. It does not measure how an engine's own shader will look.
+
+**In three.js.** A `ShaderMaterial` written from the formula (`tests/look_three.js`, three 0.188.0, headless Chromium with SwiftShader, no GPU) drew a scene from the `.glb`, the look file and the camera. Against the Blender 5.3.1 render of the same seven objects, the share of the figure's pixels that differ by more than 8 of 255:
+
+| | All pixels of the figures | Away from edges |
+|---|---|---|
+| each renderer with its own anti-aliasing | 6.9 % | 0.029 % |
+| both sampled once at the pixel centre | 0.15 % | 0.000 % |
+
+So the difference with anti-aliasing on lies at edges. `tests/test_viewers.py` keeps a smaller scene of this kind and limits the pixels away from edges.

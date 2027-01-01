@@ -9,7 +9,8 @@ import json, math, os, shutil, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import case, expect, near, metric, main, use, out, pixels, Skip, gltf_json, godot
 
-import bpy
+import bpy, bmesh
+import numpy as np
 from mathutils import Vector
 use('blender-cel-shading', 'blender-modeling', 'blender-character-animation')
 import toon as t, motion as m
@@ -101,6 +102,51 @@ def _():
     r = three(path, '1')[0]; expect(not r['loaded'] and 'DRACOLoader' in r['error'], f'without a decoder three.js must refuse the file: {r}')
     r = three('--decoders', path, '1')[0]; by = {x['material']: x for x in r.get('meshes', [])}
     expect(r['loaded'] and by['ink #3a2a35']['sides'] == 0 and by['skin']['shape_keys'] == [1] and by['ink #3a2a35']['shape_keys'] == [1], f'with its decoder the file loads with outline and shape key: {r}')
+
+
+def look_scene(folder):
+    """One object for each part of the formula, before a camera 16 m off: full toon with fade, a cast edge with a modifier's line, a picture
+    with its line in the mesh, an open bowl seen from inside, a flat colour."""
+    sc = bpy.context.scene; t.setup((900, 300)); t.light((-.6, -.6, .6), cast=True); sc.render.dither_intensity = 0; sc.world = None
+    img = bpy.data.images.new('paint', 64, 64); img.pixels = [c for y in range(64) for x in range(64) for c in ((.82, .55, .24, 1) if x % 16 < 8 else (.35, .63, .78, 1))]; img.pack()
+    def smooth(o, mat): o.data.materials.append(mat); bpy.context.view_layer.objects.active = o; bpy.ops.object.shade_smooth(); return o
+    def sphere(x, mat): bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24, radius=.9, location=(x, 0, 0)); return smooth(bpy.context.object, mat)
+    a = sphere(-4.2, t.toon('full', '#e2574c', deep=True, shine=.4, rim=.5, fade=('#aaccee', -1, 1)))
+    b_ = sphere(-2.1, t.toon('skin', '#ffe0cc', shadow='#f0a9a3', cast=True, at=-.2)); t.ink(b_, .04)
+    bpy.ops.mesh.primitive_monkey_add(size=1.9); c = smooth(bpy.context.object, t.toon('picture', '#c88c3c', picture=img, at=.15, soft=.05)); t.ink_mesh(c, .04, '#203050')
+    d = sphere(2.1, t.toon('inside', '#70b060', rim=.6, shine=.5))
+    bm = bmesh.new(); bm.from_mesh(d.data); bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().y < -.1], context='FACES'); bm.to_mesh(d.data); bm.free()
+    e = sphere(4.2, t.flat('flat', '#6040a0'))
+    cam = bpy.data.cameras.new('cam'); cam.lens = 60; o = bpy.data.objects.new('cam', cam); sc.collection.objects.link(o); o.location = (0, -16, 0); o.rotation_euler = (math.pi / 2, 0, 0); sc.camera = o
+    sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+    return [a, b_, c, d, e]
+
+
+def away_from_edges(a, reach=2):
+    """Pixels inside the figure whose neighbourhood in this picture is one tone: anti-aliasing plays no part in them."""
+    hi = lo = a
+    for axis in (0, 1):
+        hi = np.maximum.reduce([np.roll(hi, k, axis) for k in range(-reach, reach + 1)]); lo = np.minimum.reduce([np.roll(lo, k, axis) for k in range(-reach, reach + 1)])
+    return (a[..., 3] > .99) & ((hi - lo).max(-1) < 8.5 / 255)
+
+
+@case('three.js draws the look from the .glb and the look file alone, and away from edges it is Blender\'s render', needs=('three.js', 'eevee'), slow=True)
+def _():
+    objs = look_scene(out('')); glb = write(out('look.glb')); file = out('look.look.json'); t.look(objs, file, glb=glb)
+    sc = bpy.context.scene; sc.render.filepath = out('look_blender.png'); bpy.ops.render.render(write_still=True); a = pixels(sc.render.filepath); inside = away_from_edges(a)
+    camera = json.dumps({'position': [0, 0, 16], 'fov': math.degrees(2 * math.atan(18 / 60 * 300 / 900))})
+    def differ(look_file, name):
+        r = subprocess.run(['node', os.path.join(HERE, 'look_three.js'), glb, look_file, out(name), camera], capture_output=True, text=True, timeout=600)
+        expect(os.path.isfile(out(name)), f'three.js drew nothing: {r.stdout[-600:]} {r.stderr[-600:]}')
+        return float((np.abs(a - pixels(out(name))).max(-1)[inside] > 8.5 / 255).mean())
+    os.path.exists(out('look_three.png')) and os.remove(out('look_three.png'))
+    share = differ(file, 'look_three.png'); metric('three.js: look rebuilt from the file, pixels away from edges that differ', share, better='lower')
+    expect(inside.sum() > 40000, f'only {inside.sum()} pixels to compare'); expect(share < .005, f'{share:.2%} of the pixels away from edges differ by more than 8 of 255')
+    with open(file, encoding='utf-8') as f: d = json.load(f)
+    for e in d['materials']: e.pop('cast', None); e.pop('rim', None)
+    with open(out('blunt.look.json'), 'w', encoding='utf-8') as f: json.dump(d, f)
+    os.path.exists(out('look_blunt.png')) and os.remove(out('look_blunt.png'))
+    blunt = differ(out('blunt.look.json'), 'look_blunt.png'); expect(blunt > .02, f'without the cast edge and the rim the picture should differ, and {blunt:.2%} does')
 
 
 FIXED = {(s, k): os.path.join(HERE, 'fixtures', f'blender531_{s}_{k}.glb') for s in ('ball', 'arm') for k in ('draco', 'meshopt')}
