@@ -70,11 +70,13 @@ The rest of a drawn meadow is in `land`, for Eevee:
 ```python
 import land
 land.sun((-.6, -.4, .7));  g = land.ground((30, 30), path=[(-15, -2), (-3, 1), (15, 3)])       # the attribute 'soil' is the path
-land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5)                                               # a block cut by planes into flat faces
+land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5, on=g)                                         # a block cut by planes into flat faces
 flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=40, contrast=.3, avoid=land.keep_off(g))
 ```
 
-- **One pair of tints for the picture.** Every paint is multiplied by a sun tint where it is lit and by a shade tint elsewhere, cast shadows included. `land.painted(kind)` does this for turf, rock and grass. For a crown or bark, give a toon material the two colours of `land.tones('#569e40')`.
+- **Set up the picture:** Eevee, view transform Standard (AgX greys the paint), a world no brighter than 1, one sun. `nature_check.check()` reports each.
+- **Blender only.** A glTF or FBX file cannot hold the paint: turf and rock glow white in a `.glb`, and `tree.plain` turns the ground one green, without its path.
+- **One pair of tints for the picture.** Every paint is multiplied by a sun tint where it is lit and by a shade tint elsewhere, cast shadows included. `land.painted(kind)` does this for turf, rock and grass. For a crown or bark, give a toon material the two colours of `land.tones('#569e40')`, and call `toon.light` with the sun's direction, without `cast=True`.
 - Put the sun to the side. Behind the camera everything is lit and flat; behind the trees everything is shade.
 - `land.sun` is far too bright for other materials: its light is only read to tell lit from shaded.
 
@@ -88,7 +90,7 @@ Then look. Render the tree black on white at 100 pixels high: can you name it? `
 
 ## Not here yet
 
-Realistic rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. Drawn ground and boulders have no check yet: look at them.
+Realistic rocks, cliffs, terrain, snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. `nature_check` judges a drawn meadow's surroundings, not its looks: look at it.
 
 ## Learn and improve
 

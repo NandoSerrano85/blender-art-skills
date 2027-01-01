@@ -12,7 +12,8 @@ import math
 import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'land.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-from mathutils import Vector
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 import green, parts
 from parts import unit
 from nodes import Nodes, lin
@@ -47,39 +48,69 @@ def _to_line(P, line):
     return d
 
 
+def _number(what, v, least=None, most=None, whole=False):
+    """v as a number, or a ValueError that says in words what was wanted."""
+    ok = isinstance(v, (int, float, np.integer, np.floating)) and math.isfinite(v) and (not whole or float(v) == int(v))
+    if ok and (least is None or v >= least) and (most is None or v <= most): return int(v) if whole else float(v)
+    span = f' from {least} to {most}' if most is not None else f' of {least} or more' if least is not None else ''
+    raise ValueError(f'{what}={v!r}: {"a whole number" if whole else "a number"}{span} is wanted')
+
+
+def _numbers(what, v, n):
+    try: a = np.asarray(v, float)
+    except (TypeError, ValueError): a = None
+    if a is None or a.shape != (n,) or not np.isfinite(a).all(): raise ValueError(f'{what}={v!r}: {n} numbers are wanted')
+    return a
+
+
+def _lin(c):
+    """nodes.lin, but a colour that is not one is refused in words."""
+    if isinstance(c, str):
+        h = c.lstrip('#'); h = ''.join(x * 2 for x in h) if len(h) == 3 else h
+        if len(h) == 6 and all(x in '0123456789abcdefABCDEF' for x in h): return lin('#' + h)
+    elif hasattr(c, '__len__') and len(c) in (3, 4) and all(isinstance(x, (int, float)) and 0 <= x for x in c): return lin(c)
+    raise ValueError(f"{c!r} is not a colour: '#rrggbb' or '#rgb', or three linear numbers of 0 or more")
+
+
 def _value(me, name, values, domain='POINT'):
     a = me.attributes.get(name) or me.attributes.new(name, 'FLOAT', domain); a.data.foreach_set('value', np.asarray(values, np.float32)); return a
 
 
-def _hex(c): return '#' + ''.join(f'{round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)):02x}' for x in c[:3])
+def _hex(c): return '#' + ''.join(f'{round(255 * (12.92 * x if x <= .0031308 else 1.055 * x ** (1 / 2.4) - .055)):02x}' for x in (min(1.0, y) for y in c[:3]))
 
 
 def tones(paint, sun=SUN, shade=SHADE):
     """(lit, shaded) of one paint under the two tints of the picture, as '#rrggbb'. For a material from elsewhere that takes its two colours
     itself, such as a crown: toon.toon('crown', *land.tones('#569e40'))."""
-    p = lin(paint); return _hex([a * b for a, b in zip(p, lin(sun))]), _hex([a * b for a, b in zip(p, lin(shade))])
+    p = _lin(paint); return _hex([a * b for a, b in zip(p, _lin(sun))]), _hex([a * b for a, b in zip(p, _lin(shade))])
 
 
 def sun(direction=(-.6, -.4, .7), name='land sun'):
-    """The one sun of the picture, shining FROM direction. Turn it to move every shadow. Its light is only read to tell lit from shaded, so
-    it is far brighter than a sun for photographs: other materials need their own light. -> object"""
-    if Vector(direction).length < 1e-6 or direction[2] <= 0: raise ValueError(f'direction={direction}: where the sun stands, above the ground')
-    o = bpy.data.objects.get(name) or bpy.data.objects.new(name, bpy.data.lights.new(name, 'SUN'))
-    if not o.users_collection: bpy.context.scene.collection.objects.link(o)
-    o.data.energy, o.data.angle = 100.0, 0.0; o.rotation_mode = 'QUATERNION'; o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(direction).normalized()); return o
+    """The one sun of the picture, shining FROM direction. Turn it to move every shadow. It is made in the scene you are in, and found there
+    again by a mark, so an object of yours that has the name is left alone. Its light is only read to tell lit from shaded, so it is far
+    brighter than a sun for photographs: other materials need their own light. -> object"""
+    d = Vector(_numbers('direction', direction, 3))
+    if d.length < 1e-6 or d.z <= 0: raise ValueError(f'direction={direction}: where the sun stands, above the ground')
+    sc = bpy.context.scene; o = next((x for x in sc.objects if x.get('land sun') == name and x.type == 'LIGHT' and x.data.type == 'SUN'), None)
+    if o is None: o = bpy.data.objects.new(name, bpy.data.lights.new(name, 'SUN')); o['land sun'] = name; sc.collection.objects.link(o)
+    o.data.energy, o.data.angle = 100.0, 0.0; o.rotation_mode = 'QUATERNION'; q = Vector((0, 0, 1)).rotation_difference(d.normalized()); o.rotation_quaternion = q
+    if o.parent:                                             # under a turned parent the direction is still the one in the world
+        bpy.context.view_layer.update(); o.matrix_world = Matrix.LocRotScale(o.matrix_world.translation, q, (1, 1, 1))
+    return o
 
 
 def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
     """The paint of one kind of surface, lit in two flat tones. kind: 'turf' is ground, two greens in brushed patches and two earths where
     the attribute 'soil' says path; 'rock' has one tone to a face, from 'tone', and moss where 'moss' says so; 'grass' runs from foot to tip
     along 'along', and a few tufts are dry. colors: the kind's own, in the order of land.PAINT. sun, shade: the two tints; keep one pair
-    for a whole picture. It needs land.sun() or another strong sun, and Eevee. -> material"""
+    for a whole picture. It needs Eevee, land.sun() (or one sun of 50 or more) and a sky no brighter than 1. -> material"""
     if kind not in PAINT: raise ValueError(f'no paint {kind!r}; there are {", ".join(sorted(PAINT))}')
     c = tuple(colors or PAINT[kind])
     if len(c) != len(PAINT[kind]): raise ValueError(f'{kind} takes {len(PAINT[kind])} colours, in the order of land.PAINT[{kind!r}]; got {len(c)}')
+    for x in (*c, sun, shade): _lin(x)
     m, new = green._own(name or f'painted {kind}', str((kind, c, sun, shade)))
     if not new: return m
-    n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, rot=(0, 0, turn))), lo, hi)
+    n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, co=n.scaled(rot=(0, 0, turn)))), lo, hi)      # turned first, then stretched: a Mapping node on its own stretches first
     if kind == 'turf':
         path = n.ramp(n.math('ADD', attr('soil'), n.math('MULTIPLY', n.math('SUBTRACT', n.noise(2.3, 4), .5), .55)), .47, .53)      # the border is torn, not drawn with a ruler
         earth = n.mix(n.math('MULTIPLY', n.ramp(n.cells(1.1), .075, .06), .8), n.mix(brush(.9, 1.1, .40, .60), c[2], c[3]), '#cfc8b6')      # a few pale pebbles
@@ -96,21 +127,38 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
 
 def ground(size=(30, 30), path=None, width=2.4, relief=.4, seed=1, cell=.25, at=(0, 0, 0), name='ground', material=None):
     """A field with gentle rises and, if asked for, a worn path. size: metres in x and y. path: (x, y) points the path runs through, as
-    seen from above; width: how wide it is trodden. relief: metres from the lowest to the highest place, roughly. cell: the size of one
-    face. The attribute 'soil' is 1 on the path and 0 in the grass, with a torn border; keep_off(ground) gives it to flora.cover. -> object"""
-    if min(size) <= 0 or cell <= 0 or width <= 0 or relief < 0: raise ValueError(f'size={size}, cell={cell}, width={width}, relief={relief}: metres, more than 0 (relief may be 0)')
+    seen from above, measured from the middle of the field; width: how wide it is trodden, four cells or more. relief: metres, how high the
+    rises are made; what a field gets depends on its size, about half of it on 8 m and 1.3 times it on 30 m. cell: the size of one face.
+    The attribute 'soil' is 1 on the path and 0 in the grass, with a torn border; keep_off(ground) gives it to flora.cover. -> object"""
+    size = _numbers('size (metres in x and y)', size, 2); cell = _number('cell', cell); width = _number('width', width); relief = _number('relief', relief, 0); seed = _number('seed', seed, whole=True); at = _numbers('at', at, 3)
+    if min(size) <= 0 or cell <= 0 or width <= 0: raise ValueError(f'size={tuple(size)}, cell={cell}, width={width}: metres, more than 0')
     nx, ny = max(2, round(size[0] / cell)), max(2, round(size[1] / cell))
     if nx * ny > 1_000_000: raise ValueError(f'{nx * ny:,} faces is more than a ground needs: raise cell= (it is {cell} m)')
     X, Y = np.meshgrid((np.arange(nx + 1) / nx - .5) * size[0], (np.arange(ny + 1) / ny - .5) * size[1]); P = np.stack([X.ravel(), Y.ravel()], 1)
     big = relief * (_noise(P / 11, seed) - .5) * 1.5; small = relief * (_noise(P / 3.7, seed + 1) - .5) * .3; soil = np.zeros(len(P))
     if path is not None:
         line = np.asarray(path, float)
-        if line.ndim != 2 or line.shape[0] < 2 or line.shape[1] != 2: raise ValueError('path is two or more (x, y) points')
+        if line.ndim != 2 or line.shape[0] < 2 or line.shape[1] != 2 or not np.isfinite(line).all(): raise ValueError('path is two or more (x, y) points')
+        if width < 4 * cell: raise ValueError(f'a path {width} m wide on faces of {cell} m breaks into pieces: make it {4 * cell:g} m or wider, or give cell={width / 4:g}')
         d = _to_line(P, _curve(line)) + ((_noise(P / 1.7, seed + 2) - .5) * .6 + (_noise(P / .45, seed + 3) - .5) * .2) * min(width, 3.0)      # torn at two sizes, and never torn through
         t = np.clip((d - (width / 2 - .35)) / .7, 0, 1); soil = 1 - t * t * (3 - 2 * t)
+        if soil.max() < .5: raise ValueError(f'the path does not cross the field: its points are measured from the middle of it, and it is {size[0]:g} by {size[1]:g} m')
     i, j = np.meshgrid(np.arange(nx), np.arange(ny)); a = (j * (nx + 1) + i).ravel(); F = np.stack([a, a + 1, a + nx + 2, a + nx + 1], 1)
     me = bpy.data.meshes.new(name); me.from_pydata(np.column_stack([P, big + small * (1 - soil) - .04 * soil]).tolist(), [], F.tolist()); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); _value(me, 'soil', soil)
     me.materials.append(material or painted('turf')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o['land'] = 'ground'; o['cell'] = float(max(size[0] / nx, size[1] / ny)); return o
+
+
+def height(ground, x, y):
+    """The z of the ground under the world places x, y (numbers, or arrays of one length), as the ground is now: moved, turned, scaled or
+    sculpted. Any mesh object will do. -> a number or an array. A place that is not over it is refused."""
+    bpy.context.view_layer.update(); e = ground.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = e.to_mesh(); W = ground.matrix_world
+    V = [W @ v.co for v in me.vertices]; bvh = BVHTree.FromPolygons(V, [tuple(p.vertices) for p in me.polygons]); e.to_mesh_clear(); top = max(v.z for v in V) + 1.0
+    xs, ys = np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float)); out = []
+    for a, b in zip(xs.ravel(), ys.ravel()):
+        hit = bvh.ray_cast(Vector((a, b, top)), Vector((0, 0, -1)))[0]
+        if hit is None: raise ValueError(f'({a:.2f}, {b:.2f}) is not over {ground.name}')
+        out.append(hit.z)
+    return out[0] if xs.ndim == 0 else np.array(out).reshape(xs.shape)
 
 
 def keep_off(ground, more=0.0):
@@ -119,41 +167,48 @@ def keep_off(ground, more=0.0):
     a = ground.data.attributes.get('soil')
     if a is None: raise ValueError(f'{ground.name} has no attribute "soil": it is not a ground from land.ground')
     me = ground.data; s = np.empty(len(me.vertices), np.float32); a.data.foreach_get('value', s); P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); bpy.context.view_layer.update()
-    W = np.array(ground.matrix_world); P = P.reshape(-1, 3)[s > .5] @ W[:3, :3].T + W[:3, 3]; r = float(ground.get('cell', .25)) * .75 + more; return [(float(x), float(y), r) for x, y, _ in P]
+    W = np.array(ground.matrix_world); P = P.reshape(-1, 3)[s > .5] @ W[:3, :3].T + W[:3, 3]
+    wide = np.linalg.norm(W[:2, :2], axis=0).max()          # a scaled ground has its points farther apart, so its circles are larger
+    r = float(float(ground.get('cell', .25)) * .75 * wide + _number('more', more)); return [(float(x), float(y), r) for x, y, _ in P]
 
 
-def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), tall=None, number=0):
+def _stone(bm, layers, rng, half, cuts, chips, detail, at=(0, 0), full=None, number=0):
     """Adds one block with rounded edges to a bmesh and cuts it with planes, as a mason would: every cut leaves one flat face with crisp edges."""
     import bmesh
     cut, stone = layers; D, F = parts.ball(detail); D = unit(D); a = np.asarray(half, float); reach = lambda d: (np.abs(d / a) ** 3.4).sum(-1) ** (-1 / 3.4); low = .55 * a[2]; c = np.array([at[0], at[1], low])
-    vs = [bm.verts.new(p) for p in D * reach(D)[:, None] + c]
+    skin = D * reach(D)[:, None]; far = lambda d: (skin @ d).max()      # how far the block goes in a direction: on a long block far more than the skin is away that way
+    vs = [bm.verts.new(p) for p in skin + c]
     for f in F: bm.faces.new([vs[i] for i in f])[stone] = number
     planes = [((0, 0, -1.0), low), (unit((rng.normal(0, .12), rng.normal(0, .12), 1)), a[2] * rng.uniform(.72, .9))]      # flat where it stands, nearly flat on top
     for _ in range(cuts):
-        n = unit(rng.normal(size=3) * (1, 1, .55)); n[2] = abs(n[2]) if n[2] < -.3 else n[2]; planes.append((n, reach(n) * rng.uniform(.62, .9)))
+        n = unit(rng.normal(size=3) * (1, 1, .55)); n[2] = abs(n[2]) if n[2] < -.3 else n[2]; planes.append((n, far(n) * rng.uniform(.62, .9)))
     for _ in range(round(chips * 16)):                       # flakes broken off: shallow cuts that only take a corner or an edge
-        n = unit(rng.normal(size=3)); n[2] = abs(n[2]); planes.append((n, reach(n) * rng.uniform(.88, .97)))
+        n = unit(rng.normal(size=3)); n[2] = abs(n[2]); planes.append((n, far(n) * rng.uniform(.88, .97)))
     for k, (n, h) in enumerate(planes):
         mine = [f for f in bm.faces if f[stone] == number]; geom = list(dict.fromkeys(v for f in mine for v in f.verts)) + list(dict.fromkeys(e for f in mine for e in f.edges)) + mine      # in the order of the mesh: a set would give another rock each time
         got = bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6, plane_co=tuple(c + np.asarray(n) * h), plane_no=tuple(n), clear_outer=True); rim = [e for e in got['geom_cut'] if isinstance(e, bmesh.types.BMEdge)]
         for f in bmesh.ops.edgeloop_fill(bm, edges=rim)['faces'] if len(rim) > 2 else (): f[cut] = k + 1; f[stone] = number
     mine = [f for f in bm.faces if f[stone] == number]
-    if tall:
-        top = max(v.co.z for f in mine for v in f.verts)
-        for v in {v for f in mine for v in f.verts}: v.co.z *= tall / top
+    if full is not None:                                                 # the boulder itself has exactly the width, depth and height asked for
+        own = list(dict.fromkeys(v for f in mine for v in f.verts)); P = np.array([v.co[:] for v in own]); lo, hi = P.min(0), P.max(0)
+        for v in own: v.co.x, v.co.y, v.co.z = (v.co.x - (lo[0] + hi[0]) / 2) * full[0] / (hi[0] - lo[0]) + at[0], (v.co.y - (lo[1] + hi[1]) / 2) * full[1] / (hi[1] - lo[1]) + at[1], v.co.z * full[2] / hi[2]
 
 
-def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='rock', material=None, detail=4):
+def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='rock', material=None, detail=4, on=None):
     """A boulder as a painter blocks it in: a rounded block cut by planes into a few flat faces, some flakes broken off, smaller stones at
-    its foot. size: width, depth and height in metres. cuts: how many planes; chips: 0 none, 1 many flakes. moss: 0 none, 1 thick, on
-    what looks up. turn: degrees about the upright. It stands on z = 0 of `at` with a flat base. Attributes: 'tone' (how light the stone
+    its foot. size: width, depth and height of the boulder in metres (the stones at its foot stand out beyond it). cuts: how many planes; chips: 0 none, 1 many flakes. moss: 0 none, 1 thick, on
+    what looks up. turn: degrees about the upright. It stands on z = 0 of `at` with a flat base; on: a ground to stand on instead, then
+    only x and y of `at` count and it is sunk until no edge of its base is in the air. Attributes: 'tone' (how light the stone
     of each face is, one value to a cut face) and 'moss'. -> object"""
     import bmesh
-    if min(size) <= 0 or cuts < 0 or feet < 0 or not 0 <= chips <= 1 or not 0 <= moss <= 1 or not 1 <= detail <= 6: raise ValueError(f'size={size} in metres above 0, cuts={cuts} and feet={feet} 0 or more, chips={chips} and moss={moss} from 0 to 1, detail={detail} from 1 to 6')
-    rng = np.random.default_rng(seed * 811 + 3); a = np.array([size[0] / 2, size[1] / 2, size[2] / 1.36]); bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone')
-    _stone(bm, layers, rng, a, cuts, chips, detail, tall=size[2])
+    size = _numbers('size (width, depth, height)', size, 3); at = _numbers('at', at, 3); turn = _number('turn', turn)
+    if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
+    cuts = _number('cuts', cuts, 0, whole=True); feet = _number('feet', feet, 0, whole=True); detail = _number('detail', detail, 1, 6, whole=True); seed = _number('seed', seed, whole=True); chips = _number('chips', chips, 0, 1); moss = _number('moss', moss, 0, 1)
+    rng = np.random.default_rng((seed * 811 + 3) % 2**63); a = np.array([size[0] / 2, size[1] / 2, size[2] / 1.36]); bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone')
+    _stone(bm, layers, rng, a, cuts, chips, detail, full=size)
     for i in range(feet):
         f = rng.uniform(.28, .45); q = rng.uniform(0, 2 * math.pi); _stone(bm, layers, rng, a * f * rng.uniform(.85, 1.25, 3) * (1, 1, .8), max(3, cuts // 2), chips, max(1, detail - 1), (math.cos(q) * a[0] * .88, math.sin(q) * a[1] * .88), number=i + 1)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=float(min(size)) * 2e-3); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=float(min(size)) * 2e-3)      # where two cuts all but meet
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
     for f in bm.faces:
         f.smooth = True
@@ -165,16 +220,23 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
     for k in ('cut', 'stone'): me.attributes.remove(me.attributes[k])
     V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3); vn = np.empty(len(V) * 3, np.float32); me.vertices.foreach_get('normal', vn); up = vn.reshape(-1, 3)[:, 2] + (_noise(V[:, :2] * 3.0, seed) - .5) * .35
     _value(me, 'moss', np.clip((up - (1.08 - .5 * moss)) / .2 + .5, 0, 1) if moss else np.zeros(len(V)))
-    me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'; return o
+    me.materials.append(material or painted('rock')); o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at; o.rotation_euler[2] = math.radians(turn); o['land'] = 'rock'
+    if on is not None:
+        base = V[V[:, 2] < size[2] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        try: o.location.z = float(np.min(height(on, at[0] + base[:, 0] * c - base[:, 1] * q, at[1] + base[:, 0] * q + base[:, 1] * c))) - .02 * size[2]
+        except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
+    return o
 
 
 def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, material=None, collection=None, link=True):
     """One tuft of drawn grass for flora.cover: a few broad blades that end in a point and bend outward, each blade a strip of four rows.
-    They stand a golden angle apart, so none hides another. Every blade is shaded as if it looked straight up: a whole field then takes one
-    tone and does not flicker, and only cast shadows divide it. Make four or more with different seeds. -> object"""
+    They stand a golden angle apart, so none hides another. Every blade is shaded as if it looked straight up: the light then adds no
+    noise to a field (its colours still differ, foot to tip), and only cast shadows divide it. Make four or more with different seeds. -> object"""
+    height, spread, width = _number('height', height), _number('spread', spread), _number('width', width); blades = _number('blades', blades, whole=True); seed = _number('seed', seed, whole=True)
     if height <= 0 or blades < 1 or spread <= 0 or width <= 0: raise ValueError(f'height={height}, spread={spread} and width={width} in metres above 0, blades={blades} one or more')
-    rng = np.random.default_rng(seed * 57 + 5); k = parts.Kit(); rows = 4; up = []
+    rng = np.random.default_rng((seed * 57 + 5) % 2**63); k = parts.Kit(); rows = 4; up = []
     for x, y in parts.spiral(blades, spread / math.sqrt(blades)):
+        x, y = (x, y) + rng.uniform(-.35, .35, 2) * spread / math.sqrt(blades)      # or every tuft would stand on the same feet
         rad = math.hypot(x, y); out = parts.turned(np.array([x, y, 0]) / (rad or 1), (0, 0, 1), math.degrees(rng.normal(0, .5))); side = np.cross((0, 0, 1.0), out)
         h = height * rng.uniform(.6, 1.1) * (1 - .3 * rad / spread); lean = h * rng.uniform(.18, .6); w = width * rng.uniform(.8, 1.2); V, tag = [], []
         for i in range(rows + 1):
