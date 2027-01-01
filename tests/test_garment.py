@@ -37,7 +37,7 @@ def evaluated(obj):
 
 def proof(which):
     body, rig, shirt, legs = dressed(which); walk = gait.walk(rig)
-    poses = {**g.POSES, **{f'walk {k}': k for k in range(walk['start'], walk['end'])}}
+    poses = {**g.poses_of(body), **{f'walk {k}': k for k in range(walk['start'], walk['end'])}}
     first = g.clip_test(body, [legs, shirt], poses, quiet=True)
     last = g.let_out(body, [legs, shirt], poses, quiet=True)
     expect(len(last['poses']) == 1 + len(g.POSES) + walk['frames'], f'{which}: {len(last["poses"])} poses were looked at')
@@ -59,6 +59,21 @@ def _(): proof('chibi')
 
 @case('child: a T-shirt and trousers let no skin through in any pose or any frame of a walk')
 def _(): proof('child')
+
+
+@case('chibi: no points beside the neck, and the deep sit is as deep as its thighs allow')
+def _():
+    body, rig, shirt, legs = dressed('chibi')
+    def top(low, high): return max(v.co.z for v in shirt.data.vertices if low < abs(v.co.x) < high)
+    climb = top(.06, .13) - top(.13, .19)                   # the collar against the shoulder beside it (a figure 1 m high)
+    expect(climb < .01, f'the collar ends {climb * 1000:.0f} mm above the shoulders beside it: two points')
+    metric('chibi: how far the collar climbs above the shoulders (mm)', climb * 1000, better='lower', unit='mm')
+    coat = g.tshirt(body, offset=.05, name='coat'); H = g._height(body)
+    high = max(v.co.z for v in coat.data.vertices if Vector((v.co.x, v.co.y - body.joints['neck'].y)).length < .16)
+    expect(high < max(v.co.z for v in body.mesh.data.vertices) - .015 * H, f'the collar of a thick shirt climbs the neck to {high:.3f} m')
+    hip = g.poses_of(body)['deep sit']['thigh.L'][0]
+    expect(-70 < hip < -55, f'a chibi sits with {-hip:.0f}° at the hip')
+    body, rig = figure('adult'); expect(g.poses_of(body)['deep sit']['thigh.L'][0] == -95, 'a grown person no longer sits as deep')
 
 
 @case('fault: clothes made too tight are reported, by area and place, as a must fix')

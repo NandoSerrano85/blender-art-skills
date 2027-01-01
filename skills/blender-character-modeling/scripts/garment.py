@@ -227,11 +227,13 @@ def _along(J, S, E, frac):
     a, c = J[S], J[E]; return a.lerp(c, frac), (c - a).normalized()
 
 
+def _few_heads(body): return min(1.0, max(0.0, (4.5 - _height(body) / body.head_size) / 2))         # 0 from 4.5 heads up, 1 at 2.5
+
+
 def _roomy(body):
     """How much more room cloth needs on a figure drawn with few heads: its thick, short limbs fold into each other. 1 from 4.5 heads up,
-    2.6 at 2.5 (measured: at 1 the chibi's sleeves show skin with the arms up and in a stride; at 2 only its deep sit still does, and
-    at 2.6 let_out closes that too)."""
-    return 1 + 1.6 * min(1.0, max(0.0, (4.5 - _height(body) / body.head_size) / 2))
+    1.6 at 2.5 (measured on the chibi with let_out: at 1.4 skin still shows with the arms up)."""
+    return 1 + .6 * _few_heads(body)
 
 
 def _neck(S, J, H):
@@ -249,18 +251,20 @@ def _neck(S, J, H):
 
 
 def tshirt(body, sleeve=None, length=0.0, collar=1.0, offset=None, **kw):
-    """A T-shirt: down to the top of the hips (length: metres lower), sleeves to `sleeve` of the upper arm (left out: .5, and .9 on a chibi,
-    whose upper arm is mostly inside its trunk), a round neck (collar: 1 is a close
+    """A T-shirt: down to the top of the hips (length: metres lower), sleeves to `sleeve` of the upper arm (left out: .5, and .6 on a chibi), a round neck (collar: 1 is a close
     crew neck, more is wider). The sizes come from the body's joints."""
     J = body.joints; H = _height(body); S = _Skin(body); hem = J['hips'].z - .03 * H - length
     offset = offset if offset is not None else .016 * H * _roomy(body)
-    sleeve = sleeve if sleeve is not None else .5 + .25 * (_roomy(body) - 1)
-    mid, radius, foot = _neck(S, J, H); radius = radius * collar + offset
+    few = _few_heads(body); sleeve = sleeve if sleeve is not None else .5 + .1 * few
+    mid, radius, foot = _neck(S, J, H); radius = radius * collar + offset; top = None
+    if few:                                                    # a short neck stands in the shoulders: cloth that climbs it ends in two points beside it
+        beside = [p.z for p in S.co if 1.6 * radius < abs(p.x - mid.x) + offset < 2.4 * radius and abs(p.y - mid.y) < .5 * radius]
+        if beside: top = max(beside) + offset + .004 * H
     def where(p, skin):
         side = 'L' if p.x > 0 else 'R'; a, d = _along(J, 'shoulder.' + side, 'elbow.' + side, sleeve)
         if skin.share(p, ARM) > .5: return (a - p).dot(d)
         a, b = Vector((p.x - mid.x, p.y - mid.y)).length - radius, foot - p.z; collar_edge = (a + b + math.hypot(a - b, .012 * H)) / 2      # the larger of the two, rounded: no point at the shoulders
-        return min(p.z - hem, collar_edge)
+        return min(p.z - hem, collar_edge, H if top is None or abs(p.x - mid.x) > 2 * radius else top - p.z)
     return from_body(body, where, offset, name=kw.pop('name', 't-shirt'), **kw)
 
 
@@ -286,6 +290,13 @@ POSES = {'arms up': {**_both('upper arm', (0, -120, 0)), **_both('clavicle', (0,
          'deep sit': {**_both('thigh', (-95, 0, 0)), **_both('shin', (105, 0, 0)), 'spine': (12, 0, 0), 'chest': (8, 0, 0), **_both('upper arm', (-30, 0, 0))},
          'stride': {'thigh.L': (-35, 0, 0), 'shin.L': (10, 0, 0), 'thigh.R': (22, 0, 0), 'shin.R': (35, 0, 0), 'upper arm.L': (22, 0, 0), 'upper arm.R': (-28, 0, 0), 'forearm.R': (-25, 0, 0)},
          'twist': {'spine': (0, 0, 16), 'chest': (0, 0, 18), 'neck': (0, 0, -10), 'upper arm.L': (-20, 0, 25), 'upper arm.R': (20, 0, 25)}}
+
+
+def poses_of(body):
+    """POSES, with the deep sit only as deep as this body's thighs allow: on a figure of few heads they meet the belly long before a grown
+    person's do (2.5 heads: 62° at the hip in place of 95°; deeper, the shirt is folded between the two)."""
+    k = 1 - .35 * _few_heads(body) if hasattr(body, 'head_size') else 1.0
+    return {**POSES, 'deep sit': {n: tuple(a * k for a in e) if n.split('.')[0] in ('thigh', 'shin') else e for n, e in POSES['deep sit'].items()}}
 
 
 class _Posed:
@@ -406,14 +417,14 @@ FLOOR = .6e-4      # square metres of skin that may show on a figure of 1.7 m be
 
 
 def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
-    """Does the skin show through the clothes when the body moves? The rig goes through `poses`: {name: {bone: degrees}} (left out: POSES, arms
-    up, deep sit, stride, twist, after the rest pose), or a list of frame numbers of the current clip. Skin counts as shown where it was under
+    """Does the skin show through the clothes when the body moves? The rig goes through `poses`: {name: {bone: degrees}} (left out: poses_of(body),
+    arms up, deep sit, stride, twist, after the rest pose), or a list of frame numbers of the current clip. Skin counts as shown where it was under
     cloth at rest, no cloth is over it now and cloth lies just beneath it; skin past a cuff or a collar, skin within a width of a garment's edge,
     and a belt that sinks into the skin with its outside still out, do not. Returns {'poses': {name: {'area' (m²), 'places': {bone: m²}, 'depth'
     (m), 'at'}}, 'clean', 'notes'}. Garments over each other are held to mesh_check.layers too, where this kit has it."""
     o = _mesh(body); rig = _rig(o); garments = [garments] if isinstance(garments, bpy.types.Object) else list(garments)
     if not garments: raise ValueError('clip_test: no garments')
-    if poses is None: poses = {'rest': {}, **POSES}
+    if poses is None: poses = {'rest': {}, **poses_of(body)}
     elif not isinstance(poses, dict): poses = {f'frame {f}': f for f in poses}
     else: poses = {'rest': {}, **poses}
     H = _height(body) if hasattr(body, 'bones') else max(o.dimensions); over, deep, width = _reach(H); graze = .0004 * H / 1.7
@@ -495,7 +506,7 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
         found = []; res = clip_test(body, garments, poses, floor=0.0, quiet=True, found=found)
         if not found: break
         need = [{} for _ in garments]; rig = _rig(o)
-        rest = {'rest': {}, **(POSES if poses is None else poses)}
+        rest = {'rest': {}, **(poses_of(body) if poses is None else poses)}
         with _Posed(_rig(o)) as posed:
             for name in dict.fromkeys(f[0] for f in found):
                 posed.set(rest[name]); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
@@ -528,7 +539,7 @@ def hide_under(body, garments, poses=None, how='delete', depth=None, margin=None
     if how not in ('delete', 'push'): raise ValueError(f"hide_under: how is 'delete' or 'push', not {how!r}")
     if o.data.shape_keys: raise ValueError(f'hide_under: {o.name} has shape keys; hide its skin before they are made')
     H = _height(body) if hasattr(body, 'bones') else max(o.dimensions); over, deep, width = _reach(H); margin = margin if margin is not None else H / 60
-    poses = {'rest': {}, **(poses if poses is not None else POSES)}
+    poses = {'rest': {}, **(poses if poses is not None else poses_of(body))}
     covered = None
     with _Posed(rig) as posed:
         for name, pose in poses.items():

@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-01 More room is the costly way to stop a chibi's clothes showing skin
+- Saw: at 2.6 times an adult's room the clip test was clean and the shirt was a box that stood open at the sides with the arms up.
+- Cause: a long sleeve over an arm that lies in the trunk, and a deep sit the body cannot make without folding the cloth between belly and thigh, were both answered with offset.
+- Do: shorten the sleeve and pose the sit no deeper than the thighs allow first (garment.poses_of), then give room, and look at the clay renders, not only the clip test.
+- Proof: tests/test_garment.py "chibi: no points beside the neck, and the deep sit is as deep as its thighs allow"
+
 ## 2027-01-01 Measure from a point to a garment's edge as a line, not to its points
 - Saw: a cuff biting 1 mm into the skin was counted as skin showing, although the test skips what lies within a width of an edge.
 - Cause: the rim of a light garment has a point every 3 to 5 cm, so skin between two of them was "far from any edge".
