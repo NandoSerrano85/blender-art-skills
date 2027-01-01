@@ -118,6 +118,13 @@ def with_copy(o, low):
     c = low.copy(); c.data = low.data.copy(); bpy.context.scene.collection.objects.link(c); name = o.name; o = join(name, [o, c]); return o
 
 
+def hard(o, over=28):
+    """Edges that fold by more than `over` degrees are lips and rims that the light mesh has on purpose."""
+    import bmesh
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.edges.ensure_lookup_table(); sharp = [1.0 if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(over) else 0.0 for e in bm.edges]; bm.free()
+    o.data.attributes.new('crease_edge', 'FLOAT', 'EDGE').data.foreach_set('value', sharp)
+
+
 def light(high, low): name = low.name; low.name = name + ' light'; high.name = name; LOW[name] = low; low.hide_render = True; low.hide_set(True); return high
 
 
@@ -238,9 +245,9 @@ def beak(skin):
             for i, v in enumerate(me.vertices):
                 u, w = proj(v.co); k_ = soft((1.5 - math.hypot((abs(u - MID) - 27) / 8, (w - 546) / 5)) / .8)
                 if k_: me.color_attributes['paint'].data[i].color = tuple(c * (1 - k_) + d * k_ for c, d in zip(me.color_attributes['paint'].data[i].color, (.05, .012, .004, 1)))
-        paint(low, 'paint', colour); out.append(o); low.name = name; light(o, low)
+        paint(low, 'paint', colour); out.append(o); low.name = name; hard(low); light(o, low)
     mouth = b.blob('mouth', [(at(768, 604, yb - .008), (px(50), .022, px(19))), (at(732, 597, yb + .002), (px(28), .016, px(11))), (at(804, 597, yb + .002), (px(28), .016, px(11))), (at(768, 619, yb - .016), (px(28), .016, px(6)))], voxel=.0025, smooth=3, material=inner)
-    low = at(768, 610, yb).z
+    low = at(768, 606, yb).z
     paint(mouth, 'paint', lambda q: (*V((.042, .004, .006)).lerp(V((.42, .075, .06)), soft((low - q.z) / .006)), 1)); LOW[mouth.name] = quads.remesh(mouth, 300, sharp=False, quiet=True); paint(LOW[mouth.name], 'paint', lambda q: (.2, .03, .03, 1)); LOW[mouth.name].name = 'mouth light'; out.append(mouth)
     return out
 
@@ -312,7 +319,7 @@ def clothes(green):
         seam = math.exp(-((abs(c.x) - seam_x) / .0030) ** 2) * soft((c.z - .33) / .02) * (c.y < yc) * (r < .2)
         crease = math.sin((c.z - abs(c.x) * .85) * 88 + 3 * N.noise(c * 9)) * .0040 * pit
         soft_folds = N.fractal(V((c.x * 13, c.y * 13, c.z * 7)), 1, 2, 3) * .0042 + math.sin((c.z + abs(c.x) * .5) * 95 + 4 * N.noise(c * 6)) * .0016 * math.exp(-((c.z - .30) / .05) ** 2)
-        if arm and t > -.010 and r < .042: v.co -= way * .040 * soft((.042 - r) / .006)        # the sleeve is open: the flipper comes out of a dark hole
+        if arm and t > -.010 and r < .042: v.co -= way * .022 * soft((.040 - r) / .010)        # the sleeve is open: the flipper comes out of a dark hole
         else: v.co += nrm * (crease + soft_folds - .0030 * hem - .0022 * seam)
     # the scarf: a folded band round the neck, low at the front, with a knot of two rolls
     n, m = 144, 32
@@ -333,14 +340,16 @@ def clothes(green):
 # --- flippers, trousers, feet
 def limbs():
     down = fur('yellow fluff', .0022, (90, 90, 26), sheen=.05, rough=.72, deep=.80); plume = fur('flipper feathers', .0018, (120, 120, 30), sheen=.08, rough=.62, deep=.80); red = p.plastic('red boots', '#c8150d', rough=.22); out = []
-    yellow = lambda q: (1.0, .74 + .05 * N.noise(q * 40) + .10 * max(0, N.noise(q * 310)), .003, 1)
+    yellow = lambda q: (1.0, .74 + .05 * N.noise(q * 40) + .14 * max(0, N.noise(q * 310)), .003 + .05 * max(0, N.noise(q * 260)), 1)
     y0 = -.036; balls = [(at(768, 1176, y0), (px(232), .150, px(92)))]
     for s in (1, -1): balls += [(at(MID + s * 143, 1246, y0), (px(104), .108, px(88))), (at(MID + s * 145, 1290, y0), (px(94), .094, px(52)))]
     T = b.blob('form', balls, voxel=.005, material=down); skin = quads.remesh(T, 1550, sharp=False, quiet=True); bpy.data.objects.remove(T)
     top = at(MID, 1170, y0).z
-    grows = lambda c, n: 0 if n.z < -.85 or c.z > top else .6 + .4 * (N.noise(c * 130) > 0); lies = lambda c: V((c.x * 1.5, (c.y - y0) * 1.5, -4.0))
-    fluff = b.tufts(skin, .0048, tip=.15, segments=1, clear=True, stray=.9, lean=lies, where=grows, jitter=.4, seed=2, name='trousers', material=down)
-    fine = quads.remesh(skin, 11000, sharp=False, quiet=True); hairs = b.tufts(fine, .0060, tip=.2, segments=1, stray=1.0, lean=lies, where=grows, jitter=.6, seed=7, name='hairs', material=down)
+    # full where the front view has its outline, short where it looks straight on
+    grows = lambda c, n: 0 if n.z < -.85 or c.z > top else (.6 + .4 * (N.noise(c * 130) > 0)) * (.45 + .55 * soft((.75 - abs(n.y)) / .3))
+    lies = lambda c: V((c.x * 1.0, (c.y - y0) * 1.0, -1.2))
+    fluff = b.tufts(skin, .0046, tip=.1, segments=1, clear=True, stray=.9, lean=lies, where=grows, jitter=.4, seed=2, name='trousers', material=down)
+    fine = quads.remesh(skin, 11000, sharp=False, quiet=True); hairs = b.tufts(fine, .0068, tip=.15, segments=1, stray=1.0, lean=lies, where=grows, jitter=.6, seed=7, name='hairs', material=down)
     for x in (skin, fine): bpy.data.objects.remove(x)
     for x in (fluff, hairs): paint(x, 'paint', yellow)
     out.append(light(with_copy(hairs, fluff), fluff))
@@ -362,8 +371,8 @@ def limbs():
         for x in (f, g, fine): bpy.data.objects.remove(x)
         def colour(q, s=s):
             j = min(range(len(S_)), key=lambda j: (q - V(S_[j])).length_squared); c = V(S_[j]); off = (q.x - c.x) * s / max(W[j][0], .004)
-            edge = soft((off - .28) / .3); tone = .5 + .5 * N.noise(q * 55)
-            base = V((.80, .66, .68)).lerp(V((.88, .80, .81)), tone); return (*base.lerp(V((.055, .045, .05)), edge * (.75 + .25 * N.noise(q * 260))), 1)
+            edge = soft((off - .68) / .22); tone = .5 + .5 * N.noise(q * 55)
+            base = V((.90, .70, .72)).lerp(V((.98, .82, .82)), tone); return (*base.lerp(V((.055, .045, .05)), edge * (.75 + .25 * N.noise(q * 260))), 1)
         paint(fl, 'paint', colour); paint(barbs, 'paint', colour); out.append(light(with_copy(barbs, fl), fl))
     for s, k in ((1, 'L'), (-1, 'R')):
         if s < 0: out.append(mirrored(boot, 'boot.' + k)); LOW['boot.' + k] = mirrored(LOW['boot.L'], 'boot.R light'); continue
