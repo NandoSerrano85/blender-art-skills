@@ -1702,24 +1702,54 @@ def _():
             for style in runs.STYLES: expect(not held(style, heads, hand), f'{style} is said to whip')
     sc.render.fps = 24
     for lean in (-10, 35, 40, 60): expect(not held('travel', 6, 'R', lean=lean) and not held('travel', 7.5, 'L', lean=lean), f'travel at lean {lean} is said to whip')
-    r = run_poses(6, 'travel', twist=60)[1]; expect([x.severity for x in r['notes'] if 'upper arm.R whips' in x] == ['should fix'], f'an arm that whips is not named: {r["notes"]}')
-    r = run_poses(6, 'ready', roll=45)[1]; expect(any('upper arm.L whips' in x for x in r['notes']), f'the hand on the scabbard throws its elbow about: {r["notes"]}')
+    whips = lambda r: [(x.severity, x) for x in r['notes'] if 'whips' in x]
+    for twist, said in ((31, False), (32, True)):           # 469 and 483 degrees a cycle: each side of the line
+        r = run_poses(6, 'travel', twist=twist)[1]; expect(bool(whips(r)) == said, f'travel at twist {twist}: {r["notes"]}')
+    expect(whips(r)[0][0] == 'should fix' and 'upper arm.R whips: it turns 30 degrees from frame 6 ' in whips(r)[0][1], f'{whips(r)}')
+    r = run_poses(6, 'ready', roll=45)[1]; expect(any('upper arm.L' in x for _, x in whips(r)), f'the hand on the scabbard throws its elbow about: {r["notes"]}')
+    sc.render.fps = 12; r = run_poses(6, 'travel', twist=40)[1]; expect(whips(r), 'an arm that turns 51 degrees in one of nine frames is not named')      # 457 a cycle: so few frames smooth the peak away
+    sc.render.fps = 24; still = Quaternion(); far = Quaternion((1, 0, 0), math.radians(60)); most, at = runs._fastest([far, far, far, still]); expect(at == 2 and near_to(most, 60), f'the step over the join: {most}, {at}')
 
 
-@case('runs: arms drawn straight to the front fold up, and turn as steadily as any others')
+def near_to(a, b): return abs(a - b) < .1
+
+
+def reaching(ahead, over=0.0, heads=6, name='ahead'):
+    """A rig with the sword bones, whose arms are drawn in one line: turned `ahead` degrees from the side to the front and lifted `over` degrees from the level."""
+    bones = dict(sword_bones(heads, 'L')); a, o = math.radians(ahead), math.radians(over)
+    for s, k in (('.L', 1), ('.R', -1)):
+        d = Vector((k * math.cos(a) * math.cos(o), -math.sin(a) * math.cos(o), math.sin(o))); at = Vector(bones['upper arm' + s][0])
+        for n in ('upper arm', 'forearm', 'hand'): h, t, up = bones[n + s]; to = at + d * (Vector(t) - Vector(h)).length; bones[n + s] = (at, to, up); at = to
+    return m.rig(f'{name}{len(bpy.data.objects)}', bones)
+
+
+def wrung(rig, s):
+    """How far the forearm is turned about its own length against the upper arm, in degrees, as the pose stands."""
+    q = rig.pose.bones['forearm' + s].rotation_quaternion; a = math.degrees(2 * math.atan2(q.y, q.w)) % 360; return min(a, 360 - a)
+
+
+@case('runs: arms drawn to the front fold up, and for arms drawn any way at all nothing is wrung or off its hinge in silence')
 def _():
     sc = bpy.context.scene
-    for lean in (0, 1e-6, .0005):                           # exactly ahead, off by what rounding leaves, and a little to the side
+    def look(rig, style, who):
+        r = runs.run(rig, style, clip=f'{style}{len(bpy.data.actions)}', quiet=True); most = {}; past = [x for x in joints.check(rig, quiet=True) if x.severity != 'note']
+        for i in range(1, r['frames'] + 2):
+            sc.frame_set(i)
+            for s in ('.L', '.R'): most[s] = max(most.get(s, 0), wrung(rig, s))
+        expect(not past, f'{who}: {past}')
+        for s in most: expect((most[s] > 90) == any(f'forearm{s} is wrung' in x for x in r['notes']), f'{who}: the forearm{s} turns {most[s]:.0f} degrees about itself, and run() says {r["notes"]}')
+        return r, most
+    for ahead, over in ((90, 0), (90, .00006), (89.97, 0), (90, 2), (90, -2), (92, 0), (88, 0), (92, 2), (90, 20), (90, -20), (75, 10), (105, 0)):      # 92: inward
+        who = f'arms {ahead} ahead and {over} over level'; rig = reaching(ahead, over); m.clip(rig, f'bend{len(bpy.data.actions)}'); joints.bend_elbow(rig, 'L', {1: 0, 9: 70}); sc.frame_set(9)
+        b = rig.pose.bones['forearm.L']; rise = (b.tail - b.head).normalized().z; expect(rise > .6, f'{who}: bend_elbow takes the forearm to {rise:.2f} of its length, not up')
         for style in runs.STYLES:
-            bones = dict(sword_bones(6, 'L'))
-            for s in ('.L', '.R'):
-                d = Vector((lean if s == '.L' else -lean, -1, 0)).normalized(); at = Vector(bones['upper arm' + s][0])
-                for n in ('upper arm', 'forearm', 'hand'): a, b, up = bones[n + s]; to = at + d * (Vector(b) - Vector(a)).length; bones[n + s] = (at, to, up); at = to
-            rig = m.rig(f'ahead{len(bpy.data.objects)}', bones); r = runs.run(rig, style, clip=f'ahead{len(bpy.data.actions)}', quiet=True); past = [x for x in [*r['notes'], *joints.check(rig, quiet=True)] if x.severity != 'note']; expect(not past, f'{style}, arms {lean} off: {past}'); was = {}
-            for i in range(1, r['frames'] + 2):
-                sc.frame_set(i)
-                for n in ('upper arm.L', 'upper arm.R'):
-                    q = rig.pose.bones[n].rotation_quaternion.copy(); turn = math.degrees(was[n].rotation_difference(q).angle) % 360 if n in was else 0; was[n] = q; expect(min(turn, 360 - turn) * r['frames'] < 430, f'{style}, arms {lean} off: {n} turns {turn:.0f} degrees at {i}')
+            r, most = look(rig, style, f'{style}, {who}'); expect(abs(ahead - 90) + abs(over) > 5 or max(most.values()) < 90 and not [x for x in r['notes'] if x.severity != 'note'], f'{style}, {who}: {most}, {r["notes"]}')
+    said = 0
+    for over in range(-90, 91, 15):                         # the whole sphere, where the finding may speak but must not be silent
+        for ahead in range(-90, 270, 15) if abs(over) < 90 else (0,):
+            for o in list(bpy.data.objects): bpy.data.objects.remove(o)      # every frame moves all that is in the scene
+            r, most = look(reaching(ahead, over), 'travel', f'travel, arms {ahead} ahead and {over} over level'); said += max(most.values()) > 90
+    expect(said > 20, f'the sweep holds only {said} wrung forearms, so it shows nothing')
 
 
 @case('runs: a left hander runs as the mirror of a right hander')

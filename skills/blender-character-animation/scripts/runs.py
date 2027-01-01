@@ -31,7 +31,10 @@ STYLES = {
 FEWEST = 9                                                  # frames a cycle: with eight no frame has both feet in the air
 KNEE = 125                                                  # the furthest the knee of the swinging leg folds, degrees
 SHORT = .38                                                 # legs (thigh and shin) under this share of the height are too short for these carries
-WHIP = 470                                                  # an upper arm that turns so fast, in degrees a cycle, whips. The pumping arm of `travel` turns at 341 to 366 at its fastest (5 to 8 heads)
+# An upper arm whips if it turns so fast, in degrees a cycle, or so far in one frame, since few frames smooth the peak away. The pumping arm of
+# `travel`, the fastest, turns at 307 (18 frames a second) to 381 (120) degrees a cycle at 5 to 8 heads, and by 38 in one frame at 12 a second.
+WHIP, JUMP = 470, 45
+WRING = 90                                                  # a forearm turned further about itself against the upper arm is wrung: people reach 79 to 88 on average, the carries 67
 SPINE = ('hips', 'spine', 'chest')
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 
@@ -235,11 +238,9 @@ def run(rig, style='trail', clip=None, start=1, hand='R', quiet=False, **change)
         def arm(s, wrist, elbow, palm):
             l1, l2 = B['upper arm.' + s].length, B['forearm.' + s].length; e, at = _two(P['upper arm.' + s], wrist, l1, l2, elbow)
             short['hand.' + s] = max(short.get('hand.' + s, 0), _over(P['upper arm.' + s], wrist, l1, l2))
-            # The arm is aimed, then turned about its own length until the elbow folds towards the forearm. At rest it folds to the front; from
-            # an arm drawn straight to the front, up.
-            rest = (T['upper arm.' + s] - H['upper arm.' + s]).normalized(); folds = -Y if rest.cross(Y).length > 1e-5 else Z
-            aimed = _aim(rest, e - P['upper arm.' + s]); along = aimed @ rest
-            D['upper arm.' + s] = Quaternion(along, joints._about(along, aimed @ folds, at - e)) @ aimed
+            # The arm is aimed, then turned about its own length until the elbow folds towards the forearm.
+            rest = (T['upper arm.' + s] - H['upper arm.' + s]).normalized(); aimed = _aim(rest, e - P['upper arm.' + s]); along = aimed @ rest
+            D['upper arm.' + s] = Quaternion(along, joints._about(along, aimed @ joints._elbow_way(rest, -Y, Z), at - e)) @ aimed
             D['forearm.' + s] = _aim(T['forearm.' + s] - H['forearm.' + s], at - e)
             P['forearm.' + s], P['hand.' + s] = e, at; D['hand.' + s] = _aim(T['hand.' + s] - H['hand.' + s], palm if palm is not None else at - e)
         sw = -out                                           # the sword hand's side
@@ -284,10 +285,11 @@ def run(rig, style='trail', clip=None, start=1, hand='R', quiet=False, **change)
         if (z - H['root'].z) * up < .01 * size:
             under = 'under' if z < H['root'].z else 'off'
             notes.append(should(f'the {what} is {abs(z - H["root"].z) * up * 100:.0f} cm {under} the ground', 'Make a shorter blade (with_sword(length=)) or raise hips'))
-    for s in 'LR':                                              # an elbow thrown from one side to the other: the joints are in order on every frame, and only the speed tells
-        q = [D['clavicle.' + s].inverted() @ D['upper arm.' + s] for D, _ in done.values()]; a = [math.degrees(x.rotation_difference(y).angle) for x, y in zip(q, q[1:])]
-        a = [min(x, 360 - x) for x in a]; most = max(a)
-        if most * N > WHIP: notes.append(should(f'upper arm.{s} whips: it turns {most:.0f} degrees from frame {start + a.index(most):g} to the next', 'Bring lean, twist and roll nearer to those of the style'))
+    for s in 'LR':                                              # the joints are in order on every frame, and only the speed and the turn of the forearm tell
+        most, at = _fastest([D['clavicle.' + s].inverted() @ D['upper arm.' + s] for D, _ in done.values()])
+        if most * N > WHIP or most > JUMP: notes.append(should(f'upper arm.{s} whips: it turns {most:.0f} degrees from frame {start + at:g} to the next', 'Bring lean, twist and roll nearer to those of the style'))
+        own = (T['forearm.' + s] - H['forearm.' + s]).normalized(); most, at = max((_about_itself(D['upper arm.' + s].inverted() @ D['forearm.' + s], own), -i) for i, (D, _) in enumerate(done.values()))
+        if most > WRING: notes.append(should(f'forearm.{s} is wrung: it is turned {most:.0f} degrees about itself against the upper arm at frame {start - at:g}', f'Draw the arms hanging, 15 to 60 degrees off the body, or share the turn: motion.twist(rig, "forearm.{s}", of="forearm.{s}") after binding'))
     if 'frames' not in change and N > round(S['frames'] * fps / 24):
         seen = f'at {fps:g} frames a second the cycle is {N} frames, {N / fps:.2f} s instead of {S["frames"] / 24:.2f}'
         notes.append(note(seen, 'Fewer frames never show both feet in the air. Play it faster, or render at 18 frames a second or more'))
@@ -326,6 +328,17 @@ def _key(rig, bones, done, H, start, N):
         c.update()
     ad = rig.animation_data
     ad.action[f'runs {ad.action_slot.handle}'] = [float(x) for r in [*kept, (start, end)] for x in r]
+
+
+def _short(q): a = math.degrees(q.angle) % 360; return min(a, 360 - a)
+
+
+def _fastest(turns):
+    """(degrees, which step) of the furthest turn from one of these to the next. The last is the first pose again, so the step over the join counts."""
+    steps = [_short(a.rotation_difference(b)) for a, b in zip(turns, turns[1:])]; return max(steps), steps.index(max(steps))
+
+
+def _about_itself(q, axis): return _short(Quaternion((q.w, *(axis * Vector((q.x, q.y, q.z)).dot(axis)))).normalized())
 
 
 def _aim(a, b): return a.normalized().rotation_difference(b.normalized())
