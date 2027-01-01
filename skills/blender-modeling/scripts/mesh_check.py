@@ -424,30 +424,31 @@ def _layer(objects):
 
 
 def _standing_out(inner, tree, tol):
-    """[(point, how far), ...]: the points of inner that stand outside the layer in `tree`. Three things must say so: straight under the point (against
-    its own normal) lies the front of that layer; nothing of the layer lies over it; and the inner skin gets there through the layer,
-    by a way along its edges that stays on the outer side. The last is what tells a fold that pokes through from a hand held in front of a shirt,
-    and a fault from an arm that goes on past the end of its sleeve."""
-    outside, can = set(), {}
+    """[(point, how far), ...]: the points of inner that stand outside the layer in `tree`. Such a point has the front of that layer straight under it
+    (against its own normal) and nothing of the layer over it. And from where the inner skin comes through the layer, running alongside it, there is a
+    way to it along edges whose points are all like that. The last is what tells a fold that pokes through from a hand held in front of a shirt,
+    a leg that goes on past a hem, or the underside of a boot below one."""
+    outside, over = set(), {}
     for v in inner.verts:
         p, n = v.co, v.normal
         q, m, _, d = tree.find_nearest(p)
         if q is None or (p - q).dot(m) <= 0: continue
         outside.add(v)
-        if d <= tol: continue
         hit, face, _, _ = tree.ray_cast(p, -n)
-        if hit is not None and face.dot(n) > FACING and tree.ray_cast(p + n * tol, n)[0] is None: can[v] = d
+        if hit is not None and face.dot(n) > FACING and tree.ray_cast(p + n * tol, n)[0] is None: over[v] = d
     todo = []
-    for v in outside:                                       # where the skin comes through: an edge from a point outside that crosses the layer
+    for v in over:                                          # where the skin comes through: an edge from such a point that crosses the layer
         for e in v.link_edges:
-            w = e.other_vert(v); way = w.co - v.co; long = way.length
-            if long and tree.ray_cast(v.co, way / long, long)[0] is not None: todo.append(v); break
+            way = e.other_vert(v).co - v.co; long = way.length
+            if not long: continue
+            hit, face, _, _ = tree.ray_cast(v.co, way / long, long)
+            if hit is not None and any(f.normal.dot(face) > FACING for f in e.link_faces): todo.append(v); break      # alongside: a limb that leaves by a hem crosses it squarely
     seen = set(todo)
     while todo:
         for e in todo.pop().link_edges:
             for w in e.verts:
-                if w in outside and w not in seen: seen.add(w); todo.append(w)
-    return [(v.co.copy(), d) for v, d in can.items() if v in seen]
+                if w in over and w not in seen: seen.add(w); todo.append(w)
+    return [(v.co.copy(), over[v]) for v in seen if over[v] > tol]
 
 
 def layers(stack, quiet=False, tol=None):
@@ -458,6 +459,7 @@ def layers(stack, quiet=False, tol=None):
     one already applied into the mesh leaves a lining that faces the body, which is then read as a side of its own.
     tol: metres a point may stand out unreported (default: a thousandth of the outer layer's largest side). The outer layer must be a skin or a sheet
     that a ray can meet: hair, fur and other loose strands cover nothing.
+    A spike so steep that its sides stand across the layer (over 60 degrees) is not seen, and neither is a loose piece that stands out of it whole.
     Returns {'pairs': [{'inner', 'outer', 'points', 'depth' (metres), 'at' (the deepest place, in the world)}], 'notes'}: a pair is listed only when it has points."""
     groups = [list(g) if isinstance(g, (list, tuple)) else [g] for g in stack]
     if len(groups) < 2: raise ValueError('give two layers or more, the innermost first: layers([body, trousers, shirt])')

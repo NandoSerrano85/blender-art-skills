@@ -1146,6 +1146,13 @@ def _():
     expect(len(r['pairs']) == 1 and abs(r['pairs'][0]['depth'] - .01) < 5e-4, f'a sheet pushed up through another: {r}')
 
 
+@case('fault: a fold at a hem is measured where it stands out of the side, not down the leg below the hem')
+def _():
+    legs = tube('trousers', lambda z: .12 - max(0, .2 - z) * .45 - max(0, z - .26) * .45, .05, .35, ends=True)
+    r = through(legs, tube('shirt', .11, .2, .5, ends=True))
+    expect(len(r['pairs']) == 1, f'hips 10 mm wider than the shirt: {r}'); near(r['pairs'][0]['depth'], .01, .001, 'how far the hips stand out, legs below the hem left out')
+
+
 @case('layers that end, touch or sink, and sheets, are not taken for a layer poking through')
 def _():
     def clean(what, *stack):
@@ -1163,6 +1170,9 @@ def _():
     clean('a hand held in front of a shirt', [leg(), hand], tube('shirt', .11, .05, .35, wall=.003))
     patch = flat('patch', 0, -.04, .04); patch.data.transform(Matrix.Rotation(math.radians(90), 4, 'Y')); patch.data.transform(Matrix.Diagonal((1, .08, 1, 1))); patch.data.transform(Matrix.Translation((.13, 0, 0))); patch.data.transform(Matrix.Translation((0, 0, .2))); patch.data.transform(Matrix.Rotation(1, 4, 'Z'))
     clean('a fold that another part of the same layer covers', tube('skin', .1, 0, .4, ends=True, push=fold), [tube('shirt', .11, .05, .35), patch])
+    strands = b.add('fringe', [(x + dx, dy, .23) for x in (-.06, 0, .06) for dx, dy in ((-.004, -.004), (.004, -.004), (.004, .004), (-.004, .004))] + [(x, 0, .19) for x in (-.06, 0, .06)],
+                    [(4 * k + i, 12 + k, 4 * k + (i + 1) % 4) for k in range(3) for i in range(4)] + [(4 * k, 4 * k + 1, 4 * k + 2, 4 * k + 3) for k in range(3)])
+    clean('a fringe that hangs out below a closed hem', strands, tube('shirt', .11, .2, .5, ends=True))
     clean('a sheet that goes on past the edge of the one over it', flat('under', 0, -1, 1), flat('over', .01, -.5, .5))
     clean('two sheets whose faces point down', flat('under', 0, -1, 1, down=True), flat('over', .01, -.5, .5, down=True))
     eye = b.box('eye', (.05, .05, .05), at=(0, -.1, .2), round=.02)
