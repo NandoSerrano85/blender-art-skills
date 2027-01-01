@@ -714,6 +714,31 @@ def _():
     reset(); child = f.body(age='child'); near(crown(child), crown(f.body(age='older child')), 1e-6, "'child' is the older child")
 
 
+@case('age: a young child is not a scaled adult: a straighter trunk, smaller shoulders, a shorter neck', slow=True)
+def _():
+    def wide(B, z):
+        xs = [abs(v.co.x) for v in B.mesh.data.vertices if abs(v.co.z - z) < .012 * crown(B) and abs(v.co.x) < B.joints['shoulder.L'].x]
+        return 2 * max(xs) / crown(B)
+    def shape(**kw):
+        reset(); B = f.body(**kw); J = B.joints; H = crown(B)
+        return (wide(B, J['waist'].z), 2 * J['shoulder.L'].x / H, (B.neck_top - J['shoulder.L'].z) / H,
+                (max(v.co.x for v in B.mesh.data.vertices if abs(v.co.z - J['shoulder.L'].z - .03 * H) < .004 * H) - J['shoulder.L'].x) / H)       # how far the cap reaches over the joint
+    young = shape(age='young child'); plain = shape(heads=6, height=1.6 * .64)       # the kit's own figure of the same head count and height
+    expect(young[0] > 1.07 * plain[0], f'the waist of a young child is filled: {young[0]:.3f} of the height against {plain[0]:.3f}')
+    expect(young[1] < .97 * plain[1], f'narrower shoulders: {young[1]:.3f} against {plain[1]:.3f}')
+    expect(young[2] < .90 * plain[2], f'a shorter neck: {young[2]:.3f} against {plain[2]:.3f}')
+    expect(young[3] < .75 * plain[3], f'a smaller cap over the shoulder: {young[3]:.4f} against {plain[3]:.4f}')
+
+
+@case('age: a cut at the shoulder joints takes far more off the hips of an infant than of an adult')
+def _():
+    share = {}
+    for age in ('infant', 'adult'):
+        reset(); B = f.body(age=age); share[age] = 2 * .95 * B.joints['shoulder.L'].x / crown(B) / hip_breadth(B)
+    between(share['infant'], .75, .87, 'infant: a cut at .95 of the shoulder joints, over the width of the hips')
+    between(share['adult'], .89, 1.0, 'adult: the same')
+
+
 @case('age: a number of years lies between the presets, and what is outside the table is refused or held')
 def _():
     five, eight = f.age_of(5), f.age_of(8); mid = f.age_of(6.5)
@@ -756,6 +781,9 @@ def _():
     back = lambda B: max(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .03 and B.joints['chest'].z < v.co.z < B.joints['neck'].z)
     front = lambda B: min(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .03 and B.joints['chest'].z < v.co.z < B.joints['neck'].z)
     expect(front(bent) < front(straight) - .01, f'the skin leans with the joints: {front(bent):.3f} against {front(straight):.3f}')
+    def flesh(B, k):
+        p = B.joints[k]; return min((v.co - p).length for v in B.mesh.data.vertices)
+    for k in ('elbow.L', 'wrist.L'): near(flesh(bent, k), flesh(straight, k), .004, f'the skin of the arm stays round {k}')
     for B in (elder, bent): expect(not fc.check(B, quiet=True, age='elder'), f'a stooped elder is held to its height upright: {fc.check(B, quiet=True, age="elder")}')
 
 

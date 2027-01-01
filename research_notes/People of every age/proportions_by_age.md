@@ -286,6 +286,22 @@ How these were calculated (`ratios.py`):
 - `figure_check.anatomy` switches its adult rules by head count: a floor on thickness from adult soldiers, chest and seat rules from 4.9 heads (`BUILD_FROM`), joint ranges from 6.4 (`ADULT_FROM`). Run on today's `figure.body` at heads 4.6 to 8 it writes **no note** by default. With `adult=True` forced, builds under 6.6 heads are noted; `adult=False` turns the adult rules off. A child built thinner than the kit's, as narrower hips suggest, could meet the floor: none of it was tested on a child.
 - **Not in the table, to settle before a builder of faces and hands (phase 3):** shoulder breadth at 1 to 4 years; neck; face layout apart from the eye line (face width and length are in [7] and [22]). Arm and hand (table 1a notes, [23]), foot ([6]), knee height ([6], [8], [23]) and chest and belly depth at 12 to 14 (the second paper of [8]) have sources and are not yet worked into targets.
 
+## Phase 2: what was built, and how it looks
+
+`figure.body(age=...)` builds the preset table, and `figure_check.by_age` holds the two limits. The picture is made by `seven_ages.py` in this folder: the presets as plain clothed mannequins, and the elder once more with `stoop=50`.
+
+![The ages side by side](seven_ages.png)
+
+What was built beside the table, by eye and not measured (`AGES` in `figure.py`): narrower shoulders and a smaller shoulder cap, a fuller waist and a shorter neck for the young; hips under 8 years; a slightly fuller waist in middle and old age. The crotch reads within .001 of the table on Blender 5.3.1.
+
+Judged from the picture by its builder, not by a second reader:
+
+- Infant, toddler and young child read as young children, by head size, leg length and a straight trunk.
+- The older child reads as a child mostly by height and head size. At the same height as the adult the difference is mild.
+- Teenager, adult and middle age cannot be told apart without a label. The table differs by 4 % in height and 0.15 of a head.
+- The elder reads only a little from the front. The preset's back (35°) hardly shows from the side; `stoop=50` does.
+- Face, skin and hair would have to carry the difference. They are phases 3 and 4.
+
 ## 5. Not found, and where sources disagree
 
 Not found: measured head height from 1 to 10 years (measured only from 11.7, [6]); nose and mouth heights of children; eyes under 6.9 years; any breadth at 1 to 4 years; a child's arm from joint to joint (shoulder tip to fingertip is in [23]); body breadths, sitting height or limb shares of old people; body proportions of 40 to 65 year olds; forward head and knee bend in old age; how fat and muscle change the outline with age.

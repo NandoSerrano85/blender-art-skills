@@ -25,6 +25,18 @@ Write down: height in heads, the largest shape in the outline (round, square, tr
 | 7 to 7.5 | real adult | eyes at half the height of the head |
 | 8 and more | heroic, fashion | small head, long legs |
 
+## People of every age
+
+```python
+b = f.body(age='toddler')             # 'infant', 'toddler', 'young child', 'child', 'preteen', 'teenager', 'adult', 'middle age', 'elder', or years
+h = f.Head(size=b.head_size, at=b.head_at)
+fc.check(b, age='toddler')            # say the age again: it is never guessed
+```
+
+An age sets the head count, the crotch height, the height against the grown person, the hips and the back, from measured data (`research_notes/People of every age` in the repository). It also softens shoulders, waist and neck for the young; those were drawn by eye, not measured. Without `height=` the ages stand in true proportion to a 1.6 m adult. `heads=`, `height=`, `hips=`, `shoulders=`, `limbs=` beside it win. `stoop=` 45 to 55 bends an old back. **Do not make a child by scaling an adult down.**
+
+The check knows two limits only: at 2 years the crotch at most 0.475 of the height, at 1 to 2 years at most 6.5 heads. Elsewhere its silence says nothing. Look at the figure. Teenager, adult and middle age hardly differ in the body, and age in the face and skin is not built yet. Dress children plainly, and cut clothes by the joints, not by widths that suit an adult.
+
 ## The kit
 
 ```python
@@ -77,6 +89,7 @@ A drawn face with switchable features needs no special mesh. A face that deforms
 ```python
 import figure_check as fc
 fc.check(body, clothes=[shirt], parts=[head.mesh])   # skeleton that will not rig, feet off the ground, a lopsided mesh, joints outside the skin, legs fused into one, clothes under it, odd proportions
+fc.by_age(body, 2)                                   # is a figure that is meant to be a toddler built as a small adult?
 fc.anatomy(body)                                     # a body you built or changed yourself against measured people: joint heights, limb lengths, breadths, side profile
 fc.skeleton(bones)                                   # a bone list you wrote by hand, before a rig is built from it
 fc.check(body, clothes=[shirt], parts=parts, hero=True)      # the main character: also built of parts (needs=('eyes', 'brows', 'hair', 'clothes'); names are read word by word, kinds={'hair': [quiff]} for the rest) and standing in an A or T pose
