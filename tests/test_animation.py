@@ -1681,6 +1681,22 @@ def _():
     expect(toe.z - along(P[1], 'toe.L').z > -.2, f'the toes point into the ground as the heel lifts ({toe.z:.2f})')
 
 
+@case('runs: every joint stays inside what people do, in every style, for either hand, at any frame rate, and the elbows fold on their hinge')
+def _():
+    sc = bpy.context.scene
+    for fps, heads, hands in ((24, 7.5, 'RL'), (24, 5, 'RL'), (60, 6, 'RL')):
+        sc.render.fps = fps
+        for hand in hands:
+            for style in runs.STYLES:
+                rig, r, P = run_poses(heads, style, hand); past = [x for x in joints.check(rig, quiet=True) if x.severity != 'note']
+                expect(not past, f'{style}, {heads} heads, hand {hand}, {fps} a second: {past}'); was = {}
+                for i in range(1, r['frames'] + 2):         # the turn of the upper arm about its own length runs on evenly, over the join too
+                    sc.frame_set(i)
+                    for n in ('upper arm.L', 'upper arm.R'):
+                        q = rig.pose.bones[n].rotation_quaternion.copy(); turn = math.degrees(was[n].rotation_difference(q).angle) % 360 if n in was else 0; was[n] = q
+                        expect(min(turn, 360 - turn) < 1000 / fps, f'{style}, {heads} heads, hand {hand}: {n} turns {min(turn, 360 - turn):.0f} degrees in one frame of {fps} a second, at {i}')
+
+
 @case('runs: a left hander runs as the mirror of a right hander')
 def _():
     for style in runs.STYLES:
