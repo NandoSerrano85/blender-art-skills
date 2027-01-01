@@ -51,6 +51,8 @@ def _():
     right(drawing.trace(kept('plain', figure()), 1.70), 'plain grey')
     y, x = np.mgrid[0:H, 0:W]; a = figure(line=4); paper = np.abs(a[..., 0] - .85) < 1e-3; a[..., :3] -= ((y / H * .15 + x / W * .12) * paper)[..., None]
     right(drawing.trace(kept('gradient', a), 1.70), 'a gradient down and across')
+    a = figure(colour=(.6, .6, .6)); paper = np.abs(a[..., 0] - .85) < 1e-3; a[..., :3] -= ((x / W * .22) * paper)[..., None]
+    right(drawing.trace(kept('sideways', a), 1.70), 'a grey figure on a ground that darkens to one side')
     right(drawing.trace(kept('outline', figure(line=7)), 1.70), 'an outline of 7 pixels: the outer edge counts')
     rng = np.random.default_rng(1); a = figure(paper=.93, line=3); a[..., :3] = np.clip(a[..., :3] + rng.normal(0, .025, (H, W, 1)), 0, 1)
     right(drawing.trace(kept('noisy', a, jpeg=True), 1.70), 'noise and JPEG blocks')
@@ -100,6 +102,9 @@ def _():
     t = drawing.trace(path, 1.70); expect(t['silhouette']['doubt'].sum() == 70 * 60 and any('counts for neither' in n for n in t['notes']), f'{t["notes"]}')
     gap = drawing.trace(path, 1.70, holes='gap'); fill = drawing.trace(path, 1.70, holes='fill')
     expect(not gap['silhouette']['mask'][480, 300] and fill['silhouette']['mask'][480, 300] and not fill['silhouette']['doubt'].any(), 'holes= is not obeyed')
+    b = figure(); b[np.abs(b[..., 0] - .85) < 1e-3] = 0; b[450:520, 270:330] = 0          # a render with a real gap where the drawing is pale
+    r = drawing.overlay(t, kept('holed', b), out('holed_over.png'))
+    expect(r['agree'] == 1.0, f'what the drawing does not say counts for neither: {r["agree"]} {r["notes"]}')
 
 
 @case('drawing: a picture laid over itself agrees 100 %, and one made 10 % wider at one height is reported there, with its sign and size')
@@ -136,6 +141,10 @@ def _():
     expect(drawing.trace(kept('cutbust', cut), .25, marks=(crown, chin))['mm_per_px'], 'a bust cut off below is read between its marks')
     r = drawing.overlay(kept('cutbust', cut), kept('whole', figure()), out('bust_over.png'), height=.25, marks=(crown, chin), render_marks=(crown, chin))
     expect(r['agree'] > .995, f'the part the bust shows agrees with the whole figure: {r["agree"]} {r["notes"]}')
+    whole = figure(); whole[np.abs(whole[..., 0] - .85) < 1e-3] = 0; scaled = kept('scaled', whole)
+    finding.mark(scaled, {**finding.stamp(), 'mm_per_px': MM})                                    # as studio() writes it
+    r = drawing.overlay(t, scaled, out('bust_over.png'))
+    expect(r['agree'] > .995, f'a render that carries its scale is laid on the bust\'s upper mark: {r["agree"]} {r["notes"]}')
     r = drawing.overlay(kept('cutbust', cut), kept('whole', figure()), out('bust_over.png'), height=.25, marks=(crown, chin))
     expect(r['agree'] is None and any('render_marks' in n for n in finding.must_fix(r['notes'])), f'nothing says how the render is to be scaled: {r}')
 
