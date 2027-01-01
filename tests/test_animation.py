@@ -2466,12 +2466,20 @@ def _():
             for k in at: sc.frame_set(k); out_[what, k] = {n: rig.matrix_world @ rig.pose.bones[names.get(n, n)].tail for n in ('head', 'hand.L', 'hand.R', 'foot.L', 'foot.R')}
             if what in ('walk', 'jump'): r = getattr(gait, what + '_notes')(rig, quiet=True); expect(not r['notes'], f'{what}: {r["notes"]}')
         return out_
-    bones = f.body(1.7, 7.5).bones; rig = m.rig('rig', bones); good = moves(rig, {}); mix = {'hips': 'Hips', 'spine': 'Spine', 'chest': 'Spine1', 'neck': 'Neck', 'head': 'Head'}
+    def plain(rig, names, size):                               # motion.pose itself: each axis for head, arm and shin, and a move of the hips
+        m.clip(rig, 'plain'); rows = [(n, {ax: a}) for n, a in (('head', 20), ('upper arm.L', 30), ('upper arm.R', -30), ('shin.L', 12)) for ax in range(3)] + [('hips', None)]; sc = bpy.context.scene; out_ = {}
+        for i, (n, t_) in enumerate(rows):
+            if t_: m.pose(rig, names.get(n, n), {10 * i: (0, 0, 0), 10 * i + 5: tuple(t_.get(ax, 0) for ax in range(3)), 10 * i + 9: (0, 0, 0)}, meant=True)
+            else: m.pose(rig, names.get(n, n), move={10 * i: (0, 0, 0), 10 * i + 5: (.1 * size, -.2 * size, .05 * size)})
+        for i, row in enumerate(rows): sc.frame_set(10 * i + 5); out_[str(row)] = {b_.name: [rig.matrix_world @ x for x in (b_.head, b_.tail)] for b_ in rig.pose.bones}
+        return out_
+    bones = f.body(1.7, 7.5).bones; rig = m.rig('rig', bones); good = moves(rig, {}); flat = plain(rig, {}, 1); mix = {'hips': 'Hips', 'spine': 'Spine', 'chest': 'Spine1', 'neck': 'Neck', 'head': 'Head'}
     for s, q in (('.L', 'Left'), ('.R', 'Right')): mix.update({a + s: q + b_ for a, b_ in (('clavicle', 'Shoulder'), ('upper arm', 'Arm'), ('forearm', 'ForeArm'), ('hand', 'Hand'), ('thigh', 'UpLeg'), ('shin', 'Leg'), ('foot', 'Foot'), ('toe', 'ToeBase'))})
     mix = {k: 'mixamorig:' + v for k, v in mix.items()}; turn = lambda a, ax: Matrix.Rotation(math.radians(a), 4, ax)
     for name, M, names in (("Mixamo's names, Y up, turned and at a hundredth", Matrix.Scale(100, 4) @ turn(-90, 'X'), mix), ("the kit's names, Y up", turn(-90, 'X'), {}), ('X up', turn(90, 'Y'), {}), ('head down', turn(180, 'Y'), {})):
         reset(); rig = m.rig('rig', {names.get(n, n): (tuple(M @ Vector(a)), tuple(M @ Vector(b_)), names.get(up, up)) for n, (a, b_, up) in bones.items()}); rig.matrix_world = M.inverted(); bpy.context.view_layer.update()
-        knee = names.get('shin.L', 'shin.L'); back = tuple(math.degrees(x) for x in (M.to_quaternion() @ Quaternion((1, 0, 0), math.radians(-90)) @ M.to_quaternion().inverted()).to_euler()); m.clip(rig, 'a'); e = said(lambda: m.pose(rig, knee, {1: back})); expect('bends backward' in e, f'{name}: a knee bent backward: {e}')
+        knee = names.get('shin.L', 'shin.L'); m.clip(rig, 'a'); e = said(lambda: m.pose(rig, knee, {1: (-90, 0, 0)})); expect('bends backward' in e, f'{name}: a knee bent backward: {e}')
+        new = plain(rig, names, M.median_scale); off = {k: max((x - y).length for n in flat[k] for x, y in zip(flat[k][n], new[k][names.get(n, n)])) for k in flat}; expect(max(off.values()) < .001, f'{name}: motion.pose goes elsewhere than on the upright rig, in mm: {[(k, round(v * 1000, 1)) for k, v in off.items() if v > .001]}')
         new = moves(rig, names); far = max((new[k][n] - good[k][n]).length for k in good for n in good[k]); expect(far < .004, f'{name}: {far * 1000:.0f} mm from where the upright rig goes, at {max((new[k][n] - good[k][n]).length for k in good for n in good[k])}'); metric(f'{name}: furthest from the upright rig, mm', far * 1000, better='lower')
     reset(); _, rig = person(7.5, 1.7); rig.matrix_world = turn(90, 'Y') @ turn(25, 'X'); bpy.context.view_layer.update(); w, r = walks(rig); expect(not r['notes'], f'a rig that lies on its side: {r["notes"]}'); expect(not hard(joints.check(rig, quiet=True)), 'on its side')
     reset(); rig = m.rig('rig', {n: (tuple(turn(50, 'X') @ Vector(a)), tuple(turn(50, 'X') @ Vector(b_)), up) for n, (a, b_, up) in bones.items()})

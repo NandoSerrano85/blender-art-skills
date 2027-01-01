@@ -88,10 +88,16 @@ class Person:
         if d.length > 1e-9 and d.normalized().z < .7:       # not up the armature's own Z: then up the one of its axes that the trunk follows
             i = max(range(3), key=lambda j: abs(d[j])); a = Vector(); a[i] = math.copysign(1, d[i])
             if d.normalized().dot(a) > .94: self.frame = (Quaternion((1, 0, 0), math.pi) if a.z < 0 else a.rotation_difference(Vector((0, 0, 1)))).to_matrix()
-        self.up = Vector((0, 0, 1)); d = Vector()
-        for s in ('.L', '.R'): d += self.toward(s) or Vector()      # the feet say which way the figure faces; without them its left and right do
-        if d.length < 1e-6 and all('leg' + s in self.bone for s in ('.L', '.R')): d = (self.head(self.bone['leg.L']) - self.head(self.bone['leg.R'])).cross(self.up); d.z = 0
+        self.up = Vector((0, 0, 1)); d = self._front()
+        if self.frame != Matrix.Identity(3) and d.length > 1e-6:      # turned upright, it also faces -Y, as near as a quarter turn brings it: x nods and y tilts for motion.pose
+            a = round(math.atan2(-d.x, -d.y) / (math.pi / 2)) % 4; self.frame = Matrix([[round(x) for x in r] for r in Quaternion(self.up, a * math.pi / 2).to_matrix() @ self.frame]); d = self._front()
         self.ahead = Vector((0, -1, 0)) if d.length < 1e-6 or d.normalized().y < -.94 else d.normalized(); self.left = self.up.cross(self.ahead)
+
+    def _front(self):
+        """Which way the figure faces: the feet say it; without them its left and right do."""
+        d = sum((self.toward(s) or Vector() for s in ('.L', '.R')), Vector())
+        if d.length < 1e-6 and all('leg' + s in self.bone for s in ('.L', '.R')): d = (self.head(self.bone['leg.L']) - self.head(self.bone['leg.R'])).cross(self.up); d.z = 0
+        return d
 
     def head(self, name): return self.frame @ self.rig.data.bones[name].head_local
 
@@ -202,6 +208,11 @@ def person(rig, names=None):
     rig_check.poses reads, and Mixamo's), a trunk that stands, thighs that hang and hands above the knees: a horse's "forearm" ends at the
     ground, and a bird or a dinosaur leans. Which way the armature lies, and which of its axes is up, does not matter. names={'leg.L': 'L_UpLeg'} gives the ones that are called something else; the parts are those in PARTS."""
     return _who(rig, names)[0]
+
+
+def upright(rig):
+    """The turn from the armature's axes to those of the figure standing upright, as motion.pose takes its angles: none for most rigs, and for one that is no person's."""
+    p = person(rig); return p.frame if p else Matrix.Identity(3)
 
 
 def _deg(a): return math.degrees(a)
@@ -338,13 +349,13 @@ _TOLD = set()
 
 
 def allow(rig, bone, turns, names=None):
-    """What motion.pose asks before it keys this one bone: the findings for {frame: turn about the armature's axes at rest}, the other bones of each joint
+    """What motion.pose asks before it keys this one bone: the findings for {frame: turn about the axes of the standing figure}, the other bones of each joint
     taken at rest. Worst of each movement only. [] for a rig that is not a person's; where it has arms and legs all the same, the reason is said, once for each rig."""
     p, why = _who(rig, names); named = lambda words: any(w in b.name.lower() for b in rig.data.bones for w in words)
     if not p:
         if rig.session_uid in _TOLD or not (named(('arm', 'elbow')) and named(('leg', 'knee', 'thigh', 'calf', 'shin'))): return []
         _TOLD.add(rig.session_uid); return finding.about([note(f'the joints of {rig.name} are not held against what people do: it {why.split(":")[0]}', 'Right for an animal. For a person, name the bones as figure.body does (upper arm.L, forearm.L, thigh.L, shin.L) and draw it standing, or look with joints.check(rig, names={...})')], rig.name, 'motion.pose')
-    return finding.about(_worst(p, _ask(p, {bone: {f: p.frame @ R @ p.frame.transposed() for f, R in turns.items()}})), rig.name, 'motion.pose')
+    return finding.about(_worst(p, _ask(p, {bone: turns})), rig.name, 'motion.pose')
 
 
 def _clip(rig): return rig.animation_data.action if rig.animation_data else None

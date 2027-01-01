@@ -474,16 +474,18 @@ def _attach(mesh, rig):
 
 def pose(rig, bone, rotate=None, move=None, stretch=None, meant=False):
     """Keys for one bone. rotate {frame: (x, y, z) degrees about the WORLD axes at rest}, so x is always a nod and z always a turn, however the
-    bone was drawn. move {frame: (x, y, z)} metres. stretch {frame: s} squash and stretch along the bone, keeping its volume.
+    bone was drawn. move {frame: (x, y, z)} in the rig's own units (metres, unless it is scaled). stretch {frame: s} squash and stretch along the bone, keeping its volume.
+    Precisely, they are the armature's own axes, which are the world's where its object is not turned. On a person's rig (joints.person, by its names) whose trunk follows another
+    axis than Z, as FBX files often have it, they are those of the figure standing upright and facing -Y; on any other rig the armature's own, so turn such a rig upright and apply that first.
     Between two keys a bone takes the short way round, so keep them under 120 degrees apart: for a half turn or a full spin add keys in
     between (0, 120, 240, 360). A stretched bone passes its stretch to its children.
     On a person's rig the turn is held against what people's joints do (joints.LIMITS): past the measured mean it is said, and past the most that was ever
     measured, or a knee bent sideways, it is refused and nothing is keyed. meant=True: the pose is meant, so key it and say nothing; joints.check
     remembers it for these frames, as far as it goes here."""
     import joints
-    pb = rig.pose.bones[bone]; rest = pb.bone.matrix_local.to_3x3(); turns = {f: Euler([math.radians(a) for a in e], 'XYZ').to_matrix() for f, e in (rotate or {}).items()}
+    pb = rig.pose.bones[bone]; up = joints.upright(rig) if meant is not None else Matrix.Identity(3); rest = up @ pb.bone.matrix_local.to_3x3(); turns = {f: Euler([math.radians(a) for a in e], 'XYZ').to_matrix() for f, e in (rotate or {}).items()}      # meant=None: a helper that has asked already, and turned its angles itself
     if turns and pb.rotation_mode != 'QUATERNION': raise ValueError(f'pose: {bone} is set to rotation mode {pb.rotation_mode}, and the keys of pose are quaternions, which would move nothing. Set {rig.name}.pose.bones["{bone}"].rotation_mode = "QUATERNION" first. Nothing was keyed')
-    past = joints.allow(rig, bone, turns) if turns and meant is False else []      # None: a helper that has asked already
+    past = joints.allow(rig, bone, turns) if turns and meant is False else []
     if any(f.severity == 'must fix' for f in past): raise ValueError('pose: ' + '; '.join(f for f in past if f.severity == 'must fix') + '. Nothing was keyed')
     if past: finding.show(past, '  ')
     for f, e in (rotate or {}).items():

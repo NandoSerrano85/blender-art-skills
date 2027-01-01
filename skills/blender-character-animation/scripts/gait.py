@@ -134,7 +134,7 @@ class _Figure:
         act['travel'] = bool(travel)
         for n in bones: joints._key(self.rig, n, {f: r[0][n] for f, r in rows.items()}, {f: tuple(r[1] + (travel[f] if travel and not top else Vector())) for f, r in rows.items()} if n == g['hips'] else None, self.p)
         if 'meant' in act: del act['meant']                 # these poses are not meant but worked out: joints.check goes on asking about them
-        if travel and top: back = self.p.frame.transposed(); motion.pose(self.rig, top.name, move={f: tuple(back @ v) for f, v in travel.items()})
+        if travel and top: back = self.p.frame.transposed(); motion.pose(self.rig, top.name, move={f: tuple(back @ v) for f, v in travel.items()}, meant=None)
         for c in motion.of(self.rig):
             for x in c.keyframe_points: x.interpolation = 'LINEAR'      # every frame has its key: nothing is left to guess between two
         act['keyed'] = self.print(act)
