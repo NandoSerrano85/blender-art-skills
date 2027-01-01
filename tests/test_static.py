@@ -410,6 +410,14 @@ def _():
                 expect(re.fullmatch(r'\d\d-[a-z0-9-]+\.md', g), f'{where}/graders/{g}: name graders NN-few-words.md')
                 gm = re.match(r'---\n(.*?)\n---', open(os.path.join(at, 'graders', g), encoding='utf-8').read(), re.S); expect(gm, f'{where}/graders/{g} has no front matter')
                 t = re.search(r'^type: (\w+)$', gm[1], re.M); expect(t and t[1] in types, f'{where}/graders/{g}: type must be one of {sorted(types)}'); kinds.append(t[1])
+                f_ = re.search(r'^focus:\n((?:  .+\n?)+)', gm[1] + '\n', re.M)
+                if f_:                                                      # a slip in here shows only in a billed run
+                    keys_ = dict(re.findall(r'^  (\w+): (.+)$', f_[1], re.M))
+                    if 'path' in keys_:
+                        expect(keys_.get('source') == 'file', f'{where}/graders/{g}: focus with a path needs source: file')
+                        named_ = [x for x in graders if re.search(r'^type: file_exists$', open(os.path.join(at, 'graders', x), encoding='utf-8').read(), re.M) and keys_['path'] in open(os.path.join(at, 'graders', x), encoding='utf-8').read()]
+                        expect(named_, f'{where}/graders/{g}: focus reads {keys_["path"]}, and no file_exists grader asks for it')
+                    else: expect(set(keys_) <= {'source'}, f'{where}/graders/{g}: focus has {sorted(keys_)}')
             expect(kinds.count('llm') <= 2, f'{where}: at most two graders that ask a model; count the rest from files')
             expect(any(k in ('regex', 'file_exists') for k in kinds), f'{where}: at least one grader must read a file, not ask a model')
             kit = os.path.join(kits, c.replace('-', '_') + '.py'); expect(os.path.exists(kit), f'{where} has no kit at tests/eval_kits/{c.replace("-", "_")}.py')
@@ -738,8 +746,8 @@ def shares_wrong(ci):
 def _():
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
     def edited(old, new): expect(ci.count(old) == 1, f'the workflow has {old!r} once'); return shares_wrong(ci.replace(old, new))
-    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
-    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
+    row = "- {blender: '5.3', python: '3.13', faults: '5/5'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
+    for old, new in ((row, '# ' + row), (row, row.replace('5/5', '2/5')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
                      (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'), (when, "if: matrix.part == 'faults'"), (when, '# ' + when), (when, 'if: false'), (limit, limit + '\n    continue-on-error: true'),
                      (limit, limit + '\n    if: false'), ('run.py --strict --share', 'run.py --share'), ('bpy==${{ matrix.blender }}.*', 'bpy==5.3.*'), ('  pull_request:\n', "  pull_request:\n    paths: ['skills/**']\n"), ('  pull_request:\n', '')):
         expect(edited(old, new), f'this edit loses tests, and nothing is said: {new!r}')

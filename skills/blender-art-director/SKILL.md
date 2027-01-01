@@ -79,10 +79,10 @@ One sheet: eight panels, beside them the narrow views that apply, and what to fi
 
 - **Picture.** Where does the eye land first? It must be the subject. One focal point gets the strongest contrast, the purest colour and the finest detail.
 - **Greys.** Squint. There should be three clear groups: dark, middle, light, in unequal amounts. If everything is middle grey, fix the light before touching colour.
-- **Black shape.** Could a stranger name it? Open the gaps between arm and body, turn the head, move the tail. Parts hidden inside the outline might as well not exist.
+- **Black shape.** Could a stranger name it? Open the gaps between arm and body, turn the head, move the tail. Parts hidden inside the outline might as well not exist. The set is left out of this panel and named on it (`ground=` says otherwise).
 - **Clay.** Form without the help of colour. Shows lumps, missing bevels and parts that float.
 - **Thumbnails.** Most people will see it this size.
-- **Turns.** Finds what the camera was hiding. Skip for a set built for one view.
+- **Turns.** Finds what the camera was hiding. Skip for a set built for one view. The camera steps back to keep the subject whole where it can, and the panel says so, or that it is still cut.
 
 The measurements (burnt-out areas, crushed blacks, tonal range, edge distance, contrast with the background) are prompts to look, not a score. A white backdrop is allowed to be white.
 

@@ -20,15 +20,34 @@ def _lin(c):
     return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in v)
 
 
+def _is_backdrop(o):
+    """What blender-environments marks as far behind: its ridges and pictures, and what is scattered on one of them."""
+    on = o.get('ground') if o.get('environment') == 'scatter' else None
+    return o.get('environment') == 'backdrop' or on is not None and on.get('environment') == 'backdrop'
+
+
+def _subject(objs):
+    """The objects given, or all of the scene but what is marked as a backdrop (scene.ridges and scene.picture of blender-environments): hills and pictures far
+    behind are no part of what is photographed, and their hidden feet are no floor. A scene of nothing else keeps them."""
+    if objs: return list(objs)
+    every = [o for o in bpy.context.scene.objects if o.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} and not o.hide_render and not o.get('studio')]
+    return [o for o in every if not _is_backdrop(o)] or every
+
+
+def _behind():
+    """The corners of what is marked as a backdrop: a camera has to reach them and a sun disc stands beyond them."""
+    return [o.matrix_world @ Vector(c) for o in bpy.context.scene.objects if o.get('environment') == 'backdrop' and not o.hide_render for c in o.bound_box]
+
+
 def points(objs=None):
     bpy.context.view_layer.update()
-    objs = [o for o in (objs or bpy.context.scene.objects) if o.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} and not o.hide_render and not o.get('studio')]
+    objs = [o for o in _subject(objs) if o.type in {'MESH', 'CURVE', 'FONT', 'SURFACE', 'META'} and not o.hide_render and not o.get('studio')]
     return [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
 
 
 def surface(objs=None):
     """Points on the real surface of the meshes (modifiers applied), where the corners of the boxes around them are not exact enough."""
-    objs = [o for o in (objs or bpy.context.scene.objects) if o.type == 'MESH' and not o.hide_render and not o.get('studio')]
+    objs = [o for o in _subject(objs) if o.type == 'MESH' and not o.hide_render and not o.get('studio')]
     dg = bpy.context.evaluated_depsgraph_get(); dg.update(); P = []
     for o in objs:
         ev = o.evaluated_get(dg); me = ev.to_mesh(); step = max(1, len(me.vertices) // 3000)
@@ -417,9 +436,11 @@ def sunset(objs=None, azimuth=165, elevation=2.5, haze=2.0, ozone=3.0, disc=2.5,
     The front of the subject is dark, as it is at dusk: point the camera so that the outline tells the story, or add a weak area light. Glow round the sun comes from finish.apply(glow=)."""
     d = daylight(objs, azimuth=azimuth, elevation=elevation, haze=haze, ozone=ozone, expose=expose)
     if not disc: return d
-    c, r = bounds(objs); far = r * 60; R = far * math.tan(math.radians(disc / 2)); n = 64; way = direction(azimuth, elevation)
+    c, r = bounds(objs); far = max([r * 60] + [(p - c).length * 1.1 for p in _behind()]); R = far * math.tan(math.radians(disc / 2)); n = 64; way = direction(azimuth, elevation)
     me = bpy.data.meshes.new('sun disc'); me.from_pydata([(R * math.cos(6.283185 * i / n), R * math.sin(6.283185 * i / n), 0) for i in range(n)], [], [tuple(range(n))])
     o = bpy.data.objects.new('sun disc', me); o['studio'] = 1; bpy.context.scene.collection.objects.link(o); o.location = c + way * far; o.rotation_euler = (-way).to_track_quat('Z', 'Y').to_euler()
+    cam = bpy.context.scene.camera; reach = (o.location - cam.matrix_world.translation).length * 1.05 if cam else 0
+    if cam and cam.data.clip_end < reach: print(f'sunset: the clip end of {cam.name} goes from {cam.data.clip_end:.4g} to {reach:.4g}, for the disc stands that far'); cam.data.clip_end = reach
     m = bpy.data.materials.new('sun disc'); nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; co, noise, mul, em, out = N('ShaderNodeTexCoord'), N('ShaderNodeTexNoise'), N('ShaderNodeMath'), N('ShaderNodeEmission'), N('ShaderNodeOutputMaterial')
     mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = glow * 2; noise.inputs['Scale'].default_value = 3.0 / R; noise.inputs['Detail'].default_value = 8; em.inputs[0].default_value = (1, .36, .07, 1)
     for a, b in ((co.outputs['Object'], noise.inputs['Vector']), (noise.outputs[0], mul.inputs[0]), (mul.outputs[0], em.inputs[1]), (em.outputs[0], out.inputs[0])): nt.links.new(a, b)
@@ -543,7 +564,7 @@ def camera(objs=None, azimuth=25, elevation=12, lens=70, margin=1.2, thirds=(0, 
     from mathutils import Quaternion
     cam.rotation_mode = 'QUATERNION'; cam.rotation_quaternion = q @ Quaternion((0, 0, 1), math.radians(roll))
     data.shift_x, data.shift_y = -thirds[0], rise * lens / 36 - thirds[1]
-    data.clip_start, data.clip_end = max(dist / 1000, 1e-4), dist * 100 + r * 200
+    data.clip_start, data.clip_end = max(dist / 1000, 1e-4), max([dist * 100 + r * 200] + [(p - eye).length * 1.05 for p in _behind()])
     if fstop:
         data.dof.use_dof, data.dof.aperture_fstop = True, fstop
         S = surface(objs); near, far = min((cam.location - p).dot(back) for p in S), max((cam.location - p).dot(back) for p in S)      # the surface itself: the box round a ball
