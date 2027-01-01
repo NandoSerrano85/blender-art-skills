@@ -382,7 +382,7 @@ def limbs():
     out.append(light(with_copy(hairs, fluff), fluff))
     for s, k in ((1, 'L'), (-1, 'R')):
         # the middle of the flipper, from the shoulder to the tip: pixel, depth, half width in pixels, half thickness in metres
-        R = [(MID + s * 236, 858, -.040, 44, .022), (MID + s * 272, 930, -.042, 54, .022), (MID + s * 318, 1010, -.046, 53, .020), (MID + s * 358, 1085, -.046, 40, .015), (MID + s * 382, 1140, -.044, 20, .009), (MID + s * 388, 1160, -.043, 9, .005)]
+        R = [(MID + s * 234, 858, -.040, 52, .029), (MID + s * 269, 930, -.042, 64, .031), (MID + s * 314, 1010, -.046, 62, .028), (MID + s * 356, 1085, -.046, 47, .022), (MID + s * 381, 1140, -.044, 24, .013), (MID + s * 388, 1161, -.043, 10, .006)]
         pts = [V((*at(u, v, y), w, h)) if False else None for u, v, y, w, h in R]; path = [at(u, v, y) for u, v, y, w, h in R]
         S_ = [tuple(q) for q in b.spline(path, 5)]; W = [tuple(q) for q in b.spline([V((px(w), h, 0)) for u, v, y, w, h in R], 5)]
         def f_(j, t, S_=S_, W=W, s=s):
@@ -392,14 +392,19 @@ def limbs():
             return c + wide * W[j][0] * math.cos(t) + flat * W[j][1] * math.sin(t)
         f = rings('f', (len(S_), f_), 28, mat=plume); g = quads.remesh(f, 520, sharp=False, quiet=True); mesh_check.untangle(g.data); fine = quads.remesh(f, 2600, sharp=False, quiet=True)
         a0, d0 = path[0], (path[-1] - path[0]).normalized(); span = (path[-1] - path[0]).length
-        grows_ = lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .9 or abs(n.y) > .55 else .35 + .45 * soft((.55 - abs(n.y)) / .3)
-        fl = b.tufts(g, .0052, tip=.12, segments=1, clear=True, stray=.25, lean=d0 * 5, where=grows_, jitter=.25, seed=s + 5, name='flipper.' + k, material=plume)
-        barbs = b.tufts(fine, .0036, tip=.25, segments=1, stray=1.0, lean=d0 * 4, where=lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .93 else 1, jitter=.5, seed=s + 9, name='barbs', material=plume)
+        def across(q, S_=S_, W=W, s=s):                        # how far towards the outer edge: -1 the inner one, 1 the outer
+            j = min(range(len(S_)), key=lambda j: (q - V(S_[j])).length_squared); d = (V(S_[min(j + 1, len(S_) - 1)]) - V(S_[max(j - 1, 0)])).normalized(); wide = V((0, 1, 0)).cross(d).normalized()
+            if wide.x * s < 0: wide = -wide
+            wide = (Matrix.Rotation(math.radians(-22 * s), 3, d) @ wide).normalized(); return (q - V(S_[j])).dot(wide) / max(W[j][0], .004)
+        grows_ = lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .94 or across(c) < .7 else 1      # the fringe: on the outer edge only
+        fl = b.tufts(g, .0085, tip=.08, segments=1, clear=True, stray=.25, lean=d0 * 3, where=grows_, jitter=.35, seed=s + 5, name='flipper.' + k, material=plume)
+        barbs = b.tufts(fine, .0028, tip=.25, segments=1, stray=1.0, lean=d0 * 4, where=lambda c, n: 0 if (c - a0).dot(d0) < .03 or (c - a0).dot(d0) > span * .93 else 1, jitter=.5, seed=s + 9, name='barbs', material=plume)
         for x in (f, g, fine): bpy.data.objects.remove(x)
-        def colour(q, s=s):
-            j = min(range(len(S_)), key=lambda j: (q - V(S_[j])).length_squared); c = V(S_[j]); off = (q.x - c.x) * s / max(W[j][0], .004)
-            edge = soft((off - .68) / .22); tone = .5 + .5 * N.noise(q * 55)
-            base = V((.90, .70, .72)).lerp(V((.98, .82, .82)), tone); return (*base.lerp(V((.055, .045, .05)), edge * (.75 + .25 * N.noise(q * 260))), 1)
+        def colour(q, across=across):
+            off = across(q); edge = soft((off + .09 * N.noise(q * 240) - .30) / .3); tone = .5 + .5 * N.noise(q * 55)
+            base = V((.88, .66, .69)).lerp(V((.98, .82, .82)), tone); base = base.lerp(V((.36, .22, .24)), soft((q.z - at(MID, 930, -.04).z) / .04) * .8)      # shaded under the sleeve
+            speck = soft((N.noise(q * 330) - .15) / .25)                                              # light tips in the dark band
+            return (*base.lerp(V((.035, .03, .036)).lerp(V((.55, .52, .55)), speck), edge), 1)
         paint(fl, 'paint', colour); paint(barbs, 'paint', colour); out.append(light(with_copy(barbs, fl), fl))
     for s, k in ((1, 'L'), (-1, 'R')):
         if s < 0: out.append(mirrored(boot, 'boot.' + k)); LOW['boot.' + k] = mirrored(LOW['boot.L'], 'boot.R light'); continue
