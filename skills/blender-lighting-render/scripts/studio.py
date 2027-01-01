@@ -52,6 +52,7 @@ def direction(azimuth, elevation):
 # ------------------------------------------------------------------ lights
 def clear():
     """Take away the lights that this module made (leaves from foreground() stay). A lamp that was in the scene before, like the one in Blender's start-up file, is yours and stays on: it is named."""
+    if any(o.get('air') for o in bpy.context.scene.objects): print('studio: the fog, mist or shafts go with the old light, whose colour they have. Call them again after this one')
     _drop([o for o in bpy.context.scene.objects if o.get('studio') and not o.get('foreground')])           # of this scene: another scene in the file keeps its light
     other = lamps()
     if other: print(f'studio: {len(other)} lamp{"s" * (len(other) > 1)} that stood in the scene stay{"s" * (len(other) == 1)} on and shine{"s" * (len(other) == 1)} into this light ({", ".join(o.name for o in other[:4])}): delete or hide what you do not want')
@@ -64,7 +65,12 @@ def _drop(objs):
         if data and not data.users: (bpy.data.lights if isinstance(data, bpy.types.Light) else bpy.data.meshes).remove(data)
         for m in mats:
             if m.name in bpy.data.materials and not m.users: bpy.data.materials.remove(m)
-    for c in [c for c in bpy.data.collections if c.name.startswith('shines past') and not c.objects]: bpy.data.collections.remove(c)
+    _sweep()
+
+
+def _sweep():
+    """Take away the lists of rooms.only, spare and past that no lamp uses any more. They carry a mark, so that a collection of yours is never touched."""
+    for c in [c for c in bpy.data.collections if c.get('for') and not c.users]: bpy.data.collections.remove(c)
 
 
 def shown():
@@ -89,7 +95,7 @@ def _world():
         if w: w.use_fake_user = True
         w = bpy.data.worlds.new('studio world'); w['studio'] = 1; sc.world = w
     if hasattr(w, 'use_nodes') and not w.use_nodes: w.use_nodes = True
-    return w
+    w.pop('room', None); return w              # a new world is no room any more: rooms.windows marks its own
 
 
 def area(name, target, radius, azimuth, elevation, strength=1.0, color='#ffffff', size=1.2, distance=3.0, shape='RECTANGLE', aspect=1.0):
@@ -316,10 +322,15 @@ def sun_height(hour, latitude=45, day=172):
     return math.degrees(math.asin(math.sin(lat) * math.sin(dec) + math.cos(lat) * math.cos(dec) * math.cos(h)))
 
 
+_skies = {}         # skies that were measured: the same one, whatever side the sun stands on, need not be rendered again
+
+
 def _measured(model, azimuth, elevation):
     """What Blender's sky, set as in model, gives a white card that faces the sun: ((r, g, b) from the sky, the same from the sun), measured by rendering 8 by 8 pixels of it twice, in a scene of its own (render handlers in the file run for these too)."""
     import os, tempfile
     import numpy as np
+    key = elevation, *(x for k, x in model.items() if k != 'sun_rotation')
+    if key in _skies: return _skies[key]
     sc = bpy.data.scenes.new('measure'); made = [w := bpy.data.worlds.new('measure')]; sc.world = w; nt = w.node_tree
     try:
         s = nt.nodes.new('ShaderNodeTexSky'); bg = next(n for n in nt.nodes if n.type == 'BACKGROUND'); nt.links.new(s.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1
@@ -335,7 +346,7 @@ def _measured(model, azimuth, elevation):
             for disc in (False, True):
                 s.sun_disc = disc; r.filepath = os.path.join(tmp, f'{disc}.exr'); bpy.ops.render.render(write_still=True, scene=sc.name)
                 img = bpy.data.images.load(r.filepath); a = np.empty(256, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); got.append(np.nanmean(a.reshape(-1, 4)[:, :3], 0))      # nanmean: Blender 5.0 gives a broken pixel now and then with the disc on
-        return got[0], np.maximum(got[1] - got[0], 0)
+        _skies[key] = got[0], np.maximum(got[1] - got[0], 0); return _skies[key]
     finally:                                                # a render that fails leaves nothing behind either
         for x in list(sc.objects): made.append(x.data); bpy.data.objects.remove(x)
         bpy.data.scenes.remove(sc); made += [m for x in made if hasattr(x, 'materials') for m in x.materials if m]
@@ -455,7 +466,9 @@ def blocker(kind='leaves', objs=None, light=None, cover=.5, spare=None, offset=(
     for k in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter'): setattr(o, 'visible_' + k, False)
     for other in on:
         if other == light: continue
-        past = other.light_linking.blocker_collection or bpy.data.collections.new('shines past'); past.objects.link(o); other.light_linking.blocker_collection = past
+        past = other.light_linking.blocker_collection
+        if not past: past = bpy.data.collections.new('shines past'); past['for'] = other.name; other.light_linking.blocker_collection = past
+        past.objects.link(o)
         next(l for x, l in zip(past.objects, past.collection_objects) if x == o).light_linking.link_state = 'EXCLUDE'
     bpy.context.view_layer.update(); return o
 
