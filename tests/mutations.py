@@ -1611,7 +1611,7 @@ FIXES = [
     ('arms overhead is a place, not an angle', [A + 'rig_check.py'], "angle = -(PLACE[angle] + under)", "angle = -(PLACE[angle] + 38)", 'test_animation', 'places in the room'),
     ('whole poses move two joints at once', [A + 'rig_check.py'], "if r['stretch'] > 3.5:", "if r['stretch'] > 99:", 'test_animation', 'whole poses find weights'),
     ('a turned wrist is measured by its girth', [A + 'rig_check.py'], "if r['girth'] < .75:", "if r['girth'] < 0:", 'test_animation', 'whole poses: the light body'),
-    ('hero.check puts the worst first', [D + 'hero.py'], "    out = finding.first(out)\n", "    out = out[::-1]\n", 'test_director', 'gathers the checks'),
+    ('hero.check puts the worst first', [D + 'hero.py'], "    out = finding.first(out + _unlaid(drawn, overlays, objects))\n", "    out = (out + _unlaid(drawn, overlays, objects))[::-1]\n", 'test_director', 'gathers the checks'),
     ('hero.check names a skill that is missing', [D + 'hero.py'], "    if missing: out.append(", "    if False: out.append(", 'test_director', 'not installed is named'),
     ('cloth has no even thickness', [C + 'figure.py'], ".use_even_offset = False       #", ".use_even_offset = True       #", 'test_character', 'garment stays near the body'),
     ('a spike from an even thickness', [M + 'mesh_check.py', C + 'mesh_check.py', T + 'mesh_check.py'], "if d > 6]", "if d > 1e9]", 'test_modeling', 'folds back on itself'),
