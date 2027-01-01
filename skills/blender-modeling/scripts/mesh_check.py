@@ -128,13 +128,13 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         shot = _shot(o)
         if shot: notes.append(must(f'the thickness modifier throws {shot[0]} points up to {shot[1]:.0f} times its thickness away: a spike', 'Turn off Even Thickness on it (use_even_offset), or smooth the fold where the skin turns back on itself'))
         sharp = sum(1 for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(60))
-        if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200:
+        if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200 and not o.get('lowpoly'):   # a low-poly thing is faceted on purpose
             notes.append(should(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light'))
         baked = bool(o.data.materials) and all(m and 'source' in m for m in o.data.materials)      # uv_bake.bake_hero_asset: the normal map was baked against this very shading and takes the smears out
         smeared = 0 if baked else sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
         if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(should(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces', 'Shade smooth by angle (build.smooth_by_angle) or bevel'))
         if not o.data.polygons or not any(p.use_smooth for p in o.data.polygons):
-            if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
+            if len(bm.faces) > 60 and not o.get('lowpoly'): notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
         if kinds & BENDS:                                   # what is harmless on a rigid flat part pinches on one that bends
             ngons = sum(1 for f in bm.faces if len(f.verts) > 4)
             if ngons: notes.append(should(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly', 'Cut them into quads'))
