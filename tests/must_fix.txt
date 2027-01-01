@@ -70,6 +70,7 @@ mesh_check: once those points are merged, {} edges lie between faces that point 
 mesh_check: only {} of the faces are quads (most of the rest in {})
 mesh_check: the boolean fails at the {}: nothing is left of the object
 mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
+mesh_check: the middle line of {} is open: {} edges with no face on one side, up t
 mesh_check: the mesh is inside out
 mesh_check: {} closed shell{} facing inward and not inside another
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
@@ -98,6 +99,7 @@ motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
+quads: {} edges of {} are open where the two halves should meet
 quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r
 review: the picture is black: its brightest point is {}
 review: the region "{}" covers {} of the frame; the brief names it and it shou
@@ -213,5 +215,30 @@ look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "{}" is {}, not {}
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
-mesh_check: the middle line of {} is open: {} edges with no face on one side, up t
-quads: {} edges of {} are open where the two halves should meet
+drawing: marks={} are not two rows of the picture or its box, the upper one fir
+drawing: much of the outline fades into the paper without a step (a glow, a sha
+drawing: nearly everything differs from the edge of the picture: the background
+drawing: no figure: nothing but a frame differs from the paper
+drawing: no figure: nothing differs from the paper
+drawing: nothing is drawn at the marked row(s) {}
+drawing: nothing is left to compare
+drawing: only lines are drawn and they close nothing in: neither the inside nor
+drawing: something narrower than a neck stands highest (a line, a spike, a rais
+drawing: the box {} holds nothing of this {} x {} picture
+drawing: the drawing is measured between marks, and nothing says which rows of
+drawing: the edge of the picture is not paper (a frame, a border, a patterned g
+drawing: the figure is cut off at the {}: its height cannot be found
+drawing: the figure is only {} pixels high
+drawing: the figure reaches the {} side of the picture: it is cut off, or the b
+drawing: the ground of the drawing is nearly black: dark lines and clothes cann
+drawing: the left and right edges of the picture are not the same paper: the fi
+drawing: the model is {} mm {} than the drawn figure
+drawing: the render shows the {} view and is laid over the drawing as the {} vi
+drawing: two tall things are joined by something thin: two figures whose hands
+drawing: {} figures stand in the picture, and it does not say which one is mean
+drawing: {}: the drawing is {} mm wide and the model is not there
+drawing: {}: {}{} mm too {} ({})
+hero: made from drawings, and an overlay of the drawn {} view has no score
+hero: made from drawings, and no overlay of the drawn {} view has a score
+hero: the overlay of the {} view was laid over another drawing ({})
+hero: the {} overlay is not of the model as it is now ({} changed or was not
