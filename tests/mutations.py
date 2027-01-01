@@ -2075,6 +2075,9 @@ FIXES = [
     ('age: the shoulder cap of a child is smaller', [C + 'figure.py'],
      'R(.0717, .028) * cap, R(.089, .033) * cap', 'R(.0717, .028), R(.089, .033)',
      'test_character', 'a young child is not a scaled adult'),
+    ('age: nothing leaks into a body that names no age', [C + 'figure.py'],
+     "pelvis = cap = waist = neck = 1.0", "pelvis = cap = waist = 1.0; neck = 1.02",
+     'test_character', 'without age= the body is the one it was'),
 ]
 
 

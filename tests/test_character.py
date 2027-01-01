@@ -1,11 +1,11 @@
 """blender-character-modeling: heads, faces, hair, bodies and clothes come out sound at every build from chibi to adult, and figure_check
 catches each fault it claims to catch.
 """
-import math
+import json, math, os
 from collections import Counter
-from harness import case, expect, near, between, metric, flagged, reset, out, gltf_problems, main, use
+from harness import HERE, case, expect, near, between, metric, flagged, reset, out, gltf_problems, main, use
 use('blender-character-modeling', 'blender-character-animation')
-import bpy
+import bpy, bmesh
 from mathutils import Vector
 import build as b, figure as f, figure_check as fc, mesh_check, motion as m, rig_check as rc
 
@@ -700,6 +700,25 @@ def hip_breadth(B):
             edge = x
         best = max(best, 2 * edge / H)
     return best
+
+
+@case('without age= the body is the one it was before the ages came', slow=True)
+def _():
+    # fixtures/body_without_age.json: measured on figure.py as of commit 0ce7920, the last one before age=. It was the same to the last
+    # digit on Blender 5.0.1 and 5.3.1; the mesh is allowed a little for the voxel remesh of other versions. A change to the default body
+    # that is meant must write this file anew, in the same commit, and say so.
+    with open(os.path.join(HERE, 'fixtures', 'body_without_age.json')) as fh: was = json.load(fh)
+    for r in was:
+        reset(); B = f.body(**r['build']); me = B.mesh.data; what = r['build'] or 'the default'; bm = bmesh.new(); bm.from_mesh(me)
+        near(len(me.vertices), r['points'], .005 * r['points'], f'{what}: points'); near(bm.calc_volume(), r['volume'], .002 * r['volume'], f'{what}: volume')
+        near(sum(x.calc_area() for x in bm.faces), r['area'], .002 * r['area'], f'{what}: area'); bm.free()
+        for i in range(3):
+            near(min(v.co[i] for v in me.vertices), r['box'][i], .001, f'{what}: lowest {"xyz"[i]}'); near(max(v.co[i] for v in me.vertices), r['box'][i + 3], .001, f'{what}: highest {"xyz"[i]}')
+            near(sum(v.co[i] for v in me.vertices) / len(me.vertices), r['middle'][i], .001, f'{what}: the middle of the points in {"xyz"[i]}')
+        expect(set(B.joints) == set(r['joints']) and set(B.bones) == set(r['tails']), f'{what}: joints or bones came or went')
+        for k, p in r['joints'].items(): near((B.joints[k] - Vector(p)).length, 0, 2e-5, f'{what}: joint {k}')
+        for k, p in r['tails'].items(): near((B.bones[k][1] - Vector(p)).length, 0, 2e-5, f'{what}: the tail of {k}')
+        near(B.head_size, r['head'], 1e-5, f'{what}: head_size'); near(B.neck_top, r['neck'], 1e-5, f'{what}: neck_top')
 
 
 @case('each age preset builds its own table values, measured on the mesh', slow=True)
