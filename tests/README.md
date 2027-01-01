@@ -178,6 +178,7 @@ The stamp names the driver once something was drawn, by a window or by an Eevee 
 Three limits of what a check can know, and what holds the line instead:
 
 - **A hole in a plain mesh is a note.** The mesh does not say whether it is a broken box or a sleeve. `mesh_check.check(objects, closed=True)`, or `-- --closed` on the command line, says that it is meant to be solid, and a hole is then a must fix.
+- **The set of a scene is a guess.** `review.blackout`, `top_with_camera` and the sheet take the ground, sweep and walls to be what is far larger than the rest and runs along the top or bottom of the frame or down both sides. The tests hold a floor and a backdrop; other sets can be missed, and `ground=` says it by hand.
 - **A lamp that something hides from the subject is a should fix.** `shot_check` follows straight lines and measures no brightness: a bulb in its shade is hidden too, and lights the room. `review.sheet` renders, so it can measure, and a black picture is a must fix there.
 - **A negative scale is a must fix on Blender 5.0 only.** Applying it turns the faces inside out on 5.0.0 and 5.0.1, and does not on 5.1.0, 5.1.2, 5.2.6 and 5.3.1 (measured with `transform_apply` on a cube).
 

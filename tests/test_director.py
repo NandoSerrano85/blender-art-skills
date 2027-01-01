@@ -479,6 +479,7 @@ def _():
 def _():
     stage(); other = bpy.data.scenes.new('other')
     with bpy.context.temp_override(scene=other, view_layer=other.view_layers[0]): sc = stage((80, 60)); cube('there')
+    d = review.clay(other, width=80); expect(os.path.getsize(d) > 200 and d.endswith('.png'), f'with no path a view writes a file of its own and returns it: {d}'); os.remove(d)
     v = untouched(lambda: review.blackout(other, out('other.png'), ground=None, width=80)); expect(v.findings == [] and float(review.load(v)[30, 40, 0]) < .02, f'{v.findings}')
     v = review.regions(other, out('other_r.png'), named=['water'], width=80); expect(flagged(v.findings, '"water"'), f'{v.findings}')
 
