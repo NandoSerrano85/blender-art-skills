@@ -121,12 +121,10 @@ def _three(v): return isinstance(v, list) and len(v) == 3 and all(_num(x) for x 
 _three.said = 'three numbers'
 def _factors(v): return _three(v) and all(0 <= x <= 1 for x in v)
 _factors.said = 'three numbers from 0 to 1'
-def _carried(v): return isinstance(v, list) and all(x in NOT_CARRIED for x in v)
-_carried.said = 'a list from: ' + ', '.join(NOT_CARRIED)
 def _flag(v): return isinstance(v, bool)
 _flag.said = 'true or false'
 def _words(v): return isinstance(v, list) and all(isinstance(x, str) for x in v)
-_words.said = _carried.said
+_words.said = 'a list of words'
 def _file(v): return v is None or (isinstance(v, str) and bool(v))
 _file.said = 'a file name or null'
 def _follows(v): return v is None or _path(v)
