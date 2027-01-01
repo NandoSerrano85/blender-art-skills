@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: bench-turntable
+expected_outcome: |
+  spin/ holds at least 36 numbered PNG frames of one full turn of a bench, in equal steps with no doubled frame, the bench whole in every frame, and spin.webp plays them as a loop.
