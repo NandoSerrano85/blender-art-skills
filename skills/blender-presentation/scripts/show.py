@@ -10,14 +10,14 @@ film (and ffmpeg for MP4). The checks are in show_check.py.
 
 A film is put together here, in numpy, from frame folders that were rendered before: the same result on every Blender, and no colour is
 changed on the way. to_sequencer() builds the same film as strips, to go on with in Blender."""
-import contextlib, json, math, os, re, shutil, subprocess, unicodedata, wave
+import contextlib, json, math, os, re, shutil, unicodedata, wave
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'show.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
 import blf, imbuf, aud
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Vector
-import finding, motion, studio
+import finding, joining, studio
 
 RATE = 48000                                                # samples a second of every sound track
 SOCIAL = (.15, .18, .35, .05)                               # top, right, bottom, left of a 9:16 frame: phone apps draw there (research note)
@@ -44,16 +44,69 @@ def _save(a, path):
 
 
 def frame_files(folder):
-    """The frames of a folder in their order: 0000.png, 0001.png, ... as motion.frames and turntable write them."""
+    """The frames of a folder in their order: 0000.png, 0001.png, ... as turntable writes them."""
     if not os.path.isdir(folder): raise ValueError(f'{folder} is not a folder of frames')
     names = sorted((f for f in os.listdir(folder) if re.fullmatch(r'\d+\.png', f)), key=lambda f: int(f[:-4]))
-    if not names: raise ValueError(f'{folder} holds no frames (0000.png, 0001.png, ...): motion.frames or show.turntable writes them')
+    if not names: raise ValueError(f'{folder} holds no frames (0000.png, 0001.png, ...): render 0000.png on, or use show.turntable')
     gap = next((k for k, f in enumerate(names) if int(f[:-4]) != int(names[0][:-4]) + k), None)
     if gap is not None: raise ValueError(f'{folder}: the frames are not numbered one after another: {names[gap - 1]} is followed by {names[gap]}')
     return [os.path.join(folder, f) for f in names]
 
 
 # ------------------------------------------------------------------ subjects
+def _keys(thing, path, values, index=-1):
+    """Straight keys {frame: value}, a key for each, in the action that the thing's data block has (or gets)."""
+    for f, v in values.items():
+        if index >= 0: getattr(thing, path)[index] = v
+        else: setattr(thing, path, v)
+        thing.keyframe_insert(path, index=index, frame=f)
+    _linear(thing)
+
+
+def _linear(owner):
+    ad = owner.animation_data
+    for layer in ad.action.layers:
+        for strip in layer.strips:
+            bag = strip.channelbag(ad.action_slot)
+            for c in bag.fcurves if bag else ():
+                for k in c.keyframe_points: k.interpolation = 'LINEAR'
+
+
+def _clip(owner, name):
+    """A new action for the keys that follow. The one before it is kept on a muted track, so an export still writes it."""
+    ad = owner.animation_data or owner.animation_data_create(); old = ad.action
+    if old:
+        track = ad.nla_tracks.new(); track.name = old.name; strip = track.strips.new(old.name, int(old.frame_range[0]), old); track.mute = True
+        if strip.action_slot is None and len(old.slots): strip.action_slot = old.slots[0]
+    act = bpy.data.actions.new(name); ad.action = act; ad.action_slot = act.slots.new(id_type=owner.id_type, name=owner.name)
+
+
+def _render(folder, count, fps):
+    """Frames 1..count of the scene as 0000.png, ..., each stamped with what made it. The output settings are put back."""
+    sc = bpy.context.scene; r = sc.render; i = r.image_settings; out = []
+    keep = [(i, n, getattr(i, n)) for n in ('media_type', 'file_format', 'color_mode', 'color_depth')] + [(r, 'use_multiview', r.use_multiview)]
+    try:
+        if i.media_type != 'IMAGE': i.media_type = 'IMAGE'
+        i.file_format = 'PNG'; r.use_multiview = False
+        for k in range(count):
+            sc.frame_set(k + 1); r.filepath = os.path.join(folder, f'{k:04d}.png'); bpy.ops.render.render(write_still=True)
+            finding.mark(r.filepath, {**finding.stamp(), 'frame': k + 1, 'fps': fps}); out.append(r.filepath)
+    finally:
+        for owner, name, value in keep: setattr(owner, name, value)
+    return out
+
+
+def sheet(folder, dst='sheet.png', columns=8, width=240):
+    """Every frame of a folder on one picture, in order, left to right: look at it before cutting. Needs Pillow."""
+    try: from PIL import Image
+    except ImportError: raise ValueError('sheet: needs Pillow') from None
+    ims = [Image.open(p).convert('RGBA') for p in frame_files(folder)]; h = round(width * ims[0].height / ims[0].width)
+    W = Image.new('RGB', (columns * width, -(-len(ims) // columns) * h), (225, 230, 230))
+    for k, im in enumerate(ims): im = im.resize((width, h), Image.BOX); W.paste(im, ((k % columns) * width, k // columns * h), im)
+    os.makedirs(os.path.dirname(os.path.abspath(dst)), exist_ok=True); W.save(dst)
+    return dst
+
+
 def _shown(subject):
     """The objects a picture is of: the ones given, or everything that renders and is neither lamp, camera, backdrop nor something the studio made."""
     objs = list(subject) if subject is not None else [o for o in bpy.context.scene.objects if o.name in studio.shown() and not o.get('studio') and o.name.split('.')[0] != 'sweep']
@@ -99,6 +152,23 @@ def _restored():
         sc.frame_set(now[0], subframe=now[1])
 
 
+def _held(objs):
+    """Why the subject would not turn as one: a sentence, or None."""
+    roots = {o.name for o in _roots(objs)}
+    def turns(o):
+        while o:
+            if o.name in roots: return True
+            o = o.parent
+        return False
+    for o in bpy.context.scene.objects:
+        if not turns(o): continue
+        if o.rigid_body and o.rigid_body.type == 'ACTIVE': return f'{o.name} is an active rigid body, which the simulation places and no parent turns. Bake it to keys or take the rigid body off'
+        for c in o.constraints:
+            if c.mute or c.influence == 0: continue
+            if not turns(getattr(c, 'target', None)): return f'{o.name} is held by a constraint ({c.name}) on something that does not turn with it. Mute it, or add what it follows to the subject'
+    return None
+
+
 def _swept(P, axis, n=24):
     """Points that bound the solid which the subject sweeps in one turn about the upright axis: rings at the heights where it is."""
     P = np.array([tuple(p) for p in P]); r = np.hypot(P[:, 0] - axis[0], P[:, 1] - axis[1]); lo, hi = P[:, 2].min(), P[:, 2].max()
@@ -126,12 +196,14 @@ def in_frame(camera, P):
     return [min(p.x for p in q), min(p.y for p in q), max(p.x for p in q), max(p.y for p in q)]
 
 
-def _blown(path, camera, P):
-    """The share of the points of the subject whose picture is white to the top of the file: nothing is left to see there."""
+def _tones(path, camera, P):
+    """(burnt, sunk): the shares of the points of the subject whose picture is white to the top of the file, or black to the bottom of it.
+    Nothing is left to see there."""
     a = _load(path); h, w = a.shape[:2]; sc = bpy.context.scene
     q = [world_to_camera_view(sc, camera, p) for p in P[::max(1, len(P) // 1500)]]
     at = [(min(h - 1, int((1 - p.y) * h)), min(w - 1, int(p.x * w))) for p in q if 0 <= p.x < 1 and 0 < p.y <= 1]
-    return sum(bool(a[i, j, :3].min() >= 254) for i, j in at) / max(1, len(at))
+    n = max(1, len(at))
+    return sum(bool(a[i, j, :3].min() >= 254) for i, j in at) / n, sum(bool(a[i, j, :3].max() <= 4) for i, j in at) / n
 
 
 def _lamp_places():
@@ -150,6 +222,8 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
     if min(size) < 1 or lens <= 0 or fps <= 0 or margin <= 0 or not -90 < elevation < 90: raise ValueError('turntable: size, lens, fps and margin are above 0, and elevation lies between -90 and 90')
     sc = bpy.context.scene; folder = os.path.abspath(folder); os.makedirs(folder, exist_ok=True)
     objs = _shown(subject); mine = os.path.join(folder, 'turntable.json')
+    why = _held(objs)
+    if why: raise ValueError(f'turntable: {why}')
     old = []                                                # frames that an earlier turntable wrote here: these and no others are removed
     if os.path.isfile(mine):
         with open(mine, encoding='utf-8') as f: old = json.load(f).get('files', [])
@@ -174,16 +248,16 @@ def turntable(subject, folder, frames=96, elevation=12, lens=70, margin=1.12, si
         bpy.context.view_layer.update()
         for o in _roots(objs):
             parents.append((o, o.matrix_parent_inverse.copy())); o.parent = pivot; o.matrix_parent_inverse = pivot.matrix_world.inverted()
-        motion.key(pivot, 'rotation_euler', {1: 0.0, frames + 1: 2 * math.pi}, index=2, ease='LINEAR')
+        _keys(pivot, 'rotation_euler', {1: 0.0, frames + 1: 2 * math.pi}, index=2)
         sc.frame_start, sc.frame_end = 1, frames
-        paths = motion.frames(folder, start=1, count=frames)
+        paths = _render(folder, frames, fps)
         record = {'kind': 'turntable', 'frames': frames, 'fps': fps, 'size': list(size), 'axis': [round(v, 5) for v in axis], 'view transform': sc.view_settings.view_transform,
-                  'files': [os.path.basename(p) for p in paths], 'angles': [], 'lamps': [], 'box': [], 'blown': []}
+                  'files': [os.path.basename(p) for p in paths], 'angles': [], 'lamps': [], 'box': [], 'blown': [], 'sunk': []}
         for k, path in enumerate(paths):
             sc.frame_set(1 + k); bpy.context.view_layer.update(); P = surface_points(objs)
             record['angles'].append(round(math.degrees(pivot.matrix_world.to_euler().z) % 360, 4))
             record['lamps'].append(_lamp_places()); box = in_frame(camera, P)
-            record['box'].append(None if box is None else [round(v, 4) for v in box]); record['blown'].append(round(_blown(path, camera, P), 4))
+            record['box'].append(None if box is None else [round(v, 4) for v in box]); burnt, sunk = _tones(path, camera, P); record['blown'].append(round(burnt, 4)); record['sunk'].append(round(sunk, 4))
     with open(mine, 'w', encoding='utf-8') as f: json.dump(record, f, indent=1)
     return record
 
@@ -207,7 +281,7 @@ def move(camera, kind, start, end, subject=None, amount=None, margin=1.05, focus
         crane   degrees of height it rises to the camera's place (20); a shorter rise where that would start under floor (default: the foot
                 of the subject)
         drift   degrees of arc (6), with a push of a hundredth of that: a still picture that breathes
-    focus: with depth of field on, the focus distance is keyed to the subject. The keys go into a clip of their own (motion.clip).
+    focus: with depth of field on, the focus distance is keyed to the subject. The keys go into a clip of their own (the camera's earlier action is kept on a muted track).
     show_check.move looks at the result."""
     if kind not in MOVES: raise ValueError(f'move: no move is called {kind}. There are {", ".join(MOVES)}')
     if end - start < 2: raise ValueError('move: a move needs at least 3 frames')
@@ -244,17 +318,18 @@ def move(camera, kind, start, end, subject=None, amount=None, margin=1.05, focus
         if worst * margin <= 1.001: break
         far *= worst * margin
     camera.matrix_world = keep
-    motion.clip(camera, f'{camera.name} {kind}'); camera.rotation_mode = 'XYZ'; last = None; locs, rots = {}, {}
+    _clip(camera, f'{camera.name} {kind}'); camera.rotation_mode = 'XYZ'; last = None; locs, rots = {}, {}
     for k, s in enumerate(steps):
         eye, q = place(s, far); last = q.to_euler('XYZ', last) if last else q.to_euler('XYZ'); locs[start + k] = tuple(eye); rots[start + k] = tuple(last)
-    motion.key(camera, 'location', locs, ease='LINEAR'); motion.key(camera, 'rotation_euler', rots, ease='LINEAR')
+    _keys(camera, 'location', locs); _keys(camera, 'rotation_euler', rots)
     data = camera.data
     if focus and data.dof.use_dof:
-        motion.clip(data, f'{camera.name} {kind} focus'); data.dof.focus_object = None; near = {}
+        _clip(data, f'{camera.name} {kind} focus'); data.dof.focus_object = None; near = {}
         for k, s in enumerate(steps):
             eye, q = place(s, far); axis = q @ Vector((0, 0, -1)); depth = sorted((p - eye).dot(axis) for p in P)
             near[start + k] = depth[int(len(depth) * .2)]              # the front of the subject, not its middle
-        motion.key(data.dof, 'focus_distance', near, ease='LINEAR')
+        for f, v in near.items(): data.dof.focus_distance = v; data.keyframe_insert('dof.focus_distance', frame=f)
+        _linear(data)
     sc.frame_set(start)
     return camera
 
@@ -425,7 +500,7 @@ def mix(sounds, frames, fps, path):
 # ------------------------------------------------------------------ the edit
 def cut(shots, fps=24, titles=(), sounds=()):
     """Shots in their order, as a plain list that another program could put together too. A shot is a folder of frames, or a dictionary:
-        folder   of frames (motion.frames, turntable)       name     default: the name of the folder
+        folder   of frames (turntable, or rendered 0000.png on)       name     default: the name of the folder
         first    the frame of the folder it starts with (0) length   frames of the film; default all from first
         loop     True: may be longer than the folder, which starts again (a turntable)
         cross    frames of cross-fade with the shot before (0: a cut)
@@ -511,17 +586,18 @@ def load_edit(path):
 
 
 def write(edit, dst):
-    """Put the film together and write it: dst ending .webp, .gif (Pillow) or .mp4 (ffmpeg), joined by motion.join. Beside it: the folder
+    """Put the film together and write it: dst ending .webp, .gif (Pillow) or .mp4 (joining.py: ffmpeg, or Blender's own). Beside it: the folder
     <name>_frames, <name>.edit.json (show_check.film reads it) and, with sounds, <name>.wav, as long as the picture to the sample. WebP
     and GIF carry no sound; an MP4 gets it. Returns the path of the edit file."""
     dst = os.path.abspath(dst); stem, ext = os.path.splitext(dst); ext = ext.lower()
     if ext not in ('.webp', '.gif', '.mp4'): raise ValueError(f'write: a film is .webp, .gif or .mp4, not {ext or "a file without an ending"}')
-    if ext == '.mp4' and not shutil.which('ffmpeg'): raise ValueError('write: an MP4 needs the ffmpeg program (doctor.py says so). Write .webp or .gif: they need Pillow only')
+    edit = json.loads(json.dumps(edit)); W, H = edit['size']
+    placed = [(t, *layout(t, (W, H))) for t in edit['titles']]
+    for t, _, _, info in placed:
+        if info['overflow']: raise ValueError(f'write: the title "{t["text"][:40]}" does not fit the picture even at its smallest size: say less, or make two titles')
     os.makedirs(os.path.dirname(dst), exist_ok=True); folder = stem + '_frames'; os.makedirs(folder, exist_ok=True)
     for f in os.listdir(folder):
         if re.fullmatch(r'f\d{5}\.png', f): os.remove(os.path.join(folder, f))
-    edit = json.loads(json.dumps(edit)); W, H = edit['size']
-    placed = [(t, *layout(t, (W, H))) for t in edit['titles']]
     run = {**edit, 'shots': [{**s, 'files': frame_files(s['folder'])} for s in edit['shots']]}; cache = {}; paths = []
     for f in range(edit['length']):
         a = picture(run, f, cache)
@@ -534,11 +610,7 @@ def write(edit, dst):
     edit['frames'] = folder
     edit['titles'] = [{**t, 'layout': info} for t, _, _, info in placed]
     if edit['sounds']: edit['track'] = mix(edit['sounds'], edit['length'], edit['fps'], stem + '.wav')
-    if ext == '.mp4' and edit['sounds']:
-        silent = stem + '.silent.mp4'; motion.join(paths, silent, fps=edit['fps'])
-        try: subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', silent, '-i', stem + '.wav', '-c:v', 'copy', '-c:a', 'aac', '-shortest', dst], check=True)
-        finally: os.remove(silent)
-    else: motion.join(paths, dst, fps=edit['fps'])
+    joining.join(paths, dst, edit['fps'], sound=stem + '.wav' if ext == '.mp4' and edit['sounds'] else None)
     edit['film'] = dst
     return save_edit(edit, stem + '.edit.json')
 

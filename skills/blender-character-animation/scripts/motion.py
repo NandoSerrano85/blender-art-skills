@@ -12,7 +12,7 @@ import contextlib, math, os, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
-import finding
+import finding, joining
 from finding import must, note, should
 
 
@@ -1027,30 +1027,13 @@ def _pace(said):
 
 
 def join(paths, dst, fps=None, scale=1.0, times=1, stale=False):
-    """PNG frames -> looping .webp, .gif or .mp4 (needs Pillow, or ffmpeg for mp4). Transparent frames stay transparent in WebP.
+    """PNG frames -> looping .webp, .gif or .mp4 (joining.py: Pillow, and for mp4 ffmpeg or Blender's own). Transparent frames stay transparent in WebP.
     fps: pictures a second; left out, it plays as fast as the scene does, also when only every second frame was rendered. times=3 writes the
     loop three times over: the file to open and watch, since a jump at the join shows at the join and an mp4 stops at its end. Frames that are
     older than the last edit are refused (stale=True takes them)."""
     _room(dst); said = [None] * len(paths) if stale else _fresh(paths, 'join')
     if fps is None: fps = _pace([finding.marked(p) if str(p).lower().endswith('.png') else None for p in paths] if stale else said)
-    paths = list(paths) * times
-    if dst.endswith('.mp4'):
-        import shutil, subprocess, tempfile
-        size = [] if scale == 1 else [f'scale=iw*{scale}:ih*{scale}:flags=lanczos']
-        with tempfile.TemporaryDirectory() as d:            # numbered copies: whatever the frames are called, in the order given, and no left-over of a longer run
-            for i, p in enumerate(paths): shutil.copyfile(p, os.path.join(d, f'{i:05d}.png'))
-            subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-framerate', str(fps), '-i', os.path.join(d, '%05d.png'), '-pix_fmt', 'yuv420p', '-crf', '16', '-vf', ','.join(size + ['pad=ceil(iw/2)*2:ceil(ih/2)*2']), dst], check=True)
-        return dst
-    from PIL import Image
-    ims = [Image.open(p) for p in paths]
-    if scale != 1: ims = [i.resize((round(i.width * scale), round(i.height * scale)), Image.LANCZOS) for i in ims]
-    unit, every = (1, 1) if dst.endswith('.webp') else (10, max(1, math.ceil(fps / 50 - 1e-6)))       # a GIF counts in hundredths of a second, and viewers slow down what is shown for less than two
-    ends = [round(1000 * k / fps / unit) * unit for k in [*range(0, len(ims), every), len(ims)]]; ims = ims[::every]; last = [b - a for a, b in zip(ends, ends[1:])]        # rounded where each ends, so that the whole is as long as it should be
-    if dst.endswith('.webp'): ims[0].save(dst, save_all=True, append_images=ims[1:], duration=last, loop=0, quality=88, method=4)
-    else:
-        q = [i.convert('RGB').quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE) for i in ims]
-        q[0].save(dst, save_all=True, append_images=q[1:], duration=last, loop=0)
-    return dst
+    return joining.join(list(paths) * times, dst, fps, scale)
 
 
 def _room(dst):

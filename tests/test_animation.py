@@ -2016,4 +2016,17 @@ def _():
     expect(where[38][0].z > .9 and where[38][1].y < -.9, f'{where[38]}')
 
 
+
+@case('motion.join is joining.join under its old name: the same bytes for a WebP and a GIF', needs='pillow')
+def _():
+    import joining
+    from PIL import Image
+    paths = []
+    for i in range(5):
+        p = out(f'same{i}.png'); Image.new('RGBA', (48, 32), (i * 50, 80, 120, 255)).save(p); paths.append(p)
+    for ext in ('webp', 'gif'):
+        a = m.join(paths, out(f'old.{ext}'), fps=12, times=2, stale=True); b = joining.join(paths * 2, out(f'new.{ext}'), 12)
+        expect(open(a, 'rb').read() == open(b, 'rb').read() and Image.open(a).n_frames == 10, f'the {ext} differs')
+
+
 main()

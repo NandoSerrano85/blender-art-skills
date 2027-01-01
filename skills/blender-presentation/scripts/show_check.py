@@ -9,6 +9,7 @@
 
 turntable() and film() read only files, so they need no scene and no renderer."""
 import json, math, os, sys, wave
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'show_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
@@ -16,6 +17,7 @@ from mathutils import Vector
 import finding, show
 from finding import must, should, note
 
+SUNK = .5               # the share of the subject that may be black to the bottom of the file
 BLOWN = .02             # the share of the subject that may be white to the top of the file: review.measure's line
 SHOT = (1.0, 12.0)      # seconds a shot is held, outside which it is noted
 
@@ -60,6 +62,8 @@ def turntable(folder, quiet=False):
     burnt = [k for k, v in enumerate(r['blown']) if v > BLOWN]
     if burnt: N.append(should(f'up to {max(r["blown"]):.0%} of the subject is white to the top of the file on frames {_runs(burnt)} (view transform {r["view transform"]})',
                               'lower the lamps or the exposure; under Standard a flat white tone that is meant so can stay'))
+    dark = [k for k, v in enumerate(r.get('sunk', [])) if v > SUNK]
+    if dark: N.append(should(f'up to {max(r["sunk"]):.0%} of the subject is black on frames {_runs(dark)}, so its form is lost there', 'add a fill or a rim from that side (studio.softbox, three_point); a black thing that is meant so can stay'))
     return finding.done(N, os.path.basename(os.path.normpath(folder)), 'show_check.turntable', quiet, 'the turn closes, steps evenly and holds the subject')
 
 
@@ -81,6 +85,18 @@ def _hit(a, b):
     if dist < 1e-9: return None
     got, place, _, _, obj, _ = bpy.context.scene.ray_cast(bpy.context.evaluated_depsgraph_get(), a, d / dist, distance=dist)
     return (obj, (place - a).length) if got else None
+
+
+def _near(p, radius):
+    """A thing within radius of p, or None: rays in 26 directions, so a wall that the path runs along is met as well."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    for x in (-1, 0, 1):
+        for y in (-1, 0, 1):
+            for z in (-1, 0, 1):
+                if not (x or y or z): continue
+                got, _, _, _, obj, _ = bpy.context.scene.ray_cast(dg, p, Vector((x, y, z)).normalized(), distance=radius)
+                if got: return obj.name
+    return None
 
 
 def _inside(p):
@@ -126,7 +142,8 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
     low = min(p.z for p in path[0]['P']) if floor is None else floor
     under = [p['f'] for p in path if p['at'].z < low]
     if under: N.append((should if floor is None else must)(f'the camera goes under the floor on frames {_runs(under)}', 'end the move higher; floor= names the height of the ground'))
-    now = sc.frame_current; through, inside, between, soft = [], [], [], []
+    now = sc.frame_current; through, inside, between, soft, close = [], [], [], [], []
+    radius = max(camera.data.clip_start, size * .02)
     try:
         for a, b in zip(path, path[1:]):
             sc.frame_set(b['f'])
@@ -135,6 +152,8 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
         for p in path:
             sc.frame_set(p['f'])
             thing = _inside(p['at'])
+            near = _near(p['at'], radius)
+            if near: close.append((p['f'], near))
             if thing: inside.append((p['f'], thing))
             P = p['P']; mid = sum(P, Vector()) / len(P); hit = _hit(p['at'], mid)
             if hit and hit[0].name not in mine and hit[1] < (mid - p['at']).length - size * .5: between.append((p['f'], hit[0].name))
@@ -144,6 +163,9 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
         if found:
             name = found[0][1]; what = 'the subject' if name in mine else name
             N.append((must if found is through or name in mine else should)(words.format(what) + f' on frames {_runs([f for f, _ in found])}', fix))
+    known = {name for _, name in through + inside}
+    close = [(f, name) for f, name in close if name not in known]
+    if close: N.append(should(f'the camera comes within {radius:.3g} of {close[0][1]} on frames {_runs([f for f, _ in close])}: closer than that the near clip cuts things open', 'keep the move further from it'))
     if between: N.append(should(f'{between[0][1]} stands between the camera and the subject on frames {_runs([f for f, _ in between])}', 'go round it, or take it out of the shot'))
     for p in path:
         if p['focus'] is None: continue
@@ -182,6 +204,17 @@ def contrast(under, words):
     letters = float(np.median(_luminance(words[..., :3][ink]))); around = _luminance(under[y0:y1, x0:x1][ring])
     each = (np.maximum(around, letters) + .05) / (np.minimum(around, letters) + .05)
     return float(np.percentile(each, 5))
+
+
+def _in_palette(under, words):
+    """The picture behind a title, and its letters, in the 255 colours that the GIF frame gets."""
+    from PIL import Image
+    full = show.over(under.copy(), words)[..., :3]
+    q = Image.fromarray(np.clip(full + .5, 0, 255).astype(np.uint8)).quantize(255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    back = Image.fromarray(np.clip(under[..., :3] + .5, 0, 255).astype(np.uint8)).quantize(palette=q, dither=Image.Dither.NONE)
+    letters = words.copy(); ink = words[..., 3] > 250
+    letters[ink, :3] = np.array(q.convert('RGB'), np.float32)[ink]
+    return np.array(back.convert('RGB'), np.float32), letters
 
 
 def film(edit_path, quiet=False):
@@ -241,7 +274,7 @@ def film(edit_path, quiet=False):
             if not any(s['start'] <= f < s['start'] + s['length'] for s in run['shots']): continue
             a = show.picture(run, f, cache)
             if plate is not None: a = show.over(a, plate)
-            c = contrast(a, words)
+            c = contrast(*_in_palette(a, words)) if str(e.get('film', '')).lower().endswith('.gif') else contrast(a, words)
             if c < worst: worst, where = c, f
         if worst < 3: N.append(must(f'{label} cannot be read on frame {where}: contrast {worst:.1f} to 1 against the picture behind it', 'add box="#000000", or change color= or position='))
         elif worst < 4.5: N.append(should(f'{label} is faint on frame {where}: contrast {worst:.1f} to 1, and text wants 4.5', 'add box="#000000", or change color= or position='))

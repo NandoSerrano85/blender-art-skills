@@ -10,6 +10,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The turn speeds up and slows down | Eased keys on a loop | Linear keys, equal steps | `show_check.turntable` |
 | The light turns with the thing | A lamp is parented to it, or camera and lamps were turned instead | Turn the subject only | `show_check.turntable` |
 | A long thing leaves the picture as it turns | Framed on the pose it stood in | Frame the swept solid: leave `camera=` out | `show_check.turntable` |
+| A part of the turn is a black shape | No light from that side | A fill or a rim light | `show_check.turntable` |
+| A part of the subject stays where it was | A constraint or a simulation places it, not its parent | Mute it, bake it, or turn what it follows | `show.turntable` refuses |
 | White areas with no shape in them | Standard cuts off at white; strong lamps | Less light or exposure; AgX for realistic light | `show_check.turntable` |
 | The thing wobbles round the middle | Turned about its origin, which lies elsewhere | `show.turntable` takes the middle of the footprint; `axis=` | eye |
 | One side of the turn is black | One lamp from one side | `studio.softbox` or `three_point` with fill | eye |
@@ -21,6 +23,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The move starts and stops with a bump | Linear keys, or a shot cut out of the middle of a move | `show.move` eases; render from its first to its last frame | `show_check.move` |
 | A kink half way | Two moves set end to end, or a value clamped on the way | One curve from start to end | `show_check.move` |
 | The camera dips into the ground or passes a wall | A large arc in a small room | Smaller `amount`, another starting frame | `show_check.move` |
+| A wall beside the path is cut open | The camera passes nearer than the near clip | Keep further off | `show_check.move` |
 | The horizon tips | Keys on rotation made by hand | Aim with `to_track_quat('-Z', 'Y')` | `show_check.move` |
 | Focus drifts off as the camera travels | One focus distance for the whole move | `show.move` keys it; or `dof.focus_object` | `show_check.move` |
 | Keys on `rotation_euler` move nothing | The camera is in quaternion mode | Set `rotation_mode = 'XYZ'` before keying | eye |
@@ -38,7 +41,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Sound ends before or after the picture | `bpy.ops.sound.mixdown` writes more than the frame range | `show.mix`, which `show.write` uses | `show_check.film` |
 | A sound a fraction of a frame off | Sound strips start at whole frames only | `show.sound(sample=)` | eye |
 | Crackle where two sounds meet | Their sum is over full scale | Lower `volume=` | `show_check.film` |
-| A silent video | WebP and GIF hold no sound | Write `.mp4` (needs ffmpeg), or ship the WAV beside it | eye |
+| A silent video | WebP and GIF hold no sound | Write `.mp4`, or ship the WAV beside it | eye |
+| A title that reads in the WebP and not in the GIF | A GIF has 255 colours for the whole frame | `box=True`, or ship WebP or MP4 | `show_check.film` |
 
 ## Version traps
 

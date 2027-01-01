@@ -11,7 +11,7 @@ Tested lines come from `probe.py` beside this note, run on Blender 5.0.1 and 5.3
 | Turn the subject, not the camera. Then the lights, the backdrop and the world stand still, and the light runs over the form, which shows it. `studio.turntable` turns the camera and carries the lights along: that is the other choice, and it stays. | derived from what each turns |
 | Photographers of 360 views lock camera and light and turn the thing ([Wikipedia](https://en.wikipedia.org/wiki/360_product_photography), [a studio's answer](https://www.uniquephoto.com/community/qa/how-do-you-shoot-a-360-rotating-product-image-with-a-turntable)). | recorded |
 | N frames at k x 360 / N for k = 0 to N-1. Frame N would be frame 0 again, so it is not rendered: a doubled frame is a hitch at every join. | derived |
-| Seconds a turn: sources say 3 to 4 for a shop spin, 8 to 12 for looking at a model ([a guide](https://www.tripo3d.ai/blog/explore/turntable-preview-video-workflow-for-3d-model-listings)). We default to 96 frames at 24 a second, 4 s, and say that 8 s suits a model looked at closely. | recorded; the default is house |
+| Seconds a turn: sources say 3 to 4 for a shop spin, 8 to 12 for looking at a model ([a guide](https://www.tripo3d.ai/blog/explore/turntable-preview-video-workflow-for-3d-model-listings), a generator maker's marketing page: the weakest kind of source, so the number below is a house choice). We default to 96 frames at 24 a second, 4 s, and say that 8 s suits a model looked at closely. | recorded; the default is house |
 | The axis stands upright through the middle of the subject's footprint, not through its origin, which may be anywhere. | house |
 | Frame the solid that the turn sweeps, not the subject as it stands: a plank seen end-on is small and a quarter turn later it leaves the picture. | derived |
 | Steady speed, no easing: a loop has no start and no end. | derived |
@@ -49,7 +49,7 @@ House: these four. A pan from a fixed place shows surroundings, not a subject, a
 | Frame | Inside | Status |
 |---|---|---|
 | 16:9, 1:1 and other | 5 % from every edge | recorded: [EBU R95](https://tech.ebu.ch/docs/r/r095.pdf) graphics safe; [SMPTE ST 2046-1](https://pub.smpte.org/doc/st2046-1/20091123-pub/st2046-1-2009.pdf) title safe is 90 % of width and height, the same. Both speak of 16:9 television; using it for 1:1 is house |
-| 9:16 | 15 % from the top, 35 % from the bottom, 5 % from the left, 18 % from the right | recorded: phone apps draw their buttons there. No official guide for ordinary posts was found and the third-party ones disagree ([one](https://www.ignitesocialmedia.com/content-creation/what-are-the-safe-zones-for-tiktoks-and-instagram-reels/), [two](https://reap.video/blog/short-form-video-safe-zones)). Ours is near the most careful. `safe=` takes other margins |
+| 9:16 | 15 % from the top, 35 % from the bottom, 5 % from the left, 18 % from the right | recorded: phone apps draw their buttons there. No official guide for ordinary posts was found and the third-party ones (blogs, the weakest kind of source, so these margins are a house choice) disagree ([one](https://www.ignitesocialmedia.com/content-creation/what-are-the-safe-zones-for-tiktoks-and-instagram-reels/), [two](https://reap.video/blog/short-form-video-safe-zones)). Ours is near the most careful. `safe=` takes other margins |
 
 ### Readable
 

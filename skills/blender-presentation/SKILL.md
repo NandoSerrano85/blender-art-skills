@@ -13,18 +13,19 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `studio`, `motion`, `rig_check`, `leaving`, `look`, `show`, `show_check` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `studio`, `joining`, `show`, `show_check` in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
-Writing a film needs Pillow, and an MP4 the `ffmpeg` program.
+A WebP, a GIF, a title contrast on a GIF and the contact sheet need Pillow. An MP4 is written by the `ffmpeg` program, or by Blender itself where there is none.
 
 ```python
-import studio, motion, show, show_check
+import bpy, studio, show, show_check
 studio.settings('preview'); studio.sweep(subject); studio.softbox(subject)      # your light; studio.settings sets engine, samples, view
 show.turntable(subject, 'out/turn', frames=96)                                 # 4 s a turn; 192 frames to be looked at closely
 show_check.turntable('out/turn')
 cam = studio.camera(subject, azimuth=30, elevation=12, size=(1200, 1200))      # frame the end of the move
 show.move(cam, 'push', 1, 72, subject=subject); show_check.move(cam, subject, 1, 72)
-motion.frames('out/push', 1, 72)
+bpy.context.scene.render.filepath = 'out/push/'; bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 72
+bpy.ops.render.render(animation=True)                                         # 0001.png ...; or motion.frames (blender-character-animation)
 edit = show.cut([{'folder': 'out/turn', 'loop': True, 'length': 120}, {'folder': 'out/push', 'cross': 8}],
                 titles=[show.title('Maple, a fox', at=6, length=72, box=True)], sounds=[show.sound('hum.wav', at=0.5)])
 path = show.write(edit, 'out/film.webp'); show_check.film(path)
@@ -34,15 +35,16 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 
 1. **Say what the film is for** and where it is seen: that sets the shape (16:9, 1:1, 9:16), and every shot is rendered at that one size.
 2. **Light and frame one still first** (blender-lighting-render). A turntable shows a bad light from every side.
-3. **One turntable, then at most two moves.** Look at each folder on a contact sheet before cutting: `motion.strip(show.frame_files('out/turn'), 'turn.png', stale=True)`.
+3. **One turntable, then at most two moves.** Look at each folder on a contact sheet before cutting: `show.sheet('out/turn', 'turn.png')`.
 4. **Cut, title, sound, check.** Then watch the film through once. Checks do not see dull.
 
 ## Turntable
 
 - `show.turntable(subject, folder, frames=96, elevation=12, size=(1200, 1200))` turns the subject; camera, lamps, backdrop and world stand still. It frames the solid the turn sweeps, and leaves the scene as it was. `camera=` keeps your own, `axis=(x, y)` turns about another point.
 - A scene without a lamp gets `studio.softbox` and a sweep for the time of the turn; `light=None` leaves it as it is.
+- What cannot turn is refused by name: an object held by a constraint on something that does not turn, an active rigid body.
 - `studio.turntable` is the other kind (the camera goes round and carries the lights): the light on the picture stays, for a plain presentation.
-- A subject with its own animation plays it while turning: make the loop of `motion` fit a whole number of times into `frames`.
+- A subject with its own animation plays it while turning: make its loop fit a whole number of times into `frames`.
 
 ## Camera moves
 
@@ -53,7 +55,7 @@ path = show.write(edit, 'out/film.webp'); show_check.film(path)
 | `crane` | degrees it rises to the camera's place (20) | a reveal |
 | `drift` | degrees of arc (6) | a still that breathes |
 
-Every move rests at both ends (`show.ease`), stays upright and looks at the middle of the subject. Frame the camera first: a push ends there, a pull starts there. With depth of field on, the focus is keyed along. Render the shot with `motion.frames`.
+Every move rests at both ends (`show.ease`), stays upright and looks at the middle of the subject. Frame the camera first: a push ends there, a pull starts there. With depth of field on, the focus is keyed along. Render the shot into a folder of its own, as above.
 
 ## The film
 
@@ -61,13 +63,13 @@ Every move rests at both ends (`show.ease`), stays upright and looks at the midd
 - `show.title(text, at, length, position='lower'|'centre'|'upper', size=.075, color=, box=, font=, image=)`: wraps and shrinks to stay in the safe area. Without `length` it stays long enough to read. Over a busy or moving picture use `box=True`.
 - **Blender does not join or reorder letters.** Arabic, Hebrew and Indic scripts are refused: give a PNG of the words as `image=`.
 - Only Blender's own font, or a file the person gives (`font=`). Ask for the licence of a font before using it; ship none.
-- `show.sound(path, at=seconds)` or `sample=` (48,000 a second). The track is a WAV exactly as long as the picture; WebP and GIF are silent, an MP4 carries it. Use only sound the person gives or may use.
+- `show.sound(path, at=seconds)` or `sample=` (48,000 a second). The track is a WAV exactly as long as the picture; WebP and GIF are silent, an MP4 carries it. A title that does not fit even at its smallest size is refused. Use only sound the person gives or may use.
 - `show.write(edit, 'film.webp')` also leaves `film.edit.json`, the frames and the WAV: a plain list another program can put together. `show.load_edit` reads it.
 - `show.to_sequencer('film.edit.json')` builds the same film as strips; make that scene the window's scene before rendering it.
 
 ## Check
 
-`show_check.turntable(folder)`, `show_check.move(camera, subject, start, end)` and `show_check.film(path)`: the loop and its steps, lamps that turn, a subject out of the picture or burnt out; jolts, jerks, a leaning horizon, walls and floor, focus; frames and sound of the right length, titles safe, readable against every frame and long enough. From a terminal: `blender -b -P show_check.py -- film.edit.json turn_folder`.
+`show_check.turntable(folder)`, `show_check.move(camera, subject, start, end)` and `show_check.film(path)`: the loop and its steps, lamps that turn, a subject out of the picture, burnt out or black; jolts, jerks, a leaning horizon, walls and floor, focus; frames and sound of the right length, titles safe, readable against every frame and long enough. From a terminal: `blender -b -P show_check.py -- film.edit.json turn_folder`.
 
 ## Learn and improve
 
