@@ -7,7 +7,7 @@ use('blender-modeling', 'blender-character-modeling', 'blender-character-animati
 import bpy
 import numpy as np
 from mathutils import Vector, Euler, Quaternion, Matrix
-import build as b, figure as f, motion as m, rig_check as rc, studio as s, finding
+import build as b, figure as f, motion as m, rig_check as rc, studio as s, finding, joints, gait
 
 ARM = {'root': ((0, 0, 0), (0, 0, .2), None), 'upper': ((0, 0, .2), (0, 0, .6), 'root'), 'lower': ((0, 0, .6), (0, 0, 1.0), 'upper')}
 TWO_SIDES = {'root': ((0, 0, 0), (0, 0, .5), None), 'arm.L': ((.1, 0, .5), (.6, 0, .5), 'root'), 'arm.R': ((-.1, 0, .5), (-.6, 0, .5), 'root')}
@@ -225,9 +225,9 @@ def _():
     expect(each['upper arm']['notes'] and each['upper arm']['pinch'] > .15, f'arms down: the shoulder was said to stretch an edge and no more: {each["upper arm"]}')
     expect(r['stretched'].startswith('upper arm') and all('upper arm' in n for n in r['notes']), f'arms down: fault at the shoulder, reported as {r["stretched"]}: {r["notes"]}')
     metric('6 heads, arms built 70 degrees down: worst edge growth at the shoulder', each['upper arm']['stretch'], better='lower')
-    # Builds off the defaults, and a finer skin. Wide shoulders and a fine skin hold; limbs a third thicker fold at the hip, where the two
-    # thighs and the pelvis crowd each other, and are not promised to pass.
-    for label, build, least in (('wide shoulders', dict(shoulders=1.3), .2), ('thick limbs', dict(limbs=1.3), .15), ('a skin of 7 mm steps', dict(voxel=.007), .2)):
+    # Builds off the defaults, and a finer skin. Wide shoulders, a fine skin and limbs a third thicker hold: thick
+    # ones folded at the hip (19 %) until hips were bound over a wider band.
+    for label, build, least in (('wide shoulders', dict(shoulders=1.3), .2), ('thick limbs', dict(limbs=1.3), .2), ('a skin of 7 mm steps', dict(voxel=.007), .2)):
         each, r = bent(height=1.6, heads=6, **build)
         expect(r['pinch'] > least and (least < .2 or not r['notes']), f'{label}: a face keeps {r["pinch"]:.0%}: {r["notes"]}')
         metric(f'6 heads, {label}: smallest face kept at shoulders, hips, elbows and knees', r['pinch'], better='higher'); metric(f'6 heads, {label}: worst edge growth', r['stretch'], better='lower')
@@ -1596,6 +1596,157 @@ def _():
     for i, name in enumerate(('overhead', 'forward')):
         for arms in (0, 55): a = math.degrees(where[arms][i].angle(where[38][i])); expect(a < 3, f'{name}: arms built at {arms} end {a:.0f} degrees from those built at 38')
     expect(where[38][0].z > .9 and where[38][1].y < -.9, f'{where[38]}')
+
+
+# ------------------------------------------------------------------ joints, walk and jump (joints.py, gait.py)
+def person(heads=6, height=1.6, bind=False, **build):
+    body = f.body(height, heads, **build); rig = m.rig('rig', body.bones)
+    if bind: m.bind_auto(body.mesh, rig)
+    return body, rig
+
+
+def said(call):
+    try: call()
+    except ValueError as e: return str(e)
+    return ''
+
+
+def hard(notes): return [str(n) for n in notes if n.severity != 'note']
+
+
+@case('a pose past what any joint does is refused before a key is set, a far one is said, and a meant one goes through')
+def _():
+    _, rig = person(); m.clip(rig, 'a')
+    for bone, turn, words in (('shin.L', (-90, 0, 0), 'bends backward'), ('shin.R', (0, 40, 0), 'sideways'), ('thigh.L', (-175, 0, 0), 'lifts the thigh forward'), ('head', (0, 0, 130), 'nearly nobody')):
+        e = said(lambda: m.pose(rig, bone, {1: turn})); expect(words in e and 'Nothing was keyed' in e, f'{bone} {turn}: {e}')
+    expect(not any(c.keyframe_points for c in m.of(rig)), 'a refused pose left keys behind')
+    m.pose(rig, 'shin.L', {1: (0, 0, 0), 9: (120, 0, 0)}); m.pose(rig, 'thigh.L', {1: (0, 0, 0), 9: (-100, 0, 0)}); n = joints.check(rig, quiet=True); expect(not n, f'a deep step is a plain pose: {n}')
+    m.pose(rig, 'thigh.L', {9: (-145, 0, 0)}); n = joints.check(rig, quiet=True); expect([x.severity for x in n] == ['note'] and '132' in n[0], f'over the mean, under the most: {n}')
+    m.pose(rig, 'shin.R', {9: (-60, 0, 0)}, meant=True); n = joints.check(rig, quiet=True); expect(any('right bends backward' in x and 'meant' in x for x in n) and not hard(n), f'a pose that is meant is a note: {n}')
+
+
+@case('an elbow bent off its hinge is said and not refused, and the whole neck is judged, not each bone of it')
+def _():
+    _, rig = person(); m.clip(rig, 'a'); m.pose(rig, 'forearm.L', {1: (0, 50, 0)}); n = joints.check(rig, quiet=True); expect([x.severity for x in n] == ['should fix'] and 'elbow on the left bends' in n[0], f'{n}')
+    _, rig = person(); m.clip(rig, 'a'); [m.pose(rig, b_, {1: (0, 0, 0), 5: (0, 0, 65)}) for b_ in ('neck', 'head')]      # each alone is a plain turn
+    n = joints.check(rig, quiet=True); expect([x.severity for x in n] == ['must fix'] and '130' in n[0] and 'frame 5' in n[0], f'{n}')
+    now = bpy.context.scene.frame_current; joints.check(rig, 1, 5, quiet=True); expect(bpy.context.scene.frame_current == now, 'the check left the scene on another frame')
+
+
+@case('joint limits ask nothing of an animal or a prop, and say so')
+def _():
+    rig = m.rig('rig', ARM); m.clip(rig, 'a'); m.pose(rig, 'lower', {1: (-170, 0, 0)}); n = joints.check(rig, quiet=True); expect([x.severity for x in n] == ['note'] and 'person' in n[0], f'{n}')
+
+
+@case('joint angles are the same however the figure was built, stands, is turned or scaled')
+def _():
+    for arms, at in ((35, None), (70, None), (0, None), (35, Matrix.Translation((3, -2, 1)) @ Matrix.Rotation(2, 4, 'Z') @ Matrix.Rotation(.4, 4, 'X') @ Matrix.Scale(.3, 4))):
+        reset(); _, rig = person(arms=arms); rig.matrix_world = at or Matrix(); m.clip(rig, 'a')
+        joints.raise_arm(rig, 'L', {1: 0, 12: 90}, ahead=90, elbow={1: 0, 12: 70}); joints.bend_knee(rig, 'R', {1: 0, 12: 60}); joints.look(rig, {1: (0, 0, 0), 12: (20, 40, 0)}); bpy.context.scene.frame_set(12)
+        A = joints.angles(rig); got = A['shoulder', '.L']['raise'], A['elbow', '.L']['bend'], A['knee', '.R']['bend'], A['neck', '']['bow'], A['neck', '']['turn']
+        for x, y in zip(got, (90, 70, 60, 20, 40)): near(x, y, 1.5, f'arms {arms}, moved {at is not None}: {got}')
+
+
+@case('a raised arm takes its collarbone with it, late, and ends where it was asked; a turned head shares the turn with the neck')
+def _():
+    _, rig = person(); m.clip(rig, 'a'); joints.raise_arm(rig, 'L', {1: 0, 10: 30, 30: 117, 40: 180}, ahead=0); joints.look(rig, {1: (0, 0, 0), 30: (0, 60, 0)}); own = lambda n: math.degrees(rig.pose.bones[n].rotation_quaternion.angle)
+    bpy.context.scene.frame_set(10); expect(own('clavicle.L') < .5, f'the collarbone moved {own("clavicle.L"):.1f} degrees before the arm was at 30')
+    bpy.context.scene.frame_set(30); near(own('clavicle.L'), 10, .5, 'collarbone with the arm at 117'); near(own('neck'), 30, 1, "the neck's half of the turn"); near(own('head'), 30, 1, "the head's half")
+    bpy.context.scene.frame_set(40); pb = rig.pose.bones['upper arm.L']; expect((pb.tail - pb.head).normalized().z > .995, f'straight up: {(pb.tail - pb.head).normalized()}')
+
+
+@case('a bow is shared between back and hips, back first, with the feet on the ground and the weight over them')
+def _():
+    _, rig = person(bind=True); m.clip(rig, 'a'); foot = rig.pose.bones['foot.L'].head.copy(); joints.bend(rig, {1: 0, 20: 90}); sc = bpy.context.scene; nod = lambda n: math.degrees(joints._turned(rig, n).to_euler().x); first = None
+    for k in range(1, 21):
+        sc.frame_set(k); near((rig.pose.bones['foot.L'].head - foot).length, 0, .0005, f'the foot slid at frame {k}'); r = joints.balance(rig, quiet=True); expect(r['inside'] > .02, f'frame {k}: the weight stands {r["inside"]:.3f} inside the feet')
+        if first is None and nod('chest') > 12: first = (nod('chest') - nod('hips')) / nod('chest')
+    near(nod('chest'), 90, 1, 'the chest'); expect(first > .6, f'the back gives {first:.0%} of the start of the bow'); between((nod('chest') - nod('hips')) / 90, .47, .57, "the back's share of the whole bow")
+
+
+@case('a held pose that would fall over is found')
+def _():
+    _, rig = person(bind=True); expect(joints.balance(rig, quiet=True)['inside'] > .02, 'a figure that stands is in balance'); m.clip(rig, 'a')
+    m.pose(rig, 'thigh.L', {1: (-90, 0, 0)}); m.pose(rig, 'shin.L', {1: (90, 0, 0)}); bpy.context.scene.frame_set(1); r = joints.balance(rig, quiet=True); expect(r['feet'] == ['.R'] and r['inside'] < 0 and 'falls over' in r['notes'][0], f'on one leg with the hips left in the middle: {r}')
+    m.pose(rig, 'hips', {1: (0, 0, 0)}, move={1: (rig.pose.bones['foot.R'].head.x, 0, 0)}); bpy.context.scene.frame_set(1); leg = rig.pose.bones['thigh.R']; expect(leg.head.x < rig.data.bones['thigh.R'].head_local.x - .03, 'the hips were to move')
+
+
+@case('hips and neck are bound over a wider band than elbows, and one bone can be given its own')
+def _():
+    got = {}
+    for limbs in (1.0, 1.3):
+        reset(); body, rig = person(bind=True, limbs=limbs); got[limbs] = {k: rc.stress(rig, body.mesh, bones=[k] if k == 'neck' else [k + '.L', k + '.R'], quiet=True)['pinch'] for k in ('thigh', 'neck')}
+    metric('6 heads: smallest face kept at the hip', got[1.0]['thigh'], better='higher'); metric('6 heads: smallest face kept at the neck', got[1.0]['neck'], better='higher'); metric('limbs a third thicker: smallest face kept at the hip', got[1.3]['thigh'], better='higher')
+    expect(got[1.0]['thigh'] > .37 and got[1.0]['neck'] > .4 and got[1.3]['thigh'] > .25, f'{got}')
+    reset(); body, rig = person(); share = {}
+    for blend in (1.3, {'shin.L': 3.5}):
+        m.bind_auto(body.mesh, rig, blend=blend); share[str(blend)] = {s: sum(1 for v in body.mesh.data.vertices for g in v.groups if body.mesh.vertex_groups[g.group].name == 'shin' + s and .1 < g.weight < .9) for s in ('.L', '.R')}
+    a, b_ = share.values(); expect(b_['.L'] > a['.L'] * 1.04 and abs(b_['.R'] - a['.R']) < a['.R'] * .02, f'a wider blend for the left shin alone: {share}')
+
+
+def walks(rig, **kw):
+    w = gait.walk(rig, **kw); return w, gait.walk_notes(rig, quiet=True)
+
+
+@case('a walk goes as people walk, from chibi to adult, thin and heavy', slow=True)
+def _():
+    worst = 0
+    for heads, build in ((2.5, {}), (3, {}), (3.5, {}), (4.5, {}), (6, {}), (7.5, {}), (7.5, dict(limbs=1.3)), (6, dict(limbs=.8)), (6, dict(arms=70))):
+        reset(); body, rig = person(heads, .9 if heads < 4 else 1.7, True, **build); w, r = walks(rig); name = f'{heads} heads {build}'
+        expect(not r['notes'], f'{name}: {r["notes"]}'); expect(m.check_loop(rig, w['frames'], posed=True), f'{name}: does not close'); n = hard(joints.check(rig, quiet=True)); expect(not n, f'{name}: {n}'); worst = max(worst, r['slide'])
+        for x in r['stance'].values(): between(x, .56, .66, f'{name}: share of stance')
+        if heads >= 6:
+            for P in r['knees'].values(): expect(len(P) == 2, f'{name}: knee bends at {P}'); between(P[0], .1, .25, f'{name}: first bend'); between(P[1], .68, .85, f'{name}: second bend')
+            between(r['rise'], .03, .06, f'{name}: rise of the hips'); between(r['highest'], .4, .7, f'{name}: hips highest')
+    metric('walk: the furthest a standing foot creeps, share of the leg', worst, better='lower')
+
+
+@case('a walk that travels keeps its feet where they stand, in the room, turned, scaled and on a second call')
+def _():
+    _, rig = person(bind=True); rig.matrix_world = Matrix.Translation((1, 2, 0)) @ Matrix.Rotation(.9, 4, 'Z') @ Matrix.Scale(2.5, 4); bpy.context.view_layer.update(); sc = bpy.context.scene; sc.frame_set(7); own = [o.name for o in bpy.data.objects]
+    w, r = walks(rig, travel=True); expect(not r['notes'], f'{r["notes"]}'); first = [tuple(k.co) for c in m.of(rig) for k in c.keyframe_points]; w, r = walks(rig, travel=True)
+    again = [tuple(k.co) for c in m.of(rig) for k in c.keyframe_points]; expect(len(again) == len(first) and max(abs(x - y) for p, q in zip(first, again) for x, y in zip(p, q)) < 1e-4, 'a second call gives another walk')
+    expect('meant' not in w['action'], 'a walk that is keyed by a helper is still asked about its joints'); expect(sc.frame_current == 7 and [o.name for o in bpy.data.objects] == own, 'the scene was changed'); sc.frame_set(w['start']); a = rig.pose.bones['hips'].head.copy(); sc.frame_set(w['end']); near((rig.pose.bones['hips'].head - a).length, w['stride'], .001, 'how far a cycle goes')
+
+
+@case('a walk exports as a clip of one cycle that closes')
+def _():
+    body, rig = person(bind=True); w = gait.walk(rig); r = m.export_gltf(out('walk.glb'), rig); expect(r['closed'] == {'walk': True} and not r['notes'], f'{r}'); near(r['animations']['walk'], w['frames'] / 24, .01, 'seconds in the file')
+
+
+@case('each fault of a walk is named: sliding, arms with the legs, hips out of step, stiff knees, feet that stay down')
+def _():
+    def shift(rig, bone, part, by, n):                         # the keys of one bone, moved round the cycle by this many frames
+        for c in m.of(rig):
+            if f'"{bone}"' in c.data_path and c.data_path.endswith(part): V = [k.co[1] for k in c.keyframe_points][:-1]; V = V[-by:] + V[:-by]; [setattr(k, 'co', (k.co[0], v)) for k, v in zip(c.keyframe_points, V + V[:1])]
+    def fault(change, words, **kw):
+        reset(); _, rig = person(bind=True); w = gait.walk(rig); change(rig, w['frames']); r = gait.walk_notes(rig, quiet=True, **kw); expect(any(words in x for x in r['notes']), f'not said: {words}. {r}'); expect(all(x.fix for x in r['notes']), 'a note without its fix')
+    speed = []; reset(); _, rig = person(bind=True); speed.append(gait.walk(rig)['speed'])
+    fault(lambda r, n: None, 'foot slides', ground=speed[0] * .7)
+    fault(lambda r, n: [shift(r, b_ + s_, 'rotation_quaternion', n // 2, n) for b_ in ('upper arm', 'forearm') for s_ in ('.L', '.R')], 'arm swings with')
+    fault(lambda r, n: shift(r, 'hips', 'location', n // 4, n), 'hips are not highest')
+    def plain(keys):
+        reset(); _, rig = person(bind=True); m.clip(rig, 'plain'); [m.pose(rig, b_, k) for b_, k in keys.items()]; return gait.walk_notes(rig, quiet=True)['notes']
+    swing = {1: (-25, 0, 0), 13: (18, 0, 0), 25: (-25, 0, 0)}; other = {1: (18, 0, 0), 13: (-25, 0, 0), 25: (18, 0, 0)}
+    n = plain({'thigh.L': swing, 'thigh.R': other, 'shin.L': {1: (0, 0, 0), 19: (50, 0, 0), 25: (0, 0, 0)}, 'shin.R': {1: (0, 0, 0), 7: (50, 0, 0), 13: (0, 0, 0), 25: (0, 0, 0)}}); expect(any('knee bends once' in x for x in n), f'{n}')
+    n = plain({'thigh.L': swing, 'thigh.R': other}); expect(any('never bends more' in x for x in n), f'{n}')
+    n = plain({'upper arm.L': swing, 'upper arm.R': other, 'head': {1: (0, 0, 0), 25: (0, 0, 0)}}); expect(any('never leaves the ground' in x for x in n) and any('stay at one height' in x for x in n), f'{n}')
+
+
+@case('a jump hangs as long as its height asks and is taken up by the knees, from chibi to adult', slow=True)
+def _():
+    for heads, height, tall in ((2.5, None, .9), (4.5, None, 1.3), (7.5, None, 1.7), (7.5, .15, 1.7), (7.5, .6, 1.7)):
+        reset(); body, rig = person(heads, tall, True); w = gait.jump(rig, height); r = gait.jump_notes(rig, quiet=True); name = f'{heads} heads, {height}'; n = hard(joints.check(rig, quiet=True)) + r['notes']
+        expect(not n, f'{name}: {n}'); near(r['air'], r['due'], 1.25 / 24, f'{name}: air'); near(w['air'], math.sqrt(8 * w['height'] / 9.81), .06, f'{name}: gravity'); expect(r['give'] > 35, f'{name}: knees give {r["give"]:.0f}'); expect(m.check_loop(rig, w['end'] - w['start'], posed=True), f'{name}: does not come back')
+    expect('athletes' in said(lambda: gait.jump(rig, 5)), 'five metres are no jump'); expect('stride' in said(lambda: gait.walk(rig, stride=9)), 'nine metres are no stride')
+
+
+@case('a jump that floats, falls like a stone or lands on stiff legs is named')
+def _():
+    def jump(keys): reset(); _, rig = person(bind=True); m.clip(rig, 'plain'); m.pose(rig, 'hips', move=keys); return gait.jump_notes(rig, quiet=True)
+    r = jump({1: (0, 0, 0), 16: (0, 0, .3), 31: (0, 0, 0), 40: (0, 0, 0)}); expect(any('floats' in x for x in r['notes']) and any('knees bend only' in x for x in r['notes']), f'{r}')
+    r = jump({1: (0, 0, 0), 4: (0, 0, .5), 7: (0, 0, 0), 20: (0, 0, 0)}); expect(any('falls too fast' in x for x in r['notes']), f'{r}')
+    r = jump({1: (0, 0, 0), 9: (0, 0, 0)}); expect(any('off the ground' in x for x in r['notes']), f'{r}')
 
 
 main()

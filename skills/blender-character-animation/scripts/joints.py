@@ -48,7 +48,7 @@ class Person:
         for part, words in PARTS.items():
             for s in ('',) if part in MIDDLE else ('.L', '.R'):
                 n = names.get(part + s) or rig_check._find(rig, words, s)
-                if n in B: self.bone[part + s] = n
+                if n and n in B: self.bone[part + s] = n
         if 'chest' not in self.bone and 'spine' in self.bone: self.bone['chest'] = self.bone['spine']
         self.up = Vector((0, 0, 1)); d = Vector()
         for s in ('.L', '.R'):                              # the feet say which way the figure faces; without them it is -Y, as everywhere in these skills
@@ -109,7 +109,8 @@ def _measure(p, joint, s, R, palm=None):
         return both(turn, 'turn palm down', 'turn palm up')
     if joint in ('hip', 'shoulder'):
         d = R @ p.rest(BASE[joint][1] + s); a = _deg(math.acos(max(-1, min(1, -d.dot(up))))); f, w = d.dot(ahead), d.dot(left); h = math.hypot(f, w); f = f / h if h > 1e-6 else 0.0
-        if joint == 'hip': return both(a * f, 'lift forward', 'go back')
+        if joint == 'hip':                                  # seen from the side; a leg lifted out to the side counts by how much of it goes ahead
+            v = math.hypot(d.dot(ahead), d.dot(up)); k = max(0.0, min(1.0, (v - .7) / .2)); return both(k * _deg(math.atan2(d.dot(ahead), -d.dot(up))) + (1 - k) * a * f, 'lift forward', 'go back')
         return {'raise': a + 2 * (180 - a) * -f if f < 0 and a > 90 else a if f > -.5 else 0.0}      # past upright, or held up behind the back. An arm that only swings back has no number here
     if joint == 'ankle':
         t, c = p.rest('shin' + s), p.rest('foot' + s); d = R @ c; tip = lambda v: math.atan2(v.dot(up), v.dot(ahead)); a = _deg(tip(d) - tip(c)); a = (a + 180) % 360 - 180
@@ -298,9 +299,10 @@ class Body:
         for o in rig_check.skins(rig):
             G = {g.index: g.name for g in o.vertex_groups if g.name in rig.data.bones}; M = rig.matrix_world.inverted() @ o.matrix_world
             for v in o.data.vertices:
-                w = max(((g.weight, G[g.group]) for g in v.groups if g.group in G), default=(0, ''))
-                if w[0] > .5 and w[1] in own: pts.append((w[1], M @ v.co))
-        if pts: low = min(q.z for _, q in pts); deep = max(self_z - low for self_z in (rig.data.bones[foot].head_local.z,)); pts = [(b, q) for b, q in pts if q.z - low < .3 * max(deep, 1e-6)]
+                if sum(g.weight for g in v.groups if G.get(g.group) in own) > .5: pts.append(M @ v.co)
+        if pts:                                             # what lies ahead of the ball turns with the toes, the rest with the foot, however softly the two blend
+            low = min(q.z for q in pts); deep = max(rig.data.bones[foot].head_local.z - low, 1e-6); a = rig.data.bones[foot].head_local; ball = rig.data.bones[toe].head_local if toe else None; d = Vector(((ball - a).x, (ball - a).y, 0)) if toe else None
+            pts = [(toe if toe and (q - ball).dot(d) > 0 else foot, q) for q in pts if q.z - low < .3 * deep]
         if len(pts) < 8:
             a = rig.data.bones[foot].head_local; t = rig.data.bones[toe or foot].tail_local; d = Vector((t.x - a.x, t.y - a.y, 0)); n = d.length; d = d.normalized() if n else p.ahead; w = p.up.cross(d) * .18 * n; z = min(a.z, t.z); ball = rig.data.bones[toe].head_local if toe else None
             pts = [(toe if toe and ball and (a + d * k * n - ball).dot(d) > 0 else foot, Vector(((a + d * k * n + w * j).x, (a + d * k * n + w * j).y, z))) for k in (-.3, 0, .35, .7, 1) for j in (-1, 1)]

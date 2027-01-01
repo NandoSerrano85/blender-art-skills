@@ -303,7 +303,7 @@ def _wider(P, rig, B, depth, ask):
     """[(how much each point belongs to this joint, 0 to 1; how many times the usual width it blends over)]. Hip, shoulder and neck lie deeper under
     the skin than elbow, knee and ankle, and their skin is shared by three bones, so one width for the whole figure left them too sharp. Measured
     on the kit's bodies from 4.5 to 8 heads: the smallest face kept goes from 0.32 to 0.41 at the hip, from 0.19 to 0.30 there with limbs a third
-    thicker, and from 0.25 to 0.56 at the neck. Elbow, knee and ankle only lose by it and keep the one width. A short limb has no room for it:
+    thicker, and from 0.25 to 0.50 at the neck. Elbow, knee and ankle only lose by it and keep the one width. A short limb has no room for it:
     a thigh under 2.5 times the usual depth long (3.5 heads) gets none, for there the blend of the hip would reach the knee."""
     import numpy as np, rig_check
     names = [b.name for b in B]; out = []; at = {}

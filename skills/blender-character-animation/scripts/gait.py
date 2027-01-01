@@ -65,7 +65,7 @@ class _Figure:
         """(how the foot stands, where its ankle is): the ankle of the flat foot at `flat`, toes up by `pitch` degrees about the heel, or, under 0, heel up about the ball."""
         p, b = self.p, self.b; w = 1 if s == '.L' else -1; yaw = Quaternion(p.up, math.radians(w * out - self.yaw[s])); q = yaw @ Quaternion(p.left, math.radians(-pitch)); pin = self.heel[s] if pitch > 0 else self.ball[s]
         at = flat + yaw @ (pin - b.ankle[s]) + q @ (b.ankle[s] - pin); foot = self.g['foot' + s]
-        low = min(((at + q @ (x - b.ankle[s])).z for n, x in b.sole[s] if n == foot), default=b.floor)
+        low = min(((at + q @ (x - b.ankle[s])).z for n, x in b.sole[s] if n == foot or pitch > 0), default=b.floor)
         if pitch > 0 or low < b.floor: at.z += b.floor - low      # a round heel rolls: it stays on the ground
         return q, at
 
@@ -80,9 +80,11 @@ class _Figure:
 
     def key(self, rows, travel=None):
         """Write {frame: (turns, move of the hips)}; travel {frame: move} goes on the bone above the hips, where an engine looks for it."""
-        g = self.g; top = self.rig.data.bones[g['hips']].parent
+        g = self.g; top = self.rig.data.bones[g['hips']].parent; act = joints._clip(self.rig); said = list(act.get('meant', []))
         for n in next(iter(rows.values()))[0]:
             joints._put(self.rig, n, {f: r[0][n] for f, r in rows.items()}, {f: tuple(r[1] + (travel[f] if travel and not top else Vector())) for f, r in rows.items()} if n == g['hips'] else None, meant=True)
+        if said: act['meant'] = said
+        elif 'meant' in act: del act['meant']               # one bone alone cannot be judged here, the whole clip can: joints.check goes on asking about it
         if travel and top: motion.pose(self.rig, top.name, move={f: tuple(v) for f, v in travel.items()})
         for c in motion.of(self.rig):
             for x in c.keyframe_points: x.interpolation = 'LINEAR'      # every frame has its key: nothing is left to guess between two
@@ -141,7 +143,7 @@ def walk(rig, name='walk', start=1, frames=None, stride=None, travel=False, name
         t = (f - OFF) / (1 - OFF); T = 1 - OFF; tip, a = last[s]; c = F.foot(s, flat(s, 1) + p.ahead * length, land, TOE)[1]; x = _cubic(t, a.dot(p.ahead), c.dot(p.ahead), (a - before[s]).dot(p.ahead) / e * T, -length * T * .8)
         h = hip(s, f, height(f)); side = lat[s] + line.dot(p.left); at = p.ahead * x + p.left * side; at.z = h.z - math.sqrt(max(span(s, knee(f)) ** 2 - (h - at).xy.length ** 2, 1e-9)); w = 1 if s == '.L' else -1
         def turn(a): return Quaternion(p.up, math.radians(w * TOE - F.yaw[s])) @ Quaternion(p.left, math.radians(-a))
-        clear = .024 * k * math.sin(math.pi * t); toes = -tip * max(0, 1 - t / .3); foot_, toe_ = g['foot' + s], g.get('toe' + s)
+        clear = .024 * k * max(1, 24 / n) ** 2 * math.sin(math.pi * t); toes = -tip * max(0, 1 - t / .3); foot_, toe_ = g['foot' + s], g.get('toe' + s)
         def low(a, z): q = turn(a); o = q @ Quaternion(p.left, math.radians(-toes)); ball = q @ (F.ball[s] - b.ankle[s]); return min(z + ((q @ (x_ - b.ankle[s])) if n_ == foot_ else ball + o @ (x_ - F.ball[s])).z for n_, x_ in b.sole[s]) - b.floor - clear
         for _ in range(4):                                  # the foot hangs from the shin at the angle of the ankle, and where it would touch the ground the knee lifts it
             pitch = shank(s, f, at) + bent[s] * (1 - _ease(t / .5)); short = low(pitch, at.z)
@@ -254,7 +256,7 @@ def _film(rig, names, start, end, parts):
             out.append({'frame': start + i / parts, 'com': M @ b.weight(P), 'hips': M @ ((b.point(P, p.bone['hips'], b.hip['.L']) + b.point(P, p.bone['hips'], b.hip['.R'])) / 2), 'knee': {s: A['knee', s]['bend'] for s in b.sole}, 'arm': {s: swing('arm', s) for s in b.sole}, 'leg': {s: swing('leg', s) for s in b.sole},
                         'low': {s: min(q.z for q in far[s]) for s in far}, 'sole': far})
     finally: sc.frame_set(now[0], subframe=now[1])
-    floor = min(x['low'][s] for x in out if x['frame'] == int(x['frame']) for s in x['low'])      # on whole frames: between two of them a foot that comes down cuts a little into the ground, which no frame shows
+    floor = min(sorted(x['low'][s] for x in out if x['frame'] == int(x['frame']))[(end - start) // 10] for s in b.sole)      # where a foot stands a tenth of the time or longer. Whole frames: between two of them a foot that comes down cuts a little into the ground, which no frame shows
     for x in out: x['low'] = {s: h - floor for s, h in x['low'].items()}
     return out, b, start, end
 
@@ -269,6 +271,21 @@ def _peaks(V, least):
     return tops
 
 
+def _steady(D, least):
+    """On or off the ground round a cycle, without the flickers shorter than `least` looks that a foot brushing the ground gives."""
+    n = len(D); D = list(D)
+    for state in (True, False):                             # first close short gaps in a stance, then drop short touches in a swing
+        if all(x == state for x in D) or not any(x == state for x in D): return D
+        first = next(i for i in range(n) if D[i] == state and D[i - 1] != state); run = 0
+        for i in range(first, first + n + 1):
+            if D[i % n] != state: run += 1
+            else:
+                if 0 < run < least:
+                    for k in range(1, run + 1): D[(i - k) % n] = state
+                run = 0
+    return D
+
+
 def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
     """Does one cycle of a walk go as people walk? It reads the skeleton as posed four times a frame, whoever keyed it: share of the cycle each foot stands (measured 60 %),
     two bends of the knee in each cycle, hips lowest as the weight passes over and highest over the standing leg, arms against the legs, and feet that stay where they stand. ground: how
@@ -276,7 +293,7 @@ def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
     Returns {'stance': {side: share}, 'both': share with both feet down, 'knees': {side: [share of the cycle of each bend]}, 'rise': how far the hips go up and down, as a
     share of the leg, 'highest', 'lowest' (share of a step after the foot lands), 'slide': the furthest a standing foot creeps in one stance, as a share of the leg, 'notes'}."""
     film, b, start, end = _film(rig, names, start, end, 4); film = film[:-1]; n = len(film); leg = b.tall; fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base; notes = []; ahead = b.p.ahead; act = joints._clip(rig)
-    down = {s: [x['low'][s] < .004 * leg for x in film] for s in b.sole}; out = {'stance': {s: sum(d) / n for s, d in down.items()}, 'both': sum(a and c for a, c in zip(*down.values())) / n, 'knees': {}}; side = {'.L': 'left', '.R': 'right'}
+    down = {s: _steady([x['low'][s] < .004 * leg for x in film], max(2, n // 16)) for s in b.sole}; out = {'stance': {s: sum(d) / n for s, d in down.items()}, 'both': sum(a and c for a, c in zip(*down.values())) / n, 'knees': {}}; side = {'.L': 'left', '.R': 'right'}
     steps = {s: [Vector((0, 0, 0))] * n for s in b.sole}      # how far the place that touches the ground moves from one look to the next
     for s in b.sole:
         for i in range(n - 1):
@@ -284,11 +301,11 @@ def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
     if ground is None: ground = act.get('ground') if act and act.get('gait') == 'walk' else None
     if ground is None: v = sorted(-d.dot(ahead) for s in steps for i, d in enumerate(steps[s]) if d.length and down[s][i]); ground = v[len(v) // 2] * 4 * fps if v else 0.0
     creep = {}
-    for s in steps:                                         # added up over the longest time this foot stands
+    for s in steps:                                         # added up while this foot stands; the looks at which it lands and leaves are not counted
         at = far = Vector(); worst = 0.0; first = next((i for i in range(n) if not down[s][i - 1] and down[s][i]), 0)
         for i in range(first, first + n):
             if not down[s][i % n]: at = Vector(); continue
-            if i % n < n - 1 and down[s][(i + 1) % n]: d = steps[s][i % n] + ahead * (ground / fps / 4); d.z = 0; at = at + d; worst = max(worst, at.length)
+            if i % n < n - 1 and all(down[s][(i + j) % n] for j in (-2, -1, 1, 2, 3)): d = steps[s][i % n] + ahead * (ground / fps / 4); d.z = 0; at = at + d; worst = max(worst, at.length)
         creep[s] = worst / leg
     out['slide'] = max(creep.values()); who = max(creep, key=creep.get)
     for s, share in out['stance'].items():
@@ -299,9 +316,9 @@ def walk_notes(rig, start=None, end=None, ground=None, names=None, quiet=False):
         V = [x['knee'][s] for x in film]; land = next((i for i in range(n) if not down[s][i - 1] and down[s][i]), 0); P = sorted((i - land) % n / n for i in _peaks(V, 3)); out['knees'][s] = P; top = max(V)
         if len(P) < 2 and top > 15: notes.append(should(f'the {side[s]} knee bends once in the cycle', 'It bends twice: about 20 degrees as it takes the weight, and about 60 in the swing'))
         elif top < 40: notes.append(should(f'the {side[s]} knee never bends more than {top:.0f} degrees', 'In the swing it bends about 60, which lifts the foot clear of the ground'))
-    H = [x['hips'].z for x in film]; out['rise'] = (max(H) - min(H)) / leg; lands = [next((i for i in range(n) if not down[s][i - 1] and down[s][i]), None) for s in b.sole]; after = []
-    for l in lands:
-        if l is not None: w = [H[(l + i) % n] for i in range(n // 2)]; after.append((w.index(max(w)) / (n // 2), w.index(min(w)) / (n // 2)))
+    H = [x['hips'].z for x in film]; out['rise'] = (max(H) - min(H)) / leg; reach = {s: [(sum(x['sole'][s], Vector()) / len(x['sole'][s]) - x['hips']).dot(ahead) for x in film] for s in b.sole}; after = []
+    for V in reach.values():                                # a step starts as the foot is furthest ahead, whether it then stands well or not
+        if max(V) - min(V) > .1 * leg: l = V.index(max(V)); w = [H[(l + i) % n] for i in range(n // 2)]; after.append((w.index(max(w)) / (n // 2), w.index(min(w)) / (n // 2)))
     if after and out['rise'] > .01:
         out['highest'], out['lowest'] = after[0]
         if any(not .35 <= hi <= .85 for hi, _ in after): notes.append(should('the hips are not highest over the standing leg', 'They are lowest while both feet are down and highest as the other leg swings past: turn the up and down of the hips by half a step'))
