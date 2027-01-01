@@ -38,8 +38,28 @@ Where shells overlap, part of the sculpt lies inside another shell and no skin s
 `quads.remesh` (QuadriFlow with retries and the scale-up), `quads.fit` (how far the light mesh strays) and `uv_bake.bake_hero_asset`. Run on the creature, `quads.remesh` lost up to 203 mm at 2,000 faces and 52 mm at 6,000.
 
 ## Decisions
-1. Extend `quads`: `quads.skin` is holes filled, voxel skin, `quads.remesh`, laid back on the sculpt; `quads.compare` is the two-way report in mm and % with the lost parts. `remesh` gets a `mirror` argument.
-2. Input to QuadriFlow 8 times the target; a second try at 24 and a third at 4 when a point of the sculpt stays over 1 % of the size away; keep the best.
-3. A part counts as lost where the sculpt is farther from the result than 1 % of its size or half a quad, whichever is more.
-4. Symmetry only when asked (`symmetric=True`), with the mesh flag set; say when the sculpt itself is not symmetric.
-5. Shrinkwrap `NEAREST_SURFACEPOINT` in the hand retopology set-up.
+1. Extend `quads`: `quads.skin` is holes filled, voxel skin, `quads.remesh`, laid back on the sculpt; `quads.compare` is the two-way report in mm and % with the lost parts. `remesh` gets `mirror` and `calm` arguments.
+2. Input to QuadriFlow 8 times the target. While parts are lost it is tried again at 24, 40, 16 and 4 times. It stops when under 0.1 % of the samples are lost; the try that loses the least is kept, then the one with the smallest p99. Two extra tries were not enough for the creature's ears: at 6,000 faces, symmetric, the worst point went from 17 mm to 10 mm with five.
+3. A part counts as lost where the sculpt is farther from the result than 1.5 % of its size or one whole quad, whichever is more.
+4. Symmetry only when asked (`symmetric=True`), with the mesh flag set; say when the sculpt itself is not symmetric. QuadriFlow leaves the two halves unsewn (up to 5 mm apart on the creature), so the border is put on the plane and welded.
+5. No smoothing of the input (`calm=False`): on a voxel skin it took small detail off.
+6. Shrinkwrap `NEAREST_SURFACEPOINT` in the hand retopology set-up.
+
+## What the sheets show
+Made by `sheets.py` on 5.3.1. Each sheet is the sculpt, the wire, the result and the distance in colours.
+
+| Mesh | Faces asked / got | Missed, max / p99 (mm) | Lost parts |
+|---|---|---|---|
+| Ball | 2,000 / 1,624 | 5.2 / 1.4 | 0 |
+| Head | 2,000 / 1,744 | 3.3 / 0.8 | 0 |
+| Rock | 2,000 / 1,801 | 52.9 / 22.5 | 4, small |
+| Creature | 6,000 / 5,992 | 10.2 / 3.3 | 3, worst 10 mm |
+| Five shells | 6,000 / 5,640 | 12.7 / 3.4 | 3 |
+
+What is weak:
+- Thin parts stay the weakest. The creature's ear edges are wavy and there is a kink at the root of the tail.
+- The rock's sharp cuts come out chamfered and its fine roughness smoothed; the small corners are reported as lost. A normal map has to carry them.
+- The ball's fine bumps and the head's nostril are smoothed away.
+- The edge flow ignores the features: no rings round eyes or mouth. Draw those by hand.
+- Where parts keep being lost all five tries run: up to about 100 s, against 2 to 15 s for the easy meshes.
+- QuadriFlow's face count lands up to 20 % under what was asked.

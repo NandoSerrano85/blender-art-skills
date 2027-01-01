@@ -73,7 +73,13 @@ def finish(low, subdivide=0, offset=0.0, quiet=False):
         else: low.modifiers.remove(sub)
     middle = [v.index for v in low.data.vertices if abs(v.co.x) < 1e-6 * size] if mirror else []
     wrap.offset = offset; wrap.wrap_mode = 'ABOVE_SURFACE' if offset else 'ON_SURFACE'; _apply(low, wrap.name)
-    for i in middle: low.data.vertices[i].co.x = 0
+    if middle:                                              # onto the sculpt again, but only along the plane: x = 0 alone would lift them off it
+        target = quads._world(sculpt); tree = BVHTree.FromPolygons([v.co.copy() for v in target.vertices], [tuple(p.vertices) for p in target.polygons]); bpy.data.meshes.remove(target)
+        for i in middle:
+            v = low.data.vertices[i]; p = low.location + v.co
+            for _ in range(8):
+                hit, n = tree.find_nearest(p)[:2]; p = hit + n * offset; p.x = low.location.x
+            v.co = p - low.location; v.co.x = 0
     bm = bmesh.new(); bm.from_mesh(low.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(low.data); bm.free()
     low.show_in_front = False; low.show_wire = False; low.data.update()
     notes += mesh_check.middle(low, mirrored=True if mirror else None, quiet=True) + mesh_check.topology(low, quiet=True)['notes']

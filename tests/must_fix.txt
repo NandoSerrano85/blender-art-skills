@@ -213,3 +213,5 @@ look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "{}" is {}, not {}
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
+mesh_check: the middle line of {} is open: {} edges with no face on one side, up t
+quads: {} edges of {} are open where the two halves should meet

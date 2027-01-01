@@ -32,14 +32,14 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Pinches and odd shading on a subdivided or bending surface | N-gons (faces with more than four sides) | Cut them into quads; n-gons are fine only on flat, rigid faces | `mesh_check.check` |
-| A puckered star on a curved surface | Six or more edges meet at one point | Move the point to a flat place or reroute the loops; keep to three or five edges | `mesh_check.check` |
+| Pinches and odd shading on a subdivided or bending surface | N-gons (faces with more than four sides) | Cut them into quads; n-gons are fine only on flat, rigid faces | `mesh_check.check`, `mesh_check.topology` |
+| A puckered star on a curved surface | Six or more edges meet at one point | Move the point to a flat place or reroute the loops; keep to three or five edges | `mesh_check.check`, `mesh_check.topology` |
 | A lumpy surface when subdivided or bent | Triangles make up over a quarter of the faces | Rebuild with quads that run along the form | `mesh_check.check` |
 | The base of a turned shape pinches when subdivided | `build.lathe` closes at radius 0 with a fan of triangles round one point, which the check passes on a flat end | Do not subdivide a lathe: raise `segments` instead | eye |
+| A dark smear along an edge of a light mesh with a baked normal map | A smooth hard corner: one normal has to lean two ways | Bevel the corner, or mark it sharp and split the UVs there | `mesh_check.corners`, `mesh_check.low_poly` |
 | Crisp edges turn soft after subdivision | Subdivision rounds every edge that nothing holds | `build.subdivide(obj, crease_angle=30)`, or bevel first | eye |
 | Specks in the render | Stray pieces of one or two faces, apart from the rest | Delete them; they also break cuts | `mesh_check.check` |
-| Points or lines that belong to no surface | Loose points or edges with no face | Delete loose | `mesh_check.check` |
-| Thin slivers that shade wrongly | Faces with no area | Dissolve degenerate | `mesh_check.check` |
+| Points or lines that belong to no surface, or thin slivers that shade wrongly | Loose points or edges, or faces with no area | Delete loose; dissolve degenerate | `mesh_check.check` |
 | Cuts and slicers fail where two forms meet | Two surfaces touch at a single point | Split them apart, or join them with faces | `mesh_check.check` |
 
 ## Modifiers and booleans
@@ -50,7 +50,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A crease down the middle of a mirrored object | Subdivision comes before Mirror | Put Mirror first | `mesh_check.check` |
 | A ragged, slow cut | Subdivision comes before Boolean, so the cut is made in the dense mesh | Move Boolean above Subdivision | `mesh_check.check` |
 | Big faces shade unevenly after a bevel | Weighted Normal comes before Bevel | Put Weighted Normal last; `build.bevel` adds both in the right order | `mesh_check.check` |
-| A gap down the middle, or a cut that left a hole in the skin | Open edges remain after the modifiers: the mirror halves do not meet, or the cut did not go through | `build.mirror` (clipping and merge on) with the middle points on the mirror plane; push the cutter right through | `mesh_check.check` |
+| A gap down the middle, or a cut that left a hole in the skin | Open edges remain after the modifiers: the mirror halves do not meet, or the cut did not go through | `build.mirror` (clipping and merge on) with the middle points on the mirror plane; push the cutter right through | `mesh_check.check`, `mesh_check.middle` |
 | Skins that overlap after a mirror or a cut | Edges shared by more than two faces after the modifiers: the result overlapped itself | Keep the half on one side of the mirror plane; push the cutter right through | `mesh_check.check` |
 | The cut seems to do nothing | The cutter lies wholly inside (a hidden hollow), is not closed, or is flush with a face, which the fast solver cannot handle | Two closed shapes and a cutter that passes right through; `build.cut` sets the exact solver | eye |
 | Edges twice as round after a cut | `build.bevel` on a `build.box` that already has a bevel: two Bevel and two Weighted Normal modifiers | Build the box with `round=0` when you will bevel it yourself | eye |

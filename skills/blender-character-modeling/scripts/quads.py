@@ -367,7 +367,8 @@ def share(parts, faces=12000, least=24):
 
 
 # ------------------------------------------------------------------ from a sculpt, a scan or a generated model to a skin of quads
-DENSITY = (8, 24, 4)      # faces of the rough skin for each quad asked for: QuadriFlow loses parts on one and not on another (the research note for issue 23)
+DENSITY = (8, 24, 40, 16, 4)      # faces of the rough skin for each quad asked for: QuadriFlow loses parts on one and not on another (the research note for issue 23)
+ENOUGH_FOLLOWED = .001     # a try with less than this share of the sculpt in lost parts is taken without trying another
 TOLERANCE = .015         # a point of the sculpt further from the skin than this share of its size, or than a whole quad, belongs to a part that was lost
 
 
@@ -512,6 +513,17 @@ def _voxel(me, voxel):
     new = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(tmp); return new
 
 
+def _weld_middle(me):
+    """QuadriFlow lays one half and mirrors it, and leaves the two unsewn: put the border on the plane and make one of each pair of points."""
+    bm = bmesh.new(); bm.from_mesh(me); edge = math.sqrt(sum(f.calc_area() for f in bm.faces) / max(1, len(bm.faces)))
+    rim = [v for v in bm.verts if v.is_boundary and abs(v.co.x) < 1.5 * edge]
+    for v in rim: v.co.x = 0
+    bmesh.ops.remove_doubles(bm, verts=rim, dist=.35 * edge); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges[:], dist=edge * 1e-3)
+    left = [e for e in bm.edges if e.is_boundary]
+    if left: bmesh.ops.holes_fill(bm, edges=left, sides=4)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); open_ = sum(e.is_boundary for e in bm.edges); bm.to_mesh(me); bm.free(); me.update(); return open_
+
+
 def _halves(me, tree, size, mirror):
     """Every point back onto the sculpt; with mirror, each and its twin move alike, and the middle stays in the middle."""
     from mathutils.kdtree import KDTree
@@ -533,7 +545,7 @@ def skin(high, faces=6000, symmetric=False, name=None, quiet=False):
     """From a dense mesh (a sculpt, a scan, a generated model) to a clean skin of at most `faces` quads, in stages: holes closed and a rough even
     skin of small cubes over a copy, quads laid on that (QuadriFlow), every point put back on the sculpt. symmetric: both halves the same across
     the object's own X; the sculpt must be symmetric itself. The sculpt is not changed. QuadriFlow can lose a whole ear or leg on one input and
-    not on the next, so when a part is lost it is tried on two more and the best is kept. Returns {'low': the new object, 'faces', 'holes',
+    not on the next, so while parts are lost it is tried on up to four more inputs and the one that follows most is kept (5 to 60 s at 6,000 faces). Returns {'low': the new object, 'faces', 'holes',
     'tries', 'missed', 'added', 'lost', 'notes'} (compare says what they mean). Give a thin part that the budget cannot follow an object of
     its own. Deterministic."""
     if high.type != 'MESH' or not high.data.polygons: raise ValueError(f'{high.name} is not a mesh with faces')
@@ -551,16 +563,19 @@ def skin(high, faces=6000, symmetric=False, name=None, quiet=False):
             try: low = remesh(tmp, faces, method='quadriflow', sharp=False, quiet=True, mirror=symmetric, calm=False, name=name or high.name + ' skin')
             except (RuntimeError, ValueError) as e: why = str(e); continue
             finally: made.remove(tmp); bpy.data.objects.remove(tmp); bpy.data.meshes.remove(rough)
-            _halves(low.data, tree, size, symmetric); low.data.update(); r = _compare(low.data, tree, points, size, mm)
-            score = (r['missed']['max_mm'], r['missed']['p99_mm'])
+            open_ = _weld_middle(low.data) if symmetric else 0
+            _halves(low.data, tree, size, symmetric); low.data.update(); r = _compare(low.data, tree, points, size, mm); r['open'] = open_
+            share = sum(x['points'] for x in r['lost']) / max(1, len(points)); score = (share, r['missed']['p99_mm'], r['missed']['max_mm'])
             if best is None or score < best[0]:
                 if best: me = best[1].data; bpy.data.objects.remove(best[1]); bpy.data.meshes.remove(me)
                 best = (score, low, r)
             else: me = low.data; bpy.data.objects.remove(low); bpy.data.meshes.remove(me)
-            if not best[2]['lost']: break
+            if best[0][0] < ENOUGH_FOLLOWED: break
         if best is None: raise RuntimeError(f'{high.name}: no quad skin could be laid: {why}')
         _, low, r = best; low.name = name or high.name + ' skin'; low.data.name = low.name; low['quads'] = 'a voxel skin and QuadriFlow'
-        notes += _told(r, low.name, high.name)
+        notes += _told(r, low.name, high.name); open_ = r.pop('open')
+        if open_: notes.append(must(f'{open_} edges of {low.name} are open where the two halves should meet', 'Ask for symmetric=False, or close them by hand'))
+        if any(p.loop_total != 4 for p in low.data.polygons): notes.append(should(f'{sum(p.loop_total != 4 for p in low.data.polygons)} faces of {low.name} are not quads: the halves were sewn over them', 'Redraw them, or ask for symmetric=False'))
         finding.done(notes, low.name, 'quads.skin', quiet, _say_compare(r, low.name, high.name) + f' ({len(low.data.polygons):,} quads)')
         return {'low': low, 'faces': len(low.data.polygons), 'holes': holes, 'tries': tries, **r, 'notes': notes}
     finally:

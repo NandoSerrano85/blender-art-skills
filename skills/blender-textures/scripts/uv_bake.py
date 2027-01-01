@@ -3,6 +3,7 @@
     import uv_bake as u
     u.unwrap(low);  u.checker(low)                         # look: the squares must be square and the same size everywhere
     u.bake_set(low, high, 'textures/crate', size=2048)      # colour, normal, roughness, ao; high=None bakes low's own procedural material
+    u.flatness('textures/crate_normal.png', low)          # a good bake is mostly flat: much that leans means the light mesh does not follow
     u.unwrap_together([head, shirt], weight={head: 4})       # the head gets four times the pixels a square metre gets; u.pixels(...) says what each got
     a = u.bake_hero_asset(parts, 'textures/fox', faces=12000)      # a whole model, part by part: light quads, one unwrap, every map
 """
@@ -340,6 +341,32 @@ def overlap(objs, grid=1024, materials=None):
     """The share of the covered picture that more than one face claims, over all the objects together: parts that share pictures must not
     share pixels either. materials: count only the faces that have one of these, for objects with more than one set of pictures."""
     hits = _cover(objs, grid, materials); on = int((hits > 0).sum()); return float((hits > 1).sum() / on) if on else 0.0
+
+
+FLAT_ANGLE, FLAT_SHARE = 30, .25      # degrees a baked normal may lean before its pixel counts as far from flat, and the share of such pixels that is too many
+
+
+def flatness(normal_map, low=None, angle=FLAT_ANGLE, quiet=False):
+    """The share of a baked normal map (a path, or an image) that is far from flat, more than `angle` degrees off straight out. A good bake is
+    nearly all flat colour, with marks at creases: much of it far off means the light mesh does not follow the detailed one. low: the light
+    object or objects, so that only the pixels their UVs cover are counted (without it, every pixel that is not black). Returns {'share',
+    'covered', 'notes'}."""
+    path = normal_map if isinstance(normal_map, str) else bpy.path.abspath(normal_map.filepath)
+    img = bpy.data.images.load(path, check_existing=False) if path and os.path.isfile(path) else normal_map
+    if isinstance(img, str): raise ValueError(f'there is no picture at {normal_map}')
+    mine = img is not normal_map
+    if mine: img.colorspace_settings.name = 'Non-Color'          # read as it is written: a 16-bit picture read as colour comes back bent
+    w, h = img.size; px = _pixels(img).reshape(h, w, 4); name = os.path.basename(path or img.name)
+    if mine: bpy.data.images.remove(img)
+    v = px[..., :3] * 2 - 1; lean = np.degrees(np.arccos(np.clip(v[..., 2] / np.maximum(np.linalg.norm(v, axis=2), 1e-9), -1, 1)))
+    if low is not None:
+        if w != h: raise ValueError(f'{name} is {w} x {h}: coverage by UVs is worked out for a square picture')
+        on = _cover(list(low) if isinstance(low, (list, tuple)) else [low], w) > 0
+    else: on = px[..., :3].max(axis=2) > .02
+    share = float((lean[on] > angle).mean()) if on.any() else 0.0; N = []
+    if share > FLAT_SHARE: N.append(should(f'{share:.0%} of {name} leans more than {angle} degrees: the light mesh does not follow the detailed one', 'Lay the light mesh closer (quads.skin or more faces), and bevel or mark sharp its hard corners'))
+    finding.done(N, name, 'uv_bake.flatness', quiet, f'{name}: {share:.1%} of it leans more than {angle} degrees')
+    return {'share': share, 'covered': float(on.mean()), 'notes': N}
 
 
 def _evenness(obj):
