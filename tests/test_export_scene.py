@@ -332,6 +332,14 @@ def _():
     near(d.energy, 10 * (a.data.area_shape_area if hasattr(a.data, 'area_shape_area') else 4), .01, 'strength of an area lamp that is not normalised'); bpy.data.lights.remove(d)
 
 
+@case('a sun keeps its strength after the scene has been rendered')
+def _():
+    box('crate'); camera(); s = lamp('sun', 'SUN', 2); sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.render.resolution_x = sc.render.resolution_y = 8; bpy.ops.render.render()
+    export.scene(out('sun.glb')); near(gltf_json(out('sun.glb'))['extensions']['KHR_lights_punctual']['lights'][0]['intensity'], 2 * 683, 1, 'the sun in the file, in lux')
+    d, _ = export._light(s.data, True); expect(not (d.node_tree and len(d.node_tree.nodes)), 'the copy that is written still has lamp nodes'); bpy.data.lights.remove(d)
+
+
 # ------------------------------------------------------------------ baking
 @case('a bake puts each picture on its own object, also when the names differ only in a mark, and shared meshes all get it')
 def _():

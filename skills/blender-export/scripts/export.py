@@ -352,6 +352,8 @@ def _light(data, gltf, notes=None, name=''):
         if glow.inputs['Color'].links or glow.inputs['Strength'].links: notes.append(must(f'the lamp {name} works its colour or strength out with nodes, which no file holds', 'Give it plain values'))
         else:
             colour = Vector(a * b for a, b in zip(colour, glow.inputs['Color'].default_value)); power *= glow.inputs['Strength'].default_value
+            # the nodes go also when they change nothing: after a Cycles render, the glTF exporter of 5.1 and 5.2 writes a sun that
+            # still has them at half its strength
             nt.nodes.clear()
     if d.use_temperature: colour = Vector(a * b for a, b in zip(colour, d.temperature_color)); d.use_temperature = False
     power *= 2 ** d.exposure; d.exposure = 0

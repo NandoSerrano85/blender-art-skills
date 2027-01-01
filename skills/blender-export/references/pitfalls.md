@@ -51,6 +51,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| A sun at half its strength in the .glb (5.1, 5.2) | After a Cycles render, Blender's exporter halves a sun that has lamp nodes | `export.scene` writes lamps without nodes | eye |
 | The glTF exporter stops with a `KeyError` | Clips slid to 0 while a lamp or material has keys (seen in 5.3.1) | `export.scene` does not slide them then | `export.scene` |
 | The engine refuses the file | It requires an extension the engine does not read (Draco: Godot, measured in CI; Bevy, recorded from its published source) | Export without `compress=` | `export.report` |
 | Draco asked for, file not smaller | This Blender has no Draco library and wrote it plain | A full Blender, or the target's own tool | `export.prop` |
