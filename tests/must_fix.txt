@@ -103,6 +103,8 @@ quads: {} comes in {} more pieces than {}: something thin is cut through
 quads: {} edges of {} are open
 quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r
 quads: {} part{} of {} not followed by {}: {}
+review: a picture node in "{}" has no picture chosen
+review: the picture file of "{}" is missing: {} (a // path counts from the .bl
 review: the picture is black: its brightest point is {}
 review: the region "{}" covers {} of the frame; the brief names it and it shou
 review: {} is all black: its highest value is {}
@@ -199,6 +201,9 @@ environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}
 environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
+environment_check: {} reaches into it: it cuts into the land
+environment_check: it stands up to {} m off, beyond the clip end of {} ({} m): it is cut
+environment_check: the picture cannot be shown: {}
 look: missing in the look file: {} has no "{}"
 look: missing in the look file: {} is lit by "{}", which is not in lights
 look: no entry for the material {} of the .glb, or more than one

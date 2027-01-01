@@ -35,8 +35,11 @@ def _gas(o):
 
 def _subject(objs):
     sc = bpy.context.scene
-    some = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and not o.get('studio') and o.name not in ('sweep', 'ground', 'floor', 'backdrop')]
-    return some if objs else [o for o in some if not _gas(o)] or some          # fog in a box is no subject, unless there is nothing else
+    if objs: return list(objs)
+    import studio
+    every = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and not o.get('studio') and o.name not in ('sweep', 'ground', 'floor', 'backdrop')]
+    some = [o for o in every if not studio._is_backdrop(o) and len(o.data.polygons)] or every          # hills far behind are no subject, unless there is nothing else
+    return [o for o in some if not _gas(o)] or some          # fog in a box is no subject, unless there is nothing else
 
 
 def frame(objs=None, cam=None):
@@ -664,6 +667,7 @@ def check(objs=None, final=False, quiet=False, json=None):
     subject = _subject(objs); sure = must if objs else note
     if not subject: notes.append(must('nothing to render: no visible mesh in the scene', 'Turn on the camera icon of the objects that should show'))
     if cam is None: notes.append(must('no camera', 'add one with studio.camera(objects), which frames the subject by itself'))
+    elif subject and frame(subject, cam) is None: notes.append(note('where the subject stands in the frame cannot be told: what is left has no points of its own, only copies', 'name the subject: check(objects)'))
     elif subject:
         f = frame(subject, cam); d = cam.data
         if f['behind'] and objs: notes.append(must('part of the subject is behind the camera: the camera is inside or too close', 'Reframe with studio.camera'))

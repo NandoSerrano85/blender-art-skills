@@ -37,7 +37,21 @@ three lights need to be told what to show, so they stay their own calls.
 - `clay`, `blackout` and `top_with_camera` draw your scene through a camera of their own and put everything back. `mask`, `regions`, `stages`,
   `lineup` and `three_lights` draw plain mesh copies in a scene of their own, which is thrown away.
 - A scene with no lamp at all that comes out near black (a toon scene, a room lit by a glowing panel) gets a sun for the clay view, and the
-  picture says so. Glowing meshes give no light in clay.
+  picture says so. Glowing meshes give no light in clay. Where the lamps burn the grey to white, the exposure is lowered for that
+  picture, and it says by how much.
+- The shape panel of `review.sheet` leaves the set out and names it on the panel; the numbers about the subject are of the same shape.
+  `ground=` changes this panel as it changes the blackout. With too many things to look for the set, the panel says so. A sheet without
+  blackout and top view says why.
+- The turned views of the sheet keep one distance. What the shot holds whole should stay whole: all three step back together (an
+  orthographic camera widens), the focus goes along, and the panels say how far. The camera stops in front of what is in its way, and when a
+  step would show less of the subject than none, none is taken. "Still cut" is a should fix: look at the three with care. Without
+  `subject=`, the group that fills most of the shot counts; in a large scene, name the subject.
+- A scene that puts nothing into the render (only a rig, an empty, a lamp, a mesh without faces, a curve without thickness) is refused. A
+  fog is drawn, but has no shape and no clay.
+- Missing picture files, and picture nodes with no picture, are looked for in what is drawn (the materials that faces use, instances, cards
+  the camera does not see), the world, lamps and the compositor. Not looked at: Displace and other modifiers, geometry nodes, Grease Pencil
+  fills, strips of the sequencer.
+- Near white in tones is reported as burnt out. One even colour that is not white is taken as chosen (flat toon) and only noted.
 - `clay(scatter=False)` takes out whatever comes ten or more times: instances, collections, shared meshes. Fence posts and the leaves of a
   tree count too. The picture names what was taken; `keep=[...]` holds it back.
 - Hair curves, point clouds, volumes, particle hair and drawn (Grease Pencil) lines have no faces to copy: `regions`, `stages`, `lineup` and
