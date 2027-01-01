@@ -44,6 +44,26 @@ Where shells overlap, part of the sculpt lies inside another shell and no skin s
 4. Symmetry only when asked (`symmetric=True`), with the mesh flag set; say when the sculpt itself is not symmetric. QuadriFlow leaves the two halves unsewn (up to 5 mm apart on the creature), so the border is put on the plane and welded.
 5. No smoothing of the input (`calm=False`): on a voxel skin it took small detail off.
 6. Shrinkwrap `NEAREST_SURFACEPOINT` in the hand retopology set-up.
+7. Openings are capped in a copy and named with width and place. One wider than 15 % of the size is refused unless `close_openings=True`: a script cannot tell a hood or a cup's rim from the open bottom of a bust. The skin over a cap is left out of both distances.
+8. A skin that leaves any point more than 1 % of the size away is reported as the best try, with the place.
+
+## Same result, and cost
+The same input gave the same mesh twice in one run and in two processes (ball, creature, five shells). `quads.remesh` gives the same mesh as before this work on 20 models (blobs, the five meshes, the kit's body, head, garment and parts).
+
+| Sculpt (triangles) | Faces asked | One try (s) | `skin` as a whole (s) |
+|---|---|---|---|
+| 100,000 | 2,000 / 6,000 / 16,000 | 8 / 12 / 48 | 32 / 90 / 53 |
+| 500,000 | 2,000 / 6,000 / 16,000 | 27 / 49 / 80 | 56 / 157 / 369 |
+
+## A budget for a thin part
+The creature's ears and tail, by face count (parts lost, worst point in mm):
+
+| Faces | 2,000 | 4,000 | 6,000 | 10,000 | 16,000 | 24,000 |
+|---|---|---|---|---|---|---|
+| Symmetric | 4, 16 | 0, 9 | 3, 10 | 0, 7 | 1, 9 | 0, 7 |
+| Not | 4, 41 | 1, 10 | 3, 17 | 0, 5 | 0, 3 | 0, 3 |
+
+More faces is not a promise. Not symmetric, everything held from 10,000 in these runs; symmetric at 4,000, 10,000 and 24,000 but not between. An ear skinned as an object of its own held at 600 faces (4.5 mm), lost a part at 300, and lost 7 small ones at 1,200. QuadriFlow has no local density, so a fused sculpt cannot be given a share by part: make the thin part an object and skin it with its own count.
 
 ## What the sheets show
 Made by `sheets.py` on 5.3.1. Each sheet is the sculpt, the wire, the result and the distance in colours.

@@ -12,7 +12,7 @@
 
 **From sculpt to finished mesh.** The order: rough sculpt → retopology → Multiresolution → detail → bake. Begin the retopology only when the design of the sculpt is settled, and never change the sculpt.
 
-- **By script** (props, statues, rocks, distant characters): `quads.skin(sculpt, faces=6000, symmetric=True)`. Read `missed` and `lost` of what it returns: thin parts go first, and more faces or drawing them by hand is the cure. QuadriFlow lays no loops round eyes, mouth or joints, so not for a face that speaks.
+- **By script** (props, statues, rocks, distant characters): `quads.skin(sculpt, faces=6000, symmetric=True)`. Read `missed` and `lost` of what it returns: thin parts go first; try another face count, give the part an object of its own, or draw it by hand. Openings wider than 15 % of the size are refused: give a hood or a cup a thickness first, or say `close_openings=True`. QuadriFlow lays no loops round eyes, mouth or joints, so not for a face that speaks.
 - **By hand**, in Blender's window: `retopo.setup(sculpt)` gives a start quad right of the middle with Mirror (clipping), a preview of the subdivision, Shrinkwrap a little above the sculpt and face snapping. Extrude from it. Lay a loop round every hole first, then the eye, mouth and joint rings, then connect them. `retopo.finish(low)` then applies in the right order, welds the middle line, puts the points back on the sculpt and reports the distance; `subdivide=2` for a dense result.
 - **Detail**: add Multiresolution to the new mesh and Shrinkwrap it level by level, or take a sculpt's levels over with `bpy.ops.object.multires_reshape` (needs the same topology). Then bake a normal map (`blender-textures`) and check with `mesh_check.low_poly(low, rig)`.
 

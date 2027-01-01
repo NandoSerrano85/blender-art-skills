@@ -99,15 +99,45 @@ def _():
     expect(not r['lost'] and r['missed']['max_percent'] < 2, f'buried surface counted: {r["missed"]}, {r["lost"]}')
 
 
-@case('holes are closed in a copy and said; a sheet with no inside is refused')
+def cut(o, above):
+    bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[x for x in bm.faces if x.calc_center_median().z > above], context='FACES'); bm.to_mesh(o.data); bm.free(); return o
+
+
+@case('a small hole is closed in a copy and named with its width; a sheet with no inside is refused')
 def _():
-    o = bumped(); bm = bmesh.new(); bm.from_mesh(o.data)
-    bmesh.ops.delete(bm, geom=[x for x in bm.faces if x.calc_center_median().z > .085], context='FACES'); bm.to_mesh(o.data); bm.free(); was = snapshot(o)
-    r = quads.skin(o, 1000, quiet=True)
-    expect(r['holes'] >= 1 and flagged(r['notes'], 'closed in the copy'), f'holes not said: {r["notes"]}'); expect(snapshot(o) == was, 'the sculpt was changed')
+    o = cut(bumped(), .099); was = snapshot(o); r = quads.skin(o, 1000, quiet=True)
+    expect(r['holes'] == 1 and 10 < r['openings'][0]['across_mm'] < 35 and flagged(r['notes'], 'mm across at'), f'the hole is not named: {r["openings"]}, {r["notes"]}')
+    expect(snapshot(o) == was, 'the sculpt was changed')
     try: quads.skin(grid('sheet'), 500, quiet=True)
-    except ValueError as e: expect('no inside' in str(e), str(e))
+    except ValueError as e: expect('no inside' in str(e) and 'Solidify' in str(e), str(e))
     else: raise AssertionError('a flat sheet was skinned')
+
+
+@case('fault: a wide opening is not closed unasked; asked, it is named and the cap over it is not counted as sculpt')
+def _():
+    o = cut(bumped(), .05); was = snapshot(o)
+    try: quads.skin(o, 1000, quiet=True)
+    except ValueError as e: expect('mm across at' in str(e) and 'Solidify' in str(e) and 'close_openings=True' in str(e), str(e))
+    else: raise AssertionError('a wide opening was closed unasked')
+    r = quads.skin(o, 1500, close_openings=True, quiet=True); expect(r['holes'] == 1 and r['openings'][0]['across_mm'] > 150, str(r['openings']))
+    expect(r['added']['max_percent'] < 2.5 and r['missed']['max_percent'] < 2.5 and not r['lost'], f'the cap was measured as sculpt: {r["added"]}, {r["missed"]}')
+    c = quads.compare(r['low'], o, quiet=True); expect(c['added']['max_percent'] < 2.5, f'compare counts the skin over the opening: {c["added"]}')
+    expect(snapshot(o) == was, 'the sculpt was changed')
+
+
+@case('fault: a skin that stays more than 1 % off is called the best try, with the place, in the world')
+def _():
+    o = bumped(stalk=True); o.location = (1, 2, 3); bpy.context.view_layer.update(); r = quads.skin(o, 150, quiet=True)
+    expect(r['missed']['max_percent'] > 1 and flagged(r['notes'], 'is the best of'), f'{r["missed"]}, {r["notes"]}')
+    w = r['worst']; expect(abs(w[0] - 1) < .2 and abs(w[1] - 2) < .2 and abs(w[2] - 3) < .3, f'the worst point is not where the sculpt stands: {w}')
+    expect(all(abs(x['centre'][0] - 1) < .2 and abs(x['centre'][2] - 3) < .3 for x in r['lost']), f'{r["lost"]}')
+
+
+@case('the same sculpt gives the same skin every time')
+def _():
+    o = bumped(stalk=True)
+    a, b = (snapshot(quads.skin(o, 600, symmetric=True, quiet=True)['low']) for _ in range(2))
+    expect(a == b, f'two runs differ: {len(a[0])} and {len(b[0])} points')
 
 
 # ------------------------------------------------------------------ retopology by hand
