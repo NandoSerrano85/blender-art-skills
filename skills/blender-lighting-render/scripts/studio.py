@@ -322,10 +322,15 @@ def sun_height(hour, latitude=45, day=172):
     return math.degrees(math.asin(math.sin(lat) * math.sin(dec) + math.cos(lat) * math.cos(dec) * math.cos(h)))
 
 
+_skies = {}         # skies that were measured: the same one, whatever side the sun stands on, need not be rendered again
+
+
 def _measured(model, azimuth, elevation):
     """What Blender's sky, set as in model, gives a white card that faces the sun: ((r, g, b) from the sky, the same from the sun), measured by rendering 8 by 8 pixels of it twice, in a scene of its own (render handlers in the file run for these too)."""
     import os, tempfile
     import numpy as np
+    key = elevation, *(x for k, x in model.items() if k != 'sun_rotation')
+    if key in _skies: return _skies[key]
     sc = bpy.data.scenes.new('measure'); made = [w := bpy.data.worlds.new('measure')]; sc.world = w; nt = w.node_tree
     try:
         s = nt.nodes.new('ShaderNodeTexSky'); bg = next(n for n in nt.nodes if n.type == 'BACKGROUND'); nt.links.new(s.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1
@@ -341,7 +346,7 @@ def _measured(model, azimuth, elevation):
             for disc in (False, True):
                 s.sun_disc = disc; r.filepath = os.path.join(tmp, f'{disc}.exr'); bpy.ops.render.render(write_still=True, scene=sc.name)
                 img = bpy.data.images.load(r.filepath); a = np.empty(256, np.float32); img.pixels.foreach_get(a); bpy.data.images.remove(img); got.append(np.nanmean(a.reshape(-1, 4)[:, :3], 0))      # nanmean: Blender 5.0 gives a broken pixel now and then with the disc on
-        return got[0], np.maximum(got[1] - got[0], 0)
+        _skies[key] = got[0], np.maximum(got[1] - got[0], 0); return _skies[key]
     finally:                                                # a render that fails leaves nothing behind either
         for x in list(sc.objects): made.append(x.data); bpy.data.objects.remove(x)
         bpy.data.scenes.remove(sc); made += [m for x in made if hasattr(x, 'materials') for m in x.materials if m]

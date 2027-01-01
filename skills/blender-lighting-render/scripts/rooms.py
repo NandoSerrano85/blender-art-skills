@@ -300,22 +300,31 @@ def curves(datablock):
     return [c for l in a.action.layers for s in l.strips for bag in s.channelbags if bag.slot == a.action_slot for c in bag.fcurves]
 
 
-def _falls(tex, sun, k):
-    """How bright a sky, as set in its node, makes the ground, a card that faces the sun, the sky in quarters (its lower and its middle part, and the top), and the sky in patches of 22 by 11 degrees. With each of them falling, no part of the picture gets brighter but a wall that the sinking sun comes to face.
-    sun, k: the sun lamp that studio.daylight made for it, and the strength of that world."""
+def _dome(tex, kind):
+    """The colours of a sky, as set in its node, over the whole dome: 16 rows from the horizon up, 64 columns, the sun in the middle."""
     import os, tempfile
     import numpy as np
-    grey = np.array((.2126, .7152, .0722)); high = max(tex.sun_elevation, 0); beam = sun.data.energy / math.pi / k * float(np.array(sun.data.color) @ grey) if sun else 0.0; sc = bpy.data.scenes.new('measure'); w = bpy.data.worlds.new('measure'); data = bpy.data.cameras.new('measure'); o = bpy.data.objects.new('measure', data); img = None
+    sc = bpy.data.scenes.new('measure'); w = bpy.data.worlds.new('measure'); data = bpy.data.cameras.new('measure'); o = bpy.data.objects.new('measure', data); img = None
     try:
         sc.world = w; nt = w.node_tree; t = nt.nodes.new('ShaderNodeTexSky'); bg = next(n for n in nt.nodes if n.type == 'BACKGROUND'); nt.links.new(t.outputs[0], bg.inputs[0]); bg.inputs[1].default_value = 1
-        for a in ('sky_type', 'sun_elevation', 'altitude', 'air_density', 'aerosol_density', 'ozone_density'): setattr(t, a, getattr(tex, a))
+        for a in kind: setattr(t, a, getattr(tex, a))
         t.sun_disc = False; t.sun_rotation = math.pi; sc.collection.objects.link(o); sc.camera = o; data.type, data.panorama_type = 'PANO', 'EQUIRECTANGULAR'; o.rotation_euler.x = math.pi / 2; r = sc.render; r.engine = 'CYCLES'; r.resolution_x, r.resolution_y, r.resolution_percentage = 64, 32, 100
         r.image_settings.file_format, r.image_settings.color_depth = 'OPEN_EXR', '32'; sc.cycles.samples, sc.cycles.use_denoising = 16, False
         with tempfile.TemporaryDirectory() as tmp: r.filepath = os.path.join(tmp, 'sky.exr'); bpy.ops.render.render(write_still=True, scene=sc.name); img = bpy.data.images.load(r.filepath); a = np.empty(64 * 32 * 4, np.float32); img.pixels.foreach_get(a)
+        return a.reshape(32, 64, 4)[16:, :, :3]
     finally:
         bpy.data.scenes.remove(sc); bpy.data.objects.remove(o); bpy.data.cameras.remove(data); bpy.data.worlds.remove(w)
         if img: bpy.data.images.remove(img)
-    L = a.reshape(32, 64, 4)[16:, :, :3] @ grey; el = (np.arange(16) + .5) * math.pi / 32; part = (math.pi / 32) ** 2 * np.cos(el)[:, None]; whole = float((L * part).sum() / math.pi)
+
+
+def _falls(tex, sun, k):
+    """How bright a sky, as set in its node, makes the ground, a card that faces the sun, the sky in quarters (its lower and its middle part, and the top), and the sky in patches of 22 by 11 degrees. With each of them falling, no part of the picture gets brighter but a wall that the sinking sun comes to face.
+    sun, k: the sun lamp that studio.daylight made for it, and the strength of that world."""
+    import numpy as np
+    grey = np.array((.2126, .7152, .0722)); high = max(tex.sun_elevation, 0); beam = sun.data.energy / math.pi / k * float(np.array(sun.data.color) @ grey) if sun else 0.0
+    kind = 'sky_type', 'sun_elevation', 'altitude', 'air_density', 'aerosol_density', 'ozone_density'; key = 'dome', *(getattr(tex, x) for x in kind)
+    if key not in studio._skies: studio._skies[key] = _dome(tex, kind)
+    L = studio._skies[key] @ grey; el = (np.arange(16) + .5) * math.pi / 32; part = (math.pi / 32) ** 2 * np.cos(el)[:, None]; whole = float((L * part).sum() / math.pi)
     return [float((L * part * np.sin(el)[:, None]).sum() / math.pi) + beam * math.sin(high), beam + whole / 2, whole] + [float(x[:, i:i + 16].mean()) for x in (np.roll(L[:5], 8, 1), np.roll(L[5:11], 8, 1)) for i in range(0, 64, 16)] + [float(L[11:].mean())] + [float(x) for x in np.roll(L, 2, 1).reshape(8, 2, 16, 4).mean((1, 3)).ravel()]
 
 

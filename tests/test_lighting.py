@@ -866,13 +866,22 @@ def _():
     sign = glowing(b.box('sign', (.5, .1, .2), (0, 1, .5)), 2); n = next(n for n in sign.data.materials[0].node_tree.nodes if n.type == 'BSDF_PRINCIPLED'); keys(n.inputs['Emission Strength'], 'default_value', 2, 0, 2); expect(flagged(sc.check([o], quiet=True), 'sign flashes'), 'a sign that glows at 6 Hz')
 
 
+def _sinks(turn, high, low):
+    """A dusk, and that nothing in the picture gets brighter on the way."""
+    empty(); h = paint(b.box('house', (8, 6, 5), (0, 0, 2.5)), .5); paint(b.box('ground', (600, 600, .2), (0, 0, -.1)), .2); s.camera([h], azimuth=0, eye_height=1.6, margin=3); rooms.dusk([h], 100, high=high, low=low, azimuth=turn); h.hide_render = high > 20; V = []          # a wall does get brighter when a high sun comes down to face it
+    for f in range(1, 102, 5 if high > 20 else 10): bpy.context.scene.frame_set(f); a = lum(linear((32, 24), 48)); V.append((float(a.mean()), float(a[20:].mean()), float(a[:4].mean()), float(a[5:10].mean())))
+    for i, what in enumerate(('picture', 'ground', 'top of the sky', 'middle of the sky')): expect(all(y[i] < (1.08 if i == 3 else 1.04) * min(x[i] for x in V[:n + 1]) for n, y in enumerate(V[1:])) and .01 * V[0][i] < V[-1][i] < .75 * V[0][i] and V[-1][2] > .1 * V[0][2], f'azimuth {turn}, {high} to {low}: the {what} goes {[round(v[i], 3) for v in V]}')
+
+
 @case('dusk: no part of the picture gets brighter while the sun sinks, wherever the camera looks, and a morning is the same the other way')
 def _():
-    for turn, high, low in ((-50, 8, -6), (150, 8, -6), (0, 12, 0), (-50, 60, -6), (150, 60, -6)):
-        empty(); h = paint(b.box('house', (8, 6, 5), (0, 0, 2.5)), .5); paint(b.box('ground', (600, 600, .2), (0, 0, -.1)), .2); s.camera([h], azimuth=0, eye_height=1.6, margin=3); rooms.dusk([h], 100, high=high, low=low, azimuth=turn); h.hide_render = high > 20; V = []          # a wall does get brighter when a high sun comes down to face it
-        for f in range(1, 102, 5 if high > 20 else 10): bpy.context.scene.frame_set(f); a = lum(linear((32, 24), 48)); V.append((float(a.mean()), float(a[20:].mean()), float(a[:4].mean()), float(a[5:10].mean())))
-        for i, what in enumerate(('picture', 'ground', 'top of the sky', 'middle of the sky')): expect(all(y[i] < (1.08 if i == 3 else 1.04) * min(x[i] for x in V[:n + 1]) for n, y in enumerate(V[1:])) and .01 * V[0][i] < V[-1][i] < .75 * V[0][i] and V[-1][2] > .1 * V[0][2], f'azimuth {turn}, {high} to {low}: the {what} goes {[round(v[i], 3) for v in V]}')
+    for turn, high, low in ((-50, 8, -6), (150, 8, -6), (0, 12, 0)): _sinks(turn, high, low)
     empty(); c = ball(.5); s.camera([c]); at = lambda: [(bpy.context.scene.frame_set(f), round(bpy.context.scene.world.node_tree.animation_data.action.name and next(n for n in bpy.context.scene.world.node_tree.nodes if n.type == 'BACKGROUND').inputs[1].default_value, 4))[1] for f in (1, 31, 61)]; L = rooms.dusk([c], 60, steps=5).data; E = next(x for x in rooms.curves(L) if x.data_path == 'energy'); K = [k.co[0] for k in E.keyframe_points if k.type != 'BREAKDOWN' and k.co[1] > 0]; p, q = K[-2:]; lit = E.evaluate(p), E.evaluate(q); near(E.evaluate((p + q) / 2) / math.sqrt(lit[0] * lit[1]), 1, .01, f'the sun half way between two steps, {lit}'); down = at(); rooms.dusk([c], 60, high=-6, low=8, steps=5); up = at(); near(max(abs(x - y) / x for x, y in zip(down, reversed(up))), 0, .02, f'an evening {down} against a morning {up}')
+
+
+@case('dusk from a high sun: the sky does not flare on the way down, on the side of the sun and on the other')
+def _():
+    for turn in (-50, 150): _sinks(turn, 60, -6)
 
 
 @case('windows: glass in the opening does not turn the view black, a second room keeps the first, and nothing is touched when an opening is refused')
