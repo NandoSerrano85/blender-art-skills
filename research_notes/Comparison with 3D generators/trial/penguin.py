@@ -291,7 +291,7 @@ def hat(skin):
     for name, prof, mat, deep, ends in (('hat brim', brim(B), gold, .034, (False, False)), ('hat crown', crown(C), blue, .034, (False, True))):
         hi = surf('h', prof, ribs * 8, deep, mat, ends); lo = surf(name, prof, ribs * 2, deep * .45, mat, ends); out.append(light(hi, lo)); hi.name = name
     centre = at(776, 184, .040); R = px(134, .040)
-    pom = b.pompom('pompom', R, count=1050, length=R * .74, at=centre, fill=.34, seed=3, material=bob); bpy.context.view_layer.update()
+    pom = b.pompom('pompom', R, count=700, length=R * .74, at=centre, fill=.36, seed=3, material=bob); bpy.context.view_layer.update()
     b.bake(pom); pom.data.transform(pom.matrix_world); pom.matrix_world = Matrix()
     def tips(q):                                              # the cut ends catch the light, deep in the ball it is dark; no two strands quite alike
         t = soft(((q - centre).length / R - .5) / .5); way = (q - centre).normalized(); n_ = N.noise(way * 22); m_ = N.noise(way * 55)
@@ -344,12 +344,6 @@ def clothes(green):
 
 
 # --- flippers, trousers, feet
-def soft_points(o):
-    """Strands shaded round, not in flat facets that read as scales."""
-    o.data.attributes['crease_edge'].data.foreach_set('value', [0.0] * len(o.data.edges)); o.data.shade_smooth()
-    for e in o.data.edges: e.use_edge_sharp = False
-
-
 def hem(skin, count, below):
     """Small squares on the lower rim of each leg, one for each long strand that hangs over the boot: tufts() draws each out."""
     rnd = random.Random(12); me = skin.data; low = at(MID, below, -.036).z
@@ -362,7 +356,7 @@ def hem(skin, count, below):
 
 
 def limbs():
-    down = fur('yellow fluff', .0030, (260, 260, 28), sheen=.25, rough=.70, deep=.86); plume = fur('flipper feathers', .0018, (120, 120, 30), sheen=.08, rough=.62, deep=.80); red = p.plastic('red boots', '#c8150d', rough=.22); out = []
+    down = fur('yellow fluff', .0045, (300, 300, 34), sheen=.25, rough=.70, deep=.74); plume = fur('flipper feathers', .0018, (120, 120, 30), sheen=.08, rough=.62, deep=.80); red = p.plastic('red boots', '#c8150d', rough=.22); out = []
     yellow = lambda q: (1.0, .70 + .05 * N.noise(q * 40) + .14 * max(0, N.noise(q * 310)), .003 + .05 * max(0, N.noise(q * 260)), 1)
     y0 = -.036; balls = [(at(768, 1176, y0), (px(232), .150, px(92)))]
     for s in (1, -1): balls += [(at(MID + s * 143, 1246, y0), (px(104), .108, px(88))), (at(MID + s * 145, 1290, y0), (px(94), .094, px(52)))]
@@ -372,14 +366,11 @@ def limbs():
     grows = lambda c, n: 0 if n.z < -.85 or c.z > top else (.6 + .4 * (N.noise(c * 130) > 0)) * soft((.55 - abs(n.y)) / .2)                       # strands where the outline is; the front is short hair, drawn
     lies = lambda c: V((c.x * 1.0, (c.y - y0) * 1.0, -3.0))                             # combed downwards
     fluff = b.tufts(skin, .0055, tip=.08, segments=1, clear=True, stray=.9, lean=lies, where=grows, jitter=.3, seed=2, name='trousers', material=down)
-    fine = skin.copy(); fine.data = skin.data.copy(); bpy.context.scene.collection.objects.link(fine); b.subdivide(fine, 2, 2); b.bake(fine)      # four by four from each face: quads.remesh gives no more than it has
-    hairs = b.tufts(fine, .0085, tip=.1, segments=1, stray=1.0, lean=lies, where=lambda c, n: 0 if n.z < -.85 or c.z > top else .45 + .55 * soft(max((abs(c.x) - .03) / .07, (.75 - abs(n.y)) / .35)), jitter=.4, seed=7, name='hairs', material=down)
-    fringe = b.tufts(hem(skin, 190, 1268), .022, tip=.06, segments=2, stray=0, lean=lambda c: V((math.copysign(.3, c.x), 0, -4.0)), jitter=.5, seed=11, name='fringe', material=down)
-    for x in (skin, fine): bpy.data.objects.remove(x)
-    for x in (fluff, hairs, fringe): paint(x, 'paint', yellow)
-    for x in (hairs, fringe, fluff): soft_points(x)
+    fringe = b.tufts(hem(skin, 260, 1270), .022, tip=.05, segments=2, stray=0, lean=lambda c: V((math.copysign(.3, c.x), 0, -4.0)), jitter=.5, seed=11, name='fringe', material=down)
+    bpy.data.objects.remove(skin)
+    for x in (fluff, fringe): paint(x, 'paint', yellow)
     fluff = join('trousers', [fluff, fringe])
-    out.append(light(with_copy(hairs, fluff), fluff))
+    out.append(woolly(fluff, strands=False))                   # the short hair is drawn into the pictures: strands there baked as spots
     for s, k in ((1, 'L'), (-1, 'R')):
         # the middle of the flipper, from the shoulder to the tip: pixel, depth, half width in pixels, half thickness in metres
         R = [(MID + s * 234, 858, -.040, 52, .029), (MID + s * 269, 930, -.042, 64, .031), (MID + s * 314, 1010, -.046, 62, .028), (MID + s * 356, 1085, -.046, 47, .022), (MID + s * 381, 1140, -.044, 24, .013), (MID + s * 388, 1161, -.043, 10, .006)]
