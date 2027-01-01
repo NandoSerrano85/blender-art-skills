@@ -482,5 +482,176 @@ def _():
     named_ = [n for n in ec.check(space['cam'], quiet=True) if n.severity != 'note']; expect(not named_, f'{named_}')
 
 
+# ------------------------------------------------------------------ what the second review found
+def lanes(half, width): return [(-half, -2 * half, -half, 2 * half, half - width / 2), (half, -2 * half, half, 2 * half, half - width / 2)]      # all but a strip along Y
+
+
+def nearest(P, Q=None):
+    D = np.linalg.norm(P[:, None, :2] - (P if Q is None else Q)[None, :, :2], axis=2)
+    if Q is None: D += np.eye(len(P)) * 1e9
+    return D.min(1)
+
+
+@case('where the rules leave little room, everything asked for is still placed')
+def _():
+    g = sheet(200, n=100); g['environment'] = 'ground'; c = [block('b', .2, .2, link=False)]
+    s = scene.scatter(c, g, per_m2=.5, spacing=0, keep_clear_of=lanes(100, 2)); between(s['asked'], 170, 230, 'asked on a strip of 2 by 200 m'); expect(s['count'] == s['asked'], f'{s["count"]} of {s["asked"]} placed')
+    for seed in (2, 3, 4, 5): t = scene.scatter(c, g, per_m2=.5, spacing=0, keep_clear_of=lanes(100, 1), seed=seed, name=f'seed{seed}'); between(t['asked'], 78, 122, f'asked on a strip of 1 by 200 m, seed {seed}'); expect(t['count'] == t['asked'], f'seed {seed}: {t["count"]} of {t["asked"]}')
+    s = scene.scatter(c, g, count=500, spacing=0, keep_clear_of=lanes(100, 2), name='counted'); expect(s['count'] == 500, f'{s["count"]} of 500 placed')
+
+
+@case('an underside is no ground: a closed ground has the density asked, on top, and keeps to the heights asked')
+def _():
+    c = [block('b', .2, .2, link=False)]
+    g = sheet(40, n=40); g.modifiers.new('thick', 'SOLIDIFY').thickness = 3; bpy.context.view_layer.update(); s = scene.scatter(c, g, per_m2=.5, spacing=0); between(s['count'] / (.5 * 1600), .95, 1.05, 'density on a solid sheet')
+    top = places(s)[:, 2]; expect(np.abs(top).max() < .1, f'copies at {top.min():.2f} to {top.max():.2f} m')
+    slab = block('slab', 20, 4, at=(100, 0, -4)); s = scene.scatter(c, slab, per_m2=1, spacing=0, name='on a box'); between(s['count'] / 400, .95, 1.05, 'density on a box')
+    hill = scene.ground(60, relief=4, backdrop_rise=10); hill.modifiers.new('thick', 'SOLIDIFY').thickness = 6; bpy.context.view_layer.update(); s = scene.scatter(c, hill, count=600, spacing=0, height=(None, -1), fade=.2, name='low')
+    z = places(s)[:, 2]; expect((z > -.7).sum() == 0, f'{(z > -.7).sum()} of {len(z)} stand above the height asked')
+
+
+@case('a roof with plants over the camera is not the ground: no must fix')
+def _():
+    g = sheet(40); g['environment'] = 'ground'; roof = sheet(10, name='roof', at=(0, 0, 4)); scene.scatter([block('moss', .2, .05, link=False)], roof, count=20)
+    cam = camera((0, 0, 1.7)); quiet(ec.sizes(cam, quiet=True), 'under the ground'); cam.location.z = -1; bpy.context.view_layer.update(); named(ec.sizes(cam, quiet=True), 'under the ground')
+
+
+@case('a height rule fades on the patch as on the ground, so that no line shows where the patch begins')
+def _():
+    g = scene.ground(120, relief=8, backdrop_rise=0, seed=2); cam = camera((0, -42, scene.height_at(0, -42, on=g) + 1.7)); p = scene.foreground_patch(cam, g, reach=14)
+    level = float(attr(p, 'ground_z').mean()); scene.layered_ground([g, p], [dict(name='a', color='#888888'), dict(name='b', color='#444444')], {'b': dict(height=(None, level))})
+    z = attr(p, 'ground_z').astype(float); fade = max(.2, float(np.ptp(co(g)[:, 2])) * .08); want = scene._band(z, (None, level), fade)
+    expect(np.abs(attr(p, 'mask.b') - want).max() < .01, f'the patch mask differs from the ground rule by {np.abs(attr(p, "mask.b") - want).max():.2f}')
+
+
+def silhouette(path, o, width):
+    """(lowest, highest) in metres of what a level camera sees of `o` in each of 64 columns."""
+    sc = bpy.context.scene; cam = camera((0, -20, 0), size=(128, 128)); cam.data.type = 'ORTHO'; cam.data.ortho_scale = width
+    sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; sc.cycles.use_denoising = False; sc.render.film_transparent = True; sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+    im = bpy.data.images.load(path); a = np.array(im.pixels[:]).reshape(128, 128, 4)[:, :, 3] > .5; rows = [np.flatnonzero(a[:, j]) for j in range(128)]
+    m = width / 128; return np.array([((r.min() - 64) * m, (r.max() + 1 - 64) * m) if len(r) else (0.0, 0.0) for r in rows])
+
+
+@case('a layer is displaced half up and half down, only where its mask says, and not at all at the border of the patch')
+def _():
+    o = sheet(4, n=160); o['environment'] = 'patch'; xy = co(o)[:, :2]; edge = np.minimum(2 - np.abs(xy[:, 0]), 2 - np.abs(xy[:, 1]))
+    o.data.attributes.new('patch_fade', 'FLOAT', 'POINT').data.foreach_set('value', np.clip(edge / .4, 0, 1).astype(np.float32))
+    o.data.attributes.new('right', 'FLOAT', 'POINT').data.foreach_set('value', (xy[:, 0] > 0).astype(np.float32))
+    scene.layered_ground(o, [dict(name='flat', color='#888888', bump=0), dict(name='rough', color='#444444', bump=.6, grain=.5)], {'rough': dict(paint='right')})
+    S = silhouette(out('bump.png'), o, 4.0); left, right = S[12:52], S[76:116]; m = 4 / 128
+    expect(left[:, 1].max() - left[:, 0].min() <= 2 * m, f'the flat layer stands from {left[:, 0].min():.2f} to {left[:, 1].max():.2f} m')
+    expect(right[:, 1].max() > .06 and right[:, 0].min() < -.02, f'the rough layer stands from {right[:, 0].min():.2f} to {right[:, 1].max():.2f} m: half should be below')
+    expect(right[:, 1].max() < .3 and right[:, 0].min() > -.3, f'farther than half a bump: {right[:, 0].min():.2f} to {right[:, 1].max():.2f}')
+    border = S[[0, 127]]; expect(np.abs(border).max() <= 2 * m, f'the border stands {np.abs(border).max():.2f} m off')
+
+
+@case('a level place is flat as a surface, also where the cells are wider than the place, and has no cliff round it')
+def _():
+    g = scene.ground(200, relief=6, backdrop_rise=16, near=(0, -70), level=[(60, 40, 3), (-60, 30, 6)]); S = scene.Surface(g)
+    for x, y, r in ((60, 40, 3), (-60, 30, 6)):
+        h = [S.height(x + a * r * math.cos(t), y + a * r * math.sin(t)) for a in (0, .3, .6, .85, .98) for t in np.linspace(0, 6.28, 40)]; expect(max(h) - min(h) < .02, f'r={r}: {max(h) - min(h):.2f} m of height inside the level place')
+        ring = np.array([[S.height(x + d * math.cos(t), y + d * math.sin(t)) for d in np.arange(r, 3 * r, r / 6)] for t in np.linspace(0, 6.28, 24)]); steep = np.degrees(np.arctan(np.abs(np.diff(ring, axis=1)).max() / (r / 6))); expect(steep < 40, f'r={r}: {steep:.0f} degrees round the level place')
+    raises(lambda: scene.ground(40, level=[(30, 0, 5)]), 'does not lie on'); raises(lambda: scene.ground(40, level=[(0, 0)]), 'radius'); n = len(bpy.data.objects); raises(lambda: scene.ground(40, at=(0, 0)), '(x, y, z)'); expect(len(bpy.data.objects) == n, 'a refused ground stayed in the scene')
+
+
+@case('by default the middles stay half the sum of the half widths apart, upright leans as much as asked, and bury presses in a share')
+def _():
+    g = sheet(40); g['environment'] = 'ground'; box = [block('b', 2, 2, link=False)]
+    s = scene.scatter(box, g, count=400, size=(1, 1)); near(nearest(places(s)).min(), math.sqrt(2), .06, 'default spacing of boxes 2 m wide, measured corner to middle')
+    tilted = sheet(40, 30, name='tilted', at=(100, 0, 0)); s = scene.scatter(box, tilted, count=10, upright=.5, name='half')
+    lean = [math.degrees(M.col[2].xyz.normalized().angle(Vector((0, 0, 1)))) for _, M in scene.placements(s)]; near(float(np.mean(lean)), 15, .5, 'lean with upright=.5 on 30 degrees')
+    s = scene.scatter(box, g, count=10, bury=.25, size=(1, 1), name='stones'); near(places(s)[:, 2].mean(), -.52, 1e-3, 'bury=.25 of a 2 m piece'); quiet(ec.footing([s], quiet=True), 'under the ground')
+
+
+@case('keeping clear of trees keeps off their feet; crowns=True keeps off the whole crown')
+def _():
+    g = sheet(60); g['environment'] = 'ground'; t = bpy.data.collections.new('tree'); block('trunk', .4, 3, collection=t); block('crown', 6, 2, z=3, collection=t)
+    whole = bpy.data.collections.new('src'); whole.children.link(t); trees = scene.scatter(whole, g, count=20, size=(1, 1), name='trees'); T = places(trees)
+    stone = [block('stone', .2, .2, link=False)]
+    d = nearest(places(scene.scatter(stone, g, count=3000, spacing=0, keep_clear_of=[trees], name='under')), T).min(); between(d, .25, 1.0, 'nearest stone to a trunk')
+    d = nearest(places(scene.scatter(stone, g, count=3000, spacing=0, keep_clear_of=[trees], crowns=True, name='outside')), T).min(); between(d, 3.9, 4.6, 'nearest stone with crowns=True')
+
+
+@case('the places depend on the name and the earlier scatters, not on other objects in the file')
+def _():
+    g = sheet(40); g['environment'] = 'ground'; c = sources(); s = scene.scatter(c, g, count=50, name='w'); P = places(s); bpy.data.objects.remove(s)
+    bpy.data.objects.new('w', None); s = scene.scatter(c, g, count=50, name='w'); expect(np.allclose(places(s), P), 'an unrelated object of that name moved every copy')
+
+
+@case('paint is read from any channel, and wrong arguments are refused in words')
+def _():
+    o = sheet(10, n=10); right = co(o)[:, 0] > 0; col = o.data.color_attributes.new('dab', 'FLOAT_COLOR', 'POINT'); rgba = np.zeros((len(right), 4), np.float32); rgba[right, 1] = 1; col.data.foreach_set('color', rgba.ravel())
+    scene.layered_ground(o, [dict(name='a', color='#888888'), dict(name='b', color='#444444')], {'b': dict(paint='dab')}); expect(np.array_equal(attr(o, 'mask.b') > .5, right), 'paint in pure green is not read')
+    o.vertex_groups.new(name='other').add([int(i) for i in np.flatnonzero(~right)], 1.0, 'REPLACE'); o.vertex_groups.new(name='mine').add([int(i) for i in np.flatnonzero(right)], 1.0, 'REPLACE')
+    scene.layered_ground(o, [dict(name='a', color='#888888'), dict(name='b', color='#444444')], {'b': dict(paint='mine')}); expect(np.array_equal(attr(o, 'mask.b') > .5, right), 'another vertex group was read')
+    o['environment'] = 'ground'; c = sources()
+    for k, text in ((dict(height=3), 'height='), (dict(height=(5, 1)), 'height='), (dict(size=1), 'size='), (dict(margin=-5), 'under 0'), (dict(spacing=-1), 'under 0'), (dict(sink=-3), 'under 0'), (dict(upright=7), 'upright='), (dict(bury=.9), 'bury=')):
+        raises(lambda: scene.scatter(c, o, count=5, **k), text)
+    raises(lambda: scene.scatter(c, [], count=5), 'no ground')
+
+
+@case('a part of a source hidden from the render is named')
+def _():
+    g = sheet(30); g['environment'] = 'ground'; t = bpy.data.collections.new('tree'); block('trunk', .4, 3, collection=t); crown = block('crown', 2, 2, z=3, collection=t); whole = bpy.data.collections.new('src'); whole.children.link(t)
+    scene.scatter(whole, g, count=5); quiet(ec.drawn(quiet=True), 'hidden'); crown.hide_render = True; notes = ec.drawn(quiet=True); named(notes, 'a part of the source'); expect(notes[0].severity == 'should fix', f'{notes}')
+
+
+@case('a ground that has its layers hands them to the patch')
+def _():
+    g = scene.ground(60); m = scene.layered_ground(g, [dict(name='a', color='#888888')]); cam = camera((0, -21, scene.height_at(0, -21, on=g) + 1.7)); expect(list(scene.foreground_patch(cam, g, reach=8).data.materials) == [m], 'the patch has not the material of the ground')
+
+
+@case('a border between layers is broken, and one layer alone is not one even colour over a field')
+def _():
+    o = sheet(12, n=120); x = co(o)[:, 0]; o.data.attributes.new('soft', 'FLOAT', 'POINT').data.foreach_set('value', np.clip(x / 8 + .5, 0, 1).astype(np.float32))
+    scene.layered_ground(o, [dict(name='red', color='#c01010', grain=.05), dict(name='green', color='#10c010', grain=.05)], {'green': dict(paint='soft')})
+    sc = bpy.context.scene; cam = camera((0, 0, 30), pitch=0, size=(128, 128)); cam.data.type = 'ORTHO'; cam.data.ortho_scale = 12
+    sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(sun); sun.data.energy = 2; sun.rotation_euler.x = math.radians(45)
+    def shot(name):
+        sc.render.engine = 'CYCLES'; sc.cycles.samples = 16; sc.view_settings.view_transform = 'Standard'; sc.render.filepath = out(name); bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(sc.render.filepath); return np.array(im.pixels[:]).reshape(128, 128, 4)[:, :, :3]
+    a = shot('border.png'); green = (a[:, :, 1] > a[:, :, 0]).astype(float); cross = np.array([row.size - row.sum() for row in green]); blocks = green.reshape(16, 8, 128).mean(1)
+    mixed = ((green[:, 1:] != green[:, :-1]).sum(1)); expect(float(np.median(mixed)) >= 3, f'a row changes colour {np.median(mixed):.0f} times: the border is a clean line')
+    big = sheet(120, n=20, name='field'); bpy.data.objects.remove(o); scene.layered_ground(big, [dict(name='grass', color='#4e6b2c', grain=.05)]); cam.data.ortho_scale = 120
+    b = shot('field.png').mean(2).reshape(16, 8, 16, 8).mean((1, 3)); expect(b.std() / b.mean() > .007, f'squares of 7.5 m differ by {b.std() / b.mean() * 100:.1f} %: one flat colour')
+
+
+@case('the pattern of a layer is as wide as its grain')
+def _():
+    o = sheet(4); m = scene.layered_ground(o, [dict(name='a', color='#888888', grain=.2)])
+    scales = [round(float(n.inputs['Scale'].default_value), 2) for n in m.node_tree.nodes if n.type == 'TEX_NOISE']; expect(5.0 in scales, f'noise scales {scales}: a grain of .2 m is 5 to the metre')
+
+
+@case('the numbers asked count the thinning of patches and the soft edges of slope and height')
+def _():
+    g = sheet(200, n=40); g['environment'] = 'ground'; c = [block('b', .2, 1, link=False)]
+    s = scene.scatter(c, g, per_m2=.1, spacing=0, patches=(20, .5)); between(s['asked'] / (.1 * 40000 * .5), .45, .82, 'asked in patches over half, thinner toward their edges')
+    edge = sheet(100, 30, name='at the limit', at=(300, 0, 0)); s = scene.scatter(c, edge, per_m2=.1, spacing=0, slope=(0, 30), name='soft'); between(s['asked'] / (.1 * 10000), .45, .55, 'asked where the slope is just at the limit')
+    ramp = sheet(100, 30, name='ramp', at=(600, 0, 0)); s = scene.scatter(c, ramp, count=2000, spacing=0, height=(None, 0), fade=6, name='below'); z = places(s)[:, 2]; expect((z > 3.2).sum() == 0 and (z > .6).sum() > 20, f'{(z > 3.2).sum()} above 3.2 m, {(z > .6).sum()} in the soft edge')
+
+
+@case('the checks measure: how much of the picture ends, how large a thing is, how coarse the ground is, and every object that wears a layer')
+def _():
+    g = sheet(400, n=2); g['environment'] = 'ground'; cam = camera((0, -100, 1.7)); wall = block('wall', 1, 40, z=-5, at=(-100, 0, 0)); wall.scale = (200, 1, 1); bpy.context.view_layer.update()
+    n = ec.horizon(cam, quiet=True); named(n, 'end of the ground'); share = float(n[0].split('across ')[1].split(' %')[0]); between(share, 35, 65, 'share of the picture where the ground ends, the left half walled off'); bpy.data.objects.remove(wall)
+    tall = bpy.data.collections.new('tall'); block('stem', .5, 8, collection=tall); block('head', 30, 2, z=8, collection=tall); src = bpy.data.collections.new('wide'); src.children.link(tall)
+    big = scene.scatter(src, sheet(4, name='spot', at=(36, -40, 0)), count=60, spacing=0, size=(1, 1)); quiet(ec.unseen(cam, quiet=True), 'outside the picture'); bpy.data.objects.remove(big)
+    coarse = sheet(200, n=400, name='coarse'); coarse['environment'] = 'ground'; bpy.data.objects.remove(g); cam.location = (0, -50, 1.7); bpy.context.view_layer.update(); named(ec.foreground(cam, quiet=True), 'pixels across')
+    flat, steep = sheet(20, name='first'), sheet(20, 50, name='second', at=(40, 0, 0)); scene.layered_ground([flat, steep], [dict(name='soil', color='#888888'), dict(name='rock', color='#444444')], {'rock': dict(slope=(40, 90))}); quiet(ec.sizes(cam, quiet=True), 'shows nowhere')
+
+
+@case('a ground not told otherwise has relief, rise and hills in proportion to its size')
+def _():
+    a = co(scene.ground(200, seed=7)); b = co(scene.ground(200, relief=3, backdrop_rise=16, hill=50, seed=7, name='told')); expect(a.shape == b.shape and np.allclose(a, b, atol=1e-4), 'the defaults are not 1.5 %, 8 % and a quarter of the size')
+
+
+@case('deleted scatters leave no collections or node groups behind')
+def _():
+    g = sheet(30); g['environment'] = 'ground'; c = sources(); n = len(bpy.data.collections), len(bpy.data.node_groups)
+    for k in range(3): bpy.data.objects.remove(scene.scatter(c, g, count=5))
+    s = scene.scatter(c, g, count=5); bpy.data.objects.remove(s); s = scene.scatter(c, g, count=5)
+    expect(len(bpy.data.node_groups) == n[1] + 1 and len(bpy.data.collections) == n[0] + 1 + len(s['wrapper'].children), f'{len(bpy.data.collections) - n[0]} collections and {len(bpy.data.node_groups) - n[1]} node groups after one scatter'); expect(len(places(s)) == 5, 'the sweep took the copies')
+
+
 if __name__ == '__main__':
     main()

@@ -5,7 +5,7 @@ The short form of the research note (`reports/Composing a landscape picture.md` 
 ## Solid: geometry and air
 
 - The horizon is 3.57 × √(eye height in metres) km away: about 5 km for a standing person. A modelled ground stops long before, so the land must rise, or trees must close it.
-- Haze: visual range = 3.912 / extinction (Koschmieder). With 10 km visibility a dark shape keeps 68 % of its contrast at 1 km, 14 % at 5 km. Over tens of metres nothing happens.
+- Haze: visual range = 3.912 / extinction (Koschmieder). With 10 km visibility a dark shape keeps 68 % of its contrast at 1 km, 14 % at 5 km. Over tens of metres of clear air nothing happens; in mist of 900 m, contrast at 140 m is 54 %.
 - Far things are paler, bluer and show less detail, so far ground may be coarse.
 - Loose ground does not lie steeper than about 30 to 45 degrees (soil 30 to 45, sand 34): steeper shows rock. An encyclopedia's approximations.
 

@@ -13,9 +13,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Pebbles as large as cars, or a smooth paint | `grain=` is in metres and was taken for a scale factor | .05 to 1 for soil, turf and gravel | `environment_check.sizes` |
 | Grass running up a cliff | Layers placed by noise alone | `masks={'grass': dict(slope=(0, 30))}` | eye |
 | Rock stripes that follow the bumps | Slope read from a displaced or bumped normal | Use `layered_ground`: it reads the ground's own shape | eye |
+| Two scatters share their bare spots | One `seed=` gives one pattern of patches | Another `seed=` for the second | eye |
 | The patch shows as a plate with an edge | Its material differs, or its relief is large | `layered_ground([ground, patch], ...)`, `relief=` a few centimetres | eye |
 | Near and far look equally sharp and dark | No air between them | `air.fog(visibility=)` of blender-lighting-render, thousands of metres for haze | eye |
-| A blue haze over a garden | Air is invisible over tens of metres | Leave it out; use it over kilometres | eye |
+| A blue haze over a garden | Tens of metres of air have no colour to see | Grey or no air there; `visibility=900` to 4000 for a landscape | eye |
 
 ## Things on the ground
 
@@ -25,6 +26,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Copies in the viewport, none in the render | Their source has `hide_render` or `hide_viewport` | Hide with the eye, or keep the collection out of the scene | `environment_check.drawn` |
 | Small stones vanish near the camera | They stand on the ground, and the patch lies over it | `scatter(..., on=[ground, patch])` | eye |
 | A layer named and nowhere to be seen | No part of the ground fits its mask | Widen `slope=`, `height=` or `noise=` | `environment_check.sizes` |
+| Boulders balance on a point | The default presses in 1 % of the height | `bury=.25` | eye |
+| Bare rings round the trees | Keeping clear of all of each crown | Leave `crowns=False` | eye |
+| Bare trunks, or another part missing from every copy | A part of the source is hidden from the render | Clear its `hide_render` | `environment_check.drawn` |
 | Only the tops show | Placed at the height of another ground | `height_at`, or scatter again | `environment_check.footing` |
 | The same rock twice side by side | One or two sources, one turn, one size | Three or more sources, `size=(.7, 1.3)` | `environment_check.repeats` |
 | Millions of faces, most behind the camera | Scattered over the whole ground | `seen_by=camera`; `detail=` smaller for far trees | `environment_check.unseen` |

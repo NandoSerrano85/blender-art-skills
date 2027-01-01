@@ -24,7 +24,7 @@ cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.scen
 cam.location = (0, -40, scene.height_at(0, -40, on=g) + 1.7); cam.rotation_euler.x = math.radians(90); cam.data.lens = 32
 scene.scale_figure((2, -30), on=g)                                   # 1.7 m, not rendered
 patch = scene.foreground_patch(cam, g)                               # set the picture size first: its cells are counted in pixels
-scene.layered_ground([g, patch], [dict(name='soil', color='#6b533a'), dict(name='grass', color='#5a6b2a', grain=.18), dict(name='rock', color='#7d776c', grain=1.2, bump=.2)],
+scene.layered_ground([g, patch], [dict(name='soil', color='#5a5038'), dict(name='grass', color='#5a6b2a', grain=.18), dict(name='rock', color='#7d776c', grain=1.2, bump=.2)],
                      {'grass': dict(slope=(0, 30), noise=(9, .75)), 'rock': dict(slope=(22, 90))})
 scene.scatter(trees, g, per_m2=.008, slope=(0, 25), patches=(35, .55), keep_clear_of=[(0, -15, 14), (0, -40, 0, -10, 6)], margin=3, seen_by=cam)
 ec.check(cam)
@@ -43,11 +43,14 @@ ec.check(cam)
 - The rise behind the subject hides where the ground ends: a piece a few hundred metres wide stops far short of the real horizon. For an open horizon (sea, plain) give `backdrop_rise=0` and read `ec.horizon` as a note to yourself.
 - `foreground_patch(camera, ground, reach, relief, px)`: a large ground fails close to the lens. Aim the camera and set the picture size first. One patch for one view.
 - `layered_ground(on, layers, masks)`: first layer under all; `slope` in degrees, `height` in metres, `noise=(metres, share)`, `paint=` an attribute you painted (a path). Loose soil slides off beyond about 35 to 40 degrees: rock there. A gentle land rarely passes 30, so start rock lower to see any.
+- This makes rolling land, not mountains: there are two smooth waves and no ledge, gully or ridge, and rock on a steep slope is only colour and a few centimetres. Cliffs and peaks need a model.
+- Layers stand up by `bump` on the patch (half up, half down). Stones on a rock layer need three times its `bump` in height, or they drown.
+- A painted path: add noise of about .4 m to the distance before painting, or its edges are ruled lines.
 - `height_at(x, y, on=g)` stands a camera or a hero on the ground.
 
 ## Scatter
 
-`scatter(collection, on, count= or per_m2=, slope, height, patches, keep_clear_of, spacing, seen_by, size, upright)`: instances by rules. Each object or child collection of the collection is one piece, its origin over its foot; a tree of several objects is one child collection. `per_m2` is the density where the rules allow; `spacing` (by default about the pieces' own width) caps it. Sources stay where they are: do not link their collection, or hide them with the eye (`hide_set`) or by excluding the collection, never with `hide_render` or `hide_viewport`, which empties every copy. `keep_clear_of` takes an earlier scatter too, and measures to a piece's origin. The copies are turned at random about their own axis and pressed in until no rim hangs.
+`scatter(collection, on, count= or per_m2=, slope, height, patches, keep_clear_of, spacing, seen_by, size, upright)`: instances by rules. Each object or child collection of the collection is one piece, its origin over its foot; a tree of several objects is one child collection. `per_m2` is the density where the rules allow; `spacing`, between two middles, caps it: by default half a width, so crowns mingle; give rocks and houses their width. Sources stay where they are: do not link their collection, or hide them with the eye (`hide_set`) or by excluding the collection, never with `hide_render` or `hide_viewport`, which empties every copy. `keep_clear_of` takes an earlier scatter too (off their feet; `crowns=True` off all of them), and measures to a piece's origin. The copies are turned at random about their own axis and pressed in until no rim hangs. Stones: `bury=.25` (a share of the height), or they stand on a point. A low sun throws shadows into the picture from trees outside it: scatter a few there without `seen_by`.
 
 - **Plants:** grow them with blender-nature (`tree.grow`, `detail=.05` to `.1` for a wood) and put each tree in its own child collection. Lawn, meadow and flowers: its `flora.cover(patch, clumps, per_m2, patch=)` on the foreground patch, `avoid=` for trunks and paths.
 - **Rocks:** three or more, from the code under "Boulders, grass and light". Noise on a ball gives eggs: a boulder needs flat faces. Small ones on the patch: `on=[ground, patch]`.
@@ -60,7 +63,7 @@ Scattered copies are geometry nodes: glTF writes them only with `export_gn_mesh=
 
 ## Boulders, grass and light
 
-Tried on the scene above (5.3, Cycles): the boulders read as stone, no line shows where the grass ends, and the hills stand apart. Needs blender-modeling, blender-nature, blender-textures and blender-lighting-render on the path.
+Tried on the scene above (5.3, Cycles): the boulders read as stone, no line shows where the grass ends, and the hills stand apart. A few large rocks lead the eye; many alike do not. Needs blender-modeling, blender-nature, blender-textures and blender-lighting-render on the path.
 
 ```python
 import bmesh, numpy as np, build, flora, procedural, studio, air
@@ -76,7 +79,9 @@ def boulder(name, seed):                                             # a blob cu
     bm.to_mesh(o.data); bm.free(); build.roughen(o, .025, scale=5, seed=seed); build.smooth_by_angle(o, 28)
     o.data.materials.clear(); o.data.materials.append(stone); o.users_collection[0].objects.unlink(o); return o
 stone = procedural.stone('boulder', color='#7c776d', dark='#4a463f', size=.6, moss=.25)
-scene.scatter([boulder(f'rock{i}', i + 3) for i in range(4)], [g, patch], count=250, size=(.2, 1.1), patches=(8, .35), seen_by=cam, sink=.06, name='rocks')
+rocks = [boulder(f'rock{i}', i + 3) for i in range(4)]
+big = scene.scatter(rocks, patch, count=3, size=(1.8, 2.4), spacing=2, keep_clear_of=[(0, -40, 9), (2, -30, 2)], seen_by=cam, bury=.2, name='big rocks')     # on the patch: near the lens
+scene.scatter(rocks, [g, patch], count=90, size=(.3, 1), spacing=1, patches=(25, .3), keep_clear_of=[big], seen_by=cam, bury=.25, name='rocks')
 
 grass = [flora.clump('meadow', seed=i) for i in range(4)]
 flora.cover(patch, grass, per_m2=25, patch=2, contrast=.7, name='grass near')
@@ -88,7 +93,7 @@ studio.daylight(elevation=14, azimuth=-70, expose=.8)                 # low and 
 air.fog(visibility=1500)                                             # haze: the far hill stands behind the near trees
 ```
 
-A flat, high sun is the usual reason a good landscape looks dull. Below 10 degrees this scene went dark without more `expose`.
+For a morning use `visibility=900`, for a hazy day 2000 to 4000. A flat, high sun is the usual reason a good landscape looks dull. Below 10 degrees this scene went dark without more `expose`.
 
 ## Composition
 
@@ -96,7 +101,7 @@ Little is measured (`references/learning.md`). Decide where the horizon sits on 
 
 ## Air, sky and water
 
-Not built here. Sky and sun are blender-lighting-render's, and so is air you can see: its `air.fog(visibility=1500)` (metres; 2000 to 5000 is haze) after the light and the camera are set, `air.mist` for a bank before a row of hills. Over tens of metres, haze changes nothing. Water belongs to its own skill.
+Not built here. Sky and sun are blender-lighting-render's, and so is air you can see: its `air.fog(visibility=)` in metres (900 a misty morning, 2000 to 4000 haze) after the light and the camera are set, `air.mist` for a bank before a row of hills. It does more for depth than anything else. Do not make it blue over a garden: tens of metres of air have no colour to see. Water belongs to its own skill.
 
 ## Check
 

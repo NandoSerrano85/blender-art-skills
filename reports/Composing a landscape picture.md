@@ -37,7 +37,7 @@ What follows [D]: no composition number here is strong enough to refuse a pictur
 
 ## 3. Ground
 
-- The steepest slope loose material holds: soil 30 to 45°, dry sand 34°, natural gravel 25 to 30°, snow 38°. The page calls these approximations and they depend on how they are measured [T: [Wikipedia, Angle of repose](https://en.wikipedia.org/wiki/Angle_of_repose)]. So ground steeper than about 40° shows rock, not soil or turf. [D] The skill's rock layer starts there. **[H]** within the range.
+- The steepest slope loose material holds: soil 30 to 45°, dry sand 34°, natural gravel 25 to 30°, snow 38°. The page calls these approximations and they depend on how they are measured [T: [Wikipedia, Angle of repose](https://en.wikipedia.org/wiki/Angle_of_repose)]. So ground steeper than about 40° shows rock, not soil or turf. [D] **[H]** within the range. The skill's example starts its rock at 22° and breaks it with noise, because a gentle land rarely passes 30° and would show none: a picture choice.
 - A forest grows on slopes far steeper than a scatter limit of 10°; the tutorials' "trees to 10 degrees, fading over 5" (issue #28, sources 8 and 9) is a picture choice for gentle land, not botany. [T]
 
 ## 4. What the tutorials teach (from issue #28, not re-opened here)

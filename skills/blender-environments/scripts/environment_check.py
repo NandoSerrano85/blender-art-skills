@@ -155,6 +155,8 @@ def drawn(quiet=False):
         pl = scene.placements(s); total += len(pl); parts = scene.pieces(s)
         gone = {k for k, (c, objs, origin) in enumerate(parts) if scene.hidden(objs)}
         n = sum(k in gone for k, _ in pl)
+        part = [c for c, objs, origin in parts if not scene.hidden(objs) and any(o.type in scene.GEOMETRY and (o.hide_render or o.hide_viewport) for o in objs)]
+        if part: out.append(should(f'{", ".join(c.name for c in part)}: a part of the source is hidden from the render or the viewport, and every copy lacks it', 'clear hide_render and hide_viewport on the parts that belong to it', object=s.name))
         if n: out.append(must(f'{n} of {len(pl)} copies will not be rendered: their source ({", ".join(parts[k][0].name for k in sorted(gone))}) is hidden from the render or the viewport',
                               'clear hide_render and hide_viewport on the source; to hide a source, use the eye (hide_set) or keep its collection out of the scene', object=s.name))
     return finding.done(out, '', 'environment_check.drawn', quiet, f'the sources of {total} copies can be rendered')
@@ -222,10 +224,10 @@ def sizes(camera=None, quiet=False):
     for f in figures:
         co = np.empty(len(f.data.vertices) * 3); f.data.vertices.foreach_get('co', co); z = (co.reshape(-1, 3) @ np.array(f.matrix_world)[:3, :3].T)[:, 2]; h = float(np.ptp(z))
         if not 1.5 <= h <= 1.95: out.append(should(f'the scale figure is {h:.2f} m high, not a person: everything judged by it is judged wrong', 'leave its scale at 1; size the scene to it, not it to the scene', object=f.name))
-    for g in _grounds():
-        if camera is None: break
-        z = scene.Surface(g).height(camera.matrix_world.translation.x, camera.matrix_world.translation.y)
-        if z is not None and camera.matrix_world.translation.z < z: out.append(must(f'the camera is {z - camera.matrix_world.translation.z:.2f} m under the ground', 'stand it at scene.height_at(x, y) + 1.7', object=camera.name))
+    if camera is not None:
+        eye = camera.matrix_world.translation; trees = [scene.Surface(g).tree for g in _grounds()]
+        below = any(t.ray_cast(eye, Vector((0, 0, -1)))[0] is not None for t in trees); above = [d for d in (t.ray_cast(eye, Vector((0, 0, 1)))[3] for t in trees) if d is not None]
+        if above and not below: out.append(must(f'the camera is {min(above):.2f} m under the ground', 'stand it at scene.height_at(x, y) + 1.7', object=camera.name))          # a roof or an arch with ground below is no fault
     for m in {m for o in sc.objects if o.type == 'MESH' for m in o.data.materials if m and m.get('environment') == 'layers'}:
         for layer, g in zip(m['layers'], m['grain']):
             if not .005 <= g <= 5: out.append(should(f'the pattern of layer "{layer}" repeats every {g:g} m: {"finer than a picture can show" if g < .005 else "larger than any pebble or clod"}', 'grain= is in metres: .05 to 1 for soil, turf and gravel', object=m.name))

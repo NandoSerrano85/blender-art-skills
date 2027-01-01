@@ -90,7 +90,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `nature_check.packing`: florets | nearest neighbour under 0.75 of an even spacing | House: 137.508 degrees gives 0.94, 137.3 and 137.6 give 0.67 and 0.63 |
 | `nature_check.repeats` | over 5 copies of a tree, 3 the same way round, cover from under 3 tufts | House |
 | `nature_check.wind`: the frame after the loop | over 0.05 % of the plant's size away from the first | House: what the wind makes closes to a few thousandths of a millimetre |
-| `environment_check.horizon` | any direction level with or just under eye height that runs off the ground into sky | Geometry: the sea's horizon from 1.7 m is 4.7 km away, a modelled ground ends long before |
+| `environment_check.horizon` | any direction just under eye height that runs off the ground into sky | Geometry: the sea's horizon from 1.7 m is 4.7 km away, a modelled ground ends long before |
 | `environment_check.footing` | a point of the lowest rim more than 3 % of the height above the ground (at least 1 cm, at most 5 cm); the ground higher than half the thing's height | House: what `scatter` places passes, a piece lifted 10 cm does not |
 | `environment_check.repeats`, `unseen` | over 25 % with a twin close by, over 12 copies of one source, over 60 of two; over 60 % of 50 or more copies out of the picture | House |
 | `environment_check.budget` | over the faces and instances asked; a note over 50 million | House |
