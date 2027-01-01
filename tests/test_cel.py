@@ -1124,6 +1124,9 @@ def _():
             for f, a in ((1, 0.0), (13, 1.2)): mover.rotation_euler = (0, 0, a) if not bone else (a, .3 * a, 0); mover.keyframe_insert('rotation_euler', frame=f)
             sc.frame_start, sc.frame_end = 1, 13; sc.frame_set(frame); d, _ = _look([o], name='clip', glb=True); l = d['lights']['toon light']
             expect(sc.frame_current == frame and l['follows'], f'frame {sc.frame_current}, {l}'); got.append(l['towards'])
+            sc.frame_set(1); import look
+            at = lamp.matrix_world.to_3x3().col[2].normalized(); drawn = look.node_turn(look.gltf(out('clip.glb')), l['follows'], l['towards'])       # the node as the .glb holds it
+            expect(np.abs(np.subtract(drawn, (at.x, at.z, -at.y))).max() < 1e-3, f'{"bone" if bone else "object"}: the engine would light it from {drawn}, and Blender from {tuple(at)} in its own axes')
         expect(np.abs(np.subtract(*got)).max() < 1e-4, f'{"bone" if bone else "object"}: at frame 1 {got[0]}, at frame 13 {got[1]}')
 
 
@@ -1180,7 +1183,7 @@ def _():
     for what, m in (('a clear margin that no face uses', _pictured(margin)), ('channel packed', _pictured(lambda x, y: True, mode='CHANNEL_PACKED')), ('alpha ignored', _pictured(lambda x, y: True, mode='NONE'))):
         expect(m['kind'] == 'toon', f'{what}: refused: {m}')
     for what, m in (('a margin that the faces reach', _pictured(margin, scale=1.0)), ('one texel in the middle of the faces', _pictured(lambda x, y: (x, y) == (13, 9))),
-                    ('premultiplied', _pictured(lambda x, y: True, mode='PREMUL')), ('UVs that repeat into it', _pictured(margin, u_shift=1.1))):
+                    ('premultiplied', _pictured(lambda x, y: True, mode='PREMUL')), ('UVs that repeat into it', _pictured(margin, u_shift=-.9))):
         expect(m['kind'] == 'unread' and 'see-through' in m['why'], f'{what}: {m}')
 
 
@@ -1324,9 +1327,13 @@ def _smooth(o):
 def _():
     _stage(); o = _smooth(ball(radius=1, material=t.toon('full', '#e2574c', deep=True, shine=.5, rim=.5, fade=('#aaccee', -1, 1))))
     share = _rebuilt([o]); metric('look file: rebuilt ball, pixels that differ', share, 'lower'); expect(share < .005, f'{share:.2%} of the ball differs')
-    _stage(); o = _smooth(ball(radius=1, material=t.toon('full', '#e2574c', deep=True, shine=.5, rim=.5)))
-    def blunt(d): del d['materials'][0]['rim']
-    expect(_rebuilt([o], edit=blunt) > .02, 'the comparison does not see a rim that is left out')
+    def run(edit):                                           # every part of the formula, left out one at a time
+        _stage(); return _rebuilt([_smooth(ball(radius=1, material=t.toon('full', '#e2574c', deep=True, shine=.5, rim=.5, fade=('#aaccee', -1, 1))))], edit=edit)
+    def without(key): return lambda d: d['materials'][0].pop(key)
+    def moved(key, by): return lambda d: d['materials'][0].__setitem__(key, by(d['materials'][0][key]))
+    seen = {what: run(edit) for what, edit in (('rim', without('rim')), ('highlight', without('highlight')), ('deep', without('deep')), ('fade', without('fade')), ('base', moved('base', lambda v: '#c04030')),
+                                             ('shadow', moved('shadow', lambda v: '#402020')), ('at', moved('at', lambda v: v + .08)), ('soft', moved('soft', lambda v: .25)))}
+    expect(all(x > .007 for x in seen.values()), f'the comparison does not see each part left out: { {k: f"{v:.2%}" for k, v in seen.items()} }')
 
 
 @case('look file: cast=True moves the shadow edge of the object itself, and the file\'s cast edge rebuilds it', needs='eevee', slow=True)
