@@ -403,20 +403,23 @@ def limbs():
         paint(fl, 'paint', colour); paint(barbs, 'paint', colour); out.append(light(with_copy(barbs, fl), fl))
     for s, k in ((1, 'L'), (-1, 'R')):
         if s < 0: out.append(mirrored(boot, 'boot.' + k)); LOW['boot.' + k] = mirrored(LOW['boot.L'], 'boot.R light'); continue
-        u0 = MID + 141
-        balls = [(at(u0, v, y), (r, r * 1.1, .026)) for v, y, r in ((1322, -.036, .039), (1332, -.036, .039), (1343, -.036, .0392), (1354, -.037, .0395), (1365, -.038, .040), (1375, -.040, .041), (1386, -.041, .042), (1396, -.043, .044), (1406, -.046, .046))]
-        heel = at(u0, 1415, -.040); heel.z = .030
-        tips = [(MID + 305, -.075), (MID + 190, -.150), (MID + 85, -.148)]; T_ = []
-        for u, y in tips:
-            q = at(u, 1440, y); q.z = .007; T_.append(q)
+        u0 = MID + 136
+        balls = []                                             # a smooth ankle with two soft folds, opening into the foot
+        for i in range(19):
+            v = 1316 + i * 5; r = along([(1316, .037), (1366, .0375), (1390, .041), (1406, .043)], v) + sum(.0016 * math.exp(-((v - g) / 6) ** 2) for g in (1352, 1377))
+            balls.append((at(u0, v, -.036), (r, r * 1.08, .020)))
+        heel = at(u0, 1408, -.040); heel.z = .030
+        T_ = []
+        for u, y in ((MID + 252, -.062), (MID + 172, -.112), (MID + 76, -.090)):       # three thick toes with gaps between them
+            q = at(u, 1440, y); q.z = .012; T_.append(q)
         for q in T_:
-            for i in range(11):
-                t = i / 10; c = heel.lerp(q, t); c.z = heel.z + (q.z - heel.z) * soft(t * 1.4); r = .031 - .0262 * t ** 1.3; balls.append((c, (r, r, max(.006, c.z if c.z < r * .75 else r * .75))))
-        for q, r_ in zip(T_, T_[1:]):                          # the web between two toes: flat, and short of the tips
-            for i in range(1, 8):
-                for j in range(1, 5):
-                    m_ = q.lerp(r_, i / 8); c = heel.lerp(m_, j / 6); c.z = .009; balls.append((c, (.013, .013, .008)))
-        boot = b.blob('boot.' + k, balls, voxel=.0028, smooth=10, material=red)
+            for i in range(17):
+                t = i / 16; c = heel.lerp(q, t); c.z = heel.z + (q.z - heel.z) * soft(t * 1.3); r = along([(0, .030), (.45, .021), (.7, .0175), (.88, .0115), (1, .0035)], t)
+                c.z = max(c.z, r * .8); balls.append((c, (r, r, r * .82)))
+        for q, r_ in zip(T_, T_[1:]):                          # a little skin where two toes part, no more
+            for j in range(1, 4):
+                m_ = q.lerp(r_, .5); c = heel.lerp(m_, j / 8); c.z = .012; balls.append((c, (.016, .016, .011)))
+        boot = b.blob('boot.' + k, balls, voxel=.0028, smooth=8, material=red)
         for v in boot.data.vertices: v.co.z = max(v.co.z, 0)
         LOW[boot.name] = quads.remesh(boot, 1200, sharp=False, quiet=True); out.append(boot)
     return out
