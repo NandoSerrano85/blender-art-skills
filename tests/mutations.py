@@ -1848,7 +1848,10 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-def one(entry, copy, env):
+LIMIT = 600         # seconds for one entry. The slowest takes about two minutes; a line undone can also make a loop that never ends
+
+
+def one(entry, copy, env, limit=LIMIT):
     """Undo one fix in this copy, run the test that guards it, put the fix back. (whether it was caught, the line to print)."""
     what, files, fixed, broken, test, piece = entry
     texts = {f: open(os.path.join(copy, f), encoding='utf-8').read() for f in files}
@@ -1856,9 +1859,11 @@ def one(entry, copy, env):
     if missing: return False, f'OUT OF DATE  {what}: the fixed line is not found exactly once in {", ".join(missing)}'
     for f, t in texts.items():
         with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t.replace(fixed, broken))
-    p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, errors='replace', env=env)
-    for f, t in texts.items():
-        with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
+    try: p = subprocess.run([sys.executable, os.path.join(copy, 'tests', test + '.py'), '-k', piece], capture_output=True, text=True, errors='replace', env=env, timeout=limit)
+    except subprocess.TimeoutExpired: return False, f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" had not ended after {limit} s. Break the line in a way that ends'
+    finally:
+        for f, t in texts.items():
+            with open(os.path.join(copy, f), 'w', encoding='utf-8') as out: out.write(t)
     caught, says = verdict(p.returncode, p.stdout, test)
     return caught, f'caught       {what}' if caught else f'NOT CAUGHT   {what}: with the fix undone, {test} "{piece}" says: {says}'
 

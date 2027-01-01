@@ -375,6 +375,17 @@ def _():
         expect(not mutations.verdict(code, text, 'test_intake')[0], f'a crash, a run of nothing or another file\'s summary proves nothing: {text!r}')
 
 
+@case('a fault that never ends is stopped and told, and the line is put back')
+def _():
+    import mutations, tempfile, time
+    with tempfile.TemporaryDirectory() as copy:
+        os.mkdir(os.path.join(copy, 'tests')); f = os.path.join(copy, 'tests', 'test_loop.py'); code = 'import time\nwait = 0\ntime.sleep(wait)\n'
+        with open(f, 'w', encoding='utf-8') as out: out.write(code)
+        start = time.time(); caught, line = mutations.one(('a loop', ['tests/test_loop.py'], 'wait = 0', 'wait = 60', 'test_loop', 'x'), copy, dict(os.environ), limit=2)
+        expect(not caught and 'had not ended after 2 s' in line and time.time() - start < 30, f'told and stopped: {line!r} after {time.time() - start:.0f} s')
+        expect(open(f, encoding='utf-8').read() == code, 'the next entry finds the line as it was')
+
+
 @case('the shares of the fault table make up the whole table, and CI runs every one of them')
 def _():
     import mutations
