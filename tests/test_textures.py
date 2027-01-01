@@ -1120,6 +1120,16 @@ def _():
     metric('hero.bake_picture_used', float(sum(len(u._where(o, 256)) for o in low)) / 256 ** 2, 'higher')
 
 
+@case('unwrap says beforehand that a dense mesh takes long, and does not draw the picture only to give its number')
+def _():
+    o = b.box('crate', (1, 1, 1), round=.05); drawn, was, dense = [], u._cover, u.DENSE
+    u._cover = lambda *a, **k: drawn.append(1) or was(*a, **k)
+    try:
+        text = said(lambda: u.unwrap(o)); expect(not drawn, 'the picture was drawn pixel by pixel'); expect('take some time' not in text, text)
+        u.DENSE = 10; text = said(lambda: u.unwrap(o)); expect('take some time' in text and 'quads.remesh' in text and text.index('take some time') < text.index('squares are squashed'), text)
+    finally: u._cover, u.DENSE = was, dense
+
+
 @case('a weight per material gives a face more of the picture, and the unwrap is still sound')
 def _():
     def figure():

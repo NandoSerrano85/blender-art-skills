@@ -3559,6 +3559,15 @@ FIXES = [
     ('uv_bake: the weights of a hero reach its light parts', [T + 'uv_bake.py'],
      'unwrap_together(lows, gap=max(1 / 128, APART / size), factors=factors)', 'unwrap_together(lows, gap=max(1 / 128, APART / size))',
      'test_textures', 'a weighted part gets more'),
+    ('uv_bake: unwrap does not run the whole report for its number', [T + 'uv_bake.py'],
+     'r = _evenness(obj) if obj.data.uv_layers else', 'r = report(obj, quiet=True) if obj.data.uv_layers else',
+     'test_textures', 'a dense mesh takes long'),
+    ('uv_bake: a dense mesh is said before it is unwrapped', [T + 'uv_bake.py'],
+     'if tris > DENSE: finding.show', 'if False: finding.show',
+     'test_textures', 'a dense mesh takes long'),
+    ('uv_bake: two faces are one island only where both lie on the same spots', [T + 'uv_bake.py'],
+     'new = np.r_[True, (key[order][1:] != key[order][:-1]).any(1)]', 'new = np.r_[True, key[order][1:, 0] != key[order][:-1, 0]]',
+     'test_textures', 'islands join on a flat sheet'),
 ]
 
 

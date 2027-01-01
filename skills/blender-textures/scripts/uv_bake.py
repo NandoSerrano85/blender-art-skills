@@ -22,6 +22,7 @@ MARGIN = .008                                               # the space round ev
 APART = 2                                                   # pixels: the least of that space at the size that will be baked, so two islands lie at least twice this apart
 ENOUGH, CROWDED = .35, .15                                  # the share of the picture used: under the first it is packed again or noted, under the second it is a should fix
 WIDEST = .1                                                 # the widest margin that can be asked for
+DENSE = 200_000                                             # triangles: from here an unwrap takes long enough to be said before it starts
 HALF, HEAP = .5, 100                                        # under this share used, with at least so many scraps, joining and packing again is tried too
 CAP = .18                                                   # over the root of the number of islands: the widest margin that still leaves them room
 RIM = 400                                                   # edges: no scrap joins an island with a longer rim, which keeps the joining quick
@@ -46,6 +47,8 @@ def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048, we
     size = int(size); factor = _factors([obj], _weighed(weight, [obj]))[0] if weight else None; _only(obj)
     if obj.data.users > 1: obj.data = obj.data.copy()
     _keep_weight(obj, None)
+    tris = len(obj.data.loops) - 2 * len(obj.data.polygons)
+    if tris > DENSE: finding.show([note(f'{obj.name}: {tris:,} triangles take some time to unwrap (15 s for 500,000 on four cores, more on a rough shape or a slower machine)', 'A mesh this dense is usually the detailed model: make a light one (quads.remesh, or figure.retopo for a body) and bake the detail onto it')])
     s = obj.scale.copy()
     if any(abs(x - 1) > 1e-6 for x in s):
         from mathutils import Matrix
@@ -146,8 +149,9 @@ def _islands(obj):
     vert = np.empty(n, np.int64); me.loops.foreach_get('vertex_index', vert); edge = np.empty(n, np.int64); me.loops.foreach_get('edge_index', edge)
     at = np.round(uv * 1e5).astype(np.int64); turned = (vert > vert[after])[:, None]
     key = np.column_stack([edge, np.where(turned, at[after], at), np.where(turned, at, at[after])])
-    _, same, count = np.unique(key, axis=0, return_inverse=True, return_counts=True); same = same.ravel()
-    order = np.argsort(same, kind='stable'); mate = np.flatnonzero(same[order][1:] == same[order][:-1])
+    mixed = ((key[:, 1] * 100003 + key[:, 2]) * 100019 + key[:, 3]) * 100043 + key[:, 4]       # the two places in one number: np.unique(axis=0) took three times as long
+    order = np.lexsort((mixed, edge)); new = np.r_[True, (key[order][1:] != key[order][:-1]).any(1)]
+    same = np.empty(n, np.int64); same[order] = np.cumsum(new) - 1; count = np.bincount(same); mate = np.flatnonzero(~new[1:])
     up = list(range(len(me.polygons)))
     def root(a):
         while up[a] != a: up[a] = up[up[a]]; a = up[a]
@@ -299,7 +303,8 @@ def seams_by_angle(obj, degrees=28):
 def stretch(obj):
     """How uneven the unwrap is, as one number: the larger of how much the texture density varies across the object and how far faces are
     squashed in one direction. 1 is perfect; above about 2 it shows."""
-    r = report(obj, quiet=True); worst = max(r['stretch'], r['squash'])
+    r = _evenness(obj) if obj.data.uv_layers else {'stretch': 0.0, 'squash': 1.0}      # not report(): drawing the picture was 5 of 22 s on 500,000 triangles
+    worst = max(r['stretch'], r['squash'])
     print(f'{obj.name}: texture density varies {r["stretch"]:.2f} times, squares are squashed {r["squash"]:.2f} to 1' + ('' if worst < 2 else ': add a seam or relax the islands'))
     return worst
 
@@ -335,6 +340,33 @@ def overlap(objs, grid=1024, materials=None):
     hits = _cover(objs, grid, materials); on = int((hits > 0).sum()); return float((hits > 1).sum() / on) if on else 0.0
 
 
+def _evenness(obj):
+    """{'stretch', 'squash', 'collapsed', 'outside'} of report(), which is all that stretch() needs: no picture is drawn and no island looked for."""
+    me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'collapsed': 0, 'outside': 0.0}
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+    me.calc_loop_triangles(); n = len(me.loop_triangles)
+    L = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(n, 3)]
+    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3) @ np.array(obj.matrix_world.to_3x3()).T
+    I = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('vertices', I); P = V[I.reshape(n, 3)]       # real size: the object's scale counts
+    A3 = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / 2
+    A2 = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2
+    real = A3 > 1e-12
+    r['collapsed'] = int((real & (A2 < 1e-12) & (A3 > 1e-3 * (np.median(A3) if n else 0))).sum())      # a sliver a thousandth the size of its neighbours is never seen
+    r['outside'] = float(((T.min((1, 2)) < -1e-4) | (T.max((1, 2)) > 1 + 1e-4)).mean()) if n else 0.0
+    if real.any() and (A2[real] > 1e-12).any():
+        of = np.empty(n, np.int32); me.loop_triangles.foreach_get('polygon_index', of)
+        d = np.sqrt(A2[real] / (A3 * _weight_of(me)[of])[real]); w = A3[real]; k = np.argsort(d); cw = np.cumsum(w[k]) / w.sum()
+        lo, mid, hi = (d[k][min(len(d) - 1, np.searchsorted(cw, q))] for q in (.02, .5, .98))
+        r['stretch'] = float(max(hi / max(mid, 1e-9), mid / max(lo, 1e-9)))
+        ok = real & (A2 > 1e-12)                            # how a small square of the picture lies on the surface: its long side over its short one
+        d1, d2 = T[ok, 1] - T[ok, 0], T[ok, 2] - T[ok, 0]; e1, e2 = P[ok, 1] - P[ok, 0], P[ok, 2] - P[ok, 0]; det = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]
+        ju = (e1 * d2[:, 1:2] - e2 * d1[:, 1:2]) / det[:, None]; jv = (e2 * d1[:, 0:1] - e1 * d2[:, 0:1]) / det[:, None]
+        a, b, c = (ju * ju).sum(1), (ju * jv).sum(1), (jv * jv).sum(1); h = np.sqrt(np.maximum((a - c) ** 2 / 4 + b * b, 0)); m = (a + c) / 2
+        q = np.sqrt((m + h) / np.maximum(m - h, 1e-20)); k = np.argsort(q); cw = np.cumsum(A3[ok][k]) / A3[ok].sum()
+        r['squash'] = float(q[k][min(len(q) - 1, np.searchsorted(cw, .95))])
+    return r
+
+
 def report(obj, grid=256, quiet=False, bake=False, size=None):
     """Measure an unwrap. bake=True: it will be baked or painted on, so faces that share a place or leave the square are a must fix. Without it
     they are notes, because a repeating texture and mirrored halves do both on purpose. size: the size that will be baked: islands under two
@@ -348,31 +380,11 @@ def report(obj, grid=256, quiet=False, bake=False, size=None):
     me = obj.data; r = {'stretch': 0.0, 'squash': 1.0, 'overlap': 0.0, 'outside': 0.0, 'used': 0.0, 'collapsed': 0, 'islands': 0, 'small': 0, 'notes': []}
     if not me.uv_layers:
         r['notes'].append(must('no UV layer: nothing can be baked or painted', 'Unwrap first (unwrap(obj))', object=obj.name, check='uv_bake.report')); return r
-    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers.active.data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
-    me.calc_loop_triangles(); n = len(me.loop_triangles)
-    L = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('loops', L); T = uv[L.reshape(n, 3)]
-    V = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3) @ np.array(obj.matrix_world.to_3x3()).T
-    I = np.empty(n * 3, np.int32); me.loop_triangles.foreach_get('vertices', I); P = V[I.reshape(n, 3)]       # real size: the object's scale counts
-    A3 = np.linalg.norm(np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]), axis=1) / 2
-    A2 = np.abs((T[:, 1, 0] - T[:, 0, 0]) * (T[:, 2, 1] - T[:, 0, 1]) - (T[:, 1, 1] - T[:, 0, 1]) * (T[:, 2, 0] - T[:, 0, 0])) / 2
-    real = A3 > 1e-12
-    r['collapsed'] = int((real & (A2 < 1e-12) & (A3 > 1e-3 * (np.median(A3) if n else 0))).sum())      # a sliver a thousandth the size of its neighbours is never seen
-    r['outside'] = float(((T.min((1, 2)) < -1e-4) | (T.max((1, 2)) > 1 + 1e-4)).mean()) if n else 0.0
+    r.update(_evenness(obj))
     hits = _cover([obj], grid)
     covered = int((hits > 0).sum())
     r['used'] = covered / grid ** 2; r['overlap'] = float((hits > 1).sum() / covered) if covered else 0.0
     own, r['islands'], _ = _islands(obj); r['small'] = int((np.bincount(own) < SCRAP).sum())
-    if real.any() and (A2[real] > 1e-12).any():
-        of = np.empty(n, np.int32); me.loop_triangles.foreach_get('polygon_index', of)
-        d = np.sqrt(A2[real] / (A3 * _weight_of(me)[of])[real]); w = A3[real]; k = np.argsort(d); cw = np.cumsum(w[k]) / w.sum()
-        lo, mid, hi = (d[k][min(len(d) - 1, np.searchsorted(cw, q))] for q in (.02, .5, .98))
-        r['stretch'] = float(max(hi / max(mid, 1e-9), mid / max(lo, 1e-9)))
-        ok = real & (A2 > 1e-12)                            # how a small square of the picture lies on the surface: its long side over its short one
-        d1, d2 = T[ok, 1] - T[ok, 0], T[ok, 2] - T[ok, 0]; e1, e2 = P[ok, 1] - P[ok, 0], P[ok, 2] - P[ok, 0]; det = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]
-        ju = (e1 * d2[:, 1:2] - e2 * d1[:, 1:2]) / det[:, None]; jv = (e2 * d1[:, 0:1] - e1 * d2[:, 0:1]) / det[:, None]
-        a, b, c = (ju * ju).sum(1), (ju * jv).sum(1), (jv * jv).sum(1); h = np.sqrt(np.maximum((a - c) ** 2 / 4 + b * b, 0)); m = (a + c) / 2
-        q = np.sqrt((m + h) / np.maximum(m - h, 1e-20)); k = np.argsort(q); cw = np.cumsum(A3[ok][k]) / A3[ok].sum()
-        r['squash'] = float(q[k][min(len(q) - 1, np.searchsorted(cw, .95))])
     N = r['notes']
     if r['squash'] > 1.6: N.append(should(f'squares are squashed {r["squash"]:.1f} to 1: the checker shows rectangles, and a texture is sharp one way and blurred the other', 'Apply the scale and unwrap again, or scale the island back'))
     if r['collapsed']: N.append(must(f'{r["collapsed"]} faces have no area in the unwrap: they get one smeared pixel', 'Unwrap them again'))
