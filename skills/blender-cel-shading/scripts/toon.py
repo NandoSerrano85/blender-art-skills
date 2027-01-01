@@ -6,6 +6,7 @@
     red = t.toon('red', '#e2574c')                          # the shadow colour is worked out, or give your own
     t.ink(obj, 0.012);  t.creases(obj, 0.008)               # outline, then the lines inside the form
     t.ink_mesh(obj, 0.012)                                  # the outline inside the mesh itself, for a file that leaves Blender
+    t.look(objects, 'fish.look.json')                       # the look as data beside fish.glb
 
 A toon material is not inside an exported .glb or .fbx: its tones are worked out from the light, in Blender. A flat() colour is, marked unlit.
 What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check.leaving() says it for the scene at hand.
@@ -188,6 +189,14 @@ def flat(name, color, strength=1.0, light=False):
     return mat
 
 
+def look(objects, path, glb=None):
+    """The look of these objects as data beside their .glb: 'fish.look.json' for 'fish.glb'. It holds the colours, the shadow edge, the light,
+    the outline widths and more, read from the materials themselves, for an engine to rebuild what the .glb does not hold. The fields, the
+    shading formula and what is left out: references/look-file.md. Returns look.report(path): the checks of the file against the .glb."""
+    import look as lk
+    return lk.write(objects, path, glb)
+
+
 # ------------------------------------------------------------------ lines
 def _ink_material(color):
     mat = bpy.data.materials.get('ink ' + color) or bpy.data.materials.new('ink ' + color)
@@ -234,7 +243,7 @@ def _drop_shell(obj):
     bm = bmesh.new(); bm.from_mesh(me); mark = bm.faces.layers.int.get(SHELL); gone = [f for f in bm.faces if f[mark]]
     if gone: bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me)
     bm.free(); me.attributes.remove(me.attributes[SHELL]); me.update()
-    for k in ('ink_mesh', 'ink_mesh_scale'):
+    for k in ('ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper'):
         if k in obj: del obj[k]
     return len(gone)
 
@@ -283,6 +292,9 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False):
             if not got or not base or abs(got / base - 1) < 0.02: break
             scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()
     obj['ink_mesh'] = float(width); obj['ink_mesh_scale'] = float(scale)
+    g = obj.vertex_groups.get(group) if group else None
+    w = [next((x.weight for x in v.groups if x.group == g.index), 0.0) for v in obj.data.vertices] if g else [1.0]
+    obj['ink_mesh_taper'] = [min(w), max(w)]                  # the look file says when a line varies, and a mesh alone does not show it well
     return added
 
 

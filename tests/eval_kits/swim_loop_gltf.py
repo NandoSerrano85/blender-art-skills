@@ -4,7 +4,7 @@ import bpy
 from harness import use
 from eval_kits import kit
 
-SKILLS = ('blender-character-animation', 'blender-modeling'); NEEDS = ()
+SKILLS = ('blender-character-animation', 'blender-cel-shading', 'blender-modeling'); NEEDS = ()
 SPINE = ['spine.1', 'spine.2', 'spine.3', 'spine.4']
 
 
@@ -14,8 +14,8 @@ def _fish(b):
 
 
 def solution(folder):
-    use(*SKILLS); import build as b, motion as m
-    kit.new(); fish = _fish(b); fish.data.materials.append(bpy.data.materials.new('fish'))
+    use(*SKILLS); import build as b, motion as m, toon as t
+    kit.new(); t.setup((640, 480)); t.light((-.6, -.6, .6)); fish = _fish(b); fish.data.materials.append(t.toon('fish', '#ff8a4c', shadow='#b8486a'))
     ys = [-.30, -.15, 0, .15, .30]; bones = {n: ((0, ys[i], .2), (0, ys[i + 1], .2), SPINE[i - 1] if i else None) for i, n in enumerate(SPINE)}
     r = m.rig('FishRig', bones); m.bind_chain(fish, r, SPINE); m.clip(r, 'swim')
     for i, n in enumerate(SPINE):
@@ -54,4 +54,10 @@ def check(folder):
     if any(abs(s) > 1e-4 for s in (r['starts'].values() if isinstance(r['starts'], dict) else r['starts'])): faults.append('the clip does not start at time 0, so an engine plays a pause first')
     closed = r['closed'].get('swim') if isinstance(r['closed'], dict) else None
     if closed is not True: faults.append('the last pose of swim is not its first pose: the loop will jump')
+    import look
+    seen = look.report(os.path.join(folder, 'fish.look.json'), os.path.join(folder, 'fish.glb'))
+    faults += [str(n) for n in seen['notes'] if n.severity != 'note']
+    toon = [name for name, kind in seen['materials'].items() if kind == 'toon']
+    if not toon: faults.append('fish.look.json describes no toon material, so the engine cannot draw the fish as cel')
+    else: faults = [f for f in faults if not ('plain white glow' in f and f.split(' arrives ')[0] in toon)]     # true of the .glb, and what the look file is for
     return faults
