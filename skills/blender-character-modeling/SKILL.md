@@ -46,7 +46,7 @@ The body is laid out on measured adults, not on tubes: from six and a half heads
 
 Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(outline)` and `h.stroke(line, widths)`: scars, blush, glasses, freckles. For a face that moves use `expressions()`: ten keys (blinks, brows, smile, open mouth ...) that glTF and FBX carry as morph targets. They live on the drawn parts, and a hero bake does not carry them over: bake the body, keep the face parts as they are.
 
-Given drawings of one character to match, or a face that stays close but off, work from `references/from-drawings.md`: measure the drawings, lay each render over them, and check the face against its table of anime proportions.
+Given drawings of one character to match, or a face that stays close but off, work from `references/from-drawings.md`: measure the drawings, lay each render over them, and check the face against its table of anime proportions. It takes its method and marked numbers from anime-pilot, under `references/anime-pilot-licence.txt`.
 
 The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
 

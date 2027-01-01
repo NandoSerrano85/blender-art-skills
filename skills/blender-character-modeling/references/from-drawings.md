@@ -2,7 +2,7 @@
 
 For a character who already exists on paper: client art, a turnaround sheet, a face that has to be *that* face. The drawing is then the measure, not your taste and not the kit's defaults.
 
-**Source.** The approach and the numbers marked (P) come from Andrew DiZenzo's anime-pilot, https://github.com/andrewtdiz/anime-pilot (MIT), read at commit `acd77b1`. He computes a whole character from tables of measurements. The wording here is ours, and so is everything about Blender and this kit.
+**Source.** The approach and the numbers marked (P) come from Andrew DiZenzo's anime-pilot, https://github.com/andrewtdiz/anime-pilot (MIT), read at commit `acd77b1`; the licence is in `references/anime-pilot-licence.txt`. The author computes a whole character from tables of measurements. The wording here is ours, and so is everything about Blender and this kit.
 
 ## What the kit gives today, and what it does not
 
@@ -15,7 +15,7 @@ There is **no tool yet** that reads a drawing, renders at its scale or scores th
 
 ## Face targets (P)
 
-Use these to check a drawing you were given, and to fill in what it does not show. "Up" is measured from the chin, as a share of the distance from chin to crown without hair.
+Two characters traced from two artists give these numbers, so they are a start and a check, not a law. Use them to check a drawing you were given, and to fill in what it does not show. "Up" is measured from the chin, as a share of the distance from chin to crown without hair.
 
 | Height on the head | |
 |---|---|
@@ -23,6 +23,7 @@ Use these to check a drawing you were given, and to fill in what it does not sho
 | Tip of the nose | 26 % up |
 | Centres of the eyes | 37 to 39 % up |
 | Brows | 50 % up |
+| Ears | from the brows to the tip of the nose |
 
 | Widths and sizes | |
 |---|---|
@@ -44,7 +45,7 @@ Use these to check a drawing you were given, and to fill in what it does not sho
 
 **Render to match.** Orthographic, or a very long lens; the same number of millimetres in a pixel as the drawing, or a whole multiple; a plain background like the drawing's; a single light. Switch off whatever changes between two renders (blink, wind, random seeds).
 
-**Compare by laying one over the other**, not side by side. His experience, which ours bears out (a hero built by eye here came out with shoulders 46 % too wide), is that the eye misses what an overlay shows at once. Turn each difference into a distance: six pixels at 0.8 mm each is 5 mm.
+**Compare by laying one over the other**, not side by side. The author's experience, which ours bears out (a hero built by eye here came out with shoulders 46 % too wide), is that the eye misses what an overlay shows at once. Turn each difference into a distance: six pixels at 0.8 mm each is 5 mm.
 
 **Correct one thing per round**, and keep a round short. Settle the silhouette before jaw, waist and hem, those before the features, and colour last. Where the drawing cannot decide (how dark a shade, how large an eye), put five variants on one sheet and pick.
 
@@ -64,13 +65,13 @@ Use these to check a drawing you were given, and to fill in what it does not sho
 
 **Head.** Keep the face almost flat from eye to eye and let it turn sharply at the temples, or the far eye becomes a thin slit in a turned view. Light it as an egg (`round_normals` of blender-cel-shading) so that no hollow breaks the shadow, and paint the shadows under chin and fringe with a hard border.
 
-**Front against side.** A drawn character's profile is not a rotation of its front. Between the two, move the near cheek in to the side drawing's line, narrow the iris to about 60 % (P), and bring in the lines of nose, lips and chin only near profile. A shape key driven by the angle to the camera does this; let it act gradually across the 90 degrees and inspect a picture every 5.
+**Front against side.** A drawn character's profile is not a rotation of its front. Between the two, move the near cheek in to the side drawing's line, narrow the iris to about 60 % (P), and bring in the lines of nose, lips and chin only near profile. A shape key driven by the angle to the camera does this; let it act gradually across the 90 degrees and inspect a picture every 5 (P).
 
-**Eyes.** `figure.eyes` already draws white, iris with a lighter lower part and a darker top, pupil, two glints, lashes, lid fold and brow. A close-up asks for more: a faintly blue white, a dark rim on the iris, and the shadow the upper lid throws over white and iris, which is what seats the eye in the head. Glints that slide against the turn of the view make it look wet. `figure.expressions` has blink keys but no timing: close in a frame or two, open more slowly, 3 to 5 frames in all at 24 a second, at irregular gaps of 2 to 4 seconds (P).
+**Eyes.** `figure.eyes` already draws white, iris with a lighter lower part and a darker top, pupil, two glints, lashes, lid fold and brow. A close-up asks for more: a faintly blue white, a dark rim on the iris, and the shadow the upper lid throws over white and iris, which is what seats the eye in the head. Glints that slide against the turn of the view make it look wet. `figure.expressions` has blink keys but no timing: close in 0.075 s, stay shut 0.10 s, open more slowly in 0.18 s (at 24 a second about 2 frames down, 2 to 3 shut and 4 to 5 up, 8 to 9 in all; quicker, and nobody sees it), every 2 to 4 seconds unevenly, now and then twice (P).
 
 **Body and clothes.** Make one continuous body and derive tight clothes from it (`figure.garment`, about 2 mm out (P)), then hide the skin they cover. Wide garments want a sheet of their own with a handful of deep folds that widen downward; tie their lengths to one value. In this style draw creases, seams and knees, and save geometry for the outline, where a corner is seen at once.
 
-**Arms at rest.** Avoid a T pose, which crushes the shoulders. He models with the arms near 60 degrees below level (P). Ours rest at `body(arms=38)`; do not assume his angle carries over, because with the arms held close `figure.retopo` can fold its rings into each other (without fingers it crossed itself from 50 degrees on a build of 2.5 heads, from 65 on 3 and 4 heads, and at 80 on 6 and 7.5; 38 was clean on all).
+**Arms at rest.** Avoid a T pose, which crushes the shoulders. The author models with the arms near 60 degrees below level (P). Ours rest at `body(arms=38)`; do not assume that angle carries over, because with the arms held close `figure.retopo` can fold its rings into each other (without fingers it crossed itself from 50 degrees on a build of 2.5 heads, from 65 on 3 and 4 heads, and at 80 on 6 and 7.5; 38 was clean on all).
 
 **Hair.** Trace the outer shell from the views, keep it 6 mm or more clear of the scalp (P), and lay locks over it that swell in the middle, end sharp and differ in size. In front, leave 5 to 15 mm between hair and chest (P), also while moving.
 

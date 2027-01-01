@@ -132,4 +132,4 @@ These are billed model runs and have not been run yet. What has been run is each
 - Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
 - Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 
-MIT licence.
+MIT licence. The method and some numbers of one character-modeling reference come from Andrew DiZenzo's anime-pilot, whose MIT notice is in `skills/blender-character-modeling/references/anime-pilot-licence.txt`.

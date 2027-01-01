@@ -2,7 +2,7 @@
 
 How an anime field is put together: ground, path, grass, boulders, trees and the light that joins them. `scripts/land.py` builds the first four; `drawn.foliage` does the trees.
 
-The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, and no link to the film was kept: the numbers below are the ones its code panels showed on screen, and cannot be checked from here. It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
+The method is taken from a making-of film of a meadow built entirely in code (a web engine, shared by OEG Cyber Hub in December 2026), stepped through frame by frame. Its source was not published, and no link to the film was kept: the numbers below are the ones its code panels showed on screen, and cannot be checked from here: each is marked (not verified). It is in the style of Andrew DiZenzo's character repository, https://github.com/andrewtdiz/anime-pilot, which holds the character method and no scenery.
 
 ## What makes it read as painted
 
@@ -15,8 +15,8 @@ The method is taken from a making-of film of a meadow built entirely in code (a 
 
 The film paints the field in the material, not in the mesh:
 
-1. Soft noise stretched along one direction makes brush strokes. A step through it mixes **two greens** (#6CAD42 and #AAD152 on screen). The film blends over a wide band (0.28 to 0.72); `painted('turf')` uses a narrower one for a cleaner cel.
-2. A second mask says where the **earth** is. Its border is torn by noise at two sizes, so a path looks worn rather than ruled. Earth is two tones too (#DAC388, #ECDAA2), with a few pale pebbles.
+1. Soft noise stretched along one direction makes brush strokes. A step through it mixes **two greens** (#6CAD42 and #AAD152 on screen, not verified). The film blends over a wide band (0.28 to 0.72, not verified); `painted('turf')` uses a narrower one for a cleaner cel.
+2. A second mask says where the **earth** is. Its border is torn by noise at two sizes, so a path looks worn rather than ruled. Earth is two tones too (#DAC388, #ECDAA2, not verified), with a few pale pebbles.
 3. The earth is not one colour: soft blotches, bleached streaks, darker damp patches, fine grit, and real pebbles that throw their own small shadows.
 4. The path lies a little lower than the field.
 
@@ -24,7 +24,7 @@ Flat, evenly coloured earth is the first thing that gives a built scene away. So
 
 `land.ground(size, path=[...])` stores the mask as the attribute `soil` and the material tears its edge further. `land.keep_off(ground)` gives the same mask to `flora.cover(avoid=...)`.
 
-**Grass does not end on a line.** In the film the tall grass gives way to a strip of short, paler grass about half a metre to a metre wide, which reaches onto the earth in tongues, and a few single tufts stand out on the path. Bare turf colour between the last blades and the earth reads as a green stripe and gives the scene away. `land.verge(ground)` is that strip: many tufts by the turf, few and low on the earth. The turf paint is dark under it, like the foot of the grass.
+**Grass does not end on a line.** In the film the tall grass gives way to a strip of short, paler grass about half a metre to a metre wide (not verified), which reaches onto the earth in tongues, and a few single tufts stand out on the path. Bare turf colour between the last blades and the earth reads as a green stripe and gives the scene away. `land.verge(ground)` is that strip: many tufts by the turf, few and low on the earth. The turf paint is dark under it, like the foot of the grass.
 
 ## Grass: `land.tuft`
 
@@ -34,7 +34,7 @@ Flat, evenly coloured earth is the first thing that gives a built scene away. So
 - **The film's tufts stand on a grid, each moved within its cell** and turned at random. `flora.cover` places them at random instead, in patches.
 - **Colour runs from a dark foot to a light tip.** A few blades are dry and yellow.
 - **Every blade is shaded as if it looked straight up.** A field lit by its real blade normals flickers into noise; with one normal the light adds none. The colours still differ, foot to tip and tuft to tuft, so a thick field stays lively, and far off it reads as a fine even texture. Cover thinly there.
-- The film draws about 11,000 blades near the camera and lets their height fall away toward the rim of that patch. Here: cover thickly what the camera sees, and thinly beyond.
+- The film draws about 11,000 blades (not verified) near the camera and lets their height fall away toward the rim of that patch. Here: cover thickly what the camera sees, and thinly beyond.
 
 Do not give blades an outline: a line on both sides turns a blade black.
 
@@ -42,9 +42,9 @@ Do not give blades an outline: a line on both sides turns a blade black.
 
 1. **Block it in:** a few rounded blocks, a large one and smaller ones at its foot.
 2. **Cut it with planes.** Each plane leaves one flat face with crisp edges. About ten cuts turn a pebble shape into a boulder. This is the step that makes it look carved.
-3. **Break flakes off:** shallow cuts that take only a corner or an edge. The film does it with cell patterns at three sizes, 20 cm and 6 cm deep.
-4. **One tone to a face,** between a cool grey (#9B9F9F) and a warm stone (#CDC3AD). Faces in shade take the shade tint, which is why they turn blue.
-5. **Moss where the stone looks up** (#4B8033 to #88B64C). One number moves the line: `moss=`.
+3. **Break flakes off:** shallow cuts that take only a corner or an edge. The film does it with cell patterns at three sizes, 20 cm and 6 cm deep (not verified).
+4. **One tone to a face,** between a cool grey (#9B9F9F) and a warm stone (#CDC3AD; both greys not verified). Faces in shade take the shade tint, which is why they turn blue.
+5. **Moss where the stone looks up** (#4B8033 to #88B64C, not verified). One number moves the line: `moss=`.
 6. **Paint over the faces.** Seen close, the film's boulder is not flat colour: soft blotches, pale brush strokes, cool grey-blue where it is weathered or turned from the light, and a few thin dark cracks that fork and stop. It lays this on from three sides, so it needs no unwrapping. `painted('rock')` does the same in the stone's own space.
 7. **Edges are worn.** The faces are flat but meet softly. `land.rock` rounds every cut edge and lets the large faces decide the shading; `soft=0` keeps the edges crisp.
 8. **Moss is patches, not a lid.** Soft-edged, lighter in the middle, only on part of what looks up, with grass growing in it. Small stones lie at the foot, and the stone is darker where it meets the ground.
@@ -70,11 +70,11 @@ A boulder is a few hundred faces. Stand two or three together with stones from `
 
 ## Trees: `drawn.foliage`
 
-The film builds a tree as a trunk of rings with a radius each, limbs that fork into the crown, and a **table of about eleven balls** (place, width, height) that say where the crown is. Some 1,500 cards of leaf clusters are scattered over the balls, and **each card takes the shading of the ball it sits on**. That gives clean tones across thousands of leaves, and a leafy outline.
+The film builds a tree as a trunk of rings with a radius each, limbs that fork into the crown, and a **table of about eleven balls** (place, width, height; not verified) that say where the crown is. Some 1,500 cards (not verified) of leaf clusters are scattered over the balls, and **each card takes the shading of the ball it sits on**. That gives clean tones across thousands of leaves, and a leafy outline.
 
 `drawn.foliage(tree, land.painted('leaf'))` does this from a grown tree, with real leaves in place of pictures of leaves:
 
-- About eleven balls, found from where the tree's own leaves are, wide enough to overlap into a closed crown. The film's balls are large against the crown (1.3 to 2 m in a crown 8 m wide), so no single ball shows.
+- About eleven balls, found from where the tree's own leaves are, wide enough to overlap into a closed crown. The film's balls are large against the crown (1.3 to 2 m in a crown 8 m wide, not verified), so no single ball shows.
 - **No mass is a ball.** Each carries two smaller ones, and clusters stand in and out of the surface by a tenth of its radius. A crown of clean spheres looks like balloons. The film gets the same from clusters nearly as wide as a ball.
 - Clusters only on the outside of the heap, never where one ball is inside another. Otherwise lit leaves poke through a shaded side as crumbs.
 - Every leaf is shaded as its place on its ball, mixed half and half with its place on the whole crown. Each mass then turns from light to dark by itself, and the crown does so as a whole.
@@ -87,10 +87,10 @@ The film builds a tree as a trunk of rings with a radius each, limbs that fork i
 
 **A leaf must never hang before nothing.** Three things made leaves look as if they floated, and each has its own cure: a sprig laid straight leaves the curve of its ball at both ends, so every leaf is put back onto the ball; a twig that starts in the air has nothing to hang from, so it starts a tenth of a radius inside; and where the outer leaves thin out one saw a smooth dark ball or the sky, so two more layers of leaves lie at 0.84 and 0.70 of the radius, each darker than the one outside it. Bark plates of one width that all break at the same spacing read as bricks: the ridges wander as they climb, every plate has its own length from half a metre to nearly two, and only about half of them break.
 
-`drawn.crown` is the plainer way: solid masses with leaves on the rim only. The film's trunk forks low into five or six limbs that stay visible under the crown. Its bark is long plates that run along trunk and limbs, dark and lighter brown with hard edges (#6E5A48, #9E866B on screen), mostly in the crown's shade. `painted('bark')` draws such plates along each branch, from the attribute `grain`. The leaf paint starts from #569E40.
+`drawn.crown` is the plainer way: solid masses with leaves on the rim only. The film's trunk forks low into five or six limbs that stay visible under the crown. Its bark is long plates that run along trunk and limbs, dark and lighter brown with hard edges (#6E5A48, #9E866B on screen, not verified), mostly in the crown's shade. `painted('bark')` draws such plates along each branch, from the attribute `grain`. The leaf paint starts from #569E40 (not verified).
 
 ## Light
 
 The paint reads one sun of 50 or more, in Eevee, under a world no brighter than 1, with the view transform Standard. `nature_check.check()` reports what is off. Nothing of it travels in a glTF or FBX file.
 
-The film's sun stands at about 45 degrees, from the left and a little in front. With the sun behind the camera everything is lit and flat; with it behind the trees everything is shade. From the side, every crown and stone shows both tones and shadows cross the ground.
+The film's sun stands at about 45 degrees (not verified), from the left and a little in front. With the sun behind the camera everything is lit and flat; with it behind the trees everything is shade. From the side, every crown and stone shows both tones and shadows cross the ground.
