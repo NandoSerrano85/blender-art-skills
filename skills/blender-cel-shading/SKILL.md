@@ -31,7 +31,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 1. **Choose the shadow colour.** Not a darker version of the base: shift its hue (skin toward rose, green toward teal, yellow toward orange, white toward lavender) and keep it saturated. `toon` does this by itself; set `shadow=` for the important parts. All shadows in a picture should lean toward one common colour.
 2. **Simplify the shadow shape.** One clean edge across a form. If small bumps break it into crumbs, smooth the *normals*, not the mesh: `round_normals(obj, amount=.6)` shades a face or a tree crown as if it were a ball. This is the biggest single improvement for faces.
 3. **Aim the light for the drawing,** not for physics. One direction per character, turned until the shadow flatters it. From the front and above, slightly to a side, suits most faces. Give a character its own light with `light(..., name=)` and `toon(..., light=)`.
-4. **Paint light and shade where they belong.** `paint(obj, value)` with `toon(paint='shade')` keeps the neck, the hollow of an ear or the underside of a fringe in shadow whatever the lamp does.
+4. **Paint light and shade where they belong.** `paint(obj, value)` with `toon(paint='shade')` keeps the neck, the hollow of an ear or the underside of a fringe in shadow whatever the lamp does. Look at the painted map alone first: `review.mask(obj, 'shade')` of blender-art-director.
 5. **Two tones, seldom three.** A `deep` tone only in large dark places. `soft` near 0.01 is a cel; 0.1 and above turns into soft 3D.
 6. **Line weight has rank.** Outer outline of the main subject thickest, parts thinner, inner details thinnest, far things thin and paler. Coloured ink, a very dark relative of what it surrounds, is friendlier than black.
 
