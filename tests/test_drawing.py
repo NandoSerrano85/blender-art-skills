@@ -586,6 +586,13 @@ def _():
     trimmed = with_(figure(colour=NAVY, paper=.93), (385, SOLES - 680, 388, SOLES - 480), c=FAIR)          # a pale trim on the outer side of dark cloth
     got = widths(drawing.trace(kept('coloured', trimmed), 1.70))[2]
     if abs(got - 346) > MM: wrong['a pale trim'] = f'the shoulders are {got:.0f} mm wide, drawn 346'
+    for paper in (.93, 1.0):                                    # closed lines drawn by hand, wobbling and hatched inside, on clean paper
+        pale = (paper - .005,) * 3; art, mask, _ = person(line=2, fill=pale, skin=pale, paper=paper, truth=True)
+        yy, xx = np.mgrid[0:H, 0:W]; art[mask & ((xx + yy) % 9 == 0), :3] = .3
+        by = np.clip(yy + np.round(2 * np.sin(xx / 13)).astype(int), 0, H - 1), np.clip(xx + np.round(3 * np.sin(yy / 11)).astype(int), 0, W - 1)
+        t = drawing.trace(kept('hand', art[by]), 1.70); want = mask[by]
+        got = t['silhouette']['mask'] if t['mm_per_px'] else np.zeros_like(want)
+        if (got & want).sum() < .97 * (got | want).sum(): wrong[f'hand-drawn on {paper}'] = [str(n)[:80] for n in t['notes']]
     for n, v in wrong.items(): print(f'  {n}: {v}')
     expect(not wrong, f'{len(wrong)} read wrongly: ' + '; '.join(f'{n}: {v}' for n, v in list(wrong.items())[:4]))
 
@@ -699,7 +706,7 @@ def _():
     has(said, 'in doubt'); expect(not any('than the drawn figure' in n for n in finding.must_fix(r['notes'])), f'with the height in doubt the model is not to be changed first: {said}')
     loose = person(head=False); loose = with_(loose, (250, 25, 350, 115), c=SKIN)
     r, said = over(loose); expect(not any('mm shorter' in n for n in said), f'a part of the model that stands free is the model: {said}')
-    r, said = over(with_(person(), (520, 300, 532, 500), c=SKIN)); expect(r['only_render'] > .01, f'a part of the model that stands apart counts: {r["only_render"]}')
+    r, said = over(with_(person(), (560, 300, 570, 500), c=SKIN)); expect(not any('left out' in n for n in said), f'a part of the model that stands apart counts: {said}')
     with captions() as seen: r = drawing.overlay(neck, built(WRONG), out('pair_over.png'))
     expect(any('+156 mm' in s for s in seen), f'the picture is labelled with the sign of the sentence: {seen}')
     blank, m = np.full((400, 100, 3), .5, np.float32), np.zeros((400, 100), bool); m[50:350, 30:70] = True

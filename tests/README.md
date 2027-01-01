@@ -123,6 +123,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `drawing.overlay`: silhouettes agree | under 90 % | House: the rejected hero of issue 129 agreed 75.0 %; its pictures are not in the repository, so that figure was not repeated |
 | `drawing.trace`: a thin upright line; a glow | a few pixels wide for 30 % of the height; over 15 % of the side edges without a step | House, on drawn figures |
 | `drawing.trace`: figure against paper; noise | 8 % of full scale, at least 5 times the noise read at the edges | House, on drawn figures with noise, JPEG and gradients |
+| `drawing.overlay`: heights not judged; lean | over a fifth of the height is a should fix (`hero.check`); a lean of over 2 % of the height is a should fix, and no side is named | House, on drawn figures |
+| `drawing.trace`: a ground too dark | mean of the paper under 0.2 of full scale is a must fix | House: on 8 % grey the drawn figures agreed 90 to 94 % and one width was 48 mm out |
 | `tests/run.py`: a number has moved | more than 10 % | House |
 
 Floors held by a test under an advisory number: the subject within 8 % of the centre of the frame. Shoulders and hips used to have floors of their own (0.015 and 0.10 of a face kept); since `bind_auto` blends them wider they are held to the same line as every joint, a fifth.

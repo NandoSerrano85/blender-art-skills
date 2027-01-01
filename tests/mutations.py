@@ -3898,6 +3898,7 @@ FIXES = [
     ('drawing: the command passes on the view', ['skills/blender-art-director/scripts/drawing.py'], "shot = studio(subject, t, folder, views=given['--view'])", "shot = studio(subject, t, folder, views='front'); given['--view'] = 'front'", 'test_drawing', 'colour set by hand'),
     ('drawing: the command takes curves and hair too', ['skills/blender-art-director/scripts/drawing.py'], 'if review._shows(o) and not o.hide_render]          # curves', "if o.type == 'MESH' and not o.hide_render]          # curves", 'test_drawing', 'colour set by hand'),
     ('drawing: the command names the single views', ['skills/blender-art-director/scripts/drawing.py'], "if given['--view'] not in NAMED:", 'if False:', 'test_drawing', 'colour set by hand'),
+    ('drawing: a nearly black ground is refused', ['skills/blender-art-director/scripts/drawing.py'], 'if not clear and float(np.mean(paper)) < .2:', 'if False:', 'test_drawing', 'no figure, a frame'),
 ]
 
 
