@@ -139,13 +139,12 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     sheet takes no longer than its eight panels need."""
     sc = bpy.context.scene; cam = _shot_camera(sc); findings = finding.every(findings)
     subject = [o for o in (subject or sc.objects) if _shows(o)]; given = len(subject) < len(_shown(sc))
+    if not subject: raise ValueError('nothing to draw: no mesh, curve, text, volume or instance shows in a render (an armature, an empty and a lamp do not)')
     H = round(cell * sc.render.resolution_y / sc.render.resolution_x)
     r = sc.render; after = ('use_compositing', 'use_sequencer')
     with _marker_cameras_off(sc), _kept([(sc, 'camera'), (r, 'use_multiview')]):
         sc.camera = cam; r.use_multiview = False; pic = load(picture) if picture else shoot(cell * 2, samples)
     clay, dark, said_clay = _clay(sc, cell, 24)
-    with _through(sc) as (lens, paint):
-        paint((0, 0, 0), True); sil = _alpha(sc, subject, cell)
     drawn, faces = _weight(); heavy = (f'{drawn:,} things are drawn here, more than {HEAVY}' if drawn > HEAVY else
                                        f'the meshes drawn here have {faces:,} faces, more than {HEAVY_FACES:,}' if faces > HEAVY_FACES else '')
     unsure = []
@@ -153,17 +152,23 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     else:
         try: left = [] if heavy else _set_pieces(sc, subject if given else [])
         except Exception as e: left, unsure = [], [note(f'the sheet did not look for the set: {e}')]
+    things = [o for o in subject if o not in left] or subject; out_of_shape = [o for o in _shown(sc) if o in left] if len(things) < len(subject) or given else []
+    with _through(sc) as (lens, paint):
+        paint((0, 0, 0), True); sil = _alpha(sc, subject, cell)
+        shaped = _alpha(sc, things + [o for o in out_of_shape if o not in things], cell, hold=out_of_shape) if out_of_shape else sil
     with _marker_cameras_off(sc), _kept([(sc, 'camera'), (r, 'use_multiview')] + [(r, k) for k in after]):
         sc.camera = cam; r.use_multiview = False
         for k in after: setattr(r, k, False)                # they would paint over the turned views
-        try: around = _turned(subject, cam, cell, H, left) if turns else []
+        try: around = _turned(subject, cam, cell, H, left, things) if turns else []
         finally: bpy.context.view_layer.update()
     g = grey(pic); three = lambda a: np.repeat(a, 3, 2)
     shape = fit(clay, cell, H)[..., :3]
     if said_clay: head = finding.caption('; '.join(said_clay), cell)[:H // 3]; shape = shape.copy(); shape[:len(head)] = head
-    panels = [fit(pic, cell, H)[..., :3], three(fit(g[..., None], cell, H)), three(1 - fit(sil[..., None], cell, H) * 0.92), shape, _thumbnails(pic, cell, H), *around]
+    flat_shape = three(1 - fit(shaped[..., None], cell, H) * 0.92)
+    if out_of_shape: head = finding.caption('shape, the set left out', cell)[:H // 3]; flat_shape = flat_shape.copy(); flat_shape[:len(head)] = head
+    panels = [fit(pic, cell, H)[..., :3], three(fit(g[..., None], cell, H)), flat_shape, shape, _thumbnails(pic, cell, H), *around]
     while len(panels) % 4: panels.append(np.full((H, cell, 3), 0.5, np.float32))
-    more, words, extra = _narrow(sc, subject if given else [], cell, H, left, regions, masks, heavy); extra += unsure
+    more, words, extra, why_not = _narrow(sc, subject if given else [], cell, H, left, regions, masks, heavy); extra += unsure
     rows = [np.hstack(panels[i:i + 4]) for i in range(0, len(panels), 4)]
     if more:                                                # in columns of two on the right: the sheet stays a wide picture
         beside = []
@@ -174,9 +179,10 @@ def sheet(path, subject=None, cell=560, picture=None, turns=True, samples=48, fi
     said = finding.stamp_of([picture]) if picture else finding.stamp()
     save(np.vstack(rows + [finding.caption(said, rows[0].shape[1])]), path); finding.mark(path, said)
     notes = measure(pic, fit(sil[..., None], *pic.shape[1::-1])[..., 0] if sil.shape != g.shape else sil)
-    notes += [(False, f) for f in finding.about(dark + extra, '', 'review.sheet')]
+    notes += [(False, f) for f in finding.about(dark + extra + _lost_pictures(sc), '', 'review.sheet')]
     print(f'Review sheet: {path}\n  top: picture, greys, shape, clay. second row: thumbnails, then turned 90, 180 and 270 degrees' + (f'\n  on the right, in columns of two: {", ".join(words)}' if more else ''))
     if left: notes.append((True, f'taken as the set (ground= says otherwise): {_names(left)}'))
+    if why_not: notes.append((True, why_not))
     for ok, text in notes: ok and print('  ok     ' + text)
     todo = finding.first(findings, notes)
     if todo: print('Fix first:'); finding.show(todo, '  ')
@@ -193,6 +199,26 @@ def _weight():
         drawn += 1
         if ob.type == 'MESH' and ob.data is not None: faces[ob.data.as_pointer()] = len(ob.data.polygons)
     return drawn, sum(faces.values())
+
+
+def _pictures(tree, seen):
+    """The pictures whose nodes are wired to something, in this node tree and the groups inside it."""
+    for n in tree.nodes if tree else ():
+        if not any(o.is_linked for o in n.outputs): continue
+        if n.type in ('TEX_IMAGE', 'TEX_ENVIRONMENT') and n.image: yield n.image
+        elif n.type == 'GROUP' and n.node_tree and n.node_tree not in seen: seen.add(n.node_tree); yield from _pictures(n.node_tree, seen)
+
+
+def _lost_pictures(sc):
+    """A finding for each picture file that a drawn material or the world asks for and that is not on the disk."""
+    mats = {s.material for i in bpy.context.evaluated_depsgraph_get().object_instances if i.object.type in SEEN for s in i.object.material_slots if s.material}
+    trees = [m.node_tree for m in sorted(mats, key=lambda m: m.name)] + ([sc.world.node_tree] if sc.world else []); seen = set(); lost = {}
+    for image in (i for t in trees for i in _pictures(t, seen)):
+        if image.packed_file or image.source not in ('FILE', 'TILED', 'SEQUENCE', 'MOVIE'): continue
+        path = bpy.path.abspath(image.filepath, library=image.library)
+        tiles = [path.replace('<UDIM>', str(t.number)) for t in image.tiles] if image.source == 'TILED' else [path]
+        if not all(os.path.isfile(p) for p in tiles): lost[image.name] = path
+    return [must(f'the picture file of "{name}" is missing: {path}', 'What uses it renders purple. Put the file back, point the picture to where it is, or pack it') for name, path in sorted(lost.items())]
 
 
 def _inside(a, w, h, back=0.5):
@@ -223,7 +249,7 @@ def _apart(things):
 def _narrow(sc, subject, cell, H, left, named, masks, heavy):
     """The views of the sheet that are there only when they have something to answer: (panels, their words, findings). One that cannot be
     drawn never ends the sheet: its panel says why. heavy: why the scene is too large for the views that copy or redraw all, or ''."""
-    panels, words, found = [], [], []; shown = _shown(sc)
+    panels, words, found = [], [], []; shown = _shown(sc); why_not = ''
     def blank(why): 
         text = finding.caption(why, cell)[:H]; return np.vstack([text, np.full((H - len(text), cell, 3), 0.5, np.float32)])
     def attempt(word, draw, asked):
@@ -248,6 +274,8 @@ def _narrow(sc, subject, cell, H, left, named, masks, heavy):
         materials = {s.material for o in shown for s in o.material_slots if s.material}
         layout = len(things) > 1 and _apart(things) > 1
         if layout: attempt('blackout', black, False); attempt('view from above', above, False)
+        else: why_not = ('no blackout or view from above in this sheet: ' + ('no more than one thing stands in the scene besides its set' if len(things) <= 1 else
+                         f'the {len(things)} things besides the set stand together as one group') + ' (review.blackout() and review.top_with_camera() draw them all the same)')
         if named or len(materials) > 2: attempt('colour regions', colours, bool(named))
     if isinstance(masks, tuple) and len(masks) == 2 and isinstance(masks[0], bpy.types.Object) and isinstance(masks[1], str): masks = [masks]      # one pair, its brackets forgotten
     for pair in masks:
@@ -258,7 +286,7 @@ def _narrow(sc, subject, cell, H, left, named, masks, heavy):
             with tempfile.TemporaryDirectory() as d:
                 v = mask(obj, name, os.path.join(d, 'mask.png'), cell=cell // 2, columns=3); yield f'mask "{name}"', _inside(load(v), cell, H), v.findings
         attempt(f'mask "{name}"', one, True)
-    return panels, words, found
+    return panels, words, found, why_not
 
 
 def _thumbnails(pic, cell, H):
@@ -269,15 +297,26 @@ def _thumbnails(pic, cell, H):
     return thumb
 
 
-def _turned(subject, cam, cell, H, walls=()):
+def _all_in(sc, cam, points, m=-0.005):
+    """Are they all in front of the camera and inside the frame, at least m of its size from the edge?"""
+    from bpy_extras.object_utils import world_to_camera_view
+    return all(q.z > 0 and m <= q.x <= 1 - m and m <= q.y <= 1 - m for q in (world_to_camera_view(sc, cam, p) for p in points))
+
+
+def _turned(subject, cam, cell, H, walls=(), things=()):
     """The same shot with the camera carried 90, 180 and 270 degrees round the subject. A piece of the set that would then stand between the
-    camera and the subject (the back of a sweep, a wall) is left out of that shot."""
+    camera and the subject (the back of a sweep, a wall) is left out of that shot. When the shot holds all of `things`, a camera that would cut
+    them steps back until it holds them again."""
+    sc = bpy.context.scene; points = [p for ps in _corners(things).values() for p in ps]; whole = cam.data.type == 'PERSP' and bool(points) and _all_in(sc, cam, points)
     P = [o.matrix_world.translation for o in subject]; c = sum(P, P[0] * 0) / len(P); M = cam.matrix_world.copy(); out = []
     with _kept([(cam, k) for k in ('location', 'rotation_euler', 'rotation_quaternion', 'rotation_axis_angle', 'scale')]):       # the numbers themselves: setting matrix_world back would round them
         for a in (90, 180, 270):
             cam.matrix_world = Matrix.Translation(c) @ Matrix.Rotation(math.radians(a), 4, 'Z') @ Matrix.Translation(-c) @ M
             bpy.context.view_layer.update()
             with _unanimated(walls), _kept([(o, 'hide_render') for o in walls]):
+                for _ in range(12):
+                    if not whole or _all_in(sc, cam, points, 0.02): break
+                    M2 = cam.matrix_world.copy(); M2.translation += (M2.translation - c) * 0.12; cam.matrix_world = M2; bpy.context.view_layer.update()
                 eye = cam.matrix_world.translation
                 for o in walls:
                     if _between(o, eye, c): o.hide_render = True
@@ -655,6 +694,16 @@ def _clay(sc, width, samples, scatter=True, keep=()):
                 finally: bpy.data.objects.remove(sun); bpy.data.lights.remove(d)
                 said.append('a sun added' + (' that casts no shadow' if flat else '') + ', for the scene has no lamp')
                 found.append(note(f'the clay view is lit by a sun that is not in the scene ({said[-1]})' + ('; glowing meshes give no light in clay' if _glows(sc) else ''), 'Judge form from it, not light and shadow'))
+        bright = a[..., :3].max(-1) > 0.9
+        if bright.mean() > 0.05:                            # lamps set for flat colours can burn grey to white, and no form is left
+            on = fit(_alpha(sc, _shown(sc), width)[..., None], a.shape[1], a.shape[0])[..., 0] > 0.5; stops = 0.0
+            with _kept([(sc.view_settings, 'exposure')]), _through(sc) as (cam, paint):
+                paint((0.55, 0.55, 0.55), False); _clear_behind(bpy.context.view_layer.material_override, only='ink_shell')
+                with _kept([(m, 'show_render') for m in shells]):
+                    for m in shells: m.show_render = False
+                    while on.any() and (np.median(a[..., :3][on]) > 0.9 or (a[..., :3][on].min(-1) > 0.98).mean() > 0.02) and stops > -9:
+                        stops -= 1.5; sc.view_settings.exposure -= 1.5; a = shoot(width, samples)
+            if stops: said.append(f'exposure {stops:g} stops for this picture, for the lamps burn grey to white')
     if gone: said.append('left out as scatter: ' + ', '.join(gone[:5]) + (f' and {len(gone) - 5} more' if len(gone) > 5 else ''))
     if a[..., :3].max() < 0.02: found.append(should(f'the clay view is black: its brightest point is {a[..., :3].max():.3f}', 'Nothing lights what the camera sees, so no form can be judged' + ('; glowing meshes give no light in clay' if _glows(sc) else '')))
     return a[..., :3], found, said
@@ -1354,8 +1403,9 @@ def measure(pic, mask=None):
     A fault is a finding with its severity; what is in order is plain text."""
     rgb, g, out = pic[..., :3], grey(pic), []
     def say(ok, seen, fix='', how=should): out.append((bool(ok), seen if ok else how(seen, fix)))
-    hot, black = float((rgb.max(-1) > 0.996).mean()), float((rgb.max(-1) < 0.012).mean())
-    say(hot < 0.02, f'{hot:.1%} of the picture is burnt out to the maximum', 'lower the exposure or the key, unless it is a plain white backdrop')
+    hot, black = float((rgb.min(-1) > 0.996).mean()), float((rgb.max(-1) < 0.012).mean()); full = float((rgb.max(-1) > 0.996).mean()) - hot
+    say(hot < 0.02, f'{hot:.1%} of the picture is burnt out to white', 'lower the exposure or the key, unless it is a plain white backdrop')
+    if full >= 0.02: out.append((True, f'{full:.1%} of the picture has one or two colour channels at the maximum: a saturated colour, not white'))
     if rgb.max() < 0.02: out.append((False, must(f'the picture is black: its brightest point is {rgb.max():.3f}', 'Nothing lights what the camera sees. Look for a lamp behind a wall or with no strength, and for a camera inside something')))
     else: say(black < 0.05, f'{black:.1%} is pure black', 'lift the shadows with fill or world light')
     lo, hi = np.percentile(g, 2), np.percentile(g, 98)

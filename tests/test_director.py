@@ -39,6 +39,12 @@ def _():
     expect(not flagged(review.measure(picture()), 'burnt') and not flagged(review.measure(picture()), 'flat'), 'the sound ramp was faulted')
 
 
+@case('a saturated colour is not called burnt out, and is said for what it is')
+def _():
+    p = picture(); p[:30, :, :3] = (1.0, .9, .8); got = review.measure(p)
+    expect(not [t for ok, t in got if not ok and 'burnt' in t] and any('saturated colour, not white' in t for _, t in got), f'{got}')
+
+
 @case('fault: the subject touches the frame, is tiny, or melts into the background')
 def _():
     p = picture(.3, .7); m = disc(.12, .5, .3); p[m > .5, :3] = (.1, .3, .8)
@@ -347,6 +353,64 @@ def _():
         try: getattr(review, name)(path=out(f'nocam_{name}.png'))
         except Exception as e: said[name] = f'{type(e).__name__}: {e}'
     expect(len(said) == 5 and len(set(said.values())) == 1 and said['blackout'].startswith('ValueError: the scene has no camera'), f'{said}')
+
+
+@case('fault: a sheet of a scene with nothing to draw says so', slow=True)
+def _():
+    stage(); a = bpy.data.objects.new('rig', bpy.data.armatures.new('rig')); bpy.context.scene.collection.objects.link(a)
+    raises(ValueError, lambda: untouched(lambda: review.sheet(out('nothing.png'), cell=64, samples=1)), 'nothing to draw')
+
+
+@case('the clay view stays grey under lamps that burn it to white, and the exposure is put back', slow=True)
+def _():
+    sc = stage(); sc.view_settings.view_transform = 'Standard'; cube('a', dims=(2, 2, 2)).rotation_euler = (.4, 0, .7); bpy.data.objects['sun'].data.energy = 30
+    real, said = finding.caption, []
+    def words(text, *a, **k): said.append(text); return real(text, *a, **k)
+    finding.caption = words
+    try: a = review.load(untouched(lambda: review.clay(path=out('clay_hot.png'), width=160)))[:120, :, :3]
+    finally: finding.caption = real
+    expect(float((a.min(-1) > .99).mean()) < .01 and any('stops for this picture' in str(t) for t in said), f'{float((a.min(-1) > .99).mean()):.2f} white; {said[:2]}')
+
+
+@case('the shape panel leaves the set out, and the sheet says why it has no blackout', slow=True)
+def _():
+    stage(); cube('floor', at=(0, 0, -1), dims=(30, 30, .1)); cube('wall', at=(0, 3, 0), dims=(30, .1, 30)); cube('thing')
+    v = out('set_out.png'); notes = review.sheet(v, cell=160, samples=1, turns=False)
+    shape = review.load(v)[:120, 320:480, 0]; dark_ = float((shape[40:] < .3).mean())
+    expect(0 < dark_ < .25, f'the set is in the shape panel: {dark_:.0%} is black'); expect(any('no blackout' in t and 'no more than one thing' in t for _, t in notes), f'{notes}')
+    cube('touching', at=(1, 0, 0)); bpy.context.view_layer.update()
+    notes = review.sheet(v, cell=64, samples=1, turns=False); expect(any('stand together as one group' in t for _, t in notes), f'two things side by side: the reason is not said: {notes}')
+
+
+@case('fault: a picture file that a material asks for and that is not there is a must fix', slow=True)
+def _():
+    stage(); o = cube('c', colour=(.5, .5, .5)); tree = o.data.materials[0].node_tree
+    image = bpy.data.images.new('gone.png', 4, 4); image.source = 'FILE'; image.filepath = os.path.join(out('not_there'), 'gone.png')
+    n = tree.nodes.new('ShaderNodeTexImage'); n.image = image
+    def lost(): return [t for ok, t in review.sheet(out('lost.png'), cell=64, samples=1, turns=False) if not ok and 'picture file' in t]
+    expect(lost() == [], 'a node that nothing is wired to was faulted')
+    tree.links.new(n.outputs['Color'], tree.nodes['Principled BSDF'].inputs['Base Color']); f = lost()
+    expect(len(f) == 1 and f[0].severity == 'must fix' and 'gone.png' in f[0], f'{f}')
+
+
+@case('the turned views do not cut a long subject that the shot holds whole', slow=True)
+def _():
+    sc = stage(); cube('long', dims=(.6, 7, .6), colour=(.8, .02, .02)); v = out('long.png'); review.sheet(v, cell=160, samples=4, ground=[])
+    side = review.load(v)[120:240, 160:320, :3]; red = (side[..., 0] > side[..., 1] * 1.6) & (side[..., 0] > .15)
+    expect(red.sum() > 100 and not red[:, 0].any() and not red[:, -1].any(), f'the side view cuts the subject: {red.sum()} red, {red[:, 0].sum()} and {red[:, -1].sum()} at the edges')
+    expect(tuple(round(x, 4) for x in sc.camera.location) == (0, -10, 0), f'the camera was left moved: {tuple(sc.camera.location)}')
+
+
+@case('the sheet draws every quick eval scene, and says so where there is nothing to draw', slow=True)
+def _():
+    import importlib, math as m
+    for name in ('barrel_on_budget', 'mug_from_brief', 'chibi_with_shirt', 'clean_imported_house', 'feet_stay_planted'):
+        k = importlib.import_module('eval_kits.' + name); d = out('sheet_' + name); k.solution(d); sc = bpy.context.scene
+        cam = bpy.data.objects.new('c', bpy.data.cameras.new('c')); sc.collection.objects.link(cam); sc.camera = cam; cam.location, cam.rotation_euler = (0, -30, 8), (m.radians(75), 0, 0)
+        sc.render.engine = 'CYCLES'; sc.cycles.samples = 1; sc.render.resolution_x, sc.render.resolution_y = 320, 240; bpy.context.view_layer.update()
+        if name == 'feet_stay_planted': raises(ValueError, lambda: review.sheet(out(name + '.png'), cell=64, samples=1), 'nothing to draw'); continue
+        notes = review.sheet(out(name + '.png'), cell=64, samples=1)
+        broken = [t for ok, t in notes if not ok and 'left out' in t]; expect(not broken and os.path.getsize(out(name + '.png')) > 200, f'{name}: {broken}')
 
 
 @case('a mask is read from vertex groups, point, face, corner and colour attributes, at any size and turn, and a pixel shows the value', slow=True)
@@ -789,7 +853,8 @@ def _():
     hat = cube('hat', at=(0, 0, .55), dims=(.5, .5, .2))
     said = io.StringIO()
     with contextlib.redirect_stdout(said): review.sheet(out('sh_char.png'), cell=64, turns=False, samples=1)
-    expect('blackout' not in said.getvalue(), said.getvalue())
+    panels = [l for l in said.getvalue().splitlines() if 'on the right' in l]
+    expect(not any('blackout' in l for l in panels) and 'no blackout or view from above in this sheet' in said.getvalue(), said.getvalue())
 
 
 @case('white paint and snow are not burnt out under the three lights, which differ and use the view of the scene', slow=True)

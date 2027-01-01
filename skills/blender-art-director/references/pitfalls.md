@@ -45,7 +45,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| 2 % or more of the picture is burnt out to the maximum | The exposure or the key light is too high | Lower one of them; a plain white backdrop may stay white | `review.measure` |
+| 2 % or more of the picture is burnt out to white | The exposure or the key light is too high | Lower one of them; a plain white backdrop may stay white | `review.measure` |
+| A picture file is missing and what uses it is purple | The file was moved, or never came with the model | Put it back, point the picture to it, or pack it | `review.sheet` |
 | 5 % or more is pure black | The shadows get no fill | Lift them with fill or world light | `review.measure` |
 | Tones span 0.45 or less, and the greys panel is all middle grey | There is no real dark and no real light | Fix the light before touching colour | `review.measure` |
 | A quarter or more of the picture is very saturated | Full strength colour is used everywhere | Keep full strength for the focal point | `review.measure` |

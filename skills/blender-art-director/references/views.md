@@ -37,7 +37,10 @@ three lights need to be told what to show, so they stay their own calls.
 - `clay`, `blackout` and `top_with_camera` draw your scene through a camera of their own and put everything back. `mask`, `regions`, `stages`,
   `lineup` and `three_lights` draw plain mesh copies in a scene of their own, which is thrown away.
 - A scene with no lamp at all that comes out near black (a toon scene, a room lit by a glowing panel) gets a sun for the clay view, and the
-  picture says so. Glowing meshes give no light in clay.
+  picture says so. Glowing meshes give no light in clay. Where the lamps burn the grey to white, the exposure is lowered for that
+  picture, and it says by how much.
+- The shape panel of `review.sheet` leaves the set out, and says so. A sheet without blackout and top view says why. A rig, an empty or a
+  lamp alone is nothing to draw.
 - `clay(scatter=False)` takes out whatever comes ten or more times: instances, collections, shared meshes. Fence posts and the leaves of a
   tree count too. The picture names what was taken; `keep=[...]` holds it back.
 - Hair curves, point clouds, volumes, particle hair and drawn (Grease Pencil) lines have no faces to copy: `regions`, `stages`, `lineup` and

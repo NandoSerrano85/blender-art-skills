@@ -97,6 +97,7 @@ motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
 quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r
+review: the picture file of "{}" is missing: {}
 review: the picture is black: its brightest point is {}
 review: the region "{}" covers {} of the frame; the brief names it and it shou
 review: {} is all black: its highest value is {}
