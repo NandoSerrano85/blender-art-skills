@@ -7,7 +7,7 @@ For the one thing a game, a shop page or a picture is about. Props round it do n
 1. **Name the parts first**, before modelling: what is separate in life is separate here (eyes, brows, locks of hair, each layer of cloth, straps, trims, screws). One material for each kind of stuff.
 2. **Model each part in detail**: subdivide, roughen, sculpt or displace. This version is never delivered.
 3. **Check them**: `mesh_check.check`, `mesh_check.self_hits`. For a character `figure_check.check(body, clothes, parts, hero=True)`, which also measures the pose.
-4. **`hero.build`**: light quads for each part, one unwrap, five pictures, and the look. For a body that bends make the light skin with `figure.retopo` and pass it in `low=`: quads laid by a machine know nothing of elbows.
+4. **`hero.build`**: light quads for each part, one unwrap, five pictures, and the look. For a body that bends make the light skin with `figure.retopo` and pass it in `low=`: quads laid by a machine know nothing of elbows. `weight={'eye': 8}` gives a small thing that matters more of the pictures; `'pixels'` in the result says what each part got.
 5. **`hero.check`**, then the review sheet, then a turntable. Read the pictures too: open the colour picture and look for light, open the normal picture and look for smears.
 6. **Rig**: `motion.bind_auto` on the detailed body, `carry_weights` to the light one, then `rig_check.poses`.
 
