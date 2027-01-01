@@ -1927,6 +1927,18 @@ FIXES = [
     ('a rig lying in its own axes is accepted',
      [A + 'runs.py'],
      "if not (B['head'].tail_local.z", "if False and not (B['head'].tail_local.z", 'test_animation', 'fault: a run that would key nothing'),
+    ('the swinging foot is carried high and the thigh whips forward',
+     [A + 'runs.py'],
+     '.62: (.32, .40), .76: (-.10, .32)', '.62: (.30, .46), .76: (-.22, .34)', 'test_animation', 'runs: the swinging thigh'),
+    ('the travelling run sits low in a crouch',
+     [A + 'runs.py'],
+     'hips=.895', 'hips=.875', 'test_animation', 'runs: the swinging thigh'),
+    ('a blade of no length or less is accepted',
+     [A + 'runs.py'],
+     'if length is not None and not length > 0:', 'if False:', 'test_animation', 'fault: a run that would key nothing'),
+    ('a hip that is neither is accepted for the scabbard',
+     [A + 'runs.py'],
+     "if side not in ('L', 'R'):", 'if False:', 'test_animation', 'fault: a run that would key nothing'),
 ]
 
 

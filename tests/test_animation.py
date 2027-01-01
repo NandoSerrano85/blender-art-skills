@@ -1603,6 +1603,15 @@ def _():
         expect(.08 <= low <= .27 and .34 <= top <= .5, f'{style}: lowest at phase {low:.2f} and highest at {top:.2f}: they belong mid stance and mid flight')
 
 
+@case('runs: the swinging thigh does not whip forward in one frame, and the travelling run lands on a leg that is nearly under it')
+def _():
+    for style, most in (('trail', 34), ('ready', 31), ('travel', 26)):           # degrees a frame at 24; before the foot path was lowered 39, 46 and 34
+        rig, r, P = run_poses(style=style); swing = [math.degrees(math.atan2(-along(q, 'thigh.L').y, -along(q, 'thigh.L').z)) for q in P]
+        step = max(abs(a - c) for a, c in zip(swing, swing[1:] + swing[:1])); expect(step < most, f'{style}: the thigh moves {step:.0f} degrees in one frame')
+        if style == 'travel':
+            knee = math.degrees(along(P[0], 'thigh.L').angle(along(P[0], 'shin.L'))); expect(knee < 50, f'travel crouches: the knee is bent {knee:.0f} degrees as the foot lands')
+
+
 @case('runs: the weight goes over the planted foot, the other hip drops, and the chest turns against the hips by the angle named')
 def _():
     for style in runs.STYLES:
@@ -1726,7 +1735,7 @@ def _():
     rig.pose.bones['hand.R'].rotation_mode = 'XYZ'; refused(lambda: runs.run(rig, clip='x'), 'hand.R', 'QUATERNION')
     lying = m.rig('lying', {k: (Vector((v[0][0], v[0][2], -v[0][1])), Vector((v[1][0], v[1][2], -v[1][1])), v[2]) for k, v in runs.with_sword(f.body(1.6, 6).bones).items()})
     refused(lambda: runs.run(lying, clip='x'), 'upright')
-    refused(lambda: runs.with_sword(f.body(1.6, 6).bones, length=-1), 'length'); refused(lambda: runs.with_sword(f.body(1.6, 6).bones, side='left'), "'left'")
+    refused(lambda: runs.with_sword(f.body(1.6, 6).bones, length=0), 'length'); refused(lambda: runs.with_sword(f.body(1.6, 6).bones, length=-1), 'length'); refused(lambda: runs.with_sword(f.body(1.6, 6).bones, side='left'), "'left'")
 
 
 @case('runs: the check for skating that the reference shows passes on a run in place, and leaves the scene as it was')
