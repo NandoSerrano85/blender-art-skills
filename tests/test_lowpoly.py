@@ -1,5 +1,5 @@
 """lowpoly.py (modeling): the strip method, legs, limbs, shells, colours, reference planes, the triangle budget and the silhouette measure."""
-import math, os, re
+import math, os, re, sys
 
 from harness import ROOT, case, expect, flagged, main, metric, near, out, use
 
@@ -48,6 +48,7 @@ def inside(obj):
 def _():
     o = dog()
     expect(faults(o) == (0, 0, 0), f'open or non-manifold edges, faces that are not quads, loose points: {faults(o)}')
+    expect(faults(dog(sides=16)) == (0, 0, 0), f'legs two faces wide leave something inside the hole: {faults(dog(sides=16))}')
     expect(twins(o) == 0, f'{twins(o)} points have no mirror twin')
     expect(inside(o) > 0, 'the faces point inward')
     expect(any(abs(v.co.x) < 1e-6 for v in o.data.vertices), 'nothing lies on the middle line')
@@ -63,6 +64,9 @@ def _():
     rows, _ = mesh_check.check([o], closed=True, quiet=True)
     expect(not [n for n in rows[0][2] if n.severity != 'note'], f'mesh_check complains of a sound body: {rows[0][2]}')
     expect(not any(p.use_smooth for p in o.data.polygons), 'a low-poly body is flat shaded')
+    wide = lambda mass: max(p.x for p in world_points(lp.from_side_outline('h', POINTS, WIDTHS, legs=[lp.leg(-.12, .09, mass=mass)], quiet=True))
+                            if -.16 < p.y < -.08 and p.z > .27)
+    expect(wide(1.3) > wide(1.0) * 1.1, f'mass=1.3 did not swell the shoulder: {wide(1.3):.3f} m against {wide(1.0):.3f} m')
 
 
 @case('the side silhouette is the outline it was built from; another outline is told apart')
@@ -230,6 +234,29 @@ def _():
     expect(f.location.y > 0 and abs(f.matrix_world.to_3x3().col[0].x - 1) < 1e-5, 'the front picture does not face -Y')
     raises(lambda: lp.reference(path, 'top', height=1), "'front' or 'side'"); raises(lambda: lp.reference(path + 'x', 'side', height=1), 'no picture')
     raises(lambda: lp.reference(path, 'side', height=1, top=80, sole=20), 'top above sole')
+
+
+@case('one number of an animal changes and it stays whole: closed, mirrored, in budget, soles on the floor, nothing through itself')
+def _():
+    sys.path.insert(0, os.path.join(ROOT, 'research_notes', 'Low poly animals'))
+    import animals                                              # the fox of the sheet, from the same call
+    bodies = {}
+    for label, numbers in (('as drawn', {}), ('longer legs', {'leg': .12}), ('shorter legs', {'leg': -.04}), ('short muzzle', {'muzzle': .4}),
+                           ('long muzzle', {'muzzle': 1.3}), ('fat', {'fat': 1.5}), ('thin', {'fat': .75}), ('all three', {'leg': .12, 'muzzle': .6, 'fat': 1.3})):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        parts = animals.fox(**numbers); o = parts[0]
+        expect(faults(o) == (0, 0, 0) and twins(o) == 0, f'{label}: open edges, not quads, loose points {faults(o)}; {twins(o)} without a twin')
+        lowest = [p for p in world_points(o) if p.z < .002]
+        expect(lowest and all(abs(p.z) < 1e-6 for p in lowest), f'{label}: the soles are not flat on the floor')
+        hits = mesh_check.self_hits(o, quiet=True); expect(hits['inside'] + hits['other'] == 0, f'{label}: the body passes through itself: {hits["notes"]}')
+        rows, total = mesh_check.check(parts, closed=True, budget=1500, quiet=True)
+        bad = [(r[0], str(n)) for r in rows for n in r[2] if n.severity != 'note']
+        expect(total <= 1500 and not bad, f'{label}: {total} triangles, {bad}')
+        bodies[label] = (max(p.z for p in world_points(o)), min(p.y for p in world_points(o)), max(p.x for p in world_points(o)))
+    drawn = bodies['as drawn']
+    near(bodies['longer legs'][0] - drawn[0], .12, .002, 'longer legs raise the fox by what was asked')
+    expect(bodies['short muzzle'][1] > drawn[1] + .06, f'the muzzle is no shorter: {bodies["short muzzle"][1]} against {drawn[1]}')
+    expect(bodies['fat'][2] > drawn[2] * 1.3, f'fat did not widen the fox: {bodies["fat"][2]} against {drawn[2]}')
 
 
 @case('the example on the low-poly page runs and keeps its budget')

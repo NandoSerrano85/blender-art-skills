@@ -19,9 +19,9 @@ import finding
 # the belly over the floor, the two widths shares of the leg's width at the top. A front elbow sits at the bottom of the chest, a hind knee
 # forward and high, the hock backward: the chain a four-legged rig wants.
 STANCES = {
-    ('paw', 'front'): [('elbow', .00, .68, .36, .38), ('wrist', -.01, .28, .24, .26), ('paw', -.05, .09, .28, .30), ('sole', -.10, .0, .36, .52)],
+    ('paw', 'front'): [('elbow', .00, .70, .36, .38), ('wrist', -.01, .28, .24, .26), ('paw', -.05, .09, .28, .30), ('sole', -.10, .0, .36, .52)],
     ('paw', 'hind'): [('knee', -.10, .74, .42, .50), ('hock', .16, .40, .22, .30), ('paw', .06, .09, .26, .30), ('sole', -.03, .0, .34, .50)],
-    ('hoof', 'front'): [('elbow', .00, .82, .38, .40), ('wrist', .00, .52, .25, .27), ('fetlock', .00, .17, .19, .22), ('coronet', -.04, .07, .22, .24), ('sole', -.06, .0, .30, .34)],
+    ('hoof', 'front'): [('elbow', .00, .86, .34, .40), ('wrist', -.01, .50, .24, .27), ('cannon', .00, .42, .15, .18), ('fetlock', .00, .17, .17, .20), ('coronet', -.04, .07, .22, .24), ('sole', -.06, .0, .30, .34)],
     ('hoof', 'hind'): [('knee', -.07, .87, .45, .52), ('hock', .13, .60, .21, .30), ('fetlock', .09, .18, .18, .21), ('coronet', .05, .07, .21, .23), ('sole', .03, .0, .29, .33)],
     ('flat', 'front'): [('knee', .00, .55, .42, .44), ('ankle', .00, .22, .38, .38), ('sole', -.20, .0, .50, .90)],
     ('flat', 'hind'): [('knee', .00, .55, .42, .44), ('ankle', .00, .22, .38, .38), ('sole', -.20, .0, .50, .90)],
@@ -30,15 +30,16 @@ STANCES = {
 STANCES[('bird', 'front')] = STANCES[('bird', 'hind')]
 
 
-def leg(y, width, end='front', stance='paw', x=None, joints=None):
+def leg(y, width, end='front', stance='paw', x=None, joints=None, mass=1.0):
     """A leg that grows out of the belly at y. width: its thickness at the top, metres. end: 'front' or 'hind' (the joints bend differently).
     stance: 'paw' (dog, fox, cat), 'hoof' (horse, cow, deer), 'flat' (bear, mascot) or 'bird'. x: how far from the middle the foot stands
-    (else under its root). joints: your own chain instead of the stance's, [(name, y, z, half_width, half_depth), ...] in metres, from the
+    (else under its root). mass: over 1 swells the body's side over the leg, a shoulder or a haunch (1.1 is much). joints: your own chain instead of the stance's, [(name, y, z, half_width, half_depth), ...] in metres, from the
     top down; the last one is the sole and stands on the floor."""
     if end not in ('front', 'hind'): raise ValueError(f"end={end!r}: a leg is 'front' or 'hind'")
     if joints is None and (stance, end) not in STANCES: raise ValueError(f'stance={stance!r}: use one of {", ".join(sorted({s for s, _ in STANCES}))}, or give joints=')
     if not width > 0: raise ValueError(f'width={width}: a leg needs a thickness above 0, in metres')
-    return {'y': y, 'width': width, 'end': end, 'stance': stance, 'x': x, 'joints': joints}
+    if not .5 <= mass <= 1.5: raise ValueError(f'mass={mass}: 1 leaves the side as it is; take 0.5 to 1.5')
+    return {'y': y, 'width': width, 'end': end, 'stance': stance, 'x': x, 'joints': joints, 'mass': mass}
 
 
 # ------------------------------------------------------------------ stations: one loop across the trunk each
@@ -134,12 +135,16 @@ class _Mesh:
 
 def _trunk(m_, stations, spans, legs, m, across, round_):
     """The strip with its legs, as one welded skin."""
-    half = [[m_.point(p) for p in _half_ring(s, m, round_)] for s in stations]
+    shapes = [_half_ring(s, m, round_) for s in stations]
+    n = 2 * m; lo, hi = m - 1 - across, m - 1
+    for g, (a, b) in zip(legs, spans):                       # a shoulder, a haunch: the side over the leg swells, the outline from the side stays
+        for ring in shapes[a:b + 1]:
+            for k in range(1, lo + 1): ring[k].x *= 1 + (g['mass'] - 1) * math.sin(math.pi * k / (lo + 1))
+    half = [[m_.point(p) for p in s] for s in shapes]
     rings = []
     for h in half:
         mirrored = [m_.point((-m_.v[i].x, m_.v[i].y, m_.v[i].z)) for i in h[1:-1]]
         rings.append(h + mirrored[::-1])                    # 2m points: back, right side, belly, left side
-    n = 2 * m; lo, hi = m - 1 - across, m - 1
     gone = {(i, k) for a, b in spans for i in range(a, b) for k in [*range(lo, hi), *(n - 1 - x for x in range(lo, hi))]}
     for i in range(len(rings) - 1):
         for k in range(n):
@@ -152,12 +157,17 @@ def _trunk(m_, stations, spans, legs, m, across, round_):
     for g, (a, b) in zip(legs, spans):
         loop = [rings[i][lo] for i in range(a, b + 1)] + [rings[b][k] for k in range(lo + 1, hi + 1)] + \
                [rings[i][hi] for i in range(b - 1, a - 1, -1)] + [rings[a][k] for k in range(hi - 1, lo, -1)]
+        # where each point of the hole's rim sits on it, (outward, along Y) from -1 to 1, read from the strip and not from where it happens to be
+        far, near = stations[a][1][0], stations[b][1][0]; along = lambda i: (2 * stations[i][1][0] - far - near) / (abs(far - near) or 1)
+        out = lambda k: (lo + hi - 2 * k) / (hi - lo)
+        rim = [(1, along(i)) for i in range(a, b + 1)] + [(out(k), along(b)) for k in range(lo + 1, hi + 1)] + \
+              [(-1, along(i)) for i in range(b - 1, a - 1, -1)] + [(out(k), along(a)) for k in range(hi - 1, lo, -1)]
         belly = sorted([stations[a][1], stations[b][1]])      # the front one first, whichever way the strip runs
         for side in (1, -1):
             ids = loop if side == 1 else [_twin(rings, i, n) for i in loop]
             name = f'{g["end"]} leg'
             chain = _joints(g, stations, [m_.v[i] for i in ids], side)
-            _grow(m_, ids, chain, name)
+            _grow(m_, ids, chain, [math.atan2(v, side * u) for u, v in rim], name)
             joints[f'{g["end"]}.{"L" if side == 1 else "R"}'] = {j[0]: [round(j[1][0], 4), round(j[1][1], 4), round(j[1][2], 4)] for j in chain}
         flat = [(j[1][1], j[1][2], j[3]) for j in _joints(g, stations, [m_.v[i] for i in loop], 1)]
         outlines.append([belly[0], *[(y - d, z) for y, z, d in flat], *[(y + d, z) for y, z, d in flat[::-1]], belly[1]])
@@ -184,7 +194,9 @@ def _joints(g, stations, loop, side):
         chain = []
         for name, dy, zz, w, d in STANCES[(g['stance'], g['end'])]:
             hz = g['width']; share = 1 if name == 'sole' else min(1.0, max(0.0, 1 - zz))
-            chain.append((name, (side * (cx + (x - cx) * max(share, .35 if name == 'elbow' else 0)), g['y'] + dy * z, zz * z), w * hz, d * hz))
+            at = cx + (x - cx) * max(share, .35 if name == 'elbow' else 0); wide = w * hz
+            if not chain: wide = min(wide, max(max(xs) - at, 0) * 1.15 or wide)      # the top ring stays inside the body, or it stands out as a ledge
+            chain.append((name, (side * at, g['y'] + dy * z, zz * z), wide, d * hz))
     low = min(p.z for p in loop)
     if chain[0][1][2] >= low: chain[0] = (chain[0][0], (chain[0][1][0], chain[0][1][1], low * .9), *chain[0][2:])
     widest = min(w for _, _, w, _ in chain)
@@ -192,12 +204,8 @@ def _joints(g, stations, loop, side):
     return chain
 
 
-def _grow(m_, ids, chain, part):
-    """Rings from the hole in the belly down through the joints, the sole capped flat."""
-    pts = [m_.v[i] for i in ids]
-    cx = (min(p.x for p in pts) + max(p.x for p in pts)) / 2; cy = (min(p.y for p in pts) + max(p.y for p in pts)) / 2
-    sx = max(abs(p.x - cx) for p in pts) or 1; sy = max(abs(p.y - cy) for p in pts) or 1
-    angles = [math.atan2((p.y - cy) / sy, (p.x - cx) / sx) for p in pts]
+def _grow(m_, ids, chain, angles, part):
+    """Rings from the hole in the belly down through the joints, the sole capped flat. angles: round the leg, one for each point of the hole."""
     mc = max(abs(math.cos(a)) for a in angles); ms = max(abs(math.sin(a)) for a in angles)
     above = ids
     for _, (x, y, z), w, d in chain:
@@ -274,7 +282,7 @@ def from_side_outline(name, points, widths, legs=(), budget=None, sides=12, roun
         m, across = choice; stations = list(given); spans = _cut_for_legs(stations, legs); m_ = _Mesh()
         return m_, _trunk(m_, stations, spans, legs, m, across, round)
 
-    choices = [c for c in ((8, 3), (8, 2), (6, 2), (6, 1), (4, 1)) if c[0] <= sides // 2]
+    choices = [c for c in ((8, 2), (6, 1), (4, 1)) if c[0] <= sides // 2]      # (half the sides, how many of them a leg leaves from: low ones, by the belly)
     m_, (joints, legs_out), (m, across) = _fit(name, budget, choices, build)
     obj = _object(name, m_, material)
     obj['joints'] = joints

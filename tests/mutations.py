@@ -5218,6 +5218,12 @@ FIXES = [
     ('lowpoly: a limb turns about its first joint, not the world origin', [M + 'lowpoly.py'],
      "(0 if mirror else pts[0][0], *pts[0][1:3])", "(0, 0, 0)",
      'test_lowpoly', 'closed tube of quads'),
+    ('lowpoly: a leg root joins each ring point to the rim point on its own side', [M + 'lowpoly.py'],
+     'math.atan2(v, side * u) for u, v in rim', 'math.atan2(v, u) for u, v in rim',
+     'test_lowpoly', 'one number of an animal changes'),
+    ('lowpoly: mass swells the side over a leg', [M + 'lowpoly.py'],
+     "ring[k].x *= 1 + (g['mass'] - 1)", "ring[k].x *= 1 + 0 * (g['mass'] - 1)",
+     'test_lowpoly', 'one closed skin of quads'),
 ]
 
 

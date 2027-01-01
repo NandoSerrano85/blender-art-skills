@@ -1,6 +1,6 @@
-"""The four proof animals of issue 27, and the two sheets.   python animals.py [--draft]   (Python with bpy and Pillow)
+"""The four proof animals of issue 27, the two sheets, and the fox with one number changed.   python animals.py [--draft]   (Python with bpy and Pillow)
 
-Each body is lowpoly.from_side_outline from a short list of numbers; ears, tails and eyes are lowpoly.limb; wings, mane and hood are
+Each body is lowpoly.from_side_outline from a short list of numbers; ears, tails, wings and eyes are lowpoly.limb; mane and hood are
 lowpoly.shell. Faces -Y, metres, flat colours."""
 import math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'skills', 'blender-modeling', 'scripts'))
@@ -22,68 +22,79 @@ def eyes(y, z, x, size, depth=None, hexed=BLACK, glint=True, name='eyes'):
     lp.colour(g, WHITE); return [e, g]
 
 
-def fox():
-    body = lp.from_side_outline('fox',
-        [(.25, .27, .34), (.18, .235, .40), (.04, .245, .385), (-.09, .19, .395), (-.17, .185, .42),
-         ((-.215, .465), (-.265, .285)), ((-.27, .535), (-.295, .355)), ((-.355, .51), (-.36, .355)), (-.40, .372, .452), (-.49, .385, .418)],
-        [.08, .17, .135, .185, .18, .125, .195, .17, .075, .032],
-        legs=[lp.leg(-.135, .085, x=.07), lp.leg(.155, .11, end='hind', x=.08)], budget=1000)
+def fox(leg=0.0, muzzle=1.0, fat=1.0):
+    """leg: metres longer in the leg. muzzle: its length, 1 as drawn. fat: how thick. One number changes, the fox stays whole."""
+    up = lambda p: tuple(up(q) for q in p) if isinstance(p[0], tuple) else (p[0], *(z + leg for z in p[1:]))
+    nose = lambda y: -.355 + (y + .355) * muzzle
+    deep = .03 * (fat - 1)
+    points = [(.25, .27, .34), (.18, .235, .40), (.04, .245 - deep, .385), (-.09, .19 - deep, .395), (-.17, .185, .42),
+              ((-.215, .465), (-.265, .285)), ((-.27, .535), (-.295, .355)), ((-.355, .51), (-.36, .355)), (nose(-.40), .372, .452), (nose(-.49), .385, .418)]
+    widths = [w * (fat if i < 7 else 1) for i, w in enumerate([.08, .17, .135, .185, .18, .125, .195, .17, .075, .032])]
+    body = lp.from_side_outline('fox', [up(p) for p in points], widths,
+        legs=[lp.leg(-.135, .085 * fat, x=.07 * fat), lp.leg(.155, .11 * fat, end='hind', x=.08 * fat)], budget=1000)
     lp.colour(body, '#d4651f')
-    lp.colour(body, WHITE, where=lambda c, n, p: p == 'body' and (n.z < -.25 and c.y < -.08 or c.y < -.33 and c.z < .43 or c.y < -.17 and n.y < -.3 and c.z < .36))
-    lp.colour(body, DARK, where=lambda c, n, p: p.endswith('leg') and c.z < .125)
+    lp.colour(body, WHITE, where=lambda c, n, p: p == 'body' and (n.z < -.25 and c.y < -.08 or c.y < -.33 and c.z < .43 + leg or c.y < -.17 and n.y < -.3 and c.z < .36 + leg))
+    lp.colour(body, DARK, where=lambda c, n, p: p.endswith('leg') and c.z < .125 + leg * .4)
     lp.colour(body, BLACK, where=lambda c, n, p: p == 'last end')
-    tail = lp.limb('tail', [(0, .22, .33, .03), (0, .30, .31, .062), (0, .40, .255, .082), (0, .49, .205, .062), (0, .585, .20, .008)], sides=8, budget=120, quiet=True)
+    tail = lp.limb('tail', [(0, y, z + leg, r * fat) for y, z, r in ((.22, .33, .03), (.30, .31, .062), (.40, .255, .082), (.49, .205, .062), (.585, .20, .008))], sides=8, budget=120)
     lp.colour(tail, '#d4651f'); lp.colour(tail, WHITE, where=lambda c, n, p: c.y > .475)
-    ears = lp.limb('ears', [(.052, -.285, .49, .044, .024), (.068, -.277, .555, .03, .015), (.083, -.268, .64, .003)], sides=4, mirror=True, budget=60, quiet=True)
-    lp.colour(ears, '#d4651f'); lp.colour(ears, DARK, where=lambda c, n, p: c.z > .575 or n.y > .35)
-    lp.colour(ears, '#5a2d1c', where=lambda c, n, p: n.y < -.5 and c.z < .575)
-    return [body, tail, ears, *eyes(-.352, .468, .072, .019, .014)]
+    ears = lp.limb('ears', [(.05, -.283, .49 + leg, .042, .03), (.08, -.295, .555 + leg, .036, .038), (.118, -.325, .63 + leg, .003)], sides=6, mirror=True, budget=80)
+    _cup(ears, .555 + leg)
+    lp.colour(ears, '#d4651f'); lp.colour(ears, '#5a2d1c', where=lambda c, n, p: n.y < -.35 and c.z < .585 + leg)
+    lp.colour(ears, DARK, where=lambda c, n, p: c.z > .575 + leg or n.y > .5)
+    return [body, tail, ears, *eyes(-.352, .468 + leg, .072 + .012 * (fat - 1), .019, .014)]
 
 
-def _bell(y, a, b): return .35 + .65 * math.sin(math.pi * min(1, max(0, (y - a) / (b - a))))
+def _cup(ears, height):
+    """The front of the middle loop pushed back: a hollow ear."""
+    ring = [v for v in ears.data.vertices if abs((ears.matrix_world @ v.co).z - height) < .03]
+    for side in (1, -1):
+        mine = [v for v in ring if (ears.matrix_world @ v.co).x * side > 0]
+        front = min(mine, key=lambda v: v.co.y); back = max(v.co.y for v in mine)
+        front.co.y += (back - front.co.y) * .75
+
+
+def _crest(co, outer):
+    """A mane: narrow, standing most in the middle of the neck, running out to nothing on the withers."""
+    end = min(1, max(0, (-.40 - co.y) / .36))
+    stand = .075 * end * outer - .052 * (1 - end)              # at the withers both layers sink, so it runs out
+    return Vector((co.x * (.1 + .35 * end), co.y + stand * .6, co.z + stand * .8))
 
 
 def horse():
     body = lp.from_side_outline('horse',
-        [((.78, 1.40), (.76, 1.10)), (.60, .97, 1.56), (.28, .90, 1.47), (-.05, .82, 1.45), (-.36, .84, 1.57),
-         ((-.55, 1.66), (-.70, 1.10)), ((-.72, 1.96), (-.87, 1.52)), ((-.87, 2.14), (-.90, 1.80)), ((-1.02, 2.09), (-.97, 1.78)),
-         ((-1.19, 1.83), (-1.035, 1.66)), ((-1.31, 1.69), (-1.14, 1.50)), ((-1.33, 1.62), (-1.20, 1.50))],
-        [.30, .54, .46, .58, .46, .27, .19, .23, .22, .12, .15, .11],
-        legs=[lp.leg(-.40, .23, stance='hoof', x=.17), lp.leg(.52, .33, end='hind', stance='hoof', x=.19)], budget=1000)
+        [((.76, 1.42), (.74, 1.14)), (.60, 1.00, 1.545), (.30, .94, 1.50), (-.05, .82, 1.50), (-.40, .77, 1.58),
+         ((-.55, 1.67), (-.75, 1.04)), ((-.72, 1.95), (-.88, 1.50)), ((-.87, 2.14), (-.90, 1.80)), ((-1.01, 2.10), (-.94, 1.72)),
+         ((-1.19, 1.84), (-1.06, 1.65)), ((-1.31, 1.69), (-1.16, 1.52)), ((-1.33, 1.62), (-1.22, 1.51))],
+        [.34, .56, .50, .58, .54, .34, .22, .22, .27, .13, .14, .11],
+        legs=[lp.leg(-.38, .24, stance='hoof', x=.17, mass=1.14), lp.leg(.52, .33, end='hind', stance='hoof', x=.19, mass=1.06)], budget=1200)
     coat, mane = '#8e4a22', '#2a1a12'
     lp.colour(body, coat)
     lp.colour(body, '#33211a', where=lambda c, n, p: p.endswith('leg') and c.z < .47 or p == 'last end' or c.y < -1.14 and p == 'body')
     lp.colour(body, BLACK, where=lambda c, n, p: p.endswith('leg') and c.z < .09)
     lp.colour(body, WHITE, where=lambda c, n, p: p == 'body' and c.y < -.98 and abs(c.x) < .06 and n.y < -.5 and c.z > 1.7)
-    crest = lp.shell('mane', body, lambda c, n, p: p == 'body' and abs(c.x) < .09 and n.z > .2 and n.y > -.2 and -.92 < c.y < -.38, .055, lift=.005,
-                     move=lambda co, outer: Vector((co.x * .45, co.y + .06 * outer * _bell(co.y, -.92, -.38), co.z + .06 * outer * _bell(co.y, -.92, -.38))), budget=160, quiet=True)
+    crest = lp.shell('mane', body, lambda c, n, p: p == 'body' and abs(c.x) < .1 and n.z > .15 and n.y > -.25 and -.93 < c.y < -.36, .05, lift=.006, move=_crest, budget=200, quiet=True)
     lp.colour(crest, mane)
     fore = lp.limb('forelock', [(0, -.90, 2.12, .05, .025), (0, -1.0, 2.07, .055, .018), (0, -1.07, 1.95, .006)], sides=4, quiet=True); lp.colour(fore, mane)
-    tail = lp.limb('tail', [(0, .74, 1.35, .05), (0, .91, 1.28, .10, .09), (0, 1.02, .98, .13, .11), (0, 1.04, .66, .11, .09), (0, 1.01, .44, .065, .05)], sides=8, budget=120, quiet=True)
+    tail = lp.limb('tail', [(0, .68, 1.43, .06), (0, .88, 1.36, .10, .09), (0, 1.02, .98, .13, .11), (0, 1.04, .66, .11, .09), (0, 1.01, .44, .065, .05)], sides=8, budget=120, quiet=True)
     lp.colour(tail, mane)
     ears = lp.limb('ears', [(.065, -.88, 2.08, .045, .03), (.08, -.875, 2.19, .036, .022), (.098, -.88, 2.31, .004)], sides=4, mirror=True, budget=60, quiet=True)
     lp.colour(ears, coat); lp.colour(ears, mane, where=lambda c, n, p: c.z > 2.2 or n.y < -.4)
     return [body, crest, fore, tail, ears, *eyes(-.985, 1.985, .108, .035, .022)]
 
 
-def _wingtip(co, outer):
-    """The rear of the wing drawn back and together into a point."""
-    t = min(1, max(0, (co.y - .02) / .08))
-    return Vector((co.x * (1 - .25 * t), co.y + .075 * t, co.z + (.285 - co.z) * .75 * t))
-
-
 def hen():
     body = lp.from_side_outline('hen',
         [((.235, .475), (.25, .43)), (.165, .25, .39), (.07, .155, .33), (-.035, .14, .315), (-.115, .18, .355),
-         ((-.085, .405), (-.165, .28)), ((-.09, .485), (-.175, .375)), ((-.16, .49), (-.19, .38)), (-.205, .405, .452), (-.27, .405, .413)],
+         ((-.115, .42), (-.17, .30)), ((-.10, .485), (-.18, .375)), ((-.16, .49), (-.19, .38)), (-.205, .405, .452), (-.27, .405, .413)],
         [.035, .15, .25, .245, .18, .095, .115, .09, .045, .008],
-        legs=[lp.leg(-.01, .085, end='hind', stance='bird', x=.062)], budget=700)
+        legs=[lp.leg(-.01, .085, end='hind', stance='bird', x=.05)], budget=700)
     feathers, dark = '#f0e2c4', '#c98f3c'
     lp.colour(body, feathers)
     lp.colour(body, '#e9a81e', where=lambda c, n, p: p.endswith('leg') and c.z < .10 or c.y < -.19 and p != 'hind leg')
     lp.colour(body, '#d9a23a', where=lambda c, n, p: p == 'last end')
-    wings = lp.shell('wings', body, lambda c, n, p: p in ('body', 'hind leg') and abs(n.x) > .5 and -.09 < c.y < .11 and .2 < c.z < .315, .012, lift=.007,
-                     move=_wingtip, budget=220, quiet=True)
+    wings = lp.limb('wings', [(.045, -.10, .278, .004, .014), (.112, -.045, .266, .016, .058), (.122, .048, .265, .016, .052), (.085, .175, .305, .002)],
+                    sides=6, mirror=True, quiet=True)       # folded: the front sunk in the breast, the lower edge up to a point
     lp.colour(wings, dark)
     tail = lp.limb('tail', [(0, .17, .35, .045, .05), (0, .255, .42, .026, .07), (0, .335, .475, .006, .022)], sides=6, quiet=True); lp.colour(tail, dark)
     comb = lp.limb('comb', [(0, -.175, .47, .012, .02), (0, -.17, .51, .011, .035), (0, -.135, .535, .004, .012)], sides=4, quiet=True); lp.colour(comb, '#c9261e')
@@ -97,33 +108,32 @@ def hen():
 
 
 def _peak(co, outer):
-    """The back of the hood, high up, drawn out into a point."""
-    near = max(0, 1 - math.hypot(co.y - .19, co.z - .70) / .2) * max(0, 1 - abs(co.x) / .2)
-    return Vector((co.x * (1 - .5 * near), co.y + .22 * near, co.z - .03 * near))
+    """The tip of the hood: the back of its lower edge, drawn down along the back."""
+    near = max(0, 1 - abs(co.x) / .17) * max(0, min(1, (co.y - .12) / .08)) * max(0, min(1, (.62 - co.z) / .14))
+    return Vector((co.x * (1 - .6 * near), co.y - .02 * near, co.z - .14 * near))
 
 
 def mascot():
     body = lp.from_side_outline('mascot',
-        [(.27, .30, .52), (.22, .18, .68), (.11, .12, .79), (-.02, .11, .82), (-.14, .13, .79), (-.23, .19, .70), (-.28, .28, .59)],
-        [.22, .46, .60, .64, .59, .46, .27],
+        [(.24, .31, .53), (.21, .19, .68), (.11, .12, .79), (-.02, .11, .82), (-.14, .13, .79), (-.23, .19, .70), (-.29, .27, .60), (-.33, .33, .52)],
+        [.22, .46, .60, .64, .59, .46, .30, .17],
         legs=[lp.leg(-.05, .15, stance='flat', x=.14)], budget=700, sides=12, round=.9)
     coat, cream, hoodc = '#3f9c9a', '#f6ead0', '#e8633f'
     lp.colour(body, coat)
-    lp.colour(body, cream, where=lambda c, n, p: p == 'last end' or p == 'body' and c.y < -.2 and c.z < .66 or p == 'body' and c.y < -.08 and c.z < .42 and n.y < -.1)
+    lp.colour(body, cream, where=lambda c, n, p: p == 'last end' or p == 'body' and c.y < -.13 or p == 'body' and c.y < -.08 and c.z < .42 and n.y < -.1)
     lp.colour(body, '#f2a93b', where=lambda c, n, p: p.endswith('leg') and c.z < .11)
-    hood = lp.shell('hood', body, lambda c, n, p: p in ('body', 'first end') and c.y > -.23 and c.z > .50 + max(0, c.y) * .35 and n.z > -.1, .03, lift=.008,
+    hood = lp.shell('hood', body, lambda c, n, p: p in ('body', 'first end') and c.y > -.17 and c.z > .53 - max(0, c.y) * .5 and n.z > -.35, .03, lift=.008,
                     move=_peak, budget=400, quiet=True)
     lp.colour(hood, hoodc)
     ears = lp.limb('ears', [(.17, -.07, .78, .075, .045), (.235, -.025, .93, .05, .03), (.30, .055, 1.05, .006)], sides=4, mirror=True, budget=60, quiet=True)
     lp.colour(ears, hoodc); lp.colour(ears, cream, where=lambda c, n, p: n.y < -.4 and c.z < .93)
-    puff = lp.limb('puff', [(0, .24, .33, .05), (0, .35, .36, .085), (0, .43, .43, .02)], sides=6, quiet=True); lp.colour(puff, cream)
     arms = lp.limb('arms', [(.27, -.08, .42, .05, .06), (.37, -.10, .34, .055, .065), (.415, -.115, .26, .02, .025)], sides=6, mirror=True, budget=80, quiet=True)
     lp.colour(arms, coat)
     eye = []                                                   # looking forward: these sit on the flat of the face
-    for label, x, z, path, hexed in (('eyes', .105, .50, ((-.27, .04), (-.292, .05), (-.305, .018)), BLACK), ('eyes glint', .092, .515, ((-.300, .012), (-.312, .007)), WHITE)):
+    for label, x, z, path, hexed in (('eyes', .105, .50, ((-.315, .04), (-.337, .048), (-.348, .018)), BLACK), ('eyes glint', .092, .515, ((-.343, .012), (-.355, .007)), WHITE)):
         e = lp.limb(label, [(x, y, z, r) for y, r in path], sides=6 if label == 'eyes' else 4, mirror=True, quiet=True); lp.colour(e, hexed); eye.append(e)
-    beak = lp.limb('nose', [(0, -.27, .42, .045, .028), (0, -.32, .41, .016, .01)], sides=6, quiet=True); lp.colour(beak, '#f2a93b')
-    return [body, hood, ears, arms, puff, beak, *eye]
+    beak = lp.limb('nose', [(0, -.31, .42, .058, .042), (0, -.39, .41, .038, .026), (0, -.46, .388, .006)], sides=6, quiet=True); lp.colour(beak, '#f2a93b')
+    return [body, hood, ears, arms, beak, *eye]
 
 
 BUILDERS = {'fox': fox, 'horse': horse, 'hen': hen, 'mascot': mascot}
@@ -216,6 +226,24 @@ def close(out, draft=False):
     page.save(out, quality=90, optimize=True)
 
 
+VARIANTS = (('as drawn', {}), ('leg=0.12', {'leg': .12}), ('muzzle=0.4', {'muzzle': .4}), ('fat=1.4', {'fat': 1.4}))
+
+
+def variants(out, draft=False):
+    """The fox four times from the same call with one number changed, side view, one scale: it stays whole."""
+    from PIL import Image, ImageDraw
+    page = Image.new('RGB', (1600, 360), (238, 236, 230))
+    for i, (label, numbers) in enumerate(VARIANTS):
+        bpy.ops.wm.read_factory_settings(use_empty=True); sc = bpy.context.scene; parts = fox(**numbers)
+        cam = bpy.data.cameras.new('cam'); cam.type = 'ORTHO'; c = bpy.data.objects.new('cam', cam); sc.collection.objects.link(c); sc.camera = c
+        az = math.radians(-82); el = math.radians(8); away = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+        c.location = Vector((0, .07, .36)) + away * 8; c.rotation_euler = (-away).to_track_quat('-Z', 'Y').to_euler(); cam.ortho_scale = 1.2
+        light(sc); p = os.path.join(bpy.app.tempdir or '/tmp', f'variant{i}.png'); render(p, 400, 360, draft)
+        tile = Image.open(p).convert('RGB'); ImageDraw.Draw(tile).text((8, 6), f'{label}   {lp.spent(parts)["triangles"]} triangles', fill=(20, 20, 20), font_size=17)
+        page.paste(tile, (i * 400, 0))
+    page.save(out, quality=90, optimize=True)
+
+
 def thumbs(out, draft=False):
     """Each animal's side silhouette at 64 pixels, shown four times as large."""
     from PIL import Image
@@ -233,5 +261,6 @@ if __name__ == '__main__':
     where = sys.argv[sys.argv.index('--out') + 1] if '--out' in sys.argv else HERE
     thumbs(os.path.join(where, 'silhouettes-64px.png'))
     close(os.path.join(where, 'faces.jpg'), draft)
+    variants(os.path.join(where, 'one-number.jpg'), draft)
     sheet(os.path.join(where, 'sheet.jpg'), False, draft, 1200 if draft else 1800)
     sheet(os.path.join(where, 'sheet-wires.jpg'), True, draft, 1200 if draft else 1800)

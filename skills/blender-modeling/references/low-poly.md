@@ -30,7 +30,7 @@ mesh_check.check([body, tail, ears], closed=True, budget=1500)
 |---|---|
 | `from_side_outline(name, points, widths, legs=, budget=, sides=, round=)` | Animals and one-mesh mascots: trunk, neck and head in one skin, legs welded in |
 | `ring_body(name, profile_side, profile_top, rings=)` | The same from two profiles that need not share points; `upright=True` for an egg, a sack, a standing mascot |
-| `leg(y, width, end=, stance=, x=, joints=)` | `'paw'`, `'hoof'`, `'flat'`, `'bird'`; front elbows sit at the chest's underside, hind knees forward, hocks back |
+| `leg(y, width, end=, stance=, x=, joints=)` | `'paw'`, `'hoof'`, `'flat'`, `'bird'`; front elbows sit at the chest's underside, hind knees forward, hocks back; `mass=1.1` swells a shoulder or haunch |
 | `limb(name, points, sides=, mirror=)` | Tails, ears, horns, arms, toes, eyes: `(x, y, z, radius)` or `(x, y, z, wide, deep)` |
 | `shell(name, obj, where, thickness, lift=, move=)` | Wings, hoods, manes, collars: they follow the surface exactly |
 | `colour(obj, '#rrggbb', where=)` | One material a colour, no textures |
@@ -38,6 +38,12 @@ mesh_check.check([body, tail, ears], closed=True, budget=1500)
 
 `where(centre, normal, part)`: parts are `body`, `front leg`, `hind leg`, `first end`, `last end` (the end caps: a tail tip, a nose), and for limbs
 and shells their own name. The faces round a leg root belong to the leg, not to `body`.
+
+## One number at a time
+An animal takes 40 to 55 numbers: a dozen loops, their widths, the legs. Take them; a crooked animal from 20 saves nothing. What matters is that
+a change stays one change, so write the animal as a function: `fox(leg=.0, muzzle=1.0, fat=1.0)` adds `leg` to every height of the trunk, scales
+the nose loops about the face and multiplies the widths; tail, ears and eyes follow from the same numbers. Then turn one and check again: closed, in
+budget, soles on the floor. A leaning loop that twists far from its neighbours makes bent faces; `mesh_check` says where.
 
 ## What makes it read
 - **Look at 64 pixels** from the side. If the species is not plain, change the outline, not the detail: longer ears, a deeper chest, a tail that leaves the body.
