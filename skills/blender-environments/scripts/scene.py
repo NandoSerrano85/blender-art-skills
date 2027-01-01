@@ -9,7 +9,7 @@
     scene.scatter([pine, fir], g, per_m2=.03, slope=(0, 25), patches=(25, .5), keep_clear_of=[(0, 0, 8), path], seen_by=camera)
 
 Nothing here uses an operator, changes the selection or the mode, or moves or deletes anything that was there before."""
-import contextlib, math, zlib
+import contextlib, math, os, zlib
 import bpy, bmesh
 import numpy as np
 from mathutils import Matrix, Vector, noise
@@ -334,6 +334,38 @@ def _material(layers, name):
     return mat
 
 
+def smooth_line(line, times=3):
+    """A line of (x, y) points with its corners cut and its ends kept: a way that winds and has no kink. -> [(x, y), ...]"""
+    P = [np.array(p, float) for p in line]
+    if len(P) < 2: raise ValueError('a line needs two points at least')
+    for _ in range(times): P = [P[0]] + [q for a, b in zip(P, P[1:]) for q in (a * .75 + b * .25, a * .25 + b * .75)] + [P[-1]]
+    return [(float(p[0]), float(p[1])) for p in P]
+
+
+def paint_path(grounds, line, width=1.6, rough=.25, name='path', seed=1):
+    """Writes on the points of a ground (or [ground, patch]) how much of a path lies there, 0 to 1: width metres wide along line, a list of (x, y) in the
+    world. rough: by how many metres the edge wanders, in long waves, so that it is not ruled; much over .3 tears it into teeth near the camera. Give the
+    mask to layered_ground: {name: dict(paint=name, slope=(0, 40))}. Call it after foreground_patch, on both. -> the attribute's name"""
+    grounds = [grounds] if isinstance(grounds, bpy.types.Object) else list(grounds); line = [(float(x), float(y)) for x, y in line]
+    if len(line) < 2: raise ValueError('a path needs two points at least')
+    width, rough = _number('width', width, 0), _number('rough', rough, -1e-9)
+    P = []
+    for a, b in zip(line, line[1:]):
+        n = max(1, int(math.dist(a, b) / .25)); P += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n)]
+    P.append(line[-1]); tree = KDTree(len(P))
+    for i, (x, y) in enumerate(P): tree.insert((x, y, 0), i)
+    tree.balance(); off = Vector((seed * 3.3, seed * 1.7, 0)); bpy.context.view_layer.update()
+    for o in grounds:
+        M = o.matrix_world; out = np.zeros(len(o.data.vertices), np.float32)
+        for v in o.data.vertices:
+            p = M @ v.co; d = tree.find((p.x, p.y, 0))[2]
+            if d > width * 2 + 1: continue
+            d += rough * (noise.noise(Vector((p.x / 1.8, p.y / 1.8, 0)) + off) + .3 * noise.noise(Vector((p.x / .7, p.y / .7, 0)) - off))
+            out[v.index] = min(1.0, max(0.0, (width / 2 + .3 - d) / .6))
+        a = o.data.attributes.get(name) or o.data.attributes.new(name, 'FLOAT', 'POINT'); a.data.foreach_set('value', out)
+    return name
+
+
 # ------------------------------------------------------------------ the backdrop
 def _view(camera, on):
     """(ground surface, eye, forward and right on the level, points of the ground round the eye as (distance ahead, to the right, degrees up), half the angle the
@@ -366,40 +398,75 @@ def _behind(o, kind, reach):
     o['environment'] = 'backdrop'; o['backdrop'] = kind; o['distance'] = float(reach); o.visible_shadow = o.visible_diffuse = False
 
 
-def ridges(camera, on=None, distances=(450.0, 1000.0, 2200.0), above=(1.2, 2.4, 3.6), color=('#3a4630', '#404c3e', '#48554c'), seed=1, name='ridge', collection=None, columns=240):
+def _number(name, v, low=-math.inf, high=math.inf):
+    """v as a plain number between low and high, not included; anything else is refused by name, before something is made."""
+    try: x = float(v)
+    except (TypeError, ValueError): raise ValueError(f'{name}={v!r} is no number') from None
+    if not (math.isfinite(x) and low < x < high): raise ValueError(f'{name}={v!r}: a number{f" over {low:g}" if low > -math.inf else ""}{f" and under {high:g}" if high < math.inf else ""}')
+    return x
+
+
+def _colour(c):
+    try: v = nodes.lin(c)
+    except Exception: raise ValueError(f'color={c!r} is no colour. Write "#rrggbb" or (r, g, b)') from None
+    if len(v) < 3: raise ValueError(f'color={c!r} is no colour. Write "#rrggbb" or (r, g, b)')
+    return v
+
+
+def _gone(o):
+    """Takes a backdrop that an earlier call made out of the file, with its mesh and material: a second call makes it again and does not double it."""
+    me = o.data; mats = [m for m in me.materials if m]; bpy.data.objects.remove(o)
+    if not me.users: bpy.data.meshes.remove(me)
+    for m in mats:
+        if not m.users: bpy.data.materials.remove(m)
+
+
+def ridges(camera, on=None, distances=(450.0, 1000.0, 2200.0), above=(1.2, 2.4, 3.6), color=('#3a4630', '#404c3e', '#48554c'), seed=1, name='ridge', collection=None, columns=240, peak=None):
     """Ranges of hills far behind the ground, one behind the other, for the horizon a ground of a few hundred metres cannot reach. Each is real land, lit by
     the sun, and goes down far enough that no sky shows between it and the edge of the ground. Set the camera first; the air makes them pale (air.fog of
     blender-lighting-render). distances: metres from the camera, each farther than the one before, the first beyond the ground. above: for each, how many
     degrees its crest stands, in the mean over the picture, above the skyline of the ground (it varies from under half to about one and a half of that). color: one for each,
-    or one for all. The clip end of the camera is raised when needed, and said. They throw no shadow. -> [objects], the nearest first"""
-    distances, above = [float(d) for d in distances], [float(a) for a in above]; color = [color] * len(distances) if isinstance(color, str) else list(color)
+    or one for all. peak: (where across the picture, 0 left to 1 right, how many times as high) raises one summit on the farthest ridge. The clip end of the
+    camera is raised when needed, and said. They throw no shadow. A second call replaces the ridges of the first. -> [objects], the nearest first"""
+    distances = [_number('distances', d, 0) for d in distances]; above = [_number('above', a, 0, 45) for a in above]
+    one = isinstance(color, str) or len(color) in (3, 4) and all(isinstance(x, (int, float)) for x in color)
+    color = [color] * len(distances) if one else list(color)
     if not distances or len(above) != len(distances) or len(color) != len(distances): raise ValueError(f'distances, above and color: one for each ridge, got {len(distances)}, {len(above)} and {len(color)}')
     if any(b <= a * 1.1 for a, b in zip(distances, distances[1:])): raise ValueError(f'distances={distances}: each ridge stands farther than the one before it, by more than a tenth')
-    if any(a <= 0 for a in above): raise ValueError(f'above={above}: degrees over the skyline of the ground, more than 0')
+    if any(b <= a for a, b in zip(above, above[1:])): raise ValueError(f'above={above}: each farther ridge stands higher than the one before it, or it is hidden behind it')
+    hues = [_colour(c) for c in color]; columns = int(_number('columns', columns, 15, 4097)); seed = int(_number('seed', seed))
+    if peak is not None: peak = (_number('peak, where across the picture,', peak[0], -.001, 1.001), _number('peak, how many times as high,', peak[1], 1, 4))
     S, eye, f, r, land, half, low = _view(camera, on)
     extent = float(np.hypot(land[:, 0], land[:, 1]).max()) if len(land) else 0.0
-    if distances[0] < extent + 20: raise ValueError(f'the first ridge at {distances[0]:g} m stands on the ground, which reaches {extent:.0f} m from {camera.name}: it has to lie beyond the ground')
+    if distances[0] < extent + 20:
+        d = math.ceil((extent + 20) / 50) * 50
+        raise ValueError(f'the first ridge at {distances[0]:g} m stands on the ground, which reaches {extent:.0f} m from {camera.name}: it has to lie beyond the ground, e.g. distances=({d}, {2.2 * d:.0f}, {4.9 * d:.0f})')
     ang = np.arctan2(land[:, 1], land[:, 0]); bins = np.clip(((ang + half) / (2 * half) * 32).astype(int), 0, 31)
     tops = [float(land[bins == k, 2].max()) for k in range(32) if (bins == k).any()]; sky = max(0.0, float(np.percentile(tops, 85))) if tops else 0.0
     A = np.linspace(-half - .3, half + .3, columns); made = []; K = 16
-    for i, (R, up, c) in enumerate(zip(distances, above, color)):
+    for o in [o for o in bpy.data.objects if o.get('backdrop') == 'ridge' and o.name.rsplit(' ', 1)[0] == name]: _gone(o)
+    for i, (R, up, c) in enumerate(zip(distances, above, hues)):
         off = Vector((seed * 4.1 + i * 31.7, seed * 2.3 - i * 17.9, 0))
         def wave(a, b=0.0): return noise.noise(Vector((a, b, 0)) + off) + .5 * noise.noise(Vector((a * 2.9, b * 2.9, 0)) - off) + .22 * noise.noise(Vector((a * 8.3, b * 8.3, 0)) + off)
         line = np.array([wave(a * 3.4) - .45 * abs(noise.noise(Vector((a * 9, 0, 0)) + off)) - .2 * abs(noise.noise(Vector((a * 23, 5.5, 0)) + off)) for a in A.tolist()])      # the folded terms give notches and spurs, not domes
         view = line[np.abs(A) <= half]; line = (line - view.mean()) / max(1e-9, float(view.std()))          # counted over what the picture spans, so that above= is what is seen
-        crest = eye[2] + R * np.tan(np.radians(sky + up * np.clip(1 + .28 * line, .4, 1.7))); foot = _foot(eye, R, low); h = float((crest - foot).max())
-        deep = min(max(2.0 * h, .08 * R), R - (distances[i - 1] if i else extent) - 10)
+        rise = np.clip(1 + .28 * line, .4, 1.7)
+        if peak and i == len(distances) - 1:
+            at = math.atan((2 * peak[0] - 1) * math.tan(half)); rise = rise * (1 + (peak[1] - 1) * np.exp(-np.abs(A - at) / (.13 * half)))          # pointed, with long flanks
+        crest = eye[2] + R * np.tan(np.radians(sky + up * rise)); foot = _foot(eye, R, low); h = float((crest - foot).max())
+        room = R - (distances[i - 1] if i else extent); deep = min(max(2.0 * h, .08 * R), room - min(10.0, .3 * room))          # never back past what stands before it
+        back = min(.2 * deep, .5 * (distances[i + 1] - R) if i + 1 < len(distances) else math.inf)
         V = []
         for k in range(K + 2):
             t = min(1.0, k / K); swell = math.sin(math.pi * t)
             for j, a in enumerate(A.tolist()):
                 rr = R - deep * (1 - t) + deep * .18 * swell * wave(a * 9, t * 3); z = foot + (crest[j] - foot) * t ** 1.4 + (crest[j] - foot) * swell * (.1 * wave(a * 14, t * 4) - .16 * abs(noise.noise(Vector((a * 30, t * 1.3, 0)) - off)))      # gullies down the face
-                if k == K + 1: rr, z = R + deep * .2, foot + (crest[j] - foot) * .7          # a little back down, so that the crest has a far side
+                if k == K + 1: rr, z = R + back, foot + (crest[j] - foot) * .7          # a little back down, so that the crest has a far side
                 p = eye[:2] + rr * (f * math.cos(a) + r * math.sin(a)); V.append((float(p[0]), float(p[1]), float(z)))
         F = [(q, q + 1, q + columns + 1, q + columns) for k in range(K + 1) for q in range(k * columns, k * columns + columns - 1)]
         o = _add(f'{name} {i + 1}', V, F, collection); _behind(o, 'ridge', R)
         m = bpy.data.materials.new(o.name); n = nodes.Nodes.__new__(nodes.Nodes); n.mat, n.nt, n._co = m, m.node_tree, None; n.nt.nodes.clear(); out = n.nt.nodes.new('ShaderNodeOutputMaterial')
-        pos = n.add('NewGeometry').outputs['Position']; base = nodes.lin(c)
+        pos = n.add('NewGeometry').outputs['Position']; base = c
         hue = n.mix(n.ramp(n.noise(1 / (.035 * R), 6, .65, co=pos), .38, .62), tuple(x * .55 for x in base[:3]) + (1,), tuple(min(1, x * 1.45) for x in base[:3]) + (1,))
         bsdf = n.add('BsdfPrincipled', {'Base Color': hue, 'Roughness': 1.0, 'Specular IOR Level': 0.0}); n.nt.links.new(bsdf.outputs[0], out.inputs['Surface']); o.data.materials.append(m); made.append(o)
     _far(camera, max(distances) * 1.4); bpy.context.view_layer.update(); return made
@@ -410,13 +477,23 @@ def picture(image, camera, distance=800.0, on=None, light=None, horizon=.5, name
     path or an image. horizon: how far up the image its horizon is, 0 the bottom, 1 the top. light: where the sun stood in it, degrees from the way the
     camera looks: 0 ahead (behind the subject), 90 to the right, -90 to the left, 180 behind the camera; environment_check.backdrop compares it with the sun of
     the scene. Set the camera first. The plane goes down below its image (its lowest row drawn out) until the ground closes the view. It throws no shadow and
-    takes no light, so its colours are the picture's own under the Standard view transform. -> object"""
-    img = bpy.data.images.load(image, check_existing=True) if isinstance(image, str) else image
-    if not img.size[0] or not img.size[1]: raise ValueError(f'{img.name} has no pixels: it was not read')
-    if not 0 < horizon < 1: raise ValueError(f'horizon={horizon}: how far up the image its horizon is, between 0 and 1')
-    S, eye, f, r, land, half, low = _view(camera, on); D = float(distance)
+    takes no light. Its colours are the picture's own only under the Standard view transform. Where the image is see-through, the sky of the world shows.
+    studio.daylight counts its azimuth another way: for a camera that looks along +Y, light = 180 - azimuth. A second call replaces the first. -> object"""
+    horizon = _number('horizon, how far up the image its horizon is,', horizon, 0, 1); D = _number('distance', distance, 0)
+    if light is not None: light = _number('light', light)
+    S, eye, f, r, land, half, low = _view(camera, on)
     extent = float(land[:, 0].max()) if len(land) else 0.0
-    if D < extent + 20: raise ValueError(f'a picture {D:g} m off stands on the ground, which reaches {extent:.0f} m ahead of {camera.name}: it has to lie beyond the ground')
+    if D < extent + 20: raise ValueError(f'a picture {D:g} m off stands on the ground, which reaches {extent:.0f} m ahead of {camera.name}: it has to lie beyond the ground, e.g. distance={math.ceil((extent + 20) / 50) * 50}')
+    if isinstance(image, (str, os.PathLike)):
+        before = set(bpy.data.images); img = bpy.data.images.load(os.fspath(image), check_existing=True)
+    else: before, img = None, image
+    if not getattr(img, 'size', None) or not img.size[0] or not img.size[1]:
+        said = f'{getattr(img, "name", img)!r} has no pixels: it was not read as a picture'
+        if before is not None and img not in before: bpy.data.images.remove(img)
+        raise ValueError(said)
+    clear = False
+    if img.channels == 4:
+        px = np.empty(img.size[0] * img.size[1] * 4, np.float32); img.pixels.foreach_get(px); clear = float(px[3::4].min()) < .999
     corners = frame_of(camera); side, top = 0.0, float(eye[2])
     for u in (0, 1):
         for v in (0, .5, 1):
@@ -426,12 +503,16 @@ def picture(image, camera, distance=800.0, on=None, light=None, horizon=.5, name
     w, h = img.size; width = max(2 * side * 1.06, (top - eye[2]) * 1.06 / (1 - horizon) * w / h); H = width * h / w
     bottom = float(eye[2]) - H * horizon; foot = min(bottom, _foot(eye, D, low)); mid = eye[:2] + f * D
     V = [(float(p[0]), float(p[1]), z) for z in (foot, bottom + H) for p in (mid - r * width / 2, mid + r * width / 2)]
+    old = bpy.data.objects.get(name)
+    if old is not None and old.get('backdrop') == 'picture': _gone(old)
     o = _add(name, V, [(0, 1, 3, 2)], collection, smooth=False); _behind(o, 'picture', D); o['pixel'] = float(width / w)
     if light is not None: o['light'] = float(light)
     uv = o.data.uv_layers.new(name='UVMap'); low_v = (foot - bottom) / H
     for loop, at in zip(uv.data, ((0, low_v), (1, low_v), (1, 1), (0, 1))): loop.uv = at
     m = bpy.data.materials.new(name); nt = m.node_tree; nt.nodes.clear(); tex, em, out = [nt.nodes.new('ShaderNode' + k) for k in ('TexImage', 'Emission', 'OutputMaterial')]
     tex.image, tex.extension = img, 'EXTEND'; nt.links.new(tex.outputs['Color'], em.inputs['Color']); nt.links.new(em.outputs[0], out.inputs['Surface']); o.data.materials.append(m)
+    if clear:
+        none, mix = nt.nodes.new('ShaderNodeBsdfTransparent'), nt.nodes.new('ShaderNodeMixShader'); nt.links.new(tex.outputs['Alpha'], mix.inputs[0]); nt.links.new(none.outputs[0], mix.inputs[1]); nt.links.new(em.outputs[0], mix.inputs[2]); nt.links.new(mix.outputs[0], out.inputs['Surface'])
     _far(camera, math.hypot(D, width / 2, max(H, top - foot)) * 1.2); bpy.context.view_layer.update(); return o
 
 

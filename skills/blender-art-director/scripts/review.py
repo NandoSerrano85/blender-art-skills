@@ -549,7 +549,8 @@ def _set_pieces(sc, subject=()):
                     d = list(o.dimensions); axis = o.matrix_world.to_3x3().col[min(range(3), key=lambda i: d[i])].normalized()
                     mid = (lo + hi) / 2; side = 1 if (eye - mid).dot(axis) > 0 else -1
                     if all((middles[x] - mid).dot(axis) * side > 0 for x in others if not kind[x]): out += group
-        floors = [o for o in out if kind[o] == 'floor']
+        out += [o for o in there if o not in out and o not in subject and o.get('environment') in ('ground', 'patch', 'backdrop')]     # marked as what stands round the subject (blender-environments)
+        floors = [o for o in out if kind.get(o) == 'floor']
         for o in there:                                                 # a rug, a mat, a painted line: it lies on the floor and belongs to it
             if o in out or o in subject or kind[o] != 'floor': continue
             lo, hi = box[o]; long = max(hi.x - lo.x, hi.y - lo.y)

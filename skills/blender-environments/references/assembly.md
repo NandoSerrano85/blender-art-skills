@@ -21,9 +21,9 @@ On the review sheet of a landscape everything is subject, so "the subject touche
 
 A ground of a few hundred metres ends far short of the horizon. Close it with one of these, after the camera is set:
 
-- **Ridges**: `scene.ridges(camera, ground, distances=, above=, color=)`: real land, lit by the sun, that goes down far enough that no sky shows under it. `above` is how many degrees each crest stands over the ground's skyline; at 32 mm a degree is about 1/35 of the picture's height. Haze separates them (`air.fog`, 5000 to 8000 m); drawn, give each a paler and bluer flat colour instead.
+- **Ridges**: `scene.ridges(camera, ground, distances=, above=, color=)`: real land, lit by the sun, that goes down far enough that no sky shows under it. `above` is how many degrees each crest stands over the ground's skyline, each farther one higher; `peak=(.7, 1.8)` raises one summit on the farthest, so that the range is no row of even humps; at 32 mm a degree is about 1/35 of the picture's height. Haze separates them (`air.fog`, 5000 to 8000 m: at 2000 the third range is gone); drawn, give each a paler and bluer flat colour instead.
 - **Woods**: a tree at 400 m is its outline. Grow it with blender-nature, replace the leaves with bare crown masses (`drawn.crown(t, material, edge=0)`: a few thousand faces) and scatter it on a ridge. Use three or more kinds and heights, in patches, or it reads as a fence of one cone.
-- **A picture**: `scene.picture(path, camera, distance=, light=)`: a photograph or painting on an unlit plane. Take one whose horizon is level (`horizon=` says where it is) and whose light comes from the side your sun comes from (`light=`: 0 ahead, 90 right, -90 left, 180 behind). Use the Standard view transform, or AgX greys it. It carries its own haze, so keep the fog long.
+- **A picture**: `scene.picture(path, camera, distance=, light=)`: a photograph or painting on an unlit plane. Take one whose horizon is level (`horizon=` says where it is) and whose light comes from the side your sun comes from (`light=`: 0 ahead, 90 right, -90 left, 180 behind; `studio.daylight` counts the other way round, so for a camera that looks along +Y `light = 180 - azimuth`). Use the Standard view transform, or AgX greys it (white comes out 197 of 255). Where the image is see-through the sky of the world shows. It carries its own haze, so keep the fog long.
 
 ```python
 import bpy, scene, air, tree, drawn, environment_check as ec            # a scene with a ground `g` and a camera `cam`
@@ -40,18 +40,35 @@ air.fog(visibility=7000)
 ec.check(cam)
 ```
 
+## The drawn ground and its path
+
+Drawn, the ground keeps the masks of the layered one and gets one flat colour for each (`layers=` of `toon.toon`, blender-cel-shading). A layer of painted patches keeps a field from being one green.
+
+```python
+import scene, toon                                                   # a scene with a camera `cam` and a ground `g`
+patch = scene.foreground_patch(cam, g)
+way = scene.smooth_line([(2, -74), (0, -60), (4, -45), (-2, -30), (1, -15)])
+scene.paint_path([g, patch], way, width=1.6)
+scene.layered_ground([g, patch], [dict(name=n) for n in ('soil', 'grass', 'patches', 'path')],
+                     {'grass': dict(slope=(0, 30), noise=(11, 1.0)), 'patches': dict(slope=(0, 30), noise=(6, .4)), 'path': dict(paint='path', slope=(0, 40))})
+land = toon.toon('drawn land', '#9c8a55', layers=[('mask.grass', '#7fae45'), ('mask.patches', '#71a23e'), ('mask.path', '#e2c98c')], cast=True, at=.1)
+for o in (g, patch): o.data.materials.clear(); o.data.materials.append(land)
+```
+
+Then `toon.light(direction, cast=True)` for the sun and `toon.setup(size)` for the Standard view and Eevee.
+
 ## The whole of it in one script
 
 `examples/valley.py` in the repository follows the order above and builds a valley twice over from the same steps (it uses five skills at once, so it is an example and not part of this one):
 
 ```
 python examples/valley.py real valley.png       # Cycles, real materials, haze
-python examples/valley.py cel drawn.png         # Eevee, flat colours, painted sky and clouds, lines on the boulders
+python examples/valley.py cel drawn.png         # Eevee, flat colours, painted sky and clouds, lines on the boulders and framing trunks
 ```
 
 As a module, `valley.build(look, **settings)` takes every key of `valley.LOOKS`: `sun=(elevation, azimuth)`, `visibility`, `grass` and `flowers` per square metre, `trees`, `meadow` (share of the gentle ground that is grass), `colors`, `ridges`, `above`.
 
-What differs in the drawn look: one flat colour and one shadow tone for each layer (the same masks), painted patches so the field is not one green; crowns as drawn masses; lines only on the things nearest (the boulders); no haze, the distance is in the colours; `Standard` view transform.
+What differs in the drawn look: one flat colour and one shadow tone for each layer (the same masks), painted patches so the field is not one green; crowns as drawn masses; lines on the things nearest (the boulders and the trunks that frame); no haze, the distance is in the colours; `Standard` view transform.
 
 ## Composition
 

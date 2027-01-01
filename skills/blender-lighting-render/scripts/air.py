@@ -23,7 +23,7 @@ def clear():
     if sc.get('before the air'):
         was = json.loads(sc['before the air']); cam = bpy.data.objects.get(was.pop('camera', None) or ''); end = was.pop('clip_end', None)
         for k, v in was.items(): setattr(sc.cycles if k in ('volume_biased', 'volume_max_steps') else sc.eevee, k, v)
-        if cam and cam.type == 'CAMERA' and end: cam.data.clip_end = end
+        if cam and cam.type == 'CAMERA' and end: cam.data.clip_end = max([end] + [(o.matrix_world @ Vector(c) - cam.matrix_world.translation).length * 1.05 for o in sc.objects if o.get('environment') == 'backdrop' and not o.hide_render for c in o.bound_box])      # what stands far behind stays in reach
         del sc['before the air']
 
 
@@ -202,7 +202,7 @@ def fog(objs=None, visibility=None, clear=None, color=None, height=None, patches
         way = (lamp.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized(); look = cam.matrix_world.to_quaternion() @ Vector((0, 0, -1))
         if way.dot(look) > 0: light = way, [x * lamp.data.energy * glow for x in lamp.data.color]                     # behind the camera it would change nothing and cost time
     studio._drop([o for o in bpy.context.scene.objects if o.get('air') == 'fog'])
-    wide = max([math.hypot(p.x - eye.x, p.y - eye.y) for p in studio.points()], default=0); full = 4.2 / (base * min(1, height / max(eye.z - low, 1e-6)) if height else density)          # as far as anything shows: from above one looks through a low layer on a slant
+    wide = max([math.hypot(p.x - eye.x, p.y - eye.y) for p in studio.points(list(bpy.context.scene.objects))], default=0); full = 4.2 / (base * min(1, height / max(eye.z - low, 1e-6)) if height else density)          # as far as anything shows: from above one looks through a low layer on a slant
     half = max(r + far, min(full, wide if height and wide > 2 * (r + far) else max(30 * (r + far), wide))) * 1.05; top = low + 8 * height if height else max(eye.z, low) + half * .5; lo, hi = (eye.x - half, eye.y - half, floor - (height or half * .1)), (eye.x + half, eye.y + half, top)
     if room: lo, hi = [[f(p[i] for p in studio.points() + [eye]) for i in range(3)] for f in (min, max)]          # it ends at the walls, or it would hide the view outside
     o, nt = _box('fog', lo, hi, 'fog'); do = _maths(nt); k = base

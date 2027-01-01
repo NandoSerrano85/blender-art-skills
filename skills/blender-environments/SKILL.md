@@ -42,7 +42,7 @@ References; block out (`ground`, camera, `scale_figure`) and look through the ca
 - `layered_ground(on, layers, masks)`: first layer under all; `slope` in degrees, `height` in metres, `noise=(metres, share)`, `paint=` an attribute you painted (a path). Loose soil slides off beyond about 35 to 40 degrees: rock there. A gentle land rarely passes 30, so start rock lower to see any.
 - This makes rolling land, not mountains: there are two smooth waves and no ledge, gully or ridge, and rock on a steep slope is only colour and a few centimetres. Cliffs and peaks need a model.
 - Layers stand up by `bump` on the patch (half up, half down). Stones on a rock layer need three times its `bump` in height, or they drown.
-- A painted path: add noise of about .4 m to the distance before painting, or its edges are ruled lines.
+- A path: `paint_path([g, patch], smooth_line([(x, y), ...]), width=1.6)` writes the mask that `paint='path'` reads, its edge wandering in long waves.
 - `height_at(x, y, on=g)` stands a camera or a hero on the ground.
 
 ## Scatter
@@ -56,7 +56,7 @@ References; block out (`ground`, camera, `scale_figure`) and look through the ca
 
 ## Backdrop
 
-After the camera: `ridges(camera, ground)` puts three ranges of hills behind the ground, lit by the sun and deep enough that no sky shows under them; haze sets them apart. `picture(path, camera, distance=600, light=-90)` stands a photograph or painting there instead. Far woods are crown masses scattered on a ridge. Code and choices: `references/assembly.md`.
+After the camera: `ridges(camera, ground)` puts three ranges of hills behind the ground, lit by the sun and deep enough that no sky shows under them; haze sets them apart. `picture(path, camera, distance=600, light=-90)` stands a photograph or painting there instead. A second call replaces the first. With ridges at the default distances keep the haze at `visibility=5000` or more (or bring them nearer): the shorter ranges below are for a ground without them. Far woods are crown masses scattered on a ridge. Code and choices: `references/assembly.md`.
 
 ## Boulders, grass and light
 

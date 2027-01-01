@@ -27,9 +27,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The far hills are gone in white | Haze meant for a garden or a valley | `visibility=` 5000 and more | `environment_check.backdrop` |
 | A photograph with shadows that go the other way | Its sun stood elsewhere | Turn your sun to it, or take another picture | `environment_check.backdrop` |
 | A soft, blocky horizon | One pixel of the picture covers several of the render | A larger picture | `environment_check.backdrop` |
+| A blue sky gone flat grey once ridges stand behind | Haze that starts at their hidden feet | `air.fog` of this set leaves backdrops out; another fog: give it the near objects only | eye |
 | The picture slices through the hill | The ground was changed or scaled afterwards | Make it again, farther off | `environment_check.backdrop` |
 | The far woods are one cone stamped in a row | One or two sources, even spacing | Three kinds and heights, `patches=` | `environment_check.repeats` |
 | Ridges as smooth lumps in bright air | No haze, one colour | `air.fog`, or a paler, bluer colour each | eye |
+| Black, or a wrong colour, where the picture should be sky | An image with alpha, or a file that moved | `picture` lets the world's sky through alpha; keep the file, or pack it (`image.pack()`) | `environment_check.backdrop` |
 | A flat, empty sky | The sky model has no clouds | A picture backdrop with sky; drawn, `toon.cloud` | eye |
 
 ## Things on the ground

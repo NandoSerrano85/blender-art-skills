@@ -35,7 +35,7 @@ def _gas(o):
 
 def _subject(objs):
     sc = bpy.context.scene
-    some = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and not o.get('studio') and o.name not in ('sweep', 'ground', 'floor', 'backdrop')]
+    some = list(objs) if objs else [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and not o.get('studio') and o.get('environment') != 'backdrop' and o.name not in ('sweep', 'ground', 'floor', 'backdrop')]
     return some if objs else [o for o in some if not _gas(o)] or some          # fog in a box is no subject, unless there is nothing else
 
 

@@ -198,29 +198,69 @@ def budget(faces=None, instances=None, quiet=False):
     return finding.done(out, '', 'environment_check.budget', quiet, f'{n:,} instances, {drawn:,} faces drawn, {held:,} held')
 
 
+def _picture_of(o):
+    """(the image of a picture backdrop or None, what is wrong with it or None)."""
+    mats = [m for m in o.data.materials if m and m.node_tree]
+    tex = next((n for m in mats for n in m.node_tree.nodes if n.type == 'TEX_IMAGE'), None)
+    if tex is None or tex.image is None: return None, 'it has no picture: its material or image is gone'
+    img = tex.image
+    if not img.size[0] or not img.size[1]: return None, f'its picture has no pixels: the file is missing or not readable ({img.filepath or img.name})'
+    if not img.packed_file and img.source == 'FILE' and not os.path.exists(bpy.path.abspath(img.filepath)): return None, f'the file of its picture is missing ({img.filepath})'
+    return img, None
+
+
+def _beyond(o, eye, fwd, right):
+    """Does a ground reach into a backdrop? For a picture: a point of the land on the far side of the plane, within its width. For ridges, which
+    curve round the eye: a point farther off than the ridge in the same direction."""
+    V = scene.Surface(o).co
+    for g in _grounds():
+        if g.get('environment') == 'backdrop': continue                    # woods stand on a ridge, which makes it no ground
+        P = scene.Surface(g).co
+        if o.get('backdrop') == 'picture':
+            low = V[np.argsort(V[:, 2])[:2]]; along = low[1, :2] - low[0, :2]; wide = float(np.linalg.norm(along)); along = along / max(wide, 1e-9)
+            away = np.array((-along[1], along[0])); away = away if (low[0, :2] - eye[:2]) @ away > 0 else -away
+            D = P[:, :2] - low[0, :2]
+            if ((D @ away > 1) & (D @ along > 0) & (D @ along < wide)).any(): return g
+            continue
+        def polar(Q):
+            D = Q[:, :2] - eye[:2]; return np.arctan2(D @ right, D @ fwd), np.hypot(D[:, 0], D[:, 1])
+        a, d = polar(V); b, e = polar(P); k = lambda x: ((x + math.pi) / (2 * math.pi) * 180).astype(int) % 180
+        nearest = np.full(180, np.inf); np.minimum.at(nearest, k(a), d)
+        if (e > nearest[k(b)] + 1).any(): return g
+    return None
+
+
 def backdrop(camera=None, quiet=False):
-    """What stands behind the ground (scene.ridges, scene.picture): seen at all, inside the clip end of the camera, not lost in the haze; and of a picture,
-    not coarse, not cutting into the land, and lit from where the sun of the scene is."""
+    """What stands behind the ground (scene.ridges, scene.picture): seen at all, inside the clip end of the camera, not lost in the haze, clear of the
+    land; and of a picture, there at all, filling the frame, not coarse, lit from where the sun of the scene is, shown in its own colours. All measured from
+    where the camera and the things stand now."""
     camera = _camera(camera); bpy.context.view_layer.update(); sc = bpy.context.scene; dg = bpy.context.evaluated_depsgraph_get(); out = []; corners = scene.frame_of(camera)
     things = [o for o in sc.objects if o.get('environment') == 'backdrop' and _shown(o)]
     if not things: return finding.done([], '', 'environment_check.backdrop', quiet, 'no backdrop to judge')
     from bpy_extras.object_utils import world_to_camera_view
-    eye = np.array(camera.matrix_world.translation); fwd = np.array(scene.ray(camera, .5, .5, corners)[1]); fwd = fwd[:2] / max(1e-9, math.hypot(*fwd[:2])); right = np.array((fwd[1], -fwd[0]))
-    air_ = [o for o in sc.objects if o.get('air') == 'fog' and _shown(o)]; rng = np.random.default_rng(1)
+    eye = np.array(camera.matrix_world.translation); view = np.array(scene.ray(camera, .5, .5, corners)[1]); fwd = view[:2] / max(1e-9, math.hypot(*view[:2])); right = np.array((fwd[1], -fwd[0]))
+    air_ = [o for o in sc.objects if o.get('air') == 'fog' and _shown(o)]; rng = np.random.default_rng(1); width = sc.render.resolution_x * sc.render.resolution_percentage / 100
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and o.data.energy > 0 and _shown(o) and not o.get('air')]
     for o in things:
-        reach = float(o['distance'])
-        if camera.data.clip_end < reach: out.append(must(f'it stands {reach:.0f} m off, beyond the clip end of {camera.name} ({camera.data.clip_end:.0f} m): it is cut away', f'camera.data.clip_end = {reach * 1.4:.0f}', object=o.name)); continue
-        co, tri = scene.Surface(o).co, scene.Surface(o).tri; T = co[tri]; A = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
+        picture = o.get('backdrop') == 'picture'; img = None
+        if picture:
+            img, wrong = _picture_of(o)
+            if wrong: out.append(must(wrong, 'make it again with scene.picture(path, camera, ...)', object=o.name)); continue
+        if not o.visible_camera: out.append(should('it is never in the picture: visible_camera is off', 'o.visible_camera = True, or leave it out', object=o.name)); continue
+        S = scene.Surface(o); T = S.co[S.tri]; A = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
         pick = rng.choice(len(T), 3000, p=A / A.sum()); a, b = np.sqrt(rng.random(3000)), rng.random(3000)
         P = T[pick, 0] * (1 - a)[:, None] + T[pick, 1] * (a * (1 - b))[:, None] + T[pick, 2] * (a * b)[:, None]
+        framed = [(p, q.z) for p in P for q in (world_to_camera_view(sc, camera, Vector(p)),) if q.z > 0 and 0 <= q.x <= 1 and 0 <= q.y <= 1]
+        depth = np.array([z for _, z in framed])
+        if len(depth) and (depth > camera.data.clip_end).mean() > .05:
+            far = float(depth.max()); out.append(must(f'it stands up to {far:.0f} m off, beyond the clip end of {camera.name} ({camera.data.clip_end:.0f} m): it is cut away', f'camera.data.clip_end = {far * 1.2:.0f}', object=o.name)); continue
         seen = []
-        for p in P:
-            q = world_to_camera_view(sc, camera, Vector(p))
-            if not (q.z > 0 and 0 <= q.x <= 1 and 0 <= q.y <= 1): continue
+        for p, _ in framed:
             hit = _cast(Vector(eye), (Vector(p) - Vector(eye)).normalized(), dg)
             if hit and hit[2].original == o: seen.append(p)
             if len(seen) >= 40: break
+        g = _beyond(o, eye, fwd, right)
+        if g is not None: out.append(must(f'{g.name} reaches into it: it cuts into the land', 'make it again, farther off, after the ground is final', object=o.name))
         if not seen: out.append(should('it is never in the picture: nearer land hides it, or it lies outside the frame', 'raise it (above= on scene.ridges), lower what stands before it, or leave it out', object=o.name)); continue
         if air_:
             kept = 0.0
@@ -231,15 +271,20 @@ def backdrop(camera=None, quiet=False):
                     mean = float(np.exp(-np.maximum(path[:, 2] - box['low'], 0) / h).mean()) if h else 1.0
                     through *= math.exp(-box['density'] * mean * float(np.linalg.norm(p - eye)))
                 kept = max(kept, through)
-            if kept < .08: out.append(should(f'it is lost in the haze: {kept * 100:.0f} % of its contrast is left', f'a longer visibility= in air.fog, or a nearer backdrop than {reach:.0f} m', object=o.name))
-        if o.get('backdrop') != 'picture': continue
-        per = (corners[0][1] - corners[0][2]).length / (sc.render.resolution_x * sc.render.resolution_percentage / 100)
-        big = o['pixel'] / (reach * per)
+            if kept < .08: out.append(should(f'it is lost in the haze: {kept * 100:.0f} % of its contrast is left', 'a longer visibility= in air.fog, or a nearer backdrop', object=o.name))
+        if not picture: continue
+        M = o.matrix_world; V = [np.array(M @ v.co) for v in o.data.vertices]; across = V[1] - V[0]; metres = float(np.linalg.norm(across)) / img.size[0]
+        per = (corners[0][1] - corners[0][2]).length / width
+        big = metres / (float(np.median(depth)) * per)
         if big > 2: out.append(should(f'the picture is coarse: one of its pixels covers {big:.1f} pixels of the render', 'a larger image, or a smaller render', object=o.name))
-        half = float(np.abs((co[:, :2] - eye[:2]) @ right).max())
-        for g in _grounds():
-            D = scene.Surface(g).co[:, :2] - eye[:2]
-            if ((D @ fwd > reach + 1) & (np.abs(D @ right) < half)).any(): out.append(must(f'it stands {reach:.0f} m off and {g.name} reaches farther: it cuts into the land', 'make it again, farther off, after the ground is final', object=o.name)); break
+        normal = np.cross(across, V[3] - V[0]); bare = 0
+        for u in (0.0, .5, 1.0):
+            for v in (.5, 1.0):
+                way = np.array(scene.ray(camera, u, v, corners)[1]); t = float(normal @ (V[0] - eye)) / float(normal @ way) if abs(normal @ way) > 1e-9 else -1.0
+                q = eye + way * t - V[0]; s_ = float(q @ across) / float(across @ across); h_ = float(q[2]) / float(V[3][2] - V[0][2])
+                bare += not (t > 0 and -.001 <= s_ <= 1.001 and h_ <= 1.001)
+        if bare: out.append(should('the picture no longer fills the frame: sky of the world shows beside or over it', 'make it again (scene.picture) after the camera is final', object=o.name))
+        if sc.view_settings.view_transform != 'Standard': out.append(note(f'the view transform {sc.view_settings.view_transform} changes the colours of the picture', 'sc.view_settings.view_transform = "Standard" shows them as they are; it changes the whole render too', object=o.name))
         if 'light' in o and suns:
             sun = max(suns, key=lambda s: s.data.energy); way = np.array(sun.matrix_world.to_3x3() @ Vector((0, 0, 1)))[:2]
             if math.hypot(*way) > .15:                                     # a sun nearly overhead comes from no side
