@@ -265,6 +265,8 @@ _STOOP = [(30, 0), (35, 22), (40, 30.5), (45, 43)]
 # shallower one. arm: the length of the arm against the kit's own for that head count, set so that its share of the height never falls
 # from 1 year to the adult, roughly as Edmond 2019 has it for upper arm and forearm from about 5 (the note, "Arms"). Measured series that
 # could replace more of this, not yet worked in: Edmond 2019 (girths by year), Gerver 1988, Snyder 1977.
+# neck of the young child: .85 is not needed for a sound bend now that bind_auto blends wider at the neck. On 5.3.1 and 5.0.1 the smallest
+# face kept when the neck bends is .56 at .85, .43 at .80, .32 at .75 and .06 (a fold) at .70. The value stays: it is the reviewed look.
 AGES = {'infant':      dict(years=1,  heads=4.65, crotch=.370,  grown=.44,  pelvis=.74, stoop=30, shoulders=.90, limbs=1.02, cap=.74, waist=1.18, neck=.60, belly=.012, chest=1.0, arm=1.0),
         'toddler':     dict(years=2,  heads=5.05, crotch=.420,  grown=.51,  pelvis=.76, stoop=30, shoulders=.90, limbs=1.0,  cap=.76, waist=1.18, neck=.70, belly=.010, chest=1.0, arm=1.02),
         'young child': dict(years=5,  heads=6.0,  crotch=.460,  grown=.64,  pelvis=.74, stoop=30, shoulders=.92, limbs=.97,  cap=.80, waist=1.14, neck=.85, belly=.004, chest=1.0, arm=1.078),
