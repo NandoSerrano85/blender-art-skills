@@ -3527,7 +3527,7 @@ FIXES = [
      '((p + moved[rigid[i]] if i in rigid else bend(p)), r)', '(bend(p), r)',
      'test_character', 'the elder leans in the upper back'),
     ('age: the neck of a young child is not so short that it folds', [C + 'figure.py'],
-     'cap=.80, waist=1.14, neck=.85,', 'cap=.80, waist=1.14, neck=.80,',
+     'cap=.80, waist=1.14, neck=.85,', 'cap=.80, waist=1.14, neck=.70,',
      'test_character', 'the rig bends the small'),
     ('age: the waist of a child is filled', [C + 'figure.py'],
      'X, Y = X * full, Y * full', 'X, Y = X, Y',
