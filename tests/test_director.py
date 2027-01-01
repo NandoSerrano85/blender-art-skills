@@ -343,7 +343,10 @@ def _():
         finally: finding.caption = real
         return next(w for w in said if isinstance(w, str) and w.startswith('Mask:'))
     three = got('shade'); expect('black on 44%' in three and 'mid grey on 56%' in three and 'white on 0%' in three, three)
-    for name, share in (('ramp', '50%'), ('half', '44%')): w = got(name); expect(f'white on {share}' in w and 'mid grey' not in w, f'{name}: {w}')
+    for name, share in (('ramp', '50%'), ('half', '44%')): w = got(name); expect(f'mean value {share}' in w and 'white on' not in w, f'{name}: {w}')
+    paint(o, 'soft', [min(max(v.co.x, 0), .5) for v in o.data.vertices]); soft = got('soft'); expect('white on 0%' in soft and 'mid grey' in soft, f'a soft border from 0 to 0.5: {soft}')
+    m = o.modifiers.new('s', 'SUBSURF'); m.subdivision_type = 'SIMPLE'; m.levels = m.render_levels = 2
+    three = got('shade'); expect('black on' in three and 'mid grey on' in three and 'white on 0%' in three, f'subdivided: {three}')
 
 
 @case('fault: every view that looks through the camera says the same when there is none', slow=True)
