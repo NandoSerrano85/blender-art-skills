@@ -3574,6 +3574,14 @@ FIXES = [
     ('drawing: sweep puts the number back after an error', ['skills/blender-art-director/scripts/drawing.py'], '            set_(now); bpy.context.view_layer.update()\n', '            pass\n', 'test_drawing', 'sweep takes one axis'),
     ('drawing: sweep shows each value', ['skills/blender-art-director/scripts/drawing.py'], 'set_(v); bpy.context.view_layer.update()', 'set_(values[0]); bpy.context.view_layer.update()', 'test_drawing', 'sweep takes one axis'),
     ('drawing: --box is obeyed by the command', ['skills/blender-art-director/scripts/drawing.py'], "box=numbers(given['--box']) if given['--box'] else None", 'box=None', 'test_drawing', 'as a command'),
+    ('drawing: a gap named by a point stays a gap', ['skills/blender-art-director/scripts/drawing.py'], 'for k in found: large[k] = small[k] = False; mask[inside == k] = False', 'for k in found: pass', 'test_drawing', 'a hat given by marks'),
+    ('drawing: a mirrored view is said', ['skills/blender-art-director/scripts/drawing.py'], "if share(flipped) > out['agree'] + .05:", 'if False:', 'test_drawing', 'a hat given by marks'),
+    ('drawing: a part the model lacks does not move the rest', ['skills/blender-art-director/scripts/drawing.py'], 'if off is not None or best - laid > .03:', 'if off is not None:', 'test_drawing', 'a hat given by marks'),
+    ('drawing: marks on nothing are refused', ['skills/blender-art-director/scripts/drawing.py'], 'if empty: return None,', 'if False: return None,', 'test_drawing', 'a hat given by marks'),
+    ('drawing: a bust is measured below its chin mark', ['skills/blender-art-director/scripts/drawing.py'], "first, last = min(first, f['top']), max(last, f['bottom'])", "first, last = f['top'], f['bottom']", 'test_drawing', 'a hat given by marks'),
+    ('drawing: studio never replaces a file it did not write', ['skills/blender-art-director/scripts/drawing.py'], 'for p in every: _free(p)\n', 'pass\n', 'test_drawing', 'leave files and hand-made'),
+    ('drawing: the json file is not written over a drawing', ['skills/blender-art-director/scripts/drawing.py'], "if json: _apart([json], [drawing['picture'], render, path]); _free(json)", "if json: _apart([json], [drawing['picture'], render, path])", 'test_drawing', 'leave files and hand-made'),
+    ('drawing: a hand-made pose is not lost to a render', ['skills/blender-art-director/scripts/drawing.py'], 'if lost: raise ValueError', 'if False: raise ValueError', 'test_drawing', 'leave files and hand-made'),
 ]
 
 

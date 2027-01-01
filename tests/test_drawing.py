@@ -307,6 +307,45 @@ def _():
     expect(abs(o.scale.x - 1) < 1e-6, f'left at {o.scale.x} after an error')
 
 
+@case('drawing: a hat given by marks, a tail the model lacks, a mirrored side view, gaps by points and marks on nothing are each dealt with')
+def _():
+    hat = [(1.58, 1.70, .10), *[(z0, min(z1, 1.58), w) for z0, z1, w in DRAWN]]
+    t = drawing.trace(kept('hat', figure(hat)), 1.58, marks=(round(SOLES - 790), SOLES))
+    r = drawing.overlay(t, built(hat), out('hat_over.png'))
+    expect(r['agree'] > .99 and not finding.must_fix(r['notes']), f'a hat and marks under it, the model as drawn: {r["agree"]} {r["notes"]}')
+    t = drawing.trace(kept('tail', filled(figure(), 358, SOLES - 800, 440, SOLES - 450)), 1.70)
+    r = drawing.overlay(t, built(), out('tail_over.png'))
+    expect(not any('left of the picture -' in n and 'too narrow' in n for n in r['notes']) and all(x['left'] is None or abs(x['left']) <= 2 * MM for x in r['rows']),
+           f'a tail on the right that the model lacks makes nothing wrong on the left: {r["notes"]}')
+    one = filled(figure(), 360, SOLES - 780, 420, SOLES - 300)
+    r = drawing.overlay(drawing.trace(kept('side', one), 1.70), laid('flipped', one[:, ::-1]), out('mirror_over.png'))
+    expect(any('looks the other way' in n for n in r['notes']), f'a mirrored view is said: {r["notes"]}')
+    a = figure(); a[450:520, 270:330, :3] = .85; path = kept('gaps', a)
+    m = drawing.trace(path, 1.70, holes=[(300, 480)])['silhouette']['mask']; expect(not m[480, 300] and m[600, 300], 'a gap named by a point is counted as figure')
+    t = drawing.trace(path, 1.70, marks=(2, 40)); expect(t['mm_per_px'] is None and finding.must_fix(t['notes']), f'marks over nothing: {t["notes"]}')
+    t = drawing.trace(kept('bust', figure([(1.45, 1.70, .23), (1.36, 1.45, .12), (1.20, 1.36, .34)])), .25, marks=(SOLES - 850, SOLES - 725))
+    expect(min(r['z'] for r in t['rows']) < -.08, f'a bust is measured below its chin mark too: {min(r["z"] for r in t["rows"])}')
+
+
+@case('drawing: studio and overlay leave files and hand-made poses alone, and sweep says when a value did not hold', slow=True)
+def _():
+    o = model(DRAWN)[0]; t = drawing.trace(kept('asdrawn', figure()), 1.70)
+    def raises(work, words):
+        try: work()
+        except ValueError as e: expect(words in str(e), str(e))
+        else: expect(False, f'nothing was raised: {words}')
+    os.makedirs(out('mine'), exist_ok=True); theirs = out('mine/front.png'); review.save(figure(), theirs); before = open(theirs, 'rb').read()
+    raises(lambda: drawing.studio([o], t, out('mine'), views='front', samples=1), 'was not written by this kit')
+    raises(lambda: drawing.overlay(t, built(), out('j_over.png'), json=theirs), 'was not written by this kit')
+    expect(open(theirs, 'rb').read() == before, 'a drawing was written over')
+    o.keyframe_insert('location', frame=1); o.location.x = .1
+    raises(lambda: drawing.studio([o], t, out('lost'), views='front', samples=1), 'changed by hand')
+    expect(abs(o.location.x - .1) < 1e-6, f'the pose set by hand was lost: {o.location.x}')
+    o.location.x = 0; said = io.StringIO()
+    with contextlib.redirect_stdout(said): drawing.sweep((o.location, 'x'), [.5, 1.0], out('keyed.png'), subject=[o], cell=64, samples=1)
+    expect('did not stay as set' in said.getvalue() or 'every picture is the same' in said.getvalue(), f'an animated value: {said.getvalue()[-400:]}')
+
+
 def model_again(parts):
     for o in list(bpy.context.scene.objects):
         if o.type == 'MESH': bpy.data.objects.remove(o)
