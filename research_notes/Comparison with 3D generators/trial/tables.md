@@ -2,7 +2,7 @@
 
 Written by `tools/compare.py` on 1 January 2027, Blender 5.3.1. "-" is a picture the file does not have, or a check left out on a mesh of over a million faces.
 
-Ours were built with the code of this commit. All three were built twice and the files are the same byte for byte. (The first chest was not: the walls of its base moulding crossed, and QuadriFlow gave it a few faces more or less each time. The base now brings its own grid.)
+The teapot and the chest were built with the code of this commit; the penguin's column is the accepted file, built at commit 20a6f0c. All three were built twice and the files are the same byte for byte. (The first chest was not: the walls of its base moulding crossed, and QuadriFlow gave it a few faces more or less each time. The base now brings its own grid.)
 
 ## Teapot
 

@@ -4,7 +4,8 @@ python3 sheet.py before chest|penguin: the input picture, before/<subject>.glb (
 same camera and light, as before_<subject>.png.   python3 sheet.py both out.jpg: the two of them under one line of names.
 python3 sheet.py judged out.jpg: the penguin whose picture the owner judged (before/penguin_judged.glb, the same go.py run in a checkout of commit 0fbcddd) between
 the input picture, and ours now and Meshy 7.
-python3 sheet.py views out.jpg: those three from the sides, the back and in clay, one row each."""
+python3 sheet.py views out.jpg: those three from the sides, the back and in clay, one row each.
+python3 sheet.py same accepted.glb out.jpg: an earlier penguin.glb above the one in ours/, from six angles, and how many pixels differ."""
 import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, *['..'] * 3, 'tools'))
 ROWS = {'teapot': ('an_illustration_of_a_teapot', 30, 12), 'chest': ('an_antique_chest', -30, 14), 'penguin': ('a_baby_penguin_wearing_a_blue_hat', 12, 8)}
@@ -54,10 +55,25 @@ def views(out):
     together(out, rows, ('Three quarters', 'Side', 'Back', 'Clay'))
 
 
+ANGLES = ((12, 8), (0, 5), (50, 8), (90, 5), (180, 5), (135, 5))      # (turn, height) in degrees: the picture's own, the front, round to the back
+
+
+def same(old, out):
+    """The .glb at `old` above ours/penguin.glb, from ANGLES, and for each angle the share of pixels that differ by more than 20 of 255 in some channel."""
+    import numpy as np; from PIL import Image
+    size, w = 1024, Image.new('RGB', (GAP + len(ANGLES) * (1024 + GAP), 2 * (1024 + GAP) + GAP), PAPER); global CELL; was, CELL = CELL, size
+    for i, (turn, up) in enumerate(ANGLES):
+        two = [shot(f, turn, up).convert('RGB') for f in (os.path.abspath(old), 'ours/penguin.glb')]
+        print('turn %3d, height %d: %.3f %% of the pixels differ by more than 20 of 255' % (turn, up, 100 * (np.abs(np.array(two[0]).astype(int) - np.array(two[1])).max(2) > 20).mean()))
+        for j, im in enumerate(two): w.paste(im, (GAP + i * (size + GAP), GAP + j * (size + GAP)))
+    CELL = was; w.resize((w.width * 2 // 5, w.height * 2 // 5), Image.LANCZOS).save(out, quality=90)
+
+
 if __name__ == '__main__':
     what, *more = sys.argv[1:]
     if what == 'judged': judged(more[0])
     elif what == 'views': views(more[0])
+    elif what == 'same': same(*more)
     elif what == 'all': together(more[0], [f'row_{s}.png' for s in ROWS], NAMES)
     elif what == 'both': together(more[0], ['before_chest.png', 'before_penguin.png'], ('Input picture', 'Ours before', 'Ours now'))
     elif what == 'before': row(more[0], True)

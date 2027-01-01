@@ -181,9 +181,7 @@ def model():
     bpy.context.view_layer.update()
     for o in P: b.bake(o); (centred(o) if o is not head else None)
     for o in LOW.values(): o.hide_render = True; o.hide_set(True)
-    bpy.context.view_layer.update(); part = {o.name: o for o in P}
-    for o in (part['trousers'], LOW['trousers']): print('tucked %s: %d points, up to %.1f mm out' % (o.name, *(lambda r: (r[0], 1000 * r[1]))(tuck(o, part['shirt']))))
-    mesh_check.untangle(LOW['trousers'].data); return P                      # the drawn-in points crossed four triangles of the light one
+    bpy.context.view_layer.update(); return P
 
 
 # --- head and face
@@ -390,22 +388,6 @@ def hem(skin, count, below):
         a = n.orthogonal().normalized() * .0032; b2 = n.cross(a).normalized() * .0032; k = len(vs)
         vs += [c - n * .001 - a - b2, c - n * .001 + a - b2, c - n * .001 + a + b2, c - n * .001 - a + b2]; f.append((k, k + 1, k + 2, k + 3))
     return b.add('hem', vs, f)
-
-
-def tuck(cloth, over, by=.001, reach=.015):
-    """Draws every point of `cloth` that comes out through `over` to `by` inside it, straight towards the upright line through the middle of `over`. Nothing else moves.
-    A point further out than `reach` hangs below the shirt, where the ray found something inside it.
-    Returns how many it drew in and how far the farthest stuck out."""
-    M = over.matrix_world; pts = [M @ v.co for v in over.data.vertices]
-    tree = BVHTree.FromPolygons(pts, [q.vertices[:] for q in over.data.polygons])
-    y0 = sum(q.y for q in pts) / len(pts); back = cloth.matrix_world.inverted(); n, worst = 0, 0.0
-    for v in cloth.data.vertices:
-        c = cloth.matrix_world @ v.co; mid = V((0, y0, c.z)); out = V((c.x, c.y - y0, 0)); far = out.length
-        if not far: continue
-        out /= far; hit = tree.ray_cast(mid + out, -out)[0]                          # from outside: the shirt has a floor
-        if hit is None or (hit - mid).dot(out) <= 0 or not 0 < far - (hit - mid).length < reach: continue
-        n += 1; worst = max(worst, far - (hit - mid).length); v.co = back @ (mid + out * ((hit - mid).length - by))
-    return n, worst
 
 
 def limbs():

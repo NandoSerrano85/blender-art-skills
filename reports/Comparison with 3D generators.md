@@ -1,6 +1,6 @@
 # Better organised files, the best kettle, an accepted chest and now an accepted penguin
 
-*31 December 2026, penguin rebuilt 1 January 2027, Blender 5.3.1. Three things were built with these skills from the same input pictures the generators got, then measured with `tools/compare.py`. In the picture each subject has one camera, one light and one size for all five, turned the way its input picture is.*
+*31 December 2026, penguin rebuilt 1 January 2027, Blender 5.3.1. Three things were built with these skills from the same input pictures the generators got, then measured with `tools/compare.py`. In the picture each subject has one camera, one light and one size for all five, turned the way its input picture is; the penguin by 12 degrees, though its picture is straight from the front.*
 
 ![Teapot, chest and penguin: the input picture, ours, Meshy 7, Hunyuan3D 2.1 and TRELLIS.2](Comparison%20with%203D%20generators.jpg)
 
@@ -16,11 +16,11 @@
 
 *Ours as judged (top), the accepted penguin (middle) and Meshy 7 (bottom), with one camera and light; `trial/sheet.py views` makes the picture.*
 
-**The accepted file.** Built at commit 20a6f0c by `go.py penguin … 24800`: 49,090 triangles, 74 percent of them pairing up to quads, 23 objects, 14 materials, 283 loose pieces, 2.1 percent open edges, no face through its own skin, five pictures of 2048, 29 percent of the picture used, 667 pixels per size, 33.6 MB (sha256 3c346ca6…). The script has since changed in two ways that the owner has not looked at: 11 points of the trousers that came up to 3.8 mm through the shirt are drawn 1 mm inside it, and `penguin.py` keeps its own copy of how `build.tufts` and `build.pompom` cut and moved strands then, because the kit's have been fixed since. With one camera and light, fewer than 0.07 percent of the pixels differ by more than 20 of 255 between the accepted file and the one built now, at any of six angles.
+**The accepted file.** Built at commit 20a6f0c by `go.py penguin … 24800`: 49,090 triangles, 74 percent of them pairing up to quads, 23 objects, 14 materials, 283 loose pieces, 2.1 percent open edges, no face through its own skin, five pictures of 2048, 29 percent of the picture used, 667 pixels per size, 33.6 MB (sha256 3c346ca6…). Trouser points still show at the hem in the exported file (15 to 17 of them, by a ray from outside through the middle), as in the accepted one. `penguin.py` keeps its own copy of how `build.tufts` and `build.pompom` cut and moved strands then, because the kit's have been fixed since. The meshes built now have the same points as the accepted ones (two beak parts lost a `.001` from their names). With one camera and light 0.000 percent of the pixels differ by more than 20 of 255 between the accepted file and the one built now, at any of six angles.
 
 ![The accepted penguin above the one the scripts build now, from six angles](Comparison%20with%203D%20generators%2C%20penguin%20same%20look.jpg)
 
-*Accepted (top) and built now (bottom): three quarters as in the picture above, front, three quarters further round, side, back, and from behind at an angle.*
+*`trial/sheet.py same accepted.glb` makes the picture and prints the shares. Accepted (top) and built now (bottom), at (turn, height) of (12, 8), (0, 5), (50, 8), (90, 5), (180, 5) and (135, 5) degrees: three quarters as in the picture above, front, three quarters further round, side, back, and from behind at an angle.*
 
 ![Chest and penguin: the input picture, ours before, ours now](Comparison%20with%203D%20generators%2C%20before%20and%20after.jpg)
 
@@ -98,7 +98,7 @@ Each of these was a fault that only showed when our model stood beside another.
 
 ## How far from Tripo
 
-People's blind votes are the best public yardstick. In Rapidata's set of 522,918 votes on single-object picture-to-3D, the set's own page gives these Elo scores (higher is better): Hi3D 1347, Meshy 7.1 1325, Meshy 7 1280, **Tripo H3.1 1237**, Hunyuan3D 3.1 Pro 1127, TRELLIS.2 992 and Hunyuan3D 2.1 762. So the Meshy version beside ours is one that voters put a little above that Tripo version, and the Hunyuan version is an old, weak one. Voters put Meshy 7 only a little above it, and in the first round Meshy 7 beat ours on two subjects of three, so expect Tripo to be ahead on such subjects too. That is an inference, not a measurement against Tripo 3.0.
+People's blind votes are the best public yardstick. In Rapidata's set of 522,918 votes on single-object picture-to-3D, the set's own page gave these Elo scores when it was read on 31 December 2026 (higher is better): Hi3D 1347, Meshy 7.1 1325, Meshy 7 1280, **Tripo H3.1 1237**, Hunyuan3D 3.1 Pro 1127, TRELLIS.2 992 and Hunyuan3D 2.1 762. So the Meshy version beside ours is one that voters put a little above that Tripo version, and the Hunyuan version is an old, weak one. Voters put Meshy 7 only a little above it, and in the first round Meshy 7 beat ours on two subjects of three, so expect Tripo to be ahead on such subjects too. That is an inference, not a measurement against Tripo 3.0.
 
 Tripo's owner also publishes free models under the name Tripo-Simready-Assets. Two were opened: a microscope of 56 parts and a fridge of 162. Their own label reads "ArtiKit procedural generator": they are built by code, as ours are, and say nothing about the picture-to-3D model.
 

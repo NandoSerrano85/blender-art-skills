@@ -265,16 +265,17 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
     rounds the end off, and 1 makes a square peg, for far away or for tips drawn to a point. length: in metres in the world, whatever
     the object's scale. tip: how wide the end is against its root (0.8 cut wool, 0.3 pointed fur). lean: a direction to lie toward, longer = flatter ((0, 0, -0.8) hangs a
     little), or a function of the middle of a face. where: a function of (middle, normal) of a face that gives 0 (stays bare) to 1 (full length). Directions, middles
-    and normals are the world's. jitter: how unlike each other they are, from 0 to below 1.
+    and normals are the world's. jitter: how unlike each other they are, from 0 to below 1. segments: a whole number.
     trim: a function of (end, root) of each edge along a strand's side that gives the point where that side is cut off, as scissors cut wool to one outline; a side
-    that was cut runs straight from its root to that point.
+    that was cut runs straight from its root to that point, which lies in front of the face it grows on.
     stray: 0 to 1, how far the roots wander on the skin (up to a third of the way to a neighbour), so that a mesh of rings or a grid does not
-    show as rows. Rims of open sheets, sharp edges (folds over 30 degrees) and points with only bare faces round them stay.
+    show as rows. A root stays on the faces round its point, so never on the far side of a thin wall. Rims of open sheets, sharp edges (folds over 30 degrees) and
+    points with only bare faces round them stay; it says so when sharp edges hold a quarter of the points or more.
     clear: tufts that lean, stand close in a hollow or differ much (jitter over 0.3) pass through each other. True takes out one of each such pair until none
     does, in every way that a file may cut the bent quads, leaves slivers of faces bare too, and says how many are gone. It costs a search or more of the whole mesh.
     Material slots, UV maps, colour attributes and vertex groups come along (material= puts one material on everything), and so do an Armature modifier and the parent;
     shape keys and other attributes do not. Keep this as the light mesh and bake it from round_tufts(it): a normal map alone cannot change an outline. Returns a new object."""
-    if not length > 0 or segments < 1 or not tip > 0 or not 0 <= jitter < 1 or not 0 <= stray <= 1: raise ValueError(f'tufts needs a length and a tip above 0, one segment or more, a jitter from 0 to below 1 and a stray from 0 to 1 (got length {length}, tip {tip}, segments {segments}, jitter {jitter}, stray {stray})')
+    if not 0 < length < math.inf or not isinstance(segments, int) or segments < 1 or not 0 < tip < math.inf or not 0 <= jitter < 1 or not 0 <= stray <= 1: raise ValueError(f'tufts needs a length and a tip above 0, a whole number of segments from 1, a jitter from 0 to below 1 and a stray from 0 to 1 (got length {length}, tip {tip}, segments {segments}, jitter {jitter}, stray {stray})')
     rigs = [(m, m.show_viewport) for m in obj.modifiers if m.type == 'ARMATURE']; root_of = bpy.context.scene.collection.objects; guest = obj.name not in bpy.context.view_layer.objects and obj.name not in root_of; me = None
     try:
         if guest: root_of.link(obj)                                              # Blender works out place and shape only of what is in the scene
@@ -285,12 +286,15 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
         turn = M.inverted().to_3x3().transposed()
         if stray:
             grows = None if where is None else {i for p in me.polygons if (where(sum((M @ me.vertices[i].co for i in p.vertices), Vector()) / p.loop_total, (turn @ p.normal).normalized()) or 0) > 0 for i in p.vertices}
-            _stray(me, stray, seed, grows)
+            _stray(me, stray, seed, grows, name or obj.name)
         co = [M @ v.co for v in me.vertices]; plan = []
         for p in me.polygons:
             mid, n = sum((co[i] for i in p.vertices), Vector()) / p.loop_total, (turn @ p.normal).normalized(); k = 1.0 if where is None else where(mid, n)
             if k is None: raise ValueError(f'where= gave no number for the face at {tuple(round(x, 3) for x in mid)}: it returns 0 (bare) to 1 (full length)')
-            k = max(0.0, min(1.0, k)); plan.append((mid, n, k, Vector(lean(mid) if callable(lean) else lean or (0, 0, 0)) if k else None))
+            if not math.isfinite(k): raise ValueError(f'where= gave {k} for the face at {tuple(round(x, 3) for x in mid)}: it returns 0 (bare) to 1 (full length)')
+            k = max(0.0, min(1.0, k)); bend = Vector(lean(mid) if callable(lean) else lean or (0, 0, 0)) if k else None
+            if k and not (len(bend) == 3 and all(math.isfinite(x) for x in bend)): raise ValueError(f'lean= is a direction of three numbers, not {tuple(bend)} at {tuple(round(x, 3) for x in mid)}')
+            plan.append((mid, n, k, bend))
         bare = set()
         if clear:
             usual = sorted(p.area for p in me.polygons)[len(me.polygons) // 2]; bare = {p.index for p, (_, _, k, _) in zip(me.polygons, plan) if p.area < 0.15 * usual or k < 0.1}      # nothing grows on a sliver
@@ -314,18 +318,32 @@ def tufts(obj, length, tip=0.6, lean=None, where=None, segments=2, jitter=0.25, 
         if clear and me and 'g' in locals() and (gone := wanted - g['count']): print(f'{name or obj.name}: {g["count"]} tufts; {gone} left out, because they would pass through a neighbour or stand on a sliver of a face')
 
 
-def _stray(me, much, seed, grows=None):
-    """Moves the points of a mesh about on its own surface, by up to `much` of a third of their shortest edge. Rims of open sheets, points on a sharp edge and points
-    outside `grows` stay."""
-    rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(me); bm.normal_update(); moves = []
-    surface = BVHTree.FromPolygons([v.co.copy() for v in bm.verts], [[v.index for v in f.verts] for f in bm.faces])
+def _stray(me, much, seed, grows=None, label='tufts'):
+    """Moves the points of a mesh about on its own surface, by up to `much` of a third of their shortest edge. A point goes no further than the faces round it: the
+    nearest place of the whole mesh can be the other side of a thin wall. Rims of open sheets, points on a sharp edge and points outside `grows` stay."""
+    rnd = random.Random(seed); bm = bmesh.new(); bm.from_mesh(me); bm.normal_update(); moves, held = [], 0
     for v in bm.verts:
         draw = Vector((rnd.gauss(0, 1), rnd.gauss(0, 1), rnd.gauss(0, 1)))
-        if v.is_boundary or not v.link_edges or (grows is not None and v.index not in grows) or any(len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(30) for e in v.link_edges): continue
-        way = draw - v.normal * draw.dot(v.normal); most = much * min(e.calc_length() for e in v.link_edges) / 3
-        if way.length: moves.append((v, v.co + way * min(1.0, most / way.length)))
-    for v, to in moves: v.co = surface.find_nearest(to)[0]
-    bm.to_mesh(me); bm.free(); me.update()
+        if v.is_boundary or not v.link_faces or (grows is not None and v.index not in grows): continue
+        if any(len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(30) for e in v.link_edges): held += 1; continue
+        most = much * min(e.calc_length() for e in v.link_edges) / 3; way = (draw - v.normal * draw.dot(v.normal)) * most      # by `most`, so that the units do not matter
+        if way.length:
+            ring = [[x.co.copy() for x in f.verts] for f in v.link_faces]; at = [c for f in ring for c in f]; start = [sum(map(len, ring[:i])) for i in range(len(ring))]
+            near = BVHTree.FromPolygons(at, [list(range(i, i + len(f))) for i, f in zip(start, ring)])
+            moves.append((v, near.find_nearest(v.co + way * min(1.0, most / way.length))[0]))
+    import mesh_check
+    bm.to_mesh(me); before = set(mesh_check.crossing(me)); home = {v.index: v.co.copy() for v, _ in moves}
+    for v, to in moves: v.co = to
+    bm.to_mesh(me)
+    while bad := set(mesh_check.crossing(me)) - before:      # a wall thinner than its facets are deep: a point along a facet dips through the other side
+        bm.faces.ensure_lookup_table(); back = [v for i in bad for v in bm.faces[i].verts if v.index in home]
+        if not back: break
+        for v in back:
+            if v.index in home: v.co = home.pop(v.index)
+        bm.to_mesh(me)
+    if held and held * 3 >= len(home): print(f'{label}: {held} points sit on a sharp edge (a fold over 30 degrees) and stayed, {len(home)} strayed. A finer or rounder skin strays more')
+    elif len(home) < len(moves): print(f'{label}: {len(moves) - len(home)} points stayed, because moved they took the skin through itself; {len(home)} strayed')
+    bm.free(); me.update()
 
 
 def _grow(me, co, plan, bare, length, tip, segments, jitter, seed, trim=None):
@@ -353,7 +371,9 @@ def _grow(me, co, plan, bare, length, tip, segments, jitter, seed, trim=None):
                 try: got = Vector(got); ok = len(got) == 3 and all(math.isfinite(x) for x in got) and (got - co[i]).length > 1e-9 * length
                 except (TypeError, ValueError): ok = False
                 if not ok: raise ValueError(f'trim= gave no point for the end at {tuple(round(x, 3) for x in tips[i])}: it returns where the strand is cut off, three numbers away from its root')
-                if (got - tips[i]).length > 1e-9 * length: cuts[i] = got
+                if (got - tips[i]).length > 1e-9 * length:
+                    if (got - co[i]).dot(n) <= 0: raise ValueError(f'trim= cut behind the face the strand grows on, at {tuple(round(x, 3) for x in got)}: the strand would grow inward')
+                    cuts[i] = got
         for s in range(1, segments + 1):
             new = [len(verts) + i for i in range(c)]
             for i in p.vertices:
@@ -422,18 +442,22 @@ def round_tufts(obj, levels=2, swell=0.3, name=None):
     me.attributes['crease_edge'].data.foreach_set('value', read(me.attributes['tuft edge'].data, 'value', 1, 'f4')); me.update(); subdivide(out, levels, levels); return bake(out)
 
 
-def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=None, jitter=0.2, segments=1, seed=0, material=None, fill=0.5):
+def pompom(name, radius, count=500, length=None, at=(0, 0, 0), tip=None, jitter=0.2, segments=1, seed=0, material=None, fill=None):
     """A bobble of cut wool: about `count` strands (in steps of 6, from 24) from a ball without rows or corners, 4 * segments + 1 quads each, every one cut off on
     one round outline, a little unevenly as scissors leave it. radius: to that outline. length: of the strands, a tenth of the radius or more (default: 0.55 of it).
-    With one segment the ends widen so that together they cover `fill` squared of the outline, and the gaps between them make it read as yarn; 0.8 is the most,
-    beyond that neighbours collide (tip= sets the end against the root by hand instead). jitter: how unlike the strands are, in where they stand and in how
+    With one segment the ends widen so that together they cover `fill` squared of the outline (0.5 unless said, 0.1 to 0.8), and the gaps between them make it read
+    as yarn; beyond 0.8 neighbours collide. tip= sets the end against the root by hand instead, with one segment up to where it would fill 0.8; fill= is refused
+    beside it, and with two segments or more, where it says nothing. jitter: how unlike the strands are, in where they stand and in how
     unevenly they are cut; from about 0.5 on a strand or a few may be left out, as they would pass through a neighbour. The detailed model is round_tufts(it),
     and a bake of it may leave 2 pixels in 100 empty. segments=2 and more round the ends: fur more than cut yarn."""
     if length is None: length = radius * 0.55
     if not 0.1 * radius <= length < radius: raise ValueError(f'a pompom needs a radius above 0 and tufts from a tenth of it to less than it (got radius {radius}, length {length})')
     if count < 24: raise ValueError(f'a pompom has 24 tufts or more, not {count}: fewer do not make a ball')
     if not 0 <= jitter < 1: raise ValueError(f'a jitter goes from 0 to below 1, not {jitter}')
-    if not 0 < fill <= 0.8: raise ValueError(f'fill goes from above 0 to 0.8, not {fill}')
+    if fill is not None and (tip is not None or segments != 1): raise ValueError(f'fill= sets the ends of strands of one segment that have no tip= of their own (got fill {fill}, tip {tip}, segments {segments})')
+    if fill is None: fill = 0.5
+    if not 0.1 <= fill <= 0.8: raise ValueError(f'fill goes from 0.1 to 0.8, not {fill}')
+    if tip is not None and segments == 1 and not tip * (radius - length) / radius <= 0.8 + 1e-9: raise ValueError(f'tip={tip} makes the ends wider than their places: up to {0.8 * radius / (radius - length):.2f} at this length, or neighbours pass through each other')
     k = round(count / 6) + 2; r = radius - length; rnd = random.Random(seed); bm = bmesh.new()      # k points make 2 * k - 4 triangles, and each triangle three quads
     for i in range(k):
         z = 1 - (2 * i + 1) / k; a = i * math.pi * (3 - math.sqrt(5)); q = Vector((math.cos(a) * math.sqrt(1 - z * z), math.sin(a) * math.sqrt(1 - z * z), z))      # an even spiral, as in a sunflower
