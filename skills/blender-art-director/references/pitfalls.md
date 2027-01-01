@@ -8,6 +8,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | The first script fails on a setting that was renamed | It was written for another Blender version | Run doctor.py first: it prints the version, the engine names and what is missing | `doctor.report` |
 | One long script, one render, and faults nobody saw | Nothing was looked at between the steps | Work in passes (blockout, forms, parts, finish) with a small render and a review after each | eye |
+| A character that mixes a drawn face with a solid one, and suits neither | No target was chosen before building: camera, face, texture and light were each decided alone | Choose `drawn`, `game` or `film` first and say it (`target=`): `targets.md` | `hero.check` |
 | Every part is fine but the picture feels wrong | Realistic, stylised and cel looks were mixed by accident | Choose one look in the brief | eye |
 | Detail was added and the picture is still dull | The blockout was not interesting as grey masses | Move the camera and the big masses first, while that is free | eye |
 | A check found a fault and the build went on | Its list was printed and nobody acted on it | Run it as a command: it ends with exit code 1 while a must fix stands. In a script, stop on `finding.must_fix(...)` | `finding.command` |

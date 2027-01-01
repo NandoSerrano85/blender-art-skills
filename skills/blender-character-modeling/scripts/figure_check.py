@@ -13,6 +13,8 @@
     fc.by_age(body, 2)                                # a figure that is meant to be young: is it a small adult? (only where a limit holds)
     fc.loops(body.mesh, body.bones)                   # rings of edges round each joint: what a bend folds along
     fc.fit(light.mesh, body.mesh, body.head_size)     # how closely a light skin from figure.retopo follows the body
+    fc.face_shade([head.mesh], 'game')                # edited normals that fail under a sun that moves
+    fc.mouth_fan([head.mesh])                         # triangles meeting at one point at the mouth, normals not edited
 
 Each note names the fault and the cure. What each looks like later is in references/pitfalls.md.
 """
@@ -587,11 +589,110 @@ def pose(joints, quiet=False):
     return r
 
 
-def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes'), kinds={}, age=None, head=None):
+# Edited normals and the mouth: the two mixes of blender-art-director's references/targets.md that cannot work. The limits were measured:
+# research_notes/Drawn game or film/face_normals.md.
+SUNS = [(math.sin(math.radians(a)) * .906, -math.cos(math.radians(a)) * .906, .423) for a in range(0, 360, 5)]       # all round, 25 degrees up
+SNAPS = .10            # of a face part: so much more than under its own normals changes between lit and shade in 5 degrees. Sound cases: .026 at most
+ASIDE = .05            # of a face part: turned over 75 degrees from its own normals. A head in a ball: 0; a ball round ears that stick out: .12
+FAN = 12               # triangles meeting at one point at the mouth. Sound heads, triangulated, decimated or remeshed: 10 at most
+
+
+def _face_parts(objects, kinds=None):
+    """The parts that show a face: head or face in the name, or listed in kinds={'face': [...]}."""
+    return [o for o in objects if o.type == 'MESH' and (o in (kinds or {}).get('face', ()) or finding.named(o.name, 'head', 'face'))]
+
+
+def _normals(obj):
+    """(edited, own, share of the surface, per corner) of the object as it renders, or None when no normals were edited. A drawn outline is left out."""
+    import numpy as np
+    ink = [m for m in obj.modifiers if m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport]
+    for m in ink: m.show_viewport = False
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); me = bpy.data.meshes.new_from_object(obj.evaluated_get(dg))
+    for m in ink: m.show_viewport = True
+    try:
+        if not me.has_custom_normals or not me.polygons: return None
+        shell = {i for i, m in enumerate(me.materials) if m and m.name.startswith('ink ')}
+        read = lambda: np.array([c.vector for c in me.corner_normals], float)
+        edited = read(); W = np.zeros(len(me.loops))
+        for p in me.polygons:
+            if p.material_index not in shell: W[p.loop_start:p.loop_start + p.loop_total] = p.area / p.loop_total
+        me.attributes.remove(me.attributes['custom_normal']); me.update(); own = read()
+        turn = np.array(obj.matrix_world.to_3x3().inverted_safe().transposed(), float)
+        to_world = lambda n: (lambda v: v / np.maximum(np.linalg.norm(v, axis=1), 1e-9)[:, None])(n @ turn.T)
+        return to_world(edited), to_world(own), W / max(W.sum(), 1e-12)
+    finally: bpy.data.meshes.remove(me)
+
+
+def _jump(normals, share):
+    """The largest share of the surface that changes between lit and shade from one sun to the next."""
+    import numpy as np
+    lit = np.array([share[normals @ np.array(s) > .02].sum() for s in SUNS])
+    return float(np.abs(lit - np.roll(lit, 1)).max())
+
+
+def face_shade(objects, target=None, quiet=False):
+    """Do the edited normals of these face parts hold up under a sun that moves round the head? Edited normals are no fault in themselves: a
+    ball or an egg (toon.round_normals) gives one clean edge that moves smoothly. Flat groups of one direction turn from lit to shade at once,
+    and a ball over a part that sticks out lights that part as if it were the ball. Looked at for the game target, and with none stated, as the
+    usual one; 'drawn' and 'film' light a face on purpose and hear nothing. A drawn patch on under about a third of the front is not found."""
+    finding.target(target); notes = []
+    if target in ('drawn', 'film'): return notes
+    why = 'the game target has a free camera and a sun that moves' if target else 'no target is stated, so it is held to the usual one, the game'
+    for o in objects:
+        got = _normals(o)
+        if got is None: continue
+        edited, own, share = got; now, was = _jump(edited, share), _jump(own, share); aside = float(share[(edited * own).sum(1) < math.cos(math.radians(75))].sum())
+        if now - was > SNAPS:
+            notes.append(should(f'the edited normals of {o.name} make {now:.0%} of it change between lit and shade as the sun turns 5 degrees ({was:.0%} with its own): shapes drawn for one light snap on and off, and {why}',
+                                "Round them (toon.round_normals), which moves smoothly, or say target='drawn' and keep the light fixed", object=o.name))
+        if aside > ASIDE:
+            notes.append(note(f'{aside:.0%} of {o.name} has its normal turned more than 75 degrees from the surface: such a part, an ear in a ball, is shaded by a shape it does not have, dark toward the sun and lit from behind',
+                              'Round the head without the parts that stick out, or make them parts of their own', object=o.name))
+    return _say(quiet, notes, 'the face normals hold up under a sun that moves', '', 'face_shade')
+
+
+def _mouth_fan(obj):
+    """(most triangles that meet at one point in the mouth area, that point's corners), front of the face toward -Y."""
+    me = obj.data; M = obj.matrix_world
+    if not me.polygons: return 0, []
+    co = [M @ v.co for v in me.vertices]; lo = [min(p[i] for p in co) for i in range(3)]; hi = [max(p[i] for p in co) for i in range(3)]
+    at = {}
+    for p in me.polygons:
+        if p.loop_total == 3:
+            for i, l in zip(p.vertices, p.loop_indices): at.setdefault(i, []).append((l, p.index))
+    turn = M.to_3x3().inverted_safe().transposed(); mid, wide = (lo[0] + hi[0]) / 2, hi[0] - lo[0]; best = (0, [])
+    for i, around in at.items():
+        p = co[i]
+        if len(around) <= best[0] or abs(p.x - mid) > .25 * wide or p.z > lo[2] + .45 * (hi[2] - lo[2]): continue         # the lower face, near the middle
+        front = turn @ sum((me.polygons[f].normal * me.polygons[f].area for _, f in around), Vector())
+        if front.length and front.normalized().y < -.5: best = (len(around), [l for l, _ in around])
+    return best
+
+
+def mouth_fan(objects, quiet=False):
+    """A mouth built as a fan of triangles needs edited normals, or the light breaks into a star round it (the source of references/targets.md
+    says so; the kit builds no such mouth, so this is for a head that came from elsewhere or was made by hand). Reports a point in the mouth
+    area where FAN or more triangles meet while the normals there are the mesh's own. A fan of long four-sided faces is not found."""
+    notes = []
+    for o in objects:
+        n, corners = _mouth_fan(o)
+        if n < FAN: continue
+        me = o.data
+        if me.has_custom_normals:                           # edited: do the corners of the fan differ from the mesh's own normals?
+            plain = me.copy(); plain.attributes.remove(plain.attributes['custom_normal']); plain.update()
+            moved = sum(me.corner_normals[l].vector.angle(plain.corner_normals[l].vector, 0) > math.radians(3) for l in corners); bpy.data.meshes.remove(plain)
+            if moved > len(corners) / 2: continue
+        notes.append(should(f'{n} triangles meet at one point at the mouth of {o.name} and its normals are not edited: the light breaks into a star there',
+                            'Lay the mouth in rings of quads, or edit its normals (toon.round_normals)', object=o.name))
+    return _say(quiet, notes, 'no fan of triangles at a mouth with unedited normals', '', 'mouth_fan')
+
+
+def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes'), kinds={}, age=None, head=None, target=None):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
     skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges.
     age: what the figure is meant to be, a preset of figure.body or years. Then by_age() is run too (head: the head's height, chin to crown,
     where the body does not carry it), and anatomy() holds the floors of that age and compares the body with the kit's child of that age. It is never guessed.
+    target: 'game', 'drawn' or 'film', for face_shade; without it the one written on the parts (hero.mark).
     hero: True for a character that others will rig, dress and repaint: it is then also held to segments (needs= says which parts the design has, kinds= which object is what) and pose. Returns all notes."""
     notes = []; years = None
     if age is not None:
@@ -604,6 +705,8 @@ def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=F
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
+    shown = _face_parts([body.mesh, *parts], kinds); said = {o.get('hero target') for o in (body.mesh, *parts)} - {None}
+    notes += face_shade(shown, target or (said.pop() if len(said) == 1 else None), quiet=True) + mouth_fan(shown, quiet=True)
     if hero:
         notes += segments(body, clothes, parts, needs, quiet=True, kinds=kinds)['notes']
         if getattr(body, 'joints', None): notes += pose(body.joints, quiet=True)['notes']

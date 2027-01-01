@@ -70,6 +70,30 @@ def heroes(objects):
     return out
 
 
+TARGETS = ('game', 'drawn', 'film')       # what a character is built for (blender-art-director, references/targets.md); the first is the usual one
+
+
+def target(value):
+    """value when it is a target, or None for none; anything else is refused."""
+    if value is not None and value not in TARGETS: raise ValueError(f'target is one of {", ".join(TARGETS)}, not {value!r}')
+    return value
+
+
+def character(objects):
+    """Do the names say that a character is among these objects? A head or a face, and beside it something only a face has. A hammer's head is not one."""
+    names = [o.name for o in objects if o.type == 'MESH']
+    return any(named(n, 'head', 'face') for n in names) and any(named(n, 'eye', 'eyeball', 'iris', 'pupil', 'brow', 'eyebrow', 'lash', 'hair', 'haircap', 'fringe', 'mouth') for n in names)
+
+
+def aimed(objects):
+    """The targets of what these objects show, as words for a stamp: the stated ones (obj['hero target'], written by hero.mark and hero.build),
+    'not stated' for a character that has none, and [] where there is neither."""
+    objects = list(objects); said = sorted({str(o['hero target']) for o in objects if o.get('hero target')})
+    bare = [parts for parts in heroes(objects).values() if not any(o.get('hero target') for o in parts) and character(parts)]
+    if bare or not said and character(objects): said.append('not stated')
+    return said
+
+
 def about(findings, object='', check=''):
     """Say on which object and by which check these were found (what is already said stays). Refuses plain text: a note without a severity
     cannot be put in order, and would be lost in the file."""
@@ -144,8 +168,11 @@ def stamp(scene=None):
     """What a picture made now, or this list, is made by: two of them can only be compared by someone who knows."""
     sc = scene or bpy.context.scene; r, v = sc.render, sc.view_settings; device, d = _device(sc), _driver()
     driver = 'none needed' if r.engine == 'CYCLES' and device == 'processor' else ', '.join(d) if d else 'not readable before something is drawn'
-    return {'blender': bpy.app.version_string, 'engine': r.engine, 'device': device, 'driver': driver, 'view transform': v.view_transform, 'look': v.look,
-            'exposure': round(v.exposure, 3), 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
+    out = {'blender': bpy.app.version_string, 'engine': r.engine, 'device': device, 'driver': driver, 'view transform': v.view_transform, 'look': v.look,
+           'exposure': round(v.exposure, 3), 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
+    aim = aimed(o for o in sc.objects if not o.hide_render)
+    if aim: out['target'] = ', '.join(aim)
+    return out
 
 
 MADE = ('blender', 'engine', 'device', 'view transform', 'look', 'exposure')         # what changes a picture
@@ -174,7 +201,8 @@ def _in_words(s):
     if s['driver'] != 'none needed': parts.append(f'driver: {s["driver"]}')
     look = f', {s["look"]}' if s['look'] not in ('', 'None') else ''
     exposure = f', exposure {s["exposure"]:+g}' if s['exposure'] else ''
-    return parts + [f'view {s["view transform"]}{look}{exposure}', s['date']]
+    aim = [f'target: {s["target"]}'] if s.get('target') else []
+    return parts + [f'view {s["view transform"]}{look}{exposure}', *aim, s['date']]
 
 
 def _lines(parts, wide, room):
@@ -247,7 +275,7 @@ def mark(path, said=None):
     with open(path, 'rb') as f: b, places = f.read(), [(kind, _ours(kind, body), start, end) for kind, body, start, end in _chunks(f)]
     if not places: raise ValueError(f'{path} is not a PNG: only a PNG can carry the stamp')
     said = said or stamp(); whole = 'blender' in said or 'scene' in said                    # a stamp of its own, or a word to add to the one that is there
-    more = {k: v for k, v in (marked(path) or {}).items() if not (whole and k in (*MADE, 'driver', 'date', 'speaks of', 'scene'))}
+    more = {k: v for k, v in (marked(path) or {}).items() if not (whole and k in (*MADE, 'driver', 'date', 'speaks of', 'scene', 'target'))}
     said = {**more, **said}
     text = b'iTXt' + b'blender-art-skills\0\0\0\0\0' + json.dumps(said).encode('utf-8'); new = struct.pack('>I', len(text) - 4) + text + struct.pack('>I', zlib.crc32(text))
     view = memoryview(b); out = [view[:8]]
