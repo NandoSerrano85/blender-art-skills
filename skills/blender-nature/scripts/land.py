@@ -152,7 +152,8 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .6), stone, '#8b97a6')                                                    # cool grey where the stone is weathered
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.add('SeparateXYZ', {'Vector': n.co}).outputs['Z'], .22, .0), .55), stone, '#7b8390')                # and darker toward the ground it stands in
         warp = n.add('VectorMath', {0: n.co, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.5, 'Detail': 2.0}).outputs[1], 'Scale': .35}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
-        crack = n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)), n.ramp(attr('tone'), .30, .36))      # cracked facets and whole ones: a crack ends where its facet ends; stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
+        crack = n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)), n.ramp(attr('tone'), .30, .36))      # cracked facets and whole ones: a crack ends where its facet ends
+        stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
         seam = attr('seam'); up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']; line = n.ramp(seam, .4, .6)      # a boulder: a dark line in the crevice where two blocks meet
         stone = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', n.math('MULTIPLY', attr('worn'), n.ramp(up, -.2, .5)), n.ramp(n.noise(1.4, 2), .30, .62)), .6), stone, '#f1e9d6')      # and its worn outer edges are pale, where they look up or out
         stone = n.mix(n.math('MULTIPLY', line, .85), stone, '#4a4340')
@@ -425,12 +426,15 @@ def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=11, chisel=.6, moss=.4, seed=1,
     tops = [p for p in me.polygons if facet[p.index] and p.normal.z > .72 and p.center.z > .25 * size[2] and p.area > .012 * size[0] * size[1]]
     if len(tops) and tufts and moss:                        # moss as it grows: cushions of real shape in a patch or two on each face that looks up, grass standing in them
         k = parts.Kit(); top = []; thick = .035 + .03 * small
+        from mathutils.bvhtree import BVHTree
+        skin = BVHTree.FromPolygons([tuple(v) for v in V], [tuple(p.vertices) for p in me.polygons])
         for p in tops:
             ring = np.array([V[i] for i in p.vertices]); mid = ring.mean(0); fn_ = unit(np.array(p.normal[:])); u = unit(np.cross(fn_, (1.0, .3, .2))); w = np.cross(fn_, u); reach = np.linalg.norm(ring - mid, axis=1).mean()
             for _ in range(1 + (p.area * moss > .35)):
                 heart = mid + (ring[rng.integers(len(ring))] - mid) * rng.uniform(.1, .6); many = max(6, round(26 * moss * min(1.0, p.area / .25))); wide = min(.42, reach * .5) * (.6 + .5 * moss)
                 for i in range(many):                       # many small cushions pressed together, higher toward the heart of the patch: a lumpy mat, not a disc
                     off = (u * rng.normal() + w * rng.normal()) * wide * .45; q = heart + off; q = mid + (q - mid) * min(1.0, .9 * reach / max(np.linalg.norm(q - mid), 1e-9)); near = math.exp(-(np.linalg.norm(off) / wide) ** 2 * 2); tall = thick * rng.uniform(.8, 1.3) * (.55 + .9 * near)
+                    q = np.array(skin.find_nearest(Vector(q))[0])      # on the rock: a patch that runs past the edge of its face would hang in the air
                     _cushion(k, top, rng, q, fn_, rng.uniform(.045, .085) * (.7 + .6 * near), tall, 0, near)
                     if rng.random() < .22 * moss + .05: _blades(k, top, rng, q + fn_ * tall * .5, rng.uniform(.06, .13), 5, .04, .013, mat=1)
         g = k.object(f'{name} moss', [painted('moss'), painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(top).tolist()); g.parent = o; g['land'] = 'moss'
@@ -492,7 +496,7 @@ def tuft(height=.32, blades=9, spread=.10, width=.024, seed=1, name=None, materi
     o = k.object(name or f'tuft {seed}', [material or painted('grass')], collection, link); o.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); o['nature'] = 'tuft'; return o
 
 
-def verge(ground, per_m2=130, height=.26, seed=1, name='verge', material=None):
+def verge(ground, per_m2=350, height=.26, seed=1, name='verge', material=None):
     """Where grass meets a path it does not stop on a line: it gets shorter, thinner and paler, and a few tufts stand out on the earth.
     This is that strip for a ground from land.ground: short tufts, many and tall by the turf, few and low on the path. Use it with
     flora.cover(avoid=land.keep_off(ground)), which ends the tall grass at the border. per_m2: tufts on a square metre
@@ -512,7 +516,7 @@ def verge(ground, per_m2=130, height=.26, seed=1, name='verge', material=None):
     rng = np.random.default_rng((seed * 263 + 11) % 2**63); band = np.where(want > .01)[0]
     want = want[band] * (.55 + .45 * _noise(P[band, :2] / .6, seed + 6)); many = per_m2 * cell * cell * want
     if many.sum() > 200_000: raise ValueError(f'{many.sum():,.0f} tufts is more than the limit of 200,000: lower per_m2')
-    n = rng.poisson(many); i = np.repeat(band, n)      # thinner toward the path, and in patches
+    n = rng.poisson(many); i = np.repeat(band, n)      # thinner toward the path, and a little uneven
     if not len(i): raise ValueError('no tuft grew: raise per_m2')
     Q = P[i] + np.column_stack([rng.uniform(-.5, .5, (len(i), 2)) * cell, np.zeros(len(i))]); Q[:, 2] = globals()['height'](ground, Q[:, 0], Q[:, 1], missing=Q[:, 2]) - .008      # on the surface, not at the height of the nearest point
     q = rng.uniform(0, 2 * math.pi, len(i)); M = [parts.frame((0, 0, 0), (math.cos(x), math.sin(x), 0), (0, 0, 1))[:3, :3] for x in q]

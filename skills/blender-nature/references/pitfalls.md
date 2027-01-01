@@ -59,6 +59,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | No shadows at all | A world brighter than 1 lights the shade too | Lower the world | `nature_check.meadow` |
 | Grey, dull greens and path | AgX, Blender's default view transform | `view_transform = 'Standard'` | `nature_check.meadow` |
 | Shadows half filled in | A second strong sun | One sun for the picture | `nature_check.meadow` |
+| Shadows half filled in, with only one sun | An area, point or spot lamp in the scene | Hide it from the render; the paint is lit by the one sun | `nature_check.meadow` |
+| The whole meadow in shade under a strong sun | The sun was turned below the horizon | `land.sun(direction)` with a direction above the ground | `nature_check.meadow` |
+| A rock in the air on one side of a field | It stands over the edge of its ground | Move it inward; `on=` stands it on what is under it | `nature_check.meadow` |
 | A rock floats on one side | It was placed at a guessed height | `land.rock(..., on=ground)` | `nature_check.meadow` |
 | Foliage flat or lit from nowhere | Its paint reads a sun that was deleted, or one of another scene | `land.painted('leaf')` again, in this scene | `nature_check.meadow` |
 | A crown lit from another side than the ground | A toon material reads `toon.light`, not `land.sun` | `toon.light` with the same direction, without `cast=True` | eye |

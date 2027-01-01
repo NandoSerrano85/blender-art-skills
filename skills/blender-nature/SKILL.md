@@ -71,7 +71,7 @@ The rest of a drawn meadow is in `land`, for Eevee:
 import land, drawn
 land.sun((-.6, -.4, .7));  g = land.ground((30, 30), path=[(-15, -2), (-3, 1), (15, 3)])       # the attribute 'soil' is the path
 land.rock((1.6, 1.2, .9), at=(-4, 3, 0), moss=.5, on=g);  land.pebbles(g)                                         # a block cut into flat faces; stones on the path
-flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=80, contrast=.3, avoid=land.keep_off(g));  land.verge(g)   # tall grass, then the short strip onto the path
+flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=90, contrast=.3, avoid=land.keep_off(g));  land.verge(g)   # tall grass, then the short strip onto the path
 t = tree.grow('oak', detail=.15, at=(7, 10, 0));  drawn.foliage(t, land.painted('leaf'));  drawn.trunk(t);  t.wood.data.materials[0] = land.painted('bark')
 ```
 
