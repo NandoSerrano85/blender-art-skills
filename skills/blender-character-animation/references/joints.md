@@ -79,7 +79,7 @@ One cycle is two steps. 0 is the heel of one foot landing.
 | Faster | stride and steps a minute grow in the same share, from 98 steps a minute on | V |
 | Too fast | speed² / (g × leg) over 1: the body would leave the ground. People run from about 0.5 | U |
 
-`walk` takes the knee curve and the feet, and works the height of the hips out of them. What that leaves, on an adult of 24 frames: in the swing the knee stays within 5 degrees of its curve, in the first tenth of the cycle it is up to 9 over it, and the ankle folds 16 degrees where T measured 9.5. Lengths follow the leg, times its square root, as a pendulum (derived). Under 98 steps a minute, where V does not hold, the same share goes on down to half the usual stride, and shorter steps keep that pace (house). A chibi must lift its large feet higher: its knee bends 88 degrees in the swing at 3.5 heads, 113 at 2.5, and its ankle folds up to 25.
+`walk` takes the knee curve and the feet, and works the height of the hips out of them. What that leaves, on an adult of 24 frames: in the swing the knee stays within 5 degrees of its curve, in the first tenth of the cycle it is up to 10 over it, and the ankle folds 16 degrees where T measured 9.5. Lengths follow the leg, times its square root, as a pendulum (derived). Under 98 steps a minute, where V does not hold, the same share goes on down to half the usual stride, and shorter steps keep that pace (house). A chibi must lift its large feet higher: its knee bends 88 degrees in the swing at 3.5 heads, 113 at 2.5, and its ankle folds up to 25.
 
 ## Jump and landing
 

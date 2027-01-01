@@ -1660,8 +1660,8 @@ def _():
     X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1)); base = f.body(1.7, 7.5).bones; about = lambda ax, d: Quaternion(ax, math.radians(d)); wrong = []; asked = [0]
     for name, bones in (('A', base), ('T', f.body(1.7, 7.5, arms=0).bones), ('arms down', f.body(1.7, 7.5, arms=70).bones), ('legs out 15', legs_out(base, 15)), ('legs out 30', legs_out(base, 30))):
         reset(); rig = m.rig('rig', bones); p = joints.person(rig); g = p.bone
-        def ask(bone, turn, what, fine=True):
-            asked[0] += 1; hard_ = [str(x) for x in joints.allow(rig, bone, {1: turn.to_matrix()}) if x.severity == 'must fix']
+        def ask(bone, turn, what, fine=True, bar=('must fix',)):
+            asked[0] += 1; hard_ = [str(x) for x in joints.allow(rig, bone, {1: turn.to_matrix()}) if x.severity in bar]
             if bool(hard_) == fine: wrong.append(f'{name}, {bone} {what}: {hard_ or "passed"}')
         for s, w in (('.L', 1), ('.R', -1)):
             way = lambda a, h: -Z * math.cos(math.radians(a)) + (X * w * math.cos(math.radians(h)) - Y * math.sin(math.radians(h))) * math.sin(math.radians(a))      # a degrees from hanging, h ahead of the side
@@ -1683,9 +1683,10 @@ def _():
             for a in range(0, 91, 15): ask(g['leg' + s], to(way(a, -20)), f'thigh spread {a}, a little back')
             for a in (60, 90, 120, 170): ask(g['leg' + s], to(way(a, -90)), f'thigh {a} back', False)
             ask(g['leg' + s], to(way(172, 90)), 'thigh 172 up', False); t_ = u; c = p.rest('shin' + s)
-            for k, fold in enumerate(p.folds('knee', s)):      # square to the hips, and to its own foot
+            own = Vector(bones['foot' + s][0]) - Vector(bones['toe' + s][1]); own.z = 0; level = lambda v: (v - t_ * v.dot(t_)).normalized()
+            for k, fold in enumerate((level(Y), level(own))):      # square to the hips, and to its own foot
                 axis = t_.cross(fold); zero = math.degrees(math.atan2(c.dot(fold), c.dot(t_)))
-                for a in range(0, 151, 15): ask(g['shin' + s], about(axis, a - zero), f'knee {a} on axis {k}')
+                for a in range(0, 151, 15): ask(g['shin' + s], about(axis, a - zero), f'knee {a} on axis {k}', bar=('must fix', 'should fix'))
                 for a in (40, 90): ask(g['shin' + s], about(axis, -a), f'knee {a} backward on axis {k}', False); ask(g['shin' + s], about(fold, a), f'knee {a} across axis {k}', False); ask(g['shin' + s], about(fold, -a), f'knee {-a} across axis {k}', False)
             e = p.toward(s); side = Z.cross(e)
             for a in range(-20, 51, 10):
