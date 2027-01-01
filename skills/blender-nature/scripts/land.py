@@ -448,7 +448,7 @@ def _stand(o, on, V, height_):
     base = V[V[:, 2] < height_[0] * 1e-3]; base = np.concatenate([base, (base + np.roll(base, 1, 0)) / 2]); turn = Quaternion((0, 0, 1), o.rotation_euler.z); at = np.array(o.location)
     R = np.array(turn.to_matrix()); P = base @ R.T; h = height(on, at[0] + P[:, 0], at[1] + P[:, 1]); a = np.linalg.lstsq(np.column_stack([P[:, :2], np.ones(len(P))]), h, rcond=None)[0][:2]      # the slope: a plane through the ground under its base
     slope = math.atan(float(np.hypot(*a))); lean = min(slope, math.radians(45)) * height_[1]
-    if lean > 1e-4: turn = Quaternion(Vector((-a[1], a[0], 0)), lean) @ turn
+    if lean > 1e-4: turn = Quaternion(Vector((a[1], -a[0], 0)), lean) @ turn
     o.rotation_euler = turn.to_euler(); P = base @ np.array(turn.to_matrix()).T
     o.location.z = float(np.min(height(on, at[0] + P[:, 0], at[1] + P[:, 1]) - P[:, 2])) - .02 * height_[0]; o['on'] = on.name
 
@@ -543,7 +543,7 @@ def _blocks(size, blocks, cuts, chisel, detail, soft, seed, pull, attempt, crevi
         bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone'); q = turn0 + 2 * math.pi * (i + rng.uniform(-.3, .3)) / max(1, blocks - 1); f = rng.uniform(.45, .8)
         spot = (rng.uniform(-.1, .1) * size[0], rng.uniform(-.08, .08) * size[1]) if i == 0 else (math.cos(q) * a[0] * rng.uniform(.55, .9), math.sin(q) * a[1] * rng.uniform(.55, .9))
         if i: spot = (spot[0] * pull + shake.uniform(-1, 1) * small * .004 * attempt, spot[1] * pull + shake.uniform(-1, 1) * small * .004 * attempt)      # a loose block is drawn in; a second try shakes the side blocks a little
-        layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8, flakes=flakes, second=np.random.default_rng((seed * 389 + 101 * i + 7) % 2**63))      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
+        layers = _stone(bm, layers, rng, a if i == 0 else a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), cuts if i == 0 else max(3, cuts - 3), chisel, level if i == 0 else max(2, level - 1), at=spot, square=2.8, flakes=flakes if attempt < 6 else 0, second=np.random.default_rng((seed * 389 + 101 * i + 7 + 7919 * attempt) % 2**63))      # rounder than a stone of land.rock, so the cuts decide its shape and not the sides of a box
         if i: bmesh.ops.rotate(bm, verts=bm.verts[:], cent=(spot[0], spot[1], 0), matrix=Matrix.Rotation(rng.uniform(0, 3.14), 3, 'Z'))
         _weld(bm, small * 4e-3); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
         if soft > 0: bm, layers = _worn(bm, layers, soft * small * .022, small, mark=True)      # a block is convex, so its edges are worn off it before the joining: a bevel of the joined rock folds

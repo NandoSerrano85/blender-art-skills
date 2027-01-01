@@ -1016,6 +1016,101 @@ def _():
     expect(len(bpy.data.meshes) <= empty + 1, f'a refused call left {len(bpy.data.meshes) - empty} meshes'); drawn.foliage(u, land.painted('leaf'), cards=20, leaves=3, size=np.float32(.5), seed=np.int64(2))
 
 
+def _stone_card(sc, x, y, normal, across=0.0, worn=1, weather=None, half=.9):
+    """A square of stone at (x, y), 1.8 m wide, its face turned to `normal`; across: the values at its two long edges, or one for all of it."""
+    from mathutils import Vector
+    q = Vector((0, 0, 1)).rotation_difference(Vector(normal).normalized()); corners = [(-half, -half), (half, -half), (half, half), (-half, half)]
+    me = bpy.data.meshes.new('stone card'); me.from_pydata([q @ Vector((a, b, 0)) for a, b in corners], [], [(0, 1, 2, 3)])
+    for k, v in (('tone', .5), ('moss', 0), ('worn', worn), ('seam', 0)): land._value(me, k, [v] * 4)
+    ends = across if isinstance(across, tuple) else (across, across)
+    me.attributes.new('across', 'FLOAT', 'CORNER').data.foreach_set('value', np.array([ends[0], ends[0], ends[1], ends[1]], np.float32))
+    me.materials.append(land.painted('rock', weather=weather)); o = bpy.data.objects.new('stone card', me); sc.collection.objects.link(o); o.location = (x, y, 0); return o
+
+
+PLAIN = {'patches': 0, 'tear': 0, 'blots': 0, 'lichen': 0}
+
+
+@case('the worn line of a drawn stone is wide here and thin there, is rubbed out in places, and is faint or gone where the stone is in shade', needs='eevee', slow=True)
+def _():
+    def shot(sun, normal, worn, weather, across=(-20, 20)):
+        sc = reset(); sc.world.color = (1, 1, 1); land.sun(sun); _stone_card(sc, 0, 0, normal, across, worn, dict(PLAIN, **weather))
+        return _top(sc, 'stone_line.png', 2.0, 240).sum(2)
+    def lines(sun, normal, **weather):                      # the card with its line, less the same card without one
+        return np.maximum(shot(sun, normal, 1, weather) - shot(sun, normal, 0, weather), 0)[:, :]
+    flat = (0, 0, 1); even = lines((0, 0, 1), flat, line_vary=0, line_break=0) > .04; odd = lines((0, 0, 1), flat) > .04
+    cols = lambda a: a.sum(0)[a.sum(1).size // 12: -a.sum(1).size // 12].astype(float)
+    w0, w1 = cols(even), cols(odd); expect(w0.mean() > 6, f'no line on a lit stone: {w0.mean():.0f} pixels wide')
+    expect(w0.std() / w0.mean() < .08, f'line_vary=0 and line_break=0 still give an uneven line: {w0.std() / w0.mean():.2f}'); expect(w1.std() / max(w1.mean(), 1) > .35, f'the line is of one width all along: {w1.std() / max(w1.mean(), 1):.2f}')
+    gone = float((w1 < .15 * w0.mean()).mean()); between(gone, .05, .6, 'share of the line that is rubbed out')
+    lit = lines((.6, 0, .8), (.3, 0, 1), line_break=0).mean(); shade = lines((1, 0, .12), (-.5, 0, 1), line_break=0).mean(); kept = lines((1, 0, .12), (-.5, 0, 1), line_break=0, line_shade=1).mean()
+    metric('drawn stone: the worn line in shade against in sun', shade / lit); expect(shade < .35 * lit, f'the line is as strong in shade as in sun: {shade:.3f} and {lit:.3f}'); expect(kept > 1.8 * shade, f'line_shade does nothing: {kept:.3f} and {shade:.3f}')
+
+
+@case('the weather of a drawn stone, each on its own: patches, blots and lichen change its paint, and tear breaks the edge of its shade', needs='eevee', slow=True)
+def _():
+    def shot(sun, normal, **weather):
+        sc = reset(); sc.world.color = (1, 1, 1); land.sun(sun); _stone_card(sc, 0, 0, normal, worn=0, weather=weather)
+        return _top(sc, 'stone_weather.png', 2.0, 240)[20:-20, 20:-20]
+    plain = shot((0, 0, 1), (0, 0, 1), **PLAIN)
+    for key, least in (('patches', .012), ('blots', .008), ('lichen', .004)):
+        changed = float(np.abs(shot((0, 0, 1), (0, 0, 1), **dict(PLAIN, **{key: 1})) - plain).mean()); expect(changed > least, f'{key}=1 changes the paint by {changed:.4f}')
+    grazing = ((1, 0, .02), (0, 0, 1)); still, torn = [shot(*grazing, **dict(PLAIN, tear=t)).sum(2) for t in (0, 1)]
+    def bright(a): return float((a > np.median(still) + .25).mean())
+    expect(bright(still) < .02 < bright(torn), f'tear=1 carries no light over the edge of the shade: {bright(still):.3f} and {bright(torn):.3f} of the face')
+    raises(lambda: land.painted('rock', weather={'moss': 1}), 'any of'); raises(lambda: land.painted('turf', weather={'tear': 1}), "for 'rock'"); raises(lambda: land.painted('rock', weather={'blots': 2}), 'from 0 to 1')
+    expect(land.painted('rock', weather={'lichen': .9}) != land.painted('rock'), 'other weather gave the same material')
+
+
+@case('a stone of land.rock is made up as a boulder is: one paint, worn strips that say how far across them a point is, and flat faces lit as flat')
+def _():
+    r = land.rock((1.2, .95, .75), seed=5, tufts=False); b = land.boulder((2.2, 1.6, 1.1), seed=5, tufts=False); expect(r.data.materials[0] == b.data.materials[0], 'stones and boulders have two paints')
+    for o in (r, b):
+        me = o.data; worn, seam, tone = attr(o, 'worn'), attr(o, 'seam'), attr(o, 'tone'); across = attr(o, 'across'); expect(worn.sum() > 30 and len(across) == len(me.loops), f'{o.name}: {int(worn.sum())} faces of worn edge')
+        on = np.zeros(len(me.loops), bool)
+        for p in me.polygons:
+            if worn[p.index]: on[list(p.loop_indices)] = True
+        expect(np.abs(across[~on]).max() == 0, f'{o.name}: a face that is no strip has a place across one'); between(float(np.abs(across[on]).max()), .5, 12, f'{o.name}: how far across, in half widths of a worn strip')
+        N = np.array([c.vector[:] for c in me.corner_normals]); big = [p for p in me.polygons if not worn[p.index] and not seam[p.index] and p.area > .03 and p.normal.z > -.9 and abs(tone[p.index] - .6) > 1e-6]
+        lit = float(np.average([np.mean([np.degrees(np.arccos(np.clip(N[i] @ np.array(p.normal), -1, 1))) for i in p.loop_indices]) for p in big], weights=[p.area for p in big])); expect(len(big) > 5 and lit < 3, f'{o.name}: the large flat faces are lit as if turned {lit:.1f} degrees, by area')
+
+
+@case('a boulder is flaked at two depths and its whole stack leans, and with neither asked for it is not')
+def _():
+    import bmesh
+    def block(flakes):
+        bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone')
+        land._stone(bm, layers, np.random.default_rng(4), np.array([1.0, .8, .6]), 9, 0, 4, square=2.8, flakes=flakes, second=np.random.default_rng(9)); bm.normal_update()
+        return np.array([v.co[:] for v in bm.verts]) - (0, 0, .33), {tuple(np.round(f.normal, 3)) for f in bm.faces if f[bm.faces.layers.int['cut']]}
+    (P, plain), (Q, flaked) = block(0), block(1); new = [np.array(n) for n in flaked - plain]; expect(len(new) >= 4, f'flakes=1 leaves {len(new)} new faces')
+    depth = np.array([((P @ n).max() - (Q @ n).max()) / 1.2 for n in new]); shallow, deep = int(((depth > .02) & (depth < .07)).sum()), int(((depth > .08) & (depth < .22)).sum())
+    expect(shallow >= 2 and deep >= 2 and depth.max() < .25, f'second cuts at two depths were wanted, not shares of the block of {np.round(np.sort(depth), 3)}')
+    def facets(**kw):
+        out = []
+        for seed in range(6):
+            o = land.boulder((2.2, 1.6, 1.1), seed=seed, tufts=False, **kw); tone = attr(o, 'tone'); area = np.array([p.area for p in o.data.polygons]); N = np.array([p.normal[:] for p in o.data.polygons]); big = (area > .004) & (np.abs(tone - .6) > 1e-6) & (N[:, 2] > -.9); out.append(N[big]); bpy.data.objects.remove(o)
+        return out
+    level, leant, flat = facets(lean=0, flakes=0), facets(lean=10, flakes=0), facets(lean=0, flakes=1)
+    expect(sum(map(len, flat)) > 1.15 * sum(map(len, level)), f'flakes=1 makes no more facets: {sum(map(len, flat))} and {sum(map(len, level))}')
+    turned = float(np.median([np.degrees(np.arccos(np.clip((b @ a.T).max(1), -1, 1))).mean() for a, b in zip(level, leant)])); between(turned, 3.0, 12.0, 'degrees that the faces of a boulder turn when it leans by 10')
+    raises(lambda: land.boulder(lean=40), 'from 0 to 20'); raises(lambda: land.boulder(flakes=2), 'from 0 to 1')
+
+
+@case('on a slope of 25 degrees a stone leans with the ground, and under a quarter of its points are below it')
+def _():
+    import math as m
+    from mathutils import Vector
+    for build in (land.rock, land.boulder):
+        for seed in range(6):
+            sc = reset(); g = land.ground((20, 20), relief=0); rise = m.tan(m.radians(25))
+            for v in g.data.vertices: v.co.z += v.co.x * rise * .8 + v.co.y * rise * .6      # downhill to neither axis of the stone
+            g.data.update(); o = build(seed=seed, on=g, at=(1, 1, 0), turn=seed * 47, tufts=False); bpy.context.view_layer.update()
+            up = o.matrix_world.to_quaternion() @ Vector((0, 0, 1)); true = Vector((-rise * .8, -rise * .6, 1)).normalized(); off = m.degrees(up.angle(true)); expect(off < 3, f'{build.__name__} {seed}: it leans {off:.0f} degrees off the slope')
+            W = np.array([o.matrix_world @ v.co for v in o.data.vertices]); below = W[:, 2] - land.height(g, W[:, 0], W[:, 1]); base = places(o)[:, 2] < 1e-3
+            expect((below < 0).mean() < .25, f'{build.__name__} {seed}: {(below < 0).mean():.0%} of its points are below the ground'); expect(((below < 0) & ~base).mean() < .08, f'{build.__name__} {seed}: {((below < 0) & ~base).mean():.0%} of it above the base is buried'); expect(below[base].max() <= 0, f'{build.__name__} {seed}: {below[base].max():.3f} m of air under the base')
+    upright = build(seed=1, on=g, at=(1, 1, 0), tilt=0, tufts=False); bpy.context.view_layer.update(); expect((upright.matrix_world.to_quaternion() @ Vector((0, 0, 1))).z > .9999, 'tilt=0 still leans')
+    raises(lambda: land.rock(on=g, tilt=2), 'from 0 to 1')
+
+
 @case('a boulder and its moss are painted as they are shaped: a dark crevice, pale worn edges, cracks on some facets only, modelled furrows, cushions of more than one colour', needs='eevee', slow=True)
 def _():
     sc = reset(); sc.world.color = (1, 1, 1); land.sun((0, 0, 1))
