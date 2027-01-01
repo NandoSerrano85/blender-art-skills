@@ -145,18 +145,24 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None):
         grass = n.mix(n.math('MULTIPLY', n.ramp(soil, .10, .44), .85), grass, '#5c963a')                                                         # toward the path the turf is the dark foot of the grass: the verge stands on it
         rim = n.math('MULTIPLY', path, n.math('SUBTRACT', 1.0, n.ramp(soil, .56, .72))); paint = n.mix(path, grass, n.mix(n.math('MULTIPLY', rim, .35), earth, '#9a9552'))      # a little damp right under its edge
     elif kind == 'rock':
-        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3), .55)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75), .30), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
+        stone = n.mix(n.ramp(n.math('ADD', attr('tone'), off(n.noise(1.1, 3), .55)), .15, .85), c[0], c[1]); stone = n.mix(n.math('MULTIPLY', brush(1.6, .5, .55, .75), .18), stone, '#e2d9c2')      # one tone to a face, washed over with blotches and pale strokes
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(.8, 2), .46, .64), .6), stone, '#8b97a6')                                                    # cool grey where the stone is weathered
         stone = n.mix(n.math('MULTIPLY', n.ramp(n.add('SeparateXYZ', {'Vector': n.co}).outputs['Z'], .22, .0), .55), stone, '#7b8390')                # and darker toward the ground it stands in
         warp = n.add('VectorMath', {0: n.co, 1: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': n.co, 'Scale': 2.5, 'Detail': 2.0}).outputs[1], 'Scale': .35}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]
         crack = n.math('MULTIPLY', n.ramp(n.cells(1.5, 'DISTANCE_TO_EDGE', co=warp), .013, .005), n.ramp(n.noise(1.3, 2), .50, .58)); stone = n.mix(n.math('MULTIPLY', crack, .85), stone, '#463d37')      # a few cracks, each drawn for a stretch and then lost
+        seam = attr('seam'); up = n.add('SeparateXYZ', {'Vector': n.add('NewGeometry').outputs['Normal']}).outputs['Z']; line = n.math('MULTIPLY', n.ramp(seam, .62, .84), n.ramp(n.noise(1.7, 2), .40, .52))      # a boulder: a dark line where two facets meet, here and there
+        stone = n.mix(n.math('MULTIPLY', n.math('MULTIPLY', n.math('MULTIPLY', n.ramp(seam, .20, .55), n.math('SUBTRACT', 1.0, n.ramp(seam, .62, .84))), n.ramp(up, -.1, .5)), .55), stone, '#f1e9d6')      # and beside it the worn, pale edge of the facet that looks up
+        stone = n.mix(n.math('MULTIPLY', line, .8), stone, '#4a4340'); stone = n.mix(n.math('MULTIPLY', attr('hollow'), .4), stone, '#7d8694')                     # cool and dark in what was chiselled deep
+        stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(1, 2, co=n.scaled(1.2, 1.2, 11, rot=(.22, .12, 0))), .60, .66), .22), stone, '#84878a'); stone = n.mix(n.math('MULTIPLY', n.ramp(n.noise(55, 1), .58, .80), .16), stone, '#6f6a64')      # beds of the stone, and grain
         m0 = n.math('ADD', attr('moss'), off(n.noise(2.4, 3), 1.0)); moss = n.ramp(m0, .50, .60); paint = n.mix(moss, stone, n.mix(n.ramp(m0, .55, 1.0), c[2], n.mix(brush(3, .4), c[3], '#a6cf58')))      # moss in soft patches, darker at their rim
     elif kind == 'bark':                                    # plates that run along the branch, from the attribute 'grain' of tree.py
         g = n.add('Attribute', attribute_name='grain').outputs['Vector']; strip = n.noise(1, 2, .5, co=n.scaled(16, 16, .55, co=g)); paint = n.mix(n.ramp(strip, .40, .45), c[0], n.mix(n.ramp(strip, .60, .64), c[1], c[2]))
     else:
         dry = n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
     seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)})}); lit = n.ramp(n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0], 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
-    out = n.add('Emission', {'Color': n.mix(1.0, paint, n.mix(lit, shade, sun), 'MULTIPLY')}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface'])
+    tint = n.mix(lit, shade, sun)
+    if kind == 'rock': tint = n.mix(lit, shade, n.mix(n.ramp(n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0], 2.4, 45.0), _hex([.5 * a + .5 * b for a, b in zip(lin(shade), lin(sun))]), sun))      # a third tone on the faces the light only grazes
+    out = n.add('Emission', {'Color': n.mix(1.0, paint, tint, 'MULTIPLY')}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface'])
     m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
 
 
@@ -326,6 +332,59 @@ def rock(size=(1.5, 1.2, .9), cuts=10, chips=.5, feet=2, moss=.4, seed=1, at=(0,
         k = parts.Kit(); up = []
         for i in grown[rng.permutation(len(grown))[:max(4, round(size[0] * size[1] * 14))]]: _blades(k, up, rng, V[i] - (0, 0, .01), rng.uniform(.05, .11), 5, .035, .012)
         g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(up).tolist()); g.parent = o; g['land'] = 'moss'
+    return o
+
+
+def _facets(V, N, cell, depth, tilt, share, limit, rng):
+    """Chisels a skin into flat facets about `cell` across: every point goes, along its normal, onto the plane of the facet it lies in.
+    Within a sixth of a cell of a seam a point goes between the two planes, so the facets meet in a worn edge and not in a saw.
+    -> new places, the normal of each point's facet, how near each point is to a seam (1 on it), how deep it was pushed in (metres), its facet"""
+    span = np.ptp(V, axis=0); K = int(np.clip(2 * (span[0] * span[1] + span[0] * span[2] + span[1] * span[2]) / cell ** 2, 6, 4000)); C = V[rng.choice(len(V), K, replace=False)]; who = np.empty((len(V), 2), int); gap = np.empty(len(V))
+    for a in range(0, len(V), 3000): D = np.linalg.norm(V[a:a + 3000, None] - C[None], axis=2); two = np.argpartition(D, 1, axis=1)[:, :2]; d = np.take_along_axis(D, two, 1); flip = d[:, 0] > d[:, 1]; two[flip] = two[flip][:, ::-1]; who[a:a + 3000] = two; gap[a:a + 3000] = np.abs(d[:, 1] - d[:, 0])
+    mean = np.zeros((K, 3)); np.add.at(mean, who[:, 0], N); mean = unit(mean); flat = unit(mean + rng.normal(size=(K, 3)) * tilt); on = rng.random(K) < share; foot = C - mean * (depth * rng.random(K))[:, None]
+    way = lambda k: np.where(on[k], np.clip(((foot[k] - V) * flat[k]).sum(1) / np.maximum((N * flat[k]).sum(1), .4), -limit, limit * .5), 0.0)
+    w = (.5 + .5 * np.clip(gap / (cell * .16), 0, 1)); t = w * way(who[:, 0]) + (1 - w) * way(who[:, 1]); n = unit(np.where(on[who[:, 0]][:, None], flat[who[:, 0]], N) * w[:, None] + np.where(on[who[:, 1]][:, None], flat[who[:, 1]], N) * (1 - w)[:, None])
+    return V + N * t[:, None], n, np.where(on[who[:, 0]] | on[who[:, 1]], 2 - 2 * w, 0.0), -t, who[:, 0]
+
+
+def boulder(size=(2.6, 1.9, 1.2), blocks=3, cuts=6, chisel=.6, moss=.4, seed=1, at=(0, 0, 0), turn=0.0, name='boulder', material=None, detail=1.0, on=None, tufts=True):
+    """A large rock, built as the film builds it: a few cut blocks of different heights pressed into one mass, then chiselled into flat
+    facets at two sizes. It has ledges, hollows and broken corners, and no block of it shows as a block. Use it for what stands over
+    knee height; land.rock is for stones. size: width, depth and height in metres. blocks: how many are pressed together. cuts: planes
+    through each. chisel: 0 smooth blocks, 1 deeply cut. moss: 0 none, 1 thick. detail: 1 is about 15,000 faces, .5 a quarter of that.
+    on: a ground to stand on, as for rock. Attributes for the paint: 'tone' (one to a facet), 'seam' (1 where two facets meet),
+    'hollow' (1 where it is cut deep) and 'moss'. -> object"""
+    import bmesh
+    size = _numbers('size (width, depth, height)', size, 3); at = _numbers('at', at, 3); turn = _number('turn', turn)
+    if min(size) <= 0: raise ValueError(f'size={tuple(size)}: metres above 0')
+    blocks = _number('blocks', blocks, 1, 12, whole=True); cuts = _number('cuts', cuts, 0, whole=True); seed = _number('seed', seed, whole=True); chisel = _number('chisel', chisel, 0, 1); moss = _number('moss', moss, 0, 1); detail = _number('detail', detail, .2, 3)
+    rng = np.random.default_rng((seed * 613 + 11) % 2**63); a = np.array([size[0] * .36, size[1] * .40, size[2] / 1.36]); bm = bmesh.new(); layers = bm.faces.layers.int.new('cut'), bm.faces.layers.int.new('stone'); turn0 = rng.uniform(0, 6.28)
+    _stone(bm, layers, rng, a, cuts, .3, 4, at=(rng.uniform(-.1, .1) * size[0], rng.uniform(-.08, .08) * size[1]))
+    for i in range(1, blocks):                              # lower and smaller ones round it, each turned its own way: steps, ledges and a broken outline
+        q = turn0 + 2 * math.pi * (i + rng.uniform(-.3, .3)) / max(1, blocks - 1); f = rng.uniform(.45, .8); spot = (math.cos(q) * a[0] * rng.uniform(.55, .9), math.sin(q) * a[1] * rng.uniform(.55, .9))
+        _stone(bm, layers, rng, a * (f * rng.uniform(.8, 1.25), f * rng.uniform(.8, 1.25), rng.uniform(.35, .85)), max(3, cuts - 2), .3, 3, at=spot, number=i)
+        bmesh.ops.rotate(bm, verts=list(dict.fromkeys(v for f in bm.faces if f[layers[1]] == i for v in f.verts)), cent=(spot[0], spot[1], 0), matrix=Matrix.Rotation(rng.uniform(0, 3.14), 3, 'Z'))
+    tmp = bpy.data.meshes.new(name); bm.to_mesh(tmp); bm.free(); o = bpy.data.objects.new(name, tmp); bpy.context.scene.collection.objects.link(o); voxel = float(min(size)) / (34 * detail)
+    m = o.modifiers.new('one', 'REMESH'); m.mode, m.voxel_size, m.use_smooth_shade = 'VOXEL', voxel, True; bpy.context.view_layer.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); o.modifiers.clear(); o.data = me; bpy.data.meshes.remove(tmp)
+    n = len(me.vertices); V = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', V); V = V.reshape(-1, 3).astype(float); N = np.empty(n * 3, np.float32); me.vertices.foreach_get('normal', N); N = unit(N.reshape(-1, 3).astype(float)); small = float(min(size)); base = V[:, 2] < voxel * .6
+    V1, N1, seam1, deep1, who = _facets(V, N, small * .68, small * .07 * chisel, .18, 1.0, small * .16, rng) if chisel else (V, N, np.zeros(n), np.zeros(n), np.zeros(n, int))
+    V2, N2, seam2, deep2, _ = _facets(V1, N1, small * .18, small * .03 * chisel, .30, .20, small * .05, rng) if chisel else (V1, N1, seam1, deep1, who)      # and chips an order smaller, on a third of it
+    V2[base] = V[base] * (1, 1, 0); V2[:, 2] = np.maximum(V2[:, 2], 0); lo, hi = V2.min(0), V2.max(0); V2 = (V2 - ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, 0)) * (size / np.maximum(hi - (lo[0], lo[1], 0), 1e-9))      # flat where it stands, and exactly as large as asked
+    N2[base] = (0, 0, -1); me.vertices.foreach_set('co', V2.astype(np.float32).ravel()); me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.update(); me.normals_split_custom_set_from_vertices(unit(N2).tolist())
+    light = _hash(who.astype(np.int64), who.astype(np.int64) * 7 + 1, seed); lift = np.bincount(who, N1[:, 2]) / np.maximum(np.bincount(who), 1)      # one tone to a facet, lighter the more it looks up
+    _value(me, 'tone', np.clip(.5 + (light - .5) + .25 * lift[who], 0, 1)); _value(me, 'seam', np.maximum(seam1, .8 * seam2))
+    hollow = np.clip((deep1 + deep2) / max(small * .07 * max(chisel, .01), 1e-9) - .7, 0, 1); _value(me, 'hollow', hollow); up = N2[:, 2] + (_noise(V2[:, :2] * 3.0, seed) - .5) * .35 + .25 * hollow      # moss likes what looks up and what lies low
+    _value(me, 'moss', np.clip((up - .72) * 4, 0, 1) * (.45 + .55 * moss) * (V2[:, 2] > .05 * size[2]) if moss else np.zeros(n))
+    me.materials.clear(); me.materials.append(material or painted('rock')); o.location = Vector(at); o.rotation_euler.z = math.radians(turn); o['land'] = 'boulder'
+    if on is not None:
+        foot = V2[base]; foot = np.concatenate([foot, (foot + np.roll(foot, 1, 0)) / 2]); c, q = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        try: o.location.z = float(height(on, at[0] + foot[:, 0] * c - foot[:, 1] * q, at[1] + foot[:, 0] * q + foot[:, 1] * c).min()) - .02 * size[2]
+        except ValueError: bpy.data.objects.remove(o); bpy.data.meshes.remove(me); raise
+    mv = np.empty(n, np.float32); me.attributes['moss'].data.foreach_get('value', mv); grown = np.where((mv > .9 * (.45 + .55 * moss)) & (N2[:, 2] > .9))[0]
+    if len(grown) and tufts:
+        k = parts.Kit(); top = []
+        for i in grown[rng.permutation(len(grown))[:max(6, round(size[0] * size[1] * 10))]]: _blades(k, top, rng, V2[i] - (0, 0, .01), rng.uniform(.06, .13), 5, .04, .013)
+        g = k.object(f'{name} moss', [painted('grass', colors=(PAINT['rock'][2], PAINT['rock'][3], '#c9dc6a'))]); g.data.normals_split_custom_set_from_vertices(np.concatenate(top).tolist()); g.parent = o; g['land'] = 'moss'
     return o
 
 
