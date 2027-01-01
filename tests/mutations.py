@@ -1343,7 +1343,7 @@ FIXES = [
     ('elbows bent in the rest pose', [C + 'figure_check.py'], "'wrist' + s) > 20: notes", "'wrist' + s) > 200: notes", 'test_character', 'rest pose is measured'),
     ('baked colour is the colour of the material', [T + 'uv_bake.py'], "'place': 'POSITION'}.get(k, 'EMIT')", "'place': 'POSITION', 'color': 'DIFFUSE'}.get(k, 'EMIT')", 'test_textures', 'a baked colour is the colour'),
     ('a bake whose rays find nothing', [T + 'uv_bake.py'], "        if miss > MISS: finding.done([", "        if miss > 2: finding.done([", 'test_textures', 'rays find nothing'),
-    ('hero parts share one unwrap', [T + 'uv_bake.py'], "; unwrap_together(lows)\n", "; [unwrap_together([l]) for l in lows]\n", 'test_textures', 'two detailed parts become'),
+    ('hero parts share one unwrap', [T + 'uv_bake.py'], "; unwrap_together(lows, gap=max(1 / 128, 2 * APART / size))\n", "; [unwrap_together([l]) for l in lows]\n", 'test_textures', 'two detailed parts become'),
     ('a procedural hero material', [T + 'material_check.py'], "if live: N.append(must(", "if False: N.append(must(", 'test_textures', 'hero material that is still procedural'),
     ('a hero without occlusion', [T + 'material_check.py'], "    if not toon and 'ao' not in pics:", "    if False:", 'test_textures', 'hero material that is still procedural'),
     ('a hero that lacks a picture', [T + 'material_check.py'], "    if gone: N.append(must(f'{m.name} has no picture", "    if False: N.append(must(f'{m.name} has no picture", 'test_textures', 'hero material that is still procedural'),
