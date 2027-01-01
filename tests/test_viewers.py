@@ -5,6 +5,7 @@ as a game would. The other tests read the file; these open it.
 
 Needs, beside Blender: node with three and Playwright (tests/view_gltf.js says how), and Godot 4 (named by GODOT, or on the path).
 Without them the cases are skipped, which --strict counts as a failure: CI installs both."""
+SECONDS = 45
 import json, math, os, shutil, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from harness import case, expect, near, metric, main, use, out, pixels, Skip, gltf_json, godot

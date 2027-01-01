@@ -7,6 +7,7 @@ read a transcript.
 
 To grade what a real agent run left behind:   python tests/eval_check.py mug-from-brief /path/to/the/run/folder
 """
+SECONDS = 70
 import importlib, os, shutil
 
 from harness import Skip, case, expect, have, main, metric, out

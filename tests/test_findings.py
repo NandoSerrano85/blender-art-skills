@@ -1,6 +1,7 @@
 """blender-art-director/finding.py, the one form of every check's report: the text reads as it did, the severity and the fix travel with it, a
 file or a sheet without a stamp is refused, and every script that runs as a command ends with an error while a must fix stands. The commands
 are started here the way Blender's -P starts them: the script's own folder is not on the path."""
+SECONDS = 30
 import contextlib, copy, glob, io, json, math, os, pickle, subprocess, sys, tempfile
 import bpy
 import numpy as np
