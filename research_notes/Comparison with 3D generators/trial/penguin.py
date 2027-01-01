@@ -235,7 +235,7 @@ def beak(skin):
         return at(MID + x, v, yb - .010 - .050 * t)
     out = []
     for name, f_, rows in (('beak upper', upper, len(U)), ('beak lower', lower, len(L))):
-        o = rings(name, (rows, f_), 28, mat=orange); low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
+        o = rings(name, (rows, f_), 36, mat=orange); low = o.copy(); low.data = o.data.copy(); bpy.context.scene.collection.objects.link(low); low.name = name + ' grid'; b.subdivide(o, 3 if name == 'beak upper' else 2, 3 if name == 'beak upper' else 2); b.bake(o)
         def colour(q, upper_=name == 'beak upper'):
             u, v = proj(q); ridge = soft(1 - abs(u - MID) / 42) * (soft((600 - v) / 60) if upper_ else .35); lip = soft((v - 572) / 22) if upper_ else .65
             return (*V((.93, .22, .004)).lerp(V((1.0, .55, .03)), ridge).lerp(V((.55, .055, .004)), lip * (1 - ridge * .5)), 1)
