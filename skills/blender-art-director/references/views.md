@@ -42,11 +42,16 @@ three lights need to be told what to show, so they stay their own calls.
 - The shape panel of `review.sheet` leaves the set out and names it on the panel; the numbers about the subject are of the same shape.
   `ground=` changes this panel as it changes the blackout. With too many things to look for the set, the panel says so. A sheet without
   blackout and top view says why.
-- The turned views of the sheet keep one distance. What the shot holds whole stays whole: all three step back together (an orthographic
-  camera widens), the focus goes along, and the panels and the list say how far. What the shot cuts on purpose does not count.
-- A scene that puts nothing into the render (only a rig, an empty, a lamp, a mesh without faces, a curve without thickness) is refused.
-  Missing picture files are looked for where the render reads them: active outputs, the world, lamps, the compositor; a missing linked
-  file is said too.
+- The turned views of the sheet keep one distance. What the shot holds whole should stay whole: all three step back together (an
+  orthographic camera widens), the focus goes along, and the panels say how far. The camera stops in front of what is in its way, and when a
+  step would show less of the subject than none, none is taken. "Still cut" is a should fix: look at the three with care. Without
+  `subject=`, the group that fills most of the shot counts; in a large scene, name the subject.
+- A scene that puts nothing into the render (only a rig, an empty, a lamp, a mesh without faces, a curve without thickness) is refused. A
+  fog is drawn, but has no shape and no clay.
+- Missing picture files, and picture nodes with no picture, are looked for in what is drawn (the materials that faces use, instances, cards
+  the camera does not see), the world, lamps and the compositor. Not looked at: Displace and other modifiers, geometry nodes, Grease Pencil
+  fills, strips of the sequencer.
+- Near white in tones is reported as burnt out. One even colour that is not white is taken as chosen (flat toon) and only noted.
 - `clay(scatter=False)` takes out whatever comes ten or more times: instances, collections, shared meshes. Fence posts and the leaves of a
   tree count too. The picture names what was taken; `keep=[...]` holds it back.
 - Hair curves, point clouds, volumes, particle hair and drawn (Grease Pencil) lines have no faces to copy: `regions`, `stages`, `lineup` and

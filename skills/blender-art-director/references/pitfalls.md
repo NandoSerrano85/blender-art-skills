@@ -47,8 +47,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | 2 % or more of the picture is burnt out to white or near it | The exposure or the key light is too high | Lower one of them; a plain white backdrop may stay white | `review.measure` |
-| A subject is cut off in the turned views of the sheet although the shot holds it whole | The key light of one shot is a distance too: a long thing turned sideways needs more room | The sheet steps all three back by one factor and says how far; if it says the subject is still cut, frame wider | `review.sheet` |
-| The clay view of a character is black although the lamps are on | An outline shell built into the mesh (`ink_mesh`) shades everything inside it | The clay view lets those faces cast no shadow; in your own override do the same for shadow rays | `review.clay` |
+| A subject is cut off in the turned views of the sheet although the shot holds it whole | The distance of the camera was chosen for one side: a long thing turned sideways needs more room | The sheet steps back where it can and says how far; where it says "still cut", frame wider or name `subject=` | `review.sheet` |
+| The clay view of a character is black although the lamps are on | An outline shell built into the mesh (`ink_mesh`) shades everything inside it | The clay view lets only the camera meet those faces; in your own override make them clear to every other ray | `review.clay` |
 | A picture file is missing and what uses it is purple | The file was moved, or never came with the model | Put it back, point the picture to it, or pack it | `review.sheet` |
 | 5 % or more is pure black | The shadows get no fill | Lift them with fill or world light | `review.measure` |
 | Tones span 0.45 or less, and the greys panel is all middle grey | There is no real dark and no real light | Fix the light before touching colour | `review.measure` |

@@ -78,7 +78,7 @@ One sheet: eight panels, beside them the narrow views that apply, and what to fi
 - **Black shape.** Could a stranger name it? Open the gaps between arm and body, turn the head, move the tail. Parts hidden inside the outline might as well not exist. The set is left out of this panel and named on it (`ground=` says otherwise).
 - **Clay.** Form without the help of colour. Shows lumps, missing bevels and parts that float.
 - **Thumbnails.** Most people will see it this size.
-- **Turns.** Finds what the camera was hiding. Skip for a set built for one view. Where a turn would cut what the shot holds whole, all three step back, and say how far.
+- **Turns.** Finds what the camera was hiding. Skip for a set built for one view. The camera steps back to keep the subject whole where it can, and the panel says so, or that it is still cut.
 
 The measurements (burnt-out areas, crushed blacks, tonal range, edge distance, contrast with the background) are prompts to look, not a score. A white backdrop is allowed to be white.
 
