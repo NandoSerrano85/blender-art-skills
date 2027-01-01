@@ -99,7 +99,7 @@ class _N:
 
 
 def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
-         fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None):
+         fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=()):
     """One flat material.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
@@ -108,7 +108,9 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     paint: name of a grey vertex colour, 0.5 neutral, that pushes parts into light or shadow whatever the lamp does.
     band: (z, height, colour) the jagged halo of light on anime hair.
     picture: a colour picture placed by UVs, for a painted or baked surface; it must hold no light of its own (bake_hero_asset takes it out).
-    color is then the one colour that stands for it: its shadow is turned and darkened the way shadow_of(color) is."""
+    color is then the one colour that stands for it: its shadow is turned and darkened the way shadow_of(color) is.
+    layers: [(attribute, colour) or (attribute, colour, shadow), ...], other colours painted over color where that point attribute (0 to 1) is over a half, each
+    over those before it, with a torn edge about a metre wide: a drawn ground from the masks of a layered one, e.g. ('mask.path', '#e2c98c')."""
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)
@@ -141,6 +143,11 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         if img.image.colorspace_settings.name != 'sRGB': img.image.colorspace_settings.name = 'sRGB'          # setting it again would empty a picture that is not on disk yet
         lit_col = img.outputs[0]; k = [min(1.0, d / max(c, 1e-3)) for c, d in zip(lin(color)[:3], lin(dark)[:3])]
         x = n.add('Mix', data_type='RGBA', blend_type='MULTIPLY'); x.inputs[0].default_value = 1; n.nt.links.new(lit_col, x.inputs[6]); x.inputs[7].default_value = (*k, 1); dark_col = x.outputs[2]
+    for layer in layers:
+        attribute, colour = layer[0], layer[1]; under = layer[2] if len(layer) > 2 else shadow_of(colour)
+        ragged = n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': geo.outputs['Position'], 'Scale': 1.4, 'Detail': 3.0}).outputs[0], 0.5), 0.7)
+        here = n.step(n.m('ADD', n.add('Attribute', attribute_name=attribute).outputs['Fac'], ragged), 0.5, 0.005)
+        dark_col = n.mix(here, dark_col, under); lit_col = n.mix(here, lit_col, colour)
     col = n.mix(tone, dark_col, lit_col)
     if deep: col = n.mix(n.step(lit, deep_at, soft), deep if isinstance(deep, str) else shadow_of(dark, 0.82), col)
     if fade: col = n.mix(n.m('MULTIPLY', n.add('MapRange', {'Value': n.add('SeparateXYZ', {'Vector': geo.outputs['Position']}).outputs['Z'], 'From Min': fade[1], 'From Max': fade[2]}, interpolation_type='SMOOTHSTEP').outputs[0], 1.0), col, fade[0]) if len(fade) == 3 else col
