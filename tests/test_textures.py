@@ -495,6 +495,19 @@ def _():
     c = b.box('cube', (1, 1, 1), round=0); u.unwrap(c); expect(u.report(c, quiet=True)['islands'] == 6, 'a cube has six sides, and they do not join round a corner')
 
 
+@case('a picture of another shape on the model does not squash the unwrap')
+def _():
+    img = bpy.data.images.new('wide', 2048, 1024)
+    for name, make in (('crate', lambda: b.box('crate', (1, .6, .4), round=.03)), ('parts', small_parts)):
+        o = make(); b.bake(o); u.unwrap(o); bare = uvs(o)
+        o = make(); b.bake(o); m = _flat(name + ' wide', (1, 1, 1)); t = m.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; m.node_tree.links.new(t.outputs[0], principled(m).inputs['Base Color']); m.node_tree.nodes.active = t
+        o.data.materials.append(m); u.unwrap(o); r = u.report(o, quiet=True, bake=True, size=1024)
+        expect(r['squash'] < 1.6, f'{name}: squares are squashed {r["squash"]:.1f} to 1'); expect(np.abs(uvs(o) - bare).max() < 1e-6, f'{name}: the picture changed the unwrap')
+        expect([s.material for s in o.material_slots] == [m], f'{name}: the material did not come back')
+        u.unwrap_together([o]); r = u.report(o, quiet=True)
+        expect(r['squash'] < 1.6, f'{name}, unwrapped as a part of a hero: squashed {r["squash"]:.1f} to 1'); expect([s.material for s in o.material_slots] == [m], f'{name}: the material did not come back')
+
+
 @case('tiny islands join a neighbour where that costs little stretch')
 def _():
     o = crumpled(); join = u._join; u._join = lambda obj: 0

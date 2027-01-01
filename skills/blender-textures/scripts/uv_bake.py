@@ -20,6 +20,7 @@ _only = quads._only
 MARGIN = .008                                               # the space round every island, as a share of the picture, while there is room for it
 APART = 2                                                   # pixels: the least of that space at the size that will be baked, so two islands lie at least twice this apart
 ENOUGH, CROWDED = .35, .15                                  # the share of the picture used: under the first it is packed again or noted, under the second it is a should fix
+MANY = 1000                                                 # islands: above this they are packed as boxes. Their own shapes took 10 s instead of none for 2 % more of the picture
 SCRAP = 10                                                  # an island with fewer faces than this is a scrap
 LEAN = 40                                                   # degrees: how far a face may turn away from the island it joins, which stretches it 1.3 times at most
 
@@ -40,6 +41,24 @@ def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048):
         obj.data.transform(Matrix.Diagonal((*s, 1))); obj.scale = (1, 1, 1)
         if s.x * s.y * s.z < 0: obj.data.flip_normals()
     uv = obj.data.uv_layers.get(layer) or obj.data.uv_layers.new(name=layer); obj.data.uv_layers.active = uv
+    with _square(obj): _lay(obj, angle, margin, seams, size)
+    return stretch(obj)
+
+
+@contextlib.contextmanager
+def _square(*objs):
+    """Blender's UV tools stretch islands to suit the shape of the picture in a material. What is baked here is square, so for the time of an
+    unwrap they see no material: a 2 to 1 picture on the model squashed a crate 8 to 1."""
+    was = [(s, s.material) for o in objs for s in o.material_slots]
+    try:
+        for s, _ in was: s.material = None
+        yield
+    finally:
+        for s, m in was: s.material = m
+
+
+def _lay(obj, angle, margin, seams, size):
+    """The work of unwrap, on an object that is ready for it."""
     first = MARGIN if margin is None else margin
     bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT')
     if seams:
@@ -55,14 +74,14 @@ def unwrap(obj, angle=66, margin=None, seams=False, layer='UVMap', size=2048):
             room = max(APART / size, min(MARGIN, .11 / math.sqrt(n)))
             _pack(obj, min(room, .27 / math.sqrt(n)), joined)       # a margin too wide for this many islands leaves them no size at all: _crowded says what is then too near
         elif joined: _pack(obj, margin, joined)
-    return stretch(obj)
 
 
 def _pack(obj, margin, average=False):
     """Pack the islands with exactly `margin` round each, as a share of the picture. average: give them one density first."""
     _only(obj); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT')
     if average: bpy.ops.uv.average_islands_scale()
-    bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=margin); bpy.ops.object.mode_set(mode='OBJECT')
+    bpy.ops.object.mode_set(mode='OBJECT'); shape = 'AABB' if _islands(obj)[1] > MANY else 'CONCAVE'; bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.uv.pack_islands(rotate=True, margin_method='FRACTION', margin=margin, shape_method=shape); bpy.ops.object.mode_set(mode='OBJECT')
 
 
 def _loops(me):
@@ -586,6 +605,12 @@ def unwrap_together(objs, gap=1 / 128, cut=True):
     space between pieces, as a share of the picture (1/128 is 16 pixels at 2048). cut=False keeps the seams that are marked."""
     for o in objs:
         if o.data.users > 1: o.data = o.data.copy()
+    with _square(*objs): _together(objs, gap, cut)
+
+
+def _together(objs, gap, cut):
+    """The work of unwrap_together, on parts that are ready for it."""
+    for o in objs:
         while len(o.data.uv_layers): o.data.uv_layers.remove(o.data.uv_layers[0])
         o.data.uv_layers.new(name='UVMap')
         if cut: patches(o)
