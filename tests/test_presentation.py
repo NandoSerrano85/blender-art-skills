@@ -640,7 +640,7 @@ def _():
     show.write(show.cut([a], sounds=[show.sound(song, volume=.3)]), os.path.join(d, 'song.webp')); expect(bytes_of(song) == was, 'the song was written over')
     mine = tone(os.path.join(d, 'x.webp.wav'), .2); was = bytes_of(mine)
     refusal('input', lambda: show.write(show.cut([a], sounds=[show.sound(mine)]), os.path.join(d, 'x.webp'))); expect(bytes_of(mine) == was and not os.path.exists(os.path.join(d, 'x.webp')), 'something was written')
-    open(os.path.join(d, 'y.webp'), 'w').write('mine'); refusal('already there', lambda: show.write(show.cut([a]), os.path.join(d, 'y.webp')))
+    open(os.path.join(d, 'y.webp'), 'w').write('mine'); refusal('not the file', lambda: show.write(show.cut([a]), os.path.join(d, 'y.webp')))
     os.makedirs(os.path.join(d, 'z.webp.frames')); stranger = os.path.join(d, 'z.webp.frames', 'f00123.png'); open(stranger, 'w').write('mine')
     refusal('no earlier write', lambda: show.write(show.cut([a]), os.path.join(d, 'z.webp'))); expect(os.path.exists(stranger), 'a stranger\'s frame was removed')
     p = show.write(show.cut([a], sounds=[show.sound(song)]), os.path.join(d, 'f.webp'))
@@ -768,7 +768,7 @@ def _():
     cut = box('cutter', (4, .1, 4), (0, -6, 1)); cut.hide_render = True
     sc = bpy.context.scene; sc.frame_set(7); got = show_check.move(cam, objs, 1, 24, quiet=True); expect(not [n for n in got if 'cutter' in n], f'a cutter that no picture shows: {got}')
     expect(sc.frame_current == 7, 'the check left the scene on another frame')
-    wall = box('unshown', (.2, .2, .2), (6, 6, 1)); wall.hide_viewport = True; got = show_check.move(cam, objs[0], 1, 24, quiet=True); expect([n for n in got if 'unshown' in n and 'not tested' in n], f'{got}'); bpy.data.objects.remove(wall)
+    wall = box('unshown', (9, .1, 9), (0, -4, 1)); wall.hide_viewport = True; got = show_check.move(cam, objs[0], 1, 24, quiet=True); expect(flagged(got, 'unshown') and wall.hide_viewport, f'hidden from view only, and in every picture: {got}'); bpy.data.objects.remove(wall)
     box('room', (40, 40, 20), (0, 0, 5)); got = show_check.move(cam, objs, 1, 24, quiet=True); expect(not [n for n in got if 'inside' in n], f'a room round the scene: {got}')
     bpy.data.objects.remove(bpy.data.objects['room'])
     got = show_check.move(cam, objs, 1, 24, floor=3, quiet=True); expect([n for n in got if 'under the floor' in n and n.severity == 'must fix'], f'{got}')
@@ -867,7 +867,7 @@ def _():
         else: raise AssertionError('not stopped')
     finally: joining.join = keep
     expect(everything() == had, f'a stopped run changed: {sorted(set(everything().items()) ^ set(had.items()), key=str)[:2]}'[:200])
-    open(dst + '.wav', 'w').write('mine'); refusal('no earlier write', lambda: show.write(show.cut([a], sounds=[show.sound(t)]), dst)); expect(bytes_of(dst + '.wav') == b'mine', 'a wav of a person was replaced'); os.remove(dst + '.wav')
+    open(dst + '.wav', 'w').write('mine'); refusal('not the file', lambda: show.write(show.cut([a], sounds=[show.sound(t)]), dst)); expect(bytes_of(dst + '.wav') == b'mine', 'a wav of a person was replaced'); os.remove(dst + '.wav')
     other = os.path.join(d, 'g.webp'); open(other + '.edit.json', 'w').write('{"mine": 1}'); refusal('not an edit list', lambda: show.write(show.cut([a]), other))
     p = show.write(show.cut([a], titles=[show.title('x', box=True)]), dst)
     mine = os.path.join(dst + '.frames', 'title0.png'); open(mine, 'w').write('mine'); refusal('did not write', lambda: show.to_sequencer(p)); expect(bytes_of(mine) == b'mine', 'a title picture of a person was replaced')
@@ -963,6 +963,127 @@ def _():
         r = show.turntable(subject, fresh('table'), frames=8, size=(64, 48), _look=False)
         expect(r['jump'] <= .01, f'{name}: a jump of {r["jump"]} where there is none')
     reset(); quick(); subject = gear(.3)(); r = show.turntable(subject, fresh('table'), frames=8, size=(64, 48), _look=False); expect(r['jump'] > .01, f'a gear that stops short of a tooth: {r["jump"]}')
+
+
+@case('a moved camera frames what hangs on the subject and what is hidden from view only; glass is a note, fog and unseen walls are passed, a room holds')
+def _():
+    chair = box('chair', (1, 1, 1.5), (0, 0, .75)); bpy.context.view_layer.update(); mast = box('mast', (.1, .1, 3), (0, 0, 3)); mast.parent = chair; mast.matrix_parent_inverse = chair.matrix_world.inverted()
+    part = box('part', (.2, .2, .2), (2.5, 0, .1)); part.parent = chair; part.matrix_parent_inverse = chair.matrix_world.inverted(); part.hide_viewport = True; bpy.context.view_layer.update()
+    cam = studio.camera([chair], azimuth=0, elevation=10, lens=24, margin=1.5, size=(320, 240)); cam.data.dof.use_dof = False
+    show.move(cam, 'push', 1, 24, subject=chair); expect(part.hide_viewport, 'left shown')
+    bpy.context.scene.frame_set(24); bpy.context.view_layer.update(); part.hide_viewport = False; bpy.context.view_layer.update()
+    box_ = show.in_frame(cam, show.surface_points([chair, mast, part])); expect(box_ and min(box_[:2]) >= 0 and max(box_[2:]) <= 1, f'a child or a hidden part is cut off: {box_}')
+    def said(): return show_check.move(cam, chair, 1, 24, quiet=True)
+    mast.parent = part.parent = None; bpy.data.objects.remove(mast); bpy.data.objects.remove(part)
+    room = box('room', (60, 60, 20), (0, 0, 10)); expect(not [n for n in said() if 'inside' in n], f'a chair on the floor of a room: {said()}'); bpy.data.objects.remove(room)
+    y = cam.matrix_world.translation.y / 2
+    def pane(name, glass):
+        o = box(name, (9, .05, 9), (0, y, 1)); m = o.data.materials[0]; p = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        if glass: p.inputs['Transmission Weight'].default_value = 1
+        return o
+    o = pane('pane', True); got = [n for n in said() if 'pane' in n and 'seen through' in n]; expect(got and got[0].severity == 'note' and not [n for n in said() if 'stands between' in n], f'{said()}'); bpy.data.objects.remove(o)
+    o = pane('unseen', False); expect(flagged(said(), 'unseen'), 'a wall in the way'); o.visible_camera = False; expect(not [n for n in said() if 'unseen' in n], f'the camera does not see it: {said()}'); bpy.data.objects.remove(o)
+    fog = box('fog', (40, 40, 20), (0, 0, 10)); m = fog.data.materials[0]; t = m.node_tree
+    out_ = next(n for n in t.nodes if n.type == 'OUTPUT_MATERIAL'); t.links.remove(out_.inputs['Surface'].links[0]); v = t.nodes.new('ShaderNodeVolumePrincipled'); t.links.new(v.outputs[0], out_.inputs['Volume'])
+    small = box('cloud', (.5, .5, .5), (0, y, 1)); small.data.materials.clear(); small.data.materials.append(m)
+    expect(not [n for n in said() if 'fog' in n or 'cloud' in n], f'a fog has no surface: {said()}')
+
+
+@case('only the very file written here is replaced: a copied list, a changed or protected film and a name outside the folder are no leave to', needs='pillow')
+def _():
+    a = flat('a', 100, 6); d = fresh('film'); dst = os.path.join(d, 'f.webp')
+    open(dst, 'w').write('mine'); show.save_edit(show.cut([a]), dst + '.edit.json'); refusal('no write() left', lambda: show.write(show.cut([a]), dst)); expect(bytes_of(dst) == b'mine', 'a copied list let a film be replaced')
+    os.remove(dst); os.remove(dst + '.edit.json'); p = show.write(show.cut([a]), dst)
+    open(dst, 'w').write('changed'); refusal('not the file', lambda: show.write(show.cut([a]), dst)); expect(bytes_of(dst) == b'changed', 'a changed film was replaced'); os.remove(dst); p = show.write(show.cut([a]), dst)
+    os.chmod(dst, 0o444); refusal('write-protected', lambda: show.write(show.cut([a]), dst)); os.chmod(dst, 0o644)
+    keep = os.path.join(d, 'keep.png'); open(keep, 'w').write('mine'); e = json.load(open(p)); e['wrote'].append('../keep.png'); e['strips'] = ['../keep.png']; json.dump(e, open(p, 'w'))
+    show.write(show.cut([a]), dst); expect(os.path.isfile(keep), 'a file outside the folder was deleted')
+    turn = os.path.join(fresh('turns'), 't'); objs = plank(); quick(); show.turntable(objs, turn, frames=4, size=(96, 72))
+    outside = os.path.join(turn, '..', 'keep.png'); open(outside, 'w').write('mine'); r = json.load(open(os.path.join(turn, 'turntable.json'))); r['marks']['../keep.png'] = show._mark(outside); json.dump(r, open(os.path.join(turn, 'turntable.json'), 'w'))
+    show.turntable(objs, turn, frames=3, size=(96, 72)); expect(os.path.isfile(outside) and sorted(os.listdir(turn)) == ['0000.png', '0001.png', '0002.png', 'turntable.json'], f'{os.listdir(turn)}')
+    open(os.path.join(turn, '0001.png'), 'w').write('mine'); refusal('not the file', lambda: show.turntable(objs, turn, frames=3, size=(96, 72)))
+
+
+@case('stopped at any file of the swap, the earlier film and the earlier turn are whole', needs='pillow')
+def _():
+    d = fresh('film'); dst = os.path.join(d, 'f.webp'); t = tone(os.path.join(fresh('snd'), 't.wav'), .3)
+    show.write(show.cut([flat('a', 100, 6)], sounds=[show.sound(t)]), dst); turn = fresh('turn'); objs = plank(); quick(); show.turntable(objs, turn, frames=4, size=(96, 72))
+    def all_of(folder): return {os.path.relpath(os.path.join(r, f), folder): bytes_of(os.path.join(r, f)) for r, _, fs in os.walk(folder) for f in fs}
+    longer = show.cut([flat('b', 30, 8)], sounds=[show.sound(t, volume=.5)])
+    for folder, run in ((d, lambda: show.write(longer, dst)), (turn, lambda: show.turntable(objs, turn, frames=6, size=(96, 72)))):
+        had = all_of(folder); keep = os.replace
+        for stop in (1, 3, 7, 11, 14):
+            calls = []
+            def broken(a, b):
+                calls.append(1)
+                if len(calls) == stop: raise KeyboardInterrupt
+                keep(a, b)
+            os.replace = broken
+            try:
+                try: run()
+                except KeyboardInterrupt: pass
+                else: continue
+            finally: os.replace = keep
+            expect(all_of(folder) == had, f'stopped at move {stop}: {sorted(set(all_of(folder)) ^ set(had))}')
+
+
+@case('a list that is none, a film in place of its list, and a list that write() did not write are sentences; left and right keep their half', needs='pillow')
+def _():
+    d = fresh('film'); p = show.write(show.cut([flat('a', 100, 6)]), os.path.join(d, 'f.webp'))
+    expect(not serious(show_check.film(os.path.join(d, 'f.webp'), quiet=True)), 'the film in place of its list')
+    bad = os.path.join(d, 'x.edit.json'); json.dump([], open(bad, 'w')); refusal('not an edit list', lambda: show.load_edit(bad))
+    e = json.load(open(p)); del e['shots'][0]['folder']; json.dump(e, open(bad, 'w')); refusal('lacks', lambda: show.load_edit(bad))
+    show.save_edit(show.cut([flat('a', 100, 6)]), bad); before = len(bpy.data.scenes); refusal('did not write', lambda: show.to_sequencer(bad)); expect(len(bpy.data.scenes) == before, 'an empty scene stays')
+    open(os.path.join(d, 'g.webp.frames'), 'w').write('x'); refusal('is a file', lambda: show.write(show.cut([flat('a', 100, 6)]), os.path.join(d, 'g.webp')))
+    for side, low, high in (('left', 0, 320), ('right', 320, 640)):
+        ink = show.layout(show.title('Maple, a fox of the north', position=side), (640, 360))[2]['ink']; expect(low <= ink[0] and ink[2] <= high, f'{side}: {ink}')
+
+
+@case('the film check looks at the pictures and hears the sound: another order, a frame short, a black and silent video are found', needs='pillow')
+def _():
+    ramp = flat('ramp', None, 12, paint=lambda i: np.full((90, 160, 3), 20 + i * 20, np.float32)); d = fresh('film'); t = tone(os.path.join(fresh('snd'), 't.wav'), .5)
+    keep = shutil.which; shutil.which = lambda name: None
+    try:
+        for ext in ('webp', 'gif', 'mp4'):
+            p = show.write(show.cut([ramp], sounds=[show.sound(t)]), os.path.join(d, f'f.{ext}')); e = show.load_edit(p); paths = [os.path.join(e['frames'], f) for f in e['wrote']]
+            expect(not serious(show_check.film(p, quiet=True)), f'{ext}: {show_check.film(p, quiet=True)}')
+            joining.join(paths[::-1], e['film'], 24, sound=t if ext == 'mp4' else None); expect(flagged(faults(p), 'not the ones'), f'{ext} in reverse: {faults(p)}')
+            if ext != 'mp4': joining.join(paths[:-1], e['film'], 24); expect(flagged(faults(p), 'lasts'), f'{ext} a frame short: {faults(p)}')
+        quiet = os.path.join(d, 'q.wav'); w = wave.open(quiet, 'wb'); w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(bytes(4 * 24000)); w.close()
+        joining.join(paths, e['film'], 24, sound=quiet); expect(flagged(faults(p), 'silent and the sound track is not'), f'{faults(p)}')
+    finally: shutil.which = keep
+
+
+@case('the sequencer lays transparent frames on the background of the film, across a cross-fade', needs='pillow')
+def _():
+    def half(v):
+        def paint(i):
+            a = np.zeros((90, 160, 4), np.float32); a[:, :, :3] = v; a[:, 80:, 3] = 255; return a
+        return paint
+    one, two = flat('one', None, 12, paint=half(220)), flat('two', None, 12, paint=half(40)); d = fresh('film')
+    p = show.write(show.cut([one, {'folder': two, 'cross': 6}]), os.path.join(d, 'f.mp4'), background='#3366cc'); s = show.to_sequencer(p); bpy.context.window.scene = s; s.render.image_settings.file_format = 'PNG'
+    for f in (0, 9, 17):
+        s.frame_set(1 + f); s.render.filepath = os.path.join(d, f'seq{f}.png'); bpy.ops.render.render(write_still=True)
+        a = show._load(s.render.filepath)[..., :3]; b = show._load(os.path.join(d, 'f.mp4.frames', f'f{f:05d}.png'))[..., :3]
+        expect(np.abs(a - b).max() < 4, f'frame {f}: {a[45, 20]} for {b[45, 20]}')
+    show.to_sequencer(p, name='again'); show.write(show.load_edit(p), os.path.join(d, 'f.mp4'), background='#3366cc')
+    expect(not [x for x in os.listdir(os.path.join(d, 'f.mp4.frames')) if x.startswith('ground')], 'left over')
+
+
+@case('the camera is asked where it is on every frame, and the edge of a turn is read without fog, hair of the set or keyed walls')
+def _():
+    objs = plank(); sc = quick(); cam = studio.camera(objs, size=(160, 120)); post = _empty('post', (5, 2, 1)); _con(cam, 'TRACK_TO', target=post, track_axis='TRACK_NEGATIVE_Z', up_axis='UP_Y'); _con(cam, 'LIMIT_LOCATION').mute = True
+    turned('still', objs, camera=cam)
+    cam.animation_data_clear(); show._keys(cam, 'location', {1: tuple(cam.location), 8: (cam.location.x + 2, cam.location.y, cam.location.z)}); act = cam.animation_data.action; slot = cam.animation_data.action_slot
+    strip = cam.animation_data.nla_tracks.new().strips.new('walk', 1, act); cam.animation_data.action = None; bpy.context.view_layer.update()
+    refusal('stands still', lambda: turned('walked', objs, camera=cam))
+    reset(); objs = plank(); sc = quick(); wall = box('wall', (30, .2, 20), (5, 8, 0)); wall.keyframe_insert('hide_render', frame=1)
+    sc.world = bpy.data.worlds.new('fog'); sc.world.use_nodes = True; t = sc.world.node_tree; v = t.nodes.new('ShaderNodeVolumeScatter'); v.inputs['Density'].default_value = .2; t.links.new(v.outputs[0], next(n for n in t.nodes if n.type == 'OUTPUT_WORLD').inputs['Volume'])
+    hair = bpy.data.hair_curves.new('grass'); hair.add_curves([2]); hair.attributes['position'].data.foreach_set('vector', [-20, 0, 0, 20, 0, 0]); sc.collection.objects.link(bpy.data.objects.new('grass', hair))
+    before = len(bpy.data.scenes); turned('set', objs, frames=4); r = json.load(open(os.path.join(out('set'), 'turntable.json')))
+    expect(not any(r['edge']) and len(bpy.data.scenes) == before and not wall.hide_render, f'{r["edge"]}')
+    ball = box('chimney', (1, 1, 1), (0, 0, .5)); ball.modifiers.new('smoke', 'PARTICLE_SYSTEM'); ps = ball.particle_systems[0].settings; ps.count = 50; ps.frame_start = 1; ps.frame_end = 40; ps.lifetime = 20; ps.render_type = 'OBJECT'; ps.instance_object = box('puff', (.2, .2, .2), (9, 9, 9))
+    refusal('particles that simulate', lambda: turned('smoke', [ball], frames=8))
 
 
 @case('the checks run as a command: exit code 1 while a must fix stands, with the findings written', needs='pillow')

@@ -3,9 +3,9 @@
     import show_check
     show_check.turntable('out/turn')                          # the folder show.turntable wrote
     show_check.move(camera, [fox], 1, 72)                     # the keys on the camera, frame by frame, in the open scene
-    show_check.film('out/film.edit.json')                     # lengths, sound, titles: safe area, contrast, reading time
+    show_check.film('out/film.webp.edit.json')                     # lengths, sound, titles: safe area, contrast, reading time
 
-    blender -b -P show_check.py -- out/film.edit.json out/turn --json notes.json      # exit code 1 while a must fix stands
+    blender -b -P show_check.py -- out/film.webp.edit.json out/turn --json notes.json      # exit code 1 while a must fix stands
 
 turntable() and film() read only files, so they need no scene and no renderer."""
 import json, math, os, sys, tempfile, wave
@@ -15,6 +15,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'show_check.py needs Blender 5.
 import numpy as np
 from mathutils import Vector
 import finding, show, studio
+from mathutils.bvhtree import BVHTree
 from finding import must, should, note
 
 SUNK = .5               # the share of the subject that may be black to the bottom of the file
@@ -64,9 +65,7 @@ def turntable(folder, quiet=False):
     if burnt: N.append(should(f'up to {max(r["blown"]):.0%} of the subject is white to the top of the file on frames {_runs(burnt)} (view transform {r["view transform"]})',
                               'lower the lamps or the exposure; under Standard a flat white tone that is meant so can stay'))
     if r.get('jump', 0) > .01:
-        live = r.get('particles')
-        N.append(should(f'the subject itself does not come back to where it started: at the join {", ".join(r.get("jumping", [])[:3])} jumps by {r["jump"]:.0%} of the subject\'s size',
-                        f'the particles of {live[0]} simulate and do not loop: bake them into a loop, or turn without them' if live else 'make its animation a loop that fits a whole number of times into the turn'))
+        N.append(should(f'the subject itself does not come back to where it started: at the join {", ".join(r.get("jumping", [])[:3])} jumps by {r["jump"]:.0%} of the subject\'s size', 'make its animation a loop that fits a whole number of times into the turn'))
     wide = [b[2] - b[0] for b in r['box'] if b is not None]
     if wide and min(wide) < .08 * max(wide): N.append(note('the subject all but vanishes at some frames of the turn: it is flat', 'give it thickness, or show it from the front'))
     if r.get('unmeasured'): N.append(should(f'strand hair on {", ".join(r["unmeasured"][:3])} is not measured, so it may leave the picture unseen', 'look at the frames (show.sheet), and raise margin= if it is cut'))
@@ -129,11 +128,46 @@ def _inside(p, seen):
     return found[0] if len(set(found)) == 1 else None
 
 
+def _holds(thing, p):
+    """Is p inside this one closed thing, whatever else stands there?"""
+    dg = bpy.context.evaluated_depsgraph_get(); tree = BVHTree.FromObject(thing, dg)
+    if tree is None: return False
+    M = thing.matrix_world.inverted(); q = M @ p
+    for d in (Vector((0, 0, 1)), Vector((0, 0, -1)), Vector((1, 0, 0))):
+        way = (M.to_3x3() @ d).normalized(); place, normal, _, _ = tree.ray_cast(q, way)
+        if place is None or normal.dot(way) <= 0: return False
+    return True
+
+
+def _materials(o):
+    return [s.material for s in o.material_slots if s.material and s.material.use_nodes and s.material.node_tree]
+
+
+def _no_surface(o):
+    """A fog or a smoke box: every material gives a volume and no surface."""
+    def bare(m):
+        out = m.node_tree.get_output_node('ALL')
+        return out is not None and not out.inputs['Surface'].is_linked and out.inputs['Volume'].is_linked
+    got = _materials(o); return bool(got) and len(got) == len(o.material_slots) and all(bare(m) for m in got)
+
+
+def _glass(o):
+    for m in _materials(o):
+        for n in m.node_tree.nodes:
+            if n.type in ('BSDF_GLASS', 'BSDF_TRANSPARENT'): return True
+            if n.type == 'BSDF_PRINCIPLED' and (n.inputs['Transmission Weight'].default_value > .5 or (n.inputs['Alpha'].default_value < .5 and not n.inputs['Alpha'].is_linked)): return True
+    return False
+
+
 def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=False):
     """Looks at the keys of a camera frame by frame: starts and ends at rest, no jolt between, never under the floor (a height; default the
     foot of the subject), never through a wall or the subject, the subject in the picture, focus on it, the horizon level (roll= the lean
     that is meant, in degrees)."""
-    sc = bpy.context.scene; end = sc.frame_end if end is None else end; subject = show._shown(subject)
+    with show._as_rendered(): return _move(camera, subject, start, end, floor, roll, quiet)
+
+
+def _move(camera, subject, start, end, floor, roll, quiet):
+    sc = bpy.context.scene; end = sc.frame_end if end is None else end; subject = show._family(show._shown(subject))
     if end - start < 2: raise ValueError('move: a move needs at least 3 frames')
     N = []; path = _path(camera, subject, start, end); mine = {o.name for o in subject}
     at = np.array([tuple(p['at']) for p in path]); view = np.array([tuple(p['q'] @ Vector((0, 0, -1))) for p in path])
@@ -165,8 +199,8 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
     under = [p['f'] for p in path if p['at'].z < low]
     if under: N.append((should if floor is None else must)(f'the camera goes under the floor on frames {_runs(under)}', 'end the move higher; floor= names the height of the ground'))
     now = sc.frame_current; through, inside, between, soft, close = [], [], [], [], []
-    radius = max(camera.data.clip_start, size * .02); seen = studio.shown()
-    unseen = sorted(o.name for o in sc.objects if o.type == 'MESH' and o.name in seen and not o.visible_get())
+    radius = max(camera.data.clip_start, size * .02)
+    rendered = studio.shown(); seen = {n for n in rendered if sc.objects[n].visible_camera and not _no_surface(sc.objects[n])}; glass = []
     try:
         for a, b in zip(path, path[1:]):
             sc.frame_set(b['f'])
@@ -176,23 +210,23 @@ def move(camera, subject=None, start=1, end=None, floor=None, roll=0.0, quiet=Fa
             sc.frame_set(p['f'])
             P = p['P']; mid = sum(P, Vector()) / len(P)
             thing = _inside(p['at'], seen)
-            if thing and thing not in mine and _inside(mid, seen - mine) == thing: thing = None          # a room, or a fog round the scene
+            if thing and thing not in mine and _holds(sc.objects[thing], mid): thing = None          # a room, or a fog round the scene
             near = _near(p['at'], radius, seen)
             if near: close.append((p['f'], near))
             if thing: inside.append((p['f'], thing))
             hit = _hit(p['at'], mid, seen)
-            if hit and hit[0].name not in mine and hit[1] < (mid - p['at']).length - size * .5: between.append((p['f'], hit[0].name))
+            if hit and hit[0].name not in mine and hit[1] < (mid - p['at']).length - size * .5: (glass if _glass(hit[0]) else between).append((p['f'], hit[0].name))
     finally: sc.frame_set(now)
     for found, words, fix in ((through, 'the camera passes through {}', 'take the move round it, or make it smaller'),
                               (inside, 'the camera stands inside {}', 'move the camera out of it')):
         if found:
             name = found[0][1]; what = 'the subject' if name in mine else name
             N.append((must if found is through or name in mine else should)(words.format(what) + f' on frames {_runs([f for f, _ in found])}', fix))
-    if unseen: N.append(note(f'{", ".join(unseen[:3])} renders but is hidden in the viewport, so the path was not tested against it', 'show it in the viewport and run the check again'))
     known = {name for _, name in through + inside}
     close = [(f, name) for f, name in close if name not in known]
     if close: N.append(should(f'the camera comes within {radius:.3g} of {close[0][1]} on frames {_runs([f for f, _ in close])}: closer than that the near clip cuts things open', 'keep the move further from it'))
     if between: N.append(should(f'{between[0][1]} stands between the camera and the subject on frames {_runs([f for f, _ in between])}', 'go round it, or take it out of the shot'))
+    if glass: N.append(note(f'the subject is seen through {glass[0][1]} on frames {_runs([f for f, _ in glass])}', 'no fault if that is meant; a pane that should not show can have its camera ray visibility off'))
     for p in path:
         if p['focus'] is None: continue
         axis = p['q'] @ Vector((0, 0, -1)); depth = [(v - p['at']).dot(axis) for v in p['P']]
@@ -253,26 +287,39 @@ def _sound_track(path):
     return False
 
 
-def _opened(path, fps, sound):
-    """What the film file holds: {'seconds', 'size', and for an MP4 'frames', 'fps', 'heard' (seconds of sound)}."""
+def _opened(path, fps, sound, at):
+    """What the film file holds: {'seconds', 'size', 'pictures': {frame number: pixels 0..255} for the frames asked}, and for an MP4 also
+    'frames', 'fps', 'heard' (seconds of sound) and 'loudest'."""
     if not path.lower().endswith('.mp4'):
         from PIL import Image
         with Image.open(path) as im:
-            ms = 0
-            for k in range(getattr(im, 'n_frames', 1)): im.seek(k); im.load(); ms += im.info.get('duration', 0)
-            return {'seconds': ms / 1000, 'size': list(im.size)}
-    sc = bpy.data.scenes.new('film check'); sounds = set(bpy.data.sounds)
+            ms = 0.0; pictures = {}; todo = sorted(at)
+            for k in range(getattr(im, 'n_frames', 1)):
+                im.seek(k); im.load(); ms += im.info.get('duration', 0)
+                while todo and (todo[0] + .5) * 1000 / fps < ms: pictures[todo.pop(0)] = np.asarray(im.convert('RGBA'), np.float32).copy()
+            return {'seconds': ms / 1000, 'size': list(im.size), 'pictures': pictures}
+    sc = bpy.data.scenes.new('film check'); sounds = set(bpy.data.sounds); window = bpy.context.window; was = window.scene if window else None
     try:
+        if window: window.scene = sc
         sc.render.fps = max(1, round(fps)); sc.render.fps_base = sc.render.fps / fps
         movie = sc.sequence_editor_create().strips.new_movie('m', path, 1, 1); el = movie.elements[0]
-        got = {'frames': movie.frame_final_duration, 'size': [el.orig_width, el.orig_height], 'fps': el.orig_fps}
+        got = {'frames': movie.frame_final_duration, 'size': [el.orig_width, el.orig_height], 'fps': el.orig_fps, 'pictures': {}}
+        r = sc.render; r.resolution_x, r.resolution_y = got['size']; r.resolution_percentage = 100; sc.view_settings.view_transform = 'Standard'; sc.view_settings.look = 'None'
+        r.image_settings.file_format = 'PNG'; r.use_sequencer = True
+        with tempfile.TemporaryDirectory() as d:
+            for f in at:
+                if f >= got['frames']: continue
+                sc.frame_set(1 + f); r.filepath = os.path.join(d, f'{f}.png'); bpy.ops.render.render(write_still=True, scene=sc.name)
+                got['pictures'][f] = show._load(r.filepath)
     finally:
+        if window: window.scene = was
         bpy.data.scenes.remove(sc)
         for x in set(bpy.data.sounds) - sounds: bpy.data.sounds.remove(x)
     if sound and not _sound_track(path): got['heard'] = 0.0
     elif sound:
         import aud
-        try: s = aud.Sound(path); got['heard'] = len(s.data()) / s.specs[0]
+        try:
+            data = aud.Sound(path).data(); got['heard'] = len(data) / aud.Sound(path).specs[0]; got['loudest'] = float(np.abs(data).max()) if len(data) else 0.0
         except Exception: got['heard'] = 0.0
     return got
 
@@ -281,7 +328,8 @@ def _film_file(e, N):
     """Is the film that the edit list names there, and does it hold what the list says?"""
     path = e.get('film'); total, fps = e['length'], e['fps']; W, H = e['size']
     if not path or not os.path.isfile(path): N.append(must(f'the film is gone ({path})', 'write it again with show.write')); return
-    try: got = _opened(path, fps, bool(e.get('track')))
+    at = sorted({0, total // 4, total // 2, 3 * total // 4, total - 1})
+    try: got = _opened(path, fps, bool(e.get('track')), at)
     except Exception as x: N.append(must(f'the film cannot be opened ({str(x)[:80]})', 'write it again with show.write')); return
     mp4 = path.lower().endswith('.mp4'); want = [W + W % 2, H + H % 2] if mp4 else [W, H]
     if got['size'] != want: N.append(must(f'the film is {got["size"][0]} x {got["size"][1]} and the edit says {W} x {H}', 'write the film again'))
@@ -289,7 +337,17 @@ def _film_file(e, N):
         if got['frames'] != total: N.append(must(f'the film holds {got["frames"]} frames and the edit says {total}', 'write the film again'))
         if abs(got['fps'] - fps) > .01: N.append(must(f'the film plays at {got["fps"]:.3f} pictures a second and the edit says {fps}', 'write the film again'))
         if 'heard' in got and got['heard'] < total / fps - .05: N.append(must(f'the film has {got["heard"]:.2f} s of sound for {total / fps:.2f} s of picture', 'write the film again'))
-    elif abs(got['seconds'] - total / fps) > max(.021, 1.5 / fps): N.append(must(f'the film lasts {got["seconds"]:.2f} s and the edit says {total / fps:.2f} s', 'write the film again'))
+    if mp4 and (e.get('track') or {}).get('peak', 0) > .01 and got.get('loudest', 1.0) < .001: N.append(must('the film\'s sound is silent and the sound track is not', 'write the film again'))
+    wrong = []
+    for f, shown in got.get('pictures', {}).items():
+        meant = os.path.join(e.get('frames') or '', f'f{f:05d}.png')
+        if not os.path.isfile(meant): continue
+        a = show._load(meant); b = shown[:H, :W]
+        if b.shape[:2] != a.shape[:2]: continue
+        def flat(x): return x[..., :3] * (x[..., 3:] / 255 if x.shape[-1] == 4 and not mp4 else 1)
+        if np.abs(flat(a) - flat(b)).mean() > 20: wrong.append(f)
+    if wrong: N.append(must(f'the film\'s pictures are not the ones of the edit (frames {_runs(wrong)})', 'write the film again with show.write'))
+    if not mp4 and abs(got['seconds'] - total / fps) > max(.012, .5 / fps): N.append(must(f'the film lasts {got["seconds"]:.2f} s and the edit says {total / fps:.2f} s', 'write the film again'))
 
 
 def film(edit_path, quiet=False):

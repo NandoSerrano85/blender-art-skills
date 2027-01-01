@@ -181,6 +181,8 @@ show_check: the film is gone ({})
 show_check: the film is {} x {} and the edit says {} x {}
 show_check: the film lasts {} s and the edit says {} s
 show_check: the film plays at {} pictures a second and the edit says {}
+show_check: the film's pictures are not the ones of the edit (frames {})
+show_check: the film's sound is silent and the sound track is not
 show_check: the frames of shot {} are gone ({})
 show_check: the last frame is the first one again, so the loop stops for a frame a
 show_check: the last picture is the first one over again
