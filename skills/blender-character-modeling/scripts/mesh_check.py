@@ -453,7 +453,7 @@ def _without_lining(bm, skins):
     shell's own wall right behind it. What is left is open at its rims, as the same garment is while the thickness is still a modifier."""
     closed = _closed(bm)
     if not closed or not skins: return bm
-    bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm); thick = NEAR * _span(bm); lining = []; seen = set()
+    bm.faces.ensure_lookup_table(); tree = BVHTree.FromBMesh(bm); thick = NEAR * _span(bm); lining, rest, seen = [], [], set()
     for first in bm.faces:
         if first.index in seen or first.index not in closed: continue
         stretch, todo = [first], [first]; seen.add(first.index)
@@ -474,7 +474,10 @@ def _without_lining(bm, skins):
             if i == f.index: hit, face, i, far = tree.ray_cast(hit - n * 2e-4 * thick, -n, thick)      # a bent quad: its middle lies beside its own triangles
             if hit is not None and face.dot(n) < -FACING: looking += area
         if looking > .6 * whole: lining += stretch
+        else: rest.append(stretch)
     if not lining: return bm
+    inside = {v for f in lining for v in f.verts}
+    lining += [f for stretch in rest if all(inside & set(f.verts) for f in stretch) for f in stretch]      # the rim: every face of it touches the lining
     bmesh.ops.delete(bm, geom=lining, context='FACES')
     bm.normal_update()
     for seq in (bm.verts, bm.edges, bm.faces): seq.ensure_lookup_table(); seq.index_update()
@@ -692,10 +695,17 @@ def layers(stack, quiet=False, tol=None):
                 notes.append(must(f'{names[i]} and {names[j]} face opposite ways: the faces of one of them point inward, so nothing can be said of what pokes through', 'Turn them outward (Mesh > Normals > Recalculate Outside), then run this again', object=groups[j][0].name)); continue
             (got, passed), dip = _stands_out(bms[i], skins[j], fine), _dipped(bms[j], skins[j], skins[i], fine)
             crossed = bool(got or dip or passed)
-            def look(group):
+            def look(group, proof=None):
                 near = [g for g in group if g[1] <= max(NEAR * size, 3 * fine)]; seen = [g for g in near if _seen(g[3], g[2], every, fine, folded)]
-                unseen.extend((names[i], names[j], g[0]) for g in near if g not in seen); return seen, len(near) < len(group)
-            (got, far), (dip, deep) = look(got), look(dip)
+                unseen.extend((names[i], names[j], g[0]) for g in near if g not in seen)
+                if seen and proof and not any(proof(g, g in near) for g in seen + [g for g in group if g not in near]):
+                    unseen.extend((names[i], names[j], g[0]) for g in seen); return [], False
+                return seen, len(near) < len(group)
+            def stands(g, close):                           # out of this cloth, not merely across a fold of it: the layer is straight under it, or faces its way
+                hit, face, _, how = skins[j].tree.ray_cast(g[3], -g[2])
+                if hit is not None and face.dot(g[2]) > FACING and how <= 1.5 * g[1]: return close or _seen(g[3], g[2], every, fine, folded)
+                return close and skins[j].tree.find_nearest(g[0])[1].dot(g[2]) > FACING
+            (got, far), (dip, deep) = look(got, stands), look(dip)
             if passed:
                 at = min(passed, key=lambda g: g[1])[0]
                 notes.append(note(f'{names[i]} passes squarely through the closed {names[j]}, as at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
@@ -715,10 +725,10 @@ def layers(stack, quiet=False, tol=None):
                                 'Draw the inner layer in there, widen the outer one, or hide what is covered with a Mask modifier', object=groups[i][0].name))
     if unseen:
         a, b, at = unseen[0]; who = sorted({f'{a} through {b}' for a, b, _ in unseen})
-        notes.append(note(f'hidden crossings: {", ".join(who[:4])}{" ..." * (len(who) > 4)}, {len(unseen):,} points that no camera outside has a fair look at, as at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
-                          'They are in a fold or under another layer: they matter only if a pose opens the place or the layer over it comes off'))
+        notes.append(note(f'hidden crossings: {", ".join(who[:4])}{" ..." * (len(who) > 4)}, {len(unseen):,} points in folds or out of sight, as at ({at.x:.3g}, {at.y:.3g}, {at.z:.3g})',
+                          'No camera outside has a fair look at them, or they lie across a fold: they matter only if a pose opens the place or the layer over it comes off'))
     for bm in bms: bm.free()
-    missed = ['what slips between the points of both layers', 'hair and loose strands', 'a piece that stands outside whole and well clear', 'what no camera outside has a fair look at']
+    missed = ['what slips between the points of both layers', 'hair and loose strands', 'a piece that stands outside whole and well clear', 'what no camera outside has a fair look at or lies across a fold']
     if shut: missed.append(f'dents in the closed shells of {", ".join(shut)}')
     if hidden: missed.append(f'{", ".join(hidden)} (hidden from the render)')
     if any(not m.show_render for o in everything for m in o.modifiers): missed.append('what modifiers that are off in the render would change')

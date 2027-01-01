@@ -7,6 +7,7 @@ from harness import case, expect, near, between, metric, flagged, main, use
 use('blender-character-modeling', 'blender-character-animation')
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 import build as b, figure as f, figure_check as fc, mesh_check, motion as m
 
 BUILDS = (2.5, 4, 6, 7.5)
@@ -668,5 +669,56 @@ def _():
     for name, kind in (('lefteye', 'eyes'), ('RightEye', 'eyes'), ('righteyebrow', 'brows'), ('undershirt', 'clothes'), ('necktie', 'clothes'), ('stockings', 'clothes'), ('kimono', 'clothes'), ('leftboot', 'clothes')): expect(finding.named(name, *fc.KINDS[kind]), f'{name} is not {kind}')
     for name in ('eyebrow', 'righteyebrow', 'leftover', 'eyelid'): expect(not finding.named(name, *fc.KINDS['eyes']), f'{name} was taken for an eye')
 
+
+def dressed(heads, height, light, applied):
+    """A body of the kit in trousers, shirt and coat grown from it, as somebody would dress it; applied: the thickness made into mesh."""
+    for o in list(bpy.data.objects): bpy.data.objects.remove(o)
+    body = f.body(height=height, heads=heads); J = body.joints; s = height / 1.6; hip = J['hip.L'].z; shoulder = J['shoulder.L']
+    skin = f.retopo(body).mesh if light else body.mesh
+    worn = [f.garment(skin, lambda p: .08 * height < p.z < hip + .06 * s and abs(p.x) < .25 * s, .006 * s, name='trousers'),
+            f.garment(skin, lambda p: hip < p.z < shoulder.z + .04 * s and abs(p.x) < abs(shoulder.x) + .08 * s, .012 * s, name='shirt'),
+            f.garment(skin, lambda p: hip - .1 * s < p.z < shoulder.z + .03 * s and abs(p.x) < abs(shoulder.x) + .1 * s, .022 * s, name='coat')]
+    if applied:
+        for o in worn: bpy.context.view_layer.objects.active = o; bpy.ops.object.modifier_apply(modifier='Solidify')
+    bpy.context.view_layer.update(); return skin, worn
+
+
+def holed(skin, coat, front, s):
+    """Pull a patch of the coat in under the skin, on the chest (front -1) or the back, where a camera sees it. Returns its height and how to undo it."""
+    zs = [v.co.z for v in coat.data.vertices]; z = (min(zs) + max(zs)) / 2; tree = lambda o: BVHTree.FromBMesh(mesh_check._layer([o])[0])
+    at = tree(coat).ray_cast(Vector((.03 * s, front * 2, z)), Vector((0, -front, 0)))[0]; normals = [v.normal.copy() for v in coat.data.vertices]
+    near = min((v for v in coat.data.vertices if v.normal.y * front > .5), key=lambda v: (v.co - at).length); middle, out = near.co.copy(), near.normal.copy()
+    deep = tree(skin).ray_cast(middle, -out)[3] + .008; was = [v.co.copy() for v in coat.data.vertices]; wide = 1.6 * (.03 * s + .01)
+    for v, n in zip(coat.data.vertices, normals):
+        d = (v.co - middle).length
+        if d < wide and n.dot(out) > .5: v.co -= n * deep * max(0, 1 - (d / wide) ** 4)
+    coat.data.update()
+    def undo():
+        for v, c in zip(coat.data.vertices, was): v.co = c
+        coat.data.update()
+    return z, undo
+
+
+def dress_up(heads, height, light, applied):
+    skin, worn = dressed(heads, height, light, applied); what = f'{heads} heads, {"light" if light else "fine"} skin, thickness {"applied" if applied else "as a modifier"}'
+    r = mesh_check.layers([skin, *worn], quiet=True); bad = [n for n in r['notes'] if n.severity != 'note']
+    expect(not bad, f'{what}: sound clothes get {bad}')
+    for front in (-1, 1):
+        z, undo = holed(skin, worn[-1], front, height / 1.6); r = mesh_check.layers([skin, *worn], quiet=True)
+        expect(any(p['outer'] == 'coat' and abs(p['at'][2] - z) < .1 * height / 1.6 + .05 for p in r['pairs']), f'{what}: a hole in the {"chest" if front < 0 else "back"} of the coat is not found: {r["pairs"]}')
+        undo()
+
+
+@case('fault: on a dressed body of 6 heads no sound cloth is a fault, and a hole that is seen is one')
+def _():
+    for applied in (False, True): dress_up(6, 1.6, False, applied)
+
+
+@case('fault: dressed bodies of 3 to 7.5 heads, fine and light skin: no false alarm, every seen hole found', slow=True)
+def _():
+    for heads, height in ((3, 1.0), (5, 1.4), (6, 1.6), (7.5, 1.75)):
+        for light in (False, True):
+            for applied in (False, True):
+                if not (heads == 6 and not light): dress_up(heads, height, light, applied)
 
 main()

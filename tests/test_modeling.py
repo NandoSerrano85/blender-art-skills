@@ -1144,7 +1144,8 @@ def gone():
 @case('fault: a limb squarely through a layer, a bulge facing the other leg and a dent between the inner points are all reported')
 def _():
     r = through(rod('arm', .05, -.3, .2), flat('cloak', 0, -.5, .5, n=80))
-    expect(len(r['pairs']) == 1 and r['pairs'][0]['points'] > 1000, f'an arm 200 mm through a cloak: {r}'); near(r['pairs'][0]['depth'], .2, .003, 'how far the arm stands out')
+    expect(len(r['pairs']) == 1 and r['pairs'][0]['points'] > 500 and r['pairs'][0]['beyond'], f'an arm 200 mm through a cloak: {r}'); between(r['pairs'][0]['depth'], .03, .051, 'measured near the cloth only')
+    expect(flagged(r['notes'], 'goes right through') and not any('200' in n for n in r['notes']), f'a number that measures to the far end: {r["notes"]}')
     gone()
     for facing in (True, False):                            # the bulges look at the other leg, or away from it
         legs = [rod('leg', .05, 0, .5, x, .009, math.pi if (x > 0) == facing else 0) for x in (.07, -.07)]
@@ -1170,9 +1171,13 @@ def _():
     expect(through(skin, shirt)['pairs'][0]['depth'] > .009, 'moving the skin alone changed nothing'); skin.matrix_world = Matrix(); bpy.context.view_layer.update()
     expect(not through(skin, shirt, tol=.02)['pairs'], 'tol=.02 and an 8 mm fold is still reported'); expect(through(skin, shirt, tol=0)['pairs'], 'tol=0')
     coat = tube('coat', .13, .1, .3)
-    r = through(skin, shirt, coat); expect([(p['inner'], p['outer']) for p in r['pairs']] == [('skin', 'shirt')], f'three layers, the fold under the coat: {r}')
-    bpy.data.objects.remove(shirt); tight = tube('shirt', .112, .05, .35); coat.data.transform(Matrix.Diagonal((.85, .85, 1, 1)))
-    r = through(skin, tight, coat); expect({(p['inner'], p['outer']) for p in r['pairs']} == {('skin', 'shirt'), ('skin', 'coat')} and flagged(r['notes'], 'shirt lies outside coat'), f'the skin through shirt and coat, the shirt all round outside the coat: {r}')
+    r = through(skin, shirt, coat); expect(not r['pairs'] and [n.severity for n in r['notes']] == ['note'] and flagged(r['notes'], 'hidden crossings', 'skin through shirt'), f'the fold under the coat is seen by nobody: {r}')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): mesh_check.layers([skin, shirt, coat])
+    expect('nothing found over' in said.getvalue(), f'only notes, and no line that says what was not looked for: {said.getvalue()}')
+    coat.data.transform(Matrix.Diagonal((.82, .82, 1, 1))); r = through(skin, shirt, coat)              # now the coat is inside the shirt, and the fold is through both: nothing hides it
+    expect([(p['inner'], p['outer']) for p in r['pairs']] == [('skin', 'shirt'), ('skin', 'coat')], f'each layer is held against every one after it: {r}')
+    bpy.data.objects.remove(coat); r = through(tube('open', .2, .05, .35), skin, shirt); expect(any(p['inner'] == 'skin' for p in r['pairs']), f'a bad pair before it stops the later ones: {r}')
     gone()
     for thickness, offset, out in ((-.004, -1, .004), (.004, -1, 0), (.004, 0, .002)):
         skin, shirt = tube('skin', .1, 0, .4, ends=True, push=fold), tube('shirt', .11, .05, .35); m = shirt.modifiers.new('wall', 'SOLIDIFY'); m.thickness, m.offset = thickness, offset
