@@ -82,7 +82,7 @@ def shuffled(o, much):
         for i in x.vertices: near[i] = min(near[i], (me.vertices[x.vertices[0]].co - me.vertices[x.vertices[1]].co).length)
     for v, n, r in zip(me.vertices, [v.normal.copy() for v in me.vertices], near): j = V([random.gauss(0, much) for _ in 'xyz']); j -= n * j.dot(n); v.co += j * min(1, r / 3 / max(j.length, 1e-9))
     mesh_check.untangle(me)
-    for _ in range(40):                                      # untangle looks along one diagonal of a bent quad, the exported file is cut along the other
+    for _ in range(40):                                      # untangle gives up after 24 turns, and it holds the rims still: what is left is smoothed here
         bad = {i for f in b._crossing([v.co for v in me.vertices], [tuple(q.vertices) for q in me.polygons]) for i in me.polygons[f].vertices}
         if not bad: break
         beside = {i: [] for i in bad}
