@@ -3,6 +3,7 @@
 The stand-in answers in the shapes the two sites document (see skills/blender-textures/references/sources.md). It cannot prove that the
 real sites still answer that way: run `python fetch_textures.py search oak` by hand on a machine that can reach them to check that.
 """
+SECONDS = 1
 import contextlib, hashlib, http.server, io, json, os, shutil, threading, urllib.parse, zipfile
 
 from harness import case, expect, out, use, main

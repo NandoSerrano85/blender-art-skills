@@ -1,6 +1,7 @@
 """blender-textures: materials are wired correctly, downloaded sets are recognised whatever the site calls its files, unwraps and bakes
 hold up - and material_check and uv_bake.report catch each texturing fault they claim to catch.
 """
+SECONDS = 220
 import contextlib, inspect, io, math, os, random, time
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels
 use('blender-modeling', 'blender-textures', 'blender-lighting-render')
