@@ -71,7 +71,7 @@ review.views('/tmp/before.png', objs)                                        # f
 review.views('/tmp/after.png', objs, like='/tmp/before.png')                 # the same cameras after a change
 ```
 
-One sheet, eight panels, and what to fix first. The foot of a sheet, and the .json, say which Blender, engine, device and view made them: compare two only when those agree. In a build script, run a check as a command, `blender -b scene.blend --python-exit-code 2 -P mesh_check.py -- --json out.json`: exit code 1 means a must fix stands, 2 that the check or its file failed (the switch also catches a script that cannot start, which Blender hides). What each panel is for:
+One sheet: eight panels, beside them the narrow views that apply, and what to fix first. The foot of a sheet, and the .json, say which Blender, engine, device and view made them: compare two only when those agree. In a build script, run a check as a command, `blender -b scene.blend --python-exit-code 2 -P mesh_check.py -- --json out.json`: exit code 1 means a must fix stands, 2 that the check or its file failed (the switch also catches a script that cannot start, which Blender hides). What each panel is for:
 
 - **Picture.** Where does the eye land first? It must be the subject. One focal point gets the strongest contrast, the purest colour and the finest detail.
 - **Greys.** Squint. There should be three clear groups: dark, middle, light, in unequal amounts. If everything is middle grey, fix the light before touching colour.
@@ -81,6 +81,8 @@ One sheet, eight panels, and what to fix first. The foot of a sheet, and the .js
 - **Turns.** Finds what the camera was hiding. Skip for a set built for one view.
 
 The measurements (burnt-out areas, crushed blacks, tonal range, edge distance, contrast with the background) are prompts to look, not a score. A white backdrop is allowed to be white.
+
+While you work, render the view that answers the question at hand: `review.mask`, `regions`, `blackout`, `clay`, `stages`, `lineup`, `three_lights`, `top_with_camera`. When to ask which, and the checklist: `references/views.md`.
 
 ## What makes it look professional
 
