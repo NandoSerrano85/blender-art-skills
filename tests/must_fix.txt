@@ -150,3 +150,7 @@ nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any woo
 nature_check: {} branches are thicker than the branch they grow from, the worst {} t
 nature_check: {} branches start outside the branch they belong to, the farthest by {
 nature_check: {} faces with every leaf real, over the limit of {}
+environment_check: the camera is {} m under the ground
+environment_check: {} faces drawn, over the limit of {}
+environment_check: {} instances, over the limit of {}
+environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
