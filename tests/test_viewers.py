@@ -262,4 +262,26 @@ def _():
     r = engine([path])['look_ball_draco.glb']; expect(not r['loaded'], f'Godot 4 has no Draco decoder and must refuse the file; if it now reads it, the pitfalls need a new line: {r}')
 
 
+@case('Godot: what blender-export writes arrives at its size with no scale on any node, as .glb and as .fbx, with its scattered copies', needs='godot', slow=True)
+def _():
+    from harness import reset
+    use('blender-export'); import export
+    reset()
+    def thing(name, size, at):
+        bpy.ops.mesh.primitive_cube_add(size=1, location=at); o = bpy.context.object; o.name = name; o.scale = size; o.data.materials.append(bpy.data.materials.new(name)); return o
+    thing('crate', (1, 2, .5), (0, 0, .25)); post = thing('post', (.2, .2, 1), (0, 0, 0)); col = bpy.data.collections.new('post'); col.objects.link(post)
+    for c in list(post.users_collection):
+        if c != col: c.objects.unlink(post)
+    for k in range(3):
+        e = bpy.data.objects.new(f'fence{k}', None); bpy.context.scene.collection.objects.link(e); e.instance_type = 'COLLECTION'; e.instance_collection = col; e.location = (k, 3, 0)
+    files = [out('export_yard.glb'), out('export_yard.fbx')]
+    export.scene(files[0], target='godot'); export.scene(files[1], target='unity')
+    got = engine(files)
+    for name, r in got.items():
+        expect(r['loaded'], f'{name}: {r}'); expect(not r['scaled_nodes'], f'{name}: scale on a node: {r["scaled_nodes"]}')
+        expect(len(r['meshes']) == 4, f'{name}: the crate and three posts: {[x["name"] for x in r["meshes"]]}')
+        crate = next(x for x in r['meshes'] if x['name'].startswith('crate'))
+        for k, want in enumerate((1, .5, 2)): near(crate['size'][k], want, .002, f'{name}: size {k} of the crate in Godot (Y is up there)')
+
+
 if __name__ == '__main__': main()

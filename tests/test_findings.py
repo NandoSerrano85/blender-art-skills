@@ -85,6 +85,7 @@ m = bpy.data.materials.new("lost"); me.materials.append(m); t = m.node_tree.node
 SOUND = FLIPPED.replace('(1,2,5,4)', '(1,4,5,2)').split('; t = ')[0]
 COMMANDS = {'blender-modeling/mesh_check': 'opposite ways', 'blender-character-modeling/mesh_check': 'opposite ways', 'blender-modeling/intake': 'opposite ways', 'blender-textures/mesh_check': 'opposite ways', 'blender-textures/material_check': 'no picture',
             'blender-character-animation/rig_check': 'no armature', 'blender-cel-shading/cel_check': 'view transform', 'blender-lighting-render/shot_check': 'no camera', 'blender-art-director/hero': 'no picture for', 'blender-nature/nature_check': 'stand in the air', 'blender-environments/environment_check': 'under the ground',
+            'blender-export/rig_check': 'no armature', 'blender-export/export': 'plain white',
             'blender-presentation/show_check': 'should have 3 frames'}
 LOOSE = '\nsys.path.insert(0, %r); import tree; t = tree.grow("birch", height=4, detail=.05); t.leaves.location.x += 1' % os.path.join(SKILLS, 'blender-nature', 'scripts')       # a tree whose leaves hang beside it
 BURIED = '\nsys.path.insert(0, %r); import scene; g = scene.ground(40); c = bpy.data.objects.new("eye", bpy.data.cameras.new("eye")); bpy.context.scene.collection.objects.link(c); c.location = (0, -14, -3); bpy.context.scene.camera = c' % os.path.join(SKILLS, 'blender-environments', 'scripts')

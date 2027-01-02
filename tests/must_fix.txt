@@ -11,6 +11,12 @@ cel_check: {} has lost its light: the empty it reads was deleted or renamed, so 
 cel_check: {} receive cast shadows, which only Eevee can do: in Cycles they rende
 cel_check: {} wait for a cast shadow but there is no sun: they come out all in sh
 cel_check: {} {} shaded softly by the renderer
+export: the background scene {} shows in the render and is not in the file
+export: the view layer renders everything with {} (Material Override): the fil
+export: {} does not arrive as it looks{}
+export: {} shape keys were to be written and {} are in the file: the others we
+export: {} was baked and still does not look as it does in the scene{}
+export: {}: {} on the way to the surface is in no file: it arrives without it{
 figure_check: bones with no length: {}. Blender deletes them, and everything parente
 figure_check: joints outside the skin of {}: {}
 figure_check: joints that a pose is measured by are missing: {}
@@ -19,6 +25,8 @@ figure_check: no part of its own for {}: a hero character is built of parts, not
 figure_check: nothing to measure
 figure_check: the arms are raised {} degrees over level: the shoulder is skinned in
 figure_check: the arms hang {} degrees under level, almost against the body: armpit
+figure_check: the skin of {} is torn: {} edges are not shared by two faces
+figure_check: {} faces of {} pass through the skin: it is folded on itself
 figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
 figure_check: {} bones have no parent ({})
 figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled away f
@@ -70,6 +78,7 @@ mesh_check: once those points are merged, {} edges lie between faces that point 
 mesh_check: only {} of the faces are quads (most of the rest in {})
 mesh_check: the boolean fails at the {}: nothing is left of the object
 mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
+mesh_check: {} triangles, over the budget of {}. The most: {}
 mesh_check: the mesh is inside out
 mesh_check: {} closed shell{} facing inward and not inside another
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
@@ -197,9 +206,31 @@ environment_check: the camera is {} m under the ground
 environment_check: {} faces drawn, over the limit of {}
 environment_check: {} instances, over the limit of {}
 environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
-environment_check: {} reaches into it: it cuts into the land
 environment_check: it stands up to {} m off, beyond the clip end of {} ({} m): it is cut
 environment_check: the picture cannot be shown: {}
+environment_check: {} reaches into it: it cuts into the land
+export: Draco compression was asked for and is not in the file: this Blender c
+export: the clip {} is not in the file (it holds {})
+export: the file measures {} m and should measure {} m
+export: the file requires {}, which {} does not read: it refuses the file
+export: the lamp {} works its colour or strength out with nodes, which no file
+export: the particles (hair) of {} are not in the file
+export: the picture {} is named and is not beside the file
+export: the shift of the camera {} is in no .glb or .fbx: its picture is frame
+export: the unit scale of the scene is {}, and things that move cannot be conv
+export: this USD export holds no movement: {} is written as at frame {}
+export: {} changes over the frames (a driver, a constraint, a modifier, physic
+export: {} goes out as it is ({}), with a scale of {}, {}, {} that is not appl
+export: {} has a scale of {} on its node: an unapplied scale, which an engine
+export: {} has no colour and no picture in the file
+export: {} is a {} object, which is not carried: it is not in the file
+export: {} is built from procedural nodes ({}), which no file holds: it arrive
+export: {} is not baked, a set of pictures cannot hold what it has ({})
+export: {} is simulated (physics): no file holds the simulation, and what is w
+export: {} lights were to be written and {} are in the file: the others were d
+export: {} moves (or hangs on what moves) and instances other things, or scatt
+export: {}: the picture {} is missing from disk
+export: {}: {}
 look: missing in the look file: {} has no "{}"
 look: missing in the look file: {} is lit by "{}", which is not in lights
 look: no entry for the material {} of the .glb, or more than one
