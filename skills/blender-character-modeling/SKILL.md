@@ -25,6 +25,10 @@ Write down: height in heads, the largest shape in the outline (round, square, tr
 | 7 to 7.5 | real adult | eyes at half the height of the head |
 | 8 and more | heroic, fashion | small head, long legs |
 
+## Stance
+
+Look at a standing figure **from the side, with a plumb line through the ankle**. The line runs 2 to 3 % of the height behind the hip and shoulder joints: the shoulder over the hip joint or a little before it, the chest before the thigh, the seat behind the small of the back, the calf behind the shin, the leg leaning back from hip to ankle. Legs that stand in front of the trunk are a fault of the joints, not of the shading. `figure.body` builds it so and `fc.anatomy` measures chest against mid thigh.
+
 ## People of every age
 
 ```python
@@ -78,7 +82,7 @@ The kit gives a sound stylised start, not a finished design. Change something in
 
 ## Hair
 
-Volume first: hair stands off the skull by a twentieth to a tenth of the head. Then its big shapes: fringe, sides, back, one main swoop. Then locks inside them, in three sizes, all flowing from the whorl at the crown. Last, a few thin strays. Each lock is widest in the middle and ends in a point, hugs the skull and then hangs. Place your own with `lock(name, on_head(h, angle0, angle1, z0, z1, lift, drop, flick), width)`.
+Volume first: hair is one **dome** over the skull, widest at ear height and narrower at every step up, round from the front, the side and between. It rises a tenth of the head over the crown (up to a seventh when ruffled); a top that keeps its width and then stops reads as a box. Every lock starts at **one whorl** a little behind the top, where the parting begins, and falls from it in a curve, so that the outline is made of hair. Then big locks that overlap, no two alike in width, each ending in a point; the fringe in groups, longest between the eyes; two or three small ones standing off the outline. `figure.hair(h, mat, wild=)` builds that (0 smooth, 1 ruffled); `fc.hair_outline(head, locks)` says when the top has corners or lies flat. Place your own with `lock(name, on_head(h, angle0, angle1, z0, z1, lift, drop, flick), width)`.
 
 ## Clothes
 

@@ -312,6 +312,11 @@ def _child_shape(years):
 CHILD_RANGE = {'hip height': (.92, None), 'arm': (.90, 1.10), 'shoulders apart': (.83, 1.17), 'hip breadth': (.85, 1.17), 'thigh thickness': (.80, None)}
 CHILD_WORDS = {'hip height': 'the hip joint (the length of the legs)', 'arm': 'the arm from shoulder joint to fingertip', 'shoulders apart': 'the width between the shoulder joints',
                'hip breadth': 'the breadth of the hips', 'thigh thickness': 'the thickness of the thigh'}
+# The chest stands before the thigh, seen from the side: how far the middle of the outline at the chest lies before the middle of it at mid
+# thigh, over the height. On two free anime models (VRoid, CC0: issue 181) .014 and .020; the kit from five heads up builds .015 to .020.
+# The floor and the ceiling are this repository's own choice around them. No published number was found: a plumb line says which joints
+# lie over which (research_notes/Anatomy for modelling and rigging), not where the outline is.
+CHEST_BEFORE_THIGH = (.008, .040)
 STYLE_HEADS = .4        # heads: further from the age's own head count than this, a child is a style of its own and is not compared
 
 
@@ -423,6 +428,10 @@ def anatomy(body, adult=None, quiet=False, age=None):
             edge = x
         return 2 * float(edge)
     m['hip breadth'] = max(across(hip + d) for d in (0, .0125, .025, .0375, .05))
+    def middle(z):                                          # of the side outline at one height, legs and trunk without the arms; forward is less y
+        q = level(z); q = q[np.abs(q[:, 0] - mid) < .075]
+        return float(q[:, 1].max() + q[:, 1].min()) / 2 if len(q) else 0.0
+    m['chest before the thigh'] = middle(knee + .6 * (hip - knee)) - middle(hip + .65 * (sh - hip))
     m['heel behind the ankle'] = float(foot[:, 1].max() - J['ankle.L'][1]) if len(foot) else 0.0
     m['calf over ankle'] = ratio(m['calf thickness'], min(thick(z) for z in np.linspace(ankle + .1 * (knee - ankle), ankle + .3 * (knee - ankle), 5)))
     m['ribs breadth over depth'] = ratio(span(ribs, 0), span(ribs, 1)); m['seat behind the waist'] = back(seat) - back(at_waist)        # measured on the skin's own outline, not from a joint
@@ -445,6 +454,10 @@ def anatomy(body, adult=None, quiet=False, age=None):
         for k, (a, c) in ranges.items():
             if off[k]: notes.append(should(f'{k} of {name} is {m[k]:.3f} of the height, {"under" if off[k] < 0 else "over"} the {a} to {c} of measured adults. {_NORM[k]}'))
     if built:
+        low_, high_ = CHEST_BEFORE_THIGH; lead = m['chest before the thigh']
+        if not low_ <= lead <= high_:
+            notes.append(should(f'seen from the side the chest of {name} stands {abs(lead):.3f} of the height {"before" if lead >= 0 else "behind"} the middle of the thigh, outside {low_} to {high_}: ' + ('the legs stand in front of the trunk' if lead < low_ else 'the trunk hangs out in front of the legs'),
+                                'Move the hips and legs back under the trunk, or the chest and shoulders forward over them; look at the figure from the side with a plumb line through the ankle'))
         for k, g in GIRTH.items():
             if off[k]: notes.append(should(f'{k} of {name} is {m[k]:.3f} of the height, more than a fifth under a measured adult ({g}): thin for a person. On a kit body limbs= thickens arms and legs, shoulders= and hips= widen the trunk'))
         if m['seat behind the waist'] < .007: notes.append(should(f'the back of {name} runs straight down from the waist to the seat ({m["seat behind the waist"]:.3f} of the height further back): a body seen from the side is not the same front and back. The seat lies behind the small of the back'))
@@ -984,6 +997,45 @@ def mouth_fan(objects, quiet=False, eyes=(), front=None):
     return _say(quiet, notes, 'no fan of triangles at a mouth with unedited normals', '', 'mouth_fan')
 
 
+# How the top of a head of hair is rounded, measured from the front in head heights: the half width at .9 above the chin over that at .7, and
+# how far the top of the hair stands over the crown. On two free anime models (VRoid, CC0: issue 181) .80 and .87, and .08 and .17.
+HAIR_NARROWS = .90          # at most: nearer 1 and the outline stays wide to the top, which then has corners
+HAIR_RISE = .065            # at least, for hair that covers the crown: under it the top is a flat lid
+_HAIR_WORDS = ('hair', 'haircap', 'lock', 'fringe', 'bangs')
+
+
+def hair_outline(head, locks, quiet=False):
+    """Is the top of the hair round? head: the head (a figure.Head or its mesh object, as built: chin to crown is its own z). locks: the
+    objects of the hair. Measured in the head's own space, so a head that is moved or turned with its hair measures the same. Hair that does
+    not cover the crown (cropped to the sides, a ring round a bald head) is not judged. Returns {'narrows': half width at .9 over that at
+    .7, 'rise': top of the hair over the crown, in head heights (both None when not judged), 'notes'}."""
+    import numpy as np
+    head = getattr(head, 'mesh', head); locks = [o for o in locks if o.type == 'MESH' and len(o.data.vertices) and o != head]; notes = []
+    bpy.context.view_layer.update(); back = head.matrix_world.inverted()
+    def points(o):
+        M = np.array(back @ o.matrix_world); n = len(o.data.vertices); P = np.empty(n * 3, np.float32); o.data.vertices.foreach_get('co', P)
+        return P.reshape(n, 3).astype(float) @ M[:3, :3].T + M[:3, 3]
+    H = points(head); chin, crown = H[:, 2].min(), H[:, 2].max(); size = max(float(crown - chin), 1e-9); out = {'narrows': None, 'rise': None, 'notes': notes}
+    P, E, n = [], [], 0
+    for o in locks:
+        q = (points(o) - (0, 0, chin)) / size; P.append(q); E += [(e.vertices[0] + n, e.vertices[1] + n) for e in o.data.edges]; n += len(q)
+    if not E: return out
+    P = np.concatenate(P); a, c = P[np.array(E)[:, 0]], P[np.array(E)[:, 1]]
+    def half(z):
+        k = (a[:, 2] - z) * (c[:, 2] - z) <= 0; p, q = a[k], c[k]
+        if not len(p): return 0.0
+        d = q[:, 2] - p[:, 2]; x = p[:, 0] + (q[:, 0] - p[:, 0]) * np.clip((z - p[:, 2]) / np.where(np.abs(d) < 1e-9, 1, d), 0, 1)
+        return float(x.max() - x.min()) / 2
+    wide = half(.7); rise = float(P[:, 2].max()) - 1
+    if rise > 0 and wide > .2 and half(1.0) > .05:          # covers the crown
+        out.update(narrows=half(.9) / wide, rise=rise)
+        name = locks[0].name
+        if out['narrows'] > HAIR_NARROWS: notes.append(should(f'the hair ({name} and others) is {out["narrows"]:.2f} times as wide at .9 of the head as at .7, over {HAIR_NARROWS}: its top has corners, like a box', 'Lay it on a dome, widest at the ears and narrower at every step up (figure.hair)', object=name))
+        if rise < HAIR_RISE: notes.append(should(f'the hair ({name} and others) stands {rise:.3f} of the head over the crown, under {HAIR_RISE}: a flat lid', 'Raise the crown: hair has volume over the skull (figure.hair, wild= higher)', object=name))
+    _say(quiet, notes, 'the top of the hair is round', getattr(head, 'name', ''), 'hair_outline')
+    return out
+
+
 def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=False, needs=('eyes', 'brows', 'hair', 'clothes'), kinds={}, age=None, head=None, target=None, front=None):
     """body: what figure.body() or figure.retopo() returns (or any object with .mesh, .bones and optionally .joints, .head_size; a light
     skin also has .source, and is then checked against it with fit and loops). clothes: garments that must stay outside the skin. parts: other objects that stand with the figure (head, hair, shoes) for the stance check. adult: passed to anatomy(); False for a figure that is stylised on purpose (wide shoulders, long legs), so that it is not held to the measured adult ranges.
@@ -1002,6 +1054,9 @@ def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=F
     if getattr(body, 'source', None):                       # a light skin from figure.retopo: does it follow its body, and has it rings at the joints?
         notes += fit(body.mesh, body.source, getattr(body, 'head_size', None), quiet=True)['notes']; notes += loops(body.mesh, body.bones, quiet=True)['notes']
     for c in clothes: notes += through(c, body.mesh, quiet=True)['notes']
+    heads = [o for o in parts if o.get('kit figure') == 'head']
+    locks = [o for o in parts if o in kinds.get('hair', ()) or finding.named(o.name, *_HAIR_WORDS)]
+    if len(heads) == 1 and locks: notes += hair_outline(heads[0], locks, quiet=True)['notes']
     whole = [body.mesh, *parts]; shown = _face_parts(whole, kinds); aim, wrong = finding.stated(whole, target)
     eyed = _eye_parts(whole, kinds); mouths = list(dict.fromkeys([*shown, *([body.mesh] if eyed else [])]))      # the eyes find the mouth of a head in one mesh with its body
     if not shown and _has_head(body): notes.append(note(NO_FACE.replace('face=[object]', "kinds={'face': [object]}"), object=body.mesh.name))

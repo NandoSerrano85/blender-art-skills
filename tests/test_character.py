@@ -349,6 +349,49 @@ def _():
     metric('head: farthest a face part sits from the skin', far * 1000, better='lower', unit='mm')
 
 
+@case('fault: legs in front of the trunk are said, and the kit stands the chest before the thigh at every head count and age')
+def _():
+    for kw in (*({'heads': h} for h in (5, 6, 7.5)), *({'age': a} for a in ('infant', 'adult', 'elder'))):
+        r = fc.anatomy(f.body(**kw), quiet=True); lead = r['measures']['chest before the thigh']
+        between(lead, *fc.CHEST_BEFORE_THIGH, f'{kw}: chest before the thigh'); expect(not flagged(r['notes'], 'middle of the thigh'), f'{kw}: {r["notes"]}')
+        if kw == {'heads': 7.5}: metric('body 7.5 heads: chest before the thigh', lead, unit='of the height')
+    B = f.body(1.6, 7.5); top = B.joints['hip.L'].z; H = 1.6
+    forward = lambda p: .028 * H * min(1.0, max(0.0, (top + .04 * H - p.z) / (.10 * H)))      # the old stance: legs 1.5 % ahead and the chest 1.3 % back
+    for v in B.mesh.data.vertices:
+        if abs(v.co.x) < .14: v.co.y -= forward(v.co)
+    for k, p in B.joints.items():
+        if k.split('.')[0] in ('hip', 'knee', 'ankle', 'ball', 'toe'): p.y -= forward(p)
+    B.mesh.data.update(); r = fc.anatomy(B, quiet=True)
+    expect(flagged(r['notes'], 'behind the middle of the thigh', 'legs stand in front'), f'{r["measures"]["chest before the thigh"]:.3f}: {r["notes"]}')
+
+
+@case('fault: hair that ends in a flat box is said, and the kit hair is a round dome')
+def _():
+    def made(**kw):
+        reset(); h = f.Head(.24, (0, 0, 1.4)); return h, f.hair(h, None, **kw)
+    for kw in ({}, {'wild': 0.0}, {'wild': 1.0}, {'length': -.3}):
+        h, locks = made(**kw); r = fc.hair_outline(h, locks, quiet=True)
+        expect(not r['notes'] and r['rise'] is not None, f'{kw}: {r}')
+        if not kw: metric('hair: half width at .9 of the head over that at .7', r['narrows']); metric('hair: rise over the crown', r['rise'], unit='head heights')
+    for age in ('infant', 'elder'):
+        reset(); h = f.Head(.24, age=age); r = fc.hair_outline(h.mesh, f.hair(h, None), quiet=True); expect(not r['notes'], f'{age}: {r}')
+    h, locks = made()                                           # the box back: wide to the top, and cut off flat just over the crown
+    crown = h.at.z + h.size
+    for o in locks:
+        for v in o.data.vertices:
+            up = (v.co.z - h.at.z) / h.size - .72
+            if up > 0: v.co.x *= 1 + 1.6 * up
+            v.co.z = min(v.co.z, crown + .04 * h.size)
+        o.data.update()
+    r = fc.hair_outline(h, locks, quiet=True)
+    expect(flagged(r['notes'], 'corners', 'box') and flagged(r['notes'], 'flat lid'), f'{r}')
+    B = f.body(1.6, 7.5); H = f.Head(B.head_size, B.head_at); locks = f.hair(H, None)
+    for o in locks:
+        for v in o.data.vertices: v.co.z = min(v.co.z, H.at.z + 1.04 * H.size)
+        o.data.update()
+    expect(flagged(fc.check(B, parts=[H.mesh, *locks], quiet=True), 'flat lid'), 'check() did not look at the outline of the hair')
+
+
 @case('hair covers the head and every lock touches it')
 def _():
     h = f.Head(.24, (0, 0, 1.4)); locks = f.hair(h, bpy.data.materials.new('hair'))

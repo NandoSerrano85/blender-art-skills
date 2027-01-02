@@ -562,21 +562,25 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         path = _fall(D, via, tip, z_end, off, fl, stand, r.uniform(-.045, .045) * (.5 + wild))
         made.append(lock(name, _past_ears(head, path) if name.startswith('hair') else path, wide * S, thick, out, material=material, **kw))
 
-    level = lambda z: math.degrees(math.asin(max(-.6, min(.9, (z - D.c.z) / .47))))     # about how far up the dome a height is
+    def level(a, z):                                        # how far up from level, at azimuth a, the dome is at height z
+        low, high = -37.0, 70.0
+        for _ in range(24):
+            mid = (low + high) / 2; low, high = (mid, high) if D.point(_way(a, mid)).z < z else (low, mid)
+        return low
     for i in range(back):                                       # long ones under, shorter broad ones over them
         t = i / (back - 1) * 2 - 1; a = 180 + t * 88 + r.uniform(-6, 6); over = i % 2
         big = (1.30, .86, 1.08, .74, 1.18)[i % 5] * r.uniform(.93, 1.07)
         end = -length + .17 * over + r.uniform(-.09, .09) * (.5 + wild) - .05 * (1 - abs(t))
-        add(f'hair back.{i}', (180 + t * 62 + r.uniform(-8, 8) * wild, 30), (a, level(max(end, .46))), end, width * big * (1.60 if over else 1.62), .22,
+        add(f'hair back.{i}', (180 + t * 62 + r.uniform(-8, 8) * wild, 30), (a, level(a, max(end, .46))), end, width * big * (1.60 if over else 1.62), .22,
             .016 * over + .006 * (i % 4 == 2), flick * r.uniform(-1.4, 1.3), root=.20, full=.46)
     for i, t in enumerate((-.62, -.18, .22, .64)):              # under them at the nape, so that no gap opens between two ends
         a = 180 + t * 72 + r.uniform(-4, 4); end = -length + .08 + r.uniform(-.05, .05)
-        add(f'hair under.{i}', (a, 28), (a, level(.46)), end, width * 1.75 * r.uniform(.88, 1.12), .16, -.028, root=.30, full=.55)
+        add(f'hair under.{i}', (a, 28), (a, level(a, .46)), end, width * 1.75 * r.uniform(.88, 1.12), .16, -.028, root=.30, full=.55)
     if sides:
         for s in (1, -1):
             for k, (a, z_end, w) in enumerate(((104, -length - .02, 1.55), (80, .12 - length, 1.35), (68, .30 - length * .8, .66))):
                 end = z_end + r.uniform(-.06, .06)
-                add(f'hair side.{k}{"L" if s > 0 else "R"}', (s * (a + 24 - 5 * k), 34 - 2 * k), (s * a, level(max(end, .50))), end, width * w * r.uniform(.92, 1.08), .24,
+                add(f'hair side.{k}{"L" if s > 0 else "R"}', (s * (a + 24 - 5 * k), 34 - 2 * k), (s * a, level(s * a, max(end, .50))), end, width * w * r.uniform(.92, 1.08), .24,
                     .014 + .007 * k, flick * r.uniform(-1.0, .8), root=.18, full=.46)
     p0 = part * 34
     for i in range(fringe):
@@ -584,8 +588,8 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         big = (1.34, .74, 1.08, .90)[(i - fringe // 2) % 4] * r.uniform(.93, 1.07)
         # the middle longest, between the eyes; the next ones stop over the brows; the outer ones frame the face
         z1 = fringe_z - .075 + .15 * min(1, abs(t) * 2.2) - .19 * max(0, abs(t) - .55) + r.uniform(-.018, .018) * wild
-        via = (p0 + side * 16 + (a - p0) * .45, 50)
-        add(f'fringe.{i}', via, (a + side * 5, level(z1)), z1, width * big * 1.12, .27, .022 + .012 * (i % 2), root=.16, full=.52)
+        via = (p0 + side * 16 + (a - p0) * .45, 50 + 140 * (fringe_z - .52))      # eyes that sit higher or lower lift or drop the whole lock
+        add(f'fringe.{i}', via, (a + side * 5, level(a + side * 5, z1)), z1, width * big * 1.12, .27, .022 + .012 * (i % 2), root=.16, full=.52)
     # small ones that stand off the outline, no two alike
     for i, (a, up, wide) in enumerate(((112, 46, .92), (-146, 52, .76), (-74, 54, .64))):
         a += r.uniform(-9, 9)
