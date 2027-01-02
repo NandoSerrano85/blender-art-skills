@@ -144,6 +144,9 @@ FIXES = [
     ("only the face map's own drivers are taken for the kit's", [K + 'look.py', 'skills/blender-character-animation/scripts/look.py', 'skills/blender-export/scripts/look.py'],
      "and t.id in axes and re.match", "and re.match",
      'test_face_map', 'in the look file and in the .glb'),
+    ('the face map noon shape comes in over many small steps', [K + 'face_map.py'],
+     'NOON = (0.2, 0.52)', 'NOON = (0.44, 0.46)',
+     'test_face_map', 'no tenth of a degree'),
     ('a texture set named after a map type (Metal032) keeps its colour map', [T + 'pbr.py'],
      "for i in range(len(words) - 1, -1 if len(words) == 1 else 0, -1):", "for i in range(len(words)):",          # read from the front, as the first version did
      'test_textures', 'an asset called metal, rough or bumpy'),

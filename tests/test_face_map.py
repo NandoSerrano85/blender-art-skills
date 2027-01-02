@@ -377,6 +377,20 @@ def _():
         expect(worst[0] < .02, f'{round_} degrees round: {worst[0]:.1%} of the face flips in .02 degrees at {worst[1]:.2f} up')
 
 
+@case('face map: no tenth of a degree of the sun flips more than 7 % of the face, through the heights where the noon shape comes in')
+def _():
+    h, m, _ = face(material=False); worst = (0, None)
+    for round_ in [*range(-180, 180, 12), -1, 179]:
+        last = None
+        for i in range(301):                                  # 55 to 85 up
+            up = 55 + i * .1; now, w = lit(m, in_head(sun(round_, up)))
+            if last is not None:
+                step = float(((now != last) & (w > .5)).sum() / (w > .5).sum())
+                if step > worst[0]: worst = (step, (round_, round(up, 1)))
+            last = now
+    expect(worst[0] < .07, f'{worst[0]:.1%} of the face flips in a tenth of a degree at (round, up) = {worst[1]}')
+
+
 @case('face map: a sun near straight ahead or behind is drawn from both sides, and the noon shape comes in only when the sun is high')
 def _():
     h, m, mat = face(size=256); camera(h)

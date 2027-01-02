@@ -111,5 +111,6 @@ Colours come out as in Blender with a linear tonemapper and no glow.
 ## What it does not do
 
 - The ears, the neck and everything else stay on normals. Where the map hands over to them (a band along the side of the face) the two can disagree: `check` measures it.
+- The noon shape comes in quickly, between about 59 and 78 degrees up, so that a side sun at 60 still draws the side shape alone. With the sun behind, up to 44 % of the face changes over 2 degrees: in a game day of 20 minutes that is about 7 seconds, and a tenth of a degree (a third of a second) changes up to about 6 %. A slower change (`NOON`, wider) leaves ragged shade by the nose and lips at 60.
 - Near overhead every direction of the sun shows the same noon shape, and from straight underneath too.
 - A fringe casts no shadow on the face; contact shade is painted (`paint=`).
