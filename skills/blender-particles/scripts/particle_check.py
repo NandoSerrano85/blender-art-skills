@@ -105,18 +105,19 @@ def _open(camera, P, rng):
 def look(camera, systems):
     """The pieces at seven frames of the shot, through the camera that films each: {name: [(frame, places, half sizes, in frame, width px,
     length px, xy, share not hidden, what hides)]}. camera: None for the scene's own, which markers may switch."""
-    sc = bpy.context.scene; now, part = sc.frame_current, sc.frame_subframe; out = {o.name: [] for o, _, _ in systems}
+    sc = bpy.context.scene; out = {o.name: [] for o, _, _ in systems}
     frames = _shot()
     particle_systems = any(k == 'system' for _, _, k in systems)
     walk = range(min(frames), max(frames) + 1) if particle_systems else frames           # a particle system is right only after every frame before
-    for f in walk:
-        sc.frame_set(f)
-        if f not in frames: continue
-        cam = camera or sc.camera; view = particles.views(cam, (f, f))[0]; got = pieces(systems)
-        rows = {n: (P, S, _on_screen(P, S, view)) for n, (P, S) in got.items()}
-        with particles._without_effects():
-            for n, (P, S, row) in rows.items(): out[n].append((f, P, S, *row, *_open(cam, P[row[0]], np.random.default_rng(f))))
-    sc.frame_set(now, subframe=part); return out
+    with particles._kept():
+        for f in walk:
+            sc.frame_set(f)
+            if f not in frames: continue
+            cam = camera or sc.camera; view = particles.views(cam, (f, f))[0]; got = pieces(systems)
+            rows = {n: (P, S, _on_screen(P, S, view)) for n, (P, S) in got.items()}
+            with particles._without_effects():
+                for n, (P, S, row) in rows.items(): out[n].append((f, P, S, *row, *_open(cam, P[row[0]], np.random.default_rng(f))))
+    return out
 
 
 def emitters(quiet=False):
@@ -220,6 +221,23 @@ def counts(camera, seen, quiet=False):
     return finding.done(out, '', 'particle_check.counts', quiet, 'enough pieces, in the picture, over the whole shot')
 
 
+def shelters(quiet=False):
+    """What was taken to stand still when an effect was built, and stands elsewhere now."""
+    out = []; sc = bpy.context.scene; kept = {o.name: json.loads(o.get('still', '{}')) for o, _, k in _systems() if k != 'system'}
+    names = {n for v in kept.values() for n in v}; moved = {}
+    if names:
+        with particles._kept():
+            for f in [sc.frame_current] + _shot():
+                sc.frame_set(f)
+                with particles._without_effects(): now = particles._places(names)
+                for n in names - set(moved):
+                    if any(n in v and particles._differ(v[n], now.get(n)) for v in kept.values()): moved[n] = f
+    for name, still in kept.items():
+        gone = sorted(n for n in still if n in moved)
+        if gone: out.append(should(f'{name}: {", ".join(gone[:4])} moved or went since it was built (frame {moved[gone[0]]}), and what shelters there is where it stood', 'call it again', object=name))
+    return finding.done(out, '', 'particle_check.shelters', quiet, '')
+
+
 def caches(quiet=False):
     """What must be baked and is not, or was baked for another shot."""
     out = []; sc = bpy.context.scene
@@ -251,7 +269,7 @@ def made_out(camera, quiet=False, frame=None):
     """Renders one frame with and without the particles and asks of each piece whether it can be told from what lies behind it."""
     sc = bpy.context.scene; systems = [x for x in _systems() if not (x[0].get(particles.MARK) and _real(x[0]))]; out = []
     if not systems: return finding.done(out, '', 'particle_check.made_out', quiet, '')
-    now, part = sc.frame_current, sc.frame_subframe; frame = now if frame is None else frame; r = sc.render
+    frame = sc.frame_current if frame is None else frame; r = sc.render; before = particles._kept(); before.__enter__()
     keep = (r.filepath, r.resolution_percentage, r.image_settings.file_format, r.image_settings.color_mode, r.use_motion_blur, sc.cycles.samples, sc.eevee.taa_render_samples, r.film_transparent, r.use_compositing, r.use_sequencer)
     try:
         if any(k == 'system' for _, _, k in systems):
@@ -259,7 +277,7 @@ def made_out(camera, quiet=False, frame=None):
         else: sc.frame_set(frame)
         view = particles.views(camera, (frame, frame))[0]; got = pieces(systems)
         share = min(1.0, 720 / r.resolution_y); r.resolution_percentage = max(1, int(round(share * 100))); r.image_settings.file_format, r.image_settings.color_mode = 'PNG', 'RGB'
-        r.use_motion_blur = r.use_compositing = r.use_sequencer = False; sc.cycles.samples = min(sc.cycles.samples, 32); sc.eevee.taa_render_samples = min(sc.eevee.taa_render_samples, 32)
+        r.use_motion_blur = r.use_compositing = r.use_sequencer = False; sc.cycles.samples = min(sc.cycles.samples, 16); sc.eevee.taa_render_samples = min(sc.eevee.taa_render_samples, 16)
         with tempfile.TemporaryDirectory() as tmp:
             with_ = _picture(os.path.join(tmp, 'with.png'))
             hidden = [(o, o.hide_render) for o, _, _ in systems]
@@ -291,7 +309,7 @@ def made_out(camera, quiet=False, frame=None):
         solid.__exit__(None, None, None)
     finally:
         r.filepath, r.resolution_percentage, r.image_settings.file_format, r.image_settings.color_mode, r.use_motion_blur, sc.cycles.samples, sc.eevee.taa_render_samples, r.film_transparent, r.use_compositing, r.use_sequencer = keep
-        sc.frame_set(now, subframe=part)
+        before.__exit__(None, None, None)
     return finding.done(out, '', 'particle_check.made_out', quiet, 'the pieces can be made out')
 
 
@@ -307,9 +325,10 @@ def exported(path, quiet=False):
     for o, name, kind in systems:
         if kind == 'system': out.append(should(f'{file} holds none of the particles of {name}', advice, object=name))
         elif ext in ('.glb', '.gltf') and name in held and _real(o): out.append(note(f'{file} holds {name} as one still pose, not its motion', advice, object=name))
+        elif ext in ('.glb', '.gltf') and _real(o): out.append(should(f'{file} holds nothing of {name}: its made-real mesh is written only with export_apply=True', 'bpy.ops.export_scene.gltf(filepath=..., export_apply=True)', object=name))
         elif ext in ('.glb', '.gltf', '.fbx'): out.append(should(f'{file} holds nothing of the motion of {name}', advice, object=name))
         elif not _real(o): out.append(should(f'{file}: without a Realize Instances node, {name} arrives as empty objects with no faces', advice, object=name))
-        else: out.append(note(f'{file} was not read: look in it for {name}, and for faces on it', advice, object=name))
+        else: out.append(note(f'{file} was not read: look in it for faces (a made-real mesh is named after a piece, not after {name})', advice, object=name))
     return finding.done(out, '', 'particle_check.exported', quiet, '')
 
 
@@ -320,7 +339,7 @@ def check(camera=None, render=True, quiet=False):
     if not _systems():
         return finding.done([note('no particles in the scene')], '', 'particle_check.check', quiet, '')
     out = finding.done(off, '', 'particle_check.check', quiet, '') if off else []
-    out += emitters(quiet) + caches(quiet)
+    out += emitters(quiet) + caches(quiet) + shelters(quiet)
     if camera is None and bpy.context.scene.camera is None: return out + finding.done([note('no camera in the scene: the picture was not checked')], '', 'particle_check.check', quiet, '')
     out += source_shows(camera, quiet) + counts(camera, look(camera, _systems()), quiet)
     if render and not finding.must_fix(out) and not any('are behind' in f for f in out): out += made_out(camera or bpy.context.scene.camera, quiet)

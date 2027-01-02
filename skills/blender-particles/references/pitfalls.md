@@ -42,6 +42,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A clean report, and nothing was looked at | Without a camera, or without particles, there is nothing to judge: the report is a note | Set the camera, then check | `particle_check.check` |
 | Snow falls through a roof into the house | A formula knows nothing of the scene. `particles` casts a ray down for each piece | Keep `ground=` unset; the roof must be in a render | eye |
 | No weather at all, or only a strip of it | Something large lies over the place, such as a shell round the scene | Read what the builder printed: it names the object | `particle_check.counts` |
+| A house was moved and a dry patch stayed behind | What stood still when the effect was built is joined once | Call the effect again | `particle_check.shelters` |
+| Fewer flakes when the camera looks down at near ground | The fall is equally thick in space, and the view holds less of it | `amount=` higher for that shot | eye |
 | A frame takes a second | A mesh of a million faces that moves is joined anew for the rays | `ground=`, or a simple stand-in for the mesh | eye |
 | Snow seen from a house or from behind a wall is counted and not seen | The box follows the camera, through walls too | Move the camera, or `area=` where a window looks | `particle_check.counts` |
 | An empty .glb or .fbx, and no error | Instances and points of geometry nodes are written in no format; as real meshes .glb and .fbx hold one still pose | Rendered frames, or Realize Instances and USD or Alembic | `particle_check.exported` |

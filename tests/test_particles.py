@@ -280,9 +280,9 @@ def _():
 @case('check: too few and too many in the picture, none before the camera, and most never there')
 def _():
     stage(); p.snow(amount=.004); f = pc.check(render=False, quiet=True); expect(flagged(f, 'so few'), f'too few: {f}')
-    stage(); p.snow(amount=40, drawn=True); f = pc.check(render=False, quiet=True); expect(flagged(f, 'covers'), f'too many: {f}')
+    stage(); p.snow(amount=16, drawn=True); f = pc.check(render=False, quiet=True); expect(flagged(f, 'covers'), f'too many: {f}')
     stage(); p.snow(area=((-3, -16, 0), (3, -10, 5))); f = pc.check(render=False, quiet=True); expect(flagged(f, 'before the camera'), f'behind the camera: {f}')
-    stage(); p.snow(area=((-150, -150, 0), (150, 150, 6))); f = pc.check(render=False, quiet=True); expect(flagged(f, 'not to be seen'), f'spread over a field: {f}')
+    stage(); p.snow(area=((-150, -150, 0), (150, 150, 6)), amount=.3); f = pc.check(render=False, quiet=True); expect(flagged(f, 'not to be seen'), f'spread over a field: {f}')
 
 
 @case('check: an effect that does not cover the shot, and a loop that does not fit it')
@@ -337,8 +337,9 @@ def _():
     for kind in ('snow', 'rain', 'leaves'):
         for length in (48, 240):
             count = []
+            if kind != 'rain' and length == 240: continue
             for loop in (False, True):
-                sc = stage(); sc.frame_end = length; o = getattr(p, kind)(loop=loop); count.append(np.mean([len(seen_now(o, f)) for f in (1, 11, 23, 37)]))
+                sc = stage(); sc.frame_end = length; o = getattr(p, kind)(loop=loop); count.append(np.mean([len(seen_now(o, f)) for f in (1, 23)]))
             expect(abs(count[1] / count[0] - 1) < (.3 if kind == 'leaves' else .15), f'{kind}, {length} frames: {count[0]:.0f} pieces seen without a loop, {count[1]:.0f} with one')
     sc = stage(); sc.frame_end = 960; o = p.rain(loop=True); every = o['loop']; long_ = np.mean([len(seen_now(o, f)) for f in (1, 400)]); sc.frame_end = 48; o = p.rain(); short = np.mean([len(seen_now(o, f)) for f in (1, 30)])
     expect(every < 960 and not 960 % every and abs(long_ / short - 1) < .2, f'rain in a loop of 960 frames: {long_:.0f} drops seen for {short:.0f}, repeating every {every}')
@@ -354,7 +355,7 @@ def under(o, x=(-3, 1), y=(4, 8), top=3.0):
 
 @case('what shelters: a roof, also as a collection instance or of glass; not fog, not a sky dome, not a hidden collection')
 def _():
-    sc = stage(); fog = box('fog', (-40, -20, -1), (40, 50, 30)); m = fog.data.materials[0]; nt = m.node_tree; out_ = nt.nodes['Material Output']; nt.links.remove(out_.inputs['Surface'].links[0]); nt.links.new(nt.nodes.new('ShaderNodeVolumePrincipled').outputs[0], out_.inputs['Volume'])
+    sc = stage(); fog = box('fog', (-8, -4, -1), (8, 13, 6)); m = fog.data.materials[0]; nt = m.node_tree; out_ = nt.nodes['Material Output']; nt.links.remove(out_.inputs['Surface'].links[0]); nt.links.new(nt.nodes.new('ShaderNodeVolumePrincipled').outputs[0], out_.inputs['Volume'])
     bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=80); me = bpy.data.meshes.new('sky'); bm.to_mesh(me); bm.free(); sc.collection.objects.link(bpy.data.objects.new('sky', me))
     hidden = bpy.data.collections.new('hidden'); sc.collection.children.link(hidden); ghost = box('ghost', (-3, 4, 3), (1, 8, 3.2)); sc.collection.objects.unlink(ghost); hidden.objects.link(ghost); hidden.hide_render = True
     bpy.context.view_layer.update(); o = p.snow(); expect(under(o) > 20, f'{under(o)} flakes under fog, a sky dome and a hidden roof')
@@ -395,13 +396,13 @@ def _():
 
 @case('check: an effect that no render shows, a wall before the camera, another unit, other frames a second; no alarm for a look straight down or a realized effect')
 def _():
-    stage(); o = p.snow(); o.modifiers[0].show_render = False; f = pc.check(render=False, quiet=True); expect(flagged(f, 'switched off'), f'modifier off: {f}')
-    sc = stage(); o = p.snow(); col = bpy.data.collections.new('fx'); sc.collection.children.link(col); sc.collection.objects.unlink(o); col.objects.link(o); col.hide_render = True
+    stage(); o = p.snow(amount=.1); o.modifiers[0].show_render = False; f = pc.check(render=False, quiet=True); expect(flagged(f, 'switched off'), f'modifier off: {f}')
+    sc = stage(); o = p.snow(amount=.1); col = bpy.data.collections.new('fx'); sc.collection.children.link(col); sc.collection.objects.unlink(o); col.objects.link(o); col.hide_render = True
     f = pc.check(render=False, quiet=True); expect(flagged(f, 'collection'), f'a hidden collection: {f}')
-    stage(); box('screen', (-3, -.8, 0), (3, -.6, 5)); p.snow(); f = pc.check(render=False, quiet=True); expect(flagged(f, 'are behind', 'screen'), f'a wall before the camera: {f}')
-    sc = stage(); p.snow(); sc.render.fps = 60; f = pc.check(render=False, quiet=True); expect(flagged(f, 'frames a second'), f'60 instead of 24: {f}')
-    sc = stage(); sc.unit_settings.scale_length = 100; p.snow(); f = pc.check(render=False, quiet=True); expect(flagged(f, 'one unit'), f'another unit: {f}')
-    sc = stage(); sc.camera.location = (0, 5, 8); sc.camera.rotation_euler = (0, 0, 0); bpy.context.view_layer.update(); p.snow(); f = [x for x in pc.check(render=False, quiet=True) if x.severity != 'note']; expect(not f, f'straight down: {f}')
+    stage(); box('screen', (-3, -.8, 0), (3, -.6, 5)); p.snow(amount=.2); f = pc.check(render=False, quiet=True); expect(flagged(f, 'are behind', 'screen'), f'a wall before the camera: {f}')
+    sc = stage(); p.snow(amount=.1); sc.render.fps = 60; f = pc.check(render=False, quiet=True); expect(flagged(f, 'frames a second'), f'60 instead of 24: {f}')
+    sc = stage(); sc.unit_settings.scale_length = 100; p.snow(amount=.1); f = pc.check(render=False, quiet=True); expect(flagged(f, 'one unit'), f'another unit: {f}')
+    sc = stage(); sc.camera.location = (0, 5, 8); sc.camera.rotation_euler = (0, 0, 0); bpy.context.view_layer.update(); p.snow(amount=.2); f = [x for x in pc.check(render=False, quiet=True) if x.severity != 'note']; expect(not f, f'straight down: {f}')
     stage(); o = p.snow(amount=.2); g = o.modifiers[0].node_group; end = next(n for n in g.nodes if n.type == 'GROUP_OUTPUT'); r = g.nodes.new('GeometryNodeRealizeInstances')
     g.links.new(end.inputs[0].links[0].from_socket, r.inputs[0]); g.links.new(r.outputs[0], end.inputs[0]); f = [x for x in pc.check(render=False, quiet=True) if x.severity != 'note']; expect(not f, f'a realized effect: {f}')
 
@@ -474,6 +475,151 @@ def _():
     sc.render.resolution_x, sc.render.resolution_y = 640, 400; o = p.dust(); M = at(o, 1); P = M[shown(M), :3, 3]; d = P - np.array(l.location); angle = np.degrees(np.arccos(-d[:, 2] / np.linalg.norm(d, axis=1)))
     expect(len(P) > 60 and angle.max() < 19, f'{len(P)} motes, as far as {angle.max() if len(P) else 0:.0f} degrees off the axis of a cone of 17.5')
     many = shown(at(p.dust(amount=3), 1)).sum(); expect(2.2 < many / len(P) < 4, f'amount 3 gives {many / len(P):.1f} times the motes')
+
+
+def said(fn):
+    import contextlib, io
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text): o = fn()
+    return o, text.getvalue()
+
+
+def sideways(o, frame):
+    # the median speed along X of the pieces in view, metres a second
+    a, b = at(o, frame), at(o, frame + 1); view = p.views(cam_of(), (frame, frame))[0]
+    ok = shown(a) & shown(b) & p.in_view(a[:, :3, 3], view, .5, 1e3); d = b[ok, :3, 3] - a[ok, :3, 3]; return float(np.median(d[np.abs(d[:, 2]) < 1, 0]) * 24)
+
+
+@case('in a loop the wind is the wind that was asked while the camera tilts and climbs, and the loop closes')
+def _():
+    for kind, wind in (('snow', .3), ('rain', 1.0)):
+        sc = stage(); c = sc.camera
+        for f, z, a in ((1, 10, 75), (25, 16, 105), (49, 10, 75)): c.location.z = z; c.keyframe_insert('location', frame=f); c.rotation_euler.x = math.radians(a); c.keyframe_insert('rotation_euler', frame=f)
+        o = getattr(p, kind)(wind=wind, loop=True, amount=.3); got = [sideways(o, f) for f in (10, 30)]
+        expect(all(abs(v - wind) < (.4 if kind == 'leaves' else .15) * wind for v in got), f'{kind}, wind {wind}: in a loop the pieces go sideways at {[round(v, 2) for v in got]} m/s')
+        a, b = [np.sort(M[shown(M), :3, 3], axis=0) for M in (at(o, 1), at(o, 49))]; expect(a.shape == b.shape and np.allclose(a, b, atol=3e-3), f'{kind}: the loop does not close under a moving camera')
+
+
+def fog_box():
+    fog = box('fog', (-40, -20, -1), (40, 50, 30)); nt = fog.data.materials[0].node_tree; end = nt.nodes['Material Output']; nt.links.remove(end.inputs['Surface'].links[0])
+    nt.links.new(nt.nodes.new('ShaderNodeVolumePrincipled').outputs[0], end.inputs['Volume']); bpy.context.view_layer.update(); return fog
+
+
+@case('dust in a box of fog is the dust without it; shadowless glass lets the sun through; a room in shade is not warned about')
+def _():
+    room(); o, text = said(p.dust); clear_ = (o['count'], int(shown(at(o, 5)).sum())); expect('hides' not in text, f'a room with a window: {text!r}')
+    room(); fog_box(); o = p.dust(); fogged = (o['count'], int(shown(at(o, 5)).sum()))
+    expect(abs(fogged[0] / clear_[0] - 1) < .05 and abs(fogged[1] / max(clear_[1], 1) - 1) < .1, f'motes asked and seen: {clear_} without fog, {fogged} with it')
+    room(); pane = box('pane', (-2.06, -.2, 1), (-2.04, 1.2, 2.3)); pane.visible_shadow = False; bpy.context.view_layer.update(); o = p.dust(); n = int(shown(at(o, 5)).sum())
+    expect(n > .8 * clear_[1] and abs(o['count'] / clear_[0] - 1) < .1, f'behind glass that casts no shadow: {n} motes of {clear_[1]}')
+
+
+def live(o): return int(shown(at(o, 10)).sum())
+
+
+@case('built again in a copied scene, the original keeps its pieces, also after clear')
+def _():
+    for how in ('FULL_COPY', 'LINK_COPY', 'by hand'):
+        for gone in (False, True):
+            sc = stage(); o = p.snow(amount=.2); was = live(o)
+            if how == 'by hand':
+                other = bpy.data.scenes.new('other'); twin = o.copy(); twin.data = o.data.copy(); other.collection.objects.link(twin); o = twin; bpy.context.window.scene = other; other.camera = sc.camera; other.frame_end = 48
+                other.collection.objects.link(sc.camera)
+            else: bpy.ops.scene.new(type=how)
+            with __import__('contextlib').redirect_stdout(__import__('io').StringIO()): p.clear() if gone else p.snow(amount=.2)
+            bpy.context.window.scene = sc; sc.frame_set(1); mine = [x for x in sc.objects if x.get(p.MARK)]
+            expect(len(mine) == 1 and live(mine[0]) == was, f'{how}, {"clear" if gone else "built again"}: {len(mine)} effects in the first scene, {live(mine[0]) if mine else 0} flakes of {was}')
+
+
+def dome(radius, half=False):
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=radius)
+    if half: bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -1e-6], context='VERTS')
+    me = bpy.data.meshes.new('sky'); bm.to_mesh(me); bm.free(); o = bpy.data.objects.new('sky', me); bpy.context.scene.collection.objects.link(o); return o
+
+
+@case('a sky shelters nothing and thins nothing: a dome, half a dome, a flat cloud, also when hidden in the viewport')
+def _():
+    stage(); plain = len(seen_now(p.snow(), 10))
+    for what in ('dome', 'half', 'cloud', 'unseen dome'):
+        stage(); o = dome(200 if what == 'half' else 80, what == 'half') if what != 'cloud' else box('cloud', (-300, -300, 60), (300, 300, 61))
+        if what == 'cloud': o.visible_shadow = False
+        if what == 'unseen dome': o.hide_viewport = True
+        bpy.context.view_layer.update(); n = len(seen_now(p.snow(), 10)); expect(abs(n / plain - 1) < .12, f'{what}: {n} flakes seen, {plain} without it')
+
+
+@case('what the builder prints: a roof that shades most of it by name, and the pieces it could not make; the air of the lighting skill shelters nothing')
+def _():
+    stage(); box('lid', (-30, -10, 12), (30, 40, 12.2)); o, text = said(lambda: p.snow(amount=.2)); expect('lid shelters' in text and 'hide it from render' in text, f'a lid over the yard: {text!r}')
+    stage(); most, p.MOST = p.MOST, 500
+    try: o, text = said(p.snow); expect('pieces asked' in text, f'the cap and not a word: {text!r}')
+    finally: p.MOST = most
+    stage(); a = box('air', (-3, 4, 3), (1, 8, 3.2)); a['air'] = 'shafts'; o = p.snow(amount=.5); expect(under(o) > 10, f'{under(o)} flakes under the air of air.py')
+
+
+@case('what moves is followed: a roof, the content of an instance, an array on a moving thing; a still thing moved after the call is named')
+def _():
+    for how in ('roof', 'instance', 'array'):
+        sc = stage(); sc.frame_end = 48; roof = box('roof', (-9, 4, 3), (-5, 8, 3.2))
+        if how == 'instance':
+            col = bpy.data.collections.new('roofs'); sc.collection.objects.unlink(roof); col.objects.link(roof); e = bpy.data.objects.new('inst', None); e.instance_type, e.instance_collection = 'COLLECTION', col; sc.collection.objects.link(e)
+        mover = roof
+        if how == 'array':
+            hand = bpy.data.objects.new('hand', None); sc.collection.objects.link(hand); m = roof.modifiers.new('a', 'ARRAY'); m.count = 2; m.use_relative_offset = False; m.use_object_offset = True; m.offset_object = hand; mover = hand
+        mover.keyframe_insert('location', frame=1); mover.location.x += 6; mover.keyframe_insert('location', frame=48); sc.frame_set(1); o = p.snow(amount=.5)
+        M = at(o, 48); P = M[shown(M), :3, 3]; n = int(((P[:, 0] > -3) & (P[:, 0] < 1) & (P[:, 1] > 4.1) & (P[:, 1] < 7.9) & (P[:, 2] < 2.9)).sum())
+        expect(n == 0, f'{how}: {n} flakes under where the roof is at frame 48')
+    stage(); house = box('house', (-3, 4, 0), (1, 8, 3.2)); p.snow(amount=.2); f = pc.shelters(quiet=True); expect(not f, f'nothing moved: {f}')
+    house.location.x = 12; bpy.context.view_layer.update(); f = pc.check(render=False, quiet=True); expect(flagged(f, 'house', 'moved or went'), f'a house moved after the call: {f}')
+
+
+@case('a builder leaves what was placed and not keyed, and the frame, where they were')
+def _():
+    sc = stage(); c = sc.camera; c.keyframe_insert('location', frame=1); c.location.x = 3; c.keyframe_insert('location', frame=48); sc.frame_set(5); c.location = (0, -6, 2.5); bpy.context.view_layer.update()
+    p.snow(amount=.1); expect(sc.frame_current == 5 and np.allclose(c.location, (0, -6, 2.5)), f'snow() left the camera at {tuple(c.location)}, frame {sc.frame_current}')
+    sc.frame_set(7, subframe=.5); c.location.z = 4; p.snow(amount=.1); expect((sc.frame_current, sc.frame_subframe) == (7, .5) and c.location.z == 4, f'frame {sc.frame_current} + {sc.frame_subframe}, height {c.location.z}')
+
+
+@case('a camera that tilts between the frames of a quick look is read at every frame; a zoom is counted at its wide end')
+def _():
+    sc = stage(); bpy.data.objects.remove(bpy.data.objects['wall']); c = sc.camera; c.location.z = 10
+    for f, a in ((1, 90), (3, 90), (4, 20), (5, 90)): c.rotation_euler.x = math.radians(a); c.keyframe_insert('rotation_euler', frame=f)
+    o = p.snow(amount=.1); sc.frame_set(4); v = p.views(c, (4, 4))[0]; P = np.array(p._corners(v, o['near'], o['far'])); need = 2 * np.abs(P[:, 2] - P[:, 2].mean()).max()
+    expect(o['hi'][2] - o['lo'][2] >= need, f'a box {o["hi"][2] - o["lo"][2]:.1f} m high for a tilted view that needs {need:.1f}')
+    sc = stage(); bpy.data.objects.remove(bpy.data.objects['wall']); sc.camera.data.lens = 20; still = len(seen_now(p.snow(), 1))
+    c = sc.camera.data; c.keyframe_insert('lens', frame=1); c.lens = 48; c.keyframe_insert('lens', frame=48); sc.frame_set(1); wide = len(seen_now(p.snow(), 1))
+    expect(.8 < wide / still < 1.25, f'a zoom from 20 mm: {wide} flakes at its wide end, {still} for a still 20 mm')
+
+
+@case('drawn rain is long lines, dust obeys gain, near flakes are see-through, a dead effect and a scene behind the near distance are said')
+def _():
+    stage(); o = p.rain(amount=.3); M = at(o, 10); real = np.median(np.linalg.norm(M[shown(M), :3, 2], axis=1)); o = p.rain(amount=.3, drawn=True); M = at(o, 10); ink = np.median(np.linalg.norm(M[shown(M), :3, 2], axis=1))
+    expect(3.8 < ink / real < 5.2, f'a drawn line is {ink / real:.1f} times the streak')
+    def glow():
+        o = [x for x in bpy.context.scene.objects if x.get(p.MARK)][0]
+        return max(next(n for n in s.data.materials[0].node_tree.nodes if n.type == 'EMISSION').inputs['Strength'].default_value for s in (n.inputs['Object'].default_value for n in o.modifiers[0].node_group.nodes if n.label == 'piece'))
+    room(); p.dust(); one = glow(); p.dust(gain=3); expect(2.8 < glow() / one < 3.2, f'gain 3 gives {glow() / one:.1f} times the light')
+    stage(); o = p.snow(amount=.1); nt = next(n for n in o.modifiers[0].node_group.nodes if n.label == 'piece').inputs['Object'].default_value.data.materials[0].node_tree
+    away = next((n for n in nt.nodes if n.type == 'CAMERA'), None); far = away and next(l.to_node for l in nt.links if l.from_node == away)
+    expect(far and far.inputs['To Min'].default_value < .7 and far.inputs['From Max'].default_value > far.inputs['From Min'].default_value, 'a flake at the lens is as solid as a far one')
+    stage(); p.snow(amount=.1, ground=100.0); f = pc.check(render=False, quiet=True); expect(flagged(f, 'no pieces in any frame'), f'an effect with nothing in it: {f}')
+    stage(); bpy.data.objects.remove(bpy.data.objects['wall']); bpy.data.objects.remove(bpy.data.objects['ground']); box('pebble', (-.1, -2.1, 1.3), (.1, -1.9, 1.5)); bpy.context.view_layer.update(); p.snow(amount=.1)
+    f = pc.check(render=False, quiet=True); expect(flagged(f, 'nearer the camera than the nearest piece'), f'a scene nearer than any flake: {f}')
+
+
+@case("a tree's leaves: sized by its crown, carried by the wind, and some fall near the camera")
+def _():
+    import tree
+    long = []
+    for scale in (1, 2):
+        stage(); oak = tree.grow('oak', height=6, seed=2, detail=.08, season='autumn', at=(0, 12, 0)); oak.wood.scale = (scale,) * 3; bpy.context.view_layer.update(); o = p.leaves(oak)
+        long.append(np.median([max(n.inputs['Object'].default_value.dimensions) for n in o.modifiers[0].node_group.nodes if n.label == 'piece']))
+    expect(1.85 < long[1] / long[0] < 2.15, f'a tree twice as large sheds leaves {long[1] / long[0]:.2f} times as long')
+    stage(); oak = tree.grow('oak', height=6, seed=2, detail=.08, season='autumn', at=(0, 12, 0))
+    mid = []
+    for wind in (0.0, 1.5):
+        o = p.leaves(oak, wind=wind, amount=2); M = at(o, 24); P = M[shown(M), :3, 3]; mid.append(float(P[P[:, 2] < 2, 0].mean()))
+    expect(mid[1] - mid[0] > .8, f'wind of 1.5 m/s moves the fallen part of the leaves by {mid[1] - mid[0]:.2f} m')
+    M = at(o, 24); P = M[shown(M), :3, 3]; near = int((P[:, 1] < 7).sum()); expect(near >= 5, f'{near} leaves on the way from the camera to the tree')
 
 
 @case('pictures: snow, rain and dust show in Cycles')

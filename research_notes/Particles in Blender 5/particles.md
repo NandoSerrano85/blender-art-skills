@@ -59,7 +59,7 @@ The fade costs one Compare node and is built in. Eevee draws streaks about twice
 
 ## Not measured
 
-- Collisions in a formula: a ray cast downward could stop a piece on the ground and stay a formula. Not built.
+- Collisions in a formula, beyond the ray down that ends a piece at a roof or a floor: a piece that slides or lies on what it hits.
 - Motion blur of the zone, and any GPU.
 - Whether Unity, Unreal or Godot read the Alembic or USD files.
 - The numbers of the tutorials (5,000 motes, 0.02 to 0.03 units, turbulence 2) are for the particle system. The builders take sizes from real sizes and the lens instead, and are judged by their pictures.
@@ -71,3 +71,16 @@ The fade costs one Compare node and is built in. Eevee draws streaks about twice
 `loop.webp`: a loop of 48 frames of snow and of falling leaves, every second frame.
 
 Measured after the builders were written (5.3.1): the ray down that ends each piece at a roof or floor adds 4 to 12 ms a frame at 100,000 pieces and 8 to 14 ms at 200,000, over a still ground of 100 faces or of a million. A still mesh is joined once. A moving mesh of a million faces is joined on every frame and costs about 700 ms.
+
+## Sizes and speeds
+
+All are **house values**, chosen by looking at pictures. None was taken from a source that was opened.
+
+| What | Value |
+|---|---|
+| Rain, falling speed | 7 to 9.5 m a second (the review of pull request 172 names Wikipedia, "Drop (liquid)", for about 8 m a second at 3 mm; not opened here) |
+| Snow, falling speed | 0.7 to 1.3 m a second |
+| Leaves, falling speed | 0.55 to 1.1 m a second |
+| Snow flake | 7 to 24 mm wide, made larger where the picture would lose it |
+| Rain streak | 4.5 mm half width times 0.5 to 1.3, half a frame of fall long |
+| Dust mote | sized by the pixel, not by a real mote, which would not show |

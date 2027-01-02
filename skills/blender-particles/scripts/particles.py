@@ -11,7 +11,7 @@ Every piece's place is worked out from the frame number by geometry nodes. Nothi
 already full, and a seed gives one result. Snow, rain and leaves fill a box that goes with the camera, so it may move and turn; each piece
 keeps its own path through the world. Dust, and the leaves of a tree, stay in their place. area=((x, y, z), (x, y, z)) gives a fixed box.
 """
-import contextlib, math, random, sys
+import contextlib, json, math, random, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'particles.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import bmesh
@@ -30,12 +30,20 @@ def clear(kind=None):
 
 
 def _remove(o):
+    sc = bpy.context.scene
+    if any(x != sc for x in o.users_scene):                                        # another scene holds it too: leave it to that one
+        for col in [sc.collection, *sc.collection.children_recursive]:
+            if o.name in col.objects and not any(x != sc and (col == x.collection or col in x.collection.children_recursive) for x in bpy.data.scenes): col.objects.unlink(o)
+        if o.name in sc.objects: print(f'{o.name} lies in a collection that another scene shares: it stays in both')
+        return
     me, groups = o.data, [m.node_group for m in o.modifiers if m.type == 'NODES' and m.node_group]
-    mine = {n.inputs['Object'].default_value for g in groups for n in g.nodes if n.bl_idname == 'GeometryNodeObjectInfo' and n.inputs['Object'].default_value}
     bpy.data.objects.remove(o)
     if not me.users: bpy.data.meshes.remove(me)
+    mine = set()
     for g in groups:
-        if not g.users: bpy.data.node_groups.remove(g)
+        if g.users: continue                                                    # a copy of the effect still uses the tree, and so its pieces
+        mine |= {n.inputs['Object'].default_value for n in g.nodes if n.bl_idname == 'GeometryNodeObjectInfo' and n.inputs['Object'].default_value}
+        bpy.data.node_groups.remove(g)
     for x in mine:                                                              # only what a builder made, and only once nothing else holds it
         if not x.get(PIECE) or x.users_scene or x.users > 1: continue
         mesh = x.data; paints = [m for m in mesh.materials if m]; bpy.data.objects.remove(x)
@@ -62,12 +70,80 @@ def _moves(o):
     """Is the object somewhere else, or of another shape, at another frame?"""
     while o:
         if o.animation_data or getattr(o, 'constraints', None): return True
+        body = getattr(o, 'rigid_body', None)
+        if body and (body.type == 'ACTIVE' or body.kinematic): return True
         if getattr(o, 'type', None) == 'MESH' and o.data.shape_keys and o.data.shape_keys.animation_data: return True
         for m in getattr(o, 'modifiers', ()):
             if m.type in ('ARMATURE', 'CLOTH', 'SOFT_BODY', 'OCEAN', 'WAVE', 'HOOK', 'MESH_SEQUENCE_CACHE', 'MESH_CACHE'): return True
             if m.type == 'NODES' and m.node_group and any(n.bl_idname in ('GeometryNodeInputSceneTime', 'GeometryNodeSimulationOutput') for n in m.node_group.nodes): return True
         o = getattr(o, 'parent', None)
     return False
+
+
+def _keyed():
+    """[(thing, path to the owner, property, index or None, value)] of all that has keys: a change of frame puts the keyed value back, also where
+    it was changed by hand and not keyed yet. As export.py does it; the owner is kept as a path and looked up again when it is written."""
+    out = []
+    owners = [x for kind in ('objects', 'lights', 'cameras', 'meshes', 'materials', 'worlds', 'scenes', 'shape_keys', 'curves', 'node_groups') for x in getattr(bpy.data, kind)]
+    owners += [x.node_tree for kind in ('materials', 'worlds', 'lights') for x in getattr(bpy.data, kind) if getattr(x, 'node_tree', None)]
+    for x in owners:
+        ad = getattr(x, 'animation_data', None)
+        if not ad: continue
+        actions = [(ad.action, getattr(ad, 'action_slot', None))] + [(s.action, getattr(s, 'action_slot', None)) for t in ad.nla_tracks for s in t.strips]
+        for action, slot in actions:
+            if not action or slot is None: continue
+            for c in [c for layer in action.layers for strip in layer.strips if strip.channelbag(slot) for c in strip.channelbag(slot).fcurves]:
+                path = c.data_path; cut = path.rfind('["') if path.endswith('"]') else path.rfind('.') + 1
+                head, prop = path[:cut].rstrip('.'), path[cut:]
+                try:
+                    owner = x.path_resolve(head) if head else x
+                    value = owner[json.loads(prop[1:-1])] if prop[0] == '[' else getattr(owner, prop)
+                    index = c.array_index if hasattr(value, '__len__') and not isinstance(value, str) else None
+                    out.append((x, head, prop, index, value[index] if index is not None else value))
+                except (AttributeError, TypeError, ValueError, KeyError, IndexError): continue
+    return out
+
+
+@contextlib.contextmanager
+def _kept():
+    """Whatever frames are looked at inside, the scene stands afterwards as it stood, also what was set by hand and not keyed."""
+    sc = bpy.context.scene; frame = (sc.frame_current, sc.frame_subframe); keyed = _keyed()
+    try: yield
+    finally:
+        sc.frame_set(frame[0], subframe=frame[1])
+        for thing, head, prop, index, value in keyed:
+            try:
+                owner = thing.path_resolve(head) if head else thing
+                if index is None: setattr(owner, prop, value) if prop[0] != '[' else owner.__setitem__(json.loads(prop[1:-1]), value)
+                else: (getattr(owner, prop) if prop[0] != '[' else owner[json.loads(prop[1:-1])])[index] = value
+            except (AttributeError, TypeError, ValueError, KeyError, IndexError): continue
+        bpy.context.view_layer.update()
+
+
+def _places(names):
+    """{name: the corners of the box round all that the named object puts into the scene at this frame, and how many things that is}."""
+    got = {}
+    for i in bpy.context.evaluated_depsgraph_get().object_instances:
+        top = (i.parent if i.is_instance else i.object).original.name
+        if top not in names: continue
+        M = np.array(i.matrix_world); B = np.array([c[:] for c in i.object.bound_box]) @ M[:3, :3].T + M[:3, 3]
+        was = got.get(top); got[top] = [B.min(0), B.max(0), 1] if was is None else [np.minimum(was[0], B.min(0)), np.maximum(was[1], B.max(0)), was[2] + 1]
+    return {n: [*map(float, a), *map(float, b), k] for n, (a, b, k) in got.items()}
+
+
+def _differ(a, b): return a is None or b is None or max(abs(x - y) for x, y in zip(a, b)) > 1e-3
+
+
+def _changing(names):
+    """Of the named objects, those that are elsewhere or of another size at some of a few frames of the shot, whatever moves them."""
+    sc = bpy.context.scene; out = set()
+    with _kept():
+        first = None
+        for f in _frames():
+            sc.frame_set(f); now = _places(names)
+            if first is None: first = now
+            else: out |= {n for n in names if _differ(first.get(n), now.get(n)) and (n in first or n in now)}
+    return out
 
 
 def _marked():
@@ -94,13 +170,14 @@ def _camera(camera, name):
 def views(camera, frames=None, every=False):
     """[(inverse turn and place of the camera, half width and half height of the view at one metre, shift x, shift y, orthographic)] at nine frames of the shot;
     every: at each frame of it."""
-    sc = bpy.context.scene; now, part = sc.frame_current, sc.frame_subframe; out = []
-    for f in _frames(frames, every):
-        sc.frame_set(f); c = camera.data; corners = c.view_frame(scene=sc); ortho = c.type == 'ORTHO'
-        xs, ys = [v.x / (1 if ortho else -v.z) for v in corners], [v.y / (1 if ortho else -v.z) for v in corners]
-        M = camera.matrix_world.normalized()
-        out.append((np.array(M.inverted()), np.array(M), (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2, (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, ortho))
-    sc.frame_set(now, subframe=part); return out
+    sc = bpy.context.scene; out = []
+    with _kept():
+        for f in _frames(frames, every):
+            sc.frame_set(f); c = camera.data; corners = c.view_frame(scene=sc); ortho = c.type == 'ORTHO'
+            xs, ys = [v.x / (1 if ortho else -v.z) for v in corners], [v.y / (1 if ortho else -v.z) for v in corners]
+            M = camera.matrix_world.normalized()
+            out.append((np.array(M.inverted()), np.array(M), (max(xs) - min(xs)) / 2, (max(ys) - min(ys)) / 2, (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2, ortho))
+    return out
 
 
 def in_view(P, view, near, far, margin=0.0):
@@ -172,30 +249,44 @@ def _hollow(o):
     return bool(paints) and not any(surface(m) for m in paints)
 
 
-def _scene_box():
-    """The corners of the meshes that a render shows, effects, air and fog left out."""
+def _sky(o, box):
+    """Is it a shell or a layer that spans the whole box and comes nowhere near it: a sky, not a roof."""
+    B = np.array([o.matrix_world @ Vector(c) for c in o.bound_box]); a, b = B.min(0), B.max(0)
+    if not ((a[:2] <= box[0][:2]).all() and (b[:2] >= box[1][:2]).all()): return False
+    mid = (box[0] + box[1]) / 2; far = float(np.linalg.norm(box[1] - box[0]))
+    try:
+        ok, at, _, _ = o.closest_point_on_mesh(o.matrix_world.inverted() @ Vector(mid))
+        return bool(ok) and (o.matrix_world @ at - Vector(mid)).length > far
+    except RuntimeError:                                                        # hidden in the viewport: by its box then
+        out = np.maximum(np.maximum(a - mid, mid - b), 0)
+        return float(np.linalg.norm(out) if out.any() else min((mid - a).min(), (b - mid).min())) > far
+
+
+def _scene_box(box=None):
+    """The corners of the meshes that a render shows, effects, air and fog left out, and with a box also the sky round it."""
     P = []
     for o in _rendered():
-        if o.type == 'MESH' and not o.get(MARK) and not o.get('air') and o.visible_camera and not _hollow(o):
+        if o.type == 'MESH' and not o.get(MARK) and not o.get('air') and o.visible_camera and not _hollow(o) and not (box is not None and _sky(o, box)):
             P += [o.matrix_world @ Vector(c) for c in o.bound_box]
     return (np.min(P, 0), np.max(P, 0)) if P else None
 
 
+def _stops(o, shadows):
+    """Does a mesh stop the light of a lamp (shadows) or what falls? The one answer for the node tree and for the builder's own rays."""
+    if o.get(MARK) or o.get('air') or _hollow(o) or not (o.visible_shadow if shadows else o.visible_shadow or o.visible_camera): return False
+    return not (any(m.type == 'PARTICLE_SYSTEM' for m in o.modifiers) and not o.show_instancer_for_render)
+
+
 def _occluders(shadows=False, box=None, skip=()):
     """What lies in the way: of the light of a lamp (shadows: what casts one), else of what falls. A collection instance counts. Fog does not,
-    and nor does a dome or shell that holds the whole box and comes nowhere near it (box: its two corners)."""
+    and with a box (its two corners) nor does the sky round it."""
     out = []
     for o in sorted(_rendered(), key=lambda x: x.name):
-        if o in skip or o.get(MARK) or o.get('air'): continue
-        if o.type == 'EMPTY' and o.instance_type == 'COLLECTION' and o.instance_collection: out.append(o); continue
-        if o.type != 'MESH' or _hollow(o) or not (o.visible_shadow if shadows else o.visible_shadow or o.visible_camera): continue
-        if any(m.type == 'PARTICLE_SYSTEM' for m in o.modifiers) and not o.show_instancer_for_render: continue
+        if o in skip or o.get(MARK): continue
+        if o.type == 'EMPTY' and o.instance_type == 'COLLECTION' and o.instance_collection and not o.get('air'): out.append(o); continue
+        if o.type != 'MESH' or not _stops(o, shadows): continue
         if not o.data.polygons and not o.modifiers: continue
-        if box is not None:
-            B = np.array([o.matrix_world @ Vector(c) for c in o.bound_box])
-            if (B.min(0) <= box[0]).all() and (B.max(0) >= box[1]).all():
-                mid = Vector((box[0] + box[1]) / 2); ok, at, _, _ = o.closest_point_on_mesh(o.matrix_world.inverted() @ mid)
-                if ok and (o.matrix_world @ at - mid).length > float(np.linalg.norm(box[1] - box[0])) / 2: continue
+        if box is not None and _sky(o, box): continue
         out.append(o)
     return out
 
@@ -337,7 +428,7 @@ def leaves_of(tree):
             if len(found) > 400: break
         bm.free()
         if len(found) > 400: break
-    if not found: raise ValueError(f'leaves: no leaf was found on the twigs of {wood.name}. A pine or a spruce has needles, which do not fall one by one')
+    if not found: raise ValueError(f'leaves: no leaf was found on the twigs of {wood.name}. Needles of a pine or a spruce are often too fine to be cut out')
     found.sort(key=lambda x: x[0]); picks = [found[len(found) * i // 10] for i in (5, 6, 7, 8)]
     species = wood.get('species'); dg = bpy.context.evaluated_depsgraph_get()
     scales = [float(np.linalg.norm(np.array(i.matrix_world)[:3, :3], axis=0).mean()) for i in dg.object_instances if i.is_instance and i.parent.original == lv]
@@ -364,7 +455,7 @@ def leaves_of(tree):
 class _Tree:
     """A geometry node group written a line at a time."""
     def __init__(self, name):
-        self.t = bpy.data.node_groups.new(name, 'GeometryNodeTree'); self.t.is_modifier = True
+        self.t = bpy.data.node_groups.new(name, 'GeometryNodeTree'); self.t.is_modifier = True; self.still = {}
         for side in ('INPUT', 'OUTPUT'): self.t.interface.new_socket('Geometry', in_out=side, socket_type='NodeSocketGeometry')
 
     def node(self, kind, _label=None, **inputs):
@@ -405,7 +496,9 @@ class _Tree:
 
     def solid(self, occluders, label):
         """The geometry of the occluders. What stands still is joined once, here and now, so that no frame has to join it again."""
-        still = [o for o in occluders if not _moves(o)]; live = [o for o in occluders if _moves(o)]
+        names = {o.name for o in occluders}; changing = _changing(names)
+        live = [o for o in occluders if o.name in changing or _moves(o)]; still = [o for o in occluders if o not in live]
+        self.still = _places({o.name for o in still})                              # where they stood, so that a later move can be told
         join = self.node('GeometryNodeJoinGeometry')
 
         def joined(tree, into, objects):
@@ -498,13 +591,13 @@ def _capped(kind, count):
     return min(count, MOST)
 
 
-def _say_cover(kind, P, way, occluders, does):
+def _say_cover(kind, P, way, occluders, does, cure='if it should not shelter: hide it from render, or give ground= the height where the fall ends'):
     """Says which object keeps most of the points out."""
     names = _names(occluders)
     with _without_effects(): met = [m for m in (_stopped(p, way, 1e5, names) for p in P[:250]) if m]
     if len(met) > .5 * len(P[:250]):
         worst = max(set(met), key=met.count)
-        print(f'{kind}: {worst} {does} {len(met) / len(P[:250]):.0%} of the space that the camera sees' + (' (if it is a sky or a shell round the scene: visible_shadow = False, or hide it)' if met.count(worst) > .9 * len(met) else ''))
+        print(f'{kind}: {worst} {does} {len(met) / len(P[:250]):.0%} of the space that the camera sees' + (f' ({cure})' if met.count(worst) > .9 * len(met) else ''))
 
 
 def _front(camera, area):
@@ -530,7 +623,7 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
     twigs: the leaves object of a tree, on whose twigs the pieces start."""
     if not amount > 0: raise ValueError(f'{kind}: amount is {amount}; 1 is the usual fall, .3 a thin one, 3 a heavy one')
     wind, frames = _wind(wind), _loop_frames(loop); sc = bpy.context.scene; fps = sc.render.fps / sc.render.fps_base
-    within = _scene_box(); floor = ground
+    floor = ground
     if area:
         lo, hi = np.array(area[0], float), np.array(area[1], float)
         if not (hi > lo).all(): raise ValueError(f'{kind}: area is ((x, y, z) low corner, (x, y, z) high corner)')
@@ -538,19 +631,27 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         if drawn and not cam: raise ValueError(f'{kind}: drawn shapes are flat and turn to a camera; set one')
         share = _in_one(lo, hi, views(cam), near, far) if cam else 0
         count = total * amount if total else per_view * amount / share if share > .02 else per_view * amount * 4
-        span = hi - lo; box = (lo, hi)
+        span = hi - lo; box = (lo, hi); within = _scene_box(box)
     else:
         cam = _camera(camera, kind); seen = views(cam, every=_moves(cam) or _moves(cam.data)); span, mids = _around(seen, near, far)
+        lo, hi = mids[0] - span / 2, mids[0] + span / 2; box = (lo, hi); within = _scene_box(box)
         if floor is None and within: floor = float(within[0][2])
         P = (np.random.default_rng(0).random((20000, 3)) - .5) * span
-        share = float(np.mean([(in_view(P + c, v, near, far) & (floor is None or (P + c)[:, 2] > floor)).mean() for v, c in zip(seen, mids)]))
-        count = per_view * amount / max(share, .02); lo, hi = mids[0] - span / 2, mids[0] + span / 2; box = (lo, hi)
-    H = float(span[2]); v0, v1 = speed; T = frames / fps if frames else 0
+        shares = [float((in_view(P + c, v, near, far) & (floor is None or (P + c)[:, 2] > floor)).mean()) for v, c in zip(seen, mids)]
+        wide = [v[3] for v in seen]                                              # a zoom: the count is for its widest end
+        share = shares[int(np.argmax(wide))] if max(wide) > 1.1 * min(wide) else float(np.mean(shares))
+        count = per_view * amount / max(share, .02)
+    v0, v1 = speed; T = frames / fps if frames else 0
+    top = None                                                                  # a loop starts anew at one height above all views of the shot, not with the camera
+    if T and not area:
+        pts = np.array([c for v in seen for c in _corners(v, near, far)]); top = float(pts[:, 2].max()) + 1.0
+        low = float(pts[:, 2].min()) if floor is None else max(float(pts[:, 2].min()), floor)
+    H = float(span[2]); fall = H if top is None else max(top - low, 1.0)
     if twos and frames % 2: print(f'{kind}: a loop of {frames} frames drawn on twos holds its last drawing for one frame only; {frames + 1} closes evenly')
 
     def spread(n):
         """A loop's pieces are spread over their whole fall, which is longer than the box: (pieces in a column, times as many pieces)."""
-        column = max(1, math.ceil(H / (v0 * n / fps))); return column, column * n / fps * (v0 + v1) / 2 / H
+        column = max(1, math.ceil(fall / (v0 * n / fps))); return column, column * n / fps * (v0 + v1) / 2 / H
 
     if T:
         if count * spread(frames)[1] > MOST:                                    # a shorter loop, played several times over, loops as well
@@ -633,9 +734,12 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
             low = M('SUBTRACT', mid[axis], M('MULTIPLY', width, .5))
             return low, M('ADD', low, M('FLOORED_MODULO', M('SUBTRACT', world, low), width))
 
-        low, z = wrap(M('MULTIPLY', fallen, -1.0), 2, long)
-        deep = M('SUBTRACT', M('ADD', low, long), z)                               # how far under the top of the box
-        along = deep if T else fallen                                              # what the wind has carried it: in a loop it starts anew at the top of the box, out of sight
+        if T:                                                                  # from one height for the whole shot: the camera's tilt and climb move nothing
+            z = M('SUBTRACT', top, u); deep = u
+        else:
+            low_, z = wrap(M('MULTIPLY', fallen, -1.0), 2, long)
+            deep = M('SUBTRACT', M('ADD', low_, long), z)                          # how far under the top of the box
+        along = deep if T else fallen                                              # what the wind has carried it: in a loop it starts anew at that height, out of sight
         x = wrap(M('ADD', t.random(train, K + 3, 0.0, float(span[0])), M('ADD', M('MULTIPLY', along, sx), swing_x)), 0, float(span[0]))[1]
         y = wrap(M('ADD', t.random(train, K + 12, 0.0, float(span[1])), M('ADD', M('MULTIPLY', along, sy), swing_y)), 1, float(span[1]))[1]
     position = t.xyz(x, y, z)
@@ -657,8 +761,8 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         away = t.vec('LENGTH', t.vec('SUBTRACT', position, info.outputs['Location']), out='Value')      # none against the lens
         alive = M('MULTIPLY', alive, M('MINIMUM', M('MAXIMUM', M('DIVIDE', M('SUBTRACT', away, near * .6), near * .4), 0.0), 1.0))
     if shelter:
-        top = max(float(within[1][2]) if within else 0.0, float(hi[2])) + 1.0
-        alive = M('MULTIPLY', alive, M('SUBTRACT', 1.0, t.below(x, y, z, top, shelter)))
+        sky = max(float(within[1][2]) if within else 0.0, float(hi[2]), top or 0.0) + 1.0
+        alive = M('MULTIPLY', alive, M('SUBTRACT', 1.0, t.below(x, y, z, sky, shelter)))
     if drawn and kind != 'rain':                                               # two or three sizes, as an animator draws them
         step = M('DIVIDE', M('ADD', M('FLOOR', t.random(train, K + 10, 0.0, 2.999)), .5), 3.0)
         grown = M('MULTIPLY', M('ADD', size[0], M('MULTIPLY', step, size[1] - size[0])), alive)
@@ -684,7 +788,7 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         turn = t.node('FunctionNodeEulerToRotation', Euler=t.xyz(*[t.random(train, K + 23 + k, -math.pi, math.pi) for k in range(3)])).outputs[0]
     cloud = t.node('GeometryNodePoints', Count=total).outputs[0]
     t.place(sources, position, turn, grown, pick, cloud)
-    stored = dict(facts, count=total, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=float(near), far=float(far), lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), twos=bool(twos))
+    stored = dict(facts, count=total, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=float(near), far=float(far), lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), twos=bool(twos), still=json.dumps(t.still))
     clear(kind); return _object(kind, 'falling leaves' if kind == 'leaves' else kind, t, stored)
 
 
@@ -693,7 +797,7 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
 def snow(amount=1.0, wind=.3, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None, twos=False):
     """Falling snow. amount: 1 an even fall, .3 a few flakes, 3 thick. wind: metres a second along +X, or (x, y). loop: True for the scene's
     frame range, or a number of frames. drawn: flat round flakes in three sizes and two tones for a cel picture; twos: drawn on twos. Nothing
-    falls through a roof or a floor: a ray down from above ends each piece at what it meets, of all that casts a shadow. ground: a height that
+    falls through a roof or a floor: a ray down from above ends each piece at what it meets, of every mesh that a render shows. ground: a height that
     ends the fall instead, and then no ray is cast. Without area the fall goes wherever the camera goes. A second call replaces the first."""
     _one_camera('snow', camera, area)
     cam = camera or bpy.context.scene.camera
@@ -773,7 +877,7 @@ def _lit_share(P, lamp):
     """Which of the points the lamp reaches, by rays in Python: what casts no shadow lets the ray through."""
     bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); sc = bpy.context.scene; out = np.zeros(len(P), bool)
     M = lamp.matrix_world; back = (M.to_3x3() @ Vector((0, 0, 1))).normalized(); sun = lamp.data.type == 'SUN'
-    through = {o.name for o in sc.objects if not o.visible_shadow or o.get(MARK) or o.get('air')}
+    shown = _rendered(); through = {o.name for o in sc.objects if o not in shown or o.get(MARK) or o.get('air') or o.type == 'MESH' and not _stops(o, True)}
     for i, p in enumerate(P):
         p = Vector(p)
         if sun: way, left = back, 1e4
@@ -817,7 +921,7 @@ def dust(amount=1.0, light=None, area=None, loop=False, seed=1, drawn=False, cam
     n = (260 if drawn else 1600) * amount * min(1.0, sc.render.resolution_y / 400) ** 1.5      # a small picture holds fewer dots
     count = int(_capped('dust', n / max(share, .02) / max(lit, .04)))
     occluders = _occluders(shadows=True)
-    if lit < .25 and len(P): _say_cover('dust', P, (lamp.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized(), occluders, f'hides {lamp.name} from')
+    if lit < .02 and len(P): _say_cover('dust', P, (lamp.matrix_world.to_3x3() @ Vector((0, 0, 1))).normalized(), occluders, f'hides {lamp.name} from', 'open a way for its light, or turn the lamp')     # a room in shade with one window is as it should be
     if drawn:
         warm = _lin(color) if color else tuple(min(1, x * .5 + .5) for x in lamp.data.color)
         ink = _flat('drawn dust', warm, 1.0 * gain)
@@ -862,4 +966,4 @@ def dust(amount=1.0, light=None, area=None, loop=False, seed=1, drawn=False, cam
     points = t.node('GeometryNodePoints', Count=count).outputs[0]
     t.place(sources, position, turn, grown, pick, points)
     clear('dust')
-    return _object('dust', 'dust motes', t, dict(count=count, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=near, far=far, lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), lamp=lamp.name, lit=lit, size=sum(size), twos=bool(twos)))
+    return _object('dust', 'dust motes', t, dict(count=count, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=near, far=far, lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), lamp=lamp.name, lit=lit, size=sum(size), twos=bool(twos), still=json.dumps(t.still)))
