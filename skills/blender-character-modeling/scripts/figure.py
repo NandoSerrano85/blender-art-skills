@@ -772,7 +772,8 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         out = belly * mid; Y, back = Y + out, back - out        # a belly, of a baby or of later life: the front alone, the back stays
         Y *= 1 + (chest - 1) * math.exp(-((t - .72) / .2) ** 2)                     # under 1: a shallower chest
         for u, deep in ((-1, .736), (-.75, .83), (-.5, .92), (-.25, .96), (0, 1), (.25, .96), (.5, .92), (.75, .83), (1, .736)):      # close enough across that no upright bands show
-            balls.append((V(u * X * .48, back, z), (X * .52 * H, Y * deep * H, rz * H)))
+            new = abs(u) not in (0, .5, 1); d = .005 if new else 0.0                  # the ones between fill the front alone: the outline of the back is measured on the five
+            if not new or t > .08: balls.append((V(u * X * .48, back - d, z), (X * .52 * H, (Y * deep - d) * H, rz * H)))      # not on the lowest rows: they would fill the crotch
     arm = []                                                # which balls are an arm's: a stoop carries those along without turning them
     for s, n in ((1, 'L'), (-1, 'R')):
         S, E, Wr, Hn = (J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand'))
