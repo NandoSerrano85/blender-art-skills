@@ -1081,8 +1081,8 @@ def hip_breadth(B):
 
 @case('without age= the body is the one it was before the ages came', slow=True)
 def _():
-    # fixtures/body_without_age.json: measured on figure.py as of commit 0ce7920, the last one before age=. It was the same to the last
-    # digit on Blender 5.0.1 and 5.3.1; the mesh is allowed a little for the voxel remesh of other versions. A change to the default body
+    # fixtures/body_without_age.json: first measured before age= came, and written anew for issue 181 (the stance), on that branch's
+    # figure.py on Blender 5.0.1; the mesh is allowed a little for the voxel remesh of other versions. A change to the default body
     # that is meant must write this file anew, in the same commit, and say so.
     with open(os.path.join(HERE, 'fixtures', 'body_without_age.json')) as fh: was = json.load(fh)
     for r in was:

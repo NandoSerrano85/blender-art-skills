@@ -28,16 +28,18 @@ Half width from the front, head heights. Measured on all hair objects of the kit
 
 | above the chin | kit before | kit after | Shino | Fumiriya |
 |---|---|---|---|---|
-| .6 | .488 | .506 | .488 | .541 |
-| .7 | .483 | .474 | .455 | .509 |
-| .8 | .454 | .433 | .418 | .479 |
-| .9 | .386 | .380 | .363 | .443 |
-| 1.0 | .221 | .276 | .299 | .368 |
-| 1.04 | .072 | .218 | .249 | .329 |
+| .6 | .488 | .497 | .488 | .541 |
+| .7 | .483 | .461 | .455 | .509 |
+| .8 | .454 | .431 | .418 | .479 |
+| .9 | .386 | .383 | .363 | .443 |
+| 1.0 | .221 | .280 | .299 | .368 |
+| 1.04 | .072 | .231 | .249 | .329 |
 | rise over the crown | .046 | .087 | .084 | .167 |
 
-The issue's table gave the kit .89 for the width at .9 over that at .7, measured on another head of hair; this measure gives .80 for
-the same code (0.79 for the kit now). So the flat lid shows in the rise more than in that ratio, and `figure_check.hair_outline` holds both: at most .90,
-and a rise of at least .065.
+The head here is `f.Head(1.0)`, the drawn standard head. The issue's table gave the old kit .89 for the width at .9 over that at .7; the
+same code measures .80 on this head and .86 to .89 on a head from cuts. So a flat lid shows in the rise more than in that ratio, and
+`figure_check.hair_outline` holds three things: the ratio at most .90, the outline turning at most 33 degrees at once, and a rise of at
+least .062 across the middle half of the head (the median of ten slices, not the single highest point). After review the kit measures
+.065 to .077 smooth, about .087 by default and .134 ruffled; the old boxes measure .025 to .055.
 
 The pictures are `gate.jpg` (stance and the first dome) and `hair.jpg` (the hair as it is now).

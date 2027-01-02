@@ -44,7 +44,8 @@ def same(now, was, what):
 
 @case('without age= and face= the head and all on it are as they were before the ages came')
 def _():
-    # fixtures/head_without_age.json: measured on figure.py of main before Head took age= (commit 2e07c4b), on Blender 5.3.1. A change to
+    # fixtures/head_without_age.json: first measured before Head took age=; its hair rows were written anew for issue 181, on that branch's
+    # figure.py on Blender 5.0.1. A change to
     # the default head that is meant must write this file anew, in the same commit, and say so.
     with open(os.path.join(HERE, 'fixtures', 'head_without_age.json')) as fh: was = json.load(fh)
     for r in was:
