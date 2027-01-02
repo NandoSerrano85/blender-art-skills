@@ -1,0 +1,63 @@
+// The paint of a drawn meadow in Godot 4: one step on the sun between two tints, cast shadows joined to the shade, normals from the masses.
+// The recipe, for any engine: references/engine-shader.md. meadow.gd gives every surface of an exported meadow its settings.
+shader_type spatial;
+render_mode ambient_light_disabled, specular_disabled, cull_disabled, fog_disabled;
+
+uniform int kind = 0;                 // 0 painted (turf, bark, moss), 1 rock, 2 leaf, 3 grass
+uniform bool textured = false;        // the paint is in the picture (TEXCOORD_0), else in the vertex colour
+uniform bool grass = false;           // tufts placed by a MultiMesh: INSTANCE_CUSTOM is (dry, rank, x, z)
+uniform sampler2D paint : source_color, filter_linear_mipmap;
+uniform vec3 sun_tint : source_color = vec3(1.0, 0.953, 0.863);
+uniform vec3 shade_tint : source_color = vec3(0.541, 0.596, 0.733);
+uniform vec3 highlight : source_color = vec3(0.706, 0.851, 0.353);      // leaf: where the sun is full on; grass: the tip of a dry tuft
+uniform vec2 step_ = vec2(0.05, 0.075);
+uniform vec2 rock_full = vec2(0.075, 1.41);
+uniform vec2 grass_far = vec2(30.0, 40.0);      // metres: tufts thin out from the first, and are gone at the second
+uniform float grass_foot = 0.35;      // contact shade: how much sun reaches the foot of a blade. A shadow map is too coarse for blades on blades
+varying float along;
+
+varying vec3 colour;
+varying float opened;
+varying float dry;
+
+void vertex() {
+	dry = 0.0;
+	if (grass) {
+		dry = INSTANCE_CUSTOM.x;
+		float d = distance(INSTANCE_CUSTOM.zw, CAMERA_POSITION_WORLD.xz);
+		if (INSTANCE_CUSTOM.y < smoothstep(grass_far.x, grass_far.y, d)) { VERTEX = vec3(0.0); }      // an even thinning: every tuft has its own rank
+	}
+}
+
+void fragment() {
+	colour = textured ? texture(paint, UV).rgb : COLOR.rgb;
+	opened = COLOR.a * 2.0 - 1.0;
+	along = UV2.y;
+	if (kind == 3) { colour = mix(colour, highlight, dry * smoothstep(0.05, 0.85, UV2.y)); }
+	if (kind == 3 && !FRONT_FACING) { NORMAL = -NORMAL; }      // a blade is lit by the normal it was given, seen from either side
+	ALBEDO = vec3(1.0);               // the whole colour is worked out in light()
+}
+
+void light() {
+	if (!LIGHT_IS_DIRECTIONAL) { }
+	else {
+		float cosine = dot(NORMAL, LIGHT);
+		vec3 tint;
+		vec3 base = colour;
+		if (kind == 2) {              // leaves take no cast shadow from each other: the mass turns by its normals alone
+			float l = cosine + (opened - 0.5) * 1.1;
+			float half_ = smoothstep(-0.32, 0.16, l);
+			float full = smoothstep(0.22, 0.78, l);
+			base = mix(base, highlight, full * 0.8);
+			tint = mix(0.8 * shade_tint, mix(mix(sun_tint, shade_tint, 0.42), sun_tint, full), half_);
+		} else {
+			float s = max(cosine, 0.0) * ATTENUATION;
+			float lit = smoothstep(step_.x, step_.y, s);
+			vec3 sunny = sun_tint;
+			if (kind == 1) { sunny = mix(0.5 * (sun_tint + shade_tint), sun_tint, smoothstep(rock_full.x, rock_full.y, s)); }
+			if (kind == 3) { lit *= mix(grass_foot, 1.0, smoothstep(0.0, 0.6, along)); }
+			tint = mix(shade_tint, sunny, lit);
+		}
+		DIFFUSE_LIGHT = base * tint;  // one sun: = and not +=
+	}
+}

@@ -1,0 +1,73 @@
+# Loads an exported drawn meadow into a Godot 4 scene and gives it the paint's shader: Meadow.build("res://meadow.glb", sun) -> Node3D.
+# Put this file and meadow.gdshader in one folder of the project, with the four files of game.export.
+extends RefCounted
+
+
+static func build(path: String, sun: DirectionalLight3D = null) -> Node3D:
+	var stem := path.trim_suffix(".glb")
+	var data = JSON.parse_string(FileAccess.get_file_as_string(stem + ".meadow.json"))
+	var here: String = (load("res://meadow.gd") as Script).resource_path.get_base_dir()
+	var shader: Shader = load(here.path_join("meadow.gdshader"))
+	var root := Node3D.new()
+	if data.get("glb") != null:
+		var scene: Node = (load(path) as PackedScene).instantiate()
+		root.add_child(scene)
+		for mi in scene.find_children("*", "MeshInstance3D", true, false):
+			_paint(mi.mesh, shader, data, false)
+	var g = data.get("grass")
+	if g != null:
+		var tufts: Node = (load(path.get_base_dir().path_join(g["glb"])) as PackedScene).instantiate()
+		var rows := FileAccess.get_file_as_bytes(path.get_base_dir().path_join(g["bin"])).to_float32_array()
+		var count := rows.size() / 14
+		for k in g["meshes"].size():
+			var source: MeshInstance3D = tufts.find_child(g["meshes"][k], true, false)
+			_paint(source.mesh, shader, data, true)
+			var mine := []
+			for i in count:
+				if int(rows[i * 14 + 12]) == k: mine.append(i)
+			var many := MultiMesh.new()
+			many.transform_format = MultiMesh.TRANSFORM_3D
+			many.use_custom_data = true
+			many.use_colors = true                      # white: without it the Compatibility renderer reads the vertex colour as black
+			many.mesh = source.mesh
+			many.instance_count = mine.size()
+			for n in mine.size():
+				var at: int = mine[n] * 14
+				var basis := Basis(Vector3(rows[at], rows[at + 4], rows[at + 8]), Vector3(rows[at + 1], rows[at + 5], rows[at + 9]), Vector3(rows[at + 2], rows[at + 6], rows[at + 10]))
+				var origin := Vector3(rows[at + 3], rows[at + 7], rows[at + 11])
+				many.set_instance_transform(n, Transform3D(basis, origin))
+				many.set_instance_color(n, Color.WHITE)
+				many.set_instance_custom_data(n, Color(rows[at + 13], float(mine[n]) / count, origin.x, origin.z))
+			var field := MultiMeshInstance3D.new()
+			field.name = "grass_%d" % k
+			field.multimesh = many
+			root.add_child(field)
+		tufts.free()
+	if sun != null:
+		var way := Vector3(data["sun_direction"][0], data["sun_direction"][1], data["sun_direction"][2])
+		sun.look_at_from_position(way * 10.0, Vector3.ZERO)
+		sun.shadow_enabled = true
+		sun.shadow_bias = 0.02                          # the defaults (0.1 and 2.0) lift the light past a blade of grass, and the grass then looks flat
+		sun.shadow_normal_bias = 0.2
+	return root
+
+
+static func _paint(mesh: Mesh, shader: Shader, data: Dictionary, grass: bool) -> void:
+	for s in mesh.get_surface_count():
+		var was := mesh.surface_get_material(s)
+		var said: Dictionary = was.get_meta("extras", {}).get("meadow", {}) if was != null else {}
+		if said.is_empty(): continue
+		var m := ShaderMaterial.new()
+		m.shader = shader
+		m.resource_name = was.resource_name
+		var kind: String = said["kind"]
+		m.set_shader_parameter("kind", {"rock": 1, "leaf": 2, "grass": 3}.get(kind, 0))
+		m.set_shader_parameter("grass", grass)
+		if was is BaseMaterial3D and was.albedo_texture != null:
+			m.set_shader_parameter("textured", true)
+			m.set_shader_parameter("paint", was.albedo_texture)
+		m.set_shader_parameter("sun_tint", Color.html(data["sun"]))
+		m.set_shader_parameter("shade_tint", Color.html(data["shade"]))
+		m.set_shader_parameter("highlight", Color.html(said.get("highlight", said.get("dry", "#ffffff"))))
+		m.set_shader_parameter("grass_far", Vector2(data["grass"]["far"][0], data["grass"]["far"][1]) if data.get("grass") != null else Vector2(30, 40))
+		mesh.surface_set_material(s, m)

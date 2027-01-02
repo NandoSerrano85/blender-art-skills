@@ -179,9 +179,9 @@ def _coarse(t, material, level, C, R, big, mid, S, seed, name):
     def add(v, f, i, n, op, tint): kit.add(v, f); normals.append(n); opens.append(op); tints.append(np.full(len(v), tint)); of.append(np.full(len(v), i))
     for i, (c, r) in enumerate(zip(C, R)):
         if level == 'far':
-            V0, F0 = parts.ball(2 if i < big else 1); v = V0 * (1 + rng.uniform(-.14, .2, (len(V0), 1))) * r * FAR + c
-        else: V0, F0 = parts.ball(2 if i < big else 1); v = V0 * r * CORE + c
-        n, op = shade(v, i); add(v, F0, i, n, op, rng.random())
+            V0, F0 = parts.ball(2 if i < big else 1); v = V0 * (1 + rng.uniform(-.10, .15, (len(V0), 1))) * r * FAR + c
+        else: V0, F0 = parts.ball(2 if i < big else 1); v = V0 * (1 + rng.uniform(-.12, .12, (len(V0), 1))) * r * CORE + c
+        n, op = shade(v, i); add(v, F0, i, n, op - (.18 if level == 'middle' else 0), rng.random())      # the ball inside a middle crown is a shade darker than its leaves
     if level == 'middle':
         share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0; tried = 0
         while made < CARDS and tried < CARDS * 8:
@@ -191,14 +191,14 @@ def _coarse(t, material, level, C, R, big, mid, S, seed, name):
             V, F = [], []
             for x in range(5):
                 out = a * math.cos(q[x]) + b * math.sin(q[x]); side = np.cross(nrm, out); L = S * rng.uniform(*CARD); root = p + out * L * .08; tip = p + out * L
-                for u, w in ((root, 0), (root + (tip - root) * .45 + side * L * .3, 0), (tip, 0), (root + (tip - root) * .45 - side * L * .3, 0)): V.append(C[i] + R[i] * unit((u - C[i]) / R[i]) * (far + rng.uniform(-.02, .05)))
+                for u in (root, root + (tip - root) * .45 - side * L * .3, tip, root + (tip - root) * .45 + side * L * .3): V.append(C[i] + R[i] * unit((u - C[i]) / R[i]) * (far + rng.uniform(-.02, .05)))      # wound so that the face looks out
                 F.append(tuple(range(4 * x, 4 * x + 4)))
-            v = np.array(V); n, op = shade(v, i); add(v, F, i, n, op, tint)
+            v = np.array(V); n, op = shade(v, i); lean = np.repeat(rng.normal(0, .42, (5, 3)), 4, 0); add(v, F, i, unit(n + lean), op + np.repeat(rng.normal(0, .12, 5), 4), tint)      # no two leaves catch the light alike: the grain of a crown
     o = _finish(t, kit, normals, name, material, len(kit.f))
     return _marked(o, opens, tints, of, level)
 
 
-CARDS, CARD, OUT, CORE, FAR = 500, (.7, 1.0), (.98, 1.08), .80, .96   # middle: how many cards, a leaf's length as a share of a near cluster, how far out on the mass, the ball inside; far: the ball itself
+CARDS, CARD, OUT, CORE, FAR = 500, (.66, .96), (1.0, 1.1), .74, .96   # middle: how many cards, a leaf's length as a share of a near cluster, how far out on the mass, the ball inside; far: the ball itself
 
 
 def trunk(t, depth=.6, plates=None, roots=5, flare=.45, seed=1):
