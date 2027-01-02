@@ -590,7 +590,7 @@ def _gltf(path, opts, apply_modifiers, compress, instancing):
 
 def _fbx(path, opts, apply_modifiers, unreal, still):
     # unity and unreal: no node carries a scale. unity: nothing is turned either, when nothing moves. unreal: the numbers are centimetres.
-    # triangles are made by a modifier where it can be applied: the exporter's own triangulation loses custom normals.
+    # the meshes are triangles already (rig_check.cut_for_fbx): the exporter's own cut loses custom normals.
     # one take, the scene's frames, with everything in it: a take for each action mixes them up between the objects and loses their order.
     bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'} | ({'LIGHT'} if opts['lights'] else set()) | ({'CAMERA'} if opts['cameras'] else set()),
                              apply_scale_options='FBX_SCALE_NONE' if unreal else 'FBX_SCALE_UNITS', bake_space_transform=still and not unreal, use_mesh_modifiers=apply_modifiers,
@@ -701,12 +701,13 @@ def prop(obj, path, target=None, bake=None, size=2048, lights='keep', compress=N
     bake: a folder for pictures; materials that only Blender can read are baked into them (blender-textures). lights: 'keep' or 'drop'.
     compress: 'draco', where the target reads it. Returns report(path) with the notes of the export in front; the file is written either way."""
     objs = [obj, *obj.children_recursive]
-    return _write(path, objs, _target(path, target), 'prop', obj, bake, size, lights, compress, instancing, check, budget)
+    with rig_check.out_of_edit(objs): return _write(path, objs, _target(path, target), 'prop', obj, bake, size, lights, compress, instancing, check, budget)
 
 
 def scene(path, target=None, bake=None, size=1024, lights='keep', compress=None, instancing=False, check=True, budget=None):
     """Write everything the render of this scene would show, where it stands, with its lights and cameras. Arguments as prop()."""
-    return _write(path, list(bpy.context.scene.objects), _target(path, target), 'scene', None, bake, size, lights, compress, instancing, check, budget)
+    objs = list(bpy.context.scene.objects)
+    with rig_check.out_of_edit(objs): return _write(path, objs, _target(path, target), 'scene', None, bake, size, lights, compress, instancing, check, budget)
 
 
 def _write(path, objs, target, scope, root, bake, size, lights, compress, instancing, check, budget):
@@ -751,7 +752,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     modified = [o for o in as_is if any(m.type != 'ARMATURE' and m.show_render for m in o.modifiers)]
     keyed = [o for o in as_is if o.type == 'MESH' and o.data.shape_keys]
     apply_modifiers = not any(o in keyed for o in modified)
-    if not apply_modifiers: notes.append(should(f'{", ".join(o.name for o in modified if o in keyed)} has shape keys, so no modifier of a thing that moves is applied', 'Apply the modifiers by hand where the shape keys allow it'))
+    if not apply_modifiers: notes.append(should(f'{", ".join(o.name for o in modified if o in keyed)} has shape keys, so ' + ('its modifiers are not applied' if ending == '.fbx' else 'no modifier of a thing that moves is applied'), 'Apply the modifiers by hand where the shape keys allow it'))
     for o in as_is:
         scale = o.matrix_world.to_scale()
         if any(abs(x - 1) > 1e-3 for x in scale): notes.append(must(f'{o.name} goes out as it is ({why[o] or "parented with what moves"}), with a scale of {scale.x:.3g}, {scale.y:.3g}, {scale.z:.3g} that is not applied', 'Apply it (intake.clean does)'))
@@ -827,17 +828,6 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         extra = _unsaid(used) if gltf else []
         if extra: notes.append(should(f'{"; ".join(extra[:4])}: no place for this in a .glb, it arrives without', 'Bake it into the colour, or set it in the engine'))
         if veiled: notes.append(should(f'the sheen of {", ".join(veiled[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material, or give the sheen one plain strength'))
-        if ending == '.fbx':                                     # the exporter's own cut into triangles loses custom normals
-            cut = {}
-            for o in out:
-                if o.type != 'MESH': continue
-                if apply_modifiers and not o.data.shape_keys:
-                    m = o.modifiers.new('export triangles', 'TRIANGULATE')
-                    if hasattr(m, 'keep_custom_normals'): m.keep_custom_normals = True
-                    continue
-                if o.data not in cut:                            # a modifier that is applied loses the shape keys: cut a copy instead
-                    was = o.data; name = was.name; cut[was] = rig_check.triangles_kept(was); _free(was, renamed); cut[was].name = name
-                o.data = cut[o.data]
         vl.update()
         # a normal map without stored tangents is left to each reader to work out, and they do not all do it alike
         opts['tangents'] = any(n.type == 'NORMAL_MAP' for m in used if m.node_tree for n in m.node_tree.nodes)
@@ -854,11 +844,15 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         try:
             with _staged(path, [look.beside(os.path.abspath(path))] if gltf and _look_due(list(objs), copied) else [], notes) as staged:
                 if gltf: _gltf(staged, opts, apply_modifiers, compress, instancing)
-                elif ending == '.fbx': _fbx(staged, opts, apply_modifiers, unreal, not as_is)
+                elif ending == '.fbx':
+                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is)
                 else: _usd(staged, opts)
         finally:
             for socket, value in faint: socket.default_value = value
         found, looked, why = {}, set(), {}
+        if check and ending == '.fbx':
+            try: notes += rig_check.normals_apart(path, [o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out), ours=True)
+            except Exception as ex: notes.append(should(f'the normals in the file could not be compared with the scene: {type(ex).__name__}: {ex}'))
         if check:
             try:
                 if len(made) + len(as_is) > MOST_LOOKED: why = {n: f'the file has more than {MOST_LOOKED:,} things' for n in carried}
