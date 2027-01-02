@@ -18,15 +18,17 @@ from mathutils.bvhtree import BVHTree
 
 import build
 
-# The cuts of eye, on a head whose drawn eye is as wide as the standard's (42 of 240 mm).
-# wide, high: the opening. iris: the iris's width (its share of the opening's is 0.72, 0.78, 0.65) and height. cut: the share of that height
-# which the upper lid hides; the bottom touches the lower lid. lift: how much higher the outer corner lies than the inner. peak: where the
-# upper lid is highest, u from -1 (nose) to 1. arch, flat: how round the upper lid falls outward (1 round, 2 nearly straight) and how flat
-# the lower one runs. lash, heavy: how far the upper lash's point reaches past the corner, and the band's greatest height.
+# The cuts of eye, on a head whose drawn eye is as wide as the standard's (42 of 240 mm). 'soft' is the standard (the owner's choice); these
+# names are of eyes and have nothing to do with the head CUTS['grown'] of figure.Head.
+# wide, high: the opening. iris: the iris's width (its share of the opening's is 0.78, 0.72, 0.48) and height. cut: the share of that height
+# which the upper lid hides. lift: how much higher the outer corner lies than the inner. peak: where the upper lid is highest, u from -1
+# (nose) to 1. arch, flat: how round the upper lid falls outward (1 round, 2 nearly straight) and how flat the lower one runs. lash, heavy:
+# how far the upper lash's point reaches past the corner, and the band's greatest height. stand: how far the lash stands off the skin.
+# tufts: the small points of the lashes. dish: how deep the white lies behind the skin, in shares of the opening.
 CUTS = {
-    'soft':   dict(wide=.184, high=.156, iris=(.144, .170), cut=.10, lift=-.006, peak=-.15, arch=.85, flat=2.3, lash=.030, heavy=.027),
-    'grown':  dict(wide=.190, high=.122, iris=(.137, .145), cut=1 / 6, lift=.008, peak=-.30, arch=1.0, flat=2.9, lash=.034, heavy=.029),
-    'narrow': dict(wide=.188, high=.084, iris=(.122, .110), cut=.25, lift=.028, peak=-.25, arch=1.7, flat=4.0, lash=.036, heavy=.023),
+    'soft':   dict(wide=.184, high=.156, iris=(.144, .170), cut=.11, lift=-.006, peak=-.15, arch=.85, flat=2.3, lash=.030, heavy=.027, stand=1.0, tufts=True, dish=.25),
+    'almond': dict(wide=.190, high=.122, iris=(.137, .145), cut=1 / 6, lift=.008, peak=-.30, arch=1.0, flat=2.9, lash=.034, heavy=.029, stand=1.0, tufts=True, dish=.25),
+    'narrow': dict(wide=.188, high=.074, iris=(.090, .094), cut=.17, lift=.022, peak=-.25, arch=1.7, flat=4.0, lash=.012, heavy=.020, stand=.25, tufts=False, dish=.16),
 }
 _STANDARD_WIDTH = 42 / 240
 
@@ -192,7 +194,7 @@ def _outward(S, x, z):
     return Vector(((x - S.cx) / S.a ** 2, (z - (S.cz + S._corners(S.u(x)) * .5)) / S.b ** 2)).normalized()
 
 
-def socket(head, cut='grown'):
+def socket(head, cut='soft'):
     """Cut the two openings into the head's skin, with rings of quads round each and the rim turned in. Outside a small block round each eye
     no point of the skin moves. cut: a name in CUTS, or a dictionary with their keys. head.socket keeps what was done."""
     if getattr(head, 'socket', None): raise ValueError('socket: this head has its sockets already')
@@ -318,8 +320,9 @@ class Eye:
         S, k = self.S, self.S.k
         u = S.u(x); v = (z - S.cz) / (S.b * 1.12)
         r = min(1.0, math.hypot(u / 1.06, v))
-        deep = self.plate(x, z) + _mix(.008, .040, _ease((u + .7) / 1.5)) * k
-        rim = self.surface.y(x, z) + .014 * k
+        skin = self.surface.y(x, z)
+        deep = max(self.plate(x, z) + _mix(.008, .040, _ease((u + .7) / 1.5)) * k, skin + S.cut.get('dish', .25) * 2 * S.b)
+        rim = skin + .014 * k
         return max(_mix(deep, rim, r ** 4), rim - .002 * k, self.plate(x, z) + .004 * k)
 
     def shadow(self, x, open):
@@ -357,7 +360,8 @@ class Eye:
         whole, rest = ih / shrink, self.resting
         iz = rest.upper(rest.u(S.cx - .003 * k)) + S.cut['cut'] * 2 * whole - whole + look[1] * .014 * k       # the upper lid cuts it
         turn = .25
-        def depth(x, z): return self.plate(x, z) + turn * (look[0] * (x - ix) + look[1] * (z - iz))
+        def depth(x, z):                                                      # turned, it still stays behind the skin
+            return max(self.plate(x, z) + turn * (look[0] * (x - ix) + look[1] * (z - iz)), self.surface.y(x, z) + .005 * k)
         def oval(name, mat, ox, oz, a, b, level, cut_low=None, cut_up=None, rows=8, cols=24):
             X, Z = ix + ox * iw, iz + oz * ih
             half = lambda x: b * ih * math.sqrt(max(0.0, 1 - ((x - X) / (a * iw)) ** 2))
@@ -422,7 +426,7 @@ class Eye:
                 w = .76 * heavy * (1 - t) ** 1.15
                 z = end + slope * (x - S.x(1)) * (1 - .55 * t) - .008 * open * k * t * t      # out, then down
             lowz = z - .0065 * k * min(1.0, w / (.3 * heavy + 1e-9))
-            out = lambda a, b: a + (b - a) * proud
+            out = lambda a, b: a + (b - a) * proud * cut.get('stand', 1.0)
             rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0165)), on(x, z + w * .62, out(.0050, .0145)), on(x, z + w, out(.0025, .0045))])
             if 3 <= i <= 22:                                       # a touch of colour along its lower edge over the iris
                 thin = math.sin(math.pi * (i - 3) / 19) ** .6
@@ -437,14 +441,15 @@ class Eye:
             n = len(V)
             V += [a, b, half + (b - a) * .22, half + (a - b) * .22, tip]
             F += [(n, n + 1, n + 2, n + 3), (n + 3, n + 2, n + 4)]
-        for u, dx, dz in ((.68, .016, .019), (.90, .020, .014)):
+        for u, dx, dz in ((.68, .016, .019), (.90, .020, .014)) if cut.get('tufts', True) else ():
             w = weight(u) * heavy
             a, b = (on(S.x(u + d), S.upper(min(1, u + d), open) + w * .80, .0135) for d in (-.07, .07))
             tip = on(S.x(u) + dx * k, S.upper(u, open) + w * .90 + dz * k * (open - .7 * shut), .0175)
             point(a, b, tip, Vector((.001 * k, 0, -.002 * k * (open - shut))))
-        a, b = (on(S.x(-.96 + d), S.upper(-.96 + d, open) + .001 * k, .0055) for d in (.0, .10))
-        point(a, b, on(S.x(-.96) - .005 * k * open, S.upper(-.96, open) - .003 * k * open, .0045), Vector((0, 0, .001 * k * open)))
-        P['lash tufts'] = ('lash', V, F)
+        if cut.get('tufts', True):
+            a, b = (on(S.x(-.96 + d), S.upper(-.96 + d, open) + .001 * k, .0055) for d in (.0, .10))
+            point(a, b, on(S.x(-.96) - .005 * k * open, S.upper(-.96, open) - .003 * k * open, .0045), Vector((0, 0, .001 * k * open)))
+        if V: P['lash tufts'] = ('lash', V, F)
         # The lid's inner wall, seen from the side: its thickness under the upper lid is dark as the lash, and from there back to the white
         # it takes the white's own shaded colour, so that no skin shows inside the eye. Both lie on the very points of the wall
         under, wall = [], []
@@ -472,13 +477,14 @@ class Eye:
                 a, b = i * (R + 1) + r, j * (R + 1) + r
                 faces['shade_white' if upper else 'white'].append((a, b, b + 1, a + 1))
         P['eye wall high'] = ('shade_white', V, faces['shade_white']); P['eye wall low'] = ('white', V, faces['white'])
-        # the lower lash: thin, on the outer half only
+        # the lower lash: one thin line on the outer half, at the inner edge of the lid's thickness so that no strip of skin parts it from the
+        # white (short ticks in its place were tried and read as crumbs)
         rows = []
         for i in range(17):
             t = i / 16; u = .02 + .93 * t
-            w = .0075 * k * math.sin(math.pi * min(1, t * .86 + .02)) ** .8 * (t * .7 + .3) * open
-            x, z = S.x(u), S.lower(u, open) - .0015 * k
-            rows.append([on(x, z - w, .004), on(x, z - w * .45, .0085), on(x, z + .0012 * k * open, .004)])
+            w = .0065 * k * math.sin(math.pi * min(1, t * .86 + .02)) ** .8 * (t * .7 + .3) * open
+            x, z = S.x(u), S.lower(u, open) + .0010 * k * open
+            rows.append([on(x, z - w, .004), on(x, z - w * .45, .0085), on(x, z + .0014 * k * open, .004)])
         self._ribbon('lower lash', 'lash', rows, P)
         # the fold of the lid
         rows = []
@@ -518,10 +524,10 @@ def _flat(name, colour):
 
 
 def eye_set(head, m=None, cut=None, look=(0, 0), brow=True, brow_tilt=6):
-    """Both eyes, set into the head: cuts the sockets if the head has none yet (cut: 'soft', 'grown' (the standard), 'narrow'), then builds the
+    """Both eyes, set into the head: cuts the sockets if the head has none yet (cut: 'soft' (the standard), 'almond', 'narrow'), then builds the
     white, the iris plate, highlights, the lids' shadow, lashes, the fold and the brows. m: materials by the names of COLOURS; what it
     leaves out is a flat colour. look: (-1..1, -1..1), where the eyes look, toward +x and up. Returns the objects."""
-    if not getattr(head, 'socket', None): socket(head, cut or 'grown')
+    if not getattr(head, 'socket', None): socket(head, cut or 'soft')
     elif cut is not None and (CUTS.get(cut, cut) if isinstance(cut, str) else cut) != head.socket['cut']: raise ValueError('eye_set: the sockets of this head were cut for another eye')
     m = materials(m)
     eye = Eye(head.socket['shape'], head.socket['surface'], head.socket['ts']); made = []

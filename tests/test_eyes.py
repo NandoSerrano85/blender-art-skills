@@ -78,7 +78,7 @@ def _():
     reset(); h = f.Head.from_cuts(); was = [p.copy() for p in h.shape]; es.eye_set(h)
     now = {tuple(round(c, 6) for c in p) for p in h.shape}; S = h.socket['shape']
     gone = [p for p in was if tuple(round(c, 6) for c in p) not in now]
-    expect(gone and all(abs(abs(p.x) - S.cx) < S.a + .06 * S.k and abs(p.z - S.cz) < S.b + .07 * S.k and p.y < 0 for p in gone), 'points away from the eyes moved')
+    expect(gone and all(abs(abs(p.x) - S.cx) < S.a + .07 * S.k and abs(p.z - S.cz) < S.b + .07 * S.k and p.y < 0 for p in gone), 'points away from the eyes moved')
     expect(all((round(-x, 6), y, z) in now or (x == 0) for x, y, z in now), 'the two halves of the skin differ')
     h, parts = build(); by = {o.name: o for o in parts}
     for name, o in by.items():
@@ -206,6 +206,14 @@ def _():
         raise AssertionError(f'not refused: {what}')
 
 
+@case('eyes: soft is the cut of eye unless another is asked for, and every cut passes the face check')
+def _():
+    for cut in (None, *es.CUTS):
+        h, parts = build(cut)
+        if cut is None: expect(h.socket['cut'] == es.CUTS['soft'], 'eyes without a cut are not the soft ones')
+        expect(not musts(check(h, parts)), f'{cut}: {musts(check(h, parts))}')
+
+
 @case('eyes: the jaw in clay leaves the front outline alone, folds nothing, and the neck is a closed tube')
 def _():
     def outline(h):
@@ -224,6 +232,15 @@ def _():
     expect(worst < .5, f'the outline seen from the front moved by {worst:.2f} mm of a 240 mm head')
     expect(max((a - b).length for a, b in zip(was, h.shape)) > .02, 'the jaw was not made')
     expect(not mesh_check.self_hits(h.mesh, quiet=True)['inside'], 'the jaw folds the skin into itself')
+    reset(); h = f.Head.from_cuts(); es.jaw_line(h)
+    tree = BVHTree.FromPolygons(h.shape, faces_of(h.mesh.data))
+    deep = lambda x, z: tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0].y
+    for i in range(9, 34):                                  # under the eyes the face only falls away from the middle line outward
+        row = [deep(x / 100, i / 100) for x in range(0, 25) if tree.ray_cast(Vector((x / 100, -3, i / 100)), Vector((0, 1, 0)))[0] is not None]
+        worst = max(a - b for a, b in zip(row, row[1:]))
+        expect(worst < .0006, f'a hollow beside the middle line at height {i / 100}: {worst:.4f} deeper than further out')
+    nose = 100 * (deep(0, .55) - deep(0, .25))
+    expect(3 < nose < 6, f'the tip of the nose stands {nose:.1f} % of the head in front of the brow line')
     neck = es.neck(h)
     expect(not [e for e in open_edges(neck.data) if neck.data.vertices[e[0]].co.z < neck.data.vertices[e[1]].co.z - 1e-6], 'the neck has a slit down its side')
 

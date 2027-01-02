@@ -21,9 +21,11 @@ Use this when the drawn-face kit is not enough: realistic people, creatures, cla
 
 The numbers and the build were measured on three free models made with VRoid Studio (CC0, https://opengameart.org/content/vroid-studio-cc0-models: Sendagaya Shino, AvatarSample G) and on the drawn standard head. No point of theirs is in the kit.
 
+**Three cuts** (names of eyes, not of heads: `figure`'s head `CUTS['grown']` is another thing): `soft`, the standard, a tall iris; `almond`, a smaller one under a longer lid; `narrow`, a grown man's, its iris cut by the lids above and below, no lash points.
+
 **Layers, from outside in.**
 1. The skin has a hole. Rings of quads run round it; the rim turns in, about 2 mm a ring on a 240 mm head, so that the lid has a thickness.
-2. The white is a hollow bowl, about 2 mm behind the iris at the nose and 10 mm at the outer side, its edge bent forward to the rim behind the skin.
+2. The white is a hollow bowl about a quarter of the eye's height behind the skin, its edge bent forward to the rim behind the skin.
 3. The iris is a flat plate that follows the turn of the face, its outer edge about a centimetre further back than its inner one. Bands of colour, darkest at the top, and one large light up and to one side, a small one low on the other.
 4. The upper lid's shadow lies over the top third of the white and the iris. It is half of what makes it an eye.
 5. The upper lash is a band that stands proud of the lid, thickest over the outer third, ending in one point past the corner; the lower line is thin and on the outer half; a fold line lies above.
@@ -34,4 +36,4 @@ The numbers and the build were measured on three free models made with VRoid Stu
 
 **What goes wrong.** A flat sticker bent round the face; a wide flat iris with white above it (reads as shock); white standing in front of the skin; no lid shadow; a full ball for an eye this large, which shows at the corner. `figure_check.face` reports the first kinds that are geometry: a covered or broken opening, white or iris in front of the skin, lids that do not meet.
 
-**The jaw in clay.** `eye_set.jaw_line(h)` gives a head from cuts a jaw line from under the ear to the chin, a fuller cheek under the eye and a small pointed nose, and leaves the outline seen from the front as it was. `eye_set.neck(h)` is a plain neck behind it for a head without a body; it is a separate tube, not joined to `figure.body`.
+**The jaw in clay.** `eye_set.jaw_line(h)` gives a head from cuts a jaw line from under the ear to the chin, a small pointed nose and cheeks that fall away outward, and leaves the outline seen from the front as it was. Under the eyes the depth only grows from the middle line outward (a cheek in front of the side of the nose reads as a gutter), and the nose is a wedge over several rows, its tip about 4 to 5 % of the head in front of the brow line. `eye_set.neck(h)` is a plain neck behind it for a head without a body; it is a separate tube, not joined to `figure.body`.
