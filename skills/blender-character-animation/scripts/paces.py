@@ -31,13 +31,13 @@ from finding import note, should
 # for a drawn run with a long time in the air. The measured ones are the ones here; stance=.23 asks for the other.
 PACES = {
     'walk':   dict(speed=1.40, cycle=1.05, holds=(.40, 2.00), longer=.50, stance=.60, shorter=.04, ahead=.375, knee=7, off=4, most=45, sink=.007, bounce=.024, high=.25,
-                   heel=25, flat=.08, rise=.34, push=67, curl=2.6, toe=40, fold=(.18, 45), reach=(.75, .03, 10), level=.60, fold_more=0,
+                   heel=25, flat=.08, rise=.34, push=67, curl=2.6, toe=40, fold=(.18, 45), reach=(.75, .03, 10), kick=(0, 0), level=.60, fold_more=0,
                    lean=(3, 0), nod=.8, pelvis=(5.0, 5.0, .030), chest=4, arm=(-7, 17), elbow=(18, 10), droop=8),
-    'jog':    dict(speed=3.00, cycle=.715, holds=(2.00, 5.00), longer=.66, stance=.39, shorter=.015, ahead=.34, knee=18, off=12, most=75, sink=.040, bounce=.042, high=.44,
-                   heel=6, flat=.07, rise=.20, push=55, toe=30, fold=(.40, 98), reach=(.80, .07, 25), level=.6, fold_more=10,
+    'jog':    dict(speed=3.00, cycle=.715, holds=(2.00, 5.00), longer=.66, stance=.39, shorter=.015, ahead=.285, knee=22, off=15, most=75, sink=.030, bounce=.025, high=.47,
+                   heel=6, flat=.07, rise=.13, push=70, curl=2.3, toe=30, fold=(.35, 80), reach=(.90, .07, 15), kick=(.11, 100), level=.70, fold_more=10,
                    lean=(8, 3), nod=1.5, pelvis=(7.0, 4.0, .018), chest=7, arm=(-8, 30), elbow=(88, 14), droop=10),
-    'sprint': dict(speed=7.00, cycle=.620, holds=(5.00, 9.00), longer=.60, stance=.24, shorter=.022, ahead=.36, knee=22, off=12, most=75, sink=.055, bounce=.035, high=.37,
-                   heel=-6, flat=.04, rise=.07, push=76, curl=2.2, toe=30, fold=(.40, 128), reach=(.80, .06, 35), level=.6, fold_more=4,
+    'sprint': dict(speed=7.00, cycle=.620, holds=(5.00, 9.00), longer=.60, stance=.24, shorter=.022, ahead=.34, knee=20, off=32, most=75, sink=.048, bounce=.033, high=.50,
+                   heel=-6, flat=.04, rise=.04, push=70, curl=1.9, toe=30, fold=(.28, 92), reach=(.83, .08, 44), kick=(.12, 90), level=.50, fold_more=4,
                    lean=(15, 8), nod=2.0, pelvis=(8.0, 4.0, .010), chest=10, arm=(-6, 55), elbow=(96, 28), droop=5),
 }
 # the share of a cycle by which each link moves after the one it hangs from (the hips lead), and how much later and smaller the right side is
@@ -47,9 +47,12 @@ FOOT = .155           # of the leg: ankle to ball of the foot, above which a fig
 QUICKER = .9          # how much of that excess comes off the time of a cycle
 WADDLE = 2.0          # and by this many times that excess: more side to side and drop of the hips, less rise and fall and fold of the knee
 CLEAR = .018          # of the leg: how high the lowest place of a swinging sole is asked to pass
+SLOWER = .015         # of the stance's ground, for each metre a second under the table's speed (by dynamic similarity)
+TRAIL = .5            # of the same, on short legs in a sprint: the thigh has less room to trail
 MOST_SWING = 140      # degrees of knee the swing may fold
 OVER = 8              # degrees the foot turns on after it leaves the ground
-MOST_LIFT = .12       # of the leg: the most a swinging ankle is raised to get the sole over the floor
+UP, DOWN = (14, 30), (-48, -58)      # degrees: where the ankle of a swinging foot begins to slow as it bends up or down, and what it does not pass
+MOST_LIFT = .18       # of the leg: the most a swinging ankle is raised to get the sole over the floor
 
 
 def _s5(t):
@@ -68,15 +71,24 @@ def _jerk(T, a, b, n=40):
     h = T / n; P = [_quintic(i * h, T, a, b) for i in range(n + 1)]; return sum((P[i + 3] - 3 * P[i + 2] + 3 * P[i + 1] - P[i]) ** 2 for i in range(n - 2)) / h ** 5
 
 
+def _eased(x, soft, most):
+    """x, but past `soft` it nears `most` more and more slowly, with no corner: the way a joint comes to the end of what it does."""
+    way = 1 if most > soft else -1; over = (x - soft) * way
+    return x if over <= 0 else soft + way * abs(most - soft) * (1 - math.exp(-over / abs(most - soft)))
+
+
 class _Through:
-    """A curve over 0..1 from (value, speed, acceleration) `a` to `b` that rests (speed 0) at each (when, value) of `via` in turn; what its accelerations are there is chosen so that it jerks least."""
+    """A curve over 0..1 from (value, speed, acceleration) `a` to `b` through each (when, value) of `via` in turn. It rests there where the values turn
+    back, and passes on where they run one way; the speeds and accelerations there are those that jerk least."""
     def __init__(self, a, via, b):
-        self.at = [0.0, *(w for w, _ in via), 1.0]; self.knots = [a, *((v, 0.0, 0.0) for _, v in via), b]
-        for _ in range(4):
-            for i in range(1, len(self.knots) - 1):
-                v = self.knots[i][0]; T, U = self.at[i] - self.at[i - 1], self.at[i + 1] - self.at[i]
-                J = lambda m: _jerk(T, self.knots[i - 1], (v, 0, m)) + _jerk(U, (v, 0, m), self.knots[i + 1]); s = 100.0; j0, j1, j2 = J(-s), J(0), J(s); bend = j0 - 2 * j1 + j2
-                self.knots[i] = (v, 0.0, -s * (j2 - j0) / (2 * bend) if bend > 0 else 0.0)
+        self.at = [0.0, *(w for w, _ in via), 1.0]; K = self.knots = [a, *((v, 0.0, 0.0) for _, v in via), b]
+        for _ in range(6):
+            for i in range(1, len(K) - 1):
+                T, U = self.at[i] - self.at[i - 1], self.at[i + 1] - self.at[i]; v = K[i][0]; on = (v - K[i - 1][0]) * (K[i + 1][0] - v) > 0
+                for j, step in ((1, 1.0), (2, 100.0))[0 if on else 1:]:
+                    def J(x): k = list(K[i]); k[j] = x; return _jerk(T, K[i - 1], tuple(k)) + _jerk(U, tuple(k), K[i + 1])
+                    x = K[i][j]; j0, j1, j2 = J(x - step), J(x), J(x + step); bend = j0 - 2 * j1 + j2
+                    if bend > 0: k = list(K[i]); k[j] = x - step * (j2 - j0) / (2 * bend); K[i] = tuple(k)
 
     def __call__(self, t):
         i = next((i for i in range(1, len(self.at)) if t < self.at[i]), len(self.at) - 1); return _quintic(t - self.at[i - 1], self.at[i] - self.at[i - 1], self.knots[i - 1], self.knots[i])
@@ -93,15 +105,15 @@ class _Cycle:
     def __init__(self, F, T, speed, seconds, name):
         p, b = F.p, F.b; self.F, self.p, self.b, self.g, self.T, self.name = F, p, b, F.g, T, name
         self.k = F.k; self.leg_m = b.tall * F.real; self.n_m = math.sqrt(self.leg_m / gait.LEG); self.speed, self.seconds = speed, seconds
-        self.stride = speed * seconds / F.real                      # the rig's units a cycle
+        self.stubby = _stubby(F); self.stride = speed * seconds / F.real                      # the rig's units a cycle
         like = speed / self.n_m                                     # the speed of the measured adult that moves alike (dynamic similarity)
         self.more = like - T['speed']; self.d = T['stance'] - T['shorter'] * self.more
         self.small = max(.5, min(1.5, self.stride / (T['speed'] * T['cycle'] * self.k)))      # short steps turn and swing less
         half = max(gait.BASE * self.k / 2 * (1 if name == 'walk' else .6), (.4 if name == 'walk' else .55) * abs(b.ankle['.L'].dot(p.left)), F.clear); self.lat = {'.L': half, '.R': -half}
-        self.lead = T['ahead'] * self.stride * self.d
+        self.lead = (T['ahead'] - SLOWER * min(0.0, self.more) + (TRAIL * self.stubby if T['stance'] < .3 else 0.0)) * self.stride * self.d      # slower than the table's speed, the foot lands a little further ahead and trails less
         self.mid = (b.hip['.L'] + b.hip['.R']) / 2; self.line = Vector((self.mid.x, self.mid.y, 0)); self.free = b.head[self.g['hips']]
         knee = b.head[self.g['shin.L']]; self.l1, self.l2 = (knee - b.hip['.L']).length, (b.ankle['.L'] - knee).length
-        self.stubby = _stubby(F); self.A = T['bounce'] * b.tall * max(.3, 1 - WADDLE * self.stubby);      # short steps lift the hips little: more would be a crouch at every landing
+        self.A = T['bounce'] * b.tall * max(.3, 1 - WADDLE * self.stubby);      # short steps lift the hips little: more would be a crouch at every landing
         self.Z = self.mid.z - T['sink'] * b.tall - self.A; self.short = None
         self.Z = self._height()
         if self.short: return
@@ -127,7 +139,8 @@ class _Cycle:
 
     def pitch(self, f):
         """Degrees the toes are up (over 0) or the heel is up (under 0) while the foot stands: heel strike, flat, heel up, push off."""
-        T = self.T; d = self.d; calm = max(.3, 1 - WADDLE * self.stubby); rise = min(T['rise'], .7 * d)      # long feet under short legs land and leave flatter
+        T = self.T; d = self.d; calm = max(.3, 1 - WADDLE * self.stubby); rise = max(0.02, min(T['rise'] - .03 * max(0.0, self.more), .7 * d))      # faster than the table's speed, the heel comes up sooner
+        # long feet under short legs land and leave flatter
         if f < T['flat']: return T['heel'] * calm * (1 - _s5(f / T['flat']))
         if f <= rise: return 0.0
         t = (f - rise) / (d - rise); return -T['push'] * calm * self.soft * t ** T['curl']      # leaves the flat foot with no speed and no acceleration, and is turning fastest as the toes leave
@@ -183,7 +196,9 @@ class _Cycle:
         def height(t, knee):
             back = C['ahead'](t); reach = self.span(knee); return self.hip(s, d + t * L).z - math.sqrt(max(reach ** 2 - back ** 2, (.3 * reach) ** 2))
         top = max(height(when, fold), high[0][0], high[1][0])
-        C['high'] = _Through(high[0], [(when, top), (far, max(high[1][0], min(top, height(far, still))))], high[1])
+        soon, bent = T['kick']                              # on the way up to there, where the heel has come up so far
+        up = [(soon, max(high[0][0], min(top, height(soon, bent))))] if soon else []
+        C['high'] = _Through(high[0], [*up, (when, top), (far, max(high[1][0], min(top, height(far, still))))], high[1])
         e = -self.pitch(d); toes = e - self.F.tipped(s, e); lift = [0.0]
         for _ in range(30):
             worst, at = 0.0, None
@@ -196,15 +211,24 @@ class _Cycle:
             lift[0] = min(lift[0] + worst * self.b.tall / max((4 * at * (1 - at)) ** 2, .2), MOST_LIFT * self.b.tall)
         return C, toes, lift
 
+    def leg_angles(self, hip, ankle):
+        """(thigh ahead of hanging, knee bend) in degrees in the plane of travel, for an ankle here under this hip."""
+        v = ankle - hip; x, y = v.dot(self.p.ahead), v.z; l1, l2 = self.l1, self.l2
+        k = math.acos(max(-1.0, min(1.0, (x * x + y * y - l1 * l1 - l2 * l2) / (2 * l1 * l2))))
+        return math.degrees(math.atan2(x, -y) + math.atan2(l2 * math.sin(k), l1 + l2 * math.cos(k))), math.degrees(k)
+
     def through(self, s, t, curves=None):
         """(how the foot is turned, where its ankle is, degrees the toes are bent up) at this share of the swing."""
         C, toes, lift = curves or self.swings[s]; p = self.p; f = self.d + t * (1 - self.d); hip = self.hip(s, f)
         at = p.ahead * (hip.dot(p.ahead) + C['ahead'](t)) + p.left * (self.lat[s] + self.line.dot(p.left) + C['aside'](t))
         at.z = C['high'](t) + lift[0] * (4 * t * (1 - t)) ** 2
-        v = at - hip; far = v.length; soft, most = self.span(.6 * self.T['knee']), self.span(1.0)      # a knee that comes near straight slows down instead of snapping there
-        if far > soft: at = hip + v * ((soft + (most - soft) * (1 - math.exp(-(far - soft) / (most - soft)))) / far)
+        v = at - hip; far = v.length
+        if far > 0: at = hip + v * (_eased(far, self.span(.6 * self.T['knee']), self.span(1.0)) / far)      # a knee that comes near straight slows down instead of snapping there
+        inside = _s5(t / .2) * _s5((1 - t) / .2)                                                         # nothing is eased where the swing meets the standing leg
+        thigh, knee = self.leg_angles(hip, at)
+        shin = thigh - knee; loose = C['pitch'](t) - shin; bent = loose + (_eased(_eased(loose, *UP), *DOWN) - loose) * inside                         # and the foot goes with the shin as far as an ankle does not
         out = (1 if s == '.L' else -1) * (gait.TOE if self.name == 'walk' else gait.TOE * .7) - self.F.yaw[s]
-        q = Quaternion(p.up, math.radians(out)) @ Quaternion(p.left, math.radians(-C['pitch'](t)))
+        q = Quaternion(p.up, math.radians(out)) @ Quaternion(p.left, math.radians(-(bent + shin)))
         return q, at, toes * (1 - _s5(t / .35))
 
     def foot(self, s, f):
@@ -314,6 +338,7 @@ def gait_(rig, table='walk', speed=None, name=None, start=1, travel=False, names
 # change of .05 to .65 at a landing (the leg is near straight there, so the most comes from short legs and few frames).
 SLIDE, DRIFT = .012, .02          # a standing foot against the ground: in one frame, and added up over one contact
 SNAP = .80                        # the change of the ankle's speed over the ground across a landing, as a share of the speed of travel
+FEW = 14                           # frames a cycle under which a landing is only noted
 SINK, HOVER = .012, .02           # a sole under the floor on any frame, and over it while its foot should stand
 
 
@@ -364,7 +389,8 @@ def notes(rig, start=None, end=None, names=None, quiet=False):
     side = {'.L': 'left', '.R': 'right'}; cm = lambda x: f'{x * real * 100:.1f} cm'; at = lambda k: (side[where[k][0]], where[k][1])
     if slide > SLIDE * leg or drift > DRIFT * leg:
         k = 'slide' if slide > SLIDE * leg else 'drift'; w, f = at(k); said.append(should(f'the standing {w} foot moves against the ground: {cm(slide)} in one frame, {cm(drift)} in one contact (frame {f})', 'Move the figure, or the ground, at the clip\'s own speed (gait(...)["speed"]); a standing foot is solved for that speed and no other'))
-    if snap > SNAP: w, f = at('snap'); said.append(should(f'the {w} foot snaps as it lands at frame {f}: its speed over the ground changes by {snap:.0%} of the speed of travel in one frame', 'Let the swing end with the speed of the ground: motion.gait does this; a clip keyed by hand needs an ease into the contact'))
+    if snap > SNAP and n < FEW: said.append(note(f'{n} frames a cycle are too few to tell a snap from a quick landing (the ankle\'s speed changes by {snap:.0%} across one)', 'Check the same gait at a higher frame rate'))
+    elif snap > SNAP: w, f = at('snap'); said.append(should(f'the {w} foot snaps as it lands at frame {f}: its speed over the ground changes by {snap:.0%} of the speed of travel in one frame', 'Let the swing end with the speed of the ground: motion.gait does this; a clip keyed by hand needs an ease into the contact'))
     if sink > SINK * leg: w, f = at('sink'); said.append(should(f'the {w} sole is {cm(sink)} under the floor at frame {f}', 'Lift the ankle, or lower the floor to where the feet stand'))
     if hover > HOVER * leg: w, f = at('hover'); said.append(should(f'the {w} sole hovers {cm(hover)} over the floor at frame {f}, where the foot should stand', 'Lower the hips or the ankle until the sole touches'))
     said += motion.loop_notes(rig, n, start, posed=True) if ground or abs(gone) <= .1 * leg else []

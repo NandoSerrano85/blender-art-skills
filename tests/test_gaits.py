@@ -1,5 +1,5 @@
-"""blender-character-animation: the walk computed from its table (paces.py) holds on the kit's bodies, and gait_notes catches a clip that does not."""
-SECONDS = 150
+"""blender-character-animation: the walk, jog and sprint computed from their tables (paces.py) hold on the kit's bodies, and gait_notes catches a clip that does not."""
+SECONDS = 280
 import math
 from harness import case, expect, near, between, flagged, main, use, reset, metric
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation')
@@ -20,7 +20,7 @@ def frame_of(rig, frame, bone):
 
 
 def sound(rig, what):
-    r = m.gait_notes(rig, quiet=True); expect(not r['notes'], f'{what}: {r["notes"]}')
+    r = m.gait_notes(rig, quiet=True); bad = [x for x in r['notes'] if x.severity != 'note']; expect(not bad, f'{what}: {bad}')
     wrong = [str(x) for x in joints.check(rig, quiet=True) if 'note' != getattr(x, 'level', 'note')]
     expect(not wrong, f'{what}: {wrong[:2]}'); return r
 
@@ -105,7 +105,7 @@ def _():
     def knee(x):
         far = (C.foot('.L', x)[1] - C.hip('.L', x)).length; return math.degrees(math.acos(max(-1.0, min(1.0, (far ** 2 - C.l1 ** 2 - C.l2 ** 2) / (2 * C.l1 * C.l2)))))
     between(knee(0), 2, 12, 'knee at contact'); between(max(knee(i / 100) for i in range(8, 25)), 12, 35, 'knee as the weight arrives')
-    between(max(knee(i / 100) for i in range(60, 100)), 50, 75, 'knee in the swing'); between(C.d, .58, .64, 'share of the cycle on the ground')
+    between(max(knee(i / 100) for i in range(60, 100)), 55, 80, 'knee in the swing'); between(C.d, .58, .64, 'share of the cycle on the ground')
     between(C.pitch(0), 10, 30, 'toes up at the heel strike'); near(C.pitch(.15), 0, 1e-6, 'flat'); between(C.pitch(C.d), -80, -30, 'heel up at toe-off')
 
 
@@ -116,6 +116,23 @@ def _():
         _, rig = figure(height, 3) if name == 'chibi' else figure(height, None, age=name)
         w = m.gait(rig, 'walk'); sound(rig, name); speeds[name] = w['speed']
     expect(speeds['infant'] < speeds['young child'] < speeds['adult'] and speeds['chibi'] < speeds['older child'], f'{speeds}')
+
+
+@case('gait: the jog and the sprint hold on the adult and the chibi, with a time in the air and no joint past what anyone can')
+def _():
+    for kw in ({}, dict(height=1.0, heads=3)):
+        for pace, share in (('jog', (.33, .45)), ('sprint', (.20, .30))):
+            _, rig = figure(fps=60, **kw); w = m.gait(rig, pace); r = m.gait_notes(rig, quiet=True)
+            expect(not [x for x in r['notes'] if x.severity != 'note'], f'{kw} {pace}: {r["notes"]}'); between(w['stance'], *share, f'{kw} {pace}: share of the cycle a foot is down')
+            wrong = [str(x) for x in joints.check(rig, quiet=True) if x.severity != 'note']
+            expect(not wrong, f'{kw} {pace}: {wrong[:2]}')
+            if not kw: near(w['speed'], {'jog': 3.0, 'sprint': 7.0}[pace] * math.sqrt(leg_m(rig) / gait.LEG), 1e-6, f'{pace} speed')
+
+
+@case('gait: a landing seen on too few frames to judge is only noted')
+def _():
+    _, rig = figure(1.0, 3); w = m.gait(rig, 'sprint'); n = m.gait_notes(rig, quiet=True)['notes']
+    expect(w['frames'] < paces.FEW and not [x for x in n if x.severity != 'note'], f'{w["frames"]} frames: {n}')
 
 
 # ------------------------------------------------------------------ speeds and refusals

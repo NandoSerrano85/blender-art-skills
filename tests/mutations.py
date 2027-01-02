@@ -6168,6 +6168,8 @@ FIXES = [
     ('age: the lines of the skill dress a child', ['skills/blender-character-modeling/references/dressing-children.md'],
      "top = max(neck.z, J['shoulder.L'].z + .03 * H)", "top = neck.z - .012 * H",
      'test_character', 'cut a shirt and shorts'),
+    ('a landing on too few frames is only noted', [A + 'paces.py'],
+     'if snap > SNAP and n < FEW:', 'if False:', 'test_gaits', 'too few frames to judge'),
     ('a standing foot that moves against the ground is named', [A + 'paces.py'],
      'if slide > SLIDE * leg or drift > DRIFT * leg:', 'if False:', 'test_gaits', 'moves against the ground is named'),
     ('a landing with a snap is named', [A + 'paces.py'],
