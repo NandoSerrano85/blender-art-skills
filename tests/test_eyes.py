@@ -226,13 +226,13 @@ def _():
                 else: hi = m
             wide.append(lo)
         return wide
-    reset(); h = f.Head.from_cuts(); before = outline(h); was = [p.copy() for p in h.shape]
+    reset(); h = f.Head.from_cuts(plain=True); before = outline(h); was = [p.copy() for p in h.shape]
     es.jaw_line(h, 1.5); after = outline(h)
     worst = max(abs(a - b) for a, b in zip(before, after)) * 240
     expect(worst < .5, f'the outline seen from the front moved by {worst:.2f} mm of a 240 mm head')
     expect(max((a - b).length for a, b in zip(was, h.shape)) > .02, 'the jaw was not made')
     expect(not mesh_check.self_hits(h.mesh, quiet=True)['inside'], 'the jaw folds the skin into itself')
-    reset(); h = f.Head.from_cuts(); es.jaw_line(h)
+    reset(); h = f.Head.from_cuts(plain=True); es.jaw_line(h)
     tree = BVHTree.FromPolygons(h.shape, faces_of(h.mesh.data))
     deep = lambda x, z: tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0].y
     for i in range(9, 34):                                  # under the eyes the face only falls away from the middle line outward
@@ -240,7 +240,7 @@ def _():
         worst = max(a - b for a, b in zip(row, row[1:]))
         expect(worst < .0006, f'a hollow beside the middle line at height {i / 100}: {worst:.4f} deeper than further out')
     nose = 100 * (deep(0, .55) - deep(0, .25))
-    expect(3 < nose < 6, f'the tip of the nose stands {nose:.1f} % of the head in front of the brow line')
+    expect(2.8 < nose < 4.5, f'the tip of the nose stands {nose:.1f} % of the head in front of the brow line')
     neck = es.neck(h)
     expect(not [e for e in open_edges(neck.data) if neck.data.vertices[e[0]].co.z < neck.data.vertices[e[1]].co.z - 1e-6], 'the neck has a slit down its side')
 

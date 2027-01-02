@@ -371,11 +371,13 @@ class Head:
         self.shape = [(p - self.at) / self.size for p in v]        # the points as built, in head units and in the mesh's order: figure_check.face finds the head by them
 
     @classmethod
-    def from_cuts(cls, rows=None, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None, mm=None):
+    def from_cuts(cls, rows=None, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None, mm=None, plain=False):
         """A head from level cuts measured off drawings, chin to crown. The method (a table of cuts with an exponent each, a traced side line,
         coordinates in millimetres) is Andrew DiZenzo's anime-pilot (MIT, references/anime-pilot-licence.txt); the code is ours.
 
         Without rows it is the standard drawn head, CUTS['grown']; face, profile, form and ears given beside it stand, the rest is its own.
+        The standard head also has the face of eye_set.jaw_line in clay: a small nose, one swell of the lips, a round chin, a jaw line from
+        under the ear. plain=True gives the bare cuts with their soft forms instead, as does a side line, a form= or rows of your own.
 
         rows: (z, half_width, front, back, widest, exponent), all in head heights. z from 0 (chin) to 1 (crown), rising; front and back: how
         far the cut reaches before and behind the head's axis; widest: the y of its widest place (negative is toward the face); exponent: the
@@ -393,7 +395,7 @@ class Head:
         if rows is None and getattr(face, 'head_cuts', None):             # a saved head from cuts: what is given beside it stands
             if mm: raise ValueError('from_cuts: a saved face is in head heights; leave mm= out')
             kept = face.head_cuts; rows = kept['rows']; profile = kept['profile'] if profile is None else profile; form = kept['form'] if form is None else form
-            drawn_at = kept.get('mm'); face = dict(face)
+            drawn_at = kept.get('mm'); face = dict(face); plain = plain or kept.get('plain', False)
         elif rows is None and isinstance(face, dict) and set(CONTROLS) <= set(face):
             print('from_cuts: face= holds every control but no head: the standard head is built. To build a saved head, pass what load_face gave, unchanged, and change things beside it or after')
         _check_build(size, at, segments, levels, ears)
@@ -435,11 +437,16 @@ class Head:
         if profile is not None: _on_front(self, profile)
         self._build(name, [(a, h) for h in zs for a in angles], segments, material)
         self._unfold()
+        self._plain, self._shaped = bool(plain), False
+        std = CUTS['grown']
+        if not plain and profile is None and _form(form) == _form(std['form']) and drawn_at is None and T == _rows(std['rows']):
+            import eye_set                                  # eye_set builds on this module
+            eye_set.jaw_line(self)
         return self
 
     def _saved(self):
         """What builds this head from cuts again."""
-        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm}
+        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm, **({'plain': True} if self._plain else {})}
 
     def _move(self):
         v = [self.point(a, z, 0, True) for a, z in self._grid]
@@ -478,6 +485,7 @@ class Head:
         try: _on_front(self, points)
         except ValueError: self._line = old; raise
         if hasattr(self, '_cut'): self._points, self._clamp = [tuple(q) for q in points], False
+        self._shaped = False                           # the skin is built again, from the cuts and this line
         self._move()
         if hasattr(self, '_cut'): self._unfold()
         return self

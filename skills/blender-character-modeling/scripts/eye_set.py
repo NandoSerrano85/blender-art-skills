@@ -26,8 +26,8 @@ import build
 # how far the upper lash's point reaches past the corner, and the band's greatest height. stand: how far the lash stands off the skin.
 # tufts: the small points of the lashes. dish: how deep the white lies behind the skin, in shares of the opening.
 CUTS = {
-    'soft':   dict(wide=.184, high=.156, iris=(.144, .170), cut=.11, lift=-.006, peak=-.15, arch=.85, flat=2.3, lash=.030, heavy=.027, stand=1.0, tufts=True, dish=.25),
-    'almond': dict(wide=.190, high=.122, iris=(.137, .145), cut=1 / 6, lift=.008, peak=-.30, arch=1.0, flat=2.9, lash=.034, heavy=.029, stand=1.0, tufts=True, dish=.25),
+    'soft':   dict(wide=.184, high=.156, iris=(.144, .170), cut=.11, lift=-.006, peak=-.15, arch=.85, flat=2.3, lash=.022, heavy=.027, stand=1.0, tufts=True, dish=.25),
+    'almond': dict(wide=.190, high=.122, iris=(.137, .145), cut=1 / 6, lift=.008, peak=-.30, arch=1.0, flat=2.9, lash=.026, heavy=.029, stand=1.0, tufts=True, dish=.25),
     'narrow': dict(wide=.188, high=.074, iris=(.090, .094), cut=.17, lift=.022, peak=-.25, arch=1.7, flat=4.0, lash=.012, heavy=.020, stand=.25, tufts=False, dish=.16),
 }
 _STANDARD_WIDTH = 42 / 240
@@ -383,7 +383,7 @@ class Eye:
                 t = 6.283185 * i / n; p, q = a * iw * math.cos(t), b * ih * math.sin(t)
                 x, z = X + p * c - q * s, Z + p * s + q * c
                 z = max(min(z, up(x, -.002)), lo(x, -.002)) if up(x) - lo(x) > .01 * k else up(x)
-                ring.append(Vector((x, depth(x, z) - .0062 if up(x) - lo(x) > .01 * k else depth(x, z), z)))
+                ring.append(Vector((x, max(depth(x, z) - .0062, self.surface.y(x, z) + .0004 * k) if up(x) - lo(x) > .01 * k else depth(x, z), z)))
             mid = sum(ring, Vector()) / n
             P[name] = ('glint', [mid] + ring, [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)])
         dot('glint', -.40, .22, .23, .19, .5)
@@ -651,10 +651,15 @@ def _jaw_z(y):
 # over several rows, the chin keeps up with the lips, and the sides come forward so that the face is not round. No surface of theirs is copied.
 BROW = .55
 SLACK = 1.5e-3      # how far the thin plate may miss the table: more is smoother
+# The middle line itself, closer than the table: the bridge a shallow hollow, deepest at the eyes, into a small rounded tip turned up a little,
+# a short underside back to the lip, one small swell of the lips and a round chin
+MIDDLE = ((.004, 8.8), (.016, 7.4), (.026, 5.8), (.04, 4.4), (.056, 3.7), (.074, 3.4), (.092, 3.4), (.11, 2.9), (.126, 1.8), (.14, 1.4), (.152, 1.7),
+          (.166, 1.2), (.182, 1.1), (.20, .8), (.216, .2), (.228, -1.3), (.24, -2.9), (.252, -3.5), (.262, -3.4), (.274, -2.4), (.29, -.7), (.31, .9),
+          (.34, 2.4), (.37, 3.0), (.41, 2.6), (.47, 1.2), (.55, .0))
 DEPTH = (
-    (.00, ((.015, None), (.04, 5.4), (.06, 5.0), (.10, 3.6), (.14, 2.4), (.175, 1.4), (.19, .4), (.21, -1.2), (.24, -4.1), (.26, -3.9), (.29, -1.5), (.31, -.2), (.34, 1.2), (.39, 2.5), (.47, None), (.62, None), (.76, None))),
-    (.03, ((.015, None), (.04, 5.8), (.06, 5.4), (.10, 4.2), (.14, 3.0), (.175, 2.2), (.19, 1.8), (.21, .6), (.24, -1.6), (.26, -1.4), (.29, .2), (.31, 1.1), (.34, 2.1), (.39, 3.0), (.47, None), (.62, None), (.76, None))),
-    (.06, ((.015, None), (.04, 6.6), (.06, 6.2), (.10, 4.8), (.14, 3.8), (.175, 3.2), (.21, 2.5), (.26, 2.1), (.31, 2.8), (.36, 3.9), (.39, 4.0), (.47, None), (.62, None), (.76, None))),
+    (.00, ((.015, None), (.04, 4.4), (.075, 3.4), (.10, 3.2), (.14, 1.4), (.17, 1.2), (.21, .4), (.255, -3.5), (.29, .0), (.34, 2.4), (.39, 2.9), (.47, None), (.62, None), (.76, None))),
+    (.03, ((.015, None), (.04, 4.8), (.075, 3.9), (.10, 3.6), (.14, 2.2), (.17, 2.0), (.21, 1.5), (.255, -1.2), (.29, 1.0), (.34, 3.0), (.39, 3.3), (.47, None), (.62, None), (.76, None))),
+    (.06, ((.015, None), (.04, 6.0), (.06, 5.2), (.10, 4.4), (.14, 3.7), (.175, 3.1), (.21, 2.8), (.26, 2.5), (.31, 2.8), (.36, 3.9), (.39, 4.0), (.47, None), (.62, None), (.76, None))),
     (.12, ((.02, None), (.10, None), (.16, 5.6), (.21, 4.2), (.26, 4.0), (.31, 5.0), (.34, 5.6), (.39, 6.0), (.49, None), (.64, None), (.76, None))),
     (.20, ((.08, None), (.16, 15.5), (.21, 9.4), (.26, 7.9), (.31, 8.2), (.36, 8.8), (.41, 9.2), (.52, None), (.64, None), (.76, None))),
     (.28, ((.14, None), (.21, 18.0), (.31, 15.5), (.40, 14.4), (.50, 12.4), (.58, 13.6), (.70, None), (.78, None))),
@@ -662,55 +667,92 @@ DEPTH = (
 )
 
 
-def _reshape(head):
-    """How far each place of the face goes back or forward to have the depths of DEPTH: a function of (x, z). A thin plate laid through
-    the moves at the places of the table and their mirrors, a little slack so that it has no ripples."""
+def _curve(points, t):
+    """The y of a curve through points (x, y), rising in x, that does not swing past them."""
+    xs, ys = zip(*points)
+    if t <= xs[0]: return ys[0]
+    if t >= xs[-1]: return ys[-1]
+    i = next(i for i in range(len(xs) - 1) if t <= xs[i + 1])
+    d = [(ys[k + 1] - ys[k]) / (xs[k + 1] - xs[k]) for k in range(len(xs) - 1)]
+    def slope(k):
+        if k == 0 or k == len(xs) - 1 or d[k - 1] * d[k] <= 0: return 0.0
+        return 2 * d[k - 1] * d[k] / (d[k - 1] + d[k])
+    h = xs[i + 1] - xs[i]; u = (t - xs[i]) / h
+    return (ys[i] * (1 + 2 * u) * (1 - u) ** 2 + slope(i) * h * u * (1 - u) ** 2 + ys[i + 1] * u * u * (3 - 2 * u) + slope(i + 1) * h * u * u * (u - 1))
+
+
+def _plate(places, values):
+    """A thin plate laid through values at places (x, z), a little slack so that it has no ripples."""
     import numpy as np
+    P = np.array(places)
+    def kernel(d2): return np.where(d2 > 0, d2 * np.log(np.maximum(d2, 1e-12)), 0.0)
+    A = kernel(((P[:, None] - P[None]) ** 2).sum(-1)) + SLACK * np.eye(len(P))
+    B = np.column_stack((np.ones(len(P)), P))
+    w = np.linalg.solve(np.block([[A, B], [B.T, np.zeros((3, 3))]]), np.concatenate((values, (0, 0, 0))))
+    return lambda x, z: float(w[:-3] @ kernel(((P - (x, z)) ** 2).sum(-1)) + w[-3] + w[-2] * x + w[-1] * z)
+
+
+def _reshape(head):
+    """What DEPTH and MIDDLE ask of the face, as two functions of (x, z): how far a place goes back or forward to have the table's depth
+    there, and, for the middle of the lower face, the y it should have outright, so that nothing of the old nose and lips is left over."""
     surface = Surface(head.shape, [tuple(p.vertices) for p in head.mesh.data.polygons])
     def front(x, z):
         p = surface.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
         return None if p is None else p.y
     brow = front(0, BROW)
-    places, moves = [], []
+    places, moves, depths = [], [], []
     for x, rows in DEPTH:
         for z, depth in rows:
-            was = None if depth is None else front(x, z)
-            move = 0.0 if was is None else brow + depth / 100 - was
-            for s in ((x,) if x == 0 else (x, -x)): places.append((s, z)); moves.append(move)
-    P = np.array(places)
-    def plate(d2): return np.where(d2 > 0, d2 * np.log(np.maximum(d2, 1e-12)), 0.0)
-    A = plate(((P[:, None] - P[None]) ** 2).sum(-1)) + SLACK * np.eye(len(P))
-    B = np.column_stack((np.ones(len(P)), P))
-    w = np.linalg.solve(np.block([[A, B], [B.T, np.zeros((3, 3))]]), np.concatenate((moves, (0, 0, 0))))
-    def at(x, z):
-        return float(w[:-3] @ plate(((P - (x, z)) ** 2).sum(-1)) + w[-3] + w[-2] * x + w[-1] * z) * _ease((.40 - abs(x)) / .06) * _ease((.80 - z) / .14)
-    return at
+            was = front(x, z)
+            move = 0.0 if was is None or depth is None else brow + depth / 100 - was
+            for s in ((x,) if x == 0 else (x, -x)):
+                places.append((s, z)); moves.append(move); depths.append(0.0 if was is None else was + move - brow)
+    move, depth = _plate(places, moves), _plate(places, depths)
+
+    middle = [(h, d / 100) for h, d in MIDDLE]
+
+    def target(x, z, moved):
+        """moved: the y the place has after the move. Over the chin the table is blended in outright; on the chin itself only the middle
+        line's own difference is taken, wide, so that the chin stays a round ball."""
+        up = _ease((z - .085) / .05)
+        here = up * _ease((.15 - abs(x)) / .07) * _ease((.44 - z) / .06)
+        outright = brow + depth(x, z) + (_curve(middle, z) - depth(0, z)) * math.exp(-(x / .03) ** 2)
+        y = moved + (outright - moved) * here
+        was = front(0, z)
+        if up < 1 and was is not None:
+            y += (1 - up) * (brow + _curve(middle, z) - was - move(0, z)) * math.exp(-(x / .06) ** 2) * _ease((z + .004) / .008)
+        return y
+    return (lambda x, z: move(x, z) * _ease((.40 - abs(x)) / .06) * _ease((.80 - z) / .14)), target
 
 
 def jaw_line(head, amount=1.0):
     """The face of a head from cuts in clay: a jaw line from under the ear to the chin, under which the skin turns in toward the neck, and
     the front of the face given the depths of DEPTH (a small wedge of a nose, cheeks that fall away outward and no hollow beside the nose,
     the sides forward). The outline seen from the front does not change: a point moves either front or back, or stands behind the widest
-    place of its height. amount: 0 to 1.5. Call it before socket() and before anything is drawn."""
+    place of its height. amount: 0 to 1.5. Call it before socket() and before anything is drawn. The standard head of from_cuts() has it
+    already; for another amount build that one with plain=True."""
     if not hasattr(head, '_cut'): raise ValueError('jaw_line: only a head from cuts (figure.Head.from_cuts) has the places it is made by')
     if getattr(head, 'socket', None): raise ValueError('jaw_line: give the head its jaw before socket() cuts the eyes into it')
     if head.mesh.data.shape_keys: raise ValueError('jaw_line: before any shape key is made')
     if not 0 <= amount <= 1.5: raise ValueError(f'jaw_line: amount={amount!r} is from 0 to 1.5')
-    bell = lambda *t: math.exp(-sum(v * v for v in t))
-    move = _reshape(head)
+    if getattr(head, '_shaped', False):
+        if amount == 1: return head
+        raise ValueError('jaw_line: this head has its face already: build it with from_cuts(plain=True) for another amount')
+    move, target = _reshape(head)
     points = []
     for p in head.shape:
         x, y, z = p; zz = max(0.0, min(1.0, z)); mid = head._mid(zz)
-        below = _ease((_jaw_z(y) - z) / .018)                              # 0 on the jaw line and over it, 1 a little under it
+        below = _ease((_jaw_z(y) - z) / .04)                              # 0 on the jaw line and over it, 1 a little under it
         behind = _ease((y - mid) / .035)                                   # 0 at the widest place: the front outline is that
         turn = below * behind * _ease((.20 - y) / .10)
         x *= 1 - .48 * min(amount, 1.2) * turn
-        z += .030 * amount * behind * bell((y + .14) / .11) * _ease((.15 - z) / .06) * _ease((y + .27) / .08) * _ease((z - .008) / .02)       # the floor of the mouth, flatter
-        if y < mid: y += amount * _ease((mid - y) / .10) * move(p.x, p.z)   # the front half: only forward and back
+        if y < mid:                                                        # the front half: only forward and back
+            y += amount * _ease((mid - y) / .10) * move(p.x, p.z)
+            if p.z < .45 and abs(p.x) < .16: y += (target(p.x, p.z, y) - y) * min(1.0, amount) * _ease((mid - y) / .10)
         points.append(Vector((x, y, z)))
     for v, p in zip(head.mesh.data.vertices, points): v.co = head.at + p * head.size
     head.mesh.data.update(); bpy.context.view_layer.update()
-    head.shape = points
+    head.shape, head._shaped = points, True
     return head
 
 

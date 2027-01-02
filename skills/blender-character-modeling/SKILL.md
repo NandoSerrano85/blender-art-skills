@@ -43,7 +43,7 @@ Dress children plainly, and do not cut clothes by widths that suit an adult: `re
 
 ## The kit
 
-**Anime faces seen close have their eyes set into the head:** `h = f.Head.from_cuts(material=skin)`, then `import eye_set; parts = eye_set.expressions(h, m)` (openings with lids, white, iris, lashes, lid shadow, brows, mouth, keys; `eye_set.eye_set(h, m)` for a still; `eye={'cut': 'soft'|'almond'|'narrow'}`, soft is the standard). Before the eyes `eye_set.jaw_line(h)` for a jaw and cheek in clay; after them `t.round_normals`, `nose`, `ears`, `hair`. `f.express(parts, {'blink.L': 1})`. `f.eyes` below is the cheap way for a small figure. Why and how: `references/heads.md`.
+**Anime faces seen close have their eyes set into the head:** `h = f.Head.from_cuts(material=skin)`, then `import eye_set; parts = eye_set.expressions(h, m)` (openings with lids, white, iris, lashes, lid shadow, brows, mouth, keys; `eye_set.eye_set(h, m)` for a still; `eye={'cut': 'soft'|'almond'|'narrow'}`, soft is the standard). The standard head already has its nose, lips, chin and jaw in clay (`plain=True` for the bare cuts; `eye_set.jaw_line(h)` before the eyes for another head from cuts); after the eyes `t.round_normals`, `nose`, `ears`, `hair`. `f.express(parts, {'blink.L': 1})`. `f.eyes` below is the cheap way for a small figure. Why and how: `references/heads.md`.
 ```python
 import figure as f
 h = f.Head(size=.24, at=(0, 0, 1.36), jaw=.35, cheeks=.5, material=skin)          # the older, rounder head; the drawn standard is from_cuts, below
