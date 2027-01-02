@@ -51,11 +51,8 @@ UNJUDGED = 'the trunk bowed or bent sideways, the collarbone, the arm drawn back
 
 
 def _side(name):
-    """'.L', '.R' or '': a side at the end, as Blender writes it, or in front, as in mixamorig:LeftArm and L_UpLeg."""
-    own = name.split(':')[-1]
-    for s, front in (('.L', ('Left', 'left', 'L_', 'l_')), ('.R', ('Right', 'right', 'R_', 'r_'))):
-        if rig_check._is(name, s) or own.startswith(front): return s
-    return ''
+    """'.L', '.R' or '': rig_check's reader, so that both read one name the same way."""
+    return rig_check._side(name)
 
 
 def _plain(name): return name.split(':')[-1].lower().replace(' ', '').replace('_', '').replace('-', '').replace('.', '')
@@ -100,7 +97,9 @@ class Person:
 
     def _front(self):
         """Which way the figure faces: the feet say it; without them its left and right do."""
-        d = sum((self.toward(s) or Vector() for s in ('.L', '.R')), Vector())
+        ways = [w for s in ('.L', '.R') if (w := self.toward(s))]
+        d = sum(ways, Vector())
+        if len(ways) == 2 and ways[0].dot(ways[1]) < .5: d = Vector()      # two feet over 60 degrees apart: one is drawn wrong, so left and right say it
         if d.length < 1e-6 and all('leg' + s in self.bone for s in ('.L', '.R')): d = (self.head(self.bone['leg.L']) - self.head(self.bone['leg.R'])).cross(self.up); d.z = 0
         return d
 
@@ -463,6 +462,7 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
     if not p: return finding.done([note(f'no joint of {rig.name} was measured: it {why}', 'Right for an animal or a prop. A person is drawn standing, with the trunk along an axis of the armature' if 'Name them' not in why else '')], rig.name, 'joints.check', quiet)
     a, b, known = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
     sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; rows, fine, seen = {}, {}, set()
+    kept = [(pb.name, pb.location.copy(), pb.rotation_quaternion.copy(), pb.rotation_euler.copy(), tuple(pb.rotation_axis_angle), pb.scale.copy()) for pb in rig.pose.bones] if start is not None else []      # a pose that is not keyed yet would be lost to the frames
     try:
         for f in [None] if start is None else range(start, end + 1, step):
             if f is None: bpy.context.view_layer.update()
@@ -473,6 +473,9 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
                     ok = any(k == f'{joint}{s} {move}' and a <= most + 3 and (f is None or inside(f)) for k, inside, most in known) or any(b in meant for b in p.path(joint, s)); (fine if ok else rows).setdefault((joint, s, move), {})[f] = a
     finally:
         if start is not None: sc.frame_set(now[0], subframe=now[1])
+        for name, at, quat, euler, axis, scale in kept:
+            pb = rig.pose.bones[name]; pb.location, pb.rotation_quaternion, pb.rotation_euler, pb.rotation_axis_angle, pb.scale = at, quat, euler, axis, scale
+        if kept: bpy.context.view_layer.update()
     notes = _worst(p, rows); notes += [note(x.seen, 'It was keyed as meant') for x in _worst(p, fine) if x.severity != 'note']
     return finding.done(notes, rig.name, 'joints.check', quiet, f'{rig.name}: {len(seen)} joints stay inside what people do. Not judged, for want of a measured number: {UNJUDGED}')
 
