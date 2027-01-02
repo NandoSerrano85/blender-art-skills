@@ -115,4 +115,4 @@ Colours come out as in Blender with a linear tonemapper and no glow.
 - The ears, the neck and everything else stay on normals. Where the map hands over to them (a band along the side of the face) the two can disagree: `check` measures it.
 - Toward noon the light comes down the face, forehead first and chin last, between about 59 and 82 degrees up; the socket, nose, lip and jaw marks keep the size they are drawn. With the sun behind, up to about a fifth of the face changes over 2 degrees (about 7 seconds of a 20-minute day), and a tenth of a degree changes up to about 3 %. Between 66 and 76 degrees up the bridge of the nose keeps a narrow bar of shade on a few angles, and with a side sun the forehead line has a corner: hair hides it.
 - Near overhead every direction of the sun shows the same noon shape, and from straight underneath too.
-- A fringe casts no shadow on the face; contact shade is painted (`paint=`).
+- A fringe casts no shadow on the face by itself. Give the face `face_map.toon(..., paint='shade')`, then `toon.fringe_shade(head, hair)`.

@@ -753,8 +753,8 @@ def _():
     near_ = _split({}); L = near_.data.uv_layers[0]
     for i, l in enumerate(L.data): l.uv = (.003 * (i // 4), .001 * (i % 2))
     expect(_says(near_, 'texture seam'), f'sides that lie close together in the texture: {_says(near_, "")}')
-    for third in range(3):                                  # three points in one place: one agrees with both others, which do not agree with each other
-        bm = bmesh.new(); L = bm.loops.layers.uv.new('map'); v = [bm.verts.new((0, 0, 0)) for _ in range(3)]; c = v.pop(third)
+    for third in range(15):                                 # three points in one place: one agrees with both others, which do not agree with each other. Repeated: find_doubles gives them in no fixed order
+        bm = bmesh.new(); L = bm.loops.layers.uv.new('map'); v = [bm.verts.new((0, 0, 0)) for _ in range(3)]; c = v.pop(third % 3)
         for w, k, at in ((v[0], 0, .1), (v[1], 1, .5), (c, 2, .1), (c, 3, .5)):
             f = bm.faces.new([w] + [bm.verts.new((math.cos(t), math.sin(t), 0)) for t in (k * 1.5, k * 1.5 + 1)])
             for l in f.loops: l[L].uv = (at, at) if l.vert is w else l.vert.co.xy * (k + 1)

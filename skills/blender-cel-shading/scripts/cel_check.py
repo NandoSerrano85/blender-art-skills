@@ -609,6 +609,7 @@ def leaving(objs=None, quiet=False):
         scale = float(o.get('ink_mesh_scale', 1.0))
         if abs(scale - 1) >= 0.02: notes.append(note(f'{o.name}: its outline was sized for its modifiers ({", ".join(reshaping) or "none now"}), so in the mesh as stored it is {scale:.0%} of the width asked ({float(o["ink_mesh"]) * scale:.3g} for {float(o["ink_mesh"]):.3g}). A file written without Apply Modifiers holds that wider line; one written with them holds the line asked, and no shape keys. For a file that keeps shape keys, call ink_mesh(obj, width) without modifiers=True', object=o.name))
         if reshaping and (keys or 'ink_mesh' in o): notes.append(should(f'{o.name}: {", ".join(reshaping)} is a modifier, so the file holds the mesh without it' + ('; applying modifiers on export throws the shape keys away' if keys else '') + '. Apply it in Blender first if the engine should get that shape', object=o.name))
+    notes += lv.carried(objs)
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render]
     if suns: notes.append(lv.light_note(max(o.data.energy for o in suns) * lv.LUX_PER_WATT))
     if any(o.type == 'LIGHT' and o.data.type == 'AREA' and not o.hide_render for o in sc.objects): notes.append(note('area lights are not written to a .glb; a sun, a point or a spot light is, when lights are exported'))
