@@ -274,7 +274,7 @@ def _own_side(mesh, rig, info, P):
         side = _across(rig, info, p)
         if not side: continue
         old = {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names}
-        for n, w in old.items():
+        for n, w in list(old.items()):
             if n in own and not n.endswith(side) and w > 0:
                 twin = n[:-2] + side; mesh.vertex_groups[n].remove([i])
                 (mesh.vertex_groups.get(twin) or mesh.vertex_groups.new(name=twin)).add([i], old.get(twin, 0) + w, 'REPLACE')
