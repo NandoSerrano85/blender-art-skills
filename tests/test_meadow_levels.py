@@ -50,7 +50,7 @@ def view(t, away, turn, trees, up=10.0, lines=1080, degrees=40.0):
 def _():
     got = levels(); count = {lv: tris(t.wood) + tris(t.leaves) for lv, t in got.items()}
     expect(count['picture'] > 500_000, f'the picture tree has every leaf: {count}')
-    between(count['near'], 20_000, 60_000, 'triangles of a near tree'); between(count['middle'], 5_000, 10_000, 'triangles of a middle tree'); between(count['far'], 500, 1_500, 'triangles of a far tree')
+    between(count['near'], 20_000, 60_000, 'triangles of a near tree'); between(count['middle'], 5_000, 10_000, 'triangles of a middle tree'); between(count['far'], 1_000, 2_000, 'triangles of a far tree')
     def box(o): P = np.array([o.matrix_world @ v.co for v in o.data.vertices]); return P.min(0), P.max(0)
     lo, hi = box(got['picture'].leaves); span = hi - lo
     def foot(o):

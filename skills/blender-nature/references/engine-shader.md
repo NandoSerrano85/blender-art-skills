@@ -93,7 +93,7 @@ The ground carries the far field, darker as the tufts go: `base *= mix(1, far_gr
 | `picture` (default) | pictures in Blender | 940,000, no budget | every leaf real |
 | `near` | a game, to 40 m | 25,000, at most 60,000 | 4,500 bent leaf cards |
 | `middle` | a game, 40 to 120 m | 8,500, at most 10,000 | 3,900 larger cards |
-| `far` | a game, past 120 m | 1,300, at most 1,500 | 540 large cards |
+| `far` | a game, past 120 m | 1,900, at most 2,000 | 900 large cards |
 
 Each card shows one of four clumps of small leaves of our own (`land.card_picture`), has the normal of its mass, and a low dark ball
 fills the inside of the mass. The distances (1080 lines, 40 degree view) are in the json. `nature_check.level(tree)` checks the budget.
