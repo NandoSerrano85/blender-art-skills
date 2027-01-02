@@ -242,7 +242,7 @@ def _():
     tree = bpy.data.node_groups.new('new mesh', 'GeometryNodeTree'); tree.interface.new_socket('Geometry', in_out='INPUT', socket_type='NodeSocketGeometry'); tree.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
     grid = tree.nodes.new('GeometryNodeMeshGrid'); end = tree.nodes.new('NodeGroupOutput'); tree.links.new(grid.outputs['Mesh'], end.inputs['Geometry']); o.modifiers.new('grid', 'NODES').node_group = tree
     k = bumpy('keyed', seed=6); k.shape_key_add(name='Basis'); k.shape_key_add(name='puff').value = .5
-    for p in k.data.shape_keys.key_blocks['puff'].data: p.co *= 1.2
+    for p in k.data.shape_keys.key_blocks['puff'].data: p.co.z += .3 * p.co.z ** 2                 # another shape, not only another size
     k.active_shape_key_index = 1; bpy.context.view_layer.update(); before = state(); size = tuple(k.dimensions); r = m.export_fbx(out('back.fbx'), None, [o, k])
     silent(r); expect(state() == before, f'{before} and {state()}')
     expect(max(abs(a - b) for a, b in zip(size, k.dimensions)) < 1e-5, f'the keyed object reads as its basis shape afterwards: {size} and {tuple(k.dimensions)}')

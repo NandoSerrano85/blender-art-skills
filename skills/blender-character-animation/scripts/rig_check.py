@@ -527,7 +527,7 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
                     elif me in cut: new = cut[me]
                     elif any(len(p.vertices) > 3 for p in me.polygons): new = cut[me] = triangles_kept(me); made.append(new)
                     else: continue
-                    back.append((o, me, off, o.active_shape_key_index, o.active_material_index, [(s.link, s.material) for s in o.material_slots], o.parent_type))
+                    back.append((o, me, off, o.active_material_index, [(s.link, s.material) for s in o.material_slots], o.parent_type))
                     o.data = new
                     if o.data != new: raise RuntimeError(f'{o.name} did not take the mesh that is cut into triangles: is it being edited?')
                     for m in off: m.show_viewport = False
@@ -539,9 +539,9 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
             yield
         finally:
             failed = None
-            for o, me, off, key, material, slots, parent in back:
+            for o, me, off, material, slots, parent in back:
                 try:
-                    o.data = me; o.active_shape_key_index = key
+                    o.data = me
                     for s, (link, mat) in zip(o.material_slots, slots):
                         s.link = link
                         if link == 'OBJECT': s.material = mat
