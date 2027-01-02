@@ -1,6 +1,6 @@
 # Face sheets: a drawn face that changes by swapping pictures
 
-Two ways to move the kit's drawn face. `figure.expressions(head, mats)` gives shape keys (blender-character-modeling): the lids and the mouth move, and glTF and FBX carry them as morph targets. A face sheet swaps whole drawings, as anime does: a strip of frames, a thin patch on the face that shows one of them, and a bone that picks it. Use a sheet for drawings that no shape key makes (spirals for dizzy eyes, a painted mouth); use shape keys when the engine should need nothing special.
+Two ways to move the kit's drawn face. `figure.expressions(head, mats)` gives shape keys (blender-character-modeling): the lids and the mouth move, and glTF and FBX carry them as morph targets. A face sheet swaps whole drawings, as anime does: a strip of frames, a thin patch on the face that shows one of them, and a bone that picks it. A sheet is the cheap way for small and far figures; a close anime eye with a real opening and lids is a model, not a sheet (issue 131). Use a sheet for drawings that no shape key makes (spirals for dizzy eyes, a painted mouth); use shape keys when the engine should need nothing special.
 
 ```python
 import sheet, motion as m
