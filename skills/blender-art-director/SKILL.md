@@ -24,6 +24,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Stage | Skill | Its own check |
 |---|---|---|
 | Props, furniture, buildings, food, potted plants, shrubs, rocks, scattering | `blender-modeling` | mesh_check |
+| Low-poly animals, characters and props to a triangle budget | `blender-modeling` (`lowpoly`) | mesh_check with `budget=` |
 | Trees by species, flowers, grass, moss, ivy, wind in plants; a drawn meadow (painted ground, boulders, grass) | `blender-nature` | nature_check |
 | Landscapes and outdoor places: ground, layers, scatter by rules | `blender-environments` | environment_check |
 | Heads, faces, hair, bodies, clothes, sculpting, retopology | `blender-character-modeling` | figure_check |

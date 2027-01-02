@@ -70,6 +70,7 @@ mesh_check: once those points are merged, {} edges lie between faces that point 
 mesh_check: only {} of the faces are quads (most of the rest in {})
 mesh_check: the boolean fails at the {}: nothing is left of the object
 mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
+mesh_check: {} triangles, over the budget of {}. The most: {}
 mesh_check: the mesh is inside out
 mesh_check: {} closed shell{} facing inward and not inside another
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
