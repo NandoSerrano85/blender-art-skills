@@ -1,0 +1,16 @@
+[
+ {"query": "export my blender scene to glb for a three.js website", "should_trigger": true},
+ {"query": "send this blender prop to unity as fbx at the right scale", "should_trigger": true},
+ {"query": "my blender model imports into unreal 100 times too big", "should_trigger": true},
+ {"query": "the gltf from blender shows my material as plain white", "should_trigger": true},
+ {"query": "convert a .blend level to something godot can load", "should_trigger": true},
+ {"query": "the lights are missing after i export from blender to glb", "should_trigger": true},
+ {"query": "bevy refuses to load the glb i made in blender", "should_trigger": true},
+ {"query": "hand over a blender scene as usd to another 3d program", "should_trigger": true},
+ {"query": "my geometry nodes scatter disappears when i export from blender", "should_trigger": true},
+ {"query": "render my blender scene to a png", "should_trigger": false},
+ {"query": "export my rigged character with its walk cycle from blender to the game", "should_trigger": false},
+ {"query": "model a low poly barrel in blender", "should_trigger": false},
+ {"query": "export a csv from my python dataframe", "should_trigger": false},
+ {"query": "bake a normal map from my high poly sculpt in blender", "should_trigger": false}
+]

@@ -172,7 +172,7 @@ def file_notes(materials, required=(), lights=(), unmapped=()):
     if white: N.append(finding.should(f'{", ".join(white[:4])} arrives as a plain white glow. If it was a cel material, that is all a file holds of one: its tones are worked out from the light inside Blender. '
                        'Rebuild the look in the engine from its colours, or show rendered frames. Do not bake it. (A white light of strength 1 looks the same in the file, and is fine.)'))
     if blank: N.append(finding.must(f'{", ".join(blank[:4])} arrives plain white with no pictures. That is all a file holds of a material built from procedural nodes', 'bake it to pictures before export (uv_bake.bake_set)'))
-    if required: N.append(finding.should(f'the file requires {", ".join(required)}: a viewer or engine without it refuses the whole file', 'Export without that compression unless the target is known to read it'))
+    if required: N.append(finding.should(f'the file requires {", ".join(required)}: a viewer or engine without it refuses the whole file', 'Export without it (a compression, or the lights) unless the target is known to read it'))
     suns = [l['intensity'] for l in lights if l['type'] == 'directional']
     if suns: N.append(light_note(max(suns)))
     return finding.about(N, '', 'leaving.file_notes')
