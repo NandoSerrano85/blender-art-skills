@@ -401,6 +401,8 @@ def _():
             depth = [100 * tree.ray_cast(Vector((x, -3, z / 100)), Vector((0, 1, 0)))[0].y for z in range(low, 19, 2)]
             rise = min(a - b for a, b in zip(depth, depth[1:]))
             expect(rise > .36, f'a shelf beside the mouth at x {x}: the skin comes forward only {rise:.2f} % of the head over one step of .02')
+        lips = 100 * tree.ray_cast(Vector((0, -3, .14)), Vector((0, 1, 0)))[0].y
+        expect(lips < -40.8, f'the lips lie back: {-lips:.1f} % of the head in front of the axis')
         under = [min(p.z for i in range(-20, 21) if (p := tree.ray_cast(Vector((i / 100, y / 100, -1)), Vector((0, 0, 1)))[0]) is not None) for y in range(-32, -5, 2)]
         angles = [math.degrees(math.atan2(b - a, .02)) for a, b in zip(under, under[1:])]
         expect(min(angles) > 6, f'a flat ledge under the chin: the side line rises at only {min(angles):.0f} degrees')

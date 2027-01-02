@@ -294,3 +294,14 @@ hero: made from drawings, and no overlay of the drawn {} view has a score
 hero: the overlay of the {} view was laid over another drawing ({})
 hero: the {} overlay is not of the model as it is now ({} changed or was not
 cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
+figure_check: keys are missing: {}
+figure_check: parts of the eyes are missing: {}
+figure_check: something stands in front of the iris of eye .{}: {}
+figure_check: the brow .{} lies on the eye
+figure_check: the iris of eye .{} is not in its opening
+figure_check: the iris of eye .{} is smaller than its cut
+figure_check: the key {} does not do what its name says
+figure_check: the lash of eye .{} floats off the skin
+figure_check: the lash of eye .{} is sunk into the head
+figure_check: the two eyes look different ways
+figure_check: there is no white close behind the opening of eye .{}: one looks into

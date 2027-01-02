@@ -415,7 +415,7 @@ class Eye:
             for i in range(n):
                 t = 6.283185 * i / n; p, q = a * iw * math.cos(t), b * ih * math.sin(t)
                 x, z = X + p * c - q * s, Z + p * s + q * c
-                ring.append(Vector((x, max(depth(x, z) - .0050, self.surface.y(x, z) + .0030 * k), z)))
+                ring.append(Vector((x, depth(x, z) - .0050, z)))
             mid = sum(ring, Vector()) / n
             P[name] = ('glint', [mid] + ring, [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)])
         dot('glint', -.40, .22, .23, .19, .5)
