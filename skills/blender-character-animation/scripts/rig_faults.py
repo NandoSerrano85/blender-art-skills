@@ -24,6 +24,7 @@ DEPTH = .12         # a joint nearer to the front or the back of its limb than t
 IN = .6             # share of a bone's length that has to lie in the skin (house)
 HARD = ('teeth', 'tooth', 'eye', 'eyeball', 'headband', 'helmet', 'glasses', 'crown', 'earring', 'horn', 'ornament')     # what a name says is hard
 SOFT = ('lid', 'lash', 'brow', 'socket', 'shadow', 'patch', 'bag')                                                      # ... unless it also says this
+FACE = ('brow', 'lid', 'lip', 'nose', 'nostril', 'cheek', 'chin', 'jaw', 'forehead', 'temple', 'eye')      # a face's little bones are rolled every way, Rigify's too
 ON_HEAD = ('teeth', 'tooth', 'eye', 'eyeball', 'headband', 'helmet', 'glasses', 'crown', 'earring')
 RAYS = [Vector(d).normalized() for d in [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)] + [(x, y, z) for x in (1, -1) for y in (1, -1) for z in (1, -1)]]
 
@@ -37,7 +38,7 @@ def _chains(rig):
     for b in rig.data.bones:
         p = b.parent
         if not p or not b.use_deform or not p.use_deform or min(b.length, p.length) < 1e-6: continue
-        if any(w in (b.name + ' ' + p.name).lower() for w in ('twist', 'thumb', 'palm')) or finding.named(p.name, 'hand', 'foot', 'head', 'clavicle', 'collar', 'shoulder', 'pelvis', 'hips'): continue      # these are turned on purpose, or start something new
+        if any(w in (b.name + ' ' + p.name).lower() for w in ('twist', 'thumb', 'palm')) or finding.named(p.name, 'hand', 'foot', 'head', 'clavicle', 'collar', 'shoulder', 'pelvis', 'hips', *FACE): continue      # these are turned on purpose, or start something new
         a, d = (p.tail_local - p.head_local).normalized(), (b.tail_local - b.head_local).normalized()
         if a.angle(d, 0) < math.radians(40) and (b.head_local - p.tail_local).length < .25 * p.length: yield p, b, a, d
 
