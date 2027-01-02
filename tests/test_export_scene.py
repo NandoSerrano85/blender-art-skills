@@ -188,6 +188,14 @@ def _():
 
 
 # ------------------------------------------------------------------ what moves
+@case('a keyed point of a mesh gets its value back where the mesh is now, not where it was before the export')
+def _():
+    o = box('warp'); p = o.data.vertices[4]; p.keyframe_insert('co', frame=1); p.co.z += 1; p.keyframe_insert('co', frame=25); o.data.vertices[4].co = (7, 8, 9)
+    kept = export._keyed_values(); expect(len(kept) == 3 and all(isinstance(k[0], bpy.types.ID) and not any(isinstance(v, bpy.types.bpy_struct) for v in k[1:]) for k in kept), f'a pointer into the mesh is held over the export: {kept}')
+    with export._untouched(): o.data.vertices.add(50); o.data.vertices[4].co = (0, 0, 0)          # the points move to another place in memory
+    near(max(abs(a - b) for a, b in zip(o.data.vertices[4].co, (7, 8, 9))), 0, 1e-5, 'the point changed by hand')
+
+
 @case('what changes over the frames and has no clip is named: a driver, a wave, a moving cutter, a moving source of instances, a still child of a hidden mover')
 def _():
     def check(make, name):

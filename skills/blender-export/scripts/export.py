@@ -214,8 +214,9 @@ def _uncarried(chosen, dg, notes, ending):
 
 
 def _keyed_values():
-    """[(owner, property, index or None, value)] of everything that has keys of its own: a change of frame puts the keyed value back, also
-    where it was changed by hand and not keyed yet."""
+    """[(thing, path to the owner, property, index or None, value)] of everything that has keys of its own: a change of frame puts the keyed value
+    back, also where it was changed by hand and not keyed yet. The owner is kept as a path and looked up again when it is written: a point of a
+    mesh lies in an array that Blender replaces while it renders, and writing to the old place corrupts the memory (it crashed one run in four)."""
     out = []
     owners = [x for kind in ('objects', 'lights', 'cameras', 'meshes', 'materials', 'worlds', 'scenes', 'shape_keys', 'curves', 'node_groups') for x in getattr(bpy.data, kind)]
     owners += [x.node_tree for kind in ('materials', 'worlds', 'lights') for x in getattr(bpy.data, kind) if getattr(x, 'node_tree', None)]
@@ -238,7 +239,7 @@ def _keyed_values():
                 owner = x.path_resolve(head) if head else x
                 value = owner[json.loads(prop[1:-1])] if prop[0] == '[' else getattr(owner, prop)
                 index = c.array_index if hasattr(value, '__len__') and not isinstance(value, str) else None
-                out.append((owner, prop, index, value[index] if index is not None else value))
+                out.append((x, head, prop, index, value[index] if index is not None else value))
             except (AttributeError, TypeError, ValueError, KeyError, IndexError): continue
     return out
 
@@ -297,11 +298,12 @@ def _untouched():
         for o, h in eyes:
             if o.hide_get() != h: o.hide_set(h)
         if (sc.frame_current, sc.frame_subframe) != frame or keyed: sc.frame_set(frame[0], subframe=frame[1])
-        for owner, prop, index, value in keyed:
+        for thing, head, prop, index, value in keyed:
             try:
+                owner = thing.path_resolve(head) if head else thing
                 if index is None: setattr(owner, prop, value) if prop[0] != '[' else owner.__setitem__(json.loads(prop[1:-1]), value)
                 else: (getattr(owner, prop) if prop[0] != '[' else owner[json.loads(prop[1:-1])])[index] = value
-            except (AttributeError, TypeError, ValueError, KeyError, IndexError): pass          # read only, or gone
+            except (AttributeError, TypeError, ValueError, KeyError, IndexError, ReferenceError): pass          # read only, or gone
         vl.update()
         for o in vl.objects: o.select_set(o in chosen)
         vl.objects.active = active
