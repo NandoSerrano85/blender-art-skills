@@ -59,6 +59,15 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 |---|---|---|
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
+| `rig_check.check`, rig faults: two bones of a chain rolled against each other; from where it is a bend the other way | over 30 degrees; over 150 | House: the kit's and Rigify's human chains stay under it |
+| `rig_check.check`, rig faults: the hinge of a knee off both side axes; of an elbow, with `hand=True` | over 30 degrees; over 35 | House: the kit's knees stay under 9; its elbows stand 38 off, which is said as a note |
+| `rig_check.check`, rig faults: a limb straight at rest, also under IK | under 1 degree | House |
+| `rig_check.check`, rig faults: bent backward; bent out to the side | over 2 degrees; over 5 | House |
+| `rig_check.check`, rig faults: a joint near the front or back of its limb | under 12 % of the thickness | House: the kit's joints are near the middle |
+| `rig_check.check`, rig faults: bone inside the skin; on the skin; inside a closed part | under 60 % of the length; 0.6 % of the size; 11 of 14 rays meet skin | House |
+| `rig_check.check`, rig faults: bone far from a flat sheet | a quarter of the bone's length | House |
+| `rig_check.check`, rig faults: a bone has a part of its own in a mesh | holds half or more of 15 % of the points it moves | House: a horse's tail bones hold a few points of the rump |
+| `rig_check.check`, rig faults: named for one side and sitting on the other; a part hard by its name | 3 % of the height over the middle; smaller than 35 % of the height | House |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
 | `material_check`: base colour of a metal | brightest channel under about 168 of 255 | Published guidance says 180 to 255 (Unity 186); set a little lower to spare dark iron |
 | `material_check`: metallic | neither 0 nor 1 outside a mask | Published guidance for metal and roughness workflows |
