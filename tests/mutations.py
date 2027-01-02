@@ -6,11 +6,12 @@ that carries it, what the line looked like before (or the plainest way to break 
 happens on a copy of the repository in a temporary folder, so nothing here is changed. Exits 1 if a broken skill still passes its test,
 or if a fix's line can no longer be found (then the entry is out of date: bring it back in step with the code).
 
-`--share 2/3` runs the second third of the table, so that CI can spread it over several jobs.
+The table is the list below and, after it, the list `FIXES` of every file in tests/faults/. `--share 2/3` runs the second third of it all,
+so that CI can spread it over several jobs.
 
-Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
+Add an entry with every fix, in a file of your own in tests/faults/. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, os, queue, re, shutil, signal, subprocess, sys, tempfile, threading, time
+import concurrent.futures, os, queue, re, runpy, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -9062,6 +9063,35 @@ def shared(entries, text):
     m = re.fullmatch(r'(\d+)/(\d+)', text)
     if not m or not 1 <= int(m[1]) <= int(m[2]): sys.exit(f'--share takes a number out of a number, such as 2/3, not {text!r}')
     return entries[int(m[1]) - 1::int(m[2])]
+
+
+def table(old, folder, names):
+    """The whole table: `old`, then the FIXES of every file in `folder`, in the order of the file names. A file uses the names in `names`
+    without an import: importing this module from there, while it runs as a script, would read everything a second time. Stops with the
+    file's name rather than leave anything out."""
+    parts = [('tests/mutations.py', old)]
+    for name in sorted(os.listdir(folder)):
+        if name in ('__pycache__', '.DS_Store'): continue       # what Python and macOS leave behind; git ignores both
+        where = f'tests/faults/{name}'
+        if not name.endswith('.py'): raise ValueError(f'{where} is not a .py file: its faults would not be read')
+        try: fixes = runpy.run_path(os.path.join(folder, name), init_globals=dict(names)).get('FIXES')
+        except (Exception, SystemExit) as e: raise ValueError(f'{where} does not load: {type(e).__name__}: {e}') from e
+        if not isinstance(fixes, list) or not fixes: raise ValueError(f'{where} has no FIXES, a list with at least one entry')
+        parts.append((where, fixes))
+    seen = {}
+    for where, fixes in parts:
+        for k, entry in enumerate(fixes, 1):
+            place = f'{where}, entry {k}'
+            formed = isinstance(entry, tuple) and len(entry) == 6 and isinstance(entry[1], list) and entry[1] and all(isinstance(s, str) for s in (entry[0], *entry[1], *entry[2:]))
+            if not formed: raise ValueError(f'{place}: an entry is (what, [files], the line, the line broken, test file, piece of the case name)')
+            if entry[0] in seen: raise ValueError(f'two faults are named {entry[0]!r}: {seen[entry[0]]} and {place}')
+            seen[entry[0]] = place
+    return [entry for _, fixes in parts for entry in fixes]
+
+
+# the short names of the folders above (K, RIG, LEAVING ...), for the files in tests/faults/: every capital name that holds only paths in skills/
+FOLDERS = {name: value for name, value in list(globals().items()) if name.isupper() and all(str(path).startswith('skills/') for path in (value if isinstance(value, list) else [value]))}
+FIXES = table(FIXES, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faults'), FOLDERS)
 
 
 def main():

@@ -773,9 +773,58 @@ def out_of_date(entries):
 @case('every entry of the planted table finds its line exactly once in each of its files, so that none goes out of date unseen')
 def _():
     import mutations
-    old = out_of_date(mutations.FIXES); expect(not old, f'point each at its line as it is now (tests/mutations.py): {old}')
+    old = out_of_date(mutations.FIXES); expect(not old, f'point each at its line as it is now (tests/mutations.py or a file in tests/faults/): {old}')
     made = [('gone', ['tests/run.py'], 'no such line ' + 'anywhere', '', 'test_static', 'x'), ('twice', ['tests/run.py'], 'import', '', 'test_static', 'x'), ('once', ['tests/run.py'], 'def shared(', '', 'test_static', 'x')]
     expect(out_of_date(made) == ['gone', 'twice'], f'a line that is gone or stands twice is not noticed: {out_of_date(made)}')
+
+
+def _fault_file(folder, name, text):
+    with open(os.path.join(folder, name), 'w', encoding='utf-8') as f: f.write(text)
+
+
+@case('the fault table takes every file in tests/faults/ in the order of their names, and a run from a copy finds them')
+def _():
+    import shutil, subprocess, tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        tests = os.path.join(tmp, 'tests'); faults = os.path.join(tests, 'faults'); kit = os.path.join(tmp, 'skills', 'blender-cel-shading', 'scripts')
+        os.makedirs(faults); os.makedirs(kit); shutil.copy(os.path.join(ROOT, 'tests', 'mutations.py'), tests)
+        _fault_file(kit, 'zzneedle.py', 'a = 1\nb = 1\nc = 1\n')
+        _fault_file(tests, 'test_zz.py', 'import os\nhere = os.path.dirname(os.path.abspath(__file__))\nbad = "2" in open(os.path.join(here, "..", "skills", "blender-cel-shading", "scripts", "zzneedle.py")).read()\n'
+                    'print(f"[test] test_zz: {int(not bad)} passed, {int(bad)} failed, 0 skipped on Blender 5.3.1")\nraise SystemExit(int(bad))\n')
+        for v in 'cab':                     # written out of order, each with the short name of a folder and no import
+            _fault_file(faults, f'{v}.py', f'FIXES = [("zzneedle {v}", [K + "zzneedle.py"], "{v} = 1", "{v} = 2", "test_zz", "x")]\n')
+        def run(*args):
+            p = subprocess.run([sys.executable, os.path.join(tests, 'mutations.py'), '-j', '1', 'zzneedle', *args], capture_output=True, text=True, timeout=120)
+            expect(p.returncode == 0, p.stdout[-400:] + p.stderr[-400:]); return re.findall(r'(?m)^caught +zzneedle (\w)', p.stdout), p.stdout
+        names, said = run(); expect(names == ['a', 'b', 'c'] and '3 of 3 fixes' in said, said[-400:])
+        names, said = run('--share', '2/2'); expect(names == ['b'], said[-400:])
+
+
+@case('a fault file that cannot be taken whole stops the table with its name, and two faults of one name with both places')
+def _():
+    import mutations, shutil, tempfile
+    one_of = lambda what: f'FIXES = [({what!r}, ["f.py"], "a", "b", "test_x", "y")]\n'
+    old = [('old', ['f.py'], 'a', 'b', 'test_x', 'y')]
+    def told(files, *words, before=old):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items(): _fault_file(folder, name, text)
+            try: got = mutations.table(before, folder, {})
+            except ValueError as e: expect(all(w in str(e) for w in words), f'{files}: says {e}'); return
+            expect(not words, f'{files}: taken as {[e[0] for e in got]}')
+    told({'a.py': one_of('new')})
+    for text in ('', 'x = 1\n', 'FIXES = []\n', 'FIXES = ()\n'): told({'a.py': one_of('new'), 'b.py': text}, 'tests/faults/b.py', 'no FIXES')
+    for text in ('FIXES = [\n', 'FIXES = [NO_SUCH_NAME]\n', 'import no_such_module\n', 'raise SystemExit(0)\n'): told({'b.py': text}, 'tests/faults/b.py', 'does not load')
+    told({'b.txt': one_of('new')}, 'tests/faults/b.txt', 'not a .py file'); told({'b.py.orig': ''}, 'tests/faults/b.py.orig')
+    for text in ('FIXES = [("short", ["f.py"])]\n', 'FIXES = [("no file", [], "a", "b", "test_x", "y")]\n', 'FIXES = [("bare", "f.py", "a", "b", "test_x", "y")]\n'):
+        told({'b.py': text}, 'tests/faults/b.py, entry 1')
+    told({'a.py': one_of('new'), 'b.py': one_of('new')}, "'new'", 'tests/faults/a.py, entry 1', 'tests/faults/b.py, entry 1')
+    told({'a.py': one_of('new'), 'b.py': one_of('old')}, "'old'", 'tests/mutations.py, entry 1', 'tests/faults/b.py, entry 1')
+    told({'a.py': 'FIXES = [("two", ["f.py"], "a", "b", "test_x", "y")] * 2\n'}, "'two'", 'tests/faults/a.py, entry 1', 'tests/faults/a.py, entry 2')
+    told({}, "'old'", 'tests/mutations.py, entry 1', 'tests/mutations.py, entry 2', before=old * 2)
+    with tempfile.TemporaryDirectory() as folder:
+        os.mkdir(os.path.join(folder, '__pycache__')); _fault_file(folder, '.DS_Store', 'x')
+        expect(mutations.table(old, folder, {}) == old, 'what Python and macOS leave behind is not a fault file')
+    expect(mutations.FOLDERS['K'] == 'skills/blender-cel-shading/scripts/' and len(mutations.FOLDERS['RIG']) == 2 and 'ROOT' not in mutations.FOLDERS and 'FIXES' not in mutations.FOLDERS, f'{sorted(mutations.FOLDERS)}')
 
 
 @case('every test file says how long it takes, so that CI can spread the files evenly')
