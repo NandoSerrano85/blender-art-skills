@@ -285,3 +285,4 @@ hero: made from drawings, and an overlay of the drawn {} view has no score
 hero: made from drawings, and no overlay of the drawn {} view has a score
 hero: the overlay of the {} view was laid over another drawing ({})
 hero: the {} overlay is not of the model as it is now ({} changed or was not
+cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
