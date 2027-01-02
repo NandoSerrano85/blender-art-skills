@@ -299,7 +299,8 @@ gamedata: the events of {} in {} cannot be read
 gamedata: the property {} of {} is in the scene and not in the file
 gamedata: the property {} of {} is not a number, a text or a list of them, so it
 gamedata: the property {} was asked for, and neither the rig, a mesh nor a socke
-gamedata: the socket {} is in the scene and not in the file
+gamedata: the property {} of {} is {} in the file and {} in Blender
+gamedata: the socket {} is in the scene and not in the file: it is in a hidden c
 gamedata: the socket {} is not in the file: it is in no collection of the view l
 gamedata: the socket {} is on {}, a helper bone that is not exported, so the soc
 gamedata: the socket {} sits on {} in Blender and under {} in the file

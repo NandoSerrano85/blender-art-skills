@@ -552,7 +552,7 @@ def _shaped(meshes, shaped, key, node, world, shift, factor, name):
 
 
 # ------------------------------------------------------------------ sockets, events and properties
-def _events(objs, as_is, ending, slide, notes):
+def _events(objs, as_is, ending, notes):
     """The pose markers of what moves, as motion.event keeps them: {name of the clip in the file: (length in seconds, [(event, seconds, frame)])}.
     A .glb holds one clip for each action; an FBX holds one take of the scene's frames, so a marker is placed where its clip plays."""
     sc = bpy.context.scene; rate = gamedata.fps(sc); out, unplayed, left = {}, set(), set()
@@ -565,7 +565,7 @@ def _events(objs, as_is, ending, slide, notes):
         if o not in as_is or ending == '.usda': left.update(a.name for a in marked); continue
         if ending != '.fbx':
             for a in marked:
-                zero = a.frame_range[0] if slide else 0                  # without sliding, a clip keeps its frames as its times
+                zero = a.frame_range[0]                  # counted from the clip's first frame: write_events puts them on the file's clock
                 out[a.name] = ((a.frame_range[1] - zero) / rate, gamedata.of_clip(a, zero, rate))
             continue
         plays = [(ad.action, 0, 1, 1, None)] if ad.action else []
@@ -883,7 +883,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         for o in vl.objects: o.select_set(o in chosen)
         vl.objects.active = next(iter(out), None)
         carried = {o.material_slots[i].material.name.removesuffix(' (kept aside)') for o in out if o.type == 'MESH' for i in _used_slots(o.data, [x.material for x in o.material_slots])}
-        events = _events(objs, moving, ending, slide, notes)
+        events = _events(objs, moving, ending, notes)
         also = [look.beside(os.path.abspath(path))] if gltf and _look_due(list(objs), copied) else []
         if events: also.append(gamedata.beside(os.path.abspath(path)))
         try:
@@ -912,7 +912,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         _judge(originals, carried, found, looked, why, notes, bool(bake), baked, aliases)
     if gltf: _look(path, list(objs), copied, [o for o in still], notes, unit)
     if ending != '.usda':
-        written, late = gamedata.write_events(path, events); notes += late
+        written, late = gamedata.write_events(path, events, gamedata.spans_gltf(path) if gltf else None); notes += late
         if written: _claim(folder, os.path.basename(path), [os.path.basename(written)], notes)
     if not check:
         for f in notes: f.check = f.check or 'export.' + scope

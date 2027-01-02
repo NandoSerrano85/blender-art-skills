@@ -659,7 +659,7 @@ def export_gltf(path, rig, meshes=None, check=True, props=()):
     the shadow edge, the light and the outline widths, for the engine to rebuild. The report's 'look' is its path, or None."""
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise RuntimeError('This Blender has no glTF exporter: enable the add-on "glTF 2.0 format" (io_scene_gltf2).')
     meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
-    held = gamedata.Carried(rig, meshes, props); held.unchosen(); clips = _events([rig, *_faces(meshes)])
+    held = gamedata.Carried(rig, meshes, props); held.unchosen(); clips = _events([rig, *meshes, *_faces(meshes)])
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     vl.objects.active = rig; faint, veiled = [], set()                      # the exporter writes the tint of a sheen and forgets its weight: for as long as it runs, the tint is as faint as the sheen
     for m in {s.material for o in meshes for s in o.material_slots if s.material and s.material.node_tree}:
@@ -680,7 +680,7 @@ def export_gltf(path, rig, meshes=None, check=True, props=()):
         for t, was in faint: t.default_value = was
         for o, was in before: o.select_set(was)
         vl.objects.active = active
-    gamedata.patch_gltf(path, held.values()); timed, late = gamedata.write_events(path, clips); held.notes += late
+    gamedata.patch_gltf(path, held.values(), {held.name(o) for o in held.sockets}); timed, late = gamedata.write_events(path, clips, gamedata.spans_gltf(path)); held.notes += late
     import look                                             # a toon material and a modifier's outline are not in the file: they go in a file beside it
     said, written = [], None
     if look.drawn(meshes):
@@ -741,9 +741,11 @@ def _export_fbx(path, rig, meshes, check, props):
     for o in keyed if rig is None else ():
         bent = [m.object for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport and m.object]
         if any(b.matrix_basis != Matrix() for a in bent for b in a.pose.bones): notes.append(note(f'{o.name} has shape keys, so it is written at rest, not in the pose it is in'))
-    held = gamedata.Carried(rig, meshes, props); held.unchosen(); clips = _events([rig], lambda a: _take(rig, a)) if rig else {}
+    held = gamedata.Carried(rig, meshes, props, fbx=True); held.unchosen(); clips = _events([rig], lambda a: _take(rig, a)) if rig else {}
     for a in (a for o in _faces(meshes) for a in _clips(o) if a.pose_markers and not (rig and a in _clips(rig))):
         held.notes.append(must(f'the events of {a.name} are not written: FBX has takes for the rig only, and this is a clip of shape keys', 'Put the markers on a clip of the rig, or write a glTF'))
+    for a in sorted({a for o in meshes for a in _clips(o) if a.pose_markers and not (rig and a in _clips(rig))}, key=lambda a: a.name):
+        held.notes.append(should(f'the events of {a.name} are not written: ' + ('FBX has takes for the rig only, and this is a clip of a mesh' if rig else 'without a rig this export writes no clips'), 'Put the markers on a clip of the rig, or write a .glb (export.prop for a prop)'))
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     for o in vl.objects: o.select_set(o == rig or o in meshes)
     vl.objects.active = rig or meshes[0]

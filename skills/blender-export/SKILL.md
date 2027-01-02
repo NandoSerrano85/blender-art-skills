@@ -60,7 +60,7 @@ What it could not see or compare it names, and there the notes go by the node li
 
 ## Sockets, events and properties
 
-An empty goes out as a node where it stands, under its parent: a socket on a prop. Every custom property of what is written goes with its node. Pose markers of a thing that moves (`motion.event` of blender-character-animation, or by hand) are written beside the file as `<name>.events.json` in seconds from the clip's start, and beside an FBX as `<name>.fbx.events.json`, where they count from the first frame of the scene's one take; where the clips of a .glb start at different frames, they count from frame 0, as the keys in the file do. The report lists `sockets`, `properties` and `events` and names what was in the scene and is not in the file. A .usda holds no events. A character's sockets belong to `motion.export_gltf`.
+An empty goes out as a node where it stands, under its parent: a socket on a prop. Every custom property of what is written goes with its node. Pose markers of a thing that moves (`motion.event` of blender-character-animation, or by hand) are written beside the file as `<name>.events.json` in seconds from the clip's start, and beside an FBX as `<name>.fbx.events.json`, where they count from the first frame of the scene's one take; in a .glb they are on the clip's own clock, as its keys are. In Godot, set the import's animation FPS to the scene's and the AnimationPlayer's Optimizer off, or moving things are off their places. The report lists `sockets`, `properties` and `events` and names what was in the scene and is not in the file. A .usda holds no events. A character's sockets belong to `motion.export_gltf`.
 
 ## Sizes and budgets
 
