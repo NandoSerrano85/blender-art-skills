@@ -19,13 +19,13 @@
 
 Each note names the fault and the cure. What each looks like later is in references/pitfalls.md.
 """
-import contextlib, math, numbers
+import contextlib, math, numbers, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'figure_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.kdtree import KDTree
-import finding
+import finding, mesh_check
 from finding import must, note, should
 
 SIDES = (('.L', '.R'), ('.l', '.r'), ('_L', '_R'), ('_l', '_r'), ('Left', 'Right'))
@@ -182,13 +182,39 @@ def parted(mesh, joints, quiet=False):
     return {'joined': float(joined), 'notes': notes}
 
 
+LIMBS = {'upperarm': 'upper arm', 'arm': 'upper arm', 'forearm': 'forearm', 'lowerarm': 'forearm', 'thigh': 'thigh', 'upleg': 'thigh', 'upperleg': 'thigh',
+         'shin': 'shin', 'calf': 'shin', 'lowerleg': 'shin', 'leg': 'shin'}      # what other rigs call them: Rigify, Mixamo, game engines
+
+
+def _limbs(rig, parts):
+    """The bones of an armature as {name: (head, tail, parent)} in world space, its limb bones under the kit's names. Other bones keep theirs."""
+    M = rig.matrix_world; out = {}; first = {}
+    for b in rig.data.bones:
+        word = mesh_check._bone_word(b.name)
+        name = LIMBS[word] + '.' + b.name if word in LIMBS else b.name
+        if b.name in out or b.name.split('.')[0] in parts: name = b.name
+        if word in LIMBS and mesh_check._second_half(b) and b.parent.name in first:      # Rigify's second half of a limb: the first reaches to its end
+            n = first[b.parent.name]; out[n] = (out[n][0], M @ b.tail_local, out[n][2]); name = b.name
+        first[b.name] = name
+        out[name] = (M @ b.head_local, M @ b.tail_local, b.parent.name if b.parent else None)
+    return out
+
+
 def loops(mesh, bones, parts=('upper arm', 'forearm', 'thigh', 'shin'), quiet=False):
     """How many rings of edges go round each joint? A joint folds cleanly along edges that run round the limb there: three is the usual least,
     one on the joint and one each side. Returns {'rings': {bone: count}, 'notes'}. A ring is a closed chain of edges that lie across the bone
     and go once round it, within three limb radii of the joint at the head of that bone. parts: the bones to look at, by the first word of
     their names. A skin fused by a voxel remesh has rings only where a limb happens to run along an axis; figure.retopo lays them at every
-    joint. Bones are world points: a mesh moved away from its bones is reported, not counted."""
+    joint. Bones are world points: a mesh moved away from its bones is reported, not counted. bones: also an armature object, of any rigged mesh:
+    limb bones are found by the names Rigify, Mixamo, VRM and game engines give them; if none is, a note says so and nothing is counted."""
     bpy.context.view_layer.update(); M = mesh.matrix_world; me = mesh.data; P = [M @ v.co for v in me.vertices]; rings = {}; notes = []; tree = _tree(mesh)
+    if getattr(bones, 'type', None) == 'ARMATURE':
+        bones = _limbs(bones, parts)
+        if not any(n.split('.')[0] in parts for n in bones):
+            notes.append(note(f'no bone of the rig of {mesh.name} is named as a limb, so no joint was checked', 'Pass parts= with the first words of the bones to look at'))
+            _say(quiet, notes, '', mesh.name, 'loops'); return {'rings': {}, 'notes': notes}
+        few = [f'{"one " * (n == 1)}{p}' for p in parts for n in [sum(b.split('.')[0] == p for b in bones)] if n < 2]
+        if few: notes.append(note(f'limbs of the rig of {mesh.name} not known by name, so their joints were not checked: {", ".join(few)}', 'Name the limb bones as a common rig does, or pass parts='))
     out = sorted(name for name, (head, tail, parent) in bones.items() if name.split('.')[0] in parts and not _within(tree, Vector(head).lerp(Vector(tail), .3)))
     if out:                                                 # one bone outside means the count for the others would be of the wrong place too
         notes.append(must(f'{", ".join(out[:8])} does not lie inside {mesh.name}: the mesh was moved, turned or scaled away from its bones, and rings cannot be counted', 'Apply the transform and move the bones with it'))
@@ -729,7 +755,10 @@ def face(head, parts=(), age=None, quiet=False, table=None):
     torn = sum(n != 2 for n in uses.values())
     if torn: notes.append(must(f'the skin of {mesh.name} is torn: {torn} edges are not shared by two faces', 'Build the head again with figure.Head; do not delete faces from it'))
     through_itself = mesh_check.self_hits(mesh, quiet=True)['inside']
-    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', 'Bring the control that was changed last back toward its neutral'))
+    smoothed = [m.name for m in mesh.modifiers if m.type in ('SUBSURF', 'MULTIRES')] if hasattr(head, '_cut') else []
+    advice = 'Take the modifier off: the skin is dense enough. For more points build it with from_cuts(segments=, levels=)'
+    if smoothed: notes.append(should(f'{mesh.name} carries a {smoothed[0]} modifier: subdividing a head from cuts folds the small cap at the chin\'s tip', advice))
+    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', advice if smoothed else 'Bring the control that was changed last back toward its neutral'))
     frame = _frame(head)
     if frame is None:
         notes.append(note(f'{mesh.name} could not be measured: it no longer has the points figure.Head built (joined, remeshed or cut)', 'Check the face before joining or remeshing it'))

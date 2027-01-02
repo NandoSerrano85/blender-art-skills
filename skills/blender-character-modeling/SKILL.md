@@ -92,7 +92,7 @@ For a figure that moves, use `garment.py` (cloth from the rigged skin, hems, a c
 
 ## Topology and sculpting
 
-A drawn face with switchable features needs no special mesh. A face that deforms does: rings of quads round the eyes and the mouth, loops along the jaw, three loops at each elbow, knee and finger joint. When to sculpt, at which resolution, and how to rebuild a clean mesh afterwards: `references/topology.md`.
+A drawn face with switchable features needs no special mesh. A face that deforms does: rings of quads round the eyes and the mouth, loops along the jaw, three loops at each elbow, knee and finger joint. When to sculpt, at which resolution, and how to rebuild a clean mesh afterwards (`quads.skin` by script, `retopo.setup` and `retopo.finish` by hand): `references/topology.md`.
 
 ## Check
 
