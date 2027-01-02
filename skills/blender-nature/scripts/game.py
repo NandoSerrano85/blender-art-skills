@@ -238,8 +238,9 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
     mine = [o for o in (sc.objects if objects is None else objects) if o.type == 'MESH' and (o.get('land') or o.get('nature')) and not o.hide_render]
     mine += [c for o in mine for c in o.children if c.type == 'MESH' and c.get('land') and c not in mine]
     covers = [o for o in mine if o.get('nature') == 'cover' and 'place' in o.modifiers]
-    real = [o for o in mine if o.get('nature') == 'cover' and 'place' not in o.modifiers]
-    if real: raise ValueError(f'{real[0].name} is a field of grass made real ({len(real[0].data.polygons):,} faces): a game takes tufts and places; keep the cover as it was made (no tree.plain, no tree.realize)')
+    dg = bpy.context.evaluated_depsgraph_get()                   # a scatter that is made real has faces of its own; one of instances has none
+    real = [o for o in mine if o.get('nature') == 'cover' and ('place' not in o.modifiers or len(o.evaluated_get(dg).data.polygons))]
+    if real: raise ValueError(f'{real[0].name} is a field of grass made real ({len(real[0].evaluated_get(dg).data.polygons):,} faces): a game takes tufts and places; keep the cover as it was made (no tree.plain, no tree.realize)')
     solid = [o for o in mine if o not in covers and len(o.data.polygons)]
     if not solid and not covers: raise ValueError('nothing drawn to export: land.ground, land.boulder, drawn.foliage or flora.cover of tufts')
     made = dict(meshes=[], objects=[], materials=[], images=[], left=[], tints=set(), pixels=dict(pixels or {})); notes = []; seconds = {}
