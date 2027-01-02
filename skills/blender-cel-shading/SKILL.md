@@ -46,7 +46,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 | Even width on screen | `px(pixels, at)` | 2 to 4 px at 1080 lines; recompute if the camera travels |
 | Thinner toward a tip | `taper=(z0, z1)` or a vertex group | hair, fingers, cloth ends |
 | Folds, panel edges, colour borders | `creases(obj, width, angle, only=)` | real tapered strokes; use `only` to keep few |
-| Thinner only where the mesh is fine | `ink(obj, width, clamp=0.7)` | at most 1.4 times the shortest edge; `cel_check.gaps()` says where a line still fills a gap (fingers, collar) |
+| Thinner only where there is no room | `ink(obj, width, clamp=0.33)` | a third of the gap in front of each point (fingers, collar), measured once as it stands; full width elsewhere |
 | Lines wherever things cross | Freestyle or the Line Art modifier | slower, less control; good for buildings |
 
 Give an object its colour before its ink. Order: Mirror, Armature, Subdivision, thickness, ink last. The outline is grown by a modifier, so apply or bake heavy modifiers first. Turn it off on very thin things: a line on both sides of a blade of grass turns it black.

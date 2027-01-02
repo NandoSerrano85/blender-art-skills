@@ -184,7 +184,8 @@ def _():
     meant = bpy.data.images['directx']; meant['green'] = 'up'; t.toon('meant', BASE, normal_map=meant)
     t.toon('folded', BASE, normal_map=folds); t.toon('loaded', BASE, normal_map=tilted('onfile', save='onfile.png').filepath_raw)
     o = ball('dots', uv=True)
-    for bad in (-1, 101, 'x'): refused(lambda: t.ink(o, .01, clamp=bad), 'clamp')
+    for bad in (-1, 1.5, 'x'): refused(lambda: t.ink(o, .01, clamp=bad), 'clamp')
+    for bad in ((75, 50), (-1, 40), (50, 200)): refused(call(rim_from=(1, 0, 0), rim_from_angle=bad), 'rim_from_angle')
 
 
 # ------------------------------------------------------------------ the aimed rim
@@ -226,6 +227,16 @@ def _():
     sc = bpy.context.scene; sc.render.filepath = out('rim_empty_round.png'); bpy.ops.render.render(write_still=True)
     x, y = rim_at(pixels(sc.render.filepath)); expect(x > .6, f'parented to the camera and the camera walked a quarter round, the rim is at {x:.2f}, {y:.2f}')
     expect(len(bpy.data.materials['skin'].node_tree.animation_data.drivers) >= 6, 'the rim reads the empty through drivers')
+
+
+@case('the aimed rim fades with the angle to its aim: full up to the first angle, gone at the second', needs='eevee')
+def _():
+    starts = []
+    for angle in ((50, 75), (85, 89)):
+        a = render(f'rim_angle_{angle[0]}', [scene((-1, -1, 1), rim_from=(1, 0, 0), rim_from_color='#ff20ff', rim_width=1.1, rim_from_angle=angle)])
+        _, x = np.nonzero(like(a, '#ff20ff', .1)); _, xs = np.nonzero(a[..., 3] > .9)
+        starts.append(float((x.min() - (xs.max() + xs.min()) / 2) / ((xs.max() - xs.min()) / 2)))
+    expect(.3 < starts[0] < .65 and -.05 < starts[1] < .2, f'seen from the front, the rim from +X begins at {starts[0]:.2f} of the radius with (50, 75) and {starts[1]:.2f} with (85, 89)')
 
 
 # ------------------------------------------------------------------ nothing else changed
@@ -275,29 +286,45 @@ def _():
 
 # ------------------------------------------------------------------ the clamp and the gap report
 def reach(o):
-    """How far every shell point of an outlined mesh stands from its skin point, as drawn."""
+    """How far every shell point of an outlined mesh stands from its skin point, as drawn, and where the skin point is."""
     ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh()
     try:
-        n = len(me.vertices) // 2; return np.array([(me.vertices[i + n].co - me.vertices[i].co).length for i in range(n)])
+        n = len(me.vertices) // 2; return np.array([(me.vertices[i + n].co - me.vertices[i].co).length for i in range(n)]), np.array([ev.matrix_world @ me.vertices[i].co for i in range(n)])
     finally: ev.to_mesh_clear()
 
 
-@case('clamp holds the line to the shortest edge over clamp, the same in the modifier and in the mesh, and scales with the object')
+def neighbours(gap=.002, scale=1.0):
+    """Two balls of radius 25 mm with this gap between them along X."""
+    bpy.ops.wm.read_factory_settings(use_empty=True); m = t.toon('a', BASE)
+    a, b_ = (ball(n, m, radius=.025, at=(i * (.05 + gap) * scale, 0, 0)) for i, n in enumerate(('near', 'other')))
+    a.scale = b_.scale = (scale,) * 3; bpy.context.view_layer.update(); return a
+
+
+@case('clamp thins a line only where there is no room, the same in the modifier and in the mesh, at any scale')
+def _():
+    widths = {}
+    for how, scale in (('ink', 1), ('ink_mesh', 1), ('ink', 3)):
+        o = neighbours(scale=scale); (t.ink if how == 'ink' else t.ink_mesh)(o, .004, clamp=.4); bpy.context.view_layer.update()
+        got, P = reach(o); facing = P[:, 0] > .0248 * scale; away = P[:, 0] < .01 * scale
+        expect(facing.sum() and got[facing].max() < .4 * .002 * 1.6, f'{how} at scale {scale}: toward a 2 mm gap the line is {got[facing].max() * 1000:.2f} mm, over 0.4 of the gap')
+        expect(np.abs(got[away] - .004).max() < 2e-4, f'{how} at scale {scale}: away from the gap the line is {got[away].min() * 1000:.2f} mm, not the 4 asked')
+        widths[how, scale] = got
+    expect(np.abs(widths['ink', 1] - widths['ink_mesh', 1]).max() < 2e-4, 'the modifier and the mesh differ')
+    expect(np.abs(widths['ink', 1] - widths['ink', 3]).max() < 2e-4, 'in the object\'s own units a scale of 3 changes the widths')
+    o = neighbours(); t.ink(o, .004, clamp=.4); t.ink(o, .004); bpy.context.view_layer.update()
+    expect(np.abs(reach(o)[0] - .004).max() < 2e-4 and 'ink gap' not in o.vertex_groups, 'without clamp the full width, and no group left from before')
+    g = o.vertex_groups.new(name='half'); g.add(range(len(o.data.vertices)), .5, 'REPLACE'); t.ink(o, .004, group='half', clamp=.4); bpy.context.view_layer.update()
+    got, P = reach(o); expect(np.abs(got - widths['ink', 1] * .5).max() < 2e-4, 'a group of one half should halve what the clamp leaves')
+
+
+@case('clamp measures cloth over skin that it pierces in another place')
 def _():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    m = t.toon('a', BASE)
-    widths = {}
-    for how in ('ink', 'ink_mesh'):
-        o = ball(how, m); (t.ink if how == 'ink' else t.ink_mesh)(o, .08, clamp=.7); bpy.context.view_layer.update(); widths[how] = reach(o)
-    short = t._shortest([tuple(e.vertices) for e in ball('edges', m).data.edges], [v.co.copy() for v in bpy.data.objects['edges'].data.vertices])
-    want = np.minimum(.08, np.array(short) / .7)
-    for how, got in widths.items():
-        expect(len(got) == len(want) and np.abs(got - want).max() < 2e-4, f'{how}: widths differ from min(width, shortest edge / clamp) by {np.abs(got - want).max() * 1000:.2f} mm')
-    expect(want.min() < .02 and want.max() > .079, f'the ball should have points the clamp holds and points it leaves: {want.min():.3f} to {want.max():.3f}')
-    o = bpy.data.objects['ink']; o.scale = (2, 2, 2); bpy.context.view_layer.update()
-    expect(np.abs(reach(o) - want).max() < 2e-4, 'under a scale the widths in the object\'s own units should not change')
-    t.ink_mesh(o, .08, clamp=0); bpy.context.view_layer.update()
-    expect(abs(reach(o).min() - .08) < 2e-3 and 'ink_mesh_clamp' not in o, 'clamp=0 should leave the full width and no record of a clamp')
+    neck = b.lathe('neck', [(0, -.05)] + [(.04, z / 1000) for z in (-50, -20, -8, -4, 0, 4, 8, 20, 50)] + [(0, .05)], material=t.toon('skin', BASE), segments=48)
+    collar = b.lathe('collar', [(.0415, -.01), (.05, -.01), (.05, .01), (.0415, .01), (.0415, -.01)], material=t.toon('cloth', BASE), segments=48)
+    collar.location.x = .0018; bpy.context.view_layer.update()                   # through the neck on one side, 3.3 mm off it on the other
+    left = cc._room(neck, .006, .4); far = [x for x, v in zip(left, neck.data.vertices) if v.co.x > .039 and abs(v.co.z) < .006]
+    expect(far and min(far) < .4, f'3.3 mm off a 6 mm line the neck keeps {min(far):.0%} of it')
 
 
 def lined(objs, width=.004):
@@ -343,20 +370,12 @@ def _():
     expect(not got, f'a gap shut inside a closed box shows to nobody: {got[:2]}')
 
 
-@case('cel_check says when a normal map meets a mesh with no UV map, and when the clamp eats most of a line')
+@case('cel_check says when a normal map meets a mesh with no UV map')
 def _():
     bpy.ops.wm.read_factory_settings(use_empty=True); t.light((-1, -1, 1))
     m = t.toon('skin', BASE, normal_map=tilted()); ball('bare', m, uv=False)
     notes = [str(n) for n in cc.check(quiet=True)]
     expect(any('bare has no UV map' in n for n in notes), f'{notes}')
-    o = ball('fine', m); t.ink(o, .08, clamp=2.0)
-    notes = [str(n) for n in cc.check([o], quiet=True)]
-    expect(any('fine: the clamp holds its outline to' in n for n in notes), f'{notes}')
-    t.ink_mesh(o, .08, clamp=2.0); notes = [str(n) for n in cc.check([o], quiet=True)]
-    expect(any('fine: the clamp holds its outline to' in n for n in notes), f'ink_mesh: {notes}')
-    t.ink_mesh(o, .01, clamp=.7); notes = [str(n) for n in cc.check([o], quiet=True)]
-    expect(not any('the clamp holds' in n for n in notes), f'a clamp that takes little: {notes}')
-
 
 @case('a thickness, a mirror or an armature after the line is said; the line last is not')
 def _():

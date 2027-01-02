@@ -30,16 +30,6 @@ def _curved_but_flat(me):
     return bool(a) and math.radians(1) < a[len(a) // 2] < math.radians(30)
 
 
-def _clamped(o, ink):
-    """The middle share of its width that the clamp leaves an outline; 1 without a clamp."""
-    if not ink: return float(o['ink_mesh_clamp'][1]) if 'ink_mesh_clamp' in o else 1.0
-    if not ink.thickness_clamp: return 1.0
-    held = shell_width(o); was = ink.thickness_clamp; ink.thickness_clamp = 0
-    try: bpy.context.view_layer.update(); free = shell_width(o)
-    finally: ink.thickness_clamp = was; bpy.context.view_layer.update()
-    return held / free if held is not None and free else 1.0
-
-
 def shell_width(obj, stored=False):
     """How far the outline that ink_mesh put in a mesh really stands off the surface: the median distance, in the object's own units, from the
     points of the shell to the nearest face of the skin, once the modifiers have run, or (stored=True) in the mesh as stored, which is what
@@ -94,6 +84,104 @@ def _pieces(faces):
     return [root(f[0]) for f in faces]
 
 
+def _seen():
+    return [o for o in bpy.context.scene.objects if o.type == 'MESH' and not o.hide_render and o.visible_get()]
+
+
+class _Drawn:
+    """The skins of meshes as drawn, in the world, in one tree, and which of their connected pieces are joined."""
+
+    def __init__(self, objs):
+        from mathutils.bvhtree import BVHTree
+        dg = bpy.context.evaluated_depsgraph_get()
+        self.looks = {o: _look(o, dg) for o in dict.fromkeys(objs)}
+        co, tris, self.facing, self.owner, self.piece, self.parts, self.wears, self.first = [], [], [], [], [], {}, {}, {}
+        for o, (P, _, skin, faces, worn, _) in self.looks.items():
+            base = len(co); co += P; self.first[o] = len(tris); tris += [tuple(base + i for i in f) for f in skin]; self.facing += faces; self.owner += [o] * len(skin)
+            for f, k, w in zip(skin, _pieces(skin), worn): self.piece.append((o, k)); self.parts.setdefault((o, k), []).append(f); self.wears.setdefault((o, k), w)
+        self.everything = BVHTree.FromPolygons(co, tris) if tris else None
+        self.trees, self.joined, self.rooted = {}, {}, {}
+
+    def cut(self, a, b):
+        """Do the surfaces of two pieces pass through each other?"""
+        from mathutils.bvhtree import BVHTree
+        if a == b: return False
+        if (a, b) not in self.joined:
+            for k in (a, b):
+                if k not in self.trees: self.trees[k] = BVHTree.FromPolygons(self.looks[k[0]][0], self.parts[k])
+            self.joined[a, b] = self.joined[b, a] = bool(self.trees[a].overlap(self.trees[b]))
+        return self.joined[a, b]
+
+    def together(self, a, b):
+        """Are two pieces joined: they cut each other, or others of their one material lead from one to the other."""
+        if a == b: return False
+        if self.cut(a, b): return True
+        if self.wears[a] is None or self.wears[a] != self.wears[b]: return False
+        if a not in self.rooted:
+            cluster, edge = {a}, [a]
+            while edge:
+                here = edge.pop()
+                for k in self.parts:
+                    if k not in cluster and self.wears[k] == self.wears[a] and self.cut(here, k): cluster.add(k); edge.append(k)
+            for k in cluster: self.rooted[k] = cluster
+        return b in self.rooted[a]
+
+
+REST = 'ink_rest'                                           # for a moment: where each point of the stored mesh is, carried through the modifiers
+
+
+def _room(obj, width, share):
+    """For toon.ink(clamp=): at every point of the stored mesh, the share of `width` that the line may keep so as to take no more than
+    `share` of the gap in front of it. The gap is measured from the points as drawn, along their normals, to the nearest surface of any
+    visible mesh that faces back, past the point's own neighbourhood (its faces and those that share a point with them) and past pieces that are joined to its own.
+    Points that nothing outside can see are left alone. A point of the stored mesh takes the least of the points drawn from it (both
+    sides of a Mirror, both faces of a thickness)."""
+    from mathutils.kdtree import KDTree
+    me = obj.data; old = me.attributes.get(REST)
+    if old: me.attributes.remove(old)
+    me.attributes.new(REST, 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for v in me.vertices for c in v.co])
+    try:
+        bpy.context.view_layer.update(); objs = _seen()
+        d = _Drawn(objs if obj in objs else objs + [obj])
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()); drawn = ev.to_mesh()
+        a = drawn.attributes.get(REST)
+        from_ = [Vector(x.vector) for x in a.data] if a and a.domain == 'POINT' else [v.co.copy() for v in drawn.vertices]
+        ev.to_mesh_clear()
+    finally: me.attributes.remove(me.attributes[REST]); me.update()
+    left = [1.0] * len(me.vertices)
+    P, normals, skin = d.looks[obj][:3]
+    if not skin or not me.vertices: return left
+    stored = KDTree(len(me.vertices))
+    for v in me.vertices: stored.insert(v.co, v.index)
+    stored.balance()
+    on = {}
+    for k, f in enumerate(skin):
+        for i in f: on.setdefault(i, []).append(k)
+    size = max(abs(x) for x in obj.matrix_world.to_scale()) or 1.0
+    far = width * size / share; eps = width * size * 1e-3; start = d.first[obj]
+    for i, mine in on.items():
+        f = skin[mine[0]]; p = P[i].lerp(sum((P[j] for j in f), Vector()) / len(f), 0.02); n = normals[i]
+        ring = set(mine)
+        ring |= {k for f_ in list(ring) for j in skin[f_] for k in on[j]}
+        side = n.orthogonal().normalized(); other = n.cross(side)
+        ways = [(n, 1.0)] + [((n + side * math.cos(k * math.pi / 3) + other * math.sin(k * math.pi / 3)).normalized(), math.sqrt(2)) for k in range(6)]
+        for way, lean in ways:                              # straight out, and six ways at 45 degrees: a point on the round of a finger is near the next one aslant
+            at, gone = p + n * eps, eps
+            for _ in range(8):
+                hit = d.everything.ray_cast(at, way, far - gone)
+                if hit[0] is None: break
+                k = hit[2]
+                if (d.owner[k] == obj and k - start in ring) or (d.facing[k].dot(n) > -0.85 and d.together(d.piece[start + mine[0]], d.piece[k])):
+                    gone += hit[3] + eps; at = hit[0] + way * eps; continue
+                gap = (gone + hit[3]) * lean                # the line grows along the normal: aslant it closes on the surface that much slower
+                j = stored.find(from_[i])[1]; held = share * gap / (width * size)
+                if held < left[j] and d.facing[k].dot(way) <= -0.5 and _open(d.everything, p + n * min(eps, gap / 2), n, width * size * 30): left[j] = held
+                break
+    near = [[] for _ in me.vertices]
+    for e in me.edges: a_, b_ = e.vertices; near[a_].append(b_); near[b_].append(a_)
+    return [min(x, sum(left[j] for j in near[i]) / len(near[i])) if near[i] else x for i, x in enumerate(left)]     # no step in the line: ease into a thin place
+
+
 def gaps(objs=None, quiet=False):
     """Where an outline is wider than the gap it sits in: between fingers, at a collar, in a fold. The shell then passes through the surface
     across the gap, which turns the gap solid ink and lays a patch on the other side. Measured on the meshes as they are drawn: from each
@@ -107,42 +195,11 @@ def gaps(objs=None, quiet=False):
     one note for each object with a place, on its tightest. Lengths in metres, 'at' in the world."""
     from mathutils.bvhtree import BVHTree
     sc = bpy.context.scene; bpy.context.view_layer.update()
-    seen = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and o.visible_get()]
-    asked = [o for o in (list(objs) if objs else seen) if o.type == 'MESH' and (o.modifiers.get('ink') or o.get('ink_mesh'))]
+    seen = _seen(); asked = [o for o in (list(objs) if objs else seen) if o.type == 'MESH' and (o.modifiers.get('ink') or o.get('ink_mesh'))]
     if not asked: return {'places': [], 'notes': []}
-    dg = bpy.context.evaluated_depsgraph_get()
-    looks = {o: _look(o, dg) for o in dict.fromkeys(seen + asked)}
-    co, tris, facing, owner, piece, parts = [], [], [], [], [], {}
-    wears = {}
-    for o, (P, _, skin, faces, worn, _) in looks.items():
-        base = len(co); co += P; tris += [tuple(base + i for i in f) for f in skin]; facing += faces; owner += [o] * len(skin)
-        for f, k, w in zip(skin, _pieces(skin), worn): piece.append((o, k)); parts.setdefault((o, k), []).append(f); wears.setdefault((o, k), w)
-    if not tris: return {'places': [], 'notes': []}
-    everything = BVHTree.FromPolygons(co, tris); places, notes = [], []
-    trees, joined, rooted = {}, {}, {}
-
-    def cut(a, b):
-        """Do the surfaces of two pieces pass through each other?"""
-        if a == b: return False
-        if (a, b) not in joined:
-            for k in (a, b):
-                if k not in trees: trees[k] = BVHTree.FromPolygons(looks[k[0]][0], parts[k])
-            joined[a, b] = joined[b, a] = bool(trees[a].overlap(trees[b]))
-        return joined[a, b]
-
-    def together(a, b):
-        """Are two pieces joined: they cut each other, or others of their one material lead from one to the other."""
-        if a == b: return False
-        if cut(a, b): return True
-        if wears[a] is None or wears[a] != wears[b]: return False
-        if a not in rooted:
-            cluster, edge = {a}, [a]
-            while edge:
-                here = edge.pop()
-                for k in parts:
-                    if k not in cluster and wears[k] == wears[a] and cut(here, k): cluster.add(k); edge.append(k)
-            for k in cluster: rooted[k] = cluster
-        return b in rooted[a]
+    d = _Drawn(seen + asked)
+    if not d.everything: return {'places': [], 'notes': []}
+    looks, everything, facing, owner, piece, together, places, notes = d.looks, d.everything, d.facing, d.owner, d.piece, d.together, [], []
     for o in asked:
         P, normals, skin, faces, _, shell = looks[o]
         if not shell or not skin: continue
@@ -168,7 +225,7 @@ def gaps(objs=None, quiet=False):
         if not mine: continue
         places += mine; w = mine[0]; more = f', and in {len(mine) - 1} more place{"s" if len(mine) > 2 else ""}' if len(mine) > 1 else ''
         notes.append(should(f'{o.name}: its outline is {w["width"] * 1000:.3g} mm wide where the gap to {"itself" if w["other"] == o.name else w["other"]} is {w["gap"] * 1000:.2g} mm, at ({", ".join(f"{x:.3f}" for x in w["at"])}){more}: '
-                            'the line passes through the surface across the gap and fills it with ink', 'toon.ink(obj, width, clamp=0.7) where the mesh is fine there, a vertex group that thins the line there, or a wider gap', object=o.name))
+                            'the line passes through the surface across the gap and fills it with ink', 'toon.ink(obj, width, clamp=0.33), a vertex group that thins the line there, or a wider gap', object=o.name))
     for x in places: x['at'] = tuple(x['at'])
     finding.done(notes, '', 'cel_check.gaps', quiet, 'No outline is wider than the gap it sits in.')
     return {'places': places, 'notes': notes}
@@ -210,8 +267,6 @@ def check(objs=None, quiet=False, json=None, hero=None):
         if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair', object=o.name))
         ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
         if not asked: continue
-        thin = _clamped(o, ink)
-        if thin < 0.8: notes.append(should(f'{o.name}: the clamp holds its outline to {thin:.0%} of the width asked over half of the mesh or more: it measures the edges of the mesh, and these are short', 'A smaller clamp= thins less; clamp=0 not at all, with a vertex group where a line must be thinner', object=o.name))
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)
         if big / max(small, 1e-9) > 1.05: notes.append(should(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis', 'Apply the scale, then add the line', object=o.name))
         if not ink:

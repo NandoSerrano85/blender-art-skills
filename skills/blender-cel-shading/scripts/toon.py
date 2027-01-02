@@ -181,7 +181,7 @@ def _driven(n, obj):
 
 def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
          fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=(),
-         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, on=()):
+         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=()):
     """One flat material.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
@@ -199,13 +199,17 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     on: the objects that will wear the material: one without a UV map is refused here. cel_check.check asks again of whatever wears it.
     rim_from: a second rim, aimed: a direction (x, y, z) in the world, from the surface toward where the rim should come from, whatever the
     light does. It paints the edge of the form (rim_width) on that side, in rim_from_color (rim_color). (0, 0, 1) is along the top;
-    (.6, .7, .4) is down one side and over the top, as a lamp behind and to the right. rim_width=1.1 drops the edge and paints all that
+    (.6, .7, .4) is down one side and over the top, as a lamp behind and to the right. rim_from_angle=(full, gone): degrees between the
+    surface and that direction; the rim is full up to the first and gone at the second. rim_width=1.1 drops the edge and paints all that
     faces that way. In the world it stays put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
     the name of an empty made by light(direction, name=...) and parent that."""
     if normal_mask is not None and normal_map is None: raise ValueError('normal_mask without normal_map: there is nothing for it to hold back')
     bumps = _normal_picture(normal_map) if normal_map is not None else None
     hold = _data_picture(normal_mask, 'normal_mask') if normal_mask is not None else None
     aim = _direction(rim_from) if rim_from is not None else None
+    full, gone = rim_from_angle
+    if not 0 <= full < gone <= 180: raise ValueError(f'rim_from_angle is (full, gone) in degrees, 0 <= full < gone <= 180, not {rim_from_angle!r}')
+    near, far = math.cos(math.radians(full)), math.cos(math.radians(gone))
     if bumps:
         worn = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material and s.material.name == name for s in o.material_slots)]
         bare = sorted({o.name for o in [*(on if isinstance(on, (list, tuple)) else [on]), *worn] if o.type == 'MESH' and not o.data.uv_layers})
@@ -286,7 +290,7 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     if aim is not None:
         way = _driven(n, aim) if isinstance(aim, bpy.types.Object) else aim
         edge = n.step(n.m('SUBTRACT', 1.0, n.v('DOT_PRODUCT', normal, view)), 1 - rim_width, 0.03)
-        col = n.mix(n.m('MULTIPLY', n.m('MULTIPLY', edge, n.step(n.v('DOT_PRODUCT', normal, way), 0.0, 0.2)), rim_from_strength), col, rim_from_color or rim_color)
+        col = n.mix(n.m('MULTIPLY', n.m('MULTIPLY', edge, n.step(n.v('DOT_PRODUCT', normal, way), (near + far) / 2, near - far)), rim_from_strength), col, rim_from_color or rim_color)
     if bumps:                                               # a .glb writer takes the first picture it meets for the glow. This names it: the paint, else the normal map.
         col = n.mix(1.0, lit_picture if picture else img_bumps, col)      # factor 1: what is drawn is col, and the mask is never the file's picture
     em, out = n.add('Emission', {'Color': col}), n.add('OutputMaterial')
@@ -332,17 +336,37 @@ def _ink_material(color):
 
 
 def _clamp(value):
-    if not (isinstance(value, (int, float)) and 0 <= value <= 100): raise ValueError(f'clamp is a number from 0 (off) to 100, not {value!r}')
+    if not (isinstance(value, (int, float)) and 0 <= value <= 1): raise ValueError(f'clamp is the share of a gap that the line may take, from 0 (off) to 1 (about .33 is usual), not {value!r}')
     return float(value)
+
+
+GAP = 'ink gap'                                             # the vertex group that holds what clamp= leaves of the width at every point
+
+
+def _gapped(obj, width, clamp, group):
+    """The group that a line with clamp= is grown by: the share of the width that the room in front of each point leaves, times the
+    share of `group` when one is given. Without clamp, `group` itself, and what an earlier clamp wrote is removed."""
+    old = obj.vertex_groups.get(GAP) if obj.type == 'MESH' else None
+    if group == GAP: group = None
+    if old: obj.vertex_groups.remove(old)
+    if not clamp or obj.type != 'MESH': return group
+    import cel_check
+    left = cel_check._room(obj, width, clamp); own = obj.vertex_groups.get(group) if group else None
+    if own: left = [x * next((g.weight for g in v.groups if g.group == own.index), 0.0) for x, v in zip(left, obj.data.vertices)]
+    new = obj.vertex_groups.new(name=GAP)
+    for i, x in enumerate(left): new.add([i], x, 'REPLACE')
+    return GAP
 
 
 def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
     For a line of the same thickness on screen at any distance, take width from px().
-    clamp: Solidify's thickness clamp, 0 off. At each point the line is then at most (the shortest edge there) / clamp, so a larger clamp
-    is a thinner line. 0.7 holds it to 1.4 times that edge: fine meshes, such as fingers, get a thinner line and coarse ones keep theirs. It
-    knows edges, not gaps: cel_check.gaps says where the line is still wider than the gap it sits in."""
+    clamp: the share of a gap that the line may take, 0 off, about .33 usual. From each point the free distance along its normal, to the
+    nearest surface that faces it and is not its own neighbourhood, is measured on the meshes as drawn (all visible ones, so a collar
+    knows the neck); the line there is at most clamp times that. Elsewhere it keeps the width. It is measured once, as the scene stands,
+    and stored in the vertex group 'ink gap': fingers spread afterwards keep their thin line, fingers closed afterwards can fill
+    again. Call ink() again to measure a pose, and after moving or adding what the line should give room to."""
     clamp = _clamp(clamp)
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     mat = _ink_material(color)
@@ -355,11 +379,11 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
     if obj.type == 'MESH': _drop_shell(obj)
+    group = _gapped(obj, width, clamp, group)
     m = obj.modifiers.new('ink', 'SOLIDIFY')
     m.thickness, m.offset, m.use_flip_normals, m.use_rim = -width, -1, True, False          # grown outward, inside out
     m.offset, m.thickness = 1, width
     m.material_offset = slot
-    m.thickness_clamp = clamp
     m.use_quality_normals = True
     if group and obj.type == 'MESH': m.vertex_group = group
     return m
@@ -375,7 +399,7 @@ def _drop_shell(obj):
     bm = bmesh.new(); bm.from_mesh(me); mark = bm.faces.layers.int.get(SHELL); gone = [f for f in bm.faces if f[mark]]
     if gone: bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me)
     bm.free(); me.attributes.remove(me.attributes[SHELL]); me.update()
-    for k in ('ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'ink_mesh_clamp'):
+    for k in ('ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper'):
         if k in obj: del obj[k]
     return len(gone)
 
@@ -409,8 +433,7 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0
     modifiers=True: as wide as asked once the object's modifiers have run, for Blender's own picture and for a file written with Apply
         Modifiers. The shell is made wider in the stored mesh to make up for what the modifiers take; cel_check.leaving says what a file
         without them holds. Call it again after changing the modifiers.
-    clamp: as in ink(), and the same widths point by point, measured on the edges of the mesh as stored (of each shape for its own key).
-        ink() measures the edges it is given by the modifiers before it: after a Subdivision they are half as long and its line thinner.
+    clamp: as in ink(), with the same vertex group; the shape keys grow by the shares measured on the shape as it stands.
     Run mesh_check before this, not after: the shell doubles the point count and is inside out on purpose. Returns the number of faces added."""
     clamp = _clamp(clamp)
     if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
@@ -419,34 +442,22 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0
     if old: obj.modifiers.remove(old)
     _drop_shell(obj)
     if not width: return 0
-    added = _shell(obj, width, color, group, clamp); scale = 1.0
+    group = _gapped(obj, width, clamp, group)
+    added = _shell(obj, width, color, group); scale = 1.0
     if modifiers:
         bpy.context.view_layer.update(); base = _gap(obj, stored=True)
         for _ in range(5):                                  # widen the stored shell until the line the modifiers leave is the one asked for
             got = _gap(obj)
             if not got or not base or abs(got / base - 1) < 0.02: break
-            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group, clamp / scale); bpy.context.view_layer.update()
+            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()
     obj['ink_mesh'] = float(width); obj['ink_mesh_scale'] = float(scale)
-    if clamp:                                                # for cel_check: the middle share of the width that the clamp leaves
-        left = sorted(min(1.0, d * scale / clamp / width) for d in _shortest([tuple(e.vertices) for e in obj.data.edges], [v.co.copy() for v in obj.data.vertices]) if d < math.inf)
-        obj['ink_mesh_clamp'] = [clamp, left[len(left) // 2] if left else 1.0]
     g = obj.vertex_groups.get(group) if group else None
     w = [next((x.weight for x in v.groups if x.group == g.index), 0.0) for v in obj.data.vertices] if g else [1.0]
     obj['ink_mesh_taper'] = [min(w), max(w)]                  # the look file says when a line varies, and a mesh alone does not show it well
     return added
 
 
-def _shortest(edges, points):
-    """The length of the shortest edge at every point, as Solidify's clamp measures it."""
-    out = [math.inf] * len(points)
-    for a, b in edges:
-        d = (points[a] - points[b]).length
-        if d < out[a]: out[a] = d
-        if d < out[b]: out[b] = d
-    return out
-
-
-def _shell(obj, width, color, group, clamp=0.0):
+def _shell(obj, width, color, group):
     me = obj.data; mat = _ink_material(color)
     if mat.name not in me.materials: me.materials.append(mat)
     slot = list(me.materials).index(mat)
@@ -457,19 +468,13 @@ def _shell(obj, width, color, group, clamp=0.0):
     bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
     mark = bm.faces.layers.int.new(SHELL); dl = bm.verts.layers.deform.active
     src = [v for v in bm.verts if v.link_faces]              # a loose point or edge has no surface to outline, and would stay behind when the shell is taken out
-    share = [(v[dl].get(g.index, 0.0) if dl else 0.0) if g else 1.0 for v in bm.verts]
-    edges = [(e.verts[0].index, e.verts[1].index) for e in bm.edges] if clamp else ()
-    def widths(points):                                     # the width at every point, held to what Solidify's clamp would leave
-        if not clamp: return [width * s for s in share]
-        return [min(width, d / clamp) * s for d, s in zip(_shortest(edges, points), share)]
-    w = widths([v.co.copy() for v in bm.verts])
+    w = [width * ((v[dl].get(g.index, 0.0) if dl else 0.0) if g else 1.0) for v in bm.verts]
     made = bmesh.ops.duplicate(bm, geom=src + [e for e in bm.edges if e.link_faces] + bm.faces[:]); twin = made['vert_map']
     faces = [f for f in made['geom'] if isinstance(f, bmesh.types.BMFace)]
     if keys:
         for kb in keys:
             sl = bm.verts.layers.shape[kb.name]; n = normals[kb.name]
-            own = widths([Vector(p.co) for p in kb.data]) if clamp else w
-            for v in src: twin[v][sl] = v[sl] + Vector(n[3 * v.index:3 * v.index + 3]) * own[v.index]
+            for v in src: twin[v][sl] = v[sl] + Vector(n[3 * v.index:3 * v.index + 3]) * w[v.index]
         first = bm.verts.layers.shape[keys[0].name]
         for v in src: twin[v].co = twin[v][first]         # the mesh's own points are the first shape
     else:

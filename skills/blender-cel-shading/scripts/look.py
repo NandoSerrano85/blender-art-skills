@@ -724,7 +724,7 @@ def _outline(o, scene, depsgraph, node=None):
         width = seen = _outward(m) * high; in_mesh = False
         if _reshaped(o, m):                                  # measured on what Blender draws
             after = _evaluated(o, depsgraph, _shell)
-            if after: width = seen = after[0]; tapered = tapered or (m.thickness_clamp > 0 and after[1])
+            if after: width = seen = after[0]
     try: colour = read_ink(mat)
     except _Unread as why: return {'why': f'the ink material {mat.name}: {why}'}
     width, seen = width * mean, seen * mean
