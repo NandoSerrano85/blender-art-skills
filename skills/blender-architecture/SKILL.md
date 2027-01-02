@@ -1,6 +1,6 @@
 ---
 name: blender-architecture
-description: Build houses and small buildings in Blender from a plan in metres - walls with thickness, doors and windows, floors, gable, hip, shed and flat roofs, gutters, chimneys, porch, steps, true-size bricks and tiles, and scale and construction checks. Use for a house, cottage, room, wall with windows, roof or town model for a game or a picture, and when a building looks like a box with holes, a door is the wrong size for a person, bricks are huge or a roof floats. Not for furniture or props (blender-modeling), nor ground and planting (blender-environments).
+description: Build houses and small buildings in Blender from a plan in metres - walls with thickness, doors and windows, floors, gable, hip, shed and flat roofs, gutters, chimneys, porch, steps, true-size bricks and tiles, scale and construction checks, and whether a person can get there. Use for a house, cottage, room, wall with windows, roof or town model for a game or a picture, for a level, stair, door, ramp or path that has to be walkable, and when a building looks like a box with holes, a door is the wrong size for a person, bricks are huge or a roof floats. Not for furniture or props (blender-modeling), nor ground and planting (blender-environments).
 ---
 
 # Blender architecture
@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `house`, `house_check` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `house`, `house_check`, `walk` in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -60,6 +60,14 @@ One empty of the house's name; under it a mesh per thing: `walls` (one closed me
 ## Check
 
 `house_check.check()`: a door or a storey wrong for a person of 1.7 m, walls with no thickness or turned inside out, a part that does not touch what carries it (plinth, walls, roof, chimney, porch, gutter, pipe, steps, door), parts inside each other, windows that do not line up over the storeys, bricks of the wrong size, stairs nobody can climb, T joins. The sizes and where they come from (none read in a rule's own text) are in `references/sizes.md`; before starting, read `references/lessons.md`; when something looks wrong, `references/pitfalls.md`.
+
+## Can a person get there
+
+`walk.check(objs, start=(x, y, z), goals={'bedroom': (x, y, z)}, person='adult')` walks any meshes (a house, a level, a meadow path)
+and says for each goal whether it is reached, and if not the nearest place reached and what stopped it: `step`, `slope`, `headroom`,
+`width` or `gap`, and the object. `walk.picture(result, 'walk.png')` is a view from above, a panel for each floor: **look at it**.
+z is the height of the floor. `person=` is `adult`, `child`, `chibi` or `wheelchair`. Open the doors first. The measures and what the
+check does not do: `references/walking.md`.
 
 ## Learn and improve
 
