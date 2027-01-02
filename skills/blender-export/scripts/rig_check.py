@@ -440,8 +440,8 @@ def _applied(o):
 def out_of_edit(objects):
     """While this is open, none of the mesh objects is in edit, sculpt or paint mode: a mesh in such a mode takes no other data and reads as it
     was before. Then each is back in its mode, and so is every other object (a rig in pose mode beside a mesh in weight paint)."""
-    vl = bpy.context.view_layer; vl.update()                  # an object just removed is listed as None until then
-    modes = {o: o.mode for o in [*vl.objects, *objects] if o.mode != 'OBJECT'}
+    vl = bpy.context.view_layer
+    modes = {o: o.mode for o in [*vl.objects, *objects] if o and o.mode != 'OBJECT'}      # an object just removed is listed as None
     active = vl.objects.active
     for o in modes:
         if o.mode != 'OBJECT': vl.objects.active = o; bpy.ops.object.mode_set(mode='OBJECT')
