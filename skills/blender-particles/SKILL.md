@@ -41,8 +41,12 @@ particle_check.check(cam)
 - All take `amount=` (1 usual, .3 thin, 3 heavy), `loop=`, `seed=`, `drawn=`, `camera=`, `area=`.
 - `loop=True` closes over the scene's frame range, `loop=48` over so many frames. Nothing else need be done: frame 49 of 48 is frame 1. A short loop of snow has flakes in pairs, one above another; 96 frames or more hide it.
 - `drawn=True` is for a cel picture: flat flakes and dots in three sizes that face the camera, rain as tapered lines, leaves in flat colours. Render with the view transform Standard. No outline goes round them.
-- Snow, rain and leaves fill a box that goes with the camera, so it may fly and turn: each piece keeps its own path through the world. `area=((x, y, z), (x, y, z))` gives a fixed box instead. Dust and the leaves of a tree always stay where they are.
-- Nothing falls through a roof or a floor, and it does not rain indoors: a ray down from above ends each piece at what it meets. `ground=1.2` ends the fall at a height instead, without rays.
+- Snow, rain and leaves fill a box that goes with the camera, so it may fly and turn: each piece keeps its own path through the world. `area=((x, y, z), (x, y, z))` gives a fixed box instead. Dust and the leaves of a tree always stay where they are. The tree's leaves start on its twigs.
+- **One unit is one metre.** Sizes, speeds and distances are real ones; a scene in another scale is reported.
+- **Cameras.** One effect follows one camera: when markers switch between several, give `area=`, or `camera=` and render each shot by itself. An orthographic camera works. A lens that zooms more than 2.5 times: split the shot.
+- Nothing falls through a roof or a floor, and it does not rain indoors: a ray down from above ends each piece at what it meets. It knows every mesh a render shows, glass too, and collection instances. It does not know fog, a sky dome round everything, or what is hidden from render. `ground=1.2` ends the fall at a height instead, without rays.
+- What the rays cost, a frame, at 100,000 flakes: 4 to 12 ms over a still ground, of 100 faces or a million. **A million faces that move: 700 ms.** Then give `ground=`.
+- At most 200,000 pieces; a builder says when it makes fewer than asked. A long loop that would take more repeats a shorter one, and says so.
 - `twos=True` holds every drawing for two frames, as drawn animation does.
 - Every piece's place comes from the frame number: no cache, no bake, any frame alone, on any machine.
 
@@ -56,11 +60,11 @@ air.shafts(walls)                          # the beam
 particles.dust()                           # the motes in it
 ```
 
-A ray from each mote to the lamp decides whether it shows, against every mesh that casts a shadow. Glass that should let the sun through needs `pane.visible_shadow = False` (`rooms.windows` does it). A lamp that moves is followed; so is a wall that moves, if it was there when `dust` was called. Meshes with very many faces make each frame slow.
+A ray from each mote to the lamp decides whether it shows, against every mesh that casts a shadow (for dust, what casts none lets the light through). Glass that should let the sun through needs `pane.visible_shadow = False` (`rooms.windows` does it). A lamp that moves is followed; so is a wall that moves, if it was there when `dust` was called. Meshes with very many faces make each frame slow.
 
 ## What leaves Blender
 
-`particles.notes()` says it in words, and `particle_check.exported(path)` reads a written file. Rendered frames, or USD and Alembic after a Realize Instances node at the end of the effect's node tree. **A .glb or .fbx holds none of the motion**: an effect in a game engine is made in the engine.
+`particles.notes()` says it in words, and `particle_check.exported(path)` reads a written file. Without that node a .usd or .abc holds thousands of moving objects with **no faces**. Rendered frames, or USD and Alembic after a Realize Instances node at the end of the effect's node tree. **A .glb or .fbx holds none of the motion**: an effect in a game engine is made in the engine.
 
 ## Not here
 

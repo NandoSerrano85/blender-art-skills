@@ -68,4 +68,6 @@ The fade costs one Compare node and is built in. Eevee draws streaks about twice
 
 `sheet.jpg`: the four effects, realistic and drawn, rendered by the skill's builders with Cycles at 48 samples. Below them, parts of four frames of rain and of falling leaves, side by side.
 
-Measured after the builders were written (5.3.1): the ray down that ends each piece at a roof or floor adds about 4 ms a frame at 10,000 pieces, 5 ms at 90,000 and 10 ms at 200,000.
+`loop.webp`: a loop of 48 frames of snow and of falling leaves, every second frame.
+
+Measured after the builders were written (5.3.1): the ray down that ends each piece at a roof or floor adds 4 to 12 ms a frame at 100,000 pieces and 9 to 14 ms at 200,000, over a still ground of 100 faces or of a million. A still mesh is joined once. A moving mesh of a million faces is joined on every frame and costs about 700 ms.

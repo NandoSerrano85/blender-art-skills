@@ -1,5 +1,5 @@
 """blender-particles: dust in a beam, snow, rain and leaves as a formula of the frame, and the checks of particles."""
-SECONDS = 100
+SECONDS = 170
 import math
 
 import bpy
@@ -137,7 +137,7 @@ def _():
     sc = stage(); oak = tree.grow('oak', height=6, seed=2, detail=.08, season='autumn', at=(-2, 9, 0)); o = p.leaves(oak)
     sources = [n.inputs['Object'].default_value for n in o.modifiers[0].node_group.nodes if n.label == 'piece']
     expect(len(sources) == 4 and all(s.data.materials[0] is oak.sprays[0].data.materials[1] for s in sources), 'the falling leaves do not wear the leaf of the tree')
-    long = [max(s.dimensions) for s in sources]; length = tree.SPECIES['oak']['leaf']['length']; expect(all(.8 * length < x < 1.25 * length for x in long), f'a leaf of {long} m for an oak with {length} m')
+    long = [max(s.dimensions) for s in sources]; worn = .11 * min(1 / math.sqrt(.08), .10 * 6 / .11); expect(all(.7 * worn < x < 1.25 * worn for x in long), f'falling leaves of {long} m under a crown whose leaves are {worn:.2f} m')      # a thin crown wears them larger
     P = at(o, 1); P = P[shown(P), :3, 3]; top = max((oak.wood.matrix_world @ Vector(c)).z for c in oak.wood.bound_box)
     expect(len(P) >= 25 and P[:, 2].max() < top and abs(float(np.median(P[:, 0])) + 2) < 2 and abs(float(np.median(P[:, 1])) - 9) < 2, f'{len(P)} leaves about {np.median(P, 0)}, top {P[:, 2].max():.1f} of {top:.1f}')
     d = p.leaves(oak, drawn=True); mats = {s.data.materials[0] for s in (n.inputs['Object'].default_value for n in d.modifiers[0].node_group.nodes if n.label == 'piece')}
@@ -163,7 +163,7 @@ def _():
 @case('a second call and clear() leave no litter, and an area fills the same for a camera that cannot be followed')
 def _():
     sc = stage(); before = (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.node_groups))
-    p.snow(); p.snow(); p.rain(); expect(len([o for o in sc.objects if o.get('particles')]) == 2, 'a second call does not replace the first')
+    p.snow(); p.snow(); p.rain(); expect(len([o for o in sc.objects if o.get(p.MARK)]) == 2, 'a second call does not replace the first')
     p.clear(); p.snow(); p.clear('snow'); now = (len(bpy.data.objects), len(bpy.data.meshes), len(bpy.data.node_groups)); expect(now == before, f'objects, meshes, node groups: {before} before, {now} after')
     area = ((-6, -6, 0), (6, 6, 5)); o = p.snow(area=area, camera=None); M = at(o, 20); P = M[shown(M), :3, 3]
     expect((P.min(0) > (-6.6, -6.6, -.1)).all() and (P.max(0) < (6.6, 6.6, 5.1)).all(), f'pieces from {P.min(0)} to {P.max(0)} for the area {area}')
@@ -232,7 +232,7 @@ def _():
     with contextlib.redirect_stdout(said): o = p.snow(loop=36)
     expect('nearest length that it does is 24' in said.getvalue() or 'nearest length that it does is 48' in said.getvalue(), said.getvalue())
     path = out('snow.glb'); bpy.ops.export_scene.gltf(filepath=path)
-    f = pc.exported(path, quiet=True); expect(any(x.severity == 'should fix' and 'holds nothing of snow' in x for x in f), f'a glb of the yard: {f}')
+    f = pc.exported(path, quiet=True); expect(any(x.severity == 'should fix' and 'holds nothing of the motion of snow' in x for x in f), f'a glb of the yard: {f}')
     expect(any('nothing of its motion' in x for x in p.notes()), str(p.notes()))
 
 
@@ -260,7 +260,7 @@ def system(count=1200, render_type='OBJECT', hide=True, bake=False, size=.03):
 
 @case('check: an emitter that shows, and particles that draw nothing')
 def _():
-    stage(); system(hide=False); f = pc.check(render=False, quiet=True); expect(flagged(f, 'emitter', 'shows'), f'an emitter that shows: {f}')
+    stage(); system(hide=False); f = pc.check(render=False, quiet=True); expect(flagged(f, 'emitter', 'shows in the render') and not flagged(f, 'are behind'), f'an emitter that shows: {f}')
     stage(); system(render_type='HALO'); f = pc.check(render=False, quiet=True); expect(any(x.severity == 'should fix' and 'halo' in x for x in f), f'halo particles: {f}')
     stage(); e = system(); bpy.data.objects['flake'].location = (0, 6, 2); f = pc.check(render=False, quiet=True); expect(flagged(f, 'stands in the picture'), f'the copied thing in view: {f}')
     stage(); o = p.snow(); g = o.modifiers[0].node_group; join = g.nodes.new('GeometryNodeJoinGeometry'); cube = g.nodes.new('GeometryNodeMeshCube'); end = next(n for n in g.nodes if n.type == 'GROUP_OUTPUT')
@@ -308,6 +308,172 @@ def _():
     before = (sc.render.filepath, sc.render.resolution_percentage, sc.cycles.samples); f = pc.check(quiet=True)
     expect(flagged(f, 'cannot be made out', 'bright'), f'snow before white: {f}')
     expect((sc.render.filepath, sc.render.resolution_percentage, sc.cycles.samples) == before and not bpy.data.objects['snow'].hide_render, 'the check left its settings behind')
+
+
+def cam_of(sc=None): return (sc or bpy.context.scene).camera
+
+
+def seen_now(o, frame, camera=None):
+    # (matrices of the pieces that show in the picture at this frame)
+    M = at(o, frame); c = camera or bpy.context.scene.camera; view = p.views(c, (frame, frame))[0]
+    return M[shown(M) & p.in_view(M[:, :3, 3], view, .05, 1e4)]
+
+
+def appear_or_go(o, frames, high=.6):
+    # the most pieces that appear, vanish or jump inside the picture from one frame to the next
+    last = at(o, frames[0]); worst = 0
+    for f in frames[1:]:
+        now = at(o, f); jumped = np.linalg.norm(now[:, :3, 3] - last[:, :3, 3], axis=1) > 1.0
+        for M, g, which in ((now, f, jumped | shown(now) & ~shown(last)), (last, f - 1, jumped | shown(last) & ~shown(now))):
+            bpy.context.scene.frame_set(g); c = bpy.context.scene.camera; view = p.views(c, (g, g))[0]; P = M[which & shown(M), :3, 3]
+            P = P[(np.linalg.norm(P - np.array(c.matrix_world.translation), axis=1) > 2) & (P[:, 2] > high)]
+            worst = max(worst, int(p.in_view(P, view, .5, o['far']).sum()))
+        last = now; bpy.context.scene.frame_set(f)
+    return worst
+
+
+@case('a loop is as thick as no loop, and nothing in it starts or ends in the picture, also from high up')
+def _():
+    for kind in ('snow', 'rain', 'leaves'):
+        for length in (48, 240):
+            count = []
+            for loop in (False, True):
+                sc = stage(); sc.frame_end = length; o = getattr(p, kind)(loop=loop); count.append(np.mean([len(seen_now(o, f)) for f in (1, 11, 23, 37)]))
+            expect(abs(count[1] / count[0] - 1) < (.3 if kind == 'leaves' else .15), f'{kind}, {length} frames: {count[0]:.0f} pieces seen without a loop, {count[1]:.0f} with one')
+    sc = stage(); sc.frame_end = 960; o = p.rain(loop=True); every = o['loop']; long_ = np.mean([len(seen_now(o, f)) for f in (1, 400)]); sc.frame_end = 48; o = p.rain(); short = np.mean([len(seen_now(o, f)) for f in (1, 30)])
+    expect(every < 960 and not 960 % every and abs(long_ / short - 1) < .2, f'rain in a loop of 960 frames: {long_:.0f} drops seen for {short:.0f}, repeating every {every}')
+    sc = stage(); bpy.data.objects.remove(bpy.data.objects['wall']); c = sc.camera; c.location.z = 20; c.rotation_euler.x = math.radians(90); bpy.context.view_layer.update()
+    o = p.snow(wind=1, loop=True); n = appear_or_go(o, list(range(1, 49))); expect(n == 0, f'{n} flakes start or end in the picture of a loop seen from 20 m')
+    stage(); o = p.snow(area=((-4, 2, 4), (4, 10, 7)), loop=True); M = at(o, 20); expect(M[shown(M), 2, 3].min() > 3.99, f'a given box leaks down to {M[shown(M), 2, 3].min():.1f}')
+
+
+def under(o, x=(-3, 1), y=(4, 8), top=3.0):
+    M = at(o, 20); P = M[shown(M), :3, 3]
+    return int(((P[:, 0] > x[0]) & (P[:, 0] < x[1]) & (P[:, 1] > y[0]) & (P[:, 1] < y[1]) & (P[:, 2] < top)).sum())
+
+
+@case('what shelters: a roof, also as a collection instance or of glass; not fog, not a sky dome, not a hidden collection')
+def _():
+    sc = stage(); fog = box('fog', (-40, -20, -1), (40, 50, 30)); m = fog.data.materials[0]; nt = m.node_tree; out_ = nt.nodes['Material Output']; nt.links.remove(out_.inputs['Surface'].links[0]); nt.links.new(nt.nodes.new('ShaderNodeVolumePrincipled').outputs[0], out_.inputs['Volume'])
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=80); me = bpy.data.meshes.new('sky'); bm.to_mesh(me); bm.free(); sc.collection.objects.link(bpy.data.objects.new('sky', me))
+    hidden = bpy.data.collections.new('hidden'); sc.collection.children.link(hidden); ghost = box('ghost', (-3, 4, 3), (1, 8, 3.2)); sc.collection.objects.unlink(ghost); hidden.objects.link(ghost); hidden.hide_render = True
+    bpy.context.view_layer.update(); o = p.snow(); expect(under(o) > 20, f'{under(o)} flakes under fog, a sky dome and a hidden roof')
+    for how in ('instance', 'glass'):
+        sc = stage(); roof = box('roof', (-3, 4, 3), (1, 8, 3.2))
+        if how == 'glass': roof.visible_shadow = False
+        else:
+            col = bpy.data.collections.new('roofs'); sc.collection.objects.unlink(roof); col.objects.link(roof); e = bpy.data.objects.new('inst', None); e.instance_type, e.instance_collection = 'COLLECTION', col; sc.collection.objects.link(e); bpy.context.view_layer.update()
+        o = p.snow(); expect(under(o) == 0, f'{under(o)} flakes under a roof of the kind {how}')
+
+
+@case('a builder takes away only what a builder made, and leaves no material behind')
+def _():
+    sc = stage(); me = bpy.data.meshes.new('petal'); me.from_pydata([(-.05, -.05, 0), (.05, -.05, 0), (0, .05, 0)], [], [(0, 1, 2)]); petal = bpy.data.objects.new('petal', me); mine = bpy.data.objects.new('mine', me); sc.collection.objects.link(mine)
+    petal.use_fake_user = True; ground = bpy.data.objects['ground']; ground['particles'] = 'snow'; before = len(bpy.data.materials)
+    o = p.leaves(shapes=[petal]); o = p.leaves(shapes=[petal]); p.snow(); p.snow(); n = int(shown(at(o, 10)).sum())
+    expect(n > 20 and 'petal' in bpy.data.objects and 'mine' in bpy.data.objects and 'ground' in bpy.data.objects, f'{n} petals after a second call; left: {[x.name for x in bpy.data.objects]}')
+    p.clear(); expect(len(bpy.data.materials) == before and 'petal' in bpy.data.objects and 'petal' in bpy.data.meshes, f'materials {before} before, {len(bpy.data.materials)} after')
+
+
+@case('cameras: markers are refused in words and checked by the camera that films; an orthographic one gets depth; a zoom is said')
+def _():
+    import contextlib, io
+    sc = stage(); b = bpy.data.objects.new('far cam', sc.camera.data.copy()); sc.collection.objects.link(b); b.location = (70, -2, 1.7); b.rotation_euler = sc.camera.rotation_euler
+    for f, c in ((1, sc.camera), (25, b)): sc.timeline_markers.new(c.name, frame=f).camera = c
+    sc.frame_set(1); bpy.context.view_layer.update()
+    try: p.snow(); expect(False, 'two cameras on markers, and something was built')
+    except ValueError as e: expect('markers' in str(e) and 'area' in str(e), str(e))
+    with contextlib.redirect_stdout(io.StringIO()): p.snow(camera=bpy.data.objects['cam'])
+    f = pc.check(render=False, quiet=True); expect(flagged(f, 'does not cover the shot'), f'the second camera has no snow: {f}')
+    sc = stage(); sc.camera.data.type, sc.camera.data.ortho_scale = 'ORTHO', 20; sc.camera.rotation_euler.x = math.radians(90); bpy.context.view_layer.update()
+    for kind in ('snow', 'rain'):
+        o = getattr(p, kind)(); P = seen_now(o, 10)[:, :3, 3]; expect(o['far'] - o['near'] > 5 and 300 < len(P) < 20000 and P[:, 1].std() > 2, f'{kind}, orthographic: near {o["near"]:.2f}, far {o["far"]:.2f}, {len(P)} seen, spread {P[:, 1].std():.1f} m in depth')
+    sc = stage(); c = sc.camera.data; c.lens = 20; c.keyframe_insert('lens', frame=1); c.lens = 200; c.keyframe_insert('lens', frame=48); said = io.StringIO()
+    with contextlib.redirect_stdout(said): p.snow()
+    expect('split the shot' in said.getvalue(), f'a zoom of ten times and not a word: {said.getvalue()!r}')
+
+
+@case('check: an effect that no render shows, a wall before the camera, another unit, other frames a second; no alarm for a look straight down or a realized effect')
+def _():
+    stage(); o = p.snow(); o.modifiers[0].show_render = False; f = pc.check(render=False, quiet=True); expect(flagged(f, 'switched off'), f'modifier off: {f}')
+    sc = stage(); o = p.snow(); col = bpy.data.collections.new('fx'); sc.collection.children.link(col); sc.collection.objects.unlink(o); col.objects.link(o); col.hide_render = True
+    f = pc.check(render=False, quiet=True); expect(flagged(f, 'collection'), f'a hidden collection: {f}')
+    stage(); box('screen', (-3, -.8, 0), (3, -.6, 5)); p.snow(); f = pc.check(render=False, quiet=True); expect(flagged(f, 'are behind', 'screen'), f'a wall before the camera: {f}')
+    sc = stage(); p.snow(); sc.render.fps = 60; f = pc.check(render=False, quiet=True); expect(flagged(f, 'frames a second'), f'60 instead of 24: {f}')
+    sc = stage(); sc.unit_settings.scale_length = 100; p.snow(); f = pc.check(render=False, quiet=True); expect(flagged(f, 'one unit'), f'another unit: {f}')
+    sc = stage(); sc.camera.location = (0, 5, 8); sc.camera.rotation_euler = (0, 0, 0); bpy.context.view_layer.update(); p.snow(); f = [x for x in pc.check(render=False, quiet=True) if x.severity != 'note']; expect(not f, f'straight down: {f}')
+    stage(); o = p.snow(amount=.2); g = o.modifiers[0].node_group; end = next(n for n in g.nodes if n.type == 'GROUP_OUTPUT'); r = g.nodes.new('GeometryNodeRealizeInstances')
+    g.links.new(end.inputs[0].links[0].from_socket, r.inputs[0]); g.links.new(r.outputs[0], end.inputs[0]); f = [x for x in pc.check(render=False, quiet=True) if x.severity != 'note']; expect(not f, f'a realized effect: {f}')
+
+
+@case('check: a burst that is baked has no must fix; particles with nothing to copy, too many pieces, flakes too large; a hidden source; the frame is put back')
+def _():
+    sc = stage(); e = system(); s_ = e.particle_systems[0].settings; s_.frame_start, s_.frame_end, s_.lifetime = 1, 6, 20; bpy.ops.ptcache.bake_all(bake=True)
+    f = pc.check(render=False, quiet=True); expect(not [x for x in f if x.severity == 'must fix'], f'a baked burst: {f}')
+    stage(); e = system(); e.particle_systems[0].settings.instance_object = None; f = pc.check(render=False, quiet=True); expect(flagged(f, 'nothing to copy'), f'nothing to copy: {f}')
+    stage(); e = system(); bpy.data.objects['flake'].location = (0, 17, 2); f = pc.check(render=False, quiet=True); expect(not flagged(f, 'stands in the picture'), f'a source behind the wall: {f}')
+    stage(); most, p.MOST = p.MOST, 500
+    try:
+        o = p.snow(); f = pc.check(render=False, quiet=True); expect(o['count'] <= 500 + 4 and flagged(f, 'pieces', 'fewer'), f'the cap: {o["count"]}, {f}')
+    finally: p.MOST = most
+    stage(); o = p.snow(); g = o.modifiers[0].node_group; put = next(n for n in g.nodes if n.type == 'INSTANCE_ON_POINTS'); m = g.nodes.new('ShaderNodeMath'); m.operation = 'MULTIPLY'; m.inputs[1].default_value = 12
+    g.links.new(put.inputs['Scale'].links[0].from_socket, m.inputs[0]); g.links.new(m.outputs[0], put.inputs['Scale']); f = pc.check(render=False, quiet=True); expect(flagged(f, 'twentieth'), f'flakes twelve times as large: {f}')
+    sc = stage(); p.snow(); sc.frame_set(7, subframe=.5); pc.made_out(sc.camera, quiet=True, frame=20); expect((sc.frame_current, sc.frame_subframe) == (7, .5), f'the frame was left at {sc.frame_current} + {sc.frame_subframe}')
+
+
+@case('a written file: fbx, a particle system in a glb, and usd without real faces are each said')
+def _():
+    stage(); p.snow(); path = out('a.fbx'); open(path, 'wb').close(); f = pc.exported(path, quiet=True); expect(flagged(f, 'nothing of the motion'), f'fbx: {f}')
+    path = out('a.usd'); open(path, 'wb').close(); f = pc.exported(path, quiet=True); expect(flagged(f, 'empty objects'), f'usd: {f}')
+    stage(); system(); path = out('b.glb'); bpy.ops.export_scene.gltf(filepath=path); f = pc.exported(path, quiet=True); expect(flagged(f, 'none of the particles'), f'a particle system: {f}')
+
+
+@case('the fall itself: speeds, streaks, sway, sizes, count, wind, turning, the lens and the ends')
+def _():
+    stage(); o = p.rain(wind=0); a, b = at(o, 10), at(o, 11); both = shown(a) & shown(b); v = (a[both, 2, 3] - b[both, 2, 3]) * 24; v = v[(v > 0) & (v < 20)]
+    expect(6.9 < np.percentile(v, 1) and np.percentile(v, 99) < 9.6, f'rain falls at {np.percentile(v, 1):.1f} to {np.percentile(v, 99):.1f} m/s')
+    long = np.linalg.norm(a[shown(a), :3, 2], axis=1); expect(.13 < np.median(long) < .21, f'a streak of {np.median(long):.2f} m for half a frame of fall')
+    lean = a[shown(a), :3, 2] / long[:, None]; expect(.004 < lean[:, 0].std() < .03, f'lean spread {lean[:, 0].std():.4f}')
+    o = p.rain(wind=0, shutter=1.0); M = at(o, 10); twice = np.median(np.linalg.norm(M[shown(M), :3, 2], axis=1)); expect(1.8 < twice / np.median(long) < 2.2, f'shutter twice as long, streaks {twice / np.median(long):.1f} times')
+    stage(); o = p.snow(wind=0); a, b, c = at(o, 10), at(o, 16), at(o, 22); ok = shown(a) & shown(b) & shown(c); bend = (c[ok, :3, 3] - 2 * b[ok, :3, 3] + a[ok, :3, 3])[:, 0]; bend = bend[np.abs(bend) < 1]
+    expect(bend.std() > .004, f'snow does not sway: {bend.std():.4f}')
+    size = np.linalg.norm(a[shown(a), :3, 0], axis=1); expect(size.std() > .15 * size.mean(), 'flakes are all one size')
+    n = len(seen_now(o, 10)); expect(4500 < n < 8500, f'{n} flakes in the picture at amount 1')
+    eye = np.array(cam_of().location); near = np.linalg.norm(a[shown(a), :3, 3] - eye, axis=1).min(); expect(near > .55 * o['near'], f'a flake {near:.2f} m from the lens, near is {o["near"]:.2f}')
+    expect(not o.visible_shadow, 'flakes cast shadows')
+    half = at(o, 10); bpy.context.scene.frame_set(10, subframe=.5); mid = matrices(o); then = at(o, 11); ok = shown(half) & shown(mid) & shown(then) & (np.linalg.norm(then[:, :3, 3] - half[:, :3, 3], axis=1) < 1)
+    off = np.linalg.norm(mid[ok, :3, 3] - (half[ok, :3, 3] + then[ok, :3, 3]) / 2, axis=1); expect(off.mean() < .005, f'half way between two frames the flakes are {off.mean():.3f} m from half way')
+    stage(); o = p.snow(wind=(0, 2)); a, b = at(o, 10), at(o, 11); ok = shown(a) & shown(b); dy = np.median(b[ok, 1, 3] - a[ok, 1, 3]) * 24; expect(1.5 < dy < 2.5, f'wind of 2 m/s along Y carries {dy:.2f}')
+    stage(); o = p.rain(area=((-3, 4, 0), (3, 9, 4))); jumps = 0; a = at(o, 1)
+    for f in range(2, 14):
+        b = at(o, f); ok = shown(a) & shown(b); jumps += int((np.linalg.norm(b[ok, :3, 3] - a[ok, :3, 3], axis=1) > 1).sum()); a = b
+    expect(jumps == 0, f'{jumps} drops are seen to jump from the bottom to the top')
+    stage(); o = p.leaves(color='#2040ff'); mats = {n_.inputs['Object'].default_value.data.materials[0] for n_ in o.modifiers[0].node_group.nodes if n_.label == 'piece'}
+    expect(all(m.diffuse_color[2] > m.diffuse_color[0] for m in mats), 'color= of the leaves is not kept')
+    a, b = at(o, 10), at(o, 14); ok = shown(a) & shown(b); turned = np.abs(a[ok, :3, :3] - b[ok, :3, :3]).max((1, 2)) / np.linalg.norm(a[ok, :3, 0], axis=1); expect(np.median(turned) > .1, f'leaves do not turn: {np.median(turned):.2f}')
+
+
+@case('a tree: its leaves start on its twigs or above the picture, and its own material is left as it was')
+def _():
+    import tree
+    sc = stage(); bpy.data.objects.remove(bpy.data.objects['wall']); c = sc.camera; oak = tree.grow('maple', height=7, seed=2, detail=.25, season='autumn', at=(0, 12, 0))
+    leaf = oak.sprays[0].data.materials[1]; was = tuple(leaf.diffuse_color); o = p.leaves(oak, amount=4); p.leaves(oak, drawn=True); expect(tuple(leaf.diffuse_color) == was and leaf.node_tree.nodes.get('Principled BSDF'), 'the leaf of the tree was changed')
+    o = p.leaves(oak, amount=4, wind=0)
+    dg = bpy.context.evaluated_depsgraph_get(); lv = next(x for x in oak.wood.children if x.get('nature') == 'leaves'); twigs = np.array([i.matrix_world.translation[:] for i in dg.object_instances if i.is_instance and i.parent.original == lv])
+    view = p.views(c, (1, 1))[0]; last = at(o, 1); born = []
+    for f in range(2, 48):
+        now = at(o, f); new = shown(now) & (~shown(last) | (np.linalg.norm(now[:, :3, 3] - last[:, :3, 3], axis=1) > 1)); P = now[new, :3, 3]; born += list(P[p.in_view(P, view, .5, 60)]); last = now
+    born = np.array(born).reshape(-1, 3); far = np.array([np.linalg.norm(twigs - q, axis=1).min() for q in born]) if len(born) else np.zeros(0)
+    metric('leaves: born in the picture away from a twig', int((far > .5).sum())); expect(len(born) > 20 and (far > .5).mean() < .02, f'{int((far > .5).sum())} of {len(born)} leaves appear in the picture more than half a metre from any twig')
+
+
+@case('dust: a spot lights only its cone, and amount changes how many')
+def _():
+    sc = room(window=False); bpy.data.objects.remove(bpy.data.objects['sun'])
+    l = bpy.data.objects.new('spot', bpy.data.lights.new('spot', 'SPOT')); sc.collection.objects.link(l); l.data.energy, l.data.spot_size = 200, math.radians(35); l.location = (0, .5, 2.8); bpy.context.view_layer.update()
+    sc.render.resolution_x, sc.render.resolution_y = 640, 400; o = p.dust(); M = at(o, 1); P = M[shown(M), :3, 3]; d = P - np.array(l.location); angle = np.degrees(np.arccos(-d[:, 2] / np.linalg.norm(d, axis=1)))
+    expect(len(P) > 60 and angle.max() < 19, f'{len(P)} motes, as far as {angle.max() if len(P) else 0:.0f} degrees off the axis of a cone of 17.5')
+    many = shown(at(p.dust(amount=3), 1)).sum(); expect(2.2 < many / len(P) < 4, f'amount 3 gives {many / len(P):.1f} times the motes')
 
 
 @case('pictures: snow, rain and dust show in Cycles')
