@@ -343,7 +343,7 @@ def _():
 @case('the roof is finished: ridge tiles on the ridges, lead in the valley and round the chimney, curtains in the windows')
 def _():
     p = simple(ELL); p.chimney(); p.window(2, at=2.5); made = built(p); roof = made['roof'][0]; top = world(roof)[:, 2].max()
-    expect(made.get('ridge') and max(world(o)[:, 2].max() for o in made['ridge']) > top + .08, 'no ridge tiles stand over the ridge')
+    expect(made.get('ridge') and max(world(o)[:, 2].max() for o in made['ridge']) > top + .05, 'no ridge tiles stand over the ridge')
     expect(made.get('valley') and {s.material.name for o in made['valley'] for s in o.material_slots} == {'house lead'}, 'no lead in the valley')
     expect(made.get('flashing') and sound_mesh(made['flashing'][0])[0] == 0, 'no lead round the chimney')
     lead = world(made['flashing'][0]); stack = world(made['chimney'][0])

@@ -143,7 +143,7 @@ def drawn(folder, plan=cottage, views=VIEWS, name='drawn', at=FIGURE):
     t.light((-.55, -.65, .55), cast=True)
     shades = {'brick': ('#c8694a', '#8d4453'), 'render': ('#f2e6c4', '#b7a6b4'), 'tile': ('#8a4a4c', '#5b3047'), 'stone': ('#d6ccb2', '#958aa0'),
               'wood': ('#f4efe2', '#a9a7c0'), 'door': ('#2f8a80', '#215572'), 'glass': ('#86b6cf', '#43608a'), 'metal': ('#4a5364', '#2e3148'),
-              'pot': ('#c9684a', '#853f52'), 'boards': ('#b98a5c', '#7b5260'), 'plaster': ('#efe8da', '#b0a6b8'), 'ridge': ('#a4544a', '#63303f'),
+              'pot': ('#c9684a', '#853f52'), 'boards': ('#b98a5c', '#7b5260'), 'plaster': ('#efe8da', '#b0a6b8'), 'ridge': ('#955150', '#653447'),
               'lead': ('#6d7388', '#474b66'), 'cloth': ('#f3d9a0', '#a98e9a')}
     new = {}
     for key, (light, shade) in shades.items():
@@ -182,8 +182,18 @@ def room(folder):
     for o in list(bpy.context.scene.objects):
         if o.name.startswith('figure'): o.location += Vector((1.3, 5.1, .3)) - Vector(FIGURE)
     ground((.09, .15, .035))
-    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=24, azimuth=-80, expose=3.3)
+    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=24, azimuth=-80, expose=2.6)
     for o in made.get('glass', []): o.visible_shadow = False            # or the sun reaches the floor only as noise: glass is no shade
+    for o in made.get('glass', []):                                     # the sky as each window of the room gives it: a soft lamp behind the pane
+        co = [o.matrix_world @ Vector(c) for c in o.bound_box]; lo = Vector([min(c[i] for c in co) for i in range(3)]); hi = Vector([max(c[i] for c in co) for i in range(3)])
+        mid = (lo + hi) / 2; size_ = hi - lo
+        if mid.z > 2.6 or mid.x > 5.5: continue
+        out = Vector((0, 1, 0)) if size_.y < size_.x else Vector((1, 0, 0))
+        if out.dot(mid - Vector((2.9, 4.1, mid.z))) < 0: out = -out
+        d = bpy.data.lights.new('window', 'AREA'); d.shape = 'RECTANGLE'; d.size, d.size_y = max(size_.x, size_.y), size_.z; d.energy = 22 * d.size * d.size_y; d.color = (.82, .9, 1.0)
+        lamp = bpy.data.objects.new('window', d); bpy.context.scene.collection.objects.link(lamp); lamp.location = mid - out * .06; lamp.rotation_euler = (-out).to_track_quat('-Z', 'Z').to_euler()
+        lamp.visible_camera = False
+    house.material('plaster').node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.9, .9, .88, 1)
     wood = house.material('boards'); linen = house.material('stone')
     def box(x0, y0, z0, x1, y1, z1, mat):
         m = house._Mesh(); m.cell([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1, ('m',) * 6)

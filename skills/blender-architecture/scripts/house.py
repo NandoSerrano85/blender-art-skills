@@ -25,7 +25,7 @@ LINTEL, SILL, PROUD = .15, .06, .05
 SIZES = {'england': dict(storey=2.7, wall=.3, partition=.1, plinth=.3, door=(.96, 2.1), window=(1.1, 1.2), sill=.9, pitch=40, overhang=.3, verge=.15)}
 # what a texture of a material covers, in metres, and the units in it across and up: (width, height, units across, units up)
 TEXTURES = {'brick': (.9, .9, 4, 12), 'tile': (1.2, 1.035, 4, 3), 'boards': (.6, 2.4, 4, 1), 'render': (2.0, 2.0, 0, 0), 'plaster': (2.0, 2.0, 0, 0)}
-COLOURS = {'brick': (.47, .16, .09), 'render': (.80, .74, .62), 'plaster': (.82, .79, .73), 'tile': (.16, .07, .06), 'ridge': (.28, .09, .05), 'lead': (.16, .18, .21), 'cloth': (.72, .62, .45), 'boards': (.36, .21, .10),
+COLOURS = {'brick': (.47, .16, .09), 'render': (.80, .74, .62), 'plaster': (.82, .79, .73), 'tile': (.16, .07, .06), 'ridge': (.22, .08, .055), 'lead': (.16, .18, .21), 'cloth': (.72, .62, .45), 'boards': (.36, .21, .10),
            'stone': (.52, .48, .40), 'wood': (.75, .72, .65), 'door': (.05, .16, .14), 'glass': (.45, .60, .68), 'metal': (.05, .055, .06), 'pot': (.42, .14, .08)}
 
 
@@ -440,7 +440,7 @@ def _drawn_picture(kind, colour, share, seed):
     v, u = np.mgrid[0:N, 0:N] / N; course = np.floor(v * ny).astype(int); x = u * nx + (course % 2) * .5; col = np.floor(x).astype(int) % nx
     mine = np.zeros((ny, nx), bool); tone = np.zeros((ny, nx))
     while mine.sum() < share * nx * ny:                                # a group: one to three units side by side, now and then two courses
-        j, i, n, t = rng.integers(ny), rng.integers(nx), rng.integers(1, 4), rng.choice((-.14, -.07, .08))
+        j, i, n, t = rng.integers(ny), rng.integers(nx), rng.integers(2, 5) if kind == 'tile' else rng.integers(1, 4), rng.choice((-.14, -.07, .08))   # tiles: upright joints show only in a row of them
         for c in range(2 if kind == 'brick' and rng.random() < .35 else 1):
             for k in range(n - c): mine[(j + c) % ny, (i + k) % nx] = True; tone[(j + c) % ny, (i + k) % nx] = t
     drawn = mine[course, col]; px[drawn] *= (1 + tone[course, col])[drawn][:, None]
@@ -450,7 +450,7 @@ def _drawn_picture(kind, colour, share, seed):
         px[joint] = base * .68
     else:
         px[up * h / ny < .035] = base * .62                            # the courses carry the roof; single tiles are only hinted
-        px[drawn & (across * w / nx < .014)] = base * .68
+        px[drawn & (across * w / nx < .03)] = base * .6
     return np.clip(px, 0, 1)
 
 
@@ -746,11 +746,11 @@ def _ridges(plan, wings, pieces, thick, part, stacks):
             for t in (t0, t1):
                 p = a + (b - a) * t
                 def on(plane, q): return z0 + plane[0] * q.x + plane[1] * q.y + plane[2] + thick
-                half = .1 if valley else .14
+                half = .1 if valley else .12
                 left, right = p + n * half, p - n * half; mz = on(pl, p)
                 sec = [(left, on(pl, left)), (p, mz), (right, on(ol, right))]
                 if valley: sec += [(right, on(ol, right) + .005), (p, mz + .005), (left, on(pl, left) + .005)]
-                else: sec += [(right, on(ol, right) + .05), (p - n * .075, mz + .095), (p, mz + .12), (p + n * .075, mz + .095), (left, on(pl, left) + .05)]
+                else: sec += [(right, on(ol, right) + .025), (p - n * .065, mz + .055), (p, mz + .07), (p + n * .065, mz + .055), (left, on(pl, left) + .025)]
                 ring.append([(*world(q), h) for q, h in sec])
             m = _Mesh(); mat = 'lead' if valley else 'ridge'; size = len(ring[0]); kind = 'valley' if valley else 'ridge'
             for i in range(size): m.face([ring[0][i], ring[0][(i + 1) % size], ring[1][(i + 1) % size], ring[1][i]], mat, False)
@@ -767,10 +767,10 @@ def _ridges(plan, wings, pieces, thick, part, stacks):
         turns = []
         for a in sorted(w % math.tau for w in ways):
             if not turns or a - turns[-1] > .05: turns.append(a)
-        rim = [p + Vector((math.cos(a), math.sin(a))) * .18 for a in turns]
+        rim = [p + Vector((math.cos(a), math.sin(a))) * .16 for a in turns]
         if any(_under(wings, q) is None for q in rim): continue
-        low = [(*world(q), z0 + _under(wings, q) + thick + .004) for q in rim]; up = [(x, y, z + .075) for x, y, z in low]
-        m = _Mesh(); mid, apex = (*world(p), top + .004), (*world(p), top + .16)
+        low = [(*world(q), z0 + _under(wings, q) + thick + .004) for q in rim]; up = [(x, y, z + .055) for x, y, z in low]
+        m = _Mesh(); mid, apex = (*world(p), top + .004), (*world(p), top + .11)
         for i in range(len(rim)):
             j = (i + 1) % len(rim)
             m.face([low[i], low[j], up[j], up[i]], 'ridge', False); m.face([up[i], up[j], apex], 'ridge', False); m.face([low[j], low[i], mid], 'ridge', False)
