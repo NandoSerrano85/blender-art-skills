@@ -69,10 +69,10 @@ function toon(e,src){
   return new THREE.ShaderMaterial({uniforms:U,vertexShader:vert,fragmentShader:frag,side:src.side});
 }
 const byName=Object.fromEntries(L.materials.map(e=>[e.name,e])); const meshes=[]; gltf.scene.traverse(o=>{if(o.isMesh)meshes.push(o)}); const used={};
-for(const m of meshes){ const e=byName[m.material.name]; used[m.material.name]=e.kind;
+for(const m of meshes){ const e=byName[m.material.name]; used[m.material.name]=e.kind; m.userData.paint=m.material.name;
   if(e.kind==='toon') m.material=toon(e,m.material); else if(e.kind==='ink') m.material=ink(e.colour,0,THREE.FrontSide); else if(e.kind!=='file') throw new Error('no way to draw '+e.name); }
 for(const line of L.outlines){ if(line.in_mesh) continue; const name=line.node[line.node.length-1]; let node=null; gltf.scene.traverse(o=>{if(o.userData.name===name)node=o});
-  const parts=node.isMesh?[node]:node.children.filter(c=>c.isMesh); for(const p of parts){ const s=new THREE.Mesh(p.geometry,ink(line.colour,line.width_m,THREE.BackSide)); p.add(s); } }
+  const parts=node.isMesh?[node]:node.children.filter(c=>c.isMesh); for(const p of parts){ const s=new THREE.Mesh(p.geometry,ink((line.by_material||{})[p.userData.paint]||line.colour,line.width_m,THREE.BackSide)); p.add(s); } }
 const cam=new THREE.PerspectiveCamera(C.fov,W/H,0.1,100); cam.position.set(...C.position);
 R.render(scene,cam); window.result={png:R.domElement.toDataURL('image/png'),used};
 } catch(e) { window.result={error:String(e&&e.stack||e)}; }

@@ -418,23 +418,41 @@ def _normal_mapped(mat):
     return any(n.type == 'NORMAL_MAP' for n in lv._graph(mat))
 
 
-def _paints(mats):
+def _paints(mats, standard=True):
     """A shade that lost its colour, and white painted too bright. Read from what toon() recorded on the material, and only where there is a
-    shade to see: a material that is never in shadow (at -1: the white of an eye, a glint) has neither."""
+    shade to see: a material that is never in shadow (at -1: the white of an eye, a glint) has neither. standard: the view is Standard, so
+    a number of the paint is the number on the screen."""
     import colorsys, toon
     notes = []
     for m in sorted(mats, key=lambda m: m.name):
         cel = m.get('cel')
-        if not cel or not cel.get('base') or not cel.get('shadow') or cel.get('at', 0) <= -0.99: continue
-        (_, s0, _), (_, s1, v1) = (colorsys.rgb_to_hsv(*toon._rgb(cel[k])) for k in ('base', 'shadow'))
+        if not cel or cel.get('at', 0) <= -0.99: continue
+        try: base, shade = toon._rgb(cel['base']), toon._rgb(cel['shadow'])
+        except (KeyError, ValueError, TypeError):
+            notes.append(note(f'{m.name}: its paint or its shade is not recorded as a colour, so neither was judged', 'Make the material again with toon.toon', object=m.name)); continue
+        (_, s0, _), (_, s1, v1) = colorsys.rgb_to_hsv(*base), colorsys.rgb_to_hsv(*shade)
         if cel['shadow'] != cel['base'] and v1 > 0.08 and (s1 < 0.06 or (s0 > 0.25 and s1 < 0.5 * s0)):
-            notes.append(should(f'{m.name}: its shade {cel["shadow"]} is grey, with less colour than the paint {cel["base"]} lit: it reads as dirt',
-                                "Give toon(kind=...) and leave shadow= out, or choose a shade with colour in it", object=m.name))
-        bright = max(toon._rgb(cel['base']))
-        if s0 < 0.12 and bright > toon.CEILING + 0.006:       # one step of 8-bit colour over the ceiling is not over it
-            notes.append(note(f'{m.name}: its white {cel["base"]} is above the ceiling for paint ({toon.CEILING} of white on the screen): a highlight on it does not show',
+            said = f'{m.name}: its shade {cel["shadow"]} is grey, with less colour than the paint {cel["base"]} lit'
+            made = toon.kind_shade(cel['base'], cel['kind']) if cel.get('kind') else toon.shadow_of(cel['base'])
+            if s0 < 0.06 and cel['shadow'] != made:          # grey under neutral paint, chosen by hand: manga, a neutral rock
+                notes.append(note(said + ', as chosen by hand', 'Right for manga or a neutral thing; anywhere else it reads as dirt', object=m.name))
+            else: notes.append(should(said + ': it reads as dirt', "Give toon(kind=...) and leave shadow= out, or choose a shade with colour in it", object=m.name))
+        if standard and s0 < 0.12 and max(base) > toon.CEILING + 0.006:       # one step of 8-bit colour over the ceiling is not over it
+            notes.append(note(f'{m.name}: its white {cel["base"]} is above the cap for paint ({toon.CEILING} of white on the screen): it burns out, and blooms in an engine with bloom',
                               "toon(kind='cloth') caps it, or ceiling=; keep the brightest white for glints and lamps", object=m.name))
     return notes
+
+
+def _stale_line(o):
+    """A tinted line that no longer fits the paint under it: the paint was changed or added after ink()."""
+    import toon
+    paints = [s.material for s in o.material_slots if not toon._is_ink(s.material)]
+    inks = [s.material for s in o.material_slots if toon._is_ink(s.material)]
+    for i, p in enumerate(paints):
+        paint, kind, _ = toon._paint_of(p); want = toon.line_of(paint, kind); has = inks[i].get('cel_ink') if i < len(inks) else None
+        if has != want:
+            return should(f'{o.name}: its tinted line no longer fits its paint {p.name if p else "(empty slot)"} (the line there is {has or "missing"}, the paint now takes {want}): the paint was changed or added after the line',
+                          'Call toon.ink or toon.ink_mesh with tint=True again', object=o.name)
 
 
 def check(objs=None, quiet=False, json=None, hero=None):
@@ -447,7 +465,7 @@ def check(objs=None, quiet=False, json=None, hero=None):
     if v.view_transform != 'Standard': notes.append(must(f'the view transform is {v.view_transform}: it greys and shifts every flat colour, so #e2574c on the palette is not #e2574c in the picture', 'Use Standard (toon.setup does)'))
     if v.look not in ('None', ''): notes.append(should(f'the look "{v.look}" changes contrast after the colours were chosen', 'set it to None'))
     if abs(v.exposure) > 0.01 or abs(v.gamma - 1) > 0.01: notes.append(should(f'exposure {v.exposure:+.2f}, gamma {v.gamma:.2f}: flat colours only come out as chosen at exposure 0 and gamma 1'))
-    notes += _paints(toon)
+    notes += _paints(toon, v.view_transform == 'Standard')
     casting = [m.name for m in toon if any(n.bl_idname == 'ShaderNodeShaderToRGB' for n in m.node_tree.nodes)]
     if casting and r.engine == 'CYCLES': notes.append(must(f'{", ".join(casting[:4])} receive cast shadows, which only Eevee can do: in Cycles they render black', 'Render with Eevee, or make them without cast=True', object=", ".join(casting[:4])))
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render and o.data.energy > 0]
@@ -472,6 +490,7 @@ def check(objs=None, quiet=False, json=None, hero=None):
             if bare: notes.append(must(f'{o.name} has no UV map and {mapped[0]} reads a normal map: the picture cannot be placed, and its bends point anywhere', 'Unwrap the mesh (uv_bake.unwrap), or take the normal map off the material', object=o.name))
         if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair', object=o.name))
         ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
+        if asked and o.get('ink_tint'): notes += [x for x in [_stale_line(o)] if x]
         if ink and ink.vertex_group and ink.vertex_group not in o.vertex_groups: notes.append(should(f'{o.name}: its outline names the vertex group "{ink.vertex_group}", which the mesh no longer has, so the line is at full width everywhere', 'Call toon.ink again', object=o.name))
         if not asked: continue
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)

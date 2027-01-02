@@ -202,6 +202,12 @@ def validate(d, glb=None):
             continue
         if not _fields(o, OUTLINE, where, N): continue
         drawn_.append(o['node']); unknown(o['not_carried'], where)
+        by = o.get('by_material', {})
+        if not isinstance(by, dict) or not all(_colour(c) for c in by.values()):
+            N.append(must(f'wrong in the look file: {where} "by_material" is {json.dumps(by)[:60]}, not material names with colours', 'Write the file again, or correct the value'))
+        else:
+            odd = sorted(set(by) - {m.get('name') for m in mats if isinstance(m.get('name'), str)})
+            if odd: N.append(must(f'wrong in the look file: {where} "by_material" names {", ".join(odd[:4])}, which is not among the materials', 'Write the file again (toon.look)'))
         if 'width_blender_m' in o: _fields(o, {'width_blender_m': _rule(0, above=True)}, where, N)
     twice = sorted('/'.join(n) for n, k in collections.Counter(map(tuple, drawn_)).items() if k > 1)
     if twice: N.append(must(f'wrong in the look file: two outlines for the node {", ".join(twice[:4])}', 'Write the file again'))

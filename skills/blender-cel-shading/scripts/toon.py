@@ -15,7 +15,7 @@ What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check
 import colorsys, hashlib, math, numbers
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-import finding
+import finding, leaving
 from finding import note
 from mathutils import Vector
 
@@ -51,12 +51,12 @@ def light_of(color, amount=0.35):
 # The multiples of the lit paint, on the numbers of '#rrggbb' as the screen shows them. A shade colour by material after Andrew DiZenzo's
 # anime-pilot (MIT, https://github.com/andrewtdiz/anime-pilot), as issue 135 records it; the light ends of cloth and skin, the steps and the
 # line tints are ours, chosen by eye.
-SHADE_OF = {'skin': ((.927, .765, .78), (.80, .74, .78)), 'cloth': ((.83, .82, .94), (.50, .50, .62)),      # two rows: (light paint, dark paint)
+SHADE_OF = {'skin': ((.927, .765, .78), (.80, .74, .78)), 'cloth': ((.79, .78, .92), (.62, .62, .76)),      # two rows: (light paint, dark paint)
             'gear': (.52, .52, .64), 'hair': (.60, .60, .74)}
 BETWEEN = {'skin': (.40, .88), 'cloth': (.20, 1.0)}        # the brightness of the paint at which the dark and the light row hold alone
 STEP_OF = {'skin': (.04, .014), 'cloth': (.02, .012), 'gear': (.02, .012), 'hair': (.04, .012)}      # (at, soft): one hard step; softer is soft=, by hand
 LINE_OF = {'skin': (.58, .33, .29), 'cloth': (.38, .36, .48), 'gear': (.30, .29, .38), 'hair': (.40, .37, .50), None: (.38, .34, .44)}
-CEILING = .97                                              # of white on the screen (247 of 255): no cloth is painted brighter, so a highlight still shows
+CEILING = .97                                              # of white on the screen (247 of 255): no channel of cloth is painted brighter, so white does not burn out or bloom
 
 
 def _rgb(color):
@@ -65,6 +65,11 @@ def _rgb(color):
 
 
 def _times(color, factors): return _hex_of(a * b for a, b in zip(_rgb(color), factors))
+
+
+def _capped(color, ceiling):
+    p = _rgb(color)
+    return _hex_of(x * ceiling / max(p) for x in p) if ceiling < 1 and max(p) > ceiling else color
 
 
 def _hex_of(rgb): return '#%02x%02x%02x' % tuple(round(min(1.0, max(0.0, x)) * 255) for x in rgb)
@@ -76,30 +81,51 @@ def _kind(kind):
 
 
 def kind_shade(color, kind):
-    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender, black cloth deep blue. -> '#rrggbb'"""
+    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender, black cloth deep blue. A warm paint of cloth,
+    gear or hair shades warm. 'skin' is for human skin: a green or blue one takes shadow= by hand. -> '#rrggbb'"""
     p = _rgb(color); m = SHADE_OF[_kind(kind)]
     if kind in BETWEEN:
-        low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (.2126 * p[0] + .7152 * p[1] + .0722 * p[2] - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
+        low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (_luma(p) - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
     shade = tuple(a * b for a, b in zip(p, m))
     return _hex_of(_warm(p, shade)) if kind != 'skin' else _hex_of(shade)
 
 
-def _warm(paint, shade, value=None):
-    """A yellow paint (hue about 35 to 60 degrees: blond, brass, yellow cloth) times a cool factor goes olive. Its shade is turned toward
-    orange in its place, at least as saturated: blond to a honey brown, brass to a burnt amber. Toward the ends of the range it blends in.
-    value: how bright the turned colour is (the line gives its own)."""
-    h, s, v = colorsys.rgb_to_hsv(*paint); h *= 360
-    share = min(1.0, max(0.0, (h - 28) / 7)) * min(1.0, max(0.0, (68 - h) / 6)) * min(1.0, max(0.0, (s - .2) / .15))
-    if not share: return shade
-    s1 = min(1.0, max(.5, s + (1 - s) * .22)); h1 = min(h - 12, 60 * (1 - .27 / s1))      # the second bound keeps green under .75 of red
-    warm = colorsys.hsv_to_rgb(h1 / 360, s1, v * min(.82, max(.65, .95 - .3 * s)) if value is None else value)
-    return tuple(a + (b - a) * share for a, b in zip(shade, warm))
+def _luma(rgb): return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2]
+
+
+def _smooth(x):
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def _warm(paint, cool, line=False):
+    """A cool factor cancels the colour of a cream or a beige and leaves grey, and turns a yellow olive. A warm paint (red through yellow)
+    takes a warm tint in its place: all of it from a little saturation up, none for a neutral paint, and every step between is gradual, so
+    that two near paints have near shades. Red, orange and brown of full colour keep the cool one. cool: what the kind's factor gave.
+    line: for the ink, which stays as dark as it was."""
+    h, s, v = colorsys.rgb_to_hsv(*paint); h = (h * 360 + 180) % 360 - 180
+    yellow = _smooth((h - 18) / 24)
+    r, g, b = paint
+    red_over_blue = (max(r, (r + g) / 2) - b) / max(v, .3)       # how warm or yellow the paint is: 0 for a neutral one, and it grows evenly from there
+    share = _smooth((red_over_blue - .02) / .07) * (yellow + (1 - yellow) * (1 - _smooth((s - .3) / .3)))
+    if not share: return cool
+    green = .87 - .125 * _smooth((s - .2) / .2)          # of red, at most: under .75 for a yellow of any strength, or it reads olive
+    capped = 1 - _smooth((h - 62) / 18)                  # past yellow the paint is green, and keeps its green
+    warm = (r, g * .86 + min(0.0, green * r - g * .86) * capped, b * .80)
+    if line: k = max(cool) / max(warm)
+    else:
+        k = _luma(cool) / max(_luma(warm), 1e-6)            # as bright as the cool shade, and a strong yellow brighter: honey, amber
+        k += max(0.0, min(.82, max(.65, .95 - .3 * s)) - k) * yellow * _smooth((s - .1) / .4)
+    r, g, b = (c + (min(1.0, w * k) - c) * share for c, w in zip(cool, warm))
+    if not line:                     # half way from the cool tint to the warm one a pale yellow would pass through grey: taken through rose instead
+        g -= max(0.0, .08 * _smooth(share * 6) * max(r, g, b) - (max(r, g, b) - min(r, g, b)))
+    return r, g, b
 
 
 def line_of(color, kind=None):
     """The ink round a paint: a dark tint of it, warmer on skin. -> '#rrggbb'"""
     p = _rgb(color); line = tuple(a * b for a, b in zip(p, LINE_OF[_kind(kind)]))
-    return _hex_of(_warm(p, line, max(line))) if kind != 'skin' else _hex_of(line)      # a yellow paint's line turns with its shade
+    return _hex_of(_warm(p, line, line=True)) if kind != 'skin' else _hex_of(line)
 
 
 def setup(size=(1600, 1200), transparent=False, supersample=1):
@@ -262,9 +288,11 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
     """One flat material.
     kind: what it is made of, 'skin', 'cloth', 'gear' or 'hair'. Without shadow= the kind makes the shade from the paint (kind_shade), and
     without at= and soft= it gives the step, hard for all four (a wider one is soft=, by hand). ink(tint=True) reads the kind too.
-    ceiling: paint brighter than this share of white on the screen is scaled down to it ('cloth': 0.97; 1 is no ceiling; 0.945 is 0.88 of
-    linear light, for an engine with bloom). lift: shade that faces the viewer is this much lighter, as a second flat tone (none unless
-    asked; 0.1 is a start). Both work on color, not on a picture= or on layers=.
+    ceiling: a paint with a channel above this share of white on the screen is scaled down until it is not ('cloth': 0.97; 1 is no ceiling;
+    0.945 is 0.88 of linear light, for an engine with bloom). It dims any bright cloth, a full yellow or red as well as white. It keeps
+    paint from burning out and from bloom; it does not make a highlight on white easy to see: tint highlight= or darken the cloth for that.
+    It works on color and on layers=. lift: shade that faces the viewer is this much lighter, as a second flat tone that stays under the
+    lit paint (none unless asked; 0.1 is a start); not with picture= or layers=.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
     fade: (colour, z_low, z_high), a soft wash up the object in world height, like an airbrush over the cel.
@@ -272,7 +300,8 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
     paint: name of a grey vertex colour, 0.5 neutral, that pushes parts into light or shadow whatever the lamp does.
     band: (z, height, colour) the jagged halo of light on anime hair.
     picture: a colour picture placed by UVs, for a painted or baked surface; it must hold no light of its own (bake_hero_asset takes it out).
-    color is then the one colour that stands for it: its shadow is turned and darkened the way shadow_of(color) is.
+    color is then the one colour that stands for it: its shadow is turned and darkened the way the shade of color is (shadow_of, or with
+    kind= kind_shade: one multiplier for the whole picture, so a yellow stand-in colour shades the white and blue parts of it warm too).
     layers: [(attribute, colour) or (attribute, colour, shadow), ...], other colours painted over color where that point attribute (0 to 1) is over a half, each
     over those before it, with a torn edge about a metre wide: a drawn ground from the masks of a layered one, e.g. ('mask.path', '#e2c98c').
     normal_map: a baked tangent normal map (an image or a path; OpenGL, read as data) on the mesh's UV map. It moves the edge of the shadow
@@ -289,13 +318,15 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
     the name of an empty made by light(direction, name=...) and parent that."""
     if normal_mask is not None and normal_map is None: raise ValueError('normal_mask without normal_map: there is nothing for it to hold back')
     _kind(kind)
+    as_hex = lambda c: c if isinstance(c, str) else _hex_of(_rgb(c))      # linear numbers, as lin() takes them: kept as '#rrggbb' for the line and the check
+    color = as_hex(color); shadow = as_hex(shadow) if shadow else shadow; deep = as_hex(deep) if deep and deep is not True else deep
     step = STEP_OF.get(kind, (0.02, 0.012)); at = step[0] if at is None else at; soft = step[1] if soft is None else soft
     ceiling = (CEILING if kind == 'cloth' else 1.0) if ceiling is None else ceiling
     lift = 0.0 if lift is None else lift
     if not 0 < ceiling <= 1: raise ValueError(f'ceiling={ceiling}: the brightest that paint may be, over 0 to 1 (1 is no ceiling)')
     if not 0 <= lift <= 1: raise ValueError(f'lift={lift}: how much lighter the shade is where it faces the viewer, from 0 to 1')
     if lift and (picture or layers): raise ValueError('lift= lightens one shade colour: leave it out with picture= or layers=')
-    if ceiling < 1 and max(_rgb(color)) > ceiling: color = _hex_of(x * ceiling / max(_rgb(color)) for x in _rgb(color))
+    color = _capped(color, ceiling)
     bumps = _normal_picture(normal_map) if normal_map is not None else None
     hold = _data_picture(normal_mask, 'normal_mask') if normal_mask is not None else None
     aim = _direction(rim_from) if rim_from is not None else None
@@ -358,12 +389,12 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
         lit_col = lit_picture = img.outputs[0]; k = [min(1.0, d / max(c, 1e-3)) for c, d in zip(lin(color)[:3], lin(dark)[:3])]
         x = n.add('Mix', data_type='RGBA', blend_type='MULTIPLY'); x.inputs[0].default_value = 1; n.nt.links.new(lit_col, x.inputs[6]); x.inputs[7].default_value = (*k, 1); dark_col = x.outputs[2]
     for layer in layers:
-        attribute, colour = layer[0], layer[1]; under = layer[2] if len(layer) > 2 else shadow_of(colour)
+        attribute, colour = layer[0], _capped(layer[1], ceiling); under = layer[2] if len(layer) > 2 else kind_shade(colour, kind) if kind else shadow_of(as_hex(colour))
         ragged = n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': geo.outputs['Position'], 'Scale': 1.4, 'Detail': 3.0}).outputs[0], 0.5), 0.7)
         here = n.step(n.m('ADD', n.add('Attribute', attribute_name=attribute).outputs['Fac'], ragged), 0.5, 0.005)
         dark_col = n.mix(here, dark_col, under); lit_col = n.mix(here, lit_col, colour)
     col = n.mix(tone, dark_col, lit_col)
-    lifted = _times(dark, (1 + lift,) * 3) if lift else ''
+    lifted = _hex_of(min(d * (1 + lift), d + .75 * max(0.0, c - d)) for c, d in zip(_rgb(color), _rgb(dark))) if lift else ''      # always under the lit paint
     if lift: col = n.mix(n.m('MULTIPLY', n.step(n.v('DOT_PRODUCT', bent, view), 0.8, 0.012), n.m('SUBTRACT', 1.0, tone)), col, lifted)
     if deep: col = n.mix(n.step(lit, deep_at, soft), deep if isinstance(deep, str) else shadow_of(dark, 0.82), col)
     if fade: col = n.mix(n.m('MULTIPLY', n.add('MapRange', {'Value': n.add('SeparateXYZ', {'Vector': geo.outputs['Position']}).outputs['Z'], 'From Min': fade[1], 'From Max': fade[2]}, interpolation_type='SMOOTHSTEP').outputs[0], 1.0), col, fade[0]) if len(fade) == 3 else col
@@ -436,6 +467,7 @@ def _ink_material(color):
     n.nt.links.new(face, mix.inputs[0]); n.nt.links.new(em.outputs[0], mix.inputs[1]); n.nt.links.new(clear.outputs[0], mix.inputs[2]); n.nt.links.new(mix.outputs[0], out.inputs['Surface'])
     mat.use_backface_culling = True
     mat.use_backface_culling_shadow = True; mat.surface_render_method = 'DITHERED'
+    mat['cel_ink'] = color                                   # the mark that tells ink from paint, whatever either is named
     return mat
 
 
@@ -496,34 +528,83 @@ def _edit_mode(obj):
     if getattr(obj, 'mode', 'OBJECT') == 'EDIT': raise ValueError(f'{obj.name}: leave edit mode first (bpy.ops.object.mode_set(mode="OBJECT")); a mesh in edit mode cannot be measured or outlined')
 
 
-def _is_ink(mat): return bool(mat) and mat.name.startswith('ink ')
+def _is_ink(mat):
+    """Made by this file, or wired as ink is (leaving.drawn, for a file saved before the mark). A name tells nothing: 'ink blue' may be a paint."""
+    if not mat: return False
+    if mat.get('cel_ink'): return True
+    try: return leaving.drawn(mat) == 'ink'
+    except RecursionError: return False
 
 
 def _paint_of(mat):
-    """(the lit paint, its kind or None) of a material, for a line tinted by it."""
+    """(the lit paint, its kind or None, why it had to be guessed or None) of a material, for a line tinted by it."""
     cel = mat.get('cel') if mat else None
-    if cel and cel.get('base'): return cel['base'], cel.get('kind') or None
-    return (tuple(mat.diffuse_color)[:3], None) if mat else ('#808080', None)
+    if cel and cel.get('base'): return cel['base'], cel.get('kind') or None, None
+    if not mat: return '#808080', None, 'an empty material slot has no paint'
+    for n in leaving._graph(mat):
+        sock = n.inputs.get('Base Color') or (n.inputs.get('Color') if n.bl_idname in ('ShaderNodeEmission', 'ShaderNodeBackground', 'ShaderNodeBsdfDiffuse') else None)
+        if sock and not sock.is_linked: return _hex_of(_rgb(sock.default_value)), None, None
+    return _hex_of(_rgb(mat.diffuse_color)), None, f'{mat.name} has no plain Base Color to read'
+
+
+def _paint_slots(obj): return [i for i, s in enumerate(obj.material_slots) if not _is_ink(s.material)]
+
+
+def _check_ink(obj, tint):
+    """Every refusal of a line, made before anything is taken off the object."""
+    if not obj.data.materials or (tint and not _paint_slots(obj)): raise ValueError(f'{obj.name}: give it its colour before its line')
+    if not tint: return
+    mine = [obj.material_slots[i].material for i in _paint_slots(obj)]
+    unlike = [o.name for o in _sharers(obj) if [o.material_slots[i].material for i in _paint_slots(o)] != mine]
+    if unlike: raise ValueError(f'{obj.name}: {", ".join(unlike[:4])} uses the same mesh with other paints on its material slots, and a tinted line is kept on the mesh, '
+                             'one colour a paint. Make the mesh its own first (obj.data = obj.data.copy()), or take a plain line')
+
+
+def _paints_first(obj, paints):
+    """Leave only the paints among the materials of the data, in their order; faces and slots held by the object follow them."""
+    me = obj.data; n = len(me.materials)
+    if paints == list(range(len(paints))):
+        while len(me.materials) > len(paints): me.materials.pop(index=len(me.materials) - 1)
+        return
+    faces = getattr(me, 'polygons', None) or getattr(me, 'splines', ())
+    index = [min(f.material_index, n - 1) for f in faces]
+    held = {o: [(s.link, s.material) for s in o.material_slots] for o in bpy.data.objects if o.data == me}
+    data = list(me.materials); me.materials.clear()
+    for i in paints: me.materials.append(data[i])
+    for o, slots in held.items():
+        for new, old in enumerate(paints):
+            link, mat = slots[old]
+            if link == 'OBJECT': o.material_slots[new].link = 'OBJECT'; o.material_slots[new].material = mat
+    for f, i in zip(faces, index): f.material_index = max(0, sum(p <= i for p in paints) - 1)      # a face on an ink slot goes to the paint before it
 
 
 def _ink_slots(obj, color, tint):
     """Put the ink material, or with tint one for each paint, into the mesh. -> the slot of the ink for each slot of paint."""
-    mats = obj.data.materials
+    mats = obj.data.materials; paints = _paint_slots(obj); inks = len(obj.material_slots) - len(paints)
+    if tint or inks > 1 or paints != list(range(len(paints))): _paints_first(obj, paints)      # a paint added after a line, or lines of other colours
     if not tint:
         mat = _ink_material(color)
         if mat.name not in mats: mats.append(mat)
-        return [list(mats).index(mat)] * len(mats)
-    paints = [s.material for s in obj.material_slots]
-    while paints and _is_ink(paints[-1]): paints.pop()
-    if not paints or any(map(_is_ink, paints)): raise ValueError(f'{obj.name}: tint=True needs its paints before any ink among the materials: give the object its paints again, then its line')
-    while len(mats) > len(paints): mats.pop(index=len(mats) - 1)
-    for p in paints: mats.append(_ink_material(line_of(*_paint_of(p))))
-    return [len(paints) + i for i in range(len(paints))] + list(range(len(paints), 2 * len(paints)))
+        slots = [list(mats).index(mat)] * len(mats)
+    else:
+        n = len(mats); guessed = []
+        for i in range(n):
+            paint, kind, why = _paint_of(obj.material_slots[i].material)
+            if why: guessed.append(note(f'{obj.name}: {why}: its line is a tint of {paint}', 'Make the material with toon.toon, or give it a plain colour, and call ink again'))
+            mats.append(_ink_material(line_of(paint, kind)))
+        if guessed: finding.done(guessed, '', 'toon.ink')
+        slots = [n + i for i in range(n)] * 2
+    for o in _sharers(obj):                                 # one mesh, one set of ink: their lines follow the slots
+        if o.modifiers.get('ink'): o.modifiers['ink'].material_offset = slots[0]
+    if tint: obj['ink_tint'] = True
+    elif 'ink_tint' in obj: del obj['ink_tint']
+    return slots
 
 
 def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=None, tint=False):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
-    tint=True: color is not used; the line round each material is a dark tint of its own paint, warmer on skin (line_of).
+    tint=True: color is not used; the line round each material is a dark tint of its own paint, warmer on skin (line_of). The tint is taken
+    when the line is made: after changing a paint call ink again (cel_check.check says so). Objects on one mesh share one line.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
     For a line of the same thickness on screen at any distance, take width from px(). obj may be a list of objects: with clamp= the
     scene is then measured once for all of them, which is many times faster than one call for each.
@@ -537,8 +618,8 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=N
     clamp = _clamp(clamp)
     if isinstance(obj, (list, tuple)) or isinstance(obj, bpy.types.bpy_prop_collection):
         several = list(obj)
+        for o in several: _edit_mode(o); _check_ink(o, tint)      # every refusal before the first line comes off
         for o in several:                                   # old lines off first, then the scene is measured once for all of them
-            _edit_mode(o)
             if o.modifiers.get('ink'): o.modifiers.remove(o.modifiers['ink'])
             if o.type == 'MESH': _drop_shell(o)
         import cel_check
@@ -546,8 +627,7 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=N
         joined = set(); out = [ink(o, width, color, group, taper, clamp, (d, joined), tint) for o in several]
         if joined: finding.done([_left_joined(joined)], '', 'toon.ink')
         return out
-    _edit_mode(obj)
-    if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
+    _edit_mode(obj); _check_ink(obj, tint)
     old = obj.modifiers.get('ink')                          # off before the slots change: an earlier shell uses them
     if old: obj.modifiers.remove(old)
     if obj.type == 'MESH': _drop_shell(obj)
@@ -587,7 +667,7 @@ def _gap(obj, stored=False):
     from mathutils.bvhtree import BVHTree
     ev = None if stored else obj.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = obj.data if stored else ev.to_mesh()
     try:
-        slots = {i for i, m in enumerate(me.materials) if m and m.name.startswith('ink ')}
+        slots = {i for i, m in enumerate(me.materials) if _is_ink(m)}
         shell = [p for p in me.polygons if p.material_index in slots]; skin = [p for p in me.polygons if p.material_index not in slots]
         if not shell or not skin: return None
         tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in skin])
@@ -616,7 +696,7 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0
     clamp = _clamp(clamp)
     if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
     _edit_mode(obj)
-    if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
+    if width: _check_ink(obj, tint)
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
     _drop_shell(obj)
