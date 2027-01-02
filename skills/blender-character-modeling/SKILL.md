@@ -81,6 +81,8 @@ Volume first: hair stands off the skull by a twentieth to a tenth of the head. T
 
 ## Clothes
 
+For a figure that moves, use `garment.py` (cloth from the rigged skin, hems, a clip test in poses): read `references/clothes.md`. For stills:
+
 - Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt; shape keys hang along). About a second a frame for 10,000 points.
 - Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
 - `mesh_check.layers([body, trousers, shirt])` says where an inner layer pokes through one over it, innermost first: how many points, how far, where. Faces must look outward, and a thickness is best left as a Solidify modifier.
