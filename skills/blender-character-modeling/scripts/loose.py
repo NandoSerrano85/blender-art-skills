@@ -2,13 +2,16 @@
 
     import figure as f, garment as g, loose as l
     shorts = g.trousers(body, length=.3, name='shorts')                       # body: figure.retopo(b), bound to its rig
-    skirt = l.sheet(body, top=l.level(body, 'waist'), hem=l.level(body, 'knee', .04), over=[shorts],
-                    panels=[(6, 88), (92, 178), (182, 268), (272, 354)], flare=.22,
-                    folds=[((30, 0), 26, .07, .016), ((140, .1), 150, .10, .022)], name='skirt')
-    strap = l.strap([body.mesh, shirt], [(40, .78), (0, .70), (-45, .60)], name='strap')
+    waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    skirt = l.sheet(body, top=waist, hem=knee + .04, over=[shorts], panels=l.PANELS, swing=True, flare=.24,
+                    folds=[((30, 0), 26, .07, .016), ((140, .1), 150, .06, -.014)], name='skirt')
+    sash = l.strap([body.mesh, shorts], plane=l.sash(body, 'L'), name='sash')
+    l.clearance(body, [skirt], over=[shorts])                                 # knee up, squat, arm raised, stride
 
 Round the body an angle is in degrees: 0 is the front, 90 the figure's left, 180 the back. A height is a share of the figure's height from
 the floor, so that one line of numbers fits a child and a grown man; level() reads it off a joint. Widths, gaps and folds are shares too.
+Method: a loose garment as one sheet through measured level cuts, its points at equal lengths, folds as a short list, is anime-pilot's
+(Andrew DiZenzo, MIT); the code here is our own.
 """
 import math
 import bpy
@@ -16,9 +19,16 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'loose.py needs Blender 5.0 or 
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
-import garment as g
+from mathutils.kdtree import KDTree
+import finding, garment as g
+from finding import must, note, should
 
-MOST_FOLDS = 8          # on one sheet: the drawn style has a handful, placed
+MOST_FOLDS = 12          # on one sheet: the drawn style has a handful on each panel, placed
+PANELS = ((0, 90), (90, 180), (180, 270), (270, 360))      # a skirt: two before, two behind, each its own leg's
+THICK = .0018            # of the height: 3 mm on a figure of 1.7 m
+OFF = .002 / 1.7         # of the height: how far a strap may stand off its layer, or lie under it (2 mm on 1.7 m)
+CLEAR = .0015            # of the height: the least room at rest between a sheet and what it hangs over
+EQUAL = 1.15             # folds whose widths and depths all lie within this factor of each other read as a pattern
 
 
 def _height(body): return g._height(body)
@@ -49,28 +59,41 @@ def _around(given, what):
 def _dir(a): return Vector((math.sin(math.radians(a)), -math.cos(math.radians(a)), 0))
 
 
+def _smooth(x): x = min(1.0, max(0.0, x)); return x * x * (3 - 2 * x)
+
+
+def _bump(x): return .5 + .5 * math.cos(math.pi * x) if abs(x) < 1 else 0.0
+
+
+def _turn(a, to): return a + 360 * round((to - a) / 360)
+
+
+def _is_arm(bone): return bone.split('.')[0].rstrip('0123456789 ') in g.ARM
+
+
 class _Layers:
-    """The skin and what is already worn, as one thing in the rig's space: the outermost of them, and the weights under a place."""
+    """The skin and what is already worn, at rest, as one thing in the rig's space: the outermost of them, and the weights under a place."""
     def __init__(self, meshes, rig, arms=True):
-        bpy.context.view_layer.update(); self.rig = rig; co = []; faces = []; self.w = []; self.face_w = []
-        dg = bpy.context.evaluated_depsgraph_get(); was = rig.data.pose_position; rig.data.pose_position = 'REST'; dg.update()
+        most = 1.1 if arms is True else .5 if arms is False else arms      # the share of arm weights from which a face is left out
+        co, faces, self.w = [], [], []; was = rig.data.pose_position; rig.data.pose_position = 'REST'; bpy.context.view_layer.update()
         try:
+            dg = bpy.context.evaluated_depsgraph_get()
             for o in meshes:
-                ev = o.evaluated_get(dg); me = ev.to_mesh(); M = g._space(rig, o); n = len(co)
+                off = [(m, m.show_viewport) for m in o.modifiers if m.name == 'ink' or m.type == 'SUBSURF']
+                for m, _ in off: m.show_viewport = False
+                dg.update(); ev = o.evaluated_get(dg); me = ev.to_mesh(); M = g._space(rig, o); n = len(co)
                 names = {x.index: x.name for x in o.vertex_groups if x.name in rig.data.bones}
-                w = [{names[x.group]: x.weight for x in v.groups if x.group in names} for v in me.vertices] if len(me.vertices) == len(o.data.vertices) else None
-                if w is None:                                   # a modifier made more points: the stored ones have the weights
-                    w0 = [{names[x.group]: x.weight for x in v.groups if x.group in names} for v in o.data.vertices]
-                    T = BVHTree.FromPolygons([M @ v.co for v in o.data.vertices], [tuple(p.vertices) for p in o.data.polygons])
-                    w = []
-                    for v in me.vertices:
-                        f = o.data.polygons[T.find_nearest(M @ v.co)[2]].vertices; w.append(w0[f[0]])
-                co += [M @ v.co for v in me.vertices]; self.w += w
+                own = [{names[x.group]: x.weight for x in v.groups if x.group in names} for v in o.data.vertices]
+                if len(me.vertices) != len(own):                 # a modifier made more points: the nearest stored one has the weights
+                    near = KDTree(len(own)); [near.insert(v.co, i) for i, v in enumerate(o.data.vertices)]; near.balance()
+                    own = [own[near.find(v.co)[1]] for v in me.vertices]
+                co += [M @ v.co for v in me.vertices]; self.w += own
                 for p in me.polygons:
                     f = tuple(i + n for i in p.vertices)
-                    if not arms and sum(sum(x for b, x in self.w[i].items() if _is_arm(b)) for i in f) > .5 * len(f): continue
+                    if most <= 1 and sum(sum(x for b, x in self.w[i].items() if _is_arm(b)) for i in f) > most * len(f): continue
                     faces.append(f)
                 ev.to_mesh_clear()
+                for m, s in off: m.show_viewport = s
         finally:
             rig.data.pose_position = was; bpy.context.view_layer.update()
         self.co = co; self.faces = faces; self.tree = BVHTree.FromPolygons(co, faces)
@@ -83,16 +106,18 @@ class _Layers:
         return out
 
 
-def _is_arm(bone): return bone.split('.')[0].rstrip('0123456789 ') in g.ARM
-
-
 def _middle(body, z):
-    """(x, y) of the trunk's middle at the height z (metres): what an angle goes round."""
+    """The trunk's middle at the height z (metres): what an angle goes round."""
     J = body.joints; line = sorted((J[k] for k in ('hips', 'waist', 'chest', 'neck')), key=lambda p: p.z)
     if z <= line[0].z: return Vector((0, line[0].y, z))
     for a, c in zip(line, line[1:]):
         if z <= c.z: return Vector((0, a.y + (c.y - a.y) * (z - a.z) / (c.z - a.z), z))
     return Vector((0, line[-1].y, z))
+
+
+def angle_of(body, p):
+    """The angle, in degrees round the body, at which a point lies."""
+    c = _middle(body, p.z); return math.degrees(math.atan2(p.x - c.x, -(p.y - c.y)))
 
 
 def _hull(points):
@@ -151,28 +176,26 @@ def _given_cut(points, angles):
 def _shape(body, over, cuts, z_top, z_low, H, gap, gap_top, flare, angles):
     """(heights from the top down, radius[level][angle]) of the sheet before its folds, and the radius of what is under it."""
     L = _Layers([body.mesh, *over], g._rig(body.mesh), arms=False)
-    n = max(8, int(math.ceil((z_top - z_low) / (.02 * H)))); Z = [z_top + (z_low - z_top) * i / n for i in range(n + 1)]
-    under = [_outline(body, L, z, H, angles) for z in Z]
+    n = max(8, int(math.ceil((z_top - z_low) / (.016 * H)))); Z = [z_top + (z_low - z_top) * i / n for i in range(n + 1)]
+    under = [_outline(body, L, z, H, angles) for z in Z]; k = len(angles)
     if cuts:
         given = sorted(((z * H, _given_cut(p, angles)) for z, p in cuts), reverse=True)
-        def at(z, k):
-            if z >= given[0][0]: return given[0][1][k] * H
+
+        def at(z, j):
+            if z >= given[0][0]: return given[0][1][j] * H
             for (z0, a), (z1, b) in zip(given, given[1:]):
-                if z >= z1: return (a[k] + (b[k] - a[k]) * (z0 - z) / (z0 - z1)) * H
-            return given[-1][1][k] * H
-        return Z, [[at(z, k) for k in range(len(angles))] for z in Z], under
-    R = []
-    for i, z in enumerate(Z):
-        v = i / n; want = gap_top * H + (gap - gap_top) * H * min(1.0, v * 3)
-        row = [under[i][k] + want for k in range(len(angles))]
-        if R: row = [max(row[k], R[-1][k] + flare * (Z[i - 1] - z)) for k in range(len(angles))]      # it hangs from what holds it: never back in
-        k = len(angles)
-        row = [max(row[j], .25 * row[(j - 1) % k] + .5 * row[j] + .25 * row[(j + 1) % k]) for j in range(k)]
-        R.append(row)
+                if z >= z1: return (a[j] + (b[j] - a[j]) * (z0 - z) / (z0 - z1)) * H
+            return given[-1][1][j] * H
+        return Z, [[at(z, j) for j in range(k)] for z in Z], under
+    want = [(gap_top + (gap - gap_top) * min(1.0, i / n * 2.5)) * H for i in range(n + 1)]
+    least = [[under[i][j] + want[i] for j in range(k)] for i in range(n + 1)]
+    R = [least[0]]
+    for i in range(1, n + 1):                                  # it hangs from what holds it: never back in, and it opens as it falls
+        R.append([max(least[i][j], R[-1][j] + flare * min(1.0, 2 * i / n) * (Z[i - 1] - Z[i])) for j in range(k)])
+    for _ in range(6):                                          # round over the hip, not a corner there
+        R = [R[0]] + [[max(least[i][j], .25 * R[i - 1][j] + .5 * R[i][j] + .25 * R[min(n, i + 1)][j]) for j in range(k)] for i in range(1, n)] + [R[n]]
+        R = [[max(least[i][j], .25 * row[j - 1] + .5 * row[j] + .25 * row[(j + 1) % k]) for j in range(k)] for i, row in enumerate(R)]
     return Z, R, under
-
-
-def _bump(x): return .5 + .5 * math.cos(math.pi * x) if abs(x) < 1 else 0.0
 
 
 def _folds(folds, most):
@@ -186,25 +209,26 @@ def _folds(folds, most):
     return out
 
 
-def _nearest_turn(a, to): return a + 360 * round((to - a) / 360)
-
-
-def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flare=.18, gap=.012, gap_top=.004, thick=.0018, material=None,
-          inside=None, name='sheet', most_folds=MOST_FOLDS, grid=.012, bind=True):
+def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flare=.18, gap=.012, gap_top=.004, thick=THICK, material=None,
+          inside=None, name='sheet', most_folds=MOST_FOLDS, grid=.012, bind=True, overlap=.022, part_from=.34, split=.008, swing=False):
     """Cloth that hangs free, as one or more panels round the body: see the top of this file. top and hem: a share of the height, a function
-    of the angle, or [(angle, share)]. panels: [(from, to)] in degrees, in the order round the body; (0, 360) is a closed ring. Each row
-    has its points at equal lengths along the cloth. The shape is measured from the body and `over` (what it hangs over) and falls from the
-    top edge outward by `flare` (out for each length down); cuts=[(height, [(x, y)])] gives level cuts instead (see cut()). folds:
-    [((angle, down), where, wide, out)]: held at that point, ending at the hem at angle `where`, `wide` across there and `out` off the sheet
-    (under 0, into it), each growing from nothing at its hold; each also marks a line in its hollow (see lines()). thick: 3 mm on a
-    figure of 1.7 m. material: the outer face; inside: the inner face's own (left out: a material named '<name> inside').
-    -> the object, closed, with an Armature (bind=False: none), its weights taken from the skin under it."""
+    of the angle, or [(angle, share)]. panels: [(from, to)] in degrees, in the order round the body; (0, 360) is a closed ring. Panels
+    that meet lie `overlap` over each other down to `part_from` of their length, then draw apart to `split` at the hem. Each row has its
+    points at equal lengths along the cloth (between the lines of the folds). The shape is measured from the body and `over` (what it hangs
+    over), stands `gap_top` off it at the top edge and `gap` lower down, and opens by `flare` (out for each length down);
+    cuts=[(height, [(x, y)])] gives level cuts instead (see cut()). folds: [((angle, down), where, wide, out)]: held at that point, ending
+    at the hem at angle `where`, `wide` across there; out over 0 stands off the sheet with its hollow beside it, under 0 is a hollow. Each
+    grows from nothing at its hold, shapes the hem, and has a line in its hollow (see lines()). thick: 3 mm on a figure of 1.7 m.
+    material: the outer face; inside: the inner face's own (left out: a material named '<name> inside').
+    swing: True gives each panel a bone of its own from the hip, named '<name>.<number>', which swing() turns with the leg of that side;
+    another sheet: hang on that sheet's bones (coat tails over a skirt). False: weights from the skin under it.
+    -> the object, closed, with an Armature (bind=False: none)."""
     mesh = g._mesh(body); rig = g._rig(mesh); H = _height(body); over = g._list(over) if over else []
     ftop, fhem = _around(top, 'top'), _around(hem, 'hem'); F = _folds(folds, most_folds)
     tops = [ftop(a) for a in range(0, 360, 5)]; hems = [fhem(a) for a in range(0, 360, 5)]
     if any(h >= t - .01 for t, h in zip(tops, hems)): raise ValueError(f'{name}: the hem has to lie under the top edge all round (heights are shares of the figure, from the floor)')
     angles = [i * 4.0 for i in range(90)]
-    Z, R, under = _shape(body, over, cuts, max(tops) * H, min(hems) * H, H, gap, gap_top, flare, angles)
+    Z, R, under = _shape(body, over, cuts, max(tops) * H, min(hems) * H - .03 * H, H, gap, gap_top, flare, angles)
     n = len(Z) - 1
 
     def look(table, a, z):
@@ -212,60 +236,97 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
         k = int(a % 360 // 4); u = (a % 360) / 4 - k; k2 = (k + 1) % 90
         return (table[i][k] * (1 - u) + table[i][k2] * u) * (1 - t) + (table[i + 1][k] * (1 - u) + table[i + 1][k2] * u) * t
 
-    def at(a, v):
-        """The point of the sheet at angle a, the share v of the way from the top edge to the hem."""
-        z = (ftop(a) + (fhem(a) - ftop(a)) * v) * H; r = look(R, a, z); push = 0.0
+    def relief(a, v, r):
+        """How far the folds push the sheet out at (a, v), metres."""
+        push = 0.0
         for ha, hv, wa, wide, out in F:
             if v <= hv: continue
-            t = (v - hv) / (1 - hv); wa2 = _nearest_turn(wa, ha); mid = ha + (wa2 - ha) * t
-            away = math.radians(_nearest_turn(a, mid) - mid) * r
-            push += out * H * t ** 1.2 * _bump(away / (.5 * wide * H * (.35 + .65 * t)))
-        floor = look(under, a, z) + .35 * gap * H if not cuts else 0.0        # a fold goes in no further than what is under it
-        r = max(r + push, min(r, floor))
-        c = _middle(body, z)
-        return c + _dir(a) * r
+            t = (v - hv) / (1 - hv); mid = ha + (_turn(wa, ha) - ha) * t; half = .5 * wide * H * (.35 + .65 * t)
+            x = math.radians(_turn(a, mid) - mid) * r / half
+            push += out * H * t ** .8 * (_bump(x) if out < 0 else _bump(x) - .6 * _bump(x - 1.25))
+        return push
 
-    P = []; faces = []; lines = []
-    for a0, a1 in panels:
+    def at(a, v, lift=0.0):
+        """The point of the sheet at angle a, the share v of the way from the top edge to the hem."""
+        z = (ftop(a) + (fhem(a) - ftop(a)) * v) * H; r = look(R, a, z); push = relief(a, v, r)
+        floor = look(under, a, z) + .3 * gap * H if not cuts else 0.0          # a hollow goes no further in than what is under it
+        z -= .8 * push * v ** 3                                                 # the hem dips under a ridge and rises over a hollow
+        return _middle(body, z) + _dir(a) * (max(r + push, min(r, floor)) + lift)
+
+    P, faces, lines, where_of = [], [], [], []
+    spans = [(float(a0), float(a1)) for a0, a1 in panels]
+    for number, (a0, a1) in enumerate(spans):
         if a1 <= a0: raise ValueError(f'{name}: the panel ({a0}, {a1}) goes from a smaller angle to a larger one')
-        closed = a1 - a0 >= 359.99; dense = [a0 + (a1 - a0) * i / 360 for i in range(361)]
+        closed = a1 - a0 >= 359.99
+        before = not closed and any(abs(_turn(b1, a0) - a0) < .5 for _, b1 in spans); after = not closed and any(abs(_turn(b0, a1) - a1) < .5 for b0, _ in spans)
+
+        def edges(v):
+            z = (ftop(a0) + (fhem(a0) - ftop(a0)) * v) * H; w = overlap * H - (overlap + split) * H * _smooth((v - part_from) / (1 - part_from))
+            deg = math.degrees(.5 * w / max(look(R, a0, z), .02 * H))
+            return a0 - (deg if before else 0), a1 + (deg if after else 0)
 
         def row(v):
+            e0, e1 = edges(v); dense = [e0 + (e1 - e0) * i / 240 for i in range(241)]
             Q = [at(a, v) for a in dense]; s = [0.0]
             for p, q in zip(Q, Q[1:]): s.append(s[-1] + (q - p).length)
-            return Q, s
-        long = row(1.0)[1][-1]; drop = max((ftop(a) - fhem(a)) * H for a in dense[::20])
-        m = max(6 if closed else 3, round(long / (grid * H))); rows = max(3, round(drop / (grid * H)))
-        where = []; base = len(P)
+            return dense, s
+        long = row(1.0)[1][-1]; drop = max((ftop(a) - fhem(a)) * H for a in (a0, (a0 + a1) / 2, a1))
+        m = max(24 if closed else 4, round(long / (grid * H))); rows = max(3, round(drop / (grid * H)))
+
+        def hollow(fold, v):
+            """The angle of a fold's line at the row v."""
+            ha, hv, wa, wide, out = fold; t = max(0.0, (v - hv) / (1 - hv)); mid = ha + (_turn(wa, ha) - ha) * t
+            z = (ftop(mid) + (fhem(mid) - ftop(mid)) * v) * H
+            side = 0.0 if out < 0 else 1.25 * .5 * wide * H * (.35 + .65 * t)
+            return mid + math.degrees(side / max(look(R, mid, z), .02 * H))
+        mine = []                                              # (column, fold): a column of points runs down each hollow
+        dense, s = row(1.0); e0, e1 = dense[0], dense[-1]
+        for fold in sorted(F, key=lambda f: _turn(hollow(f, 1.0), (a0 + a1) / 2)):
+            a = _turn(hollow(fold, 1.0), (a0 + a1) / 2)
+            if not e0 + 2 < a < e1 - 2: continue
+            i = min(239, max(0, int((a - e0) / (e1 - e0) * 240))); j = round(m * s[i] / s[-1])
+            j = max(j, (mine[-1][0] if mine else 0) + 2)
+            if j <= m - 2: mine.append((j, fold))
+        base = len(P); w = m if closed else m + 1
         for i in range(rows + 1):
-            v = i / rows; Q, s = row(v); k = 0; here = []
-            for j in range(m if closed else m + 1):
-                want = s[-1] * j / m
-                while k < 359 and s[k + 1] < want: k += 1
+            v = i / rows; dense, s = row(v); e0, e1 = dense[0], dense[-1]
+
+            def along(a):
+                x = min(240.0, max(0.0, (a - e0) / (e1 - e0) * 240)); k = min(239, int(x)); return s[k] + (s[k + 1] - s[k]) * (x - k)
+            knots = [(0, 0.0)]
+            for j, fold in mine:
+                a = _turn(hollow(fold, v), (a0 + a1) / 2); least = knots[-1][1] + .25 * s[-1] / m * (j - knots[-1][0]); most = s[-1] - .25 * s[-1] / m * (m - j)
+                knots.append((j, min(most, max(least, along(a)))))
+            knots.append((m, s[-1])); k = 0; seg = 0
+            for j in range(w):
+                while j > knots[seg + 1][0]: seg += 1
+                (j0, s0), (j1, s1) = knots[seg], knots[seg + 1]; want = s0 + (s1 - s0) * (j - j0) / (j1 - j0)
+                while k < 239 and s[k + 1] < want: k += 1
                 t = (want - s[k]) / (s[k + 1] - s[k]) if s[k + 1] > s[k] else 0.0
-                a = dense[k] + (dense[k + 1] - dense[k]) * t; P.append(at(a, v)); here.append(a)
-            where.append(here)
-        w = m if closed else m + 1; idx = lambda i, j: base + i * w + j % w
+                a = dense[k] + (dense[k + 1] - dense[k]) * t
+                P.append(at(a, v, 1.5 * thick * H * j / m if after else 0.0)); where_of.append((number, a, v))
+        idx = lambda i, j: base + i * w + j % w
         faces += [(idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)) for i in range(rows) for j in range(m)]
-        for ha, hv, wa, wide, out in F:                        # the line in the hollow beside each fold, from where it can be seen
-            path = []
-            for i in range(rows + 1):
-                v = i / rows
-                if v < hv + .22 * (1 - hv): continue
-                t = (v - hv) / (1 - hv); mid = ha + (_nearest_turn(wa, ha) - ha) * t
-                r = (P[idx(i, 0)] - _middle(body, P[idx(i, 0)].z)).length
-                aim = mid + math.degrees(.32 * wide * H * (.35 + .65 * t) / max(r, .02 * H))
-                j = min(range(len(where[i])), key=lambda j: abs(_nearest_turn(where[i][j], aim) - aim))
-                if abs(_nearest_turn(where[i][j], aim) - aim) > 8 or (not closed and j in (0, m)): continue
-                path.append(idx(i, j))
-            if len(path) > 2: lines.append(path)
-    return _shell(body, P, faces, lines, thick * H, material, inside, name, rig, over, bind)
+        for j, (ha, hv, wa, wide, out) in mine:
+            start = int(math.ceil((hv + .25 * (1 - hv)) * rows))
+            if rows - start > 2: lines.append([idx(i, j) for i in range(start, rows + 1)])
+    o = _shell(body, P, faces, lines, thick * H, material, inside, name, rig)
+    o['folds'] = [list(f) for f in F]
+    if bind:
+        if swing is True: W = _swung(body, o, rig, spans, ftop, fhem, where_of, name, _weights(body, P, faces, rig))
+        elif swing:
+            if 'swing' not in swing: raise ValueError(f'{name}: swing={swing.name} has no bones of its own: build it with swing=True')
+            W = _borrow(body, P, _weights(body, P, faces, rig), swing, rig)
+        else: W = _weights(body, P, faces, rig)
+        g._weigh(o, rig, W + W)
+    return o
 
 
-def _shell(body, P, faces, lines, t, material, inside, name, rig, over, bind):
+def _shell(body, P, faces, lines, t, material, inside, name, rig):
+    """Two faces a thickness apart and the edge closed between them."""
     N = g._normals(P, faces); count = len(P); inner = [p - n * t for p, n in zip(P, N)]
     F = list(faces) + [tuple(i + count for i in f[::-1]) for f in faces]; kind = [0] * len(faces) + [1] * len(faces)
-    for a, b in g._rim(faces): F.append((b, a, a + count, b + count)); kind.append(0)      # the edge, closed
+    for a, b in g._rim(faces): F.append((b, a, a + count, b + count)); kind.append(0)
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in P + inner], [], F); me.update()
     o = bpy.data.objects.new(name, me); mesh = g._mesh(body)
     (mesh.users_collection[0] if mesh.users_collection else bpy.context.scene.collection).objects.link(o); o.matrix_world = rig.matrix_world.copy()
@@ -280,14 +341,11 @@ def _shell(body, P, faces, lines, t, material, inside, name, rig, over, bind):
     rim = {i for a, b in g._rim(faces) for i in (a, b)}
     me.attributes.new('garment_edge', 'FLOAT', 'POINT').data.foreach_set('value', [1.0 if i % count in rim else 0.0 for i in range(2 * count)])
     o['sheet'] = True; o['offset'] = .007 * _height(body); o['thickness'] = t
-    if bind:
-        W = _weights(body, P, faces, over, rig)
-        g._weigh(o, rig, W + W)
     return o
 
 
-def _weights(body, P, faces, over, rig, soften=8):
-    """The weights of the skin under each point, without the arms, shared with the neighbours along the cloth."""
+def _weights(body, P, faces, rig, soften=8):
+    """The weights of the skin under each point, without the arms and the knees, shared with the neighbours along the cloth."""
     L = _Layers([body.mesh], rig, arms=False); W = []
     for p in P:
         w = {}
@@ -304,23 +362,131 @@ def _weights(body, P, faces, over, rig, soften=8):
     return W
 
 
+# ------------------------------------------------------------------ panels that swing
+def _swung(body, o, rig, spans, ftop, fhem, where_of, name, skin):
+    """A bone for each panel, from the hip of its side toward the hem: -> the weights. The bones and the rule that turns them are data on the
+    rig (bone['swing']) and on the sheet (o['swing']): a spring of its own (issue 65) can take them over."""
+    H = _height(body); J = body.joints; made = []
+    vl = bpy.context.view_layer; was = vl.objects.active; vl.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        for k, (a0, a1) in enumerate(spans):
+            mid = (a0 + a1) / 2; side = 1 if math.sin(math.radians(mid)) >= 0 else -1; hip = J['hip.L' if side > 0 else 'hip.R']
+            low = _middle(body, fhem(mid) * H); b = rig.data.edit_bones.new(f'{name}.{k}')
+            b.head = Vector((hip.x, hip.y, hip.z)); b.tail = Vector((hip.x, hip.y, min(low.z, hip.z - .05 * H))); b.roll = 0; b.parent = rig.data.edit_bones['hips']
+            made.append((b.name, side, 1 if math.cos(math.radians(mid)) < 0 else 0, mid))
+    finally:
+        bpy.ops.object.mode_set(mode='OBJECT'); vl.objects.active = was
+    for n, side, back, mid in made: rig.data.bones[n]['swing'] = [side, back]      # side: 1 left, -1 right; back: 1 behind
+    o['swing'] = [{'bone': n, 'mid': mid} for n, side, back, mid in made]
+    return _on_bones(where_of, spans, [(m[0], m[3]) for m in made], skin)
+
+
+SPARE = 18           # degrees: what a panel already stands out from a thigh, and need not turn
+RISE = 1.6           # the skin's weights give way to a front panel's bone over this many of its lengths (sooner, and a raised thigh comes through under the waist)
+
+
+def _on_bones(where_of, spans, made, skin):
+    """The top edge moves as the skin under it does, and from a little below it the panel goes over to its bone, rigid: it keeps its shape
+    and its length. Each point goes to the bone of the panel that holds its angle."""
+    W = []
+    for (number, a, v), under in zip(where_of, skin):
+        mid = sum(spans[number]) / 2
+        bone = min(made, key=lambda m: abs(_turn(m[1], mid) - mid))[0]
+        s = _smooth((v - .04) / .34) if math.cos(math.radians(mid)) < 0 else _smooth(v / RISE); w = {k: x * (1 - s) for k, x in under.items()} if s < 1 else {}
+        if s > 0: w[bone] = w.get(bone, 0) + s
+        W.append(w)
+    return W
+
+
+def _borrow(body, P, under, other, rig):
+    """The weights of another sheet, for one that hangs over it (coat tails or a cape over a skirt): under that sheet's top edge each point
+    moves as the cloth nearest it does, and so stays behind it; above, as the skin does."""
+    H = _height(body); L = _Layers([other], rig); top = max(p.z for p in L.co); W = []
+    for p, skin in zip(P, under):
+        s = _smooth((top - p.z) / (.06 * H)); w = {k: x * (1 - s) for k, x in skin.items()} if s < 1 else {}
+        if s > 0:
+            d = p - _middle(body, p.z); d.z = 0; d.normalize()      # the panel that lies on top there, not merely the nearest: panels overlap
+            top_ = L.tree.ray_cast(p + d * .2 * H, -d, .3 * H)[0]
+            for k, x in L.weights(top_ if top_ is not None and (top_ - p).length < .06 * H else p).items(): w[k] = w.get(k, 0) + s * x
+        W.append(w)
+    return W
+
+
+def _angle_for(bone, thigh):
+    """thigh: {'thigh.L': degrees, 'thigh.R': degrees}, under 0 forward. The panels behind go together, by the leg that is further back, or
+    they would pass through each other where they overlap; each panel before goes by its own leg."""
+    back = bone['swing'][1]
+    return _follows(max(thigh.values()) if back else thigh[_thigh(bone)], back)
+
+
+def _follows(thigh, back):
+    """Degrees a panel turns for its thigh's (under 0 forward): half way with the leg that moves into it, nearly all the way when the leg
+    comes up far (all but SPARE), little with a leg that moves away from it."""
+    if back: return thigh * (.55 if thigh > 0 else .08)
+    if thigh > 0: return thigh * .1
+    return -max(-thigh * .55, -thigh - SPARE)
+
+
+def _thigh(bone): return 'thigh.L' if bone['swing'][0] > 0 else 'thigh.R'
+
+
+def swung(rig, pose):
+    """The pose {bone: degrees} with the panels' bones turned for its thighs."""
+    out = dict(pose)
+    for b in rig.data.bones:
+        if 'swing' in b:
+            out[b.name] = (_angle_for(b, {n: pose.get(n, (0, 0, 0))[0] for n in ('thigh.L', 'thigh.R')}), 0, 0)
+    return out
+
+
+def bake_swing(rig, frames):
+    """Key the panels' bones on the frames of the rig's clip, from where the thighs are on each. Do this after the clip is made, before export."""
+    import motion
+    bones = [b for b in rig.data.bones if 'swing' in b]; turns = {b.name: {} for b in bones}; now = bpy.context.scene.frame_current
+    for f in frames:
+        bpy.context.scene.frame_set(f)
+        thigh = {}
+        for n in ('thigh.L', 'thigh.R'):
+            t = rig.pose.bones[n]; parent = t.parent.matrix.to_3x3() @ t.parent.bone.matrix_local.to_3x3().inverted()
+            now_d = parent.inverted() @ (t.matrix.to_3x3() @ Vector((0, 1, 0))); rest = t.bone.matrix_local.to_3x3() @ Vector((0, 1, 0))
+            thigh[n] = math.degrees(math.atan2(now_d.y, -now_d.z) - math.atan2(rest.y, -rest.z))
+        for b in bones: turns[b.name][f] = (_angle_for(b, thigh), 0, 0)
+    for n, keys in turns.items(): motion.pose(rig, n, rotate=keys)
+    bpy.context.scene.frame_set(now)
+
+
+# ------------------------------------------------------------------ the lines in the folds
 def lines(cloth, width, color='#3a2a35'):
-    """The inner lines of the folds, drawn by toon.creases along the marked edges, as a mesh that moves with the cloth. -> object, or None."""
+    """The inner lines of the folds: toon.creases along the marked edges, thinning out upward, as a mesh that moves with the cloth.
+    -> object, or None."""
     import toon
     me = cloth.data; marked = me.attributes.get('fold_line')
     ids = [e.index for e in me.edges if marked and marked.data[e.index].value]
     if not ids: return None
-    normals = [v.normal.copy() for v in me.vertices]; P = [v.co.copy() for v in me.vertices]; V = []; F = []; kind = []
-    for k in ids:                                              # a narrow strip over each marked edge, two paints: where they meet is the line
-        a, b = me.edges[k].vertices; along = P[b] - P[a]; n = len(V)
-        side = [normals[i].cross(along).normalized() * width for i in (a, b)]
-        V += [P[a], P[b], P[a] + side[0], P[b] + side[1], P[a] - side[0], P[b] - side[1]]
-        F += [(n, n + 1, n + 3, n + 2), (n + 1, n, n + 4, n + 5)]; kind += [0, 1]
+    normals = [v.normal.copy() for v in me.vertices]; P = [v.co.copy() for v in me.vertices]; V, F, kind, at = [], [], [], {}
+
+    def point(i):                                             # shared, so that the edges join into one stroke
+        if i not in at: at[i] = len(V); V.append(P[i] + normals[i] * width * .45)
+        return at[i]
+    above = {}
+    for k in ids:
+        a, b = me.edges[k].vertices
+        if P[a].z < P[b].z: a, b = b, a
+        above[b] = a
+    for b, a in above.items():
+        along = P[b] - P[a]; u, v = point(a), point(b)
+        for s, paint in ((1, 0), (-1, 1)):
+            side = normals[a].cross(along).normalized() * width * s
+            V.extend((P[a] + normals[a] * width * .45 + side, P[b] + normals[b] * width * .45 + side)); n = len(V) - 2
+            F.append((u, v, n + 1, n) if s > 0 else (v, u, n, n + 1)); kind.append(paint)
     tmp = bpy.data.meshes.new('fold strip'); tmp.from_pydata([tuple(p) for p in V], [], F); tmp.update()
     helper = bpy.data.objects.new(cloth.name + ' fold', tmp); bpy.context.scene.collection.objects.link(helper)
-    for i in range(2): tmp.materials.append(bpy.data.materials.new('fold strip'))
+    for _ in range(2): tmp.materials.append(bpy.data.materials.new('fold strip'))
     tmp.polygons.foreach_set('material_index', kind)
-    curve = toon.creases(helper, width, angle=179, color=color, lift=1.2)
+    curve = toon.creases(helper, width, angle=181, color=color, lift=0)
+    for sp in curve.data.splines:                              # thin where the fold begins, full at the hem
+        z = [p.co.z for p in sp.points]; lo, hi = min(z), max(z)
+        for p in sp.points: p.radius = .12 + .88 * min(1.0, (hi - p.co.z) / max((hi - lo) * .75, 1e-9))
     flat = bpy.data.meshes.new_from_object(curve.evaluated_get(bpy.context.evaluated_depsgraph_get()))
     mats = list(tmp.materials); cu = curve.data; bpy.data.objects.remove(curve); bpy.data.curves.remove(cu)
     bpy.data.objects.remove(helper); bpy.data.meshes.remove(tmp)
@@ -329,7 +495,6 @@ def lines(cloth, width, color='#3a2a35'):
     o = bpy.data.objects.new(cloth.name + ' folds', flat); bpy.context.scene.collection.objects.link(o); o.matrix_world = cloth.matrix_world.copy()
     rig = next((m.object for m in cloth.modifiers if m.type == 'ARMATURE'), None)
     if rig:
-        from mathutils.kdtree import KDTree
         near = KDTree(len(P)); [near.insert(p, i) for i, p in enumerate(P)]; near.balance()
         names = {x.index: x.name for x in cloth.vertex_groups}
         g._weigh(o, rig, [{names[x.group]: x.weight for x in me.vertices[near.find(v.co)[1]].groups} for v in flat.vertices])
@@ -337,79 +502,242 @@ def lines(cloth, width, color='#3a2a35'):
 
 
 # ------------------------------------------------------------------ straps and parts on what they cross
-def _on(body, L, a, z, H):
-    """The outermost of the layers at angle a and height z (metres): (place, outward normal)."""
-    c = _middle(body, z); d = _dir(a); q, n, _, _ = L.tree.ray_cast(c + d * H, -d, 2 * H)
-    if q is None: raise ValueError(f'nothing of the layers lies at {a:.0f} degrees and the height {z / H:.2f}')
-    return q, (n if n.dot(d) > 0 else -n)
+class _Worn:
+    """A body read back from the skin and its rig, for strap() when only the layers are given."""
+    def __init__(self, mesh):
+        rig = g._rig(mesh); self.mesh = mesh; self.bones = {b.name: (b.head_local.copy(), b.tail_local.copy(), None) for b in rig.data.bones if 'swing' not in b}
+        at = lambda n: self.bones[n][0]
+        self.joints = {'hips': at('hips'), 'waist': at('spine'), 'chest': at('chest'), 'neck': at('neck')}
 
 
-def strap(layers, path, body=None, width=.022, thick=.004, lift=.0008, material=None, name='strap', step=.006, across=5, arms=False):
-    """A strap that lies on the outermost of `layers` (skin first, then what is worn over it). path: [(angle, height)] points it goes
-    through, angle in degrees (0 front, 90 the figure's left; go on past 180 or under 0 to go round), height a share of the figure's.
-    width, thick, lift (how far its under side stands off): shares of the height. It takes the weights of the layer under each point.
+def sash(body, shoulder='L', low=None):
+    """The plane of a strap over one shoulder and round to the other side: (a point, the plane's normal), in shares of the height. low: the
+    height where it passes the other side (left out: a little over the waist)."""
+    H = _height(body); J = body.joints; s = 1 if shoulder == 'L' else -1
+    top = Vector((s * abs(J['shoulder.L'].x) * .55, J['shoulder.L'].y, J['shoulder.L'].z + .02 * H))
+    other = Vector((-s * abs(J['shoulder.L'].x) * .95, J['waist'].y, (level(body, 'waist', .025) if low is None else low) * H))
+    n = (top - other).cross(Vector((0, 1, 0))).normalized()
+    return tuple((top + other) / (2 * H)), tuple(n)
+
+
+def _loop(L, plane, H, count):
+    """Points of the outermost layer all round, in a plane."""
+    c = Vector(plane[0]) * H; n = Vector(plane[1]).normalized()
+    u = Vector((0, -1, 0)) if abs(n.y) < .9 else Vector((1, 0, 0)); u = (u - n * u.dot(n)).normalized(); v = n.cross(u)
+    out = []
+    for i in range(count):
+        a = 2 * math.pi * i / count; d = u * math.cos(a) + v * math.sin(a)
+        q = L.tree.ray_cast(c + d * .7 * H, -d, 1.4 * H)[0]
+        if q is None: raise ValueError(f'strap: nothing of the layers lies in the plane at {math.degrees(a):.0f} degrees round')
+        out.append(q)
+    return out, c, n
+
+
+def _resample(P, step, closed):
+    Q = P + P[:1] if closed else P; s = [0.0]
+    for a, b in zip(Q, Q[1:]): s.append(s[-1] + (b - a).length)
+    n = max(8, round(s[-1] / step)); out = []; k = 0
+    for i in range(n if closed else n + 1):
+        want = s[-1] * i / n
+        while k < len(Q) - 2 and s[k + 1] < want: k += 1
+        out.append(Q[k].lerp(Q[k + 1], (want - s[k]) / max(s[k + 1] - s[k], 1e-12)))
+    return out
+
+
+def strap(layers, path=None, plane=None, width=.022, thick=.004, lift=.00004, material=None, name='strap', step=.0012, across=19, arms=False):
+    """A strap that lies on the outermost of `layers` (skin first, then what is worn over it). plane=(point, normal), in shares of the
+    height: one closed band all round, as sash() gives for a shoulder belt, or ((0, 0, waist), (0, 0, 1)) for a belt. Or path: [(angle,
+    height)] points it goes through. width, thick, lift (how far its under side stands off): shares of the height; the width is even. It
+    takes the weights of the layer under each point, so it bends with the body. arms=True: it may lie on the arms too.
     -> the object, closed, with the under side's points first."""
-    layers = g._list(layers)
-    if body is None: body = _Worn(layers[0])
-    rig = g._rig(layers[0]); H = _height(body); L = _Layers(layers, rig, arms=arms)
-    if len(path) < 2: raise ValueError('strap: give at least two points of the path')
-    K = [path[0], *path, path[-1]]; way = []
-    for p0, p1, p2, p3 in zip(K, K[1:], K[2:], K[3:]):           # a smooth line through the points
-        n = max(2, int(math.hypot(math.radians(p2[0] - p1[0]) * .09 * H, (p2[1] - p1[1]) * H) / (step * H)) + 1)
-        for i in range(n):
-            t = i / n
-            way.append(tuple(.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for a, b, c, d in zip(p0, p1, p2, p3)))
-    way.append(tuple(path[-1]))
-    mids = [_on(body, L, a, z * H, H) for a, z in way]
+    layers = g._list(layers); body = _Worn(layers[0]); rig = g._rig(layers[0])
+    H = max(v[0].z for v in body.bones.values()); H = g._height(body); L = None if arms is False else _Layers(layers, rig, arms=arms)
+    closed = plane is not None
+    if arms is False: L = _Layers(layers, rig, arms=.85)       # the caps of the shoulders are the trunk's to a strap
+    if closed:
+        raw, centre, pn = _loop(L, plane, H, 240)
+        mids = _resample(raw, step * H, True)
+    else:
+        if not path or len(path) < 2: raise ValueError('strap: give plane=, or a path of at least two points')
+        K = [path[0], *path, path[-1]]; raw = []
+        for p0, p1, p2, p3 in zip(K, K[1:], K[2:], K[3:]):       # a smooth line through the points
+            for i in range(24):
+                t = i / 24
+                a, z = (.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3) for a, b, c, d in zip(p0, p1, p2, p3))
+                raw.append(_on(body, L, a, z * H, H))
+        raw.append(_on(body, L, path[-1][0], path[-1][1] * H, H)); mids = _resample(raw, step * H, False); pn = None
+    count_m = len(mids)
+    normal = []
+    for p in mids:
+        q, n, _, _ = L.tree.find_nearest(p)
+        out = p - (centre if closed else _middle(body, p.z))
+        normal.append(n if n.dot(out) > 0 else -n)
+    for _ in range(12):                                          # the face normals of a light skin jump: the band's must not
+        normal = [(normal[(i - 1) % count_m if closed else max(i - 1, 0)] + normal[i] * 2 + normal[(i + 1) % count_m if closed else min(i + 1, count_m - 1)]).normalized() for i in range(count_m)]
     low, high = [], []
-    for i, (p, n) in enumerate(mids):
-        along = mids[min(i + 1, len(mids) - 1)][0] - mids[max(i - 1, 0)][0]
-        side = n.cross(along).normalized() * width * H
+    for i, p in enumerate(mids):
+        along = mids[(i + 1) % count_m if closed else min(i + 1, count_m - 1)] - mids[(i - 1) % count_m if closed else max(i - 1, 0)]
+        n = normal[i]; side = n.cross(along).normalized(); half = [along.normalized() * step * H * .3, side * width * H / (across - 1) * .3]
         for j in range(across):
-            q = p + side * (j / (across - 1) - .5); a, z = _angle(body, q), q.z
-            s, sn = _on(body, L, a, z, H)
-            low.append(s + sn * lift * H); high.append(s + sn * (lift + thick) * H)
+            q = p + side * (j / (across - 1) - .5) * width * H; top = None
+            for off in (Vector(), half[0], -half[0], half[1], -half[1]):      # the highest of its own patch: it rides over an edge, not through it
+                hit = L.tree.ray_cast(q + off + n * .025 * H, -n, .06 * H)[0]
+                if hit is not None: top = max(top if top is not None else -9.0, (hit - q).dot(n))
+            hit = q + n * top if top is not None else L.tree.find_nearest(q)[0]
+            low.append(hit + n * lift * H); high.append(hit + n * (lift + thick) * H)
     count = len(low); faces = []
-    for i in range(len(mids) - 1):
+    for i in range(count_m if closed else count_m - 1):
         for j in range(across - 1):
-            a = i * across + j; faces.append((a, a + across, a + across + 1, a + 1))
+            a = i * across + j; b = ((i + 1) % count_m) * across + j; faces.append((a, b, b + 1, a + 1))
+    mid_face = faces[0]; n0 = (low[mid_face[1]] - low[mid_face[0]]).cross(low[mid_face[3]] - low[mid_face[0]])
+    if n0.dot(normal[0]) < 0: faces = [f[::-1] for f in faces]      # faces looks outward
     F = [f[::-1] for f in faces] + [tuple(i + count for i in f) for f in faces]
-    for a, b in g._rim(faces): F.append((a, b, b + count, a + count))
+    for a, b in g._rim(faces): F.append((b, a, a + count, b + count))
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in low + high], [], F); me.update()
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.matrix_world = rig.matrix_world.copy()
     if material: me.materials.append(material)
     me.polygons.foreach_set('use_smooth', [True] * len(F))
     for e in me.edges:
-        if (e.vertices[0] % across in (0, across - 1)) and e.vertices[0] % across == e.vertices[1] % across: e.use_edge_sharp = True
+        a, b = (i % across for i in e.vertices)
+        if a == b and a in (0, across - 1): e.use_edge_sharp = True
     W = [L.weights(p) for p in low]; g._weigh(o, rig, W + W)
-    o['strap'] = across
+    o['strap'] = across; o['closed'] = closed
     return o
 
 
-class _Worn:
-    """A body read back from the skin and its rig, for strap() when only the layers are given."""
-    def __init__(self, mesh):
-        rig = g._rig(mesh); self.mesh = mesh; self.bones = {b.name: (b.head_local.copy(), b.tail_local.copy(), None) for b in rig.data.bones}
-        at = lambda n: self.bones[n][0]
-        self.joints = {'hips': at('hips'), 'waist': at('spine'), 'chest': at('chest'), 'neck': at('neck')}
+def _on(body, L, a, z, H):
+    """The outermost of the layers at angle a and height z (metres)."""
+    c = _middle(body, z); d = _dir(a); q = L.tree.ray_cast(c + d * H, -d, 2 * H)[0]
+    if q is None: raise ValueError(f'nothing of the layers lies at {a:.0f} degrees and the height {z / H:.2f}')
+    return q
 
 
-def _angle(body, q):
-    c = _middle(body, q.z); return math.degrees(math.atan2(q.x - c.x, -(q.y - c.y)))
-
-
-def laid_on(part, layers, place, body=None, lift=.0005):
+def laid_on(part, layers, place, lift=.0006):
     """Wrap a part that was modelled flat (x across, z up, its back at y = 0 and its front toward -y, in metres) onto the outermost of
     `layers`, its middle at place (angle, height as a share). It takes the weights of what it lies on."""
-    layers = g._list(layers)
-    if body is None: body = _Worn(layers[0])
-    rig = g._rig(layers[0]); H = _height(body); L = _Layers(layers, rig, arms=False); a0, z0 = place
-    p0, _ = _on(body, L, a0, z0 * H, H); c = _middle(body, p0.z); r = (p0 - c).xy.length
-    co = []
+    layers = g._list(layers); body = _Worn(layers[0]); rig = g._rig(layers[0]); H = g._height(body); L = _Layers(layers, rig, arms=False)
+    a0, z0 = place; p0 = _on(body, L, a0, z0 * H, H); r = (p0 - _middle(body, p0.z)).xy.length; co = []
     for v in part.data.vertices:
-        x, y, z = v.co; p, n = _on(body, L, a0 + math.degrees(x / r), z0 * H + z, H); co.append(p + n * (lift * H - y))
+        x, y, z = v.co; a = a0 + math.degrees(x / r); p = _on(body, L, a, z0 * H + z, H)
+        co.append(p + _dir(a) * (lift * H - y))
     for v, p in zip(part.data.vertices, co): v.co = p
     part.matrix_world = rig.matrix_world.copy(); part.data.update()
     for x in [x for x in part.vertex_groups if x.name in rig.data.bones]: part.vertex_groups.remove(x)
     g._weigh(part, rig, [L.weights(p) for p in co])
     return part
+
+
+# ------------------------------------------------------------------ sleeves
+def narrow(cloth, body, cuff=.4, folds=.007):
+    """A grown garment's sleeves drawn in toward the wrist (cuff: the share of their room that is left there), with two folds at the elbow
+    (their height, a share; 0 none). Before let_out, pin and hide_under."""
+    rig = g._rig(cloth); H = _height(body); J = body.joints; L = _Layers([body.mesh], rig)
+    names = {x.index: x.name for x in cloth.vertex_groups}; M = g._space(rig, cloth); back = M.inverted(); moved = 0
+    for v in cloth.data.vertices:
+        if sum(x.weight for x in v.groups if _is_arm(names.get(x.group, ''))) < .6: continue
+        p = M @ v.co; side = 'L' if p.x > 0 else 'R'; S, E, W = (J[k + '.' + side] for k in ('shoulder', 'elbow', 'wrist'))
+        best = None
+        for a, c, u0 in ((S, E, 0.0), (E, W, .5)):
+            t = min(1.0, max(0.0, (p - a).dot(c - a) / (c - a).length_squared)); q = a.lerp(c, t)
+            if best is None or (p - q).length < best[0]: best = ((p - q).length, q, u0 + .5 * t)
+        far, q, u = best
+        if far < 1e-6: continue
+        out = (p - q) / far; skin = L.tree.ray_cast(q, out, far)[0]; r0 = (skin - q).length if skin else far * .6
+        room = max(0.0, far - r0 - .004 * H)
+        r = far - room * (1 - cuff) * _smooth((u - .15) / .7)
+        if folds: r += folds * H * (_bump((u - .47) / .06) - .6 * _bump((u - .56) / .05) + .7 * _bump((u - .65) / .05)) * (.6 + .4 * out.y)
+        v.co = back @ (q + out * r); moved += 1
+    cloth.data.update()
+    return moved
+
+
+# ------------------------------------------------------------------ checks
+def poses(body):
+    """The poses that pull loose cloth: {name: {bone: degrees}}."""
+    P = g.poses_of(body)
+    return {'rest': {}, 'knee up': {'thigh.L': (-85, 0, 0), 'shin.L': (95, 0, 0)}, 'squat': P['deep sit'],
+            'arm raised': {'upper arm.L': (0, -115, 0), 'clavicle.L': (0, -20, 0), 'forearm.L': (0, -15, 0)}, 'stride': P['stride']}
+
+
+def clearance(body, sheets, over=(), poses_=None, quiet=False, floor=None):
+    """Does anything stand out through loose cloth? The rig goes through the poses (left out: poses(body): knee up, squat, arm raised,
+    stride, after the rest pose), the panels' bones turned with the legs. Skin and `over` that lie under a sheet at rest must not stand
+    out of its outer face in a pose (what comes through an opening between panels is not counted), and at rest the sheet keeps CLEAR of
+    the height off them. Sheets are given innermost first, and each is also held against those before it. -> {'poses': {name: {sheet: {'area' (m²), 'depth' (m), 'at'}}}, 'touches': {sheet: m²}, 'clean', 'notes'}."""
+    mesh = g._mesh(body); rig = g._rig(mesh); H = _height(body); sheets = g._list(sheets); over = g._list(over) if over else []
+    P = poses_ if poses_ is not None else poses(body); P = {'rest': {}, **P}
+    floor = floor if floor is not None else 3e-4 * (H / 1.7) ** 2
+    out, notes, touches, covered, cuts = {}, [], {}, {}, []
+    with g._Posed(rig) as posed:
+        for name, pose in P.items():
+            posed.set(swung(rig, pose)); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+            trees = {s.name: g._Cloth([s], dg, rig) for s in sheets}; under = []
+            for k, o in enumerate([mesh, *over]):
+                pts, faces, _ = g._evaluated(o, dg, rig)
+                if name == 'rest': cuts.append(g._triangles(pts, faces, .02 * H))
+                if k == 0: flesh = g._flesh(pts, cuts[0])
+                under += g._samples(pts, cuts[k])
+            worn = []                                           # the outer face of each sheet, a layer for the sheets after it
+            for s in sheets:
+                pts, faces, _ = g._evaluated(s, dg, rig); faces = [f for f, q in zip(faces, s.data.polygons) if q.material_index == 0 and len(f) == 4][:sum(1 for q in s.data.polygons if q.material_index == 1)]
+                if name == 'rest': cuts.append(g._triangles(pts, faces, .02 * H))
+                worn.append(g._samples(pts, cuts[1 + len(over) + len(worn)]))
+            out[name] = {}
+            for number, s in enumerate(sheets):
+                all_ = under + [x for w in worn[:number] for x in w]
+                tree = trees[s.name]
+                if name == 'rest':
+                    covered[s.name] = [i for i, (p, n, *_) in enumerate(all_) if tree.over(p, n, .08 * H) is not None]
+                    touches[s.name] = sum(all_[i][2] for i in covered[s.name] if tree.tree.find_nearest(all_[i][0])[3] < min(CLEAR * H, .6 * s['thickness']))
+                area, deep, at = 0.0, 0.0, None
+                for i in covered[s.name]:
+                    p, n, a = all_[i][0], all_[i][1], all_[i][2]
+                    if tree.over(p, n, .08 * H) is not None: continue
+                    got = tree.under(p, n, .05 * H)
+                    if not got or got[0] < .0004 * H / 1.7: continue
+                    if g._buried(flesh, p, n, .012 * H): continue      # skin pressed against skin (the crease of a raised thigh): no cloth lies there
+                    area += a
+                    if got[0] > deep: deep, at = got[0], tuple(round(x, 3) for x in p)
+                out[name][s.name] = {'area': area, 'depth': deep, 'at': at}
+    for s in sheets:
+        if touches[s.name] > floor: notes.append(must(f'{s.name} touches what it hangs over: {touches[s.name] * 1e4:.0f} cm² lies closer than {CLEAR * H * 1000:.0f} mm at rest', 'Give a larger gap=, or name in over= all that it hangs over', object=s.name, check='loose.clearance'))
+        bad = {n: v[s.name] for n, v in out.items() if v[s.name]['area'] > floor}
+        if bad:
+            worst = max(bad, key=lambda n: bad[n]['area'])
+            notes.append(must(f'what is under {s.name} stands out through it in {", ".join(repr(n) for n in bad)}: {bad[worst]["area"] * 1e4:.0f} cm² in {worst!r}, up to {bad[worst]["depth"] * 1000:.0f} mm, as at {bad[worst]["at"]}', 'Give more gap= or flare=, give its panels bones (swing=True), or name in over= all that it hangs over', object=s.name, check='loose.clearance'))
+    if not quiet: finding.show(notes, '  ') if notes else print(f'{", ".join(s.name for s in sheets)}: clear in {len(P)} poses')
+    return {'poses': out, 'touches': touches, 'clean': not notes, 'notes': notes}
+
+
+def strapped(strap_, layers, quiet=False):
+    """Does a strap lie on its layers? At rest, every point and face middle of its under side is within OFF (2 mm on 1.7 m) of the
+    outermost of `layers`, and under none of them. -> {'off' (m, furthest), 'under' (m, deepest), 'clean', 'notes'}."""
+    layers = g._list(layers); rig = g._rig(layers[0]); H = g._height(_Worn(layers[0])); L = _Layers(layers, rig)
+    if 'strap' not in strap_: raise ValueError(f'strapped: {strap_.name} was not made by strap()')
+    me = strap_.data; M = g._space(rig, strap_); n = len(me.vertices) // 2; P = [M @ v.co for v in me.vertices]
+    want = OFF * H; off = under = 0.0; at = None
+    pts = [(P[i], (P[i + n] - P[i]).normalized()) for i in range(n)]
+    for f in me.polygons:
+        if all(i < n for i in f.vertices): pts.append((sum((P[i] for i in f.vertices), Vector()) / len(f.vertices), sum((P[i + n] - P[i] for i in f.vertices), Vector()).normalized()))
+    for p, up in pts:
+        hit = L.tree.ray_cast(p + up * 1e-5, up, .012 * H)
+        if hit[0] is not None and hit[1].dot(up) > .3:          # a layer lies over it
+            if hit[3] > under: under, at = hit[3], p
+        else:
+            far = L.tree.find_nearest(p)[3]
+            if far > off: off = far; at = p if far > want else at
+    notes = []
+    for value, word in ((off, 'stands off'), (under, 'lies under')):
+        if value > want: notes.append(must(f'{strap_.name} {word} its layers by {value * 1000:.1f} mm (at most {want * 1000:.1f}), as at {tuple(round(x, 3) for x in at)}', 'Name every layer it crosses, and make it with strap() over the clothes as they are now (after let_out)', object=strap_.name, check='loose.strapped'))
+    if not quiet: finding.show(notes, '  ') if notes else print(f'{strap_.name}: lies on its layers')
+    return {'off': off, 'under': under, 'clean': not notes, 'notes': notes}
+
+
+def unequal(sheet_, quiet=False):
+    """Folds of one width and depth read as a pattern. -> {'wide': largest over smallest, 'out': the same, 'clean', 'notes'}."""
+    F = [list(f) for f in sheet_.get('folds', [])]; notes = []
+    if len(F) < 2: return {'wide': None, 'out': None, 'clean': True, 'notes': notes}
+    wide = max(f[3] for f in F) / min(f[3] for f in F); out = max(abs(f[4]) for f in F) / max(min(abs(f[4]) for f in F), 1e-9)
+    if wide < EQUAL and out < EQUAL: notes.append(should(f'the {len(F)} folds of {sheet_.name} are all of one size (widths within {wide:.2f}, depths within {out:.2f} times)', 'Vary them: one broad and deep, others narrow and shallow', object=sheet_.name, check='loose.unequal'))
+    if not quiet and notes: finding.show(notes, '  ')
+    return {'wide': wide, 'out': out, 'clean': not notes, 'notes': notes}
