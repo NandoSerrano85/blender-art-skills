@@ -38,8 +38,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The camera moves out of the snow | The effect was built for another path or frame range | Call it again after the camera and the range are set | `particle_check.counts` |
-| A hitch where the loop closes | The shot is not a whole number of loops | `loop=True` | `particle_check.counts` |
+| A hitch where the loop closes | The shot is not a whole number of loops | `loop=True`; the builder prints the nearest length that fits | `particle_check.counts` |
 | A clean report, and nothing was looked at | Without a camera, or without particles, there is nothing to judge: the report is a note | Set the camera, then check | `particle_check.check` |
-| Snow falls inside the house | Nothing shelters from a formula | `area=` beside it, or keep the inside out of view | eye |
-| An empty .glb or .fbx | Instances and points of geometry nodes are written in no format; as real meshes .glb and .fbx hold one still pose | Rendered frames, or Realize Instances and USD or Alembic | eye |
+| Snow falls through a roof into the house | A formula knows nothing of the scene. `particles` casts a ray down for each piece, against all that casts a shadow | Keep `ground=` unset; a roof needs `visible_shadow` on | eye |
+| An empty .glb or .fbx, and no error | Instances and points of geometry nodes are written in no format; as real meshes .glb and .fbx hold one still pose | Rendered frames, or Realize Instances and USD or Alembic | `particle_check.exported` |
 | Blender crashes while a script reads the instances | `depsgraph.object_instances` hands out values that die as the loop goes on | Copy at once: `tuple(i.matrix_world.translation)` | eye |

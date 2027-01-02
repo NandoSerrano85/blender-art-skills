@@ -40,8 +40,10 @@ particle_check.check(cam)
 
 - All take `amount=` (1 usual, .3 thin, 3 heavy), `loop=`, `seed=`, `drawn=`, `camera=`, `area=`.
 - `loop=True` closes over the scene's frame range, `loop=48` over so many frames. Nothing else need be done: frame 49 of 48 is frame 1. A short loop of snow has flakes in pairs, one above another; 96 frames or more hide it.
-- `drawn=True` is for a cel picture: flat flakes and dots that face the camera, rain as clean lines, leaves in one colour. Render with the view transform Standard. No outline goes round them.
-- `area=((x, y, z), (x, y, z))` fills that box and nothing else. Use it for a game camera or a camera that turns all round: give the space it can see. Without it, a camera that moves is followed at nine frames of the shot; one that spins on the spot makes a very large box and thin snow.
+- `drawn=True` is for a cel picture: flat flakes and dots in three sizes that face the camera, rain as tapered lines, leaves in flat colours. Render with the view transform Standard. No outline goes round them.
+- Snow, rain and leaves fill a box that goes with the camera, so it may fly and turn: each piece keeps its own path through the world. `area=((x, y, z), (x, y, z))` gives a fixed box instead. Dust and the leaves of a tree always stay where they are.
+- Nothing falls through a roof or a floor, and it does not rain indoors: a ray down from above ends each piece at what it meets. `ground=1.2` ends the fall at a height instead, without rays.
+- `twos=True` holds every drawing for two frames, as drawn animation does.
 - Every piece's place comes from the frame number: no cache, no bake, any frame alone, on any machine.
 
 ## Dust
@@ -58,11 +60,11 @@ A ray from each mote to the lamp decides whether it shows, against every mesh th
 
 ## What leaves Blender
 
-Rendered frames, or USD and Alembic after a Realize Instances node at the end of the effect's node tree. **A .glb or .fbx holds none of the motion**: an effect in a game engine is made in the engine.
+`particles.notes()` says it in words, and `particle_check.exported(path)` reads a written file. Rendered frames, or USD and Alembic after a Realize Instances node at the end of the effect's node tree. **A .glb or .fbx holds none of the motion**: an effect in a game engine is made in the engine.
 
 ## Not here
 
-Snow that stays on things, puddles, splashes, shelter under a roof (snow and rain go through it: use `area=` beside the house, or a camera that looks past it), smoke and fire, sparks. Pieces that must bounce off things need a particle system with collision, baked: `references/pitfalls.md` says what goes wrong with one.
+Snow that stays on things, leaves that stay lying, puddles, splashes, smoke and fire, sparks. Pieces that must bounce off things need a particle system with collision, baked: `references/pitfalls.md` says what goes wrong with one.
 
 ## Check
 

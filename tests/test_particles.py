@@ -225,6 +225,17 @@ def _():
         expect(o.lineart.usage == 'EXCLUDE', f'{kind}: line art may outline it')
 
 
+@case('a loop that does not fit the shot is answered with the length that does, and a written file is read for the effects')
+def _():
+    import contextlib, io
+    sc = stage(); said = io.StringIO()
+    with contextlib.redirect_stdout(said): o = p.snow(loop=36)
+    expect('nearest length that it does is 24' in said.getvalue() or 'nearest length that it does is 48' in said.getvalue(), said.getvalue())
+    path = out('snow.glb'); bpy.ops.export_scene.gltf(filepath=path)
+    f = pc.exported(path, quiet=True); expect(any(x.severity == 'should fix' and 'holds nothing of snow' in x for x in f), f'a glb of the yard: {f}')
+    expect(any('nothing of its motion' in x for x in p.notes()), str(p.notes()))
+
+
 @case('the checks raise no alarm on what the builders make')
 def _():
     for kind in KINDS:

@@ -7467,6 +7467,21 @@ FIXES = [
     ('pieces lost before a bright ground are found', [Y + 'particle_check.py'],
      'if asked >= 10 and told < .5 * asked:',
      'if False:', 'test_particles', 'bright ground'),
+    ('a roof shelters what is under it', [Y + 'particles.py'],
+     '    if shelter:\n',
+     '    if False:\n', 'test_particles', 'roof or a floor'),
+    ('the box wraps round the camera where it is', [Y + 'particles.py'],
+     "        mid = t.split(t.vec('ADD', info.outputs['Location'], t.vec('SCALE', fwd, float((near + far) / 2))))",
+     "        mid = t.split(t.vec('SCALE', fwd, float((near + far) / 2)))", 'test_particles', 'its own path through the world'),
+    ('a drawing on twos is held', [Y + 'particles.py'],
+     'if twos: n = self.math(',
+     'if False: n = self.math(', 'test_particles', 'on twos'),
+    ('line art leaves the pieces alone', [Y + 'particles.py'],
+     "o.lineart.usage = 'EXCLUDE'",
+     "o.lineart.usage = 'INHERIT'", 'test_particles', 'on twos'),
+    ('a file that holds nothing is said', [Y + 'particle_check.py'],
+     'if name not in held: out.append(',
+     'if False: out.append(', 'test_particles', 'a written file is read'),
 ]
 
 

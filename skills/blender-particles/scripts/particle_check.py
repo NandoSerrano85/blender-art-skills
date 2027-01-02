@@ -4,7 +4,7 @@ Reads the effects of particles.py, particle systems and simulation zones. Also a
     blender -b scene.blend -P particle_check.py -- [--json out.json]
 ends with code 1 while a must fix stands. Every check returns findings (finding.py).
 """
-import os, sys, tempfile
+import json, os, struct, sys, tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))) if '__file__' in globals() else None
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'particle_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -229,6 +229,23 @@ def made_out(camera, quiet=False, frame=None):
         r.filepath, r.resolution_percentage, r.image_settings.file_format, r.image_settings.color_mode, r.use_motion_blur, sc.cycles.samples, sc.eevee.taa_render_samples, r.film_transparent, r.use_compositing, r.use_sequencer = keep
         sc.frame_set(now)
     return finding.done(out, '', 'particle_check.made_out', quiet, 'the pieces can be made out')
+
+
+def exported(path, quiet=False):
+    """Reads a written .glb or .gltf and asks whether the effects are in it; an .fbx holds none of their motion. So that no file leaves empty without a word."""
+    out = []; names = [name for _, name, _ in _systems()]; ext = os.path.splitext(path)[1].lower()
+    if ext in ('.glb', '.gltf') and names:
+        with open(path, 'rb') as f:
+            if ext == '.glb': f.read(12); doc = json.loads(f.read(struct.unpack('<I4s', f.read(8))[0]))
+            else: doc = json.load(f)
+        held = {n.get('name') for n in doc.get('nodes', []) if 'mesh' in n}
+        for name in names:
+            if name not in held: out.append(should(f'{os.path.basename(path)} holds nothing of {name}', 'particles.notes(): deliver rendered frames, or make the effect in the engine', object=name))
+            else: out.append(should(f'{os.path.basename(path)} holds {name} as one still pose, not its motion', 'particles.notes(): deliver rendered frames, or make the effect in the engine', object=name))
+    elif ext == '.fbx':
+        out += [should(f'{os.path.basename(path)} holds none of the motion of {name}', 'particles.notes(): deliver rendered frames, or make the effect in the engine', object=name) for name in names]
+    elif names: out.append(note(f'{os.path.basename(path)} was not read: look in it for the effects', 'particles.notes() says what each format holds'))
+    return finding.done(out, '', 'particle_check.exported', quiet, '')
 
 
 def check(camera=None, render=True, quiet=False):

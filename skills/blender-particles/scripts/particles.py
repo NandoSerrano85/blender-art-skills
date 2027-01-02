@@ -38,6 +38,12 @@ def _remove(o):
         if s and not s.users_scene and s.users <= 1: mesh = s.data; bpy.data.objects.remove(s); bpy.data.meshes.remove(mesh)
 
 
+def notes():
+    """In words, for each effect of the scene, what of it leaves Blender in a file."""
+    return [f'{o.name}: nothing of its motion leaves in a .glb or .fbx (no piece at all unless made real, then one still pose); for a game, make the effect in the engine. '
+            'A .usd or .abc holds it only after a Realize Instances node at the end of its node tree.' for o in bpy.context.scene.objects if o.get('particles')]
+
+
 # --- what the camera sees
 
 def _frames(frames=None):
