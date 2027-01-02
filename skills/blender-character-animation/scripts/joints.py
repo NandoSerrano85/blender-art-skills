@@ -33,9 +33,11 @@ LIMITS = {
     'trunk': {'turn': (30, 50)},                            # the rib cage part, by MRI; the small of the back adds a little. The most: derived
 }
 DERIVED = ('neck', 'trunk')
-# Four legs, for the skeletons of fourlegs.fit and no other: (most folded, most open) as the angle between the two bones, 180 straight. Goniometry of 20
-# French Bulldogs lying down (references/four-legs.md). No usable table was found for the horse or any other animal, so this one serves all (house).
+# Four legs, for the skeletons of fourlegs.fit and no other: the means (most folded, most open) of the angle between the two bones, 180 straight,
+# and SPREAD_FOUR their standard deviations. Goniometry of 20 French Bulldogs lying down (references/four-legs.md). About half of sound dogs go
+# past a mean, so past it is a note, and a must fix only two deviations further. No usable table was found for the horse or any other animal.
 LIMITS_FOUR = {'shoulder': (51, 160), 'elbow': (50, 174), 'wrist': (32, 204), 'hip': (58, 180), 'knee': (58, 173), 'hock': (40, 188)}
+SPREAD_FOUR = {'shoulder': (8, 19), 'elbow': (13, 11), 'wrist': (7, 8), 'hip': (10, 7), 'knee': (9, 8), 'hock': (6, 7)}
 HINGE = 15                                                  # degrees a knee or an elbow may stand sideways: a hinge has one axis. A house value, for how a rig is drawn, not a measurement
 BASE = {'elbow': ('arm', 'low'), 'forearm': ('arm', 'hand'), 'knee': ('leg', 'shin'), 'hip': ('hips', 'leg'), 'ankle': ('shin', 'foot'), 'shoulder': ('chest', 'arm'), 'neck': ('chest', 'head'), 'trunk': ('hips', 'chest')}
 SIDED = ('elbow', 'forearm', 'knee', 'hip', 'ankle', 'shoulder')
@@ -475,37 +477,42 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
     return finding.done(notes, rig.name, 'joints.check', quiet, f'{rig.name}: {len(seen)} joints stay inside what people do. Not judged, for want of a measured number: {UNJUDGED}')
 
 
-# ------------------------------------------------------------------ movements that several joints share
 def _check_four(rig, start, end, step, meant, quiet):
-    """check() for a skeleton of fourlegs.fit, with each leg's table as the rig holds it. A leg on toes has a dog's measured ranges: past them is a
-    must fix. A hoof or a whole foot has none: a joint folding the wrong way is a should fix, and a range passed is a note. Every leg bone in its side plane."""
+    """check() for a skeleton of fourlegs.fit, with each leg's table as the rig holds it. A leg on toes has a dog's measured ranges: past a mean is a
+    note, two standard deviations further a must fix. A hoof or a whole foot has none: a joint folding the wrong way is a should fix, and a dog's
+    mean passed is a note. Every leg bone in its side plane."""
     import fourlegs
+    try: info = fourlegs._info(rig, 'joints.check')
+    except ValueError as e: return finding.done([should(str(e), 'Give the bones their names back, or fit again', check='joints.check')], rig.name, 'joints.check', quiet, '')
     a, b, _ = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
-    info = fourlegs._info(rig, 'joints.check'); sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; worst, aside, seen = {}, {}, set()
+    sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; worst, aside, seen = {}, {}, set()
     try:
         for f in [None] if start is None else range(start, end + 1, step):
             if f is None: bpy.context.view_layer.update()
             else: sc.frame_set(f)
             for (joint, s), x in fourlegs.angles(rig).items():
                 seen.add((joint, s)); lo, hi = LIMITS_FOUR[joint]; past = max(lo - x, x - hi)
-                if past > .5 and past > worst.get((joint, s), (0,))[0]: worst[joint, s] = (past, x, f)
+                if past > .5:
+                    far = (past - 2 * SPREAD_FOUR[joint][x > hi], past, x, f); worst[joint, s] = max(far, worst.get((joint, s), far))
             for n, x in fourlegs.off_plane(rig).items():
                 if x > max(HINGE, aside.get(n, (0,))[0]): aside[n] = (x, f)
     finally:
         if start is not None: sc.frame_set(now[0], subframe=now[1])
     notes = []; at = lambda f: '' if f is None else f' at frame {f:g}'
-    for (joint, s), (_, x, f) in sorted(worst.items()):
-        leg = fourlegs._leg(info, joint, s); names = [n for n in [*leg['bones'], leg['blade']] if n]; lo, hi = LIMITS_FOUR[joint]
+    for (joint, s), (over, _, x, f) in sorted(worst.items()):
+        leg = fourlegs._leg(info, joint, s); names = [n for n in [*leg['bones'], leg['blade']] if n]; lo, hi = LIMITS_FOUR[joint]; sd = SPREAD_FOUR[joint]
         side = 'left' if s == '.L' else 'right'; wrong = x - 180 > fourlegs.WRONG.get(joint, 999)
-        said = f'the animal\'s {joint} on the {side} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open'
+        said = f'the animal\'s {joint} on the {side} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo}\u00b1{sd[0]} folded to {hi}\u00b1{sd[1]} open'
         if any(n in meant for n in names): notes.append(note(said, 'It is named in meant=', object=s))
-        elif leg.get('table') == 'dog': notes.append(must(f'the animal\'s {joint} on the {side} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open', 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
+        elif leg.get('table') == 'dog' and over > .5: notes.append(must(f'the animal\'s {joint} on the {side} stands at {x:.0f} degrees{at(f)}, more than two deviations past the mean of dogs ({lo} to {hi})', 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
+        elif leg.get('table') == 'dog': notes.append(note(said, 'Past the mean, which sound dogs do', object=s))
         elif wrong: notes.append(should(f'the animal\'s {joint} on the {side} bends {x - 180:.0f} degrees the wrong way{at(f)}', 'Fold it the other way: no leg goes there', object=s))
         else: notes.append(note(said + ' (measured on dogs: no table for this foot)', 'Look at the leg there', object=s))
     notes += [should(f'{n} leaves the side plane of its leg by {x:.0f} degrees{at(f)}: these joints are hinges', 'Turn the whole leg at the shoulder or hip, and fold the lower joints in one plane') for n, (x, f) in sorted(aside.items())]
     return finding.done(notes, rig.name, 'joints.check', quiet, f'{rig.name}: {len(seen)} joints stay inside what a dog\'s do. Not judged, for want of a number: paw, fetlock and toes, neck, back and tail')
 
 
+# ------------------------------------------------------------------ movements that several joints share
 def _steps(table, most=45):
     """{frame: value or tuple}: the frames that need a key so that no step is over `most`."""
     F = sorted(table); one = lambda v: v if isinstance(v, (tuple, list)) else (v,); out = set(F)

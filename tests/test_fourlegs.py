@@ -1,34 +1,17 @@
 """fourlegs: the skeleton of a four-legged animal, its walk and its trot, and the checks on them. Everything is read from the finished bones and
 skin in the scene, not from the settings that made them.
 """
-SECONDS = 90
+SECONDS = 150
 import copy, math
 from harness import case, expect, near, between, flagged, metric, main, use
 use('blender-modeling', 'blender-character-animation')
 import bpy
 from mathutils import Vector, Euler
-import lowpoly as lp, motion as m, fourlegs as four, joints, rig_check as rc
+import motion as m, fourlegs as four, joints, rig_check as rc
+import four_animals as A
+from four_animals import dog, horse
 
 PAIRS = four.PAIRS
-
-
-def dog(tail=True):
-    """A small animal on toes."""
-    body = lp.from_side_outline('dog', [((.36, .50), (.34, .40)), (.27, .30, .53), (.08, .31, .52), (-.08, .25, .53), (-.18, .24, .56),
-        ((-.25, .62), (-.30, .38)), ((-.30, .70), (-.36, .50)), ((-.40, .69), (-.43, .52)), ((-.50, .62), (-.50, .54))],
-        [.06, .17, .14, .20, .20, .13, .12, .12, .05], legs=[lp.leg(-.16, .10, x=.08), lp.leg(.22, .13, end='hind', x=.09)], budget=1200, quiet=True)
-    return body, {'tail': [(0, .60, .65), (0, .54, .57), (0, .45, .50), (0, .34, .46)]} if tail else {}
-
-
-def horse():
-    """A large animal on hoofs."""
-    body = lp.from_side_outline('horse',
-        [((.76, 1.42), (.74, 1.14)), (.60, 1.00, 1.545), (.30, .94, 1.50), (-.05, .82, 1.50), (-.40, .77, 1.58),
-         ((-.55, 1.67), (-.75, 1.04)), ((-.72, 1.95), (-.88, 1.50)), ((-.87, 2.14), (-.90, 1.80)), ((-1.01, 2.10), (-.94, 1.72)),
-         ((-1.19, 1.84), (-1.06, 1.65)), ((-1.31, 1.69), (-1.16, 1.52)), ((-1.33, 1.62), (-1.22, 1.51))],
-        [.34, .56, .50, .58, .54, .34, .22, .22, .27, .13, .14, .11],
-        legs=[lp.leg(-.38, .24, stance='hoof', x=.17, mass=1.14), lp.leg(.52, .33, end='hind', stance='hoof', x=.19, mass=1.06)], budget=1200, quiet=True)
-    return body, {'tail': [(0, .99, .50), (0, 1.0, .70), (0, .96, 1.02), (0, .86, 1.28), (0, .74, 1.40)]}
 
 
 def made(build=dog, fps=24, **kw):
@@ -129,11 +112,12 @@ ORDER = {'walk': {'hind.L': 0, 'front.L': .25, 'hind.R': .5, 'front.R': .75}, 't
 
 
 def gait_holds(body, rig, got, kind, travel=False):
-    F = film(body, rig, got); n = got['frames']; tall = height(rig); step = got['stride'] / n; scale = rig.matrix_world.median_scale
+    F = film(body, rig, got); n = got['frames']; tall = height(rig)
+    act = bpy.data.actions[got['clip']]; near(act['speed'], got['stride'] * bpy.context.scene.render.fps / n, 1e-4 * act['speed'], f'{kind}: the speed an engine is told, against a stride a cycle')
     S = {p: stands(F, p, tall) for p in PAIRS}; land = {p: landing(S[p]) for p in PAIRS}
     for p in PAIRS:
         off = ((land[p] - land['hind.L']) / n - ORDER[kind][p] + .5) % 1 - .5
-        expect(abs(off) <= 1.5 / n, f'{kind}: {p} lands {off:+.2f} of a cycle from where it should')
+        expect(abs(off) <= max(.6 / n, .045), f'{kind}: {p} lands {off:+.3f} of a cycle from where it should')
         between(sum(S[p]) / n, *((.55, .72) if kind == 'walk' else (.2, .5)), f'{kind}: share of the cycle the {p} sole is down')
         runs = [(i + k) % n for k in range(1, n) for i in [land[p]] if all(S[p][(i + j) % n] for j in range(k + 1))]
         use_ = [i for i in runs][:-1] if len(runs) > 2 else runs          # the frame of leaving is not asked
@@ -153,7 +137,7 @@ def gait_holds(body, rig, got, kind, travel=False):
 def _():
     for build in (dog, horse):
         for kind in ('walk', 'trot'):
-            reset_scene(); body, rig = made(build); got = four.gait(rig, kind)
+            reset_scene(); body, rig = made(build, fps=60 if kind == 'walk' else 24); got = four.gait(rig, kind)
             F, S, land = gait_holds(body, rig, got, kind)
             if kind == 'walk':                     # the hind foot comes down about where the fore foot of its side stood
                 tall = height(rig)
@@ -355,6 +339,196 @@ def _():
     person = m.rig('person', {'hips': ((0, 0, 1), (0, 0, 1.2), None), 'thigh.L': ((.1, 0, 1), (.1, 0, .55), 'hips'), 'shin.L': ((.1, 0, .55), (.1, 0, .1), 'thigh.L')})
     expect(joints._who(person)[1] != joints._who(rig)[1], 'the same reason for a person and an animal')
     expect('four-legged' in str(joints._who(rig)[1]), f'{joints._who(rig)}')
+
+
+# ------------------------------------------------------------------ nine animals: what two of them did not show
+def posed(body):
+    dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = body.evaluated_get(dg); me = ev.to_mesh(); P = [body.matrix_world @ v.co for v in me.vertices]; ev.to_mesh_clear(); return P
+
+
+def series(body, rig, got, skin=True):
+    """Every frame of one cycle: the angles of the joints, and how low the skin goes."""
+    S, low = {}, []
+    for f in range(got['start'], got['start'] + got['frames'] + 1):
+        bpy.context.scene.frame_set(f)
+        for k, a in four.angles(rig).items(): S.setdefault(k, []).append(a)
+        if skin: low.append(min(p.z for p in posed(body)))
+    return S, low
+
+
+@case('nine animals walk and trot: no skin under the floor, no point on a leg of the other side or on five bones, and the checks say nothing')
+def _():
+    for build in A.ALL:
+        for kind in ('walk', 'trot'):
+            reset_scene(); body, rig = made(build, fps=30); got = four.gait(rig, kind); info = four._info(rig, 't'); tall = info['tall']; what = f'{build.__name__} {kind}'
+            names = {g.index: g.name for g in body.vertex_groups}
+            for v in body.data.vertices:
+                on = [(names[g.group], g.weight) for g in v.groups]
+                expect(len(on) <= 4 and abs(sum(w for _, w in on) - 1) < 1e-3, f'{what}: a point follows {len(on)} bones with weights summing to {sum(w for _, w in on):.3f}')
+                if abs(v.co.x) > .02 * tall: expect(not [n for n, w in on if n.endswith('.R' if v.co.x > 0 else '.L') and w > .1], f'{what}: a point at x={v.co.x:.2f} follows {on}')
+            _, low = series(body, rig, got)
+            expect(min(low) - info['floor'] > -.02 * tall, f'{what}: the skin goes {(info["floor"] - min(low)) * 100:.1f} cm under the floor')
+            found = four.notes(rig, mesh=body, quiet=True); expect(not found, f'{what}: {found}')
+            res = joints.check(rig, got['start'], got['start'] + got['frames'], quiet=True); expect(not [x for x in res if x.severity != 'note'], f'{what}: {res}')
+
+
+@case('no joint snaps: at 24, 30 and 60 frames a second the elbow is bent under the shoulder and never straight, and no joint jumps in one frame')
+def _():
+    worst = 0
+    for build in (dog, horse, A.dachshund, A.bear, A.pig):
+        for kind in ('walk', 'trot'):
+            for fps in (24, 30, 60):
+                reset_scene(); body, rig = made(build, fps=fps); got = four.gait(rig, kind); n = got['frames']; S, _ = series(body, rig, got, skin=False); what = f'{build.__name__} {kind} at {fps}'
+                swing = n * (1 - got['duty'])
+                for (joint, side), v in S.items():
+                    jump = max(abs(v[i + 1] - v[i]) for i in range(n)); bound = 320 if joint == 'elbow' else 470
+                    expect(jump * swing <= bound, f'{what}: the {joint}{side} turns {jump:.0f} degrees in one frame of a swing of {swing:.0f}')
+                    if joint == 'elbow': worst = max(worst, jump * swing)
+                el = S['elbow', '.L']; expect(max(el) <= 168, f'{what}: the elbow opens to {max(el):.0f}')
+                mid = int(round((ORDER[kind]['front.L'] + got['duty'] / 2) * n)) % n
+                between(el[mid], 125, 160, f'{what}: the elbow as the foot passes under the shoulder')
+    metric('elbow: most turn in a frame times frames of the swing', worst, better='lower')
+
+
+@case('wrist and hock fold in the swing, the blade turns and slides, the long foot bone follows the leg, and the shoulders rise a little before the hips')
+def _():
+    reset_scene(); body, rig = made(horse, fps=30); got = four.gait(rig, 'walk'); n = got['frames']; S, _ = series(body, rig, got, skin=False); tall = height(rig)
+    expect(min(S['wrist', '.L']) < 150, f'the wrist folds no further than {min(S["wrist", ".L"]):.0f}'); expect(max(S['hock', '.L']) - min(S['hock', '.L']) > 25, 'the hock hardly folds')
+    turned, slid, long, z = [], [], [], {'front': [], 'hind': []}
+    for f in range(1, n + 1):
+        bpy.context.scene.frame_set(f)
+        u = tail_(rig, 'shoulder.L') - head(rig, 'shoulder.L'); turned.append(math.degrees(math.atan2(u.y, -u.z)))
+        v = head(rig, 'shoulder.L') - rig.matrix_world @ (rig.pose.bones['chest'].matrix @ rig.data.bones['chest'].matrix_local.inverted() @ rig.data.bones['shoulder.L'].head_local); slid.append(v.length)
+        w = tail_(rig, 'forefoot.L') - head(rig, 'forefoot.L'); long.append(math.degrees(math.atan2(w.y, -w.z)))
+        z['front'].append(tail_(rig, 'chest').z); z['hind'].append(head(rig, 'hips').z)
+    expect(max(turned) - min(turned) > 12, f'the shoulder blade turns {max(turned) - min(turned):.0f} degrees'); expect(max(slid) - min(slid) > .02 * tall, f'the blade slides {(max(slid) - min(slid)) * 100:.1f} cm')
+    expect(max(long) - min(long) > 35, f'the long foot bone of the front leg swings {max(long) - min(long):.0f} degrees')
+    def peak(v): return max(range(n // 2), key=lambda i: v[i] + v[i + n // 2]) / n                     # the phase of the twice-a-cycle rise
+    lag = (peak(z['hind']) - peak(z['front'])) % .5
+    between(lag, .04, .22, 'how long after the shoulders the hips are highest, in cycles')
+
+
+@case('the trunk shifts toward the standing side, the free hip hangs and the back bends; with 0 it does not, and the soles stay put either way')
+def _():
+    seen = {}
+    for kw in ({}, {'sway': 0, 'drop': 0, 'flex': 0}):
+        reset_scene(); body, rig = made(horse, fps=30); got = four.gait(rig, 'walk', **kw); n = got['frames']; tall = height(rig); F = film(body, rig, got); V = {}
+        for f in range(1, n + 1):
+            bpy.context.scene.frame_set(f)
+            for k, v in (('hips', head(rig, 'hips').x), ('shoulders', tail_(rig, 'chest').x), ('hip', head(rig, 'thigh.L').z - head(rig, 'thigh.R').z),
+                         ('back', math.degrees(rig.pose.bones['hips'].matrix.to_quaternion().rotation_difference(rig.data.bones['hips'].matrix_local.to_quaternion()).angle
+                                               - rig.pose.bones['chest'].matrix.to_quaternion().rotation_difference(rig.data.bones['chest'].matrix_local.to_quaternion()).angle))):
+                V.setdefault(k, []).append(v)
+        for p in PAIRS:
+            S = stands(F, p, tall); i = landing(S); k = 1
+            while S[(i + k + 1) % n]: k += 1
+            x = [F[(i + j) % n][p].x for j in range(1, k - 1)]; expect(max(x) - min(x) < .002 * tall, f'{kw}: the standing {p} sole moves {(max(x) - min(x)) * 1000:.0f} mm sideways')
+        seen[bool(kw)] = {k: max(v) - min(v) for k, v in V.items()}
+        if not kw:                                                      # the left hind leg stands alone a quarter before the middle of the right one's swing
+            i = int(round(.3 * n)); expect(V['hips'][i] > .005 * tall and V['hip'][i] > .005 * tall, f'at .3 of the cycle the hips are at x={V["hips"][i]:.3f} and the left hip {V["hip"][i]:.3f} above the right')
+    for k, least in (('hips', .02), ('shoulders', .02), ('hip', .005)): expect(seen[False][k] > least * 1.23 and seen[True][k] < .002, f'{k}: {seen[False][k]:.3f} with, {seen[True][k]:.3f} without')
+
+
+@case('a walking foot stands its share in whole frames and does not skim the floor as it goes forward')
+def _():
+    for build in (dog, horse, A.elephant):
+        reset_scene(); body, rig = made(build, fps=30); got = four.gait(rig, 'walk'); n = got['frames']; tall = height(rig); F = film(body, rig, got); floor = min(f[p].z for f in F for p in PAIRS)
+        for p in PAIRS:
+            low = [f[p].z < floor + .008 * tall for f in F[:-1]]
+            between(sum(low) / n, .52, .68, f'{build.__name__}: share of the walk the {p} sole is on the floor')
+
+
+@case('a small animal is not refused: its default pace goes slower, into eight frames; a neck or a tail given the other way round is turned')
+def _():
+    reset_scene(); body, rig = made(A.dachshund, fps=12); got = four.gait(rig, 'trot'); near(got['frames'], 8, 0, 'frames of the cycle')
+    reset_scene(); body, points = A.cat(); rig = four.fit(body, points=points, quiet=True); want = {n: rig.data.bones[n].head_local.copy() for n in ('neck', 'head', 'tail.1', 'tail.3')}
+    reset_scene(); body, points = A.cat(); J = {k: dict(v) if hasattr(v, 'keys') else list(v) for k, v in body['joints'].items()}
+    rig = four.fit(body, points={'tail': points['tail'][::-1], 'neck': [J['neck'][k] for k in sorted(J['neck'])][::-1]}, quiet=True)
+    for n, at in want.items(): expect((rig.data.bones[n].head_local - at).length < 1e-4, f'{n} starts somewhere else when the list is given the other way round')
+
+
+@case('fit and joints.check say in words what they cannot take: uneven soles, points off the mesh, a leg as a list, a renamed bone')
+def _():
+    body, points = dog(); J = {k: ({n: list(p) for n, p in v.items()}) for k, v in body['joints'].items()}; J.update(points)
+    def refuses(change, words, mesh=None):
+        given = copy.deepcopy(J); change(given)
+        try: four.fit(mesh, points=given, quiet=True)
+        except ValueError as e: expect(words in str(e), f'says {e}'); return
+        raise AssertionError(f'fitted, although it should refuse with {words}')
+    def lifted(g): g['front.L']['sole'][2] += .0212
+    def away(g): g['front.L']['elbow'][1] -= 2; g['front.L']['wrist'][1] -= 2
+    refuses(lifted, 'not level'); refuses(away, 'outside', mesh=body); refuses(lambda g: g.update({'front.L': [[0, 0, 0]]}), 'dictionary')
+    reset_scene(); body, rig = made(); four.gait(rig, 'walk'); rig.data.bones['thigh.L'].name = 'leg'
+    found = joints.check(rig, quiet=True); expect(flagged(found, 'thigh.L'), f'{found}')
+
+
+def keyed(build=dog, kind='walk', fps=24):
+    reset_scene(); body, rig = made(build, fps=fps); got = four.gait(rig, kind); return body, rig, got, got['start'] + got['frames']
+
+
+def slide_hips(rig, frames, by):
+    """Move the keyed hips along the body on these frames."""
+    pb = rig.pose.bones['hips']; rest = rig.data.bones['hips'].matrix_local.to_quaternion()
+    for f in frames:
+        bpy.context.scene.frame_set(f); pb.location = pb.location + rest.inverted() @ Vector(by); pb.keyframe_insert('location', frame=f)
+
+
+@case('notes name each fault of a gait: a sunk foot, a foot that lands twice, too little or too much ground, a broken loop, a still trunk, 2 cm of slide on a horse')
+def _():
+    body, rig, got, end = keyed(); slide_hips(rig, [5, 6], (0, 0, -.05)); n = four.notes(rig, quiet=True); expect(flagged(n, 'under the floor'), f'sunk: {n}')
+    body, rig, got, end = keyed(horse, fps=30); S = film(body, rig, got); tall = height(rig); down = stands(S, 'hind.L', tall); i = landing(down) + 5
+    turn(rig, 'shin.L', [got['start'] + i % got['frames']], 40); n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'lands 2 times'), f'twice: {n}')
+    body, rig, got, end = keyed(kind='trot'); n = four.notes(rig, kind='walk', quiet=True); expect(flagged(n, 'each foot stands', 'walk'), f'short: {n}')
+    body, rig, got, end = keyed(); n = four.notes(rig, kind='trot', quiet=True); expect(flagged(n, 'each foot stands', 'trot'), f'long: {n}')
+    body, rig, got, end = keyed(); turn(rig, 'neck', [end], 25); n = four.notes(rig, quiet=True); expect(flagged(n, 'does not close', 'neck'), f'loop: {n}')
+    body, rig, got, end = keyed()
+    for name in ('hips', 'spine', 'chest', 'neck', 'head'):
+        for f in range(1, end + 1): rig.pose.bones[name].rotation_quaternion = (1, 0, 0, 0); rig.pose.bones[name].keyframe_insert('rotation_quaternion', frame=f)
+    for f in range(1, end + 1): rig.pose.bones['hips'].location = (0, 0, 0); rig.pose.bones['hips'].keyframe_insert('location', frame=f)
+    n = four.notes(rig, quiet=True); expect(flagged(n, 'do not rise and fall'), f'still: {n}')
+    body, rig, got, end = keyed(horse, fps=30); S = film(body, rig, got); i = landing(stands(S, 'hind.L', height(rig))); span = int(got['duty'] * got['frames'])
+    for k in range(span): slide_hips(rig, [got['start'] + (i + k) % got['frames']], (0, .03 * k / span, 0))
+    n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'slides'), f'3 cm on a horse: {n}')
+
+
+@case('notes and joints.check: a wrong-way joint on toes is a must fix in both, past a mean a note, far past it a must fix, meant= makes it a note, a bone out of its plane is named, and the scene stays on its frame')
+def _():
+    body, rig, got, end = keyed(); turn(rig, 'shin.L', [5, 6], -130); bpy.context.scene.frame_set(3)
+    for found in (four.notes(rig, quiet=True), joints.check(rig, 1, end, quiet=True)):
+        expect([x for x in found if 'knee' in x and x.severity == 'must fix'], f'{found}'); expect(bpy.context.scene.frame_current == 3, 'the scene is left on another frame')
+    said = [x for x in joints.check(rig, 1, end, meant=('shin.L',), quiet=True) if 'knee' in x]; expect(said and all(x.severity == 'note' for x in said), f'meant=: {said}')
+    for degrees, severity in ((3, 'note'), (40, 'must fix')):
+        body, rig, got, end = keyed(); info = four._info(rig, 't'); bpy.context.scene.frame_set(1); now = four.angles(rig)['elbow', '.L']
+        turn(rig, 'forearm.L', [1], -(174 + degrees - now) if True else 0); bpy.context.scene.frame_set(1); a = four.angles(rig)['elbow', '.L']
+        if abs(a - 174 - degrees) > 1: turn(rig, 'forearm.L', [1], 2 * (174 + degrees - now)); bpy.context.scene.frame_set(1); a = four.angles(rig)['elbow', '.L']
+        near(a, 174 + degrees, 1.5, 'the elbow as posed'); found = [x for x in joints.check(rig, 1, 1, quiet=True) if 'elbow on the left' in x]
+        expect(found and found[0].severity == severity, f'an elbow at {a:.0f}: {found}')
+    body, rig, got, end = keyed(); from mathutils import Quaternion
+    pb = rig.pose.bones['forearm.L']; bpy.context.scene.frame_set(1); rest = rig.data.bones['forearm.L'].matrix_local.to_quaternion()
+    pb.rotation_quaternion = pb.rotation_quaternion @ (rest.inverted() @ Quaternion((0, 1, 0), .7) @ rest); pb.keyframe_insert('rotation_quaternion', frame=1)
+    found = joints.check(rig, 1, 1, quiet=True); expect(flagged(found, 'side plane'), f'{found}')
+
+
+@case('notes name an elbow hung far under the chest and skin on a leg of the other side; a narrow deer and an elephant raise no such note; a pose on a bone the gait does not key is cleared')
+def _():
+    body, points = dog(); J = {k: dict(v) if hasattr(v, 'keys') else list(v) for k, v in body['joints'].items()}
+    for side in 'LR': J[f'front.{side}'] = dict(J[f'front.{side}']); p = list(J[f'front.{side}']['elbow']); p[2] -= .08; J[f'front.{side}']['elbow'] = p
+    body['joints'] = J; rig = four.fit(body, points=points, quiet=True); n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'elbow', 'under the chest'), f'{n}')
+    reset_scene(); body, rig = made(A.deer); i = next(v.index for v in body.data.vertices if v.co.x > .05 and v.co.z < .2)
+    for g in list(body.data.vertices[i].groups): body.vertex_groups[g.group].remove([i])
+    body.vertex_groups['front_hoof.R'].add([i], 1, 'REPLACE'); n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'other side'), f'{n}')
+    reset_scene(); body, rig = made(); rig.pose.bones['front_toe.L'].scale = (2, 2, 2); rig.pose.bones['head'].location = (0, .3, 0); four.gait(rig, 'walk'); bpy.context.scene.frame_set(1)
+    expect(rig.pose.bones['front_toe.L'].scale.length < 1.8 and rig.pose.bones['head'].location.length < 1e-6, 'an old pose is left on channels the gait does not key')
+
+
+@case('the example of references/four-legs.md runs as written')
+def _():
+    import os, re
+    from harness import SKILLS
+    text = open(os.path.join(SKILLS, 'blender-character-animation', 'references', 'four-legs.md'), encoding='utf-8').read()
+    code = re.findall(r'```python\n(.*?)```', text, re.S)[0]; space = {}
+    exec(code, space)
+    expect(not space['found'], f'the example ends with findings: {space["found"]}')
 
 
 if __name__ == '__main__': main()
