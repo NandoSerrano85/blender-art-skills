@@ -199,6 +199,23 @@ def has(notes, words, what):
     expect(flagged(notes, *words), f'{what} was not reported: {list(notes)}')
 
 
+@case('fault: face map check() names a crumb of light or shade, and build() takes a drawn one out')
+def _():
+    h, m, _ = face(material=False); S = m.size; good = m.image
+    a = np.empty(S * 3 * S * good.channels, np.float32); good.pixels.foreach_get(a); a = a.reshape(S, 3 * S, good.channels)
+    r, c = int(S * .72), S // 2                                                   # the middle of the forehead
+    a[r:r + 2, c:c + 2] = 0
+    dotted = bpy.data.images.new('dotted', 3 * S, S, float_buffer=True, is_data=True); dotted.pixels.foreach_set(a.ravel()); m.image = dotted
+    has(fm.check(m, quiet=True), ('patch of shade', 'crumb'), 'a dot of shade on a lit forehead')
+    shapes = list(fm.SHAPES); shapes[0] = dict(shape for shape in shapes[0].items()); shapes[0]['shade'] = list(shapes[0]['shade']) + [[(-.07, 4.3), (.07, 4.3), (.07, 4.55), (-.07, 4.55)]]
+    for k in range(1, len(shapes)): shapes[k] = dict(shapes[k], shade=list(shapes[k].get('shade', [])) + shapes[0]['shade'][-1:])
+    plain = face(material=False)[1].masks[1]
+    h, m, _ = face(material=False, shapes=shapes)
+    dot = plain & ~m.masks[1] & (m.values[:, 2 * m.size:] > .5)                     # the texels the drawn dot took
+    expect(dot.any() and (m.values[:, :m.size][dot] > 5 / 180).all(), f'{dot.sum()} texels of a drawn dot, and they are still shade')
+    expect(not flagged(fm.check(m, quiet=True), 'crumb'), f'the drawn dot is still there: {list(fm.check(m, quiet=True))}')
+
+
 @case('fault: face map check() names swapped shapes, a spot with two answers, and shapes drawn for the other side')
 def _():
     h, m, _ = face(material=False); keep = list(m.masks)

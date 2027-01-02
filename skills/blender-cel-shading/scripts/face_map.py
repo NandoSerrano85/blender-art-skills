@@ -36,32 +36,36 @@ GAIN = 4.0                          # and how steep it is read, so that it meets
 ANGLES = (0, 20, 35, 50, 55, 60, 70, 90, 115, 140, 165, 180)
 
 
-def _e(*sv): return [(v, s) for v, s in zip((0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5), sv)]
+def _round(*points):
+    """A closed outline through few points, its corners cut round (Chaikin)."""
+    p = np.array(points, float)
+    for _ in range(3): p = np.stack([.75 * p + .25 * np.roll(p, -1, 0), .25 * p + .75 * np.roll(p, -1, 0)], 1).reshape(-1, 2)
+    return [(float(x), float(y)) for x, y in p]
 
 
-_UNDER = [(-.24, 1.84), (0, 2.04), (.24, 1.84), (0, 1.70)]                       # under the tip, sun in front: small, it stays as long as its side is lit
-_TICK = [(-.24, 2.12), (-.56, 1.76), (0, 1.74)]                                  # it leans to the far side
-_WEDGE = [(0, 2.42), (-.60, 1.76), (-.28, 1.66), (0, 1.70)]                  # and climbs the bridge a little
-_LIGHT = [(-.70, 2.52), (-1.32, 2.54), (-1.00, 1.96)]                            # the one triangle of light, on the far cheek
-_SIDE = [(0, .02), (.35, -.14), (.75, .12), (1.05, -.10), (1.5, .14), (2.2, -.26), (2.55, -.02), (3.0, .22), (3.7, -.16), (4.4, .04), (5, .04)]   # chin, lips, nose, socket, brow
+_UNDER = _round((-.34, 1.90), (0, 2.20), (.34, 1.90), (.20, 1.56), (-.20, 1.56))     # under the tip, sun in front: small, it stays as long as its side is lit
+_BESIDE = _round((.36, 1.94), (0, 2.26), (-.34, 2.08), (-.72, 1.70), (-.30, 1.50), (.28, 1.54))     # it holds the one above and grows to the far side
+_NOSE = _round((.34, 1.94), (0, 2.36), (-.40, 2.12), (-.86, 1.68), (-.40, 1.48), (.28, 1.54))         # and joins the far shade; it stays well under the eye
+_LIGHT = _round((-1.58, 2.60), (-1.06, 2.66), (-.56, 2.60), (-.78, 1.94), (-1.06, 1.22), (-1.32, 1.94))  # the one triangle of light, on the far cheek, point down
+_LESS = _round((-1.44, 2.56), (-1.08, 2.60), (-.72, 2.56), (-.88, 2.10), (-1.07, 1.66), (-1.26, 2.10))
+# the edges, chin to crown. Under a side sun: a drawn profile, round the brow (4), past the eye's inner corner (3), out along the nose to its
+# tip (2.15) and back under it, out a little at the lips (1), back at the chin
 SHAPES = [
     dict(shade=[_UNDER]),
-    dict(edge=_e(-1.25, -1.50, -1.66, -1.72, -1.74, -1.74, -1.68, -1.70, -1.70, -1.60), shade=[_UNDER, _TICK]),
-    dict(edge=_e(-1.24, -1.36, -1.44, -1.50, -1.58, -1.66, -1.66, -1.55, -1.45, -1.35), shade=[_UNDER, _TICK]),
-    dict(edge=_e(-.95, -1.04, -1.08, -1.12, -1.28, -1.52, -1.54, -1.20, -.95, -.85), shade=[_UNDER, _TICK, _WEDGE]),
-    dict(edge=_e(-.90, -.90, -.84, -.84, -.88, -.92, -.92, -.86, -.80, -.74), shade=[_UNDER, _TICK, _WEDGE],
-         light=[[(-.60, 2.64), (-1.46, 2.62), (-1.02, 1.72)]]),
-    dict(edge=_e(-.72, -.64, -.54, -.54, -.54, -.52, -.52, -.62, -.62, -.58), shade=[_UNDER, _TICK, _WEDGE],
-         light=[[(-.60, 2.64), (-1.46, 2.62), (-1.02, 1.72)]]),
-    dict(edge=_e(-.58, -.50, -.42, -.44, -.44, -.42, -.42, -.46, -.46, -.42), shade=[_UNDER, _TICK, _WEDGE], light=[_LIGHT]),
-    dict(edge=_SIDE, shade=[_UNDER, _TICK, _WEDGE]),
-    dict(edge=_e(.55, .82, .95, 1.00, .98, .90, .80, .90, .95, .85)),
-    dict(edge=_e(1.10, 1.38, 1.50, 1.56, 1.55, 1.50, 1.42, 1.50, 1.52, 1.45)),
-    dict(edge=_e(1.70, 1.84, 1.90, 1.92, 1.92, 1.90, 1.86, 1.90, 1.92, 1.88)),
-    dict(edge=_e(9, 9, 9, 9, 9, 9, 9, 9, 9, 9)),
+    dict(edge=[(0, -1.50), (2, -1.76), (5, -1.66)], shade=[_UNDER, _BESIDE]),
+    dict(edge=[(0, -1.34), (2, -1.62), (3, -1.70), (5, -1.40)], shade=[_UNDER, _BESIDE]),
+    dict(edge=[(0, -1.02), (1.4, -1.16), (2.6, -1.60), (3.4, -1.60), (5, -.94)], shade=[_UNDER, _BESIDE, _NOSE]),
+    dict(edge=[(0, -.80), (1.5, -.86), (3, -.94), (5, -.78)], shade=[_UNDER, _BESIDE, _NOSE], light=[_LIGHT]),
+    dict(edge=[(0, -.72), (1, -.52), (1.6, -.46), (2.15, -.56), (3, -.34), (4, -.50), (5, -.36)], shade=[_UNDER, _BESIDE, _NOSE], light=[_LIGHT]),
+    dict(edge=[(0, -.52), (.55, -.32), (1, -.36), (1.5, -.30), (2.15, -.46), (3, -.14), (4, -.36), (5, -.22)], shade=[_UNDER, _BESIDE, _NOSE], light=[_LESS]),
+    dict(edge=[(0, -.14), (.55, .06), (1, -.08), (1.55, .08), (2.15, -.30), (3, .14), (4, -.14), (5, .02)], shade=[_UNDER, _BESIDE, _NOSE]),
+    dict(edge=[(-1.5, 7), (0, 4.5), (.5, 2.2), (1, 1.25), (1.6, .90), (3, .86), (5, .88)]),
+    dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (5, 1.46)]),
+    dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (5, 1.90)]),
+    dict(edge=[(0, 9), (5, 9)]),
 ]
 NOON_SHAPE = dict(shade=[                                                                # calm: under the nose and under the chin, nothing else
-    [(-.30, 1.90), (0, 2.04), (.30, 1.90), (0, 1.58)],
+    _UNDER,
     *[[(k * 2.9, 2.5), (k * 1.75, 1.7), (k * .85, .55), (0, .12), (0, -2), (k * 2.9, -2)] for k in (-1, 1)],
 ])
 
@@ -213,6 +217,43 @@ def _signed(mask):
     return np.where(mask, _distance(~mask) - .5, .5 - _distance(mask))
 
 
+def _islands(mask):
+    """The connected patches of a mask, each as a list of its runs (row, first, past the last)."""
+    edge = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
+    (rows, first), (_, last) = np.nonzero(edge == 1), np.nonzero(edge == -1)
+    runs = list(zip(rows.tolist(), first.tolist(), last.tolist())); up = list(range(len(runs)))
+
+    def root(i):
+        while up[i] != i: up[i] = up[up[i]]; i = up[i]
+        return i
+
+    below, here, row = [], [], -2
+    for i, (r, a, b) in enumerate(runs):
+        if r != row: below, here, row = (here if r == row + 1 else []), [], r
+        for j in below:
+            if runs[j][1] < b and a < runs[j][2]: up[root(j)] = root(i)
+        here.append(i)
+    out = {}
+    for i, run in enumerate(runs): out.setdefault(root(i), []).append(run)
+    return list(out.values())
+
+
+def _no_islands(T, least):
+    """T with no patch of light or of shade under `least` texels at any angle of the sun: such a patch would be a crumb. A patch of light
+    goes out all at once when it gets that small, a patch of shade comes in all at once when it has grown that large."""
+    T = T.copy(); levels = (np.arange(180) + .5) / 180
+    for sign, order in ((1, levels), (-1, levels[::-1])):
+        for t in order:
+            mask = T > t if sign > 0 else T <= t
+            for patch in _islands(mask):
+                if sum(b - a for _, a, b in patch) < least:
+                    for r, a, b in patch: T[r, a:b] = t - sign * .51 / 180
+    return np.clip(T, 0, 1)
+
+
+def _least(size): return (size / 24) ** 2          # texels: about a twentieth of the face's width each way
+
+
 def threshold(masks, angles):
     """One value per texel, 0 to 1 (the sun's angle / 180 at which it turns to shade), from lit masks at rising angles. Between two masks a
     texel's value runs with its share of the way from one border to the next."""
@@ -289,7 +330,7 @@ def build(head, shapes=None, angles=ANGLES, size=512, noon=None, path=None, name
     for m, which in ((masks[0], 'first (sun in front)'), (masks[-1], 'last (sun behind)'), (high, 'noon')):
         odd = (m ^ m[:, ::-1]) & (w > .5)
         if odd.mean() > 2e-3: raise ValueError(f'face_map: the {which} shape is not the same on both sides ({odd.sum()} texels): the picture is mirrored when the sun crosses over, and the face would jump')
-    T = threshold(masks, angles)
+    T = _no_islands(threshold(masks, angles), _least(size))
     N = np.clip(.5 + _signed(high) / (2 * RANGE * size), 0, 1)
     values = np.hstack([T, N, np.clip(w, 0, 1)])
     name = name or head.mesh.name + ' face map'
@@ -472,6 +513,23 @@ def _of_the_picture(face, N):
         if ((m ^ m[:, ::-1]) & W).sum() > 2e-3 * W.sum(): N.append(must(f'the shape for the {which} is not the same on both sides: the face jumps as the sun crosses over', 'Draw that one mirrored'))
 
 
+def _crumbs(face, N):
+    """Every 5 degrees of the sun, and under the noon shape: no patch of light or of shade stands alone that is smaller than half of what
+    build() leaves. A patch that reaches the border of the map goes on in the normals' shade and is none."""
+    S = face.size; p = _pixels(face); T, W = p[:, :S], p[:, 2 * S:] > .5; least = _least(S) / 2
+    found = []
+    for which, mask in [(f'at {a} degrees', T > a / 180) for a in range(5, 180, 5)] + [('under the noon shape', p[:, S:2 * S] > .5)]:
+        for kind, m in (('light', mask & W), ('shade', ~mask & W)):
+            for patch in _islands(m):
+                size = sum(b - a for _, a, b in patch)
+                if size >= least: continue
+                if all(W[max(r - 1, 0):r + 2, max(a - 1, 0):b + 1].all() for r, a, b in patch): found.append((which, kind, size))
+    if found:
+        which, kind, size = min(found, key=lambda f: f[2])
+        N.append(must(f'{which} a patch of {kind} of {size} texels stands alone ({len(found)} such in all): a crumb on the face',
+                      'Draw the two shapes on either side of it so that it joins the rest, or build the picture again with face_map.build, which takes crumbs out'))
+
+
 def _of_the_uvs(face, N):
     head = face.head; me = head.mesh.data
     if UV not in me.uv_layers: N.append(must(f'{head.mesh.name} has no UV map {UV!r}: the picture cannot be placed', 'face_map.build(head) makes it')); return
@@ -542,6 +600,7 @@ def check(face, mat=None, quiet=False):
     head, its wiring and the axes it reads. Findings in the kit's form (finding.done)."""
     N = []
     _of_the_picture(face, N); _of_the_uvs(face, N)
+    if not any(n.severity == 'must fix' for n in N): _crumbs(face, N)
     if not any(n.severity == 'must fix' for n in N): _of_the_border(face, N)
     if mat: _of_the_axes(face, mat, N)
     return finding.done(N, '', 'face_map.check', quiet=quiet)
