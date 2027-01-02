@@ -16,6 +16,7 @@ import bpy
 import bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
+from mathutils.bvhtree import BVHTree
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding
 from finding import must, note, should

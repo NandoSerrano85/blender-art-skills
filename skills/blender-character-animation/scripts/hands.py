@@ -314,16 +314,28 @@ def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
     for i, p in enumerate(posed): on_fingers.insert(p, i)
     on_fingers.balance()
 
-    def real(dirs, joints):
-        """The thumb's own skin against the prop and the fingers: a price for each millimetre inside, and for a tip that rests on nothing."""
-        before = Matrix.Identity(3); cost = 0.0; off = 0.0
+    def on_grip(q):
+        """How far q is from the round of the grip itself, whatever else the prop has."""
+        v = q - centre; return abs((v - axis * v.dot(axis)).length - r)
+
+    def measured(dirs, joints):
+        """How deep the thumb's own skin is inside the prop (the three bones summed), and how far its tip is from anything to rest on."""
+        before = Matrix.Identity(3); deep = off = 0.0
         for k, (d, pts) in enumerate(zip(dirs, own)):
             G = (before @ rest[k]).rotation_difference(d).to_matrix() @ before; before = G; head = h.bones['thumb'][k][0]
             now = [p + (joints[k] + G @ (p - head) - p) * w for p, w in pts]; ds = [far(q) for q in now]
-            if ds: cost += 60 * max(0.0, -min(ds) - give) / h.long
-            if k == 2 and ds: off = min(min(abs(x) for x in ds), min(on_fingers.find(q)[2] for q in now))
-        return cost + 60 * off / h.long
-    out['thumb'] = _thumb_on(h, P.get('thumb on'), laid, (centre, axis, r), P.get('thumb across'), real)
+            if ds: deep += max(0.0, -min(ds) - give)
+            if k == 2 and ds: off = min(min(on_fingers.find(q)[2], on_grip(q) + .004 / size) for q in now)      # the fingers first, else the grip: resting on a guard is not a hold
+        return deep, off
+
+    for inside, loose in ((60, 60), (150, 90)):                # the second, stricter pair only where the first leaves the tip in the air: a thin grip
+        def real(dirs, joints):
+            deep, off = measured(dirs, joints); return (inside * deep + loose * off) / h.long
+        out['thumb'] = _thumb_on(h, P.get('thumb on'), laid, (centre, axis, r), P.get('thumb across'), real)
+        joints = [h.bones['thumb'][0][0]]
+        for d, (head, tail) in zip(out['thumb'], h.bones['thumb']): joints.append(joints[-1] + d * (tail - head).length)
+        tip = measured(out['thumb'], joints)[1]
+        if tip <= .0025 / size: break                          # resting on a finger
     _key(rig, side, h, out, frame)
     bpy.context.view_layer.update(); bone = rig.pose.bones['hand.' + side]
     world = rig.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted() @ M @ Matrix.Scale(1 / size, 4) @ local.inverted()
