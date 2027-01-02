@@ -392,14 +392,15 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
     box=True takes the egg from the object's bounds, whatever the mesh. mask(point, normal) -> 0 keeps the mesh's own normal, 1 takes the egg's
     (figure: head.face_mask keeps back, ears and the underside of the chin). chin turns the lowest third downward, so that chin and jaw turn
     from a high light (0.4 is a start). widths: (height, factor) pairs, heights from 0 at the bottom of the object to 1 at its top: over 1 the
-    shade at that height comes sooner from the sides, under 1 later. smooth: rounds of averaging each normal with its neighbours' where the
-    egg applies: small waves in the shade's edge go, cheek and nose stay (10 to 20 on a head of some 10,000 points)."""
+    shade at that height comes sooner from the sides, under 1 later. smooth: rounds of averaging each normal with its neighbours', over
+    the whole mesh, masked or not: small waves in the shade's edge go (at the crown and sides too), cheek and nose stay (10 to 40 on a head
+    of some 13,000 points)."""
     me = obj.data; co = [v.co for v in me.vertices]
     low, high = (Vector(g(p[i] for p in co) for i in range(3)) for g in (min, max))
     if box:
         c = (low + high) / 2 if centre is None else Vector(centre); squash = tuple(max((high[i] - low[i]) / 2, 1e-9) * squash[i] for i in range(3))
     else: c = Vector(centre) if centre is not None else sum(co, Vector()) / len(co)
-    steps = sorted(widths); out = []; shares = []
+    steps = sorted(widths); out = []; 
     for v in me.vertices:
         d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2]))
         h = (v.co.z - low.z) / max(high.z - low.z, 1e-9)
@@ -409,12 +410,12 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
         d.normalize()
         if chin and h < 1 / 3: t = 1 - 3 * h; d.z -= chin * t * t * (3 - 2 * t); d.normalize()
         share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, v.normal)))
-        out.append(v.normal.lerp(d, share).normalized()); shares.append(share)
+        out.append(v.normal.lerp(d, share).normalized())
     near = [[] for _ in out]
     for a, b in (e.vertices for e in me.edges) if smooth else ():
         near[a].append(b); near[b].append(a)
     for _ in range(smooth):
-        out = [(n + sum((out[j] for j in near[i]), Vector()) / len(near[i])).normalized() if shares[i] > 0 and near[i] else n for i, n in enumerate(out)]
+        out = [(n + sum((out[j] for j in near[i]), Vector()) / len(near[i])).normalized() if near[i] else n for i, n in enumerate(out)]
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.normals_split_custom_set_from_vertices(out)
     return obj

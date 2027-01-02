@@ -285,7 +285,7 @@ def _():
     expect(any((plain[i][1] - boxed[i][1]).length > .05 for i in plain), 'box changes nothing')
 
 
-@case('round_normals: smooth takes the small waves out of the normals where the egg applies, and only there')
+@case('round_normals: smooth takes the small waves out of the normals, under the mask and beside it')
 def _():
     def normals(smooth):
         reset(); bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4); o = bpy.context.object
@@ -294,12 +294,10 @@ def _():
         toon.round_normals(o, amount=.3, mask=lambda co, n: 1.0 if co.x > 0 else 0.0, smooth=smooth); o.data.update()
         co = [v.co.copy() for v in o.data.vertices]; n = [None] * len(co)
         for l in o.data.loops: n[l.vertex_index] = Vector(o.data.corner_normals[l.index].vector)
-        waves = sum((a - p.normalized()).length for p, a in zip(co, n) if p.x > .3)    # how far from a smooth ball's
+        waves = sum((a - p.normalized()).length for p, a in zip(co, n) if p.x > .3), sum((a - p.normalized()).length for p, a in zip(co, n) if p.x < -.3)    # how far from a smooth ball's
         return co, n, waves
-    co, rough, before = normals(0); _, smooth, after = normals(10)
-    expect(after < .7 * before, f'smooth left {after / before:.0%} of the waves')
-    expect(max((a - b).length for p, a, b in zip(co, rough, smooth) if p.x < 0) < .01, 'smooth changed normals outside the mask')
-
+    _, _, before = normals(0); _, _, after = normals(10)
+    for k, where in enumerate(('under the mask', 'beside it')): expect(after[k] < .7 * before[k], f'smooth left {after[k] / before[k]:.0%} of the waves {where}')
 
 
 @case('drawn eyes lie close on a head from cuts, in front of the skin and in order; the kit\'s own head keeps its lifts')
