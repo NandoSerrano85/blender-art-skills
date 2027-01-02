@@ -9,7 +9,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 
 ## The loop
 
-1. **Brief.** Write three lines: what the picture is of, what the viewer should feel, where it will be seen (size, background, still or moving). Then choose one look: realistic, stylised 3D, or cel shaded. Mixing them by accident is the commonest reason a picture feels wrong.
+1. **Brief.** Write three lines: what the picture is of, what the viewer should feel, where it will be seen (size, background, still or moving). Then choose one look: realistic, stylised 3D, or cel shaded. Mixing them by accident is the commonest reason a picture feels wrong. A character also needs its target before anything is built, drawn, game (the usual one) or film: `references/targets.md`.
 2. **References.** Look at real things, or at what the person sent. Note proportions as ratios ("the lid is a fifth of the height"), the three or four main colours, and where the light comes from. Never copy a protected character or artwork: take the principle, change the design.
 3. **Blockout.** Big masses only, grey, with the final camera. Render small. If it is not interesting as grey lumps, detail will not save it. Move the camera and the masses now, while it is free.
 4. **Forms, then parts, then finish.** Primary forms (silhouette), secondary (planes, parts, folds), tertiary (bevels, stitches, scratches). Finish each level over the whole piece before starting the next.
@@ -49,7 +49,7 @@ The one thing the piece is about is held to more than the props round it: built 
 
 ```python
 import hero
-r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000)      # from the detailed parts to finished ones, with blender-textures (and blender-cel-shading for toon)
+r = hero.build(parts, 'out/fox', 'pbr_ultra', faces=12000)      # detailed parts to finished ones, with blender-textures (toon: blender-cel-shading too); a character: target='game', 'drawn' or 'film'
 hero.check(r['parts'], figure=light)                            # every check that applies, the worst first
 ```
 

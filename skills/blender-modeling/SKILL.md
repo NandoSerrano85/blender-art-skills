@@ -94,6 +94,9 @@ A hero (the thing a game, a shop page or a picture is about) is built of **parts
 parts = build.split(model)                         # a joined model: one object per material and loose piece. One seamless skin stays one: give its parts materials first
 low = quads.remesh(part, 6000)                     # clean quads over any detailed part (not for a body that bends: figure.retopo knows its joints)
 quads.fit(low, part)                               # what the light mesh misses. blender-textures: uv_bake.bake_hero_asset does all of this and bakes the detail
+got = quads.skin(sculpt, 6000)                     # a sculpt, scan or generated model to one quad skin; read got['notes']: what it lost. symmetric=True: a sculpt with equal sides
+quads.compare(got['low'], sculpt)                  # distance both ways, in mm and % of the size: a lost ear is noticed
+mesh_check.retopology(got['low'], rig)             # for a retopology only: quads, poles on creases and joints, hard corners, the middle line
 ```
 
 ## Learn and improve

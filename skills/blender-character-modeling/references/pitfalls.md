@@ -35,6 +35,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| Shade shapes on a face snap on and off as the sun goes round | Custom normals in flat groups: each group turns from lit to shade at once. Right for one fixed light, wrong for a free camera | For a game round them (`toon.round_normals`); keep drawn groups for `target='drawn'` (the targets page of `blender-art-director`) | `figure_check.face_shade` |
+| Ears dark with the sun in front and lit with it behind | The head was rounded into a ball together with parts that stick out | Round the head without them, or make them parts of their own | `figure_check.face_shade` |
+| Light breaks into a star round the mouth | Many triangles meet at one point and the normals are the mesh's own | Rings of quads round the mouth, or edited normals | `figure_check.mouth_fan` |
 | A lumpy sculpt that has lost the likeness | Detail was added before the large shapes were right | Finish each stage over the whole head at the lowest resolution that holds it (`heads.md`) | eye |
 | A realistic face looks uncanny, with dead eyes | The iris size is off, or the eyes are not separate balls under lids that have thickness | Make the eyes as separate balls and wrap the lids round them | eye |
 | A face that is correct but lifeless | Perfect left and right symmetry | Finish it symmetric, then break it a little: a brow, a tilt of the head | eye |
