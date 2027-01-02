@@ -676,7 +676,7 @@ def _of_the_axes(face, mat, N):
     if mat not in [s.material for s in face.head.mesh.material_slots]:
         N.append(must(f'{mat.name} is not on {face.head.mesh.name}: the head is drawn without its map', 'Put it in one of the head\'s material slots'))
     if not info: N.append(must(f'{mat.name} does not draw a face map as face_map.toon wires it', 'Make the material again (face_map.toon)')); return
-    told = json.loads(face.head.mesh.data.get(PROPERTY, '{}'))
+    told = json.loads(face.head.mesh.get(PROPERTY, '{}'))
     ends = '.' + re.sub(r'\W+', '_', face.image.name) + '.png'
     if info['size'] != face.size or told and (told.get('size'), told.get('picture_ends')) != (face.size, ends):
         N.append(must(f'{mat.name} or {face.head.mesh.name} still says what an earlier picture was (its size or its name)', 'Call face_map.toon again'))

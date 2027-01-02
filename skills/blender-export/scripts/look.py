@@ -1283,5 +1283,6 @@ def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
     for file in pictures:
         if re.search(r'_\d+\.png$', file) and file[:file.rindex('_')] + '.png' in pictures:
             r['notes'].append(should(f'two face map pictures have one file name in all but signs, and one is written as {file}: picture_ends in the .glb does not fit it', 'Build that face map with a name of its own (face_map.build(head, name=...))'))
+    finding.about(r['notes'], check='look.write')
     if not quiet: print(f'{path}: {len(r["materials"])} materials, {r["outlines"]} outlines'); finding.show(r['notes'], '  ')
     return r
