@@ -140,9 +140,13 @@ rig_check: {}: no Armature modifier, so it does not deform
 rig_check: {}: parented to a bone and deformed by the same armature: it moves twi
 rig_check: {}: scaled {}, {}, {} and not applied
 rig_check: {}: the Armature modifier comes before Mirror, so the mirrored half co
+rig_check: {}: the points in the file are not those of the scene ({} against {},
 rig_check: {}: {} Armature modifiers, so it moves twice as far as the bones
+rig_check: {}: {} of {} corners have another normal in the file than in the scene
 rig_check: {}: {} of {} points have no weight on any deforming bone. They stay be
 rig_check: {}: {} points are weighted to bones of the opposite side. Weights have
+rig_check: {}: {} triangles are turned over in the file: an engine hides them
+rig_check: {}: {} triangles of the scene are not in the file: there are holes the
 shot_check: JPEG cannot store a transparent background
 shot_check: focus is set to {} m and the subject lies from {} to {} m: it will be
 shot_check: no camera
@@ -284,6 +288,7 @@ hero: made from drawings, and an overlay of the drawn {} view has no score
 hero: made from drawings, and no overlay of the drawn {} view has a score
 hero: the overlay of the {} view was laid over another drawing ({})
 hero: the {} overlay is not of the model as it is now ({} changed or was not
+cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
 house_check: a going of {} cm does not hold a foot
 house_check: a step of {} cm is more than a person climbs on a stair
 house_check: a wall is {} cm thick in places

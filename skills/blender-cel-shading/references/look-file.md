@@ -18,7 +18,7 @@ Export first, then write the look file: the entries are those of the file's mate
 
 It is UTF-8 JSON. The writer reads every value from the material nodes, modifiers and meshes, not from the arguments of `toon.toon`.
 
-**Version.** `"format": "blender-art-skills/look"`, `"version": "1.0"`. A reader refuses another first number. Within 1.x, fields are only added, and so are words of `not_carried` and values of `kind`: a reader skips what it does not know. The validator reports an unknown word as a note in a file of a later 1.x, and as a must fix in a 1.0 file.
+**Version.** `"format": "blender-art-skills/look"`, `"version": "1.0"`, or `"1.1"` when a material uses a normal map or an aimed rim. A reader refuses another first number. Within 1.x, fields are only added, and so are words of `not_carried` and values of `kind`: a reader skips what it does not know. The validator reports an unknown word as a note in a file of a later 1.x, and as a must fix in a 1.0 file.
 
 ## Units, axes, colour
 
@@ -31,6 +31,8 @@ It is UTF-8 JSON. The writer reads every value from the material nodes, modifier
 ## How the values are read
 
 The writer follows the wiring from the active output, as `leaving.py` does. Node names are not used, so a material from an older `.blend` reads the same when its wiring is the kit's.
+
+**A material made with `normal_map=` or `rim_from=` is `toon` with its known fields, and names what is left out** in its `not_carried`: `normal_map` (with `normal_map`: `{"picture", "mask"}`, the names of the pictures) and `aimed_rim` (with `aimed_rim`: `{"colour", "towards"}`, the direction in glTF axes, or `null` when an empty gives it). An engine that draws only the fields shows it without the folds and without that rim.
 
 **Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make: a muted node or link, a wired volume or displacement, a Material Output for Eevee that is not the active one, a picture read through another socket than its colour; a tiled (UDIM) picture or a film; `Clip` with UVs outside the square; and a picture that is less than opaque where a face uses it (Blender darkens the colour there, unless its alpha is `Channel Packed` or `None`).
 

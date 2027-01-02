@@ -684,7 +684,8 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     The settings, each because the default breaks something (the first one measured in Godot 4.6, tests/test_viewers.py):
       scale        "FBX Units Scale": the file counts in metres and no node carries a scale. Blender's default writes centimetres and
                    scale 100 on the rig: it stands at the right size in the engine, and everything attached to the rig node is 100 times off
-      triangles    written as triangles, so the engine and a baked normal map agree on how each quad was cut
+      triangles    cut as Blender draws them (rig_check.cut_for_fbx), so the engine and a baked normal map agree on how each quad was
+                   cut. The exporter's own cut takes other diagonals and loses normals that were set by hand or weighted
       pictures     copied into the file; a picture that exists only in memory cannot be, and is named in the notes
       bones        deform bones only when the rig has helpers, and no leaf bones at the tips
       smoothing    by face, which engines ask for
@@ -699,8 +700,17 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise RuntimeError('This Blender has no FBX exporter: enable the add-on "FBX format" (io_scene_fbx).')
     if rig is None and not meshes: raise ValueError('export_fbx needs a rig, or a list of meshes to write without one')
     meshes = list(meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
+    import rig_check
+    with rig_check.out_of_edit(meshes): return _export_fbx(path, rig, meshes, check)
+
+
+def _export_fbx(path, rig, meshes, check):
+    import rig_check
     notes = _handover(rig, meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
+    for o in keyed if rig is None else ():
+        bent = [m.object for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport and m.object]
+        if any(b.matrix_basis != Matrix() for a in bent for b in a.pose.bones): notes.append(note(f'{o.name} has shape keys, so it is written at rest, not in the pose it is in'))
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     for o in vl.objects: o.select_set(o == rig or o in meshes)
     vl.objects.active = rig or meshes[0]
@@ -710,16 +720,19 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     try:                                                    # one curve that fits nothing keeps those of other characters out, and is taken away again
         for a in others:
             for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
-        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
-                                 use_triangles=True, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
-                                 path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
-                                 bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False)
+        with rig_check.cut_for_fbx(meshes, posed=rig is None):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
+            bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
+                                     use_triangles=False, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
+                                     path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
+                                     bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False)
     finally:
         for bag, c in bars: bag.fcurves.remove(c)
         for o, was in before: o.select_set(was)
         vl.objects.active = active
-    if not check: return path
-    import rig_check
+    if not check:
+        return path
+    try: notes += rig_check.normals_apart(path, meshes, posed=rig is None, ours=True)
+    except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
     try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'lengths': {}, 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
