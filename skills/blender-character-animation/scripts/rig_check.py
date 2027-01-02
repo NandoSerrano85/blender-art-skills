@@ -15,7 +15,7 @@ import contextlib, importlib, json as _json, math, re, struct, os, sys
 import bpy
 import bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-from mathutils import Vector, Quaternion, Matrix
+from mathutils import Vector, Quaternion, Matrix, Euler
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding
 from finding import must, note, should
@@ -218,7 +218,7 @@ def bends(rig, bones=None, degrees=60, natural=True):
     out = []; roles = natural if isinstance(natural, dict) else None
     for role in (roles or {}).values():
         if role is not None and not any(role in words for words, _, _ in NATURAL): raise ValueError(f'bends: "{role}" is not a joint this test knows. Use one of: {", ".join(sorted({w for words, _, _ in NATURAL for w in words}))}, or None')
-    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent and 'twist' not in b]:      # a twist bone (motion.twist) is never posed by hand
+    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent and 'twist' not in b and 'hinge' not in b]:      # a twist bone (motion.twist) and a half-turn bone (motion.hinge) are never posed by hand
         b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); rest = b.matrix_local.to_3x3(); found = False
         for words, toward, angle in NATURAL:
             if (roles.get(name) in words) if roles is not None else (natural and any(w in name.lower() for w in words)):
@@ -226,6 +226,98 @@ def bends(rig, bones=None, degrees=60, natural=True):
                 axis = d.cross(Vector(toward)); found = True
                 if axis.length > 1e-3: out.append((name, (rest.inverted() @ Quaternion(axis.normalized(), math.radians(angle)).to_matrix() @ rest).to_quaternion()))
         if not found: out += [(name, Quaternion(axis, math.radians(sign * degrees))) for axis in ((1, 0, 0), (0, 0, 1)) for sign in (1, -1)]
+    return out
+
+
+GIRTH = .93         # bent 90 degrees, a knee or an elbow keeps at least this share of its girth. With the weights of bind_auto alone .85 to .87, with motion.hinge .93 to .96 (6 and 7.5 heads)
+
+
+def _ring(points, faces, origin, axis):
+    """The closed loop that the plane through `origin` cuts round it: [(i, j, t)] places on edges, or None."""
+    d = [(p - origin).dot(axis) or 1e-9 for p in points]; u = axis.orthogonal().normalized(); v = axis.cross(u); near = {}; segments = []
+    for f in faces:
+        cut = [(min(a, b), max(a, b)) for a, b in zip(f, f[1:] + f[:1]) if (d[a] > 0) != (d[b] > 0)]
+        for a, b in zip(cut[::2], cut[1::2]): segments.append((a, b)); near.setdefault(a, []).append(b); near.setdefault(b, []).append(a)
+    at = lambda e: points[e[0]].lerp(points[e[1]], d[e[0]] / (d[e[0]] - d[e[1]])); seen = set(); best = None
+    for start in near:
+        if start in seen: continue
+        loop = [start]; seen.add(start)
+        for e in loop:
+            for x in near[e]:
+                if x not in seen: seen.add(x); loop.append(x)
+        if any(len(near[e]) != 2 for e in loop): continue       # an open edge: a sleeve's end, not a ring
+        inside = False; far = 9e9
+        for a in loop:
+            for b in near[a]:
+                if a < b:
+                    p, q = at(a) - origin, at(b) - origin; px, py, qx, qy = p.dot(u), p.dot(v), q.dot(u), q.dot(v); far = min(far, math.hypot(px, py))
+                    if (py > 0) != (qy > 0) and px + (qx - px) * py / (py - qy) > 0: inside = not inside
+        if inside and (best is None or far < best[0]): best = (far, [(a, b, d[a] / (d[a] - d[b])) for a, b in loop])
+    return best and best[1]
+
+
+def _round(points):
+    """The outline of a ring: the perimeter of its convex hull, seen along the direction it is flattest in."""
+    import numpy as np
+    Q = np.array(points); Q -= Q.mean(0); _, _, V = np.linalg.svd(Q, full_matrices=False); Q = sorted(map(tuple, Q @ V[:2].T))
+    def half(rows):
+        out = []
+        for p in rows:
+            while len(out) > 1 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0: out.pop()
+            out.append(p)
+        return out[:-1]
+    H = half(Q) + half(Q[::-1]); return sum(math.dist(a, b) for a, b in zip(H, H[1:] + H[:1]))
+
+
+def girth(rig, mesh, least=GIRTH, quiet=False):
+    """Bend each knee and elbow 90 degrees and measure the girth of the skin round it against rest: the limb's own rings near the joint, the
+    one that loses most. Returns {'girth': {the bone below the joint: share}, 'notes'}. stress() does not see this: a joint that thins folds
+    no face and tears no edge. Joints are those of a person (joints.person) and any with a half-turn bone; a mesh with no closed ring there
+    (a shirt at the knee) is not asked. The rig is put back as it was."""
+    motion = importlib.import_module('motion'); hinges = importlib.import_module('hinges'); joints = importlib.import_module('joints')
+    motion._posed(rig); dg = bpy.context.evaluated_depsgraph_get(); M = rig.matrix_world.inverted(); out = {'girth': {}, 'notes': []}
+    p = joints.person(rig); want = [(j.split('.')[0], j) for j in hinges.JOINTS] if p else []
+    done = {p.bone[{'knee': 'shin', 'elbow': 'low'}[k] + j[-2:]] for k, j in want} if p else set()
+    want += [(b['hinge'], b['hinge']) for b in (rig.data.bones[n] for n in hinges.halves(rig)) if b['hinge'] not in done]
+
+    def shape():
+        dg.update(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); T = M @ ev.matrix_world
+        P = [T @ v.co for v in me.vertices]; F = [tuple(f.vertices) for f in me.polygons]; ev.to_mesh_clear(); return P, F
+    saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy(), pb.location.copy(), pb.scale.copy()) for pb in rig.pose.bones}
+    ik = [c for pb in rig.pose.bones for c in pb.constraints if c.type in ('IK', 'SPLINE_IK') and not c.mute]
+    ad = rig.animation_data; held = (ad.action, ad.action_slot, ad.use_nla) if ad else None
+
+    def rest():
+        for pb in rig.pose.bones: pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion(); pb.location = (0, 0, 0); pb.scale = (1, 1, 1)
+        bpy.context.view_layer.update()
+    try:
+        if ad: ad.action = None; ad.use_nla = False
+        for c in ik: c.mute = True
+        rest(); P0, F = shape()
+        for label, joint in want:
+            try: upper, lower, _, way = hinges.joint_of(rig, joint)
+            except ValueError as e: out['notes'].append(note(f'{joint} was not measured: {e}')); continue
+            u, l = rig.data.bones[upper], rig.data.bones[lower]; a, b = (u.tail_local - u.head_local).normalized(), (l.tail_local - l.head_local).normalized()
+            axis = (a + b).normalized(); reach = .09 * min(u.length, l.length)
+            cuts = [c for k in range(-3, 4) if (c := _ring(P0, F, l.head_local + axis * (reach * k / 3), axis))]
+            if not cuts: continue
+            q = l.matrix_local.to_quaternion(); pb = rig.pose.bones[lower]
+            pb.rotation_quaternion = q.inverted() @ Quaternion(b.cross(way).normalized(), math.radians(90)) @ q; bpy.context.view_layer.update(); P, _ = shape()
+            keep = min(_round([P[i].lerp(P[j], t) for i, j, t in c]) / _round([P0[i].lerp(P0[j], t) for i, j, t in c]) for c in cuts)
+            pb.rotation_quaternion = Quaternion(); bpy.context.view_layer.update(); out['girth'][lower] = keep
+            if keep < least:
+                has = any(x.get('hinge') == lower for x in rig.data.bones)
+                out['notes'].append(should(f'bent 90 degrees the joint at {lower} keeps {keep:.0%} of its girth: it goes thin like a bent straw',
+                                           'Look at the weights round the joint: the half-turn bone should hold what its two neighbours share (call motion.hinge again)' if has else f'motion.hinge(rig, "{lower}") puts a half-turn bone on the joint'))
+    finally:
+        for c in ik: c.mute = False
+        for name, (mode, q, e, loc, s) in saved.items(): pb = rig.pose.bones[name]; pb.rotation_quaternion, pb.rotation_euler, pb.rotation_mode, pb.location, pb.scale = q, e, mode, loc, s
+        if held:
+            ad.action = held[0]; ad.use_nla = held[2]
+            if held[0]: ad.action_slot = held[1]
+        bpy.context.view_layer.update()
+    if not out['girth']: out['notes'].append(note('no knee or elbow was measured: no joint reads as one, or the mesh has no closed ring round any'))
+    finding.done(out['notes'], mesh.name, 'rig_check.girth', quiet, f'{mesh.name}: bent 90 degrees every knee and elbow keeps at least {min(out["girth"].values(), default=1):.0%} of its girth')
     return out
 
 
@@ -790,7 +882,31 @@ def normals_apart(path, meshes, apply_modifiers=True, most=5.0, posed=False, our
     return done(out)
 
 
-def gltf_report(path, held=(), rigged=True, white=()):
+def _turned(acc, views, blob, doc, nodes):
+    """{clip: {node name: the furthest its rotation keys go from the node's rest, in degrees}}, from the numbers in this file."""
+    out = {}
+    for a in doc.get('animations', []):
+        got = out[a.get('name', '')] = {}
+        for c in a.get('channels', []):
+            node = nodes[c['target']['node']] if c.get('target', {}).get('path') == 'rotation' and 'node' in c['target'] else None
+            if node is None: continue
+            s = a['samplers'][c['sampler']]; i = s['output']; x = acc[i]
+            if x.get('componentType') != 5126 or 'bufferView' not in x or _packed(acc, views, i) or not blob: got[node.get('name', '')] = None; continue
+            v = views[x['bufferView']]; at = v.get('byteOffset', 0) + x.get('byteOffset', 0); step = v.get('byteStride') or 16; rest = node.get('rotation', (0, 0, 0, 1))
+            keys = range(1, x['count'], 3) if s.get('interpolation') == 'CUBICSPLINE' else range(x['count'])
+            got[node.get('name', '')] = max((math.degrees(2 * math.acos(min(1.0, abs(sum(p * q for p, q in zip(struct.unpack_from('<4f', blob, at + step * k), rest)))))) for k in keys), default=0.0)
+    return out
+
+
+def _unkeyed(halves, takes, how):
+    """The note for clips in which a joint bends and its half-turn bone does not follow. takes: {clip: {bone: how far it turns, in degrees}}."""
+    lost = sorted({f'{clip} ({half})' for clip, turned in takes.items() for half, lower in halves.items()
+                   if (turned.get(lower) or 0) > 10 and turned.get(half, 0) is not None and turned.get(half, 0) < .3 * turned[lower]})
+    if not lost: return []
+    return [must(f'the half-turn bone does not follow its joint in {", ".join(lost[:4])}{f" and {len(lost) - 4} more" if len(lost) > 4 else ""}: an engine has no constraints, so the joint thins there', how)]
+
+
+def gltf_report(path, held=(), rigged=True, white=(), halves=None):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose, or None when the keys are compressed and cannot be read},
     'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
@@ -798,6 +914,7 @@ def gltf_report(path, held=(), rigged=True, white=()):
     detector that material_check and cel_check.leaving use before the export. A sun's intensity is in lux, Blender's W/m2 times 683.
     held: clips known to hold one pose on one key, which motion.export_gltf looks up; without it a clip with no length counts as empty.
     rigged=False: the file is a prop or a scene, and having no skin is right. white: names of materials that really are plain white.
+    halves: {half-turn bone: the bone it follows} (motion.hinge), which motion.export_gltf gives: a clip that turns the one and not the other is named.
     Plain Python, no Blender needed. An export that looks fine in Blender can still arrive without its skin, with one merged clip, or with none of its look."""
     with open(path, 'rb') as f: data = f.read()
     if data[:4] == b'glTF':
@@ -834,6 +951,13 @@ def gltf_report(path, held=(), rigged=True, white=()):
     mats = doc.get('materials', []); parts = [p for m in doc.get('meshes', []) for p in m.get('primitives', []) if p.get('material') is not None and p['material'] < len(mats)]
     unmapped = sorted({mats[p['material']].get('name', f'material {p["material"]}') for p in parts if leaving.no_uv(mats[p['material']], p.get('attributes', {}))})
     N = out['notes']; N += leaving.file_notes(out['materials'], out['required'], out['lights'], unmapped)
+    if halves:
+        there = {nodes[j].get('name') for sk in doc.get('skins', []) for j in sk.get('joints', [])}
+        gone = sorted(h for h in halves if h not in there)
+        if gone: N.append(must(f'the half-turn bone {", ".join(gone[:4])} is not among the joints of the file: the skin it holds has nothing to follow', 'Export the whole rig, with motion.export_gltf'))
+        takes = _turned(acc, views, blob, doc, nodes)
+        N += _unkeyed({h: l for h, l in halves.items() if h in there}, takes, 'Export with motion.export_gltf, which samples every bone, or bake the clips (Bake Action with Visual Keying) first')
+        if any(v is None for t in takes.values() for v in t.values()): N.append(note('the keys are compressed in this file, so whether the half-turn bones follow was not read', 'Check on an uncompressed export'))
     if rigged and not out['skins']: N.append(must('no skin in the file: the mesh will not follow the bones', 'Export the armature together with the mesh, with the Armature modifier still on it'))
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'push the action to an NLA track or turn on animation export'))
     if out['influences'] > 4: N.append(should(f'points carry up to {out["influences"]} bone influences: many engines read only four'))
@@ -856,7 +980,7 @@ def gltf_report(path, held=(), rigged=True, white=()):
     finding.about(N, os.path.basename(path), 'rig_check.gltf_report'); return out
 
 
-def fbx_report(path, held=()):
+def fbx_report(path, held=(), halves=None):
     """Read a binary .fbx and say what is really in it: {'meshes': [names], 'bones': [names], 'joints', 'skins', 'influences',
     'animations': [take names], 'lengths': {take: seconds}, 'materials': [names], 'pictures': {name: bytes held inside the file}, 'corners': [face sizes found],
     'shape_keys', 'unit' (centimetres in one file unit: 100 means metres), 'scaled': {node: scale written on it}, 'notes'}.
@@ -870,9 +994,36 @@ def fbx_report(path, held=()):
     if not os.path.exists(path): raise FileNotFoundError(path)
     try: root, _ = parse_fbx.parse(path)
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
-    try: out = _fbx_facts(root, held)
+    try:
+        out = _fbx_facts(root, held)
+        if halves: out['notes'] += _unkeyed(halves, _fbx_turned(root), 'Export with motion.export_fbx, which bakes every bone')
     except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
     finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out
+
+
+def _fbx_turned(root):
+    """{take: {bone: how far it turns, in degrees}}, from the rotation curves in the file, each measured from the bone's first key in
+    the first take: one place for all takes, so that a take that only holds a bend is read too."""
+    import numpy as np
+    def kids(e, name): return [c for c in e.elems if c.id == name]
+    objs = {e.props[0]: e for o in kids(root, b'Objects') for e in o.elems}
+    links = [c.props for con in kids(root, b'Connections') for c in con.elems]
+    name = lambda i: objs[i].props[1].split(b'\x00')[0].decode('utf-8', 'replace')
+    parent = {l[1]: l[2] for l in links if l[0] == b'OO' and l[1] in objs and objs[l[1]].id in (b'AnimationCurveNode', b'AnimationLayer')}
+    bone_of = {l[1]: l[2] for l in links if l[0] == b'OP' and len(l) > 3 and l[3] == b'Lcl Rotation'}
+    axes = {}
+    for l in links:
+        if l[0] == b'OP' and l[2] in bone_of and l[1] in objs and objs[l[1]].id == b'AnimationCurve':
+            times, values = kids(objs[l[1]], b'KeyTime'), kids(objs[l[1]], b'KeyValueFloat')
+            if times and values: axes.setdefault(l[2], {})[l[3]] = (np.array(times[0].props[0], float), np.array(values[0].props[0], float))
+    out = {}; first = {}
+    for node, got in sorted(axes.items(), key=lambda x: name(parent.get(parent.get(x[0]), x[0]))):
+        stack = parent.get(parent.get(node))
+        if stack not in objs or bone_of[node] not in objs or len(got) < 3: continue
+        bone = name(bone_of[node]); at = np.unique(np.concatenate([t for t, _ in got.values()])); E = np.array([np.interp(at, *got[k]) for k in (b'd|X', b'd|Y', b'd|Z')]).T
+        Q = [Euler([math.radians(a) for a in e], 'XYZ').to_quaternion() for e in E]; ref = first.setdefault(bone, Q[0])
+        out.setdefault(name(stack), {})[bone] = max(math.degrees(2 * math.acos(min(1.0, abs(ref.dot(q))))) for q in Q)
+    return out
 
 
 def _fbx_facts(root, held=()):

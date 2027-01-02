@@ -40,7 +40,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| A joint goes thin like a bent straw | The bend falls on one loop, and the skin keeps under 85 percent of its volume | Add loops at the joint, or spread the bend over three loops; Preserve Volume helps only inside Blender | `rig_check.stress` |
+| A joint goes thin like a bent straw; a knee or an elbow does so on skin and clothes although `stress` passes | The bend falls on one loop, and the skin keeps under 85 percent of its volume; or points shared by two bones are drawn toward the joint (a knee keeps .85 of its girth at 90 degrees, half at 130) | Add loops at the joint, or spread the bend over three loops. Knees and elbows: `motion.hinge(rig)` after binding, a bone on the joint that turns half as far (.93 to .96 at 90). Preserve Volume helps only inside Blender | `rig_check.girth`, `rig_check.stress` |
 | A spike or a torn patch when a joint bends | Points nearby follow the wrong bone or none: an edge grows more than 2.5 times | Repaint those points | `rig_check.stress` |
 | Skin folds into itself inside a bend | A face shrinks below a fifth of its area | Spread the weights over a wider band, add loops on the outside of the bend, or add a helper bone | `rig_check.stress` |
 | Shoulder or hip folds when the arm is raised or the thigh comes forward | The blend at a ball joint is too narrow for the flesh round it: a face on the inside shrinks to a few percent | `motion.bind_auto` blends as wide as the bone lies deep (`blend=1.3`); raise it for a heavier build, or repaint, or add a helper bone | `rig_check.stress` |
