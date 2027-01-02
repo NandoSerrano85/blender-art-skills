@@ -954,7 +954,7 @@ def picture(result, path, width=1600, title=None, lines=()):
             stopped = g.blocked is not None and not g.reached and here(g.blocked[2])     # the cross is on the floor where the walker stands
             if not g.reached and g.near is not None and (stopped or (mine and g.blocked is None)):
                 a, b = at(g.point), at(g.blocked or g.near)                      # a line to where the way is blocked, and a cross there
-                for t in np.linspace(0, 1, max(int(math.hypot(b[0] - a[0], b[1] - a[1]) / 9), 2)):
+                for t in np.linspace(0, 1, max(int(math.hypot(b[0] - a[0], b[1] - a[1]) / 9), 2)) if mine else ():     # no line to another floor
                     _disc(img, int(a[0] + (b[0] - a[0]) * t), int(a[1] + (b[1] - a[1]) * t), 2, (.75, .05, .05))
                 if g.blocked:
                     for d in range(-11, 12):
