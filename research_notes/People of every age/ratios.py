@@ -185,3 +185,9 @@ if __name__ == '__main__':
         tall = NEWBORN_LENGTH / 10 if a == 0 else LATVIA_CM[a][0] if a in LATVIA_CM else LATVIA[a][0][0] / 100 * LATVIA_CM[18][0]
         print(f'  age {a}: {inch * 2.54 / tall:.3f}')
     print('\nChild arm, joint to tip, from span %.2f H and the kit\'s shoulder joints %.3f H apart at 5.5 heads: %.2f' % (.99, .201, (.99 - .201) / 2))
+    print('\nFor the head presets (section 6): head width over head height = width/H (table 1c of the head) times the preset\'s heads; face length, nose root to chin, over head height the same way')
+    for a, heads in ((1, 4.65), (2, 5.05), (5, 6.0), (8, 6.7), (12, 7.45)):
+        lm, wm, lf, wf = HEAD_LW[a]; hm, hf = LATVIA_CM[a][0], LATVIA_CM[a][2]
+        face = '' if a not in FACE_LENGTH else '; face length ' + pair(FACE_LENGTH[a][0] / hm * heads, FACE_LENGTH[a][1] / hf * heads)
+        print(f'  age {a}: width {pair(wm / hm * heads, wf / hf * heads)}{face}')
+    for heads in (7.5, 8): print(f'  adults (ANSUR II) at {heads} heads: head width {pair(154 / (1756 / heads), 148 / (1628 / heads))}; face, menton to sellion, {pair(123 / (1756 / heads), 113 / (1628 / heads))}')
