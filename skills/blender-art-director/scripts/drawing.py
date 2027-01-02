@@ -679,7 +679,7 @@ def studio(subject, drawing, folder, views='full', times=1, samples=16):
                 cut = np.dstack([colour / np.maximum(alpha, 1e-4), alpha])
                 on, cp = paths[v['name']]
                 review.save(shown, on); review.save(cut, cp)
-                said = {**finding.stamp(), 'mm_per_px': mm, 'view': v['name'], 'soles': H / 2 - (lo.z - middle.z) * 1000 / mm,
+                said = {**finding.stamp(shown=subject), 'mm_per_px': mm, 'view': v['name'], 'soles': H / 2 - (lo.z - middle.z) * 1000 / mm,
                         'tall': tall,
                         'drawing': os.path.basename(drawing.get('picture') or ''), 'parts': {o.name: shape(o) for o in subject if o.type == 'MESH'}, 'frame': sc.frame_current}
                 for p in (on, cp): finding.mark(p, said)
