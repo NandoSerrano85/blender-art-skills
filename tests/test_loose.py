@@ -243,7 +243,7 @@ def _():
     turned = []
     for fr in frames:
         bpy.context.scene.frame_set(fr); bpy.context.view_layer.update()
-        turned.append(math.degrees(rig.pose.bones['skirt.0'].matrix_basis.to_quaternion().angle))
+        turned.append(math.degrees(rig.pose.bones['skirt front L'].matrix_basis.to_quaternion().angle))
     expect(max(turned) - min(turned) > 5, f'the front panel moved only {max(turned) - min(turned):.1f}° in a walk')
     path = out('loose.glb'); m.export_gltf(path, rig)
     import rig_check
@@ -251,7 +251,7 @@ def _():
     expect(not bad, f'the file: {bad}')
     from harness import gltf_json
     doc = gltf_json(path); names = [x.get('name', '') for x in doc['materials']]; bones = [x.get('name', '') for x in doc['nodes']]
-    expect('skirt' in names and 'skirt inside' in names and 'skirt.0' in bones, f'in the file: {names}, {[b for b in bones if "skirt" in b]}')
+    expect('skirt' in names and 'skirt inside' in names and 'skirt front L' in bones, f'in the file: {names}, {[b for b in bones if "skirt" in b]}')
 
 
 main()
