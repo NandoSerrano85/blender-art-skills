@@ -245,7 +245,8 @@ def driven(o):
 def turned(empties):
     """For as long as it runs, each empty is a quarter turn further about its own X, which gives it the axes of an FBX file (Y up) when its
     parent keeps Blender's; what hangs on it stays where it is. Put back afterwards. The turn is made in the empty's parent inverse, so it holds
-    for as long as the empty itself does not turn."""
+    for as long as the empty itself does not turn. Give it only empties with a parent: Blender reads no parent inverse on one without,
+    so only what hangs on it would move."""
     done = []
     try:
         bpy.context.view_layer.update()

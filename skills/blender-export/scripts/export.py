@@ -635,7 +635,7 @@ def _fbx(path, opts, apply_modifiers, unreal, still, notes):
     # the meshes are triangles already (rig_check.cut_for_fbx): the exporter's own cut loses custom normals.
     # one take, the scene's frames, with everything in it: a take for each action mixes them up between the objects and loses their order.
     # Where the axes are not baked into the points (something moves, or Unreal), an empty keeps Blender's and what is hung on it lies down
-    empties = [] if still and not unreal else [o for o in bpy.context.selected_objects if o.type == 'EMPTY' and o.instance_type == 'NONE']
+    empties = [] if still and not unreal else [o for o in bpy.context.selected_objects if o.type == 'EMPTY' and o.instance_type == 'NONE' and o.parent]
     moved = [o for o in empties if gamedata.driven(o) or o.animation_data and (o.animation_data.action or o.animation_data.nla_tracks)]
     if moved: notes.append(should(f'the empty {", ".join(o.name for o in moved[:4])} moves by itself, so it keeps Blender\'s axes in the FBX: what an engine hangs on it lies down', 'Hang it on a thing that moves and keep it still on that, or write a .glb'))
     # every property, each in a form Blender's exporter can write: it stops at three whole numbers

@@ -223,4 +223,6 @@ FIXES = [
      "if a in mine: continue", "if False: continue", T, 'shape key clips go into'),
     ('export: a thing that goes out still has no events', E,
      "if o not in as_is or ending == '.usda':", "if ending == '.usda':", T, 'a muted strip'),
+    ('export: what hangs on an empty with no parent does not move', E,
+     "o.instance_type == 'NONE' and o.parent]", "o.instance_type == 'NONE']", T, 'on a thing that moves'),
 ]

@@ -496,6 +496,12 @@ def _():
         got = bpy.data.objects['socket_lid'].matrix_world
         want = before[0] @ QUARTER          # the file's axes, as Blender's importer reads them
         _, a = apart(got, want); expect(a < .1, f'moves={moves}, target={target}: {a:.1f} degrees')
+    # an empty with nothing above it only groups: what hangs on it stays where it is
+    c, e = crate(); group = bpy.data.objects.new('group', None); bpy.context.scene.collection.objects.link(group); group.location = (1, 0, 0)
+    bpy.ops.mesh.primitive_cube_add(size=.5, location=(1, 0, 3)); top = bpy.context.object; top.name = 'top'; bpy.context.view_layer.update()
+    top.parent = group; top.matrix_parent_inverse = group.matrix_world.inverted(); bpy.context.view_layer.update()
+    path = os.path.join(folder('axes_group'), 'g.fbx'); export.scene(path, target='unreal'); reset(); bpy.ops.import_scene.fbx(filepath=path); bpy.context.view_layer.update()
+    at = bpy.data.objects['top'].matrix_world.translation; near(at.z, 3, 1e-3, 'the height of what hangs on a root empty'); near(at.y, 0, 1e-3, 'and its place')
     c, e = crate(); e.keyframe_insert('location', frame=11); e.location.x = 1; e.keyframe_insert('location', frame=31); c.keyframe_insert('location', frame=11); c.keyframe_insert('location', frame=31)
     r = export.prop(c, os.path.join(folder('axes_prop'), 'k.fbx')); expect(says(r, 'socket_lid moves by itself', severity='should fix'), f'{r["notes"]}')
 
