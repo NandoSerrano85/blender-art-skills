@@ -15,7 +15,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | Skill | What it does |
 |---|---|
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
-| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
+| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
 | [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
 | [blender-architecture](skills/blender-architecture/SKILL.md) | Houses from a plan: walls, openings, floors, roofs, bricks at true size, checks against a person |

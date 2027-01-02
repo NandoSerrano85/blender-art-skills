@@ -460,4 +460,17 @@ def _():
     bpy.context.view_layer.update(); got = hc.inside(); expect(not got, f'{len(got)} findings in a street: {got[:3]}')
     p = house.Plan([(0, 0), (40, 0), (40, 25), (0, 25)]); p.window(0, at=5); p.chimney(); built(p); got = hc.check(quiet=True); expect(not got, f'a hall of 40 by 25 m: {got[:3]}')
 
+@case('walls come back from a .glb with the same UVs and normals, whatever the export check says of their brick')
+def _():
+    def corners(o):
+        me = o.data; me.calc_loop_triangles(); M = o.matrix_world; uv = me.uv_layers.active.data
+        return sorted((tuple(round(float(x), 3) for x in M @ me.vertices[me.loops[l].vertex_index].co), tuple(round(float(x), 2) for x in uv[l].uv), tuple(round(float(x), 2) for x in me.corner_normals[l].vector))
+                      for t in me.loop_triangles for l in t.loops)
+    p = house.Plan([(0, 0), (9, 0), (9, 7), (0, 7)]); p.window(0, at=2); made = built(p, 'h'); w = made['walls'][0]; before = corners(w); path = out('walls.glb')
+    bpy.ops.object.select_all(action='DESELECT'); w.select_set(True); bpy.ops.export_scene.gltf(filepath=path, use_selection=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=path)
+    after = corners(next(o for o in bpy.context.scene.objects if o.type == 'MESH'))
+    off = max(max(abs(a - b) for x, y in zip(p_, q) for a, b in zip(x, y)) for p_, q in zip(before, after))
+    expect(len(before) == len(after) and off < .021, f'{len(before)} corners, {len(after)} back, off by {off}')
+
 main()

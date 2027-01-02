@@ -22,7 +22,7 @@ p = house.Plan([(0, 1.6), (5, 1.6), (5, 0), (8.8, 0), (8.8, 6.6), (0, 6.6)], sto
 p.door(0, at=3.7); p.window(0, at=1.6, width=1.35)                # wall 0 runs from the first point to the second; at= from its first point
 p.window(0, at=1.6, storey=1, height=1.0); p.window(2, at=1.9, width=1.7)
 p.partition((5.5, 0), (5.5, 6.6)); p.door('p0', at=2.2)          # an inner wall, outline to outline
-p.roof('gable', pitch=45); p.chimney(); p.steps(); p.porch()
+p.roof('gable', pitch=45); p.chimney(); p.steps(); p.porch()      # porch and steps: call again for another door
 made = house.build(p, name='cottage')                            # {'walls': [...], 'leaf': [...], ...}
 hc.check(); print(house.triangles(made), 'triangles')
 ```
@@ -32,9 +32,10 @@ hc.check(); print(house.triangles(made), 'triangles')
 - `Plan(points)`: the outer face of the walls, in metres, clockwise or not. Wall 0 runs from point 0 to point 1. `wall=.3`, `storey=2.7` (floor to floor, .3 of it floor), `plinth=.3`, `walls=` and `upper=` `'brick'` or `'render'`.
 - `door(wall, at, width=.96, height=2.1)`, `window(wall, at, width=1.1, height=1.2, sill=.9, storey=0)`: width and height are the hole. Keep one head line (sill + height = 2.1) and stand windows of two storeys over each other.
 - One and a half storeys: `Plan(..., knee=1.35)` runs the walls over the top floor into the roof; `window(..., storey=storeys)` is a low window there. Keep the overhang small, or the eaves hide it.
-- `partition(a, b, storey=0)`: straight, from outline to outline; doors go in it as `'p0'`. Partitions that meet each other are not built.
+- `partition(a, b, storey=0)`: straight, from outline to outline; doors go in it as `'p0'`. Partitions that meet each other are not built, so rooms are strips from wall to wall.
 - `roof(kind, pitch=40, overhang=.3, verge=.15)`: `gable` over a rectangle or an L with square corners (the L is hipped at its outer corner), `hip` and `shed` over a rectangle, `flat` with a parapet over any plan.
-- `chimney(at=)`, `steps()`, `porch()`. What cannot be built is refused in words: a window wider than its wall, openings that overlap, walls that cross, a porch with no room under the eaves.
+- `chimney(at=)`, `steps()`, `porch()`. A one-storey house of the default height has no room for a porch under its eaves: put that door in a gable wall, or give `storey=3.0`. No window goes in a gable, and no balcony is built.
+- What cannot be built is refused in words and leaves nothing behind: openings that run into a corner or each other, eaves or a porch before a window, walls that cross, a chimney in the air. A pitch under 17.5 degrees is built, and `check` says no tile lies so flat; a flat roof is drawn level, without its fall.
 
 ## Order of work
 
@@ -46,18 +47,18 @@ Big shapes: an L with a second gable, not one rectangle. Middle: porch, chimneys
 
 ## What you get
 
-One empty of the house's name; under it a mesh per thing: `walls` (one closed mesh, no T joins), `plinth`, `floor`, `ceiling`, `frame`, `glass`, `leaf` (its origin at the hinge: turn it in Z to open), `handle`, `curtain`, `sill`, `lintel`, `roof`, `ridge`, `valley`, `flashing`, `fascia`, `gutter`, `downpipe`, `chimney`, `stair`, `porch`, `coping`. `obj['house']` holds the kind. Materials are `house brick`, `house tile` and so on, with small pictures at true size; UVs are in metres of the face, so another picture of the same size drops in (`house.uv_true(obj)` after an edit).
+One empty of the house's name; under it a mesh per thing: `walls` (one closed mesh, no T joins), `plinth`, `floor`, `ceiling`, `frame`, `glass`, `leaf` (its origin at the hinge; `rotation_euler.z = leaf['house opens'] * angle` opens it inward), `handle`, `curtain`, `sill`, `lintel`, `roof`, `ridge`, `valley`, `flashing`, `fascia`, `gutter`, `downpipe`, `chimney`, `stair`, `porch`, `coping`. `obj['house']` holds the kind. A second `build` of one name makes `cottage.001` and keeps the first: use `made['root'][0]`, not the name. Materials are `house brick`, `house tile` and so on (a material of that name that is there already is used as it is), with small pictures at true size; UVs are in metres of the face, so another picture of the same size drops in (`house.uv_true(obj)` after an edit).
 
 ## Light, drawn look, export
 
 - **Inside, by window light** (Cycles): `studio.daylight` of blender-lighting-render, then `visible_shadow = False` on every `glass` object, or the sun reaches the floor only as noise. Walls are solids that meet on shared points, so corners do not leak; a single plane as a wall does.
 - **Two tones:** first `house.drawn(share=.15)`: brick and tile as a draughtsman hints at them. Then `toon.toon` of blender-cel-shading per `house` material, those pictures as `picture=` (save them to files first), `house.fade` on the brick and tile materials, and `toon.ink` on every part but the glass. The repository's `examples/cottage.py` does both looks.
-- **Game:** export the plain materials, before any two-tone material is put on: `export.prop(bpy.data.objects['cottage'], 'cottage.glb')` of blender-export. The drawn pictures go with them; a two-tone material would arrive black and glowing white. Glass is transmissive; many engines want their own glass. There are no collision shapes or levels of detail.
+- **Game:** export the plain materials, before any two-tone material is put on: `export.prop(made['root'][0], 'cottage.glb')` of blender-export. The drawn pictures go with them; a two-tone material would arrive black and glowing white. If it says the brick of the walls "does not arrive as it looks", see `references/lessons.md`. `build(..., bevel=False)` saves a fifth of the triangles for a street. Glass is transmissive; many engines want their own glass. There are no collision shapes or levels of detail.
 - Small kits of wall pieces on a grid are not here yet.
 
 ## Check
 
-`house_check.check()`: a door or a storey wrong for a person of 1.7 m, walls with no thickness, parts inside each other, windows that do not line up over the storeys, bricks of the wrong size, stairs nobody can climb, T joins. The sizes and where they come from (none read in a rule's own text) are in `references/sizes.md`; before starting, read `references/lessons.md`; when something looks wrong, `references/pitfalls.md`.
+`house_check.check()`: a door or a storey wrong for a person of 1.7 m, walls with no thickness or turned inside out, a roof, door or step that floats, parts inside each other, windows that do not line up over the storeys, bricks of the wrong size, stairs nobody can climb, T joins. The sizes and where they come from (none read in a rule's own text) are in `references/sizes.md`; before starting, read `references/lessons.md`; when something looks wrong, `references/pitfalls.md`.
 
 ## Learn and improve
 

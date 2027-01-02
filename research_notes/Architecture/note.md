@@ -62,7 +62,7 @@ No number is marked as read in the source. Check (S) against the document before
 | Fascia board | 200 × 20 mm | (H) |
 | Half-round gutter | 112 mm across | (H) |
 | Chimney above the ridge | 600 mm where it stands within 600 mm of the ridge | (S) [J] |
-| Window sill | projects 50 mm past the wall, 2 cm drip | (H) |
+| Window sill | projects 50 mm past the wall (no drip is built) | (H) |
 | Window frame, set back from the outer face | 60 × 70 mm, 100 mm back | (H) |
 
 ## What sits on what

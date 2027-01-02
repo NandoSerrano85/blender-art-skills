@@ -15,7 +15,7 @@ repository's choice. Check (S) before building a real house from it. The sources
 | Storey | 2.7 m floor to floor (H) |
 | Walls | outside about 300 mm, partition 100 (H) |
 | Brick | 215 × 102.5 × 65 mm and a 10 mm joint: a brick takes 225 × 75 (S) |
-| Roof tile | interlocking 420 × 330 mm laid at 345 at most; plain 265 × 165 at 100 (S) |
+| Roof tile | interlocking 420 × 330 mm laid at 345 at most; plain 265 × 165 at 100 (S); the picture shows 300 mm of each (H) |
 | Least pitch | plain tile 35 degrees, slate 20, interlocking concrete 17.5 (S) |
 | Eaves, verge, sill past the wall | 300, 150, 50 mm (H) |
 | Chimney | 600 mm over the ridge when near it (S) |

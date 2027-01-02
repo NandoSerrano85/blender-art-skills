@@ -8622,6 +8622,9 @@ FIXES = [
     ('a sliver 40 m long is not a fault', [H + 'house_check.py'],
      " and _skin(tris[b], p) > deep for p in near)", " for p in near)",
      'test_architecture', 'a street and a long hall'),
+    ('the walls leave with their UVs', [H + 'house.py'],
+     "uv_true(o, (ex.x, ex.y, 0)); made.setdefault", "made.setdefault",
+     'test_architecture', 'walls come back'),
 ]
 
 

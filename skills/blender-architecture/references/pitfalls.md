@@ -18,7 +18,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Flicker on a face, dark blotches, boolean scraps | Parts pushed into each other, or two faces in one place | End a part at the face it meets; build round an opening, do not cut it | `house_check.inside` |
 | Windows at random over one another | Each storey placed by eye | One `at=` for both, or one shared side | `house_check.openings` |
 | A character or ball trips on a smooth wall, sparkling seams | A point in the middle of a neighbour's edge | Cut both faces at the same places | `house_check.joins` |
-| The roof floats, or walls poke through it | Wall tops set to one height under a pitched roof | Carry each wall up to the roof's underside; `house.Plan` does | eye |
+| The roof floats, a door stands before its wall, steps hang in the air | A part moved, or built by eye | Carry each wall up to the roof; leaf in its frame; steps to the ground | `house_check.sits` |
+| Walls poke through the roof | Wall tops set to one height under a pitched roof | Carry each wall up to the roof's underside; `house.Plan` does | `house_check.inside` |
 | The ridge is a bare fold, the roofs meet in a crease | Nothing lies over the joint | Ridge caps, a lead valley, lead at the chimney; `house.build` does | eye |
 | Loft windows that cannot be seen | The eaves come down over them: overhang × tan(pitch) under the wall head | A smaller overhang or a higher knee wall | eye |
 | The house reads as a box with holes | One size of shape only | A second gable, porch, chimneys, overhang, sills and lintels | eye |
