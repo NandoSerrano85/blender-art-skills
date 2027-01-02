@@ -40,6 +40,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 **Contact shade**, the drawn darkness under belts, collars, hems and locks, is worked out once on the mesh, and `toon(paint='shade')` draws it:
 
 ```python
+cloth = t.toon('shirt', '#e9e4d8', kind='cloth', paint='shade')      # white, off-white and light grey shade grey violet; a cream stays warm
 t.contact([shirt, trousers, skin], blockers=[shirt, trousers, skin, belt, collar, hair], skip=[head])
 t.fringe_shade(head, hair)      # a band under the fringe, on the face
 ```
