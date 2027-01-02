@@ -28,6 +28,7 @@ function toon(e,src){
   const col=(k,h)=>U[k]={value:new THREE.Color(h)}, num=(k,v)=>U[k]={value:v};
   if(e.base_picture){D.push('PICTURE'); U.map={value:src.emissiveMap}; U.mul={value:new THREE.Vector3(...e.shade_multiply)};} else {col('base',e.base); col('shadow',e.shadow);}
   if(e.cast){D.push('CAST'); num('castAt',e.cast.at); num('castSoft',e.cast.soft);}
+  if(e.lift){D.push('LIFT'); col('liftC',e.lift.colour); num('liftEdge',e.lift.edge); num('liftSoft',e.lift.soft);}
   if(e.deep){D.push('DEEP'); col('deepC',e.deep.colour); num('deepAt',e.deep.at); num('deepSoft',e.deep.soft);}
   if(e.fade){D.push('FADE'); col('fadeC',e.fade.colour); num('from',e.fade.from); num('to',e.fade.to);}
   if(e.highlight){D.push('HIGH'); const h=e.highlight; col('hiC',h.colour); num('hiK',h.strength); num('hiEdge',h.edge); num('hiSoft',h.soft);}
@@ -47,6 +48,9 @@ function toon(e,src){
   #else
     vec3 c=mix(shadow,base,tone);
   #endif
+  #ifdef LIFT
+    c=mix(c,liftC,S(dot(n,v),liftEdge,liftSoft)*(1.0-tone));
+  #endif
   #ifdef DEEP
     c=mix(deepC,c,S(lit,deepAt,deepSoft));
   #endif
@@ -65,10 +69,10 @@ function toon(e,src){
   return new THREE.ShaderMaterial({uniforms:U,vertexShader:vert,fragmentShader:frag,side:src.side});
 }
 const byName=Object.fromEntries(L.materials.map(e=>[e.name,e])); const meshes=[]; gltf.scene.traverse(o=>{if(o.isMesh)meshes.push(o)}); const used={};
-for(const m of meshes){ const e=byName[m.material.name]; used[m.material.name]=e.kind;
+for(const m of meshes){ const e=byName[m.material.name]; used[m.material.name]=e.kind; m.userData.paint=m.material.name;
   if(e.kind==='toon') m.material=toon(e,m.material); else if(e.kind==='ink') m.material=ink(e.colour,0,THREE.FrontSide); else if(e.kind!=='file') throw new Error('no way to draw '+e.name); }
 for(const line of L.outlines){ if(line.in_mesh) continue; const name=line.node[line.node.length-1]; let node=null; gltf.scene.traverse(o=>{if(o.userData.name===name)node=o});
-  const parts=node.isMesh?[node]:node.children.filter(c=>c.isMesh); for(const p of parts){ const s=new THREE.Mesh(p.geometry,ink(line.colour,line.width_m,THREE.BackSide)); p.add(s); } }
+  const parts=node.isMesh?[node]:node.children.filter(c=>c.isMesh); for(const p of parts){ const s=new THREE.Mesh(p.geometry,ink((line.by_material||{})[p.userData.paint]||line.colour,line.width_m,THREE.BackSide)); p.add(s); } }
 const cam=new THREE.PerspectiveCamera(C.fov,W/H,0.1,100); cam.position.set(...C.position);
 R.render(scene,cam); window.result={png:R.domElement.toDataURL('image/png'),used};
 } catch(e) { window.result={error:String(e&&e.stack||e)}; }
