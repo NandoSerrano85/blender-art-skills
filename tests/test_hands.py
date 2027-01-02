@@ -169,6 +169,7 @@ def _():
     _, rig = built(); prop = sword(); m.hold(rig, 'L', prop, frame=None); back = hands.Hand(rig, 'L').back
     off = shoved(rig, 'L', prop, -back * .02); expect(said(off, 'off the palm'), f'2 cm off the palm: {[str(n) for n in off]}')
     into = shoved(rig, 'L', prop, back * .02); expect(said(into, 'the palm passes') or said(into, 'finger passes'), f'2 cm into the hand: {[str(n) for n in into]}')
+    near_ = shoved(rig, 'L', prop, -back * .0035); expect(said(near_, 'finger passes'), f'a few millimetres into the fingers, which the flesh of the palm would be forgiven: {[str(n) for n in near_]}')
     m.hand(rig, 'L', 'fist', frame=None); shut = rc.grip(rig, prop, 'L', quiet=True)['notes']; expect(said(shut, 'passes', 'into'), f'a fist on the grip: {[str(n) for n in shut]}')
     m.hand(rig, 'L', 'palm', frame=None); flat = rc.grip(rig, prop, 'L', quiet=True)['notes']; expect(said(flat, 'finger stands'), f'a flat hand: {[str(n) for n in flat]}')
 
@@ -339,7 +340,8 @@ def _():
     expect(fat < fist - 5, f'thick fingers are shut as far as thin ones: {fat:.0f} and {fist:.0f}')
     _, rig = built(); prop = sword(); m.hold(rig, 'R', prop, frame=None); mesh = hands._finger_skins(rig, 'R')[0]
     ink = mesh.modifiers.new('ink', 'SOLIDIFY'); ink.thickness = -.006; ink.use_flip_normals = True; mesh.modifiers.new('sub', 'SUBSURF'); hide = mesh.modifiers.new('hide', 'MASK'); hide.vertex_group = 'hand.R'
-    notes = rc.grip(rig, prop, 'R', quiet=True)['notes']; expect(not notes, f'with an outline and a subdivision: {[str(n) for n in notes]}')
+    line = prop.modifiers.new('ink', 'SOLIDIFY'); line.thickness = -.006; line.use_flip_normals = True      # the sword is inked too
+    notes = rc.grip(rig, prop, 'R', quiet=True)['notes']; expect(not notes, f'with outlines and a subdivision: {[str(n) for n in notes]}')
 
 
 @case('a thumb bent further than a thumb bends, and a thumb in the air, are reported')
