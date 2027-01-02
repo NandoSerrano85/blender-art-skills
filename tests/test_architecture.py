@@ -349,6 +349,10 @@ def _():
     lead = world(made['flashing'][0]); stack = world(made['chimney'][0])
     expect(np.ptp(lead[:, 0]) > np.ptp(stack[:, 0]) + .03 and lead[:, 2].min() < stack[:, 2].min() + .01, 'the lead does not stand round the foot of the stack')
     expect(made.get('curtain') and 0 < len(made['curtain']) <= len(made['glass']), 'no curtains')
+    p = house.Plan(RECT); p.chimney(at=(4, 3)); made = built(p); lead = world(made['flashing'][0])
+    ends = np.concatenate([world(o)[:, 0] for o in made['ridge']])
+    for side, edge in ((ends[ends < 4].max(), lead[:, 0].min()), (ends[ends > 4].min(), lead[:, 0].max())):
+        between(float(abs(side - edge)), 0, .02, 'bare ridge between the ridge tiles and the lead of the chimney, m')
     expect(not built(simple(RECT)).get('valley'), 'a valley on a plain rectangle')
     p = house.Plan(RECT, wall=.08); p.window(0, at=3); expect(not built(p).get('curtain'), 'curtains outside a thin wall')
     p = house.Plan(RECT, curtains=False); p.window(0, at=3); expect(not built(p).get('curtain'), 'curtains although none were asked')

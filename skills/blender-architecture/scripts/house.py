@@ -818,8 +818,8 @@ def _chimney(plan, wings, pieces, thick, part, c, k):
                 at = ((a, d), (b, d), (b, e), (a, e))
                 lead.cell([world(q) for q in at], [roof(q) for q in at], [roof(q) + .14 for q in at], ('lead',) * 6)
         part(f'chimney {k + 1} flashing', 'flashing', lead)
-    cap = _Mesh(); g = half + .05
-    _prism(cap, [world((x - g, y - g)), world((x + g, y - g)), world((x + g, y + g)), world((x - g, y + g))], top, top + .08, 'stone')
+    cap = _Mesh(); wide = half + .05
+    _prism(cap, [world((x - wide, y - wide)), world((x + wide, y - wide)), world((x + wide, y + wide)), world((x - wide, y + wide))], top, top + .08, 'stone')
     part(f'chimney {k + 1} cap', 'chimney', cap, bevel=.01)
     pot = _Mesh(); _prism(pot, [world((x + .11 * math.cos(k * math.pi / 5), y + .11 * math.sin(k * math.pi / 5))) for k in range(10)], top + .08, top + .36, 'pot')
     part(f'chimney {k + 1} pot', 'chimney', pot)

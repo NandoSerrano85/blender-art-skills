@@ -9139,6 +9139,9 @@ FIXES = [
     ('an advised number is rounded to the side that builds', [H + 'house.py'],
      'def _down(v): return math.floor(v * 100 + 1e-6) / 100', 'def _down(v): return round(v, 2)',
      'test_architecture', 'a porch fits under'),
+    ('the ridge tiles reach the lead of a chimney', [H + 'house.py'],
+     "wide = half + .05", "wide = half + .05; g = wide",
+     'test_architecture', 'the roof is finished'),
 ]
 
 
