@@ -9,7 +9,7 @@ light into a clean edge. Units are metres.
     land.verge(g); flora.cover(g, [land.tuft(seed=i) for i in range(4)], per_m2=90, contrast=.3, avoid=land.keep_off(g))
     t = tree.grow('oak', detail=.15, at=(7, 10, 0)); drawn.foliage(t, land.painted('leaf')); drawn.trunk(t); t.wood.data.materials[0] = land.painted('bark')
 """
-import math
+import ast, math
 import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'land.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -115,42 +115,101 @@ def _material(m):
 
 
 def _lamp():
-    """The sun the leaves read: the land.sun of the scene in hand, whatever its name, else a sun of the user's strong enough to light the
-    paint, else a new one. A second sun beside the user's own would fill the shadows."""
+    """The sun the leaves read: the one found, else a new one. A second sun beside the user's own would fill the shadows."""
+    return found_lamp() or sun()
+
+
+def found_lamp():
+    """The sun of the scene that the paint reads: the land.sun in hand, whatever its name, else a sun of the user's strong enough to light
+    the paint, else None."""
     suns = [x for x in bpy.context.scene.objects if x.type == 'LIGHT' and x.data.type == 'SUN' and not x.hide_render]
-    return next((x for x in suns if x.get('land sun') == 'land sun'), None) or next((x for x in suns if x.get('land sun')), None) or next((x for x in suns if x.data.energy >= 50), None) or sun()
+    return next((x for x in suns if x.get('land sun') == 'land sun'), None) or next((x for x in suns if x.get('land sun')), None) or next((x for x in suns if x.data.energy >= 50), None)
 
 
-def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=None):
+CARD_SOLID = (.25, .25)                                      # the full middle of the first clump: where what is no card reads the picture, never cut out there
+
+
+def card_picture(size=512):
+    """The picture of the leaf cards: four clumps of small leaves of our own shape, each in a quarter, the leaves in slightly different
+    tones with the rib showing, cut out by alpha. It is grey: the colour is the paint's. Made once in a .blend. -> image"""
+    had = bpy.data.images.get('leaf cards')
+    if had is not None and had.get('nature') == 'leaf cards': return had
+    rng = np.random.default_rng(7); big = size * 2; val = np.full((big, big), .9, np.float32); alpha = np.zeros((big, big), np.float32); cell = big // 2
+    u = np.linspace(0, 1, 14); wide = np.array([parts.OUTLINE['ovate'](min(max(x, 1e-6), 1 - 1e-9)) for x in u]) * .5
+    for k in range(4):
+        x0, y0 = k % 2 * cell, k // 2 * cell
+        for j in range(26):                                       # many small leaves that point every way: leaves that all point outward read as one big flower
+            turn = 2.39996 * j + rng.uniform(0, .7); far = .3 * math.sqrt((j + .5) / 26) * rng.uniform(.8, 1.15); at = np.array((math.cos(turn), math.sin(turn))) * far; way = turn + rng.uniform(-1.9, 1.9)
+            d = np.array((math.cos(way), math.sin(way))); side = np.array((-d[1], d[0])); long = rng.uniform(.17, .27); start = at - d * long * .45; tone = rng.uniform(.84, 1.06)
+            pts = (np.array([start + d * long * a + side * long * .62 * w for a, w in zip(u, wide)] + [start + d * long * a - side * long * .62 * w for a, w in zip(u[::-1], wide[::-1])]) + .5) * cell
+            lo = np.clip(np.floor(pts.min(0)).astype(int), 0, cell - 1); hi = np.clip(np.ceil(pts.max(0)).astype(int) + 1, 1, cell)
+            if (hi <= lo).any(): continue
+            X, Y = np.meshgrid(np.arange(lo[0], hi[0]) + .5, np.arange(lo[1], hi[1]) + .5); inside = np.zeros(X.shape, bool)
+            for (ax, ay), (bx, by) in zip(pts, np.roll(pts, -1, axis=0)):
+                if ay != by: inside ^= ((ay > Y) != (by > Y)) & (X < ax + (bx - ax) * (Y - ay) / (by - ay))
+            half = ((X - (start[0] + .5) * cell) * side[0] + (Y - (start[1] + .5) * cell) * side[1]) > 0
+            val[y0 + lo[1]:y0 + hi[1], x0 + lo[0]:x0 + hi[0]][inside] = (tone * np.where(half, 1.0, .88))[inside]; alpha[y0 + lo[1]:y0 + hi[1], x0 + lo[0]:x0 + hi[0]][inside] = 1.0
+    for k in range(4):                                            # one clump to a quarter
+        a = alpha[k // 2 * cell:k // 2 * cell + cell, k % 2 * cell:k % 2 * cell + cell]; c = cell // 2
+        yy, xx = np.mgrid[:cell, :cell]; a[((yy - c) / cell) ** 2 + ((xx - c) / cell) ** 2 < .17 ** 2] = 1.0        # a full middle holds the leaves together when the picture is small on screen
+    val[cell // 2 - 24:cell // 2 + 24, cell // 2 - 24:cell // 2 + 24] = .9     # one tone where CARD_SOLID reads
+    small = lambda a: a.reshape(size, 2, size, 2).mean((1, 3))
+    v, a = small(val), small(alpha); v = np.clip(v, 0, 1); srgb = np.where(v <= .0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - .055)
+    img = bpy.data.images.new('leaf cards', size, size, alpha=True); img.pixels.foreach_set(np.dstack([srgb, srgb, srgb, a]).astype(np.float32).ravel()); img.pack(); img['nature'] = 'leaf cards'
+    return img
+
+
+def card_of(material):
+    """The leaf cards' kind of a leaf paint: the same colours and tints, with the cards' picture on them."""
+    colours, sun, shade = ast.literal_eval(material['made'])
+    return painted('leaf', colours, sun, shade, card=True)
+
+
+def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=None, unlit=False, card=False):
     """The paint of one kind of surface, lit in two flat tones. kind: 'turf' is ground, two greens in brushed patches and two earths where
     the attribute 'soil' says path: blotched, streaked and speckled earth, darker where 'damp' says the ground lies low; 'rock' has one
     tone to a face, from 'tone', and moss where 'moss' says so; 'grass' runs from foot to tip along 'along', and a few tufts are dry;
     'bark' is furrowed along the 'grain' of a tree's wood; 'leaf' is for drawn.foliage, in three tones from the sun's direction alone, so
     that leaves throw no crumbs of shadow on each other. colors: the kind's own, in the order of land.PAINT. sun, shade: the two tints;
     keep one pair for a whole picture. weather: for 'rock', values of land.WEATHER to change, as {'lichen': .8}; land.rock and land.boulder
-    share this paint, so that they read as one set. It needs Eevee, land.sun() (or one sun of 50 or more) and a sky no brighter than 1. -> material"""
+    share this paint, so that they read as one set. It needs Eevee, land.sun() (or one sun of 50 or more) and a sky no brighter than 1.
+    unlit: the paint alone, as if everything were lit and both tints white: no light is read, no sun is needed, and it can be baked
+    (game.export). The leaves' highlight and the dry tufts of the grass are left to whoever lights it. card: for 'leaf', the paint of the leaf
+    cards of a game tree: card_picture() cuts it out, and both sides of a card are lit as one. -> material"""
     if kind not in PAINT: raise ValueError(f'no paint {kind!r}; there are {", ".join(sorted(PAINT))}')
     c = tuple(colors or PAINT[kind])
     if len(c) != len(PAINT[kind]): raise ValueError(f'{kind} takes {len(PAINT[kind])} colours, in the order of land.PAINT[{kind!r}]; got {len(c)}')
+    if unlit: sun = shade = '#ffffff'
     c = tuple(_hex(_lin(x)) for x in c); sun, shade = _hex(_lin(sun)), _hex(_lin(shade))      # every colour in full, so that nothing fails half way through a material
     if weather is not None and (kind != 'rock' or not isinstance(weather, dict) or set(weather) - set(WEATHER)): raise ValueError(f"weather={weather!r}: for 'rock', a dict with any of {', '.join(WEATHER)}")
     worn_by = {k: _number(f'weather[{k!r}]', v, 0, 1) for k, v in {**WEATHER, **(weather or {})}.items()} if kind == 'rock' else None
-    lamp = _lamp() if kind == 'leaf' else None           # the leaves read where this very sun stands, so each sun has a leaf paint of its own
-    m, new = green._own(name or f'painted {kind}', str((kind, c, sun, shade, *(worn_by.values() if worn_by else ()), *((lamp.name,) if lamp else ()))))
+    lamp = _lamp() if kind == 'leaf' and not unlit else None           # the leaves read where this very sun stands, so each sun has a leaf paint of its own
+    if card and (kind != 'leaf' or unlit): raise ValueError("card=True is the leaf paint of a game tree's cards: painted('leaf', card=True)")
+    m, new = green._own(name or f"{'unlit' if unlit else 'painted'} {kind}{' card' if card else ''}", str((kind, c, sun, shade, *(('card',) if card else ()), *(worn_by.values() if worn_by else ()), *((lamp.name,) if lamp else ()), *(('unlit',) if unlit else ()))))
     if not new:
         if lamp is not None:                                 # a sun that was deleted and made again keeps its name: point at the new one
             for d in m.node_tree.animation_data.drivers: d.driver.variables[0].targets[0].id = lamp
         return m
     n = Nodes(m.name); attr = lambda a: n.add('Attribute', attribute_name=a).outputs['Fac']; brush = lambda s, turn, lo=.44, hi=.56, co=None: n.ramp(n.noise(1, 1.5, co=n.scaled(s, s * .3, s, co=n.scaled(rot=(0, 0, turn), **({} if co is None else {'co': co})))), lo, hi)      # turned first, then stretched: a Mapping node on its own stretches first
     off = lambda v, k: n.math('MULTIPLY', n.math('SUBTRACT', v, .5), k)
+    clusters = lambda: n.mix(attr('tint'), c[0], c[1])       # one colour to a cluster of leaves, between the two greens
+    if kind == 'leaf' and unlit:
+        out = n.add('Emission', {'Color': clusters()}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
     if kind == 'leaf':                                      # lit by where the sun stands and by the ball a cluster sits on, never by the shadow of the leaf beside it
         way = n.add('CombineXYZ')
         for i in range(3):
             d = way.inputs[i].driver_add('default_value').driver; d.type, d.expression = 'SCRIPTED', 'v'; v = d.variables.new(); v.name, v.type = 'v', 'SINGLE_PROP'; v.targets[0].id, v.targets[0].data_path = lamp, f'matrix_world[2][{i}]'
-        unit_way = n.add('VectorMath', {0: way.outputs[0]}, operation='NORMALIZE').outputs['Vector']; facing = n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: unit_way}, operation='DOT_PRODUCT').outputs['Value']; l = n.math('ADD', facing, off(attr('open'), 1.1))
+        unit_way = n.add('VectorMath', {0: way.outputs[0]}, operation='NORMALIZE').outputs['Vector']; geo = n.add('NewGeometry'); facing = n.add('VectorMath', {0: geo.outputs['Normal'], 1: unit_way}, operation='DOT_PRODUCT').outputs['Value']
+        if card: facing = n.math('MULTIPLY', facing, n.math('SUBTRACT', 1.0, n.math('MULTIPLY', geo.outputs['Backfacing'], 2.0)))      # the back of a card has the mass's normal too
+        l = n.math('ADD', facing, off(attr('open'), 1.1))
         half, full = n.ramp(l, -.32, .16), n.ramp(l, .22, .78); between = _hex([.42 * a + .58 * b for a, b in zip(lin(shade), lin(sun))]); deep = _hex([.8 * a for a in lin(shade)])
-        paint = n.mix(n.math('MULTIPLY', full, .8), n.mix(attr('tint'), c[0], c[1]), c[2]); col = n.mix(1.0, paint, n.mix(half, deep, n.mix(full, between, sun)), 'MULTIPLY')
-        out = n.add('Emission', {'Color': col}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface']); m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
+        paint = n.mix(n.math('MULTIPLY', full, .8), clusters(), c[2]); col = n.mix(1.0, paint, n.mix(half, deep, n.mix(full, between, sun)), 'MULTIPLY')
+        m['made'] = str((list(c), sun, shade))
+        if card:
+            t = n.add('TexImage'); t.image = card_picture(); col = n.mix(1.0, col, t.outputs['Color'], 'MULTIPLY'); out = n.add('Emission', {'Color': col})
+            cut = n.add('MixShader', {0: n.math('GREATER_THAN', t.outputs['Alpha'], .5), 1: n.add('BsdfTransparent').outputs[0], 2: out.outputs[0]}); n.nt.links.new(cut.outputs[0], n.out.inputs['Surface']); m.surface_render_method = 'DITHERED'; m['card'] = 1
+        else: out = n.add('Emission', {'Color': col}); n.nt.links.new(out.outputs[0], n.out.inputs['Surface'])
+        m.diffuse_color = lin(c[1]); m['plain'] = lin(c[1])[:3]; m['land'] = kind; return m
     if kind == 'turf':
         soil = n.math('ADD', n.math('ADD', attr('soil'), off(n.noise(2.3, 4), .22)), off(n.noise(8, 2), .12)); path = n.ramp(soil, .47, .53)      # the border is torn at two sizes, and leaves islands
         grass = n.mix(n.math('ADD', n.math('MULTIPLY', n.ramp(n.noise(.22, 2), .35, .65), .65), n.math('MULTIPLY', brush(.55, .6, .40, .60), .35)), c[0], c[1])      # large soft blotches with brush strokes across them
@@ -196,14 +255,15 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
         strip = n.math('ADD', strip, n.math('MULTIPLY', attr('barked'), n.math('SUBTRACT', n.math('SUBTRACT', .82, n.math('MULTIPLY', attr('furrow'), .6)), strip)))      # where drawn.trunk modelled the bark, the plates and furrows of the mesh are what is painted
         paint = n.mix(n.ramp(strip, .40, .45), c[0], n.mix(n.ramp(strip, .60, .64), c[1], c[2]))
     else:
-        dry = n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
+        dry = 0.0 if unlit else n.ramp(n.add('ObjectInfo').outputs['Random'], .86, .88); paint = n.mix(n.ramp(attr('along'), .05, .85), c[0], n.mix(dry, c[1], c[2]))
     normal = None
     if kind == 'rock' and worn_by['tear']:                  # the patches lean the face toward the sun and away from it, so the edge of the shade follows them
         normal = n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: n.add('VectorMath', {0: n.add('VectorMath', {0: n.add('TexNoise', {'Vector': torn, 'Scale': 2.4, 'Detail': 2.0}).outputs[1], 1: (.5, .5, .5)}, operation='SUBTRACT').outputs[0], 'Scale': n.math('MULTIPLY', n.math('LESS_THAN', attr('lot'), 1e-6), 2.2 * worn_by['tear'])}, operation='SCALE').outputs[0]}, operation='ADD').outputs[0]}, operation='NORMALIZE').outputs['Vector']
-    seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1), 'Normal': normal})}); light = n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0]; lit = n.ramp(light, 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
+    if unlit: light, lit = None, 1.0
+    else: seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1), 'Normal': normal})}); light = n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0]; lit = n.ramp(light, 1.6, 2.4)      # a sun of 100 against a sky of 1: only shade falls below
     tint = n.mix(lit, shade, sun)
     if kind == 'rock':
-        full = n.ramp(light, 2.4, 45.0); tint = n.mix(lit, shade, n.mix(full, _hex([.5 * a + .5 * b for a, b in zip(lin(shade), lin(sun))]), sun))      # a third tone on the faces the light only grazes
+        full = 1.0 if unlit else n.ramp(light, 2.4, 45.0); tint = n.mix(lit, shade, n.mix(full, _hex([.5 * a + .5 * b for a, b in zip(lin(shade), lin(sun))]), sun))      # a third tone on the faces the light only grazes
         # the worn outer edges are pale, where they look up or out: wide here and thin there, rubbed out in places, and faint or gone in shade
         wide = n.math('MULTIPLY', n.ramp(n.noise(4.5, 1, co=n.scaled(rot=(2.0, .5, 1.0), co=far_)), .38, .62), w['line_vary']); half = n.math('SUBTRACT', 1.0, n.math('MULTIPLY', wide, .85))
         line = n.ramp(n.math('SUBTRACT', n.math('ABSOLUTE', attr('across')), half), .12, -.12)
