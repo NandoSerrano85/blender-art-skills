@@ -65,20 +65,35 @@ def windows(rig, side):
 
 
 def beak(rig, side):
-    """How far the thumb's tip reaches out in front of the first two fingers, as a share of the hand."""
-    V, _, of, wrist, _, _, back, long = posed(rig, side); front = max((p - wrist).dot(-back) for p, n in zip(V, of) if n.endswith('.' + side) and n.split(' ')[0] in ('index', 'middle'))
-    return ((rig.pose.bones[f'thumb 3.{side}'].tail - wrist).dot(-back) - front) / long
+    """How far the thumb's skin reaches out past the outline of the rest of the hand, seen from the thumb side, toward the front: a share of the hand."""
+    V, _, of, wrist, _, _, back, long = posed(rig, side); thumb = {f'thumb 2.{side}', f'thumb 3.{side}'}; rest = {'hand.' + side, *(f'{f} {k}.{side}' for f in hands.FINGERS for k in (1, 2, 3))}
+    front = lambda names: max((p - wrist).dot(-back) for p, n in zip(V, of) if n in names)
+    return (front(thumb) - front(rest)) / long
 
 
-@case('a fist and a pointing hand are closed: no light through them from the thumb side, and the thumb does not stick out')
+def lies(rig, side, pose):
+    """The thumb of a closed hand: how far its tip is from the middle bones of the fingers, as a share of the hand, how far it stands above their
+    middle knuckles, and the bends of its two joints in degrees."""
+    V, _, _, wrist, along, _, _, long = posed(rig, side); P = rig.pose.bones; tip = P[f'thumb 3.{side}'].tail
+    def off(a, b): return (tip - a.lerp(b, max(0, min(1, (tip - a).dot(b - a) / (b - a).length_squared)))).length
+    two = ('index', 'middle') if pose == 'fist' else ('middle', 'ring')
+    d = [P[f'thumb {k}.{side}'].tail - P[f'thumb {k}.{side}'].head for k in (1, 2, 3)]
+    return (min(off(P[f'{f} 2.{side}'].head, P[f'{f} 2.{side}'].tail) for f in two) / long, max((tip - P[f'{f} 2.{side}'].head).dot(along) for f in two) / long,
+            [math.degrees(d[i].angle(d[i + 1])) for i in (0, 1)])
+
+
+@case('a fist and a pointing hand are closed: no light through them from the thumb side, and the thumb lies on the fingers inside their outline')
 def _():
-    _, rig = built(); out = 0.0
+    _, rig = built(); out = far = 0.0
     for side in 'LR':
         for pose in ('fist', 'point'):
-            m.hand(rig, side, pose, frame=None); through = windows(rig, side); past = beak(rig, side); out = max(out, past)
+            m.hand(rig, side, pose, frame=None); through = windows(rig, side); past = beak(rig, side); off, above, bent = lies(rig, side, pose); out = max(out, past); far = max(far, off)
             expect(not through, f'{pose} {side}: light comes through at {through} places')
-            expect(past < .035, f'{pose} {side}: the thumb reaches {past:.3f} of the hand in front of the fingers, half a finger is 0.039')
-    metric('fist: thumb past the fingers, share of the hand', out, 'lower')
+            expect(past < .05, f'{pose} {side}: the thumb reaches {past:.3f} of the hand past the outline of the fingers')
+            expect(off < .08, f'{pose} {side}: the tip of the thumb is {off:.3f} of the hand from the middle bones of the fingers')
+            expect(above < 0, f'{pose} {side}: the tip of the thumb stands {above:.3f} of the hand above the middle knuckles')
+            expect(25 < bent[0] < 55 and 35 < bent[1] < 65, f'{pose} {side}: the thumb is bent {bent[0]:.0f} and {bent[1]:.0f} degrees at its two joints')
+    metric('fist: thumb past the outline of the fingers, share of the hand', out, 'lower'); metric('fist: thumb tip from the middle bones, share of the hand', far, 'lower')
 
 
 @case('each hand pose gives the angles of the table back, the same on both hands')

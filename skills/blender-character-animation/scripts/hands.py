@@ -28,6 +28,11 @@ GRIP = -.01                                              # how far beyond the kn
 PALM = .095                                               # from the middle of the hand to the skin of the palm, the same share
 
 UNDER = .65                                               # how far in front of the fingers' bones the thumb of a fist aims, in finger and thumb radii
+ALONG = (.5, .5)                                          # where on the two middle bones the thumb of a fist aims: its last joint, its tip
+OUT = .035                                                 # how far past the outline of the fingers the thumb may reach, as a share of the hand
+ROOT, ROOT_PULL = (.55, -.30, -.78), .4                   # where the first bone of a fist's thumb swings: across the palm
+GIVES = .4                                                # how near the middles of the thumb and a finger come in a fist, in radii of both
+BENT = ((30, 40), (40, 60))                               # the bends of the thumb's two joints in a fist, in degrees, least and most
 _REST = [(1.5, 21, 18, 7, 0), (0, 26, 23, 9, 0), (-1, 30, 27, 10, 0), (-2, 31, 28, 10, 0)]
 _FIST = [(1, 72, 120, 92, 0), (0, 75, 122, 92, 0), (-1, 77, 124, 92, 2), (-3, 80, 124, 92, 5)]
 HANDS = {
@@ -171,43 +176,48 @@ def _thumb_on(h, on, fingers, prop=None, across=None, skin=None, fat=1.0):
     rt = thick['thumb'] * h.long; target = spot + out * (rt + thick[finger] * h.long) * .92
     lens = [(tail - head).length for head, tail in h.bones['thumb']]; base = h.bones['thumb'][0][0]
     joint = None
-    if across:                                                # a fist: the two points lie on the palm's side of the middle bones, and the thumb runs over both
-        under = lambda f: fingers[f][1].lerp(fingers[f][2], .5) - h.back * (rt + thick[f] * h.long) * UNDER
-        joint, target = under(across[0]), under(across[1])
-        F = fingers[across[0]]                                # the first joint against the side of that finger's loop, which it covers
-        cover = (F[0] + F[1] + F[2] + F[3]) / 4 + h.side_ * (rt + thick[across[0]] * h.long) * .9
+    if across:                                                # a fist: the last joint and the tip lie on the middle bones of two fingers
+        on_bone = lambda f, s: fingers[f][1].lerp(fingers[f][2], s) - h.back * (rt + thick[f] * h.long) * UNDER
+        joint, target = on_bone(across[0], ALONG[0]), on_bone(across[1], ALONG[1])
+        front = max((p - h.wrist).dot(-h.back) + thick[f] * h.long for f in FINGERS for p in fingers[f])        # the fist's outline, seen from the thumb side
+        top = max((fingers[f][1] - h.wrist).dot(h.along) for f in across)                                    # the middle knuckles of the two fingers
 
     def cost(angles):
         dirs = [h.to(math.cos(e) * math.cos(a), math.cos(e) * math.sin(a), math.sin(e)) for a, e in angles]
         pts = [base]
         for d, n in zip(dirs, lens): pts.append(pts[-1] + d * n)
-        tip = pts[2].lerp(pts[3], .75); c = 3 * (tip - target).length / h.long
-        if joint: c += (3 * (pts[2] - joint).length + 1.5 * (pts[1] - cover).length) / h.long
+        tip = pts[3] if joint else pts[2].lerp(pts[3], .75); c = 3 * (tip - target).length / h.long
+        if joint: c += 2 * (pts[2] - joint).length / h.long
         for i in range(3):
             a, b = pts[i], pts[i + 1]; r = rt * (1.15, 1.0, .9)[i]
             if i:                                              # the first bone lies in the ball of the thumb, against the palm
                 for f in FINGERS:
                     F = fingers[f]
-                    for j in range(3): c += 25 * max(0, (r + thick[f] * h.long) * .86 - _near(a, b, F[j], F[j + 1])) / h.long
+                    for j in range(3): c += 25 * max(0, (r + thick[f] * h.long) * (GIVES if joint else .86) - _near(a, b, F[j], F[j + 1])) / h.long      # flesh on flesh gives
             if prop:
                 centre, axis, radius = prop
                 for s in (.25, .5, .75, 1.0):
                     v = a.lerp(b, s) - centre; c += 20 * max(0, radius + r * .9 - (v - axis * v.dot(axis)).length) / h.long
         F = fingers['index']                                  # and it lies against the hand, not in a loop beside it
         c += .6 * max(0, min(_near(pts[2], pts[2], F[j], F[j + 1]) for j in range(3)) - (rt + thick['index'] * h.long)) / h.long
-        for i in (0, 1): c += .10 * max(0, 1 - dirs[i].dot(dirs[i + 1]) - .25)       # no joint of the thumb folds past about 40 degrees for free
-        c += (.06 if joint else .25) * (1 - dirs[2].dot(-h.side_))                # the tip points across, toward the little finger
-        if joint:                                              # a fist: the tip does not stick out in front of the fingers, as a beak does
-            front = max((p - h.wrist).dot(-h.back) for f in across for p in fingers[f]) + thick['middle'] * h.long
-            c += 20 * max(0, (pts[3] - h.wrist).dot(-h.back) - front) / h.long
-        if joint: c += .5 * abs(dirs[2].angle(dirs[1]) - math.radians(45))      # a fist: the thumb's last joint is bent, so that its tip hugs the fingers
-        c += .35 * max(0, 1 - dirs[2].dot(dirs[1]) - .4) + .12 * (1 - dirs[0].dot(h.to(.64, .55, -.54).normalized()))
+        if joint:                                              # a fist: both joints bent as measured thumbs are, and nothing out in front of the outline
+            for i, (least, most) in enumerate(BENT):
+                bent = dirs[i].angle(dirs[i + 1]); c += 2 * max(0, math.radians(least) - bent, bent - math.radians(most))
+            for i, q in ((1, pts[1].lerp(pts[2], .5)), (1, pts[2]), (2, pts[2].lerp(pts[3], .5)), (2, pts[3])):
+                c += 30 * max(0, (q - h.wrist).dot(-h.back) + rt * (1.15, 1.0, .8)[i] - front - OUT * h.long) / h.long
+            for q in (pts[2], pts[3]): c += 20 * max(0, (q - h.wrist).dot(h.along) + rt * .5 - top) / h.long      # it lies on the fingers, not over their top
+            c += ROOT_PULL * (1 - dirs[0].dot(h.to(*ROOT).normalized()))
+        else:
+            for i in (0, 1): c += .10 * max(0, 1 - dirs[i].dot(dirs[i + 1]) - .25)       # no joint of the thumb folds past about 40 degrees for free
+            c += .25 * (1 - dirs[2].dot(-h.side_))             # the tip points across, toward the little finger
+            c += .35 * max(0, 1 - dirs[2].dot(dirs[1]) - .4) + .12 * (1 - dirs[0].dot(h.to(.64, .55, -.54).normalized()))
         if skin: c += skin(dirs, pts)
         return c, dirs
 
     found = None                                               # a search from several starts, or it stops beside the first obstacle
     for start in (((40, -40), (5, -40), (-30, -25)), ((30, -55), (-10, -55), (-60, -30)), ((20, -35), (-40, -55), (-80, -20)), ((50, -55), (10, -70), (-40, -50)),
-                  ((45, -55), (-60, -45), (-90, -10)), ((20, -65), (-45, -60), (-100, 10)), ((60, -45), (-20, -70), (-80, -30))):
+                  ((45, -55), (-60, -45), (-90, -10)), ((20, -65), (-45, -60), (-100, 10)), ((60, -45), (-20, -70), (-80, -30)),
+                  *([((-20, -45), (-50, -40), (-90, -5)), ((-35, -55), (-75, -20), (-100, 25)), ((-10, -35), (-30, -45), (-80, -20))] if joint else [])):
         best = [[math.radians(a), math.radians(e)] for a, e in start]; have = cost(best)[0]; step = math.radians(20)
         while step > math.radians(.4):
             moved = False

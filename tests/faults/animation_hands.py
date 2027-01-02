@@ -11,8 +11,10 @@ SIZES = 'hands of wrong proportions are reported'
 FIXES = [
     ('hands: a fist is folded shut', HA,
      "_FIST = [(1, 72, 120, 92, 0), (0, 75, 122, 92, 0),", "_FIST = [(1, 45, 60, 40, 0), (0, 45, 60, 40, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
-    ('hands: the thumb of a fist does not stick out', HA,
-     "c += 20 * max(0, (pts[3] - h.wrist).dot(-h.back) - front) / h.long", "pass", 'test_hands', 'a fist and a pointing hand are closed'),
+    ('hands: the thumb of a fist stays inside the outline of the fingers', HA,
+     "c += 30 * max(0, (q - h.wrist).dot(-h.back) + rt * (1.15, 1.0, .8)[i] - front - OUT * h.long) / h.long", "pass", 'test_hands', 'a fist and a pointing hand are closed'),
+    ('hands: the thumb of a fist lies on the fingers, not over their top', HA,
+     "c += 20 * max(0, (q - h.wrist).dot(h.along) + rt * .5 - top) / h.long", "pass", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: a finger that stands off the held thing is reported', RC,
      "if gap.get(f, 0) > near:", "if False:", 'test_hands', GRIP_CASE),
     ('hands: a part of the hand inside the held thing is reported', RC,
