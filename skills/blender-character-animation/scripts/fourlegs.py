@@ -49,12 +49,14 @@ GAITS = {
              'duty': .60,                    # [H] from measured dogs, .58 to .60
              'froude': .15,                  # speed [H]
              'stride': None,                 # [H] taken from the body, .9 to 1.2 hip heights
-             'lift': .09, 'fold': (45, 30), 'bob': (.018, .022), 'high': (.05, .30), 'nod': 4.5, 'tail': 5},       # all [H]
+             'lift': .09, 'sharp': 2, 'fold': (45, 30), 'bob': (.018, .022), 'high': (.05, .30), 'nod': 4.5, 'tail': 5},       # all [H]
     'trot': {'phase': {'hind.L': 0, 'front.R': 0, 'hind.R': .5, 'front.L': .5},        # [R]
              'duty': .44,                    # [H] published: under half
              'froude': .70,                  # speed [H]
              'stride': 1.7,                  # [H]
-             'lift': .13, 'fold': (55, 40), 'bob': (.025, .025), 'high': (.47, .47), 'nod': 2.0, 'tail': 3},       # all [H]
+             'lift': .13, 'sharp': 1,        # how the foot leaves and meets the floor: 1 at once, so that the air shows on whole frames [H]
+             'air': True,                    # [R] a moment with every foot up in each half of the cycle
+             'fold': (55, 40), 'bob': (.025, .025), 'high': (.47, .47), 'nod': 2.0, 'tail': 3},       # all [H]
 }
 FOLLOW = {'front': 1.0, 'hind': .9}      # how much of the leg's swing the long foot bone takes. House
 SHOULDER, WRIST, HOCK = 154, 40, 48      # degrees: the shoulder opens and the wrist and hock fold no further than this, short of joints.LIMITS_FOUR
@@ -226,7 +228,54 @@ def bind(mesh, rig, **auto):
             for n, w in old.items():
                 if n != last.name: mesh.vertex_groups[n].add([i], w * (1 - share), 'REPLACE') if w * (1 - share) > .0005 else mesh.vertex_groups[n].remove([i])
             group.add([i], old.get(last.name, 0) * (1 - share) + share, 'REPLACE')
+    _trunk_keeps_its_skin(mesh, rig, info, P)
     return mesh
+
+
+def _off_leg(rig, info, pair, p):
+    """0 where a point of the skin (in the rig's space) may follow this leg, up to 1 where it is trunk: behind the line from the elbow up to the
+    top of the shoulder blade, and ahead of the shoulder, for a front leg; ahead of the line from the knee up to the hip for a hind leg. House."""
+    c = info['legs'][pair]; B = rig.data.bones; t = info['tall']; low = B[c['bones'][1]].head_local
+    high = B[c['blade']].head_local if c['blade'] else B[c['bones'][0]].head_local
+    if p.z < low.z - .05 * t: return 0.0                                 # below the elbow or knee there is only leg
+    line = low.y + (high.y - low.y) * max(0.0, min(1.0, (p.z - low.z) / ((high.z - low.z) or 1)))
+    if pair.startswith('hind'): return _ease((line - p.y - .12 * t) / (.14 * t))          # the front of the thigh stays with the leg
+    ahead = B[c['bones'][0]].head_local.y - .14 * t
+    return max(_ease((p.y - line - .02 * t) / (.12 * t)), _ease((ahead - p.y) / (.12 * t)))
+
+
+def _trunk_keeps_its_skin(mesh, rig, info, P):
+    """Smoothed weights of the long leg bones run along the belly and up the neck, and the leg then pulls them. Give that share to the trunk."""
+    names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; trunk = ('hips', 'spine', 'chest', 'neck')
+    of = {n: pair for pair, c in info['legs'].items() for n in c['bones'] + ([c['blade']] if c['blade'] else [])}
+    mid = {n: (rig.data.bones[n].head_local.y + rig.data.bones[n].tail_local.y) / 2 for n in trunk}
+    for i, p in enumerate(P):
+        old = {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names and g.weight > 0}; freed = 0.0
+        for n, w in old.items():
+            if n not in of: continue
+            share = _off_leg(rig, info, of[n], p)
+            if share <= 0: continue
+            freed += w * share
+            if w * (1 - share) > .0005: mesh.vertex_groups[n].add([i], w * (1 - share), 'REPLACE')
+            else: mesh.vertex_groups[n].remove([i])
+        if freed <= 0: continue
+        got = {n: old[n] for n in trunk if n in old} or {min(trunk, key=lambda n: abs(mid[n] - p.y)): 1.0}; all_ = sum(got.values())
+        for n, w in got.items():
+            group = mesh.vertex_groups.get(n) or mesh.vertex_groups.new(name=n)
+            group.add([i], old.get(n, 0) + freed * w / all_, 'REPLACE')
+
+
+def _pulled(rig, info, mesh):
+    """Trunk skin that a leg moves."""
+    M = rig.matrix_world.inverted() @ mesh.matrix_world; names = {g.index: g.name for g in mesh.vertex_groups}; notes = []
+    for end in ('front', 'hind'):
+        pairs = [p for p in PAIRS if p.startswith(end)]
+        own = {n: p for p in pairs for n in info['legs'][p]['bones'] + ([info['legs'][p]['blade']] if info['legs'][p]['blade'] else [])}; bad = 0
+        for v in mesh.data.vertices:
+            p = M @ v.co
+            if sum(g.weight for g in v.groups if names[g.group] in own and _off_leg(rig, info, own[names[g.group]], p) >= 1) > .1: bad += 1
+        if bad: notes.append(should(f'the {end} legs move {bad} points of the {"belly or neck" if end == "front" else "belly and flank"} of {mesh.name}', 'Bind with fourlegs.bind, or take the leg groups off those points and give them to the trunk', check='fourlegs.notes'))
+    return notes
 
 
 def _info(rig, what):
@@ -240,6 +289,15 @@ def _info(rig, what):
 # ------------------------------------------------------------------ the gaits
 def _ease(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
 def _bump(u): return math.sin(math.pi * max(0.0, min(1.0, u))) ** 2
+
+
+def _whole(spec, n):
+    """For a gait with a moment in the air: the table's shares on whole frames of a cycle of n. Each foot lands on a frame, stands on its share
+    of the frames rounded down, and never on so many that a half of the cycle has no frame with every foot up. The trunk is highest there."""
+    if not spec.get('air'): return spec
+    at = {p: int(v * n + .5) % n for p, v in spec['phase'].items()}; half = n // 2
+    k = max(2, min(int(spec['duty'] * n + 1e-9), half - 1)); top = (k - 1 + max(at.values())) / 2 / n
+    return dict(spec, phase={p: i / n for p, i in at.items()}, duty=(k - 1) / n, share=k / n, high=(top, top))
 
 
 class _Body:
@@ -274,7 +332,7 @@ class _Body:
         if u <= duty + 1e-9: return (rest[0] + D * (u / duty - .5), rest[1]), up * _ease((u / duty - ROLLS_FROM) / (1 - ROLLS_FROM)), 0.0      # stands: the toe goes back at exactly the ground's speed
         w = (u - duty) / (1 - duty); v = self.stride * (1 - duty); a, b = rest[0] + D / 2, rest[0] - D / 2
         y = a * (1 + 2 * w) * (1 - w) ** 2 + b * w * w * (3 - 2 * w) + v * w * (1 - w) ** 2 + v * w * w * (w - 1)      # leaves and lands with the ground's speed
-        return (y, rest[1] + s['lift'] * self.tall * _bump(w ** .85)), up * (1 - _ease(w / .7)), _bump(w ** .75)
+        return (y, rest[1] + s['lift'] * self.tall * math.sin(math.pi * max(0.0, min(1.0, w ** .85))) ** s['sharp']), up * (1 - _ease(w / .7)), _bump(w ** .75)
 
     def leg(self, pair, f):
         """The turns of one leg about the side axis: (blade, [bone turns], how far the wanted place lies beyond the leg, (top, wrist, reach, how far the blade slid))."""
@@ -373,7 +431,7 @@ def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=
         keys = _curves(rig, old)
         if keys and 'fourlegs' not in old: raise ValueError(f'gait: {rig.name} already has a clip called {name} that was not made by fourlegs.gait. Nothing was keyed. Give this one a name: gait(..., name="...")')
         if keys and old.get('keyed') != _print(rig, old): raise ValueError(f'gait: the clip {name} was changed by hand after it was made here. Nothing was keyed. Give the new one a name, or remove the old one: bpy.data.actions.remove(bpy.data.actions["{name}"])')
-    body = _Body(rig, info, spec, long)
+    spec = _whole(spec, frames); body = _Body(rig, info, spec, long)
     if not body.settle(max(frames, 48)): raise ValueError(f'gait: the legs cannot reach a stride of {long * real:.2f} m without sinking a quarter of the height of the hips. Give a shorter stride=')
     rows, hips, slides = {}, {}, {}
     for i in range(frames + 1):
@@ -413,7 +471,7 @@ def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=
     for _, c in _curves(rig, act):
         for k in c.keyframe_points: k.interpolation = 'LINEAR'          # every frame has its key: nothing is left to guess between two
         c.update()
-    got = {'clip': act.name, 'gait': kind, 'start': start, 'frames': frames, 'stride': long * real, 'speed': long * real * fps / frames, 'travel': bool(travel), 'duty': spec['duty']}
+    got = {'clip': act.name, 'gait': kind, 'start': start, 'frames': frames, 'stride': long * real, 'speed': long * real * fps / frames, 'travel': bool(travel), 'duty': spec.get('share', spec['duty'])}
     act['fourlegs'] = json.dumps(got); act['speed'] = got['speed']; act['stride'] = got['stride']; act['keyed'] = _print(rig, act)
     sc.frame_set(sc.frame_current)
     return got
@@ -542,6 +600,7 @@ def _gait_notes(rig, info, film, frames, kind, travels):
             order = ', '.join(f'{p} {(lands[p] - lands["hind.L"]) % 1:.2f}' for p in PAIRS if p != 'hind.L')
             notes.append(must(f'the feet do not land as in a {kind}: after the left hind foot they come at {order} of the cycle', 'A walk is left hind, left front, right hind, right front, a quarter apart; a trot moves the diagonal pairs together', check='fourlegs.notes'))
     mean = sum(share.values()) / 4
+    if kind == 'trot' and all(any(stand[p][i] for p in PAIRS) for i in range(n)): notes.append(should('no frame of the trot has every foot off the ground', 'In a trot there is a short moment in the air after each diagonal pair: let each foot stand under half the cycle', check='fourlegs.notes'))
     if kind == 'walk' and mean < .5: notes.append(should(f'each foot stands {mean:.0%} of the walk', 'In a walk a foot stands more than half the cycle; under that it reads as running', check='fourlegs.notes'))
     if kind == 'trot' and mean > .55: notes.append(should(f'each foot stands {mean:.0%} of the trot', 'In a trot a foot stands under half the cycle; over that it reads as a walk', check='fourlegs.notes'))
     return notes
@@ -557,7 +616,7 @@ def notes(rig, kind=None, start=None, end=None, mesh=None, quiet=False):
     if start is None and mark: start, end = mark['start'], mark['start'] + mark['frames']
     elif start is None and act and len(act.layers): start, end = (round(x) for x in act.frame_range)
     frames = [None] if start is None else list(range(start, end + 1)); film = _film(rig, info, start, end)
-    found = _wrong_way(frames, film, info) + _elbows(rig, info, mesh)
+    found = _wrong_way(frames, film, info) + _elbows(rig, info, mesh) + (_pulled(rig, info, mesh) if mesh is not None else [])
     if kind and len(film) > 2:
         root = rig.animation_data and act and any(c.data_path == 'pose.bones["root"].location' and max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) > 1e-6 for _, c in _curves(rig, act))
         found += _gait_notes(rig, info, film, frames, kind, bool(root))

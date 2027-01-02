@@ -25,7 +25,8 @@ The animal faces -Y and its left is +X. The legs decide the foot: toes (`paw`), 
 | | Walk | Trot |
 |---|---|---|
 | Feet land | left hind, left front, right hind, right front, a quarter apart | diagonal pairs together |
-| Each foot stands | 60 % of the cycle | 44 % |
+| Each foot stands | 60 % of the cycle | 44 %, on whole frames rounded down |
+| All feet in the air | never | at least a frame after each pair, the trunk highest |
 | Speed, as v² / (g × hip height) | .15 | .70 |
 
 A standing foot goes back at exactly `w['speed']` (also kept as `act['speed']` for an engine). Speed follows the height of the hips, so a small animal steps faster. The heel rolls up about the toe as a foot leaves.
@@ -36,9 +37,10 @@ The sources are in `research_notes/Four legs/note.md` of the repository. Footfal
 
 ## What is weak
 
-- The trunk moves in the side plane only: no sway, no yaw, no bending of the back to the side.
+- The trunk moves in the side plane only. The shift of hips and chest over the standing legs in the walk is missing (no source gave its size), and so are yaw and side bending.
 - A flat-footed hind leg (a bear) sinks the hips about an eighth of their height in the trot.
-- At few frames a cycle the trot shows no frame with all feet off the ground, and a knee or elbow can open fast before landing. Look at the clip.
+- At few frames a cycle the trot's feet stand a smaller share than the table's, and a knee or elbow can open fast before landing. Look at the clip.
+- `four.bind` takes leg weights off the belly, the flank and the neck along lines drawn from the rig (house). A very deep or very fat body may need them painted.
 
 ## Pitfalls
 

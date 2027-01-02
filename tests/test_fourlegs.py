@@ -134,7 +134,7 @@ def gait_holds(body, rig, got, kind, travel=False):
     for p in PAIRS:
         off = ((land[p] - land['hind.L']) / n - ORDER[kind][p] + .5) % 1 - .5
         expect(abs(off) <= 1.5 / n, f'{kind}: {p} lands {off:+.2f} of a cycle from where it should')
-        between(sum(S[p]) / n, *((.55, .72) if kind == 'walk' else (.3, .56)), f'{kind}: share of the cycle the {p} sole is down')
+        between(sum(S[p]) / n, *((.55, .72) if kind == 'walk' else (.2, .5)), f'{kind}: share of the cycle the {p} sole is down')
         runs = [(i + k) % n for k in range(1, n) for i in [land[p]] if all(S[p][(i + j) % n] for j in range(k + 1))]
         use_ = [i for i in runs][:-1] if len(runs) > 2 else runs          # the frame of leaving is not asked
         want = 0.0 if travel else got['speed'] / bpy.context.scene.render.fps
@@ -166,6 +166,45 @@ def _():
 
 def reset_scene():
     from harness import reset; reset()
+
+
+@case('trot: at 24, 30 and 60 frames a second, on odd and even cycle lengths, every half has a frame with all four soles off the floor, the trunk high there')
+def _():
+    lengths = set()
+    for build in (dog, horse):
+        for fps in (24, 30, 60):
+            for faster in (.93, 1.0, 1.07):
+                reset_scene(); body, rig = made(build, fps=fps); speed = four.gait(rig, 'trot')['speed'] * faster; got = four.gait(rig, 'trot', speed=speed)
+                F = film(body, rig, got); n = got['frames']; tall = height(rig); floor = min(f[p].z for f in F for p in PAIRS); what = f'{build.__name__} at {fps}, {n} frames'
+                lengths.add(n % 2)
+                down = [[f[p].z < floor + .008 * tall for p in PAIRS] for f in F[:-1]]
+                air = [i for i in range(n) if not any(down[i])]
+                first = [i for i in air if i < n / 2]; expect(first and len(first) < len(air), f'{what}: no frame in the air in one half of the cycle: {air}')
+                for k, p in enumerate(PAIRS): between(sum(d[k] for d in down) / n, .2, .48, f'{what}: share of the cycle the {p} sole is down')
+                z = []
+                for i in range(n):
+                    bpy.context.scene.frame_set(got['start'] + i); z.append(head(rig, 'hips').z)
+                expect(min(z[i] for i in air) > sum(z) / n, f'{what}: the hips are not high in the air')
+    expect(lengths == {0, 1}, f'cycle lengths tried: odd and even are wanted, got {lengths}')
+
+
+@case('the belly and the neck stay with the trunk: a leg turned alone moves none of their skin, and plain automatic weights are named')
+def _():
+    body, points = horse(); rig = four.fit(body, points=points, quiet=True); m.bind_auto(body, rig)
+    n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'front legs', 'belly'), f'{n}')
+    reset_scene(); body, rig = made(horse); B = rig.data.bones
+    tall = height(rig); elbow, knee = B['forearm.L'].head_local, B['shin.L'].head_local
+    belly = [v.index for v in body.data.vertices if elbow.y + .18 * tall < v.co.y < knee.y - .28 * tall]
+    expect(len(belly) > 4, f'{len(belly)} points of belly looked at')
+    def where():
+        dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = body.evaluated_get(dg); me = ev.to_mesh(); P = [me.vertices[i].co.copy() for i in belly]; ev.to_mesh_clear(); return P
+    still = where()
+    from mathutils import Quaternion
+    for name in ('upper_arm.L', 'shoulder.L', 'upper_arm.R', 'shoulder.R'):
+        pb = rig.pose.bones[name]; pb.rotation_mode = 'QUATERNION'; pb.rotation_quaternion = Quaternion((1, 0, 0), .6)
+    moved = max((a - b).length for a, b in zip(still, where()))
+    expect(moved < .01 * tall, f'the front legs pull the belly by {moved:.3g}')
+    expect(not [x for x in four.notes(rig, mesh=body, quiet=True) if 'points of' in x], 'fourlegs.bind is faulted')
 
 
 @case('walk: a figure moved, turned and scaled walks the same, at 24, 30 and 60 frames a second: object scales of 0.01 and 100, and real sizes far from a dog\'s')
@@ -296,6 +335,8 @@ def _():
     n = four.notes(rig, quiet=True); expect(flagged(n, 'slides') or flagged(n, 'lands'), f'slide: {n}')
     reset_scene(); body, rig = made(); four.gait(rig, 'trot')
     n = four.notes(rig, kind='walk', quiet=True); expect(flagged(n, 'do not land'), f'order: {n}')
+    reset_scene(); body, rig = made(); four.gait(rig, 'walk')
+    n = four.notes(rig, kind='trot', quiet=True); expect(flagged(n, 'every foot off the ground'), f'air: {n}')
     reset_scene(); body, points = dog(); J = {k: dict(v) if hasattr(v, 'keys') else list(v) for k, v in body['joints'].items()}
     for side in 'LR':
         p = list(J[f'front.{side}']['elbow']); p[2] += .14; J[f'front.{side}'] = dict(J[f'front.{side}']); J[f'front.{side}']['elbow'] = p

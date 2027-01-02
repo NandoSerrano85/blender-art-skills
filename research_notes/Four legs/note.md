@@ -52,7 +52,9 @@ No collarbone ties the front leg to the trunk; the rib cage hangs in muscle betw
 | Order | hind, then the front on the same side, then the other side: LH, LF, RH, RF [R 10, 11] | diagonal pairs together [R 10, 11] |
 | A front foot lands after the hind of its side | a quarter cycle [R 10, 11] | half a cycle [R 11] |
 | Share of the cycle a foot stands | over half [R 10, 12]; dogs 58 (paw going backward) [R 13], Beagle 60 [S 14] | under half [R 11]; Beagle 42 [S 14]; collected horse trot has 9 % in the air per half [R 11] |
-| Kit | 60 [H, from the row above] | 44 [H] |
+| Kit | 60 [H, from the row above] | 44, on whole frames rounded down, at least one frame in the air after each pair [H] |
+
+In the walk the hind paw comes down about on the print of the front paw of its side (Univ. of Minnesota, gaits page) [S]. Measured on the kit's two bodies: dog 1.9 and 2.6 cm behind it (stride 48 cm), horse 5.2 and 1.9 cm ahead (stride 130 cm) [M]. No source read gives a size for the sideways shift of hips and chest over the standing legs: it is not built.
 
 Speed goes with size through v² / (g × hip height). Horses change walk to trot at about .35 [R 10]. Worked from a horse study (1.06 and 2.32 m/s, head bobbing at 1.5 and 2.5 Hz, twice a stride) [R 15] and a hip height of 1.41 m [M 3]: v²/gh .08 and .39, stride 1.0 and 1.3 hip heights [C]. The two horses are not the same, so treat this as rough. Kit: walk .15 with a stride taken from the body (the hind foot lands where the front one stood, .9 to 1.2 hip heights), trot .70 with 1.7 [H].
 

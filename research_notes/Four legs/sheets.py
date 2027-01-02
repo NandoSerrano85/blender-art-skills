@@ -55,7 +55,7 @@ def paint(body, info):
 
 def scene(make):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    body, tail, points = make(); rig = four.fit(body, points=points, quiet=True); m.bind_auto(body, rig)
+    body, tail, points = make(); rig = four.fit(body, points=points, quiet=True); four.bind(body, rig)
     info = four._info(rig, 'sheets'); m.bind_chain(tail, rig, [n for n in rig.data.bones.keys() if n.startswith('tail.')]); paint(body, info)
     tail.data.materials.clear(); tail.data.materials.append(flat('tail', COLOURS['trunk']))
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 6; sc.cycles.use_denoising = False
@@ -104,6 +104,16 @@ def measured(rig, info, got):
     return film, stand
 
 
+def prints(rig, film, stand, got):
+    """Walk: how far behind (+) the front print of its side each hind toe comes down, in cm."""
+    n = got['frames']; step = got['stride'] / rig.matrix_world.median_scale / n; out = []
+    land = {p: next(i for i in range(n) if stand[p][i] and not stand[p][i - 1 if i else n - 1]) for p in four.PAIRS}
+    for side in 'LR':
+        f, h = f'front.{side}', f'hind.{side}'; print_y = film[land[f]][0][f].y + step * ((land[h] - land[f]) % n)
+        out.append((film[land[h]][0][h].y - print_y) * rig.matrix_world.median_scale * 100)
+    return out
+
+
 def chart(stand, n, width, marks):
     img = Image.new('RGB', (width, 104), 'white'); d = ImageDraw.Draw(img); left = 80; w = (width - left - 10) / n
     for row, p in enumerate(('hind.L', 'front.L', 'hind.R', 'front.R')):
@@ -128,7 +138,8 @@ def main():
                 img = marked(shot(cam, mid, size, True, tmp), rig, info, film[i][0], here, True, mid, size, gone); movie.append(img)
                 if i in picks: cells[i] = (img, marked(shot(cam, mid, size, False, tmp), rig, info, film[i][0], here, False, 0, size, gone))
             sheet = Image.new('RGB', (W * 4, H * 4 + 30 + 104), 'white'); d = ImageDraw.Draw(sheet)
-            d.text((10, 10), f'{make.__name__} {kind}: {n} frames a cycle at 24 a second, {got["speed"]:.2f} m/s, stride {got["stride"]:.2f} m, notes: {len(bad)}', fill='black')
+            d.text((10, 10), f'{make.__name__} {kind}: {n} frames a cycle at 24 a second, {got["speed"]:.2f} m/s, stride {got["stride"]:.2f} m, notes: {len(bad)}' + (
+                '. Hind toe lands behind (+) the front print of its side: left {:+.1f} cm, right {:+.1f} cm (source: about on it)'.format(*prints(rig, film, stand, got)) if kind == 'walk' else ''), fill='black')
             for k, i in enumerate(picks):
                 x, y = (k % 4) * W, 30 + (k // 4) * 2 * H
                 sheet.paste(cells[i][0], (x, y)); sheet.paste(cells[i][1], (x, y + H)); ImageDraw.Draw(sheet).text((x + 8, y + 6), f'frame {got["start"] + i}  (side, front below)', fill='black')
