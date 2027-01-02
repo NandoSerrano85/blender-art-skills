@@ -337,7 +337,7 @@ def _():
     clear(); h = joined(ball(.12, (0, 0, .12), 24, 12), ball(.045, (0, -.115, .085), name='muzzle')); expect(not found(h), f'a muzzle ball set on: {found(h)}')
     def pole(segments, around='X', degrees=30):                  # a ball with a pole turned to the front, low: a fan of exactly so many
         clear(); o = ball(.12, (0, 0, 0), segments); o.data.transform(Matrix.Rotation(math.radians(degrees), 4, around)); return o
-    expect(not found(pole(11)) and found(pole(13)), 'the count of 12')
+    expect(not found(pole(14)) and found(pole(15)), 'the count of 15')
     o = pole(24); o.data.transform(Matrix.Rotation(math.radians(50), 4, 'Z')); expect(not fc.mouth_fan([o], quiet=True, front=(0, -1, 0)), 'a fan at the side of the face')
 
 
@@ -424,12 +424,229 @@ def _():
     expect(l.get('kit figure') == 'head', 'the kit\'s word did not go over')
     l, ahead, notes = built('film'); expect(ahead < .2 and not l.data.has_custom_normals, f'film: {ahead:.2f}')
     l, ahead, notes = built('game'); expect(l.data.has_custom_normals and ahead < .1, f'game: {ahead:.2f}')
-    l, ahead, notes = built('drawn', 'pbr_ultra'); expect(flagged(notes, 'not on the light part', 'pbr_ultra'), f'{notes}')
+    l, ahead, notes = built('drawn', 'pbr_ultra'); expect(not flagged(notes, 'not on the light part'), f'the baked map carries them: {notes}')
     keep = hero._carry; hero._carry = lambda s, light: False
     try: expect(flagged(built('drawn')[2], 'could not be carried'), 'a loss was not said')
     finally: hero._carry = keep
     clear(); h = skinned(flat_front(head())); o = skinned(head('flat'), 'skin'); o.data.polygons.foreach_set('use_smooth', [True] * len(o.data.polygons))
     expect(not hero._carry(h, o) is False, 'a carry onto the same shape'); bpy.ops.mesh.primitive_cube_add(size=.2, location=(0, 0, .12)); o = bpy.context.object; expect(hero._carry(h, o) is False, 'normals carried onto another shape were called sound')
+
+
+def two_eyes():
+    got = eyes()
+    for o in got: skinned(o, 'eye')
+    return got
+
+
+BUILD = dict(faces=800, size=32, ao_samples=2, quiet=True)
+
+
+@case('fault: in pbr_ultra too the target decides the shade: a film bakes the face without the drawn normals, drawn keeps them', slow=True)
+def _():
+    import numpy as np
+    sc = bpy.context.scene
+
+    def setup():
+        sc.render.engine = 'CYCLES'; sc.cycles.samples = 4; sc.render.resolution_x = sc.render.resolution_y = 96; sc.render.film_transparent = True; sc.view_settings.view_transform = 'Standard'
+        cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); cam.location = (0, -2, .12); cam.rotation_euler = (math.pi / 2, 0, 0); cam.data.type = 'ORTHO'; cam.data.ortho_scale = .3; sc.camera = cam
+        sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(sun); sun.rotation_euler = (math.radians(70), 0, math.radians(75)); sun.data.energy = 3
+
+    def seen(o, grey):
+        for x in sc.objects:
+            if x.type == 'MESH': x.hide_render = x is not o
+        o.hide_set(False); keep = [m for m in o.data.materials]
+        for i in range(len(keep)):                                  # the same grey on every head, the baked normal map left in
+            nt = keep[i].node_tree; p = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+            for name, value in (('Base Color', grey), ('Roughness', .9), ('Metallic', 0.0)):
+                for link in list(p.inputs[name].links): nt.links.remove(link)
+                p.inputs[name].default_value = value
+        path = out('aim/seen.png'); sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(path); px = np.empty(img.size[0] * img.size[1] * 4, np.float32); img.pixels.foreach_get(px); bpy.data.images.remove(img); return px.reshape(-1, 4)
+
+    def material():
+        m = bpy.data.materials.new('grey'); m.use_nodes = True; return m
+
+    def apart(a, b): on = (a[:, 3] > .5) & (b[:, 3] > .5); return float(np.abs(a[on, 0] - b[on, 0]).mean())
+    for target, faces in (('film', 800), ('film', 1500), ('drawn', 1500), ('game', 1500)):             # at 800 the light mesh has only the map
+        clear(); setup(); grey = (.5, .5, .5, 1)
+        drawn = flat_front(head('drawn head')); plain = head('plain head'); smooth(plain); h = flat_front(head()); h.data.materials.append(material())
+        for o in (drawn, plain): o.data.materials.append(material())
+        kept = len(h.modifiers)
+        r = hero.build([h], out('aim/u'), 'pbr_ultra', target=target, faces=faces, size=256, ao_samples=2, quiet=True); l = r['parts'][0]
+        expect(h.data.has_custom_normals and h.data.name != l.data.name and len(h.modifiers) == kept, 'the detailed part was changed')
+        pictures = seen(l, grey), seen(drawn, grey), seen(plain, grey); to_drawn, to_plain = apart(pictures[0], pictures[1]), apart(pictures[0], pictures[2])
+        if target == 'film': expect(to_plain < .5 * to_drawn and not l.data.has_custom_normals, f'film: {to_drawn:.3f} from the drawn head, {to_plain:.3f} from the unedited one')
+        else: expect(to_drawn < .6 * to_plain, f'{target}: {to_drawn:.3f} from the drawn head, {to_plain:.3f} from the unedited one')
+        said = r['notes']; expect(bool(snaps(said)) == (target == 'game') and not flagged(said, 'not on the light part') and not flagged(said, 'no normals were edited'), f'{target}: {said}')
+
+
+@case('fault: drawn with no edited normals is said, and a film with face= and a modifier keeps the mesh\'s own', slow=True)
+def _():
+    h = skinned(head()); r = hero.build([h, *two_eyes()], out('aim/v'), 'stylized_toon', target='drawn', **BUILD)
+    said = [x for x in r['notes'] if 'no normals were edited on this face' in x]; l = r['parts'][0]
+    expect(len(said) == 1 and said[0].severity == 'should fix' and said[0].object == l.name and not l.data.has_custom_normals, f'{r["notes"]}')
+    o = head('levels'); sub = o.modifiers.new('s', 'SUBSURF'); sub.levels = 0; sub.render_levels = 1; sub.show_viewport = False; n = len(o.data.polygons)
+    with hero._own_normals([o]): expect(len(o.data.polygons) > 3 * n, f'the copy is not what the render uses: {len(o.data.polygons)}')
+    expect(len(o.data.polygons) == n and sub.show_render and not sub.show_viewport and sub.levels == 0, 'left changed')
+    clear(); donor = flat_front(head('donor')); h = skinned(head('Cube.003'))
+    m = h.modifiers.new('normals', 'DATA_TRANSFER'); m.object = donor; m.use_loop_data = True; m.data_types_loops = {'CUSTOM_NORMAL'}; m.loop_mapping = 'TOPOLOGY'; m.show_viewport = False
+    r = hero.build([h], out('aim/w'), 'stylized_toon', target='film', face=[h], **BUILD); l = r['parts'][0]
+    expect(not l.data.has_custom_normals and m.show_render and not m.show_viewport, f'{l.data.has_custom_normals} {m.show_viewport}')
+    clear(); h = skinned(flat_front(head())); o = skinned(head('low head'), 'skin'); flat_front(o)
+    r = hero.build([h], out('aim/x'), 'stylized_toon', target='film', low={h: o}, **{**BUILD, 'faces': 9000}); expect(not r['parts'][0].data.has_custom_normals, 'a low= mesh kept its drawn normals in a film')
+
+
+@case('fault: the face to round goes by its name or face=, and a kit head left out is said', slow=True)
+def _():
+    h = skinned(head('mio')); r = hero.build([h, *two_eyes()], out('aim/m'), 'stylized_toon', **BUILD); l = r['parts'][0]
+    expect(not l.data.has_custom_normals and flagged(r['notes'], 'not rounded', l.name) and l.get('kit figure') == 'head', f'{r["notes"]}')
+    r = hero.build([h], out('aim/m'), 'stylized_toon', face=[h], **BUILD); expect(r['parts'][0].data.has_custom_normals and not flagged(r['notes'], 'not rounded'), f'face= was not rounded: {r["notes"]}')
+    clear(); h = skinned(bare(head('thing'))); r = hero.build([h], out('aim/n'), 'stylized_toon', face=[h], **BUILD); expect(untargeted(r['notes']), 'face= makes no character in build')
+    clear(); h = skinned(bare(head())); h['hero target'] = 'Game'; r = hero.build([h], out('aim/o'), 'stylized_toon', **BUILD)
+    expect(flagged(r['notes'], "none of game, drawn, film: 'Game'"), f'a wrong word on a part: {r["notes"]}')
+
+
+@case('fault: a carried face is judged at 20 degrees over all but a tenth, and the detailed part stays hidden')
+def _():
+    h = skinned(flat_front(head()))
+    def light(share, degrees):
+        o = skinned(flat_front(head('low')), 'skin'); me = o.data; per = [c.vector.copy() for c in me.corner_normals]; whole = sum(p.area for p in me.polygons); got = 0
+        for p in sorted(me.polygons, key=lambda p: p.center.z):
+            if got >= share * whole: break
+            got += p.area
+            for i in p.loop_indices: per[i] = Matrix.Rotation(math.radians(degrees), 3, per[i].orthogonal()) @ per[i]
+        me.normals_split_custom_set(per); return o
+    keep = bpy.ops.object.modifier_apply
+    for share, degrees, sound in ((.06, 90, True), (.16, 90, False), (.6, 14, True), (.6, 28, False)):
+        o = light(share, degrees); h.hide_set(True)
+        class Ops:                                                   # the transfer left out: what is compared is the light mesh as it is
+            def __getattr__(self, n): return (lambda **k: o.modifiers.clear()) if n == 'modifier_apply' else getattr(real.object, n)
+        real = bpy.ops
+        bpy.ops = type('B', (), {'object': Ops()})()
+        try: got = hero._carry(h, o)
+        finally: bpy.ops = real
+        expect(got == sound and h.hide_get(), f'{share:.0%} off by {degrees}: {got}, hidden {h.hide_get()}'); bpy.data.objects.remove(o)
+
+
+@case('fault: a detailed part named in face= or kinds= stands for its light one in hero.check', slow=True)
+def _():
+    h = skinned(flat_front(head('Cube.003'))); r = hero.build([h], out('aim/p'), 'stylized_toon', target='game', face=[h], **BUILD)
+    for k in ({'face': [h]}, {'kinds': {'face': [h]}}):
+        got = hero.check([h], quiet=True, **k); expect(not snaps(got), f'the hidden part was judged by {list(k)}: {got}')
+
+
+@case('fault: what is instanced is on the sheet, and a picture without a target is not stated beside one with')
+def _():
+    sc = bpy.context.scene; a = head('ann'); hero.mark([a], 'pbr_ultra', target='game')
+    col = bpy.data.collections.new('cast'); inner = bpy.data.collections.new('inner'); col.children.link(inner)
+    o = head('bob'); hero.mark([o], 'pbr_ultra', target='film'); sc.collection.objects.unlink(o); inner.objects.link(o)
+    e = bpy.data.objects.new('e', None); e.instance_type = 'COLLECTION'; e.instance_collection = col; sc.collection.objects.link(e)
+    said = lambda **k: finding.stamp(**k).get('target')
+    expect(said() == 'ann: game, bob: film' and said(shown=[e]) == 'film', f'{said()}, {said(shown=[e])}')
+    o.hide_render = True; expect(said() == 'game', f'hidden in an instance: {said()}'); o.hide_render = False
+    paths = []
+    for name, s in (('one', {**finding.stamp(shown=[a])}), ('two', {k: v for k, v in finding.stamp().items() if k != 'target'})):
+        p = out(f'aim/{name}.png'); img = bpy.data.images.new(name, 4, 4); img.filepath_raw = p; img.file_format = 'PNG'; img.save(); finding.mark(p, s); paths.append(p)
+    expect(finding.stamp_of(paths)['target'] == 'game, not stated' and finding.stamp_of(paths[1:]).get('target') is None, f'{finding.stamp_of(paths)}')
+    keep = finding.stamp(); finding.mark(paths[1], {**keep, 'engine': 'OTHER', 'target': 'film'})
+    got = finding.stamp_of(paths); expect('speaks of' in got and got['scene']['target'] == 'game, film', f'made in different ways: {got}')
+
+
+@case('fault: a wrong word does not hide the good one, two targets in one asset are both printed, a hidden parent hides its children')
+def _():
+    sc = bpy.context.scene; a, c = head('ann'), head('bob'); hero.mark([a, c], 'pbr_ultra', asset='pair'); a['hero target'] = 'game'; c['hero target'] = 'Film'
+    expect(finding.stated([a, c])[0] == 'game' and len(finding.stated([a, c])[1]) == 1, f'{finding.stated([a, c])}')
+    c['hero target'] = 'film'; expect(finding.aimed([a, c]) == ['film, game'], f'{finding.aimed([a, c])}')
+    top = bpy.data.collections.new('top'); low = bpy.data.collections.new('low'); top.children.link(low); sc.collection.children.link(top)
+    sc.collection.objects.unlink(c); low.objects.link(c); a['hero asset'] = 'one'; c['hero asset'] = 'two'; bpy.context.view_layer.update()
+    top.hide_render = True; expect(finding.stamp()['target'] == 'game', f'{finding.stamp()["target"]}')
+    top.hide_render = False; c.hide_render = True; expect(finding.stamp(shown=[a, c])['target'] == 'game', 'shown= printed what the render hides')
+
+
+@case('fault: mark without target= keeps the old one, the clean words carry it, and two assets keep face=')
+def _():
+    one = skinned(bare(flat_front(head('Cube.001')))); two = skinned(bare(flat_front(head('Cube.002'))))
+    hero.mark([one], 'pbr_ultra', target='game'); hero.mark([two], 'pbr_ultra', target='game'); hero.mark([one], 'pbr_ultra')
+    expect(one.get('hero target') == 'game', 'a second mark wiped the target')
+    got = hero.check([one, two], face=[one, two], quiet=True); expect(len([x for x in got if snaps([x])]) == 2, f'face= with two assets: {got}')
+    real = finding.done; kept = []
+    finding.done = lambda *a, **k: (kept.append(a), real(*a, **k))[1]
+    try: hero.check([one], target='drawn', quiet=True)
+    finally: finding.done = real
+    expect(any('target drawn' in str(a) for a in kept), f'{kept[-1][-1] if kept else None}')
+
+
+@case('fault: hero.check hands the eyes to the mouth check')
+def _():
+    body = f.body(1.2, 5); sz, at = body.head_size, body.head_at; es = []
+    for e, x in zip(eyes(), (1, -1)): e.location = (x * .17 * sz, at.y - .45 * sz, at.z + .42 * sz); es.append(skinned(e, 'eye'))
+    got = []; real = fc.mouth_fan
+    fc.mouth_fan = lambda objects, **k: (got.append(k.get('eyes')), [])[1]
+    try:
+        h = skinned(head()); hero.mark([h, *es], 'pbr_ultra'); hero.check([h, *es], quiet=True)
+    finally: fc.mouth_fan = real
+    expect(got and {o.name for o in got[-1]} == {'eye.L', 'eye.R'}, f'{got}')
+
+
+@case('fault: the render\'s levels are read, an error leaves the modifiers as they were, and what is hidden from the viewport is not looked at')
+def _():
+    o = head(); m = o.modifiers.new('s', 'SUBSURF'); m.levels = 0; m.render_levels = 1
+    with fc._as_rendered(o) as me: expect(len(me.polygons) > 3 * len(o.data.polygons), f'{len(me.polygons)} faces, not the render\'s')
+    d = o.modifiers.new('d', 'DECIMATE'); d.show_viewport = False
+    try:
+        with fc._as_rendered(o): raise KeyError('x')
+    except KeyError: pass
+    expect(m.levels == 0 and not d.show_viewport and m.show_viewport, f'{m.levels} {d.show_viewport} {m.show_viewport}')
+    o = flat_front(head('two')); o.modifiers.new('t', 'TRIANGULATE'); o.hide_viewport = True
+    for call in (shade(o), fc.mouth_fan([o], quiet=True)): expect(flagged(call, 'was not looked at') and len(call) == 1, f'{call}')
+    o.hide_viewport = False; col = bpy.data.collections.new('off'); bpy.context.scene.collection.children.link(col); bpy.context.scene.collection.objects.unlink(o); col.objects.link(o)
+    bpy.context.view_layer.update(); expect(snaps(shade(o)), 'a collection that is shown')
+    bpy.context.view_layer.layer_collection.children['off'].exclude = True; expect(flagged(shade(o), 'was not looked at'), f'{shade(o)}')
+    bpy.context.view_layer.layer_collection.children['off'].exclude = False; col.hide_viewport = True; expect(flagged(shade(o), 'was not looked at'), f'{shade(o)}')
+    o.modifiers.clear(); expect(snaps(shade(o)), 'without modifiers there is nothing to work out')
+
+
+@case('fault: figure_check says when it found no face, passes front= on, and retopo marks its skin')
+def _():
+    body = f.body(1.2, 5); got = fc.check(body, quiet=True); expect(not flagged(got, 'no face part was found'), f'a body without a head has no face to miss: {got}')
+    h = f.Head(size=body.head_size, at=body.head_at).mesh; bpy.ops.object.select_all(action='DESELECT'); h.select_set(True); body.mesh.select_set(True); bpy.context.view_layer.objects.active = body.mesh; bpy.ops.object.join()
+    got = fc.check(body, quiet=True); expect(flagged(got, 'no face part was found'), f'a head joined into its body: {got}')
+    clear(); body = f.body(1.2, 5)
+    expect(not flagged(fc.check(body, parts=[f.Head(size=body.head_size, at=body.head_at).mesh], quiet=True), 'no face part was found'), 'a face was there')
+    seen = []; real = fc.mouth_fan
+    fc.mouth_fan = lambda objects, **k: (seen.append(k.get('front')), [])[1]
+    try: fc.check(body, quiet=True, front=(1, 0, 0))
+    finally: fc.mouth_fan = real
+    expect(seen == [(1, 0, 0)], f'{seen}')
+    clear(); body = f.body(1.2, 5); light = f.retopo(body); expect(light.mesh.get('kit figure') == 'body', 'retopo')
+
+
+@case('fault: the largest piece is the one with the most surface, and an unevenly scaled object is read as it stands')
+def _():
+    o = t.round_normals(monkey()); extra = applied(b.box('dense', (.01,) * 3, round=.004, segments=40)); extra.location = (0, 0, .5)
+    bpy.ops.object.select_all(action='DESELECT'); extra.select_set(True); o.select_set(True); bpy.context.view_layer.objects.active = o
+    expect(len(extra.data.loops) > len(o.data.loops) or len(extra.data.loops) > 5000, f'{len(extra.data.loops)} {len(o.data.loops)}')
+    bpy.ops.object.join(); expect(aside(shade(o)), f'ears, beside a dense small piece: {shade(o)}')
+    o = head('flat'); o.data.transform(Matrix.Scale(4, 4, (0, 0, 1))); o.scale = (1, 1, .25); bpy.context.view_layer.update()
+    n = fc._normals(flat_front(o)); expect(n is not None, 'no normals')
+    co, place, at, face, after, total, start, area, world = fc._shape(o, o.data)
+    mine = world(fc._read(o.data.polygons, 'normal', wide=3))
+    bm = bmesh.new(); bm.from_mesh(o.data); bm.transform(o.matrix_world); bm.normal_update(); theirs = [q.normal.copy() for q in bm.faces]; bm.free()
+    expect(min(Vector(a).dot(b_) for a, b_ in zip(mine, theirs)) > .99, 'normals of a scaled object')
+
+
+@case('fault: a mouth fan must be flat, its edit must be more than a few degrees, and with eyes the whole face is not the mouth')
+def _():
+    o = fan(head()); n = [v.normal.copy() for v in o.data.vertices]
+    o.data.normals_split_custom_set_from_vertices([Matrix.Rotation(math.radians(10), 3, k.orthogonal()) @ k for k in n]); expect(not fc.mouth_fan([o], quiet=True), 'ten degrees is an edit')
+    o.data.normals_split_custom_set_from_vertices([Matrix.Rotation(math.radians(1), 3, k.orthogonal()) @ k for k in n]); expect(fc.mouth_fan([o], quiet=True), 'one degree is none')
+    clear(); o = fan(head()); es = eyes(); low = fan(head('low'), z=(.55, .80), x=.25); expect(not fc.mouth_fan([low], quiet=True, eyes=es), 'a fan above the eyes was taken for the mouth')
+    clear(); o = ball(.12, (0, 0, 0), 24); o.data.transform(Matrix.Rotation(math.radians(30), 4, 'X'))
+    ax = Vector((0, -math.cos(math.radians(30)), -math.sin(math.radians(30)))); tip = max(o.data.vertices, key=lambda v: v.co.dot(ax))
+    ring = [v for v in o.data.vertices if v is not tip and (v.co - tip.co).length < .025]
+    u = ax.orthogonal().normalized(); w = ax.cross(u); ring.sort(key=lambda v: math.atan2((v.co - tip.co).dot(w), (v.co - tip.co).dot(u)))
+    for v in ring[:8:2]: v.co += ax * .006                     # about six tenths of it stays flat
+    o.data.update(); got = fc.mouth_fan([o], quiet=True); expect(not got, f'a fan of which half stands steep: {got}')
 
 
 main()

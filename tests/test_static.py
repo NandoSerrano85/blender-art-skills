@@ -16,7 +16,7 @@ CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-modeling': ('face_islands', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-modeling': ('face_islands', 'triangles', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown'), 'blender-presentation': ('contrast',)}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
@@ -220,6 +220,14 @@ def _():
         expect(len(set(texts.values())) == 1, f'"## {title}" differs between skills: ' + ', '.join(s for s in NAMES if texts[s] != texts[NAMES[0]]))
     runs = {s: (section(read(s, 'SKILL.md'), 'Running the scripts') or '').split('\n\n')[:2] for s in NAMES}
     expect(all(r == runs[NAMES[0]] and r[0] for r in runs.values()), 'the first two paragraphs of "## Running the scripts" differ between skills')
+
+
+@case('the page says how many face controls there are')
+def _():
+    tree = ast.parse(read('blender-character-modeling', 'scripts', 'figure.py'))
+    n = next(len(a.value.keys) for a in tree.body if isinstance(a, ast.Assign) and getattr(a.targets[0], 'id', '') == 'CONTROLS')
+    said = re.findall(r'`f\.CONTROLS`: (\d+)', read('blender-character-modeling', 'SKILL.md'))
+    expect(said == [str(n)], f'the page says {said} face controls; figure.CONTROLS has {n}')
 
 
 @case('every skill names its own check and its pitfalls in SKILL.md')
@@ -731,8 +739,8 @@ def shares_wrong(ci):
 def _():
     ci = open(os.path.join(ROOT, '.github', 'workflows', 'tests.yml'), encoding='utf-8').read(); expect(not shares_wrong(ci), f'{shares_wrong(ci)}')
     def edited(old, new): expect(ci.count(old) == 1, f'the workflow has {old!r} once'); return shares_wrong(ci.replace(old, new))
-    row = "- {blender: '5.3', python: '3.13', faults: '3/3'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '4/4'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
-    for old, new in ((row, '# ' + row), (row, row.replace('3/3', '2/3')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('4/4', '1/4')), (row, "- {blender: '5.4', python: '3.13', suite: '1/4', part: 'x'}\n          " + row),
+    row = "- {blender: '5.3', python: '3.13', faults: '5/5'"; table = '- run: python tests/mutations.py --share ${{ matrix.faults }}'; suite = "- {blender: '5.0', python: '3.11', suite: '5/5'"; when = 'if: ${{ matrix.faults }}'; limit = '    timeout-minutes: 60'
+    for old, new in ((row, '# ' + row), (row, row.replace('5/5', '2/5')), (row, row.replace('5.3', '5.0')), (suite, '# ' + suite), (suite, suite.replace('5/5', '1/5')), (row, "- {blender: '5.4', python: '3.13', suite: '1/5', part: 'x'}\n          " + row),
                      (table, '# ' + table), (table, table + ' gltf'), (table, table + ' || true'), (when, "if: matrix.part == 'faults'"), (when, '# ' + when), (when, 'if: false'), (limit, limit + '\n    continue-on-error: true'),
                      (limit, limit + '\n    if: false'), ('run.py --strict --share', 'run.py --share'), ('bpy==${{ matrix.blender }}.*', 'bpy==5.3.*'), ('  pull_request:\n', "  pull_request:\n    paths: ['skills/**']\n"), ('  pull_request:\n', '')):
         expect(edited(old, new), f'this edit loses tests, and nothing is said: {new!r}')
@@ -741,14 +749,28 @@ def _():
         expect(not edited(old, new), f'this edit loses nothing: {new!r}: {edited(old, new)}')
 
 
+def out_of_date(entries):
+    """The entries of the fault table whose line is not found exactly once in each of their files."""
+    texts = {f: open(os.path.join(ROOT, f), encoding='utf-8').read() for f in {f for e in entries for f in e[1]}}
+    return [e[0] for e in entries if any(texts[f].count(e[2]) != 1 for f in e[1])]
+
+
+@case('every entry of the planted table finds its line exactly once in each of its files, so that none goes out of date unseen')
+def _():
+    import mutations
+    old = out_of_date(mutations.FIXES); expect(not old, f'point each at its line as it is now (tests/mutations.py): {old}')
+    made = [('gone', ['tests/run.py'], 'no such line ' + 'anywhere', '', 'test_static', 'x'), ('twice', ['tests/run.py'], 'import', '', 'test_static', 'x'), ('once', ['tests/run.py'], 'def shared(', '', 'test_static', 'x')]
+    expect(out_of_date(made) == ['gone', 'twice'], f'a line that is gone or stands twice is not noticed: {out_of_date(made)}')
+
+
 @case('every test file says how long it takes, so that CI can spread the files evenly')
 def _():
     import run
     files = glob.glob(os.path.join(ROOT, 'tests', 'test_*.py'))
     silent = [os.path.basename(f) for f in files if not re.search(r'(?m)^SECONDS = \d+$', open(f, encoding='utf-8').read())]
     expect(not silent, f'a line SECONDS = (the seconds it takes on CI, tests/run.py prints them) is missing in {silent}')
-    parts = [sum(map(run.length, run.shared(files, f'{i}/4'))) for i in range(1, 5)]
-    expect(sum(parts) == sum(map(run.length, files)) and max(parts) < 1800, f'no quarter takes more than half an hour, for a slow machine doubles it and the limit is an hour: {parts}')
+    parts = [sum(map(run.length, run.shared(files, f'{i}/5'))) for i in range(1, 6)]
+    expect(sum(parts) == sum(map(run.length, files)) and max(parts) < 1800, f'no fifth takes more than half an hour, for a slow machine doubles it and the limit is an hour: {parts}')
     near = os.path.join(ROOT, 'tests', 'test_static.py'); expect(run.length(near) == SECONDS, 'the line of the file itself counts'); expect(run.length('no such file') == run.SECONDS, 'a file that is not there counts as the usual length')
 
 

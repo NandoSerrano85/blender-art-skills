@@ -12,7 +12,7 @@ said and never read from names: figure=, face=, kinds={'face': ...}, target=, a 
 The checks and builders live in the companion skills; this finds them beside this one. A skill that is not there is named as not checked, never
 passed over in silence.
 """
-import importlib, math, os, sys
+import contextlib, importlib, math, os, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'hero.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -68,7 +68,15 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, target=N
     parts = list(parts) if isinstance(parts, (list, tuple, set)) else [parts]             # a set keeps no order: put it in one, once
     if colors: _unused(colors, parts)
     aim, wrong = finding.stated(parts, finding.target(target)); character = bool(face) or target is not None or finding.is_character(parts)
-    r = bake.bake_hero_asset(parts, out, mode=mode, **more)
+    shown = _faces(parts) if face is None else [o for o in parts if o in face]
+    wanted = {p: target or p.get('hero target') for p in shown}
+    unset = [p for p in shown if wanted[p] == 'drawn' and not _edited(p)]
+    judged = []; look = _skill('figure_check')
+    if not t and look:                                                          # the map is baked from these: judged before it is
+        for p in shown:
+            if wanted[p] == 'game': judged += look.face_shade([p], 'game', quiet=True)
+    with _own_normals([p for p in shown if wanted[p] == 'film']):
+        r = bake.bake_hero_asset(parts, out, mode=mode, **more)
     light = dict(zip(parts, r['parts']))
     for p, l in light.items():
         if target: p['hero target'] = target                                    # it stays on the detailed part, for the next build
@@ -77,8 +85,11 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, target=N
         if p.get('kit figure'): l['kit figure'] = p['kit figure']
     said = wrong + ([_untargeted().of(r['parts'][0].name)] if character and not aim and not wrong else [])
     faces = _faces(r['parts']) if face is None else [light.get(o, o) for o in face]
-    if not t:                                                                   # a baked normal map goes on the light mesh's own normals
-        said += [_lost(l, 'pbr_ultra bakes a normal map and sets no normals') for p, l in light.items() if l in faces and l.get('hero target') == 'drawn' and _edited(p)]
+    for p, l in light.items():
+        if l in faces and l.get('hero target') == 'film' and l.data.has_custom_normals: l.data.attributes.remove(l.data.attributes['custom_normal'])      # a low= mesh of the user's may have its own: a film has the mesh's
+    said += judged + [should(f'the target is drawn and no normals were edited on this face ({p.name})', 'Edit the normals of the detailed part to the shapes that were drawn, or say another target', object=light[p].name) for p in unset]
+    odd = [l.name for l in r['parts'] if t and face is None and l.get('kit figure') == 'head' and l not in faces]
+    if odd: said.append(note(f'built by figure.Head and not rounded, because no name says head or face: {", ".join(odd)}', 'Name it head or face, or say face=[object], if it is a face'))
     r['notes'] += finding.about(said, check='hero.build'); more.get('quiet') or finding.show(said)
     if not t: _skill('procedural').portable_sheen(r['parts']); return r         # the glTF export forgets how strong a sheen is
     import numpy as np
@@ -97,13 +108,35 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, target=N
             if l.get('hero target') == 'drawn':
                 if _edited(source[l]) and not _carry(source[l], l): carried.append(_lost(l, 'their directions could not be carried over'))
             elif l.get('hero target') != 'film': t.round_normals(l)
-            elif l.data.has_custom_normals: l.data.attributes.remove(l.data.attributes['custom_normal'])      # the quads kept the detailed part's: a film has the mesh's own
         if line: t.ink(l, t.px(line, l) if cam else whole / 200)
     r['notes'] += finding.about(carried, check='hero.build'); more.get('quiet') or finding.show(carried)
     return r
 
 
-def _faces(objects): return [o for o in objects if o.get('kit figure') == 'head' or finding.named(o.name, 'head', 'face')]
+def _faces(objects): return [o for o in objects if finding.named(o.name, 'head', 'face')]
+
+
+@contextlib.contextmanager
+def _own_normals(parts):
+    """For a while these parts have the mesh their modifiers make, without any edited normals: what a film bakes its face from."""
+    held = []
+    try:
+        for o in parts:
+            mods = [(m, m.show_viewport, m.show_render, getattr(m, 'levels', None)) for m in o.modifiers]
+            for m, _, render, _ in mods:
+                m.show_viewport = render
+                if m.type in ('SUBSURF', 'MULTIRES'): m.levels = m.render_levels
+            dg = bpy.context.evaluated_depsgraph_get(); dg.update(); me = bpy.data.meshes.new_from_object(o.evaluated_get(dg)); held.append((o, o.data, me, mods))
+            if me.has_custom_normals: me.attributes.remove(me.attributes['custom_normal'])
+            o.data = me
+            for m, *_ in mods: m.show_viewport = m.show_render = False
+        yield
+    finally:
+        for o, data, me, mods in held:
+            o.data = data; bpy.data.meshes.remove(me)
+            for m, view, render, levels in mods:
+                m.show_viewport, m.show_render = view, render
+                if levels is not None and m.type in ('SUBSURF', 'MULTIRES'): m.levels = levels
 
 
 def _edited(o):
@@ -162,6 +195,8 @@ def check(objects=None, mode=None, figure=None, clothes=(), needs=None, kinds=No
     for a character made from them; overlays: what drawing.overlay(view=...) returned, one for each. target: what a character is built for, when
     it is not written on the parts. Returns the findings, the worst first."""
     finding.target(target); objects = _asked(objects)
+    light = lambda given: list(dict.fromkeys(o.get('hero light') or o for o in given))                   # a detailed part named here stands for its light one, as in objects
+    face = face and light(face); kinds = kinds and {k: light(v) for k, v in kinds.items()}
     if not objects: raise ValueError('nothing to check: pass the parts, or mark them first (hero.mark)')
     assets = finding.heroes(objects); out = []
     named = list(face or ()) + list((kinds or {}).get('face', ()))                 # said to be a face, whatever its name
@@ -240,7 +275,7 @@ def _all_checks(objects, mode, figure, clothes, needs, kinds, face, least, faces
         def look(s):
             said = {**(kinds or {}), **({'face': named} if named else {})}; whole = [*objects, *([figure.mesh] if figure is not None else [])]
             shown = s._face_parts(whole, said)
-            if not shown: yield note('no face part was found, so neither the normals nor the mouth of a face were looked at: name it head or face, or say face=[object]')
+            if not shown and figure is None: yield note(s.NO_FACE)          # figure_check.check says it itself
             if figure is not None:
                 yield s.check(figure, clothes, [o for o in objects if o is not figure.mesh and o not in clothes], quiet=True, hero=True, kinds=said, target=target, **({'needs': needs} if needs is not None else {}))
             else:

@@ -116,6 +116,16 @@ def _rendered(sc):
         out.update(dict.fromkeys(o for o in c.collection.objects if not o.hide_render)); [walk(x) for x in c.children]
     if view.layer_collection is None: return [o for o in sc.objects if not o.hide_render]      # a scene nothing has looked at yet
     walk(view.layer_collection)
+    return _instanced(out)
+
+
+def _instanced(objects):
+    """The objects, and those an empty among them puts on the picture as an instance of their collection."""
+    out = dict.fromkeys(objects); todo = list(out)
+    while todo:
+        o = todo.pop()
+        if o.instance_type != 'COLLECTION' or not o.instance_collection: continue
+        new = [x for x in o.instance_collection.all_objects if x not in out and not x.hide_render]; out.update(dict.fromkeys(new)); todo += new
     return list(out)
 
 
@@ -196,7 +206,7 @@ def stamp(scene=None, shown=None):
     driver = 'none needed' if r.engine == 'CYCLES' and device == 'processor' else ', '.join(d) if d else 'not readable before something is drawn'
     out = {'blender': bpy.app.version_string, 'engine': r.engine, 'device': device, 'driver': driver, 'view transform': v.view_transform, 'look': v.look,
            'exposure': round(v.exposure, 3), 'date': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
-    there = _rendered(sc); aim = aimed(there if shown is None else [o for o in shown if o in there])
+    there = _rendered(sc); aim = aimed(there if shown is None else [o for o in _instanced(shown) if o in there])
     if aim: out['target'] = ', '.join(aim)
     return out
 
@@ -215,7 +225,9 @@ def stamp_of(paths):
     no 'blender', 'engine' or other entry that a script could take for the pictures' own."""
     said = [marked(p) for p in paths]
     known = said and all(s and 'blender' in s for s in said)
-    aim = ', '.join(dict.fromkeys(s['target'] for s in said if s and s.get('target')))             # every picture's own, not the first one's
+    aims = list(dict.fromkeys(s['target'] for s in said if s and s.get('target')))                 # every picture's own, not the first one's
+    if aims and any(s and not s.get('target') for s in said): aims += ['not stated'] * ('not stated' not in aims)
+    aim = ', '.join(aims)
     if known and not any(apart(said[0], s) for s in said): return {**said[0], 'target': aim} if aim else said[0]
     why = 'the pictures were made in different ways' if known else 'the pictures do not say what made them'
     return {'speaks of': f'the scene when this sheet was made; {why}', 'scene': {**stamp(), **({'target': aim} if aim else {})}}

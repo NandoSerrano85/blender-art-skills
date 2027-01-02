@@ -34,13 +34,13 @@ Heads: three shapes of `figure.Head`, and Blender's monkey as a head made by han
 3. **A ball over a part that sticks out does a different harm.** The monkey's ears are lit as if they were part of the ball: dark with the sun in front, lit with the sun behind. This happens under a fixed light too.
 4. **A fan of triangles at the mouth shows.** `mouth_fan_eight_suns.png` is a close view of the mouth. With its own normals, the fan gives a star of spikes with the sun at the side, and specks near the front. The kit's rings of quads give none. Round normals take the spikes away.
 
-5. **Sound heads have few triangles at one point.** Triangulated, decimated to 10 and 2 %, and remeshed, the mouth area of the kit's heads and the monkey reaches 9. The limit is 12.
+5. **Sound heads have few triangles at one point.** Triangulated, decimated to 10 and 2 %, and remeshed, the mouth area of the kit's heads and the monkey reaches 9. A planar Decimate of 3 to 40 degrees with a Triangulate brings a kit head to 14. The limit is 15.
 
 ## The rule for the check
 
 On face parts only:
 
-- **Jump more than 10 points over the mesh without the edit:** should fix when the target is `game`, a note when no target is stated, nothing for `drawn` and `film`. The highest sound case is 2.4 points, the lowest flat case is 12.
+- **Jump more than 10 points over the mesh without the edit:** should fix when the target is `game`, a note when no target is stated, nothing for `drawn` and `film`. The highest sound case measured by the script is 2.4 points, and a second reader measured 8.3 on a rounded, bevelled cylinder head of 122 faces; the lowest flat case is 12.
 - **Over 5 % turned aside: a note, for every target.** The monkey with a full ball has 12 to 13 %, every kit head 0 %.
 
 Never a must fix: a person may want the drawn shapes and keep the sun still in that scene.
