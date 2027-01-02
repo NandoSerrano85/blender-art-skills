@@ -67,4 +67,7 @@ FIXES = [
     ('loose: strips share one collar ring', L,
      'if len(spans) > 1:', 'if False:',
      'test_loose', 'own part of it'),
+    ('loose: a cloak does not fold at the belt', L,
+     'if swing: W = _hang(body, o, P, where_of, skin)', 'if False: pass',
+     'test_loose', 'folds against the next'),
 ]

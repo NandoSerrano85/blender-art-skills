@@ -294,6 +294,32 @@ def _():
     expect(twice < 4, f'{twice} of {len(top)} points at the neck lie on another: each strip took the whole ring')
 
 
+@case('a cloak hangs from the shoulders in a stride and a walk: no row folds against the next at the belt')
+def _():
+    body, rig = figure(); H = g._height(body); tunic = g.tshirt(body, sleeve=1.0, offset=.008 * H, name='tunic'); shorts = g.trousers(body, length=.34, name='shorts')
+    neck, sh, knee = l.level(body, 'neck'), l.level(body, 'shoulder'), l.level(body, 'knee')
+    skirt = skirt_on(body, [shorts, tunic])
+    cloak = l.sheet(body, top=sh - .035, collar=([(40, neck + .022), (180, neck + .05), (320, neck + .022)], (40, 320)), hem=knee - .05, over=[tunic, shorts, skirt],
+                    panels=[(104, 256)], flare=.035, gap=.022, gap_top=.018, swing=skirt, name='cloak')
+    n = len(cloak.data.vertices) // 2; down = {p.vertices[0]: p.vertices[1] for p in cloak.data.polygons if len(p.vertices) == 4 and all(i < n for i in p.vertices)}
+    rows = [(a, down[a], down[down[a]]) for a in down if down[a] in down and cloak.data.vertices[down[a]].co.z < (sh - .1) * H]
+
+    def bends():
+        dg = bpy.context.evaluated_depsgraph_get(); dg.update(); P, _, _ = g._evaluated(cloak, dg, rig)
+        return [(P[b] - P[a]).angle(P[c] - P[b], 0) for a, b, c in rows]
+    rest = bends()
+
+    def worst(): return max(math.degrees(now - was) for now, was in zip(bends(), rest))
+    got = {}
+    with g._Posed(rig) as posed:
+        posed.set(l.swung(rig, l.poses(body)['stride'])); got['stride'] = worst()
+    walk = gait.walk(rig); frames = list(range(walk['start'], walk['end'] + 1)); l.bake_swing(rig, frames)
+    for fr in frames[::max(1, len(frames) // 4)]:
+        bpy.context.scene.frame_set(fr); got[f'walk {fr}'] = worst()
+    expect(max(got.values()) < 12, f'degrees one row turns against the next: {({k: round(v) for k, v in got.items()})}')
+    metric('loose: sharpest bend a stride or walk puts into a cloak (degrees a row)', max(got.values()), better='lower', unit='°')
+
+
 @case('a flat part laid on the vest lies on it and moves with it')
 def _():
     body, rig = figure(); H = g._height(body); vest = g.tshirt(body, offset=.012 * H, name='vest')

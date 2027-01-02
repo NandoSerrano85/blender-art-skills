@@ -378,7 +378,9 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
             W = _borrow(body, P, skin, swing, rig)
             W = _own(body, o, rig, spans, fhem, where_of, _names(spans, name, bones), swings, W, [x['bone'] for x in swing['swing']], _around(flare, 'flare'))
         else: W = skin
-        if collar: W = _yoke(body, P, where_of, over, rig, W)
+        if collar:
+            if swing: W = _hang(body, o, P, where_of, skin)
+            W = _yoke(body, P, where_of, over, rig, W)
         g._weigh(o, rig, W + W)
     return o
 
@@ -474,6 +476,23 @@ def _own(body, o, rig, spans, fhem, where_of, names, swings, W, theirs, flare):
     for (number, a, v), w in zip(where_of, W):
         took = sum(x for b, x in w.items() if b in theirs); w = {b: x for b, x in w.items() if b not in theirs}
         if took: w[made[number][0]] = took
+        out.append(w)
+    return out
+
+
+def _hang(body, o, P, where_of, skin):
+    """A cloak hangs from the shoulders and does not fold at the belt. Down from the shoulder blades it goes over, row by row, from the
+    trunk to the pelvis (so a bent back does not drag its hem into the seat) and to its panel's bone, all of it at the knee."""
+    H = _height(body); high = (level(body, 'shoulder') - .08) * H; knee = level(body, 'knee') * H; hips = body.joints['hips'].z; out = []
+    for p, (number, _, _), w in zip(P, where_of, skin):
+        a = _smooth((high - p.z) / (high - hips)); s = _smooth((high - p.z) / (high - knee)); bone = o['swing'][number]['bone']
+        trunk = {}
+        for b, x in w.items():
+            b = 'hips' if b.split('.')[0] == 'thigh' else b
+            trunk[b] = trunk.get(b, 0) + x
+        w = {b: x * (1 - a) for b, x in trunk.items()}
+        if a > 0: w['hips'] = w.get('hips', 0) + a * (1 - s)
+        if s > 0: w[bone] = w.get(bone, 0) + a * s
         out.append(w)
     return out
 
