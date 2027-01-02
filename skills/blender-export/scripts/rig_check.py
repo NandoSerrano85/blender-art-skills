@@ -878,6 +878,13 @@ def _fbx_facts(root, held=()):
     return out
 
 
+def grip(rig, prop, side, meshes=None, near=.003, quiet=False):
+    """Is a prop held? Every fingertip on it within `near` (metres), nothing of the hand through it, the palm against it, the thumb over the
+    fingers and not through them. For hands with fingers (figure.retopo(fingers=True)), posed with motion.hold: hands.py of blender-character-animation."""
+    import hands
+    return hands.check_grip(rig, prop, side, meshes, near, quiet)
+
+
 def every_rig(quiet=False):
     """check() and motion_notes() of every armature in the scene that moves a mesh: [(rig, notes)]. One that moves none gets a note, unless no
     armature moves any: then each is checked, and told so."""
