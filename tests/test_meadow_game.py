@@ -598,7 +598,8 @@ def _():
     open(os.path.join(proj, 'draw.gd'), 'w').write(DRAW); open(os.path.join(proj, 'project.godot'), 'w').write('config_version=5\n')
     exe = godot(); subprocess.run([exe, '--headless', '--import', '--path', proj], capture_output=True, text=True, timeout=300)
     screen = ['xvfb-run', '-a', '-s', '-screen 0 640x480x24'] if shutil.which('xvfb-run') else []
-    env = {k: v for k, v in os.environ.items() if not (k in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES') and v == '/dev/null')}      # CI hides the Vulkan driver from Blender; Godot gets it
+    env = dict(os.environ)
+    if env.get('GODOT_VK_DRIVERS'): env['VK_DRIVER_FILES'] = env['GODOT_VK_DRIVERS']      # CI keeps its Vulkan driver out of everyone's way but Godot's
     r = subprocess.run([*screen, exe, '--audio-driver', 'Dummy', '--rendering-method', 'forward_plus', '--rendering-driver', 'vulkan', '--path', proj, '--script', 'draw.gd'], capture_output=True, text=True, timeout=600, env=env)
     said = r.stdout + r.stderr; expect('SHADER ERROR' not in said and 'SCRIPT ERROR' not in said, f'Godot reports: {said[-1200:]}')
     line = next((l for l in r.stdout.splitlines() if l.startswith('RESULT ')), None); expect(line and os.path.exists(os.path.join(proj, 'bare.png')), f'Godot drew nothing (on Linux without a screen it needs xvfb and a Vulkan driver, mesa-vulkan-drivers): {said[-1200:]}')

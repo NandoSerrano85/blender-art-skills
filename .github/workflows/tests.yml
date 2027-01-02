@@ -44,8 +44,9 @@ jobs:
     # Blender is shown no Vulkan driver, on purpose. Blender 5 takes Vulkan when it finds one, and the runner's software Vulkan driver
     # (lavapipe, Mesa 26.2.4 with LLVM 22) stops with a segmentation fault inside its own compiled shader code on one Eevee render
     # (three area lights, tests/test_lighting.py "comparable exposure"); the same render passes through OpenGL on the same machine.
-    # The driver is installed for Godot, which draws with it in tests/test_meadow_game.py. VK_DRIVER_FILES=/dev/null hides it from every
-    # step after the installation, and that test takes the two variables away for its own Godot call.
+    # The driver is installed for Godot, which draws with it in tests/test_meadow_game.py. Its manifests are moved out of the system's
+    # folder, so that nothing else finds it, and GODOT_VK_DRIVERS names them for that test's Godot call alone. (Hiding it with
+    # VK_DRIVER_FILES for the whole job also takes away Chromium's own software Vulkan, and with it WebGL.)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -107,7 +108,8 @@ jobs:
       # Headless it reads and compiles shaders; test_meadow_game also draws, on a screen of xvfb with Vulkan in software (see above).
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1
-          printf 'VK_DRIVER_FILES=/dev/null\nVK_ICD_FILENAMES=/dev/null\n' >> "$GITHUB_ENV"
+          sudo mv /usr/share/vulkan/icd.d /opt/godot-vulkan
+          echo "GODOT_VK_DRIVERS=/opt/godot-vulkan" >> "$GITHUB_ENV"
           curl -sSfL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip
           unzip -q /tmp/godot.zip -d /tmp/godot
           echo "GODOT=/tmp/godot/Godot_v4.6-stable_linux.x86_64" >> "$GITHUB_ENV"
