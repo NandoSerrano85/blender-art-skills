@@ -58,17 +58,20 @@ height and length; dirt is a vertex colour by height alone, so it cannot step at
 - Cast shadows in Blender: Eevee, with `toon.light(..., cast=True)`. A file carries neither the toon material nor ink lines. In an
   engine the shadows are its own, from its sun's shadow map, and move with the sun. `tests/kit_godot.gd` has a two-tone shader of
   eight lines that reads both pictures. Godot 4.6, Forward+: matched Blender by eye; its OpenGL renderer came out washed out.
+- What the engine lights itself (the ground, a figure) matches Blender's toon with ambient light `#c5c3f2` at energy 1.0 and a sun of
+  `#dbde77` at energy 1.0, set for a sun about 43° high: the ground in shadow then measures `#958f9d` in both. With the dim ambient
+  first tried it was nearly black. Another sun height needs another sun colour (ambient + sun × cosine = white).
 - Ink is not in the Godot pictures.
 
 ## Measured: a street of ten houses (`python examples/town.py out glb`)
 | What | Number |
 |---|---|
-| Pieces placed | 370 |
-| Meshes (one a piece and form) | 60 |
+| Pieces placed | 379 |
+| Meshes (one a piece and form) | 62 |
 | Materials, pictures | 1, 1 (512 × 4096) |
-| Triangles as drawn | 94,138 |
+| Triangles as drawn | 94,894 |
 | `.glb` | 2.0 MB |
-| Godot GridMap | 370 of 370 placed again, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
+| Godot GridMap | 379 of 379 placed again, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
 
 Draw calls were not measured. Loose instances are one a piece; GridMap and MultiMesh are how an engine draws them together.
 

@@ -93,7 +93,10 @@ func _dress() -> void:
 	var sun := DirectionalLight3D.new(); sun.shadow_enabled = true; sun.directional_shadow_max_distance = 90.0; root.add_child(sun)
 	sun.look_at_from_position(Vector3(0.55, 0.62, 0.55) * 40.0, Vector3.ZERO)
 	var env := WorldEnvironment.new(); var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("#abbdd6")
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("#9a96b0"); e.ambient_light_energy = 0.55; env.environment = e; root.add_child(env)
+	# The buildings take their shade from the sheet. Whatever the engine lights itself (this ground, a figure, a prop) takes it from these
+	# two: ambient alone is the colour in shadow, ambient and sun together give the surface's own colour, as Blender's toon shows it.
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("#c5c3f2"); e.ambient_light_energy = 1.0; env.environment = e; root.add_child(env)
+	sun.light_color = Color("#dbde77"); sun.light_energy = 1.0
 	camera = Camera3D.new(); root.add_child(camera); camera.current = true
 
 

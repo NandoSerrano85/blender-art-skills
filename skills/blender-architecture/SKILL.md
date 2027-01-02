@@ -66,7 +66,7 @@ made = kit.place(plan); kc.check(made)          # gaps, overlaps, T joins, norma
 
 - **Roofs** are two or four cells deep. Two of two cells that share a square turn a corner (hip outside, valley inside); no T, and no corner on a deep roof. An end that meets a taller wall for only part of its depth is not built: `check` names it.
 - **Doors** are pieces of their own with the origin at the hinge: turn the instance by `angle * obj['kit opens']`.
-- **Variation:** `deco 3` on a house line adds shutters, window boxes, lamps and a chimney by that seed, never the same look twice side by side. `S` on a ground floor wall is a shop front.
+- **Variation:** `deco 3` on a house line adds shutters, window boxes, lamps, a chimney and small gable windows by that seed, never the same look twice side by side. `S` on a ground floor wall is a shop front.
 - **Toon, in Blender:** `mat = kit.toon(toon)` with blender-cel-shading's module, `toon.light(direction, cast=True)` for cast shadows (Eevee), `kit.lines(toon, made)` for ink on folds and none on seams.
 - **Game:** `export.prop(made.root, 'town.glb', check=False)` of blender-export keeps one mesh a piece and one material (`check=False`: see `references/lessons.md`, its picture comparison calls a square floor changed). `kit.listing(made)` is the list of cells; the repository's `tests/kit_godot.gd` places them with Godot's GridMap. Shadows are the engine's own, from its sun; export `kit trim shade` for a two-tone shader.
 

@@ -99,6 +99,22 @@ def _():
     expect(not any(c[0].startswith(('shutters', 'windowbox', 'chimney')) for c in kit.cells(plan.replace(' deco {}', ''))), 'add-ons nobody asked for')
 
 
+@case('a free gable may get a small window, one to a gable, and a gable against a neighbour none')
+def _():
+    house = 'house a at 0,0{}\nlevel 0\n  ###\n  ###\n  south .D.\n  roof 0..2 0..1 at 1 ridge x\n'
+    got = [sum(c[0] == 'vent' for c in kit.cells(house.format(f' deco {seed}'))) for seed in range(20)]
+    expect(max(got) <= 2 and 0 < sum(got) < 40, f'{got}: two gables a house, some with a window and some without')
+    expect(not any(c[0] == 'vent' for c in kit.cells(house.format(''))), 'nobody asked')
+    deep = DEEP.replace('at 0,0', 'at 0,0 deco 1')
+    expect(any(c[0] == 'vent_high' for seed in range(6) for c in kit.cells(deep.replace('deco 1', f'deco {seed}'))), 'no window in a deep gable')
+    for seed in range(6):
+        fresh(); made = kit.place(house.format(f' deco {seed}')); found = kc.check(made, quiet=True); expect(not found, text(found))
+        for o in made.values():
+            if o['kit piece'] != 'vent': continue
+            co = [o.matrix_world @ v.co for v in o.data.vertices]
+            expect(min(c.z for c in co) > kit.BASE + kit.STOREY + .4 and abs(sum(c.y for c in co) / len(co) - 2) < .1, 'in the middle of the gable, over the wall head')
+
+
 @case('the door is a piece of its own, its origin at the hinge: it stands on the grid shut and open, and its doorway has no T join')
 def _():
     fresh(); made = kit.place('house a at 0,0\nlevel 0\n  ###\n  ###\n  south .D.  north ...  west ..  east ..\n')
@@ -137,6 +153,12 @@ def _():
                     axis, at = planes[side]
                     expect(not (abs(a[axis] - at) < 4e-3 and abs(b[axis] - at) < 4e-3 and (a - b).length > .06), f'{line.name} draws along the seam {side}')
     expect(len({l.data.name for l in drawn}) <= len(made.pieces), 'the lines are instances too')
+    fold = -1 + kit.PROUD
+    for line in drawn:
+        if line.parent['kit piece'].startswith('corner_in'):
+            short = [p for spline in line.data.splines for p in [[Vector(q.co[:3]) for q in spline.points]] for a, b in zip(p, p[1:])
+                     if abs(a.z - b.z) > .1 and max(abs(a.x - fold), abs(a.y - fold), abs(b.x - fold), abs(b.y - fold)) < .02]
+            expect(not short, 'a line runs down the inner corner and stops above the base')
 
 
 @case('in toon each strip turns its own shade colour: plaster goes grey-lilac, glass blue-grey, and neither violet')

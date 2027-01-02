@@ -176,7 +176,10 @@ def lines(t, made, width=.013, color='#4a3a44'):
     t: the toon module of blender-cel-shading. -> the line objects. Blender only; a file does not carry them."""
     drawn = {}; out = []; sc = bpy.context.scene
     for name, src in made.pieces.items():
-        sc.collection.objects.link(src); o = t.creases(src, width, 40, color, material_edges=False, only=lambda p: p.z > -BASE + .01); sc.collection.objects.unlink(src)
+        # not the upright fold of an inner corner's post: below it the walls meet on a seam, where no pen goes, and a line that stops short shows
+        fold = name.startswith('corner_in')
+        keep = lambda p: p.z > -BASE + .01 and not (fold and abs(p.x + HALF - PROUD) < 1e-3 and abs(p.y + HALF - PROUD) < 1e-3)
+        sc.collection.objects.link(src); o = t.creases(src, width, 40, color, material_edges=False, only=keep); sc.collection.objects.unlink(src)
         drawn[name] = o.data; bpy.data.objects.remove(o)
     for o in made.values():
         curve = drawn[o['kit piece']]
@@ -333,6 +336,12 @@ def _addon(kind, second):
             a, b = -.9 + .3 * k, -.9 + .3 * (k + 1); strip = 'plaster' if k % 2 else ('tile_b' if second else 'tile')
             low = [(a, y - .42, 2.06), (b, y - .42, 2.06), (b, face, 2.42), (a, face, 2.42)]
             _solid(m, low, [(px, py, pz + .04) for px, py, pz in low], strip)
+    elif kind in ('vent', 'vent_high'):                        # a small loft window in a gable to the east, astride the ridge line
+        x = HALF - PROUD; y = HALF; z = .55 if kind == 'vent' else 2.3
+        _box(m, x, x + .03, y - .2, y + .2, z + .06, z + .52, 'glass')
+        for a, b, c, d in ((-.28, -.2, z, z + .6), (.2, .28, z, z + .6), (-.2, .2, z, z + .06), (-.2, .2, z + .52, z + .6), (-.025, .025, z + .06, z + .52)):
+            _box(m, x, x + .055, y + a, y + b, c, d, 'timber')
+        _box(m, x, x + .06, y - .34, y + .34, z - .07, z, 'trim')
     elif kind == 'chimney':
         x, y = .45, HALF - .42; z = _under(y - .22) + .02; top = _under(HALF) + SLAB + .55
         _bar(m, x - .22, x + .22, y - .2, y + .2, z, top, 'stone', .02)
@@ -346,7 +355,7 @@ def _quoins(m, levels):
     foot = next(z for z, d, _ in levels if abs(d - PROUD) < 1e-9); top = 2.82; n = round((top - foot) / .33); step = (top - foot) / n
     for k in range(n):
         a, b = (.30, .18) if k % 2 == 0 else (.18, .30)
-        z0, z1, o, c = foot + k * step + .012, foot + (k + 1) * step - .012, -HALF + .012, .018       # c: the chamfer
+        z0, z1, o, c = foot + k * step + .012, foot + (k + 1) * step - .012, -HALF + .028, .012       # o: how far they stand out; c: the chamfer
         # an L round the corner, its outer edges chamfered
         def ring(grow, z):
             x = o + grow; ex, ey = -HALF + PROUD + a - grow, -HALF + PROUD + b - grow
@@ -564,8 +573,8 @@ def piece(obj, cell=(CELL, CELL, STOREY), over=None, base=0.0, meets=('-x', '+x'
     return obj
 
 
-NAME = re.compile(r'^(wall|wall_window|wall_door|corner_out|corner_in|floor|roof_hip|roof_valley|roof(?:_low|_high)?(?:_end_m|_end|_abut_m|_abut)?|step|door|shutters|windowbox|lamp|sign|shopfront|chimney)(?:-([nwd]{2}))?(_abut)?(_cut_m|_cut)?(_up)?(_b)?$')
-ADDONS = ('shutters', 'windowbox', 'lamp', 'sign', 'shopfront', 'chimney')
+NAME = re.compile(r'^(wall|wall_window|wall_door|corner_out|corner_in|floor|roof_hip|roof_valley|roof(?:_low|_high)?(?:_end_m|_end|_abut_m|_abut)?|step|door|shutters|windowbox|lamp|sign|shopfront|chimney|vent_high|vent)(?:-([nwd]{2}))?(_abut)?(_cut_m|_cut)?(_up)?(_b)?$')
+ADDONS = ('shutters', 'windowbox', 'lamp', 'sign', 'shopfront', 'chimney', 'vent', 'vent_high')
 ROOF = re.compile(r'^roof(_low|_high)?(_end|_abut)?(_m)?$')
 
 
@@ -598,7 +607,7 @@ def make(name, collection=None):
     elif kind == 'door': m, hinge = _door(coll, 'paint_b' if second else 'paint')
     elif kind in ADDONS:
         m = _addon(kind, second); base = 0.0 if kind != 'shopfront' else BASE
-        over = {'windowbox': {'-y': .2}, 'lamp': {'-y': .3}, 'sign': {'-y': .6}, 'shopfront': {'-y': .6}, 'chimney': {'+z': .4}}.get(kind, {})
+        over = {'windowbox': {'-y': .2}, 'lamp': {'-y': .3}, 'sign': {'-y': .6}, 'shopfront': {'-y': .6}, 'chimney': {'+z': .4}, 'vent': {'+y': .34}, 'vent_high': {'+y': .34}}.get(kind, {})
     elif kind in ('roof_hip', 'roof_valley'):
         m = _corner_roof(kind == 'roof_valley', tile, plaster); base = 0.0
         over = {'-z': .5} if kind == 'roof_valley' else {'-z': .5, '-x': EAVE + .12 - PROUD, '-y': EAVE + .12 - PROUD}
@@ -801,6 +810,8 @@ def _decorate(out, seeds):
         elif name.startswith('wall_window'): walls.append((lv, turn, x, y, 'window', LOOKS, seed))
         elif name.startswith('wall_door'): walls.append((lv, turn, x, y, 'door', None, seed))
         elif name in ('roof', 'roof_b'): chimneys.setdefault(seed, []).append((x, y, lv, turn))
+        elif re.match(r'roof(_high)?_end(_b)?$', name) and random.Random(f'{seed} vent {x} {y} {turn}').random() < .7:
+            extra.append(('vent_high' if '_high' in name else 'vent', x, y, lv, turn))                     # one to a gable: the half that is not mirrored
     for lv, turn, x, y, kind, options, seed in sorted(walls, key=lambda w: w[:5]):
         rng = random.Random(f'{seed} {x} {y} {lv} {turn}')
         dx, dy = (int(v) for v in map(round, _turned(1, 0, turn)))

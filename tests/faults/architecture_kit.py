@@ -98,4 +98,10 @@ FIXES = [
     ('what Godot places is turned as in Blender', [KIT],
      "'turn': int(o['kit turn'])", "'turn': 0",
      'test_kit_town', 'gridmap'),
+    ('a gable gets one small window, not one from each half', [KIT],
+     "re.match(r'roof(_high)?_end(_b)?$', name)", "re.match(r'roof(_high)?_end(_m)?(_b)?$', name)",
+     'test_kit_town', 'free gable'),
+    ('the pen draws no line down an inner corner that would stop short', [KIT],
+     "fold = name.startswith('corner_in')", "fold = False",
+     'test_kit_town', 'never along a seam'),
 ]
