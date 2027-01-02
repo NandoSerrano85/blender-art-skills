@@ -105,13 +105,61 @@ def walls(objs=None, least=.08):
     return out
 
 
+def _touches(o, trees, middle, gap):
+    """Does a corner of o lie within `gap` of one of the trees, or does a face of it cross one?"""
+    if any(tr.find_nearest(Vector(p), gap)[0] is not None for p in _world(o) - middle for tr in trees): return True
+    mine = _bvh(o, middle)
+    return any(mine.overlap(tr) for tr in trees)
+
+
+def _chain(root, parts, middle):
+    """Each thing on the next: plinth and walls on the ground and on each other, chimney on roof, porch on wall, steps at a door, gutter on
+    fascia, downpipe at gutter."""
+    out = []; kinds = {}
+    for o in parts: kinds.setdefault(o['house'], []).append(o)
+    say = lambda o, what, fix: out.append(should(f'{o.name} {what}', fix, object=o.name, check='house_check.sits'))
+    trees = lambda *k: [_bvh(o, middle) for n in k for o in kinds.get(n, [])]
+    def must_touch(kind, on, gap, what, fix, pick=lambda o: True):
+        under = trees(*on)
+        for o in kinds.get(kind, []):
+            if pick(o) and under and not _touches(o, under, middle, gap): say(o, what, fix)
+    foot = kinds.get('plinth') or kinds.get('floor')
+    if root is not None and root.get('house') == 'root' and foot:
+        up = min(float(_world(o)[:, 2].min()) for o in foot) - root.matrix_world.translation.z
+        if up > .05 * root.matrix_world.to_scale().z: say(foot[0], f'stands {up:.2f} m over the ground of its house', 'set it down')
+    must_touch('walls', ('plinth', 'floor'), .04, 'does not stand on its plinth or floor', 'set it down on them')
+    word = lambda o: o.name.split('.')[0].rsplit(' ', 1)[-1]
+    chimney = kinds.get('chimney', []); stacks = [o for o in chimney if word(o) not in ('cap', 'pot')]
+    roof = trees('roof')
+    for o in stacks:
+        if roof and not _touches(o, roof, middle, .04): say(o, 'does not stand on the roof', 'set the foot of the stack on the roof')
+    for o in chimney:
+        if o not in stacks and not _touches(o, [_bvh(q, middle) for q in chimney if q is not o] or roof, middle, .04): say(o, 'hangs in the air', 'set it on the stack')
+    porch = kinds.get('porch', [])
+    must_touch('porch', ('walls',), .06, 'stands off its wall', 'move it against the wall', lambda o: 'bracket' in o.name)
+    for o in porch:
+        if 'bracket' not in o.name and not _touches(o, [_bvh(q, middle) for q in porch if q is not o] + trees('walls'), middle, .06): say(o, 'hangs in the air', 'set it on its brackets')
+    must_touch('gutter', ('fascia', 'roof'), .04, 'hangs off the eaves', 'fix it to the fascia')
+    must_touch('downpipe', ('gutter',), .06, 'takes no water from a gutter', 'carry it up to the gutter')
+    doors = [_world(o) for o in kinds.get('leaf', [])]
+    for o in kinds.get('stair', []):
+        co = _world(o); lo, hi = co.min(0), co.max(0)
+        def at_door(d):
+            c = (d.min(0) + d.max(0)) / 2; gaps = np.maximum(0, np.maximum(lo[:2] - d.max(0)[:2], d.min(0)[:2] - hi[:2]))
+            return np.linalg.norm(gaps) < .35 and (lo[0] - .05 < c[0] < hi[0] + .05 or lo[1] - .05 < c[1] < hi[1] + .05)
+        if doors and not any(at_door(d) for d in doors): say(o, 'leads to no door', 'set the steps before a door')
+    return out
+
+
 def sits(objs=None, gap=.08):
     """What floats: a roof that is not on the walls, a door that stands free of its wall, steps over the ground, tiles flatter than they may lie."""
     out = []; houses = {}
     for o in _parts(objs): houses.setdefault(o.parent, []).append(o)
     for root, parts in houses.items():
         walls_ = [o for o in parts if o['house'] == 'walls']
-        if not walls_: continue
+        if not walls_:
+            if root is not None and root.get('house') == 'root': out.append(should(f'{root.name} has no walls', 'build them again', object=root.name, check='house_check.sits'))
+            continue
         middle = np.mean([_world(o).mean(0) for o in walls_], axis=0)
         trees = [_bvh(o, middle) for o in parts if o['house'] not in ('walls', 'glass', 'curtain', 'handle', 'leaf')]      # a wall's own face is not what lies on it
         stone = [_bvh(o, middle) for o in walls_]; bare = total = 0.0
@@ -128,11 +176,11 @@ def sits(objs=None, gap=.08):
             out.append(should(f'{bare / total:.0%} of the tops of the walls have nothing on them: a roof that floats, or none', 'carry the roof down to the wall head',
                               object=walls_[0].name, check='house_check.sits'))
         solid = [_bvh(o, middle) for o in parts if o['house'] in ('walls', 'frame')]
+        out += _chain(root, parts, middle)
         low = min(float(_world(o)[:, 2].min()) for o in parts)
         for o in parts:
             if o['house'] == 'leaf':
-                co = _world(o); c = Vector((co.min(0) + co.max(0)) / 2 - middle)
-                if solid and min(tr.find_nearest(c)[3] for tr in solid) > .65:
+                if solid and not _touches(o, solid, middle, .1):
                     out.append(should(f'{o.name} stands free of its wall', 'put the leaf back in its frame', object=o.name, check='house_check.sits'))
             elif o['house'] == 'stair' and float(_world(o)[:, 2].min()) > low + .05:
                 out.append(should(f'{o.name} does not reach the ground', 'run the lowest step down to it', object=o.name, check='house_check.sits'))
@@ -168,6 +216,33 @@ def _skin(T, p):
     return float(np.where(over, np.minimum(best, flat), best).min())
 
 
+def _through(a, b, data, mid, tris, box, trees, deep):
+    """How many points of a's edges lie in b where their faces cross: a beam through a wall has no corner and no middle of a side inside it."""
+    for o in (a, b):                                                  # one tree for each part and each house it is held against: building them is the cost
+        if (o, b.parent) not in trees: trees[o, b.parent] = _bvh(o, mid.setdefault(b.parent, mid[b]))
+    pairs = trees[a, b.parent].overlap(trees[b, b.parent])
+    if not pairs: return 0
+    tree = data[b][1]; n = 0; seen = set()
+    for i in sorted({i for i, _ in pairs}):
+        for u, v in ((0, 1), (1, 2), (2, 0)):
+            p, q = Vector(tris[a][i][u] - mid[b]), Vector(tris[a][i][v] - mid[b]); key = frozenset((p.to_tuple(4), q.to_tuple(4)))
+            if key in seen: continue
+            seen.add(key); d = q - p; size = d.length
+            if size < 2 * deep: continue
+            way = d / size; cuts = [0.0]
+            while len(cuts) < 24:                                     # where this edge goes through the skin of b; between two such places it may be inside
+                hit = tree.ray_cast(p + way * (cuts[-1] + 1e-4), way, size - cuts[-1] - 1e-4)
+                if hit[0] is None: break
+                cuts.append((hit[0] - p).length)
+            if len(cuts) == 1: continue
+            for x, y in zip(cuts, cuts[1:] + [size]):
+                w = p + way * ((x + y) / 2)
+                if y - x > 2 * deep and _in(tree, w, deep) and _skin(tris[b], np.array(w) + mid[b]) > deep:
+                    n += 1
+                    if n >= 3: return n
+    return n
+
+
 def inside(objs=None, deep=.005):
     """Faces inside each other: a part that runs more than `deep` into another, and two faces in one place that will flicker."""
     parts = _parts(objs); out = []; seen = {}
@@ -187,16 +262,18 @@ def inside(objs=None, deep=.005):
             key = (tuple(round(sum(c) / len(p), 3) for c in zip(*p)), (round(x / size, 2), round(y / size, 2), round(z / size, 2)))
             if key in seen: out.append(must(f'two faces of {seen[key]} and {o.name} lie in one place and will flicker', 'delete one', object=o.name, check='house_check.inside'))
             seen[key] = o.name
+    through = {}
     lows, highs = np.array([box[o][0] for o in parts]), np.array([box[o][1] for o in parts])
     for a in parts:
         me = _mesh(a); me.calc_loop_triangles()
         T = _world(a)[np.array([t.vertices[:] for t in me.loop_triangles])]; c = T.mean(1, keepdims=True)
         pts = np.vstack([c[:, 0], (T * .97 + c * .03).reshape(-1, 3), ((T + np.roll(T, -1, 1)) / 2 * .97 + c * .03).reshape(-1, 3)])
         for b in (parts[i] for i in np.nonzero(np.all((lows < box[a][1] - deep) & (highs > box[a][0] + deep), axis=1))[0]):   # only what its box reaches
-            if a is b or (a['house'] == b['house'] == 'ridge'): continue
+            if a is b or (a['house'] == b['house'] == 'ridge') or {a['house'], b['house']} == {'ridge', 'valley'}: continue      # the cap lies over the end of the lead
             lo, hi = box[b]
             near = pts[np.all((pts > lo) & (pts < hi), axis=1)]
             n = sum(_in(data[b][1], Vector(p - mid[b]), deep) and _skin(tris[b], p) > deep for p in near)
+            if not n: n = _through(a, b, data, mid, tris, box, through, deep)
             if n: out.append(should(f'{a.name} runs into {b.name} ({n} points of it are inside)', 'move it or end it at the face', object=a.name, check='house_check.inside'))
     return out
 

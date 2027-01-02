@@ -14,7 +14,7 @@ import house
 # (where the camera stands, what it looks at, lens, level camera with shift)
 VIEWS = {'eye': ((-4.5, -11, 1.6), (4.2, 2, 3.0), 32, True), 'above': ((-8.5, -11, 11.5), (4.2, 3, 2.4), 40, False),
          'close': ((-1.6, -3.4, 1.6), (2.4, 1.6, 4.5), 42, True)}
-FIGURE = (2.6, .35, 0)
+FIGURE = (2.1, .55, 0)
 
 
 def cottage():
@@ -59,6 +59,16 @@ def figure(at, height=1.7, name='figure'):
     return made
 
 
+def path(made, slabs=6):
+    """A few stone slabs from the foot of the steps away from the door."""
+    bpy.context.view_layer.update(); o = made['stair'][0]; co = [o.matrix_world @ v.co for v in o.data.vertices]
+    x, y = (min(c.x for c in co) + max(c.x for c in co)) / 2, min(c.y for c in co)
+    for k in range(slabs):
+        m = house._Mesh(); w, y0 = .9 - .05 * (k % 2), y - .16 - .68 * k; dx = (0, .05, -.04)[k % 3]
+        m.cell([(x - w / 2 + dx, y0 - .52), (x + w / 2 + dx, y0 - .52), (x + w / 2 + dx, y0), (x - w / 2 + dx, y0)], 0, .025, ('m',) * 6)
+        house._object('path', m, bpy.context.scene.collection, None, 'path', {'m': house.material('stone')}, bevel=.008)
+
+
 def ground(colour):
     bpy.ops.mesh.primitive_plane_add(size=600, location=(0, 0, -.002)); o = bpy.context.object; o.name = 'ground'
     m = bpy.data.materials.new('grass'); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']
@@ -84,7 +94,7 @@ def render(path):
 
 def build(plan=cottage, at=FIGURE):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    made = house.build(plan(), 'cottage'); figure(at)
+    made = house.build(plan(), 'cottage'); figure(at); path(made)
     return made
 
 
@@ -114,8 +124,11 @@ def weathered(made, plinth=.3):
         dirt = op('MULTIPLY', splash, noise((5, 5, 5)))
         for box in sills:
             xs, ys, zs = zip(*box)
-            here = op('MULTIPLY', op('MULTIPLY', within(x, min(xs) + .04, max(xs) - .04), within(y, min(ys) - .02, max(ys) + .02)), op('LESS_THAN', z, min(zs) + .001))
-            dirt = op('MAXIMUM', dirt, op('MULTIPLY', op('MULTIPLY', here, fade(min(zs), .7)), noise((22, 22, 1.5))))
+            along, across, a0, a1, b0, b1 = (x, y, min(xs), max(xs), min(ys), max(ys)) if max(xs) - min(xs) >= max(ys) - min(ys) else (y, x, min(ys), max(ys), min(xs), max(xs))
+            for end, long in ((a0 + .06, .75), (a1 - .06, .5)):        # water leaves a sill at its two ends: a soft streak under each, one longer
+                near_end = op('MAXIMUM', op('SUBTRACT', 1.0, op('DIVIDE', op('ABSOLUTE', op('SUBTRACT', along, end)), .11)), 0.0)
+                here = op('MULTIPLY', op('MULTIPLY', near_end, within(across, b0 - .02, b1 + .02)), op('LESS_THAN', z, min(zs) + .001))
+                dirt = op('MAXIMUM', dirt, op('MULTIPLY', op('MULTIPLY', here, fade(min(zs), long)), noise((22, 22, 1.5))))
         into = bsdf.inputs['Base Color']; mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
         if into.links: nt.links.new(into.links[0].from_socket, mix.inputs[6])
         else: mix.inputs[6].default_value = into.default_value
@@ -132,6 +145,13 @@ def day(folder):
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SPP', 48)); sc.cycles.use_denoising = True
     glass = house.material('glass').node_tree.nodes['Principled BSDF']          # a little of the sky in the panes, or by day they are black holes
     glass.inputs['Emission Color'].default_value = (.22, .36, .55, 1); glass.inputs['Emission Strength'].default_value = .22
+    pane = house.material('glass')
+    for k, o in enumerate(made.get('glass', [])):                              # not every window the same: a curtained one lets its cloth show, some catch more sky
+        curtained = any(c.name.split()[-2] == o.name.split()[-2] for c in made.get('curtain', []))
+        if curtained or k % 3 == 0:
+            m = pane.copy(); m.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value = .03 if curtained else .6; o.data.materials[0] = m
+    cloth = house.material('cloth').node_tree.nodes['Principled BSDF']
+    cloth.inputs['Emission Color'].default_value = (.9, .8, .6, 1); cloth.inputs['Emission Strength'].default_value = .18
     size(1200, 900)
     for name, view in VIEWS.items(): camera(*view); render(os.path.join(folder, f'day_{name}.png'))
 

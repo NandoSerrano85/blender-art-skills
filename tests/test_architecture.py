@@ -2,7 +2,7 @@
 a person needs and of the size their bricks are, every builder refusal is in words, and house_check names each fault put into a house on
 purpose and stays silent on sound ones. Everything is read from the finished meshes.
 """
-SECONDS = 100
+SECONDS = 115
 import math, os, re, sys
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out
@@ -516,5 +516,106 @@ def _():
         advised(make, r'overhang of ([\d.]+)')
     def storey(v): p = house.Plan(RECT, storey=2.4 if v is None else v); p.door(0, at=4); p.window(0, at=1.5); built(p)
     advised(storey, r'give ([\d.]+) or more')
+
+@case('every door opens free of its frame and wall the way the page says, inner doors too, whichever way the plan is drawn')
+def _():
+    for pts in (RECT, [(0, 0), (0, 6), (8, 6), (8, 0)]):
+        for a, b in (((4, 0), (4, 6)), ((4, 6), (4, 0))):
+            p = house.Plan(pts); p.door(0, at=3); p.partition(a, b); p.door('p0', at=2); made = built(p)
+            shut = [tree(o) for o in made['walls'] + made['frame']]
+            for leaf in made['leaf']:
+                for angle in (20, 55, 85):
+                    leaf.rotation_euler.z = leaf['house opens'] * math.radians(angle); bpy.context.view_layer.update()
+                    expect(not any(tree(leaf).overlap(t) for t in shut), f'{leaf.name}, {pts[1]}, partition from {a}: opened {angle} degrees it runs through')
+
+
+@case('the ridge tiles reach every stack, a hip keeps its cap beside one, and the lead of a valley reaches the ridge')
+def _():
+    p = house.Plan(RECT); p.roof('hip'); p.chimney(at=(.6, 3)); made = built(p)
+    caps = np.vstack([world(o) for o in made['ridge']])
+    between(float(np.linalg.norm(caps[:, :2] - np.array((2.0, 2.0)), axis=1).min()), 0, 1.3, 'the hip has no cap over its middle: metres to the nearest')
+    import cottage
+    made = built(cottage.cottage()); end = world(made['valley'][0])[:, :2].max(0)
+    near(float(end[0]), 6.85, .03, 'the valley lead stops short of the ridge'); near(float(end[1]), 3.45, .03, 'the valley lead stops short of the ridge')
+    q = house.Plan(RECT); q.chimney(at=(4, 1.2)); made = built(q); stack = world(made['chimney'][0]); roof = tree(made['roof'][0])
+    top = roof.ray_cast(Vector((4, 1.2, 20)), Vector((0, 0, -1)))[0].z
+    expect(stack[:, 2].max() > top + .9, f'a stack down a slope stands {stack[:, 2].max() - top:.2f} m over the tiles')
+
+
+@case('one porch and one flight to a door, two where there are two, and what does not fit is refused by name')
+def _():
+    p = house.Plan(RECT); p.door(0, at=3); p.door(2, at=3); p.steps(); p.steps(); p.porch(); p.porch(); made = built(p)
+    ys = sorted(float(world(o)[:, 1].mean()) for o in made['stair']); expect(len(ys) == 2 and ys[0] < 0 < 6 < ys[1] and len(made['porch']) == 6, f'flights at y {ys}, {len(made["porch"])} porch parts')
+    p = house.Plan(RECT); p.door(0, at=1.5); p.door(0, at=5.5); p.steps((0, 1.5)); p.steps((0, 5.5)); made = built(p)
+    xs = sorted(float(world(o)[:, 0].mean()) for o in made['stair']); near(xs[0], 1.5, .1, 'the first flight'); near(xs[1], 5.5, .1, 'the second flight')
+    def refused(make, words):
+        bpy.ops.wm.read_factory_settings(use_empty=True); raises(lambda: house.build(make()), words); expect(not bpy.data.objects, f'{words!r}: something was left')
+    def plan(pts=RECT, roof=None, storey=None, doors=((0, 4),), **k):
+        p = house.Plan(pts, storey=storey, **k)
+        for w, at in doors: p.door(w, at=at)
+        if roof: p.roof(roof)
+        return p
+    def with_(p, *calls):
+        for name, a, k in calls: getattr(p, name)(*a, **k)
+        return p
+    refused(lambda: with_(plan(), ('steps', (), {}), ('steps', (), {})), 'has its steps already')
+    for roof, n in (('hip', 2), (None, 3)):
+        refused(lambda: with_(plan(roof=roof), *[('chimney', (), {})] * n), 'stand in another one')
+    refused(lambda: with_(plan(), ('chimney', (), dict(at=(2, 3))), ('chimney', (), dict(at=(2.2, 3)))), 'touches the one')
+    refused(lambda: with_(plan(roof='flat'), ('roof', ('flat',), dict(parapet=.05))), 'lies in its coping')
+    refused(lambda: with_(plan([(0, 0), (9, 0), (9, 6), (5.4, 6), (5.4, 2), (4, 2), (4, 6), (0, 6)], 'flat', 3.0, ((3, 2),)), ('porch', (), dict(out=1.5))), 'wall beside or opposite')
+    refused(lambda: with_(plan(ELL, 'flat', 3.0, ((2, 4.1), (3, .9))), ('porch', (2,), {}), ('porch', (3,), {})), 'two porches')
+    refused(lambda: with_(plan(ELL, 'flat', 3.0, ((2, 4.1), (3, .9))), ('steps', (2,), {}), ('steps', (3,), {})), 'two flights')
+    refused(lambda: with_(plan(doors=((0, 1.0),)), ('steps', (), dict(width=4))), 'wider than wall')
+    refused(lambda: with_(plan([(0, 0), (9, 0), (9, 7), (0, 7)]), ('window', (0,), dict(at=5.36)), ('porch', (), {})), 'before the window')
+    refused(lambda: plan().door(2, at=3, height=.4), 'is no door'); refused(lambda: house.Plan(RECT, plinth=.02), 'plinth')
+    p = house.Plan([(0, 0), (9, 0), (9, 7), (0, 7)]); p.door(0, at=4); p.porch(out=1.5); p.roof('flat'); built(p); expect(not hc.check(quiet=True), f'a porch under a coping: {hc.check(quiet=True)}')
+
+
+@case('check: what goes right through, and what touches nothing, is named')
+def _():
+    def fresh():
+        p = house.Plan(RECT); p.door(0, at=4); p.window(0, at=1.6); p.chimney(); p.steps(); p.porch(); return built(p)
+    def beam(made, lo, hi):
+        m = house._Mesh(); m.cell([(lo[0], lo[1]), (hi[0], lo[1]), (hi[0], hi[1]), (lo[0], hi[1])], lo[2], hi[2], ('m',) * 6)
+        house._object('beam', m, bpy.context.scene.collection, made['root'][0], 'beam', {'m': house.material('metal')}); bpy.context.view_layer.update()
+    made = fresh(); beam(made, (3, -1, 1.2), (3.1, 8, 1.3)); named(hc.inside(), 'beam runs into h walls', 'should fix')
+    def moved_(kind, axis, d, words):
+        made = fresh()
+        for o in made[kind]: setattr(o.location, axis, getattr(o.location, axis) + d)
+        bpy.context.view_layer.update(); named(hc.sits(), words, 'should fix')
+    moved_('chimney', 'z', 2, 'does not stand on the roof'); moved_('porch', 'y', -1, 'stands off its wall'); moved_('gutter', 'z', -.5, 'hangs off the eaves')
+    moved_('downpipe', 'y', -1, 'no water from a gutter'); moved_('stair', 'y', -.5, 'leads to no door'); moved_('stair', 'x', 3, 'leads to no door')
+    made = fresh()
+    for o in made['root'][0].children: o.location.z += 2
+    bpy.context.view_layer.update(); named(hc.sits(), 'over the ground of its house', 'should fix')
+    made = fresh(); bpy.data.objects.remove(made['walls'][0]); named(hc.sits(), 'has no walls', 'should fix')
+    p = house.Plan(RECT, storey=3.6); p.door(0, at=4, height=3.0); built(p); expect(not hc.sits(), f'a high door is in its frame: {hc.sits()}')
+
+
+@case('handles, plinth, downpipes, courses, bevels, the collection and the seed are as the page says')
+def _():
+    p = house.Plan(RECT); p.door(0, at=4); p.window(0, at=1.6); made = built(p)
+    knob = world(made['handle'][0]); between(float(knob[:, 2].mean()) - .3, .9, 1.15, 'the handle over the floor')
+    near(float(world(made['plinth'][0])[:, 1].min()), -house.PLINTH_OUT, .012, 'the plinth stands out from the wall')
+    expect(len(made['downpipe']) == 2, f'{len(made["downpipe"])} downpipes')
+    me = made['roof'][0].data; uv = me.uv_layers.active.data
+    v = [uv[i].uv[1] for f in me.polygons if me.materials[f.material_index].name == 'house tile' and .05 < f.normal.z < .999 for i in f.loop_indices]
+    near(float(min(v)), 0, .02, 'the courses start at the eave')
+    sharp = house.triangles(built(simple())); bpy.ops.wm.read_factory_settings(use_empty=True); plain = house.triangles(house.build(simple(), 'h', bevel=False))
+    expect(plain < sharp - 100, f'bevel=False: {plain} triangles, {sharp} with')
+    bpy.ops.wm.read_factory_settings(use_empty=True); c = bpy.data.collections.new('street'); bpy.context.scene.collection.children.link(c); made = house.build(simple(), 'h', collection=c)
+    expect(made['walls'][0].name in c.objects, 'collection= is not used')
+    hung = set()
+    for seed in range(1, 6):
+        q = house.Plan(RECT, storeys=2, seed=seed)
+        for s_ in (0, 1):
+            for at in (1.6, 4, 6.4): q.window(0, at=at, storey=s_)
+        hung.add(tuple(sorted(o.name for o in built(q)['curtain'])))
+    expect(len(hung) > 1, 'every seed hangs the same curtains')
+    built(simple()); house.drawn(); m = house.material('brick'); house.fade(m)
+    into = next(n for n in m.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].links[0].from_node
+    expect(into.type == 'MIX', 'fade() does not stand between the picture and the surface')
+    house.drawn(); expect(len([i for i in bpy.data.images if 'picture' in i.name]) <= 3, f'old pictures stay: {[i.name for i in bpy.data.images]}')
 
 main()
