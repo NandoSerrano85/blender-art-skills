@@ -78,7 +78,7 @@ def build():
 def day(folder):
     import studio
     made = build(); ground((.09, .15, .035))
-    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=34, azimuth=-28, expose=.75)
+    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=34, azimuth=-28, expose=.4)
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SPP', 48)); sc.cycles.use_denoising = True
     size(1200, 900)
     for name, view in VIEWS.items(): camera(*view); render(os.path.join(folder, f'day_{name}.png'))
