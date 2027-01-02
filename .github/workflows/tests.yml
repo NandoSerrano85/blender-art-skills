@@ -50,33 +50,44 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The suite, and on 5.3 the fault table, in shares. One machine can be twice as slow as the next: the suite takes 75 to 130 minutes in all.
+          # The suite, and on 5.3 the fault table, in shares. One machine can be twice as slow as the next: the suite takes 90 to 190 minutes in all.
           # tests/test_static.py holds that the shares are complete.
-          - {blender: '5.3', python: '3.13', suite: '1/5', part: 'suite1'}
-          - {blender: '5.3', python: '3.13', suite: '2/5', part: 'suite2'}
-          - {blender: '5.3', python: '3.13', suite: '3/5', part: 'suite3'}
-          - {blender: '5.3', python: '3.13', suite: '4/5', part: 'suite4'}
-          - {blender: '5.3', python: '3.13', suite: '5/5', part: 'suite5'}
-          - {blender: '5.2', python: '3.13', suite: '1/5', part: 'suite1'}
-          - {blender: '5.2', python: '3.13', suite: '2/5', part: 'suite2'}
-          - {blender: '5.2', python: '3.13', suite: '3/5', part: 'suite3'}
-          - {blender: '5.2', python: '3.13', suite: '4/5', part: 'suite4'}
-          - {blender: '5.2', python: '3.13', suite: '5/5', part: 'suite5'}
-          - {blender: '5.1', python: '3.13', suite: '1/5', part: 'suite1'}
-          - {blender: '5.1', python: '3.13', suite: '2/5', part: 'suite2'}
-          - {blender: '5.1', python: '3.13', suite: '3/5', part: 'suite3'}
-          - {blender: '5.1', python: '3.13', suite: '4/5', part: 'suite4'}
-          - {blender: '5.1', python: '3.13', suite: '5/5', part: 'suite5'}
-          - {blender: '5.0', python: '3.11', suite: '1/5', part: 'suite1'}
-          - {blender: '5.0', python: '3.11', suite: '2/5', part: 'suite2'}
-          - {blender: '5.0', python: '3.11', suite: '3/5', part: 'suite3'}
-          - {blender: '5.0', python: '3.11', suite: '4/5', part: 'suite4'}
-          - {blender: '5.0', python: '3.11', suite: '5/5', part: 'suite5'}
-          - {blender: '5.3', python: '3.13', faults: '1/5', part: 'faults1'}
-          - {blender: '5.3', python: '3.13', faults: '2/5', part: 'faults2'}
-          - {blender: '5.3', python: '3.13', faults: '3/5', part: 'faults3'}
-          - {blender: '5.3', python: '3.13', faults: '4/5', part: 'faults4'}
-          - {blender: '5.3', python: '3.13', faults: '5/5', part: 'faults5'}
+          - {blender: '5.3', python: '3.13', suite: '1/7', part: 'suite1'}
+          - {blender: '5.3', python: '3.13', suite: '2/7', part: 'suite2'}
+          - {blender: '5.3', python: '3.13', suite: '3/7', part: 'suite3'}
+          - {blender: '5.3', python: '3.13', suite: '4/7', part: 'suite4'}
+          - {blender: '5.3', python: '3.13', suite: '5/7', part: 'suite5'}
+          - {blender: '5.3', python: '3.13', suite: '6/7', part: 'suite6'}
+          - {blender: '5.3', python: '3.13', suite: '7/7', part: 'suite7'}
+          - {blender: '5.2', python: '3.13', suite: '1/7', part: 'suite1'}
+          - {blender: '5.2', python: '3.13', suite: '2/7', part: 'suite2'}
+          - {blender: '5.2', python: '3.13', suite: '3/7', part: 'suite3'}
+          - {blender: '5.2', python: '3.13', suite: '4/7', part: 'suite4'}
+          - {blender: '5.2', python: '3.13', suite: '5/7', part: 'suite5'}
+          - {blender: '5.2', python: '3.13', suite: '6/7', part: 'suite6'}
+          - {blender: '5.2', python: '3.13', suite: '7/7', part: 'suite7'}
+          - {blender: '5.1', python: '3.13', suite: '1/7', part: 'suite1'}
+          - {blender: '5.1', python: '3.13', suite: '2/7', part: 'suite2'}
+          - {blender: '5.1', python: '3.13', suite: '3/7', part: 'suite3'}
+          - {blender: '5.1', python: '3.13', suite: '4/7', part: 'suite4'}
+          - {blender: '5.1', python: '3.13', suite: '5/7', part: 'suite5'}
+          - {blender: '5.1', python: '3.13', suite: '6/7', part: 'suite6'}
+          - {blender: '5.1', python: '3.13', suite: '7/7', part: 'suite7'}
+          - {blender: '5.0', python: '3.11', suite: '1/7', part: 'suite1'}
+          - {blender: '5.0', python: '3.11', suite: '2/7', part: 'suite2'}
+          - {blender: '5.0', python: '3.11', suite: '3/7', part: 'suite3'}
+          - {blender: '5.0', python: '3.11', suite: '4/7', part: 'suite4'}
+          - {blender: '5.0', python: '3.11', suite: '5/7', part: 'suite5'}
+          - {blender: '5.0', python: '3.11', suite: '6/7', part: 'suite6'}
+          - {blender: '5.0', python: '3.11', suite: '7/7', part: 'suite7'}
+          - {blender: '5.3', python: '3.13', faults: '1/8', part: 'faults1'}
+          - {blender: '5.3', python: '3.13', faults: '2/8', part: 'faults2'}
+          - {blender: '5.3', python: '3.13', faults: '3/8', part: 'faults3'}
+          - {blender: '5.3', python: '3.13', faults: '4/8', part: 'faults4'}
+          - {blender: '5.3', python: '3.13', faults: '5/8', part: 'faults5'}
+          - {blender: '5.3', python: '3.13', faults: '6/8', part: 'faults6'}
+          - {blender: '5.3', python: '3.13', faults: '7/8', part: 'faults7'}
+          - {blender: '5.3', python: '3.13', faults: '8/8', part: 'faults8'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
