@@ -25,12 +25,12 @@ m.clip(r, 'idle')                                      # before the first pose, 
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
 m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24, posed=True)      # posed: the skeleton as it stands, not only the curves; loop_notes: the same as findings
 m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
+m.hand(r, 'L', 'fist', 12);  m.hold(r, 'R', sword)      # fingers: rest (how every new clip starts), open, palm, fist, point, hilt; then rig_check.grip(r, sword, 'R')
 m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
 m.export_fbx('/tmp/fox.fbx', r)                        # for Unreal, Unity, Maya: metres, triangles, pictures inside the file, and the same kind of report
 m.moments(r, 'idle', '/tmp/moments.png')               # the frames that matter on one sheet: first, extremes, take-off and landing, fastest, and the seam of the loop
 m.foot_strip(r, 'shin.L', '/tmp/foot.png', 1, 24)      # the planted foot on every frame: a ring where it is, a line where it first stood
-paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp')      # m.frames('/tmp/f', at=[1, 9, 14]): only those frames
-m.join(paths, '/tmp/look.webp', times=3)               # the file to open and watch
+paths = m.frames('/tmp/f', 1, 24);  m.strip(paths, '/tmp/sheet.png');  m.join(paths, '/tmp/idle.webp');  m.join(paths, '/tmp/look.webp', times=3)      # the last is the file to open and watch; at=[1, 9, 14]: only those frames
 ```
 
 `pose` turns bones about the world's axes at rest, whichever way they were drawn: for a figure facing -Y, x nods, z turns, y tilts (also on an imported person whose bones have Y up; any other rig that is turned in its object: its own axes). On a person's rig it refuses what no measured person does, unless `meant=True` (numbers and sources: `references/joints.md`). `walk` and `jump` key plain bones, and stop at Euler bones, IK and control rigs.

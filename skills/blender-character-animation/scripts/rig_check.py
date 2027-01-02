@@ -878,11 +878,82 @@ def _fbx_facts(root, held=()):
     return out
 
 
+# ------------------------------------------------------------------ a prop in a hand
+FINGERS = ('index', 'middle', 'ring', 'little')
+SOFT = .008                                               # how far the flesh of the palm and of the thumb's ball gives round what is held, m
+
+
+def _mesh_of(objects, M):
+    """Points and triangles of these meshes as they are drawn without outlines, carried by M @ matrix_world."""
+    V, F = [], []; dg = bpy.context.evaluated_depsgraph_get()
+    for o in objects:
+        off = [m for m in o.modifiers if m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport]
+        for m in off: m.show_viewport = False
+        if off: dg.update()
+        E = o.evaluated_get(dg); me = E.to_mesh(); me.calc_loop_triangles(); T = M @ o.matrix_world; n = len(V)
+        V += [T @ v.co for v in me.vertices]; F += [tuple(n + i for i in t.vertices) for t in me.loop_triangles]
+        E.to_mesh_clear()
+        for m in off: m.show_viewport = True
+    return V, F
+
+
+def _tree(V, F):
+    tree = BVHTree.FromPolygons(V, F)
+
+    def far(p):
+        """How far p lies outside the surface: negative inside it."""
+        q, n, _, d = tree.find_nearest(p); return d if (p - q).dot(n) >= 0 else -d
+    return far
+
+
+def _finger_skins(rig, side):
+    """The meshes bound to this rig that carry the fingers of one side."""
+    return [o for o in bpy.data.objects if o.type == 'MESH' and f'index 3.{side}' in o.vertex_groups and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
+
+
 def grip(rig, prop, side, meshes=None, near=.003, quiet=False):
-    """Is a prop held? Every fingertip on it within `near` (metres), nothing of the hand through it, the palm against it, the thumb over the
-    fingers and not through them. For hands with fingers (figure.retopo(fingers=True)), posed with motion.hold: hands.py of blender-character-animation."""
-    import hands
-    return hands.check_grip(rig, prop, side, meshes, near, quiet)
+    """Is a prop held? Measured on the skin as it is posed now: every fingertip on the prop within `near` (metres), none of the hand through it,
+    the palm against it, and the thumb resting on the prop or over the fingers, not through them. For hands with fingers
+    (figure.retopo(fingers=True)), held with motion.hold. Returns {'gap': {finger: how far its tip is off, m}, 'deep': the deepest the hand
+    is inside the prop, m, 'notes'}."""
+    meshes = list(meshes or _finger_skins(rig, side)); parts = [o for o in (prop, *prop.children_recursive) if o.type == 'MESH']
+    if not meshes: raise ValueError(f'grip: no mesh bound to {rig.name} carries the fingers of side {side!r}')
+    if not parts: raise ValueError(f'grip: {prop.name} has no mesh')
+    bpy.context.view_layer.update(); held = _tree(*_mesh_of(parts, Matrix.Identity(4)))
+    notes = []; gap = {}; deep = {}; mm = lambda d: f'{d * 1000:.0f} mm'; tips = {f'{f} 3.{side}': f for f in (*FINGERS, 'thumb')}
+    for o in meshes:
+        V, F = _mesh_of([o], Matrix.Identity(4))
+        if len(V) != len(o.data.vertices): raise ValueError(f'grip: a modifier of {o.name} adds or removes points, so the skin of each finger cannot be told apart: turn it off for the check')
+        at = {g.index: g.name for g in o.vertex_groups}; part = []
+        for v in o.data.vertices:
+            w = max(((g.weight, at.get(g.group, '')) for g in v.groups), default=(0, ''))
+            name = w[1]; finger = name.split(' ')[0] if name.endswith('.' + side) else ''
+            part.append(('hand' if name == 'hand.' + side else 'ball' if name == f'thumb 1.{side}' else finger if finger in (*FINGERS, 'thumb') else '', tips.get(name)))
+        fingers = _tree(V, [t for t in F if all(part[i][0] in FINGERS for i in t)])
+        for (who, tip), p in zip(part, V):
+            if not who: continue
+            d = held(p); deep[who] = min(deep.get(who, 0.0), d)
+            if tip: gap[tip] = min(gap.get(tip, 1e9), max(d, 0.0), *([abs(fingers(p))] if tip == 'thumb' else []))
+            if who == 'thumb': deep['thumb through'] = min(deep.get('thumb through', 0.0), fingers(p))
+    for f in (*FINGERS, 'thumb'):
+        if gap.get(f, 0) > near:
+            notes.append(must(f'the {f} finger stands {mm(gap[f])} off {prop.name}' if f != 'thumb' else f'the thumb stands {mm(gap[f])} off {prop.name} and off the fingers', 'Hold it again (motion.hold), or move the grip to where the hand can close round it', object=prop.name))
+    for who in ('hand', 'ball', *FINGERS, 'thumb'):
+        if deep.get(who, 0) < -(SOFT if who in ('hand', 'ball') else near):
+            notes.append(must(f'{dict(hand="the palm", ball="the ball of the thumb", thumb="the thumb").get(who, f"the {who} finger")} passes {mm(-deep[who])} into {prop.name}', 'Hold it again (motion.hold); a prop that was moved or a pose keyed since goes through the hand', object=prop.name))
+    if deep.get('thumb through', 0) < -near:
+        notes.append(must(f'the thumb passes {mm(-deep["thumb through"])} through the fingers', 'Lay it over them: motion.hold or motion.hand(rig, side, "fist")', object=prop.name))
+    palm = min((held(p) for o in meshes for p in _palm_points(rig, side, o)), default=0.0)
+    if palm > max(near, .005): notes.append(must(f'the grip of {prop.name} lies {mm(palm)} off the palm', 'Hold it again (motion.hold), which sets the grip against the palm', object=prop.name))
+    finding.done(notes, prop.name, 'rig_check.grip', quiet, f'{prop.name}: held, fingertips within {mm(max(gap.values(), default=0))}')
+    return {'gap': {k: v for k, v in gap.items()}, 'deep': -min(deep.values(), default=0.0), 'notes': notes}
+
+
+def _palm_points(rig, side, mesh):
+    """The posed points of the skin that follows the hand bone alone or nearly."""
+    V, _ = _mesh_of([mesh], Matrix.Identity(4)); at = mesh.vertex_groups.get('hand.' + side)
+    if not at: return []
+    return [p for v, p in zip(mesh.data.vertices, V) if any(g.group == at.index and g.weight > .6 for g in v.groups)]
 
 
 def every_rig(quiet=False):

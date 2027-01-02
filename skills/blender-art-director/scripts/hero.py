@@ -82,8 +82,8 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, target=N
         if target: p['hero target'] = target                                    # it stays on the detailed part, for the next build
         l.pop('hero target', None)
         if p.get('hero target') is not None: l['hero target'] = p['hero target']
-        for k in ('kit figure', 'kit heads'):
-            if p.get(k): l[k] = p[k]
+        if p.get('kit figure'): l['kit figure'] = p['kit figure']
+        if p.get('kit heads'): l['kit heads'] = p['kit heads']
     said = wrong + ([_untargeted().of(r['parts'][0].name)] if character and not aim and not wrong else [])
     said += [should(f'the hands of {p.name} are mittens, on a figure of {p["kit heads"]:.1f} heads', 'Build them with fingers: figure.retopo(body, fingers=True). Only a chibi, under 3.5 heads, keeps mittens', object=light[p].name)
              for p in parts if p.get('kit figure') == 'body' and p.get('kit heads', 0) >= 3.5 and 'index 1.L' not in p.vertex_groups]

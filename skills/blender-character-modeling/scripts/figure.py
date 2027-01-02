@@ -691,7 +691,8 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         crown, pivot, chin = crown - pivot + bend(pivot), bend(pivot), bend(chin)     # the head stays upright
         neck_top = chin.z; lost = H - crown.z               # the height the stoop took: a measure against the standing person adds it back
     b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck_top
-    b.mesh['kit figure'], b.mesh['kit heads'] = 'body', round(H / hd, 2)
+    b.mesh['kit figure'] = 'body'
+    b.mesh['kit heads'] = round(H / hd, 2)
     if stoop > 30: b.stooped = lost
     if A: b.age = A['years']                                  # figure_check.anatomy compares a child with the preset of its age
     b.head_at = chin
@@ -918,7 +919,7 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
     o = bpy.data.objects.new(mesh.name, mesh); bpy.context.scene.collection.objects.link(o)
     for g in names: o.vertex_groups.new(name=g)
     if material or me.materials: mesh.materials.append(material or me.materials[0])
-    o['kit figure'] = 'body'; o['kit heads'] = body.mesh.get('kit heads', 0); b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
+    o['kit heads'] = body.mesh.get('kit heads', 0); o['kit figure'] = 'body'; b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
     for k in ('head_at', 'age', 'stooped'):
         if hasattr(body, k): setattr(b, k, getattr(body, k))
     b.placed = (o.matrix_world.copy(), Vector(J['hips']))
