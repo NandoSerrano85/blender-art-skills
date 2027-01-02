@@ -11,7 +11,7 @@ so that CI can spread it over several jobs.
 
 Add an entry with every fix, in a file of your own in tests/faults/. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, os, queue, re, runpy, shutil, signal, subprocess, sys, tempfile, threading, time
+import concurrent.futures, copy, os, queue, re, runpy, shutil, signal, subprocess, sys, tempfile, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -9074,7 +9074,7 @@ def table(old, folder, names):
         if name in ('__pycache__', '.DS_Store'): continue       # what Python and macOS leave behind; git ignores both
         where = f'tests/faults/{name}'
         if not name.endswith('.py'): raise ValueError(f'{where} is not a .py file: its faults would not be read')
-        try: fixes = runpy.run_path(os.path.join(folder, name), init_globals=dict(names)).get('FIXES')
+        try: fixes = runpy.run_path(os.path.join(folder, name), init_globals=copy.deepcopy(names)).get('FIXES')
         except (Exception, SystemExit) as e: raise ValueError(f'{where} does not load: {type(e).__name__}: {e}') from e
         if not isinstance(fixes, list) or not fixes: raise ValueError(f'{where} has no FIXES, a list with at least one entry')
         parts.append((where, fixes))
@@ -9089,9 +9089,17 @@ def table(old, folder, names):
     return [entry for _, fixes in parts for entry in fixes]
 
 
-# the short names of the folders above (K, RIG, LEAVING ...), for the files in tests/faults/: every capital name that holds only paths in skills/
-FOLDERS = {name: value for name, value in list(globals().items()) if name.isupper() and all(str(path).startswith('skills/') for path in (value if isinstance(value, list) else [value]))}
-FIXES = table(FIXES, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faults'), FOLDERS)
+def folders(names):
+    """The short names of folders among `names` (K, RIG, LEAVING ...): capital, and one path in skills/ or more, nothing else."""
+    paths = lambda value: value if isinstance(value, (list, tuple)) else [value]
+    return {name: value for name, value in names.items() if name.isupper() and paths(value) and all(str(path).startswith('skills/') for path in paths(value))}
+
+
+FOLDERS = folders(dict(globals()))          # for the files in tests/faults/
+try: FIXES = table(FIXES, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faults'), FOLDERS)
+except ValueError as e:
+    if __name__ != '__main__': raise
+    sys.exit(str(e))                        # run as a script, the sentence says it all
 
 
 def main():
