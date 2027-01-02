@@ -41,8 +41,10 @@ Scene of the pictures: 14 m ground, two oaks (6 and 5 m, level `near`), a boulde
 | Export | 8 s (bake 6, write 2), peak memory 0.6 GB |
 | Files | `meadow.glb` 4.5 MB, grass 38 KB, places 752 KB, json 1.7 KB |
 | Triangles in `meadow.glb` | 70,900 (the two oaks about 49,000) |
-| Grass | 10,065 tufts of 63 triangles, 634,000 if all are drawn; 8 MultiMeshes; no shadow pass |
-| Godot 4.6, 960 x 600, three suns | 43 to 54 draw calls, 199,000 to 257,000 primitives a frame as it reports them, 111 MB video memory |
+| Grass | 10,065 tufts of 63 triangles, 634,000 worked through while they are near; one MultiMesh to a square of 9 m and kind; no shadow pass |
+| Godot 4.6, 960 x 600, three suns | 111 MB video memory. Godot's count of primitives counts one tuft to a MultiMesh, so it leaves the grass out |
+| A 60 m meadow, 35,985 tufts, 2.3 million triangles of grass, software Vulkan | camera 500 m off: 10 ms a frame (80 ms before the squares, 9 ms with the grass hidden); near by: 330 ms against 44 ms without grass. Software times: the ratios count |
+| Cards, as whole cards over the crown's outline | about 21 layers at `near` and `middle`, 10 at `far`, again in the shadow maps |
 
 With the picture trees (every leaf) the same export took 44 s, 2.0 GB, and wrote 46 MB.
 
@@ -66,7 +68,7 @@ Eevee at true size, 1080 lines, 40 degree view, worst outline of four sides, mea
 |---|---|---|---|---|
 | `near` against `picture`, 20 m | 24,600 against 938,000 | 6 % | 1.04 | 3 |
 | `middle` against `near`, 40 m | 8,500 | 6 % | 0.96 | 3 |
-| `far` against `middle`, 120 m | 1,900 | 9 % | 0.95 | 6 |
+| `far` against `middle`, 120 m | 2,400 | 8 % | 0.95 | 5 |
 
 The test allows 12 %, an area of 0.9 to 1.1 and a colour of 8. The picture tree is point for point what it was on main.
 The first levels (balls with a few large cards) looked bald and coarse; cards with cut-out leaves spread over the whole mass replaced them.

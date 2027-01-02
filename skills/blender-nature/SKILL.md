@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send every file as a module, in this order, before your own code: `parts`, `nodes`, `green`, `tree`, `flora`, `wind`, `drawn`, `land`, `finding`, `nature_check`, `game`, each with
+These scripts call each other. Where files cannot be put on the path, send every file as a module, in this order, before your own code: `parts`, `nodes`, `green`, `tree`, `flora`, `wind`, `land`, `drawn`, `finding`, `nature_check`, `game`, each with
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python

@@ -115,10 +115,15 @@ def _material(m):
 
 
 def _lamp():
-    """The sun the leaves read: the land.sun of the scene in hand, whatever its name, else a sun of the user's strong enough to light the
-    paint, else a new one. A second sun beside the user's own would fill the shadows."""
+    """The sun the leaves read: the one found, else a new one. A second sun beside the user's own would fill the shadows."""
+    return found_lamp() or sun()
+
+
+def found_lamp():
+    """The sun of the scene that the paint reads: the land.sun in hand, whatever its name, else a sun of the user's strong enough to light
+    the paint, else None."""
     suns = [x for x in bpy.context.scene.objects if x.type == 'LIGHT' and x.data.type == 'SUN' and not x.hide_render]
-    return next((x for x in suns if x.get('land sun') == 'land sun'), None) or next((x for x in suns if x.get('land sun')), None) or next((x for x in suns if x.data.energy >= 50), None) or sun()
+    return next((x for x in suns if x.get('land sun') == 'land sun'), None) or next((x for x in suns if x.get('land sun')), None) or next((x for x in suns if x.data.energy >= 50), None)
 
 
 CARD_SOLID = (.25, .25)                                      # the full middle of the first clump: where what is no card reads the picture, never cut out there
@@ -144,13 +149,8 @@ def card_picture(size=512):
                 if ay != by: inside ^= ((ay > Y) != (by > Y)) & (X < ax + (bx - ax) * (Y - ay) / (by - ay))
             half = ((X - (start[0] + .5) * cell) * side[0] + (Y - (start[1] + .5) * cell) * side[1]) > 0
             val[y0 + lo[1]:y0 + hi[1], x0 + lo[0]:x0 + hi[0]][inside] = (tone * np.where(half, 1.0, .88))[inside]; alpha[y0 + lo[1]:y0 + hi[1], x0 + lo[0]:x0 + hi[0]][inside] = 1.0
-    for k in range(4):                                            # one clump to a quarter: a leaf that touches no other would show as a speck beside the crown
-        a = alpha[k // 2 * cell:k // 2 * cell + cell, k % 2 * cell:k % 2 * cell + cell]; keep = np.zeros(a.shape, bool); c = cell // 2; r = cell // 10; keep[c - r:c + r, c - r:c + r] = a[c - r:c + r, c - r:c + r] > .5
-        while True:
-            more = keep.copy(); more[1:] |= keep[:-1]; more[:-1] |= keep[1:]; more[:, 1:] |= keep[:, :-1]; more[:, :-1] |= keep[:, 1:]; more &= a > .5
-            if (more == keep).all(): break
-            keep = more
-        a[~keep] = 0.0
+    for k in range(4):                                            # one clump to a quarter
+        a = alpha[k // 2 * cell:k // 2 * cell + cell, k % 2 * cell:k % 2 * cell + cell]; c = cell // 2
         yy, xx = np.mgrid[:cell, :cell]; a[((yy - c) / cell) ** 2 + ((xx - c) / cell) ** 2 < .17 ** 2] = 1.0        # a full middle holds the leaves together when the picture is small on screen
     val[cell // 2 - 24:cell // 2 + 24, cell // 2 - 24:cell // 2 + 24] = .9     # one tone where CARD_SOLID reads
     small = lambda a: a.reshape(size, 2, size, 2).mean((1, 3))

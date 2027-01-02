@@ -5,9 +5,10 @@ render_mode ambient_light_disabled, specular_disabled, cull_disabled, fog_disabl
 
 uniform int kind = 0;                 // 0 painted (turf, bark, moss), 1 rock, 2 leaf, 3 grass
 uniform bool textured = false;        // the paint is in the picture (TEXCOORD_0), else in the vertex colour
-uniform bool grass = false;           // tufts placed by a MultiMesh: INSTANCE_CUSTOM is (dry, rank, x, z)
+uniform bool grass = false;           // tufts placed by a MultiMesh: INSTANCE_CUSTOM is (dry + rank, x, y, z)
 uniform sampler2D paint : source_color, filter_linear_mipmap;
 uniform bool card = false;            // leaf cards: the paint is the vertex colour times the picture, whose alpha cuts the leaves out
+uniform float edge_fade = 0.0;        // leaf cards of a far tree: a card seen edge on fades, so that no long spike stands out
 uniform vec3 sun_tint : source_color = vec3(1.0, 0.953, 0.863);
 uniform vec3 shade_tint : source_color = vec3(0.541, 0.596, 0.733);
 uniform vec3 highlight : source_color = vec3(0.706, 0.851, 0.353);      // leaf: where the sun is full on; grass: the tip of a dry tuft
@@ -24,12 +25,12 @@ varying float gone;             // turf: how far the grass on it has thinned awa
 
 void vertex() {
 	dry = 0.0;
-	gone = smoothstep(grass_far.x, grass_far.y, distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz, CAMERA_POSITION_WORLD.xz)) * COLOR.a;
+	gone = smoothstep(grass_far.x, grass_far.y, distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_POSITION_WORLD)) * COLOR.a;
 	if (grass) {
-		dry = INSTANCE_CUSTOM.x;
+		dry = floor(INSTANCE_CUSTOM.x);
 		// the tuft's place in the world: its place in the meadow, moved, turned and scaled as the meadow is
-		float d = distance((MODEL_MATRIX * vec4(INSTANCE_CUSTOM.z, 0.0, INSTANCE_CUSTOM.w, 1.0)).xz, CAMERA_POSITION_WORLD.xz);
-		if (INSTANCE_CUSTOM.y < smoothstep(grass_far.x, grass_far.y, d)) { VERTEX = vec3(0.0); }      // an even thinning: every tuft has its own rank
+		float d = distance((MODEL_MATRIX * vec4(INSTANCE_CUSTOM.yzw, 1.0)).xyz, CAMERA_POSITION_WORLD);
+		if (fract(INSTANCE_CUSTOM.x) < smoothstep(grass_far.x, grass_far.y, d)) { VERTEX = vec3(0.0); }      // an even thinning: every tuft has its own rank
 	}
 }
 
@@ -42,6 +43,10 @@ void fragment() {
 		colour = COLOR.rgb * leaves.rgb;
 		vec2 step_uv = max(abs(dFdx(UV)), abs(dFdy(UV))) * vec2(textureSize(paint, 0));
 		ALPHA = leaves.a * (1.0 + 0.25 * max(0.0, log2(max(step_uv.x, step_uv.y))));      // small mipmaps lose alpha, and a far crown would go thin
+		if (edge_fade > 0.0 && !IN_SHADOW_PASS) {
+			vec3 flat_ = normalize(cross(dFdx(VERTEX), dFdy(VERTEX)));
+			ALPHA *= mix(1.0, smoothstep(0.08, 0.3, abs(dot(flat_, normalize(VERTEX)))), edge_fade);
+		}
 	}
 	opened = COLOR.a * 2.0 - 1.0;
 	if (kind == 0) { colour *= mix(vec3(1.0), far_ground, gone); }
@@ -56,6 +61,7 @@ void light() {
 		float cosine = dot(NORMAL, LIGHT);
 		vec3 tint;
 		vec3 base = colour;
+		float up = dot(LIGHT, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz));      // the height of the sun
 		if (kind == 2) {              // leaves take no cast shadow from each other: the mass turns by its normals alone
 			float l = cosine + (opened - 0.5) * 1.1;
 			float half_ = smoothstep(-0.32, 0.16, l);
@@ -66,7 +72,6 @@ void light() {
 			float s = max(cosine, 0.0) * ATTENUATION;
 			float lit = smoothstep(step_.x, step_.y, s);
 			if (kind == 3) {
-				float up = dot(LIGHT, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
 				lit *= mix(grass_low.x, 1.0, smoothstep(grass_low.y, grass_low.z, up));
 			}
 			vec3 sunny = sun_tint;
@@ -74,6 +79,6 @@ void light() {
 			tint = mix(shade_tint, sunny, lit);
 		}
 		// one sun paints the picture: of several directional lights the strongest wins, with its colour and energy
-		DIFFUSE_LIGHT = max(DIFFUSE_LIGHT, base * tint * LIGHT_COLOR / PI);
+		DIFFUSE_LIGHT = max(DIFFUSE_LIGHT, base * tint * LIGHT_COLOR / PI * smoothstep(-0.05, 0.05, up));      // a sun under the ground lights nothing
 	}
 }

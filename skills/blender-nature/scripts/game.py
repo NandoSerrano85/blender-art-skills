@@ -213,7 +213,7 @@ def _copy(o, made, plant=None, painted=None, thick=None, blade=False):
     if fourth is not None:                                         # a third set that only carries 'open' (or the grass cover) out of Blender: _pack moves it into the colour's fourth number
         uv = me.uv_layers.new(name='open'); uv.data.foreach_set('uv', np.column_stack([fourth[lv], np.ones(len(lv))]).astype(np.float32).ravel())
     for i, (k, colours, _) in slots.items():
-        m = _plain(f'{o.name} {k}', None if picture else 'paint', picture, {**_entry(k, colours, tints.get(i, (land.SUN, land.SHADE))), **({'card': 1} if card else {})}, card); made['materials'].append(m.name); me.materials[i] = m
+        m = _plain(f'{o.name} {k}', None if picture else 'paint', picture, {**_entry(k, colours, tints.get(i, (land.SUN, land.SHADE))), **({'card': 1, 'level': o.get('level', 'picture')} if card else {})}, card); made['materials'].append(m.name); me.materials[i] = m
     return x
 
 
@@ -293,6 +293,7 @@ def _gltf(path, objects):
 
 def _path(path):
     """'//meadow.glb' beside the .blend, and any other path whole."""
+    path = os.fspath(path)
     if path.startswith('//') and not bpy.data.filepath: raise ValueError(f'{path!r}: // is the folder of the .blend, which was never saved: save it first, or give a whole path')
     return os.path.abspath(bpy.path.abspath(path))
 
@@ -309,19 +310,54 @@ def _crowns(j, out, name):
             out.append(should(f'{who} is a picture tree, {tris:,} triangles of leaves: a game cannot draw many of these', "grow it again and call drawn.foliage(t, material, level='near')"))
 
 
+def _shown(layer):
+    """The objects that a render draws: those of collections that are neither switched off for it nor left out of the view layer."""
+    if layer.exclude or layer.collection.hide_render: return set()
+    return set(layer.collection.objects).union(*(_shown(c) for c in layer.children))
+
+
+def _show(objects):
+    """Shows in the viewport, for the time of an export, what is hidden there and drawn by the render: a hidden scatter has no instances and
+    a hidden mesh no modifiers. -> the steps that put it back, to be run last first"""
+    back = []; top = bpy.context.scene.collection
+    def put(x, name, value): old = getattr(x, name); setattr(x, name, value); back.append(lambda: setattr(x, name, old))
+    for o in objects:
+        for m in o.modifiers:
+            if m.show_viewport != m.show_render: put(m, 'show_viewport', m.show_render)
+        if o.visible_get(): continue
+        if o.name not in top.objects: top.objects.link(o); back.append(lambda o=o: top.objects.unlink(o))      # a collection may be the one hidden
+        if o.hide_viewport: put(o, 'hide_viewport', False)
+        if o.hide_get(): o.hide_set(False); back.append(lambda o=o: o.hide_set(True))
+    return back
+
+
 def export(path, objects=None, pixels=None, far=GRASS_FAR):
     """Writes a drawn meadow for a game. path: the .glb of ground, stones, wood and crowns; beside it name.meadow.json (tints, step, sun,
     masks, grass), name.grass.glb (one mesh for each kind of tuft) and name.places.json (a row for each tuft). objects: else every drawn
     thing that the render shows. pixels: {'turf': n, 'rock': n} in place of TEXELS. far: (from, gone) in metres for the grass.
-    The paint is baked with Cycles on the processor, whatever the scene renders with. -> dict: files, notes (findings), seconds of each part."""
-    import time
+    What is hidden in the viewport alone is written too. The paint is baked with Cycles, on the device the user has set, whatever the
+    scene renders with. -> dict: files, notes (findings), seconds of each part."""
     path = _path(path)
     if not path.lower().endswith('.glb'): raise ValueError(f'{path!r}: give a name that ends in .glb')
     if bpy.context.mode != 'OBJECT': raise ValueError('leave Edit Mode (or the mode you are in) first: the export bakes copies, which needs Object Mode')
     sc = bpy.context.scene; bpy.context.view_layer.update()
-    mine = [o for o in (sc.objects if objects is None else objects) if o.type == 'MESH' and (o.get('land') or o.get('nature')) and not o.hide_render and not o.get('meadow loaded')]
+    shown = _shown(bpy.context.view_layer.layer_collection) if objects is None else None
+    def rendered(o): return not o.hide_render and (shown is None or o in shown)
+    mine = [o for o in (sc.objects if objects is None else objects) if o.type == 'MESH' and (o.get('land') or o.get('nature')) and rendered(o) and not o.get('meadow loaded')]
     for o in mine:                                                  # a wood brings its crown, a stone its moss
-        mine += [c for c in o.children if c.type == 'MESH' and (c.get('land') or c.get('nature') in ('crown', 'leaves', 'twigs')) and not c.hide_render and c not in mine]
+        mine += [c for c in o.children if c.type == 'MESH' and (c.get('land') or c.get('nature') in ('crown', 'leaves', 'twigs')) and rendered(c) and c not in mine]
+    unwritten = [o.name for o in sc.objects if o.type == 'MESH' and o not in mine and not o.get('meadow loaded') and rendered(o) and o.visible_get()]
+    back = []
+    try:
+        back = _show(mine); bpy.context.view_layer.update()
+        return _write(path, mine, unwritten, pixels, far)
+    finally:
+        for step in reversed(back): step()
+
+
+def _write(path, mine, unwritten, pixels, far):
+    import time
+    sc = bpy.context.scene
     covers = [o for o in mine if o.get('nature') == 'cover' and 'place' in o.modifiers]
     dg = bpy.context.evaluated_depsgraph_get()                   # a scatter that is made real has faces of its own; one of instances has none
     real = [o for o in mine if o.get('nature') == 'cover' and ('place' not in o.modifiers or len(o.evaluated_get(dg).data.polygons))]
@@ -331,7 +367,7 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
     made = dict(meshes=[], objects=[], materials=[], images=[], left=[], tints=set(), unmasked=[], shared={}, pixels=dict(pixels or {})); notes = []; seconds = {}
     engine, selected, active = sc.render.engine, [o.name for o in bpy.context.selected_objects], bpy.context.view_layer.objects.active
     bake = [(s, k, getattr(s, k)) for s, k in ((sc.render.bake, 'target'), (sc.render.bake, 'use_selected_to_active'), (sc.render.bake, 'use_cage'), (sc.render.bake, 'use_multires'), (sc.render, 'use_bake_multires')) if hasattr(s, k)]      # the user's own settings, which would stop the bake
-    unwritten = [o.name for o in sc.objects if o.type == 'MESH' and o not in mine and not o.get('meadow loaded') and not o.hide_render and o.visible_get()]
+    skipped = [o.name for o in mine if o not in covers and o not in solid]
     samples = sc.cycles.samples; stem = path[:-4]; files = [path]; grass = None
     try:
         t0 = time.time(); sc.render.engine = 'CYCLES'; sc.cycles.samples = 4
@@ -341,22 +377,30 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
             if o.get('nature') in ('wood', 'crown'):
                 w = o if o.get('nature') == 'wood' else o.parent; base = w.matrix_world.translation.z
                 plants[o.name] = (base, base + float(w.get('height', max(w.dimensions.z, 1.0))) * w.matrix_world.to_scale().z)
-        rows = _covers(covers) if covers else []; thick = _thickness(np.array([M[:2, 3] for _, _, M in rows])) if rows else None
+        rows = _covers(covers) if covers else []
+        found = {o.name: sum(r[0] == o.name for r in rows) for o in covers}
+        none = [o.name for o in covers if not found[o.name] and o.get('count', 1)]
+        if none: raise ValueError(f'{", ".join(none)}: no tuft is found, though the scatter was made with some; see that its modifier is on')
+        short = [f'{o.name}: {found[o.name]:,} of {o["count"]:,}' for o in covers if found[o.name] != o.get('count', found[o.name])]
+        if short: notes.append(should(f'not every tuft of the scatter is there: {"; ".join(short)}', 'see that nothing hides part of it, or scatter again with flora.cover'))
+        thick = _thickness(np.array([M[:2, 3] for _, _, M in rows])) if rows else None
         copies = [_copy(o, made, plants.get(o.name), thick=thick) for o in solid]; seconds['bake'] = time.time() - t0
         t0 = time.time()
         if copies: _gltf(path, copies)
         if covers:
             sources = list(dict.fromkeys(r[1] for r in rows)); tufts = []
             for name in sources:
-                o = bpy.data.objects[name]; x = _copy(o, made, blade=True); x.matrix_world.identity(); x.name = f'tuft_{len(tufts):02d}'; tufts.append(x)
-            _gltf(stem + '.grass.glb', tufts); files.append(stem + '.grass.glb')
+                o = bpy.data.objects[name]; x = _copy(o, made, blade=True); x.matrix_world.identity(); want = f'tuft_{len(tufts):02d}'
+                while want in bpy.data.objects: want += '_'                  # the user's own object of that name keeps it
+                x.name = want; tufts.append(x)
+            named = [x.name for x in tufts]; _gltf(stem + '.grass.glb', tufts); files.append(stem + '.grass.glb')
             rng = np.random.default_rng(1); table = np.empty((len(rows), 14), np.float32); cells = set()
             for k, (_, name, M) in enumerate(rows):
                 G = _yup(M); table[k, :12] = G[:3].ravel(); table[k, 12] = sources.index(name); table[k, 13] = float(rng.random() > DRY); cells.add((round(M[0, 3] * 2), round(M[1, 3] * 2)))
             table = table[np.argsort(rng.random(len(rows)))]                  # in no order, so that the first share of the rows is an even thinning
             with open(stem + '.places.json', 'w', encoding='utf-8') as f: json.dump({'format': FORMAT, 'count': len(rows), 'float32': base64.b64encode(table.tobytes()).decode('ascii')}, f)      # a .json, which an engine packs by itself
             files.append(stem + '.places.json')
-            grass = {'meshes': [f'tuft_{i:02d}' for i in range(len(sources))], 'glb': os.path.basename(stem + '.grass.glb'), 'places': os.path.basename(stem + '.places.json'), 'count': len(rows),
+            grass = {'meshes': named, 'glb': os.path.basename(stem + '.grass.glb'), 'places': os.path.basename(stem + '.places.json'), 'count': len(rows),
                      'row': '3 x 4 placement, row by row (metres, y up); tuft number; 1 if dry: 14 float32', 'per_m2': round(len(rows) / max(len(cells) * .25, .25), 1), 'far': list(far),
                      'triangles': sum(len(p.vertices) - 2 for n in sources for p in bpy.data.objects[n].data.polygons) // len(sources)}
         seconds['write'] = time.time() - t0
@@ -375,9 +419,9 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
         bpy.context.view_layer.objects.active = active
     if solid: _crowns(read(path)[0], notes, os.path.basename(path))
     pair = next(iter(made['tints'])) if len(made['tints']) == 1 else (land.SUN, land.SHADE)
-    lamp = next((o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and o.get('land sun')), None)
+    lamp = land.found_lamp() or max((o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render), key=lambda o: o.data.energy, default=None)
     way = Vector(lamp.matrix_world.col[2][:3]).normalized() if lamp else Vector((-.6, -.4, .7)).normalized()
-    if lamp is None: notes.append(note('the scene has no land.sun: the sun written down is the default one', 'the engine has its own sun; land.sun(direction) records yours'))
+    if lamp is None: notes.append(should('the scene has no sun: the one written down is the default, which may stand on the other side', 'land.sun(direction) records yours'))
     data = {'format': FORMAT, 'version': '1.0', 'glb': os.path.basename(path) if solid else None, 'sun_direction': [round(way.x, 4), round(way.z, 4), round(-way.y, 4)], 'sun': pair[0], 'shade': pair[1],
             'far_ground': list(FAR_GROUND), 'grass_low': list(GRASS_LOW),
             'step': list(STEP), 'rock_full': list(ROCK_FULL), 'leaf': LEAF, 'masks': {k: dict(zip(('COLOR_0.a', 'TEXCOORD_1.x', 'TEXCOORD_1.y'), v)) for k, v in MASKS.items()},
@@ -387,6 +431,9 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
     if made['left']: notes.append(should(f'not painted by land.painted, so written as they are: {", ".join(f"{a}: {b}" for a, b in made["left"][:5])}', 'paint them with land.painted, or bake them with blender-textures'))
     if len(made['tints']) > 1: notes.append(should(f'this picture has several pairs of tints {sorted(made["tints"])}; the meadow.json says {pair[0]} and {pair[1]}, each material its own', 'keep one pair for a whole picture'))
     if made['unmasked']: notes.append(should(f'a mask is missing: {"; ".join(made["unmasked"][:4])}', 'make the ground with land.ground and the crown with drawn.foliage'))
+    if skipped: notes.append(should(f'not written, having no faces of their own (leaves as instances, as tree.grow makes them): {", ".join(skipped[:8])}', "for a game grow the tree again and call drawn.foliage(t, material, level='near'); else blender-export"))
+    stale = [os.path.basename(f) for f in (stem + '.grass.glb', stem + '.places.json') if not grass and os.path.exists(f)]
+    if stale: notes.append(should(f'left from an earlier export and no part of this one: {", ".join(stale)}', 'delete them'))
     if unwritten: notes.append(note(f'not written, being neither of land.py nor of a plant: {", ".join(unwritten[:8])}{" ..." if len(unwritten) > 8 else ""}', 'export them with blender-export'))
     return {'files': files, 'notes': finding.done(notes, '', 'game.export', True), 'seconds': seconds}
 
@@ -419,7 +466,7 @@ def _triangles(j, mesh): return sum(j['accessors'][p['indices']]['count'] // 3 f
 
 
 def _file(path, out, tufts=None):
-    j, get = read(path); name = os.path.basename(path)
+    j, get = read(path); name = os.path.basename(path); levels = {n['mesh']: n.get('extras', {}).get('level') for n in j.get('nodes', []) if 'mesh' in n}
     for i, mesh in enumerate(j.get('meshes', [])):
         for p in mesh['primitives']:
             mat = j['materials'][p['material']] if 'material' in p else {}; e = mat.get('extras', {}).get('meadow'); pbr = mat.get('pbrMetallicRoughness', {}); who = f'{name}: {mesh["name"]}'
@@ -434,7 +481,7 @@ def _file(path, out, tufts=None):
                 if c[:, :3].min() > .98: out.append(must(f'{who}: every vertex colour is white: the paint did not arrive', 'bake again with game.export'))
                 if e['kind'] == 'leaf' and (c.shape[1] < 4 or np.ptp(c[:, 3]) < .05): out.append(must(f'{who}: the leaves have no "open" in the alpha of their colours, so no mass turns from light to dark', 'write the file with game.export'))
             m = get(p['attributes']['TEXCOORD_1'])
-            if e['kind'] in ('leaf', 'bark', 'grass') and np.ptp(m[:, 0]) < .05: out.append(should(f'{who}: the wind mask is the same everywhere', 'the plant stands at the height it was grown with'))
+            if e['kind'] in ('leaf', 'bark', 'grass') and not (e['kind'] == 'bark' and levels.get(i) == 'far') and np.ptp(m[:, 0]) < .05: out.append(should(f'{who}: the wind mask is the same everywhere', 'the plant stands at the height it was grown with'))      # the wood of a far tree is a stump
             if e['kind'] == 'turf' and m[:, 1].max() < .5 and 'path' in mesh['name']: out.append(note(f'{who}: no point of the ground is path', 'land.ground(path=[...])'))
         if tufts is None and any(j['materials'][p['material']].get('extras', {}).get('meadow', {}).get('kind') == 'grass' for p in mesh['primitives'] if 'material' in p):
             moss = 'moss' in mesh['name']
@@ -447,7 +494,11 @@ def check(path, quiet=False):
     """Reads what game.export wrote, from the files alone: paint and masks that the shader needs, no white glow, no field of real grass,
     tufts and places that belong together. -> findings"""
     path = _path(path); out = []; stem = path[:-4]
-    with open(stem + '.meadow.json', encoding='utf-8') as f: data = json.load(f)
+    again = 'write all the files with one game.export, and keep them together'
+    try:
+        with open(stem + '.meadow.json', encoding='utf-8') as f: data = json.load(f)
+    except (OSError, ValueError):
+        out.append(must(f'{os.path.basename(stem)}.meadow.json is missing or cannot be read', again)); return finding.done(out, '', 'game.check', quiet)
     if data.get('format') != FORMAT: out.append(must(f'{stem}.meadow.json is not a meadow file of this skill', 'write it with game.export'))
     if data.get('glb'):
         if os.path.exists(path): _crowns(_file(path, out), out, os.path.basename(path))
@@ -461,7 +512,10 @@ def check(path, quiet=False):
         j = _file(os.path.join(folder, g['glb']), out, tufts=500)
         have = {n['name'] for n in j.get('nodes', []) if 'mesh' in n}
         if set(g['meshes']) - have: out.append(must(f'the grass list names {sorted(set(g["meshes"]) - have)} which {g["glb"]} does not have', 'write both with one game.export'))
-        size = len(places(os.path.join(folder, g['places'])))
+        try: table = places(os.path.join(folder, g['places']))
+        except (ValueError, KeyError, TypeError): out.append(must(f'{g["places"]} cannot be read', again)); return finding.done(out, '', 'game.check', quiet)
+        size = len(table)
+        if size and not np.abs(table[:, [0, 1, 2, 4, 5, 6, 8, 9, 10]]).max(1).min(): out.append(must(f'{g["places"]} holds tufts of no size', again))
         if size != g['count']: out.append(must(f'{g["places"]} holds {size:,} places, the list says {g["count"]:,}', 'write both with one game.export'))
     return finding.done(out, '', 'game.check', quiet, f'{os.path.basename(path)} reads as a meadow for a game')
 

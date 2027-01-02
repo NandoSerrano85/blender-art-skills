@@ -44,7 +44,8 @@ Colours are linear. `N` is the normal in the file (for leaves the normal of the 
 the sun and 0 in a cast shadow, `base` is the baked paint. Nothing else lights the surface: no ambient, no specular.
 
 One sun paints the picture. Its colour and energy multiply the result (white at 1 gives the picture as painted). Without a directional
-light everything is black; lamps and torches do nothing; of several directional lights the strongest wins, channel by channel.
+light everything is black; lamps and torches do nothing; of several directional lights the strongest wins, channel by channel. A sun
+under the ground lights nothing: the light fades out as it sets. Fog of the scene has no effect on this shader (`fog_disabled`).
 
 Turf, bark, moss:
 
@@ -79,8 +80,11 @@ Under a low sun blades shade each other, which no painted shade can know. So for
 
 ## Grass
 
-Draw the tufts as instances (a MultiMesh, an instanced static mesh). `per_m2` in the json is the count. Thin them evenly with distance:
-rank = row number / count, and a tuft is gone when `rank < smoothstep(30, 40, distance)`, measured from the tuft's place in the world.
+Draw the tufts as instances (a MultiMesh, an instanced static mesh). `per_m2` in the json is the count. An instanced field is drawn
+whole while any of it is in view, so cut it into squares (`meadow.gd`: 9 m, one MultiMesh each) and leave a square out past
+`far + 13.5 m`. Every tuft of a square that is drawn is worked through, folded or not: count the triangles of the squares, not of the
+tufts you see. Godot's own count of primitives counts one tuft to a MultiMesh. Thin them evenly with distance:
+rank = row number / count, and a tuft is gone when `rank < smoothstep(30, 40, distance)`, measured from the tuft's place in the world (the distance in three dimensions).
 The ground carries the far field, darker as the tufts go: `base *= mix(1, far_ground, smoothstep(30, 40, distance) * COLOR_0.a)`,
 `far_ground` (0.72, 0.77, 0.87), for turf only. A field of real meshes is reported by `game.check`.
 
@@ -93,15 +97,27 @@ The ground carries the far field, darker as the tufts go: `base *= mix(1, far_gr
 | `picture` (default) | pictures in Blender | 940,000, no budget | every leaf real |
 | `near` | a game, to 40 m | 25,000, at most 60,000 | 4,500 bent leaf cards |
 | `middle` | a game, 40 to 120 m | 8,500, at most 10,000 | 3,900 larger cards |
-| `far` | a game, past 120 m | 1,900, at most 2,000 | 900 large cards |
+| `far` | a game, past 120 m | 2,400, at most 2,500 | 1,100 large cards |
 
 Each card shows one of four clumps of small leaves of our own (`land.card_picture`), has the normal of its mass, and a low dark ball
 fills the inside of the mass. The distances (1080 lines, 40 degree view) are in the json. `nature_check.level(tree)` checks the budget.
 `drawn.trunk` models bark on the picture tree only. Cards cost overdraw: a crown close to the camera is drawn many layers deep, so keep
 alpha cut-out (no blending) and turn off depth sorting for it.
 
-No script switches the levels: put the three exports of a tree into your scene and set each one's `visibility_range_begin` and
-`visibility_range_end` (Godot's names) to 0 to 40, 40 to 120 and 120 and on.
+Seen close to one another, a card is cut out many times over: counted as whole cards over the crown's outline, about 21 layers at
+`near` and `middle` and 10 at `far`, in the picture and again in the shadow maps. `middle` has fewer triangles than `near`, not less
+fill. A card of a far tree that is seen edge on fades out, so that no long spike stands at the edge.
+
+To switch the levels in Godot, export each level of a tree on its own and give `build` the metres it is shown between. A short overlap
+hides the step at 120 m, where the pattern of the leaves still changes:
+
+```text
+build("res://oak_near.glb", sun, 0.0, 40.0)
+build("res://oak_middle.glb", null, 40.0, 125.0)
+build("res://oak_far.glb", null, 115.0, 0.0)          # 0: to any distance
+```
+
+Godot measures to the centre of each mesh, so wood and crown may change a few metres apart.
 
 ## Godot 4
 
@@ -117,7 +133,8 @@ func _ready() -> void:
 ```
 
 Use the Forward+ renderer. The Compatibility renderer shows pale colours and dark grass. Shadow bias 0.05 and normal bias 1.2: under
-these a stone shows stripes of its own shadow. The grass fields cast no shadow.
+these a stone shows stripes of its own shadow. The grass fields cast no shadow. If the `.blend` is saved inside the project, set
+Blender's path in the editor or put a `.gdignore` beside it, or a headless import stops at the `.blend` and imports nothing.
 
 ## In Blender, to compare
 

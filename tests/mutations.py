@@ -3548,7 +3548,7 @@ FIXES = [
      'want[beside] = 1 - far * far * (3 - 2 * far)', 'want[beside] = 0 * far',
      'test_nature', 'the verge leaves no bare band'),
     ('a painted leaf takes a strong sun of the user', [N + 'land.py'],
-     'or next((x for x in suns if x.data.energy >= 50), None) or sun()', 'or sun()',
+     'or next((x for x in suns if x.data.energy >= 50), None)', 'or None',
      'test_nature', 'adds no second sun'),
     ('a painted leaf takes a land.sun of any name', [N + 'land.py'],
      "or next((x for x in suns if x.get('land sun')), None) or", 'or',

@@ -79,12 +79,12 @@ def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
     bpy.data.meshes.remove(o.data); return _finish(t, kit, normals, name, material, len(pick))
 
 
-LEVELS = {'picture': None, 'near': 60_000, 'middle': 10_000, 'far': 2_000}      # triangles a whole tree (wood and crown) may have. 'picture' is for a render in Blender, every leaf real; the others are for a game
+LEVELS = {'picture': None, 'near': 60_000, 'middle': 10_000, 'far': 2_500}      # triangles a whole tree (wood and crown) may have. 'picture' is for a render in Blender, every leaf real; the others are for a game
 SWAP = {('near', 'middle'): 40.0, ('middle', 'far'): 120.0}  # metres from the camera at which an engine should change the level, for 1080 lines and a 40 degree view
 WOOD = {'near': (.09, 6_000), 'middle': (.13, 1_500), 'far': (.30, 160)}      # what is kept of the wood: what is thicker than this share of the trunk, brought down to this many triangles
 # leaf cards of the game levels: how many, a card's side as a share of a cluster of the picture tree, bent down its middle or flat, and the dark
 # core inside each mass as a share of it ('big' = only inside the large masses)
-CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.66, big=False, out=(.9, 1.06), top=1.0), 'middle': dict(count=3900, side=.98, bent=False, core=.64, big=False, out=(.86, 1.0), top=.8), 'far': dict(count=900, side=1.45, bent=False, core=.6, big=True, out=(.84, .97), top=.8, dim=.1)}
+CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.66, big=False, out=(.9, 1.06), top=1.0), 'middle': dict(count=3900, side=.98, bent=False, core=.64, big=False, out=(.86, 1.0), top=.8), 'far': dict(count=1100, side=1.4, bent=False, core=.6, big=True, out=(.84, .97), top=.8, dim=0.0, lift=.12, lean=.3)}
 DEEP = (.12, .8, .38)                      # of the cards: this share stands this far in on its mass and is this much less open, so that a gap between leaves shows darker leaves
 
 
@@ -98,7 +98,7 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
     and no leaf hangs before nothing. The attributes 'open' (0 under a ball, 1 on top) and 'tint' (one value to a cluster) are for the
     material: land.painted('leaf'). level: 'picture' is all of that, for renders in Blender. 'near', 'middle' and 'far' are for a game:
     the same masses, each covered evenly by leaf cards that show a picture of a dozen leaves cut out (land.card_picture), with the normals
-    of the mass, a dark core inside and the wood reduced (LEVELS: at most 60,000, 10,000 and 2,000 triangles for the whole tree). A leaf
+    of the mass, a dark core inside and the wood reduced (LEVELS: at most 60,000, 10,000 and 2,500 triangles for the whole tree). A leaf
     paint of land.painted is changed for its card kind here. The same seed gives the same masses at every level, so the crown's outline,
     colours and trunk agree; grow the tree again for each level. cards, leaves, size, twigs and full are of the picture tree. -> object"""
     if level not in LEVELS: raise ValueError(f'level={level!r}: one of {", ".join(LEVELS)}')
@@ -215,7 +215,7 @@ def _carded(t, material, level, C, R, big, mid, S, seed, name):
             if how['bent']: grid = np.array([(-.5, -.5), (0, -.5), (.5, -.5), (-.5, .5), (0, .5), (.5, .5)]); F = [(0, 1, 4, 3), (1, 2, 5, 4)]; lift = (.25 - np.abs(grid[:, 0])) * .3
             else: grid = np.array([(-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)]); F = [(0, 1, 3, 2)]; lift = np.zeros(4)
             v = p + s * (grid[:, :1] * a + grid[:, 1:] * b + lift[:, None] * nc); n, op = shade(v, i)
-            add(v, F, i, unit(n + rng.normal(0, .22, 3)), op + rng.normal(0, .1) - (DEEP[2] if deep else 0), rng.random(), (grid + .5) * .5 + (k % 2 * .5, k // 2 * .5))
+            add(v, F, i, unit(n + rng.normal(0, .22, 3)), op + rng.normal(0, .1) + how.get('lift', 0) - (DEEP[2] if deep else 0), rng.random(), (grid + .5) * .5 + (k % 2 * .5, k // 2 * .5))
     o = _finish(t, kit, normals, name, material, len(kit.f))
     uv = np.concatenate(uvs).astype(np.float32); lv = np.empty(len(o.data.loops), np.int32); o.data.loops.foreach_get('vertex_index', lv); o.data.uv_layers.new(name='picture').data.foreach_set('uv', uv[lv].ravel())
     return _marked(o, opens, tints, of, level)

@@ -46,6 +46,9 @@ game: {}: {} is no tuft, it has {} triangles (a tuft under {})
 game: the grass needs {}, which is missing
 game: {} is a {} tree whose leaf cards have lost their paint or their UV map
 game: {} is missing
+game: {} cannot be read
+game: {} holds tufts of no size
+game: {}.meadow.json is missing or cannot be read
 garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
 garment: the cloth is not whole: {}
 garment: too tight to be let out: the clothes are as they were grown; the last

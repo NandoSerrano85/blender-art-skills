@@ -1,7 +1,7 @@
 """blender-nature, the levels of a drawn tree for a game: leaf cards that keep the picture tree's outline and colour, within their budgets.
 Every case reads the finished mesh or a render, not the settings.
 """
-SECONDS = 123
+SECONDS = 133
 import math
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels, reset
@@ -50,7 +50,7 @@ def view(t, away, turn, trees, up=10.0, lines=1080, degrees=40.0):
 def _():
     got = levels(); count = {lv: tris(t.wood) + tris(t.leaves) for lv, t in got.items()}
     expect(count['picture'] > 500_000, f'the picture tree has every leaf: {count}')
-    between(count['near'], 20_000, 60_000, 'triangles of a near tree'); between(count['middle'], 5_000, 10_000, 'triangles of a middle tree'); between(count['far'], 1_000, 2_000, 'triangles of a far tree')
+    between(count['near'], 20_000, 60_000, 'triangles of a near tree'); between(count['middle'], 5_000, 10_000, 'triangles of a middle tree'); between(count['far'], 1_000, 2_500, 'triangles of a far tree')
     def box(o): P = np.array([o.matrix_world @ v.co for v in o.data.vertices]); return P.min(0), P.max(0)
     lo, hi = box(got['picture'].leaves); span = hi - lo
     def foot(o):
@@ -65,6 +65,18 @@ def _():
         m = t.leaves.data.materials[0]; expect(m.get('card') and m.get('made') == got['picture'].leaves.data.materials[0].get('made'), f'{lv}: the cards need the same paint in its card kind, not {m.name}')
         metric(f'triangles of a {lv} tree', count[lv], better='lower')
     img = land.card_picture(); w = img.size[0]; a = np.empty(w * w * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(w, w, 4)[..., 3]
+    seen = a > .5; alone = []
+    for y0, x0 in zip(*np.nonzero(seen)):                    # a few pixels on their own would be specks round a crown
+        if not seen[y0, x0]: continue
+        seen[y0, x0] = False; todo = [(y0, x0)]; n = 0
+        while todo:
+            y, x = todo.pop(); n += 1
+            for q in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= q[0] < w and 0 <= q[1] < w and seen[q]: seen[q] = False; todo.append(q)
+        if n < 40: alone.append(n)
+    expect(not alone, f'{len(alone)} specks in the cards picture, of {alone[:6]} pixels')
+    tall = lambda t: max(v.co.z for v in t.wood.data.vertices)
+    for lv in ('middle', 'far'): between(tall(got[lv]) / tall(got['near']), 0, .9, f'{lv}: the top of its wood against near: limbs are cut back to inside the masses')
     between(float((a > .5).mean()), .25, .75, 'share of the cards picture that is leaf'); u, v = land.CARD_SOLID; expect(a[int(v * w), int(u * w)] == 1, 'the solid patch of the cards picture is cut out')
 
 
@@ -77,7 +89,7 @@ def _():
             A = view(got[a], away, turn, got); B = view(got[b], away, turn, got); ma, mb = A[..., 3] > .5, B[..., 3] > .5
             expect(ma.sum() > 400 * (40 / away) ** 2, f'no outline at {away} m: {ma.sum()} pixels')
             worst = max(worst, (ma ^ mb).sum() / (ma | mb).sum()); areas.append(mb.sum() / ma.sum()); colour.append((B[mb][:, :3].mean(0) - A[ma][:, :3].mean(0)) * 255)
-        off = float(np.abs(np.mean(colour, 0)).max())
+        off = float(np.abs(colour).max())                  # the worst side: a dark side and a light one do not cancel
         expect(worst < .12, f'{a} and {b} at {away} m differ in {worst:.1%} of their outline')
         expect(.9 < np.mean(areas) < 1.1, f'{b} covers {np.mean(areas):.2f} of what {a} covers at {away} m')
         expect(off < 8, f'{a} and {b} at {away} m differ in mean colour by {off:.1f} of 255')

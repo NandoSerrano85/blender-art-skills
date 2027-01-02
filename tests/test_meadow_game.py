@@ -1,8 +1,8 @@
 """blender-nature, the drawn meadow in a game: game.export writes a meadow that holds the unlit paint, the masks, the leaf cards and the
 grass as places. Every case reads the finished mesh, the written files or a render, not the settings.
 """
-SECONDS = 95
-import io, json, math, os, re, shutil, struct, subprocess
+SECONDS = 101
+import base64, io, json, math, os, re, shutil, struct, subprocess
 import numpy as np
 from harness import ROOT, case, expect, near, between, metric, flagged, main, use, out, pixels, reset, godot
 use('blender-nature')
@@ -57,6 +57,12 @@ def exported():
     me = t.leaves.data; co = np.array([v.co for v in me.vertices], float); vn = np.array([n.vector for n in me.vertex_normals]); lv = np.array([l.vertex_index for l in me.loops]); ln = np.array([n.vector for n in me.corner_normals]); vn[lv] = ln
     _made.update(matrices=matrices, path=path, result=r, before=before, after=after, places=places, crown=(co, vn), original=shot('original.png'))
     return _made
+
+
+def squares(m):
+    """The squares of 9 m that each kind of tuft stands in: one MultiMesh each in Godot."""
+    rows = game.places(m['path'][:-4] + '.places.json')
+    return len({(int(r[12]), math.floor(r[3] / 9), math.floor(r[11] / 9)) for r in rows})
 
 
 def surfaces(path):
@@ -229,6 +235,24 @@ func _initialize() -> void:
 		out["instances"] += f.multimesh.instance_count
 	var cards := 0
 	var shadows := 0
+	var kinds := {}
+	var ends := {}
+	for f in m.find_children("*", "MultiMeshInstance3D", true, false):
+		ends[snappedf(f.visibility_range_end, 0.1)] = true
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		for s in mi.mesh.get_surface_count():
+			var mat: ShaderMaterial = mi.mesh.surface_get_material(s)
+			kinds[str(mi.name) + ("/%d" % s if s > 0 else "")] = mat.get_shader_parameter("kind")
+	out["kinds"] = kinds
+	out["ends"] = ends.keys()
+	if out["surfaces"] == 0:          # the files of a lost export: nothing more to ask
+		print("RESULT ", JSON.stringify(out))
+		quit()
+		return
+	var level: Node3D = load("res://meadow.gd").build("res://meadow.glb", null, 40.0, 120.0)
+	var first: MeshInstance3D = level.find_children("*", "MeshInstance3D", true, false)[0]
+	out["range"] = [first.visibility_range_begin, first.visibility_range_end]
+	level.free()
 	for mi in m.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			if mi.mesh.surface_get_material(s).get_shader_parameter("card") == true: cards += 1
@@ -244,7 +268,19 @@ func _initialize() -> void:
     r = subprocess.run([exe, '--headless', '--path', proj, '--script', 'load.gd'], capture_output=True, text=True, timeout=300)
     expect('SHADER ERROR' not in r.stdout + r.stderr, f'the shader does not compile: {(r.stdout + r.stderr)[-900:]}')
     line = next((l for l in r.stdout.splitlines() if l.startswith('RESULT ')), None); expect(line, f'Godot gave no answer: {r.stdout[-300:]} {r.stderr[-900:]}'); got = json.loads(line[7:])
-    expect(got['uniforms'] >= 10 and got['shaded'] == got['surfaces'] >= 5 and got['fields'] == len(json.load(open(m['path'][:-4] + '.meadow.json'))['grass']['meshes']) and got['instances'] == len(m['places']) and got['cards'] == 1 and got['grass_shadows'] == 0, f'Godot has {got}')
+    expect(got['uniforms'] >= 10 and got['shaded'] == got['surfaces'] >= 5 and got['fields'] == squares(m) and got['instances'] == len(m['places']) and got['cards'] == 1 and got['grass_shadows'] == 0, f'Godot has {got}')
+    rows = game.places(m['path'][:-4] + '.places.json'); kinds = {n: k for n, k in got['kinds'].items()}
+    painted = {name: e for name, (e, _, _) in surfaces(m['path']).items()}; expect({painted[n]['kind'] for n in kinds} >= {'turf', 'rock', 'leaf', 'bark'}, f'surfaces in Godot: {kinds}')
+    for n, k in kinds.items():
+        want = {'rock': 1, 'leaf': 2, 'grass': 3}.get(painted[n]['kind'], 0)
+        expect(k == want, f'{n} is painted as {painted[n]["kind"]} and lit as kind {k}')
+    expect(got['range'] == [40.0, 120.0], f"build(begin, end) gives the meshes {got['range']}")
+    expect(got['ends'] == [40.0 + 13.5], f"a square of grass is left out past {got['ends']} m")
+    for gone, word in (('meadow.places.json', 'places where'), ('meadow.grass.glb', 'grass.glb is missing'), ('meadow.meadow.json', 'meadow.json is missing')):
+        os.remove(os.path.join(proj, gone))
+        if os.path.exists(side := os.path.join(proj, gone + '.import')): os.remove(side)          # else Godot serves what it imported before
+        r = subprocess.run([exe, '--headless', '--path', proj, '--script', 'load.gd'], capture_output=True, text=True, timeout=120)
+        expect(word in r.stdout + r.stderr, f'{gone} is lost and Godot does not say it: {(r.stdout + r.stderr)[-600:]}')
 
 # ------------------------------------------------------------------ what the scene holds, and what of it is written
 def stone(name='stone'):
@@ -328,12 +364,81 @@ def _():
     expect(says(r['notes'], 'my own'), f"paint that is not of land.py is not named: {r['notes']}"); expect(says(r['notes'], "'soil'"), f"ground without soil passes: {r['notes']}")
 
 
+@case('the load order on the page loads: each script as a module, in that order, with none on the path')
+def _():
+    page = open(os.path.join(ROOT, 'skills', 'blender-nature', 'SKILL.md'), encoding='utf-8').read(); folder = os.path.join(ROOT, 'skills', 'blender-nature', 'scripts')
+    names = re.findall(r'`(\w+)`', next(l for l in page.splitlines() if 'send every file as a module' in l).split('before your own code:')[1])
+    expect(len(names) >= 11 and 'game' in names, f'the page names {names}')
+    import sys, types
+    was = {n: sys.modules.pop(n) for n in names if n in sys.modules}; path = list(sys.path); sys.path[:] = [p for p in path if os.path.abspath(p) != folder]
+    try:
+        for name in names:
+            m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'
+            with open(os.path.join(folder, name + '.py'), encoding='utf-8') as f: exec(compile(f.read(), name + '.py', 'exec'), m.__dict__)
+    except ImportError as e: raise AssertionError(f'the order of the page does not load: {name} says {e}')
+    finally:
+        for n in names: sys.modules.pop(n, None)
+        sys.modules.update(was); sys.path[:] = path
+
+
+@case('grass hidden in the viewport is written whole and stays hidden; collections that are off are not written; what has no faces is named')
+def _():
+    g, b = stone(); sc = bpy.context.scene; tufts = [land.tuft(seed=0)]
+    one = flora.cover(g, tufts, per_m2=8, seed=1); two = flora.cover(g, [land.tuft(seed=1)], per_m2=8, seed=2); total = one['count'] + two['count']
+    aside = bpy.data.collections.new('aside'); sc.collection.children.link(aside); sc.collection.objects.unlink(two); aside.objects.link(two); bpy.context.view_layer.update()
+    one.hide_set(True); two.hide_viewport = True; bpy.context.view_layer.layer_collection.children['aside'].hide_viewport = True
+    r = small_export('hidden'); near(len(game.places(out('hidden.places.json'))), total, 0, 'tufts of two hidden fields'); bpy.context.view_layer.update()
+    expect(one.hide_get() and two.hide_viewport and two.name not in sc.collection.objects, 'the fields were not hidden again')
+    off = bpy.data.collections.new('off'); sc.collection.children.link(off); off.hide_render = True
+    left = bpy.data.collections.new('left out'); sc.collection.children.link(left)
+    for c, name in ((off, 'switched off'), (left, 'not in the layer')):
+        x = land.boulder((.4, .4, .3), at=(-1, -1, 0), on=g); x.name = name; sc.collection.objects.unlink(x); c.objects.link(x)
+    bpy.context.view_layer.layer_collection.children['left out'].exclude = True
+    small_export('off'); expect(not {'switched off', 'not in the layer'} & set(meshes(out('off.glb'))), f"a collection that is off was written: {list(meshes(out('off.glb')))}")
+    t = tree.grow('birch', height=3.0, detail=.03, at=(1, 1, 0)); t.wood.data.materials[0] = land.painted('bark'); r = small_export('birch')
+    expect(says(r['notes'], t.leaves.name) and any(x.severity != 'note' for x in r['notes'] if t.leaves.name in str(x)), f"the leaves are lost without a word: {r['notes']}")
+    stale = small_export('birch2'); flora_ = [o for o in sc.objects if o.get('nature') == 'cover']
+    for o in flora_: o.hide_render = True
+    r = small_export('hidden'); expect(says(r['notes'], 'earlier export'), f"the old grass files stay without a word: {r['notes']}")
+
+
+@case('a far tree raises no false alarm, a tuft name of the user is no clash, a path object is taken, and the sun the paint reads is written')
+def _():
+    import pathlib
+    g, _ = stone(); flora.cover(g, [land.tuft(seed=0)], per_m2=8); mine = bpy.data.objects.new('tuft_00', None); bpy.context.scene.collection.objects.link(mine)
+    for o in [o for o in bpy.context.scene.objects if o.type == 'LIGHT']: bpy.data.objects.remove(o)
+    lamp = bpy.data.objects.new('my sun', bpy.data.lights.new('my sun', 'SUN')); bpy.context.scene.collection.objects.link(lamp); lamp.data.energy = 100.0; lamp.rotation_euler = (math.radians(60), 0, math.radians(90))
+    t = tree.grow('oak', detail=.15, seed=1); drawn.foliage(t, land.painted('leaf'), level='far'); t.wood.data.materials[0] = land.painted('bark'); bpy.context.view_layer.update()
+    r = game.export(pathlib.Path(out('far.glb')), pixels={'turf': 64, 'rock': 64}); f = game.check(out('far.glb'), quiet=True); expect(not f, f'a far tree of full size: {f}')
+    data = json.load(open(out('far.meadow.json'))); way = lamp.matrix_world.to_3x3() @ Vector((0, 0, 1))
+    near(float(np.abs(np.array(data['sun_direction']) - (way.x, way.z, -way.y)).max()), 0, .002, "the direction of the user's own sun")
+    expect(mine.name == 'tuft_00', 'the object of the user was renamed')
+
+
+@case('the mass of each card, the colours of the user and the weight of a rock arrive in the file')
+def _():
+    stage(); g = land.ground((4, 4)); t = tree.grow('oak', height=2.5, detail=.03, seed=2, at=(1, 1, 0))
+    drawn.foliage(t, land.painted('leaf', colors=('#a03020', '#c05030', '#e0a040')), level='near'); me = t.leaves.data
+    mass = np.empty(len(me.vertices), np.int32); me.attributes['mass'].data.foreach_get('value', mass); small_export('red')
+    e, a, _ = next(v for k, v in surfaces(out('red.glb')).items() if (v[0] or {}).get('kind') == 'leaf'); col = a['COLOR_0'][:, :3]
+    expect((col[:, 0] > col[:, 1] + .03).all(), f"the user's red leaves are written {col.mean(0).round(2)}")
+    P = np.array([v.co for v in me.vertices]); at = {tuple(k): m for k, m in zip(np.round(P @ np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]]), 3), mass)}      # the file holds each mesh in its own space
+    pairs = [(at[k], round(float(v) * 64 - .5)) for p, v in zip(a['POSITION'], a['TEXCOORD_1'][:, 1]) if (k := tuple(np.round(p, 3))) in at]
+    expect(len(pairs) > len(a['POSITION']) * .9 and np.mean([x == y for x, y in pairs]) > .99, f'the mass of a card is not its ball: {len(pairs)} found, {np.mean([x == y for x, y in pairs]):.2f} agree')
+
+
 @case('a lost file is a finding, not a crash')
 def _():
     m = exported()
     for gone, word in (('meadow.places.json', 'places.json'), ('meadow.grass.glb', 'grass.glb'), ('meadow.glb', 'meadow.glb is missing')):
         p = edited('lost_' + gone.replace('.', '_'), lambda j: None); os.remove(os.path.join(os.path.dirname(p), gone))
         f = game.check(p, quiet=True); expect(flagged(f, word) and any(x.severity == 'must fix' for x in f), f'{gone} is gone and check says {f}')
+    def put(name, text):
+        p = edited(name.replace('.', '_') + '_bad', lambda j: None); open(os.path.join(os.path.dirname(p), name), 'w').write(text); return game.check(p, quiet=True)
+    os.remove((p := edited('no_json', lambda j: None))[:-4] + '.meadow.json'); expect(flagged(game.check(p, quiet=True), 'meadow.json'), 'a lost meadow.json')
+    expect(flagged(put('meadow.places.json', '{"float32": "AAA'), 'cannot be read'), 'a cut places.json')
+    n = len(game.places(exported()['path'][:-4] + '.places.json'))
+    expect(flagged(put('meadow.places.json', json.dumps({'float32': base64.b64encode(bytes(56 * n)).decode()})), 'no size'), 'places that are all zero')
 
 
 @case('copies of a tree share their meshes in the file')
@@ -377,6 +482,8 @@ def _():
     core = np.zeros(len(op), bool); core[lv[np.abs(uv.reshape(-1, 2) - land.CARD_SOLID).max(1) < 1e-5]] = True
     between(float(op[~core].mean() - op[core].mean()), .35, 2, 'how much more open the leaves are than the dark inside')
     t = tree.grow('oak', detail=.15, seed=1, name='many'); drawn.foliage(t, land.painted('leaf'), level='far', masses=100); f = nc.level(t, quiet=True); expect(not f, f'100 masses break the budget of far: {f}')
+    me = t.leaves.data; uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers['picture'].data.foreach_get('uv', uv); cards = int((np.abs(uv.reshape(-1, 2) - land.CARD_SOLID).max(1) > 1e-5).sum()) // 4
+    between(cards, 500, 1100, 'leaf cards left beside the dark balls of 100 masses')
     have = sum(len(p.vertices) - 2 for o in (t.wood, t.leaves) for p in o.data.polygons); crown_ = sum(len(p.vertices) - 2 for p in t.leaves.data.polygons)
     was = drawn.LEVELS['far']; drawn.LEVELS['far'] = (crown_ + have) // 2
     try: expect(flagged(nc.level(t, quiet=True), 'budget'), 'the budget counts the crown alone: the wood is triangles too')
@@ -403,7 +510,10 @@ var sun: DirectionalLight3D
 var weak: DirectionalLight3D
 var eye := Transform3D()
 var shine := Transform3D()
-const SHOTS := ["as_written", "low_sun", "moved", "second_sun", "far", "far_bare", "bare"]
+const SHOTS := ["as_written", "low_sun", "moved", "second_sun", "far", "far_bare", "bare", "night"]
+var tufts: Array = []
+var uniforms := {}
+var objects := {}
 
 func setup() -> void:
 	scene = load("res://main.gd").new()
@@ -418,12 +528,10 @@ func setup() -> void:
 	cam.transform = eye; cam.current = true
 	meadow = scene.get_child(scene.get_child_count() - 1)
 	shine = sun.transform
-	var tufts: Array = []
-	var field: MultiMeshInstance3D = meadow.find_child("grass_0", true, false)
-	for i in mini(40, field.multimesh.instance_count):
-		var t := field.multimesh.get_instance_transform(i)
-		tufts.append([t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x, t.basis.x.y, t.basis.y.y, t.basis.z.y, t.origin.y, t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z])
-	var uniforms := {}
+	for field in meadow.find_children("grass_0_*", "MultiMeshInstance3D", true, false):
+		for i in mini(8, field.multimesh.instance_count):
+			var t: Transform3D = field.multimesh.get_instance_transform(i)
+			tufts.append([t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x, t.basis.x.y, t.basis.y.y, t.basis.z.y, t.origin.y, t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z])
 	for mi in meadow.find_children("*", "MeshInstance3D", true, false):
 		var m: ShaderMaterial = mi.mesh.surface_get_material(0)
 		var said := []
@@ -431,7 +539,6 @@ func setup() -> void:
 			var v = m.get_shader_parameter(name)
 			said.append(null if v == null else [v.x, v.y, v.z] if v is Vector3 else [v.r, v.g, v.b])
 		uniforms[str(mi.name)] = said
-	print("RESULT ", JSON.stringify({"tufts": tufts, "uniforms": uniforms}))
 
 func change(what: String) -> void:
 	meadow.transform = Transform3D(); cam.transform = eye; sun.transform = shine; cam.far = 4000.0
@@ -447,6 +554,10 @@ func change(what: String) -> void:
 		var way := shine.basis.z
 		var flat := Vector3(way.x, 0, way.z).normalized() * cos(deg_to_rad(8.0))
 		sun.look_at_from_position((flat + Vector3.UP * sin(deg_to_rad(8.0))) * 10.0, Vector3.ZERO)
+	if what == "night":      # the sun 30 degrees under the ground
+		var under := shine.basis.z
+		var level := Vector3(under.x, 0, under.z).normalized() * cos(deg_to_rad(30.0))
+		sun.look_at_from_position((level - Vector3.UP * sin(deg_to_rad(30.0))) * 10.0, Vector3.ZERO)
 	if what == "second_sun":
 		weak = DirectionalLight3D.new(); scene.add_child(weak); weak.light_energy = 0.1
 		weak.look_at_from_position(Vector3(5, 3, -4), Vector3.ZERO)
@@ -464,8 +575,14 @@ func _process(_d: float) -> bool:
 	if frames == 1: setup(); change(SHOTS[0])
 	if frames < 8 or (frames - 8) % 6 != 0: return false
 	root.get_texture().get_image().save_png("res://%s.png" % SHOTS[shot])
+	objects[SHOTS[shot]] = root.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_OBJECTS_IN_FRAME)
 	shot += 1
-	if shot == SHOTS.size(): return true
+	if shot == SHOTS.size():
+		var dry := 0
+		for f in meadow.find_children("*", "MultiMeshInstance3D", true, false):
+			for i in f.multimesh.instance_count: dry += int(floor(f.multimesh.get_instance_custom_data(i).r))
+		print("RESULT ", JSON.stringify({"tufts": tufts, "uniforms": uniforms, "objects": objects, "dry": dry}))
+		return true
 	change(SHOTS[shot])
 	return false
 '''
@@ -481,13 +598,15 @@ def _():
     open(os.path.join(proj, 'draw.gd'), 'w').write(DRAW); open(os.path.join(proj, 'project.godot'), 'w').write('config_version=5\n')
     exe = godot(); subprocess.run([exe, '--headless', '--import', '--path', proj], capture_output=True, text=True, timeout=300)
     screen = ['xvfb-run', '-a', '-s', '-screen 0 640x480x24'] if shutil.which('xvfb-run') else []
-    r = subprocess.run([*screen, exe, '--audio-driver', 'Dummy', '--rendering-method', 'forward_plus', '--rendering-driver', 'vulkan', '--path', proj, '--script', 'draw.gd'], capture_output=True, text=True, timeout=600)
+    env = {k: v for k, v in os.environ.items() if not (k in ('VK_DRIVER_FILES', 'VK_ICD_FILENAMES') and v == '/dev/null')}      # CI hides the Vulkan driver from Blender; Godot gets it
+    r = subprocess.run([*screen, exe, '--audio-driver', 'Dummy', '--rendering-method', 'forward_plus', '--rendering-driver', 'vulkan', '--path', proj, '--script', 'draw.gd'], capture_output=True, text=True, timeout=600, env=env)
     said = r.stdout + r.stderr; expect('SHADER ERROR' not in said and 'SCRIPT ERROR' not in said, f'Godot reports: {said[-1200:]}')
     line = next((l for l in r.stdout.splitlines() if l.startswith('RESULT ')), None); expect(line and os.path.exists(os.path.join(proj, 'bare.png')), f'Godot drew nothing (on Linux without a screen it needs xvfb and a Vulkan driver, mesa-vulkan-drivers): {said[-1200:]}')
-    got = json.loads(line[7:]); pics = {n: np.array(Image.open(os.path.join(proj, n + '.png')).convert('RGB'), float) for n in ('as_written', 'low_sun', 'moved', 'second_sun', 'far', 'far_bare', 'bare')}
+    got = json.loads(line[7:]); pics = {n: np.array(Image.open(os.path.join(proj, n + '.png')).convert('RGB'), float) for n in ('as_written', 'low_sun', 'moved', 'second_sun', 'far', 'far_bare', 'bare', 'night')}
     def apart(a, b): d = np.abs(pics[a] - pics[b]); return float(d.mean()), float((d.max(2) > 30).mean())
-    rows = game.places(m['path'][:-4] + '.places.json'); mine = rows[rows[:, 12] == 0][:40, :12]; have = np.array(got['tufts'])
-    near(float(np.abs(have - mine).max()), 0, 1e-4, 'the tufts of the MultiMesh against the places of the file: turned, sized and placed')
+    rows = game.places(m['path'][:-4] + '.places.json'); mine = rows[rows[:, 12] == 0][:, :12]; have = np.array(got['tufts']); expect(len(have) >= 20, f'{len(have)} tufts read back')
+    near(float(max(np.abs(mine - h).max(1).min() for h in have)), 0, 1e-4, 'the tufts of the MultiMesh against the places of the file: turned, sized and placed')
+    near(got['dry'], float(rows[:, 13].sum()), 0, 'dry tufts in the MultiMeshes')
     data = json.load(open(m['path'][:-4] + '.meadow.json'))
     for name, (sun_, shade, far_) in got['uniforms'].items():
         for have_, want in ((sun_, data['sun']), (shade, data['shade'])): near(float(np.abs(np.array(have_) - [int(want[i:i + 2], 16) / 255 for i in (1, 3, 5)]).max()), 0, .01, f'the tint {want} of {name}')
@@ -504,6 +623,9 @@ def _():
     between(apart('as_written', 'moved')[1], 0, .02, 'moved, turned and twice as large: share of the picture that changed')
     between(apart('as_written', 'second_sun')[0], 0, .5, 'a second sun a tenth as strong changes nothing')
     between(apart('far', 'far_bare')[0], 0, .6, 'sixty metres off there is no blade to draw')
+    near(got['objects']['far'], got['objects']['far_bare'], 0, 'things drawn sixty metres off: the squares of grass are left out, not folded away one tuft at a time')
+    expect(got['objects']['as_written'] > got['objects']['bare'], f"no square of grass is drawn near by: {got['objects']}")
+    lit = np.abs(pics['as_written'] - (137, 179, 220)).max(2) > 30; between(float(pics['night'][lit].mean()), 0, 12.0, 'the meadow under a sun below the ground, of 255')
     def turf(name): c = pics[name][105:, :125]; return float(c[(c[..., 1] > c[..., 2] + 30) & (c[..., 1] >= c[..., 0])][:, 1].mean())      # the green ground left of the tree
     between(turf('far') / turf('as_written'), .88, 1.12, 'where the grass thinned away the ground has its tone: green far against near')
     metric('green of the far ground against the grass', round(turf('far') / turf('as_written'), 2))
