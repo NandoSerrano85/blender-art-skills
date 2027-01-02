@@ -191,6 +191,16 @@ def across(rig, joint, off):
     edit(rig, change)
 
 
+@case('a chain that bends 20 degrees is held against itself too, and thumb bones, which are turned on purpose, are not')
+def _():
+    _, rig = built(); put(rig, 'upper arm.L', 'forearm.L', 20, (0, 1, 0)); roll_by(rig, ['forearm.L'], 90); said(rig, 'forearm.L is turned')
+    def thumb(B):
+        a = B['hand.L'].tail.copy(); d = (a - B['hand.L'].head).normalized(); last = B['hand.L']
+        for k, n in enumerate(('thumb.01.L', 'thumb.02.L')):
+            e = B.new(n); e.head = a + d * .03 * k; e.tail = a + d * .03 * (k + 1); e.parent = last; e.roll = math.radians(90 * k); last = e
+    _, rig = built(); edit(rig, thumb); got = only(notes(rig), 'thumb.02.L', 'turned'); expect(not got, f'{got}')
+
+
 @case('the hinge line: a knee 27 degrees off is silent and 33 is said, an elbow 32 and 38 with hand=True, and X across the joint cures both')
 def _():
     _, rig = built()
@@ -198,6 +208,7 @@ def _():
         across(rig, joint, under); got = only(notes(rig, hand=True), f'{joint} of {bone}'); expect(not got, f'{under} degrees: {got}')
         across(rig, joint, over); said(rig, f'{joint} of {bone} folds', hand=True)
         across(rig, joint, 0); got = only(notes(rig, hand=True), f'of {bone} folds'); expect(not got, f'after the cure: {got}')
+        across(rig, joint, 90); got = only(notes(rig, hand=True), f'of {bone} folds'); expect(not got, f'Z across the joint does as well as X: {got}')
 
 
 @case('the bend lines: straight under 1 degree, backward over 2, sideways over 5, for both joints, and moving the joint as told cures them')
@@ -324,6 +335,8 @@ def _():
     roll_by(rig, ['forearm.L'], 90); said(rig, 'forearm.L is turned'); roll_by(rig, ['forearm.L'], -90)
     def foot(B): B['foot.L'].tail = B['foot.L'].head + Vector((0, .12, -.05))
     edit(rig, foot); got = notes(rig); expect(not only(got, 'wrong way'), f'one foot drawn backward turns the knees: {got}')
+    _, rig = built(); rig.rotation_euler.z = math.radians(90); bpy.context.view_layer.update(); edit(rig, lambda B: (setattr(B['thigh.L'], 'tail', B['thigh.L'].tail + Vector((0, -.045, 0))), setattr(B['shin.L'], 'head', B['thigh.L'].tail)))
+    said(rig, 'knee at shin.L sits', 'under its front')
 
 
 @case('the pose you set by hand is still there after the check, and a straight limb under IK is said once, by the IK line')
