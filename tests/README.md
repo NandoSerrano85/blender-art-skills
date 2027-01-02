@@ -18,7 +18,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 | `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10, node with the Khronos glTF validator | The run fails |
 | anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
-CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over four jobs for each version (`--share 1/4`, whole files), because it takes 75 to 130 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
+CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over five jobs for each version (`--share 1/5`, whole files), because it takes 75 to 130 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
 
 ## Which numbers depend on the machine
 
@@ -129,6 +129,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `shot_check`: leaning walls | over 1.5 degrees between uprights, over 2.5 m high, tilted under 25 degrees; upright edges are 12 % of all edge length or three times the height | House |
 | `shot_check`: see-through layers | transparent bounces under twice the layers (note), under the layers (should fix); under the layers where a picture sets the alpha (note) | Measured: twenty clear cards are black at 20, a sixteenth at 24, right at 40 |
 | `shot_check`: samples, shadow lights, sun strength | under 16 (128 for a final), more than 6, over 20 | House |
+| `export.report`: budgets | web, three, usd: 100,000 triangles, 2,048 px, 10 MB for a prop, 300,000, 2,048 and 30 for a scene; godot, bevy, unity, unreal: 100,000, 4,096 and 50, and 1,500,000, 4,096 and 200 | House, see `research_notes/Export and hand-over`: no program sets these |
+| `export.report`: size, scale | a longest side over 100 m for a prop (5 km for a scene) or under 5 mm; a node scale off 1 by 0.001; a measure off the expected one by 1 % | House |
+| `test_export.py`: the file rendered beside the scene | mean difference under 0.025 of full range with sun and point lamp, under 0.06 where an area lamp became a spot; brightness within 15 % | House, set above what was measured: 96 x 64, 16 samples, Cycles |
 | `review.measure`: burnt out, pure black, tonal range | over 2 %, over 5 %, under 0.45 | House; the review calls them prompts to look, not a score |
 | `drawing.overlay`: a width against the drawing | over half a percent of the height (at least two pixels) is a should fix; over 10 % of the drawn width and 1 % of the height a must fix | House: the case it was made from had 13 to 46 % too wide |
 | `drawing.overlay`: silhouettes agree | under 90 % | House: the rejected hero of issue 129 agreed 75.0 %; its pictures are not in the repository, so that figure was not repeated |
@@ -142,7 +145,7 @@ Floors held by a test under an advisory number: the subject within 8 % of the ce
 
 ## Does a test test anything?
 
-`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. It prints how many are listed and how many are caught; all must be. It works on up to four at a time, each in a copy of its own (`-j 1` for one at a time), and writes no compiled Python, because two quick edits of the same length look alike to Python's cache and the second would run the first one's code. The verdict is read from the harness's summary line, not from the last line of output, since Blender's own messages can come out after it. An entry that has not ended after twenty minutes is stopped and counts as not caught: a line undone can make a loop that never ends. What a test started is stopped with it, also when the run itself is stopped. The run ends with the five slowest entries. CI runs the table on Blender 5.3 in three jobs (`--share 1/3` and so on). Add an entry with every fix.
+`python tests/mutations.py` undoes each fix, one at a time, in a copy of the repository, and expects the test that guards it to fail. It prints how many are listed and how many are caught; all must be. It works on up to four at a time, each in a copy of its own (`-j 1` for one at a time), and writes no compiled Python, because two quick edits of the same length look alike to Python's cache and the second would run the first one's code. The verdict is read from the harness's summary line, not from the last line of output, since Blender's own messages can come out after it. An entry that has not ended after twenty minutes is stopped and counts as not caught: a line undone can make a loop that never ends. What a test started is stopped with it, also when the run itself is stopped. The run ends with the five slowest entries. CI runs the table on Blender 5.3 in five jobs (`--share 1/5` and so on). Add an entry with every fix.
 
 `python tests/guard_blender4.py` is the one test that runs on Blender 4, on purpose: it starts every script that uses Blender under 4.5 and expects each to stop with the sentence that says which version it needs. CI runs it in a job of its own (`guard`). On Blender 5 that line can never run, so `test_static.py` can only read it.
 
@@ -199,6 +202,8 @@ An .fbx is asked two of these. `rig_check.fbx_report` reads the file with the pa
 The add-on's parser is not a public interface. If a later Blender changes its shape, `fbx_report` raises one sentence that says so and names the version, and `export_fbx` still writes the file and hands back its notes with that sentence among them; a fault test stands in a parser of another shape to prove both. CI runs the real parser on 5.0, 5.1, 5.2 and the current release.
 
 There is no FBX validator in the suite. Unreal, Unity and Maya were not run: nothing here says how they read these files, and the docstring of `export_fbx` and the skill page say the same.
+
+The files of `blender-export` are read back by `export.report` (its glTF part is `rig_check.gltf_report`, its FBX part `rig_check.fbx_report`, and a text reader for `.usda`), checked with the Khronos validator, opened in three.js and, for glTF and FBX, imported again by Blender. `test_export_scene.py` measures trees of parents, normals, instances, movement and baking on the file opened again, and cut files. No case of either opens its files in Unity, Unreal or Bevy (one of `test_viewers.py` opens an export in Godot), and `.usda` is read only by the text reader: nothing here opens it with another USD library.
 
 ## Findings, exit codes and stamps
 
