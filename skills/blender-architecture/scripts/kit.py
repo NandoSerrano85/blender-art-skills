@@ -181,6 +181,27 @@ def toon(t, name='kit toon', cast=True):
     return mat
 
 
+def _spring(name, mesh):
+    """For the pen only: the jamb of the wall's square opening runs on up to the lintel across the plaster that makes the window round.
+    -> the mesh (a copy, its jambs cut where the arch springs, if the piece has an arched window) and a test for what lies above the cut."""
+    got = NAME.match(name); kind, legs = (got.group(1), got.group(2) or '') if got else (None, '')
+    turns = [0] if kind == 'wall_arch' else [turn for letter, turn in zip(legs, (0, 270)) if letter == 'a']
+    if not turns: return mesh, lambda p, slack=0: False
+    r = OPEN / 2; spring = HEAD - r
+    def beside(p, turn, slack=2e-3):                                              # on a jamb, at the face of the wall
+        c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
+        x, y = c * p[0] + s * p[1], -s * p[0] + c * p[1]
+        return abs(abs(x) - r) < slack and abs(y + HALF - PROUD) < slack
+    mesh = mesh.copy(); bm = bmesh.new(); bm.from_mesh(mesh)
+    for turn in turns:
+        for e in list(bm.edges):
+            a, b = sorted(e.verts, key=lambda v: v.co.z)
+            if beside(a.co, turn) and beside(b.co, turn) and (a.co.xy - b.co.xy).length < 1e-4 and a.co.z < spring - 1e-3 < b.co.z - 2e-3:
+                bmesh.utils.edge_split(e, a, (spring - a.co.z) / (b.co.z - a.co.z))
+    bm.to_mesh(mesh); bm.free()
+    return mesh, lambda p, slack=2e-3: SILL - slack < p.z < HEAD + slack and any(beside(p, turn, slack) for turn in turns) and (p.z > spring or slack > 2e-3)
+
+
 def lines(t, made, width=.013, color='#4a3a44'):
     """Ink along the folds inside each piece (plinth, band, openings, eaves, roof edges) and none on a seam: an edge where two pieces meet is
     open on both, and a pen line is drawn only where two faces of one piece fold. Made once a piece and instanced. made: what place returned.
@@ -191,8 +212,13 @@ def lines(t, made, width=.013, color='#4a3a44'):
         fold = name.startswith('corner_in')
         wall_of = {'w': 0, 's': 1}.get(source.get('kit party'))                  # a party joint is a seam too: no line down it
         keep = lambda p: p.z > -BASE + .01 and not (fold and abs(p.x + HALF - PROUD) < 1e-3 and abs(p.y + HALF - PROUD) < 1e-3) and not (wall_of is not None and p[wall_of] < -HALF + 2e-3)
-        src = bpy.data.objects.new('kit ink of', source.data); sc.collection.objects.link(src)      # a bare copy, wherever the source itself is
-        o = t.creases(src, width, 40, color, material_edges=False, only=keep); drawn[name] = o.data; bpy.data.objects.remove(o); bpy.data.objects.remove(src)
+        mesh, jamb = _spring(name, source.data)                                  # beside an arched window the jamb ends where the arch springs
+        src = bpy.data.objects.new('kit ink of', mesh); sc.collection.objects.link(src)             # a bare copy, wherever the source itself is
+        o = t.creases(src, width, 40, color, material_edges=False, only=keep); drawn[name] = o.data
+        bpy.data.objects.remove(o); bpy.data.objects.remove(src)
+        for point in (p for sp in drawn[name].splines for p in sp.points):        # the arch joins the two jambs in one stroke: no thin end at the sill
+            if jamb(point.co.xyz, 8e-3) and point.co.z < HEAD - OPEN / 2 + .01: point.radius = 1.0
+        if mesh is not source.data: bpy.data.meshes.remove(mesh)
     for o in made.values():
         curve = drawn[o['kit piece']]
         if not curve.splines: continue

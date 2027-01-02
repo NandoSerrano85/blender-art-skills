@@ -163,6 +163,22 @@ def _():
             expect(not short, 'a line runs down the inner corner and stops above the base')
 
 
+@case('beside an arched window the pen stops where the arch springs and inks the jamb below at full width')
+def _():
+    fresh(); made = kit.place([('wall_arch', 0, 0, 0, 0), ('corner_out-aa', 3, 0, 0, 0)]); kit.lines(cel, made)
+    spring = kit.HEAD - kit.OPEN / 2; face = -kit.HALF + kit.PROUD
+    for o in [c for c in bpy.context.scene.objects if c.type == 'CURVE']:
+        turns = 2 if o.name.startswith('corner') else 1; over, under = [], []
+        for sp in o.data.splines:
+            for a, b in zip(sp.points, sp.points[1:]):
+                mid = (a.co.xyz + b.co.xyz) / 2
+                for x, y in ((mid.x, mid.y), (-mid.y, mid.x))[:turns]:              # the south side, and a corner's west side turned to it
+                    if abs(abs(x) - kit.OPEN / 2) < .008 and abs(y - face) < .008 and abs(a.co.z - b.co.z) > .05:
+                        (over if mid.z > spring + .01 else under).append((round(mid.z, 2), min(a.radius, b.radius)))
+        expect(not over, f'{o.name}: ink runs up the wall beside the arch: {over}')
+        expect(len(under) >= 2 * turns and min(r for _, r in under) > .99, f'{o.name}: the jambs under the arch are not inked at full width: {under}')
+
+
 @case('in toon each strip turns its own shade colour: plaster goes grey-lilac, glass blue-grey, and neither violet')
 def _():
     fresh(); m = kit.toon(cel)

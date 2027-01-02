@@ -186,4 +186,10 @@ FIXES = [
     ("the export's comparison counts each place once", [COMPARE],
      'flat_ = np.stack((u[once] - u[once].mean(), v[once] - v[once].mean()))', 'flat_ = np.stack((u - u.mean(), v - v.mean()))',
      'test_kit_town', 'own comparison'),
+    ('no pen runs up the wall beside an arched window', [KIT],
+     "bmesh.utils.edge_split(e, a, (spring - a.co.z) / (b.co.z - a.co.z))", "pass",
+     'test_kit_town', 'arch springs'),
+    ('the jambs under an arch are inked at full width', [KIT],
+     "OPEN / 2 + .01: point.radius = 1.0", "OPEN / 2 + .01: pass",
+     'test_kit_town', 'arch springs'),
 ]
