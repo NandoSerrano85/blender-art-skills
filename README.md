@@ -83,6 +83,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_fourlegs.py` | The four-legged skeleton, walk and trot, read from the finished bones and skin: footfalls, standing feet, loop, scale and frame rate, refusals, and each fault that `fourlegs.notes` names |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
 | `test_lighting.py`, `test_cel.py`, `test_kinds.py`, `test_director.py` | Light setups, framing, toon shading and lines, shade by material and tinted ink, the review sheet |
+| `test_walk.py` | Can a person get there: steps, doors, ramps and low beams just inside and just outside the limits, walls a goal lies behind, hidden walls, faults in a row, a house, a meadow, large levels, and the picture |
 | `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
 | `test_meadow_game.py` | A drawn meadow written for a game and read back: the unlit paint, the masks, the leaf cards, the grass as places, the picture beside Blender's, and Godot 4 building it |
