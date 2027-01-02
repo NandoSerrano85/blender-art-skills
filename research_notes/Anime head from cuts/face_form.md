@@ -25,7 +25,19 @@ One key light from the viewer's left and above (45 degrees), a weak fill from th
 
 ## What it costs: the far eye
 
-The far eye keeps **0.53** at 30 degrees. That is less than today's head (0.67), and the 0.70 that was hoped for is not reached. Form won, as asked. Where it goes, measured on an earlier state of this head: the exponent is the main part (the same head with 4 in the band gave 0.68, with the crease), the forms take about 0.08, and eyes placed as a drawing places them (a narrow face, eyes far out) start nearer the turn than the kit's. The check's limit is therefore 0.50 for now: it still names a round face (0.40).
+The far eye keeps **0.53** at 30 degrees. That is less than today's head (0.67), and the 0.70 that was hoped for is not reached. Form won, as asked. On an earlier state of this head, 4 in the band gave 0.68 (with the crease), and the forms took about 0.08; eyes placed as a drawing places them (a narrow face, eyes far out) are turned further back than the kit's. The check's limit is therefore 0.50 for now: it still names a round face (0.40).
+
+## The far eye and the side view are one trade
+
+For a drawn eye on a plane turned back by an angle a, the far eye at 30 degrees keeps 0.866 - 0.5 tan a, and the near eye seen from the side keeps tan a. So **far eye = 0.866 - 0.5 x side eye**, whatever the outline is. Only a face that changes with the view (issue 132) gets both. Measured on the three heads of the sheet:
+
+| Head | near eye from the side (90) | far eye at 30, measured | 0.866 - 0.5 x side |
+|---|---|---|---|
+| today | 0.42 | 0.67 | 0.66 |
+| first sheet | 0.14 | 0.81 | 0.80 |
+| new | 0.71 | 0.53 | 0.51 |
+
+So the new head's lower far eye is not lost to its nose or hollows: its eyes are turned further back, and it shows more of them from the side than today's head does.
 
 ## What is still weak
 
