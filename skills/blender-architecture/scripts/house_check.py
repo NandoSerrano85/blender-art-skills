@@ -1,0 +1,233 @@
+"""What is wrong with a building that a render hides, measured on the finished meshes.
+
+    import house_check as hc
+    hc.check()                      # every check below, on every part house.build left in the scene; findings with a severity (finding.py)
+    hc.scale(objs); hc.walls(objs); hc.inside(objs); hc.openings(objs); hc.texture(objs); hc.stairs(objs); hc.joins(objs)
+
+A part is a mesh with obj['house'] set to its kind: 'walls', 'frame', 'leaf', 'floor', 'ceiling', 'roof', 'stair' and the others house.py
+makes. A model of your own is checked the same way once its parts are marked so. Lengths are read in world metres. No check changes the scene.
+Run as a program: blender -b house.blend -P house_check.py -- --json out.json"""
+import math, os, sys
+if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'house_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+import finding
+from finding import must, should, note
+
+PERSON = 1.7
+WAYS = [Vector(w).normalized() for w in ((.5411, .6127, .5763), (-.7063, .3181, .6322), (.2273, -.8389, -.4947))]     # three rays that run along no wall, floor or roof; two of them must agree
+
+
+def _parts(objs=None, *kinds):
+    if objs is None: objs = bpy.context.scene.objects
+    elif isinstance(objs, dict): objs = [o for v in objs.values() for o in v]
+    bpy.context.view_layer.update()
+    return [o for o in objs if o.type == 'MESH' and o.get('house') and (not kinds or o['house'] in kinds)]
+
+
+def _world(o):
+    me = o.data; co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co); M = np.array(o.matrix_world)
+    return co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
+
+
+def _faces(o): return [list(f.vertices) for f in o.data.polygons]
+
+
+def _along(co):
+    """The level direction in which a thing is widest: the way a frame or a door runs in its wall."""
+    xy = co[:, :2] - co[:, :2].mean(0); _, vec = np.linalg.eigh(xy.T @ xy); return vec[:, -1]
+
+
+def scale(objs=None):
+    """A person of 1.7 m against the house: doors they can walk through, and rooms they can stand in."""
+    out = []
+    for o in _parts(objs, 'leaf'):
+        co = _world(o); a = co[:, :2] @ _along(co); w, h = float(np.ptp(a)), float(np.ptp(co[:, 2]))
+        if h < PERSON + .1 or w < .6:
+            out.append(must(f'the door is {w:.2f} by {h:.2f} m and a person of 1.7 m does not get through', 'a leaf of about 0.8 by 2.0 m', object=o.name, check='house_check.scale'))
+        elif h < 1.95 or w < .7: out.append(should(f'the door is {w:.2f} by {h:.2f} m: tight for a person of 1.7 m', 'a leaf of about 0.8 by 2.0 m', object=o.name, check='house_check.scale'))
+        elif h > 2.5 or w > 1.25: out.append(should(f'the door is {w:.2f} by {h:.2f} m, made for a giant', 'one leaf is about 0.8 by 2.0 m', object=o.name, check='house_check.scale'))
+    floors = []
+    for o in _parts(objs, 'floor', 'ceiling'):
+        co = _world(o); floors.append((float(co[:, 2].min()), float(co[:, 2].max()), co[:, :2].min(0), co[:, :2].max(0), o))
+    floors.sort(key=lambda f: f[0])
+    for low, high in zip(floors, floors[1:]):
+        if np.any(low[3] < high[2]) or np.any(high[3] < low[2]): continue      # another house beside it
+        clear = high[0] - low[1]
+        if clear < 2.1: out.append(must(f'{clear:.2f} m between floor and ceiling above {low[4].name}: a person cannot stand well', 'rooms are 2.3 m and more', object=low[4].name, check='house_check.scale'))
+        elif clear > 4.5: out.append(should(f'{clear:.2f} m between floor and ceiling above {low[4].name}', 'a house room is 2.3 to 3 m', object=low[4].name, check='house_check.scale'))
+    return out
+
+
+def walls(objs=None, least=.08):
+    """Walls without thickness: open sheets, and stone thinner than `least` metres."""
+    out = []
+    for o in _parts(objs, 'walls'):
+        co = _world(o); F = _faces(o); edges = {}
+        for f in F:
+            for i, j in zip(f, f[1:] + f[:1]): edges[frozenset((i, j))] = edges.get(frozenset((i, j)), 0) + 1
+        bare = sum(1 for n in edges.values() if n == 1)
+        if bare: out.append(must(f'{bare} edges of the walls have a face on one side only: a sheet with no thickness', 'build walls as closed solids', object=o.name, check='house_check.walls'))
+        tree = BVHTree.FromPolygons([Vector(p) for p in co], F); thin = []
+        for f in F:
+            p = co[f]; c = Vector(p.mean(0)); n = Vector(np.cross(p, np.roll(p, -1, 0)).sum(0))
+            if n.length < 1e-9: continue
+            n.normalize(); hit = tree.ray_cast(c - n * 1e-5, -n)
+            if hit[0] is not None and hit[3] + 1e-5 < least: thin.append(hit[3] + 1e-5)
+        if thin: out.append(must(f'a wall is {min(thin) * 100:.1f} cm thick in places', f'no wall of a house is under {least * 100:.0f} cm', object=o.name, check='house_check.walls'))
+    return out
+
+
+def _tree(o):
+    co = _world(o); F = _faces(o); return co, F, BVHTree.FromPolygons([Vector(p) for p in co], F)
+
+
+def _in(tree, p, deep):
+    """Is p inside the closed mesh, more than `deep` from its skin?"""
+    if tree.find_nearest(p)[3] <= deep: return False
+    votes = 0
+    for way in WAYS:
+        at, n = p, 0
+        for _ in range(64):
+            hit = tree.ray_cast(at, way)
+            if hit[0] is None: break
+            n += 1; at = hit[0] + way * 1e-5
+        votes += n % 2
+    return votes >= 2
+
+
+def inside(objs=None, deep=.005):
+    """Faces inside each other: a part that runs more than `deep` into another, and two faces in one place that will flicker."""
+    parts = _parts(objs); data = {o: _tree(o) for o in parts}; out = []; seen = {}
+    box = {o: (d[0].min(0), d[0].max(0)) for o, d in data.items()}
+    for o, (co, F, _) in data.items():                                # two faces in one place, looking the same way
+        for f in F:
+            p = co[f]; n = np.cross(p, np.roll(p, -1, 0)).sum(0); size = np.linalg.norm(n)
+            if size < 1e-8: continue
+            key = (tuple(np.round(p.mean(0), 3)), tuple(np.round(n / size, 2)))
+            if key in seen: out.append(must(f'two faces of {seen[key]} and {o.name} lie in one place and will flicker', 'delete one', object=o.name, check='house_check.inside'))
+            seen[key] = o.name
+    for a in parts:
+        co, F, _ = data[a]; a.data.calc_loop_triangles()
+        T = co[np.array([t.vertices[:] for t in a.data.loop_triangles])]; c = T.mean(1, keepdims=True)
+        pts = np.vstack([c[:, 0], (T * .97 + c * .03).reshape(-1, 3), ((T + np.roll(T, -1, 1)) / 2 * .97 + c * .03).reshape(-1, 3)])
+        for b in parts:
+            if a is b or (a['house'] == b['house'] == 'ridge'): continue
+            lo, hi = box[b]
+            if np.any(box[a][0] > hi - deep) or np.any(box[a][1] < lo + deep): continue
+            near = pts[np.all((pts > lo) & (pts < hi), axis=1)]
+            n = sum(_in(data[b][2], Vector(p), deep) for p in near)
+            if n: out.append(should(f'{a.name} runs into {b.name} ({n} points of it are inside)', 'move it or end it at the face', object=a.name, check='house_check.inside'))
+    return out
+
+
+def openings(objs=None, slack=.05):
+    """Openings that do not line up over the storeys: on one wall, a window over another whose middle and both sides miss it."""
+    rows = {}; out = []
+    for o in _parts(objs, 'frame'):
+        co = _world(o); axis = _along(co)
+        if axis[0] < -1e-6 or (abs(axis[0]) <= 1e-6 and axis[1] < 0): axis = -axis
+        a = co[:, :2] @ axis; face = co[:, :2] @ np.array((-axis[1], axis[0]))
+        rows.setdefault((o.parent, tuple(np.round(axis, 2)), round(float(face.mean()), 1)), []).append((float(co[:, 2].min()), float(co[:, 2].max()), float(a.min()), float(a.max()), o.name))
+    for row in rows.values():
+        row.sort()
+        for i, (z0, z1, a0, a1, name) in enumerate(row):
+            below = [r for r in row[:i] if r[1] < z0 and min(a1, r[3]) - max(a0, r[2]) > .1]
+            if not below: continue
+            top = max(below, key=lambda r: r[1])
+            under = [r for r in below if r[1] > top[1] - .5]
+            if not any(abs(a0 - r[2]) < slack or abs(a1 - r[3]) < slack or abs((a0 + a1) - (r[2] + r[3])) / 2 < slack for r in under):
+                out.append(should(f'{name} does not line up with {top[4]} below it: middles {abs((a0 + a1) - (top[2] + top[3])) / 2:.2f} m apart, no side shared',
+                                  'stand it over the middle or a side of the one below', object=name, check='house_check.openings'))
+    return out
+
+
+def texture(objs=None, off=.25):
+    """The size of bricks, tiles and boards on the faces, read from the UVs: a material says in obj.data what its picture covers (m['metres'],
+    m['units']). Bricks the size of doors, and stretched ones, are named."""
+    out = []
+    for o in _parts(objs):
+        me = o.data; uvl = me.uv_layers.active
+        co = _world(o); bad = {}; total = {}
+        for f in me.polygons:
+            m = me.materials[f.material_index] if f.material_index < len(me.materials) else None
+            if m is None or 'metres' not in m or not tuple(m.get('units', (0, 0)))[0]: continue
+            if uvl is None: out.append(should(f'{o.name} has {m.name} and no UVs', 'unwrap in true size: house.uv_true', object=o.name, check='house_check.texture')); break
+            L = list(f.loop_indices); p = co[list(f.vertices)]; uv = np.array([uvl.data[i].uv[:] for i in L])
+            E, U = p[1:] - p[0], uv[1:] - uv[0]
+            J, *_ = np.linalg.lstsq(U, E, rcond=None)                    # metres per unit of u and of v
+            size = np.linalg.norm(J, axis=1); w, h = m['metres']; area = np.linalg.norm(np.cross(p, np.roll(p, -1, 0)).sum(0)) / 2
+            total[m.name] = total.get(m.name, 0) + area
+            if np.linalg.matrix_rank(U, tol=1e-6) < 2 or not (1 - off < size[0] / w < 1 + off and 1 - off < size[1] / h < 1 + off):
+                a, worst, wr = bad.get(m.name, (0, None, -1)); r = float(max(abs(math.log(max(size[0] / w, 1e-6))), abs(math.log(max(size[1] / h, 1e-6)))))
+                bad[m.name] = (a + area, size if r > wr else worst, max(r, wr))
+        for name, (area, size, _) in bad.items():
+            if area < .03 * total[name]: continue
+            m = bpy.data.materials[name]; (w, h), (nx, ny) = m['metres'], m['units']
+            out.append(should(f'on {o.name}, {area / total[name]:.0%} of {name} is the wrong size: a unit comes out {size[0] / nx * 100:.0f} by {size[1] / ny * 100:.0f} cm, made {w / nx * 100:.0f} by {h / ny * 100:.0f}',
+                              'lay the UVs again in metres: house.uv_true', object=o.name, check='house_check.texture'))
+    return out
+
+
+def stairs(objs=None):
+    """Steps nobody can climb: rise, going, and the rule that ties them (England, private stair: 2 rises and a going make 55 to 70 cm)."""
+    out = []
+    for o in _parts(objs, 'stair'):
+        co = _world(o); levels = {}
+        for f in o.data.polygons:
+            p = co[list(f.vertices)]; n = np.cross(p, np.roll(p, -1, 0)).sum(0)
+            if n[2] > .97 * np.linalg.norm(n): levels.setdefault(round(float(p[:, 2].mean()), 3), []).append(p)
+        if not levels: continue
+        zs = sorted(levels); rises = np.diff([float(co[:, 2].min())] + zs)
+        mids = [np.vstack(levels[z]).mean(0)[:2] for z in zs]; run = mids[0] - mids[-1]
+        if np.linalg.norm(run) < 1e-6:
+            pts = np.vstack(levels[zs[0]])[:, :2]; run = np.array((-_along(co)[1], _along(co)[0]))
+        run = run / np.linalg.norm(run)
+        goings = [float(np.ptp(np.vstack(levels[z])[:, :2] @ run)) for z in zs]
+        rise, going = float(rises.max()), float(min(goings))
+        rec = dict(object=o.name, check='house_check.stairs')
+        if rise > .25: out.append(must(f'a step of {rise * 100:.0f} cm is more than a person climbs on a stair', 'rise 15 to 22 cm', **rec))
+        elif rise > .222: out.append(should(f'a rise of {rise * 100:.0f} cm is steep', 'rise 15 to 22 cm', **rec))
+        if going < .18: out.append(must(f'a going of {going * 100:.0f} cm does not hold a foot', 'going 22 to 30 cm', **rec))
+        elif going < .218: out.append(should(f'a going of {going * 100:.0f} cm is short', 'going 22 to 30 cm', **rec))
+        if len(zs) > 2 and rise <= .25 and going >= .18:
+            g, r = float(np.median(goings)), float(np.median(rises))
+            if not .545 <= 2 * r + g <= .705 and g <= .4: out.append(should(f'twice the rise and the going make {(2 * r + g) * 100:.0f} cm', 'keep it between 55 and 70 cm', **rec))
+            if math.degrees(math.atan2(r, g)) > 42.5: out.append(should(f'the stair climbs at {math.degrees(math.atan2(r, g)):.0f} degrees', '42 at most in a house', **rec))
+    return out
+
+
+def joins(objs=None):
+    """T joins between walls: a point of one face in the middle of another's edge. A game body trips on them, and they sparkle."""
+    parts = _parts(objs, 'walls')
+    if not parts: return []
+    P, E = [], set()
+    for o in parts:
+        base = len(P); P += list(_world(o))
+        for f in _faces(o):
+            for i, j in zip(f, f[1:] + f[:1]): E.add(frozenset((base + i, base + j)))
+    P = np.array(P); found = 0
+    for e in E:
+        i, j = tuple(e); a, d = P[i], P[j] - P[i]; L2 = d @ d
+        if L2 < 1e-12: continue
+        t = (P - a) @ d / L2
+        near = (t > 1e-3) & (t < 1 - 1e-3)
+        found += int(np.any(np.linalg.norm(P[near] - a - t[near, None] * d, axis=1) < 1e-3))
+    return [should(f'{found} T joins in the walls', 'make the faces on both sides share their points', object=parts[0].name, check='house_check.joins')] if found else []
+
+
+def check(objs=None, quiet=False):
+    """Every check above. -> the findings, the worst first."""
+    if not _parts(objs): raise ValueError('no part of a house here: build one with house.py, or set obj["house"] to its kind')
+    found = [f for fn in (scale, walls, inside, openings, texture, stairs, joins) for f in fn(objs)]
+    found = finding.first(found) if found else []
+    if not quiet:
+        print('house_check:', 'nothing found' if not found else f'{len(found)} findings')
+        for f in found: print(f'  {f.severity:10} {f}')
+    return found
+
+
+if __name__ == '__main__': finding.command(check)
