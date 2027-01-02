@@ -95,6 +95,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `motion.moments`: the picture at the join | over 0.5 % of it differs while the skeleton closes; under 0.1 % while it jumps; nothing to see under 8 of 255 levels | House |
 | `joints.LIMITS` (`motion.pose`, `joints.check`): how far a joint goes | a note from a third of the way between mean and most, a must fix past the most (the trunk: should fix) | Published: each number and its source in `references/joints.md` of the animation skill; neck and trunk: mean and three standard deviations |
 | `joints.check`: a hinge off its axis | more than 15 degrees: should fix; a knee folded 45 to 135 degrees across: must fix | House |
+| `fourlegs.notes`: an elbow or knee, a wrist, a hock past straight; elbow against the chest | 5, 28, 10 degrees; .10 of the hip height inside, .35 under | House |
+| `fourlegs.notes`: slide; footfall order; share of stance; a foot under the floor | 3 % of the hip height in one contact; .09 of a cycle; walk under 50 %, trot over 55 %; 2 % | House; the order itself is published (`research_notes/Four legs`) |
 | `gait.walk_notes`: stance; both feet down; slide | 55 to 67 % of the cycle, under 16 frames wider by what one frame is worth over a sixteenth; 8 % or more; 2 % of the leg in one stance | House, around published values (60 %; 20 to 24 %) |
 | `gait.walk`, `gait.walk_notes`: speed² / (g × leg) | a note from 0.5; over 1 refused, or a should fix | Published: where people begin to run, and where walking ends (source U of `references/joints.md`) |
 | `gait.jump_notes`: time in the air; give of the knees; fall on the ground | 1.25 frames from `sqrt(8 h / g)`; 20 degrees; 1.1 g | Physics, and house below the 37 degrees measured in a stiff landing |

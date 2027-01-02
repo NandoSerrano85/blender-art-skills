@@ -495,8 +495,9 @@ def _check_four(rig, start, end, step, meant, quiet):
     notes = []; at = lambda f: '' if f is None else f' at frame {f:g}'
     for (joint, s), (_, x, f) in sorted(worst.items()):
         names = [n for pair, c in info['legs'].items() if pair.endswith(s) for n in [*c['bones'], c['blade']] if n]; lo, hi = LIMITS_FOUR[joint]
-        seen_ = f'the {joint} on the {"left" if s == ".L" else "right"} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open'
-        notes.append(note(seen_, 'It is named in meant=') if any(n in meant for n in names) else must(seen_, 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
+        seen_ = f'the animal\'s {joint} on the {"left" if s == ".L" else "right"} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open'
+        leg = 'left' if s == '.L' else 'right'
+        notes.append(note(seen_, 'It is named in meant=') if any(n in meant for n in names) else must(f'the animal\'s {joint} on the {leg} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open', 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
     notes += [should(f'{n} leaves the side plane of its leg by {x:.0f} degrees{at(f)}: these joints are hinges', 'Turn the whole leg at the shoulder or hip, and fold the lower joints in one plane') for n, (x, f) in sorted(aside.items())]
     return finding.done(notes, rig.name, 'joints.check', quiet, f'{rig.name}: {len(seen)} joints stay inside what a dog\'s do. Not judged, for want of a number: paw, fetlock and toes, neck, back and tail')
 
