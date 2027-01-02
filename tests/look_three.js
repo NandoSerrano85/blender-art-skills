@@ -28,6 +28,7 @@ function toon(e,src){
   const col=(k,h)=>U[k]={value:new THREE.Color(h)}, num=(k,v)=>U[k]={value:v};
   if(e.base_picture){D.push('PICTURE'); U.map={value:src.emissiveMap}; U.mul={value:new THREE.Vector3(...e.shade_multiply)};} else {col('base',e.base); col('shadow',e.shadow);}
   if(e.cast){D.push('CAST'); num('castAt',e.cast.at); num('castSoft',e.cast.soft);}
+  if(e.lift){D.push('LIFT'); col('liftC',e.lift.colour); num('liftEdge',e.lift.edge); num('liftSoft',e.lift.soft);}
   if(e.deep){D.push('DEEP'); col('deepC',e.deep.colour); num('deepAt',e.deep.at); num('deepSoft',e.deep.soft);}
   if(e.fade){D.push('FADE'); col('fadeC',e.fade.colour); num('from',e.fade.from); num('to',e.fade.to);}
   if(e.highlight){D.push('HIGH'); const h=e.highlight; col('hiC',h.colour); num('hiK',h.strength); num('hiEdge',h.edge); num('hiSoft',h.soft);}
@@ -46,6 +47,9 @@ function toon(e,src){
     vec3 b=texture2D(map,vUv).rgb; vec3 c=mix(b*mul,b,tone);
   #else
     vec3 c=mix(shadow,base,tone);
+  #endif
+  #ifdef LIFT
+    c=mix(c,liftC,S(dot(n,v),liftEdge,liftSoft)*(1.0-tone));
   #endif
   #ifdef DEEP
     c=mix(deepC,c,S(lit,deepAt,deepSoft));

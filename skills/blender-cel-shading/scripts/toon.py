@@ -533,18 +533,14 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0, _scene=N
         return out
     _edit_mode(obj)
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
-    old = obj.modifiers.get('ink')
-    if tint:                                                 # the shell of an earlier ink_mesh uses the slots that are about to change
-        if old: obj.modifiers.remove(old)
-        if obj.type == 'MESH': _drop_shell(obj)
+    old = obj.modifiers.get('ink')                          # off before the slots change: an earlier shell uses them
+    if old: obj.modifiers.remove(old)
+    if obj.type == 'MESH': _drop_shell(obj)
     slots = _ink_slots(obj, color, tint)
     if taper and obj.type == 'MESH':
         group = group or 'ink width'
         g = obj.vertex_groups.get(group) or obj.vertex_groups.new(name=group)
         for v in obj.data.vertices: g.add([v.index], max(0.05, min(1, 1 - 0.85 * (v.co.z - taper[0]) / ((taper[1] - taper[0]) or 1))), 'REPLACE')
-    old = obj.modifiers.get('ink')
-    if old: obj.modifiers.remove(old)
-    if obj.type == 'MESH': _drop_shell(obj)
     group = _gapped(obj, width, clamp, group, *(_scene or ()))
     m = obj.modifiers.new('ink', 'SOLIDIFY')
     m.thickness, m.offset, m.use_flip_normals, m.use_rim = -width, -1, True, False          # grown outward, inside out

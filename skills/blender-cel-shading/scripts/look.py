@@ -11,6 +11,7 @@ material), v the direction to the eye, h = normalise(L + v) and S(x, e, s) = smo
     lit = n.L
     tone = S(lit, at, soft); with 'cast': min(tone, S(lit, cast.at, cast.soft))
     colour = mix(shadow, base, tone)                     with a picture: base is the picture, shadow is picture x shade_multiply
+    lift:       colour = mix(colour, lift.colour, S(n.v, edge, soft) * (1 - tone))
     deep:       colour = mix(deep.colour, colour, S(lit, deep.at, deep.soft))
     fade:       u = clamp((height - from) / (to - from), 0, 1); colour = mix(colour, fade.colour, u*u*(3 - 2u))
     highlight:  colour = mix(colour, highlight.colour, strength * S(n.h, edge, soft))
@@ -137,7 +138,7 @@ TEXT, LIST, MAP = _is(str, 'text'), _is(list, 'a list'), _is(dict, 'an object')
 AT, SOFT, SHARE = _rule(-1, 1), _rule(0, 2, above=True), _rule(0, 1)
 TOP = {'format': TEXT, 'version': TEXT, 'for': _file, 'view': MAP, 'picture': MAP, 'lights': MAP, 'materials': LIST, 'outlines': LIST, 'not_carried': _words, 'findings': _words}
 PARTS = {'toon': {'at': AT, 'soft': SOFT, 'light': TEXT, 'base_picture': _flag, 'not_carried': _words}, 'ink': {'colour': _colour}, 'file': {}, 'unread': {'why': TEXT}}
-LAYERS = {'cast': {'at': AT, 'soft': SOFT}, 'deep': {'colour': _colour, 'at': AT, 'soft': SOFT}, 'fade': {'colour': _colour, 'from': _rule(), 'to': _rule()},
+LAYERS = {'cast': {'at': AT, 'soft': SOFT}, 'lift': {'colour': _colour, 'edge': AT, 'soft': SOFT}, 'deep': {'colour': _colour, 'at': AT, 'soft': SOFT}, 'fade': {'colour': _colour, 'from': _rule(), 'to': _rule()},
           'highlight': {'colour': _colour, 'strength': SHARE, 'edge': AT, 'soft': SOFT}, 'rim': {'colour': _colour, 'strength': SHARE, 'edge': SHARE, 'soft': SOFT}}
 OUTLINE = {'node': _path, 'colour': _colour, 'in_mesh': _flag, 'width_m': _rule(0, above=True), 'width_px': _px, 'not_carried': _words}
 
@@ -507,7 +508,7 @@ def read_toon(mat, objects=()):
         if out.inputs[s].is_linked: _no(out, f'has something wired to {s}')
     em = _node(out, 0, 'Emission'); _fixed(em, 1, 1.0)
     e, left, layers = {}, set(), {}
-    order = ('aimed_rim', 'rim', 'highlight', 'band', 'texture', 'fade', 'deep'); done = -1; at, i = em, 0
+    order = ('aimed_rim', 'rim', 'highlight', 'band', 'texture', 'fade', 'deep', 'lift'); done = -1; at, i = em, 0
     named, _ = _from(em, 0); keep = None                    # with a normal map the kit ends in a mix at factor 1 that names a picture for a .glb writer
     if named is not None and named.bl_idname == 'ShaderNodeMix' and not named.inputs[0].is_linked and abs(named.inputs[0].default_value - 1) < 1e-6:
         keep = _mix(em, 0); at, i = keep, 7
@@ -521,7 +522,7 @@ def read_toon(mat, objects=()):
                 layer = 'aimed_rim' if _aimed(_from(first, 1)[0]) else 'rim'
             elif first is not None and first.bl_idname == 'ShaderNodeMapRange':
                 src, _ = _from(first, 0); kind = getattr(src, 'bl_idname', '')
-                if kind == 'ShaderNodeVectorMath': layer = 'highlight'
+                if kind == 'ShaderNodeVectorMath': layer = 'lift' if factor.inputs[1].is_linked else 'highlight'
                 elif kind == 'ShaderNodeSeparateXYZ': layer = 'fade'
                 elif kind == 'ShaderNodeMath' and src.operation == 'SUBTRACT': layer = 'band' if factor.inputs[1].is_linked else 'texture'
         elif factor.bl_idname == 'ShaderNodeMapRange':
@@ -555,6 +556,12 @@ def read_toon(mat, objects=()):
         if not _same(_from(k, 6), _from(base, 7)): _no(k, 'the shaded colour is not made from the same picture')
         mul = _value(k, 7)[:3]
         e.update(base_picture=True, shade_multiply=[round(_within(k, 'a shade factor', x, 0, 1), 6) for x in mul])
+    if 'lift' in layers:                                    # lighter shade where it faces the viewer: toon(lift=)
+        mix, factor = layers['lift']; n, a, s = _step(factor, 0); dot = _node(n, 0, 'VectorMath', 'Value', operation='DOT_PRODUCT'); _geometry(dot, 1, 'Incoming')
+        if _bent(dot, 0) != bumps: _no(dot, 'asks another normal than the shadow edge')
+        rest = _math(factor, 1, 'SUBTRACT'); _fixed(rest, 0, 1.0)
+        if not _same(_from(rest, 1), _from(base, 0)): _no(rest, 'is held back by another tone than the shadow edge')
+        e['lift'] = {'colour': _colour_in(mix, 7), 'edge': _within(n, 'its edge', a, -1, 1), 'soft': s}
     if 'deep' in layers:
         mix, _ = layers['deep']; n, a, s = _step(mix, 0)
         if not _same(_from(n, 0), lit): _no(n, 'reads another light value than the shadow edge')
@@ -772,11 +779,16 @@ def _outline(o, scene, depsgraph, node=None):
         if _reshaped(o, m):                                  # measured on what Blender draws
             after = _evaluated(o, depsgraph, _shell)
             if after: width = seen = after[0]
-    try: colour = read_ink(mat)
+    try:
+        colour = read_ink(mat); by = {}
+        if mod and not shell:                                 # ink(tint=True): each paint has a line colour of its own, material_offset slots further on
+            slots = o.material_slots; k = mod[0].material_offset
+            by = {p.material.name: read_ink(slots[i + k].material) for i, p in enumerate(slots[:k]) if p.material and i + k < len(slots) and slots[i + k].material and _kind(slots[i + k].material) == 'ink'}
     except _Unread as why: return {'why': f'the ink material {mat.name}: {why}'}
     width, seen = width * mean, seen * mean
     if width <= 0: return None
     out = {'ink': mat.name, 'colour': colour, 'in_mesh': in_mesh, 'width_m': round(width, 6)}
+    if len(set(by.values())) > 1: out['by_material'] = by
     if abs(seen - width) > .02 * width and seen > 0: out['width_blender_m'] = round(seen, 6)
     out['width_px'] = _pixels(scene, at, seen)
     out['not_carried'] = sorted(left + (['tapered_lines'] if tapered else []))

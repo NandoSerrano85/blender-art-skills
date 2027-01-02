@@ -1087,6 +1087,39 @@ FIXES = [
     ('a toon material fed by a picture names the picture', LEAVING,
      "        if pics: frm += f' and its pictures", "        if False: frm += f' and its pictures",
      'test_cel', 'none is told to bake'),
+    ('the kind of a material chooses its shade', [K + 'toon.py'],
+     "(kind_shade(color, kind) if kind else shadow_of(color))", "shadow_of(color)",
+     'test_kinds', 'each kind makes its shade'),
+    ('the shade of cloth goes by how dark the paint is', [K + 'toon.py'],
+     "m = tuple(b + (w - b) * light for w, b in zip(*m))", "m = m[0]",
+     'test_kinds', 'each kind makes its shade'),
+    ('white cloth is capped', [K + 'toon.py'],
+     "    if ceiling < 1 and max(_linear(color)) > ceiling:", "    if False:",
+     'test_kinds', 'white cloth stops under the ceiling'),
+    ('shade on cloth that faces the viewer is lifted', [K + 'toon.py'],
+     "    if lift: col = n.mix(", "    if False: col = n.mix(",
+     'test_kinds', 'lighter by the lift'),
+    ('a tinted line takes its colour from the paint', [K + 'toon.py'],
+     "for p in paints: mats.append(_ink_material(line_of(*_paint_of(p))))", "for p in paints: mats.append(_ink_material(color))",
+     'test_kinds', 'a tinted line takes its colour'),
+    ('the shell in the mesh takes the line colour of each paint', [K + 'toon.py'],
+     "slots[min(f.material_index, len(slots) - 1)]", "slots[0]",
+     'test_kinds', 'an object of two paints'),
+    ('a grey shade is reported', [K + 'cel_check.py'],
+     "        if cel['shadow'] != cel['base'] and v1 > 0.08", "        if False and v1 > 0.08",
+     'test_kinds', 'fault: a grey shadow'),
+    ('white above the ceiling is reported', [K + 'cel_check.py'],
+     "        if s0 < 0.12 and bright", "        if False and bright",
+     'test_kinds', 'fault: white above the ceiling'),
+    ('what is never in shade is not judged for its shade or its white', [K + 'cel_check.py'],
+     "or cel.get('at', 0) <= -0.99: continue", ": continue",
+     'test_kinds', 'the shades and whites the kit makes'),
+    ('the look file reads the lift of a cloth', [K + 'look.py', A + 'look.py', 'skills/blender-export/scripts/look.py'],
+     "layer = 'lift' if factor.inputs[1].is_linked else 'highlight'", "layer = 'highlight'",
+     'test_kinds', 'look file: kinds and a tinted line'),
+    ('the look file names the line colour of each material', [K + 'look.py', A + 'look.py', 'skills/blender-export/scripts/look.py'],
+     "    if len(set(by.values())) > 1: out['by_material'] = by\n", "",
+     'test_kinds', 'look file: kinds and a tinted line'),
     ('which node a flat colour is made of follows `light` alone, never the strength', [K + 'toon.py'],
      "    one = n.add('Emission' if light else 'Background', {'Color': lin(color), 'Strength': strength})", "    one = n.add('Emission' if light or strength != 1 else 'Background', {'Color': lin(color), 'Strength': strength})",
      'test_cel', 'none is told to bake'),
@@ -1125,7 +1158,7 @@ FIXES = [
      "            if got is not None and kept and not 0.8 <= got * scale / kept <= 1.25:", "            if False:",
      'test_cel', 'a later modifier thins'),
     ('an outline can be sized for the modifiers that follow it', [K + 'toon.py'],
-     "            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()", "            break",
+     "            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group, tint); bpy.context.view_layer.update()", "            break",
      'test_cel', 'a later modifier thins'),
     ('a file is told when its outline was sized for modifiers it will not hold', [K + 'cel_check.py'],
      "        if abs(scale - 1) >= 0.02: notes.append(note(f'{o.name}: its outline was sized", "        if False: notes.append(note(f'{o.name}: its outline was sized",
@@ -9007,7 +9040,7 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps')      # cases that only a picture can tell: their entries run with Eevee, the others go without
+DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'lighter by the lift', 'an object of two paints', 'look file: kinds and a tinted line')      # cases that only a picture can tell: their entries run with Eevee, the others go without
 LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
 RUNNING, STOP = set(), threading.Event()
 

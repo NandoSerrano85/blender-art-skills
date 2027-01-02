@@ -418,6 +418,25 @@ def _normal_mapped(mat):
     return any(n.type == 'NORMAL_MAP' for n in lv._graph(mat))
 
 
+def _paints(mats):
+    """A shade that lost its colour, and white painted too bright. Read from what toon() recorded on the material, and only where there is a
+    shade to see: a material that is never in shadow (at -1: the white of an eye, a glint) has neither."""
+    import colorsys, toon
+    notes = []
+    for m in sorted(mats, key=lambda m: m.name):
+        cel = m.get('cel')
+        if not cel or not cel.get('base') or not cel.get('shadow') or cel.get('at', 0) <= -0.99: continue
+        (_, s0, _), (_, s1, v1) = (colorsys.rgb_to_hsv(*toon._rgb(cel[k])) for k in ('base', 'shadow'))
+        if cel['shadow'] != cel['base'] and v1 > 0.08 and (s1 < 0.06 or (s0 > 0.25 and s1 < 0.5 * s0)):
+            notes.append(should(f'{m.name}: its shade {cel["shadow"]} is grey, with less colour than the paint {cel["base"]} lit: it reads as dirt',
+                                "Give toon(kind=...) and leave shadow= out, or choose a shade with colour in it", object=m.name))
+        bright = max(toon._linear(cel['base']))
+        if s0 < 0.12 and bright > toon.CEILING + 0.006:       # one step of 8-bit colour over the ceiling is not over it
+            notes.append(note(f'{m.name}: its white {cel["base"]} is above the ceiling for paint ({toon.CEILING} of linear light): highlights and lamps have no room over it under a bloom',
+                              "toon(kind='cloth') caps it, or ceiling=; keep the brightest white for glints and lamps", object=m.name))
+    return notes
+
+
 def check(objs=None, quiet=False, json=None, hero=None):
     """The scene and its materials, before the render. hero: True holds the objects to hero() as well; left alone it is every object that says so
     itself (obj['hero'] == 'stylized_toon'); False leaves it out."""
@@ -428,6 +447,7 @@ def check(objs=None, quiet=False, json=None, hero=None):
     if v.view_transform != 'Standard': notes.append(must(f'the view transform is {v.view_transform}: it greys and shifts every flat colour, so #e2574c on the palette is not #e2574c in the picture', 'Use Standard (toon.setup does)'))
     if v.look not in ('None', ''): notes.append(should(f'the look "{v.look}" changes contrast after the colours were chosen', 'set it to None'))
     if abs(v.exposure) > 0.01 or abs(v.gamma - 1) > 0.01: notes.append(should(f'exposure {v.exposure:+.2f}, gamma {v.gamma:.2f}: flat colours only come out as chosen at exposure 0 and gamma 1'))
+    notes += _paints(toon)
     casting = [m.name for m in toon if any(n.bl_idname == 'ShaderNodeShaderToRGB' for n in m.node_tree.nodes)]
     if casting and r.engine == 'CYCLES': notes.append(must(f'{", ".join(casting[:4])} receive cast shadows, which only Eevee can do: in Cycles they render black', 'Render with Eevee, or make them without cast=True', object=", ".join(casting[:4])))
     suns = [o for o in sc.objects if o.type == 'LIGHT' and o.data.type == 'SUN' and not o.hide_render and o.data.energy > 0]
