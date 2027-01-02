@@ -16,3 +16,22 @@ Use this when the drawn-face kit is not enough: realistic people, creatures, cla
 **Measures for an adult.** Eyes at half height. Five eye widths across the head, one between the eyes. The bottom of the nose halfway between brow and chin; the mouth a third of the way from there to the chin. The head is nearly as deep as it is high. For a stylised one choose which of these to break, and keep the rest.
 
 **Which resolution method.** Voxel remesh for early volumes: even, quick, destroys UVs and weights. Dynamic topology where only one area needs detail. Multiresolution when the clean base exists and must be kept for rigging.
+
+## Anime eyes set into the head (`eye_set`)
+
+The numbers and the build were measured on three free models made with VRoid Studio (CC0, https://opengameart.org/content/vroid-studio-cc0-models: Sendagaya Shino, AvatarSample G) and on the drawn standard head. No point of theirs is in the kit.
+
+**Layers, from outside in.**
+1. The skin has a hole. Rings of quads run round it; the rim turns in, about 2 mm a ring on a 240 mm head, so that the lid has a thickness.
+2. The white is a hollow bowl, about 2 mm behind the iris at the nose and 10 mm at the outer side, its edge bent forward to the rim behind the skin.
+3. The iris is a flat plate that follows the turn of the face, its outer edge about a centimetre further back than its inner one. Bands of colour, darkest at the top, and one large light up and to one side, a small one low on the other.
+4. The upper lid's shadow lies over the top third of the white and the iris. It is half of what makes it an eye.
+5. The upper lash is a band that stands proud of the lid, thickest over the outer third, ending in one point past the corner; the lower line is thin and on the outer half; a fold line lies above.
+
+**Why not a ball.** An iris this tall would need a ball about twice as wide as the opening is high: the two would bulge out of a flat face or meet behind the nose, and from the side the iris would lie on a curve and point outward. So `look` slides and turns the plate as if on a ball behind it; a real ball stays right for a realistic head and for a small iris.
+
+**Shares of the head's height, chin to crown.** Middle of the eye up .37 to .41; middle of the iris from the middle line .17; opening .17 to .20 wide; iris .13 to .20 high (grown women and boys of games .14 to .16, narrow-eyed men .09 to .12); lash, corner to tip, .30.
+
+**What goes wrong.** A flat sticker bent round the face; a wide flat iris with white above it (reads as shock); white standing in front of the skin; no lid shadow; a full ball for an eye this large, which shows at the corner. `figure_check.face` reports the first kinds that are geometry: a covered or broken opening, white or iris in front of the skin, lids that do not meet.
+
+**The jaw in clay.** `eye_set.jaw_line(h)` gives a head from cuts a jaw line from under the ear to the chin, a fuller cheek under the eye and a small pointed nose, and leaves the outline seen from the front as it was. `eye_set.neck(h)` is a plain neck behind it for a head without a body; it is a separate tube, not joined to `figure.body`.
