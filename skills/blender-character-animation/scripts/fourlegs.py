@@ -51,7 +51,7 @@ GAITS = {
     'walk': {'phase': {'hind.L': 0, 'front.L': .25, 'hind.R': .5, 'front.R': .75},     # [R]
              'duty': .60,                    # [H] from measured dogs, .58 to .60
              'froude': .15,                  # speed [H]
-             'stride': None,                 # [H] taken from the body, .9 to 1.2 hip heights
+             'stride': None,                 # [H] taken from the body, .9 to LONGEST hip heights
              'lift': .09, 'sharp': 1.3, 'fold': (45, 30), 'bob': (.025, .035), 'high': (.05, .18), 'nod': 4.5, 'tail': 5,   # all [H], bob near a horse's
              'sway': .018, 'drop': 3.0, 'flex': 2.0},                                  # [H] no source gave a size
     'trot': {'phase': {'hind.L': 0, 'front.R': 0, 'hind.R': .5, 'front.L': .5},        # [R]
@@ -63,13 +63,16 @@ GAITS = {
              'fold': (55, 40), 'bob': (.030, .030), 'high': (.47, .47), 'nod': 2.0, 'tail': 3,                             # all [H]
              'sway': .006, 'drop': 1.0, 'flex': 1.0},                                  # [H]
 }
-HOOFED = {'walk': {'stride': 1.11, 'froude': .136}}      # a walk on four hoofs: 1.57 m at 1.37 m/s of a horse 1.41 m at the hips (Clayton 1995, seen in a search only)
+HOOFED = {'walk': {'froude': .136, 'near': (.98, 1.2, 1.11)}}      # a walk on four hoofs; where the body's own stride is near a horse's (between the first two),
+#                the horse's 1.11 hip heights: 1.57 m at 1.37 m/s of a horse 1.41 m at the hips (Clayton 1995, seen in a search only)
 FOLLOW = {'front': 1.0, 'hind': .9}      # how much of the leg's swing the long foot bone takes. House
 SHOULDER, WRIST, HOCK = 154, 40, 48      # degrees: the shoulder opens and the wrist and hock fold no further than this, short of joints.LIMITS_FOUR
 WRONG = {'elbow': 5, 'knee': 5, 'wrist': 28, 'hock': 10}      # degrees past straight that no leg goes. House; wrist and hock allow what a dog's do
 TABLES = {'paw': 'dog'}      # the measured joint ranges that a stance has (joints.LIMITS_FOUR). A hoof and a whole foot have none
-SHORT, LEAD, REACH = .6, .15, 2.7   # a trunk (shoulder to hip) under SHORT of the hip height, as a giraffe's: at a walk the front foot lands LEAD of
-#                a cycle after the hind foot of its side, not .25 (nearer the pace, as giraffes walk), and no default stride is over REACH trunks. House
+SHORT, LEAD = .6, .15   # a trunk (shoulder to hip) under SHORT of the hip height, as a giraffe's: at a walk the front foot lands LEAD of
+#                a cycle after the hind foot of its side, not .25 (nearer the pace; House, no source read)
+LONGEST = 1.7  # hip heights: no default stride of a walk is longer, however long the body. House
+HAND = .05     # hip heights over which the weights are evened out above the elbows and knees. House
 ROCK = 4.5     # degrees the back rocks to either side of level at most as shoulders and hips rise apart. House
 SOFT = .2      # how far the swing is smoothed, as a share of its frames. House
 ROLL, ROLLS_FROM = 35, .55      # degrees the heel is up about the toe as a foot leaves the ground, and from which share of its stance on. House
@@ -97,7 +100,7 @@ def _point(p, what):
 def _row(given, what):
     """A list of points, or lowpoly's {'00': point, '01': point}."""
     if given is None: return []
-    if isinstance(given, dict): given = [given[k] for k in sorted(given)]
+    if hasattr(given, 'keys'): given = [given[k] for k in sorted(given)]
     return [_point(p, f'{what} {i}') for i, p in enumerate(given)]
 
 
@@ -152,6 +155,25 @@ def _along(path, share):
     return path[-1].copy()
 
 
+def _joined(mesh):
+    out = [[] for _ in mesh.data.vertices]
+    for e in mesh.data.edges:
+        a, b = e.vertices; out[a].append(b); out[b].append(a)
+    return out
+
+
+def _footskin(P, near, pair, sole, floor, ankle, t, legs):
+    """The points of one foot: those by its sole point, and all that the skin joins to them below the ankle. A trunk or a muzzle that reaches the
+    floor is joined to the foot only higher up."""
+    top = max(ankle, floor + .06 * t)
+    todo = [i for i, p in enumerate(P) if p[2] < floor + .06 * t and math.hypot(p[0] - sole[0], p[1] - sole[1]) < .22 * t and _whose(p, legs) == pair]
+    got = set(todo)
+    while todo:
+        for j in near[todo.pop()]:
+            if j not in got and P[j][2] < top and P[j][0] * sole[0] > 0: got.add(j); todo.append(j)
+    return got
+
+
 def fit(mesh=None, points=None, name=None, quiet=False):
     """One skeleton for a four-legged mesh: root, hips, spine, chest, neck, head, tail, and per side a shoulder blade with the front leg and
     the hind leg, each with the bones of its stance (toes, hoof or whole foot). From mesh['joints'] (lowpoly.from_side_outline) or points=;
@@ -199,12 +221,13 @@ def fit(mesh=None, points=None, name=None, quiet=False):
     J = _point(data['head'], 'head') if 'head' in data else _along(head_way, .55); J.x = 0
     bones['neck'] = (S, J, 'chest'); bones['head'] = (J, head_way[-1], 'neck')
     tail = centre['tail']                                        # either way round: it starts at the end nearest the hips
-    if len(tail) > 1 and (tail[-1] - H).length < (tail[0] - H).length: tail = tail[::-1]
+    turned = len(tail) > 1 and (tail[-1] - H).length < .6 * (tail[0] - H).length      # only when the other end is clearly the one at the hips: a tail that hangs ends near them too
+    if turned: tail = tail[::-1]
     if len(tail) == 1: tail = [H] + tail
     if len(tail) > 1 and sum((b - a).length for a, b in zip(tail, tail[1:])) > .1 * tall:
         cut = [_along(tail, i / 3) for i in range(4)]
         for i in range(3): bones[f'tail.{i + 1}'] = (cut[i], cut[i + 1], f'tail.{i}' if i else 'hips')
-    chains = {}
+    chains = {}; near = _joined(mesh) if mesh is not None else None
     for pair, (stance, pts) in legs.items():
         end, side = pair.split('.'); names = [f'{n}.{side}' for n in CHAINS[stance, end][1]]; above = 'hips'
         if end == 'front':
@@ -217,12 +240,14 @@ def fit(mesh=None, points=None, name=None, quiet=False):
         for i, n in enumerate(names): bones[n] = (pts[i], pts[i + 1], above if not i else names[i - 1])
         sole = pts[-1]; toe = Vector((sole.x, sole.y, floor))       # the front edge of the foot: it stays planted as the heel comes up
         if mesh is not None:
-            front = [v.co.y for v in mesh.data.vertices if v.co.z < floor + .04 * tall and _whose(v.co, legs) == pair]      # however long the foot
-            if front: toe.y = min(sole.y, min(front))
+            own = _footskin([v.co for v in mesh.data.vertices], near, pair, sole, floor, pts[-2].z, tall, legs)      # however long the foot
+            low = [mesh.data.vertices[i].co.y for i in own if mesh.data.vertices[i].co.z < floor + .04 * tall]
+            if low: toe.y = min(sole.y, min(low))
         chains[pair] = {'stance': stance, 'table': TABLES.get(stance), 'bones': names, 'blade': f'shoulder.{side}' if end == 'front' else None, 'toe': list(toe)}
     rig = motion.rig(name or (f'{mesh.name}_rig' if mesh is not None else 'quadruped'), {k: (Vector(h), Vector(t), p) for k, (h, t, p) in bones.items()}, helpers=('root',))
     if mesh is not None: rig.matrix_world = mesh.matrix_world.copy(); bpy.context.view_layer.update()
     rig['fourlegs'] = json.dumps({'legs': chains, 'tall': tall, 'floor': floor})
+    if not quiet and turned: print('fourlegs.fit: the tail points ran from the tip to the hips and are taken the other way round')
     if not quiet and data.get('mirrored'): print(f'fourlegs.fit: no points for {", ".join(data["mirrored"])}: taken as the other leg mirrored. Every rig has four legs')
     if not quiet and tall * _real(rig) > 6: print(f'fourlegs.fit: the hips stand {tall * _real(rig):.0f} m high. Points are metres (times the scale of the mesh): millimetres make a giant that walks at {math.sqrt(.15 * G * tall * _real(rig)):.0f} m/s')
     if not quiet: print(f'{rig.name}: {len(bones)} bones on {", ".join(sorted({c["stance"] for c in chains.values()}))} feet, hips {tall:.3g} high' + (': ' + '; '.join(said) if said else ''))
@@ -234,20 +259,25 @@ def bind(mesh, rig, **auto):
     paw or hoof this short, and the standing sole then creeps over the ground."""
     info = _info(rig, 'bind'); motion.bind_auto(mesh, rig, **auto); M = rig.matrix_world.inverted() @ mesh.matrix_world; t, floor = info['tall'], info['floor']
     names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; P = [M @ v.co for v in mesh.data.vertices]
-    soles = _soles(rig, info)
+    soles = _soles(rig, info); fixed = set(); near = _joined(mesh)
     for pair, c in info['legs'].items():
         last = rig.data.bones[c['bones'][-1]]; top = last.head_local.z - floor; sole = last.tail_local; toe = c['toe'][1]
         if c['stance'] == 'flat': top *= .6
         group = mesh.vertex_groups.get(last.name) or mesh.vertex_groups.new(name=last.name)
+        own = _footskin(P, near, pair, sole, floor, floor + 1.6 * top, t, soles)
         for i, p in enumerate(P):
-            if p.z - floor > 1.6 * top or abs(p.x - sole.x) > .3 * t or not toe - .04 * t <= p.y <= sole.y + .16 * t or _whose(p, soles) != pair: continue
+            if i not in own or p.z - floor > 1.6 * top: continue
             share = 1 - _ease((p.z - floor - top) / (.6 * top))        # all of it up to the joint, fading out a little above
             old = {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names}
             for n, w in old.items():
                 if n != last.name: mesh.vertex_groups[n].add([i], w * (1 - share), 'REPLACE') if w * (1 - share) > .0005 else mesh.vertex_groups[n].remove([i])
             group.add([i], old.get(last.name, 0) * (1 - share) + share, 'REPLACE')
-    _own_side(mesh, rig, info, P)
+            if share >= 1: fixed.add(i)
+    _down_the_leg(mesh, rig, info, P)
     _trunk_keeps_its_skin(mesh, rig, info, P)
+    _evened(mesh, rig, info, P, fixed)
+    _trunk_keeps_its_skin(mesh, rig, info, P)      # and what the evening carried back out onto the trunk
+    _own_side(mesh, rig, info, P)
     _four_at_most(mesh, rig)
     return mesh
 
@@ -306,6 +336,61 @@ def _off_leg(rig, info, pair, p):
     return max(_ease((p.y - line - .02 * t) / (.12 * t)), _ease((ahead - p.y) / (.12 * t)))
 
 
+def _middle(rig, info, pair, p):
+    """How much of this leg's share a point above the elbow or knee hands to the trunk for being near the middle: all of it under the middle of the
+    chest, none over the leg itself. The two legs would pull such a point two ways. House."""
+    c = info['legs'][pair]; low = rig.data.bones[c['bones'][1]].head_local; t = info['tall']; out = abs(low.x) or .1 * t
+    return _ease((1.1 * out - abs(p.x)) / (.75 * out)) * _ease((p.z - low.z + .06 * t) / (.16 * t))
+
+
+def _down_the_leg(mesh, rig, info, P):
+    """No bone below the wrist or hock carries skin up at the elbow or knee: on a dense mesh automatic weights do that to single points, which
+    then stand out of the leg. Their share goes to the bone below the elbow or knee."""
+    B = rig.data.bones
+    for c in info['legs'].values():
+        if len(c['bones']) < 3: continue
+        low = B[c['bones'][2]].head_local.z; high = B[c['bones'][1]].head_local.z
+        for n in c['bones'][2:]:
+            g = mesh.vertex_groups.get(n)
+            if g is None: continue
+            to = mesh.vertex_groups.get(c['bones'][1]) or mesh.vertex_groups.new(name=c['bones'][1])
+            for v in mesh.data.vertices:
+                w = next((x.weight for x in v.groups if x.group == g.index), 0)
+                share = _ease((P[v.index].z - low - .25 * (high - low)) / (.45 * (high - low)))
+                if w <= 0 or share <= 0: continue
+                to.add([v.index], w * share, 'ADD'); g.add([v.index], w * (1 - share), 'REPLACE')
+
+
+def _evened(mesh, rig, info, P, fixed):
+    """Even out the weights over the skin, all but the feet (fixed: their points), so that no seam is left where one rule ends and no point stands
+    alone: each takes after its neighbours, over about HAND of the height of the hips however dense the mesh is."""
+    names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; t = info['tall']
+    area = [i for i in range(len(P)) if i not in fixed]
+    near = {i: [] for i in area}; long = []
+    for e in mesh.data.edges:
+        a, b = e.vertices
+        for i, j in ((a, b), (b, a)):
+            if i in near: near[i].append(j); long.append((P[a] - P[b]).length)
+    if not long: return
+    long.sort(); times = min(90, int((HAND * t / max(long[len(long) // 2], 1e-9)) ** 2 + .5))
+    if not times: return                                              # a coarse mesh: its faces are already that wide
+    W = {i: {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names} for i in set(area) | {j for i in area for j in near[i]}}
+    for _ in range(times):
+        new = {}
+        for i in area:
+            if not near[i]: continue
+            got = {n: w / 2 for n, w in W[i].items()}
+            for j in near[i]:
+                for n, w in W[j].items(): got[n] = got.get(n, 0) + w / (2 * len(near[i]))
+            new[i] = got
+        W.update(new)
+    for i in area:
+        for n in [names[g.group] for g in mesh.data.vertices[i].groups if g.group in names]:
+            if W[i].get(n, 0) <= .0005: mesh.vertex_groups[n].remove([i])
+        for n, w in W[i].items():
+            if w > .0005: (mesh.vertex_groups.get(n) or mesh.vertex_groups.new(name=n)).add([i], w, 'REPLACE')
+
+
 def _trunk_keeps_its_skin(mesh, rig, info, P):
     """Smoothed weights of the long leg bones run along the belly and up the neck, and the leg then pulls them. Give that share to the trunk."""
     names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; trunk = ('hips', 'spine', 'chest', 'neck')
@@ -315,7 +400,7 @@ def _trunk_keeps_its_skin(mesh, rig, info, P):
         old = {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names and g.weight > 0}; freed = 0.0
         for n, w in old.items():
             if n not in of: continue
-            share = _off_leg(rig, info, of[n], p)
+            share = max(_off_leg(rig, info, of[n], p), _middle(rig, info, of[n], p))
             if share <= 0: continue
             freed += w * share
             if w * (1 - share) > .0005: mesh.vertex_groups[n].add([i], w * (1 - share), 'REPLACE')
@@ -346,6 +431,8 @@ def _pulled(rig, info, mesh):
         for v in mesh.data.vertices:
             p = M @ v.co
             if sum(g.weight for g in v.groups if names[g.group] in own and _off_leg(rig, info, own[names[g.group]], p) >= 1) > .1: bad += 1
+        torn = sum(1 for v in mesh.data.vertices if any(sum(g.weight for g in v.groups if names[g.group] in own and own[names[g.group]] == q and _middle(rig, info, q, M @ v.co) >= .99) > .3 for q in pairs))
+        if torn: notes.append(should(f'{torn} points of {mesh.name} in the middle of the {"chest" if end == "front" else "belly"} follow a {end} leg: the two legs pull the skin two ways and it stands out', 'Bind with fourlegs.bind, or give those points to the trunk', check='fourlegs.notes'))
         if bad: notes.append(should(f'the {end} legs move {bad} points of the {"belly or neck" if end == "front" else "belly and flank"} of {mesh.name}', 'Bind with fourlegs.bind, or take the leg groups off those points and give them to the trunk', check='fourlegs.notes'))
     return notes
 
@@ -465,7 +552,21 @@ class _Body:
         if k == 3: turns.append(_wrap(third - _dir(_sub(P[3], P[2]))))
         turns += [turn_end] * (len(P) - 1 - k)
         tilt = math.asin(max(-.5, min(.5, side / max(1e-9, (pivot if g['B'] is not None else top)[1] - g['toe'][1]))))
-        return blade + pitch, turns, max(0.0, short), slid, high, tilt
+        return blade + pitch, turns, max(0.0, short), slid, high, tilt, top
+
+    def joints(self, pair, f):
+        """The (y, z) of one leg's joints, top to toe, as solved."""
+        g = self.legs[pair]; P = g['P']; _, turns, *_, top = self.leg(pair, f); out = [top]
+        for k, a in enumerate(turns): out.append(_add(out[-1], _turn(_sub(P[k + 1], P[k]), a)))
+        return out
+
+    def cut(self, steps):
+        """In how many of these steps do the two legs of a side cross, from the elbow and knee down."""
+        return sum(_crossed(self.joints('front.' + s, i / steps)[1:], self.joints('hind.' + s, i / steps)[1:]) for i in range(steps) for s in 'LR')
+
+    def sunk(self, steps):
+        """{pair: how far under the floor its toe goes}: a leg too short to fold far enough."""
+        return {pair: g['toe'][1] - min(self.joints(pair, i / steps)[-1][1] for i in range(steps)) for pair, g in self.legs.items()}
 
     def settle(self, steps):
         """Lower the trunk as far as the legs need, front and hind, so that none is asked to reach further than it can without its knee locking."""
@@ -487,7 +588,7 @@ def _eased(body, pair, n):
     swing nothing has to be exact but the two ends, so each value is smoothed towards its neighbours: no joint opens or shuts in one frame."""
     rows = []
     for i in range(n):
-        blade, turns, _, slid, _, tilt = body.leg(pair, i / n); rows.append([blade, slid, tilt, *turns])
+        blade, turns, _, slid, _, tilt, _ = body.leg(pair, i / n); rows.append([blade, slid, tilt, *turns])
     duty = body.spec['duty']; swing = [i for i in range(n) if (i / n - body.spec['phase'][pair]) % 1.0 > duty + 1e-9]
     for _ in range(int((SOFT * len(swing)) ** 2 + .5)):
         old = [r[:] for r in rows]
@@ -503,12 +604,19 @@ def _number(value, what, low=0.0):
 def _real(rig): return rig.matrix_world.median_scale * (bpy.context.scene.unit_settings.scale_length or 1)
 
 
-def _stride(body_rig, info, spec):
-    """Metres of the rig a cycle: the table's, or for the walk the one at which the hind foot lands where the fore foot of its side stood."""
+def _between_feet(rig, info):
+    """How far the hind feet stand behind the front feet as drawn, in the rig's units."""
+    B = rig.data.bones; y = lambda end: sum(B[c['bones'][-1]].tail_local.y for p, c in info['legs'].items() if p.startswith(end)) / 2
+    return y('hind') - y('front')
+
+
+def _stride(rig, info, spec, lead):
+    """The stride the body asks for, in the rig's units a cycle: the table's, or for the walk the one at which the hind foot lands where the fore
+    foot of its side stood."""
     t = info['tall']
     if spec['stride'] is not None: return spec['stride'] * t
-    B = body_rig.data.bones; y = lambda end: sum(B[c['bones'][-1]].tail_local.y for p, c in info['legs'].items() if p.startswith(end)) / 2
-    return max(.9 * t, min(1.2 * t, (y('hind') - y('front')) / .75))
+    own = _between_feet(rig, info) / (1 - lead) / t; low, high, horse = spec.get('near', (0, 0, 0))
+    return t * (horse if low <= own <= high else max(.9, min(LONGEST, own)))
 
 
 def _curves(rig, act):
@@ -517,7 +625,7 @@ def _curves(rig, act):
 
 
 def _print(rig, act):
-    return zlib.crc32(json.dumps(sorted((c.data_path, c.array_index, [round(float(v), 3) for k in c.keyframe_points for v in k.co]) for _, c in _curves(rig, act))).encode()) & 0x7fffffff
+    return zlib.crc32(json.dumps(sorted((c.data_path.rsplit(']', 1)[-1], c.array_index, [round(float(v), 3) for k in c.keyframe_points for v in k.co]) for _, c in _curves(rig, act))).encode()) & 0x7fffffff
 
 
 def _phases(rig, info, kind):
@@ -546,7 +654,8 @@ def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=
     if held or rig.data.pose_position != 'POSE': raise ValueError(f'gait: {", ".join(held[:3]) or "the rig shows its rest position"}: the keys would not be what shows. Remove the constraints or set pose position first')
     real = _real(rig); sc = bpy.context.scene; fps = sc.render.fps / sc.render.fps_base; tall = info['tall']
     spec['phase'], trunk = _phases(rig, info, kind)
-    long = _number(stride, 'stride') / real if stride is not None else min(_stride(rig, info, spec), REACH * trunk)
+    lead = spec['phase']['front.L']
+    long = _number(stride, 'stride') / real if stride is not None else _stride(rig, info, spec, lead)
     fast = _number(speed, 'speed') if speed is not None else math.sqrt(spec['froude'] * G * tall * real)
     frames = max(1, round(long * real / fast * fps))
     if frames < 8 and speed is None:                              # a small animal: its own pace is under eight frames a cycle, so it goes slower
@@ -558,10 +667,21 @@ def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=
         keys = _curves(rig, old)
         if keys and 'fourlegs' not in old: raise ValueError(f'gait: {rig.name} already has a clip called {name} that was not made by fourlegs.gait. Nothing was keyed. Give this one a name: gait(..., name="...")')
         if keys and old.get('keyed') != _print(rig, old): raise ValueError(f'gait: the clip {name} was changed by hand after it was made here. Nothing was keyed. Give the new one a name, or remove the old one: bpy.data.actions.remove(bpy.data.actions["{name}"])')
-    spec = _whole(spec, frames); body = _Body(rig, info, spec, long)
-    if not body.settle(max(frames, 48)):
+    asked = long
+    for _ in range(16):                                           # a default stride gets shorter until the legs reach it and miss each other
+        whole = _whole(spec, frames); body = _Body(rig, info, whole, long); ok = body.settle(max(frames, 48))
+        if stride is not None or (ok and not body.cut(120)): break
+        long *= .94; frames = max(8, round(long * real / fast * fps)) if speed is None else max(1, round(long * real / fast * fps))
+        if speed is None and frames == 8: fast = long * real * fps / 8
+    spec = whole
+    if not ok:
         worst = max(('front', 'hind'), key=lambda e: body.drop[e])
         raise ValueError(f'gait: the {worst} legs cannot reach the ground through a stride of {long * real:.2f} m without the trunk sinking a quarter of the height of the hips. Give a shorter stride=, or look whether the {worst} legs are drawn shorter than the trunk stands')
+    if frames < 8: raise ValueError(f'gait: a {kind} at {fast:.2f} m/s is {frames} frames a cycle at {fps:g} frames a second, too few to show the legs. Give a lower speed=')
+    for pair, deep in body.sunk(120).items():
+        if deep > .02 * tall: print(f'gait: the {pair} leg cannot fold so far: its toes go {deep * real * 100:.1f} cm under the floor in the swing or stance. Draw its thigh and shin (arm and forearm) nearer one length, or give a shorter stride=')
+    off = _between_feet(rig, info) - (1 - lead) * long
+    if kind == 'walk' and stride is None and abs(off) > .1 * tall: print(f'gait: at a stride of {long * real:.2f} m the hind foot lands {abs(off) * real * 100:.0f} cm {"short of" if off > 0 else "past"} the print of the front foot' + (f' (shortened from {asked * real:.2f} m)' if long < asked else ''))
     rows, hips, slides = {}, {}, {}
     legs = {pair: _eased(body, pair, frames) for pair in info['legs']}
     for i in range(frames + 1):
@@ -603,7 +723,7 @@ def gait(rig, kind='walk', start=1, travel=False, speed=None, stride=None, name=
         c.update()
     got = {'clip': act.name, 'gait': kind, 'start': start, 'frames': frames, 'stride': long * real, 'speed': long * real * fps / frames, 'travel': bool(travel), 'duty': spec.get('share', spec['duty'])}
     act['fourlegs'] = json.dumps(got); act['speed'] = got['speed']; act['stride'] = got['stride']; act['keyed'] = _print(rig, act)
-    sc.frame_set(sc.frame_current)
+    sc.frame_set(sc.frame_current, subframe=sc.frame_subframe)
     return got
 
 
@@ -639,11 +759,12 @@ def off_plane(rig):
 def _feet(rig, info, mesh):
     """{pair: (the skin point at the front edge of the foot, every point of the foot)}, by index, from the weights and the rest shape."""
     M = rig.matrix_world.inverted() @ mesh.matrix_world; groups = {g.name: g.index for g in mesh.vertex_groups}; out = {}; soles = _soles(rig, info)
-    P = [M @ v.co for v in mesh.data.vertices]
+    P = [M @ v.co for v in mesh.data.vertices]; near = _joined(mesh)
     for pair, c in info['legs'].items():
+        last = rig.data.bones[c['bones'][-1]]; foot = _footskin(P, near, pair, last.tail_local, info['floor'], last.head_local.z, info['tall'], soles)
         g = groups.get(c['bones'][-1]); toe = Vector(c['toe'])
         own = [v.index for v in mesh.data.vertices if any(x.group == g and x.weight > .5 for x in v.groups)]
-        low = [i for i, p in enumerate(P) if p.z < info['floor'] + .04 * info['tall'] and _whose(p, soles) == pair]
+        low = [i for i in foot if P[i].z < info['floor'] + .04 * info['tall']]
         every = sorted(set(own) | set(low))
         if not every: continue
         bottom = min(P[i].z for i in every); flat = [i for i in every if P[i].z < bottom + .01 * info['tall']]
@@ -660,27 +781,34 @@ def _crossed(a, b):
 def _film(rig, info, start, end, mesh=None):
     """Per frame: where the front edge of each foot is (rig space), the angles, what left the side plane, how low each foot's skin goes (with a
     mesh: both read from the skin as it is posed)."""
-    sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; out = []; skin = _feet(rig, info, mesh) if mesh is not None else {}
+    sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; out = []; skin = _feet(rig, info, mesh) if mesh is not None else {}; off = []
     try:
+        if skin:                                                  # a subdivision or the like adds points: off while the skin is read
+            def count():
+                dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = mesh.evaluated_get(dg); n = len(ev.to_mesh().vertices); ev.to_mesh_clear(); return n
+            if count() != len(mesh.data.vertices):
+                for mod in mesh.modifiers:
+                    if mod.type != 'ARMATURE' and mod.show_viewport: off.append(mod); mod.show_viewport = False
+            if count() != len(mesh.data.vertices): skin = {}
         for f in [None] if start is None else range(start, end + 1):
             if f is None: bpy.context.view_layer.update()
             else: sc.frame_set(f)
             feet, under = {}, {}
             if skin:
                 dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); M = rig.matrix_world.inverted() @ ev.matrix_world
-                if len(me.vertices) != len(mesh.data.vertices): ev.to_mesh_clear(); skin = {}          # a modifier that adds points: the bones are asked
             for pair, c in info['legs'].items():
                 if pair in skin:
                     toe, every = skin[pair]; feet[pair] = M @ me.vertices[toe].co; under[pair] = min((M @ me.vertices[i].co).z for i in every)
                 else:
                     n = c['bones'][-1]; feet[pair] = rig.pose.bones[n].matrix @ rig.data.bones[n].matrix_local.inverted() @ Vector(c['toe']); under[pair] = feet[pair].z
             if skin: ev.to_mesh_clear()
-            pose = {n: rig.pose.bones[n].matrix.copy() for n in ('hips', 'chest', 'neck', 'head')}
+            pose = {pb.name: pb.matrix.copy() for pb in rig.pose.bones if pb.name != 'root'}
             legs = {pair: [(p.y, p.z) for p in [rig.pose.bones[n].head.copy() for n in c['bones'][1:]] + [rig.pose.bones[c['bones'][-1]].tail.copy()]] for pair, c in info['legs'].items()}
             out.append((feet, angles(rig), off_plane(rig), under, pose, legs))
     finally:
+        for mod in off: mod.show_viewport = True
         if start is not None: sc.frame_set(now[0], subframe=now[1])
-    return out
+    return out, mesh is None or bool(skin)
 
 
 def _mark(rig):
@@ -757,12 +885,12 @@ def _gait_notes(rig, info, film, frames, kind, travels):
                 worst = max(worst, max(off) - min(off)); i = j + 1
             else: i += 1
         if worst * real > max(min(.01 * t * real, .015), .004 * t * real):      # 1 % of the hip height, 1.5 cm at most (a giant: 0.4 %)
-            notes.append(should(f'the standing {p} foot slides {worst * real * 100:.1f} cm against the ground in one contact of the {kind}', 'A standing foot goes back at the speed of the ground, or stays put where the body travels', check='fourlegs.notes'))
+            notes.append(should(f'the standing {p} foot slides {f"{worst * real * 100:.1f} cm" if worst * real >= .01 else f"{worst * real * 1000:.1f} mm"} against the ground in one contact of the {kind}', 'A standing foot goes back at the speed of the ground, or stays put where the body travels', check='fourlegs.notes'))
     # the loop: the pose of the last frame is the first again (the body may have gone ahead)
     ahead = film[-1][4]['hips'].translation - film[0][4]['hips'].translation if travels else Vector((0, 0, 0))
     def apart(a, b): return (b.translation - a.translation - ahead).length > .01 * t or abs(_wrap(a.to_quaternion().rotation_difference(b.to_quaternion()).angle)) > math.radians(3)
-    open_ = [b for b in ('hips', 'chest', 'neck', 'head') if apart(film[0][4][b], film[-1][4][b])]
-    if open_: notes.append(must(f'the {kind} does not close: {", ".join(open_)} at the last frame is not where it is at the first', 'Give start= and end= of one whole cycle, and key the last frame as the first', check='fourlegs.notes'))
+    open_ = [b for b in film[0][4] if apart(film[0][4][b], film[-1][4][b])]
+    if open_: notes.append(must(f'the {kind} does not close: {", ".join(open_[:4])} at the last frame is not where it is at the first', 'Give start= and end= of one whole cycle, and key the last frame as the first', check='fourlegs.notes'))
     still = all(max(f[4][b].translation.z for f in film) - min(f[4][b].translation.z for f in film) < .004 * t for b in ('hips', 'chest', 'head'))
     if still: notes.append(note(f'the trunk and head do not rise and fall in the {kind}', 'A body that walks or trots moves up and down twice a cycle', check='fourlegs.notes'))
     want = {'phase': _phases(rig, info, kind)[0]}
@@ -786,12 +914,14 @@ def notes(rig, kind=None, start=None, end=None, mesh=None, quiet=False):
     chest (with mesh=), and for a gait the footfall order, ground share, sliding and sunk feet. kind: 'walk' or 'trot'; left out, the clip's
     own mark. A clip without one is judged for its gait only when kind= is given. start and end: one whole cycle, the first frame again at the end."""
     info = _info(rig, 'notes'); act, mark = _mark(rig)
+    if mesh is not None and mesh.mode != 'OBJECT': raise ValueError(f'notes: {mesh.name} is in {mesh.mode.lower()} mode, where its points and weights are not up to date. Leave it first')
     kind = kind or (mark or {}).get('gait')
     if kind is not None and kind not in GAITS: raise ValueError(f'notes: kind={kind!r}: one of {", ".join(GAITS)}')
     if start is None and mark: start, end = mark['start'], mark['start'] + mark['frames']
     elif start is None and act and len(act.layers): start, end = (round(x) for x in act.frame_range)
-    frames = [None] if start is None else list(range(start, end + 1)); film = _film(rig, info, start, end, mesh)
-    found = _wrong_way(frames, film, info) + _elbows(rig, info, mesh) + (_wrong_leg(rig, info, mesh) + _pulled(rig, info, mesh) if mesh is not None else [])
+    frames = [None] if start is None else list(range(start, end + 1)); film, seen = _film(rig, info, start, end, mesh)
+    unseen = [] if seen else [should(f'the skin of {mesh.name} was not read: a modifier changes its number of points. Feet under the floor or sliding skin would not show here', 'Apply or remove that modifier, or turn it off and run notes again', check='fourlegs.notes')]
+    found = unseen + _wrong_way(frames, film, info) + _elbows(rig, info, mesh) + (_wrong_leg(rig, info, mesh) + _pulled(rig, info, mesh) if mesh is not None else [])
     if kind and len(film) > 2:
         root = rig.animation_data and act and any(c.data_path == 'pose.bones["root"].location' and max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) > 1e-6 for _, c in _curves(rig, act))
         found += _gait_notes(rig, info, film, frames, kind, bool(root))

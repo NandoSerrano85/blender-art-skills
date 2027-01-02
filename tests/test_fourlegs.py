@@ -208,7 +208,7 @@ def _():
         body.scale = (object_by,) * 3; body.location = (3, -2, 1); body.rotation_euler = Euler((0, 0, math.radians(90))); bpy.context.view_layer.update()
         rig = four.fit(body, quiet=True); four.bind(body, rig); got = four.gait(rig, 'walk', speed=speed)
         size = points_by * object_by; what = f'{size:g} times a dog at {fps}'
-        near(got['stride'] / size, .4846, .01, f'{what}: stride for its size')
+        near(got['stride'] / size, .5268, .01, f'{what}: stride for its size')
         near(got['frames'] / fps, got['stride'] / (speed or math.sqrt(.15 * 9.81 * .405 * size)), .03 * got['stride'] / (speed or math.sqrt(.15 * 9.81 * .405 * size)) + .6 / fps, f'{what}: seconds a cycle')
         # read in the animal's own frame: turn the world back
         F = film(body, rig, got); at = body.matrix_world.translation.copy(); back = body.matrix_world.to_quaternion().inverted()
@@ -487,7 +487,7 @@ def _():
     body, rig, got, end = keyed(horse, fps=30); S = film(body, rig, got); tall = height(rig); down = stands(S, 'hind.L', tall); i = landing(down) + 5
     turn(rig, 'shin.L', [got['start'] + i % got['frames']], 40); n = four.notes(rig, mesh=body, quiet=True); expect(flagged(n, 'lands 2 times'), f'twice: {n}')
     body, rig, got, end = keyed(kind='trot'); n = four.notes(rig, kind='walk', quiet=True); expect(flagged(n, 'each foot stands', 'walk'), f'short: {n}')
-    body, rig, got, end = keyed(); n = four.notes(rig, kind='trot', quiet=True); expect(flagged(n, 'each foot stands', 'trot'), f'long: {n}')
+    body, rig, got, end = keyed(fps=60); n = four.notes(rig, kind='trot', quiet=True); expect(flagged(n, 'each foot stands', 'trot'), f'long: {n}')
     body, rig, got, end = keyed(); turn(rig, 'neck', [end], 25); n = four.notes(rig, quiet=True); expect(flagged(n, 'does not close', 'neck'), f'loop: {n}')
     body, rig, got, end = keyed()
     for name in ('hips', 'spine', 'chest', 'neck', 'head'):
@@ -557,11 +557,11 @@ def _():
             S = {p: stands(F, p, tall) for p in PAIRS}; lead = (landing(S['front.L']) - landing(S['hind.L'])) / n % 1
             between(lead, .1, .2, 'how long after the hind foot the front foot of that side lands, in cycles')
         found = four.notes(rig, mesh=body, quiet=True); expect(not found, f'{kind}: {found}')
-    was = four.SHORT, four.REACH; four.SHORT, four.REACH = 0, 99
+    was = four.SHORT; four.SHORT = 0
     try:
-        reset_scene(); body, rig = made(A.giraffe, fps=30); four.gait(rig, 'walk'); found = four.notes(rig, quiet=True)
+        reset_scene(); body, rig = made(A.giraffe, fps=30); four.gait(rig, 'walk', stride=2.6); found = four.notes(rig, quiet=True)
         expect(flagged(found, 'legs cross'), f'{found}')
-    finally: four.SHORT, four.REACH = was
+    finally: four.SHORT = was
 
 
 if __name__ == '__main__': main()

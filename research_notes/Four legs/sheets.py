@@ -100,7 +100,7 @@ def marked(img, rig, info, feet, stand, side, mid, size, travelled):
 
 def measured(rig, info, got):
     """Per frame: the toe of each foot, and whether it stands (low, and moving with the ground)."""
-    film = four._film(rig, info, got['start'], got['start'] + got['frames']); n = got['frames']
+    film, _ = four._film(rig, info, got['start'], got['start'] + got['frames']); n = got['frames']
     ground = got['stride'] / rig.matrix_world.median_scale / n
     stand = {p: four._contacts([f[0][p].y for f in film], [f[0][p].z for f in film], info['floor'], info['tall'], ground) for p in four.PAIRS}
     return film, stand

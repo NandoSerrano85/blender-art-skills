@@ -1,4 +1,5 @@
 """Small four-legged bodies for tests/test_fourlegs.py and the proof sheets: each returns (mesh, points). Made with lowpoly.from_side_outline."""
+import bpy, bmesh
 import lowpoly as lp
 
 
@@ -43,9 +44,15 @@ def giraffe():
                   (-.45, .22, 'hoof'), (.48, .28, 'hoof'), .20)
 
 
-def deer(x=.08):
+def dense(made, cuts):
+    """The same body with every edge cut: many small faces, so that what a bind tears shows."""
+    body = made[0]; bm = bmesh.new(); bm.from_mesh(body.data); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=cuts, use_grid_fill=True); bm.to_mesh(body.data); bm.free(); body.data.update()
+    return made
+
+
+def deer(x=.08, budget=900):
     return _plain('deer', 1, (.40, -.36), .68, 1.05, .30, [((-.50, 1.25), (-.55, .90)), ((-.60, 1.45), (-.68, 1.25)), ((-.80, 1.34), (-.78, 1.22))],
-                  (-.28, .10, 'hoof'), (.30, .14, 'hoof'), x)
+                  (-.28, .10, 'hoof'), (.30, .14, 'hoof'), x, budget=budget)
 
 
 def cat():
@@ -69,3 +76,14 @@ def elephant():
 
 
 ALL = (dog, horse, dachshund, giraffe, bear, cat, pig, elephant, deer)
+
+
+def cow():
+    return _plain('cow', 1, (.90, -.75), .60, 1.35, .70, [((-1.05, 1.45), (-1.10, .85)), ((-1.35, 1.42), (-1.38, 1.00)), ((-1.65, 1.15), (-1.62, .92))],
+                  (-.52, .20, 'hoof'), (.65, .24, 'hoof'), .22)
+
+
+def greyhound(cuts=7):
+    """A deep chest on thin legs, dense: the skin that the front legs could pull out from under it. Hips about .55."""
+    return dense(_plain('greyhound', 1, (.30, -.28), .33, .62, .22, [((-.38, .72), (-.40, .46)), ((-.46, .80), (-.52, .66)), ((-.60, .74), (-.60, .68))],
+                  (-.20, .055, 'paw'), (.24, .08, 'paw'), .065, tail=[(.52, .25), (.42, .40), (.31, .55)]), cuts)
