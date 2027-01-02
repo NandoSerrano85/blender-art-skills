@@ -175,19 +175,21 @@ def from_body(body, where, offset, thickness=None, hem='soft', name='garment', m
         v = [where(p, S) for p in S.co]; cut = [(S.co[a] - S.co[b]).length for f in S.faces if min(v[i] for i in f) <= 0 < max(v[i] for i in f) for a, b in zip(f, f[1:] + f[:1])]
         if not cut and max(v) <= 0: raise ValueError(f'{name}: where() is true nowhere on the skin')
         margin = max(1.5 * max(cut, default=.02 * _size(body)), offset + .02 * _size(body))     # a fine skin has short edges, and smoothing draws the border in
-    flat = bpy.data.objects.new(name + ' skin', o.data.copy()); bpy.context.scene.collection.objects.link(flat); flat.data.transform(_space(S.rig, o))
-    flat.data.update(); bpy.context.view_layer.update()
-    grown = figure.garment(flat, lambda p: where(p, S) > -margin, offset, name=name, thickness=t, smooth=smooth, material=material)
-    grown.modifiers.clear(); me = grown.data
-    P = [v.co.copy() for v in me.vertices]; F = [tuple(p.vertices) for p in me.polygons]
-    skin_copy = flat.data; bpy.data.objects.remove(flat); bpy.data.meshes.remove(skin_copy)
+    flat = bpy.data.objects.new(name + ' skin', o.data.copy()); bpy.context.scene.collection.objects.link(flat)
+    try:                                                       # the helpers go, whatever happens
+        flat.data.transform(_space(S.rig, o)); flat.data.update(); bpy.context.view_layer.update()
+        grown = figure.garment(flat, lambda p: where(p, S) > -margin, offset, name=name, thickness=t, smooth=smooth, material=material)
+        P = [v.co.copy() for v in grown.data.vertices]; F = [tuple(p.vertices) for p in grown.data.polygons]
+        me = grown.data; bpy.data.objects.remove(grown); bpy.data.meshes.remove(me)
+    finally:
+        skin_copy = flat.data; bpy.data.objects.remove(flat); bpy.data.meshes.remove(skin_copy)
     S.stand = {p.to_tuple(6): S.foot(p, n, offset) for p, n in zip(P, _normals(P, F))}     # which part a point is over is asked of the skin it grew from
     val = [where(p, S) for p in P]; _snap(P, F, val); F = _cut(P, F, val, 'above')
     if not F: raise ValueError(f'{name}: where() is true nowhere on the skin')
     for L in _loops(F):                                        # a pinhole, where the line all but touches itself, is closed again
         if len(L) > 2 and max((P[i] - P[L[0]]).length for i in L) < .03 * _size(body): F.append(tuple(L[::-1]))
     torn = [P[a] for a, b in _rim(F) if abs(val[a]) > 1e-9]
-    if torn: raise ValueError(f'{name}: the edge leaves the line where() gives at {len(torn)} places, as at {tuple(round(x, 3) for x in torn[0])}: give margin= wider than {margin:.3f}')
+    if torn: raise ValueError(f'{name}: the edge leaves the line where() gives at {len(torn)} places, as at {tuple(round(x, 3) for x in torn[0])}: it runs through an arm or where the legs part, where the line cannot be followed: move the line, or give margin= wider than {margin:.3f} if the skin has long edges')
     width = 3 * t
     if hem:                                                    # a loop beside the edge, which holds the shape of the hem when the cloth is subdivided
         rim = [i for i, x in enumerate(val) if x == 0.0]
@@ -231,7 +233,6 @@ def from_body(body, where, offset, thickness=None, hem='soft', name='garment', m
     else:
         for e in edges:
             for i in e: marks[i] = 1.0
-    bpy.data.objects.remove(grown); bpy.data.meshes.remove(me)
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in P], [], F); me.update(); g = bpy.data.objects.new(name, me)
     (o.users_collection[0] if o.users_collection else bpy.context.scene.collection).objects.link(g); g.matrix_world = S.rig.matrix_world.copy()
     me.attributes.new('garment_rim', 'BOOLEAN', 'POINT').data.foreach_set('value', [i in last for i in range(len(P))])
@@ -307,8 +308,8 @@ def _roomy(body):
     return 1 + .6 * _few_heads(body)
 
 
-def _neck(S, J, H):
-    """(the middle of the neck, the radius of the opening round it, the height below which the shirt closes), read off the skin. The column of
+def neck_opening(S, J, H):
+    """(the middle of the neck, the radius of the opening round it, the height below which a garment closes), read off the skin; S: what where() is given. The column of
     the neck ends where the skin grows wider than one and a half times its width near the top: a chibi's neck joint lies far below that."""
     top = max(p.z for p in S.co); across = abs(J['shoulder.L'].x)
 
@@ -340,15 +341,24 @@ def _cap_sleeves(cloth, S, J, sleeve, few):
     cloth.vertex_groups.clear(); _groups(cloth, W); cloth.data.update()
 
 
+def shirt_lengths(body, S=None):
+    """(the least, the most) that tshirt(length=) can be on this figure, metres: the hem has to stay above where the legs part."""
+    S = S or _Skin(body); J = body.joints; H = _height(body)
+    part = S.tree.ray_cast(Vector((0, J['hips'].y, J['knee.L'].z)), Vector((0, 0, 1)))[0]          # the crotch, from between the knees upward
+    high = J['hips'].z - .03 * H - (part.z if part else J['hips'].z - .04 * H) + .002 * H
+    return -(.05 - .04 * _few_heads(body)) * H, round(min(high, .03 * H) - .0005, 3)
+
+
 def tshirt(body, sleeve=None, length=0.0, collar=1.0, offset=None, **kw):
     """A T-shirt: down to the top of the hips (length: metres lower), sleeves to `sleeve` of the upper arm (left out: .5, and .8 on a chibi), a round neck (collar: 1 is a close
     crew neck, more is wider). The sizes come from the body's joints."""
     _skin_of(body, 'tshirt'); J = body.joints; H = _height(body); S = _Skin(body); hem = J['hips'].z - .03 * H - length
-    if not -.05 * H <= length <= .03 * H: raise ValueError(f'tshirt: length={length} is not a T-shirt (from {-.05 * H:.2f} to {.03 * H:.2f} m on this figure: lower, it closes round the legs); grow a longer or shorter one with from_body')
+    low, high = shirt_lengths(body, S)
+    if not low <= length <= high: raise ValueError(f'tshirt: length={length} is not a T-shirt: from {low:.3f} to {high:.3f} m on this figure (lower, it closes round the legs); give a length in that range, or grow another garment with from_body')
     if sleeve is not None and not .15 <= sleeve <= 1.0: raise ValueError(f'tshirt: sleeve={sleeve} is not a sleeve (0.15 to 1 of the upper arm); a sleeveless top is from_body (references/clothes.md), loose cloth is figure.drape')
     offset = offset if offset is not None else .016 * H * _roomy(body)
     few = _few_heads(body); sleeve = sleeve if sleeve is not None else .5 + .3 * few
-    mid, radius, foot = _neck(S, J, H); radius = radius * collar + offset
+    mid, radius, foot = neck_opening(S, J, H); radius = radius * collar + offset; foot -= max(0.0, collar - 1) * .03 * H      # a wider neck is a deeper one too
     def where(p, skin):
         p = skin.at(p)                                          # measured on the skin, so that a thin and a thick shirt end on the same line
         side = 'L' if p.x > 0 else 'R'; a, d = _along(J, 'shoulder.' + side, 'elbow.' + side, sleeve)
@@ -363,7 +373,9 @@ def tshirt(body, sleeve=None, length=0.0, collar=1.0, offset=None, **kw):
 def trousers(body, length=1.0, rise=0.0, offset=None, **kw):
     """Trousers: from the waist (rise: metres higher) down. length: 1 reaches just above the ankle, 0.5 about the knee (shorts below that)."""
     _skin_of(body, 'trousers'); J = body.joints; H = _height(body); top = J['hips'].z + .02 * H + rise; ankle = J['ankle.L'].z + .02 * H
-    if not .25 <= length <= 1.0: raise ValueError(f'trousers: length={length} is not from 0.25 (short shorts) to 1 (to the ankle)')
+    least = .25 + .15 * _few_heads(body); most = .18 - .12 * _few_heads(body)
+    if not least <= length <= 1.0: raise ValueError(f'trousers: length={length} is not from {least:.2f} (short shorts) to 1 (to the ankle) on this figure')
+    if not -.04 * H <= rise <= most * H: raise ValueError(f'trousers: rise={rise} is not from {-.04 * H:.3f} to {most * H:.3f} m on this figure: give a smaller one')
     low = top - (top - ankle) * length
 
     def where(p, skin):
@@ -375,8 +387,8 @@ def trousers(body, length=1.0, rise=0.0, offset=None, **kw):
 
 def _whole(cloth, openings, what):
     if cloth['openings'] != openings:
-        n = cloth['openings']; bpy.data.objects.remove(cloth)
-        raise ValueError(f'{what}: the cloth came out with {n} openings in place of {openings} (holes, or parts of the body it cannot tell apart): grow it with from_body and a where() of your own')
+        n = cloth['openings']; me = cloth.data; bpy.data.objects.remove(cloth); bpy.data.meshes.remove(me)
+        raise ValueError(f'{what}: the cloth came out with {n} openings in place of {openings} (holes, or parts of the body it cannot tell apart): give a smaller length, sleeve or offset')
     return cloth
 
 
@@ -406,7 +418,7 @@ class _Posed:
 
     def __enter__(self):
         sc = bpy.context.scene; ad = self.rig.animation_data
-        self.frame = sc.frame_current; self.was = {b.name: (b.rotation_mode, b.rotation_quaternion.copy(), b.rotation_euler.copy(), b.location.copy(), b.scale.copy()) for b in self.rig.pose.bones}
+        self.frame = (sc.frame_current, sc.frame_subframe); self.was = {b.name: (b.rotation_mode, b.rotation_quaternion.copy(), b.rotation_euler.copy(), b.location.copy(), b.scale.copy()) for b in self.rig.pose.bones}
         self.anim = (ad.action, ad.action_slot, ad.use_nla) if ad else None
         self.still = self.rig.data.pose_position; self.held = [c for b in self.rig.pose.bones for c in b.constraints if not c.mute]
         return self
@@ -433,7 +445,7 @@ class _Posed:
         if ad and self.anim:
             ad.action = self.anim[0]; ad.use_nla = self.anim[2]
             if self.anim[0]: ad.action_slot = self.anim[1]
-        bpy.context.scene.frame_set(self.frame)
+        bpy.context.scene.frame_set(self.frame[0], subframe=self.frame[1])
         for b in self.rig.pose.bones:
             b.rotation_mode, q, e, b.location, b.scale = self.was[b.name]; b.rotation_quaternion = q; b.rotation_euler = e
         bpy.context.view_layer.update()
@@ -545,7 +557,8 @@ def _reach(H, cloth=None):
 
 EVERY = .002       # metres between the points that stand for a garment's edge
 FLOOR = .6e-4      # square metres of skin that may show on a figure of 1.7 m before it is a fault (house: under a square centimetre is a sliver at an edge)
-GIVE_UP = 20       # times FLOOR: what may be left over when let_out keeps its work
+CROSSED = 4        # pairs of faces: how many more may cross after let_out than before (a hem's turn under)
+STRETCH = 3.0      # times: how long let_out may draw out an edge of the cloth before it counts as ruined
 JUDGED = .9        # the share of the skin under a garment that must be looked at before the test may call it clean
 
 
@@ -560,20 +573,27 @@ def _innermost_first(garments):
 def _poses(body, poses):
     """One reading of poses= for everything that takes it: None, {name: {bone: degrees}}, or frame numbers of the current clip."""
     if poses is None: return {'rest': {}, **poses_of(body)}
-    if not isinstance(poses, dict): return {f'frame {f}': f for f in poses}
+    if not isinstance(poses, dict):
+        frames = list(poses); ad = _rig(_mesh(body)).animation_data
+        if not frames: raise ValueError(f'poses={poses!r} names no frame (a range the wrong way round?): nothing would be tried')
+        if not ad or not (ad.action or any(t.strips for t in ad.nla_tracks)): raise ValueError('poses= gives frame numbers, but the rig has no clip: the frames would all be the same. Give {name: {bone: degrees}}, or animate the rig first')
+        return {f'frame {f}': f for f in frames}
     return {'rest': {}, **poses}
 
 
 def holes(cloth):
     """What is wrong with a garment's openings, as a list of sentences: none for a sound one. It has as many as it was grown with, and each is
-    a rim that the cut made."""
-    F = [tuple(p.vertices) for p in cloth.data.polygons]; rim = cloth.data.attributes.get('garment_rim')
-    if not rim or 'openings' not in cloth: return []
-    loops = _loops(F); torn = [x for x in loops if any(not rim.data[i].value for i in x)]; out = []
+    a rim that the cut made. Read from the mesh as it is shown (a Mask modifier's hole counts)."""
+    if 'openings' not in cloth: return []
+    masked = any(m.type in ('MASK', 'NODES') and m.show_viewport for m in cloth.modifiers)      # others (Solidify) close or multiply the rims
+    ev = cloth.evaluated_get(bpy.context.evaluated_depsgraph_get()) if masked else None; me = ev.to_mesh() if masked else cloth.data
+    F = [tuple(p.vertices) for p in me.polygons]; rim = me.attributes.get('garment_rim'); torn = []; loops = _loops(F); out = []
+    if rim and len(me.vertices) == len(cloth.data.vertices): torn = [x for x in loops if any(not rim.data[i].value for i in x)]
     if torn:
-        at = cloth.matrix_world @ cloth.data.vertices[torn[0][0]].co
+        at = cloth.matrix_world @ me.vertices[torn[0][0]].co
         out.append(f'{cloth.name} has {len(torn)} holes or torn edges, as at {tuple(round(x, 3) for x in at)}')
     elif len(loops) != cloth['openings']: out.append(f'{cloth.name} has {len(loops)} openings, it was grown with {cloth["openings"]}')
+    if ev: ev.to_mesh_clear()
     return out
 
 
@@ -607,6 +627,7 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
     bone_of = [max(((g.weight, names[g.group]) for g in v.groups if g.group in names), default=(0, '?'))[1] for v in o.data.vertices]
     out = {}; notes = []
     for c in garments:
+        if 'openings' not in c: notes.append(note(f'{c.name} could not be checked for holes: it was not grown with from_body', object=c.name))
         for said in holes(c): notes.append(must(f'the cloth is not whole: {said}', 'Grow it again; a hole is not seen by the pose test', object=c.name))
     if len({c.get('offset') for c in garments}) < len(garments):
         notes.append(note(f'two garments stand equally far off the skin: they are taken as worn in the order given ({", ".join(c.name for c in garments)})', 'Give the outer one more offset', object=garments[0].name))
@@ -648,12 +669,13 @@ def clip_test(body, garments, poses=None, floor=None, quiet=False, found=None):
                 bone = bone_of[s[4][0]]; places[bone] = places.get(bone, 0) + s[2]
                 if got[0] > worst: worst, at = got[0], tuple(round(x, 3) for x in s[0])
                 if found is not None: found.append((name, s, got))
-            area = sum(places.values()); out[name] = {'area': area, 'places': places, 'depth': worst, 'at': at, 'edge': edged, 'pressed': pressed}
+            area = sum(places.values()); out[name] = {'area': area, 'places': places, 'depth': worst, 'at': at, 'edge': edged, 'pressed': pressed, 'through': 0}
             if area > floor:
                 big = sorted(places.items(), key=lambda x: -x[1])[:3]
                 notes.append(must(f'in {name!r} the skin shows through: {area * 1e4:.1f} cm² (' + ', '.join(f'{n} {a * 1e4:.1f}' for n, a in big) + f'), up to {worst * 1000:.0f} mm, as at {at}', 'Grow the garment with a larger offset, or take the covered skin away (garment.hide_under)', object=garments[0].name))
             if bare:
-                for f in mesh_check.layers(bare, quiet=True)['notes']:
+                layers = mesh_check.layers(bare, quiet=True); out[name]['through'] = sum(x['points'] + x['under'] for x in layers['pairs'])
+                for f in layers['notes']:
                     seen, who = f.seen, f.object
                     for twin, c in zip(bare, garments): seen = seen.replace(twin.name, c.name); who = c.name if who == twin.name else who
                     notes.append(finding.Finding(f.severity, f'in {name!r}: {seen}', f.fix, who, 'garment.clip_test'))
@@ -680,20 +702,26 @@ def _back(rig, cloth, i, way):
 def wear_over(outer, inner, clearance=None):
     """Keep one garment outside another where both cover the same place: every point of `outer` that lies under `inner`, or closer over it than
     `clearance` (left out: the outer cloth's thickness and a millimetre of a person), moves out along its own normal. The turned-back facing of a
-    hem counts as part of its garment. Returns how many points moved."""
+    hem counts as part of its garment. Measured in the rig's own space, as the garments were grown. Returns how many points moved."""
     bpy.context.view_layer.update(); clearance = clearance if clearance is not None else outer.get('thickness', .005) * 1.2
-    M = inner.matrix_world; P = [M @ v.co for v in inner.data.vertices]; tree = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in inner.data.polygons])
-    reach = 4 * max(inner.get('offset', .01), outer.get('offset', .01)); N = outer.matrix_world.to_3x3(); back = outer.matrix_world.inverted(); moved = 0
-    normals = [v.normal.copy() for v in outer.data.vertices]; W = outer.matrix_world
-    for v, n in zip(outer.data.vertices, normals):
+    rig = next((m.object for m in outer.modifiers if m.type == 'ARMATURE' and m.object), None)
+    M, W = ((_space(rig, o) if rig else o.matrix_world) for o in (inner, outer))
+    P = [M @ v.co for v in inner.data.vertices]; tree = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in inner.data.polygons])
+    off = inner.get('offset', .01) + outer.get('offset', .01)     # no deeper under the inner cloth than this can a point of the outer one honestly lie
+    reach = 2 * off; N = W.to_3x3(); back = W.inverted(); moved = 0
+    normals = [v.normal.copy() for v in outer.data.vertices]; need = {}
+    band = [d.value for d in outer.data.attributes['garment_band'].data] if 'garment_band' in outer.data.attributes else range(len(normals))
+    for i, (v, n) in enumerate(zip(outer.data.vertices, normals)):
         p = W @ v.co; n = (N @ n).normalized(); top = None; start = p - n * reach
         if abs(n.length) < .5: continue
-        for _ in range(6):                                  # the furthest out of the inner cloth along this line
+        for _ in range(6):                                  # the furthest out of the inner cloth along this line, no further than explains itself
             hit, normal, _, _ = tree.ray_cast(start, n, reach * 2 - (start - (p - n * reach)).length)
             if hit is None: break
-            if normal.dot(n) > .3: top = (hit - p).dot(n)
+            if normal.dot(n) > .3 and (hit - p).dot(n) <= off: top = (hit - p).dot(n)
             start = hit + n * 1e-5
-        if top is not None and top > -clearance: v.co = back @ (p + n * (top + clearance)); moved += 1
+        if top is not None and top > -clearance and top + clearance > need.get(band[i], (0.0, None))[0]: need[band[i]] = (top + clearance, n)
+    for i, v in enumerate(outer.data.vertices):             # a hem moves as one band, or its thickness is lost
+        if band[i] in need: x, n = need[band[i]]; v.co = back @ (W @ v.co + n * x); moved += 1
     outer.data.update()
     return moved
 
@@ -704,15 +732,24 @@ def _stack(garments, few=0.0):
         for i in range(j): wear_over(garments[j], garments[i], clearance=(1.2 + 1.8 * few) * garments[j].get('thickness', .005))
 
 
+def _crossings(cloth):
+    """How many pairs of faces of a garment run through each other as it lies at rest (faces that share a point are neighbours, not a crossing)."""
+    F = [tuple(p.vertices) for p in cloth.data.polygons]; tree = BVHTree.FromPolygons([v.co for v in cloth.data.vertices], F)
+    return sum(1 for i, j in tree.overlap(tree) if i < j and not set(F[i]) & set(F[j]))
+
+
 def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
     """Test in a pose, fix at rest: where clip_test finds skin showing, the cloth nearest the place is moved, at rest, the way that becomes outward
     in that pose, by what is missing and a little more, easing off round it, and tried again; a hem moves as one band. Garments innermost first
     (they are put in the order of their offsets). most: no point ends further than this from where it was grown (left out: a twenty-fifth of the
-    height). If skin still shows at the end, the clothes are put back as they were: they are too tight to be let out. Returns the last clip_test,
-    with 'moved': the furthest a point went (m)."""
-    o = _mesh(body); rig = _rig(o); garments = _innermost_first(garments); H = _size(body)
+    height). Clothes with nothing to mend are not touched. A try is kept only if no worse than what was given in any of four numbers (skin that
+    shows, points of one garment through another, faces of a garment through itself, the longest an edge was drawn out), and only if it leaves
+    nothing to mend; otherwise the clothes stay as they were, with a must fix that says what was left: they are too tight to be let out. Returns
+    the clip_test of the clothes as they are left, with 'moved': the furthest a point went (m)."""
+    o = _mesh(body); rig = _rig(o); garments = _innermost_first(garments); H = _size(body); floor = FLOOR * (H / 1.7) ** 2
     most = most if most is not None else H / 25; was = [[v.co.copy() for v in c.data.vertices] for c in garments]
     unit = [_space(rig, c).to_3x3().col[0].length for c in garments]; rest = _poses(body, poses)
+    long0 = [[max((old[a] - old[b]).length, .005 * H / u) for a, b in (e.vertices for e in c.data.edges)] for c, old, u in zip(garments, was, unit)]
 
     def held():                                               # no further than `most` from where it grew, whatever moved it
         for c, old, u in zip(garments, was, unit):
@@ -724,12 +761,35 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
         for c, cos in zip(garments, old):
             for v, p in zip(c.data.vertices, cos): v.co = p
             c.data.update()
-    best = None; few = _few_heads(body) if hasattr(body, 'head_size') else 0.0
-    _stack(garments, few); held()
-    for turn in range(rounds + 1):                           # every shape on the way is judged, and the best one is kept
-        found = []; now = clip_test(body, garments, poses, floor=0.0, quiet=True, found=found)
-        score = sum(x['area'] for x in now['poses'].values())
-        if best is None or score < best[0]: best = (score, shape())
+
+    def judge(given=None):
+        """The shape as it stands, in plain numbers, and what clip_test found of it."""
+        found = []; res = clip_test(body, garments, poses, quiet=True, found=found); P = res['poses']
+        v = {'skin': {n: x['area'] for n, x in P.items()}, 'edge': {n: x['edge'] for n, x in P.items()}}
+        v['through'] = sum(x['through'] for x in P.values()); v['crossed'] = sum(_crossings(c) for c in garments)
+        v['stretch'] = max(max((c.data.vertices[a].co - c.data.vertices[b].co).length / long for (a, b), long in zip((e.vertices for e in c.data.edges), longs)) for c, longs in zip(garments, long0))
+        grown = {n: max(0.0, x - (given['edge'][n] if given else x)) for n, x in v['edge'].items()}     # an edge it has moved itself counts
+        v['shown'] = sum(v['skin'].values()) + sum(grown.values())
+        v['left'] = [t for t, bad in ((f'{max(v["skin"].values()) * 1e4:.1f} cm² of skin in the worst pose', max(v['skin'].values()) > floor), (f'{max(v["edge"].values()) * 1e4:.0f} cm² of skin out at the edges', bool(given) and max(v['edge'].values()) > 20 * floor),
+                                      (f'{v["through"]} points of one garment through another', bool(given) and v['through'] > given['through']), (f'{v["crossed"]} crossing faces', bool(given) and v['crossed'] > given['crossed'] + CROSSED),
+                                      (f'an edge drawn out {v["stretch"]:.1f} times', v['stretch'] > STRETCH)) if bad]
+        return v, res, found
+
+    def no_worse(v, w): return v['shown'] <= w['shown'] + floor and v['through'] <= w['through'] and v['crossed'] <= w['crossed'] + CROSSED and v['stretch'] <= STRETCH
+
+    given, res, found = judge()
+    if not given['left'] and not given['through'] and res['clean']:
+        for c in garments: c['let_out'] = 0.0
+        if not quiet: print(f'{o.name}: nothing to let out, the clothes are as they were')
+        return {**res, 'moved': 0.0}
+    sunk = given['skin'].get('rest', 0.0) > 100 * floor        # skin that shows standing still is not a matter of a pose: nothing to let out
+    if sunk: found = []; rounds = -1
+    best = (given, shape()); few = _few_heads(body) if hasattr(body, 'head_size') else 0.0
+    if not sunk: _stack(garments, few); held()
+    now = given
+    for turn in range(rounds + 1):                           # every shape on the way is judged, and the best one that is no worse is kept
+        now, res, found = judge(given)
+        if no_worse(now, given) and (len(now['left']), now['through'], now['shown']) < (len(best[0]['left']), best[0]['through'], best[0]['shown']): best = (now, shape())
         if not found or turn == rounds: break
         need = [{} for _ in garments]
         with _Posed(rig) as posed:
@@ -753,16 +813,14 @@ def let_out(body, garments, poses=None, rounds=8, most=None, quiet=False):
                 if band[i] in move: x, way = move[band[i]]; v.co += way * (x / u)
             c.data.update()
         _stack(garments, few); held()
-    put(best[1])
+    ok = not best[0]['left'] and best[0] is not given
+    put(best[1] if ok else was)
     far = max((v.co - p).length * u for c, old, u in zip(garments, was, unit) for v, p in zip(c.data.vertices, old))
     for c in garments: c['let_out'] = far
     res = clip_test(body, garments, poses, quiet=True)
-    left = max((x['area'] for x in res['poses'].values()), default=0.0) / (FLOOR * (H / 1.7) ** 2)
-    if left > GIVE_UP:                                       # a few slivers are kept and said; much left means too tight to be let out
-        put(was)
-        for c in garments: c['let_out'] = 0.0
-        res = clip_test(body, garments, poses, quiet=True); far = 0.0
-        res['notes'].append(must('too tight to be let out: the clothes are as they were grown', 'Grow them with a larger offset', object=garments[0].name, check='garment.let_out'))
+    if not ok:
+        left = now['left'] or best[0]['left']
+        res['notes'].append(must(f'too tight to be let out: the clothes are as they were grown; the last try still had {", ".join(left)}', 'Grow them again with a larger offset', object=garments[0].name, check='garment.let_out'))
         res['clean'] = False
     if not quiet:
         print(f'{o.name}: let_out moved points up to {far * 1000:.0f} mm'); finding.show(res['notes'], '  ')
