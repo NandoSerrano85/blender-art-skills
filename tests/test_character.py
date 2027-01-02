@@ -469,6 +469,23 @@ def _():
     expect(low > .24, f'the cap comes down to {low:.2f} of the head: its rim shows as a block under the ear')
 
 
+@case('hair: every lock says its group and whether it swings, and a .glb keeps both')
+def _():
+    reset(); h = f.Head(1.0); hair = f.hair(h, None)
+    said = {o.name: (o['hair group'], bool(o['hair swings'])) for o in hair}
+    for name, want in {'hair cap': ('main', False), 'fringe.0': ('front', False), 'hair side.0L': ('main', False), 'hair side.1R': ('main', False),
+                       'hair side.2L': ('ears', True), 'hair back.0': ('back', True), 'hair under.1': ('back', True)}.items():
+        expect(said[name] == want, f'{name}: says {said[name]}, not {want}')
+    short = f.hair(f.Head(1.0, (3, 0, 0)), None, length=-.3)
+    expect(not any(o['hair swings'] for o in short), f'short hair swings: {[o.name for o in short if o["hair swings"]]}')
+    path = out('hair_groups.glb'); bpy.ops.object.select_all(action='DESELECT')
+    for o in hair: o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', use_selection=True, export_extras=True)
+    reset(); bpy.ops.import_scene.gltf(filepath=path)
+    back = {o.name: (o.get('hair group'), bool(o.get('hair swings'))) for o in bpy.data.objects if o.type == 'MESH' and o.name in said}
+    expect(back == said, f'after the .glb: {sorted((n, v) for n, v in said.items() if back.get(n) != v)[:4]}')
+
+
 @case('hair covers the head and every lock touches it')
 def _():
     h = f.Head(.24, (0, 0, 1.4)); locks = f.hair(h, bpy.data.materials.new('hair'))

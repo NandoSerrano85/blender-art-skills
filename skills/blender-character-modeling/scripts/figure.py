@@ -900,6 +900,9 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. wild: 0 smooth to 1 ruffled (a higher crown, ends
     further off). Change fringe and sides by hand with lock(on_head(...)): few big locks, some middle, a thin stray or two, read as
     designed. Equal ones read as a comb.
+    Every object says what it is, as properties a .glb keeps when extras are exported (the kit's export does): o['hair group'] is 'front'
+    (the fringe), 'main' (cap and side hair), 'ears' (the lock before each ear) or 'back'; o['hair swings'] is True only for an 'ears' or
+    'back' lock long enough to swing. Nothing here moves them: it tells springs and checks which to take.
     calm: how much of each lock's light comes from one smooth shell round all the hair (0 to 1), so that a two-tone shade falls in one or two
     shapes that follow the head instead of splinters. These are custom normals and leave in a .glb. 0 for the bare surface (hair that is lit
     softly, sculpted or baked); they are set by toon.round_normals, so without the cel skill the surface stays bare."""
@@ -969,6 +972,11 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         via = (p0 + (a - p0) * .55 - side * 6, 48 + 140 * (fringe_z - .52))      # eyes that sit higher or lower lift or drop the whole lock
         add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.030, .056 + .010 * (i % 2), .052), .030,
             curl=side * (15 + jit(4)), root=.24, full=.56)
+    for o in made:
+        kind = o.name.split('.')[0]; n = o.name[len('hair '):]
+        group = 'front' if kind == 'fringe' else 'ears' if n.startswith('side.2') else 'back' if n.startswith(('back', 'under')) else 'main'
+        o['hair group'] = group                              # by what moved on the game's figures: fringe, cap and side hair never did
+        o['hair swings'] = group in ('ears', 'back') and min(v.co.z for v in o.data.vertices) < head.at.z + (.25 if group == 'ears' else .05) * S      # a short one does not: to the jaw, below the chin
     toon = _toon() if calm else None
     if toon:
         for o in made: toon.round_normals(o, middle, calm, (D.a, D.b, D.top * 1.5))      # the egg of a face, round the dome and drawn down over the fall

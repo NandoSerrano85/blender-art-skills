@@ -18,4 +18,6 @@ FIXES = [
      "width * 1.62 * big, (-.045, .034, .036), .036,", "width * 1.62 * big, (.012, .034, .036), .036,", 'test_character', 'turns no corner'),
     ('the hair is lit from a shell round it', F_FIG, "seed=2, wild=.5, calm=.4):", "seed=2, wild=.5, calm=0):", 'test_character', 'shell round the whole'),
     ('the cap does not hang down past the ears', F_FIG, "(.14 * min(1, max(0, abs(a) - 2.25) / .6))", "(.30 * min(1, max(0, abs(a) - 1.75)))", 'test_character', 'cap ends behind'),
+    ('the fringe says it is the front and does not swing', F_FIG, "group = 'front' if kind == 'fringe' else", "group =", 'test_character', 'says its group'),
+    ('short hair does not swing', F_FIG, "< head.at.z + (.25 if group == 'ears' else .05) * S", "< head.at.z + 9 * S", 'test_character', 'says its group'),
 ]
