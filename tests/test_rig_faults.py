@@ -1,72 +1,12 @@
 """blender-character-animation: rig_check.check reports the faults a first rig has, each on a rig that has it, and is silent on rigs that are right."""
-SECONDS = 105
-import math, os, sys, tempfile
+SECONDS = 118
+import math, sys
 from harness import case, expect, flagged, main, use, reset, Skip
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation')
 import bpy
 from mathutils import Vector, Quaternion
 import build as b, figure as f, motion as m, rig_check as rc, rig_faults
-
-
-KEPT = {}
-
-
-def built(change=None, **kw):
-    """A kit figure and its rig, the bones first changed by change(bones). Unchanged ones are built once and opened from a file after that."""
-    key = tuple(sorted(kw.items()))
-    if not change and key in KEPT:
-        bpy.ops.wm.open_mainfile(filepath=KEPT[key][0]); body = KEPT[key][1]; body.mesh = bpy.data.objects[body.name]; return body, bpy.data.objects['rig']
-    reset(); body = f.body(**(kw or dict(heads=6))); bones = dict(body.bones)
-    if change: change(bones)
-    rig = m.rig('rig', bones); m.bind_auto(body.mesh, rig)
-    if not change:
-        body.name = body.mesh.name; KEPT[key] = (os.path.join(tempfile.mkdtemp(), 'kit.blend'), body); bpy.ops.wm.save_as_mainfile(filepath=KEPT[key][0], copy=True)
-    return body, rig
-
-
-def only(got, *words): return [x for x in got if all(w in x for w in words)]
-
-
-def put(rig, upper, lower, bend, way):
-    """Move the joint between two bones so that the limb is bent by `bend` degrees, the joint standing off the straight line toward `way`."""
-    def change(B):
-        a, c = B[upper].head.copy(), B[lower].tail.copy(); d = (c - a).normalized(); w = Vector(way); w = (w - d * w.dot(d)).normalized()
-        s = B[upper].length / (B[upper].length + B[lower].length); L = (c - a).length; lo, hi = 0.0, L
-        for _ in range(50):
-            h = (lo + hi) / 2; got = math.degrees(math.atan2(h, s * L) + math.atan2(h, (1 - s) * L)); lo, hi = (h, hi) if got < bend else (lo, h)
-        k = a.lerp(c, s) + w * h; B[upper].tail = k; B[lower].head = k
-    edit(rig, change)
-
-
-def copy_roll(rig, named, against):
-    """The cure of a roll line, word for word: select the named bones, then the other last, Armature, Bone Roll, Recalculate Roll, Active Bone."""
-    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.armature.select_all(action='DESELECT'); B = rig.data.edit_bones
-    for n in (named, against): B[n].select = B[n].select_head = B[n].select_tail = True
-    B.active = B[against]; bpy.ops.armature.calculate_roll(type='ACTIVE'); bpy.ops.object.mode_set(mode='OBJECT')
-
-
-def move(bones, name, head=(0, 0, 0), tail=(0, 0, 0)):
-    h, t, p = bones[name]; bones[name] = (h + Vector(head), t + Vector(tail), p)
-
-
-def joint(bones, upper, lower, by):
-    move(bones, upper, tail=by); move(bones, lower, head=by)
-
-
-def edit(rig, change):
-    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT'); change(rig.data.edit_bones); bpy.ops.object.mode_set(mode='OBJECT')
-
-
-def notes(rig, **kw): return rc.check(rig, quiet=True, **kw)
-
-
-def said(rig, *words, **kw):
-    got = notes(rig, **kw); expect(flagged(got, *words), f'no finding with {words}: {got}')
-    return got
-
-
-def silent(rig, what):
-    got = notes(rig); expect(not got, f'{what}: {got}')
+from rig_kit import built, only, put, copy_roll, move, joint, edit, notes, said, silent, roll_by, across, boxes
 
 
 # ------------------------------------------------------------------ the four faults of the issue
@@ -82,7 +22,7 @@ def _():
     def straight(B):
         a, c = B['thigh.L'][0], B['shin.L'][1]; k = B['shin.L'][0]; joint(B, 'thigh.L', 'shin.L', a.lerp(c, (k - a).length / (c - a).length) - k)
     def backward(B): joint(B, 'upper arm.L', 'forearm.L', (0, -.07, 0))
-    _, rig = built(straight); said(rig, 'knee at shin.L is straight', 'degrees')
+    _, rig = built(straight); said(rig, 'knee at shin.L is nearly straight', 'degrees')
     _, rig = built(backward); got = said(rig, 'elbow at forearm.L is bent the wrong way')
     expect(not flagged(got, 'forearm.R'), f'the sound arm is named: {got}')
 
@@ -167,28 +107,12 @@ def _():
 
 
 # ------------------------------------------------------------------ just under and just over each line, and each cure done as it is worded
-def roll_by(rig, names, degrees):
-    def change(B):
-        for n in names: B[n].roll += math.radians(degrees)
-    edit(rig, change)
-
-
 @case('the roll line: 24 degrees is silent and 36 is said, 140 is a twist and 170 a bend the other way, and Recalculate Roll cures them')
 def _():
     _, rig = built(); roll_by(rig, ['forearm.L'], 24); expect(not only(notes(rig), 'bone roll'), 'a roll of 24 degrees is reported')
     for degrees, words in ((36, 'forearm.L is turned'), (140, 'forearm.L is turned'), (170, 'forearm.L bends the opposite way')):
         _, rig = built(); roll_by(rig, ['forearm.L'], degrees); said(rig, words)
         copy_roll(rig, 'forearm.L', 'upper arm.L'); silent(rig, f'after the cure, {degrees}')
-
-
-def across(rig, joint, off):
-    """Set the roll of both bones of a left limb so that their X axis stands `off` degrees from the line the joint folds about (0: the cure)."""
-    import joints; p = joints.person(rig); upper, lower = joints.BASE[joint]
-    way = joints._flat(p.fold(joint, '.L'), p.rest(upper + '.L')); hinge = p.frame.inverted() @ p.rest(upper + '.L').cross(way)
-    def change(B):
-        for n in (p.bone[upper + '.L'], p.bone[lower + '.L']):
-            y = (B[n].tail - B[n].head).normalized(); x = (hinge - y * hinge.dot(y)).normalized(); x.rotate(Quaternion(y, math.radians(off))); B[n].align_roll(x.cross(y))
-    edit(rig, change)
 
 
 @case('a chain that bends 20 degrees is held against itself too, and thumb bones, which are turned on purpose, are not')
@@ -225,17 +149,6 @@ def _():
                 put(rig, upper, lower, 6, (0, y, 0)); got = lines(); expect(not got, f'{joint} after the cure for {word}: {got}')
 
 
-def boxes(*parts, weights=None):
-    """A mesh of boxes (x from, x to, thickness across), every point weighted as `weights` says."""
-    o = None
-    for a, c, t in parts:
-        x = b.box('part', (c - a, t, t), at=((a + c) / 2, 0, 0)); b.bake(x)
-        if o: bpy.context.view_layer.objects.active = o; o.select_set(True); x.select_set(True); bpy.ops.object.join()
-        else: o = x
-    for n, w in (weights or {}).items(): (o.vertex_groups.get(n) or o.vertex_groups.new(name=n)).add(range(len(o.data.vertices)), w, 'REPLACE')
-    return o
-
-
 @case('the inside line: a bone with 6 tenths of it in the skin is silent and with half is said; a hair outside a face is outside; an open box holds no point')
 def _():
     def probe(gap_from, gap_to, y=0.0):
@@ -252,7 +165,7 @@ def _():
     expect(not rig_faults._in(tree(), at + Vector((0, 0, .4)), 0), 'a point just under the mouth of a box with no lid is taken as inside')
 
 
-@case('the part line: a bone that holds a few stray points of a mesh has no part there, one that holds a fifth of those it moves has')
+@case('the part line: a bone that holds under a third of the points it moves has no part of its own there, one that holds half has')
 def _():
     def probe(held):
         reset(); rig = m.rig('thing', {'a': ((0, 0, 0), (1, 0, 0), None), 'spur': ((0, .5, 0), (1, .5, 0), 'a')})
@@ -260,7 +173,7 @@ def _():
         for name, w in (('a', .8), ('spur', .2)): o.vertex_groups.new(name=name).add(range(n), w, 'REPLACE')
         o.vertex_groups['spur'].add(range(int(n * held)), .6, 'REPLACE'); o.modifiers.new('Armature', 'ARMATURE').object = rig
         return only(rc.check(rig, [o], quiet=True), 'spur (')
-    expect(not probe(.08), 'a bone with stray points is reported'); expect(probe(.3), 'a bone outside what it holds is silent')
+    expect(not probe(.23), 'a bone with no tail mesh, holding a quarter of what it moves, is reported'); expect(probe(.5), 'a bone outside what it holds is silent')
 
 
 @case('the depth line: a knee at an eighth of the limb from its front is silent, at a ninth it is said, and moving it to the middle cures it')
@@ -348,7 +261,7 @@ def _():
         bone.rotation_euler = (.3, .2, .1); return lambda: Vector(bone.rotation_euler)
     for name, ask in (('rig_check', lambda: notes(rig)), ('joints.check', lambda: joints.check(rig, quiet=True))):
         now = posed(); was = Vector(now()); ask(); expect((Vector(now()) - was).length < 1e-5, f'{name} lost a pose set by hand and not keyed yet')
-    _, rig = built(); put(rig, 'thigh.L', 'shin.L', .6, (0, -1, 0)); c = rig.pose.bones['shin.L'].constraints.new('IK'); c.chain_count = 2
+    _, rig = built(); put(rig, 'thigh.L', 'shin.L', .15, (0, -1, 0)); c = rig.pose.bones['shin.L'].constraints.new('IK'); c.chain_count = 2
     got = notes(rig); expect(len(only(got, 'straight')) == 1, f'{got}')
 
 

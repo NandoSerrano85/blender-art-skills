@@ -61,12 +61,12 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `rig_check.check`, rig faults: two bones of a chain rolled against each other; from where it is a bend the other way | over 30 degrees; over 150 | House: the kit's and Rigify's human chains stay under it |
 | `rig_check.check`, rig faults: the hinge of a knee off both side axes; of an elbow, with `hand=True` | over 30 degrees; over 35 | House: the kit's knees stay under 9; its elbows stand 38 off, which is said as a note |
-| `rig_check.check`, rig faults: a limb straight at rest, also under IK | under 1 degree | House |
+| `rig_check.check`, rig faults: a knee or elbow with no bend at rest (a note); the same under IK (a fault) | under 1 degree; under 0.3 | House; Blender's IK solved every tried limb bent by 0.2 degrees and more, and none by 0.05 |
 | `rig_check.check`, rig faults: bent backward; bent out to the side | over 2 degrees; over 5 | House |
 | `rig_check.check`, rig faults: a joint near the front or back of its limb | under 12 % of the thickness | House: the kit's joints are near the middle |
 | `rig_check.check`, rig faults: bone inside the skin; on the skin; inside a closed part | under 60 % of the length; 0.6 % of the size; 11 of 14 rays meet skin | House |
-| `rig_check.check`, rig faults: bone far from a flat sheet | a quarter of the bone's length | House |
-| `rig_check.check`, rig faults: a bone has a part of its own in a mesh | holds half or more of 15 % of the points it moves | House: a horse's tail bones hold a few points of the rump |
+| `rig_check.check`, rig faults: a bone far from an open or thin mesh (a note; a person's bones on a body are not asked this way) | a quarter of the bone's length; thin is twice the volume under 0.8 % of the size times the area | House |
+| `rig_check.check`, rig faults: a bone that is not a person's has a part of its own in a mesh (a person's bones are always asked) | holds half or more of 35 % of the points it moves | House: a horse's and a greyhound's tail bones hold 6 and 23 % of the rump's points |
 | `rig_check.check`, rig faults: a sided rig that is not read as a person gets a note | from 9 deforming bones; smaller ones only in the printed line | House |
 | `rig_check.check`, rig faults: named for one side and sitting on the other; a part hard by its name | 3 % of the height over the middle; smaller than 35 % of the height | House |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |

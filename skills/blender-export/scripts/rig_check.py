@@ -32,7 +32,8 @@ def other_side(name):
     return None
 
 
-STRAIGHT = 1        # degrees under which a joint has no bend at rest (house; the kit's have 3 to 12), for IK here and for knees and elbows in rig_faults
+IK_STRAIGHT = .3     # degrees of bend under which IK cannot tell which way to fold
+STRAIGHT = 1        # degrees under which a joint has no bend at rest (house; the kit's have 3 to 12), for knees and elbows in rig_faults
 _SWAP = {'Left': 'Right', 'left': 'right', 'LEFT': 'RIGHT', 'L': 'R', 'l': 'r'}; _SWAP.update({b: a for a, b in list(_SWAP.items())})
 _SIDE = (r'^(Left|Right|LEFT|RIGHT)(?=[A-Z0-9_. -])', r'^(left|right)(?=[A-Z0-9_. -])', r'(?<=[._ -])([LRlr])(?=(?:\.\d+)?$)', r'(Left|Right|LEFT|RIGHT)(?=(?:\.\d+)?$)',
          r'(?<=[._ -])(left|right)(?=(?:\.\d+)?$)', r'(?<=[._])([LRlr])(?=\.)', r'^([LRlr])(?=[_. -])', r'(?<=[ _])([LR])(?=[ _])')      # the end before a lone first letter: r_hoof.L is a rear hoof. Last, J_Bip_L_UpperArm
@@ -132,7 +133,7 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
             if c.chain_count == 0: notes.append(should(f'{pb.name}: IK with chain length 0 reaches to the root, so the whole body follows the hand', 'Set it to the number of bones in the limb'))
             chain = [pb] + [p for p in pb.parent_recursive][:max(c.chain_count - 1, 0)]
             way = lambda p: p.bone.tail_local - p.bone.head_local       # both in the armature's own space: Bone.vector is not
-            if len(chain) >= 2 and way(chain[0]).angle(way(chain[1]), 0) < math.radians(STRAIGHT):
+            if len(chain) >= 2 and way(chain[0]).angle(way(chain[1]), 0) < math.radians(IK_STRAIGHT):
                 notes.append(should(f'{pb.name}: the limb is perfectly straight, so IK cannot tell which way it bends', 'Move the joint a little toward the bend in the rest pose'))
             elif hand and c.chain_count >= 2 and c.pole_target is None and c.target is not None: notes.append(note(f'{pb.name}: IK without a pole target, so the knee or elbow turns as it likes'))
     swapped = set()
@@ -145,8 +146,10 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     elif not faults: notes.append(note('the shape of the rig (roll, bend at rest, bones in the skin, sides) was not checked here', 'rig_check.check of the blender-character-animation skill does that'))
     else: notes += faults.notes(rig, meshes, hand, swapped)
     sound = f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)'
-    if faults and not editing and not faults.joints.person(rig): sound += '. Not a person\'s rig: bend at knee and elbow, depth of joints, sides and clip not looked at'
+    if not (skins(rig) if meshes is None else meshes): sound = f'{rig.name}: the rig is sound ({len(B)} bones). No mesh, so no skin was looked at'
     finding.done(notes, rig.name, 'rig_check.check', quiet, sound)
+    if not quiet and faults and not editing and not faults.joints.person(rig):   # apart from the findings: one of those must not hide this
+        print(f'{rig.name}: not looked at: bend at knee and elbow, depth of joints, sides and clip. They are asked of a rig that reads as a person\'s')
     if json: finding.write(json, notes)
     return notes
 
