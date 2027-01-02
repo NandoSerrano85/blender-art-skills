@@ -274,7 +274,7 @@ FIXES = [
      "        for r in rigs: r.data.pose_position = 'POSE'\n", '        pass\n',
      'test_sheet', 'while the head is turned'),
     ('bind_auto leaves the control bone out', [A + 'motion.py'],
-     " and not rig.data.bones[b].get('face sheet')]", ']',
+     " and not rig.data.bones[b].get('face sheet')", '',
      'test_sheet', 'carries no skin'),
     ('weight on a control bone is said', [A + 'sheet.py'],
      "        if n: notes.append(must(f'{name}: {n} points", "        if 0: notes.append(must(f'{name}: {n} points",

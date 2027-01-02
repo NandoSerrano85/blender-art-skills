@@ -51,7 +51,7 @@ def _chains(rig):
     """(upper, lower) for each deforming bone that carries on where its deforming parent ends, in nearly the same direction. Parents come first."""
     for b in rig.data.bones:
         p = b.parent
-        if not p or not b.use_deform or not p.use_deform or min(b.length, p.length) < 1e-6: continue
+        if not p or not b.use_deform or not p.use_deform or min(b.length, p.length) < 1e-6 or 'half_turn' in b or 'half_turn' in p: continue      # a half-turn bone (motion.hinge) is rolled as the bone it follows
         if any(w in (b.name + ' ' + p.name).lower() for w in ('twist', 'thumb', 'palm')) or finding.named(p.name, 'hand', 'foot', 'head', 'clavicle', 'collar', 'shoulder', 'pelvis', 'hips', *FACE): continue      # these are turned on purpose, or start something new
         a, d = (p.tail_local - p.head_local).normalized(), (b.tail_local - b.head_local).normalized()
         if a.angle(d, 0) < math.radians(40) and (b.head_local - p.tail_local).length < .25 * p.length: yield p, b, a, d

@@ -146,6 +146,9 @@ rig_check: no armature in the scene
 rig_check: no mesh is bound to this armature with an Armature modifier
 rig_check: no skin in the file: the mesh will not follow the bones
 rig_check: the armature is scaled {}, {}, {}
+rig_check: the half-turn bone does not follow its joint in {}: an engine has no c
+rig_check: the half-turn bone {} follows no bone: its constraint is gone, and the
+rig_check: the half-turn bone {} is not among the joints of the file: the skin it
 rig_check: the skeleton has {} separate roots in the file
 rig_check: the take {} has no length: an engine lists the clip and nothing plays
 rig_check: {} deforming bones have no deforming parent ({})
