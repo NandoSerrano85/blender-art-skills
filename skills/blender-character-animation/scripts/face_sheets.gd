@@ -1,11 +1,13 @@
 extends Node
 ## Face sheets from Blender (sheet.py) in Godot 4. Add this node under the imported character and give it the side file that
-## sheet.write() made (fox.faces.json beside fox.glb). Every frame of the game it reads where each sheet's bone is and moves the
-## picture to that frame. No shader of your own: it moves the UVs of the imported material.
+## sheet.write() made (fox.faces.json beside fox.glb). Every frame of the game it asks the AnimationPlayer which clip is on and
+## where, and shows the drawing keyed there. Without a player, with a stopped one, or for a clip with no face keys, it reads the
+## sheet's bone, so a face can be posed by hand. No shader of your own: it moves the UVs of the imported material.
 
 @export_file("*.json") var side_file := ""
 
 var _sheets := []
+var player: AnimationPlayer = null     # found under the character; set your own after setup() if there are several
 
 
 func _ready() -> void:
@@ -17,16 +19,24 @@ func _ready() -> void:
 func setup(root: Node, path: String) -> int:
 	_sheets.clear()
 	var said = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if said == null or not said.has("sheets"):
-		push_error("face sheets: %s is not a side file of sheet.write()" % path)
+	var again := "export again with sheet.write()"
+	if not (said is Dictionary) or said.get("format") != "face sheets" or not str(said.get("version", "")).begins_with("1.") or not (said.get("sheets") is Array):
+		push_error("face sheets: %s is not a side file that this script reads: %s" % [path, again])
 		return 0
+	var players := root.find_children("*", "AnimationPlayer", true, false)
+	player = players[0] if players.size() > 0 else null
 	for s in said["sheets"]:
+		var lacks := ["material", "frames", "node", "rest", "axis", "step", "clips"].filter(func(k): return not (s is Dictionary and s.has(k)))
+		if lacks.size() > 0:
+			push_error("face sheets: a sheet in %s has no %s: %s" % [path, ", ".join(lacks), again])
+			continue
 		var skeleton: Skeleton3D = null
 		var bone := -1
 		for k in root.find_children("*", "Skeleton3D", true, false):
-			if k.find_bone(s["node"]) >= 0:
-				skeleton = k
-				bone = k.find_bone(s["node"])
+			for name in [s["node"], str(s["node"]).replace(":", "_").replace("/", "_")]:     # Godot cleans these from bone names
+				if bone < 0 and k.find_bone(name) >= 0:
+					skeleton = k
+					bone = k.find_bone(name)
 		var material: BaseMaterial3D = null
 		for mesh in root.find_children("*", "MeshInstance3D", true, false):
 			for i in mesh.mesh.get_surface_count():
@@ -37,7 +47,7 @@ func setup(root: Node, path: String) -> int:
 		if skeleton == null or material == null:
 			push_error("face sheets: no bone \"%s\" or no material \"%s\" under %s" % [s["node"], s["material"], root.name])
 			continue
-		_sheets.append({"skeleton": skeleton, "bone": bone, "material": material, "frames": int(s["frames"]), "step": float(s["step"]),
+		_sheets.append({"skeleton": skeleton, "bone": bone, "material": material, "frames": int(s["frames"]), "step": float(s["step"]), "clips": s["clips"],
 			"rest": Vector3(s["rest"][0], s["rest"][1], s["rest"][2]), "axis": Vector3(s["axis"][0], s["axis"][1], s["axis"][2])})
 	update()
 	return _sheets.size()
@@ -48,7 +58,33 @@ func _process(_delta: float) -> void:
 
 
 func update() -> void:
+	var clip := ""
+	var at := 0.0
+	if player != null and player.is_animation_active():       # false before the first play and after stop()
+		clip = player.assigned_animation.get_file()     # during a crossfade this is the clip being faded to
+		at = player.current_animation_position
 	for s in _sheets:
-		var moved: Vector3 = s["skeleton"].get_bone_pose_position(s["bone"]) - s["rest"]
-		var frame := clampi(roundi(moved.dot(s["axis"]) / s["step"]), 0, s["frames"] - 1)
-		s["material"].uv1_offset.x = float(frame) / float(s["frames"])
+		var frame: int
+		var keys: Array = _keys(s["clips"], clip)
+		if keys.size() > 0:
+			frame = int(keys[0][1])
+			for k in keys:
+				if float(k[0]) <= at + 0.0001:
+					frame = int(k[1])
+		else:
+			var moved: Vector3 = s["skeleton"].get_bone_pose_position(s["bone"]) - s["rest"]
+			frame = roundi(moved.dot(s["axis"]) / s["step"])
+		s["material"].uv1_offset.x = float(clampi(frame, 0, s["frames"] - 1)) / float(s["frames"])
+
+
+## The keys of a clip by the name Godot gave it: it drops "-loop" and "-cycle" and cleans ":" "/" "," and "[".
+func _keys(clips: Dictionary, clip: String) -> Array:
+	if clip == "":
+		return []
+	for name in clips:
+		var said: String = str(name).trim_suffix("-loop").trim_suffix("-cycle")
+		for c in [":", "/", ",", "["]:
+			said = said.replace(c, "_")
+		if name == clip or said == clip:
+			return clips[name]
+	return []

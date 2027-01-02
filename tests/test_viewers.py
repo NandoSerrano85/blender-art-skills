@@ -284,7 +284,7 @@ def _():
         for k, want in enumerate((1, .5, 2)): near(crate['size'][k], want, .002, f'{name}: size {k} of the crate in Godot (Y is up there)')
 
 
-@case('Godot: a face sheet blinks and talks in the engine, by face_sheets.gd and the side file', needs='godot', slow=True)
+@case('Godot: a face sheet shows in the engine what is keyed, at every frame and between, by face_sheets.gd and the side file', needs='godot', slow=True)
 def _():
     use('blender-character-animation', 'blender-character-modeling', 'blender-cel-shading', 'blender-modeling')
     import contextlib, io
@@ -295,22 +295,45 @@ def _():
     h.mesh.vertex_groups.new(name='head').add(range(len(h.mesh.data.vertices)), 1.0, 'REPLACE'); h.mesh.modifiers.new('rig', 'ARMATURE').object = r
     def block(name, colour):
         a = np.zeros((32, 64, 4), np.float32); a[4:28, 8:56] = (*colour, 1); img = bpy.data.images.new(name, 64, 32, alpha=True); img.pixels.foreach_set(a.ravel()); return img
-    for name, box, cols in (('eyes', (-.2, .4, .2, .55), ((1, 0, 0), (0, 1, 0))), ('mouth', (-.1, .12, .1, .24), ((0, 0, 1), (1, 1, 0), (1, 0, 1)))):
-        s = sheet.strip([block(f'{name}{i}', c) for i, c in enumerate(cols)], out(f'face_{name}.png'))
+    for name, box, n in (('eye:R', (-.2, .4, .2, .55), 5), ('mouth', (-.1, .12, .1, .24), 3)):            # Godot cleans ':' out of a bone's name
+        s = sheet.strip([block(f'{name}{i}', (i / n, .5, 1 - i / n)) for i in range(n)], out(f'face_{len(name)}.png'))
         sheet.face_control(r, sheet.patch(h.mesh, s, name=name, box=box))
-    m.clip(r, 'talk'); sheet.key(r, 'eyes', {1: 0, 9: 1, 11: 0}, loop=24); sheet.key(r, 'mouth', {1: 0, 5: 1, 13: 2, 19: 0}, loop=24)
+    clips = {'talk': ({1: 0, 9: 4, 11: 0, 15: 3, 19: 1}, {1: 0, 5: 1, 13: 2, 19: 0}), 'look-loop': ({1: 2, 7: 1, 21: 2}, {1: 2, 13: 0})}
+    for clip, (eye, mouth) in clips.items():
+        m.clip(r, clip); sheet.key(r, 'eye:R', eye, loop=24); sheet.key(r, 'mouth', mouth, loop=24)
     proj = out('face_project'); shutil.rmtree(proj, ignore_errors=True); os.makedirs(proj)
     with open(os.path.join(proj, 'project.godot'), 'w') as fh: fh.write('config_version=5\n')
     with contextlib.redirect_stdout(io.StringIO()): m.export_gltf(os.path.join(proj, 'face.glb'), r)
-    sheet.write(os.path.join(proj, 'face.glb'))
+    said = json.load(open(sheet.write(os.path.join(proj, 'face.glb'), r)))
+    held = lambda keys, f_: keys[max(k for k in keys if k <= f_ + 1e-6)]
+    frames = [*range(1, 25), 1.5, 8.5, 8.98, 10.5, 14.5, 20.25]
+    steps, want = [], []
+    for clip, godot_name in (('talk', 'talk'), ('look-loop', 'look')):                              # Godot reads "-loop" as "this one loops"
+        steps.append(['play', godot_name])
+        for f_ in frames:
+            steps += [['at', (f_ - 1) / 24], ['shown']]; want.append((held(clips[clip][0], f_), held(clips[clip][1], f_)))
+    steps += [['play', 'talk'], ['at', 8 / 24], ['fade', 'look', 6 / 24], ['shown']]; want.append((1, 2))     # the clip faded to: look at its frame 7
+    steps += [['stop'], ['shown']]; want.append((2, 2))                                              # stopped: the bone, which stands at the clip's first key
+    steps += [['bone', 'eye_R frame', 2.6 * .1], ['bone', 'mouth frame', 1.4 * .1], ['shown'], ['bone', 'eye_R frame', 9 * .1], ['bone', 'mouth frame', -3 * .1], ['shown']]
+    want += [(3, 1), (4, 0)]                                                                        # posed by hand: the nearest frame, and no further than the strip
+    lacking = json.loads(json.dumps(said)); del lacking['sheets'][0]['step']; gone = json.loads(json.dumps(said)); gone['sheets'][0]['node'] = 'nobody'
+    for name, what in (('lacks.json', lacking), ('gone.json', gone), ('old.json', {**said, 'version': '0.1'}), ('other.json', {'sheets': []})):
+        json.dump(what, open(os.path.join(proj, name), 'w')); steps.append(['setup', name])
+    json.dump(steps, open(os.path.join(proj, 'steps.json'), 'w'))
     shutil.copy(os.path.join(HERE, 'face_godot.gd'), proj); shutil.copy(os.path.join(SKILLS, 'blender-character-animation', 'scripts', 'face_sheets.gd'), proj)
     exe = godot(); subprocess.run([exe, '--headless', '--import', '--path', proj], capture_output=True, text=True, timeout=600)
-    done = subprocess.run([exe, '--headless', '--path', proj, '--script', 'face_godot.gd', '--', 'face.glb', '1,5,9,11,13,24'], capture_output=True, text=True, timeout=300)
+    done = subprocess.run([exe, '--headless', '--path', proj, '--script', 'face_godot.gd', '--', 'face.glb', 'steps.json'], capture_output=True, text=True, timeout=300)
     line = next((l for l in done.stdout.splitlines() if l.startswith('RESULT ')), None)
-    expect(line, f'Godot gave no answer: {done.stdout[-400:]} {done.stderr[-600:]}'); got = json.loads(line[7:])
-    want = [(0, 0), (0, 1), (1, 1), (0, 1), (0, 2), (0, 0)]         # (eyes, mouth) frame at clip frames 1, 5, 9, 11, 13, 24
-    seen = [tuple(round(o * n) for o, n in zip(row, (2, 3))) for row in got['offsets']]
-    expect(got['sheets'] == 2 and seen == want, f'{got["sheets"]} sheets found; (eyes, mouth) shown: {seen}, keyed: {want}')
+    expect(line, f'Godot gave no answer: {done.stdout[-400:]} {done.stderr[-1500:]}'); got = json.loads(line[7:]); err = done.stderr
+    order = got['shown'][0][0]; expect(got['sheets'] == 2 and len(order) == 2, f'{got["sheets"]} sheets, {err[-600:]}')
+    seen = [(round(a * 5), round(b * 3)) for (a, b), _ in got['shown']]
+    wrong = [(i, w, s_) for i, (w, s_) in enumerate(zip(want, seen)) if w != s_]
+    expect(len(seen) == len(want) and not wrong, f'(step, keyed, shown) of {len(wrong)} of {len(want)}: {wrong[:8]}')
+    other = {tuple(b) for _, b in got['shown']}; expect(len(other) == 1, f'the second character\'s face moves with the first\'s: {other}')
+    expect(got['setups'] == [1, 1, 0, 0], f'sheets found with a lacking, a bone-less, an old and a foreign side file: {got["setups"]}')
+    for words in ('has no step', 'no bone "nobody"', 'export again with sheet.write()'): expect(words in err, f'Godot does not say {words!r}: {err[-900:]}')
+    expect('SCRIPT ERROR' not in err and 'AnimationPlayer has no current' not in err, f'{err[-900:]}')
+    expect(all(got['mipmaps']), f'mipmaps: {got["mipmaps"]}')
 
 
 if __name__ == '__main__': main()

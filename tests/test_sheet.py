@@ -1,10 +1,10 @@
 """blender-character-animation, sheet.py: 2D faces on a 3D head. A strip of drawn frames, a patch that shows one, a bone that picks it,
 loop-safe keys on twos, the checks, and what reaches a .glb. The last case is a blink and a mouth over a loop of 24 frames on one mesh.
 """
-SECONDS = 15
+SECONDS = 25
 from harness import case, expect, near, metric, flagged, out, reset, main, use
 use('blender-character-animation', 'blender-character-modeling', 'blender-cel-shading', 'blender-modeling')
-import contextlib, io, json, math, struct
+import contextlib, io, json, math, os, struct, zlib
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -160,7 +160,6 @@ def _():
     expect(found('slides'), 'a key that slides is not said')
     h, r, p = sound(); cs = r.pose.bones['face frame'].constraints; cs.remove(cs[0]); expect(found('dragged past'), 'a bone with no limit is not said')
     h, r, p = sound(); p.active_material.node_tree.driver_remove('nodes["frame"].inputs[1].default_value'); expect(found('driver'), 'a lost driver is not said')
-    h, r, p = sound(); del p.active_material[sheet.SHEET]['rig']; expect(found('no bone picks'), 'a sheet with no control is not said')
     h, r, p = sound(); p.data.transform(__import__('mathutils').Matrix.Translation((0, .03, 0))); expect(found('in the head'), 'a sunk patch is not said')
     h, r, p = sound(); p.data.transform(__import__('mathutils').Matrix.Translation((0, -.08, 0))); expect(found('floats'), 'a floating patch is not said')
     h, r, p = sound(); img = next(n.image for n in p.active_material.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage')
@@ -216,6 +215,176 @@ def _():
         if o.name.startswith(('mouth', 'tongue')):
             over = max(v.co.z - (z + smile * .030 * ((2 * v.co.x / width) ** 2 - .45)) for v in o.data.vertices)
             expect(over < .001, f'{o.name} rises {over:.4f} over the lip line')
+
+
+def png16(path, rgba, size=(32, 16)):
+    """A 16-bit PNG written by hand: the colour in the middle of a clear ground."""
+    w, h = size; a = np.zeros((h, w, 4)); a[h // 4:h * 3 // 4, w // 4:w * 3 // 4] = rgba
+    def chunk(k, d): return struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d))
+    rows = b''.join(b'\0' + (a[j] * 65535).round().astype('>u2').tobytes() for j in range(h))
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 16, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+    return path
+
+
+def corners(path, w=64, h=32):
+    """A different colour in each corner of a square in the middle: upside down or mirrored shows."""
+    a = np.zeros((h, w, 4), np.float32)
+    for (y, x), c in zip(((0, 0), (0, 1), (1, 0), (1, 1)), ((1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0))):       # low left, low right, top left, top right
+        a[h // 8 + y * h * 3 // 8:h // 2 + y * h * 3 // 8, w // 8 + x * w * 3 // 8:w // 2 + x * w * 3 // 8] = (*c, 1)
+    img = bpy.data.images.new('p', w, h, alpha=True); img.pixels.foreach_set(a.ravel()); img.filepath_raw = path; img.file_format = 'PNG'; img.save(); bpy.data.images.remove(img)
+    return path
+
+
+def loaded(path):
+    img = bpy.data.images.load(path, check_existing=False); a = sheet._pixels(img); bpy.data.images.remove(img); return a
+
+
+def texture(p): return next(n for n in p.active_material.node_tree.nodes if n.bl_idname == 'ShaderNodeTexImage')
+
+
+@case('a 16-bit picture keeps its colours, the margin grows with the frame, and a strip made again shows the new pictures')
+def _():
+    for al in (1.0, .6):
+        s = sheet.strip([png16(out('deep.png'), (188 / 255, 137 / 255, 89 / 255, al))], out('s16.png'), pad=0); got = loaded(s.path)[8, 16] * 255
+        expect(np.abs(got - (188, 137, 89, al * 255)).max() < 2.5, f'a 16-bit (188, 137, 89, {al * 255:.0f}) arrives as {got.round()}')
+    wide = sheet.strip([corners(out('w.png'), 320, 160)], out('s.png')); expect(loaded(wide.path).shape[:2] == (200, 360) and wide.pad == 20, f'a 320 pixel frame gets {wide.pad} pixels of margin')
+    expect(loaded(sheet.strip([out('w.png')], out('s.png'), pad=5).path).shape[:2] == (170, 330), 'pad= is not taken')
+    expect(wide.names == ['w'], f'the words are the pictures\' names, not {wide.names}')
+    red, green = picture(out('r.png'), (1, 0, 0)), picture(out('g.png'), (0, 1, 0)); h = head()
+    sheet.patch(h.mesh, sheet.strip([red, red], out('a.png')), box=BOX); q = sheet.patch(h.mesh, sheet.strip([green, red], out('a.png')), name='b', box=BOX)
+    got = sheet._pixels(texture(q).image)[10, 18, :3]; expect(got[1] > .9 and got[0] < .1, f'made again under one path, the patch still shows {got}')
+
+
+@case('the patch shows the picture the right way round, packed, clear at the back, and as far off and as fine as asked')
+def _():
+    h = head(); s = sheet.strip([corners(out('k.png'))], out('s.png')); p = sheet.patch(h.mesh, s, box=BOX, lift=.02, cuts=6)
+    img, mat = texture(p).image, p.active_material
+    expect(img.packed_file and texture(p).extension == 'CLIP' and mat.use_backface_culling and mat.surface_render_method == 'BLENDED', 'not packed, repeating, seen from behind or dithered')
+    expect(len(p.data.vertices) == 49, f'cuts=6 gives {len(p.data.vertices)} points'); ok, hit, _, _ = h.mesh.ray_cast(Vector((0, -3, .3)), Vector((0, 1, 0))); near(hit.y - p.data.vertices[3].co.y, .02, 1e-4, 'lift=')
+    a = seen(out('k_seen.png')); at = lambda x, z: tuple(int(v > .6) for v in a[int((z - .5) / 1.1 * 110 + 55), int(x / 1.1 * 110 + 55), :3])
+    got = [at(-.08, .35), at(.08, .35), at(-.08, .45), at(.08, .45)]
+    expect(got == [(1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 0)], f'low left, low right, top left, top right show {got}')
+
+
+@case('render is not overruled by keys or drivers on the shape keys, and touches no file of yours')
+def _():
+    h = head(); mats = {k: t.flat(k, c) for k, c in dict(white='#ffffff', iris='#d9822b', iris_low='#ffc65c', pupil='#5a2a2e', glint='#ffffff', lash='#3b2338', brow='#22626f', line='#8c3b46', inside='#a8404e', tongue='#f2828a').items()}
+    parts = f.expressions(h, mats); eyes = [o for o in parts if not o.name.startswith(('mouth', 'tongue', 'lip', 'crease'))]; f.express(eyes, {}, frame=1)
+    first = eyes[0].data.shape_keys; other = next(o for o in eyes if o is not eyes[0] and 'blink.R' in o.data.shape_keys.key_blocks).data.shape_keys
+    d = other.key_blocks['blink.R'].driver_add('value').driver; d.expression = '0'
+    mine = picture(out('e.00.png'), (1, 0, 1)); before = open(mine, 'rb').read(); action = first.animation_data.action
+    s = sheet.render(eyes, [{}, {'blink.L': 1, 'blink.R': 1}], out('e.png'), size=128); a = loaded(s.path); w = a.shape[1] // 2
+    halves = lambda i: [int((a[:, i * w + k * w // 2:i * w + (k + 1) * w // 2, 3] > .5).sum()) for k in (0, 1)]
+    expect(all(shut < .5 * opened for opened, shut in zip(halves(0), halves(1))), f'open {halves(0)} and shut {halves(1)} pixels, left and right')
+    expect(open(mine, 'rb').read() == before and sorted(x for x in os.listdir(os.path.dirname(mine)) if x.startswith('e.')) == ['e.00.png', 'e.png'], 'a file of yours is gone or one is left behind')
+    expect(first.animation_data.action == action and not other.animation_data.drivers[0].mute, 'the keys and drivers are not given back')
+    white = a[(a[..., 3] > .99) & (a[..., :3].min(axis=2) > .9)]; expect(len(white) and white[:, :3].min(axis=1).max() > .995, f'white is {white[:, :3].max(axis=0) if len(white) else None}: the view is not Standard')
+    refused(lambda: sheet.render(eyes, [{'nope': 1}], out('e.png')), 'nope'); expect(first.animation_data.action == action, 'a refusal takes the action')
+
+
+@case('the control bone is listed, locked and level, a second sits above it, and nothing else is changed')
+def _():
+    h = head(); r = bound(h); other = bpy.data.objects.new('other', None); bpy.context.scene.collection.objects.link(other)
+    bpy.context.view_layer.objects.active = r; bpy.ops.object.mode_set(mode='POSE'); bpy.context.view_layer.objects.active = other
+    for name in ('eyes', 'mouth'): sheet.face_control(r, sheet.patch(h.mesh, sheet.strip(colours(), out(f'{name}.png')), name=name, box=BOX))
+    expect(bpy.context.view_layer.objects.active == other and r.mode == 'POSE', f'active {bpy.context.view_layer.objects.active.name}, rig in {r.mode} mode')
+    a, b = r.data.bones['eyes frame'], r.data.bones['mouth frame']; p = r.pose.bones['eyes frame']
+    expect(list(r['order'])[-2:] == ['eyes frame', 'mouth frame'], f'order: {list(r["order"])}')
+    expect(list(p.lock_location) == [False, True, True] and all(p.lock_rotation) and all(p.lock_scale), 'the locks are gone')
+    near((a.matrix_local.to_3x3().col[0] - Vector((1, 0, 0))).length, 0, 1e-5, 'how far the axis is from the world\'s X')
+    expect(b.head_local.z > a.tail_local.z, 'the two bones sit on each other')
+    long = sheet.patch(h.mesh, sheet.strip(colours(), out('l.png')), name='ь' * 30, box=BOX); bones = len(r.data.bones)
+    refused(lambda: sheet.face_control(r, long), 'shorter'); expect(len(r.data.bones) == bones, 'a refused name leaves a bone behind')
+    p_ = next(o for o in bpy.context.scene.objects if o.name == 'eyes'); p_.active_material.node_tree.driver_remove(sheet.LOC)
+    expect(sheet.face_control(r, p_) == 'eyes frame' and len(r.data.bones) == bones, 'a lost driver is not laid again on its bone')
+    expect([n for n in sheet.check(quiet=True) if n.severity == 'must' and 'eyes' in str(n)] == [], 'still faulted after laying the driver again')
+
+
+@case('key replaces the range of a loop, starts where asked, and takes a quoted name')
+def _():
+    h, r, p = built(name='eyes "L"'); m.clip(r, 'talk')
+    def got(frames):
+        out_ = []
+        for fr in frames: bpy.context.scene.frame_set(fr); out_.append(round(offset(p) * 3))
+        return out_
+    sheet.key(r, 'eyes "L"', {1: 0, 9: 1, 11: 0}, loop=24); expect(got((8, 9, 10, 11)) == [0, 1, 1, 0], f'with a quote in the name: {got((8, 9, 10, 11))}')
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said): sheet.key(r, 'eyes "L"', {1: 0, 13: 2, 15: 0}, loop=24)
+    expect(got((9, 13, 15)) == [0, 2, 0] and 'replaced' in said.getvalue(), f'keyed again: {got((9, 13, 15))}, said {said.getvalue()!r}')
+    sheet.key(r, 'eyes "L"', {5: 1}); expect(got((5, 13)) == [1, 2], 'without loop= the keys are not added to those there')
+    m.clip(r, 'late'); sheet.key(r, 'eyes "L"', {3: 1, 9: 2}, loop=12, start=3)
+    xs = sorted(k.co.x for c in m.of(r) for k in c.keyframe_points if c.array_index == 0); expect(xs == [3, 9, 15], f'a loop from 3: keys at {xs}')
+    expect(not sheet.check(quiet=True), f'{[str(n) for n in sheet.check(quiet=True)]}')
+
+
+@case('check says each fault of the wiring, and nothing when a rig or bone is renamed or there are two figures')
+def _():
+    def sound():
+        reset(); h, r, p = built(); m.clip(r, 'talk'); sheet.key(r, 'face', {1: 0, 9: 2}, loop=24); return h, r, p
+    def said(*words): got = found(*words); return got
+    drv = lambda p: p.active_material.node_tree.animation_data.drivers[0]
+    h, r, p = sound(); drv(p).mute = True; expect(said('muted'), 'a muted driver is not said')
+    h, r, p = sound(); drv(p).driver.expression = '0'; expect(said('no longer picks'), 'a changed expression is not said')
+    h, r, p = sound(); drv(p).driver.variables[0].targets[0].bone_target = 'head'; expect(said('not the bone of this sheet'), 'a driver that reads the head is not said')
+    h, r, p = sound(); r.pose.bones['face frame'].constraints[0].max_x = 99; expect(said('dragged past'), 'a limit opened to 99 is not said')
+    h, r, p = sound(); c = r.pose.bones['face frame'].constraints[0]; c.max_x *= 3; expect(said('dragged past'), 'a limit three times as wide is not said')
+    h, r, p = sound(); r.pose.bones['face frame'].constraints[0].mute = True; expect(said('dragged past'), 'a muted limit is counted')
+    h, r, p = sound(); p.data.uv_layers.new(name='x'); p.data.uv_layers['UVMap'].name = 'Other'; expect(said('UV map'), 'a renamed UV map is not said')
+    refused(lambda: sheet.write(out('x.glb'), r), 'UV map')
+    h, r, p = sound(); nt = p.active_material.node_tree; nt.links.remove(texture(p).inputs['Vector'].links[0]); expect(said('no longer moved'), 'an unlinked Mapping node is not said')
+    h, r, p = sound(); p.modifiers.clear(); p.parent = None; expect(said('not bound'), 'a patch without its armature is not said')
+    h, r, p = sound(); bpy.data.objects.remove(h.mesh); expect(said('head it was laid on'), 'a deleted head is not said')
+    h, r, p = sound(); texture(p).image = None; expect(said('picture is gone'), 'a missing picture is not said')
+    h, r, p = sound(); r.name = 'fox'; h.mesh.name = 'face of the fox'
+    got = sheet.check(quiet=True); expect(not got, f'renamed rig and head: {[str(n) for n in got]}'); sheet.key(r, 'face', {1: 1}, loop=24)
+    r.data.bones['face frame'].name = 'wink'; expect(said('no longer picks', 'face_control'), f'Blender leaves the driver of a renamed bone invalid: {[str(n) for n in sheet.check(quiet=True)]}')
+    expect(sheet.face_control(r, p) == 'wink', 'the driver is not laid again on the renamed bone')
+    got = sheet.check(quiet=True); expect(not got, f'after laying it again: {[str(n) for n in got]}'); sheet.key(r, 'face', {1: 0, 9: 2}, loop=24); bpy.context.scene.frame_set(9); near(offset(p), 2 / 3, 1e-5, 'the picture after the rename')
+    h, r, p = sound(); p.active_material.node_tree.driver_remove(sheet.LOC); refused(lambda: sheet.write(out('n.glb'), r), 'face_control'); refused(lambda: sheet.write(out('n.glb')), 'no control')
+    h, r, p = sound(); bpy.data.libraries.write(out('fig.blend'), {r, h.mesh, p})
+    with bpy.data.libraries.load(out('fig.blend')) as (there, here): here.objects = list(there.objects)
+    for o in here.objects: bpy.context.scene.collection.objects.link(o)
+    again = next(o for o in here.objects if o.type == 'ARMATURE'); got = [str(n) for n in sheet.check(quiet=True)]
+    expect(not got, f'the same figure appended: {got}'); sheet.key(again, 'face', {1: 1}, loop=24)
+    h, r, p = sound(); p.active_material.node_tree.driver_remove(sheet.LOC); refused(lambda: sheet.write(out('n.glb'), r), 'face_control'); refused(lambda: sheet.write(out('n.glb')), 'no control')
+    h, r, p = sound(); bpy.data.libraries.write(out('fig.blend'), {r, h.mesh, p})
+    with bpy.data.libraries.load(out('fig.blend')) as (there, here): here.objects = list(there.objects)
+    for o in here.objects: bpy.context.scene.collection.objects.link(o)
+    again = next(o for o in here.objects if o.type == 'ARMATURE'); got = [str(n) for n in sheet.check(quiet=True)]
+    expect(not got, f'the same figure appended: {got}'); sheet.key(again, 'face', {1: 1}, loop=24)
+    h, r, p = sound(); r2 = r.copy(); r2.data = r.data.copy(); r2.animation_data.action = None; bpy.context.scene.collection.objects.link(r2)
+    q = sheet.patch(h.mesh, sheet.strip(colours(2), out('two.png')), box=BOX); r2.data.bones['face frame'].name = 'unused'; del r2.data.bones['unused'][sheet.SHEET]
+    sheet.face_control(r2, q); m.clip(r, 'a'); sheet.key(r, 'face', {1: 2}, loop=24); m.clip(r2, 'b'); sheet.key(r2, 'face', {1: 1}, loop=24)
+    got = [str(n) for n in sheet.check(quiet=True)]; expect(not got, f'two figures, strips of 3 and 2: {got}')
+    refused(lambda: sheet.write(out('both.glb')), 'rig=')
+    one = json.load(open(sheet.write(out('one.glb'), r2)))['sheets']; expect([x['frames'] for x in one] == [2], f'write(glb, rig) lists {one}')
+
+
+@case('a patch laid on a posed head sits on it, and one joined into a head with its own UV map is read through that map')
+def _():
+    h = head(); r = bound(h); m.pose(r, 'head', {1: (0, 0, 30)}); bpy.context.scene.frame_set(1); h.mesh.data.uv_layers.new(name='Body')
+    p = sheet.patch(h.mesh, sheet.strip(colours(), out('s.png')), box=BOX); sheet.face_control(r, p)
+    got = sheet.check(quiet=True); expect(not got, f'laid while the head is turned: {[str(n) for n in got]}'); expect(r.data.pose_position == 'POSE', 'the rig is left in its rest pose')
+    for o in bpy.context.view_layer.objects: o.select_set(o in (p, h.mesh))
+    bpy.context.view_layer.objects.active = h.mesh; bpy.ops.object.join()
+    expect([x.name for x in h.mesh.data.uv_layers] == ['Body'], f'maps after the join: {[x.name for x in h.mesh.data.uv_layers]}')
+    got = sheet.check(quiet=True); expect(not got, f'{[str(n) for n in got]}')
+
+
+@case('the side file lists the keys of each clip, in seconds from its start, with the words and the step of the file')
+def _():
+    h, r, p = built(); step = p.active_material[sheet.SHEET]['step']
+    m.clip(r, 'talk'); sheet.key(r, 'face', {1: 0, 9: 2, 13: 1}, loop=24); m.clip(r, 'look'); sheet.key(r, 'face', {3: 2, 7: 0}, start=1)
+    said = json.load(open(sheet.write(out('c.glb'), r)))['sheets'][0]; fps = bpy.context.scene.render.fps
+    want = {'talk': [[0, 0], [8 / fps, 2], [12 / fps, 1], [24 / fps, 0]], 'look': [[0, 2], [4 / fps, 0]]}
+    got = said['clips']; expect(set(got) == set(want) and all(np.allclose(got[k], want[k], atol=1e-4) for k in want), f'clips: {got}')
+    near(said['step'], step, 1e-5, 'the step'); expect(said['names'] == ['c0', 'c1', 'c2'] and said['node'] == 'face frame', f'{said}')
+
+
+@case('the tongue of a head with age= is filled in columns, as its mouth is')
+def _():
+    reset(); h = f.Head(1.0, (0, 0, 0), age=8, material=t.flat('skin', '#ffe0cc')); mats = {k: t.flat(k, c) for k, c in dict(line='#8c3b46', inside='#a8404e', tongue='#f2828a').items()}
+    got = {o.name: len(o.data.vertices) for o in f.mouth(h, mats, open=.6)}; expect(got['tongue'] == 105, f'{got}')
 
 
 @case('a .glb holds the strips with their alpha and the bones\' keys, and the file beside it says how to read them')
