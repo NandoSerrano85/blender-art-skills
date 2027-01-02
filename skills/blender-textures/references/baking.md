@@ -9,6 +9,8 @@ What `bake_set` writes, as PNG files side by side: colour, normal, roughness and
 - **Margin** (how far the colour is spread past the edge of an island) is a sixty-fourth of the image size unless you pass `margin=`: 16 pixels at 1K, 32 at 2K, 64 at 4K. It fills only pixels that no island covers, so it may be wider than the space between two islands. Blender's own default is 16 at any size; 32 at 4K is reported as a common studio choice.
 - **For glTF**, `uv_bake.pack_orm(files)` takes what `bake_set` returned and joins occlusion, roughness and metallic into the red, green and blue of one picture, `<name>_orm.png`. A missing map gets its neutral value: no occlusion, roughness 0.5, not metal. It only writes the file: the baked material keeps the separate pictures, and its occlusion picture is not connected.
 
+A light mesh made from a sculpt comes in this order: retopology (`quads.skin`, or `retopo.setup` and `finish` of blender-character-modeling), multiresolution, detail, bake. A normal map is for small relief. `uv_bake.flatness(files['normal'], low)` says what share of it leans more than 30 degrees: above a quarter, the light mesh does not follow the form, so give it more faces or lay it on the sculpt again.
+
 | What you see | Usual cause |
 |---|---|
 | Checker squares stretched | Scale not applied, or a curved area with too few cuts. A larger image does not help |
