@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 NAMES = sorted(d for d in os.listdir(SKILLS) if os.path.isfile(os.path.join(SKILLS, d, 'SKILL.md')))
 CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
-         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review', 'blender-nature': 'nature_check', 'blender-environments': 'environment_check', 'blender-presentation': 'show_check'}
+         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review', 'blender-nature': 'nature_check', 'blender-environments': 'environment_check', 'blender-presentation': 'show_check', 'blender-export': 'export'}
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
@@ -332,6 +332,21 @@ def _():
     expect('python tests/guard_blender4.py' in ci and 'bpy==4.5.*' in ci, 'CI no longer starts the scripts under Blender 4 to see them refuse it')
 
 
+@case('every script imports bpy before the modules that only bpy brings (bmesh, mathutils)')
+def _():
+    def early(text):                                        # the names met at the top of the file before bpy
+        met = []
+        for node in ast.parse(text).body:
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) else []
+            for name in names:
+                if name.split('.')[0] == 'bpy': return met
+                if name.split('.')[0] in ('bmesh', 'mathutils', 'bpy_extras', 'gpu'): met.append(name)
+        return []                                           # a file that never imports bpy at its top is not judged here
+    expect(early('import bmesh, bpy') == ['bmesh'] and not early('import bpy, bmesh\nfrom mathutils import Vector'), 'the order is read')
+    for f in sorted(glob.glob(os.path.join(SKILLS, '*', 'scripts', '*.py'))):
+        met = early(open(f, encoding='utf-8').read()); expect(not met, f'{os.path.relpath(f, ROOT)} imports {met} before bpy: a fresh Python with the bpy module has no such module yet')
+
+
 @case('no script of any skill uses a name that no Blender 5 has (issue 37: the list is GONE in tests/version_probe.py)')
 def _():
     import version_probe as vp
@@ -423,7 +438,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'export')
 
 
 def plain_notes(text):
