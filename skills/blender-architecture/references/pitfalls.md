@@ -34,6 +34,17 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Loft windows that cannot be seen | The eaves come down over them: overhang × tan(pitch) under the wall head | A smaller overhang or a higher knee wall | eye |
 | The house reads as a box with holes | One size of shape only | A second gable, porch, chimneys, overhang, sills and lintels | eye |
 
+## Kits
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Light leaks or a thin line between two pieces | One side is cut at other places, or a piece is a millimetre off | Cut every piece at the same heights; `kit.position` | `kit_check.fit`, `kit_check.grid` |
+| A shading line where two flat walls meet | Each piece shades its edge by its own faces | Same plane, same shading; split a slope or a cap so both halves agree | `kit_check.fit` |
+| A turned floor or wall no longer meets its neighbour | A side has a middle point and the side it meets has none | Every side alike in all four turns | `kit_check.joints` |
+| One wall is blurred or brick changes size | A piece was scaled, or its UVs stretched | Place at scale one; lay again with `kit.on_trim` | `kit_check.texture` |
+| A wall missing seen from behind a house | A face left out for a neighbour that is not there | Stand the neighbour, or use an end piece | `kit_check.open_seams` |
+| A big file for a small town | Each placed piece has its own mesh | Linked copies: `kit.place` | `kit_check.instances` |
+
 ## Looks
 
 | What you see | Why | Put it right | Caught by |
