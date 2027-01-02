@@ -100,7 +100,7 @@ Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAME
 
 Every skill carries three things besides its scripts:
 
-- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `environment_check`, `export`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
+- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `environment_check`, `particle_check`, `export`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
 - **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what scripts written for Blender 4 and older get wrong on Blender 5.
 - **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
 

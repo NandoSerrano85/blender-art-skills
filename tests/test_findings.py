@@ -114,8 +114,8 @@ def _():
 
 @case('a command with nothing that must be fixed ends without an error, and review.py makes its sheet as one', slow=True)
 def _():
-    for name in ('blender-modeling/mesh_check', 'blender-textures/material_check'):
-        s, f = name.split('/'); code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), SOUND); expect(code == 0 and 'Traceback' not in text and 'must be fixed' not in text, f'{name}: exit code {code}: {text[-600:]}')
+    for name in ('blender-modeling/mesh_check', 'blender-textures/material_check', 'blender-particles/particle_check'):
+        s, f = name.split('/'); path = out(f'{s}_{f}_sound.json'); os.path.exists(path) and os.remove(path); code, text = _run(os.path.join(SKILLS, s, 'scripts', f + '.py'), SOUND, '--json', path); expect(os.path.exists(path), f'{name}: no file written'); expect(code == 0 and 'Traceback' not in text and 'must be fixed' not in text, f'{name}: exit code {code}: {text[-600:]}')
     shot = SOUND + '\nc = bpy.data.objects.new("cam", bpy.data.cameras.new("cam")); bpy.context.scene.collection.objects.link(c); c.location = (1, .5, 6); s = bpy.context.scene; s.camera = c; s.render.engine = "CYCLES"; s.cycles.samples = 1; s.render.resolution_x, s.render.resolution_y = 64, 48; l = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN")); s.collection.objects.link(l); l.data.energy = 3'
     sheet, js = out('command.png'), out('command.json'); code, text = _run(os.path.join(SKILLS, 'blender-art-director', 'scripts', 'review.py'), shot, sheet, '--json', js)
     expect(code == 0 and finding.marked(sheet) and finding.read(js)[0]['engine'] == 'CYCLES' and 'Fix first:' in text, f'exit code {code}: {text[-600:]}')
