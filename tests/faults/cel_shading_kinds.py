@@ -178,4 +178,7 @@ FIXES = [
      "    if len(set(by.values())) > 1: out['by_material'] = by\n",
      '',
      'test_kinds', 'look file: kinds and a tinted line'),
+    ('olive shades to a darker olive, not to brown', [K + 'toon.py'],
+     "share *= 1 - _smooth((h - 52) / 7)", "share *= 1 - 0 * _smooth((h - 52) / 7)",
+     'test_kinds', 'a cream, an ivory and a beige'),
 ]

@@ -221,6 +221,8 @@ def _():
         for kind in ('cloth', 'gear', 'hair'):
             sh = t.kind_shade(paint, kind); r, g, bl = rgb(sh)
             expect(r > g > bl and (r - bl) / r > .15, f'{kind} {paint} in shade is {sh}')
+    for kind in ('cloth', 'gear', 'hair'):                     # olive shades a darker olive, not brown
+        r, g, bl = rgb(t.kind_shade('#808000', kind)); expect(g > .93 * r and g < .4, f'{kind} olive in shade is {t.kind_shade("#808000", kind)}')
     for paint in ('#fcfff0', '#f0f0e4'):                     # half way between the two tints, where a straight blend would be grey
         for kind in ('gear', 'hair'): expect(not grey(paint, t.kind_shade(paint, kind)), f'{kind} {paint} in shade is {t.kind_shade(paint, kind)}')
     steps = [*range(0, 256, 15)]; grid = [hexed(np.array((a, b_, c)) / 255) for a in steps for b_ in steps for c in steps]

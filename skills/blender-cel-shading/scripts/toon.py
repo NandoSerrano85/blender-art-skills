@@ -108,6 +108,7 @@ def _warm(paint, cool, line=False):
     r, g, b = paint
     red_over_blue = (max(r, (r + g) / 2) - b) / max(v, .3)       # how warm or yellow the paint is: 0 for a neutral one, and it grows evenly from there
     share = _smooth((red_over_blue - .02) / .07) * (yellow + (1 - yellow) * (1 - _smooth((s - .3) / .3)))
+    share *= 1 - _smooth((h - 52) / 7) * _smooth((s - .35) / .3) * (1 - _smooth((v - .6) / .3))      # olive, a dim yellow-green, stays olive
     if not share: return cool
     green = .87 - .125 * _smooth((s - .2) / .2)          # of red, at most: under .75 for a yellow of any strength, or it reads olive
     capped = 1 - _smooth((h - 62) / 18)                  # past yellow the paint is green, and keeps its green
