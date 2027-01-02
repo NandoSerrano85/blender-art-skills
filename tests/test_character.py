@@ -483,8 +483,8 @@ def _():
         over = [p for name, p in tip.items() if name.startswith('fringe') and abs(p.x) < .31]
         expect(over and min(p.z for p in over) > lid - .02, f'{n} points: one reaches {lid - min(p.z for p in over):.3f} below the lid')
         if n == 7:
-            mid = min(over, key=lambda p: p.z)
-            expect(abs(mid.x) < .15, f'the longest point over the face is at x {mid.x:.2f}, not in the middle')
+            mid = min(over, key=lambda p: abs(p.x)); others = min(p.z for p in over if p != mid)
+            expect(mid.z < others - .012, f'the middle point ends at {mid.z:.3f}, the others over the face at {others:.3f}')
 
 
 @case('hair: cropped, it ends blunt on one line with no tail; long, it draws in to the neck and then falls; back= and part= are heeded')
@@ -508,7 +508,7 @@ def _():
         h, hair, tip = _locks(length=length); low = min(p.z for name, p in tip.items() if name.startswith('hair back'))
         expect(low < .1 - length, f'length={length}: behind it ends at {low:.2f}')
         ear, below = _half(hair, .4), _half(hair, -.3)
-        expect(.75 * ear < below < 1.15 * ear, f'length={length}: {below:.2f} wide under the chin, {ear:.2f} at the ears')
+        expect(.72 * ear < below < .87 * ear, f'length={length}: {below:.2f} wide under the chin, {ear:.2f} at the ears')
     h, hair, tip = _locks(back=0)
     expect(not [n for n in tip if n.startswith(('hair back', 'hair under'))] and len(tip) > 5, f'back=0 still made {[n for n in tip if "back" in n or "under" in n]}')
     h, hair, tip = _locks(back=4)
@@ -566,6 +566,12 @@ def _():
         o.data.update()
     got = outline(h, hair)
     expect(flagged(got['notes'], 'corners') and not flagged(got['notes'], 'flat lid'), f'a box with a raised top: {got}')
+    h, hair, _t = _locks(wild=1, lift=.1)                    # cut off level high up: neither flat nor wide at .9, only its outline turns
+    for o in hair:
+        for v in o.data.vertices: v.co.z = min(v.co.z, 1.1)
+        o.data.update()
+    got = outline(h, hair)
+    expect(got['narrows'] <= fc.HAIR_NARROWS and got['rise'] >= fc.HAIR_RISE and flagged(got['notes'], 'corners'), f'high corners: {got}')
     h, hair, _t = _locks()                                   # cropped to the sides: nothing over the crown to judge
     for o in hair:
         for v in o.data.vertices: v.co.z = min(v.co.z, .85)
