@@ -39,7 +39,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | White in glTF, grey in FBX | Procedural nodes are in no file | `bake=folder` | `export.prop` |
 | A picture arrives without its hue shift, ramp or mix | Only a few node set-ups are in a file | `bake=folder` | `export.scene` |
 | A baked pattern is not the render's | Baked after the size went into the points | `export.scene` bakes on the thing as it stands | eye |
-| Shading wrong on a stretched or mirrored thing, or in FBX | Custom normals not turned with the points; the FBX exporter's own triangles | `export.scene` turns them and triangulates by a modifier | eye |
+| Shading wrong on a stretched or mirrored thing, or in FBX | Custom normals not turned with the points; the FBX exporter's own triangles | `export.scene` turns them, cuts as Blender draws (`rig_check.cut_for_fbx`) and compares the file's normals, with the turned copies it wrote: on objects that share a mesh and are stretched unevenly, the shared normals can stay off unseen | `rig_check.normals_apart` |
 | Metal or glass is paint in an FBX | The format does not carry it reliably | Set it in the engine, or write .glb | `export.scene` |
 | No picture in the FBX | The picture lives only inside the .blend | Save it as a file, or bake | `export.report` |
 | A picture missing beside a .gltf or .usda | The file names pictures that travel separately | Send the folder, or write .glb | `export.report` |
@@ -54,7 +54,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A sun at half its strength in the .glb (5.1, 5.2) | After a Cycles render, Blender's exporter halves a sun that has lamp nodes | `export.scene` writes lamps without nodes | eye |
 | A leaf card arrives as a solid square | No exporter follows a Mix Shader with a Transparent shader | `export.scene` hands it over as alpha | eye |
 | A material is right on one copy and wrong on the next, or from below, and nothing said so | It reads the object or the place, or only one side of a thing was looked at | Read the notes; bake, or give each its own material | `export.report` |
-| An FBX has no shape keys | A modifier that is applied (a Triangulate too) drops them | `rig_check.triangles_kept` cuts a copy of the mesh instead | `export.report` |
+| An FBX has no shape keys | A modifier that is applied (a Triangulate too) drops them | `rig_check.cut_for_fbx` cuts a copy of the mesh instead | `export.report` |
 | Lamps 10,000 times too bright after an export of a scene in centimetres | The distances shrink with the unit scale, the watts do not | `export.scene` shrinks the watts by the square | eye |
 | A mirrored lamp or camera looks the other way in the file | Taking its matrix apart turns the axes round | Turned from the way it looks and its top | eye |
 | The glTF importer stops with "Iridescence Factor not found" | The file being imported into has a node group called "glTF Material Output" | Rename that group while importing | eye |
