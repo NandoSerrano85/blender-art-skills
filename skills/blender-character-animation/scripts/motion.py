@@ -684,7 +684,8 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     The settings, each because the default breaks something (the first one measured in Godot 4.6, tests/test_viewers.py):
       scale        "FBX Units Scale": the file counts in metres and no node carries a scale. Blender's default writes centimetres and
                    scale 100 on the rig: it stands at the right size in the engine, and everything attached to the rig node is 100 times off
-      triangles    written as triangles, so the engine and a baked normal map agree on how each quad was cut
+      triangles    cut as Blender draws them (rig_check.cut_for_fbx), so the engine and a baked normal map agree on how each quad was
+                   cut. The exporter's own cut takes other diagonals and loses normals that were set by hand or weighted
       pictures     copied into the file; a picture that exists only in memory cannot be, and is named in the notes
       bones        deform bones only when the rig has helpers, and no leaf bones at the tips
       smoothing    by face, which engines ask for
@@ -706,20 +707,23 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     vl.objects.active = rig or meshes[0]
     mine = list(_clips(rig)) if rig else []; others = [a for a in bpy.data.actions if a not in mine and not any(a in _clips(o) and a != o.animation_data.action for o in meshes)] if rig else []
     loose = [a.name for a in others if a.users <= a.use_fake_user and 'clip' not in a and (ps := {c.data_path for c in curves(a)}) and all(q.startswith('pose.bones[') and _there(rig, q) for q in ps)]
+    import rig_check
     bars = []                                               # the exporter writes every action whose curves all fit the rig, whoever it belongs to:
     try:                                                    # one curve that fits nothing keeps those of other characters out, and is taken away again
         for a in others:
             for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
-        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
-                                 use_triangles=True, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
-                                 path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
-                                 bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False)
+        with rig_check.cut_for_fbx(meshes, not keyed):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
+            bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
+                                     use_triangles=False, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
+                                     path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
+                                     bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False)
     finally:
         for bag, c in bars: bag.fcurves.remove(c)
         for o, was in before: o.select_set(was)
         vl.objects.active = active
     if not check: return path
-    import rig_check
+    try: notes += rig_check.normals_apart(path, meshes, not keyed)
+    except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
     try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'lengths': {}, 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},

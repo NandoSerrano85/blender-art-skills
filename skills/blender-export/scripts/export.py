@@ -588,7 +588,7 @@ def _gltf(path, opts, apply_modifiers, compress, instancing):
 
 def _fbx(path, opts, apply_modifiers, unreal, still):
     # unity and unreal: no node carries a scale. unity: nothing is turned either, when nothing moves. unreal: the numbers are centimetres.
-    # triangles are made by a modifier where it can be applied: the exporter's own triangulation loses custom normals.
+    # the meshes are triangles already (rig_check.cut_for_fbx): the exporter's own cut loses custom normals.
     # one take, the scene's frames, with everything in it: a take for each action mixes them up between the objects and loses their order.
     bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'} | ({'LIGHT'} if opts['lights'] else set()) | ({'CAMERA'} if opts['cameras'] else set()),
                              apply_scale_options='FBX_SCALE_NONE' if unreal else 'FBX_SCALE_UNITS', bake_space_transform=still and not unreal, use_mesh_modifiers=apply_modifiers,
@@ -825,17 +825,6 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         extra = _unsaid(used) if gltf else []
         if extra: notes.append(should(f'{"; ".join(extra[:4])}: no place for this in a .glb, it arrives without', 'Bake it into the colour, or set it in the engine'))
         if veiled: notes.append(should(f'the sheen of {", ".join(veiled[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material, or give the sheen one plain strength'))
-        if ending == '.fbx':                                     # the exporter's own cut into triangles loses custom normals
-            cut = {}
-            for o in out:
-                if o.type != 'MESH': continue
-                if apply_modifiers and not o.data.shape_keys:
-                    m = o.modifiers.new('export triangles', 'TRIANGULATE')
-                    if hasattr(m, 'keep_custom_normals'): m.keep_custom_normals = True
-                    continue
-                if o.data not in cut:                            # a modifier that is applied loses the shape keys: cut a copy instead
-                    was = o.data; name = was.name; cut[was] = rig_check.triangles_kept(was); _free(was, renamed); cut[was].name = name
-                o.data = cut[o.data]
         vl.update()
         # a normal map without stored tangents is left to each reader to work out, and they do not all do it alike
         opts['tangents'] = any(n.type == 'NORMAL_MAP' for m in used if m.node_tree for n in m.node_tree.nodes)
@@ -852,11 +841,15 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         try:
             with _staged(path, [look.beside(os.path.abspath(path))] if gltf and _look_due(list(objs), copied) else [], notes) as staged:
                 if gltf: _gltf(staged, opts, apply_modifiers, compress, instancing)
-                elif ending == '.fbx': _fbx(staged, opts, apply_modifiers, unreal, not as_is)
+                elif ending == '.fbx':
+                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], apply_modifiers): _fbx(staged, opts, apply_modifiers, unreal, not as_is)
                 else: _usd(staged, opts)
         finally:
             for socket, value in faint: socket.default_value = value
         found, looked, why = {}, set(), {}
+        if check and ending == '.fbx':
+            try: notes += rig_check.normals_apart(path, [o for o in out if o.type == 'MESH'], apply_modifiers)
+            except Exception as ex: notes.append(should(f'the normals in the file could not be compared with the scene: {type(ex).__name__}: {ex}'))
         if check:
             try:
                 if len(made) + len(as_is) > MOST_LOOKED: why = {n: f'the file has more than {MOST_LOOKED:,} things' for n in carried}
