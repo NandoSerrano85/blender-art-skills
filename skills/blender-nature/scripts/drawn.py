@@ -186,7 +186,7 @@ def _trim(t, C, R):
     crown that is not deep inside a mass. The trunk below stays."""
     import bmesh
     new = t.wood.data.copy(); bm = bmesh.new(); bm.from_mesh(new); P = np.array([v.co for v in bm.verts]); q = (((P[:, None] - C[None]) / R[None]) ** 2).sum(2).min(1); under = (C[:, 2] - R[:, 2]).min(); gone = (P[:, 2] > under + .5 * R[:, 2].min()) & (q > .1)
-    bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(gone)[0]], context='VERTS'); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0); bm.to_mesh(new); bm.free()
+    bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(gone)[0]], context='VERTS'); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if len(e.link_faces) == 1], sides=0); bm.to_mesh(new); bm.free()
     old = t.wood.data; name = old.name; t.wood.data = new; t.facts['wood_faces'] = len(new.polygons)
     if not old.users: bpy.data.meshes.remove(old); new.name = name
 
