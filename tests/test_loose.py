@@ -1,0 +1,254 @@
+"""blender-character-modeling, loose.py: cloth that hangs free follows the cuts it is given, clears what it hangs over at rest and in the
+poses that pull, and a strap lies on what it crosses. Child bodies are only ever dressed here, plainly.
+"""
+SECONDS = 180
+from harness import case, expect, near, between, metric, out, reset, main, use
+use('blender-character-modeling', 'blender-character-animation')
+import copy, math
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+import figure as f, garment as g, loose as l, motion as m, gait
+
+BODIES = {'four': dict(height=1.2, heads=4), 'six': dict(height=1.6, heads=6), 'eight': dict(height=1.75, heads=8),
+          'man': dict(height=1.8, heads=7.5, shoulders=1.08, hips=.88), 'woman': dict(height=1.65, heads=7.5, shoulders=.92, hips=1.1),
+          'narrow': dict(height=1.62, heads=6.5, shoulders=.75), 'child': dict(age='child')}
+_built = {}
+
+
+def figure(which='six'):
+    """The light skin of a body, bound, in an empty file. Built once for the whole file and fetched from then on."""
+    if which not in _built:
+        reset(); fine = f.body(name=which, **BODIES[which]); light = f.retopo(fine); bpy.data.objects.remove(fine.mesh)
+        rig = m.rig('rig', light.bones); m.bind_auto(light.mesh, rig); path = out(f'loose-{which}.blend')
+        bpy.data.libraries.write(path, {light.mesh, rig}); kept = copy.copy(light); kept.source = kept.mesh = None
+        _built[which] = (kept, path, light.mesh.name, rig.name)
+    kept, path, mesh, rig = _built[which]; reset()
+    with bpy.data.libraries.load(path) as (_, into): into.objects = [mesh, rig]
+    for o in into.objects: bpy.context.scene.collection.objects.link(o)
+    light = copy.copy(kept); light.mesh = into.objects[0]; bpy.context.view_layer.update()
+    return light, into.objects[1]
+
+
+def worn(body, trousers=.34):
+    H = g._height(body)
+    return g.tshirt(body, offset=.008 * H * g._roomy(body), name='shirt'), g.trousers(body, length=trousers, name='shorts')
+
+
+FOLDS = [((30, 0), 24, .075, .012), ((55, .1), 66, .055, -.013), ((140, 0), 148, .09, .016), ((215, 0), 208, .07, .013), ((305, .1), 296, .065, -.015)]
+
+
+def skirt_on(body, over, **k):
+    waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    a = dict(top=waist + .012, hem=knee + .055, over=over, panels=l.PANELS, swing=True, flare=.27, gap=.021, gap_top=.0055, folds=FOLDS, name='skirt')
+    a.update(k); return l.sheet(body, **a)
+
+
+def outer(sheet_):
+    """The points of the outer face."""
+    return [sheet_.matrix_world @ v.co for v in list(sheet_.data.vertices)[:len(sheet_.data.vertices) // 2]]
+
+
+def radius(sheet_, body, z, angle):
+    """How far out the outer face stands at a height and an angle, read with a ray."""
+    n = len(sheet_.data.vertices) // 2; F = [tuple(p.vertices) for p in sheet_.data.polygons if all(i < n for i in p.vertices)]
+    tree = BVHTree.FromPolygons([v.co for v in sheet_.data.vertices], F); c = l._middle(body, z); d = l._dir(angle)
+    hit = tree.ray_cast(c + d * 2, -d, 3)[0]
+    return (hit - c).xy.length
+
+
+def said(result): return [str(n) for n in result['notes']]
+
+
+# ---------------------------------------------------------------- the shape
+@case('cuts in, widths out within 2 mm')
+def _():
+    body, rig = figure(); H = g._height(body); waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    top = [(0, -.085), (.07, -.06), (.095, 0), (.07, .065), (0, .08)]; low = [(x * 1.5, y * 1.4) for x, y in top]
+    cloth = l.sheet(body, top=waist, hem=knee, cuts=[(waist, top), (knee, low)], flare=0, name='skirt')
+    mid = (waist + knee) / 2
+    for z, half in ((waist - .002, None), (mid, .5), (knee + .002, None)):
+        t = (waist - z) / (waist - knee)
+        for angle, (a, b) in ((90, (top[2][0], low[2][0])), (0, (-top[0][1], -low[0][1])), (180, (top[4][1], low[4][1]))):
+            near(radius(cloth, body, z * H, angle), (a + (b - a) * t) * H, .002, f'the width at {angle}° and {z:.3f} of the height')
+    measured = l.cut(body, waist)
+    expect(len(measured) == 13 and measured[0][0] == 0 and measured[0][1] < 0 and measured[-1][1] > 0 and max(x for x, _ in measured) > .05, f'cut() gives {measured}')
+
+
+@case('one number for the hem moves the hem and the strap that reads it')
+def _():
+    body, rig = figure(); H = g._height(body); shirt, shorts = worn(body); waist = l.level(body, 'waist'); seen = []
+    for hem in (l.level(body, 'knee', .05), l.level(body, 'knee', -.02)):
+        cloth = l.sheet(body, top=waist, hem=hem, over=[shorts, shirt], name='skirt')
+        trim = l.strap([body.mesh, shorts, shirt, cloth], path=[(a, hem + .02) for a in range(-60, 61, 30)], width=.01, name='trim')
+        low = min(p.z for p in outer(cloth)); mid = sum(v.co.z for v in trim.data.vertices) / len(trim.data.vertices)
+        near(low, hem * H, .004, 'the lowest point of the hem'); near(mid - low, .02 * H, .006, 'the trim over the hem'); seen.append(low)
+        bpy.data.objects.remove(cloth); bpy.data.objects.remove(trim)
+    expect(seen[0] - seen[1] > .1, f'the hem did not move: {seen}')
+
+
+@case('a sheet is closed, 3 mm thick, with an inner face of its own paint; panels overlap at the top and part below')
+def _():
+    body, rig = figure(); H = g._height(body); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt])
+    edges = {}
+    for p in cloth.data.polygons:
+        for k in p.edge_keys: edges[k] = edges.get(k, 0) + 1
+    expect(set(edges.values()) == {2}, f'the sheet is not closed: edges in {sorted(set(edges.values()))} faces')
+    names = [x.name for x in cloth.data.materials]
+    expect(names == ['skirt', 'skirt inside'], f'its paints are {names}')
+    n = len(cloth.data.vertices) // 2; v = cloth.data.vertices
+    thick = [(v[i].co - v[i + n].co).length for i in range(n)]
+    near(min(thick), .0018 * H, 1e-5, 'the thinnest place'); near(max(thick), .0018 * H, 1e-5, 'the thickest place')
+    # from the front middle: two panels lie over the middle under the waist, and none near the hem
+    waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    F = [tuple(p.vertices) for p in cloth.data.polygons if p.material_index == 0 and all(i < n for i in p.vertices)]
+    tree = BVHTree.FromPolygons([q.co for q in v], F); c = l._middle(body, 0)
+
+    def layers(z):
+        start = Vector((c.x + .002, l._middle(body, z).y - 1, z)); k = 0
+        while k < 6:
+            hit = tree.ray_cast(start, Vector((0, 1, 0)), 1.0 - (start.y - l._middle(body, z).y + 1))[0]
+            if hit is None: return k
+            k += 1; start = hit + Vector((0, 1e-5, 0))
+        return k
+    expect(layers((waist - .03) * H) == 2, f'under the waist {layers((waist - .03) * H)} panels lie over the front middle: a slit shows')
+    expect(layers((knee + .07) * H) == 0, f'near the hem {layers((knee + .07) * H)} panels lie over the front middle: they never part')
+    hem = [p.z for p in outer(cloth) if p.z < (knee + .09) * H]
+    expect(max(hem) - min(hem) > .008 * H, f'the hem is a straight line: it varies by {max(hem) - min(hem):.4f} m')
+
+
+@case('each fold has one unbroken line in its hollow, thin above and full at the hem')
+def _():
+    use('blender-cel-shading')
+    body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt])
+    marked = [e.index for e in cloth.data.edges if cloth.data.attributes['fold_line'].data[e.index].value]
+    ends = {}
+    for k in marked:
+        for i in cloth.data.edges[k].vertices: ends[i] = ends.get(i, 0) + 1
+    tips = sum(1 for n in ends.values() if n == 1)
+    expect(max(ends.values()) == 2 and tips == 2 * len(FOLDS), f'{len(FOLDS)} folds should mark {len(FOLDS)} unbroken lines; {tips} ends and a fork of {max(ends.values())}')
+    lines = l.lines(cloth, .004)
+    expect(lines and any(x.type == 'ARMATURE' for x in lines.modifiers) and len(lines.data.polygons) > 100, 'no lines that move with the cloth')
+    expect(not [o for o in bpy.data.objects if 'fold' in o.name and o != lines], 'a helper object was left behind')
+
+
+@case('narrow() draws the sleeves in toward the wrist and leaves the trunk')
+def _():
+    body, rig = figure(); H = g._height(body); J = body.joints; coat = g.tshirt(body, sleeve=1.0, offset=.015 * H, name='coat')
+    was = [v.co.copy() for v in coat.data.vertices]; moved = l.narrow(coat, body, folds=0)
+    went = [(v.co - p).length for v, p in zip(coat.data.vertices, was)]
+    trunk = max(d for d, p in zip(went, was) if abs(p.x) < .6 * J['shoulder.L'].x)
+    near_elbow = max(d for d, p in zip(went, was) if p.x > 0 and (p - J['elbow.L']).length < .05 * H)
+    expect(moved > 20 and near_elbow > .003 and trunk == 0, f'{moved} points moved; by {near_elbow * 1000:.1f} mm at the elbow, {trunk * 1000:.1f} mm on the trunk')
+
+
+# ---------------------------------------------------------------- the checks, and the faults they must catch
+@case('the sheet clears the figure on 4, 6 and 8 heads, man, woman, narrow shoulders and child, and the straps lie on it')
+def _():
+    worst_off = 0.0; worst_through = 0.0
+    for which in BODIES:
+        body, rig = figure(which); shirt, shorts = worn(body, .5 if which == 'child' else .34); waist = l.level(body, 'waist')
+        cloth = skirt_on(body, [shorts, shirt], **({'gap': .026} if which == 'child' else {}))
+        belt = l.strap([body.mesh, shorts, shirt, cloth], plane=((0, 0, waist - .006), (0, 0, 1)), name='belt')
+        sash = l.strap([body.mesh, shirt], plane=l.sash(body, 'L', waist + .04), name='sash')
+        r = l.clearance(body, [cloth], over=[shorts, shirt], quiet=True)
+        expect(r['clean'], f'{which}: {said(r)}')
+        worst_through = max(worst_through, *(p['skirt']['area'] for p in r['poses'].values()))
+        for s, under in ((belt, [body.mesh, shorts, shirt, cloth]), (sash, [body.mesh, shirt])):
+            got = l.strapped(s, under, quiet=True); expect(got['clean'], f'{which}: {said(got)}'); worst_off = max(worst_off, got['off'], got['under'])
+    metric('loose: furthest a strap is off or under its layers (mm)', worst_off * 1000, better='lower', unit='mm')
+    metric('loose: most that stands out through a skirt (cm²)', worst_through * 1e4, better='lower', unit='cm²')
+
+
+@case('coat tails and a cape hang on the skirt\'s bones and stay behind it; without them they are reported')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); skirt = skirt_on(body, [shorts, shirt])
+    waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    def tails(swing, name): return l.sheet(body, top=waist - .012, hem=knee - .05, over=[shorts, shirt, skirt], panels=[(102, 180), (180, 258)], flare=.25, gap=.012, gap_top=.004, swing=swing, overlap=.035, part_from=.45, name=name)
+    good = tails(skirt, 'tails'); r = l.clearance(body, [skirt, good], over=[shorts, shirt], quiet=True)
+    expect(r['clean'], f'tails on the skirt\'s bones: {said(r)}')
+    bpy.data.objects.remove(good); bad = tails(False, 'loose tails'); r = l.clearance(body, [skirt, bad], over=[shorts, shirt], quiet=True)
+    expect(not r['clean'] and any('loose tails' in n and 'stride' in n for n in said(r)), f'the skirt through tails that do not follow it went unreported: {said(r)}')
+
+
+@case('fault: a skirt held by the hips alone, with the knee up')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt])
+    cloth.vertex_groups.clear(); cloth.vertex_groups.new(name='hips').add(range(len(cloth.data.vertices)), 1.0, 'REPLACE')
+    r = l.clearance(body, [cloth], over=[shorts, shirt], quiet=True)
+    expect(not r['clean'] and r['poses']['knee up']['skirt']['area'] > 5e-3 and any('stands out' in n for n in said(r)), f'a thigh through the skirt went unreported: {said(r)}')
+
+
+@case('fault: a sleeve wider than the cloak over it')
+def _():
+    body, rig = figure(); H = g._height(body); sh, neck, knee = l.level(body, 'shoulder'), l.level(body, 'neck'), l.level(body, 'knee')
+    wide = g.tshirt(body, sleeve=.8, offset=.03 * H, name='shirt')
+    def cloak(over, name): return l.sheet(body, top=neck - .01, hem=knee, over=over, panels=[(70, 290)], flare=.22, gap=.012, gap_top=.005, name=name)
+    r = l.clearance(body, [cloak([], 'cloak')], over=[wide], poses_={}, quiet=True)
+    expect(not r['clean'] and any('cloak' in n for n in said(r)), f'a shirt through the cloak went unreported: {said(r)}')
+
+
+@case('fault: a sheet tighter than what it hangs over')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts], gap=.002, gap_top=.0, flare=0.0, folds=[])
+    r = l.clearance(body, [cloth], over=[shorts, shirt], poses_={}, quiet=True)
+    expect(not r['clean'], f'a skirt inside the shirt went unreported: {said(r)}')
+
+
+@case('fault: a strap on a bare body under a vest is sunk, and one held off it stands off')
+def _():
+    body, rig = figure(); H = g._height(body); vest = g.tshirt(body, offset=.012 * H, name='vest'); waist = l.level(body, 'waist')
+    sunk = l.strap([body.mesh], plane=l.sash(body, 'L', waist + .04), name='sunk')
+    r = l.strapped(sunk, [body.mesh, vest], quiet=True)
+    expect(not r['clean'] and r['under'] > .005 and any('lies under' in n for n in said(r)), f'a strap under the vest went unreported: {said(r)}')
+    off = l.strap([body.mesh, vest], plane=l.sash(body, 'L', waist + .04), lift=.004, name='off'); r = l.strapped(off, [body.mesh, vest], quiet=True)
+    expect(not r['clean'] and any('stands off' in n for n in said(r)) and r['under'] == 0, f'a strap held 6 mm off went unreported: {said(r)}')
+    good = l.strap([body.mesh, vest], plane=l.sash(body, 'L', waist + .04), name='good'); r = l.strapped(good, [body.mesh, vest], quiet=True)
+    expect(r['clean'], f'a sound strap: {said(r)}')
+    expect(good['closed'] and len(good.data.vertices) > 2000, 'the sash is not one closed band')
+
+
+@case('fault: folds of one size read as a pattern; too many are refused')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body)
+    same = skirt_on(body, [shorts, shirt], folds=[((a, 0), a, .07, .012) for a in (45, 135, 225, 315)])
+    r = l.unequal(same, quiet=True); expect(not r['clean'] and 'one size' in said(r)[0], f'four equal folds went unreported: {said(r)}')
+    bpy.data.objects.remove(same); varied = skirt_on(body, [shorts, shirt]); r = l.unequal(varied, quiet=True); expect(r['clean'], f'varied folds: {said(r)}')
+    for bad, word in ((dict(folds=[((a, 0), a, .05, .01) for a in range(0, 360, 20)]), 'at most'), (dict(folds=[((0, 1.2), 0, .05, .01)]), 'point of hold'),
+                      (dict(hem=l.level(body, 'waist', .012)), 'under the top'), (dict(panels=[(90, 40)]), 'smaller angle')):
+        try: skirt_on(body, [shorts], name='no', **bad)
+        except ValueError as e: expect(word in str(e), f'{bad}: said {e}')
+        else: expect(False, f'{list(bad)} was taken')
+
+
+@case('a flat part laid on the vest lies on it and moves with it')
+def _():
+    body, rig = figure(); H = g._height(body); vest = g.tshirt(body, offset=.012 * H, name='vest')
+    me = bpy.data.meshes.new('badge'); n = 6; s = .06
+    me.from_pydata([(s * (i / n - .5), 0, s * (j / n - .5)) for j in range(n + 1) for i in range(n + 1)], [], [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(n) for i in range(n)])
+    badge = bpy.data.objects.new('badge', me); bpy.context.scene.collection.objects.link(badge)
+    l.laid_on(badge, [body.mesh, vest], (20, l.level(body, 'chest')))
+    L = l._Layers([body.mesh, vest], rig); worst = max(L.tree.find_nearest(v.co)[3] for v in badge.data.vertices)
+    expect(worst < .002, f'the badge stands {worst * 1000:.1f} mm off')
+    expect(any(x.type == 'ARMATURE' for x in badge.modifiers) and badge.vertex_groups, 'the badge does not move with the figure')
+
+
+@case('the panels\' bones are keyed on a walk, and the figure exports')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt])
+    walk = gait.walk(rig); frames = range(walk['start'], walk['end'] + 1); l.bake_swing(rig, frames)
+    turned = []
+    for fr in frames:
+        bpy.context.scene.frame_set(fr); bpy.context.view_layer.update()
+        turned.append(math.degrees(rig.pose.bones['skirt.0'].matrix_basis.to_quaternion().angle))
+    expect(max(turned) > 5, f'the front panel turned only {max(turned):.1f}° in a walk')
+    path = out('loose.glb'); m.export_gltf(path, rig)
+    import rig_check
+    got = rig_check.gltf_report(path); bad = [str(n) for n in got.get('notes', []) if n.severity == 'must fix']
+    expect(not bad, f'the file: {bad}')
+    from harness import gltf_json
+    doc = gltf_json(path); names = [x.get('name', '') for x in doc['materials']]; bones = [x.get('name', '') for x in doc['nodes']]
+    expect('skirt' in names and 'skirt inside' in names and 'skirt.0' in bones, f'in the file: {names}, {[b for b in bones if "skirt" in b]}')
+
+
+main()

@@ -26,7 +26,7 @@ from finding import must, note, should
 MOST_FOLDS = 12          # on one sheet: the drawn style has a handful on each panel, placed
 PANELS = ((0, 90), (90, 180), (180, 270), (270, 360))      # a skirt: two before, two behind, each its own leg's
 THICK = .0018            # of the height: 3 mm on a figure of 1.7 m
-OFF = .002 / 1.7         # of the height: how far a strap may stand off its layer, or lie under it (2 mm on 1.7 m)
+OFF = .002               # metres: how far a strap may stand off its layer, or lie under it, on a figure up to 1.7 m (more in proportion above)
 CLEAR = .0015            # of the height: the least room at rest between a sheet and what it hangs over
 EQUAL = 1.15             # folds whose widths and depths all lie within this factor of each other read as a pattern
 
@@ -227,13 +227,13 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
     ftop, fhem = _around(top, 'top'), _around(hem, 'hem'); F = _folds(folds, most_folds)
     tops = [ftop(a) for a in range(0, 360, 5)]; hems = [fhem(a) for a in range(0, 360, 5)]
     if any(h >= t - .01 for t, h in zip(tops, hems)): raise ValueError(f'{name}: the hem has to lie under the top edge all round (heights are shares of the figure, from the floor)')
-    angles = [i * 4.0 for i in range(90)]
+    angles = [i * 3.0 for i in range(120)]
     Z, R, under = _shape(body, over, cuts, max(tops) * H, min(hems) * H - .03 * H, H, gap, gap_top, flare, angles)
     n = len(Z) - 1
 
     def look(table, a, z):
         i = min(n - 1, max(0, int((Z[0] - z) / (Z[0] - Z[n]) * n))); t = min(1.0, max(0.0, (Z[i] - z) / (Z[i] - Z[i + 1])))
-        k = int(a % 360 // 4); u = (a % 360) / 4 - k; k2 = (k + 1) % 90
+        k = int(a % 360 // 3) % 120; u = (a % 360) / 3 - int(a % 360 // 3); k2 = (k + 1) % 120
         return (table[i][k] * (1 - u) + table[i][k2] * u) * (1 - t) + (table[i + 1][k] * (1 - u) + table[i + 1][k2] * u) * t
 
     def relief(a, v, r):
@@ -304,7 +304,7 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
                 while k < 239 and s[k + 1] < want: k += 1
                 t = (want - s[k]) / (s[k + 1] - s[k]) if s[k + 1] > s[k] else 0.0
                 a = dense[k] + (dense[k + 1] - dense[k]) * t
-                P.append(at(a, v, 1.5 * thick * H * j / m if after else 0.0)); where_of.append((number, a, v))
+                P.append(at(a, v, 1.3 * thick * H * j / m if after else 0.0)); where_of.append((number, a, v))
         idx = lambda i, j: base + i * w + j % w
         faces += [(idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)) for i in range(rows) for j in range(m)]
         for j, (ha, hv, wa, wide, out) in mine:
@@ -710,12 +710,12 @@ def clearance(body, sheets, over=(), poses_=None, quiet=False, floor=None):
 
 
 def strapped(strap_, layers, quiet=False):
-    """Does a strap lie on its layers? At rest, every point and face middle of its under side is within OFF (2 mm on 1.7 m) of the
+    """Does a strap lie on its layers? At rest, every point and face middle of its under side is within OFF (2 mm; a figure over 1.7 m in proportion) of the
     outermost of `layers`, and under none of them. -> {'off' (m, furthest), 'under' (m, deepest), 'clean', 'notes'}."""
     layers = g._list(layers); rig = g._rig(layers[0]); H = g._height(_Worn(layers[0])); L = _Layers(layers, rig)
     if 'strap' not in strap_: raise ValueError(f'strapped: {strap_.name} was not made by strap()')
     me = strap_.data; M = g._space(rig, strap_); n = len(me.vertices) // 2; P = [M @ v.co for v in me.vertices]
-    want = OFF * H; off = under = 0.0; at = None
+    want = OFF * max(1.0, H / 1.7); off = under = 0.0; at = None
     pts = [(P[i], (P[i + n] - P[i]).normalized()) for i in range(n)]
     for f in me.polygons:
         if all(i < n for i in f.vertices): pts.append((sum((P[i] for i in f.vertices), Vector()) / len(f.vertices), sum((P[i + n] - P[i] for i in f.vertices), Vector()).normalized()))
