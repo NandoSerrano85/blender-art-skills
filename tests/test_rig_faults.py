@@ -90,7 +90,8 @@ def _():
 @case('fault: a bone beside its part, and a knee against the front of its leg, are reported')
 def _():
     def beside(B): move(B, 'shin.L', head=(.1, 0, 0), tail=(.1, 0, 0))
-    _, rig = built(beside); said(rig, 'outside the skin', 'shin.L')
+    _, rig = built(beside); got = said(rig, 'outside the skin', 'shin.L'); expect(not any(x.severity == 'must fix' for x in only(got, 'outside the skin')), f'a bone outside is a must fix: {got}')
+    _, rig = built(); rig.pose.bones['upper arm.L'].rotation_mode = 'XYZ'; rig.pose.bones['upper arm.L'].rotation_euler = (1.4, 0, 0); bpy.context.view_layer.update(); silent(rig, 'a sound rig in a pose: the skin is read at rest')
     def front(B): joint(B, 'thigh.L', 'shin.L', (0, -.045, 0))
     _, rig = built(front); said(rig, 'knee at shin.L sits', 'under its front')
 
@@ -102,6 +103,7 @@ def _():
         base, _, s = bone.name.partition('.')
         bone.name = 'mixamorig:' + {'L': 'Left', 'R': 'Right', '': ''}[s] + {'upper arm': 'Arm', 'forearm': 'ForeArm', 'thigh': 'UpLeg', 'shin': 'Leg'}.get(base, base.title())
     got = notes(rig); expect(not flagged(got, 'named as a pair') and not flagged(got, 'partner'), f'a sound Mixamo layout: {got}')
+    roll_by(rig, ['mixamorig:LeftUpLeg'], 40); said(rig, 'differs between the sides', 'UpLeg', hand=True); roll_by(rig, ['mixamorig:LeftUpLeg'], -40)
     rig.data.bones['mixamorig:RightHand'].name = 'mixamorig:Hand2'
     said(rig, 'without a partner', 'mixamorig:LeftHand')
     _, rig = built()
@@ -133,6 +135,9 @@ def _():
     _, rig = built(); m.clip(rig, 'wave'); m.pose(rig, 'forearm.L', {1: (0, 0, 0), 9: (0, -50, 0)}); bpy.context.scene.frame_set(1)
     said(rig, 'elbow on the left bends', 'sideways')
     rig.data.pose_position = 'REST'; got = notes(rig); expect(not flagged(got, 'elbow'), f'a rig shown at rest is checked for its shape, not its clip: {got}'); rig.data.pose_position = 'POSE'
+    _, rig = built(); m.clip(rig, 'kick'); shin = rig.pose.bones['shin.L']; shin.rotation_mode = 'XYZ'      # keyed by hand: motion.pose refuses such a knee
+    for f_, a in ((1, 0), (9, .9)): shin.rotation_euler = (0, 0, a); shin.keyframe_insert('rotation_euler', frame=f_)
+    bpy.context.scene.frame_set(1); said(rig, 'knee on the left')
     _, rig = built(); m.clip(rig, 'bend'); import joints; joints.bend_elbow(rig, 'L', {1: 10, 9: 90}); silent(rig, 'an elbow bent on its hinge')
 
 
@@ -255,7 +260,7 @@ def _():
         def change(B): k = at + Vector((0, share * (front + back) - front, 0)); B['thigh.L'].tail = k; B['shin.L'].head = k
         edit(rig, change)
     to(.135); expect(not only(notes(rig), 'sits'), 'an eighth and more is reported'); to(.112); said(rig, 'knee at shin.L sits', 'under its front')
-    to(-.15); said(rig, 'knee at shin.L lies outside the leg, in front of it'); expect(only(notes(rig), 'lies outside the leg') and not any(x.severity == 'must' for x in only(notes(rig), 'lies outside')), 'a joint outside is a must fix')
+    to(-.15); said(rig, 'knee at shin.L lies outside the leg, in front of it'); expect(only(notes(rig), 'lies outside the leg') and not any(x.severity == 'must fix' for x in only(notes(rig), 'lies outside')), 'a joint outside is a must fix')
     to(.5); silent(rig, 'after the cure')
 
 
@@ -363,7 +368,7 @@ def _():
     m.bind_chain(sheet, rig, ['cape.1', 'cape.2']); silent(rig, 'a body with a cape')
 
 
-@case('a door and an small animal on four legs get no fault, and what was not looked at is printed: a hard part may turn about a point beside it, and an animal has no knee of a person')
+@case('a door and an animal on four legs, a small one, get no fault, and what was not looked at is printed: a hard part may turn about a point beside it, and an animal has no knee of a person')
 def _():
     reset(); rig = m.rig('door', {'frame': ((-.6, 0, 0), (-.6, 0, .3), None), 'leaf': ((-.6, 0, 0), (-.6, 0, 1), 'frame')})
     for name, size, at, bone in (('post', (.08, .1, 2.1), (-.72, 0, 1.05), 'frame'), ('leaf', (.9, .05, 2), (-.08, 0, 1), 'leaf')):
