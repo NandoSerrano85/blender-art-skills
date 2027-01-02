@@ -33,6 +33,22 @@ figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled aw
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
 figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
+game: the grass list names {} which {} does not have
+game: {} holds {} places, the list says {}
+game: {}.meadow.json is not a meadow file of this skill
+game: {}: every vertex colour is white: the paint did not arrive
+game: {}: material {} is a white glow: the paint did not arrive
+game: {}: material {} has lost the picture that cuts its leaf cards out
+game: {}: the leaves have no "open" in the alpha of their colours, so no mas
+game: {}: {} is a field of real grass, {} triangles
+game: {}: {} is missing, which the shader of {} reads
+game: {}: {} is no tuft, it has {} triangles (a tuft under {})
+game: the grass needs {}, which is missing
+game: {} is a {} tree whose leaf cards have lost their paint or their UV map
+game: {} is missing
+game: {} cannot be read
+game: {} holds tufts of no size
+game: {}.meadow.json is missing or cannot be read
 garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
 garment: the cloth is not whole: {}
 garment: too tight to be let out: the clothes are as they were grown; the last
@@ -215,6 +231,7 @@ nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
 nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood
 nature_check: {} branches are thicker than the branch they grow from, the worst {} t
 nature_check: {} branches start outside the branch they belong to, the farthest by {
+nature_check: {} triangles in a {} tree, over its budget of {}
 nature_check: {} faces with every leaf real, over the limit of {}
 nature_check: the painted meadow is rendered with {}: every surface comes out in the
 nature_check: no strong sun lights the painted meadow: it comes out in the shade tin

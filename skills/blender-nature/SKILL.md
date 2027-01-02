@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send every file as a module, in this order, before your own code: `parts`, `nodes`, `green`, `tree`, `flora`, `wind`, `drawn`, `land`, `finding`, `nature_check`, each with
+These scripts call each other. Where files cannot be put on the path, send every file as a module, in this order, before your own code: `parts`, `nodes`, `green`, `tree`, `flora`, `wind`, `land`, `drawn`, `finding`, `nature_check`, `game`, each with
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -43,7 +43,7 @@ A tree is read by its outline before anything else: height against width, where 
 - **Number of leaves.** `detail=1` is the real number. It costs little, because one twig with its leaves is placed thousands of times. `detail=.1` has a tenth, each about three times as long: for the far distance or a game, not close up.
 - **A wood** needs four or more seeds of a species, small and large ones, each copy turned. `tree.copy` shares the mesh.
 - Any entry of `tree.SPECIES` can be given: `width=`, `base=` (where the crown starts), `clumps=`, `lai=` (leaf area over the ground it shades), `crook=`. `moss=.4` greens the bark.
-- **For a game or an export:** grow with a small `detail`, then `tree.plain(t)`. It makes the leaves real and gives every material one flat colour. Without it a glTF or FBX file has white bark and white or missing leaves, because a file cannot hold materials built from nodes. For patterned bark in a game, unwrap and bake (blender-textures). A leaf painted by hand keeps its colour; materials of your own stay as they are, and their names are printed if a file cannot hold them. An oak has about 150,000 leaf faces at `detail=.05` and 430,000 at `.1`, with 63,000 on the wood; under `.17` its leaves are simple blades, so look at `t.facts['leaf_faces']`. `tree.realize(t)` only makes the leaves real.
+- **For a game or an export** (a drawn meadow: `game.export`, below): grow with a small `detail`, then `tree.plain(t)`. It makes the leaves real and gives every material one flat colour. Without it a glTF or FBX file has white bark and white or missing leaves, because a file cannot hold materials built from nodes. For patterned bark in a game, unwrap and bake (blender-textures). A leaf painted by hand keeps its colour; materials of your own stay as they are, and their names are printed if a file cannot hold them. An oak has about 150,000 leaf faces at `detail=.05` and 430,000 at `.1`, with 63,000 on the wood; under `.17` its leaves are simple blades, so look at `t.facts['leaf_faces']`. `tree.realize(t)` only makes the leaves real.
 - For your own look: `materials=(bark, leaf)`.
 
 `references/botany.md` says why: how trees fork, how thick a branch may be, how leaves sit, with the source of each number.
@@ -76,7 +76,7 @@ t = tree.grow('oak', detail=.15, at=(7, 10, 0));  drawn.foliage(t, land.painted(
 ```
 
 - **Set up the picture:** Eevee, view transform Standard (AgX greys the paint), a world no brighter than 1, one sun. `nature_check.check()` reports each.
-- **Blender only.** A glTF or FBX file cannot hold the paint: turf and rock glow white in a `.glb`, and `tree.plain` turns the ground one green, without its path.
+- **Blender only, as it is.** A glTF or FBX file cannot hold the paint: turf and rock glow white in a `.glb`, and `tree.plain` turns the ground one green, without its path. A game takes it through `game.export`, below.
 - **One pair of tints for the picture.** Every paint is multiplied by a sun tint where it is lit and by a shade tint elsewhere, cast shadows included. `land.painted(kind)` does this for turf, rock, grass, bark and leaf. For a crown or bark, give a toon material the two colours of `land.tones('#569e40')`, and call `toon.light` with the sun's direction, without `cast=True`.
 - **Leaves in clusters.** `drawn.foliage` covers about eleven balls, each with two smaller ones on it, with clusters of small leaves that stand in and out of them. Every leaf is shaded as its place on its ball: each mass turns softly from a lit top to a dark underside, darker still in the folds between masses, and the outline is lumpy and leafy. It is the look of a tree in an anime game; `drawn.crown` is the plainer one of a painted background. About 380,000 faces at the defaults, which is for the trees near the camera: `twigs=False, full=False` is about 130,000, for the ones behind. A leaf is about 30 cm long: close to the camera give a smaller `size=` and more `cards=`.
 - **Modelled, not only painted,** for what is seen from near by. A cluster of `drawn.foliage` is a sprig: a twig with stalked leaves folded along the rib, whose two halves catch the light differently (`twigs=False` is flat leaves, a third of the faces). `drawn.trunk(t)` cuts plates and furrows into the bark and spreads the foot, and the bark paint then colours those very furrows. Moss is cushions of real shape with grass in them, on boulders and on stones (`tufts=False` paints it on). A crown is full: every sprig is bent onto its mass and its twig comes out of it, and two more layers of leaves lie behind the outer one, so nothing hangs in the air and a gap shows darker crown.
@@ -88,6 +88,8 @@ t = tree.grow('oak', detail=.15, at=(7, 10, 0));  drawn.foliage(t, land.painted(
 - `land.sun` is far too bright for other materials: its light is only read to tell lit from shaded.
 
 Why each part is built as it is, with the numbers: `references/drawn-meadow.md`.
+
+**The meadow in a game** (a free camera, a sun that moves): `import game; game.export('//meadow.glb')` bakes the paint without sun or shadow, writes the masks, the tints and the grass as places, and leaves the scene as it was; `game.check(path)` reads the files. A game's trees are leaf cards: `drawn.foliage(t, material, level='near')`, `'middle'` or `'far'` (the default `'picture'`, every leaf real, is for renders), checked by `nature_check.level(t)`. The engine's shader, with a Godot one: `references/engine-shader.md`.
 
 ## Check
 
