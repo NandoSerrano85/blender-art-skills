@@ -62,6 +62,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The engine refuses the file | It requires an extension the engine does not read (Draco: Godot, measured in CI; Bevy, recorded from its published source) | Export without `compress=` | `export.report` |
 | Draco asked for, file not smaller | This Blender has no Draco library and wrote it plain | A full Blender, or the target's own tool | `export.prop` |
 | Slow to load, over budget | Large pictures first, then triangles | Smaller `size=`; lower render subdivision | `export.report` |
+| Blender stops dead now and then, often a while after an export script ran | The script kept a point of a mesh (`v = mesh.vertices[4]`, or its `v.co`) while it rendered, changed the frame or added points. Blender had put the points elsewhere, and the script wrote to the old place | Keep the mesh and the number, and ask for `mesh.vertices[4]` again each time; `export.scene` does | eye |
 
 ## Version traps
 
