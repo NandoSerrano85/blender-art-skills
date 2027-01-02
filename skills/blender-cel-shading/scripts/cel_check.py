@@ -228,7 +228,6 @@ def check(objs=None, quiet=False, json=None, hero=None):
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
         # a thickness added after the line thickens the line too
         if any(k in after for k in ('ARMATURE', 'MIRROR', 'SOLIDIFY')): notes.append(should(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack', 'Add the line last, so it is grown from the final shape', object=o.name))
-    notes += gaps(objs, quiet=True)['notes']
     asset = [] if hero is False else objs if hero else [o for o in objs if o.get('hero') == 'stylized_toon']
     if asset: notes += _as_hero(asset, quiet=True)['notes']
     finding.done(notes, '', 'cel_check.check', quiet, 'The cel scene is ready to render.')

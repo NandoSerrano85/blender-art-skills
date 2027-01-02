@@ -79,6 +79,7 @@ Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is wha
 - Bound for a game engine or a viewer? `cel_check.leaving()` first. A .glb or .fbx holds the mesh, skin, shape keys and clips. A toon material arrives white and glowing, and an `ink()` outline is not written; a `flat()` colour arrives as it is, marked unlit (`flat(..., light=True)` is a lamp, and arrives as a glow).
 - Do not bake a toon material. Rebuild the look in the engine from the look file, or deliver rendered frames. `toon.look(meshes, 'fish.look.json')` writes the colours, the shadow edge, the light and the outline widths as data, read from the materials; `motion.export_gltf` writes it beside the .glb by itself. Fields, formula and what is not carried: `references/look-file.md`.
 - `toon.ink_mesh(obj, width)` puts the outline in the mesh, where one skin and one set of shape-key weights move both.
+- On a figure, after the lines: `cel_check.gaps()` says where a line is wider than its gap and fills it with ink. It is not part of `check()`: among trees and rocks such places are normal.
 - Shrink to 160 pixels wide: subject, pose and light must still read.
 - Look at the shadow shapes alone. Would someone have drawn them?
 - Edges ragged? Render larger and shrink, or raise the samples.
