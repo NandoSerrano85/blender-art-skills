@@ -899,8 +899,13 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     lying on the dome and leaving it only toward its point. A cap under them; the back in two layers, long locks under shorter ones; one
     clear lock before each ear; the fringe in two or three groups, its points at the brow, the outer ones longer. part: where the
     parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. wild: 0 smooth to 1 ruffled (a higher crown, ends
-    further off). Change fringe and sides by hand with lock(on_head(...)): few big locks, some middle, a thin stray or two, read as
-    designed. Equal ones read as a comb.
+    further off). fringe: how many points, 0 for none; back: how many locks behind, 0 for none (an undercut). length under 0 is a crop: blunt
+    ends on one line. A long fall hangs straight and does not know the body: lead it over the shoulders by hand. Change fringe and sides by
+    hand with lock(on_head(...)): on top of this hair it needs lift .12 to .14, or it lies inside the locks. Few big locks and some middle
+    ones read as designed, equal ones as a comb. No stray hairs are made: under a two-tone shade a hair-thin lock reads as a crack.
+    For a script written before the dome: the same call gives shorter hair (its lowest point at length=.12 is about .1 under the chin, .19
+    before) and a higher crown, so a hat, band or goggles fitted to the old hair sinks in: move it out. back= sets the count as before only
+    from 11 up. calm=.4 is on by default, and a Subdivision Surface modifier added afterwards drops its custom normals.
     Every object says what it is, as properties a .glb keeps when extras are exported (the kit's export does): o['hair group'] is 'front'
     (the fringe), 'main' (cap and side hair), 'ears' (the lock before each ear) or 'back'; o['hair swings'] is True only for an 'ears' or
     'back' lock long enough to swing. Nothing here moves them: it tells springs and checks which to take.
@@ -949,14 +954,14 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     crop = min(1.0, max(0.0, -length / .2))                              # hair that ends above the jaw is cropped: blunt ends on one line, no tail
     cut = dict(end=.02 + .10 * crop) if crop else {}      # how blunt a lock ends
     for i in range(under):
-        t = i / (under - 1) * 2 - 1; a = 180 + t * 78 + jit(4); big = (1.08, .92, 1.15, .90, 1.05)[i % 5]
-        end = -length + .03 + .05 * abs(t) * (1 - crop) + jit(.035) * (.5 + wild) * (1 - .7 * crop)
+        t = i / (under - 1) * 2 - 1; a = 180 + t * 78 + jit(4); big = (1.18, .82, 1.24, .84, 1.06)[i % 5]
+        end = -length + .03 + .05 * abs(t) * (1 - crop) + jit(.035) * (.5 + wild) * (1 - .7 * crop) + (0, .06, -.04, .03, -.06, .05, -.02)[i % 7] * (1 - crop)      # no row of teeth at the nape
         add(f'hair back.{i}', (180 + t * 58, 26), (a, level(a, max(end, .44))), end, width * 1.85 * big * broad, (-.020, -.010, -.012), .026,
             tile=.12 if t > 0 else -.12, flick=flick * r.uniform(-.8, 0), sway=.028, curl=(t * 12 + jit(3)) * (1 - .6 * crop), wave=4 * (1 - crop), root=.24, full=.58 + .14 * crop, **cut)
     for i in range(over):
         t = (i + .5) / over * 2 - 1; a = 180 + t * 84 + jit(7); big = (1.34, .84, 1.12, .78, 1.22, .92)[i % 6]
         end = .22 + .10 * (i % 2) * (1 - .6 * crop) + jit(.05) * (.5 + wild) * (1 - .7 * crop) - max(length, -.1) * .3
-        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big * broad, (-.045, .034, .036), .036,
+        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big * broad, (-.045, .022, .028), .036,
             tile=.12 if t > 0 else -.12, sway=.020, curl=(t * 14 + 6 + jit(4)) * (1 - .6 * crop), wave=5 * (1 - crop), root=.22, full=.42 + .2 * crop, **cut)
     for i, a in enumerate((158, 184, 207) if under else ()):    # short ones under them at the nape, so that no notch opens between two points
         end = max(-.01 - length * .5, .22 - .02 * (i == 1)) if crop else -.01 - length * .5
