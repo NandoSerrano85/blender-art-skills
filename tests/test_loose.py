@@ -96,6 +96,8 @@ def _():
     expect(set(edges.values()) == {2}, f'the sheet is not closed: edges in {sorted(set(edges.values()))} faces')
     names = [x.name for x in cloth.data.materials]
     expect(names == ['skirt', 'skirt inside'], f'its paints are {names}')
+    paint = [p.material_index for p in cloth.data.polygons]
+    expect(paint.count(1) > .45 * len(paint), f'the inner face wears its own paint on {paint.count(1)} of {len(paint)} faces')
     n = len(cloth.data.vertices) // 2; v = cloth.data.vertices
     thick = [(v[i].co - v[i + n].co).length for i in range(n)]
     near(min(thick), .0018 * H, 1e-5, 'the thinnest place'); near(max(thick), .0018 * H, 1e-5, 'the thickest place')
@@ -120,6 +122,7 @@ def _():
 @case('each fold has one unbroken line in its hollow, thin above and full at the hem')
 def _():
     use('blender-cel-shading')
+    import toon
     body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt])
     marked = [e.index for e in cloth.data.edges if cloth.data.attributes['fold_line'].data[e.index].value]
     ends = {}
@@ -127,7 +130,7 @@ def _():
         for i in cloth.data.edges[k].vertices: ends[i] = ends.get(i, 0) + 1
     tips = sum(1 for n in ends.values() if n == 1)
     expect(max(ends.values()) == 2 and tips == 2 * len(FOLDS), f'{len(FOLDS)} folds should mark {len(FOLDS)} unbroken lines; {tips} ends and a fork of {max(ends.values())}')
-    lines = l.lines(cloth, .004)
+    lines = l.lines(cloth, toon.creases, .004)
     expect(lines and any(x.type == 'ARMATURE' for x in lines.modifiers) and len(lines.data.polygons) > 100, 'no lines that move with the cloth')
     expect(not [o for o in bpy.data.objects if 'fold' in o.name and o != lines], 'a helper object was left behind')
 
@@ -241,7 +244,7 @@ def _():
     for fr in frames:
         bpy.context.scene.frame_set(fr); bpy.context.view_layer.update()
         turned.append(math.degrees(rig.pose.bones['skirt.0'].matrix_basis.to_quaternion().angle))
-    expect(max(turned) > 5, f'the front panel turned only {max(turned):.1f}° in a walk')
+    expect(max(turned) - min(turned) > 5, f'the front panel moved only {max(turned) - min(turned):.1f}° in a walk')
     path = out('loose.glb'); m.export_gltf(path, rig)
     import rig_check
     got = rig_check.gltf_report(path); bad = [str(n) for n in got.get('notes', []) if n.severity == 'must fix']

@@ -302,3 +302,6 @@ house_check: two faces of {} and {} lie in one place and will flicker
 house_check: {} edges of the walls have a face on one side only: a sheet with no th
 house_check: {} m between floor and ceiling above {}: a person cannot stand well
 house_check: {} is turned inside out: its faces look into the stone
+loose: {} touches what it hangs over: {} cm² lies closer than {} mm at rest
+loose: {} {} its layers by {} mm (at most {}), as at {}
+loose: what is under {} stands out through it in {}: {} cm² in {}, up to {} m

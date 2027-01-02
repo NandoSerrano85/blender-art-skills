@@ -16,7 +16,7 @@ Method: a loose garment as one sheet through measured level cuts, its points at 
 import math
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'loose.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
-from mathutils import Vector
+from mathutils import Euler, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 from mathutils.kdtree import KDTree
@@ -441,7 +441,6 @@ def swung(rig, pose):
 
 def bake_swing(rig, frames):
     """Key the panels' bones on the frames of the rig's clip, from where the thighs are on each. Do this after the clip is made, before export."""
-    import motion
     bones = [b for b in rig.data.bones if 'swing' in b]; turns = {b.name: {} for b in bones}; now = bpy.context.scene.frame_current
     for f in frames:
         bpy.context.scene.frame_set(f)
@@ -451,15 +450,17 @@ def bake_swing(rig, frames):
             now_d = parent.inverted() @ (t.matrix.to_3x3() @ Vector((0, 1, 0))); rest = t.bone.matrix_local.to_3x3() @ Vector((0, 1, 0))
             thigh[n] = math.degrees(math.atan2(now_d.y, -now_d.z) - math.atan2(rest.y, -rest.z))
         for b in bones: turns[b.name][f] = (_angle_for(b, thigh), 0, 0)
-    for n, keys in turns.items(): motion.pose(rig, n, rotate=keys)
+    for n, keys in turns.items():
+        pb = rig.pose.bones[n]; rest = pb.bone.matrix_local.to_3x3(); pb.rotation_mode = 'QUATERNION'
+        for f, e in keys.items():
+            pb.rotation_quaternion = (rest.inverted() @ Euler([math.radians(a) for a in e], 'XYZ').to_matrix() @ rest).to_quaternion(); pb.keyframe_insert('rotation_quaternion', frame=f)
     bpy.context.scene.frame_set(now)
 
 
 # ------------------------------------------------------------------ the lines in the folds
-def lines(cloth, width, color='#3a2a35'):
-    """The inner lines of the folds: toon.creases along the marked edges, thinning out upward, as a mesh that moves with the cloth.
-    -> object, or None."""
-    import toon
+def lines(cloth, creases, width, color='#3a2a35'):
+    """The inner lines of the folds: the toon ink along the marked edges, thinning out upward, as a mesh that moves with the cloth.
+    creases: toon.creases of blender-cel-shading, handed in so that this skill needs no other one. -> object, or None."""
     me = cloth.data; marked = me.attributes.get('fold_line')
     ids = [e.index for e in me.edges if marked and marked.data[e.index].value]
     if not ids: return None
@@ -483,7 +484,7 @@ def lines(cloth, width, color='#3a2a35'):
     helper = bpy.data.objects.new(cloth.name + ' fold', tmp); bpy.context.scene.collection.objects.link(helper)
     for _ in range(2): tmp.materials.append(bpy.data.materials.new('fold strip'))
     tmp.polygons.foreach_set('material_index', kind)
-    curve = toon.creases(helper, width, angle=181, color=color, lift=0)
+    curve = creases(helper, width, angle=181, color=color, lift=0)
     for sp in curve.data.splines:                              # thin where the fold begins, full at the hem
         z = [p.co.z for p in sp.points]; lo, hi = min(z), max(z)
         for p in sp.points: p.radius = .12 + .88 * min(1.0, (hi - p.co.z) / max((hi - lo) * .75, 1e-9))
