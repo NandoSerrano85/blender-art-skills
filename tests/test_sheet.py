@@ -98,7 +98,7 @@ def _():
     clear = np.zeros((16, 32, 4), np.float32); img = bpy.data.images.new('clear', 32, 16, alpha=True); img.pixels.foreach_set(clear.ravel())
     refused(lambda: sheet.patch(h.mesh, sheet.strip([img], out('clear.png')), box=(3, 0, 4, 1)), 'everywhere')
     wide = sheet.patch(h.mesh, sheet.strip([picture(out('n.png'), (1, 0, 0), size=(160, 16))], out('n_s.png')), name='wide', box=(-.5, .3, .5, .5))
-    xs = [v.co.x for v in wide.data.vertices]; expect(.2 < max(xs) < .48 and len(xs) < 625, f'clear cells past the head are not left open: {len(xs)} points to x {max(xs):.2f}'); bpy.data.objects.remove(wide)
+    xs = [v.co.x for v in wide.data.vertices]; expect(.2 < max(xs) < .48 and len(xs) < 1369, f'clear cells past the head are not left open: {len(xs)} points to x {max(xs):.2f}'); bpy.data.objects.remove(wide)
     p = sheet.patch(h.mesh, s, box=BOX); bpy.context.view_layer.update()
     gaps = []
     for v in p.data.vertices:
@@ -200,7 +200,6 @@ def _():
     expect(all(not o.hide_render for o in ahead) and all(o.hide_render for o in aside), 'the parts are not left as they were')
     expect(s.names == ['rest', 'look 1'], f'the words are {s.names}')
     ahead_ = f.expressions(head(), mats | {k: t.flat(k, c) for k, c in dict(inside='#a8404e', tongue='#f2828a').items()}); ahead_ = [o for o in ahead_ if not o.name.startswith(('mouth', 'tongue', 'lip', 'crease'))]
-    words = ['rest', 'blink.L', 'blink.R']; expect(len(words) == 3 and len(set(words)) == 3, f'the words are {words}')
     wink = sheet.render(ahead_, [{}, {'blink.L': 1}], out('wink.png'), size=192); a = sheet._pixels(bpy.data.images.load(wink.path, check_existing=False)); w = a.shape[1] // 2
     halves = [int((np.abs(a[:, i * w // 2:(i + 1) * w // 2] - a[:, w + i * w // 2:w + (i + 1) * w // 2]).max(axis=2) > .3).sum()) for i in (0, 1)]
     expect(wink.names == ['rest', 'blink.L'] and max(halves) > 40 and min(halves) == 0, f'a wink shuts one eye: {halves} pixels change left and right, words {wink.names}')
@@ -301,7 +300,7 @@ def _():
     refused(lambda: sheet.face_control(r, long), 'shorter'); expect(len(r.data.bones) == bones, 'a refused name leaves a bone behind')
     p_ = next(o for o in bpy.context.scene.objects if o.name == 'eyes'); p_.active_material.node_tree.driver_remove(sheet.LOC)
     expect(sheet.face_control(r, p_) == 'eyes frame' and len(r.data.bones) == bones, 'a lost driver is not laid again on its bone')
-    expect([n for n in sheet.check(quiet=True) if n.severity == 'must' and 'eyes' in str(n)] == [], 'still faulted after laying the driver again')
+    got = [str(n) for n in sheet.check(quiet=True) if n.severity == 'must fix' and str(n).startswith('eyes')]; expect(not got, f'still faulted after laying the driver again: {got}')
 
 
 @case('key replaces the range of a loop, starts where asked, and takes a quoted name')
@@ -351,12 +350,6 @@ def _():
     for o in here.objects: bpy.context.scene.collection.objects.link(o)
     again = next(o for o in here.objects if o.type == 'ARMATURE'); got = [str(n) for n in sheet.check(quiet=True)]
     expect(not got, f'the same figure appended: {got}'); sheet.key(again, 'face', {1: 1}, loop=24)
-    h, r, p = sound(); p.active_material.node_tree.driver_remove(sheet.LOC); refused(lambda: sheet.write(out('n.glb'), r), 'face_control'); refused(lambda: sheet.write(out('n.glb')), 'no control')
-    h, r, p = sound(); bpy.data.libraries.write(out('fig.blend'), {r, h.mesh, p})
-    with bpy.data.libraries.load(out('fig.blend')) as (there, here): here.objects = list(there.objects)
-    for o in here.objects: bpy.context.scene.collection.objects.link(o)
-    again = next(o for o in here.objects if o.type == 'ARMATURE'); got = [str(n) for n in sheet.check(quiet=True)]
-    expect(not got, f'the same figure appended: {got}'); sheet.key(again, 'face', {1: 1}, loop=24)
     h, r, p = sound(); r2 = r.copy(); r2.data = r.data.copy(); r2.animation_data.action = None; bpy.context.scene.collection.objects.link(r2)
     q = sheet.patch(h.mesh, sheet.strip(colours(2), out('two.png')), box=BOX); r2.data.bones['face frame'].name = 'unused'; del r2.data.bones['unused'][sheet.SHEET]
     sheet.face_control(r2, q); m.clip(r, 'a'); sheet.key(r, 'face', {1: 2}, loop=24); m.clip(r2, 'b'); sheet.key(r2, 'face', {1: 1}, loop=24)
@@ -394,6 +387,139 @@ def _():
     for o in parts: bpy.data.objects.remove(o)
     p = sheet.patch(h.mesh, strip, name='eyes'); sheet.face_control(r, p); got = sheet.check(quiet=True); expect(not got, f'{[str(n) for n in got]}')
     p.data.transform(__import__('mathutils').Matrix.Translation((0, .03, 0))); expect(found('in the head'), 'a sunk patch is not said')
+
+
+FACE = dict(white='#ffffff', iris='#d9822b', iris_low='#ffc65c', pupil='#5a2a2e', glint='#ffffff', lash='#3b2338', brow='#22626f', line='#8c3b46', inside='#a8404e', tongue='#f2828a')
+
+
+def drawn_eyes(h):
+    parts = f.expressions(h, {k: t.flat(k, c) for k, c in FACE.items()})
+    return parts, [o for o in parts if not o.name.startswith(('mouth', 'tongue', 'lip', 'crease'))]
+
+
+def gaps(h, p):
+    """How far each point of a patch stands before the bare skin."""
+    bpy.context.view_layer.update(); got = []
+    with sheet._no_outline(h.mesh):
+        skin = sheet._skin(h.mesh)
+        for v in p.data.vertices: got.append(skin.ray_cast(Vector((v.co.x, -3, v.co.z)), Vector((0, 1, 0)))[0].y - v.co.y)
+    return got
+
+
+@case('an ink line is no skin: a patch is laid and checked under it, whether the line came before or after')
+def _():
+    def by_hand(o, width):                                  # an outline of one's own: the skin's material on it, so only the modifier tells
+        x = o.modifiers.new('rim', 'SOLIDIFY'); x.thickness, x.offset, x.use_flip_normals, x.use_rim = width, 1, True, False
+    for before, line in ((True, t.ink), (False, t.ink), (True, t.ink_mesh), (True, by_hand), (False, by_hand)):
+        reset(); h = head(); r = bound(h)
+        if before: line(h.mesh, .008)
+        p = sheet.patch(h.mesh, sheet.strip(colours(), out('s.png')), box=BOX); sheet.face_control(r, p)
+        if not before: line(h.mesh, .008)
+        what = f'{line.__name__} {"before" if before else "after"}'
+        got = sheet.check(quiet=True); expect(not got, f'{what}: {[str(n) for n in got]}')
+        g = gaps(h, p); near(min(g), .006, .001, f'{what}: the least lift'); near(max(g), .006, .001, f'{what}: the most lift')
+        expect(all(x.show_viewport for x in h.mesh.modifiers), f'{what}: the line is left switched off')
+
+
+@case('a strip drawn and a patch laid while the head is turned are as at rest, and the pose is put back')
+def _():
+    reset(); h = head(); r = bound(h); parts, eyes = drawn_eyes(h)
+    for o in eyes:
+        o.vertex_groups.new(name='head').add(range(len(o.data.vertices)), 1.0, 'REPLACE'); o.modifiers.new('rig', 'ARMATURE').object = r
+    still = sheet.render(eyes, [{}], out('still.png'), size=128)
+    m.pose(r, 'head', {1: (0, 12, 12)}); bpy.context.scene.frame_set(1); bpy.context.view_layer.update()
+    turned = sheet.render(eyes, [{}], out('turned.png'), size=128)
+    expect(np.allclose(still.box, turned.box, atol=1e-4), f'the window moves with the pose: {still.box} and {turned.box}')
+    a, b = loaded(still.path), loaded(turned.path); expect(a.shape == b.shape and np.abs(a - b).mean() < .002, 'the drawing is turned with the head')
+    expect(r.data.pose_position == 'POSE', 'render leaves the rig at rest')
+    for o in eyes: o.parent = r; o.parent_type = 'BONE'; o.parent_bone = 'head'; o.modifiers.clear()
+    bpy.context.view_layer.update(); hung = sheet.render(eyes, [{}], out('hung.png'), size=128)
+    r.data.pose_position = 'REST'; bpy.context.view_layer.update(); want = sheet.render(eyes, [{}], out('want.png'), size=128); r.data.pose_position = 'POSE'
+    expect(np.allclose(hung.box, want.box, atol=1e-4), f'parts hung on the bone are drawn posed: {hung.box} and {want.box}')
+
+
+@case('the control bone carries no skin: bind_auto leaves it out, and check says weight on it')
+def _():
+    h, r, p = built(); bpy.ops.mesh.primitive_uv_sphere_add(radius=.6, location=(0, 0, .6), segments=24, ring_count=16); hair = bpy.context.object
+    m.bind_auto(hair, r); g = hair.vertex_groups.get('face frame')
+    on = sum(1 for v in hair.data.vertices for x in v.groups if g and x.group == g.index and x.weight > .001)
+    expect(not on, f'bind_auto ties {on} points to the control bone'); got = sheet.check(quiet=True); expect(not got, f'{[str(n) for n in got]}')
+    hair.vertex_groups.new(name='face frame').add([0, 1, 2], .3, 'REPLACE')
+    expect(found('3 points', 'must fix') or [n for n in sheet.check(quiet=True) if n.severity == 'must fix' and '3 points' in str(n)], 'weight on the control bone is not said')
+
+
+def two(path, first, second, size=(128, 64)):
+    """Two frames, each with a block in one place, given as shares of the frame: (u0, v0, u1, v1), v up."""
+    w, h = size; frames = []
+    for i, where in enumerate((first, second)):
+        a = np.zeros((h, w, 4), np.float32)
+        if where: u0, v0, u1, v1 = where; a[int(v0 * h):int(v1 * h), int(u0 * w):int(u1 * w)] = (1, 0, 0, 1)
+        img = bpy.data.images.new(f'two{i}', w, h, alpha=True); img.pixels.foreach_set(a.ravel()); frames.append(img)
+    s = sheet.strip(frames, path, pad=0)
+    for img in frames: bpy.data.images.remove(img)
+    return s
+
+
+@case('the cells a patch leaves open and the cells check judges are those that some frame draws, the right way up and round')
+def _():
+    h = head(); wide = (-.45, .02, .45, .5)                  # the lower corners hang past the chin
+    for where in ((0, 0, .1, .15), (.9, 0, 1, .15)):         # drawn only by the second frame, low left or low right
+        refused(lambda: sheet.patch(h.mesh, two(out('lo.png'), (.45, .4, .55, .6), where), box=wide), 'with a drawing on it')
+    p = sheet.patch(h.mesh, two(out('hi.png'), (.45, .4, .55, .6), (.15, .8, .3, .95)), name='hi', box=wide)
+    r = bound(h); sheet.face_control(r, p); got = sheet.check(quiet=True); expect(not got, f'{[str(n) for n in got]}')
+    img = texture(p).image; a = sheet._pixels(img); kept = a.copy(); a[2:6, 3:9] = 1; img.pixels.foreach_set(a.ravel())
+    expect(found('no face'), 'a drawing added in an open cell is not said'); img.pixels.foreach_set(kept.ravel())
+    bpy.data.objects.remove(p)
+    p = sheet.patch(h.mesh, two(out('d.png'), (.2, .2, .35, .4), (.65, .65, .8, .85)), name='d', box=BOX); sheet.face_control(r, p)
+    was = [v.co.y for v in p.data.vertices]
+    def sunk(x0, z0, x1, z1):
+        for v, y in zip(p.data.vertices, was): v.co.y = y + (.03 if x0 < v.co.x < x1 and z0 < v.co.z < z1 else 0)
+        p.data.update(); return bool(found('in the head'))
+    at = lambda u, v: (BOX[0] + (BOX[2] - BOX[0]) * u, BOX[1] + (BOX[3] - BOX[1]) * v)
+    got = [sunk(*at(u - .06, v - .06), *at(u + .06, v + .06)) for u, v in ((.27, .3), (.72, .75), (.72, .3), (.27, .75))]
+    expect(got == [True, True, False, False], f'sunk where frame 1 draws, where frame 2 draws, and in two clear places: {got}')
+
+
+@case('a figure copied with Shift+D is told to have its own material, and face_control gives it one')
+def _():
+    h, r, p = built()
+    for o in bpy.context.view_layer.objects: o.select_set(o in (r, h.mesh, p))
+    bpy.context.view_layer.objects.active = r; bpy.ops.object.duplicate()
+    r2, q = bpy.data.objects['rig.001'], bpy.data.objects['face.001']
+    got = [str(n) for n in sheet.check(quiet=True)]; expect(len(got) == 1 and 'share one material' in got[0] and 'face_control(rig.001' in got[0], f'{got}')
+    sheet.face_control(r2, q); got = sheet.check(quiet=True); expect(not got, f'{[str(n) for n in got]}')
+    expect(p.active_material != q.active_material and q.active_material[sheet.SHEET]['skin'] != h.mesh, 'one material, or the copy is judged against the first head')
+    r.pose.bones['face frame'].location.x = p.active_material[sheet.SHEET]['step'] * 2; r2.pose.bones['face frame'].location.x = p.active_material[sheet.SHEET]['step']
+    near(offset(p), 2 / 3, 1e-5, 'the first face'); near(offset(q), 1 / 3, 1e-5, 'the second face')
+
+
+@case('a driver laid again keeps the step, and what cannot be done is refused in words')
+def _():
+    h, r, p = built(); step = p.active_material[sheet.SHEET]['step']
+    bpy.context.view_layer.objects.active = r; bpy.ops.object.mode_set(mode='EDIT'); b = r.data.edit_bones['head']; b.tail = b.head + (b.tail - b.head) * .6; bpy.ops.object.mode_set(mode='OBJECT')
+    p.active_material.node_tree.driver_remove(sheet.LOC); sheet.face_control(r, p); near(p.active_material[sheet.SHEET]['step'], step, 1e-6, 'the step laid again')
+    q = sheet.patch(h.mesh, sheet.strip(colours(), out('q.png')), name='q', box=BOX); bones = len(r.data.bones); other = bpy.data.objects.new('other', None); bpy.context.scene.collection.objects.link(other)
+    bpy.context.view_layer.objects.active = other; r.hide_viewport = True
+    refused(lambda: sheet.face_control(r, q), 'hidden'); expect(len(r.data.bones) == bones and bpy.context.view_layer.objects.active == other, 'a refusal changes the scene')
+    r.hide_viewport = False; s = sheet.strip(colours(), '//rel.png'); expect(os.path.isabs(s.path) and os.path.isfile(s.path), f'{s.path}'); os.remove(s.path)
+    long = sheet.strip([picture(out('l.png'), (1, 0, 0), size=(1400, 16))] * 3, out('long.png')); sheet.face_control(r, sheet.patch(h.mesh, long, name='long', box=BOX))
+    expect(found('4096'), 'a strip of over 4096 pixels is not said')
+
+
+@case('the side file starts a clip where the exporter does, counts time as it does, and lists a clip with no face keys')
+def _():
+    h, r, p = built(); m.clip(r, 'talk'); sheet.key(r, 'face', {1: 0, 9: 2, 15: 1}); act = r.animation_data.action
+    act.use_frame_range = True; act.frame_start, act.frame_end = 7, 25
+    m.clip(r, 'walk'); m.pose(r, 'head', {1: (0, 0, 0), 25: (0, 0, 10)})
+    sc = bpy.context.scene; sc.render.fps_base = 2.0; rate = sc.render.fps * 2.0
+    got = json.load(open(sheet.write(out('c.glb'), r)))['sheets'][0]['clips']
+    expect(set(got) == {'talk', 'walk'} and got['walk'] == [], f'{got}')
+    expect(np.allclose(got['talk'], [[-6 / rate, 0], [2 / rate, 2], [8 / rate, 1]], atol=1e-4), f'times from the start of the range: {got["talk"]}')
+    expect(found('base of 2'), 'a base of the frame rate is not said')
+    if hasattr(bpy.ops.export_scene, 'gltf'):
+        with contextlib.redirect_stdout(io.StringIO()): m.export_gltf(out('b.glb'), r)
+        g, data = glb(out('b.glb')); an = next(x for x in g['animations'] if x['name'] == 'talk')
+        longest = max(g['accessors'][x['input']]['max'][0] for x in an['samplers']); near(longest, 18 / rate, 1e-3, 'how long the exporter writes the clip')
 
 
 @case('the tongue of a head with age= is filled in columns, as its mouth is')

@@ -8,7 +8,7 @@
     sheet.check();  sheet.write('/tmp/fox.glb', r)                                          # the faults, and what an engine needs beside the file
 
 A face that has to reach an engine as geometry that moves is figure.expressions() as it is (shape keys); this is for faces that are drawn."""
-import json, math, os, shutil, sys, tempfile
+import contextlib, json, math, os, shutil, sys, tempfile
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'sheet.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
@@ -21,6 +21,46 @@ import motion
 SHEET = 'face sheet'                    # a material's record: {'frames', 'skin', 'lift', 'name', 'names', and with a control 'step'}; a control bone carries the sheet's name
 LOC = 'nodes["frame"].inputs[1].default_value'
 SUFFIX = ' frame'                       # the control bone of a sheet called 'eyes' is 'eyes frame'
+STEP = SHEET + ' step'                  # on the control bone too: a driver or a patch laid again keeps the step that the clips are keyed in
+
+
+def _rig_of(o):
+    """The armature that moves an object: by its modifier, or as its parent."""
+    return next((x.object for x in o.modifiers if x.type == 'ARMATURE' and x.object), o.parent if o.parent and o.parent.type == 'ARMATURE' else None)
+
+
+@contextlib.contextmanager
+def _at_rest(objects):
+    """The rigs that move these objects at rest, for as long as it lasts: what is drawn and laid there is where the skin was modelled."""
+    rigs = [r for r in dict.fromkeys(_rig_of(o) for o in objects) if r and r.data.pose_position == 'POSE']
+    try:
+        for r in rigs: r.data.pose_position = 'REST'
+        bpy.context.view_layer.update(); yield
+    finally:
+        for r in rigs: r.data.pose_position = 'POSE'
+        bpy.context.view_layer.update()
+
+
+@contextlib.contextmanager
+def _no_outline(head):
+    """The head without its outline modifier (toon.ink: a shell turned inside out), which is no skin to lay a face on."""
+    on = [x for x in head.modifiers if x.type == 'SOLIDIFY' and x.use_flip_normals and x.show_viewport]
+    try:
+        for x in on: x.show_viewport = False
+        bpy.context.view_layer.update(); yield
+    finally:
+        for x in on: x.show_viewport = True
+        bpy.context.view_layer.update()
+
+
+def _skin(head):
+    """The head's skin as it stands, in the world: without face sheets joined into it and without the faces of an outline in the mesh."""
+    from mathutils.bvhtree import BVHTree
+    left = {i for i, s in enumerate(head.material_slots) if s.material and (SHEET in s.material or 'cel_ink' in s.material)}
+    ev = head.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); M = head.matrix_world
+    me.calc_loop_triangles()                       # the triangles that are drawn: a bent quad split the other way lies elsewhere
+    tree = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(t.vertices) for t in me.loop_triangles if t.material_index not in left]); ev.to_mesh_clear()
+    return tree
 
 
 class Strip:
@@ -55,11 +95,11 @@ def strip(frames, path, pad=None):
     """frames: pictures in order (paths or Blender images), drawn or generated. All one size, each with a transparent ground. A clear
     margin of `pad` pixels (a sixteenth of the frame's width) is put at both sides of every frame, so that a face seen small shows nothing
     of the next one, and of two pixels above and below."""
-    frames = list(frames)
+    frames = list(frames); path = os.path.abspath(bpy.path.abspath(path))
     if not frames: raise ValueError('strip: no frames')
     cells = []
     for f in frames:
-        img = f if isinstance(f, bpy.types.Image) else bpy.data.images.load(os.path.abspath(f))
+        img = f if isinstance(f, bpy.types.Image) else bpy.data.images.load(os.path.abspath(bpy.path.abspath(f)))
         try:
             a = _cell(img)
             if a.shape[2] != 4 or a[..., 3].min() > .5: raise ValueError(f'strip: {img.name} has no transparent ground: the patch would cover the face with it. Save it with an alpha channel')
@@ -89,12 +129,25 @@ def render(parts, faces, path, size=256, margin=.02):
     was = [k.value for k in keys]; sc = bpy.data.scenes.new('face sheet'); cam = bpy.data.cameras.new('face sheet'); eye = bpy.data.objects.new('face sheet', cam); made = []
     anim = list(dict.fromkeys(o.data.shape_keys.animation_data for o in parts if o.data.shape_keys and o.data.shape_keys.animation_data))
     moved = [(ad, ad.action, ad.action_slot, ad.use_nla, [(d, d.mute) for d in ad.drivers]) for ad in anim]; room = tempfile.mkdtemp()
+    hidden = [o.hide_render for o in parts]
     try:
         for ad, _, _, _, drivers in moved:                  # an action or a driver would write over the values set here
             ad.action = None; ad.use_nla = False
             for d, _ in drivers: d.mute = True
-        low, high = Vector((1e9,) * 3), Vector((-1e9,) * 3)
         for o in parts: sc.collection.objects.link(o)
+        with _at_rest(parts): return _draw(parts, asked, keys, sc, cam, eye, room, made, path, size, margin)
+    finally:
+        for k, v in zip(keys, was): k.value = v
+        for o, was_hidden in zip(parts, hidden): o.hide_render = was_hidden
+        for ad, action, slot, nla, drivers in moved:
+            ad.action = action; ad.use_nla = nla
+            if action: ad.action_slot = slot
+            for d, m in drivers: d.mute = m
+        bpy.data.scenes.remove(sc); bpy.data.objects.remove(eye); bpy.data.cameras.remove(cam); shutil.rmtree(room, ignore_errors=True)
+
+
+def _draw(parts, asked, keys, sc, cam, eye, room, made, path, size, margin):
+        low, high = Vector((1e9,) * 3), Vector((-1e9,) * 3)
         for shown, f in asked:                              # one window for all of them
             for k in keys: k.value = f.get(k.name, 0)
             with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]): dg = bpy.context.evaluated_depsgraph_get()
@@ -108,23 +161,14 @@ def render(parts, faces, path, size=256, margin=.02):
         r = sc.render; r.engine = 'CYCLES'; sc.cycles.samples = 16; sc.cycles.use_denoising = False; r.film_transparent = True; sc.view_settings.view_transform = 'Standard'
         r.resolution_x, r.resolution_y = (size, max(1, round(size * h / w))) if w >= h else (max(1, round(size * w / h)), size); r.resolution_percentage = 100
         r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'
-        hidden = [o.hide_render for o in parts]
         for i, (shown, f) in enumerate(asked):
             for k in keys: k.value = f.get(k.name, 0)
             for o in parts: o.hide_render = o not in shown
             r.filepath = os.path.join(room, f'{i:02d}.png'); bpy.ops.render.render(write_still=True, scene=sc.name); made.append(r.filepath)
-        for o, was_hidden in zip(parts, hidden): o.hide_render = was_hidden
         out = strip(made, path); out.names = ['+'.join(k for k, v in f.items() if v) or ('rest' if p == asked[0][0] else f'look {i}') for i, (p, f) in enumerate(asked)]
         px = w / r.resolution_x * out.pad, h / r.resolution_y * min(out.pad, 2)    # the margin that strip() adds, in the world
         out.box = (cx - w / 2 - px[0], cz - h / 2 - px[1], cx + w / 2 + px[0], cz + h / 2 + px[1])
         return out
-    finally:
-        for k, v in zip(keys, was): k.value = v
-        for ad, action, slot, nla, drivers in moved:
-            ad.action = action; ad.use_nla = nla
-            if action: ad.action_slot = slot
-            for d, m in drivers: d.mute = m
-        bpy.data.scenes.remove(sc); bpy.data.objects.remove(eye); bpy.data.cameras.remove(cam); shutil.rmtree(room, ignore_errors=True)
 
 
 def _material(name, sheet, uv_name):
@@ -153,7 +197,7 @@ def _covers(drawn, u0, u1, v0, v1):
     return drawn[max(int(v0 * h + 1e-6), 0):int(np.ceil(v1 * h - 1e-6)), max(int(u0 * w + 1e-6), 0):int(np.ceil(u1 * w - 1e-6))].any()
 
 
-def patch(head, sheet, name='face', box=None, lift=None, cuts=24):
+def patch(head, sheet, name='face', box=None, lift=None, cuts=36):
     """A thin patch laid on the head from the front that shows one frame of the strip. It is flat by choice: the strip's own colours under
     any light and in any cast shadow, as drawn eyes and mouths are kept in anime.
     box: (x0, z0, x1, z1) in the world; a strip from render() knows its own. Where the box hangs past the head (beside a narrow chin) the
@@ -162,22 +206,16 @@ def patch(head, sheet, name='face', box=None, lift=None, cuts=24):
     box = box or sheet.box
     if not box: raise ValueError('patch: give box=(x0, z0, x1, z1), where on the face the frames belong; only a strip from render() knows its own')
     if sheet.frames < 1: raise ValueError('patch: the strip has no frames')
-    bpy.context.view_layer.update(); M = head.matrix_world; back = M.inverted()
+    bpy.context.view_layer.update(); M = head.matrix_world
     corners = [M @ Vector(c) for c in head.bound_box]; tall = max(p.z for p in corners) - min(p.z for p in corners); front = min(p.y for p in corners)
     lift = .006 * tall if lift is None else lift
     x0, z0, x1, z1 = box; verts, uvs = [], []
-    posed = [x.object for x in head.modifiers if x.type == 'ARMATURE' and x.object and x.object.data.pose_position == 'POSE']
-    try:
-        for a in posed: a.data.pose_position = 'REST'          # laid on the skin as modelled: the armature then poses patch and head alike
-        bpy.context.view_layer.update(); M = head.matrix_world; back = M.inverted()
+    with _at_rest([head]), _no_outline(head):          # laid on the skin as modelled: the armature then poses patch and head alike
+        skin = _skin(head)
         for j in range(cuts + 1):
             for i in range(cuts + 1):
-                p = Vector((x0 + (x1 - x0) * i / cuts, front - tall, z0 + (z1 - z0) * j / cuts))
-                ok, hit, _, _ = head.ray_cast(back @ p, (back.to_3x3() @ Vector((0, 1, 0))).normalized())
-                q = M @ hit if ok else None; verts.append((q.x, q.y - lift, q.z) if ok else None); uvs.append((i / cuts / sheet.frames, j / cuts))
-    finally:
-        for a in posed: a.data.pose_position = 'POSE'
-        bpy.context.view_layer.update()
+                q = skin.ray_cast(Vector((x0 + (x1 - x0) * i / cuts, front - tall, z0 + (z1 - z0) * j / cuts)), Vector((0, 1, 0)))[0]
+                verts.append((q.x, q.y - lift, q.z) if q else None); uvs.append((i / cuts / sheet.frames, j / cuts))
     n = cuts + 1; faces = []; img = bpy.data.images.load(os.path.abspath(sheet.path), check_existing=False); drawn = _inked(_pixels(img)[..., 3], sheet.frames); bpy.data.images.remove(img)
     for j in range(cuts):
         for i in range(cuts):
@@ -238,15 +276,23 @@ def face_control(rig, patch, bone='head'):
     """The bone that picks the frame: '<name> frame', a child of `bone`, in the bone collection 'face', that moves along its own X (the
     world's, on an upright head) and only as far as the strip is long. One step is a tenth of `bone`'s length; each further sheet's bone
     sits above the last. The patch is bound to `bone`, and the bone drives the picture to the nearest whole frame. Called again for a
-    sheet whose driver is lost, it lays the driver on the bone that is there. Returns the bone's name."""
-    mat = next((s.material for s in patch.material_slots if s.material and SHEET in s.material), None)
+    sheet whose driver is lost, it lays the driver on the bone that is there, with the step it had. A patch that shares its material with
+    the patch of another rig (a figure copied with Shift+D) is given a material of its own. Returns the bone's name."""
+    slot = next((s for s in patch.material_slots if s.material and SHEET in s.material), None); mat = slot.material if slot else None
     if mat is None: raise ValueError(f'face_control: {patch.name} has no face sheet: make it with sheet.patch')
     if bone not in rig.data.bones: raise ValueError(f'face_control: {rig.name} has no bone "{bone}": give bone= the name of its head bone')
     info = dict(mat[SHEET]); frames = info['frames']; old_bone = _marked(rig, info['name']); name = old_bone or info['name'] + SUFFIX
     if len(name.encode()) > 63: raise ValueError(f'face_control: "{name}" is {len(name.encode())} bytes and a bone name holds 63: give the patch a shorter name')
     if old_bone and any(_sound(m, rig, old_bone) for _, m in _sheets()) or not old_bone and name in rig.data.bones:
         raise ValueError(f'face_control: {rig.name} already has "{name}": give the patch another name')
-    head = rig.data.bones[bone]; step = head.length * .1
+    if not old_bone and not rig.visible_get(): raise ValueError(f'face_control: {rig.name} is hidden or not in the view layer: show it, then call again')
+    head = rig.data.bones[bone]; step = (rig.data.bones[old_bone].get(STEP) if old_bone else None) or head.length * .1
+    if _driven(mat)[0] not in (None, rig) and any(m == mat and x != patch for x, m in _sheets()):
+        mat = mat.copy()
+        if patch.data.users > 1: slot.link = 'OBJECT'
+        slot.material = mat; skin = info.get('skin')
+        if skin and _rig_of(skin) not in (None, rig):      # the copy of the head that this rig moves
+            info['skin'] = next((x for x in bpy.context.scene.objects if x.type == 'MESH' and _rig_of(x) == rig and len(x.data.vertices) == len(skin.data.vertices)), skin)
     if not old_bone:
         row = sum(1 for b in rig.data.bones if SHEET in b)
         vl = bpy.context.view_layer; old = vl.objects.active; mode = rig.mode; vl.objects.active = rig
@@ -259,6 +305,7 @@ def face_control(rig, patch, bone='head'):
         rig.data.bones[name][SHEET] = info['name']
         group = rig.data.collections.get('face') or rig.data.collections.new('face'); group.assign(rig.data.bones[name])
         if 'order' in rig: rig['order'] = list(rig['order']) + [name]
+    rig.data.bones[name][STEP] = step
     p = rig.pose.bones[name]; p.rotation_mode = 'QUATERNION'; p.lock_location = (False, True, True); p.lock_rotation = (True,) * 3; p.lock_rotation_w = True; p.lock_scale = (True,) * 3
     for c in [c for c in p.constraints if c.type == 'LIMIT_LOCATION']: p.constraints.remove(c)
     c = p.constraints.new('LIMIT_LOCATION'); c.owner_space = 'LOCAL'; c.use_transform_limit = True
@@ -349,13 +396,20 @@ def check(quiet=False):
     """The faults of the face sheets in the scene: a picture that is gone, cut wrong or read through the wrong UV map; a control that is
     missing, muted, wired wrong, unlimited or keyed past its strip; a key that slides; a patch without its armature, sunk into the head or
     floating off it."""
-    notes = []; bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
+    notes = []; bpy.context.view_layer.update()
     sheets = _sheets()
+    if sheets and abs(bpy.context.scene.render.fps_base - 1) > 1e-6: notes.append(note(f'frames a second have a base of {bpy.context.scene.render.fps_base:g}: the .glb and the side file hold the times that Blender\'s exporter writes, which are not the times here', 'Set the base to 1 and the rate in frames a second'))
     if not sheets: notes.append(note('no face sheet here: nothing was checked', 'Make one with sheet.patch'))
     for o, mat in sheets:
         info = mat[SHEET]; name, n = info['name'], info['frames']; again = 'Call sheet.face_control(rig, patch) again'
         _wiring(o, mat, info, notes)
         rig, bone = _driven(mat); f = _driver(mat)
+        others = [x.name for x, m in sheets if m == mat and x != o]; own = _rig_of(o)
+        if others and rig and own and own != rig:
+            notes.append(must(f'{name}: {o.name} and {others[0]} share one material, so {o.name} shows what {rig.name} picks', f'Call sheet.face_control({own.name}, {o.name}): it gets a material of its own'))
+            continue
+        tex = next((x.image for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeTexImage'), None); wide = tex.size[0] if tex else 0
+        if wide >= 4096: notes.append((should if wide >= 8192 else note)(f'{name}: the strip is {wide} pixels wide, and many phones stop at 4096 or 8192: a wider one is not drawn', 'Smaller frames, or fewer of them in one strip'))
         if rig is None: notes.append(must(f'{name}: no bone picks its frame: the driver to the picture is gone, so the face never changes', again))
         else:
             step = info['step']
@@ -371,32 +425,47 @@ def check(quiet=False):
                 off = [v for v in values if not -.01 <= v <= n - 1 + .01 or abs(v - round(v)) > .01]
                 if off: notes.append(should(f'{name}: {act.name} keys "{bone}" at {off[0]:.2f} of a strip of frames 0 to {n - 1}', 'Key it with sheet.key'))
                 if any(k.interpolation != 'CONSTANT' for k in c.keyframe_points): notes.append(must(f'{name}: {act.name} slides "{bone}" between keys, so drawings show that nobody asked for', 'Key it with sheet.key, or set the keys to constant'))
-        _off_the_skin(o, mat, info, dg, notes)
+        _off_the_skin(o, mat, info, notes)
+    for rig, bone, name in dict.fromkeys((*_driven(m), m[SHEET]['name']) for _, m in sheets):
+        if rig: _pulled(rig, bone, name, notes)
     finding.done(notes, '', 'sheet.check', quiet, 'The face sheets are sound.')
     return notes
 
 
-def _off_the_skin(o, mat, info, dg, notes):
-    """Is the patch on the head: every point of it, as posed, just outside the skin?"""
-    from mathutils.bvhtree import BVHTree
+def _pulled(rig, bone, name, notes):
+    """Skin or hair with weight on a control bone moves when the drawing changes."""
+    for o in bpy.context.scene.objects:
+        g = o.vertex_groups.get(bone) if o.type == 'MESH' and _rig_of(o) == rig else None
+        n = sum(1 for v in o.data.vertices if any(x.group == g.index and x.weight > .001 for x in v.groups)) if g else 0
+        if n: notes.append(must(f'{name}: {n} points of {o.name} have weight on "{bone}", so they move when the drawing changes', f'Remove the vertex group "{bone}" from {o.name}, or bind it again with motion.bind_auto'))
+
+
+def _off_the_skin(o, mat, info, notes):
+    """Is the patch on the head: every point of it, as posed, just outside the skin? And has it a face wherever a frame draws?"""
     head = info.get('skin'); joined = any(p.material_index < len(o.material_slots) and not (o.material_slots[p.material_index].material and SHEET in o.material_slots[p.material_index].material) for p in o.data.polygons)
     if head is None or head.name not in bpy.context.scene.objects:
         if not joined: notes.append(should(f'{info["name"]}: the head it was laid on is not in the scene', 'Lay it again with sheet.patch'))
         return
-    sheets = {i for i, s in enumerate(head.material_slots) if s.material and SHEET in s.material}
-    ev = head.evaluated_get(dg); me = ev.to_mesh(); M = head.matrix_world
-    skin = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons if p.material_index not in sheets]); ev.to_mesh_clear()
+    with _no_outline(head):
+        skin = _skin(head); _on(o, mat, info, skin, notes)
+
+
+def _on(o, mat, info, skin, notes):
     slot = next(i for i, s in enumerate(o.material_slots) if s.material == mat)
-    ev = o.evaluated_get(dg); me = ev.to_mesh(); M = o.matrix_world
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); me = ev.to_mesh(); M = o.matrix_world
     mine = [p for p in me.polygons if p.material_index == slot]
     tex = next((x.image for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeTexImage'), None)
     layer = me.uv_layers.get(next((x.uv_map for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeUVMap'), ''))
     if tex and tex.size[0] and layer:                       # only where a frame draws: what sags under the skin in a clear cell is not seen
-        drawn = _inked(_pixels(tex)[..., 3], info['frames'])
-        def seen(p):
+        drawn = _inked(_pixels(tex)[..., 3], info['frames']); h, w = drawn.shape; have = np.zeros_like(drawn)
+        def cell(p):
             uv = [layer.data[i].uv for i in p.loop_indices]
-            return _covers(drawn, min(u.x for u in uv) * info['frames'], max(u.x for u in uv) * info['frames'], min(u.y for u in uv), max(u.y for u in uv))
-        mine = [p for p in mine if seen(p)]
+            return min(u.x for u in uv) * info['frames'], max(u.x for u in uv) * info['frames'], min(u.y for u in uv), max(u.y for u in uv)
+        for p in mine:
+            u0, u1, v0, v1 = cell(p); have[max(int(v0 * h + 1e-6), 0):int(np.ceil(v1 * h - 1e-6)), max(int(u0 * w + 1e-6), 0):int(np.ceil(u1 * w - 1e-6))] = True
+        lost = int((drawn & ~have).sum())
+        if lost: notes.append(must(f'{info["name"]}: a frame draws {lost} pixels where the patch has no face, so that part of the drawing is gone', 'Lay it again with sheet.patch: a changed strip needs a new patch'))
+        mine = [p for p in mine if _covers(drawn, *cell(p))]
     points = [M @ me.vertices[i].co for i in {i for p in mine for i in p.vertices}]
     faces = [(M @ p.center, (M.to_3x3() @ p.normal).normalized()) for p in mine]; ev.to_mesh_clear()
     lift = info['lift'] or 1e-4; sunk, far = 0, 0
@@ -412,7 +481,7 @@ def _off_the_skin(o, mat, info, dg, notes):
 def write(glb, rig=None):
     """Beside a .glb, '<name>.faces.json': what an engine needs to show the faces of one rig (given, or the only one). A .glb holds the
     strip, the patch and the bones' keys, but no driver, and it holds the keys as samples that slide: so the file lists, for each clip, the
-    keys as [seconds from the start of the clip, frame of the strip]. For posing by hand it also says where the bone rests, the direction
+    keys as [seconds from the start of the clip, frame of the strip] (an empty list: a clip with no face keys). For posing by hand it also says where the bone rests, the direction
     it moves in and the step."""
     mine = [(o, mat, *_driven(mat)) for o, mat in _sheets()]
     if not mine: raise ValueError('write: no face sheet in this scene')
@@ -424,17 +493,19 @@ def write(glb, rig=None):
         rig = rigs.pop()
     mine = [x for x in mine if x[2] == rig]
     if not mine: raise ValueError(f'write: no face sheet of {rig.name} has a control: call sheet.face_control first')
-    fps = bpy.context.scene.render.fps / bpy.context.scene.render.fps_base; out = []
+    fps = bpy.context.scene.render.fps * bpy.context.scene.render.fps_base; out = []          # as the glTF exporter counts
     for o, mat, _, bone in mine:
         info = mat[SHEET]; wrong = []; _wiring(o, mat, info, wrong)
         faults = [x for x in wrong if x.severity == 'must fix']
         if faults: raise ValueError(f'write: {faults[0]}')
         b = rig.data.bones[bone]; local = b.parent.matrix_local.inverted() @ b.matrix_local; clips = {}
-        for act, c in _clip_curves(rig, bone):
-            first = min(k.co.x for other in motion._keyed(act, motion._clips(rig)[act]) for k in other.keyframe_points)        # the exporter starts a clip at its first key
-            clips[act.name] = [[round((k.co.x - first) / fps, 5), min(max(math.floor(k.co.y / info['step'] + .5), 0), info['frames'] - 1)] for k in c.keyframe_points]
+        curves = dict(_clip_curves(rig, bone))
+        for act, slot in motion._clips(rig).items():
+            if not motion._keyed(act, slot): continue
+            first = int(act.frame_range[0])                  # where the exporter starts a clip: its own range if it has one, else the first key of any slot
+            clips[act.name] = [[round((k.co.x - first) / fps, 5), min(max(math.floor(k.co.y / info['step'] + .5), 0), info['frames'] - 1)] for k in curves[act].keyframe_points] if act in curves else []
         out.append({'material': mat.name, 'frames': info['frames'], 'names': list(info['names']), 'node': b.name, 'rest': [round(x, 6) for x in local.to_translation()],
                     'axis': [round(x, 6) for x in local.to_3x3().col[0].normalized()], 'step': round(info['step'], 6), 'clips': clips})
-    path = os.path.splitext(os.path.abspath(glb))[0] + '.faces.json'
+    path = os.path.splitext(os.path.abspath(bpy.path.abspath(glb)))[0] + '.faces.json'
     with open(path, 'w', encoding='utf-8') as f: json.dump({'format': 'face sheets', 'version': '1.0', 'sheets': out}, f, indent=1)
     return path
