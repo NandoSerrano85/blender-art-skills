@@ -139,18 +139,18 @@ def curves(rig, bone, what):
 @case('gait_notes: a standing foot that moves against the ground is named')
 def _():
     _, rig = figure(); m.gait(rig, 'walk'); rig.animation_data.action['ground'] *= 1.2
-    flagged(m.gait_notes(rig, quiet=True)['notes'], 'moves against the ground')
+    n = m.gait_notes(rig, quiet=True)['notes']; expect(flagged(n, 'moves against the ground'), f'not named: {n}')
 
 
 @case('gait_notes: a landing with a snap is named')
 def _():
-    _, rig = figure(); w = m.gait(rig, 'walk'); n = w['frames']
-    for c in curves(rig, 'thigh.L', 'rotation_quaternion'):       # the frame before the heel lands, held back where the leg was two frames earlier
-        v = c.evaluate(w['start'] + n - 3)
-        for k in c.keyframe_points:
-            if abs(k.co.x - (w['start'] + n - 1)) < .5: k.co.y = v
+    _, rig = figure(); w = m.gait(rig, 'walk')
+    for c in curves(rig, 'thigh.L', 'rotation_quaternion'):       # the frame after the heel lands, the thigh thrown forward by itself
+        if c.array_index == 1:
+            for k in c.keyframe_points:
+                if abs(k.co.x - (w['start'] + 1)) < .5: k.co.y += .09
         c.update()
-    flagged(m.gait_notes(rig, quiet=True)['notes'], 'snaps as it lands')
+    n = m.gait_notes(rig, quiet=True)['notes']; expect(flagged(n, 'snaps as it lands'), f'not named: {n}')
 
 
 @case('gait_notes: a sole under the floor and one over it are named')
@@ -161,7 +161,7 @@ def _():
         for c in curves(rig, 'hips', 'location'):
             for k in c.keyframe_points: k.co.y += up[c.array_index]
             c.update()
-        flagged(m.gait_notes(rig, quiet=True)['notes'], words)
+        n = m.gait_notes(rig, quiet=True)['notes']; expect(flagged(n, words), f'not named: {n}')
 
 
 @case('gait_notes: a loop that does not close is named')
@@ -171,7 +171,7 @@ def _():
         for k in c.keyframe_points:
             if abs(k.co.x - w['end']) < .5: k.co.y += .06 if c.array_index == 1 else 0
         c.update()
-    flagged(m.gait_notes(rig, quiet=True)['notes'], 'loop')
+    n = m.gait_notes(rig, quiet=True)['notes']; expect(flagged(n, 'at the join'), f'not named: {n}')
 
 
 if __name__ == '__main__': main()
