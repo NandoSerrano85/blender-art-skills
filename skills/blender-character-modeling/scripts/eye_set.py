@@ -639,16 +639,59 @@ def _jaw_z(y):
     return JAW[-1][1]
 
 
+# The depth of the face below the eyes and beside them, in hundredths of the head's height behind the middle of the brow line (z .55); minus
+# stands in front of it. Per distance from the middle line x, (height z, depth); None: as the head was. The proportions were measured on two
+# free VRoid models (CC0) and rounded: at every height under the eyes the depth only grows from the middle outward, the nose is a small wedge
+# over several rows, the chin keeps up with the lips, and the sides come forward so that the face is not round. No surface of theirs is copied.
+BROW = .55
+SLACK = 1.5e-3      # how far the thin plate may miss the table: more is smoother
+DEPTH = (
+    (.00, ((.015, None), (.04, 5.4), (.06, 5.0), (.10, 3.6), (.14, 2.4), (.175, 1.4), (.19, .4), (.21, -1.2), (.24, -4.1), (.26, -3.9), (.29, -1.5), (.31, -.2), (.34, 1.2), (.39, 2.5), (.47, None), (.62, None), (.76, None))),
+    (.03, ((.015, None), (.04, 5.8), (.06, 5.4), (.10, 4.2), (.14, 3.0), (.175, 2.2), (.19, 1.8), (.21, .6), (.24, -1.6), (.26, -1.4), (.29, .2), (.31, 1.1), (.34, 2.1), (.39, 3.0), (.47, None), (.62, None), (.76, None))),
+    (.06, ((.015, None), (.04, 6.6), (.06, 6.2), (.10, 4.8), (.14, 3.8), (.175, 3.2), (.21, 2.5), (.26, 2.1), (.31, 2.8), (.36, 3.9), (.39, 4.0), (.47, None), (.62, None), (.76, None))),
+    (.12, ((.02, None), (.10, None), (.16, 5.6), (.21, 4.2), (.26, 4.0), (.31, 5.0), (.34, 5.6), (.39, 6.0), (.49, None), (.64, None), (.76, None))),
+    (.20, ((.08, None), (.16, 15.5), (.21, 9.4), (.26, 7.9), (.31, 8.2), (.36, 8.8), (.41, 9.2), (.52, None), (.64, None), (.76, None))),
+    (.28, ((.14, None), (.21, 18.0), (.31, 15.5), (.40, 14.4), (.50, 12.4), (.58, 13.6), (.70, None), (.78, None))),
+    (.355, ((.0, None), (.4, None), (.76, None))),
+)
+
+
+def _reshape(head):
+    """How far each place of the face goes back or forward to have the depths of DEPTH: a function of (x, z). A thin plate laid through
+    the moves at the places of the table and their mirrors, a little slack so that it has no ripples."""
+    import numpy as np
+    surface = Surface(head.shape, [tuple(p.vertices) for p in head.mesh.data.polygons])
+    def front(x, z):
+        p = surface.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
+        return None if p is None else p.y
+    brow = front(0, BROW)
+    places, moves = [], []
+    for x, rows in DEPTH:
+        for z, depth in rows:
+            was = None if depth is None else front(x, z)
+            move = 0.0 if was is None else brow + depth / 100 - was
+            for s in ((x,) if x == 0 else (x, -x)): places.append((s, z)); moves.append(move)
+    P = np.array(places)
+    def plate(d2): return np.where(d2 > 0, d2 * np.log(np.maximum(d2, 1e-12)), 0.0)
+    A = plate(((P[:, None] - P[None]) ** 2).sum(-1)) + SLACK * np.eye(len(P))
+    B = np.column_stack((np.ones(len(P)), P))
+    w = np.linalg.solve(np.block([[A, B], [B.T, np.zeros((3, 3))]]), np.concatenate((moves, (0, 0, 0))))
+    def at(x, z):
+        return float(w[:-3] @ plate(((P - (x, z)) ** 2).sum(-1)) + w[-3] + w[-2] * x + w[-1] * z) * _ease((.40 - abs(x)) / .06) * _ease((.80 - z) / .14)
+    return at
+
+
 def jaw_line(head, amount=1.0):
-    """The face of a head from cuts in clay: a jaw line from under the ear to the chin, under which the skin turns in toward the neck, the
-    cheek fullest under the eye, and a small pointed nose. The outline seen from the front does not change: a point moves either front or
-    back, or stands behind the widest place of its height. amount: 0 to 1.5. Call it before socket() and before anything is drawn."""
+    """The face of a head from cuts in clay: a jaw line from under the ear to the chin, under which the skin turns in toward the neck, and
+    the front of the face given the depths of DEPTH (a small wedge of a nose, cheeks that fall away outward and no hollow beside the nose,
+    the sides forward). The outline seen from the front does not change: a point moves either front or back, or stands behind the widest
+    place of its height. amount: 0 to 1.5. Call it before socket() and before anything is drawn."""
     if not hasattr(head, '_cut'): raise ValueError('jaw_line: only a head from cuts (figure.Head.from_cuts) has the places it is made by')
     if getattr(head, 'socket', None): raise ValueError('jaw_line: give the head its jaw before socket() cuts the eyes into it')
     if head.mesh.data.shape_keys: raise ValueError('jaw_line: before any shape key is made')
     if not 0 <= amount <= 1.5: raise ValueError(f'jaw_line: amount={amount!r} is from 0 to 1.5')
-    F = head.face; ex, ez, ew, nz = F['eye_x'], F['eye_z'], F['eye_width'], F['nose_z']
     bell = lambda *t: math.exp(-sum(v * v for v in t))
+    move = _reshape(head)
     points = []
     for p in head.shape:
         x, y, z = p; zz = max(0.0, min(1.0, z)); mid = head._mid(zz)
@@ -657,11 +700,7 @@ def jaw_line(head, amount=1.0):
         turn = below * behind * _ease((.20 - y) / .10)
         x *= 1 - .48 * min(amount, 1.2) * turn
         z += .030 * amount * behind * bell((y + .14) / .11) * _ease((.15 - z) / .06) * _ease((y + .27) / .08) * _ease((z - .008) / .02)       # the floor of the mouth, flatter
-        if y < mid:                                                        # the front half: only forward and back
-            front = _ease((mid - y) / .12)
-            y -= .028 * amount * front * bell((abs(x) - ex - ew * .10) / .085, (z - ez + .125) / .062)          # the cheek under the eye
-            y -= .020 * amount * bell(x / .017, (z - nz) / (.020 if z > nz else .008))                          # the tip of the nose
-            y += .006 * amount * bell((abs(x) - .11) / .06, (z - .10) / .040)                                    # a plane from cheek to chin
+        if y < mid: y += amount * _ease((mid - y) / .10) * move(p.x, p.z)   # the front half: only forward and back
         points.append(Vector((x, y, z)))
     for v, p in zip(head.mesh.data.vertices, points): v.co = head.at + p * head.size
     head.mesh.data.update(); bpy.context.view_layer.update()
