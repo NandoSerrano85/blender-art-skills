@@ -662,6 +662,10 @@ def _():
     keys = box.data.shape_keys.animation_data.action; keys.name = 'breathe'; m.event(keys, 'puffed', 25)
     g, f = both(rig)
     expect(g['events'].get('breathe') == [('puffed', 1.0)], f'{g["events"]}: {g["notes"]}'); expect(says(f, 'events of breathe are not written'), f'{f["notes"]}')
+    # keys of the shapes in a slot of the rig's own action are inside the rig's take: nothing to say
+    reset(); rig, box, walk = character(); box.shape_key_add(name='Basis'); k = box.shape_key_add(name='puff'); keys = box.data.shape_keys
+    keys.animation_data_create(); keys.animation_data.action = walk; keys.animation_data.action_slot = walk.slots.new('KEY', keys.name); k.value = 0; k.keyframe_insert('value', frame=11); k.value = 1; k.keyframe_insert('value', frame=35)
+    r = m.export_fbx(out('shared.fbx'), rig); expect(not any('of the shape keys' in n for n in r['notes']), f'{r["notes"]}')
 
 
 @case('a .gltf has events of its own, and an events file that belongs to another model is not applied and says so')

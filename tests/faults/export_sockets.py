@@ -219,4 +219,8 @@ FIXES = [
      "if not callable(real): raise", "if False: raise", T, 'an FBX add-on that has changed'),
     ('handover: the events file is named when the file cannot be read back', M,
      "'events': {}, 'events_file': timed,", "'events': {},", T, 'an FBX add-on that has changed'),
+    ("handover: shape keys that share the rig's action are no alarm", M,
+     "if a in mine: continue", "if False: continue", T, 'shape key clips go into'),
+    ('export: a thing that goes out still has no events', E,
+     "if o not in as_is or ending == '.usda':", "if ending == '.usda':", T, 'a muted strip'),
 ]
