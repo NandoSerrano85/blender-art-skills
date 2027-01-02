@@ -545,7 +545,7 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
     F = head.face; x = F['eye_x'] if x is None else x; z = F['eye_z'] if z is None else z; width = F['eye_width'] if width is None else width
     height = F['eye_height'] if height is None else height; tilt = F['eye_tilt'] if tilt is None else tilt
     brow = F['brow_height'] if brow is None else brow; open = 1.0 - .4 * F['lid'] if open is None else open
-    lie = .35 if hasattr(head, '_cut') else 1.0      # from cuts: lie close to the skin, or from the side the eye stands proud of the face
+    lie = .2 if hasattr(head, '_cut') else 1.0       # from cuts: lie close to the skin, or from the side the eye stands proud of the face
     made = []; oval = lambda cx, cz, a, b, n=40: [(cx + a * math.cos(6.283185 * i / n), cz + b * math.sin(6.283185 * i / n)) for i in range(n)]
     for s, side in ((1, 'L'), (-1, 'R')):
         ct, st = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
@@ -584,7 +584,7 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
             made.append(head.stroke('lower lash.' + side, [put(u, dn(u) - .03) for u in (.05, .35, .65, .90)], [.02 * lash, .30 * lash, .40 * lash, .15 * lash], m['lash'], .0110 * lie)); top = hi
             made.append(head.stroke('fold.' + side, [put(u, up(u * .92) + .27) for u in (-.55, -.1, .4, .85)], [.03 * lash, .22 * lash, .25 * lash, .04 * lash], m.get('fold', m['lash']), .0110 * lie))
         bz = z + height * .5 * max(top, .5) + brow * .42; bt = math.tan(math.radians(brow_tilt))
-        made.append(head.stroke('brow.' + side, [(s * (x + (u - .02) * width * .62), bz - (u * u) * .020 - u * .5 * bt * width) for u in (-1, -.4, .3, 1)], [w * F['brow_weight'] for w in (.013, .017, .014, .002)], m['brow'], .012 * lie))
+        made.append(head.stroke('brow.' + side, [(s * (x + (u - .02) * width * .62), bz - (u * u) * .020 - u * .5 * bt * width) for u in (-1, -.4, .3, 1)], [w * F['brow_weight'] for w in (.013, .017, .014, .002)], m['brow'], .012 * (lie if lie == 1 else .12)))
     return made
 
 
@@ -593,21 +593,21 @@ def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0, mm=False):
     a fold (.face['fold']) gets it drawn too, one line on each side in m['fold'] ('crease.L', 'crease.R'). mm: z, width and x in millimetres."""
     if mm: z, width, x = (None if v is None else head.mm(v) for v in (z, width, x))
     F = head.face; z = F['mouth_z'] if z is None else z; width = F['mouth_width'] if width is None else width; smile = F['mouth_curve'] if smile is None else smile
-    full = .4 + .6 * F['lips']
+    full = .4 + .6 * F['lips']; lie = .2 if hasattr(head, '_cut') else 1.0        # from cuts: as eyes()
     c = lambda u: z + smile * .030 * (u * u - .45)
     creases = []
     if F['fold'] > 0:                                   # a drawn line: light and shadow alone leave a box round the mouth, or nothing
         (ax, az), (bx, bz) = _fold_line(F); more = max(0, smile - max(F['mouth_curve'], 0)); weight = .0042 * F['fold'] * (1 + .5 * more); az += .004 * more; bz += .008 * more     # a smile deepens it
         for s, side in ((1, 'L'), (-1, 'R')):
             line = [(s * (ax + (bx - ax) * t + .012 * math.sin(math.pi * t)), az + (bz - az) * t) for t in (.08, .30, .52, .76)]
-            creases.append(head.stroke('crease.' + side, line, [w * weight for w in (.25, 1, .8, .15)], m.get('fold', m['line']), .008))
-    if open <= 0: return creases + [head.stroke('mouth', [(x + u * width / 2, c(u)) for u in (-1, -.5, 0, .5, 1)], [w * full for w in (.002, .0062, .0052, .0062, .002)], m['line'], .010)]
+            creases.append(head.stroke('crease.' + side, line, [w * weight for w in (.25, 1, .8, .15)], m.get('fold', m['line']), .008 * lie))
+    if open <= 0: return creases + [head.stroke('mouth', [(x + u * width / 2, c(u)) for u in (-1, -.5, 0, .5, 1)], [w * full for w in (.002, .0062, .0052, .0062, .002)], m['line'], .010 * lie)]
     h = width * .72 * open; U = [-1 + 2 * i / 20 for i in range(21)]
     top, low = [(x + u * width / 2, c(u)) for u in U], [(x + u * width / 2 * .98, c(u) - h * (1 - abs(u) ** 2.4) ** .7) for u in reversed(U)]
     ring = (top + low)[::-1]; lo = lambda u: c(u) - h * (1 - abs(u) ** 2.4) ** .7 + .001
     V = [-.60 + 1.2 * i / 14 for i in range(15)]; t = [(x + u * width / 2, lo(u)) for u in V] + [(x + u * width / 2, lo(u) + h * .42 * (1 - (u / .61) ** 2)) for u in reversed(V)]
-    inside = head._band('mouth', [(x + u * width / 2, c(u) - h * (1 - abs(u) ** 2.4) ** .7, c(u)) for u in [.999 * u_ for u_ in U]], m['inside'], .006) if head.face_given else head.decal('mouth', ring, m['inside'], .006)
-    return creases + [inside, head.decal('tongue', t, m['tongue'], .008), head.stroke('lip', top[::4] + [top[-1]], [w * full for w in (.003, .0075, .0075, .003)], m['line'], .011)]
+    inside = head._band('mouth', [(x + u * width / 2, c(u) - h * (1 - abs(u) ** 2.4) ** .7, c(u)) for u in [.999 * u_ for u_ in U]], m['inside'], .006 * lie) if head.face_given else head.decal('mouth', ring, m['inside'], .006)
+    return creases + [inside, head.decal('tongue', t, m['tongue'], .008 * lie), head.stroke('lip', top[::4] + [top[-1]], [w * full for w in (.003, .0075, .0075, .003)], m['line'], .011 * lie)]
 
 
 def nose(head, material, z=None, size=None, side=1, mm=False):
@@ -679,6 +679,8 @@ def on_head(head, a0, a1, z0, z1, lift=.05, drop=0.0, flick=0.0, points=8):
 def _past_ears(head, path):
     """A lock's path led out round the ears of a head with age= or face=: ears that are long or stand off would show through the hair."""
     if not head.face_given: return path
+    if hasattr(head, '_cut') and all(head.face[k] <= CONTROLS[k][3] for k in ('ear_size', 'ear_out')): return path      # usual ears on a head from cuts stay
+    # under the locks as they fall: leading them round (short steps, pushed out) made the shade on the hair ragged
     F = head.face; grown = F['ear_size'] / .17; ear = _ear_path(head, F['ear_z'], grown)
     reach = _curve([(h, x + r * F['ear_size'] / .17 * .55) for (x, _, h), r in zip(ear, (.022, .046, .058, .030))])
     low, high = ear[0][2] - .07, ear[-1][2] + .06

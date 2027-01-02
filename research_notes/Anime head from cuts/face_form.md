@@ -51,7 +51,7 @@ So the new head's lower far eye is not lost to its nose or hollows: its eyes are
 
 ## Drawn eyes lie closer to the skin (`lashes.jpg`)
 
-Each layer of `eyes()` stood .004 to .014 head heights in front of the skin, which from the side is a shell standing off the face. On heads from cuts the lifts of the eyes and brows are now 0.35 of that, and of the drawn nose 0.12 (at 0.35 it still stood off a pointed tip); the sheets above were rendered with the old lifts. The kit's own heads keep theirs.
+Each layer of `eyes()` stood .004 to .014 head heights in front of the skin, which from the side is a shell standing off the face. On heads from cuts the lifts of the eyes and mouth are now 0.2 of that, and of the brows and the drawn nose 0.12; the sheets of this section's time were rendered with higher ones. The kit's own heads keep theirs.
 
 ![the eyes at 60, 75 and 90 degrees, before and after](lashes.jpg)
 

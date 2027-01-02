@@ -304,7 +304,7 @@ def _():
 def _():
     def lifts(cuts):
         reset(); h = f.Head.from_cuts(ROWS, face=PLACES) if cuts else f.Head()
-        m = {k: bpy.data.materials.new(k) for k in MATS}; parts = f.eyes(h, m) + f.nose(h, m['line']); bpy.context.view_layer.update()
+        m = {k: bpy.data.materials.new(k) for k in MATS}; parts = f.eyes(h, m) + f.nose(h, m['line']) + f.mouth(h, m); bpy.context.view_layer.update()
         out = {}
         for o in parts:
             gaps = []
@@ -315,7 +315,7 @@ def _():
             out[o.name] = (min(gaps), sorted(gaps)[len(gaps) // 2])
         return out
     low, own = lifts(True), lifts(False)
-    for name in ('eye white.L', 'iris.L', 'pupil.L', 'lash.L', 'brow.L', 'nose'):
+    for name in ('eye white.L', 'iris.L', 'pupil.L', 'lash.L', 'brow.L', 'nose', 'mouth'):
         expect(low[name][1] < .45 * own[name][1], f'{name} stands {low[name][1]:.4f} off a head from cuts and {own[name][1]:.4f} off the kit\'s')
     expect(low['eye white.L'][0] > 0, f'the eye white goes under the skin: {low["eye white.L"][0]:.5f}')
     expect(low['eye white.L'][1] < low['iris.L'][1] < low['pupil.L'][1] < low['lash.L'][1], 'the layers are out of order')
@@ -356,6 +356,16 @@ def _():
     expect(plain != co(**f.CUTS['young'])[0], 'the young head is the same')
     near(co(face={'eye_height': .16})[1]['eye_height'], .16, 1e-9, 'eye_height beside the standard'); near(co(face={'eye_height': .16})[1]['eye_z'], face['eye_z'], 1e-9, 'eye_z of the standard')
     expect(co(form=0)[0] != plain, 'form=0 beside the standard changes nothing')
+
+
+
+@case('hair on a head from cuts with usual ears falls as on a plain head; large ears are still led round')
+def _():
+    def locks(led, **face):
+        reset(); h = f.Head.from_cuts(face=face); h.face_given = led
+        return [tuple(v.co) for o in f.hair(h, bpy.data.materials.new('hair')) for v in o.data.vertices]
+    expect(locks(True) == locks(False), 'usual ears move the hair')
+    expect(locks(True, ear_size=.22, ear_out=.4) != locks(False, ear_size=.22, ear_out=.4), 'large ears are not led round')
 
 
 main()
