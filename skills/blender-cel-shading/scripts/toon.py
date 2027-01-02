@@ -5,6 +5,7 @@
     t.light((-0.5, -0.7, 0.6))                              # one direction for the whole picture
     red = t.toon('red', '#e2574c')                          # the shadow colour is worked out, or give your own
     t.ink(obj, 0.012);  t.creases(obj, 0.008)               # outline, then the lines inside the form
+    t.toon('cloth', '#5a6fa8', normal_map='folds.png', rim_from=(.6, .7, .4))      # baked folds in the shadow edge, a rim aimed in the world
     t.ink_mesh(obj, 0.012)                                  # the outline inside the mesh itself, for a file that leaves Blender
     t.look(objects, 'fish.look.json')                       # the look as data beside fish.glb
 
@@ -98,8 +99,89 @@ class _N:
         return n.outputs[2]
 
 
+# ------------------------------------------------------------------ the pictures a material reads as numbers
+def _data_picture(given, what):
+    """An image that holds numbers and not colour: given as an image or as a path. A path that is not loaded yet is loaded as data."""
+    if isinstance(given, bpy.types.Image): img = given
+    else:
+        before = set(bpy.data.images)
+        try: img = bpy.data.images.load(bpy.path.abspath(str(given)), check_existing=True)
+        except RuntimeError as e: raise ValueError(f'{what}: {given} cannot be read as a picture ({str(e).strip()[:120]})')
+        if img not in before: img.colorspace_settings.name = 'Non-Color'
+    if not img.colorspace_settings.is_data:
+        raise ValueError(f'{what}: {img.name} is read as colour ({img.colorspace_settings.name}), which bends every number in it. Set image.colorspace_settings.name = "Non-Color"')
+    if not img.size[0] or not img.size[1]: raise ValueError(f'{what}: {img.name} holds no pixels')
+    return img
+
+
+def _pixels_of(img):
+    import numpy as np
+    w, h = img.size; a = np.empty(w * h * img.channels, np.float32); img.pixels.foreach_get(a); a = a.reshape(h, w, img.channels)
+    return a if img.channels >= 3 else np.repeat(a[..., :1], 3, axis=2)
+
+
+def green_of(image):
+    """Which way up the green channel of a tangent normal map is: 'up' (OpenGL, what Blender reads), 'down' (DirectX), or None when the
+    picture cannot say. The slopes a map gives must be those of one surface: how the slope across changes going up equals how the slope
+    up changes going across. With green turned over the two come out opposite. Folds or ridges that run straight across or straight up
+    have neither, and nothing can be told from them; noise drowns it too."""
+    import numpy as np
+    a = _pixels_of(image)[..., :3].astype(np.float64); good = a.max(axis=2) > 2 / 255
+    k = max(1, max(a.shape[:2]) // 256); h, w = a.shape[0] // k * k, a.shape[1] // k * k
+    if k > 1:
+        a = a[:h, :w].reshape(h // k, k, w // k, k, 3).mean(axis=(1, 3)); good = good[:h, :w].reshape(h // k, k, w // k, k).all(axis=(1, 3))
+    if min(a.shape[:2]) < 3: return None
+    n = a * 2 - 1; z = np.maximum(n[..., 2], 0.2); p, q = -n[..., 0] / z, -n[..., 1] / z
+    inner = good[1:-1, 1:-1] & good[:-2, 1:-1] & good[2:, 1:-1] & good[1:-1, :-2] & good[1:-1, 2:]      # pixel rows run up the picture
+    up = (p[2:, 1:-1] - p[:-2, 1:-1])[inner]; across = (q[1:-1, 2:] - q[1:-1, :-2])[inner]
+    if up.size < 16: return None
+    cap = np.percentile(np.maximum(np.abs(up), np.abs(across)), 99.5); keep = np.maximum(np.abs(up), np.abs(across)) <= cap      # seams give jumps that belong to no surface
+    up, across = up[keep], across[keep]; size = math.sqrt(float((up * up).sum()) * float((across * across).sum()))
+    if size <= 0 or math.sqrt(size / up.size) < 2e-3: return None
+    c = float((up * across).sum()) / size
+    return 'up' if c > 0.4 else 'down' if c < -0.4 else None
+
+
+def _normal_picture(given):
+    import numpy as np
+    img = _data_picture(given, 'normal_map'); a = _pixels_of(img)[..., :3]; used = a.max(axis=2) > 2 / 255      # what a bake never wrote is black
+    if not used.any(): raise ValueError(f'normal_map: {img.name} is black all over, so it is no normal map. Bake it (uv_bake.bake_set)')
+    v = a[used] * 2 - 1; high = float((v[:, 2] > 0).mean()); unit = float((np.abs(np.linalg.norm(v, axis=1) - 1) < 0.25).mean())
+    if high < 0.9 or unit < 0.9:
+        raise ValueError(f'normal_map: {img.name} is no tangent normal map: blue is high in {high:.0%} of it and {unit:.0%} of its points are a direction of length 1 (a flat spot is 128, 128, 255). '
+                         'A colour, roughness or height picture, or an object-space map, cannot be read here')
+    if green_of(img) == 'down' and img.get('green') != 'up':
+        raise ValueError(f'normal_map: the green channel of {img.name} is the other way up (a DirectX map): Blender reads OpenGL maps, and bumps would be lit as hollows along it. '
+                         'Turn green over (1 - green). If the map is right, set image["green"] = "up"')
+    return img
+
+
+def _direction(given):
+    """rim_from as a direction in the world, or the name of an empty that gives one."""
+    if isinstance(given, str):
+        if given not in bpy.data.objects: raise ValueError(f'rim_from: there is no object named {given!r}. Make it with toon.light(direction, name={given!r}), or give (x, y, z)')
+        return bpy.data.objects[given]
+    try: v = Vector(given)
+    except (TypeError, ValueError): v = None
+    if v is None or len(v) != 3 or not all(map(math.isfinite, v)) or v.length < 1e-6:
+        raise ValueError(f'rim_from is a direction in the world, (x, y, z) and not all zero, or the name of an empty: not {given!r}')
+    return v.normalized()
+
+
+def _driven(n, obj):
+    """The way an empty's Z axis points, read live into a shader (driver paths count columns first)."""
+    vec = n.add('CombineXYZ')
+    for i in range(3):
+        d = vec.inputs[i].driver_add('default_value').driver
+        d.type, d.expression = 'SCRIPTED', 'v'
+        var = d.variables.new(); var.name, var.type = 'v', 'SINGLE_PROP'
+        var.targets[0].id, var.targets[0].data_path = obj, f'matrix_world[2][{i}]'
+    return n.v('NORMALIZE', vec.outputs[0])
+
+
 def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
-         fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=()):
+         fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=(),
+         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, on=()):
     """One flat material.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
@@ -110,7 +192,24 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     picture: a colour picture placed by UVs, for a painted or baked surface; it must hold no light of its own (bake_hero_asset takes it out).
     color is then the one colour that stands for it: its shadow is turned and darkened the way shadow_of(color) is.
     layers: [(attribute, colour) or (attribute, colour, shadow), ...], other colours painted over color where that point attribute (0 to 1) is over a half, each
-    over those before it, with a torn edge about a metre wide: a drawn ground from the masks of a layered one, e.g. ('mask.path', '#e2c98c')."""
+    over those before it, with a torn edge about a metre wide: a drawn ground from the masks of a layered one, e.g. ('mask.path', '#e2c98c').
+    normal_map: a baked tangent normal map (an image or a path; OpenGL, read as data) on the mesh's UV map. It moves the edge of the shadow
+    and of deep, so sculpted folds and muscles cut the tones with no more faces. The highlight and the rims keep the plain normal.
+    normal_mask: a black and white picture on the same UVs; where it is white the plain surface normal stays (a face, a clean patch).
+    on: the objects that will wear the material: one without a UV map is refused here. cel_check.check asks again of whatever wears it.
+    rim_from: a second rim, aimed: a direction (x, y, z) in the world, from the surface toward where the rim should come from, whatever the
+    light does. It paints the edge of the form (rim_width) on that side, in rim_from_color (rim_color). (0, 0, 1) is along the top;
+    (.6, .7, .4) is down one side and over the top, as a lamp behind and to the right. rim_width=1.1 drops the edge and paints all that
+    faces that way. In the world it stays put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
+    the name of an empty made by light(direction, name=...) and parent that."""
+    if normal_mask is not None and normal_map is None: raise ValueError('normal_mask without normal_map: there is nothing for it to hold back')
+    bumps = _normal_picture(normal_map) if normal_map is not None else None
+    hold = _data_picture(normal_mask, 'normal_mask') if normal_mask is not None else None
+    aim = _direction(rim_from) if rim_from is not None else None
+    if bumps:
+        worn = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material and s.material.name == name for s in o.material_slots)]
+        bare = sorted({o.name for o in [*(on if isinstance(on, (list, tuple)) else [on]), *worn] if o.type == 'MESH' and not o.data.uv_layers})
+        if bare: raise ValueError(f'normal_map: {", ".join(bare[:4])} has no UV map, so the picture cannot be placed and its bends point anywhere. Unwrap it (uv_bake.unwrap)')
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     n = _N(mat)
@@ -125,7 +224,16 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         var = d.variables.new(); var.name, var.type = 'v', 'SINGLE_PROP'
         var.targets[0].id, var.targets[0].data_path = lamp, f'matrix_world[2][{i}]'
     L = n.v('NORMALIZE', vec.outputs[0])
-    lit = n.v('DOT_PRODUCT', normal, L)
+    bent = normal                                           # the normal that the tones read: the surface's own, or the one a normal map gives
+    if bumps:
+        img = n.add('TexImage'); img.image = bumps; img_bumps = img.outputs[0]
+        node = n.add('NormalMap', {'Color': img_bumps})
+        bent = node.outputs[0]
+        if hold:                                            # normalise(bumpy + mask (plain - bumpy)). The map stands first: a writer that
+            m = n.add('TexImage'); m.image = hold           # takes the first picture for a normal then never takes the mask for one
+            back = n.add('VectorMath', operation='SCALE'); n.put(back, 0, n.v('SUBTRACT', normal, bent)); n.put(back, 'Scale', m.outputs[0])
+            bent = n.v('NORMALIZE', n.v('ADD', bent, back.outputs[0]))
+    lit = n.v('DOT_PRODUCT', bent, L)
     if paint:
         a = n.add('Attribute', attribute_name=paint)
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', a.outputs['Fac'], 0.5), 2.0))
@@ -134,14 +242,15 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': co, 'Scale': 9 * texture_scale, 'Detail': 4.0}).outputs[0], 0.5), 0.5))
     tone = n.step(lit, at, soft)
     if cast:
-        s = n.add('ShaderToRGB'); n.nt.links.new(n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)}).outputs[0], s.inputs[0])
+        s = n.add('ShaderToRGB'); flat_ = n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)}); n.nt.links.new(flat_.outputs[0], s.inputs[0])
+        if bumps: n.nt.links.new(bent, flat_.inputs['Normal'])     # or the sun's own edge would cut off what the map turns toward the light
         bw = n.add('RGBToBW', {'Color': s.outputs[0]}).outputs[0]
         tone = n.m('MINIMUM', tone, n.step(bw, 2.0, 0.8))         # the sun is far brighter than any sky, so only its shadow falls below this
     dark = shadow or shadow_of(color); lit_col, dark_col = color, dark
     if picture:
         img = n.add('TexImage'); img.image = picture if isinstance(picture, bpy.types.Image) else bpy.data.images.load(bpy.path.abspath(str(picture)), check_existing=True)
         if img.image.colorspace_settings.name != 'sRGB': img.image.colorspace_settings.name = 'sRGB'          # setting it again would empty a picture that is not on disk yet
-        lit_col = img.outputs[0]; k = [min(1.0, d / max(c, 1e-3)) for c, d in zip(lin(color)[:3], lin(dark)[:3])]
+        lit_col = lit_picture = img.outputs[0]; k = [min(1.0, d / max(c, 1e-3)) for c, d in zip(lin(color)[:3], lin(dark)[:3])]
         x = n.add('Mix', data_type='RGBA', blend_type='MULTIPLY'); x.inputs[0].default_value = 1; n.nt.links.new(lit_col, x.inputs[6]); x.inputs[7].default_value = (*k, 1); dark_col = x.outputs[2]
     for layer in layers:
         attribute, colour = layer[0], layer[1]; under = layer[2] if len(layer) > 2 else shadow_of(colour)
@@ -174,10 +283,16 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     if rim:
         edge = n.step(n.m('SUBTRACT', 1.0, n.v('DOT_PRODUCT', normal, view)), 1 - rim_width, 0.03)
         col = n.mix(n.m('MULTIPLY', n.m('MULTIPLY', edge, n.step(lit, 0.0, 0.2)), rim), col, rim_color)
+    if aim is not None:
+        way = _driven(n, aim) if isinstance(aim, bpy.types.Object) else aim
+        edge = n.step(n.m('SUBTRACT', 1.0, n.v('DOT_PRODUCT', normal, view)), 1 - rim_width, 0.03)
+        col = n.mix(n.m('MULTIPLY', n.m('MULTIPLY', edge, n.step(n.v('DOT_PRODUCT', normal, way), 0.0, 0.2)), rim_from_strength), col, rim_from_color or rim_color)
+    if bumps:                                               # a .glb writer takes the first picture it meets for the glow. This names it: the paint, else the normal map.
+        col = n.mix(1.0, lit_picture if picture else img_bumps, col)      # factor 1: what is drawn is col, and the mask is never the file's picture
     em, out = n.add('Emission', {'Color': col}), n.add('OutputMaterial')
     n.nt.links.new(em.outputs[0], out.inputs['Surface'])
     mat.diffuse_color = lin(color)
-    made = {'base': color, 'shadow': dark, 'deep': (deep if isinstance(deep, str) else shadow_of(dark, 0.82)) if deep else '', 'rim': rim_color if rim else '', 'band': band[2] if band else '', 'fade': fade[0] if fade else ''}
+    made = {'base': color, 'shadow': dark, 'deep': (deep if isinstance(deep, str) else shadow_of(dark, 0.82)) if deep else '', 'rim': rim_color if rim else '', 'band': band[2] if band else '', 'fade': fade[0] if fade else '', 'rim_from': (rim_from_color or rim_color) if aim is not None else ''}
     mat['cel'] = {**{k: v for k, v in made.items() if isinstance(v, str) and v}, 'at': float(at), 'soft': float(soft)}     # a file that leaves Blender holds none of this: leaving.note names them
     return mat
 
@@ -216,10 +331,19 @@ def _ink_material(color):
     return mat
 
 
-def ink(obj, width, color='#3a2a35', group=None, taper=None):
+def _clamp(value):
+    if not (isinstance(value, (int, float)) and 0 <= value <= 100): raise ValueError(f'clamp is a number from 0 (off) to 100, not {value!r}')
+    return float(value)
+
+
+def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
-    For a line of the same thickness on screen at any distance, take width from px()."""
+    For a line of the same thickness on screen at any distance, take width from px().
+    clamp: Solidify's thickness clamp, 0 off. At each point the line is then at most (the shortest edge there) / clamp, so a larger clamp
+    is a thinner line. 0.7 holds it to 1.4 times that edge: fine meshes, such as fingers, get a thinner line and coarse ones keep theirs. It
+    knows edges, not gaps: cel_check.gaps says where the line is still wider than the gap it sits in."""
+    clamp = _clamp(clamp)
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     mat = _ink_material(color)
     if mat.name not in obj.data.materials: obj.data.materials.append(mat)
@@ -235,6 +359,7 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None):
     m.thickness, m.offset, m.use_flip_normals, m.use_rim = -width, -1, True, False          # grown outward, inside out
     m.offset, m.thickness = 1, width
     m.material_offset = slot
+    m.thickness_clamp = clamp
     m.use_quality_normals = True
     if group and obj.type == 'MESH': m.vertex_group = group
     return m
@@ -250,7 +375,7 @@ def _drop_shell(obj):
     bm = bmesh.new(); bm.from_mesh(me); mark = bm.faces.layers.int.get(SHELL); gone = [f for f in bm.faces if f[mark]]
     if gone: bmesh.ops.delete(bm, geom=gone, context='FACES'); bm.to_mesh(me)
     bm.free(); me.attributes.remove(me.attributes[SHELL]); me.update()
-    for k in ('ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper'):
+    for k in ('ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'ink_mesh_clamp'):
         if k in obj: del obj[k]
     return len(gone)
 
@@ -271,7 +396,7 @@ def _gap(obj, stored=False):
         if ev: ev.to_mesh_clear()
 
 
-def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False):
+def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False, clamp=0.0):
     """The outline inside the mesh itself, for a file that leaves Blender. ink() is a modifier, and an exported file holds a modifier only when
     all modifiers are applied, which throws the shape keys away. This adds the shell to the mesh as real faces: a copy of every point, pushed
     out by `width` along its normal and turned inside out, with the ink material, the same vertex groups, and every shape key grown from its
@@ -284,28 +409,44 @@ def ink_mesh(obj, width, color='#3a2a35', group=None, modifiers=False):
     modifiers=True: as wide as asked once the object's modifiers have run, for Blender's own picture and for a file written with Apply
         Modifiers. The shell is made wider in the stored mesh to make up for what the modifiers take; cel_check.leaving says what a file
         without them holds. Call it again after changing the modifiers.
+    clamp: as in ink(), and the same widths point by point, measured on the edges of the mesh as stored (of each shape for its own key).
+        ink() measures the edges it is given by the modifiers before it: after a Subdivision they are half as long and its line thinner.
     Run mesh_check before this, not after: the shell doubles the point count and is inside out on purpose. Returns the number of faces added."""
+    clamp = _clamp(clamp)
     if obj.type != 'MESH': raise ValueError(f'{obj.name}: ink_mesh needs a mesh')
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     old = obj.modifiers.get('ink')
     if old: obj.modifiers.remove(old)
     _drop_shell(obj)
     if not width: return 0
-    added = _shell(obj, width, color, group); scale = 1.0
+    added = _shell(obj, width, color, group, clamp); scale = 1.0
     if modifiers:
         bpy.context.view_layer.update(); base = _gap(obj, stored=True)
         for _ in range(5):                                  # widen the stored shell until the line the modifiers leave is the one asked for
             got = _gap(obj)
             if not got or not base or abs(got / base - 1) < 0.02: break
-            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()
+            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group, clamp / scale); bpy.context.view_layer.update()
     obj['ink_mesh'] = float(width); obj['ink_mesh_scale'] = float(scale)
+    if clamp:                                                # for cel_check: the middle share of the width that the clamp leaves
+        left = sorted(min(1.0, d * scale / clamp / width) for d in _shortest([tuple(e.vertices) for e in obj.data.edges], [v.co.copy() for v in obj.data.vertices]) if d < math.inf)
+        obj['ink_mesh_clamp'] = [clamp, left[len(left) // 2] if left else 1.0]
     g = obj.vertex_groups.get(group) if group else None
     w = [next((x.weight for x in v.groups if x.group == g.index), 0.0) for v in obj.data.vertices] if g else [1.0]
     obj['ink_mesh_taper'] = [min(w), max(w)]                  # the look file says when a line varies, and a mesh alone does not show it well
     return added
 
 
-def _shell(obj, width, color, group):
+def _shortest(edges, points):
+    """The length of the shortest edge at every point, as Solidify's clamp measures it."""
+    out = [math.inf] * len(points)
+    for a, b in edges:
+        d = (points[a] - points[b]).length
+        if d < out[a]: out[a] = d
+        if d < out[b]: out[b] = d
+    return out
+
+
+def _shell(obj, width, color, group, clamp=0.0):
     me = obj.data; mat = _ink_material(color)
     if mat.name not in me.materials: me.materials.append(mat)
     slot = list(me.materials).index(mat)
@@ -316,13 +457,19 @@ def _shell(obj, width, color, group):
     bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
     mark = bm.faces.layers.int.new(SHELL); dl = bm.verts.layers.deform.active
     src = [v for v in bm.verts if v.link_faces]              # a loose point or edge has no surface to outline, and would stay behind when the shell is taken out
-    w = [width * ((v[dl].get(g.index, 0.0) if dl else 0.0) if g else 1.0) for v in bm.verts]
+    share = [(v[dl].get(g.index, 0.0) if dl else 0.0) if g else 1.0 for v in bm.verts]
+    edges = [(e.verts[0].index, e.verts[1].index) for e in bm.edges] if clamp else ()
+    def widths(points):                                     # the width at every point, held to what Solidify's clamp would leave
+        if not clamp: return [width * s for s in share]
+        return [min(width, d / clamp) * s for d, s in zip(_shortest(edges, points), share)]
+    w = widths([v.co.copy() for v in bm.verts])
     made = bmesh.ops.duplicate(bm, geom=src + [e for e in bm.edges if e.link_faces] + bm.faces[:]); twin = made['vert_map']
     faces = [f for f in made['geom'] if isinstance(f, bmesh.types.BMFace)]
     if keys:
         for kb in keys:
             sl = bm.verts.layers.shape[kb.name]; n = normals[kb.name]
-            for v in src: twin[v][sl] = v[sl] + Vector(n[3 * v.index:3 * v.index + 3]) * w[v.index]
+            own = widths([Vector(p.co) for p in kb.data]) if clamp else w
+            for v in src: twin[v][sl] = v[sl] + Vector(n[3 * v.index:3 * v.index + 3]) * own[v.index]
         first = bm.verts.layers.shape[keys[0].name]
         for v in src: twin[v].co = twin[v][first]         # the mesh's own points are the first shape
     else:

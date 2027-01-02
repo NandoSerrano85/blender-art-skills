@@ -4,6 +4,7 @@
     notes = cel_check.check()                 # [] when the scene is ready; each note names the fault and the cure
     cel_check.tones('picture.png')            # after rendering: how many flat tones the picture really has, and how much is in between
     cel_check.leaving()                       # before a .glb or .fbx: what of the look the file will not hold
+    cel_check.gaps()                          # where an outline is wider than the gap it sits in: between fingers, at a collar (check() asks too)
 
 What each fault looks like in the picture is in references/pitfalls.md.
 """
@@ -29,12 +30,153 @@ def _curved_but_flat(me):
     return bool(a) and math.radians(1) < a[len(a) // 2] < math.radians(30)
 
 
+def _clamped(o, ink):
+    """The middle share of its width that the clamp leaves an outline; 1 without a clamp."""
+    if not ink: return float(o['ink_mesh_clamp'][1]) if 'ink_mesh_clamp' in o else 1.0
+    if not ink.thickness_clamp: return 1.0
+    held = shell_width(o); was = ink.thickness_clamp; ink.thickness_clamp = 0
+    try: bpy.context.view_layer.update(); free = shell_width(o)
+    finally: ink.thickness_clamp = was; bpy.context.view_layer.update()
+    return held / free if held is not None and free else 1.0
+
+
 def shell_width(obj, stored=False):
     """How far the outline that ink_mesh put in a mesh really stands off the surface: the median distance, in the object's own units, from the
     points of the shell to the nearest face of the skin, once the modifiers have run, or (stored=True) in the mesh as stored, which is what
     a file written without Apply Modifiers holds. None when the mesh holds no such outline."""
     import toon
     return toon._gap(obj, stored)
+
+
+SAMPLES = 200_000                                            # points a mesh that the gap search looks from; a denser one is looked at from every second, third ... point
+
+
+def _look(o, depsgraph):
+    """The mesh of an object as drawn, in the world: (points, their normals, skin faces, their normals, the material of each, shell faces). The shell is the faces in
+    an ink material: the outline, from the modifier or from ink_mesh."""
+    import leaving as lv
+    ev = o.evaluated_get(depsgraph); me = ev.to_mesh()
+    try:
+        M = ev.matrix_world; N = M.to_3x3().inverted_safe().transposed()     # a normal under an uneven or mirrored scale
+        inked = {i for i, m in enumerate(me.materials) if m and lv.drawn(m) == 'ink'}
+        P = [M @ v.co for v in me.vertices]; n = [(N @ v.vector).normalized() for v in me.vertex_normals]
+        skin, faces, worn, shell = [], [], [], []
+        mats = list(me.materials)
+        for p in me.polygons:
+            if p.material_index in inked: shell.append(tuple(p.vertices))
+            else:
+                skin.append(tuple(p.vertices)); faces.append((N @ p.normal).normalized())
+                worn.append(mats[p.material_index].name if p.material_index < len(mats) and mats[p.material_index] else None)
+        return P, n, skin, faces, worn, shell
+    finally: ev.to_mesh_clear()
+
+
+def _open(tree, p, n, reach):
+    """Can anything outside see this point? Rays fan out over the side the surface faces; one that meets nothing within `reach` gets out.
+    A point under clothes, or a sole on a floor, sends none out: a line there shows to nobody."""
+    a = n.orthogonal().normalized(); b = n.cross(a)
+    for up in (8, 35, 65):
+        c, s = math.cos(math.radians(up)), math.sin(math.radians(up))
+        for k in range(12):
+            d = (a * math.cos(k * math.pi / 6) + b * math.sin(k * math.pi / 6)) * c + n * s
+            if tree.ray_cast(p, d, reach)[0] is None: return True
+    return False
+
+
+def _pieces(faces):
+    """The number of the connected piece that each face belongs to."""
+    up = {}
+    def root(i):
+        while up.setdefault(i, i) != i: up[i] = up[up[i]]; i = up[i]
+        return i
+    for f in faces:
+        for i in f[1:]: up[root(i)] = root(f[0])
+    return [root(f[0]) for f in faces]
+
+
+def gaps(objs=None, quiet=False):
+    """Where an outline is wider than the gap it sits in: between fingers, at a collar, in a fold. The shell then passes through the surface
+    across the gap, which turns the gap solid ink and lays a patch on the other side. Measured on the meshes as they are drawn: from each
+    point of an outlined object, along its normal, how far the outline reaches, and how far the next surface stands that faces back (of this
+    or any other visible mesh: within 60 degrees of head on). Left alone: points that nothing outside can see; two pieces whose surfaces
+    cut into each other, which are joined there (an ear in the head); and two pieces of one material that are joined through others of
+    it (locks of hair rooted in one cap): the narrow wedge beside a join is not a gap. So a collar that is sunk into the neck anywhere is
+    not measured against it, nor are fingers made as separate pieces that all go into one palm. It reads what the viewport shows, so
+    a Subdivision set lower there than for the render is measured as the viewport has it.
+    objs: the objects whose lines are asked about (all visible meshes). Returns {'places': [{'object', 'other', 'gap', 'width', 'at'}], 'notes'}:
+    one note for each object with a place, on its tightest. Lengths in metres, 'at' in the world."""
+    from mathutils.bvhtree import BVHTree
+    sc = bpy.context.scene; bpy.context.view_layer.update()
+    seen = [o for o in sc.objects if o.type == 'MESH' and not o.hide_render and o.visible_get()]
+    asked = [o for o in (list(objs) if objs else seen) if o.type == 'MESH' and (o.modifiers.get('ink') or o.get('ink_mesh'))]
+    if not asked: return {'places': [], 'notes': []}
+    dg = bpy.context.evaluated_depsgraph_get()
+    looks = {o: _look(o, dg) for o in dict.fromkeys(seen + asked)}
+    co, tris, facing, owner, piece, parts = [], [], [], [], [], {}
+    wears = {}
+    for o, (P, _, skin, faces, worn, _) in looks.items():
+        base = len(co); co += P; tris += [tuple(base + i for i in f) for f in skin]; facing += faces; owner += [o] * len(skin)
+        for f, k, w in zip(skin, _pieces(skin), worn): piece.append((o, k)); parts.setdefault((o, k), []).append(f); wears.setdefault((o, k), w)
+    if not tris: return {'places': [], 'notes': []}
+    everything = BVHTree.FromPolygons(co, tris); places, notes = [], []
+    trees, joined, rooted = {}, {}, {}
+
+    def cut(a, b):
+        """Do the surfaces of two pieces pass through each other?"""
+        if a == b: return False
+        if (a, b) not in joined:
+            for k in (a, b):
+                if k not in trees: trees[k] = BVHTree.FromPolygons(looks[k[0]][0], parts[k])
+            joined[a, b] = joined[b, a] = bool(trees[a].overlap(trees[b]))
+        return joined[a, b]
+
+    def together(a, b):
+        """Are two pieces joined: they cut each other, or others of their one material lead from one to the other."""
+        if a == b: return False
+        if cut(a, b): return True
+        if wears[a] is None or wears[a] != wears[b]: return False
+        if a not in rooted:
+            cluster, edge = {a}, [a]
+            while edge:
+                here = edge.pop()
+                for k in parts:
+                    if k not in cluster and wears[k] == wears[a] and cut(here, k): cluster.add(k); edge.append(k)
+            for k in cluster: rooted[k] = cluster
+        return b in rooted[a]
+    for o in asked:
+        P, normals, skin, faces, _, shell = looks[o]
+        if not shell or not skin: continue
+        own = BVHTree.FromPolygons(P, shell)
+        from_ = {}                                          # a point looks from just inside one of its faces: a ray through the very corner of a shell can slip between faces
+        for f, n, k in zip(skin, faces, _pieces(skin)):
+            mid = sum((P[i] for i in f), Vector()) / len(f)
+            for i in f: from_.setdefault(i, (P[i].lerp(mid, 0.02), normals[i], (o, k)))
+        samples = list(from_.values()) + [(sum((P[i] for i in f), Vector()) / len(f), n, (o, k)) for f, n, k in zip(skin, faces, _pieces(skin))]
+        s = [abs(x) for x in o.matrix_world.to_scale()]
+        ink = o.modifiers.get('ink'); most = (abs(ink.thickness) if ink else float(o['ink_mesh']) * float(o.get('ink_mesh_scale', 1.0))) * max(s)
+        eps = most * 1e-3; found = []
+        for p, n, mine_ in samples[::max(1, len(samples) // SAMPLES)]:
+            wide = own.ray_cast(p + n * eps, n, most * 3)[3]
+            if wide is None: continue
+            wide += eps
+            hit = everything.ray_cast(p + n * eps, n, wide)
+            if hit[0] is None or facing[hit[2]].dot(n) > -0.5 or hit[3] + eps >= wide * 0.98 or together(mine_, piece[hit[2]]): continue
+            if _open(everything, p + n * min(eps, hit[3] / 2), n, wide * 30): found.append((hit[3] + eps, wide, p, owner[hit[2]]))
+        mine = []
+        for gap, wide, p, other in sorted(found, key=lambda f: f[0]):
+            if all((p - x['at']).length > 4 * wide for x in mine): mine.append({'object': o.name, 'other': other.name, 'gap': gap, 'width': wide, 'at': p})
+        if not mine: continue
+        places += mine; w = mine[0]; more = f', and in {len(mine) - 1} more place{"s" if len(mine) > 2 else ""}' if len(mine) > 1 else ''
+        notes.append(should(f'{o.name}: its outline is {w["width"] * 1000:.3g} mm wide where the gap to {"itself" if w["other"] == o.name else w["other"]} is {w["gap"] * 1000:.2g} mm, at ({", ".join(f"{x:.3f}" for x in w["at"])}){more}: '
+                            'the line passes through the surface across the gap and fills it with ink', 'toon.ink(obj, width, clamp=0.7) where the mesh is fine there, a vertex group that thins the line there, or a wider gap', object=o.name))
+    for x in places: x['at'] = tuple(x['at'])
+    finding.done(notes, '', 'cel_check.gaps', quiet, 'No outline is wider than the gap it sits in.')
+    return {'places': places, 'notes': notes}
+
+
+def _normal_mapped(mat):
+    import leaving as lv
+    return any(n.type == 'NORMAL_MAP' for n in lv._graph(mat))
 
 
 def check(objs=None, quiet=False, json=None, hero=None):
@@ -61,9 +203,15 @@ def check(objs=None, quiet=False, json=None, hero=None):
     cam = sc.camera
     for o in objs:
         me = o.data
+        mapped = [s.material.name for s in o.material_slots if _toon(s.material) and _normal_mapped(s.material)]
+        if mapped:
+            ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); got = ev.to_mesh(); bare = not got.uv_layers; ev.to_mesh_clear()
+            if bare: notes.append(must(f'{o.name} has no UV map and {mapped[0]} reads a normal map: the picture cannot be placed, and its bends point anywhere', 'Unwrap the mesh (uv_bake.unwrap), or take the normal map off the material', object=o.name))
         if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair', object=o.name))
         ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
         if not asked: continue
+        thin = _clamped(o, ink)
+        if thin < 0.8: notes.append(should(f'{o.name}: the clamp holds its outline to {thin:.0%} of the width asked over half of the mesh or more: it measures the edges of the mesh, and these are short', 'A smaller clamp= thins less; clamp=0 not at all, with a vertex group where a line must be thinner', object=o.name))
         s = o.matrix_world.to_scale(); big = max(abs(x) for x in s); small = min(abs(x) for x in s)
         if big / max(small, 1e-9) > 1.05: notes.append(should(f'{o.name} is scaled unevenly ({s.x:.2g}, {s.y:.2g}, {s.z:.2g}): its outline is thicker along one axis', 'Apply the scale, then add the line', object=o.name))
         if not ink:
@@ -78,7 +226,9 @@ def check(objs=None, quiet=False, json=None, hero=None):
             elif wide < 0.6: notes.append(should(f'{o.name}: the outline is about {wide:.1f} pixels wide and will flicker or vanish', 'Take the width from toon.px(2.5, object)', object=o.name))
         if not ink: continue
         after = [m.type for m in list(o.modifiers)[list(o.modifiers).index(ink) + 1:]]
-        if any(k in after for k in ('ARMATURE', 'MIRROR')): notes.append(should(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack', 'Add the line last, so it is grown from the final shape', object=o.name))
+        # a thickness added after the line thickens the line too
+        if any(k in after for k in ('ARMATURE', 'MIRROR', 'SOLIDIFY')): notes.append(should(f'{o.name}: the outline comes before {", ".join(a.lower() for a in after)} in the stack', 'Add the line last, so it is grown from the final shape', object=o.name))
+    notes += gaps(objs, quiet=True)['notes']
     asset = [] if hero is False else objs if hero else [o for o in objs if o.get('hero') == 'stylized_toon']
     if asset: notes += _as_hero(asset, quiet=True)['notes']
     finding.done(notes, '', 'cel_check.check', quiet, 'The cel scene is ready to render.')

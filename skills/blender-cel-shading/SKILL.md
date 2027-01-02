@@ -46,13 +46,16 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 | Even width on screen | `px(pixels, at)` | 2 to 4 px at 1080 lines; recompute if the camera travels |
 | Thinner toward a tip | `taper=(z0, z1)` or a vertex group | hair, fingers, cloth ends |
 | Folds, panel edges, colour borders | `creases(obj, width, angle, only=)` | real tapered strokes; use `only` to keep few |
+| Thinner only where the mesh is fine | `ink(obj, width, clamp=0.7)` | at most 1.4 times the shortest edge; `cel_check.gaps()` says where a line still fills a gap (fingers, collar) |
 | Lines wherever things cross | Freestyle or the Line Art modifier | slower, less control; good for buildings |
 
-Give an object its colour before its ink. The outline is grown by a modifier, so apply or bake heavy modifiers first. Turn it off on very thin things: a line on both sides of a blade of grass turns it black.
+Give an object its colour before its ink. Order: Mirror, Armature, Subdivision, thickness, ink last. The outline is grown by a modifier, so apply or bake heavy modifiers first. Turn it off on very thin things: a line on both sides of a blade of grass turns it black.
 
 ## Faces and hair
 
 Draw the features as flat shapes on the face rather than modelling them, and give the nose almost nothing: a tick of shadow. Hair is a few large pointed locks, each with its own outline, and a zigzag band of light round the head at one height. `blender-character-modeling` builds both.
+
+**Detail in the shadow edge:** `toon(..., normal_map='folds.png', normal_mask='face.png')` lets a baked tangent map cut folds and muscles into the tones; white in the mask keeps the plain normal. **A rim where you want it:** `toon(..., rim_from=(x, y, z))`, a direction in the world, or the name of an empty to fix it to the camera or a figure. Neither leaves Blender in a file.
 
 ## Backgrounds
 

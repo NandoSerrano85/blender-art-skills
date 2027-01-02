@@ -485,6 +485,8 @@ def read_toon(mat, objects=()):
     nt = mat.node_tree; out = _output(mat)
     for s in ('Volume', 'Displacement'):
         if out.inputs[s].is_linked: _no(out, f'has something wired to {s}')
+    if any(n.type == 'NORMAL_MAP' for n in leaving._graph(mat)): _no(out, 'its tones read a normal map (toon normal_map=), which the look file has no field for')
+    if mat.get('cel') is not None and 'rim_from' in mat['cel']: _no(out, 'it has an aimed rim (toon rim_from=), which the look file has no field for')
     em = _node(out, 0, 'Emission'); _fixed(em, 1, 1.0)
     e, left, layers = {}, set(), {}
     order = ('rim', 'highlight', 'band', 'texture', 'fade', 'deep'); done = -1; at, i = em, 0
@@ -722,7 +724,7 @@ def _outline(o, scene, depsgraph, node=None):
         width = seen = _outward(m) * high; in_mesh = False
         if _reshaped(o, m):                                  # measured on what Blender draws
             after = _evaluated(o, depsgraph, _shell)
-            if after: width = seen = after[0]
+            if after: width = seen = after[0]; tapered = tapered or (m.thickness_clamp > 0 and after[1])
     try: colour = read_ink(mat)
     except _Unread as why: return {'why': f'the ink material {mat.name}: {why}'}
     width, seen = width * mean, seen * mean

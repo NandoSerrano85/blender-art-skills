@@ -79,7 +79,7 @@ def _graph(mat, through=True):
 def drawn(mat):
     """Is this a material that Blender works out and draws flat, instead of one the renderer shades?
     'toon': its tones come from the light's direction, by Shader to RGB (whatever follows it: a ramp, a comparison, a mix, a group) or by
-            the surface normal fed into a glow.
+            the surface normal (or a normal map) fed into a glow.
     'ink': an outline shell, shown only from behind.
     'unlit': one colour wired to the output through a Background node or straight in. A file marks it unlit and keeps the colour.
     'glow': one colour through an Emission node. A file keeps it as emission.
@@ -93,7 +93,7 @@ def drawn(mat):
     if any(n.type == 'MIX_SHADER' and any(l.from_socket.name == 'Backfacing' for l in n.inputs[0].links) for n in back): return 'ink'
     if 'SHADERTORGB' in kinds: return 'toon'
     em = [n for n in back if n.type == 'EMISSION']
-    if any(e.inputs['Color'].links for e in em) and 'NEW_GEOMETRY' in kinds: return 'toon'
+    if any(e.inputs['Color'].links for e in em) and kinds & {'NEW_GEOMETRY', 'NORMAL_MAP'}: return 'toon'   # a normal map may stand for the normal
     if len(back) == 1 and back[0].type in {'BACKGROUND', 'RGB'}: return 'unlit'
     if len(back) == 1 and em: return 'glow'
     return None
@@ -116,11 +116,17 @@ def note(mat):
     """What an exported file will hold of this material, when that is not what it looks like in Blender. None otherwise."""
     kind = drawn(mat)
     if kind == 'toon':
-        said, pics = colours(mat), pictures(mat)
+        said, pics = colours(mat), pictures(mat); c = mat.get('cel') if hasattr(mat, 'get') else None
         frm = f'from its colours ({said})' if said and not pics else 'from its colours'
         if pics: frm += f' and its pictures ({", ".join(pics[:4])}; the file holds a picture only where the exporter can follow it to a surface or a glow, and never the tones laid over it)'
+        also = ''
+        maps = sorted({l.from_node.image.name for n in _graph(mat) if n.type == 'NORMAL_MAP' for l in n.inputs['Color'].links if getattr(l.from_node, 'image', None)})
+        if maps:
+            also += (f'. Its normal map ({", ".join(maps[:2])}) moves the shadow edge in Blender only: a .glb holds it only when there is no painted picture, in the glow\'s place and not '
+                     'as a normal map; an .fbx does not hold it; a .usd holds it only for a material made with cast=True. A normal mask is in none of them as a mask. Ship both pictures beside the file')
+        if c is not None and 'rim_from' in c: also += '. Its aimed rim (rim_from) is in no file: neither the direction nor the rim'
         return finding.should('a cel material: its tones are worked out from the light inside Blender, so a .glb or .fbx holds none of them and it arrives plain white '
-                f'(as a glow, or unlit). Do not bake it: that paints one moment of the light into the picture. Rebuild the look in the engine {frm}, or show the piece as rendered frames')
+                f'(as a glow, or unlit). Do not bake it: that paints one moment of the light into the picture. Rebuild the look in the engine {frm}, or show the piece as rendered frames{also}')
     if kind == 'ink':
         return finding.should('an ink line material: it shows only from behind, on a shell turned inside out. A shell made by the ink() modifier is not in a .glb unless every modifier is applied, '
                 'which throws shape keys away: toon.ink_mesh puts the shell in the mesh itself. In the file it is a one-sided dark shell, a line only where the engine hides back faces')

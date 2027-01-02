@@ -32,6 +32,8 @@ It is UTF-8 JSON. The writer reads every value from the material nodes, modifier
 
 The writer follows the wiring from the active output, as `leaving.py` does. Node names are not used, so a material from an older `.blend` reads the same when its wiring is the kit's.
 
+**A material made with `normal_map=` or `rim_from=` is `unread`: this version of the file has no field for either.**
+
 **Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make: a muted node or link, a wired volume or displacement, a Material Output for Eevee that is not the active one, a picture read through another socket than its colour; a tiled (UDIM) picture or a film; `Clip` with UVs outside the square; and a picture that is less than opaque where a face uses it (Blender darkens the colour there, unless its alpha is `Channel Packed` or `None`).
 
 ## What the writer does not understand
