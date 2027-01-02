@@ -15,7 +15,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | Skill | What it does |
 |---|---|
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
-| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets |
+| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
 | [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
 | [blender-environments](skills/blender-environments/SKILL.md) | Ground, layers, scatter by rules, checks for a whole outdoor scene |
@@ -71,6 +71,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 |---|---|
 | `test_static.py` | No Blender: documents name only functions that exist, shared files match, pitfalls and lessons are well formed, eval cases are complete, no script uses a name that no Blender 5 has |
 | `test_modeling.py`, `test_character.py` | Builders, the mesh and figure checks, hero parts and rest pose, quads over any shape, skins that cross themselves, printing, budgets |
+| `test_lowpoly.py` | Low-poly bodies, legs, limbs and shells: closed mirrored quads, the side outline kept, triangle budgets while building and in `mesh_check`, colours without textures, reference planes |
 | `test_intake.py` | Models made elsewhere: files written by Maya, 3ds Max, MilkShape, LightWave, MeshLab's library, Pixar's USD library and trimesh (`tests/fixtures/outside`), and deliberately broken OBJ, STL, FBX, glTF, Alembic and Blender 3.6 files written by Blender. Each fault is named, the safe ones repaired, every change listed, and what a repair must not spoil (two-sided leaves, a floor, parts that touch, a point cloud, motion read from a cache) is left as it was |
 | `test_textures.py`, `test_fetch.py` | Materials, map recognition, unwrapping, baking, the full hero bake and light left in a colour picture; the downloader against a stand-in server |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
