@@ -203,7 +203,7 @@ def _driven(n, obj):
 
 def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
          fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=(),
-         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=()):
+         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=(), lit_from=None):
     """One flat material.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
@@ -267,6 +267,7 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
             back = n.add('VectorMath', operation='SCALE'); n.put(back, 0, n.v('SUBTRACT', normal, bent)); n.put(back, 'Scale', m.outputs[0])
             bent = n.v('NORMALIZE', n.v('ADD', bent, back.outputs[0]))
     lit = n.v('DOT_PRODUCT', bent, L)
+    if lit_from: lit = lit_from(n, lit, L)                  # face_map: the value the tones are read from, drawn on a face
     if paint:
         a = n.add('Attribute', attribute_name=paint)
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', a.outputs['Fac'], 0.5), 2.0))
