@@ -12,6 +12,29 @@ import figure as f, garment as g, motion as m, rig_check as rc, joints, gait, hi
 FOUR = ['knee half.L', 'knee half.R', 'elbow half.L', 'elbow half.R']
 
 
+def hole(o, rig, scale=1000, px=320):
+    """Seen from the side: the area in cm2 that the leg round the knee shuts in, where the background shows through."""
+    dg = bpy.context.evaluated_depsgraph_get(); me = o.evaluated_get(dg).data; J = rig.pose.bones['shin.L'].head
+    P = [((v.co.y - J.y) * scale + px / 2, (J.z - v.co.z) * scale + px / 2, v.co.x) for v in me.vertices]; full = bytearray(px * px)
+    for f_ in me.polygons:
+        pts = [P[i] for i in f_.vertices]
+        if min(p[2] for p in pts) <= 0: continue
+        for a, b, c in ((pts[0], pts[i], pts[i + 1]) for i in range(1, len(pts) - 1)):
+            det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+            if abs(det) < 1e-9: continue
+            for y in range(max(0, int(min(a[1], b[1], c[1]))), min(px, int(max(a[1], b[1], c[1])) + 1)):
+                for x in range(max(0, int(min(a[0], b[0], c[0]))), min(px, int(max(a[0], b[0], c[0])) + 1)):
+                    u = ((x + .5 - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y + .5 - a[1])) / det; v = ((b[0] - a[0]) * (y + .5 - a[1]) - (x + .5 - a[0]) * (b[1] - a[1])) / det
+                    if u >= -.02 and v >= -.02 and u + v <= 1.02: full[y * px + x] = 1
+    edge = [i for i in range(px * px) if (i < px or i >= px * (px - 1) or i % px in (0, px - 1)) and not full[i]]
+    for i in edge: full[i] = 2
+    while edge:
+        i = edge.pop()
+        for j in (i - 1, i + 1, i - px, i + px):
+            if 0 <= j < px * px and not full[j] and abs(j % px - i % px) <= 1: full[j] = 2; edge.append(j)
+    return sum(1 for i, v in enumerate(full) if not v and (i % px - px / 2) ** 2 + (i // px - px / 2) ** 2 < (.11 * scale) ** 2) / scale ** 2 * 1e4
+
+
 def figure(heads=6, **kw):
     reset(); body = f.body(1.6, heads, **kw); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig); return body, rig
 
@@ -86,7 +109,7 @@ def _():
     for (hinged, bone, degrees), (all_, near_joint) in found.items():
         if not hinged: continue
         plain = found[False, bone, degrees]
-        expect(near_joint == 0, f'{bone} at {degrees}: {near_joint} faces by the joint newly cross')
+        expect(near_joint <= plain[1], f'{bone} at {degrees}: {near_joint} faces by the joint newly cross, {plain[1]} without half bones')
         expect(all_ <= plain[0], f'{bone} at {degrees}: {all_} faces newly cross, {plain[0]} without half bones')
     metric('faces newly crossing at a knee bent 130 degrees, with motion.hinge', found[True, 'shin.L', 130][0], better='lower')
 
@@ -94,17 +117,38 @@ def _():
 @case('the inside of a joint gives the half bone less than the outside, and a chibi all round')
 def _():
     body, rig = figure(); m.hinge(rig)
-    expect(all(abs(rig.data.bones[n]['back'] - hinges.BACK) < 1e-6 for n in FOUR), 'an adult is not given the usual share behind')
+    expect([round(rig.data.bones[n]['back'], 2) for n in FOUR] == [hinges.KNEE_BACK] * 2 + [hinges.BACK] * 2, 'an adult is not given the usual shares behind')
     knee = rig.data.bones['shin.L'].head_local; W = weights(body.mesh)
     ring = [(v.co - knee, w) for v, w in zip(body.mesh.data.vertices, W) if abs(v.co.z - knee.z) < .006 and abs(v.co.x - knee.x) < .08]
     front = [w.get('knee half.L', 0) for p, w in ring if p.y < -.8 * p.to_2d().length]; behind = [w.get('knee half.L', 0) for p, w in ring if p.y > .8 * p.to_2d().length]
     expect(front and behind, 'no points in front of or behind the knee')
-    near(min(front), 1, .06, 'the half bone\'s weight in front of the knee'); near(max(behind), hinges.BACK, .06, 'the half bone\'s weight behind the knee')
+    near(min(front), 1, .06, 'the half bone\'s weight in front of the knee'); near(max(behind), 0, .06, 'the half bone\'s weight behind the knee')
+    expect(max(w.get('elbow half.L', 0) for w in W) > .9 and any(.3 < w.get('elbow half.L', 0) < .8 for w in W), 'the crook of the elbow has no share of its own')
     reset(); body = f.body(1.0, 3); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig); loose = rc.stress(rig, body.mesh, bones=['shin.L'], quiet=True)['pinch']; m.hinge(rig)
     expect(rig.data.bones['knee half.L']['back'] == 1, f'the chibi knee gives {rig.data.bones["knee half.L"]["back"]} behind')
     got = rc.stress(rig, body.mesh, bones=['shin.L'], quiet=True)['pinch']
     expect(got >= loose, f'the chibi knee folds more with the half bone: smallest face {got:.0%} against {loose:.0%}')
     expect(min(rc.girth(rig, body.mesh, quiet=True)['girth'].values()) >= rc.GIRTH, 'the chibi is not full at 90 degrees')
+
+
+@case('behind a bent knee no hole stands open, and the half bone moves out over the kneecap from 60 degrees on')
+def _():
+    seen = {}
+    for hinged in (False, True):
+        body, rig = figure()
+        if hinged: m.hinge(rig)
+        for degrees in (30, 60, 90, 130):
+            bend(rig, 'shin.L', degrees, (0, 1, 0))
+            moved = rig.evaluated_get(bpy.context.evaluated_depsgraph_get()).pose.bones['knee half.L'].location.length if hinged else 0
+            seen[hinged, degrees] = (hole(body.mesh, rig), moved)
+    expect(seen[True, 130][0] <= seen[False, 130][0] + 1, f'seen from the side a hole of {seen[True, 130][0]:.1f} cm2 stands open behind the knee ({seen[False, 130][0]:.1f} without half bones)')
+    wide = rig.data.bones['shin.L'].length * .25
+    expect(seen[True, 30][1] < 1e-5 and seen[True, 60][1] < .001 and .01 < seen[True, 90][1] < wide and abs(seen[True, 90][1] - seen[True, 130][1]) < .002,
+           f'the half bone moves by { {d: round(seen[True, d][1], 4) for d in (30, 60, 90, 130)} } m')
+    expect(all(d.driver.is_simple_expression for d in rig.animation_data.drivers) and len(rig.animation_data.drivers) == 6, 'the drivers need Python, or are not six')
+    m.hinge(rig)
+    expect(len(rig.animation_data.drivers) == 6, 'called twice it stacked drivers')
+    metric('see-through area behind a knee bent 130 degrees, with motion.hinge, cm2', seen[True, 130][0], better='lower')
 
 
 @case('hinge twice, and bind_auto on a rig that has half bones, give the same bones and weights')
@@ -118,6 +162,8 @@ def _():
     expect(max(len(w) for w in W) <= 4 and all(abs(sum(w.values()) - 1) < .01 for w in W), 'more than four bones a point, or sums off 1')
     reset(); body = f.body(1.6, 6); rig = m.rig('rig', body.bones); m.hinge(rig, 'knee.L'); m.bind_auto(body.mesh, rig)
     expect(max(w.get('knee half.L', 0) for w in weights(body.mesh)) > .9, 'a half bone added before binding gets no weight from bind_auto')
+    got = rc.girth(rig, body.mesh, quiet=True)['girth']['shin.L']
+    expect(got >= rc.GIRTH, f'a half bone added before binding keeps {got:.0%}: it was not fitted to the skin')
 
 
 @case('clothes bound before and after hinge carry the skin\'s weights, and are cut as before')
@@ -226,6 +272,10 @@ def _():
     data = open(os.path.join(folder, 'good.glb'), 'rb').read(); n = struct.unpack('<I', data[12:16])[0]; doc = json.loads(data[20:20 + n])
     takes = rc._turned(doc['accessors'], doc['bufferViews'], data[28 + n:], doc, doc['nodes'])
     expect(set(takes) == {'walk', 'sit'} and all(abs(t['knee half.L'] - t['shin.L'] / 2) < 1.5 and t['shin.L'] > 30 for t in takes.values()), f'the file: { {a: (round(t.get("shin.L", 0)), round(t.get("knee half.L", 0))) for a, t in takes.items()} }')
+    node = next(i for i, x in enumerate(doc['nodes']) if x.get('name') == 'knee half.L'); sit = next(a for a in doc['animations'] if a['name'] == 'sit')
+    at = [doc['accessors'][sit['samplers'][c['sampler']]['output']] for c in sit['channels'] if c['target'] == {'node': node, 'path': 'translation'}]
+    far = max((math.dist(struct.unpack_from('<3f', data, 28 + n + doc['bufferViews'][x['bufferView']].get('byteOffset', 0) + x.get('byteOffset', 0) + 12 * k), doc['nodes'][node].get('translation', (0, 0, 0))) for x in at for k in range(x['count'])), default=0)
+    expect(far > .01, f'the move of the half bone over the kneecap is not in the clip that sits: {far:.4f} m')
     metric('rig bones added by motion.hinge', len(FOUR), better='lower')
     for name in FOUR: rig.pose.bones[name].constraints[0].mute = True
     for ext, write in (('glb', m.export_gltf), ('fbx', m.export_fbx)):

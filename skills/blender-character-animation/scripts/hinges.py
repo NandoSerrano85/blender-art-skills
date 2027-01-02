@@ -9,8 +9,11 @@ import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'hinges.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 
-BACK = .6            # the inside of the bend (behind a knee, the crook of an elbow) gives the half bone this share of what the outside gives: the limb
-                     # stays full in front, lies flatter behind, and the calf can come against the thigh. At .5 a child's and a thin leg read .925 and .929 in rig_check.girth
+BACK = .6            # the inside of the bend (the crook of an elbow) gives the half bone this share of what the outside gives: the limb stays full
+                     # outside and lies flatter inside
+KNEE_BACK = 0.0      # behind a knee it gives none: with .6 a hole stood open there at 130 degrees (10 cm2 in a side view, as shut as plain skin
+PUSH = .22           # with 0), and dimples showed in a deep crouch. The girth that costs (.90 at 90) the half bone gives back by moving out over the
+FROM = (60, 90)      # kneecap as the knee bends: nothing up to 60 degrees, from 90 on PUSH of the knee's width, which also leaves the front blunt
 SHORT = 2            # a limb shorter than this many of its own half-widths at the joint (a chibi's of 2.5 or 3 heads) gives all round: with less behind,
                      # the smallest face of its knee or elbow fell to 3 % of its area (from 15 % without a half bone); all round it keeps 32 %
 JOINTS = ('knee.L', 'knee.R', 'elbow.L', 'elbow.R')
@@ -54,17 +57,40 @@ def halves(rig):
     return [b.name for b in rig.data.bones if b.get('hinge')]
 
 
-def _stout(rig, meshes, upper, lower):
-    """Is the limb short for its width? Half-width: the middle distance from the bone of the points the two bones of the joint share."""
-    u, l = rig.data.bones[upper], rig.data.bones[lower]; d = (l.tail_local - l.head_local).normalized(); out = []
+def _width(rig, meshes, upper, lower, partner=True):
+    """How wide the limb is at the joint: twice the middle distance from the bone of the points its two bones share. Of several meshes the
+    narrowest, which is the skin inside the clothes. A half mesh under a Mirror modifier says it for the other side. 0 where none does."""
+    l = rig.data.bones[lower]; d = (l.tail_local - l.head_local).normalized(); widths = []
     for o in meshes:
         G = [o.vertex_groups.get(n) for n in (upper, lower)]
         if not all(G): continue
-        M = rig.matrix_world.inverted() @ o.matrix_world
+        M = rig.matrix_world.inverted() @ o.matrix_world; out = []
         for v in o.data.vertices:
             w = {x.group: x.weight for x in v.groups}
             if min(w.get(g.index, 0.0) for g in G) > .3: p = M @ v.co - l.head_local; out.append((p - d * p.dot(d)).length)
-    return bool(out) and min(u.length, l.length) < SHORT * sorted(out)[len(out) // 2]
+        if out: widths.append(2 * sorted(out)[len(out) // 2])
+    flip = bpy.utils.flip_name(lower)
+    if widths or not partner or flip == lower or flip not in rig.data.bones or not rig.data.bones[flip].parent: return min(widths, default=0.0)
+    return _width(rig, meshes, rig.data.bones[flip].parent.name, flip, False)
+
+
+def _push(rig, name, way, far):
+    """Drivers that move the half bone `far` out over the joint as the bone below bends (FROM), along the line that halves the bend. Simple
+    expressions, so they run where Python drivers are not allowed to, and an export bakes what they give."""
+    pb = rig.pose.bones[name]; lower = rig.data.bones[name]['hinge']; l = rig.data.bones[lower]
+    for i in range(3): pb.driver_remove('location', i)
+    pb.location = (0, 0, 0)
+    if not far: return
+    b = (l.tail_local - l.head_local).normalized(); way = (way - b * way.dot(b)).normalized(); n = b.cross(way).normalized()
+    k = l.matrix_local.to_3x3().inverted() @ n; to = rig.data.bones[name].matrix_local.to_3x3().inverted()
+    c, s = to @ -way, to @ -n.cross(way)                   # outward at no bend, and what it turns toward; the half bone's turn is half the bend
+    bend = f'(x*{k.x:.4f}+z*{k.z:.4f})'
+    for i in range(3):
+        f = pb.driver_add('location', i); f.driver.type = 'SCRIPTED'
+        for v, axis in (('x', 'ROT_X'), ('z', 'ROT_Z')):
+            var = f.driver.variables.new(); var.name, var.type = v, 'TRANSFORMS'; t = var.targets[0]
+            t.id, t.bone_target, t.transform_type, t.transform_space, t.rotation_mode = rig, lower, axis, 'LOCAL_SPACE', 'SWING_TWIST_Y'
+        f.driver.expression = f'{far:.5f}*smoothstep({math.radians(FROM[0]):.3f},{math.radians(FROM[1]):.3f},{bend})*({c[i]:.4f}*cos({bend}/2)+({s[i]:.4f})*sin({bend}/2))'
 
 
 def hinge(rig, joint=None, meshes=None, back=None, fold=None):
@@ -86,11 +112,21 @@ def hinge(rig, joint=None, meshes=None, back=None, fold=None):
         have = name
     elif back is None:
         for o in meshes: share(o, rig, have, undo=True)      # what the skin shared before it was split is what says how short the limb is
-    if back is None: back = 1.0 if _stout(rig, meshes, upper, lower) else BACK
-    rig.data.bones[have]['fold'] = list(way); rig.data.bones[have]['back'] = back
+    b = rig.data.bones[have]; b['fold'] = list(way)
+    if back is not None: b['asked'] = back
+    elif 'asked' in b: del b['asked']
+    fit(rig, have, meshes)
     vl = bpy.context.view_layer; vl.update()
     for o in meshes: share(o, rig, have)
     vl.update(); return [have]
+
+
+def fit(rig, half, meshes):
+    """Set the share behind and the way the half bone moves by how wide the limb is in these meshes. Their weights are the two bones' own."""
+    b = rig.data.bones[half]; lower = rig.data.bones[b['hinge']]; upper = lower.parent; knee = half.startswith('knee ')
+    wide = _width(rig, meshes, upper.name, lower.name); stout = 0 < min(upper.length, lower.length) < SHORT * wide / 2
+    b['wide'] = wide; b['back'] = b['asked'] if 'asked' in b else 1.0 if stout else KNEE_BACK if knee else BACK
+    _push(rig, half, Vector(b['fold']), PUSH * wide if knee and not stout else 0.0)
 
 
 def share(o, rig, half, undo=False):

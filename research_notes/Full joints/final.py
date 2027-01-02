@@ -1,7 +1,7 @@
 """The picture of issue 138 as built: knees and elbows at 90 and 130 degrees, and the whole figure in a sprint and a deep crouch, in toon,
 as motion.bind_auto leaves them and with motion.hinge.
 
-    python final.py [cells folder]        # writes final.png beside this file; needs pillow
+    python final.py [cells folder]        # writes final.jpg beside this file; needs pillow
 """
 import math, os, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -107,7 +107,7 @@ def main():
         for which, angle in rows: joint(rig, which, angle); near(cam, rig, which); keep(f'{which}{angle}')
         sprint(rig); look(cam, (0, .02, .80), 62, 1.72, (TALL, TALL)); keep('sprint')
         crouch(rig, meshes); look(cam, (0, -.02, .56), 55, 1.3, (TALL, TALL)); keep('crouch')
-    assemble(cells, rows, os.path.join(HERE, 'final.png'))
+    assemble(cells, rows, os.path.join(HERE, 'final.jpg'))
 
 
 def assemble(cells, rows, dst):
@@ -124,7 +124,12 @@ def assemble(cells, rows, dst):
         d.text((10, top + r * CELL + CELL // 2 - 12), f'{which} {angle}°', fill='#000', font=font)
         d.line([(0, top + r * CELL), (x1 - gap, top + r * CELL)], fill='#999')
     d.line([(x1, top + TALL), (x1 + 2 * TALL, top + TALL)], fill='#999')
-    page.save(dst); print('wrote', dst)
+    page = page.resize((page.width * 3 // 4, page.height * 3 // 4), Image.LANCZOS); q = 90
+    while True:
+        page.save(dst, quality=q, optimize=True)
+        if os.path.getsize(dst) < 400_000 or q <= 50: break
+        q -= 5
+    print('wrote', dst, os.path.getsize(dst), 'bytes, quality', q)
 
 
 if __name__ == '__main__':

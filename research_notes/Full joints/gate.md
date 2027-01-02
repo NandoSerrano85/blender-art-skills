@@ -17,7 +17,7 @@ narrow way, which is what a side view shows.
 | half-turn bone, weights by place | .99 / 1.00 | .96 / .94 | .92 / .86 | .99 / .98 | .97 / .94 | .94 / .88 |
 | half-turn and hollow bone | 1.00 / .98 | 1.00 / .97 | .98 / .97 | 1.00 / 1.00 | .99 / 1.00 | .97 / .97 |
 
-![knee and elbow at 90 and 130, before and after](joints.png)
+The picture of the gate (`picture.py`) is in commit ace8962.
 
 ## What the numbers justify
 
@@ -58,18 +58,24 @@ narrow way, which is what a side view shows.
 
 ## As built (`motion.hinge`, `final.py`)
 
-![before and after: knee and elbow, a sprint frame, a deep crouch](final.png)
+![before and after: knee and elbow, a sprint frame, a deep crouch](final.jpg)
 
-- **Less behind.** The inside of the bend gets .6 of what the outside gets, eased round the limb. Tried at 1, .67, .5,
-  .35 and 0: lower closes more of the opening behind the knee and costs girth (.945 at .67, .933 at .5, .923 at .35 for
-  the 6-head shin; at .5 a child's and a thin leg read .925 and .929, under the .93).
-- **A limb as short and wide as a chibi's gets it all round** (shorter than twice its half-width): with less behind, the
-  smallest face of a 3-head knee fell from 15 % of its area to 3 %.
-- **Girth at 90** (6 heads): shin .85 to .94, forearm .87 to .96. At 130 the calf meets the thigh: 40 faces newly pass
-  through another at a 6-head knee, against 78 without the bone and 21 with the bone all round. None within 12 cm of the
-  joint.
-- **Not solved.** The knee stays round in front like a hose: no blunt kneecap. Past about 130 a small dimple shows on the
-  side of the knee (seen in the crouch from three quarters; plain skin has a dot there): the side of the joint lies on
-  the axis, and the skin round it turns about it. The shoulder's forward .87 is left over.
+- **A knee gets nothing behind.** With .6 there (the first build, commit 28d2223) a see-through hole of 10 cm2 stood open
+  behind the knee at 130 and dimples showed in the crouch. Moving the bone does not shut it (a quarter of the knee's width
+  into the crook left 7 cm2); the share behind does: .6, .35, .15, 0 leave 9.8, 5.0, 1.8, 0.4 cm2, and plain skin 0.4.
+- **So the bone moves out over the kneecap** to give the girth back: nothing up to 60 degrees, from 90 on .22 of the
+  knee's width, along the line that halves the bend, by drivers with simple expressions. Exports bake it. An elbow keeps
+  .6 behind and does not move.
+- **A limb as short and wide as a chibi's gets it all round and does not move** (shorter than twice its half-width).
+- **Girth of the 6-head shin**, plain and with the bone:
+
+| bent | 30 | 60 | 75 | 90 | 110 | 130 | 145 |
+|---|---|---|---|---|---|---|---|
+| `bind_auto` | .98 | .93 | .89 | .85 | .79 | .72 | .68 |
+| `hinge` | .99 | .95 | .97 | .99 | .95 | .91 | .89 |
+
+  At each of these the see-through area and the faces passing through another by the joint are the same as on plain
+  skin: calf meets thigh as it does there. 4.5, 7.5 and 8 heads read the same within .02.
+- **Not solved.** The front of the knee is fuller and blunter, not a drawn kneecap. The shoulder's forward .87 is left over.
 - On `claude/issue-181-stance-hair` the girth numbers are the same to .002.
 - Cost on a 1.6 m, 6-head figure with a sword bone and four clips: 24 to 28 bones, glb +19 KB (1.4 %), fbx +141 KB (7 %).

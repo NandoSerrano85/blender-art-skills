@@ -229,7 +229,7 @@ def bends(rig, bones=None, degrees=60, natural=True):
     return out
 
 
-GIRTH = .93         # bent 90 degrees, a knee or an elbow keeps at least this share of its girth. With the weights of bind_auto alone .85 to .87, with motion.hinge .93 to .96 (6 and 7.5 heads)
+GIRTH = .93         # bent 90 degrees, a knee or an elbow keeps at least this share of its girth. With the weights of bind_auto alone .85 to .87, with motion.hinge .94 to .99 (6 and 7.5 heads)
 
 
 def _ring(points, faces, origin, axis):

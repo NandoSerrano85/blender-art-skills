@@ -251,6 +251,7 @@ def _halves(mesh, rig, bound):
         if b.get('hinge') in bound and b.parent.name in bound:
             import hinges
             if g := mesh.vertex_groups.get(b.name): g.remove(range(len(mesh.data.vertices)))
+            if not b.get('wide'): hinges.fit(rig, b.name, [mesh])      # added before there was a skin to measure
             hinges.share(mesh, rig, b.name)
 
 
@@ -270,7 +271,8 @@ def hinge(rig, joint=None, meshes=None, back=None, fold=None):
     two bones of the joint share. Call it after binding: hinge(rig) does both knees and both elbows, hinge(rig, 'knee.L') one joint, and a
     bone's name the joint at its root (a tail, a rig that is no person; fold=(x, y, z) says which way its end goes where the limb is
     drawn straight). meshes: what to re-weight (default: all that this rig bends, clothes too). back: the share of the inside of the bend
-    against the outside, 1 being the same all round (left out: .6, and 1 for a limb as short and wide as a chibi's). It may be called again, and bind_auto on the rig shares the new weights by itself.
+    against the outside, 1 being the same all round (left out: 0 behind a knee, .6 in an elbow, and 1 for a limb as short and wide as a chibi's).
+    A knee's half bone also moves out over the kneecap from 60 degrees on, by drivers that need no Python and are baked at export. It may be called again, and bind_auto on the rig shares the new weights by itself.
     Without it knees and elbows bend as before. The bone follows by itself (a constraint, which exports bake); poses and clips are not
     changed. rig_check.girth measures what it is for. Returns the names of the half-turn bones."""
     import hinges
