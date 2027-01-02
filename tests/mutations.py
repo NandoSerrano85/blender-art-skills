@@ -20,6 +20,7 @@ K = 'skills/blender-cel-shading/scripts/'
 N = 'skills/blender-nature/scripts/'
 E = 'skills/blender-environments/scripts/'
 P = 'skills/blender-presentation/scripts/'
+H = 'skills/blender-architecture/scripts/'
 RIG = ['skills/blender-character-animation/scripts/rig_check.py', 'skills/blender-export/scripts/rig_check.py']
 LEAVING = [K + 'leaving.py', T + 'leaving.py', A + 'leaving.py']         # one detector in three skills: undo a line in all three
 
@@ -435,7 +436,7 @@ FIXES = [
     ('the walking clip is not marked as meant', [A + 'gait.py'],
      "if 'meant' in act: del act['meant']", "act['meant'] = {}", 'test_animation', 'keeps its feet where they stand'),
     ('a shorter walk leaves no keys of a longer one behind', [A + 'gait.py'],
-     "if round(x.co[0]) not in rows]", "if False]", 'test_animation', 'keeps its feet where they stand'),
+     "if round(x.co[0] * 2) / 2 not in rows]", "if False]", 'test_animation', 'keeps its feet where they stand'),
     ('a sliding foot is named', [A + 'gait.py'],
      "if out['slide'] > .02:", "if False:", 'test_animation', 'each fault of a walk'),
     ('arms that swing with their own leg are named', [A + 'gait.py'],
@@ -5993,7 +5994,7 @@ FIXES = [
      "h, y = z + dz * grown, y * F['depth']", 'h = z + dz * grown',
      'test_faces', 'follow eyes that sit higher'),
     ('face: the ears are set on the skin at the lobe', ['skills/blender-character-modeling/scripts/figure.py'],
-     'if hit: at = (p.x - head.at.x) / head.size + clear', 'if False: pass',
+     'if hit: at = (p.x - head.at.x) / head.size + clear - (', 'if False: at = (',
      'test_faces', 'ears touch the head'),
     ('face: hair makes room for the ears', ['skills/blender-character-modeling/scripts/figure.py'],
      'out.append(p + Vector((math.copysign(push, q.x) * head.size, 0, 0)))', 'out.append(p)',

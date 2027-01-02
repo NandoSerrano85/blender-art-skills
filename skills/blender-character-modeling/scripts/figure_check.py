@@ -19,7 +19,7 @@
 
 Each note names the fault and the cure. What each looks like later is in references/pitfalls.md.
 """
-import contextlib, math, re
+import contextlib, math, numbers, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'figure_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
@@ -633,7 +633,111 @@ _DRAWN = ('eye white', 'iris', 'iris light', 'iris top', 'pupil', 'glint', 'glin
 _PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', 'ear in')      # the same on both sides; the irises and glints move with the look
 
 
-def face(head, parts=(), age=None, quiet=False):
+# A drawn anime face, held only when asked for (face(table='anime')): (low, high, what is said). Heights are from the chin in shares of chin to
+# crown without hair. Andrew DiZenzo's anime-pilot gives them for two characters from two artists (references/from-drawings.md); the room on
+# each side is ours. relief and far_eye are ours, measured on the kit's heads: research_notes/Anime head from cuts.
+# The far eye's limit is provisional: a face reshaped with the view (issue 132) is the cure.
+ANIME = {
+    'eyes_up':     (.36, .40, 'the middle of the eyes is {} up the head'),
+    'brows_up':    (.47, .53, 'the brows are {} up the head'),
+    'nose_up':     (.23, .29, 'the tip of the nose is {} up the head'),
+    'mouth_up':    (.115, .155, 'the mouth is {} up the head'),
+    'face_width':  (.56, .70, 'the face at the eyes is {} as wide as the head is high'),
+    'mouth_width': (.57, .77, 'the face at the mouth is {} of its width at the eyes'),
+    'eye_width':   (.22, .30, 'one eye is {} of the width of the face'),
+    'eye_shape':   (.55, .72, 'an eye is {} as high as it is wide'),
+    'eye_gap':     (.85, 1.4, 'between the eyes lie {} eye widths'),
+    'ear_top':     (.45, .55, 'the ears end {} up the head: level with the brows is usual'),
+    'ear_bottom':  (.21, .31, 'the ears begin {} up the head: level with the tip of the nose is usual'),
+    'far_eye':     (.46, 1.01, 'with the head turned 30 degrees the far eye keeps {} of its width (a provisional limit). A face flatter across the eyes keeps more and shows less of the near '
+                                 'eye from the side (far eye = .866 - .5 x side eye); only a face that changes with the view (issue 132) has both'),
+    'relief':      (.005, 1.0, 'between brows and mouth the front leaves a smooth curve by only {} of the head\'s height: a flat slab with no hollows, cheeks or muzzle'),
+}
+
+
+def _table_of(table):
+    """The limits asked for: 'anime', or a dictionary of (low, high) that stand instead of anime's (None leaves one out)."""
+    if table is None: return {}
+    if table != 'anime' and not isinstance(table, dict): raise ValueError(f"face: table= is 'anime' or a dictionary of (low, high), not {table!r}")
+    given = {} if table == 'anime' else table
+    odd = sorted(set(map(str, given)) - set(ANIME))
+    if odd: raise ValueError(f'face: table= has no line called {", ".join(odd)}. There are: {", ".join(ANIME)}')
+    for k, v in given.items():
+        if v is not None and not (isinstance(v, (tuple, list)) and len(v) == 2 and all(isinstance(q, numbers.Real) for q in v) and v[0] <= v[1]): raise ValueError(f'face: table {k}={v!r} is (low, high) or None')
+    return {k: (*(given[k] if k in given else v[:2]), v[2]) for k, v in ANIME.items() if k not in given or given[k] is not None}
+
+
+def _relief(points, faces, low, high):
+    """How much form the front has from `low` to `high` (head heights): up and down lines beside the nose, and how far each leaves the best
+    smooth curve (a parabola) through it, as one root mean square in head heights. A face that is one slab, however wide and flat, has hardly any."""
+    import numpy as np
+    tree = BVHTree.FromPolygons(points, faces); zs = np.linspace(low, high, 48); A = np.c_[np.ones_like(zs), zs, zs * zs]; off = []
+    for x in (s * v for s in (1, -1) for v in (.08, .11, .14, .17, .20)):
+        hits = [tree.ray_cast(Vector((x, -2, float(z))), Vector((0, 1, 0)))[0] for z in zs]
+        if any(h is None for h in hits): continue
+        y = np.array([h.y for h in hits]); off.append(y - A @ np.linalg.lstsq(A, y, rcond=None)[0])
+    return float(np.sqrt((np.array(off) ** 2).mean())) if off else None
+
+
+def _proportions(head, parts, points, faces, front, ears_):
+    """What of the anime table can be measured on this head, as {name: value}."""
+    got = {}
+    span = lambda k, i: (min(p[i] for p in front[k]), max(p[i] for p in front[k]))
+    mean = lambda ks, i: (lambda v: sum(v) / len(v) if v else None)([p[i] for k in ks for p in front.get(k, ())])
+    def width(z):
+        near = [abs(p.x) for p in points if abs(p.z - z) < .012]
+        return 2 * max(near) if near else None
+    whites = [k for k in ('eye white.L', 'eye white.R') if k in front]
+    if whites:
+        got['eyes_up'] = sum(sum(span(k, 1)) / 2 for k in whites) / len(whites)
+        wide = width(got['eyes_up']); eye = sum(span(k, 0)[1] - span(k, 0)[0] for k in whites) / len(whites)
+        if wide:
+            got['face_width'], got['eye_width'] = wide, eye / wide
+        shapes = []
+        for k in whites:                                    # along its own slant, or a tilted eye reads too high
+            box = []
+            for a in range(-12, 13):
+                c, s_ = math.cos(math.radians(a)), math.sin(math.radians(a))
+                u = [x * c + z * s_ for x, z in front[k]]; v = [z * c - x * s_ for x, z in front[k]]
+                box.append((max(v) - min(v), max(u) - min(u)))
+            high, long = min(box); shapes.append(high / long)
+        got['eye_shape'] = sum(shapes) / len(shapes)
+        if len(whites) == 2: got['eye_gap'] = (span('eye white.L', 0)[0] - span('eye white.R', 0)[1]) / eye
+    brows = mean(('brow.L', 'brow.R'), 1)
+    if brows is not None: got['brows_up'] = brows
+    if 'nose' in front: got['nose_up'] = max(front['nose'], key=lambda p: abs(p[0]))[1]       # the corner of the drawn tick is the tip
+    mouth = mean(('mouth', 'lip'), 1)
+    if mouth is not None:
+        got['mouth_up'] = mouth
+        if got.get('face_width') and width(mouth): got['mouth_width'] = width(mouth) / got['face_width']
+    outer = [(min(v.z for v in V), max(v.z for v in V)) for o, V in ears_ if not o.name.startswith('ear in')]
+    if outer: got['ear_bottom'], got['ear_top'] = (sum(v) / len(outer) for v in zip(*outer))
+    seen = far_eye(head, parts)
+    if seen is not None: got['far_eye'] = seen
+    if 'eyes_up' in got and 'mouth_up' in got: got['relief'] = _relief(points, faces, got['mouth_up'], got['eyes_up'] + .11)
+    return got
+
+
+def far_eye(head, parts, turn=30):
+    """How wide the far eye still is with the head turned by `turn` degrees, as a share of its width from the front: 1 is all of it. It is
+    what can be seen: what the turn hides behind the nose or round the side of the head does not count. None without figure's eyes in parts."""
+    frame = _frame(head); eye = [o for o in parts if o.type == 'MESH' and o.name.split('.')[0] == 'eye white' and 'R' in o.name.split('.')[1:]]
+    if frame is None or not eye: return None
+    P = _own(frame, head.mesh); tree = BVHTree.FromPolygons(P, [tuple(p.vertices) for p in head.mesh.data.polygons])
+    points = []
+    for o in eye:
+        V = _own(frame, o)
+        for poly in o.data.polygons:
+            v = [V[i] for i in poly.vertices]
+            for i in range(1, len(v) - 1):
+                points += [v[0] + (v[i] - v[0]) * (a / 6) + (v[i + 1] - v[0]) * (b / 6) for a in range(7) for b in range(7 - a)]
+    def wide(angle):
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle)); toward = Vector((s, -c, 0))       # the camera goes round to the character's left
+        return len({round((p.x * c + p.y * s) / .002) for p in points if tree.ray_cast(p + toward * 1e-4, toward)[0] is None})
+    return wide(turn) / wide(0)
+
+
+def face(head, parts=(), age=None, quiet=False, table=None):
     """Is a head of figure.Head sound, and is it the age it is meant to be? head: the Head. parts: what is drawn or set on it. Judged are the
     parts that figure makes, by their names (eyes, brows, mouth, nose, ears); anything else (hair, glasses, a beard, an earring) is left
     out and listed. Everything is measured in the head's own space, found from its points, so the head may be turned, moved, scaled or
@@ -651,20 +755,28 @@ def face(head, parts=(), age=None, quiet=False):
     under .47 of it, from 18 eyes at least .43 up. They are held against means of measured groups: single people lie outside them (the note,
     6c). EVERYTHING ELSE about a face by age is drawn by eye (nose, mouth, cheeks, jaw, chin, lids, ears, the whole of old age) and nothing
     here judges it: silence does not mean that the face reads as that age. Look at it. A realistic head of another build needs limits of its
-    own."""
+    own.
+    table: 'anime' holds the drawn parts against ANIME, each miss a note, and returns what it measured as 'table'; a dictionary such as
+    {'eyes_up': (.43, .47), 'far_eye': None} holds your own drawing's numbers, or leaves a line out. Off unless asked for: the kit's own heads
+    are a rounder style and miss it."""
     from figure import age_of
     import mesh_check
-    bpy.context.view_layer.update(); mesh = head.mesh; notes = []
+    limits = _table_of(table); bpy.context.view_layer.update(); mesh = head.mesh; notes = []
     uses = {}
     for p in mesh.data.polygons:
         for e in p.edge_keys: uses[e] = uses.get(e, 0) + 1
     torn = sum(n != 2 for n in uses.values())
     if torn: notes.append(must(f'the skin of {mesh.name} is torn: {torn} edges are not shared by two faces', 'Build the head again with figure.Head; do not delete faces from it'))
     through_itself = mesh_check.self_hits(mesh, quiet=True)['inside']
-    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', 'Bring the control that was changed last back toward its neutral'))
+    smoothed = [m.name for m in mesh.modifiers if m.type in ('SUBSURF', 'MULTIRES')] if hasattr(head, '_cut') else []
+    advice = 'Take the modifier off: the skin is dense enough. For more points build it with from_cuts(segments=, levels=)'
+    remade = hasattr(head, '_cut') and len(mesh.data.vertices) != len(head.shape)      # a modifier that was applied, a remesh, a join
+    rebuild = 'It was subdivided, remeshed, joined or cut: build it again with from_cuts, with segments= and levels= for more points'
+    if smoothed: notes.append(should(f'{mesh.name} carries a {smoothed[0]} modifier: subdividing a head from cuts folds the small cap at the chin\'s tip', advice))
+    if through_itself: notes.append(must(f'{through_itself} faces of {mesh.name} pass through the skin: it is folded on itself', advice if smoothed else rebuild if remade else 'Bring the control that was changed last back toward its neutral'))
     frame = _frame(head)
     if frame is None:
-        notes.append(note(f'{mesh.name} could not be measured: it no longer has the points figure.Head built (joined, remeshed or cut)', 'Check the face before joining or remeshing it'))
+        notes.append(note(f'{mesh.name} could not be measured: it no longer has the points figure.Head built (joined, remeshed or cut)', rebuild if remade else 'Check the face before joining or remeshing it'))
         _say(quiet, notes, '', mesh.name, 'face')
         return {'width': None, 'eye_z': None, 'limits': [], 'left_out': [o.name for o in parts if o != mesh], 'notes': notes}
     P = _own(frame, mesh); faces = [tuple(p.vertices) for p in mesh.data.polygons]
@@ -759,9 +871,16 @@ def face(head, parts=(), age=None, quiet=False):
         if years >= 18 and eye_z is not None:
             held.append('eyes')
             if eye_z < GROWN_EYES: notes.append(note(f'the eyes are {eye_z:.2f} of the head above the chin: measured grown people have .46 to .54 on average, and eyes this low read young', "figure.Head(age=...) raises them, or face={'eye_z': .47}"))
+    measured = _proportions(head, parts, P, faces, front, ears_) if limits and not joined else {}
+    for k, (low, high, says) in limits.items():
+        v = measured.get(k)
+        if v is None or low <= v <= high: continue
+        show = (lambda x: f'{x:.2f}') if k == 'eye_gap' else (lambda x: f'{100 * x:.1f} %') if k == 'relief' else (lambda x: f'{100 * x:.0f} %')
+        usual = f'at least {show(low)}' if k in ('far_eye', 'relief') else f'{show(low)} to {show(high)}'
+        notes.append(note(f'{says.format(show(v))}: a drawn anime face has {usual}', 'A head to match a drawing is built with figure.Head.from_cuts; what is drawn on it is placed with eyes(), mouth() and nose(), mm=True' ))
     aside = f' (not judged: {", ".join(left_out[:6])}{" ..." if len(left_out) > 6 else ""})' if left_out else ''
     _say(quiet, notes, f'{mesh.name}: the face is sound' + (f' (limits by age held: {", ".join(held)})' if held else '') + aside, mesh.name, 'face')
-    return {'width': width, 'eye_z': eye_z, 'limits': held, 'left_out': left_out, 'notes': notes}
+    return {'width': width, 'eye_z': eye_z, 'limits': held, 'left_out': left_out, 'notes': notes, **({'table': measured} if limits else {})}
 
 
 def pose(joints, quiet=False):
