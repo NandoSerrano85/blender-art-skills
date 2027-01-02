@@ -477,7 +477,8 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
 
 # ------------------------------------------------------------------ movements that several joints share
 def _check_four(rig, start, end, step, meant, quiet):
-    """check() for a skeleton of fourlegs.fit: LIMITS_FOUR on the angles as they stand, and every leg bone in its side plane."""
+    """check() for a skeleton of fourlegs.fit, with each leg's table as the rig holds it. A leg on toes has a dog's measured ranges: past them is a
+    must fix. A hoof or a whole foot has none: a joint folding the wrong way is a should fix, and a range passed is a note. Every leg bone in its side plane."""
     import fourlegs
     a, b, _ = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
     info = fourlegs._info(rig, 'joints.check'); sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; worst, aside, seen = {}, {}, set()
@@ -494,10 +495,13 @@ def _check_four(rig, start, end, step, meant, quiet):
         if start is not None: sc.frame_set(now[0], subframe=now[1])
     notes = []; at = lambda f: '' if f is None else f' at frame {f:g}'
     for (joint, s), (_, x, f) in sorted(worst.items()):
-        names = [n for pair, c in info['legs'].items() if pair.endswith(s) for n in [*c['bones'], c['blade']] if n]; lo, hi = LIMITS_FOUR[joint]
-        seen_ = f'the animal\'s {joint} on the {"left" if s == ".L" else "right"} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open'
-        leg = 'left' if s == '.L' else 'right'
-        notes.append(note(seen_, 'It is named in meant=') if any(n in meant for n in names) else must(f'the animal\'s {joint} on the {leg} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open', 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
+        leg = fourlegs._leg(info, joint, s); names = [n for n in [*leg['bones'], leg['blade']] if n]; lo, hi = LIMITS_FOUR[joint]
+        side = 'left' if s == '.L' else 'right'; wrong = x - 180 > fourlegs.WRONG.get(joint, 999)
+        said = f'the animal\'s {joint} on the {side} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open'
+        if any(n in meant for n in names): notes.append(note(said, 'It is named in meant=', object=s))
+        elif leg.get('table') == 'dog': notes.append(must(f'the animal\'s {joint} on the {side} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open', 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
+        elif wrong: notes.append(should(f'the animal\'s {joint} on the {side} bends {x - 180:.0f} degrees the wrong way{at(f)}', 'Fold it the other way: no leg goes there', object=s))
+        else: notes.append(note(said + ' (measured on dogs: no table for this foot)', 'Look at the leg there', object=s))
     notes += [should(f'{n} leaves the side plane of its leg by {x:.0f} degrees{at(f)}: these joints are hinges', 'Turn the whole leg at the shoulder or hip, and fold the lower joints in one plane') for n, (x, f) in sorted(aside.items())]
     return finding.done(notes, rig.name, 'joints.check', quiet, f'{rig.name}: {len(seen)} joints stay inside what a dog\'s do. Not judged, for want of a number: paw, fetlock and toes, neck, back and tail')
 

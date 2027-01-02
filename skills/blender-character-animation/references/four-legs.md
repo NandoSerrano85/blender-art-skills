@@ -32,7 +32,7 @@ A standing foot goes back at exactly `w['speed']` (also kept as `act['speed']` f
 
 ## Measured and chosen
 
-The sources are in `research_notes/Four legs/note.md` of the repository. Footfall order and the direction of each joint are from published work. Ground shares and speeds rest on few studies. The joint ranges (`joints.LIMITS_FOUR`) were measured on dogs and are used for every animal. The shoulder blade's share, the bends at rest, the foot's roll and lift, the bob and nod are this kit's choice.
+The sources are in `research_notes/Four legs/note.md` of the repository. Footfall order and the direction of each joint are from published work. Ground shares and speeds rest on few studies. The joint ranges (`joints.LIMITS_FOUR`) were measured on dogs. The rig keeps which table each leg has: on toes, the dog's, and passing it is a must fix (for a cat too, though it was not measured on cats). A hoof or a whole foot has no table: a joint folding the wrong way is a should fix, and a dog's range passed is only a note. The shoulder blade's share, the bends at rest, the foot's roll and lift, the bob and nod are this kit's choice.
 
 ## What is weak
 

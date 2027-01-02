@@ -39,7 +39,7 @@ Range as the angle between the two bones (180 straight, over 180 bent past strai
 | knee | 58 | 173 |
 | hock | 40 | 188 |
 
-Standard deviations 6 to 20 degrees. Breeds differ; one table does not serve all [R 6]. Cat hip 33 to 165 [S 7]. Horse wrist folded about 26 to 40 and fetlock about 106 to 116 by two instruments [S 8], with the zero not stated, so **no horse table: the kit uses the dog's for every animal and says so** [H]. Fetlock and toe have no usable number: [H].
+Standard deviations 6 to 20 degrees. Breeds differ; one table does not serve all [R 6]. Cat hip 33 to 165 [S 7]. Horse wrist folded about 26 to 40 and fetlock about 106 to 116 by two instruments [S 8], with the zero not stated, so **no horse table**. The dog's is held against legs on toes only; on a hoof or whole foot a wrong-way joint is a should fix and a range passed a note [H]. The Bulldog paper calls its ranges close to Labradors' but prints none, so they are not widened. Fetlock and toe have no usable number: [H].
 
 ## 3. The shoulder blade
 

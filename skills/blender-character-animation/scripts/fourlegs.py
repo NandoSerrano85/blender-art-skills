@@ -42,15 +42,24 @@ SLIDE = .08      # hip heights the blade can slide down the ribs where the front
 # footfall order as the share of the cycle at which each foot lands; share of the cycle it stands; speed as v*v/(g*hip height); stride in hip
 # heights (the walk takes it from the body, so that the hind foot lands where the fore foot stood); lift of the foot in hip heights;
 # folding of the wrist or hock in the swing, degrees (front, hind); rise and fall of shoulders and hips in hip heights, and the phase at which
-# they are highest; nod of the neck and swing of the tail, degrees
+# they are highest; nod of the neck and swing of the tail, degrees.
+# [R] read in the source (research_notes/Four legs/note.md); [H] a house value, chosen here: tune it for the animal
 GAITS = {
-    'walk': {'phase': {'hind.L': 0, 'front.L': .25, 'hind.R': .5, 'front.R': .75}, 'duty': .60, 'froude': .15, 'stride': None, 'lift': .09,
-             'fold': (45, 30), 'bob': (.018, .022), 'high': (.05, .30), 'nod': 4.5, 'tail': 5},
-    'trot': {'phase': {'hind.L': 0, 'front.R': 0, 'hind.R': .5, 'front.L': .5}, 'duty': .44, 'froude': .70, 'stride': 1.7, 'lift': .13,
-             'fold': (55, 40), 'bob': (.025, .025), 'high': (.47, .47), 'nod': 2.0, 'tail': 3},
+    'walk': {'phase': {'hind.L': 0, 'front.L': .25, 'hind.R': .5, 'front.R': .75},     # [R]
+             'duty': .60,                    # [H] from measured dogs, .58 to .60
+             'froude': .15,                  # speed [H]
+             'stride': None,                 # [H] taken from the body, .9 to 1.2 hip heights
+             'lift': .09, 'fold': (45, 30), 'bob': (.018, .022), 'high': (.05, .30), 'nod': 4.5, 'tail': 5},       # all [H]
+    'trot': {'phase': {'hind.L': 0, 'front.R': 0, 'hind.R': .5, 'front.L': .5},        # [R]
+             'duty': .44,                    # [H] published: under half
+             'froude': .70,                  # speed [H]
+             'stride': 1.7,                  # [H]
+             'lift': .13, 'fold': (55, 40), 'bob': (.025, .025), 'high': (.47, .47), 'nod': 2.0, 'tail': 3},       # all [H]
 }
 FOLLOW = {'front': 1.0, 'hind': .9}      # how much of the leg's swing the long foot bone takes. House
 SHOULDER, WRIST, HOCK = 154, 40, 48      # degrees: the shoulder opens and the wrist and hock fold no further than this, short of joints.LIMITS_FOUR
+WRONG = {'elbow': 5, 'knee': 5, 'wrist': 28, 'hock': 10}      # degrees past straight that no leg goes. House; wrist and hock allow what a dog's do
+TABLES = {'paw': 'dog'}      # the measured joint ranges that a stance has (joints.LIMITS_FOUR). A hoof and a whole foot have none
 ROLL, ROLLS_FROM = 35, .55      # degrees the heel is up about the toe as a foot leaves the ground, and from which share of its stance on. House
 
 
@@ -193,7 +202,7 @@ def fit(mesh=None, points=None, name=None, quiet=False):
         if mesh is not None:
             front = [v.co.y for v in mesh.data.vertices if v.co.z < floor + .04 * tall and abs(v.co.x - sole.x) < .15 * tall and abs(v.co.y - sole.y) < .25 * tall]
             if front: toe.y = min(sole.y, min(front))
-        chains[pair] = {'stance': stance, 'bones': names, 'blade': f'shoulder.{side}' if end == 'front' else None, 'toe': list(toe)}
+        chains[pair] = {'stance': stance, 'table': TABLES.get(stance), 'bones': names, 'blade': f'shoulder.{side}' if end == 'front' else None, 'toe': list(toe)}
     rig = motion.rig(name or (f'{mesh.name}_rig' if mesh is not None else 'quadruped'), {k: (Vector(h), Vector(t), p) for k, (h, t, p) in bones.items()}, helpers=('root',))
     if mesh is not None: rig.matrix_world = mesh.matrix_world.copy(); bpy.context.view_layer.update()
     rig['fourlegs'] = json.dumps({'legs': chains, 'tall': tall, 'floor': floor})
@@ -460,14 +469,18 @@ def _mark(rig):
     return act, (json.loads(act['fourlegs']) if act and 'fourlegs' in act else None)
 
 
-def _wrong_way(frames, film):
+def _leg(info, joint, side):
+    """The leg a joint belongs to, as fit wrote it down."""
+    return info['legs'][('front' if joint in ('shoulder', 'elbow', 'wrist') else 'hind') + side]
+
+
+def _wrong_way(frames, film, info):
     notes = []
     for joint, side in [(j, s) for j in ('elbow', 'knee', 'wrist', 'hock') for s in ('.L', '.R')]:
         worst = max(((a[joint, side] - 180, f) for f, (_, a, _) in zip(frames, film) if (joint, side) in a), default=(0, None))
-        most = {'elbow': 5, 'knee': 5, 'wrist': 28, 'hock': 10}[joint]
-        if worst[0] > most:
+        if worst[0] > WRONG[joint]:
             at = '' if worst[1] is None else f' at frame {worst[1]}'; who = f'the {joint} on the {"left" if side == ".L" else "right"}'
-            notes.append(must(f'{who} bends {worst[0]:.0f} degrees the wrong way{at}', {'elbow': 'An elbow points back', 'knee': 'A knee points forward; the backward joint lower down is the hock', 'wrist': 'A wrist folds the paw back', 'hock': 'A hock points back'}[joint], object=side, check='fourlegs.notes'))
+            sure = _leg(info, joint, side).get('table'); notes.append((must if sure else should)(f'{who} bends {worst[0]:.0f} degrees the wrong way{at}', {'elbow': 'An elbow points back', 'knee': 'A knee points forward; the backward joint lower down is the hock', 'wrist': 'A wrist folds the paw back', 'hock': 'A hock points back'}[joint], object=side, check='fourlegs.notes'))
     return notes
 
 
@@ -544,7 +557,7 @@ def notes(rig, kind=None, start=None, end=None, mesh=None, quiet=False):
     if start is None and mark: start, end = mark['start'], mark['start'] + mark['frames']
     elif start is None and act and len(act.layers): start, end = (round(x) for x in act.frame_range)
     frames = [None] if start is None else list(range(start, end + 1)); film = _film(rig, info, start, end)
-    found = _wrong_way(frames, film) + _elbows(rig, info, mesh)
+    found = _wrong_way(frames, film, info) + _elbows(rig, info, mesh)
     if kind and len(film) > 2:
         root = rig.animation_data and act and any(c.data_path == 'pose.bones["root"].location' and max(k.co[1] for k in c.keyframe_points) - min(k.co[1] for k in c.keyframe_points) > 1e-6 for _, c in _curves(rig, act))
         found += _gait_notes(rig, info, film, frames, kind, bool(root))

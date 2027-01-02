@@ -279,6 +279,17 @@ def _():
     c = joints.check(rig, 1, every[-1], quiet=True); expect(flagged(c, 'knee'), f'joints.check: {c}')
 
 
+@case('a hoof has no measured ranges: a joint folding the wrong way is a should fix there, a range passed only a note that says measured on dogs')
+def _():
+    body, rig = made(horse); got = four.gait(rig, 'walk'); end = got['start'] + got['frames']
+    turn(rig, 'shin.L', [5, 6], -160)
+    for found in (four.notes(rig, quiet=True), joints.check(rig, 1, end, quiet=True)):
+        expect(flagged(found, 'knee', 'wrong way'), f'{found}'); expect(all(x.severity != 'must fix' for x in found if 'knee' in x), f'a hoof is faulted as surely as a dog: {found}')
+    reset_scene(); body, rig = made(horse); got = four.gait(rig, 'walk'); turn(rig, 'shin.L', [5, 6], 120)      # folded far, the right way
+    c = [x for x in joints.check(rig, 1, end, quiet=True) if 'knee' in x]
+    expect(c and all(x.severity == 'note' for x in c) and flagged(c, 'measured on dogs'), f'{c}')
+
+
 @case('notes name a sliding foot, feet in the wrong order, and an elbow drawn high in the chest')
 def _():
     body, rig, got = keyed_walk(); turn(rig, 'thigh.L', [1, 2, 3, 4], 6)
