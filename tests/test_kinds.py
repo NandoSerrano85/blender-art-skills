@@ -62,7 +62,7 @@ def _():
     stage()
     got = rgb(t.kind_shade('#ffdec8', 'skin')) * 255; expect(np.abs(got - (236, 170, 156)).max() <= 2, f'light skin in shade is {got}')
     white = t.toon('shirt', '#fffcf6', kind='cloth')['cel']; got = rgb(white['shadow']) * 255
-    expect((got >= (176, 172, 206)).all() and np.abs(got - (193, 187, 212)).max() <= 4 and 246 <= rgb(white['base']).max() * 255 <= 249, f'white cloth {white["base"]}, in shade {got}')
+    expect((got >= (176, 172, 206)).all() and np.abs(got - (195, 190, 219)).max() <= 4 and 246 <= rgb(white['base']).max() * 255 <= 249, f'white cloth {white["base"]}, in shade {got}')
     sat = lambda c: float((rgb(c).max() - rgb(c).min()) / rgb(c).max())
     for skin in ('#ffdec8', '#c6865a', '#8d5536', '#4a2c20'):
         sh = t.kind_shade(skin, 'skin'); expect(sat(sh) >= sat(skin) - .01 and rgb(sh).max() < rgb(skin).max(), f'{skin} in shade is {sh}')
@@ -235,6 +235,23 @@ def _():
             for i in range(3):
                 q = rgb(p).copy(); q[i] = min(1, q[i] + 4 / 255); worst = max(worst, float(np.abs(rgb(t.kind_shade(p, kind)) - rgb(t.kind_shade(hexed(q), kind))).max()) * 255)
         expect(worst <= 30, f'{kind}: a step of 4 in the paint moves the shade by {worst:.0f}')
+
+
+@case('cloth that is nearly white and nearly grey shades cool, with a soft passage to the warm shade of a cream')
+def _():
+    stage()
+    for paint in ('#f4f1ea', '#e9e4d8', '#ded9d0', '#fffff0'):
+        r, g, bl = rgb(t.kind_shade(paint, 'cloth')); expect(bl > r >= g, f'off-white {paint} in shade is {t.kind_shade(paint, "cloth")}, not a cool grey violet')
+    for paint in ('#f3e6c8', '#f5f5dc', '#c9c4b8'):           # a cream, a beige, and a grey too dark to be a white
+        r, g, bl = rgb(t.kind_shade(paint, 'cloth')); expect(r > bl, f'{paint} in shade is {t.kind_shade(paint, "cloth")}, no longer warm')
+    for paint, was in (('#f2e0e2', '#cca8a9'), ('#f5e6e8', '#c9aebc'), ('#e6f2ea', '#b1bbcd'), ('#f3ead7', '#d4b096')):      # pale pink, mint and cream: as before
+        expect(t.kind_shade(paint, 'cloth') == was, f'{paint} in shade is {t.kind_shade(paint, "cloth")}, it was {was}')
+    alike = np.abs(rgb(t.kind_shade('#e9e4d8', 'cloth')) - rgb(t.kind_shade('#e9e2d3', 'cloth'))).max() * 255
+    expect(alike <= 30, f'two off-whites that look alike differ by {alike:.0f} in shade')
+    r, g, bl = rgb(t.kind_shade('#e9e4d8', 'gear')); expect(r > bl, 'the rule is for cloth alone')
+    ramp = [rgb(t.kind_shade(hexed(np.array((240, 236, b)) / 255), 'cloth')) * 255 for b in range(236, 204, -1)]      # ever creamier, a step of 1 at a time
+    worst = max(float(np.abs(a - b).max()) for a, b in zip(ramp, ramp[1:]))
+    expect(worst <= 11, f'two neighbouring creams differ by {worst:.0f} in shade')
 
 
 @case('the line of each kind is its own multiple of the paint, and the warm turn is not for skin')

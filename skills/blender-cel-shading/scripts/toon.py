@@ -8,6 +8,7 @@
     t.toon('cloth', '#5a6fa8', normal_map='folds.png', rim_from=(.6, .7, .4))      # baked folds in the shadow edge, a rim aimed in the world
     t.ink_mesh(obj, 0.012)                                  # the outline inside the mesh itself, for a file that leaves Blender
     t.look(objects, 'fish.look.json')                       # the look as data beside fish.glb
+    t.contact([shirt, belt, skin], skip=[head])             # the dark under belts and collars, drawn by toon(paint='shade')
 
 A toon material is not inside an exported .glb or .fbx: its tones are worked out from the light, in Blender. A flat() colour is, marked unlit.
 What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check.leaving() says it for the scene at hand.
@@ -16,7 +17,7 @@ import colorsys, hashlib, math, numbers
 import bpy, bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import finding, leaving
-from finding import note
+from finding import note, should
 from mathutils import Vector
 
 LIGHT = 'toon light'
@@ -81,12 +82,19 @@ def _kind(kind):
 
 
 def kind_shade(color, kind):
-    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender, black cloth deep blue. A warm paint of cloth,
+    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender (an off-white too),
+    black cloth deep blue. A warm paint of cloth,
     gear or hair shades warm. 'skin' is for human skin: a green or blue one takes shadow= by hand. -> '#rrggbb'"""
     p = _rgb(color); m = SHADE_OF[_kind(kind)]
     if kind in BETWEEN:
         low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (_luma(p) - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
     shade = tuple(a * b for a, b in zip(p, m))
+    if kind == 'cloth':                 # a neutral or warm off-white cloth shades cool: a warm tint on it reads as grime
+        _, s, v = colorsys.rgb_to_hsv(*p); r, g, bl = p
+        pink = _smooth(((r - g) - (g - bl) - .005) / .06)     # redder than orange: pale pink is a colour of its own, and so is
+        mint = _smooth((g - r) / .05)                         # greener than yellow. Both measured in the paint, so near paints stay near
+        white = _smooth((v - .80) / .08) * (1 - _smooth((s - .072) / .043)) * (1 - pink) * (1 - mint)      # none of it where a cream begins
+        return _hex_of(a + (b - a) * white for a, b in zip(_warm(p, shade), shade))
     return _hex_of(_warm(p, shade)) if kind != 'skin' else _hex_of(shade)
 
 
@@ -395,6 +403,11 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
     if texture == 'brush':                                  # an uneven, painted edge between the tones
         co = n.add('TexCoord').outputs['Object']
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': co, 'Scale': 9 * texture_scale, 'Detail': 4.0}).outputs[0], 0.5), 0.5))
+    if paint:                                               # after the brush, or its noise tears holes in a shade that lies just under the step
+        # contact() and fringe_shade(): in shade where '<paint> edge' is over 0, whatever the sun. The attribute reads 0 where there is none
+        under = n.step(n.add('Attribute', attribute_name=paint + ' edge').outputs['Fac'], 0.015, 0.03)
+        dark = at - soft - .03 if deep is None else max(at - soft - .03, deep_at + soft)
+        lit = n.m('ADD', lit, n.m('MULTIPLY', under, n.m('SUBTRACT', n.m('MINIMUM', lit, dark), lit)))
     rim_lit = lit                                           # the old rim is a clean edge: it asks the surface's own normal, not the map's
     if bumps and rim:
         rim_lit = n.v('DOT_PRODUCT', normal, L)
@@ -891,6 +904,480 @@ def paint(obj, value, name='shade'):
     a = obj.data.attributes.get(name) or obj.data.attributes.new(name, 'FLOAT', 'POINT')
     a.data.foreach_set('value', [value(v.co, v.normal) for v in obj.data.vertices])
     return obj
+
+
+# ------------------------------------------------------------------ contact shade: the dark where one thing lies on another
+# The method is Andrew DiZenzo's (anime-pilot, MIT): rays once, in the rest pose, into the map that toon(paint=) reads. The code is ours.
+TALL = 1.7                                                  # the figure that the lengths below are for, in metres; another is measured and scaled to it
+HEAD = .24                                                  # and its head, for fringe_shade
+LAYERS = ('contact', 'fringe')                              # what is worked out, each kept apart from what was painted by hand
+_LIFT, _THIN, _FULL = .0013, .004, .3         # rays start this far off; what stands less than this over a point casts nothing on it; full at this coverage
+_NEAR = 4                                                   # how a hit counts by its distance: 1 - (distance / reach) ** this
+_LINE = .45                                                  # covered more than this share is in shade: where it changes, the edge is drawn
+_FADE = 1.6                                                  # the distance to the edge is kept up to this many edges of the mesh
+_LEAST = 15e-4                                                # a shade, or a gap in one, of less than this area is not drawn, square metres
+_HANG = .6                                                   # the width of what swings, materials of kind 'hair', unless power= says
+_SELF = 3.0                                                 # a mesh shades itself only within this many reaches, walked along it: further round is another limb
+
+
+def _many(given, what):
+    """Mesh objects from one, a list (lists in it too, as figure.hair returns), a kit Head or Body, or a collection (its meshes)."""
+    if given is None: return []
+    if isinstance(given, bpy.types.Collection): given = [o for o in given.all_objects if o.type == 'MESH']
+    elif not isinstance(given, (list, tuple, set, bpy.types.bpy_prop_collection)): given = [given]
+    out = []
+    for o in given:
+        if isinstance(o, (list, tuple, bpy.types.Collection)): found = _many(o, what)
+        else:
+            thing = bpy.data.objects.get(o) if isinstance(o, str) else getattr(o, 'mesh', o)
+            if getattr(thing, 'type', None) != 'MESH': raise ValueError(f'{what}: takes mesh objects or their names, not {getattr(o, "name", o)!r}')
+            _edit_mode(thing); found = [thing]
+        out += [x for x in found if x not in out]
+    return out
+
+
+class _Rest:
+    """Every armature in its rest pose and every outline off, for as long as the rays are cast, and then all as it was."""
+    def __enter__(self):
+        self.rigs = [a for a in bpy.data.armatures if a.pose_position != 'REST']
+        self.lines = [m for o in bpy.data.objects if o.type == 'MESH' for m in o.modifiers if m.type == 'SOLIDIFY' and m.use_flip_normals and m.show_viewport]
+        for a in self.rigs: a.pose_position = 'REST'
+        for m in self.lines: m.show_viewport = False
+        bpy.context.view_layer.update()
+        return bpy.context.evaluated_depsgraph_get()
+
+    def __exit__(self, *_):
+        for a in self.rigs: a.pose_position = 'POSE'
+        for m in self.lines: m.show_viewport = True
+        bpy.context.view_layer.update()
+
+
+def _surface(obj, depsgraph):
+    """(points, faces) in the world of an object as it is drawn, without an outline that ink_mesh put in it."""
+    ev = obj.evaluated_get(depsgraph); me = ev.to_mesh(); M = obj.matrix_world
+    try:
+        shell = me.attributes.get(SHELL)
+        faces = [tuple(p.vertices) for p in me.polygons if not (shell and shell.data[p.index].value)]
+        return [M @ v.co for v in me.vertices], faces
+    finally: ev.to_mesh_clear()
+
+
+def _figure_height(meshes, depsgraph):
+    """The height of what is dressed: of its rig when it has one, so that a few garments alone are measured like the whole figure."""
+    rigs = {m.object for o in meshes for m in o.modifiers if m.type == 'ARMATURE' and m.object}
+    rigs |= {o.parent for o in meshes if o.parent and o.parent.type == 'ARMATURE'}
+    z = [(r.matrix_world @ p).z for r in rigs for b in r.data.bones if b.use_deform for p in (b.head_local, b.tail_local)]      # a control bone overhead is no part of the figure
+    if not z: z = [p.z for o in meshes for p in _surface(o, depsgraph)[0]]
+    return max(z) - min(z) if z else 0.0
+
+
+def _hemisphere(count):
+    """Directions evenly over the half ball round +Z, on a golden-angle spiral."""
+    out = []
+    for i in range(count):
+        z = 1 - (i + .5) / count; r = math.sqrt(1 - z * z); a = i * 2.39996323
+        out.append(Vector((r * math.cos(a), r * math.sin(a), z)))
+    return out
+
+
+def _above(d):
+    """How much a ray counts, by the way it goes: light comes from above, so a hem darkens what is under it and barely what is over it."""
+    return ((1 + d.z) / 2) ** 2 + .05
+
+
+class _Mesh:
+    """One object's surface as a graph, to tell what lies near along it from what only lies beside it. Points close to each other along the
+    surface are walked as one patch, no wider than `patch`, or a fine mesh would take minutes."""
+    def __init__(self, points, faces, patch):
+        from mathutils.kdtree import KDTree
+        self.points, self.faces = points, faces
+        next_ = [set() for _ in points]
+        for f in faces:
+            for a, b in zip(f, f[1:] + f[:1]): next_[a].add(b); next_[b].add(a)
+        self.near = KDTree(len(points)); [self.near.insert(p, i) for i, p in enumerate(points)]; self.near.balance()
+        self.island = [-1] * len(points); self.patch = [-1] * len(points); seeds = []; self.walked = {}
+        for i in range(len(points)):
+            if self.island[i] < 0:
+                todo = [i]; self.island[i] = i
+                while todo:
+                    for j in next_[todo.pop()]:
+                        if self.island[j] < 0: self.island[j] = i; todo.append(j)
+            if self.patch[i] < 0:
+                todo = [i]; self.patch[i] = len(seeds)
+                while todo:
+                    for j in next_[todo.pop()]:
+                        if self.patch[j] < 0 and (points[j] - points[i]).length < patch: self.patch[j] = len(seeds); todo.append(j)
+                seeds.append(points[i])
+        self.next = [{} for _ in seeds]
+        for i, others in enumerate(next_):
+            for j in others:
+                a, b = self.patch[i], self.patch[j]
+                if a != b: self.next[a][b] = (seeds[a] - seeds[b]).length
+
+    def walk(self, point, far):
+        """{patch: how far from the patch of this point along the surface}, up to far."""
+        import heapq
+        start = self.patch[point]
+        if start not in self.walked:
+            got = {start: 0.0}; todo = [(0.0, start)]
+            while todo:
+                d, i = heapq.heappop(todo)
+                if d > got[i]: continue
+                for j, step in self.next[i].items():
+                    if d + step < got.get(j, far): got[j] = d + step; heapq.heappush(todo, (d + step, j))
+            self.walked[start] = got
+        return self.walked[start]
+
+
+def _facing(mesh):
+    """The normal of the surface at each point, from its faces. Custom normals (round_normals, cut=) bend vertex.normal to shade a thing as
+    another shape, and rays cast round a bent one go back into the surface."""
+    out = [Vector() for _ in mesh.vertices]
+    for p in mesh.polygons:
+        n = p.normal * p.area
+        for i in p.vertices: out[i] += n
+    return [n.normalized() for n in out]
+
+
+def _stand(obj, points):
+    """(where each point of the stored mesh is seen, in the world; None, or how far out to look for the surface from there). Under a Solidify
+    modifier a point is seen on its outer side, which at a fold lies further out than the thickness says, so it is read from the mesh as drawn."""
+    M = obj.matrix_world; N = M.to_3x3().inverted_safe().transposed(); mesh = obj.data.vertices; count = len(mesh)
+    kinds = {m.type for m in obj.modifiers if m.show_viewport} - {'ARMATURE'}
+    if not kinds and len(points) == count: return points, None
+    if kinds == {'SOLIDIFY'} and len(points) == 2 * count:
+        return [max((points[i], points[count + i]), key=(N @ n).normalized().dot) for i, n in enumerate(_facing(obj.data))], None
+    out = sum(max(0.0, m.thickness * (m.offset + 1) / 2, m.thickness * (m.offset - 1) / 2) for m in obj.modifiers if m.type == 'SOLIDIFY' and m.show_viewport)
+    return [M @ v.co for v in mesh], out * max(abs(x) for x in M.to_scale())
+
+
+def _values(obj, name, if_none):
+    a = obj.data.attributes.get(name)
+    if a is None: return [if_none] * len(obj.data.vertices)
+    if a.domain != 'POINT' or a.data_type != 'FLOAT': raise ValueError(f'{obj.name}: the attribute {name!r} is not a number on each point, so it is not the map that toon.paint writes')
+    out = [0.0] * len(a.data); a.data.foreach_get('value', out)
+    return out
+
+
+def _keep(obj, name, values):
+    a = obj.data.attributes.get(name) or obj.data.attributes.new(name, 'FLOAT', 'POINT')
+    a.data.foreach_set('value', values)
+
+
+def _lay(obj, name, layer, field):
+    """Keep one worked-out layer, and all layers together as '<name> edge', which toon(paint=name) cuts at zero. The painted map is not
+    touched; an object without one is given the neutral .5, or its material would draw it all in shade."""
+    if name not in obj.data.attributes: _keep(obj, name, [.5] * len(obj.data.vertices))
+    else: _values(obj, name, .5)                            # refuses an attribute of another kind
+    _keep(obj, f'{name} {layer}', field)
+    _keep(obj, name + ' edge', [max(x) for x in zip(*(_values(obj, f'{name} {l}', -1.0) for l in LAYERS))])
+    obj.data.update()
+
+
+def _swings(obj):
+    return any(m.material and (m.material.get('cel') or {}).get('kind') == 'hair' for m in obj.material_slots)
+
+
+def _drawn(mesh, at, normals, share, length, least):
+    """The shade of one object as a drawing has it: for every point its distance to the edge of the shade, over the fade, positive inside. share(point, normal) says how covered a place is; where that passes _LINE runs the edge.
+    The edge is found between the points by asking again, evened over `length` along itself, and every point is given its signed distance
+    to it, so that the shader cuts one smooth line through the faces. Shades and gaps under the area `least` are dropped."""
+    from mathutils.kdtree import KDTree
+    from mathutils import geometry
+    count = len(mesh.vertices)
+    near = [[] for _ in range(count)]
+    for a, b in (e.vertices for e in mesh.edges):
+        if normals[a].dot(normals[b]) > 0: near[a].append(b); near[b].append(a)      # not round a hem: its lining is dark and unseen
+    inside = [share(at[i], normals[i]) > _LINE for i in range(count)]
+    area = [0.0] * count
+    for f in mesh.polygons:
+        c = [at[i] for i in f.vertices]
+        size = sum(geometry.area_tri(c[0], c[i], c[i + 1]) for i in range(1, len(c) - 1))
+        for i in f.vertices: area[i] += size / len(c)
+    seen = [False] * count
+    for i in range(count):
+        if seen[i]: continue
+        seen[i] = True; part = [i]
+        for a in part:
+            for b in near[a]:
+                if not seen[b] and inside[b] == inside[i]: seen[b] = True; part.append(b)
+        if sum(area[a] for a in part) < least and any(inside[b] != inside[i] for a in part for b in near[a]):
+            other = not inside[i]
+            for a in part: inside[a] = other
+    nodes, point, normal, into, links = {}, [], [], [], []
+    for a in range(count):
+        for b in near[a]:
+            if not (inside[a] and not inside[b]): continue
+            low, high = 0.0, 1.0                                  # from the shaded end to the lit one
+            for _ in range(5):
+                m = (low + high) / 2
+                if share(at[a].lerp(at[b], m), normals[a].lerp(normals[b], m).normalized()) > _LINE: low = m
+                else: high = m
+            nodes[frozenset((a, b))] = len(point)
+            point.append(at[a].lerp(at[b], (low + high) / 2)); normal.append((normals[a] + normals[b]).normalized()); into.append(at[a] - at[b])
+    linked = [[] for _ in point]
+    for f in mesh.polygons:
+        cross = [nodes[e] for e in (frozenset(k) for k in f.edge_keys) if e in nodes]
+        for a, b in zip(cross[::2], cross[1::2]): links.append((a, b)); linked[a].append(b); linked[b].append(a)
+    edges = sorted((at[a] - at[b]).length for a in range(count) for b in near[a])
+    step = edges[len(edges) // 2] if edges else 1.0
+    reach = max(length / 2, 1.8 * step) if length else 0.0   # the line has a point a face or so: a shorter stretch would even nothing
+    for _ in range(2 if length else 0):                      # even the line along itself, each point with all within that far
+        even = []
+        for i, p in enumerate(point):
+            if len(linked[i]) < 2: even.append(p); continue
+            far = {i: 0.0}; todo = [i]
+            for a in todo:
+                for b in linked[a]:
+                    d = far[a] + (point[a] - point[b]).length
+                    if b not in far and d < reach: far[b] = d; todo.append(b)
+            weight = {a: 1 - d / reach for a, d in far.items()}
+            even.append(sum((point[a] * w for a, w in weight.items()), Vector()) / sum(weight.values()))
+        point = even
+    fade = _FADE * step
+    samples = []                                             # (point on the line, which link)
+    for n, (a, b) in enumerate(links):
+        steps = 1 + int((point[a] - point[b]).length / (fade / 8))
+        samples += [(point[a].lerp(point[b], i / steps), n) for i in range(steps + 1)]
+    line = KDTree(len(samples)); [line.insert(p, i) for i, (p, _) in enumerate(samples)]; line.balance()
+    out = []
+    for i in range(count):
+        best = None
+        for _, j, d in line.find_range(at[i], fade) if samples else ():
+            a, b = links[samples[j][1]]
+            if (normal[a] + normal[b]).dot(normals[i]) <= 0: continue
+            q, t = geometry.intersect_point_line(at[i], point[a], point[b]) if (point[a] - point[b]).length > 1e-9 else (point[a], 0.0)
+            if not 0 <= t <= 1: q = point[a] if t < 0 else point[b]
+            d = (at[i] - q).length
+            if best is None or d < best[0]: best = (d, q, a, b)
+        if best is None: out.append(1.0 if inside[i] else -1.0); continue
+        d, q, a, b = best
+        side = normals[i].cross(point[b] - point[a]).normalized()
+        if side.dot(into[a] + into[b]) < 0: side = -side
+        lean = side.dot(at[i] - q)
+        # the side of the line speaks only for a point that the line passes next to: one with a neighbour on the other side. Any other point, and
+        # one past the end of a line, keeps what it is itself: the nearest line can be the one on a hem's rim or lining, whose sides mean nothing here
+        beside = abs(lean) > .7 * d and any(inside[j] != inside[i] for j in near[i])
+        sign = (1 if lean > 0 else -1) if beside else (1 if inside[i] else -1)
+        out.append(max(-1.0, min(1.0, sign * d / fade)))
+    for _ in range(2 if length else 0):                      # even the distances too, near the line; far from it they stay at 1 and -1
+        out = [(v + sum(out[j] for j in near[i]) / len(near[i])) / 2 if near[i] and abs(v) < 1 else v for i, v in enumerate(out)]
+    return out
+
+
+def _cut_near(obj, trees, far, longest, over):
+    """Split the edges of obj that are longer than `longest` (world) where something that casts is within `far` and stands `over` or more above
+    the surface, until none is left. What lies beneath, as a body under its clothes, splits nothing."""
+    if obj.data.users > 1: raise ValueError(f'contact: {obj.name} shares its mesh with another object, so cut= would split that one too. Make the mesh its own first (obj.data = obj.data.copy())')
+    if SHELL in obj.data.attributes: raise ValueError(f'contact: {obj.name} holds an outline from ink_mesh. Call contact(cut=) first and ink_mesh after it')
+    M = obj.matrix_world; before = len(obj.data.polygons)
+    own = [Vector() for _ in obj.data.vertices]             # the normals it is shaded with, carried onto the new points: recomputed on the split
+    for loop, n in zip(obj.data.loops, obj.data.corner_normals): own[loop.vertex_index] += n.vector        # facets they make the light's edge wobble
+    obj.data.attributes.new('cut normal', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [x for n in own for x in n.normalized()])
+    for _ in range(8):
+        bm = bmesh.new(); bm.from_mesh(obj.data)
+        pick = []
+        bm.normal_update(); N = M.to_3x3().inverted_safe().transposed()
+        for e in bm.edges:
+            a, b = M @ e.verts[0].co, M @ e.verts[1].co
+            if (a - b).length <= longest: continue
+            m = (a + b) / 2; n = (N @ (e.verts[0].normal + e.verts[1].normal)).normalized()
+            if any((q - m).dot(n) > over for t in trees for q, _, _, _ in t.find_nearest_range(m, far)): pick.append(e)
+        if not pick: bm.free(); break
+        bmesh.ops.subdivide_edges(bm, edges=pick, cuts=1, use_grid_fill=True); bm.to_mesh(obj.data); bm.free(); obj.data.update()
+    carried = obj.data.attributes['cut normal']
+    if len(obj.data.polygons) > before: obj.data.normals_split_custom_set_from_vertices([Vector(x.vector).normalized() for x in carried.data])
+    obj.data.attributes.remove(obj.data.attributes['cut normal'])
+    return len(obj.data.polygons) - before
+
+
+def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name='shade', smooth=2.5, height=None, cut=None):
+    """The dark under a belt, a collar, a hem or a lock of hair, worked out once for toon(paint=name) to draw. The
+    painted map is not touched, and the shade is the same under any sun. Call it after dressing, at any pose: it measures
+    the rest pose. Calling it again gives the same.
+    objects: what receives it. blockers: what casts it (left out: the objects). Hidden ones cast nothing. blockers=[] takes the shade off again.
+    A list in a list and a kit Head or Body are taken as they are. "Above" is the world's Z: stand the figure up first.
+    reach: how far a thing darkens, in metres on a figure of 1.7 m; on another it scales with the height (of its rig, else of what is given;
+    or say height=). rays: per point. power: {object or name: 0 to 1}, the share of reach that a caster has, so the width of its shade; 0 casts
+    nothing. Materials of kind 'hair' have .6 unless named, because what swings leaves its shade behind. skip: faces and trim: their own map is
+    left as it is and they cast nothing (name one in power to let it cast). smooth: the length in cm over which the edge of the shade is
+    evened into a calm line.
+    What is kept at each point is its distance to that line, so the edge is drawn through the faces, not along them. cut: for a mesh whose edges
+    are nearly as long as the reach, as on a figure of 3 heads or fewer: the longest edge wanted where something casts (metres on a figure of
+    1.7 m, such as .03). contact says when it is needed. It splits those
+    faces of the objects, for good, before it measures: shape keys and weights follow. Call it before ink_mesh. Returns the objects painted."""
+    from mathutils.bvhtree import BVHTree
+    objects, skip = _many(objects, 'contact'), _many(skip, 'contact: skip')
+    blockers = list(objects) if blockers is None else _many(blockers, 'contact: blockers')
+    if not (isinstance(reach, numbers.Real) and 0 < reach < 10): raise ValueError(f'contact: reach={reach!r} is a length in metres on a figure of 1.7 m, such as .06')
+    if not (isinstance(rays, int) and rays >= 6): raise ValueError(f'contact: rays={rays!r} is the number of rays from each point, 6 or more')
+    strength, named = {}, []
+    for o, value in power.items():
+        if not (isinstance(value, numbers.Real) and 0 <= value <= 1): raise ValueError(f'contact: power of {getattr(o, "name", o)} is from 0 (casts nothing) to 1, not {value!r}')
+        for x in _many(o, 'contact: power'):
+            strength[x.name] = float(value)
+            if value: named.append(x)
+    if blockers: blockers += [o for o in named if o not in blockers]      # named with a strength: it casts
+    for o in skip: strength.setdefault(o.name, 0.0)
+    for o in blockers:
+        if _swings(o): strength.setdefault(o.name, _HANG)
+    receivers = [o for o in objects if o not in skip]
+    with _Rest() as depsgraph:
+        tall = height or _figure_height(list({*objects, *blockers}), depsgraph)
+        if not tall > 0: raise ValueError('contact: nothing to measure a height on; give height= in metres')
+        k = tall / TALL; far = reach * k
+        meshes = {o.name: _Mesh(*_surface(o, depsgraph), far / 4) for o in blockers if strength.get(o.name, 1.0) and not o.hide_render and o.visible_get()}
+        for _ in range(4 if cut else 0):                    # a split moves a surface by a hair, which can bring one more edge in reach: until none does
+            own = {n: BVHTree.FromPolygons(m.points, m.faces) for n, m in meshes.items()}
+            if not sum([_cut_near(o, [t for n, t in own.items() if n != o.name], far, cut * k, _THIN * k) for o in receivers]): break
+            bpy.context.view_layer.update(); depsgraph = bpy.context.evaluated_depsgraph_get()
+            for o in blockers:
+                if o.name in meshes and o in receivers: meshes[o.name] = _Mesh(*_surface(o, depsgraph), far / 4)
+        points, faces, face_of = [], [], []
+        for who, m in meshes.items():
+            base = len(points); points += m.points; faces += [tuple(base + i for i in f) for f in m.faces]; face_of += [(who, f) for f in m.faces]
+        tree = BVHTree.FromPolygons(points, faces) if faces else None
+        spread = _hemisphere(rays); Z = Vector((0, 0, 1)); fields = {}
+        for o in receivers:
+            M = o.matrix_world; N = M.to_3x3().inverted_safe().transposed()
+            P, F = _surface(o, depsgraph); own = meshes.get(o.name) or _Mesh(P, F, far / 4)
+            stand, look = _stand(o, P); skin = None if look is None else BVHTree.FromPolygons(P, F)
+            at = []
+            for v, facing in zip(o.data.vertices, _facing(o.data)):
+                p = stand[v.index]
+                if skin:                                     # other modifiers have made other points: the outer surface over this one, else the nearest
+                    n = (N @ facing).normalized()
+                    seen = skin.ray_cast(p + n * (2 * look + _LIFT * k), -n, 2 * look + 2 * _LIFT * k)[0] if look else None
+                    p = seen if seen is not None else skin.find_nearest(p)[0]
+                at.append(p)
+
+            def share(here, n):
+                """How covered a place on o is, 0 to 1: rays over it, each blocker as far as its own reach."""
+                if tree is None or tree.find_nearest(here, far + _LIFT * k)[0] is None: return 0.0
+                start = here + n * _LIFT * k; turn = Z.rotation_difference(n); walked = None; total = hit = 0.0
+                for r in spread:
+                    d = turn @ r; w = _above(d); total += w
+                    p, _, i, gone = tree.ray_cast(start, d, far)
+                    while p is not None:
+                        who, f = face_of[i]; own_far = far * strength.get(who, 1.0)
+                        # no higher over the place than trim on a cloth, or than a body that shows through its clothes: no shade, the ray goes on
+                        if (p - here).dot(n) >= _THIN * k and gone < own_far: break
+                        p, _, i, more = tree.ray_cast(p + d * 1e-5, d, far - gone)
+                        gone += more if p is not None else 0.0
+                    if p is None: continue
+                    s = 1 - (gone / own_far) ** _NEAR
+                    if who == o.name:
+                        j = own.near.find(here)[1]
+                        if own.island[f[0]] == own.island[j]:
+                            if walked is None: walked = own.walk(j, (_SELF + .5) * far)
+                            s *= max(0.0, min(1.0, ((_SELF + .5) * far - min(walked.get(own.patch[j], math.inf) for j in f)) / far))
+                    hit += w * s
+                return min(1.0, hit / total / _FULL)
+
+            normals = [(N @ facing).normalized() for facing in _facing(o.data)]
+            field = _drawn(o.data, at, normals, share, smooth * .01 * k, _LEAST * k * k)
+            fields[o.data] = [max(a, b) for a, b in zip(field, fields[o.data])] if o.data in fields else field      # one mesh on two objects holds one map
+        for o in receivers: _lay(o, name, 'contact', fields[o.data])
+        _shared(receivers, 'toon.contact')
+        _empty(receivers, meshes, depsgraph, name, reach, k, tall, 'toon.contact')
+        _coarse(receivers, far, 'toon.contact')
+    _unread(receivers, name, 'toon.contact')
+    for o in {*skip, *blockers}:                             # a material that reads a map its object lacks draws it all in shade
+        if o not in receivers and _reads(o, name) and name not in o.data.attributes: _keep(o, name, [.5] * len(o.data.vertices))
+    return receivers
+
+
+def _reads(obj, name):
+    return any(s.material and s.material.node_tree and any(n.bl_idname == 'ShaderNodeAttribute' and n.attribute_name == name for n in s.material.node_tree.nodes) for s in obj.material_slots)
+
+
+def _shared(receivers, who):
+    twice = sorted(o.name for o in receivers if sum(x.data == o.data for x in receivers) > 1)
+    if twice: finding.done([note(f'{", ".join(twice[:4])} share one mesh, which holds one map: each is drawn with the shade of all of them', 'For its own shade give each its own mesh (obj.data = obj.data.copy())')], '', who)
+
+
+def _coarse(receivers, far, who):
+    """Say when a mesh has edges nearly as long as the reach: a shade then comes out in pieces."""
+    wide = []
+    for o in receivers:
+        M = o.matrix_world; at = [M @ v.co for v in o.data.vertices]
+        long = sorted((at[a] - at[b]).length for a, b in (e.vertices for e in o.data.edges))
+        if long and long[len(long) // 2] > .75 * far: wide.append(o.name)
+    if wide: finding.done([should(f'{", ".join(wide[:4])}{f" and {len(wide) - 4} more" if len(wide) > 4 else ""}: edges nearly as long as the shade reaches ({far * 1000:.0f} mm), so a shade comes out in pieces or is missing',
+                                  'Give cut=.03, which splits the faces near what casts')], '', who)
+
+
+def _empty(receivers, meshes, depsgraph, name, reach, k, tall, who):
+    """Say when something stands over a receiver within reach and the receiver got no shade."""
+    from mathutils.bvhtree import BVHTree
+    bare = []
+    for o in receivers:
+        if any(x > 0 for x in _values(o, name + ' contact', -1.0)): continue
+        skin = BVHTree.FromPolygons(*_surface(o, depsgraph))
+        for other, m in meshes.items():                      # its points and the middles of its faces, measured with the reach as asked
+            if other == o.name: continue
+            spots = [*m.points, *(sum((m.points[i] for i in f), Vector()) / len(f) for f in m.faces)]
+            hits = ((p, skin.find_nearest(p, reach * max(k, 1.0))) for p in spots)
+            if any(q is not None and (p - q).dot(n) >= _THIN * min(k, 1.0) for p, (q, n, _, _) in hits): bare.append(o.name); break
+    if bare: finding.done([note(f'{", ".join(sorted(bare)[:4])}{f" and {len(bare) - 4} more" if len(bare) > 4 else ""}: no shade, though something that casts stands over it. The height was taken as {tall:.2f} m, so a thing darkens {reach * k * 1000:.0f} mm',
+                                'For a part of a figure give height= (1.7 for the full reach); for a mesh with large faces give cut=.03')], '', who)
+
+
+def _unread(objects, name, who):
+    deaf = [o.name for o in objects if not _reads(o, name)]
+    old = [o.name for o in objects if _reads(o, name) and not _reads(o, name + ' edge')]
+    if old: finding.done([should(f'{", ".join(old[:4])} has a material made before contact shade: it reads {name!r} and not the shade, so nothing changes in the picture', f"Make the material again with toon.toon(..., paint='{name}')")], '', who)
+    if deaf: finding.done([note(f'{", ".join(deaf[:4])} has no material that reads {name!r}, so the shade written there is not drawn', f"Make its material with toon.toon(..., paint='{name}')")], '', who)
+
+
+def carry_shade(objects, name='shade'):
+    """Copy the map and the worked-out edge into a colour attribute '<name> colour', which is what an exported file can hold: a .glb keeps
+    colour attributes and no plain number. Red is the painted map, green is over .5 inside contact or fringe shade.
+    Export with export_vertex_color='NAME', export_vertex_color_name='<name> colour', export_all_vertex_colors=False, so that it is COLOR_0:
+    Godot 4 reads no other, and in a default export COLOR_0 is a white filler, which an engine would read as shade all over. The engine's own
+    step then takes lit = n.L + 2 * (COLOR.r - 0.5), and is in shade where COLOR.g > 0.5. export.scene cannot name the attribute: export
+    the .glb with Blender's own call. For an .fbx give colors_type='LINEAR': the default turns the neutral .5 into .74. An object without the map is given the neutral .5.
+    Call it after contact() and fringe_shade(), and again after painting or after taking the shade off."""
+    objects = _many(objects, 'carry_shade')
+    for o in objects:
+        values, edge = _values(o, name, .5), _values(o, name + ' edge', -1.0)
+        if o.data.color_attributes.get(name + ' colour') is None: o.data.color_attributes.new(name + ' colour', 'FLOAT_COLOR', 'POINT')
+        o.data.color_attributes[name + ' colour'].data.foreach_set('color', [c for v, e in zip(values, edge) for c in (v, .5 + .5 * e, v, 1.0)])
+        o.data['cel_carried'] = name + ' colour'            # leaving.carried says at export what a default export does to it
+        o.data.update()
+    return objects
+
+
+def fringe_shade(face, hair, reach=.008, name='shade'):
+    """The fringe's shadow on the face, as a drawing has it: a band under the hair as seen from the front (the face looks to -Y in its own
+    axes), `reach` wide (metres on a head of .24 m, scaled to the face's: .008 is 3 % of the head's height), following the tips of the
+    locks. It has the same smooth edge as contact() and leaves the paint alone; calling it again gives the same. The eyes, brows and mouth are
+    not painted. Returns the number of points with shade."""
+    from mathutils.bvhtree import BVHTree
+    face = _many(face, 'fringe_shade: face')[0]; hair = _many(hair, 'fringe_shade: hair')
+    if not (isinstance(reach, numbers.Real) and 0 <= reach < 1): raise ValueError(f'fringe_shade: reach={reach!r} is a length in metres, such as .004')
+    with _Rest() as depsgraph:
+        points, faces = [], []
+        for o in hair:
+            if o.hide_render or not o.visible_get(): continue
+            P, F = _surface(o, depsgraph); base = len(points); points += P; faces += [tuple(base + i for i in f) for f in F]
+        tree = BVHTree.FromPolygons(points, faces) if faces else None
+        M = face.matrix_world; turn = M.to_3x3(); N = turn.inverted_safe().transposed()
+        front, up, side = ((turn @ Vector(v)).normalized() for v in ((0, -1, 0), (0, 0, 1), (1, 0, 0)))
+        P = _surface(face, depsgraph)[0]
+        size = max(p.dot(up) for p in P) - min(p.dot(up) for p in P); k = size / HEAD
+        drop = [up * reach * k * i / 4 for i in range(5)]
+        at = [M @ v.co for v in face.data.vertices]
+        normals = [(N @ facing).normalized() for facing in _facing(face.data)]
+
+        def share(here, n):
+            """1 where the hair, or the hair moved down by up to the band's width, is in front."""
+            return 1.0 if tree and n.dot(front) > 0 and any(tree.ray_cast(here + d + front * _LIFT * k, front, size)[0] is not None for d in drop) else 0.0
+
+        amounts = _drawn(face.data, at, normals, share, .008 * k, 2e-5 * k * k)
+    _lay(face, name, 'fringe', amounts)
+    _unread([face], name, 'toon.fringe_shade')
+    return sum(a > 0 for a in amounts)
 
 
 # ------------------------------------------------------------------ backgrounds

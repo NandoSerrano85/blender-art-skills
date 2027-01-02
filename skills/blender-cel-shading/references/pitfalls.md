@@ -33,6 +33,21 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The shadow edge turns into steps | A curved object is flat shaded, so every face takes its own tone | Shade it smooth (by angle) | `cel_check.check` |
 | A shadow edge crawls or flickers on a moving face | The light stays still while the head turns | Give the character its own light with `toon.light(..., name=)` and fix it to the head | eye |
 
+## Contact shade (`toon.contact`, `toon.fringe_shade`)
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A shade is missing, in pieces or lumpy, as on a figure of 3 heads or fewer | Edges nearly as long as the reach, or a shade that falls between two points | `toon.contact(..., cut=.03)` splits the faces near what casts (`.015` for a very narrow shade). Call it before `toon.ink_mesh`, and give shared mesh data its own copy first | eye |
+| `contact` runs and the render does not change | The material does not read the map | `toon.toon(..., paint='shade')` | `toon.contact` |
+| Thin trim (a stripe, a seam) casts no shade | What stands less than 4 mm over a surface is left out, so that cloth does not shade the body poking into it | That is meant. Where a line is wanted, paint it | eye |
+| A collar or hem shades itself in blotches | Custom normals (`toon.round_normals`) make `vertex.normal` point where the shading wants, not where the surface faces | Read face normals when casting rays (`contact` does) | eye |
+| Contact shade is wanted gone | `skip=` leaves a map as it is | `toon.contact(objects, blockers=[])` | eye |
+| No shade under anything on a figure lying down | Rays count by the world's Z | Stand the figure up, measure, then lay it down | eye |
+| A thing on the mirrored half of a Mirror modifier casts on one side only | The map is on the stored half, which both halves show | Apply the modifier first | eye |
+| In an `.fbx` the whole figure is lit far too much | The exporter's default turns the neutral .5 into .74 | `colors_type='LINEAR'` | eye |
+| A shade stays behind: a swung cape, the armpit of a raised arm, the neck under a turned head | The shade is worked out once, at rest | Leave it out with `skip=` or `power={it: 0}`, or narrow it with `power=` | eye |
+| In a game engine everything is in shade, or the shade is gone | A default glTF export puts a white filler in COLOR_0, and Godot reads no other | `toon.carry_shade`, then export with `export_vertex_color='NAME'`, `export_vertex_color_name='shade colour'`, `export_all_vertex_colors=False` | eye |
+
 ## Lines
 
 | What you see | Why | Put it right | Caught by |

@@ -12,7 +12,7 @@ import contextlib, math, os, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
-import finding, gamedata, joining
+import finding, gamedata, joining, leaving
 from finding import must, note, should
 from gamedata import socket, event      # what a game needs beside the clips: m.socket(rig, 'hand.R', 'socket_hand.R'), m.event(clip, 'step', 7)
 
@@ -703,7 +703,7 @@ def export_gltf(path, rig, meshes=None, check=True, props=()):
     if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
     if veiled: r['notes'].append(should(f'the sheen of {", ".join(sorted(veiled)[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material (hero.build), or give the sheen one plain strength'))
     if keys > r['shape_keys']: r['notes'].append(must(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written', 'Apply or remove it first'))
-    r['look'] = written; r['notes'] += said + held.notes + held.check(r, clips); r['events_file'] = timed
+    r['look'] = written; r['notes'] += said + held.notes + held.check(r, clips) + leaving.carried(meshes); r['events_file'] = timed
     print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}{_carried(r)}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
@@ -739,7 +739,7 @@ def export_fbx(path, rig=None, meshes=None, check=True, props=()):
 
 def _export_fbx(path, rig, meshes, check, props):
     import rig_check
-    notes = _handover(rig, meshes)
+    notes = _handover(rig, meshes) + leaving.carried(meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
     for o in keyed if rig is None else ():
         bent = [m.object for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport and m.object]
