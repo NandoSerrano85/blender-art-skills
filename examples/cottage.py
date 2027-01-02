@@ -88,9 +88,46 @@ def build(plan=cottage, at=FIGURE):
     return made
 
 
+def weathered(made, plinth=.3):
+    """A little age for a render in daylight: splash up from the plinth, a streak under each sill, a soft bump in the render. A file for a
+    game does not carry shader nodes; bake them (blender-textures) if it should."""
+    bpy.context.view_layer.update()
+    sills = [[o.matrix_world @ Vector(c) for c in o.bound_box] for o in made.get('sill', [])]
+    for key in ('render', 'brick', 'stone'):
+        m = bpy.data.materials.get(f'house {key}')
+        if m is None: continue
+        nt = m.node_tree; bsdf = next(n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED')
+        def op(kind, a, b=0.0):
+            n = nt.nodes.new('ShaderNodeMath'); n.operation = kind
+            for i, v in enumerate((a, b)):
+                if isinstance(v, (int, float)): n.inputs[i].default_value = v
+                else: nt.links.new(v, n.inputs[i])
+            return n.outputs[0]
+        def noise(scale):
+            vec = nt.nodes.new('ShaderNodeMapping'); vec.inputs['Scale'].default_value = scale; nt.links.new(where, vec.inputs[0])
+            n = nt.nodes.new('ShaderNodeTexNoise'); n.inputs['Scale'].default_value = 1.0; nt.links.new(vec.outputs[0], n.inputs['Vector']); return n.outputs['Fac']
+        where = nt.nodes.new('ShaderNodeNewGeometry').outputs['Position']
+        xyz = nt.nodes.new('ShaderNodeSeparateXYZ'); nt.links.new(where, xyz.inputs[0]); x, y, z = xyz.outputs
+        within = lambda v, a, b: op('MULTIPLY', op('GREATER_THAN', v, a), op('LESS_THAN', v, b))
+        fade = lambda top, deep: op('MAXIMUM', op('SUBTRACT', 1.0, op('DIVIDE', op('SUBTRACT', top, z), deep)), 0.0)      # 1 at the top, 0 `deep` under it
+        splash = op('MINIMUM', op('MAXIMUM', op('SUBTRACT', 1.0, op('DIVIDE', op('SUBTRACT', z, plinth), .5)), 0.0), 1.0)      # 1 at the plinth, 0 half a metre up
+        dirt = op('MULTIPLY', splash, noise((5, 5, 5)))
+        for box in sills:
+            xs, ys, zs = zip(*box)
+            here = op('MULTIPLY', op('MULTIPLY', within(x, min(xs) + .04, max(xs) - .04), within(y, min(ys) - .02, max(ys) + .02)), op('LESS_THAN', z, min(zs) + .001))
+            dirt = op('MAXIMUM', dirt, op('MULTIPLY', op('MULTIPLY', here, fade(min(zs), .7)), noise((22, 22, 1.5))))
+        into = bsdf.inputs['Base Color']; mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'
+        if into.links: nt.links.new(into.links[0].from_socket, mix.inputs[6])
+        else: mix.inputs[6].default_value = into.default_value
+        mix.inputs[7].default_value = (.42, .38, .30, 1); nt.links.new(op('MINIMUM', op('MULTIPLY', dirt, 1.1), 1.0), mix.inputs[0]); nt.links.new(mix.outputs[2], into)
+        if key == 'render':
+            bump = nt.nodes.new('ShaderNodeBump'); bump.inputs['Strength'].default_value = .35; bump.inputs['Distance'].default_value = .02
+            nt.links.new(noise((7, 7, 7)), bump.inputs['Height']); nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
+
+
 def day(folder):
     import studio
-    made = build(); ground((.09, .15, .035))
+    made = build(); weathered(made); ground((.09, .15, .035))
     studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=34, azimuth=-28, expose=.4)
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SPP', 48)); sc.cycles.use_denoising = True
     glass = house.material('glass').node_tree.nodes['Principled BSDF']          # a little of the sky in the panes, or by day they are black holes

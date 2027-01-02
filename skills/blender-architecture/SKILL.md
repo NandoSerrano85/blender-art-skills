@@ -34,7 +34,7 @@ hc.check(); print(house.triangles(made), 'triangles')
 - One and a half storeys: `Plan(..., knee=1.35)` runs the walls over the top floor into the roof; `window(..., storey=storeys)` is a low window there. Keep the overhang small, or the eaves hide it.
 - `partition(a, b, storey=0)`: straight, from outline to outline; doors go in it as `'p0'`. Partitions that meet each other are not built, so rooms are strips from wall to wall.
 - `roof(kind, pitch=40, overhang=.3, verge=.15)`: `gable` over a rectangle or an L with square corners (the L is hipped at its outer corner), `hip` and `shed` over a rectangle, `flat` with a parapet over any plan.
-- `chimney(at=)`, `steps()`, `porch()`. A one-storey house of the default height has no room for a porch under its eaves: put that door in a gable wall, or give `storey=3.0`. No window goes in a gable, and no balcony is built.
+- `chimney(at=)`, `steps()`, `porch()`. Under low eaves the porch is flattened to fit; with a wide overhang or a storey under about 2.6 m there is no room, and it says so. Curtains hang in some windows (`seed=` picks others, `curtains=False` none). No window goes in a gable, and no balcony is built.
 - What cannot be built is refused in words and leaves nothing behind: openings that run into a corner or each other, eaves or a porch before a window, walls that cross, a chimney in the air. A pitch under 17.5 degrees is built, and `check` says no tile lies so flat; a flat roof is drawn level, without its fall.
 
 ## Order of work

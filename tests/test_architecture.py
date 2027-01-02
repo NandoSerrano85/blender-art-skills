@@ -2,8 +2,8 @@
 a person needs and of the size their bricks are, every builder refusal is in words, and house_check names each fault put into a house on
 purpose and stays silent on sound ones. Everything is read from the finished meshes.
 """
-SECONDS = 135
-import math, os, sys
+SECONDS = 100
+import math, os, re, sys
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out
 use('blender-architecture', 'blender-export')
@@ -319,7 +319,7 @@ def _():
     raises(lambda: house.drawn(share=.9), 'full picture')
     path = out('drawn.glb')
     for f in (path, os.path.join(os.path.dirname(path), '.drawn.glb.export.json')): os.path.exists(f) and os.remove(f)
-    export.prop(bpy.data.objects['h'], path, target='godot')
+    export.prop(bpy.data.objects['h'], path, target='godot', check=False)                 # the look of it is the drawn material's business
     bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=path)
     m = bpy.data.materials['house brick']; img = next(n.image for n in m.node_tree.nodes if n.type == 'TEX_IMAGE')
     got = np.array(img.pixels[:]).reshape(-1, 4)[:, :3]
@@ -472,5 +472,45 @@ def _():
     after = corners(next(o for o in bpy.context.scene.objects if o.type == 'MESH'))
     off = max(max(abs(a - b) for x, y in zip(p_, q) for a, b in zip(x, y)) for p_, q in zip(before, after))
     expect(len(before) == len(after) and off < .021, f'{len(before)} corners, {len(after)} back, off by {off}')
+
+@case('the small things a builder would see: frame set back, lintels that bear, clear glass, staggered bricks, gutters at the eaves, whole ridges')
+def _():
+    p = house.Plan(RECT); p.window(0, at=3, width=1.2); made = built(p); frame = world(made['frame'][0]); lintel = world(made['lintel'][0])
+    near(float(frame[:, 1].min()), house.RECESS, .005, 'the frame stands this far back in its reveal')
+    near(float(np.ptp(lintel[:, 0])), 1.2 + 2 * .15, .03, 'the lintel bears on both sides')
+    glass = made['glass'][0].data.materials[0].node_tree.nodes['Principled BSDF']; expect(glass.inputs['Transmission Weight'].default_value > .9, 'the glass is not clear')
+    img = next(n.image for n in house.material('brick').node_tree.nodes if n.type == 'TEX_IMAGE'); w, h = img.size; px = np.array(img.pixels[:]).reshape(h, w, 4)
+    rows = [np.argwhere(px[int((k + .6) * h / 12), :, 1] > .6).ravel() for k in (0, 1)]
+    expect(len(rows[0]) and len(rows[1]) and abs(int(rows[0][0]) - int(rows[1][0])) > w / 16, f'the head joints of two courses stand over each other: {rows[0][:1]}, {rows[1][:1]}')
+    top = float(world(made['roof'][0])[:, 2].max()); ends = world(made['roof'][0])[:, 0]
+    caps = np.vstack([world(o) for o in made['ridge']]); expect(caps[:, 0].min() < ends.min() + .4 and caps[:, 0].max() > ends.max() - .4, 'the ridge tiles stop short of the gables')
+    eave = float(world(made['fascia'][0])[:, 2].min()) + .2
+    for g in made['gutter']: between(float(world(g)[:, 2].max()), eave - .1, eave + .2, 'a gutter hangs at the eaves')
+    co = world(made['roof'][0]); low = co[co[:, 2] < co[:, 2].min() + .3]
+    expect(low[:, 1].min() < world(made['fascia'][0])[:, 1].min() - .04, 'the tiles do not hang over the fascia')
+    sill = made['sill'][0]; sill.location.z += .012; bpy.context.view_layer.update(); named(hc.inside(), 'runs into', 'should fix')
+
+
+@case('a porch fits under the eaves of a bungalow, and every number a refusal advises builds')
+def _():
+    p = house.Plan([(0, 0), (9, 0), (9, 7), (0, 7)]); p.door(0, at=4); p.window(0, at=2); p.porch(); p.steps(); made = built(p); got = hc.check(quiet=True)
+    expect(made.get('porch') and not got, f'{got}')
+    expect(world(made['porch'][0])[:, 2].min() > .3 + 2.1, 'the porch hangs into the doorway')
+    def advised(make, pattern):
+        try: make(None)
+        except ValueError as e: words = re.findall(pattern, str(e))
+        else: raise AssertionError('nothing was refused')
+        values = [float(x) for x in (words[0] if isinstance(words[0], tuple) else words)]
+        for v in values: bpy.ops.wm.read_factory_settings(use_empty=True); make(v)
+    def corner(wall, at, width):
+        def make(v): p = house.Plan(ELL); p.window(wall, at=at if v is None else v, width=width); built(p)
+        advised(make, r'may be ([\d.]+) to ([\d.]+)')
+    corner(2, 5.5, .9); corner(3, .35, .93)
+    for pitch, over in ((60, .6), (50, .5)):
+        def make(v):
+            p = house.Plan(RECT); p.door(0, at=4); p.window(0, at=1.6); p.roof('hip', pitch=pitch, overhang=over if v is None else v); built(p)
+        advised(make, r'overhang of ([\d.]+)')
+    def storey(v): p = house.Plan(RECT, storey=2.4 if v is None else v); p.door(0, at=4); p.window(0, at=1.5); built(p)
+    advised(storey, r'give ([\d.]+) or more')
 
 main()
