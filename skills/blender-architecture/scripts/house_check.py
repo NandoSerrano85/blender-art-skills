@@ -270,6 +270,7 @@ def inside(objs=None, deep=.005):
         pts = np.vstack([c[:, 0], (T * .97 + c * .03).reshape(-1, 3), ((T + np.roll(T, -1, 1)) / 2 * .97 + c * .03).reshape(-1, 3)])
         for b in (parts[i] for i in np.nonzero(np.all((lows < box[a][1] - deep) & (highs > box[a][0] + deep), axis=1))[0]):   # only what its box reaches
             if a is b or (a['house'] == b['house'] == 'ridge') or {a['house'], b['house']} == {'ridge', 'valley'}: continue      # the cap lies over the end of the lead
+            if {a['house'], b['house']} == {'ridge', 'roof'} and 'ridge joint' in a.name + b.name: continue   # the joint lies over the creases: tiles run up into its underside, out of sight
             lo, hi = box[b]
             near = pts[np.all((pts > lo) & (pts < hi), axis=1)]
             n = sum(_in(data[b][1], Vector(p - mid[b]), deep) and _skin(tris[b], p) > deep for p in near)

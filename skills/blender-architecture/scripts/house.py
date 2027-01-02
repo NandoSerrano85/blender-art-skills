@@ -770,7 +770,7 @@ def _ridges(plan, wings, pieces, thick, part, stacks):
             m.face(ring[0][::-1], mat, False); m.face(ring[1], mat, False)
             part(f'{kind} {k + 1}' + (f'.{s}' if len(spans) > 1 else ''), kind, m)
     for k, (p, pl) in enumerate(meet):
-        top = z0 + pl[0] * p.x + pl[1] * p.y + pl[2] + thick
+        top = z0 + max(pl[0] * p.x + pl[1] * p.y + pl[2], _under(wings, p)) + thick
         ways = [i * math.pi / 4 + .2 for i in range(8)]                   # and every crease of the roof through this point: a face of the foot then lies on one slope
         for poly, _ in pieces:
             for u, v in zip(poly, poly[1:] + poly[:1]):
@@ -799,6 +799,8 @@ def _chimney(plan, wings, pieces, thick, part, c, k, others):
         if len(high) < 2: x, y = high[0][0] + half + .75, high[0][1]          # a hip to one point: down one slope
         else:
             a, b = Vector(high[0]), Vector(high[-1]); d = b - a; x, y = a + d * min(1.0 / d.length, .5) if k % 2 == 0 else b - d * min(1.0 / d.length, .5)
+            if d.length < 2 * half + .6:                              # too short a ridge to hold a stack between its joints: down one slope
+                n = Vector((-d.y, d.x)).normalized(); x, y = (a + b) / 2 + n * (half + .75) * (1 if k % 2 == 0 else -1)
     else: x, y = loc(c['at'])
     if c['at'] is None:                                               # never out on an overhang
         P = [loc(p) for p in plan.points]

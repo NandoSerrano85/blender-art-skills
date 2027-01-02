@@ -618,4 +618,22 @@ def _():
     expect(into.type == 'MIX', 'fade() does not stand between the picture and the surface')
     house.drawn(); expect(len([i for i in bpy.data.images if 'picture' in i.name]) <= 3, f'old pictures stay: {[i.name for i in bpy.data.images]}')
 
+@case('a short ridge takes its chimney down a slope, and wings of nearly one width meet under one sound joint')
+def _():
+    for dy in (.78, .1, .3):
+        p = house.Plan([(0, 0), (7.76, 0), (7.76, 7.76 + dy), (0, 7.76 + dy)], storeys=2); p.roof('hip', pitch=30); p.chimney(); made = built(p)
+        got = hc.check(quiet=True); expect(not got, f'a ridge of {dy} m: {got}')
+    stack = world(made['chimney'][0]); expect(len(made['chimney']) >= 2 and stack[:, 2].max() > 0, 'no chimney was built')
+    c, n = math.cos(math.radians(-145)), math.sin(math.radians(-145))
+    p = house.Plan([(20 + c * x - n * y, n * x + c * y) for x, y in ((0, 0), (11.46, 0), (11.46, 6.55), (6.66, 6.55), (6.66, 10.61), (0, 10.61))], storeys=3, storey=3.0)
+    p.roof('gable', pitch=40); made = built(p); got = hc.check(quiet=True); expect(not got, f'wings of 6.55 and 6.66 m: {got}')
+    to, _ = house._local(p)
+    for o in made['ridge']:
+        if 'joint' not in o.name: continue
+        caps = [tree(q) for q in made['ridge']]; roof = tree(made['roof'][0]); mid = world(o).mean(0)
+        for dx, dy in ((0, 0), (.06, 0), (-.06, 0), (0, .06), (0, -.06)):
+            from_ = Vector((float(mid[0]) + dx, float(mid[1]) + dy, 60)); down = Vector((0, 0, -1))
+            top = max(h[0].z for h in (t.ray_cast(from_, down) for t in caps) if h[0]); tiles = roof.ray_cast(from_, down)[0].z
+            expect(top > tiles - .001, f'the tiles show through {o.name} by {tiles - top:.3f} m')
+
 main()
