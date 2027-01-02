@@ -11,7 +11,7 @@ so that CI can spread it over several jobs.
 
 Add an entry with every fix, in a file of your own in tests/faults/. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, copy, os, queue, re, runpy, shutil, signal, subprocess, sys, tempfile, threading, time
+import concurrent.futures, copy, os, queue, re, runpy, shutil, signal, subprocess, sys, tempfile, threading, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -9074,8 +9074,9 @@ def table(old, folder, names):
         if name in ('__pycache__', '.DS_Store'): continue       # what Python and macOS leave behind; git ignores both
         where = f'tests/faults/{name}'
         if not name.endswith('.py'): raise ValueError(f'{where} is not a .py file: its faults would not be read')
-        try: fixes = runpy.run_path(os.path.join(folder, name), init_globals=copy.deepcopy(names)).get('FIXES')
-        except (Exception, SystemExit) as e: raise ValueError(f'{where} does not load: {type(e).__name__}: {e}') from e
+        path = os.path.join(folder, name)
+        try: fixes = runpy.run_path(path, init_globals=copy.deepcopy(names)).get('FIXES')
+        except (Exception, SystemExit) as e: raise ValueError(f'{where} does not load{"".join([f", line {f.lineno}" for f in traceback.extract_tb(e.__traceback__) if f.filename == path][-1:])}: {type(e).__name__}: {e}') from e
         if not isinstance(fixes, list) or not fixes: raise ValueError(f'{where} has no FIXES, a list with at least one entry')
         parts.append((where, fixes))
     seen = {}
