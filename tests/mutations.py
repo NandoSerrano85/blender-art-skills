@@ -19,6 +19,7 @@ K = 'skills/blender-cel-shading/scripts/'
 N = 'skills/blender-nature/scripts/'
 E = 'skills/blender-environments/scripts/'
 P = 'skills/blender-presentation/scripts/'
+H = 'skills/blender-architecture/scripts/'
 LEAVING = [K + 'leaving.py', T + 'leaving.py', A + 'leaving.py']         # one detector in three skills: undo a line in all three
 
 # (what the fix was, [files that carry the line], the line as fixed, the line broken, test file, a piece of the test case's name)
@@ -8355,6 +8356,46 @@ FIXES = [
      "        if name.split('.')[0] not in parts: continue\n        h = Vector", "        h = Vector", 'test_retopo', 'Rigify limb'),
     ('angle= of flatness is taken', [T + 'uv_bake.py'],
      "(lean[on] > angle).mean()", "(lean[on] > FLAT_ANGLE).mean()", 'test_retopo', 'flatness reads'),
+    # ---- issue 14: a house from a plan
+    ('a window is a hole in the wall, not a wall with a frame on it', [H + 'house.py'],
+     "if not hole(w, x, (a + b) / 2): m.cell(foot, a, b, mats_((a + b) / 2))", "m.cell(foot, a, b, mats_((a + b) / 2))",
+     'test_architecture', 'walls: one closed mesh'),
+    ('a gutter on an inner corner of an L runs outside the eaves', [H + 'house.py'],
+     "way = [Vector((*out[k], zs[k] - .06)) for k in run]", "way = [Vector((*out[k], zs[k] - .06)) for k in run][::-1]",
+     'test_architecture', 'turned, moved, mirrored'),
+    ('a door made for a giant is said so', [H + 'house_check.py'],
+     "elif h > 2.5 or w > 1.25:", "elif False:",
+     'test_architecture', 'scaled by .01 or 100'),
+    ('two openings in one place are refused in words', [H + 'house.py'],
+     "raise ValueError(f'{what} overlaps the", "print(f'{what} overlaps the",
+     'test_architecture', 'refused in words'),
+    ('the edge of the roof slab is closed', [H + 'house.py'],
+     "for i, j in border.items(): slab.face(", "for i, j in (): slab.face(",
+     'test_architecture', 'each roof is a closed slab'),
+    ('the origin of a door leaf is its hinge', [H + 'house.py'],
+     "origin=(hinge.x, hinge.y, c), bevel=.004)", "origin=None, bevel=.004)",
+     'test_architecture', 'turns on its hinge'),
+    ('every part has UVs in metres', [H + 'house.py'],
+     "uv_true(o, (ex.x, ex.y, 0)); made.setdefault", "made.setdefault",
+     'test_architecture', 'brick-sized'),
+    ('the steps share the height of the plinth', [H + 'house.py'],
+     "n = max(1, round(plan.plinth / .15)); rise", "n = 1; rise",
+     'test_architecture', 'steps: climbable'),
+    ('a sheet for a wall is a must fix', [H + 'house_check.py'],
+     "if bare: out.append(", "if False: out.append(",
+     'test_architecture', 'walls without thickness'),
+    ('a T join between walls is found', [H + 'house_check.py'],
+     "found += int(np.any(", "found += 0 * int(np.any(",
+     'test_architecture', 'windows that do not line up'),
+    ('ridge caps that cross at a hip are not parts inside each other', [H + 'house_check.py'],
+     "if a is b or (a['house'] == b['house'] == 'ridge'): continue", "if a is b: continue",
+     'test_architecture', 'ten sound houses'),
+    ('points in one place are one: an imported house is still solid', [H + 'house_check.py'],
+     "key = tuple(np.round(p, 4))\n", "key = len(pts)\n",
+     'test_architecture', 'leaves as .glb'),
+    ('the walls reach the ceiling: no slit for the light', [H + 'house.py'],
+     "if not hole(w, x, (a + b) / 2): m.cell(foot, a, b, mats_((a + b) / 2))", "if not hole(w, x, (a + b) / 2): m.cell(foot, a, b - .008, mats_((a + b) / 2))",
+     'test_architecture', 'black inside'),
 ]
 
 
