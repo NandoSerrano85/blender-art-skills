@@ -30,7 +30,7 @@ from finding import note, should
 # Stance: measured runners stand about .40 of the cycle at 3 m/s and .24 at 7; the issue that asked for these paces gave .23 and .165, one author's choice
 # for a drawn run with a long time in the air. The measured ones are the ones here; stance=.23 asks for the other.
 PACES = {
-    'walk':   dict(speed=1.40, cycle=1.05, holds=(.40, 2.00), longer=.50, stance=.60, shorter=.04, ahead=.375, knee=7, off=4, most=45, sink=.007, bounce=.024, high=.25,
+    'walk':   dict(speed=1.40, cycle=1.05, holds=(.40, 2.00), longer=.50, stance=.60, shorter=.04, ahead=.375, knee=10, off=4, most=45, sink=.007, bounce=.024, high=.25,
                    heel=25, flat=.08, rise=.34, push=67, curl=2.6, toe=40, fold=(.18, 45), reach=(.75, .03, 10), kick=(0, 0), level=.60, fold_more=0,
                    lean=(3, 0), nod=.8, pelvis=(5.0, 5.0, .030), chest=4, arm=(-7, 17), elbow=(18, 10), droop=8),
     'jog':    dict(speed=3.00, cycle=.715, holds=(2.00, 5.00), longer=.66, stance=.39, shorter=.015, ahead=.285, knee=22, off=15, most=75, sink=.030, bounce=.025, high=.47,

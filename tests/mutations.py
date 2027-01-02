@@ -6545,6 +6545,8 @@ FIXES = [
      '(self.lead - self.stride * f)', '(self.lead - self.stride * f * .97)', 'test_gaits', 'planted foot goes back'),
     ('the swing leaves and lands with the speed of the standing leg', [A + 'paces.py'],
      'way * (4 * y1[j] - 3 * y0[j] - y2[j]) / (2 * h) * L', '0.0', 'test_gaits', 'run on through contact'),
+    ('the swing leaves and lands with the acceleration of the standing leg', [A + 'paces.py'],
+     '(y0[j] - 2 * y1[j] + y2[j]) / h ** 2 * L * L', '0.0', 'test_gaits', 'run on through contact'),
     ('a swinging sole is lifted over the floor', [A + 'paces.py'],
      'if at is None or worst < .002 or lift[0] >= MOST_LIFT * self.b.tall: break', 'break', 'test_gaits', 'sole is never under the floor'),
     ('a computed gait refuses a speed its pace does not hold', [A + 'paces.py'],

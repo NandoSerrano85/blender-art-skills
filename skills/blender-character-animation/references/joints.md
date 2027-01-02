@@ -90,8 +90,8 @@ One cycle is two steps. 0 is the heel of one foot landing.
 | Speed held, m/s | 1.40 (0.4 to 2.0) | 3.0 (2 to 5) | 7.0 (5 to 9) | walk: K; the ranges are house |
 | Cycle, s | 1.05 | 0.72 | 0.62 | walk: K; jog: W; sprint: from X |
 | A foot is down | .60 | .39 | .24 | walk: K; jog: W, .40 at 3 m/s and .38 at 4 and 5; sprint: from X |
-| Knee standing | 5, 20, 10 | about 50 at most | about 60 at most | walk: K's curve, met within 10 at eight poses; runs: house |
-| Knee in the swing | 65 to 75 | about 90 | about 120 | walk: K (64); runs: house |
+| Knee standing | 10 at contact, 22, 13 | about 50 at most | about 60 at most | walk: within 7 of K's curve at the five poses on the ground; runs: house |
+| Knee in the swing | 75 | about 90 | about 120 | walk: K gives 64, so this is high; runs: house |
 | Hips | 4 cm rise and fall, 3 cm each way to the side, 5 degrees of drop | higher in the air | higher in the air | walk: K, L, M; runs: house |
 | Arms at the shoulder | 10 ahead, 24 back | elbow near 90 | elbow near 95 | walk: O, P; runs: house |
 

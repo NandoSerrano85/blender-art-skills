@@ -84,6 +84,13 @@ def _():
             side.append((p[0], (p[1] - p[0]) * way / h, ahead))
         near((side[0][0] - side[1][0]).length, 0, 1e-4, f'position at {what}')
         near((side[0][1] - side[1][1]).length / C.stride, 0, .08, f'speed at {what}, strides a cycle')
+    curves, h, L = C.swings['.L'][0], .002, 1 - C.d                  # the accelerations, read off the curves of the swing and off the standing leg
+    for t0, way, f0, back, what in ((0, 1, C.d, -1, 'push-off'), (1, -1, 0.0, 1, 'contact')):
+        stance = [C.seen('.L', f0 + back * h * i) for i in range(3)]
+        for j, name in ((0, 'ahead'), (1, 'high'), (2, 'pitch')):
+            swing = [curves[name](t0 + way * 1e-5 * i) for i in (0, 1, 2)]      # a short step: the curve turns fast just after it leaves
+            got = (swing[0] - 2 * swing[1] + swing[2]) / 1e-5 ** 2 / L ** 2; want = (stance[0][j] - 2 * stance[1][j] + stance[2][j]) / h ** 2
+            near(got, want, .03 * abs(want) + (25 if name == 'pitch' else .3), f'acceleration of {name} at {what}')
 
 
 @case('gait: the sole is never under the floor, and the knee never pops, on the adult and the chibi')
