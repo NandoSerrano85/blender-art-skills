@@ -246,6 +246,52 @@ def _():
         expect(off < 1e-5, f'a saved head with jaw_line({amount}) comes back {off * 240:.1f} mm off')
 
 
+@case('eyes: the face check says what one would see is wrong with finished eyes, and says nothing of sound ones')
+def _():
+    def data(o): return [o.data.vertices] + ([k.data for k in o.data.shape_keys.key_blocks] if o.data.shape_keys else [])
+    def move(parts, starts, by):
+        for o in parts:
+            if o.name.startswith(starts):
+                for block in data(o):
+                    for v in block: v.co += Vector(by) * h.size
+    def shrink(parts, name):
+        for o in parts:
+            if o.name.startswith(name):
+                for block in data(o):
+                    middle = sum((v.co for v in block), Vector()) / len(block)
+                    for v in block: v.co = middle + (v.co - middle) * .5
+    def still(o, key):
+        for k, rest in zip(o.data.shape_keys.key_blocks[key].data, o.data.vertices): k.co = rest.co
+    def without(parts, *starts): parts[:] = [o for o in parts if not o.name.startswith(starts)]
+    by = lambda parts, name: next(o for o in parts if o.name == name)
+    wrong = {
+        'missing': [lambda p: without(p, 'iris'), lambda p: without(p, 'eye white.L'), lambda p: without(p, 'lash.L')],
+        'not in its opening': [lambda p: move(p, ('iris', 'pupil', 'glint'), (0, 0, -.12))],
+        'smaller than its cut': [lambda p: shrink(p, 'iris ring')],
+        'in front of the iris': [lambda p: move(p, ('iris', 'pupil', 'glint'), (0, .2, 0))],
+        'no white close behind': [lambda p: move(p, ('eye white', 'eye shade'), (0, .2, 0))],
+        'is sunk into the head': [lambda p: move(p, ('lash',), (0, .02, 0))],
+        'floats off the skin': [lambda p: move(p, ('lash',), (0, -.06, 0))],
+        'lies on the eye': [lambda p: move(p, ('brow',), (0, 0, -.1))],
+        'look different ways': [lambda p: move(p, ('iris ring.L',), (-.02, 0, 0))],
+        'keys are missing': [lambda p: h.mesh.shape_key_remove(h.mesh.data.shape_keys.key_blocks['blink.L'])],
+        "'blink.L' does not do": [lambda p: still(by(p, 'lash.L'), 'blink.L')],
+        "'angry' does not do": [lambda p: still(h.mesh, 'angry')],
+        "'surprise' does not do": [lambda p: still(h.mesh, 'surprise')],
+        "'look left' does not do": [lambda p: still(by(p, 'iris ring.L'), 'look left')],
+        "'open' does not do": [lambda p: still(by(p, 'mouth inside'), 'open')],
+        "'brows up' does not do": [lambda p: [still(o, 'brows up') for o in p if o.name.startswith('brow')]],
+    }
+    for words, faults in wrong.items():
+        for fault in faults:
+            h, parts = build(); fault(parts); bpy.context.view_layer.update()
+            found = musts(check(h, parts))
+            expect(any(words in n for n in found), f'the face check says nothing of {words!r}: {found[:3]}')
+    h, parts = build(); expect(not musts(check(h, parts)), f'a sound head is refused: {musts(check(h, parts))[:3]}')
+    reset(); h = f.Head.from_cuts(); parts = es.expressions(h, eye={'look': (1, -1)})
+    expect(not musts(check(h, parts)), f'eyes built looking aside are refused: {musts(check(h, parts))[:3]}')
+
+
 @case('eyes: the lids\' shadow lies over both the white and the iris')
 def _():
     h, parts = build(); by = {o.name: o for o in parts}

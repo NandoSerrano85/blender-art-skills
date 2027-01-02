@@ -690,7 +690,133 @@ def _sockets(head, frame, parts):
             A, B = _own(frame, a), _own(frame, b)
             uneven = max(uneven, max((Vector((-u.x, u.y, u.z)) - v).length for u, v in zip(A, B)) if len(A) == len(B) else 1)
     if uneven > .002: notes.append(should('the two eyes do not mirror each other', 'Build both sides with eye_set and move neither alone'))
+    if any(n.split('.')[0] in _IN_SOCKET for n in mine): notes += _socket_eyes(head, frame, mine, P, faces) + _socket_keys(head, frame, parts, mine, keys)
     return notes
+
+
+def _opening(head, P, side):
+    """The rim of one opening as points (x, z), in the order round it."""
+    return [(P[v].x, P[v].z) for v in head.socket['rings'][side][head.socket['rim']]]
+
+
+def _in_outline(poly, x, z):
+    odd = False
+    for (a, b), (c, d) in zip(poly, poly[1:] + poly[:1]):
+        if (b > z) != (d > z) and x < a + (c - a) * (z - b) / (d - b): odd = not odd
+    return odd
+
+
+def _mid_of(V): return sum(V, Vector()) / len(V)
+
+
+def _socket_eyes(head, frame, mine, P, faces):
+    """What one sees of the eyes of a head with sockets, at rest: every part there, the iris in its opening, in front of the white and as large
+    as it was cut, the white close behind its hole, the lash on the skin, the brow clear of the eye, both eyes looking one way."""
+    S = head.socket; surface, k = S['surface'], S['shape'].k; notes = []
+    again = 'Build the eyes with eye_set and leave them where it put them'
+    gone = [f'{kind}.{side}' for side in 'LR' for kind in ('eye white', 'iris ring', 'pupil', 'lash') if f'{kind}.{side}' not in mine]
+    if gone: return [must(f'parts of the eyes are missing: {", ".join(gone)}', 'Pass everything eye_set returned in parts, and delete none of it')]
+    gaze = {}
+    for side in 'LR':
+        rim = _opening(head, P, side)
+        x0, x1 = min(p[0] for p in rim), max(p[0] for p in rim); z0, z1 = min(p[1] for p in rim), max(p[1] for p in rim)
+        V = _own(frame, mine['iris ring.' + side]); c = _mid_of(V)
+        gaze[side] = (c.x - (x0 + x1) / 2, c.z - (z0 + z1) / 2)
+        if not _in_outline(rim, c.x, c.z): notes.append(must(f'the iris of eye .{side} is not in its opening', again))
+        wide = max(v.x for v in V) - min(v.x for v in V)
+        if wide < .8 * S['cut']['iris'][0] * k: notes.append(must(f'the iris of eye .{side} is smaller than its cut', again))
+        points, polys, whose = list(P), list(faces), ['head'] * len(faces)
+        for name, o in mine.items():
+            kind = name.split('.')[0]
+            if not name.endswith('.' + side) or kind not in _IN_SOCKET: continue
+            n = len(points); points += _own(frame, o); polys += [[n + v for v in p.vertices] for p in o.data.polygons]; whose += [kind] * len(o.data.polygons)
+        tree = BVHTree.FromPolygons(points, polys)
+        def first(x, z):
+            hit, _, i, _ = tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))
+            return (None, 0) if hit is None else (whose[i], hit.y - surface.y(x, z))
+        what = first(c.x, c.z)[0]
+        if _in_outline(rim, c.x, c.z) and (what is None or what.split()[0] not in ('iris', 'pupil', 'glint')):
+            notes.append(must(f'something stands in front of the iris of eye .{side}: {what or "a hole"}', again))
+        cx, cz = (x0 + x1) / 2, (z0 + z1) / 2
+        bad = 0
+        behind = [BVHTree.FromPolygons(_own(frame, mine[n]), [tuple(p.vertices) for p in mine[n].data.polygons]) for n in ('eye white.' + side, 'eye shade.' + side) if n in mine]
+        for x, z in rim[::max(1, len(rim) // 12)]:
+            px, pz = cx + (x - cx) * .6, cz + (z - cz) * .6
+            deep = [hit.y - surface.y(px, pz) for t in behind if (hit := t.ray_cast(Vector((px, -3, pz)), Vector((0, 1, 0)))[0]) is not None]
+            bad += not deep or min(deep) > .12 * k
+        if bad > 1: notes.append(must(f'there is no white close behind the opening of eye .{side}: one looks into the head', again))
+        V = _own(frame, mine['lash.' + side]); out = sorted(surface.y(v.x, v.z) - v.y for v in V)
+        if sum(d < -.001 for d in out) > .2 * len(out): notes.append(must(f'the lash of eye .{side} is sunk into the head', again))
+        elif out[len(out) // 2] > .035 * k: notes.append(must(f'the lash of eye .{side} floats off the skin', again))
+        brow = mine.get('brow.' + side)
+        if brow and any(_in_outline(rim, v.x, v.z) for v in _own(frame, brow)):
+            notes.append(must(f'the brow .{side} lies on the eye', 'Raise it: head.face["brow_height"], or less brow_tilt'))
+    (ax, az), (bx, bz) = gaze['L'], gaze['R']
+    if abs(ax - bx + .006 * k) > .008 * k or abs(az - bz) > .006 * k: notes.append(must('the two eyes look different ways', 'Set look= for both in eye_set, and move no iris by hand'))
+    return notes
+
+
+def _socket_keys(head, frame, parts, mine, keys):
+    """The shape keys of eyes set into a head, where there are any: all there, and each doing what its name says."""
+    if 'blink.L' not in keys and 'blink.R' not in keys and not any(o.type == 'MESH' and o.data.shape_keys for o in mine.values()): return []
+    S = head.socket; k = S['shape'].k; mesh = head.mesh; notes = []
+    again = 'Make the keys with eye_set.expressions and do not edit them'
+    def at(o, name):
+        block = o.data.shape_keys.key_blocks.get(name) if o and o.type == 'MESH' and o.data.shape_keys else None
+        return None if block is None else [frame(o.matrix_world @ d.co) for d in block.data]
+    def said(name, ok):
+        if not ok: notes.append(must(f'the key {name!r} does not do what its name says', again))
+    rest = _own(frame, mesh)
+    missing = []
+    for side in 'LR':
+        rim = S['rings'][side][S['rim']]
+        upper = [v for t, v in zip(S['ts'], rim) if .1 < t < .4]; lower = [v for t, v in zip(S['ts'], rim) if .6 < t < .9]
+        ends = [v for t, v in zip(S['ts'], rim) if min(t, 1 - t) < .03 or abs(t - .5) < .03]
+        z = lambda V, ids: sum(V[v].z for v in ids) / len(ids)
+        for name in ('blink.' + side, 'happy.' + side, 'surprise', 'angry'):
+            V = at(mesh, name)
+            if V is None: missing.append(name); continue
+            if name.startswith(('blink', 'happy')):
+                mid = (z(V, upper) + z(V, lower)) / 2 - z(V, ends)
+                high = z(rest, upper) - z(rest, lower)
+                said(name, z(V, upper) < z(rest, upper) - .25 * high and z(V, upper) - z(V, lower) < .012 * k and (mid < 0 if name.startswith('blink') else mid > 0))
+                lash = mine.get('lash.' + side); L = at(lash, name)
+                if L is not None: said(name, _mid_of(L).z < _mid_of(_own(frame, lash)).z - .006 * k)
+            elif name == 'surprise': said(name, z(V, upper) - z(V, lower) > z(rest, upper) - z(rest, lower) + .004 * k)
+            else:
+                inner = [v for t, v in zip(S['ts'], rim) if .08 < t < .22]
+                said(name, z(V, inner) < z(rest, inner) - .008 * k)
+        iris = mine.get('iris ring.' + side)
+        for one, other, axis in (('look left', 'look right', 'x'), ('look up', 'look down', 'z')):       # against each other: look= may move the rest
+            V, W = at(iris, one), at(iris, other)
+            missing += [name for name, got in ((one, V), (other, W)) if got is None]
+            if V and W:
+                apart = getattr(_mid_of(V), axis) - getattr(_mid_of(W), axis)
+                if apart < (.028 if axis == 'x' else .021) * k: said(one, False); said(other, False)
+        brow = mine.get('brow.' + side)
+        if brow:
+            B = _own(frame, brow); inner = [i for i, v in enumerate(B) if abs(v.x) < min(abs(q.x) for q in B) + .02]
+            outer = [i for i, v in enumerate(B) if abs(v.x) > max(abs(q.x) for q in B) - .02]
+            tilt = lambda V: z(V, inner) - z(V, outer)
+            for name, ok in (('brows up', lambda V: _mid_of(V).z > _mid_of(B).z + .02 * k), ('brows angry', lambda V: tilt(V) < tilt(B) - .01 * k), ('brows sad', lambda V: tilt(V) > tilt(B) + .01 * k)):
+                V = at(brow, name)
+                if V is None: missing.append(name)
+                else: said(name, ok(V))
+    mouth = {o.name.split('.')[0]: o for o in parts if o.type == 'MESH' and o.name.startswith('mouth')}
+    line = mouth.get('mouth')
+    if line and line.data.shape_keys:
+        R = _own(frame, line); wide = lambda V: max(v.x for v in V) - min(v.x for v in V); high = lambda V: max(v.z for v in V) - min(v.z for v in V)
+        inside = mouth.get('mouth inside'); I = _own(frame, inside) if inside else None
+        ends = [i for i, v in enumerate(R) if abs(v.x) > .42 * wide(R)]; middle = [i for i, v in enumerate(R) if abs(v.x) < .1 * wide(R)]
+        bend = lambda V: sum(V[i].z for i in ends) / len(ends) - sum(V[i].z for i in middle) / len(middle)
+        for name, ok in (('smile', lambda V: bend(V) > bend(R) + .002), ('sad', lambda V: bend(V) < bend(R) - .002), ('open', lambda V: high(V) > high(I) + .02),
+                         ('wide', lambda V: wide(V) > 1.2 * wide(R)), ('round', lambda V: high(V) > high(I) + .02)):
+            if name in ('open', 'round') and not inside: continue
+            V = at(inside if name in ('open', 'round') else line, name)
+            if V is None: missing.append(name)
+            else: said(name, ok(V))
+    if missing: notes.append(must(f'keys are missing: {", ".join(sorted(set(missing)))}', again))
+    return list({str(n): n for n in notes}.values())
 
 
 # A drawn anime face, held only when asked for (face(table='anime')): (low, high, what is said). Heights are from the chin in shares of chin to
