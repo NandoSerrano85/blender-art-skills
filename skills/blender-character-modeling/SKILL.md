@@ -1,6 +1,6 @@
 ---
 name: blender-character-modeling
-description: Model people, anime characters, heads, faces, eyes, hair, bodies, hands, clothes and creatures in Blender, from the first proportions to a mesh that can be rigged. Includes a tested kit that builds an illustrated head, drawn anime eyes, brows and mouth, hair in designed locks, a base body from chibi to adult with its joints and bones, and clothes grown from the body, plus guides for sculpting order, face and joint topology, retopology and hair. Use whenever someone wants a character, figure, avatar, villager, mascot, portrait, head, hairstyle or outfit in Blender, or says a face looks uncanny, dead, blobby or off-model.
+description: Model people, anime characters, heads, faces, eyes, hair, bodies, hands, clothes and creatures in Blender, from the first proportions to a mesh that can be rigged. Includes a tested kit that builds an illustrated head, drawn anime eyes, brows and mouth, hair in designed locks, a base body from chibi to adult with its joints and bones, and clothes grown from the body, plus guides for sculpting order, face and joint topology, retopology and hair. Use whenever someone wants a character, figure, avatar, villager, mascot, portrait, head, hairstyle or outfit in Blender, or says a face looks uncanny, dead, blobby or off-model. Low-poly animals and one-mesh mascots: lowpoly of blender-modeling.
 ---
 
 # Blender character modeling

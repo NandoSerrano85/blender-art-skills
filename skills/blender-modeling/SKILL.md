@@ -1,6 +1,6 @@
 ---
 name: blender-modeling
-description: Model props, furniture, food, buildings, vehicles, potted plants, shrubs, rocks and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and creatures use blender-character-modeling.
+description: Model props, furniture, food, buildings, vehicles, potted plants, shrubs, rocks, low-poly animals and whole sets in Blender with Python so that they look made rather than generated - rounded edges, believable construction, clean topology, natural variation, tidy modifier stacks. Comes with tested builders (lathe, tube, rounded box, fused clay, cloth rings, leaves, scatter, booleans) and a mesh checker. Use whenever something must be modelled or fixed in Blender, when a model looks blocky, faceted, lumpy or fake, or when geometry must be ready for games, animation or 3D printing. For people and lifelike creatures use blender-character-modeling.
 ---
 
 # Blender modeling
@@ -27,6 +27,7 @@ Before writing code, say how the real object is made, then use the matching buil
 | Tufted: wool, fur, down | `pompom(name, radius, count=)`, `tufts(obj, length, lean=, where=, stray=, trim=)`, `round_tufts(it)` to bake from | bobbles, fur hems, wings, rugs |
 | Leaf, petal, feather | `leaf(name, length, width, bend=, cup=)` | plants, flowers |
 | Assembled | separate parts, then `group(name, parts)` | nearly everything |
+| Low poly, to a triangle budget | `lowpoly.from_side_outline`, `limb`, `shell`: read `references/low-poly.md` first | game animals, mascots, flat-shaded props |
 
 Keep things that are separate in life as separate objects: a lid, a wheel, a button. It gives true gaps and shadows, lets each part move, and keeps every edit small.
 
@@ -75,6 +76,7 @@ done, left = intake.clean(objs, size=(6, 15), ground=True)     # the safe repair
 import mesh_check
 mesh_check.check(objs, expect_size=(0.05, 0.3))   # each object: holes, flipped faces, doubles, scale, shading, modifier order, faces that will pinch, size in metres
 mesh_check.check([box], closed=True)               # for what is meant to be solid: a hole is then a must fix, not a note
+mesh_check.check(objs, budget=1500)                # triangles as an engine gets them; over it, the parts that cost most are named
 mesh_check.contact(objs)                           # parts that float instead of touching another part or the ground
 mesh_check.layers([body, trousers, shirt])         # skin or cloth through a layer over it, innermost first, faces outward: how many points, how far, where
 mesh_check.printable(obj, wall='resin')            # for 3D printing: one closed skin, wall thickness and where, overhangs

@@ -28,8 +28,9 @@ from types import SimpleNamespace
 BENDS = {'SUBSURF', 'MULTIRES', 'ARMATURE'}          # under these, topology decides how the surface behaves
 
 
-def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=None, closed=None, hero=None, hidden=False):
-    """expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
+def check(objects=None, budget=None, quiet=False, expect_size=None, json=None, closed=None, hero=None, hidden=False):
+    """budget: triangles the objects may cost in an engine, modifiers and instances included; over it is a must fix that names what costs most (without
+    it only an absurd count, over 2,000,000, is reported). expect_size=(smallest, largest) in metres: the range the largest side of each object should fall in, for example (.02, 3) for
     things on a table and in a room. Without it only absurd sizes are reported. json: a path to write the findings to, with the stamp (finding.py).
     closed: True, or a list of objects: these are meant to be solid, so any open edge left in them is a must fix. Without it a hole is only a
     note, because the mesh does not say whether it is a broken box or a sleeve. As a command:  -- --closed
@@ -37,7 +38,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
     itself (obj['hero'], which uv_bake.bake_hero_asset writes), each asset by itself; False leaves it out. Its findings come as a row of their own, "hero asset".
     hidden: True looks at objects that are switched off in renders too."""
     if closed is None: closed = __name__ == '__main__' and finding.asked('--closed')
-    objects = [o for o in (objects or bpy.context.scene.objects) if o.type == 'MESH' and (hidden or not o.hide_render)]
+    asked = [o for o in (objects or bpy.context.scene.objects) if hidden or not o.hide_render]
+    objects = [o for o in asked if o.type == 'MESH']
     dg = bpy.context.evaluated_depsgraph_get()
     rows, total, seen, where = [], 0, {}, []
     for o in objects:
@@ -102,8 +104,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         if flat: notes.append(should(f'{len(flat)} faces with no area', 'dissolve degenerate'))
         flipped = [e for e in bm.edges if len(e.link_faces) == 2 and not e.is_contiguous]
         if flipped: notes.append(must(f'{len(flipped)} edges between faces that point opposite ways', 'recalculate normals'))
-        hidden = sum(1 for e in whole_skin.skin.edges if len(e.link_faces) == 2 and not e.is_contiguous) if doubles and not flipped else 0      # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
-        if bm.faces and not flipped and not hidden and not edge and not solid and whole_skin.skin.calc_volume(signed=True) < 0:
+        opposed = sum(1 for e in whole_skin.skin.edges if len(e.link_faces) == 2 and not e.is_contiguous) if doubles and not flipped else 0      # faces that share no edge cannot disagree across one: a wall turned inside out hides until the points are merged
+        if bm.faces and not flipped and not opposed and not edge and not solid and whole_skin.skin.calc_volume(signed=True) < 0:
             inward = sum(1 for part in parts if sum(l[0].vert.co.dot(l[1].vert.co.cross(l[2].vert.co)) for f in part for l in _fan(f)) < 0)
             if inward < len(parts): notes.append(must(f'{inward} of {len(parts)} pieces face inward, among them the largest', 'recalculate normals outside, piece by piece'))
             elif _room(o): notes.append(note('every face points inward: right for a room seen from inside, and the camera or other things are inside it', 'Recalculate normals outside if it is seen from outside too'))
@@ -117,7 +119,7 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         if whole_skin.twins: notes.append(should(f'{whole_skin.double} faces lie on another face that points the same way: the two flicker', 'Merge by distance: it keeps one of each pair (intake.clean does)' if all(v in ends for t in whole_skin.twins for f in t for v in f.verts) else 'Delete one of each pair by hand: they touch a card or another part, and a merge leaves those points alone'))
         if doubles - seams: notes.append(should(f'{doubles - seams} points on top of each other', 'merge by distance' + (' (the two-sided cards are not counted)' if cards else '')))
         if apart: notes.append(note(f'{apart} points lie on each other where separate parts touch', 'leave them apart. Merging them would join the parts along an edge that three faces share; join parts on purpose with a boolean union instead'))
-        if hidden: notes.append(must(f'once those points are merged, {hidden} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
+        if opposed: notes.append(must(f'once those points are merged, {opposed} edges lie between faces that point opposite ways', 'merge by distance, then recalculate normals'))
         s = o.matrix_world.to_scale()
         if min(s) < 0:                                      # 5.0.0 and 5.0.1 leave the faces reversed when the scale is applied; 5.1.0 and later turn them back (measured)
             if bpy.app.version < (5, 1): notes.append(must('negative scale: the object is a mirror image of its mesh. It renders right, but applying the scale on this Blender (5.0) turns every face inside out', 'Apply the scale, then recalculate the normals'))
@@ -129,13 +131,13 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
         shot = _shot(o)
         if shot: notes.append(must(f'the thickness modifier throws {shot[0]} points up to {shot[1]:.0f} times its thickness away: a spike', 'Turn off Even Thickness on it (use_even_offset), or smooth the fold where the skin turns back on itself'))
         sharp = sum(1 for e in bm.edges if len(e.link_faces) == 2 and e.calc_face_angle(0) > math.radians(60))
-        if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200:
+        if sharp and not kinds & {'BEVEL', 'SUBSURF'} and len(bm.faces) < 200 and not o.get('lowpoly'):   # a low-poly thing is faceted on purpose
             notes.append(should(f'{sharp} razor-sharp edges and no bevel: nothing will catch the light'))
         baked = bool(o.data.materials) and all(m and 'source' in m for m in o.data.materials)      # uv_bake.bake_hero_asset: the normal map was baked against this very shading and takes the smears out
         smeared = 0 if baked else sum(1 for e in bm.edges if e.smooth and len(e.link_faces) == 2 and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) > math.radians(60))
         if smeared and not kinds & {'BEVEL', 'SUBSURF', 'WEIGHTED_NORMAL'}: notes.append(should(f'smooth shading runs across {smeared} hard edges: dark smears on the flat faces', 'Shade smooth by angle (build.smooth_by_angle) or bevel'))
         if not o.data.polygons or not any(p.use_smooth for p in o.data.polygons):
-            if len(bm.faces) > 60: notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
+            if len(bm.faces) > 60 and not o.get('lowpoly'): notes.append(should('flat shaded: facets will show', 'Shade smooth by angle'))
         if kinds & BENDS:                                   # what is harmless on a rigid flat part pinches on one that bends
             ngons = sum(1 for f in bm.faces if len(f.verts) > 4)
             if ngons: notes.append(should(f'{ngons} n-gons (faces with more than four sides) under subdivision or a rig: they pinch and shade badly', 'Cut them into quads'))
@@ -157,6 +159,13 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
             if na == nb and da > 0 and len(pa) == len(pb) and all((x - y).length < 1e-4 * da for x, y in zip(pa, pb)):
                 for x, y in ((a, b), (b, a)):
                     if x.name in by: by[x.name][2].append(should(f'in exactly the same place as {y.name}: a duplicate left behind, it flickers and doubles the shadows'))
+    limit = 2_000_000 if budget is None else budget
+    if budget is not None:                                    # counted as an engine gets them: the render's modifiers, instances, curves as meshes
+        cost = triangles(asked, hidden); total = sum(n for _, n, _ in cost)
+    if over_budget(total, limit):
+        worst = sorted(cost if budget is not None else [(r[0], r[1], {}) for r in rows], key=lambda c: -c[1])[:3]
+        named = ', '.join(f'{name} {n:,} ({n / total:.0%}' + ('' if len(parts) < 2 else ', of it ' + ', '.join(f'{p} {k:,}' for p, k in sorted(parts.items(), key=lambda x: -x[1])[:3])) + ')' for name, n, parts in worst)
+        rows.append(('budget', 0, [(should if budget is None else must)(f'{total:,} triangles, over the budget of {limit:,}. The most: {named}', 'Take fewer sides, loops or levels there, or leave out what the picture does not need')]))
     for name, _, notes in rows: finding.about(notes, name, 'mesh_check.check')
     marked = {} if hero is False else finding.heroes(objects) if hero is None else {'': list(objects) if hero is True else [o for o in hero if o.type == 'MESH']}
     assets = [(f'hero asset {name}'.strip() if len(marked) > 1 else 'hero asset', 0, _as_hero(parts, quiet=True)['notes']) for name, parts in marked.items() if parts]; rows += assets
@@ -164,8 +173,8 @@ def check(objects=None, budget=2_000_000, quiet=False, expect_size=None, json=No
     if not quiet:
         for name, tris, notes in rows:
             if notes: print(f'  {name}' + (f' ({tris:,} triangles)' if tris else '')); finding.show(notes)
-        own = rows[:len(rows) - len(assets)]; clean = sum(1 for r in own if not r[2])
-        print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {budget:,} budget' if over_budget(total, budget) else ''))
+        own = [r for r in rows[:len(rows) - len(assets)] if r[0] != 'budget' or r[1]]; clean = sum(1 for r in own if not r[2])
+        print(f'{clean} of {len(own)} meshes are clean. {len(objects)} objects, {total:,} triangles' + (f', over the {limit:,} budget' if over_budget(total, limit) else ''))
     return rows, total
 
 
@@ -258,7 +267,54 @@ def _room(o):
     return any(x is not o and x.type == 'MESH' and not x.hide_render and max(x.dimensions) < .9 * max(o.dimensions) and all(inside(x.matrix_world @ Vector(c)) for c in x.bound_box) for x in sc.objects)
 
 
-def over_budget(triangles, budget): return triangles >= budget
+def over_budget(triangles, budget): return triangles > budget
+
+
+def triangles(objects=None, hidden=False):
+    """[(object name, triangles, {part: triangles})] as an engine gets them: the modifiers of the final render applied, instances counted where
+    their instancer stands, curves and text as the meshes they become. What renders counts, hidden in the viewport or not; what is
+    switched off for renders (the object, or every collection that holds it) does not, also as the source of an instanced collection;
+    hidden=True counts what it is asked for all the same. Sources of instances are taken at their render settings too. Parts are those
+    lowpoly.py names."""
+    shown = _rendered(); renders = lambda o: not o.hide_render and (o.name in shown or not o.users_collection)
+    objects = [o for o in (objects or bpy.context.scene.objects) if hidden or renders(o)]
+    every = {o.name_full: o for o in (*objects, *bpy.context.scene.objects, *(x for c in bpy.data.collections for x in c.objects))}
+    every = list(every.values())
+    wanted = {o.name: o for o in objects}; count = {o.name: 0 for o in objects}; parts = {o.name: {} for o in objects}; known = {}
+    with _shown([o for o in every if o in objects or not o.hide_render]), _open_collections(), as_rendered(every):
+        dg = bpy.context.evaluated_depsgraph_get(); where = lambda i: (i.object.original.name, (i.parent if i.is_instance else i.object).original.name, tuple(round(x, 5) for row in i.matrix_world for x in row))
+        converted = {where(i) for i in dg.object_instances if i.object.type == 'MESH' and i.object.original.type != 'MESH'}
+        for inst in dg.object_instances:
+            ob = inst.object; owner = (inst.parent if inst.is_instance else ob).original.name
+            if ob.type != 'MESH' and where(inst) in converted: continue          # Blender lists a curve, text, surface or metaball also as the mesh it becomes: once is enough
+            if owner not in wanted or ob.type not in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): continue
+            if inst.is_instance and inst.parent.original.instance_type == 'COLLECTION' and not hidden:
+                if ob.original.hide_render or ob.original.name not in _rendered(inst.parent.original.instance_collection): continue
+            key = (ob.original.name, ob.data.as_pointer() if ob.data else 0)          # one object can instance many meshes
+            if key not in known:
+                me = ob.to_mesh(); own = {}
+                if me:
+                    me.calc_loop_triangles(); a = me.attributes.get('part'); names = list(ob.original.get('parts', []))
+                    for t in me.loop_triangles:
+                        i = a.data[t.polygon_index].value if a and names else -1
+                        label = names[i] if 0 <= i < len(names) else ''
+                        own[label] = own.get(label, 0) + 1
+                ob.to_mesh_clear(); known[key] = own
+            for label, n in known[key].items():
+                count[owner] += n
+                if label: parts[owner][label] = parts[owner].get(label, 0) + n
+    return [(name, count[name], parts[name]) for name in wanted if count[name]]
+
+
+@contextlib.contextmanager
+def _open_collections():
+    """Collections that render are shown in the viewport for as long as this lasts: an instanced one is empty while it is hidden there."""
+    was = [c for c in bpy.data.collections if c.hide_viewport and not c.hide_render]
+    for c in was: c.hide_viewport = False
+    try: yield
+    finally:
+        for c in was: c.hide_viewport = True
+        bpy.context.view_layer.update()
 
 
 HERO_FACES = (5_000, 25_000)                                # quads for a hero asset, all parts together
@@ -294,12 +350,15 @@ def _flat_side(f, e):
 def as_rendered(objects):
     """The objects with the subdivision and the modifiers of the final render, for as long as this lasts: what the viewport shows may be a lighter one."""
     was = [(m, m.show_viewport, getattr(m, 'levels', None)) for o in objects for m in o.modifiers]
+    curves = [(o.data, o.data.resolution_u) for o in objects if o.type in ('CURVE', 'SURFACE', 'FONT') and o.data.render_resolution_u]
+    for c, _ in curves: c.resolution_u = c.render_resolution_u
     for m, _, level in was:
         m.show_viewport = m.show_render
         if level is not None and hasattr(m, 'render_levels'): m.levels = m.render_levels
     bpy.context.view_layer.update()
     try: yield
     finally:
+        for c, level in curves: c.resolution_u = level
         for m, show, level in was:
             m.show_viewport = show
             if level is not None: m.levels = level
@@ -520,13 +579,14 @@ def _shown(objects):
         bpy.context.view_layer.update()
 
 
-def _rendered():
-    """The names of the objects that some collection shows to the render."""
-    found, todo = set(), [bpy.context.scene.collection]
+def _rendered(root=None):
+    """The names of the objects that some collection shows to the render: of the scene, or of the collection root and what it instances."""
+    found, todo, seen = set(), [root or bpy.context.scene.collection], set()
     while todo:
         c = todo.pop()
-        if c.hide_render: continue
-        found |= {o.name for o in c.objects}; todo += c.children
+        if c.hide_render or c.name_full in seen: continue
+        seen.add(c.name_full); found |= {o.name for o in c.objects}; todo += c.children
+        if root: todo += [o.instance_collection for o in c.objects if o.instance_type == 'COLLECTION' and o.instance_collection and not o.hide_render]
     return found
 
 
