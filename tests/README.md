@@ -57,6 +57,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 
 | Check | Line | Source |
 |---|---|---|
+| `cel_check.check`: a shade that is grey; white above the cap | saturation under 0.06, or under half the paint's where that is over 0.25; paint of saturation under 0.12 over `toon.CEILING` (0.97); grey by hand under a paint of saturation under 0.06 is a note | House, by eye on the shades and whites the kit makes |
 | `house_check.scale`: a door leaf | under 1.8 m or 0.6 m wide is a must fix; under 1.95 or 0.7, or over 2.5 or 1.25, a should fix | House, round a person of 1.7 m |
 | `house_check.scale`: floor to ceiling | under 2.1 m must fix, over 4.5 m should fix | House |
 | `house_check.walls`: thickness | under 8 cm | House |
