@@ -639,6 +639,7 @@ def _():
     r = m.export_gltf(out('long.glb'), rig); length = r['animations']['long']
     expect(not findings(r) and not says(r, 'long in the file', severity='should fix'), f'{r["notes"]}')
     near(dict(r['events']['long'])['end'], length, 1e-4, 'the last frame is the end of the clip in the file'); near(dict(r['events']['long'])['middle'], length / 2, 1e-4, 'and the middle the middle')
+    near(json.load(open(r['events_file']))['clips']['long']['length'], length, 1e-4, 'the length beside the file is the one the file gives the clip')
     held = gamedata.Carried(rig, [box]); told = held.check(r, {'gone': (1.0, [('y', 0.0, 0)])})
     expect(any('clip gone has events and is not in the file' in n for n in told), f'{told}')
     told = held.check({'sockets': {}, 'properties': {}, 'animations': ['hero|long'], 'lengths': {'hero|long': 6.0}}, {'hero|long': (12.0, [('x', 0.0, 0)])}, gltf=False)

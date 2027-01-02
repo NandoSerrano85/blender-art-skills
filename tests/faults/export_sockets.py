@@ -225,4 +225,6 @@ FIXES = [
      "if o not in as_is or ending == '.usda':", "if ending == '.usda':", T, 'a muted strip'),
     ('export: what hangs on an empty with no parent does not move', E,
      "o.instance_type == 'NONE' and o.parent]", "o.instance_type == 'NONE']", T, 'on a thing that moves'),
+    ('handover: the length in the events file is on the clock of the file', D,
+     "for n, t in inside], last\n", "for n, t in inside], length\n", T, 'at 29.97 a second'),
 ]
