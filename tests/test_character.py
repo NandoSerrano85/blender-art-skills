@@ -363,6 +363,15 @@ def _():
         if k.split('.')[0] in ('hip', 'knee', 'ankle', 'ball', 'toe'): p.y -= forward(p)
     B.mesh.data.update(); r = fc.anatomy(B, quiet=True)
     expect(flagged(r['notes'], 'behind the middle of the thigh', 'legs stand in front'), f'{r["measures"]["chest before the thigh"]:.3f}: {r["notes"]}')
+    for by in (.02, -.03):                                  # a little ahead is already too little, and far behind is too much
+        B = f.body(1.6, 7.5); top = B.joints['hip.L'].z
+        move = lambda p: by * H * min(1.0, max(0.0, (top + .04 * H - p.z) / (.10 * H)))
+        for v in B.mesh.data.vertices:
+            if abs(v.co.x) < .14: v.co.y -= move(v.co)
+        for k, p in B.joints.items():
+            if k.split('.')[0] in ('hip', 'knee', 'ankle', 'ball', 'toe'): p.y -= move(p)
+        B.mesh.data.update(); r = fc.anatomy(B, quiet=True)
+        expect(flagged(r['notes'], 'middle of the thigh'), f'legs moved by {by}: lead {r["measures"]["chest before the thigh"]:.3f} is not said')
 
 
 @case('stance: seen from the side the front comes forward in one line from mid thigh to the navel, with no shelf and no ledge')
@@ -430,19 +439,154 @@ def _():
     expect(flagged(fc.check(B, parts=[H.mesh, *locks], quiet=True), 'flat lid'), 'check() did not look at the outline of the hair')
 
 
+SEEDS = (2, 1, 3, 7, 11, 13, 17, 23)        # the default and seven others: a promise about the hair holds whatever the jitter
+
+
 @case('hair: the points of the fringe come down to the brows, longer at the sides, and leave the eyes free')
 def _():
-    for age in (None, 'infant', 'young child', 'adult', 'elder'):
-        reset(); h = f.Head(1.0, age=age) if age else f.Head(1.0); f.eyes(h, {k: None for k in 'white iris iris_low pupil glint lash brow'.split()}); hair = f.hair(h, None)
+    for seed, age in ((seed, age) for seed in SEEDS for age in (None, 'infant', 'young child', 'adult', 'elder')):
+        reset(); h = f.Head(1.0, age=age) if age else f.Head(1.0); f.eyes(h, {k: None for k in 'white iris iris_low pupil glint lash brow'.split()}); hair = f.hair(h, None, seed=seed)
         def points(word): return [v.co for o in bpy.context.scene.objects if o.name.startswith(word) for v in o.data.vertices]
         brow, lid = min(p.z for p in points('brow')), max(p.z for p in points('lash')); wide = max(abs(p.x) for p in points('lash'))
         tips = [min((v.co for v in o.data.vertices), key=lambda p: p.z) for o in hair if o.name.startswith('fringe')]
         middle = [p for p in tips if abs(p.x) < .31]; over = [p.z - brow for p in middle]
-        expect(len(over) >= 3 and max(over) < .03 and min(p.z for p in middle) > lid - .02, f'{age}: the points over the eyes against the brow {[round(float(d), 3) for d in over]}, the lid {lid - brow:.3f}')
+        expect(len(over) >= 3 and max(over) < .03 and min(p.z for p in middle) > lid - .02, f'seed {seed}, {age}: the points over the eyes against the brow {[round(float(d), 3) for d in over]}, the lid {lid - brow:.3f}')
         ends = [tips[0], tips[-1]]
-        expect(all(p.z < brow - .05 and abs(p.x) > wide for p in ends), f'{age}: the outer points {[(round(p.x, 2), round(p.z, 2)) for p in ends]} should hang beside the eyes, under the brow')
+        expect(all(p.z < brow - .05 and abs(p.x) > wide for p in ends), f'seed {seed}, {age}: the outer points {[(round(p.x, 2), round(p.z, 2)) for p in ends]} should hang beside the eyes, under the brow')
         lashed = [p for p in points('hair') + points('fringe') if p.y < h.front(p.z) + .05 and abs(p.x) < wide and p.z < lid - .02]
-        expect(not lashed, f'{age}: {len(lashed)} points of hair lie over the eyes')
+        expect(not lashed, f'seed {seed}, {age}: {len(lashed)} points of hair lie over the eyes')
+
+
+def _locks(**kw):
+    """A head of the kit's hair on a head of size 1, every lock's points and the lowest point of each."""
+    reset(); h = f.Head(1.0); hair = f.hair(h, None, **kw)
+    return h, hair, {o.name: min((v.co for v in o.data.vertices), key=lambda p: p.z).copy() for o in hair}
+
+
+def _half(hair, z):
+    xs = [v.co.x for o in hair for v in o.data.vertices if abs(v.co.z - z) < .04]
+    return (max(xs) - min(xs)) / 2 if xs else 0.0
+
+
+@case('hair: any number of fringe points covers the forehead and leaves the eyes free, longest in the middle')
+def _():
+    from mathutils.bvhtree import BVHTree
+    for n in (3, 5, 7, 9, 12):
+        h, hair, tip = _locks(fringe=n); V, F = [], []
+        for o in hair:
+            k = len(V); V += [v.co.copy() for v in o.data.vertices]; F += [[k + i for i in p.vertices] for p in o.data.polygons]
+        tree = BVHTree.FromPolygons(V, F)
+        seen = [tree.ray_cast(Vector((-.22 + .02 * i, -2, .62 + .02 * j)), Vector((0, 1, 0)), 2.0)[0] is not None for i in range(23) for j in range(9)]
+        expect(sum(name.startswith('fringe') for name in tip) == n and sum(seen) / len(seen) > .55, f'{n} points: {sum(seen) / len(seen):.2f} of the forehead covered')
+        f.eyes(h, {k: None for k in 'white iris iris_low pupil glint lash brow'.split()})
+        lid = max(v.co.z for o in bpy.context.scene.objects if o.name.startswith('lash') for v in o.data.vertices)
+        over = [p for name, p in tip.items() if name.startswith('fringe') and abs(p.x) < .31]
+        expect(over and min(p.z for p in over) > lid - .02, f'{n} points: one reaches {lid - min(p.z for p in over):.3f} below the lid')
+        if n == 7:
+            mid = min(over, key=lambda p: p.z)
+            expect(abs(mid.x) < .15, f'the longest point over the face is at x {mid.x:.2f}, not in the middle')
+
+
+@case('hair: cropped, it ends blunt on one line with no tail; long, it draws in to the neck and then falls; back= and part= are heeded')
+def _():
+    def blunt(o):
+        v = [x.co for x in o.data.vertices]; ring = lambda i: (v[i * 10] - v[i * 10 + 6]).length
+        return ring(len(v) // 10 - 1) / max(ring(i) for i in range(len(v) // 10))
+    h, hair, tip = _locks(length=-.3)
+    expect(min(p.z for p in tip.values()) > .18, f'cropped hair leaves a tail down to {min(p.z for p in tip.values()):.2f}')
+    ends = [blunt(o) for o in hair if o.name.startswith(('hair back', 'hair under'))]
+    expect(min(ends) > .08, f'cropped hair ends in points: {min(ends):.3f} of the width at the end')
+    h, hair, tip = _locks()
+    ends = [blunt(o) for o in hair if o.name.startswith('hair back')]
+    expect(max(ends) < .05, f'hair to the jaw ends blunt: {max(ends):.3f}')
+    upper = [max((o.data.vertices[i * 10].co - o.data.vertices[i * 10 + 6].co).length for i in range(len(o.data.vertices) // 10)) for o in hair if o.name.startswith('hair back.') and int(o.name.split('.')[1]) >= 7]
+    expect(max(upper) / min(upper) > 1.25, f'the upper locks behind are all of one width: {[round(w, 2) for w in upper]}')
+    for side, s_ in (('L', 1), ('R', -1)):
+        p = tip[f'hair side.2{side}']
+        expect(0 < p.z < .3 and p.y < -.1 and p.x * s_ > .25, f'no clear lock before the ear on side {side}: it ends at {tuple(round(c, 2) for c in p)}')
+    for length in (.5, 1.0):
+        h, hair, tip = _locks(length=length); low = min(p.z for name, p in tip.items() if name.startswith('hair back'))
+        expect(low < .1 - length, f'length={length}: behind it ends at {low:.2f}')
+        ear, below = _half(hair, .4), _half(hair, -.3)
+        expect(.75 * ear < below < 1.15 * ear, f'length={length}: {below:.2f} wide under the chin, {ear:.2f} at the ears')
+    h, hair, tip = _locks(back=0)
+    expect(not [n for n in tip if n.startswith(('hair back', 'hair under'))] and len(tip) > 5, f'back=0 still made {[n for n in tip if "back" in n or "under" in n]}')
+    h, hair, tip = _locks(back=4)
+    expect(3 <= sum(n.startswith('hair back') for n in tip) <= 6, f'back=4 made {sum(n.startswith("hair back") for n in tip)} locks behind')
+    at = []
+    for part in (-.6, .6):
+        h, hair, tip = _locks(part=part); xs = [v.co.x for o in hair if o.name.startswith('fringe') for v in o.data.vertices if v.co.z > .8]
+        at.append(sum(xs) / len(xs))
+    expect(at[1] - at[0] > .05, f'the parting does not move: {at}')
+    _locks(width=0)                                          # no hair to speak of, and no error
+
+
+@case('hair: the crown rises on every head, more when wild, and the outline check says a box and leaves buns, tails and a turned head be')
+def _():
+    def outline(h, hair): return fc.hair_outline(h, hair, quiet=True)
+    heads = [(n, dict(size=.24, **f.CUTS[n])) for n in f.CUTS] + [('drawn', dict(size=.24))]
+    for name, kw in heads:
+        reset(); h = f.Head.from_cuts(**kw); r = outline(h, f.hair(h, None, wild=0))
+        expect(not r['notes'], f'from_cuts {name}: {r["notes"]}')
+    for age in f.AGES:
+        reset(); h = f.Head(.24, age=age); r = outline(h, f.hair(h, None, wild=0))
+        expect(not r['notes'], f'{age}: {r["notes"]}')
+    for kw in ({'fringe': 0}, {'lift': .03}):
+        h, hair, _t = _locks(wild=0, **kw); r = outline(h, hair); expect(not r['notes'], f'{kw}: {r["notes"]}')
+    smooth, ruffled = (outline(*_locks(wild=w)[:2])['rise'] for w in (0, 1))
+    metric('hair: rise over the crown, wild=1', ruffled, unit='head heights'); expect(ruffled > smooth + .04, f'wild=1 stands {ruffled:.3f}, wild=0 {smooth:.3f}')
+    h, hair, _t = _locks(); before = outline(h, hair)
+    for o in (h.mesh, *hair):                                # turned and moved with its hair: measured in the head's own space
+        o.location = (1.0, 2.0, 3.0); o.rotation_euler = (math.radians(70), 0, math.radians(40))
+    got = outline(h, hair)
+    expect(not got['notes'] and abs(got['rise'] - before['rise']) < .005 and abs(got['narrows'] - before['narrows']) < .01, f'a turned head: {got}, upright {before}')
+    for o in (h.mesh, *hair): o.location = (0, 0, 0); o.rotation_euler = (0, 0, 0)
+    def ball(name, at, r, group=None):
+        bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=3, radius=r); me = bpy.data.meshes.new(name); bm.to_mesh(me); bm.free()
+        o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.location = at
+        if group: o['hair group'] = group
+        return o
+    buns = [ball('hair bun.L', (.45, .05, 1.0), .2), ball('puff', (-.45, .05, 1.0), .2, 'bun'), ball('hair ponytail', (0, .6, 1.1), .25)]
+    got = outline(h, [*hair, *buns])
+    expect(not got['notes'], f'buns and a tail: {got["notes"]}')
+    for o in buns: bpy.data.objects.remove(o)
+    h, hair, _t = _locks()                                   # a wide flat top, with one tuft standing out of it
+    for o in hair:
+        for v in o.data.vertices:
+            up = v.co.z - .72
+            if up > 0: v.co.x *= 1 + 1.6 * up
+            v.co.z = min(v.co.z, 1.03 if abs(v.co.x - .1) > .02 else 1.3)
+        o.data.update()
+    got = outline(h, hair)
+    expect(flagged(got['notes'], 'flat lid'), f'one tuft hides a flat top: {got}')
+    h, hair, _t = _locks(lift=.08)                           # boxed, but not flat: the corners alone must say it
+    for o in hair:
+        for v in o.data.vertices:
+            if v.co.z > .72: v.co.x *= 1 + 1.1 * min(v.co.z - .72, .25); v.co.z = min(v.co.z, 1.09)
+        o.data.update()
+    got = outline(h, hair)
+    expect(flagged(got['notes'], 'corners') and not flagged(got['notes'], 'flat lid'), f'a box with a raised top: {got}')
+    h, hair, _t = _locks()                                   # cropped to the sides: nothing over the crown to judge
+    for o in hair:
+        for v in o.data.vertices: v.co.z = min(v.co.z, .85)
+        o.data.update()
+    got = outline(h, hair); expect(got['narrows'] is None and not got['notes'], f'a ring round a bald head is judged: {got}')
+
+
+@case('hair: a project\'s own toon.py is not taken for the cel kit\'s, and hair is made without the cel skill')
+def _():
+    import sys as sys_, types
+    had = {k: sys_.modules.pop(k) for k in ('toon', '_kit_cel_toon') if k in sys_.modules}; isfile = f.os.path.isfile
+    try:
+        sys_.modules['toon'] = types.ModuleType('toon')      # theirs: it has no round_normals
+        h, hair, _t = _locks()
+        expect(all(o.data.has_custom_normals for o in hair), 'a toon.py of the project\'s own stopped the shading from a shell')
+        sys_.modules.pop('_kit_cel_toon', None)
+        f.os.path.isfile = lambda p: False if str(p).endswith('toon.py') else isfile(p)
+        h, hair, _t = _locks()
+        expect(len(hair) > 20 and not any(o.data.has_custom_normals for o in hair), 'without the cel skill the hair was not made bare')
+    finally:
+        f.os.path.isfile = isfile; sys_.modules.pop('toon', None); sys_.modules.update(had)
 
 
 @case('hair: the upper layer behind lies clear of the lower, so that no edge is torn')
@@ -468,18 +612,19 @@ def _():
 @case('hair: the outline turns no corner where the locks begin, from the front round to the back')
 def _():
     from mathutils.bvhtree import BVHTree
-    reset(); h = f.Head(1.0); V, F = [], []
-    for o in f.hair(h, None):
-        k = len(V); V += [v.co.copy() for v in o.data.vertices]; F += [[k + i for i in p.vertices] for p in o.data.polygons]
-    tree = BVHTree.FromPolygons(V, F); middle = Vector((0, .02 * h.face['depth'], .5)); worst = []
-    for turned in (0, 20, 40, 60, 90, 120, 140, 160, 180):
-        a = math.radians(turned); right = Vector((math.cos(a), math.sin(a), 0)); into = Vector((-math.sin(a), math.cos(a), 0)); P = []
-        for i in range(61):                                      # the upper half of the outline, every 3 degrees
-            th = math.radians(i * 3); d = right * math.cos(th) + Vector((0, 0, math.sin(th))); far = 1.2
-            while far > .2 and tree.ray_cast(middle + d * far - into * 3, into, 6)[0] is None: far -= .002
-            P.append(Vector((math.cos(th), math.sin(th))) * far)
-        worst.append((max(abs(math.degrees((P[i] - P[i - 2]).angle_signed(P[i + 2] - P[i]))) for i in range(4, 57)), turned))
-    expect(max(worst)[0] < 21, f'the outline turns by {max(worst)[0]:.0f} degrees at once, seen {max(worst)[1]} degrees round')
+    for seed in SEEDS:
+        reset(); h = f.Head(1.0); V, F = [], []
+        for o in f.hair(h, None, seed=seed):
+            k = len(V); V += [v.co.copy() for v in o.data.vertices]; F += [[k + i for i in p.vertices] for p in o.data.polygons]
+        tree = BVHTree.FromPolygons(V, F); middle = Vector((0, .02 * h.face['depth'], .5)); worst = []
+        for turned in (0, 20, 40, 60, 90, 120, 140, 160, 180):
+            a = math.radians(turned); right = Vector((math.cos(a), math.sin(a), 0)); into = Vector((-math.sin(a), math.cos(a), 0)); P = []
+            for i in range(61):                                      # the upper half of the outline, every 3 degrees
+                th = math.radians(i * 3); d = right * math.cos(th) + Vector((0, 0, math.sin(th))); far = 1.2
+                while far > .2 and tree.ray_cast(middle + d * far - into * 3, into, 6)[0] is None: far -= .002
+                P.append(Vector((math.cos(th), math.sin(th))) * far)
+            worst.append((max(abs(math.degrees((P[i] - P[i - 2]).angle_signed(P[i + 2] - P[i]))) for i in range(4, 57)), turned))
+        expect(max(worst)[0] < 21, f'seed {seed}: the outline turns by {max(worst)[0]:.0f} degrees at once, seen {max(worst)[1]} degrees round')
 
 
 @case('hair: its light comes from a shell round the whole of it, and calm=0 leaves the bare surface')

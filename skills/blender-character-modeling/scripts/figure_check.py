@@ -1119,22 +1119,24 @@ def mouth_fan(objects, quiet=False, eyes=(), front=None):
 # How the top of a head of hair is rounded, measured from the front in head heights: the half width at .9 above the chin over that at .7, and
 # how far the top of the hair stands over the crown. On two free anime models (VRoid, CC0: issue 181) .80 and .87, and .08 and .17.
 HAIR_NARROWS = .90          # at most: nearer 1 and the outline stays wide to the top, which then has corners
-HAIR_RISE = .065            # at least, for hair that covers the crown: under it the top is a flat lid
+HAIR_TURN = 33              # at most, degrees the outline seen from the front turns within 15: round hair stays under 28, a box passes 45
+HAIR_RISE = .062            # at least, for hair that covers the crown: under it the top is a flat lid
 _HAIR_WORDS = ('hair', 'haircap', 'lock', 'fringe', 'bangs')
 
 
 def hair_outline(head, locks, quiet=False):
     """Is the top of the hair round? head: the head (a figure.Head or its mesh object, as built: chin to crown is its own z). locks: the
     objects of the hair. Measured in the head's own space, so a head that is moved or turned with its hair measures the same. Hair that does
-    not cover the crown (cropped to the sides, a ring round a bald head) is not judged. Returns {'narrows': half width at .9 over that at
-    .7, 'rise': top of the hair over the crown, in head heights (both None when not judged), 'notes'}."""
+    not cover the crown (cropped to the sides, a ring round a bald head) is not judged; buns and tails (by name, or o['hair group'] 'bun' or
+    'tail') are left out. Returns {'narrows': half width at .9 over that at .7, 'rise': how far the top stands over the crown across the middle
+    half of the head, in head heights, 'turn': the sharpest turn of the outline seen from the front, degrees (all None when not judged), 'notes'}."""
     import numpy as np
-    head = getattr(head, 'mesh', head); locks = [o for o in locks if o.type == 'MESH' and len(o.data.vertices) and o != head]; notes = []
+    head = getattr(head, 'mesh', head); locks = [o for o in locks if o.type == 'MESH' and len(o.data.vertices) and o != head and o.get('hair group') not in ('bun', 'tail') and not finding.named(o.name, 'bun', 'buns', 'tail', 'ponytail', 'pigtail', 'pigtails')]; notes = []
     bpy.context.view_layer.update(); back = head.matrix_world.inverted()
     def points(o):
         M = np.array(back @ o.matrix_world); n = len(o.data.vertices); P = np.empty(n * 3, np.float32); o.data.vertices.foreach_get('co', P)
         return P.reshape(n, 3).astype(float) @ M[:3, :3].T + M[:3, 3]
-    H = points(head); chin, crown = H[:, 2].min(), H[:, 2].max(); size = max(float(crown - chin), 1e-9); out = {'narrows': None, 'rise': None, 'notes': notes}
+    H = points(head); chin, crown = H[:, 2].min(), H[:, 2].max(); size = max(float(crown - chin), 1e-9); out = {'narrows': None, 'rise': None, 'turn': None, 'notes': notes}
     P, E, n = [], [], 0
     for o in locks:
         q = (points(o) - (0, 0, chin)) / size; P.append(q); E += [(e.vertices[0] + n, e.vertices[1] + n) for e in o.data.edges]; n += len(q)
@@ -1145,11 +1147,17 @@ def hair_outline(head, locks, quiet=False):
         if not len(p): return 0.0
         d = q[:, 2] - p[:, 2]; x = p[:, 0] + (q[:, 0] - p[:, 0]) * np.clip((z - p[:, 2]) / np.where(np.abs(d) < 1e-9, 1, d), 0, 1)
         return float(x.max() - x.min()) / 2
-    wide = half(.7); rise = float(P[:, 2].max()) - 1
+    wide = half(.7); S = np.concatenate([a + (c - a) * t for t in np.linspace(0, 1, 9)])      # points along every edge
+    top = [S[(S[:, 0] >= x) & (S[:, 0] < x + .05), 2].max(initial=0.0) for x in np.arange(-.25, .25, .05)]
+    rise = float(np.median(top)) - 1                        # the height most of the middle reaches: one tuft does not raise it
     if rise > 0 and wide > .2 and half(1.0) > .05:          # covers the crown
-        out.update(narrows=half(.9) / wide, rise=rise)
+        x, z = S[:, 0], S[:, 2] - .55; way = np.floor(np.degrees(np.arctan2(z, x)) / 5).astype(int); far = np.zeros(36); k = (way >= 0) & (way < 36)
+        np.maximum.at(far, way[k], np.hypot(x, z)[k]); angle = np.radians(np.arange(36) * 5 + 2.5); R = far[:, None] * np.stack([np.cos(angle), np.sin(angle)], 1)
+        def bend(u, v): return abs(float(np.degrees(np.arctan2(u[0] * v[1] - u[1] * v[0], u @ v))))
+        turn = max((bend(R[i] - R[i - 3], R[i + 3] - R[i]) for i in range(5, 31) if far[i - 3] and far[i] and far[i + 3]), default=0.0)
+        out.update(narrows=half(.9) / wide, rise=rise, turn=turn)
         name = locks[0].name
-        if out['narrows'] > HAIR_NARROWS: notes.append(should(f'the hair ({name} and others) is {out["narrows"]:.2f} times as wide at .9 of the head as at .7, over {HAIR_NARROWS}: its top has corners, like a box', 'Lay it on a dome, widest at the ears and narrower at every step up (figure.hair)', object=name))
+        if out['narrows'] > HAIR_NARROWS or turn > HAIR_TURN: notes.append(should(f'the hair ({name} and others) is {out["narrows"]:.2f} times as wide at .9 of the head as at .7 (limit {HAIR_NARROWS}) and its outline turns {turn:.0f} degrees at once (limit {HAIR_TURN}): its top has corners, like a box', 'Lay it on a dome, widest at the ears and narrower at every step up (figure.hair)', object=name))
         if rise < HAIR_RISE: notes.append(should(f'the hair ({name} and others) stands {rise:.3f} of the head over the crown, under {HAIR_RISE}: a flat lid', 'Raise the crown: hair has volume over the skull (figure.hair, wild= higher)', object=name))
     _say(quiet, notes, 'the top of the hair is round', getattr(head, 'name', ''), 'hair_outline')
     return out

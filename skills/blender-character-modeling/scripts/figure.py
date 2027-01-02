@@ -11,7 +11,7 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
     c = f.body(age='child')                                           # or an age: 'infant' to 'elder', or years; heads= still wins
     f.garment(b.mesh, lambda p: .5 < p.z < .85, .012, name='shirt')
 """
-import importlib, json, math, numbers, os, random, sys
+import importlib.util, json, math, numbers, os, random, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'figure.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
@@ -861,7 +861,8 @@ def _fall(D, via, tip, z_end, off, flick=0.0, stand=0.0, sway=0.0, curl=0.0, wav
     if z_end < q.z - .02:
         o = Vector((q.x, q.y - D.c.y, 0)).normalized(); r = math.hypot(q.x, q.y - D.c.y); drop = q.z - z_end
         for i in range(1, 7):
-            t = i / 6; far = r * (1 - .20 * min(1.2, drop * t / .55) ** 2) + flick * t ** 3       # drawn in by height, so that a short lock stays outside a long one
+            t = i / 6; z = q.z - drop * t                                        # drawn in by height, so that a short lock stays outside a long one
+            far = r * (1 - .20 * min(1.0, (q.z - max(z, -.10)) / .55) ** 2) + .16 * max(0.0, -.10 - z) * r + flick * t ** 3      # in to the neck, and below it a little wider
             swing = sway * math.sin(math.pi * t) ** 2 + math.radians(curl) * r * .5 * t ** 2 * min(1.0, drop / .55)
             P.append(Vector((o.x * far - o.y * swing, D.c.y + o.y * far + o.x * swing, q.z - drop * t)))
     return [D.world(p) for p in P]
@@ -911,7 +912,7 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         F = head.face; fringe_z = .52 + (F['eye_z'] - .40)
         if not getattr(head, '_cut', None): fringe_z = min(fringe_z, F['eye_z'] + F['eye_height'] / 2 + F['brow_height'] * .42 - .035)
     r = random.Random(seed); S = head.size; made = []
-    D = _Dome(head, lift, lift * (.80 + .80 * wild))
+    D = _Dome(head, lift, max(lift, .055) * (1.19 + 1.17 * wild * wild))      # the crown: .08 of the head smooth, .15 ruffled
     middle = D.world(D.c); out = lambda p: p - middle; hug = _round(D)
 
     def tiled(by):                                          # a lock laid like a roof tile, one edge over its neighbour: two at one depth cross in zigzags
@@ -924,16 +925,17 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         u0 = (head.local(a, lo) - D.c).normalized()
         for i in range(M + 1):
             t = i / M; u = u0.slerp(Vector((0, 0, 1)), t); full = min(1.0, t * 3.2); skin = D.skin(u) + lift * .4
-            v.append(D.world(D.c + u * (skin + (max(skin, D.reach(u) - .008) - skin) * full)))
+            v.append(D.world(D.c + u * (skin + (max(skin, D.reach(u) + (-.008 if fringe else .018)) - skin) * full)))
     f = [(j * (M + 1) + i, ((j + 1) % N) * (M + 1) + i, ((j + 1) % N) * (M + 1) + i + 1, j * (M + 1) + i + 1) for j in range(N) for i in range(M)]
     cap = build.add('hair cap', v, f, material=material); build._outward(cap); made.append(cap)
 
     def add(name, via, tip, z_end, wide, off=(-.014, .004, .004), ridge=.030, bend=True, tile=0.0, **kw):
         path = {k: kw.pop(k) for k in ('flick', 'stand', 'sway', 'curl', 'wave') if k in kw}
+        if 'end' in kw: kw['tip'] = kw.pop('end')
         path = _fall(D, via, tip, z_end, off, **path)
         path = _even(path, 44)                                  # lock() tapers by point (crowded ones make a blunt knob), and these are too close for _past_ears to split
         if head.face_given and name.startswith('hair'): path = _past_ears(head, path)
-        made.append(lock(name, path, wide * S, min(.5, ridge * 2 / wide), tiled(tile) if tile else out, material=material, hug=hug if bend else None, steps=1, **kw))
+        made.append(lock(name, path, wide * S, min(.5, ridge * 2 / max(wide, 1e-6)), tiled(tile) if tile else out, material=material, hug=hug if bend else None, steps=1, **kw))
 
     def level(a, z):                                        # how far up from level, at azimuth a, the dome is at height z
         low, high = -37.0, 70.0
@@ -942,35 +944,43 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         return low
     jit = lambda by: r.uniform(-by, by)
     # the back: long locks under, shorter ones of unlike width over them, both in an S
-    under = max(5, back // 2 + 1) | 1; over = max(3, back - under)
+    under = 0 if back <= 0 else max(3, round(back * .55)) | 1; over = 0 if back <= 0 else max(2, back - under)      # back=0: none behind, an undercut
+    broad = min(2.0, max(1.0, 11 / max(back, 1)) ** .6)                  # fewer locks are broader, so that they still close
+    crop = min(1.0, max(0.0, -length / .2))                              # hair that ends above the jaw is cropped: blunt ends on one line, no tail
+    cut = dict(end=.02 + .10 * crop) if crop else {}      # how blunt a lock ends
     for i in range(under):
         t = i / (under - 1) * 2 - 1; a = 180 + t * 78 + jit(4); big = (1.08, .92, 1.15, .90, 1.05)[i % 5]
-        end = -length + .03 + .05 * abs(t) + jit(.035) * (.5 + wild)
-        add(f'hair back.{i}', (180 + t * 58, 26), (a, level(a, max(end, .44))), end, width * 1.85 * big, (-.020, -.010, -.012), .026,
-            tile=.12 if t > 0 else -.12, flick=flick * r.uniform(-.8, 0), sway=.028, curl=t * 12 + jit(3), wave=4, root=.24, full=.58)
+        end = -length + .03 + .05 * abs(t) * (1 - crop) + jit(.035) * (.5 + wild) * (1 - .7 * crop)
+        add(f'hair back.{i}', (180 + t * 58, 26), (a, level(a, max(end, .44))), end, width * 1.85 * big * broad, (-.020, -.010, -.012), .026,
+            tile=.12 if t > 0 else -.12, flick=flick * r.uniform(-.8, 0), sway=.028, curl=(t * 12 + jit(3)) * (1 - .6 * crop), wave=4 * (1 - crop), root=.24, full=.58 + .14 * crop, **cut)
     for i in range(over):
         t = (i + .5) / over * 2 - 1; a = 180 + t * 84 + jit(7); big = (1.34, .84, 1.12, .78, 1.22, .92)[i % 6]
-        end = .22 + .10 * (i % 2) + jit(.05) * (.5 + wild) - length * .3
-        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big, (-.045, .034, .036), .036,
-            tile=.12 if t > 0 else -.12, sway=.020, curl=t * 14 + 6 + jit(4), wave=5, root=.22, full=.42)
-    for i, a in enumerate((158, 184, 207)):                     # short ones under them at the nape, so that no notch opens between two points
-        add(f'hair under.{i}', (a, 10), (a, level(a, .50)), -.01 - length * .5 + jit(.02), width * 1.5 * (1.0, 1.18, .9)[i], (-.046, -.040, -.036), .020, root=.40, full=.68)
+        end = .22 + .10 * (i % 2) * (1 - .6 * crop) + jit(.05) * (.5 + wild) * (1 - .7 * crop) - max(length, -.1) * .3
+        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big * broad, (-.045, .034, .036), .036,
+            tile=.12 if t > 0 else -.12, sway=.020, curl=(t * 14 + 6 + jit(4)) * (1 - .6 * crop), wave=5 * (1 - crop), root=.22, full=.42 + .2 * crop, **cut)
+    for i, a in enumerate((158, 184, 207) if under else ()):    # short ones under them at the nape, so that no notch opens between two points
+        end = max(-.01 - length * .5, .22 - .02 * (i == 1)) if crop else -.01 - length * .5
+        add(f'hair under.{i}', (a, 10), (a, level(a, .50)), end + jit(.02) * (1 - .7 * crop), width * 1.5 * (1.0, 1.18, .9)[i] * (1 + .2 * crop), (-.046, -.040, -.036), .020,
+            root=.40, full=.68 + .1 * crop, **cut)
     if sides:
         for s in (1, -1):
             n = 'L' if s > 0 else 'R'
-            add(f'hair side.0{n}', (s * 132, 24), (s * 108, level(s * 108, .46)), -length + .02 + jit(.03), width * 1.35, (-.014, .004, .008), flick=-.02, curl=-s * 8, root=.22, full=.50)
-            add(f'hair side.1{n}', (s * 100, 40), (s * 88, level(s * 88, .50)), .14 - length + jit(.03), width * 1.35, (-.018, -.006, -.006), flick=-.02, curl=-s * 4, root=.24, full=.55)    # over the ear, filling behind the front lock
+            add(f'hair side.0{n}', (s * 132, 24), (s * 108, level(s * 108, .46)), -length + .02 + jit(.03), width * 1.35 * (1 + .25 * crop), (-.014, .004, .008), flick=-.02, curl=-s * 8 * (1 - crop), root=.22, full=.50 + .18 * crop, **cut)
+            add(f'hair side.1{n}', (s * 100, 40), (s * 88, level(s * 88, .50)), .14 - length + jit(.03), width * 1.35 * (1 + .25 * crop), (-.018, -.006, -.006), flick=-.02, curl=-s * 4, root=.24, full=.55 + .15 * crop, **cut)    # over the ear, filling behind the front lock
             # the one lock before the ear, temple to jaw
             add(f'hair side.2{n}', (s * 62, 36), (s * 60, level(s * 60, .52)), .22 - length * .6 + jit(.015), width * 1.35 * r.uniform(.96, 1.04), (-.045, .022, .026), .036,
-                flick=-.02, curl=-s * 3, root=.30, full=.55)
+                flick=-.02, curl=-s * 3, root=.30, full=.55 + .1 * crop, **cut)
     # the fringe: groups that overlap at the root and part at the points, each point turned to one side
     p0 = part * 34
-    plan = ((-1.0, -.085, .95, -1), (-.68, -.030, .70, -1), (-.38, .000, 1.34, -1), (-.10, -.012, .66, -1), (.17, -.004, 1.20, 1), (.52, .014, .68, 1), (.98, -.085, 1.12, 1))
-    for i in range(fringe):
-        at, up, big, turn = plan[round(i * (len(plan) - 1) / max(fringe - 1, 1))]
+    plan = ((-1.0, -.085, .95, -1), (-.68, -.030, .70, -1), (-.38, .000, 1.34, -1), (-.10, -.022, .80, -1), (.17, -.004, 1.20, 1), (.52, .006, .68, 1), (.98, -.085, 1.12, 1))
+    for i in range(fringe):                                 # the plan read as a curve across the forehead, for any number of points
+        k = i * 6 / (fringe - 1) if fringe > 1 else 3.0; j = min(int(k), 5); f_ = k - j
+        at, up, big = (plan[j][c] + (plan[j + 1][c] - plan[j][c]) * f_ for c in range(3)); turn = plan[round(k)][3]
+        if fringe != 7: big = plan[i % 7][2] if fringe > 7 else (.92, 1.08, 1.0)[i % 3]
+        big *= min(2.2, max(.6, (7 / fringe) ** .85))                    # fewer points are broader, more are finer
         a = at * 50 + jit(2.5); z1 = fringe_z + up + jit(.012) * wild; side = turn if abs(at) > .2 else (1 if a > p0 else -1)
         via = (p0 + (a - p0) * .55 - side * 6, 48 + 140 * (fringe_z - .52))      # eyes that sit higher or lower lift or drop the whole lock
-        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.030, .056 + .010 * (i % 2), .052), .030,
+        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.030, (.052 + .008 * (i % 2)) if abs(at) < .8 else .046, .052), .030,
             curl=side * (15 + jit(4)), root=.24, full=.56)
     for o in made:
         kind = o.name.split('.')[0]; n = o.name[len('hair '):]
@@ -984,13 +994,15 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
 
 
 def _toon():
-    """The cel skill's toon.py, or None when that skill is not installed."""
-    try: return importlib.import_module('toon')
-    except ModuleNotFoundError as e:
-        if e.name != 'toon': raise
-    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'blender-cel-shading', 'scripts')
-    if not os.path.isfile(os.path.join(folder, 'toon.py')): return None
-    sys.path.append(os.path.abspath(folder)); return importlib.import_module('toon')
+    """The cel skill's toon.py, or None when that skill is not installed. Loaded by its path under a name of its own: a project's own toon.py,
+    on the path before it, is not taken for it."""
+    name = '_kit_cel_toon'
+    if name not in sys.modules:
+        path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'blender-cel-shading', 'scripts', 'toon.py'))
+        if not os.path.isfile(path): return None
+        spec = importlib.util.spec_from_file_location(name, path); module = importlib.util.module_from_spec(spec)
+        sys.path.append(os.path.dirname(path)); spec.loader.exec_module(module); sys.modules[name] = module
+    return sys.modules[name] if hasattr(sys.modules[name], 'round_normals') else None
 
 
 # ------------------------------------------------------------------ body and clothes
