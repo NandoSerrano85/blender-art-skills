@@ -57,6 +57,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 
 | Check | Line | Source |
 |---|---|---|
+| `face_map.check`: a drawn shape against the picture; spots with two answers; the side of the face against the normals under a level sun | over 2 % of the face; over 0.2 %; over 25 % of the band where the map hands over | House: sound kit heads reach under 1 %, 0, and 3 % at most |
+| `face_map`: share of the face that flips with the sun (tests, not checks) | in 2 degrees: under 22 % anywhere on the sphere, and from 50 to 79 up in half degrees on the standard head; in .1 degree under 4 %; in .02 degrees of a high sun behind under 2 % | House: measured 16 %, 20 %, 3.5 % and 0.4 %; a game day of 20 minutes turns the sun 2 degrees in about 7 s |
+| `face_map`: nose and lip at noon, at every height of the sun (test) | nose at most .095 wide and .044 high, lip .064 by .032, in head heights | House: the nose measures .093 where the bar of the bridge still holds on to it, over its .055 while it stands alone |
 | `cel_check.check`: a shade that is grey; white above the cap | saturation under 0.06, or under half the paint's where that is over 0.25; paint of saturation under 0.12 over `toon.CEILING` (0.97); grey by hand under a paint of saturation under 0.06 is a note | House, by eye on the shades and whites the kit makes |
 | `house_check.scale`: a door leaf | under 1.8 m or 0.6 m wide is a must fix; under 1.95 or 0.7, or over 2.5 or 1.25, a should fix | House, round a person of 1.7 m |
 | `house_check.scale`: floor to ceiling | under 2.1 m must fix, over 4.5 m should fix | House |
@@ -65,6 +68,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `house_check.texture`: brick, tile and board size | more than 25 % off | House |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
+| `sheet.check`: a point of the patch in the head or on it; floating | under 5 % of the patch's lift off the skin; over 4 times the lift | House: the patch is laid at one lift (.006 of the head's height), and the kit's heads stay between |
+| `sheet.check`: a strip wider than a device takes (a note; a should fix) | 4096 pixels; 8192 | Common texture limits of phones |
 | `rig_check.check`, rig faults: two bones of a chain rolled against each other; from where it is a bend the other way | over 30 degrees; over 150 | House: the kit's and Rigify's human chains stay under it |
 | `rig_check.check`, rig faults: the hinge of a knee off both side axes; of an elbow, with `hand=True` | over 30 degrees; over 35 | House: the kit's knees stay under 9; its elbows stand 38 off, which is said as a note |
 | `rig_check.check`, rig faults: a knee or elbow with no bend at rest (a note); the same under IK (a fault) | under 1 degree; under 0.3 | House; Blender's IK solved every tried limb bent by 0.2 degrees and more, and none by 0.05 |
@@ -212,6 +217,7 @@ Each of these is asked of a .glb, and each has its own tool.
 | Is the look file enough to draw the look? | `tests/look_three.js`: a shader written from the file's formula draws the `.glb` in three.js, and the picture is held against Blender's render away from its edges | Yes: `test_viewers.py`. Needs `three`, Playwright and Eevee |
 | Do sockets stand where they stood, and do events and properties arrive? | `tests/test_handover.py` reads the files, and `tests/socket_godot.gd` asks Godot where each socket and the tip of a blade on it are on posed frames, with the two import settings of the page (the animation FPS and the optimizer); `tests/sword_godot.gd` runs the Godot script of the page | Yes: `test_handover.py`. The engine case needs Godot 4 |
 | How does a game engine show it? | `tests/look_godot.gd`: Godot 4 imports the file as a game would, prints what each mesh became after the clips ran, and saves a picture when it has a screen | Yes: `test_viewers.py`, facts only (no screen). Needs Godot 4, named by `GODOT` or on the path; CI downloads 4.6 |
+| Does a drawn meadow arrive with its shader? | `skills/blender-nature/scripts/meadow.gd` in a project: Godot 4 builds the meadow, compiles `meadow.gdshader` and places the grass | Yes: `test_meadow_game.py`, headless: the shader compiles; drawn with software Vulkan under xvfb. A picture needs the Forward+ renderer and a screen |
 
 One validator warning is allowed: `NODE_SKINNED_MESH_NON_ROOT`, and only at a node of that file that has both a mesh and a skin. Blender writes a skinned mesh as a child of its armature, and every exported rig carries it. The same code at any other place, any other warning, and any error fails the case; a case in `test_animation.py` holds this with a file that carries `UNEXPECTED_PROPERTY`. The validator found one fault the read-back had missed (a picture on a mesh with no UV map is written with texture coordinate set -1), and `gltf_report` now names it.
 

@@ -57,9 +57,24 @@ Draw the features as flat shapes on the face rather than modelling them, and giv
 
 **Detail in the shadow edge:** `toon(..., normal_map='folds.png', normal_mask='face.png')` lets a baked tangent map cut folds and muscles into the tones; white in the mask keeps the plain normal. **A rim where you want it:** `toon(..., rim_from=(x, y, z))`, a direction in the world, or the name of an empty to fix it to the camera or a figure. No file holds them as what they are.
 
+**A face under a sun that moves** (a game with a free camera): a face shadow map, in which drawn shapes (the nose's wedge, the triangle of light under the far eye, half the face from the side) turn with the sun and the head. Egg normals (`round_normals`) are enough when a soft crescent will do. `head` is a `figure.Head` of blender-character-modeling:
+
+```python
+import toon as t, face_map, figure as f
+t.setup(); t.light((.5, -.6, .6))
+head = f.Head()                                                      # any kit head, face toward -Y
+m = face_map.build(head, path='out/face.png')                        # the shapes, symmetric UVs, one 16-bit picture
+skin = face_map.toon('skin', '#f8d9c6', m, shadow='#d99c98')         # rigged: bone=(armature, 'head')
+head.mesh.data.materials.clear(); head.mesh.data.materials.append(skin)
+f.ears(head, t.toon('ears', '#f8d9c6', '#d99c98'))                   # ears and neck: toon.toon, same colours
+face_map.check(m, skin)
+```
+
+Your own shapes, the other ways, and the shader for an engine: `references/face-map.md`.
+
 ## Backgrounds
 
-Depth comes from colour: the farther, the paler, the bluer and the less contrast, with thinner lines or none. Clouds are one mass with a flat base, a clean shadow side and a base that melts into the sky. Keep the area behind the head calm. Painted texture (`texture='brush'`) belongs on ground, foliage and rock, not on skin.
+Depth comes from colour: the farther, the paler, the bluer and the less contrast, with thinner lines or none. Clouds are one mass with a flat base, a clean shadow side and a base that melts into the sky. Keep the area behind the head calm. Painted texture (`texture='brush'`) belongs on ground, foliage and rock, not on skin. A painted tree or meadow is blender-nature's `drawn.py`, leaf cards included.
 
 ## Moving pictures
 

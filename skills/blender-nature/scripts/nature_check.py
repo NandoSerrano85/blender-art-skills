@@ -13,7 +13,7 @@ import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'nature_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import finding
-import land
+import land, drawn
 import tree as tree_
 from finding import must, should, note
 
@@ -219,6 +219,19 @@ def budget(objects=None, faces=None, quiet=False):
     return finding.done(out, '', 'nature_check.budget', quiet, f'{len(objs)} plants: {held:,} faces in memory, {real:,} with every leaf real')
 
 
+def level(tree, wanted=None, quiet=False):
+    """A drawn tree (drawn.foliage) at the level it is meant for: within the triangle budget of drawn.LEVELS, wood and crown together.
+    wanted: 'picture', 'near', 'middle' or 'far'; None takes the level the tree says it is."""
+    o = _wood(tree); lv = _leaves(tree); out = []; says = o.get('level')
+    if says is None or lv is None: raise ValueError(f'{o.name} is no tree from drawn.foliage')
+    wanted = wanted or says
+    if wanted not in drawn.LEVELS: raise ValueError(f'wanted={wanted!r}: one of {", ".join(drawn.LEVELS)}')
+    have = sum(len(p.vertices) - 2 for x in (o, lv) for p in x.data.polygons); most = drawn.LEVELS[wanted]
+    if most and have > most: out.append(must(f'{have:,} triangles in a {wanted} tree, over its budget of {most:,}', f"grow it again and call drawn.foliage(t, material, level='{wanted}'), with fewer masses if you gave many"))
+    elif says != wanted: out.append(should(f'this tree was made at level {says!r} and is used as {wanted!r}', f"grow it again and call drawn.foliage(t, material, level='{wanted}')"))
+    return finding.done(out, o.name, 'nature_check.level', quiet, f'{o.name}: {have:,} triangles, a {wanted} tree')
+
+
 def packing(points, quiet=False):
     """Florets of a flat head, (x, y) of each: evenly packed, or fallen apart into spokes as they do when the turn is not 137.5 degrees?"""
     P = np.asarray(points, float)[:, :2]; n = len(P); P = P - P.mean(0); R = np.quantile(np.linalg.norm(P, axis=1), .98); D = np.linalg.norm(P[:, None] - P[None], axis=2); np.fill_diagonal(D, 9e9); inner = np.linalg.norm(P, axis=1) > R * .35; even = float(np.median(D.min(1)[inner]) / (R * math.sqrt(math.pi / n))); out = []
@@ -314,12 +327,12 @@ def check(what=None, faces=None, quiet=False):
         return finding.done([note('there is no plant made by this skill in the scene', 'nothing was checked')], '', 'nature_check.check', quiet)
     for t in trees:
         o = _wood(t)
-        lv = _leaves(t); key = (o.data.name, lv and lv.data.name)
-        if o.data.name not in seen: seen.add(o.data.name); out += branches(t, quiet)                     # a copy shares its mesh, so its branches too; but not its size or the place of its leaves
+        lv = _leaves(t); key = (o.data.name, lv and lv.data.name); thinned = o.get('level') not in (None, 'picture')      # the wood of a tree for a game is cut and reduced: it is no longer read as grown
+        if o.data.name not in seen and not thinned: seen.add(o.data.name); out += branches(t, quiet)                     # a copy shares its mesh, so its branches too; but not its size or the place of its leaves
         way = (*key, lv and lv.visible_get(), str([round(x, 3) + 0.0 for r in (o.matrix_world.inverted() @ lv.matrix_world if lv else o.matrix_world) for x in r]) if lv else '', tuple(_gust(x) for x in (o, lv) if x))
         if way not in sat: sat.add(way); held = _all_places() if held is None else held; out += leaves(t, quiet=quiet, held=held)
-        if o.get('species') and key not in shape: shape[key] = crown(t)
-        out += habit(t, quiet, shape.get(key))
+        if o.get('species') and key not in shape and not thinned: shape[key] = crown(t)
+        if not thinned: out += habit(t, quiet, shape.get(key))
     objs = None if what is None else [x for t in trees for x in (_wood(t), _leaves(t)) if x] or ([what] if isinstance(what, bpy.types.Object) else list(what)); return out + repeats(objs, quiet=quiet) + gusts(objs, quiet) + budget(objs, faces, quiet) + meadow(None if what is None else objs + [x for x in (what if isinstance(what, (list, tuple)) else ()) if isinstance(x, bpy.types.Object) and x not in objs], quiet)
 
 
