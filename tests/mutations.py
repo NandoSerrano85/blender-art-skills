@@ -19,6 +19,7 @@ K = 'skills/blender-cel-shading/scripts/'
 N = 'skills/blender-nature/scripts/'
 E = 'skills/blender-environments/scripts/'
 P = 'skills/blender-presentation/scripts/'
+RIG = ['skills/blender-character-animation/scripts/rig_check.py', 'skills/blender-export/scripts/rig_check.py']
 LEAVING = [K + 'leaving.py', T + 'leaving.py', A + 'leaving.py']         # one detector in three skills: undo a line in all three
 
 # (what the fix was, [files that carry the line], the line as fixed, the line broken, test file, a piece of the test case's name)
@@ -1398,8 +1399,21 @@ FIXES = [
      "apply_scale_options='FBX_SCALE_UNITS'", "apply_scale_options='FBX_SCALE_NONE'",
      'test_animation', 'goes to FBX in metres'),
     ('export_fbx writes triangles', ['skills/blender-character-animation/scripts/motion.py'],
-     'use_triangles=True, mesh_smooth_type', 'use_triangles=False, mesh_smooth_type',
+     'with rig_check.cut_for_fbx(meshes, not keyed):', 'if True:',
      'test_animation', 'goes to FBX in metres'),
+    # the normals of an FBX (issue 126): the cut, what it keeps, what the check says, and the scene afterwards
+    *[(f'an FBX keeps the normals: {what}', RIG, 'out.normals_split_custom_set([tuple(shown[k]) for k in keys])', 'pass', 'test_fbx_normals', case) for what, case in (
+        ('set by hand, on a prop', 'a prop, by hand'), ('sharp edges', 'a prop, sharp edges'), ('a mirrored mesh', 'a prop, mirrored'), ('negative scale', 'a prop, negative scale'),
+        ('set by hand, skinned', 'skinned body with shape keys, by hand'), ('sharp edges, skinned', 'skinned body with shape keys, sharp edges'), ('negative scale, skinned', 'skinned body with shape keys, negative scale'))],
+    ('an FBX keeps weighted normals: they are worked out before the cut', RIG, 'off = _applied(o) if apply_modifiers and not me.shape_keys else []', 'off = []', 'test_fbx_normals', 'a prop, weighted'),
+    ('an FBX keeps weighted normals put into a skinned mesh', RIG, 'out.normals_split_custom_set([tuple(shown[k]) for k in keys])', 'pass', 'test_fbx_normals', 'skinned body with shape keys, weighted'),
+    ('a bent quad that shades another way once cut has its normals set, custom or not', RIG, 'if me.has_custom_normals or any(', 'if me.has_custom_normals and any(', 'test_fbx_normals', 'bent quads alone'),
+    ('an FBX is cut as Blender draws it', RIG, "kinds['FIXED' if through.get(i) == 2 else 'ALTERNATE']", "kinds['FIXED' if through.get(i) != 2 else 'ALTERNATE']", 'test_fbx_normals', 'a prop, bent quads alone'),
+    ('export.prop cuts before the FBX exporter does', ['skills/blender-export/scripts/export.py'], "with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], apply_modifiers): _fbx(", '_fbx(', 'test_fbx_normals', 'a prop, by hand'),
+    ('a file with other normals than the scene is named', RIG, 'bad = sum(x > most for x in angles)', 'bad = 0', 'test_fbx_normals', 'fault: a file written'),
+    ('a file cut otherwise than Blender draws is named', RIG, 'if found is None and len(face) == 3: other += 1', 'if found is None and len(face) == 3: other += 0', 'test_fbx_normals', 'fault: a file written'),
+    ('after an FBX export the mesh is the one it was', RIG, 'o.data = me; o.active_shape_key_index = active', 'o.active_shape_key_index = active', 'test_fbx_normals', 'modifiers are applied as before'),
+    ('objects that share a mesh go on sharing one in an FBX', RIG, '            elif me in cut: new = cut[me]\n', '', 'test_fbx_normals', 'modifiers are applied as before'),
     ('export_fbx puts the pictures inside the file', ['skills/blender-character-animation/scripts/motion.py'],
      "path_mode='COPY', embed_textures=True", "path_mode='AUTO', embed_textures=False",
      'test_animation', 'goes to FBX in metres'),
@@ -6629,8 +6643,8 @@ FIXES = [
     ('export: small sizes stay apart', ['skills/blender-export/scripts/export.py'],
      "want = (key, f'{big:.5g}', tuple(round(x / big, 4) for row in L for x in row))", 'want = (key, tuple(round(x, 4) for row in L for x in row))',
      'test_export_scene', 'small sizes stay apart'),
-    ('export: custom normals are kept by the triangles', ['skills/blender-export/scripts/export.py'],
-     'm.keep_custom_normals = True', 'm.keep_custom_normals = False',
+    ('export: custom normals are kept by the triangles', RIG,
+     'out.normals_split_custom_set([tuple(shown[k]) for k in keys])', 'pass',
      'test_export_scene', 'custom normals arrive'),
     ('export: look widths are in metres', ['skills/blender-cel-shading/scripts/look.py', 'skills/blender-export/scripts/look.py', 'skills/blender-character-animation/scripts/look.py'],
      "line['width_m'] = round(line['width_m'] * unit, 6)", 'pass',
@@ -6672,7 +6686,7 @@ FIXES = [
      'if len(whats) > 8 and len(set(whats)) > len(whats) / 2:', 'if False:',
      'test_export_scene', 'copies keep their materials'),
     ('export: FBX is triangles', ['skills/blender-export/scripts/export.py'],
-     "m = o.modifiers.new('export triangles', 'TRIANGULATE')", 'continue',
+     "with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], apply_modifiers): _fbx(", '_fbx(',
      'test_export_scene', 'fbx is triangles'),
     ('export: FBX holds custom properties', ['skills/blender-export/scripts/export.py'],
      'use_custom_props=True', 'use_custom_props=False',
@@ -6905,8 +6919,8 @@ FIXES = [
     ('export: a bake leaves a picture that the scene reads', ['skills/blender-export/scripts/export.py'],
      ' or os.path.realpath(to) in mine', '',
      'test_export_sees', 'once the scene reads it'),
-    ("export: the cut gives each corner its own face's normal", ['skills/blender-character-animation/scripts/rig_check.py'],
-     'normals[(face[p.index], out.loops[i].vertex_index)]', 'normals[(face[p.index - p.index % 2], out.loops[i].vertex_index)]',
+    ("export: the cut gives each corner its own face's normal", RIG,
+     'keys = [(face[p.index], ', 'keys = [(face[p.index - p.index % 2], ',
      'test_export_sees', 'normal of its own face'),
     ('export: what reads its place keeps its must fix', ['skills/blender-export/scripts/export.py'],
      "'OBJECT_INFO', 'NEW_GEOMETRY', ", '',
@@ -6998,11 +7012,11 @@ FIXES = [
     ('export: a background scene is named', ['skills/blender-export/scripts/export.py'],
      '    if sc.background_set: notes.append', '    if False: notes.append',
      'test_export_keeps', 'background scene, a material override'),
-    ('export: shape keys survive the cut into triangles', ['skills/blender-export/scripts/export.py'],
-     '                if apply_modifiers and not o.data.shape_keys:', '                if apply_modifiers:',
+    ('export: shape keys survive the cut into triangles', RIG,
+     'if apply_modifiers and not me.shape_keys else []', 'if apply_modifiers else []',
      'test_export_keeps', 'shape keys arrive'),
-    ('export: custom normals survive the cut into triangles', ['skills/blender-character-animation/scripts/rig_check.py', 'skills/blender-export/scripts/rig_check.py'],
-     '    if normals: out.normals_split_custom_set(', '    if False: out.normals_split_custom_set(',
+    ('export: custom normals survive the cut into triangles', RIG,
+     'out.normals_split_custom_set([tuple(shown[k]) for k in keys])', 'pass',
      'test_export_keeps', 'shape keys arrive'),
     ('export: a missing shape key is said', ['skills/blender-export/scripts/export.py'],
      "    if r['shape_keys'] < shapes: N.append", '    if False: N.append',

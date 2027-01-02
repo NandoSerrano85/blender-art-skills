@@ -133,6 +133,7 @@ rig_check: {}: parented to a bone and deformed by the same armature: it moves tw
 rig_check: {}: scaled {}, {}, {} and not applied
 rig_check: {}: the Armature modifier comes before Mirror, so the mirrored half co
 rig_check: {}: {} Armature modifiers, so it moves twice as far as the bones
+rig_check: {}: {} of {} corners have another normal in the file than in the scene
 rig_check: {}: {} of {} points have no weight on any deforming bone. They stay be
 rig_check: {}: {} points are weighted to bones of the opposite side. Weights have
 shot_check: JPEG cannot store a transparent background
