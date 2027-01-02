@@ -90,6 +90,8 @@ def build(parts, out, mode='pbr_ultra', colors=None, line=3, face=None, target=N
     said += judged + [should(f'the target is drawn and no normals were edited on this face ({p.name})', 'Edit the normals of the detailed part to the shapes that were drawn, or say another target', object=light[p].name) for p in unset]
     odd = [l.name for l in r['parts'] if t and face is None and l.get('kit figure') == 'head' and l not in faces]
     if odd: said.append(note(f'built by figure.Head and not rounded, because no name says head or face: {", ".join(odd)}', 'Name it head or face, or say face=[object], if it is a face'))
+    said += [should(f'{p.name} has a face map, and the light part gets new materials without it', 'Leave the head out of hero.build and export it as it is, with its face map', object=l.name)
+             for p, l in light.items() if any(s.material and 'face_map' in s.material for s in p.material_slots)]
     r['notes'] += finding.about(said, check='hero.build'); more.get('quiet') or finding.show(said)
     if not t: _skill('procedural').portable_sheen(r['parts']); return r         # the glTF export forgets how strong a sheen is
     import numpy as np
