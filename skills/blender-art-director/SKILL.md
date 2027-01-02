@@ -29,6 +29,7 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 | Landscapes and outdoor places: ground, layers, scatter by rules | `blender-environments` | environment_check |
 | Heads, faces, hair, bodies, clothes, sculpting, retopology | `blender-character-modeling` | figure_check |
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
+| Dust in a beam, snow, rain, falling leaves | `blender-particles` | particle_check |
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
 | Turntables, camera moves, shots cut into a film, titles, sound | `blender-presentation` | show_check |

@@ -1,7 +1,7 @@
 """blender-nature, the levels of a drawn tree for a game: leaf cards that keep the picture tree's outline and colour, within their budgets.
 Every case reads the finished mesh or a render, not the settings.
 """
-SECONDS = 140
+SECONDS = 123
 import math
 import numpy as np
 from harness import case, expect, near, between, metric, flagged, main, use, out, pixels, reset

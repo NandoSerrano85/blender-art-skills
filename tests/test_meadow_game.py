@@ -1,7 +1,7 @@
 """blender-nature, the drawn meadow in a game: game.export writes a meadow that holds the unlit paint, the masks, the leaf cards and the
 grass as places. Every case reads the finished mesh, the written files or a render, not the settings.
 """
-SECONDS = 140
+SECONDS = 95
 import io, json, math, os, re, shutil, struct, subprocess
 import numpy as np
 from harness import ROOT, case, expect, near, between, metric, flagged, main, use, out, pixels, reset, godot
@@ -303,9 +303,9 @@ def _():
 
 @case('a picture tree on its way into a game is named, and a tree for a game that lost its card paint is a must')
 def _():
-    stone(); t = tree.grow('oak', height=3.5, detail=.03, seed=2, at=(1, 1, 0)); drawn.foliage(t, land.painted('leaf')); t.wood.data.materials[0] = land.painted('bark'); r = small_export('picture')
+    stone(); t = tree.grow('oak', height=2.5, detail=.01, seed=2, at=(1, 1, 0)); drawn.foliage(t, land.painted('leaf'), cards=400); t.wood.data.materials[0] = land.painted('bark'); r = small_export('picture')
     for who, f in (('export', r['notes']), ('check', game.check(out('picture.glb'), quiet=True))): expect(says(f, "level='near'"), f'{who} lets a picture tree pass: {f}')
-    stone(); t = tree.grow('oak', height=3.5, detail=.03, seed=2, at=(1, 1, 0)); drawn.foliage(t, land.painted('leaf'), level='near'); t.wood.data.materials[0] = land.painted('bark'); t.leaves.data.materials[0] = land.painted('leaf'); r = small_export('plain')
+    stone(); t = tree.grow('oak', height=2.5, detail=.01, seed=2, at=(1, 1, 0)); drawn.foliage(t, land.painted('leaf'), level='near'); t.wood.data.materials[0] = land.painted('bark'); t.leaves.data.materials[0] = land.painted('leaf'); r = small_export('plain')
     for who, f in (('export', r['notes']), ('check', game.check(out('plain.glb'), quiet=True))): expect(flagged(f, 'lost their paint') and any(x.severity == 'must fix' for x in f), f'{who} writes solid squares without a word: {f}')
 
 
