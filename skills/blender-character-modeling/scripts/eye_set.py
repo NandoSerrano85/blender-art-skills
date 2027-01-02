@@ -9,12 +9,14 @@ Build the sockets before anything is drawn on the face, and before shape keys. f
 
 Everything is placed in head units: x from the middle line, z from the chin (0) to the crown (1), y as on the model (the face looks to -y,
 so a larger y lies deeper). How such an eye is built was learned from three free VRoid models (CC0); no point of theirs is here."""
+import bisect
 import copy
 import math
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'eye_set.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+from mathutils.interpolate import poly_3d_calc
 
 import build
 
@@ -28,15 +30,18 @@ import build
 CUTS = {
     'soft':   dict(wide=.184, high=.156, iris=(.144, .170), cut=.11, lift=-.006, peak=-.15, arch=.85, flat=2.3, lash=.022, heavy=.027, stand=1.0, tufts=True, dish=.25),
     'almond': dict(wide=.190, high=.122, iris=(.137, .145), cut=1 / 6, lift=.008, peak=-.30, arch=1.0, flat=2.9, lash=.026, heavy=.029, stand=1.0, tufts=True, dish=.25),
-    'narrow': dict(wide=.188, high=.074, iris=(.090, .094), cut=.17, lift=.022, peak=-.25, arch=1.7, flat=4.0, lash=.012, heavy=.020, stand=.25, tufts=False, dish=.16),
+    'narrow': dict(wide=.188, high=.074, iris=(.090, .094), cut=.17, lift=.022, peak=-.25, arch=1.7, flat=4.0, lash=.009, heavy=.012, stand=.25, tufts=False, dish=.16),
 }
 _STANDARD_WIDTH = 42 / 240
 
-# Colours for materials that m does not give: flat, as drawn.
+# Colours for materials that m does not give: flat, as drawn. What follows from another colour is made from it (_DERIVED): with a brown
+# 'iris' the ring, the lower half, the glow and the shadow on it are browns.
 COLOURS = {'white': '#f7f6f8', 'shade_white': '#c6c8da', 'iris_ring': '#14233f', 'iris': '#2b5c99', 'iris_low': '#4f9bd0', 'iris_glow': '#9fe0ee', 'shade_iris': '#0f1a33',
-           'pupil': '#0b1226', 'glint': '#ffffff', 'lash': '#33201f', 'lash_tint': '#4a3a63', 'brow': '#5a3a30', 'fold': '#b07a6c',
+           'pupil': '#0b1226', 'glint': '#ffffff', 'lash': '#33201f', 'brow': '#5a3a30', 'fold': '#b07a6c',
            'line': '#8a4a44', 'inside': '#7a2f33', 'tongue': '#d97a72'}
-
+# name: (made from, factor on each of red, green and blue as drawn, share of white mixed in)
+_DERIVED = {'shade_white': ('white', (.80, .81, .87), 0), 'iris_ring': ('iris', (.42, .40, .45), 0), 'iris_low': ('iris', (1.35, 1.35, 1.35), .12),
+            'iris_glow': ('iris', (1.5, 1.5, 1.5), .45), 'shade_iris': ('iris', (.34, .30, .36), 0), 'pupil': ('iris', (.24, .22, .26), 0)}
 
 def _mix(a, b, t): return a + (b - a) * t
 
@@ -93,6 +98,10 @@ class Surface:
         self.tree = BVHTree.FromPolygons(points, faces)
 
     def y(self, x, z):
+        """The deeper of the two sides: a coarse mesh is not quite the same left and right, and what lies behind this lies behind both."""
+        return max(self._y(x, z), self._y(-x, z))
+
+    def _y(self, x, z):
         p, _, _, _ = self.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))
         if p is None: p = self.tree.find_nearest(Vector((x, -.3, z)))[0]
         return p.y
@@ -158,6 +167,7 @@ def _rim(S, t, open):
 
 # the rings from the block's border in to the rim: how far each lies from the rim toward the border
 _OUT = (.80, .62, .46, .33, .22, .13, .06)
+_WALL = 4        # rows of the lid's inner wall from where the rim has turned in back to the white: enough for the shadow's end to slant across it
 
 
 def _loops(eye, ts, border, open):
@@ -178,7 +188,7 @@ def _loops(eye, ts, border, open):
         loops.append(ring)
     # the rim turns in: first a little into the opening and deeper, then out again to the white's own edge, so that nothing is open behind it
     inner = [_inner(eye, t, open) for t in ts]
-    return loops + [[a for a, _ in inner], [b for _, b in inner]]
+    return loops + [[a.lerp(b, r / _WALL) for a, b in inner] for r in range(_WALL + 1)]
 
 
 def _inner(eye, t, open):
@@ -198,16 +208,16 @@ def socket(head, cut='soft'):
     """Cut the two openings into the head's skin, with rings of quads round each and the rim turned in. Outside a small block round each eye
     no point of the skin moves. cut: a name in CUTS, or a dictionary with their keys. head.socket keeps what was done."""
     if getattr(head, 'socket', None): raise ValueError('socket: this head has its sockets already')
-    if isinstance(cut, str):
-        if cut not in CUTS: raise ValueError(f'socket: no cut of eye called {cut!r}. There are: {", ".join(CUTS)}')
-        cut = CUTS[cut]
+    cut = _cut_of(cut)
     if not hasattr(head, '_grid'): raise ValueError('socket: head is a figure.Head')
     if head.mesh.data.shape_keys: raise ValueError('socket: cut the sockets before any shape key is made')
     me = head.mesh.data
+    _untouched(head)
     segments = next(i for i in range(1, len(head._grid)) if head._grid[i][1] != head._grid[0][1])
     old = [p.copy() for p in head.shape]
     faces = [tuple(p.vertices) for p in me.polygons]
     surface = Surface(old, faces)
+    smooth = [n.vector.copy() for n in me.vertex_normals]
     S = Shape(head, cut)
     i0, i1, j0, j1 = _grid_block(head, S, segments)
     # the border of the left block, and its mirror
@@ -225,14 +235,15 @@ def socket(head, cut='soft'):
     border = [old[i * segments + j] for i, j in left]
     eye = Eye(S, surface, ts)
     loops = _loops(eye, ts, border, 1.0)
-    made = {}
+    made, wall = {}, {}
     for s, side, block in ((1, 'L', left), (-1, 'R', right)):
         rings = [[new_of[i * segments + j] for i, j in block]]
         for ring in loops:
             start = len(points); points += [Vector((s * p.x, p.y, p.z)) for p in ring]; rings.append(list(range(start, len(points))))
         n = len(block)
-        for a, b in zip(rings, rings[1:]):
+        for k, (a, b) in enumerate(zip(rings, rings[1:])):
             for i in range(n):
+                if k >= len(_OUT) + 1: wall[len(F)] = (k - len(_OUT) - 1, i)      # the lid's thickness: row from the rim back, place round it
                 q = (a[i], a[(i + 1) % n], b[(i + 1) % n], b[i])
                 F.append(q if s > 0 else q[::-1])
         made[side] = rings
@@ -241,23 +252,45 @@ def socket(head, cut='soft'):
     new.from_pydata(world, [], F)
     new.polygons.foreach_set('use_smooth', [True] * len(new.polygons))
     for mat in me.materials: new.materials.append(mat)
-    # the lids move over the eye with the shape keys: toon.round_normals shades them as the skin that was there, not as the turned-in margin
+    # the lids move over the eye with the shape keys: toon.round_normals shades them as the skin that was there, not as the turned-in margin.
+    # The normals are those of the old mesh, interpolated over its faces, so that a shadow's edge runs past the eye as it did
+    def old_normal(x, z):
+        p, _, n, _ = surface.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))
+        if p is None: p, _, n, _ = surface.tree.find_nearest(Vector((x, -.3, z)))
+        weights = poly_3d_calc([old[v] for v in faces[n]], p)
+        return sum((smooth[v] * w for v, w in zip(faces[n], weights)), Vector()).normalized()
     normals = [(0, 0, 0)] * len(world)
-    for side, s in (('L', 1), ('R', -1)):
-        for ring in made[side][1:]:
-            for i in ring:
-                x, y, z = points[i]; e = .004
-                dx = (surface.y(s * x + e, z) - surface.y(s * x - e, z)) / (2 * e); dz = (surface.y(s * x, z + e) - surface.y(s * x, z - e)) / (2 * e)
-                normals[i] = Vector((s * dx, -1, dz)).normalized()
+    for side in 'LR':
+        for ring in made[side]:
+            for i in ring: normals[i] = old_normal(points[i].x, points[i].z)
     uv = [layer.name for layer in me.uv_layers]
     name = me.name; head.mesh.data = new; bpy.data.meshes.remove(me); new.name = name
     new.attributes.new('skin normal', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for n in normals for c in n])
     new.update(); bpy.context.view_layer.update()
     head.shape = points
-    head.socket = dict(cut=cut, shape=S, surface=surface, ts=ts, border=border, rings=made, rim=len(_OUT) + 1, block=(i0, i1, j0, j1))
+    head.socket = dict(cut=cut, shape=S, surface=surface, ts=ts, border=border, rings=made, rim=len(_OUT) + 1, block=(i0, i1, j0, j1), wall=wall, built=False)
     for layer in uv:
         if layer == 'face mm': head.uv_mm(layer)
     return head
+
+
+def _cut_of(cut):
+    if isinstance(cut, str):
+        if cut not in CUTS: raise ValueError(f'socket: no cut of eye called {cut!r}. There are: {", ".join(CUTS)}')
+        return CUTS[cut]
+    missing = [k for k in CUTS['soft'] if k not in ('tufts', 'stand', 'dish') and k not in (cut or {})]
+    if missing: raise ValueError(f'socket: a cut of your own needs every number of one in CUTS, such as dict(eye_set.CUTS["soft"], high=.14); it has no {", ".join(missing)}')
+    return cut
+
+
+def _untouched(head):
+    """The sockets are cut into the head as it was built: anything done to the mesh since would be lost, so it is refused."""
+    o = head.mesh; me = o.data
+    if max(abs(o.matrix_world[r][c] - (r == c)) for r in range(4) for c in range(4)) > 1e-6: raise ValueError('socket: this head has been moved, turned or scaled as an object. Cut the eyes first and move the head and its parts together afterwards, or build it at the place with at=')
+    if len(me.vertices) != len(head.shape) or max((v.co - (head.at + p * head.size)).length for v, p in zip(me.vertices, head.shape)) > 1e-5 * head.size:
+        raise ValueError('socket: the mesh of this head has been edited since it was built, and cutting would undo that. Cut the eyes first, then edit')
+    extra = [g.name for g in o.vertex_groups] + [u.name for u in me.uv_layers if u.name != 'face mm'] + (['material indices'] if any(p.material_index for p in me.polygons) else [])
+    if extra: raise ValueError(f'socket: cutting would lose what was put on this mesh ({", ".join(extra[:4])}). Cut the eyes first, then add it')
 
 
 # ------------------------------------------------------------------ what stands in the sockets
@@ -349,7 +382,7 @@ class Eye:
         left, right = min(edge, key=lambda p: p[1]), max(edge, key=lambda p: p[1])
         high, low = side(lambda t: t <= .5001 or t == left[0] or t == right[0]), side(lambda t: t >= .4999 or t == left[0] or t == right[0])
         span = (left[1], right[1])
-        split = lambda x: min(max(arc(x), low(x)), high(x))
+        split = lambda x: min(max(arc(x), low(x) + .02 * (high(x) - low(x))), high(x) - .02 * (high(x) - low(x)))      # neither sheet has a column of no height
         P['eye white'] = ('white', *_sheet(_columns(56, *span, low, split), self.white, 10))
         P['eye shade'] = ('shade_white', *_sheet(_columns(56, *span, split, high), self.white, 8))
         # the iris and what is drawn on it, each a thin layer in front of the one before. To look, it slides and turns as if on a ball
@@ -361,13 +394,13 @@ class Eye:
         iz = rest.upper(rest.u(S.cx - .003 * k)) + S.cut['cut'] * 2 * whole - whole + look[1] * .014 * k       # the upper lid cuts it
         turn = .25
         def depth(x, z):                                                      # turned, it still stays behind the skin
-            return max(self.plate(x, z) + turn * (look[0] * (x - ix) + look[1] * (z - iz)), self.surface.y(x, z) + .005 * k)
-        def oval(name, mat, ox, oz, a, b, level, cut_low=None, cut_up=None, rows=8, cols=24):
+            return max(self.plate(x, z) + turn * (look[0] * (x - ix) + look[1] * (z - iz)), self.surface.y(x, z) + .0075 * k)   # behind the skin by more than its layers stand forward
+        # nothing here is cut to the opening: the lids and the skin hide what lies behind them, and so no two keys can tear a part apart
+        def oval(name, mat, ox, oz, a, b, level, cut_low=None, rows=8, cols=24):
             X, Z = ix + ox * iw, iz + oz * ih
             half = lambda x: b * ih * math.sqrt(max(0.0, 1 - ((x - X) / (a * iw)) ** 2))
-            low = lambda x: max(Z - half(x), lo(x, .004), cut_low(x) if cut_low else -9)
-            high = lambda x: min(Z + half(x), up(x, .004), cut_up(x) if cut_up else 9)
-            columns = _columns(cols, max(X - a * iw, S.x(-.99)), min(X + a * iw, S.x(.99)), low, high)
+            low = lambda x: max(Z - half(x), cut_low(x) if cut_low else -9)
+            columns = _columns(cols, X - a * iw, X + a * iw, low, lambda x: Z + half(x))
             P[name] = (mat, *_sheet(columns, lambda x, z: depth(x, z) - level * .0007, rows))
         oval('iris ring', 'iris_ring', 0, 0, 1, 1, 0)
         oval('iris', 'iris', 0, -.015, .88, .89, 1)
@@ -382,8 +415,7 @@ class Eye:
             for i in range(n):
                 t = 6.283185 * i / n; p, q = a * iw * math.cos(t), b * ih * math.sin(t)
                 x, z = X + p * c - q * s, Z + p * s + q * c
-                z = max(min(z, up(x, -.002)), lo(x, -.002)) if up(x) - lo(x) > .01 * k else up(x)
-                ring.append(Vector((x, max(depth(x, z) - .0062, self.surface.y(x, z) + .0004 * k) if up(x) - lo(x) > .01 * k else depth(x, z), z)))
+                ring.append(Vector((x, max(depth(x, z) - .0050, self.surface.y(x, z) + .0030 * k), z)))
             mid = sum(ring, Vector()) / n
             P[name] = ('glint', [mid] + ring, [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)])
         dot('glint', -.40, .22, .23, .19, .5)
@@ -413,7 +445,7 @@ class Eye:
             return knots[-1][1]
         end = S.upper(1.0, open)
         slope = max(-.9, min(.55, (end - S.upper(.90, open)) / (.10 * S.a)))       # the tail goes on as the lid arrives at the corner
-        rows, tint = [], []
+        rows = []
         for i in range(33):
             if i <= 25:
                 u = -.96 + 1.96 * i / 25
@@ -428,11 +460,7 @@ class Eye:
             lowz = z - .0065 * k * min(1.0, w / (.3 * heavy + 1e-9))
             out = lambda a, b: a + (b - a) * proud * cut.get('stand', 1.0)
             rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0165)), on(x, z + w * .62, out(.0050, .0145)), on(x, z + w, out(.0025, .0045))])
-            if 3 <= i <= 22:                                       # a touch of colour along its lower edge over the iris
-                thin = math.sin(math.pi * (i - 3) / 19) ** .6
-                tint.append([on(x, lowz + .0004 * k, out(.0025, .0050) + .0014), on(x, lowz + .0004 * k + w * .24 * thin, out(.0050, .0165) + .0008)])
         self._ribbon('lash', 'lash', rows, P)
-        self._ribbon('lash tint', 'lash_tint', tint, P)
         # two small points above its end, and a thin short one at the corner by the nose
         V, F = [], []
         def point(a, b, tip, bend):
@@ -450,33 +478,6 @@ class Eye:
             a, b = (on(S.x(-.96 + d), S.upper(-.96 + d, open) + .001 * k, .0055) for d in (.0, .10))
             point(a, b, on(S.x(-.96) - .005 * k * open, S.upper(-.96, open) - .003 * k * open, .0045), Vector((0, 0, .001 * k * open)))
         if V: P['lash tufts'] = ('lash', V, F)
-        # The lid's inner wall, seen from the side: its thickness under the upper lid is dark as the lash, and from there back to the white
-        # it takes the white's own shaded colour, so that no skin shows inside the eye. Both lie on the very points of the wall
-        under, wall = [], []
-        for t in self.ts:
-            x, z, _ = _rim(S, t, open); n = _outward(S, x, z); turned, edge = _inner(self, t, open)
-            nudge = Vector((-n.x * .0011 * k, -.0011 * k, -n.y * .0011 * k))
-            rim = Vector((x, self.surface.y(x, z) - .0047 * k, z))
-            if t <= .5001:                                  # its dark part dies away toward the nose: a block there reads as a hole
-                deep = _ease((S.u(x) + .75) / .7)
-                under.append((t, [rim + nudge, rim.lerp(turned, .08 + .92 * deep) + nudge]))
-            wall.append((t, turned + nudge, edge + nudge))
-        self._ribbon('lid line', 'lash', [r for _, r in sorted(under, key=lambda q: q[0])], P)
-        # In four strips from the turned rim back to the white: each takes the shadow a little lower toward the front, so that its end runs
-        # on across the wall as one arc with the shadow on the white and not as a level step
-        R = 4; n = len(wall); rest = self.resting
-        V = [a.lerp(b, r / R) for _, a, b in wall for r in range(R + 1)]
-        faces = {'shade_white': [], 'white': []}
-        for i in range(n):
-            j = (i + 1) % n
-            t = self.ts[i] + ((self.ts[j] - self.ts[i] + .5) % 1 - .5) / 2
-            x, z, _ = _rim(rest, t % 1, 1.0); n2 = _outward(rest, x, z)
-            x, z = x + n2.x * .012 * rest.k, z + n2.y * .012 * rest.k          # the white's edge there, as white_edge has it at rest
-            for r in range(R):                                          # decided on the resting eye, so that every state has the same faces
-                upper = z > self.resting_shadow(x) - .0065 * rest.k * (R - 1 - r) - .0025 * rest.k
-                a, b = i * (R + 1) + r, j * (R + 1) + r
-                faces['shade_white' if upper else 'white'].append((a, b, b + 1, a + 1))
-        P['eye wall high'] = ('shade_white', V, faces['shade_white']); P['eye wall low'] = ('white', V, faces['white'])
         # the lower lash: one thin line on the outer half, at the inner edge of the lid's thickness so that no strip of skin parts it from the
         # white (short ticks in its place were tried and read as crumbs)
         rows = []
@@ -505,32 +506,67 @@ def _object(head, name, V, F, material, side):
 
 
 def materials(m=None):
-    """The materials of the eyes: what m gives, and flat colours (COLOURS) for the rest."""
+    """The materials of the eyes: what m gives, and for the rest flat colours, those of _DERIVED made from the given iris and white."""
     m = dict(m or {})
     for name, colour in COLOURS.items():
-        if name not in m: m[name] = _flat('eye ' + name.replace('_', ' '), colour)
+        if name in m: continue
+        source, factor, whiten = _DERIVED.get(name, (None, None, 0))
+        if source in m and m[source] is not None:
+            seen = [12.92 * c if c <= .0031308 else 1.055 * c ** (1 / 2.4) - .055 for c in m[source].diffuse_color[:3]]
+            seen = [min(1.0, c * f) for c, f in zip(seen, factor)]
+            colour = '#' + ''.join(f'{round(255 * (c + (1 - c) * whiten)):02x}' for c in seen)
+        m[name] = _flat('eye ' + name.replace('_', ' '), colour)
     return m
 
 
 def _flat(name, colour):
-    mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
+    """A flat material of the kit's own. One made before for the same name and colour is used again as it is now, edits and all; a material
+    of yours that happens to have the name is left alone."""
+    for mat in bpy.data.materials:
+        if mat.get('eye_set') == name + colour: return mat
+    mat = bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
     c = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     c = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in c] + [1]
     nt = mat.node_tree; nt.nodes.clear()
     out, bg = nt.nodes.new('ShaderNodeOutputMaterial'), nt.nodes.new('ShaderNodeBackground')
     bg.inputs['Color'].default_value = c; nt.links.new(bg.outputs[0], out.inputs['Surface']); mat.diffuse_color = c
+    mat['eye_set'] = name + colour
     return mat
+
+
+def _wall(head, eye, m):
+    """Colours the lid's thickness, faces of the head's own mesh: dark as the lash under the upper lid (dying away toward the nose, where a
+    block reads as a hole), then the white's colours back to the white, their shadow running on as one arc from the white onto the wall."""
+    me = head.mesh.data; d = head.socket; S = eye.resting; ts = d['ts']; n = len(ts)
+    if not me.materials: me.materials.append(None)
+    slot = {}
+    for name in ('lash', 'shade_white', 'white'):
+        if m[name].name not in me.materials: me.materials.append(m[name])
+        slot[name] = me.materials.find(m[name].name)
+    for face, (row, i) in d['wall'].items():
+        t = ts[i] + ((ts[(i + 1) % n] - ts[i] + .5) % 1 - .5) / 2
+        x, z, _ = _rim(S, t % 1, 1.0)
+        if row == 0:
+            if t % 1 <= .5001 and S.u(x) > -.45: me.polygons[face].material_index = slot['lash']
+            continue
+        out = _outward(S, x, z); x, z = x + out.x * .012 * S.k, z + out.y * .012 * S.k       # the white's edge there, as white_edge has it
+        shaded = z > eye.resting_shadow(x) - .0065 * S.k * (_WALL - row) - .0025 * S.k
+        me.polygons[face].material_index = slot['shade_white' if shaded else 'white']
 
 
 def eye_set(head, m=None, cut=None, look=(0, 0), brow=True, brow_tilt=6):
     """Both eyes, set into the head: cuts the sockets if the head has none yet (cut: 'soft' (the standard), 'almond', 'narrow'), then builds the
     white, the iris plate, highlights, the lids' shadow, lashes, the fold and the brows. m: materials by the names of COLOURS; what it
     leaves out is a flat colour. look: (-1..1, -1..1), where the eyes look, toward +x and up. Returns the objects."""
+    if not (isinstance(look, (tuple, list)) and len(look) == 2 and all(-1 <= v <= 1 for v in look)): raise ValueError(f'eye_set: look={look!r} is (across, up), each from -1 to 1')
+    if cut is not None: cut = _cut_of(cut)
     if not getattr(head, 'socket', None): socket(head, cut or 'soft')
-    elif cut is not None and (CUTS.get(cut, cut) if isinstance(cut, str) else cut) != head.socket['cut']: raise ValueError('eye_set: the sockets of this head were cut for another eye')
+    elif head.socket['built']: raise ValueError('eye_set: this head has its eyes already; build a new head for other eyes')
+    elif cut is not None and cut != head.socket['cut']: raise ValueError('eye_set: the sockets of this head were cut for another eye')
     m = materials(m)
     eye = Eye(head.socket['shape'], head.socket['surface'], head.socket['ts']); made = []
+    _wall(head, eye, m); head.socket['built'] = True
     for s, side in ((1, 'L'), (-1, 'R')):
         for name, (mat, V, F) in eye.parts(look=(look[0] * s, look[1])).items():
             made.append(_object(head, name, V, F, m[mat], side))
@@ -566,7 +602,8 @@ def add_keys(head, objects, look=(0, 0)):
             s = 1 if side == 'L' else -1
             for part, (_, V, _) in other.parts(open, ((gaze[0] or look[0]) * s, gaze[1] or look[1])).items():
                 o = by[part + '.' + side]
-                if gazing and not part.startswith(('iris', 'pupil', 'glint')): continue
+                inner = part.startswith(('iris', 'pupil', 'glint'))
+                if gazing != inner and not (inner and mood.get('small')): continue      # looking moves the iris, lids move the rest
                 _key(o, name, [head.at + Vector((s * p.x, p.y, p.z)) * head.size for p in V])
         if gazing: continue
         points = [v.co.copy() for v in head.mesh.data.vertices]
@@ -583,6 +620,8 @@ def expressions(head, m=None, eye={}, lips={}):
     'brows sad' and the mouth's keys of figure.expressions (the mouth is drawn here). eye: settings for eye_set. Returns the parts, the head's
     mesh first (its lids move): figure.express(parts, {'blink.L': 1, 'smile': .5}) sets a face. The keys leave in a .glb as morph targets."""
     if lips: raise ValueError('eye_set.expressions: the mouth here takes no settings; set the head\'s mouth_z, mouth_width and mouth_curve')
+    odd = sorted(set(eye) - {'cut', 'look', 'brow', 'brow_tilt'})
+    if odd: raise ValueError(f'eye_set.expressions: eye= takes cut, look, brow and brow_tilt, not {", ".join(odd)}. The drawn eye\'s settings (open, width ...) do not apply to eyes set into the head')
     m = dict(m or {}); eye = dict(eye)
     made = eye_set(head, m, **eye)
     add_keys(head, made, eye.get('look', (0, 0)))
@@ -706,12 +745,28 @@ def _plate(places, values):
     return lambda x, z: float(w[:-3] @ kernel(((P - (x, z)) ** 2).sum(-1)) + w[-3] + w[-2] * x + w[-1] * z)
 
 
+def _heights(head):
+    """The heights of DEPTH, MIDDLE and LIFT are those of the standard head. With its mouth, nose or eyes set elsewhere the clay goes with them:
+    two functions, from a height of the tables to the head's and back. A share between chin, mouth, nose, eye line and brow line stays."""
+    import figure
+    std = figure.CUTS['grown']['face']; names = ('mouth_z', 'nose_z', 'eye_z')
+    ours, theirs = [0.0] + [std[n] for n in names] + [BROW, 1.0], [0.0] + [head.face[n] for n in names] + [BROW, 1.0]
+    if any(b <= a for a, b in zip(theirs, theirs[1:])): raise ValueError(f'jaw_line: mouth_z, nose_z and eye_z must rise in this order, under the brow line ({BROW})')
+    def through(xs, ys):
+        def at(t):
+            i = next((i for i in range(len(xs) - 2) if t <= xs[i + 1]), len(xs) - 2)
+            return ys[i] + (ys[i + 1] - ys[i]) * (t - xs[i]) / (xs[i + 1] - xs[i])
+        return at
+    return through(ours, theirs), through(theirs, ours)
+
+
 def _reshape(head):
     """What DEPTH and MIDDLE ask of the face, as two functions of (x, z): how far a place goes back or forward to have the table's depth
     there, and, for the middle of the lower face, the y it should have outright, so that nothing of the old nose and lips is left over."""
     surface = Surface(head.shape, [tuple(p.vertices) for p in head.mesh.data.polygons])
-    def front(x, z):
-        p = surface.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
+    up_to = _heights(head)[0]
+    def front(x, z):                                                                  # z: a height of the tables
+        p = surface.tree.ray_cast(Vector((x, -3, up_to(z))), Vector((0, 1, 0)))[0]
         return None if p is None else p.y
     brow = front(0, BROW)
     places, moves, depths = [], [], []
@@ -743,20 +798,52 @@ def _mound(head, points, faces, amount):
     """Takes the small lumps out of the lower face: the skin between chin and nose goes most of the way to one smooth sheet through it, off
     the middle line, whose profile stays."""
     surface = Surface(points, faces)
+    up_to, down = _heights(head)
     places, ys = [], []
     for x in (0, .045, .09, .135, .18):
         for z in (.012, .065, .12, .175, .245):
-            p = surface.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
+            p = surface.tree.ray_cast(Vector((x, -3, up_to(z))), Vector((0, 1, 0)))[0]
             if p is not None:
                 for s in ((x,) if x == 0 else (x, -x)): places.append((s, z)); ys.append(p.y)
     sheet = _plate(places, ys)
     out = []
     for p in points:
-        x, y, z = p; mid = head._mid(max(0.0, min(1.0, z)))
-        w = _ease((.17 - abs(x)) / .06) * _ease((z - .008) / .025) * _ease((.235 - z) / .04) * (.5 + .5 * _ease((abs(x) - .005) / .025))
-        if w and y < mid: y += (sheet(x, z) - y) * w * min(1.0, amount) * _ease((mid - y) / .10)
+        x, y, z = p; mid = head._mid(max(0.0, min(1.0, z))); h = down(z)
+        w = _ease((.17 - abs(x)) / .06) * _ease((h - .008) / .025) * _ease((.235 - h) / .04) * (.5 + .5 * _ease((abs(x) - .005) / .025))
+        if w and y < mid: y += (sheet(x, h) - y) * w * min(1.0, amount) * _ease((mid - y) / .10)
         out.append(Vector((x, y, z)))
     return out
+
+
+def _diffuse(head, points, turn, times=500):
+    """The turn under the jaw is asked for sharply on the jaw line; passed on from point to point it spreads over many rows and leaves no fold.
+    turn: the share of its width each point is to lose. Only behind the widest place of each height, so that the front outline stays, and not at
+    the point of the chin, where the skin would cross itself."""
+    import numpy as np
+    free = np.array([p.y > max(-.22, head._mid(max(0.0, min(1.0, p.z)))) for p in head.shape])
+    a, b = np.array([e.vertices[:] for e in head.mesh.data.edges]).T; turn = np.array(turn); n = len(turn)
+    degree = np.maximum(1, np.bincount(a, minlength=n) + np.bincount(b, minlength=n))
+    for _ in range(times):
+        turn = np.where(free, (np.bincount(a, turn[b], n) + np.bincount(b, turn[a], n)) / degree, turn)
+    for p, t in zip(points, turn): p.x *= 1 - float(t)
+
+
+def _moved(head, by):
+    """What the clay added at any angle round the head and height, from what it added at the points of the head's grid: head.point() adds it,
+    so that hair and what else stands on the skin stands on this one."""
+    grid = head._grid
+    segments = next(i for i in range(1, len(grid)) if grid[i][1] != grid[0][1])
+    angles, heights = [a for a, _ in grid[:segments]], [z for _, z in grid[::segments]]
+
+    def at(a, z):
+        a = angles[0] + (a - angles[0]) % (2 * math.pi)
+        j = bisect.bisect_right(angles, a) - 1
+        t = (a - angles[j]) / ((angles[j + 1] if j + 1 < segments else angles[0] + 2 * math.pi) - angles[j])
+        i = max(0, min(len(heights) - 2, bisect.bisect_right(heights, z) - 1))
+        u = max(0.0, min(1.0, (z - heights[i]) / (heights[i + 1] - heights[i])))
+        low, high = (by[r * segments + j].lerp(by[r * segments + (j + 1) % segments], t) for r in (i, i + 1))
+        return low.lerp(high, u)
+    return at
 
 
 def jaw_line(head, amount=1.0):
@@ -770,29 +857,32 @@ def jaw_line(head, amount=1.0):
     if head.mesh.data.shape_keys: raise ValueError('jaw_line: before any shape key is made')
     if not 0 <= amount <= 1.5: raise ValueError(f'jaw_line: amount={amount!r} is from 0 to 1.5')
     if getattr(head, '_shaped', False):
-        if amount == 1: return head
+        if amount == head._jaw: return head
         raise ValueError('jaw_line: this head has its face already: build it with from_cuts(plain=True) for another amount')
     move, target = _reshape(head)
+    down = _heights(head)[1]
     nodes = [(s, z, v / 100) for x, rows in LIFT for z, v in rows for s in ((x,) if x == 0 else (x, -x))]
     lift = _plate([(x, z) for x, z, _ in nodes], [v for _, _, v in nodes])
-    points = []
+    points, turned = [], []
     for p in head.shape:
         x, y, z = p; zz = max(0.0, min(1.0, z)); mid = head._mid(zz)
         below = _ease((_jaw_z(y) - z) / .04)                              # 0 on the jaw line and over it, 1 a little under it
         behind = _ease((y - mid) / .035)                                   # 0 at the widest place: the front outline is that
-        turn = below * behind * _ease((.20 - y) / .10)
-        x *= 1 - .48 * min(amount, 1.2) * turn
+        turned.append(.48 * min(amount, 1.2) * below * behind * _ease((.20 - y) / .10))
         if y < mid:                                                        # the front half: only forward and back
-            y += amount * _ease((mid - y) / .10) * move(p.x, p.z)
-            if p.z < .45 and abs(p.x) < .16: y += (target(p.x, p.z, y) - y) * min(1.0, amount) * _ease((mid - y) / .10)
-            if p.z < .46 and abs(p.x) < .32: y -= amount * lift(p.x, p.z) * _ease((mid - y) / .10)
+            h = down(p.z)                                                  # the height of the tables that belongs here
+            y += amount * _ease((mid - y) / .10) * move(p.x, h)
+            if h < .45 and abs(p.x) < .16: y += (target(p.x, h, y) - y) * min(1.0, amount) * _ease((mid - y) / .10)
+            if h < .46 and abs(p.x) < .32: y -= amount * lift(p.x, h) * _ease((mid - y) / .10)
         floor = .28 * min(amount, 1.0) * max(0.0, y + .322) * _ease((-.20 - y) / .04)      # under the chin a straight line, not a flat ledge
         if z < floor / .7: z = floor + .3 * z
         points.append(Vector((x, y, z)))
+    _diffuse(head, points, turned)
     points = _mound(head, points, [tuple(p.vertices) for p in head.mesh.data.polygons], amount)
+    head._clay = _moved(head, [q - p for p, q in zip(head.shape, points)])
     for v, p in zip(head.mesh.data.vertices, points): v.co = head.at + p * head.size
     head.mesh.data.update(); bpy.context.view_layer.update()
-    head.shape, head._shaped = points, True
+    head.shape, head._shaped, head._jaw = points, True, amount
     return head
 
 

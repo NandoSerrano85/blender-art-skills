@@ -190,6 +190,7 @@ def load_face(path):
     if cuts is not None:
         try:
             _rows(cuts['rows']); _form(cuts['form']); cuts['profile'] is None or _side_line(cuts['profile'])
+            if not (cuts.get('jaw') is None or isinstance(cuts['jaw'], numbers.Real) and 0 <= cuts['jaw'] <= 1.5): raise ValueError('jaw is not from 0 to 1.5')
             if not (cuts.get('mm') is None or isinstance(cuts['mm'], numbers.Real) and cuts['mm'] > 0): raise ValueError('mm is not a height')
         except (ValueError, TypeError, KeyError) as e: raise ValueError(f'load_face: {path}: the head from cuts in it cannot be read ({e!r})') from e
     face = Face(d['face']); face.plain, face.age, face.kept = bool(d.get('plain')), d.get('age'), cuts
@@ -391,11 +392,11 @@ class Head:
         mm: the height of the head on your drawing, chin to crown, in millimetres: rows (but the exponent), profile, ears' z and size and the
         lengths of face are then in millimetres of that drawing. size stays the size of the model.
         face= may be what load_face read from a saved head from cuts: rows, side line and form come with it."""
-        age, drawn_at = getattr(face, 'age', None), None
+        age, drawn_at, jaw = getattr(face, 'age', None), None, None
         if rows is None and getattr(face, 'head_cuts', None):             # a saved head from cuts: what is given beside it stands
             if mm: raise ValueError('from_cuts: a saved face is in head heights; leave mm= out')
             kept = face.head_cuts; rows = kept['rows']; profile = kept['profile'] if profile is None else profile; form = kept['form'] if form is None else form
-            drawn_at = kept.get('mm'); face = dict(face); plain = plain or kept.get('plain', False)
+            drawn_at = kept.get('mm'); face = dict(face); plain = plain or kept.get('plain', False); jaw = kept.get('jaw')
         elif rows is None and isinstance(face, dict) and set(CONTROLS) <= set(face):
             print('from_cuts: face= holds every control but no head: the standard head is built. To build a saved head, pass what load_face gave, unchanged, and change things beside it or after')
         _check_build(size, at, segments, levels, ears)
@@ -442,11 +443,14 @@ class Head:
         if not plain and profile is None and _form(form) == _form(std['form']) and drawn_at is None and T == _rows(std['rows']):
             import eye_set                                  # eye_set builds on this module
             eye_set.jaw_line(self)
+        if jaw is not None and not self._shaped:            # a saved head whose jaw_line was given by hand
+            import eye_set
+            eye_set.jaw_line(self, jaw)
         return self
 
     def _saved(self):
         """What builds this head from cuts again."""
-        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm, **({'plain': True} if self._plain else {})}
+        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm, **({'plain': True} if self._plain else {}), **({'jaw': self._jaw} if self._shaped else {})}
 
     def _move(self):
         v = [self.point(a, z, 0, True) for a, z in self._grid]
@@ -580,6 +584,7 @@ class Head:
     def point(self, a, z, out=0.0, features=False):
         """The same in world space, pushed out by `out` head heights."""
         p = self.local(a, z, features)
+        if getattr(self, '_shaped', False): p = p + self._clay(a, z)       # the face of eye_set.jaw_line
         if hasattr(self, '_cut') and abs(p.x) < 1e-9: p.x = 0.0        # the middle line: both sides mirror each other exactly
         if out:
             n = Vector((p.x * 1.05, p.y - .0, (z - .52) * (1.0 if z > .52 else .15)))
@@ -1376,7 +1381,10 @@ EXPRESSIONS = ('blink.L', 'blink.R', 'brows up', 'brows angry', 'brows sad', 'sm
 def expressions(head, m, eye={}, lips={}):
     """The drawn face again, with shape keys: blink.L, blink.R, brows up, brows angry, brows sad, smile, sad, open, wide and round (an o).
     Call it instead of eyes() and mouth(), with the same dict of materials; eye and lips are the settings for those two. Every part that a key moves carries that key,
-    so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts."""
+    so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts.
+
+    On a head with sockets (eye_set.socket) it hands over to eye_set.expressions: eye takes cut, look, brow and brow_tilt, lips nothing, and the
+    head's own mesh comes back first among the parts, because its lids carry keys."""
     if getattr(head, 'socket', None):                      # eyes set into the head bring their own keys
         import eye_set
         return eye_set.expressions(head, m, eye, lips)
@@ -1414,10 +1422,17 @@ def expressions(head, m, eye={}, lips={}):
     return made
 
 
+# keys of eyes set into the head that pull one lid two ways
+_CANNOT = (('blink.L', 'happy.L'), ('blink.R', 'happy.R'), *((k, 'surprise') for k in ('blink.L', 'blink.R', 'happy.L', 'happy.R')))
+
+
 def express(parts, face, frame=None):
     """Set an expression on the parts from expressions(): {'smile': .8, 'open': .3}. Keys not named go to 0. frame: also key it there."""
     keys = [k for o in parts if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]]; have = {k.name for k in keys}; odd = set(face) - have
     if odd: raise ValueError(f'express: no key called {", ".join(sorted(odd))} here. There are: {", ".join(sorted(have)) or "none"}')
+    on = {k for k, v in face.items() if v}
+    for a, b in _CANNOT:
+        if a in on and b in on: raise ValueError(f'express: {a!r} and {b!r} do not go together: both move the same lids, each its own way. Set one of them')
     for k in keys:
         k.value = face.get(k.name, 0)
         if frame is not None: k.keyframe_insert('value', frame=frame)

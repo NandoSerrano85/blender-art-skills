@@ -24,7 +24,8 @@ def faces_of(me): return [tuple(p.vertices) for p in me.polygons]
 
 def points(h, o, key=None):
     """The points of an object in head units, at rest or under a key."""
-    data = o.data.shape_keys.key_blocks[key].data if key else o.data.vertices
+    keys = o.data.shape_keys.key_blocks if o.data.shape_keys else {}
+    data = keys[key].data if key and keys and key in keys.keys() else o.data.vertices
     return [(o.matrix_world @ v.co - h.at) / h.size for v in data]
 
 
@@ -157,6 +158,94 @@ def _():
     expect(any('do not meet when shut' in n for n in musts(check(h, parts))), 'the face check passes lids that stay apart')
 
 
+def mixed(h, o, weights):
+    """The points of an object with several keys on at once, as Blender adds them."""
+    rest = points(h, o); out = list(rest)
+    for key, w in weights.items():
+        keys = o.data.shape_keys.key_blocks if o.data.shape_keys else {}
+        if keys and key in keys.keys(): out = [p + (q - r) * w for p, q, r in zip(out, points(h, o, key), rest)]
+    return out
+
+
+@case('eyes: every way of shutting with every look keeps the iris behind the lids, for each cut; pairs that cannot be are refused')
+def _():
+    for cut in es.CUTS:
+        h, parts = build(cut); surface = h.socket['surface']
+        inner = [o for o in parts if o.name.startswith(('iris', 'pupil', 'glint')) and o.name.endswith('.L')]
+        for lid in ('blink.L', 'happy.L'):
+            for much in (.5, 1.0):
+                P = mixed(h, h.mesh, {lid: much}); tree = BVHTree.FromPolygons(P, faces_of(h.mesh.data))
+                for look in (None, 'look left', 'look right', 'look up', 'look down'):
+                    weights = {lid: much, **({look: 1} if look else {})}
+                    for o in inner:
+                        V = mixed(h, o, weights)
+                        front = max(surface.y(p.x, p.z) - p.y for p in V)
+                        expect(front < .0005, f'{cut}: {o.name} stands in front of the skin under {weights}')
+                        if much == 1:
+                            showing = sum(not hidden(tree, p, turn) for p in V for turn in (0, 40, 80))
+                            expect(showing == 0, f'{cut}: {showing} points of {o.name} show through the lids under {weights}')
+    for pair in (('blink.L', 'happy.L'), ('blink.R', 'surprise'), ('happy.L', 'surprise')):
+        try: f.express(parts, {pair[0]: .5, pair[1]: 1})
+        except ValueError as e: expect('do not go together' in str(e), str(e)); continue
+        raise AssertionError(f'{pair} is not refused')
+    f.express(parts, {'blink.L': 1, 'blink.R': 1, 'look left': 1, 'angry': 1}); f.express(parts, {'happy.L': 1, 'blink.R': 1, 'smile': 1})
+
+
+@case('eyes: on every age, cut and mesh size figure.expressions gives eyes that the face check passes')
+def _():
+    for given, cut in (({'age': 'teenager'}, None), ({'age': 'adult'}, None), ({'age': 'elder'}, None), ({'segments': 48, 'levels': 40}, None), ({'segments': 32, 'levels': 24}, None), ({'segments': 64, 'levels': 48}, 'almond')):
+        reset(); h = f.Head.from_cuts(**given) if 'segments' in given else f.Head(**given)
+        es.socket(h, cut or 'soft'); parts = f.expressions(h, {})
+        expect(parts[0] is h.mesh, 'with sockets the head\'s mesh does not come first')
+        expect(not musts(check(h, parts)), f'{given} {cut}: {musts(check(h, parts))}')
+
+
+@case('eyes: what would be lost, misplaced or not understood is refused with a sentence')
+def _():
+    def refused(words, call):
+        try: call()
+        except ValueError as e: expect(words in str(e), f'{words!r} is not in: {e}'); return
+        raise AssertionError(f'not refused: {words}')
+    for words, change in (('moved', lambda o: setattr(o.location, 'x', .1)), ('edited', lambda o: setattr(o.data.vertices[5].co, 'z', o.data.vertices[5].co.z + .01)),
+                          ('would lose', lambda o: o.vertex_groups.new(name='mine')), ('would lose', lambda o: o.data.uv_layers.new(name='mine'))):
+        reset(); h = f.Head.from_cuts(); change(h.mesh); bpy.context.view_layer.update()
+        refused(words, lambda: es.socket(h))
+    reset(); h = f.Head.from_cuts()
+    refused('needs every number', lambda: es.socket(h, {'high': .1}))
+    refused('across, up', lambda: es.eye_set(h, look=(3, 0)))
+    refused('eye= takes', lambda: es.expressions(h, eye={'open': 1}))
+    mine = bpy.data.materials.new('eye iris'); es.eye_set(h)
+    expect(not mine.use_nodes or mine.node_tree.nodes.get('Background') is None, 'a material of the user\'s that has the name was taken over')
+    refused('has its eyes already', lambda: es.eye_set(h))
+    refused('has its eyes already', lambda: es.expressions(h))
+    reset(); h = f.Head.from_cuts(); brown = es.materials({'iris': es._flat('brown', '#7a4a1e')})
+    for name in ('iris_ring', 'iris_low', 'iris_glow', 'shade_iris', 'pupil'):
+        r, g, b = brown[name].diffuse_color[:3]; expect(r > g > b, f'with a brown iris {name} is not brown')
+
+
+@case('eyes: the nose, mouth and eye line of the clay move with the controls, the jaw turns over many rows, and a saved head keeps its face')
+def _():
+    def tip(h): return min((p for p in h.shape if abs(p.x) < .003 and .2 < p.z < .42 and p.y < 0), key=lambda p: p.y).z
+    for z in (.24, .34):
+        reset(); h = f.Head.from_cuts(face={'nose_z': z})
+        expect(abs(tip(h) - z) < .012, f'with nose_z={z} the tip of the clay nose is at {tip(h):.3f}')
+    reset(); h = f.Head.from_cuts()
+    bm = bmesh.new(); bm.from_mesh(h.mesh.data); bm.normal_update(); steep = 0
+    for e in bm.edges:
+        c = ((e.verts[0].co + e.verts[1].co) / 2 - h.at) / h.size
+        if len(e.link_faces) == 2 and .10 < c.z < .40 and -.08 < c.y < .20 and abs(c.x) > .1: steep = max(steep, math.degrees(e.calc_face_angle(0)))
+    bm.free()
+    expect(steep < 15, f'the skin at the corner of the jaw folds by {steep:.0f} degrees from one row to the next')
+    off = max((h.point(a, z, 0, True) - (h.at + p * h.size)).length for (a, z), p in zip(h._grid, h.shape))
+    expect(off < 1e-5, f'head.point() leaves the clay by {off / h.size * 240:.1f} mm on a head of 240')
+    path = out('jaw.json')
+    for make, amount in (({'plain': True}, .5), (f.CUTS['young'], 1.0)):
+        reset(); h = f.Head.from_cuts(**make); es.jaw_line(h, amount); was = [p.copy() for p in h.shape]; f.save_face(h.face, path)
+        reset(); again = f.Head.from_cuts(face=f.load_face(path))
+        off = max((a - b).length for a, b in zip(was, again.shape))
+        expect(off < 1e-5, f'a saved head with jaw_line({amount}) comes back {off * 240:.1f} mm off')
+
+
 @case('eyes: the lids\' shadow lies over both the white and the iris')
 def _():
     h, parts = build(); by = {o.name: o for o in parts}
@@ -214,7 +303,7 @@ def _():
         expect(not musts(check(h, parts)), f'{cut}: {musts(check(h, parts))}')
 
 
-@case('eyes: the jaw in clay leaves the front outline alone, folds nothing, and the neck is a closed tube')
+@case('eyes: the jaw in clay leaves the front outline alone, folds nothing, and the neck is a tube of quads')
 def _():
     def outline(h):
         tree = BVHTree.FromPolygons(h.shape, faces_of(h.mesh.data)); wide = []

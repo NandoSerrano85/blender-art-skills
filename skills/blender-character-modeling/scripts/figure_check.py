@@ -622,7 +622,7 @@ _PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', '
 
 # the parts eye_set sets into a head with sockets: they lie behind the skin on purpose, and _sockets judges them
 _IN_SOCKET = ('eye white', 'eye shade', 'iris', 'iris ring', 'iris low', 'iris glow', 'iris shade', 'pupil', 'glint', 'glint low', 'glint dot',
-              'lash', 'lash tint', 'lash tufts', 'lid line', 'eye wall high', 'eye wall low', 'lower lash', 'fold')
+              'lash', 'lash tufts', 'lower lash', 'fold')
 
 
 def _sockets(head, frame, parts):
@@ -676,12 +676,12 @@ def _sockets(head, frame, parts):
             return lower[-1][1]
         gap = max((abs(z - at(x)) for x, z in lid[True]), default=0)
         tree = BVHTree.FromPolygons(shut, faces)
-        seen = 0
+        shows = False
         for name, o in mine.items():
-            if not name.endswith('.' + side) or name.split()[0].split('.')[0] not in ('eye', 'iris', 'pupil') or 'wall' in name: continue
-            for key, V in states(o, ('blink.' + side,)):
-                if key: seen += sum(tree.ray_cast(v, Vector((0, -1, 0)))[0] is None for v in V)
-        if gap > .006 or seen: notes.append(must(f'the lids of eye .{side} do not meet when shut', 'Make the keys with eye_set.expressions and do not edit one lid alone'))
+            if not name.endswith('.' + side) or name.split()[0].split('.')[0] not in ('eye', 'iris', 'pupil'): continue
+            V = dict(states(o, ('blink.' + side,))); V = V.get('blink.' + side, V[''])         # the iris has no key: the lids come over it
+            shows = shows or sum(tree.ray_cast(v, Vector((0, -1, 0)))[0] is None for v in V) > max(2, .01 * len(V))      # not one stray point at a corner
+        if gap > .006 or shows: notes.append(must(f'the lids of eye .{side} do not meet when shut', 'Make the keys with eye_set.expressions and do not edit one lid alone'))
     left, right = ([P[v] for r in S['rings'][side][1:] for v in r] for side in 'LR')
     uneven = max((Vector((-a.x, a.y, a.z)) - b).length for a, b in zip(left, right))
     for kind in ('eye white', 'lash'):
