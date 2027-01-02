@@ -36,11 +36,11 @@ CHAINS = {
 # which way each joint folds, as the sign of the turn from the bone above to the bone below, seen with the head to the left (see _angle)
 FOLDS = {'front': (-1, 1), 'hind': (1, -1)}      # (elbow, wrist), (knee, hock)
 BEND = {'elbow': 25, 'knee': 12, 'hock': 12}      # degrees each is folded at least, as drawn: a straight leg cannot reach ahead and behind, nor say which way it folds. House
-BLADE = .36         # length of the shoulder blade against upper arm and forearm together (about a quarter of the whole leg). BLADE_LEAN: its top lies back
-BLADE_LEAN, BLADE_SHARE, BLADE_MOST = 27, .5, 25
+BLADE = .36         # length of the shoulder blade against upper arm and forearm together (about a quarter of the whole leg). House
+BLADE_LEAN, BLADE_SHARE, BLADE_MOST = 27, .5, 25      # degrees its top lies back (Rigify's horse), the share of the leg's swing it takes (house), degrees each way at most
 SLIDE = .10      # hip heights the blade can slide down the ribs as the front leg nears the end of its reach. House
 STRAIGHT, EASE = 14, 26      # degrees of bend: no elbow or knee is opened further than STRAIGHT. The chest sits so low that the elbow is bent EASE or
-                             # more as the foot passes under the shoulder; where the foot is further out the blade gives way, softly. House      # degrees (Rigify's horse), the share of the leg's swing it takes (house), degrees each way at most
+                             # more as the foot passes under the shoulder; where the foot is further out the blade gives way, softly. House
 # footfall order as the share of the cycle at which each foot lands; share of the cycle it stands; speed as v*v/(g*hip height); stride in hip
 # heights (left None, the walk takes it from the body, so that the hind foot lands where the fore foot stood); lift of the foot in hip heights;
 # folding of the wrist or hock in the swing, degrees (front, hind); rise and fall of shoulders and hips in hip heights, and the phase at which

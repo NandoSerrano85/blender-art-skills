@@ -129,7 +129,7 @@ def chart(stand, n, width, marks):
 
 def main():
     tmp = os.path.join(OUT, '_frame.png')
-    for make, kinds in ((dog, ('walk', 'trot')), (horse, ('walk', 'trot')), (four_animals.bear, ('walk',)), (four_animals.giraffe, ('walk',))):
+    for make, kinds in ((dog, ('walk', 'trot')), (horse, ('walk', 'trot')), (four_animals.bear, ('walk',)), (four_animals.giraffe, ('walk',)), (four_animals.cow, ('walk',)), (four_animals.greyhound, ('walk',))):
         rig, info, cam, mid, size = scene(make)
         for kind in kinds:
             got = four.gait(rig, kind); bad = four.notes(rig, mesh=bpy.data.objects[make.__name__], quiet=True) + joints.check(rig, quiet=True)

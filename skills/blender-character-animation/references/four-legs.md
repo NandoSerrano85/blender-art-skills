@@ -39,10 +39,10 @@ The animal faces -Y and its left is +X. The legs decide the foot: toes (`paw`), 
 | Each foot stands | 60 % of the cycle | 44 %, on whole frames rounded down |
 | All feet in the air | never | at least a frame after each pair, the trunk highest |
 | Speed, as v² / (g × hip height) | .15 (four hoofs .136) | .70 |
-| Stride, hip heights | from the body, .9 to 1.2 (four hoofs 1.11) | 1.7 |
+| Stride, hip heights | from the body, .9 to 1.7 (four hoofs: 1.11 where the body's own is near it) | 1.7 |
 | Sway; hip drop; back bend | .018 hip heights; 3°; 2° | .006; 1°; 1° |
 
-The trunk shifts toward the standing side, the hip of the free side hangs and the back bends a little (`gait(..., sway=0, drop=0, flex=0)` turns each off). A walk on four hoofs takes a longer stride (1.11 hip heights at Froude .136).
+The trunk shifts toward the standing side, the hip of the free side hangs and the back bends a little (`gait(..., sway=0, drop=0, flex=0)` turns each off). The walk's stride is the one at which the hind foot lands on the print of the front foot; where the body is too long or too short for that, `gait` prints how far short or past it lands. A default stride is shortened until no legs of a side cross. A giraffe's build (shoulder to hip under .6 of the hip height) lands its front foot .15 of a cycle after the hind, not .25 (house; no source read).
 
 An animal with hips under about .25 m would step in fewer than eight frames at 24 a second: its default goes slower, and says so.
 
@@ -57,10 +57,11 @@ The joint ranges (`joints.LIMITS_FOUR`, `SPREAD_FOUR`) are the means and standar
 ## What is weak
 
 - The sizes of sway, hip drop and back bend have no source. There is no yaw of the shoulders and hips against each other beyond the sway.
-- For a short trunk on long legs (shoulder to hip under .6 of the hip height, as a giraffe's) the walk's front foot follows its hind foot after .15 of a cycle, not .25, and the default stride is at most 2.7 trunks (both house). `notes` names legs of one side that cross. The print is still far ahead of the front one.
 - Feet are stiff: no fetlock sinking under load, no toes spreading or bending at push-off. Left and right are exact copies, and the head only nods.
 - The joint angles were not held against published curves of a walk or trot.
-- In a horse's trot a folded front foot and the hind foot of the same side can pass through each other for a frame, and the fore foot cuts the upper arm. Look at the clip.
+- `notes` compares the leg bones from the elbow and knee down: thick feet can still touch, and a folded fore foot can cut its own upper arm. Look at the clip.
+- On a dense mesh a few edges of the many thousands stretch 5 to 6 times.
+- An animal given tail points but no tail mesh has tail bones outside its skin, and `bind` gives them a little of the rump. A rig check that asks for bones inside the skin names them, and may name a long head.
 - At few frames a cycle wrist and hock turn 40 degrees in a frame, and the trot's feet stand a smaller share than the table's.
 - `four.bind` takes leg weights off the belly, the flank and the neck along lines drawn from the rig (house). A very deep or very fat body may need them painted.
 - Three legs, six legs and birds are not built: a leg left out is the other one mirrored.
