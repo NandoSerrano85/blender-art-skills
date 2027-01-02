@@ -1436,9 +1436,11 @@ _CANNOT = (('blink.L', 'happy.L'), ('blink.R', 'happy.R'))
 
 def express(parts, face, frame=None):
     """Set an expression on the parts from expressions(): {'smile': .8, 'open': .3}. Keys not named go to 0. frame: also key it there.
-    Eyes set into a head have 'angry' and 'surprise' for each eye (.L, .R); the bare name sets both, and each is turned down as its eye shuts."""
+    Eyes set into a head have 'angry' and 'surprise' for each eye (.L, .R); the bare name sets both, and each is turned down as its eye shuts.
+    There the bare 'angry' sets 'brows angry' with it, unless you give that yourself."""
     keys = [k for o in parts if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]]; have = {k.name for k in keys}
     face = dict(face)
+    if 'angry' in face and 'angry' not in have and 'brows angry' in have: face.setdefault('brows angry', face['angry'])      # a calm brow over an angry lid reads as calm
     for name in ('angry', 'surprise'):                      # both eyes at once
         if name in face and name not in have and name + '.L' in have:
             v = face.pop(name)

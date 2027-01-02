@@ -453,7 +453,10 @@ def _():
 def _():
     h, parts = build(); S = h.socket
     value = lambda name: h.mesh.data.shape_keys.key_blocks[name].value
+    brow = next(o for o in parts if o.name == 'brow.L')
+    f.express(parts, {'angry': 1, 'brows angry': 0}); expect(brow.data.shape_keys.key_blocks['brows angry'].value == 0, 'a brow given by hand is overruled')
     f.express(parts, {'angry': 1, 'surprise': .5})
+    expect(brow.data.shape_keys.key_blocks['brows angry'].value == 1, 'angry leaves the brows calm')
     expect(value('angry.L') == value('angry.R') == 1 and value('surprise.L') == value('surprise.R') == .5, 'the bare name does not set both eyes')
     f.express(parts, {'angry': 1, 'surprise': 1, 'blink.L': 1, 'happy.R': .5})
     expect(value('angry.L') == value('surprise.L') == 0, 'anger or surprise stays on a shut eye')

@@ -38,6 +38,8 @@ The numbers and the build were measured on three free models made with VRoid Stu
 
 **In an engine**, where `figure.express` does not run, turn `angry` and `surprise` down as the lids shut, each eye on its own: weight × max(0, 1 − blink − happy). Unturned, the upper lid goes past the lower one and the shut eye tears open. Blender's key names are `angry.L`, `angry.R`, `surprise.L`, `surprise.R`; `figure.express` also takes the bare name for both.
 
+**Anger is lid and brow.** `angry.L`/`.R` move the lids only; the brows have a key of their own, `brows angry`, for both. `f.express(parts, {'angry': 1})` sets all of them (give `'brows angry': 0` for calm brows); an engine sets `brows angry` beside the two lid keys.
+
 **The lights** stand on the same side of both irises, the side the light comes from; mirrored lights read as slightly cross-eyed.
 
 **Shading.** The lids' normals are those of the skin that was there, held fixed (`toon.round_normals` writes them so that they do not turn over when a lid folds). Fixed normals belong to the object, and no bone turns them: on a rig, parent the head and its parts to the head bone as objects (`rig_check` reports a weighted mesh with such normals). The kit's exporters leave the morph targets' normals out for such a head; with Blender's own exporter pass `export_morph_normal=False`.

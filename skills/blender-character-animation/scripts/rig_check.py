@@ -795,7 +795,8 @@ def normals_apart(path, meshes, apply_modifiers=True, most=5.0, posed=False, our
 
 def gltf_report(path, held=(), rigged=True, white=()):
     """Read a .glb or .gltf and say what is really in it: {'meshes', 'skins', 'joints', 'animations': {name: seconds}, 'starts': {name: seconds}, 'closed': {name: ends on its first pose, or None when the keys are compressed and cannot be read},
-    'shape_keys', 'roots', 'influences', 'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
+    'shape_keys', 'roots', 'influences', 'sockets': {name: the node it hangs on}, 'properties': {node: values}, 'events': {clip: [(name, seconds)]} from the file beside it,
+    'materials': {name: how it arrives}, 'required': [extensions a viewer must have], 'lights': [{type, intensity, unit, and for a sun w_per_m2 and lm_per_w}], 'notes'}.
     A material arrives as 'pictures' (it has textures), 'colour' (plain values), 'unlit', 'glow' (a colour as emission on a black base),
     'white glow' (what is left of a cel material) or 'blank' (plain white, what is left of a procedural one): leaving.arrives, the
     detector that material_check and cel_check.leaving use before the export. A sun's intensity is in lux, Blender's W/m2 times 683.
@@ -856,6 +857,8 @@ def gltf_report(path, held=(), rigged=True, white=()):
     scaled = [n.get('name', '?') for n in nodes if 'skin' in n and any(abs(x - 1) > 1e-3 for x in n.get('scale', [1, 1, 1]))]
     scaled += [n.get('name', '?') for i, n in enumerate(nodes) if any(i in sk.get('joints', []) for sk in doc.get('skins', [])) is False and any(nodes[c].get('skin') is not None or c in {j for sk in doc.get('skins', []) for j in sk.get('joints', [])} for c in n.get('children', [])) and any(abs(x - 1) > 1e-3 for x in n.get('scale', [1, 1, 1]))]
     if scaled: N.append(must(f'{", ".join(sorted(set(scaled))[:4])} is scaled in the file', 'apply the scale in Blender, or the character arrives the wrong size and physics misbehaves'))
+    import gamedata
+    gamedata.found_gltf(out, doc, path)                     # sockets, properties and the events beside the file
     finding.about(N, os.path.basename(path), 'rig_check.gltf_report'); return out
 
 
@@ -875,6 +878,8 @@ def fbx_report(path, held=()):
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
     try: out = _fbx_facts(root, held)
     except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
+    import gamedata
+    gamedata.found_fbx(out, root, path)
     finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out
 
 

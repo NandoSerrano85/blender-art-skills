@@ -86,4 +86,5 @@ FIXES = [
     ('a drawing over an opening lies on the skin that was', [C + 'figure.py'], "if getattr(self, 'socket', None):              # over an opening", 'if False:              # over an opening', 'test_eyes', 'past the eye'),
     ('the face mm map comes back with the sockets', [C + 'eye_set.py'], "if layer == 'face mm': head.uv_mm(layer)", 'pass', 'test_eyes', 'past the eye'),
     ('the neck is in the middle', [C + 'eye_set.py'], 'c - r * k * math.cos(6.283185 * i / n), z)) * head.size for z, c, k', 'c - r * k * math.cos(6.283185 * i / n), z)) * head.size + Vector((.01, 0, 0)) for z, c, k', 'test_eyes', 'past the eye'),
+    ('angry moves the brows with the lids', [C + 'figure.py'], "face.setdefault('brows angry', face['angry'])", 'pass', 'test_eyes', 'give way'),
 ]
