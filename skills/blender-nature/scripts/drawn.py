@@ -84,7 +84,8 @@ SWAP = {('near', 'middle'): 40.0, ('middle', 'far'): 120.0}  # metres from the c
 WOOD = {'near': (.09, 6_000), 'middle': (.13, 1_500), 'far': (.30, 160)}      # what is kept of the wood: what is thicker than this share of the trunk, brought down to this many triangles
 # leaf cards of the game levels: how many, a card's side as a share of a cluster of the picture tree, bent down its middle or flat, and the dark
 # core inside each mass as a share of it ('big' = only inside the large masses)
-CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.72, big=False, out=(.9, 1.06), top=1.0), 'middle': dict(count=2500, side=1.25, bent=False, core=.7, big=False, out=(.86, .99), top=.75), 'far': dict(count=540, side=1.8, bent=False, core=.68, big=True, out=(.8, .95), top=.75)}
+CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.66, big=False, out=(.9, 1.06), top=1.0), 'middle': dict(count=3900, side=.98, bent=False, core=.64, big=False, out=(.86, 1.0), top=.8), 'far': dict(count=540, side=1.8, bent=False, core=.66, big=True, out=(.8, .95), top=.75)}
+DEEP = (.12, .8, .38)                      # of the cards: this share stands this far in on its mass and is this much less open, so that a gap between leaves shows darker leaves
 
 
 def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, name=None, twigs=True, full=True, level='picture'):
@@ -197,22 +198,24 @@ def _carded(t, material, level, C, R, big, mid, S, seed, name):
     how = CARDS[level]; level == 'near' or _trim(t, C, R); rng = np.random.default_rng((seed * 1009 + 17 + len(level)) % 2**63); kit = parts.Kit(); normals, opens, tints, of, uvs = [], [], [], [], []; shade = _shader(C, R, mid)
     if material is not None and material.get('land') == 'leaf' and not material.get('card'): material = land.card_of(material)
     def add(v, f, i, n, op, tint, uv): kit.add(v, f); normals.append(n); opens.append(op); tints.append(np.full(len(v), tint)); of.append(np.full(len(v), i)); uvs.append(uv)
-    for i, (c, r) in enumerate(zip(C, R)):
-        if how['big'] and i >= big: continue
-        V0, F0 = parts.ball(1); v = V0 * r * how['core'] + c; n, op = shade(v, i); add(v, F0, i, n, op - .2, .35, np.tile(land.CARD_SOLID, (len(v), 1)))      # the inside of a crown is a shade darker than its leaves
+    V0, F0 = parts.ball(1); ball = sum(len(f) - 2 for f in F0); each = 4 if how['bent'] else 2
+    inner = sorted(range(big if how['big'] else len(C)), key=lambda i: -float(np.prod(R[i])))[:max(LEVELS[level] // 3 // ball, 1)]      # many masses: only the largest get a dark ball
+    count = min(how['count'], (LEVELS[level] - sum(len(p.vertices) - 2 for p in t.wood.data.polygons) - ball * len(inner)) // each)
+    for i in inner:
+        v = V0 * R[i] * how['core'] + C[i]; n, op = shade(v, i); add(v, F0, i, n, op - .45, .2, np.tile(land.CARD_SOLID, (len(v), 1)))      # the inside of a crown is darker than its leaves
     def around(n): z = 1 - (2 * np.arange(n) + 1) / n; a = 2.39996 * np.arange(n); w = np.sqrt(1 - z * z); return np.column_stack([w * np.cos(a), w * np.sin(a), z])
     def open_to_see(i, d): p = C[i] + R[i] * d; q = (((p[:, None] - C[None]) / R[None]) ** 2).sum(2); q[:, i] = 9.0; return (q >= .8).all(1)
     seen = np.array([open_to_see(i, around(200)).mean() for i in range(len(C))]); weight = (R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]) * seen; share = weight / weight.sum()
     for i in range(len(C)):
-        want = int(round(how['count'] * share[i]))
+        want = int(max(count, 0) * share[i])
         if not want: continue
         m = max(want, int(math.ceil(want / max(seen[i], .05)))); turn = np.linalg.qr(rng.normal(size=(3, 3)))[0]; d = around(m) @ turn.T + rng.normal(0, .6 / math.sqrt(m), (m, 3)); d /= np.linalg.norm(d, axis=1)[:, None]; d = d[open_to_see(i, d)]; d = d[rng.permutation(len(d))[:want]]
         for x in d:
-            p = C[i] + R[i] * x * rng.uniform(*how['out']); nc = unit(unit(x / R[i]) + rng.normal(0, .42, 3)); top = how['top'] if x[2] > .45 else 1.0; a = unit(np.cross(nc, rng.normal(size=3))); b = np.cross(nc, a); s = S * how['side'] * top * rng.uniform(.82, 1.18); k = int(rng.integers(4))
+            deep = rng.random() < DEEP[0]; p = C[i] + R[i] * x * (DEEP[1] if deep else rng.uniform(*how['out'])); nc = unit(unit(x / R[i]) + rng.normal(0, .42, 3)); top = how['top'] if x[2] > .45 else 1.0; a = unit(np.cross(nc, rng.normal(size=3))); b = np.cross(nc, a); s = S * how['side'] * top * rng.uniform(.82, 1.18); k = int(rng.integers(4))
             if how['bent']: grid = np.array([(-.5, -.5), (0, -.5), (.5, -.5), (-.5, .5), (0, .5), (.5, .5)]); F = [(0, 1, 4, 3), (1, 2, 5, 4)]; lift = (.25 - np.abs(grid[:, 0])) * .3
             else: grid = np.array([(-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)]); F = [(0, 1, 3, 2)]; lift = np.zeros(4)
             v = p + s * (grid[:, :1] * a + grid[:, 1:] * b + lift[:, None] * nc); n, op = shade(v, i)
-            add(v, F, i, unit(n + rng.normal(0, .22, 3)), op + rng.normal(0, .1), rng.random(), (grid + .5) * .5 + (k % 2 * .5, k // 2 * .5))
+            add(v, F, i, unit(n + rng.normal(0, .22, 3)), op + rng.normal(0, .1) - (DEEP[2] if deep else 0), rng.random(), (grid + .5) * .5 + (k % 2 * .5, k // 2 * .5))
     o = _finish(t, kit, normals, name, material, len(kit.f))
     uv = np.concatenate(uvs).astype(np.float32); lv = np.empty(len(o.data.loops), np.int32); o.data.loops.foreach_get('vertex_index', lv); o.data.uv_layers.new(name='picture').data.foreach_set('uv', uv[lv].ravel())
     return _marked(o, opens, tints, of, level)

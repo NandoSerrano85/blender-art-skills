@@ -121,7 +121,7 @@ def _lamp():
     return next((x for x in suns if x.get('land sun') == 'land sun'), None) or next((x for x in suns if x.get('land sun')), None) or next((x for x in suns if x.data.energy >= 50), None) or sun()
 
 
-CARD_SOLID = (6 / 512, 6 / 512)                              # a place in the leaf cards' picture that is never cut out: for what is no card
+CARD_SOLID = (.25, .25)                                      # the full middle of the first clump: where what is no card reads the picture, never cut out there
 
 
 def card_picture(size=512):
@@ -152,8 +152,7 @@ def card_picture(size=512):
             keep = more
         a[~keep] = 0.0
         yy, xx = np.mgrid[:cell, :cell]; a[((yy - c) / cell) ** 2 + ((xx - c) / cell) ** 2 < .17 ** 2] = 1.0        # a full middle holds the leaves together when the picture is small on screen
-        v = val[k // 2 * cell:k // 2 * cell + cell, k % 2 * cell:k % 2 * cell + cell]; v[v == 0] = .8
-    alpha[:24, :24] = 1.0; val[:24, :24] = .9
+    val[cell // 2 - 24:cell // 2 + 24, cell // 2 - 24:cell // 2 + 24] = .9     # one tone where CARD_SOLID reads
     small = lambda a: a.reshape(size, 2, size, 2).mean((1, 3))
     v, a = small(val), small(alpha); v = np.clip(v, 0, 1); srgb = np.where(v <= .0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - .055)
     img = bpy.data.images.new('leaf cards', size, size, alpha=True); img.pixels.foreach_set(np.dstack([srgb, srgb, srgb, a]).astype(np.float32).ravel()); img.pack(); img['nature'] = 'leaf cards'
@@ -175,7 +174,7 @@ def painted(kind='turf', colors=None, sun=SUN, shade=SHADE, name=None, weather=N
     keep one pair for a whole picture. weather: for 'rock', values of land.WEATHER to change, as {'lichen': .8}; land.rock and land.boulder
     share this paint, so that they read as one set. It needs Eevee, land.sun() (or one sun of 50 or more) and a sky no brighter than 1.
     unlit: the paint alone, as if everything were lit and both tints white: no light is read, no sun is needed, and it can be baked
-    (game.bake). The leaves' highlight and the dry tufts of the grass are left to whoever lights it. card: for 'leaf', the paint of the leaf
+    (game.export). The leaves' highlight and the dry tufts of the grass are left to whoever lights it. card: for 'leaf', the paint of the leaf
     cards of a game tree: card_picture() cuts it out, and both sides of a card are lit as one. -> material"""
     if kind not in PAINT: raise ValueError(f'no paint {kind!r}; there are {", ".join(sorted(PAINT))}')
     c = tuple(colors or PAINT[kind])

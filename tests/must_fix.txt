@@ -43,6 +43,9 @@ game: {}: the leaves have no "open" in the alpha of their colours, so no mas
 game: {}: {} is a field of real grass, {} triangles
 game: {}: {} is missing, which the shader of {} reads
 game: {}: {} is no tuft, it has {} triangles (a tuft under {})
+game: the grass needs {}, which is missing
+game: {} is a {} tree whose leaf cards have lost their paint or their UV map
+game: {} is missing
 garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
 garment: the cloth is not whole: {}
 garment: too tight to be let out: the clothes are as they were grown; the last

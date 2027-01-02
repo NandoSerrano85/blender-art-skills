@@ -14,16 +14,21 @@ uniform vec3 highlight : source_color = vec3(0.706, 0.851, 0.353);      // leaf:
 uniform vec2 step_ = vec2(0.05, 0.075);
 uniform vec2 rock_full = vec2(0.075, 1.41);
 uniform vec2 grass_far = vec2(30.0, 40.0);      // metres: tufts thin out from the first, and are gone at the second
+uniform vec3 far_ground = vec3(1.0);            // turf: where the tufts are gone, the ground they stood on (COLOR.a) is this much darker
+uniform vec3 grass_low = vec3(0.25, 0.1, 0.5);  // blades shade each other under a low sun: this share of the light at a sun height of y, all of it from z
 
 varying vec3 colour;
 varying float opened;
 varying float dry;
+varying float gone;             // turf: how far the grass on it has thinned away
 
 void vertex() {
 	dry = 0.0;
+	gone = smoothstep(grass_far.x, grass_far.y, distance((MODEL_MATRIX * vec4(VERTEX, 1.0)).xz, CAMERA_POSITION_WORLD.xz)) * COLOR.a;
 	if (grass) {
 		dry = INSTANCE_CUSTOM.x;
-		float d = distance(INSTANCE_CUSTOM.zw, CAMERA_POSITION_WORLD.xz);
+		// the tuft's place in the world: its place in the meadow, moved, turned and scaled as the meadow is
+		float d = distance((MODEL_MATRIX * vec4(INSTANCE_CUSTOM.z, 0.0, INSTANCE_CUSTOM.w, 1.0)).xz, CAMERA_POSITION_WORLD.xz);
 		if (INSTANCE_CUSTOM.y < smoothstep(grass_far.x, grass_far.y, d)) { VERTEX = vec3(0.0); }      // an even thinning: every tuft has its own rank
 	}
 }
@@ -39,6 +44,7 @@ void fragment() {
 		ALPHA = leaves.a * (1.0 + 0.25 * max(0.0, log2(max(step_uv.x, step_uv.y))));      // small mipmaps lose alpha, and a far crown would go thin
 	}
 	opened = COLOR.a * 2.0 - 1.0;
+	if (kind == 0) { colour *= mix(vec3(1.0), far_ground, gone); }
 	if (kind == 3) { colour = mix(colour, highlight, dry * smoothstep(0.05, 0.85, UV2.y)); }
 	if (card && !FRONT_FACING) { NORMAL = -NORMAL; }      // a leaf card is lit by the normal of its mass from either side; a blade seen from behind is lit from behind, as in Blender
 	ALBEDO = vec3(1.0);               // the whole colour is worked out in light()
@@ -59,10 +65,15 @@ void light() {
 		} else {
 			float s = max(cosine, 0.0) * ATTENUATION;
 			float lit = smoothstep(step_.x, step_.y, s);
+			if (kind == 3) {
+				float up = dot(LIGHT, normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz));
+				lit *= mix(grass_low.x, 1.0, smoothstep(grass_low.y, grass_low.z, up));
+			}
 			vec3 sunny = sun_tint;
 			if (kind == 1) { sunny = mix(0.5 * (sun_tint + shade_tint), sun_tint, smoothstep(rock_full.x, rock_full.y, s)); }
 			tint = mix(shade_tint, sunny, lit);
 		}
-		DIFFUSE_LIGHT = base * tint;  // one sun: = and not +=
+		// one sun paints the picture: of several directional lights the strongest wins, with its colour and energy
+		DIFFUSE_LIGHT = max(DIFFUSE_LIGHT, base * tint * LIGHT_COLOR / PI);
 	}
 }

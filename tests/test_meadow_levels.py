@@ -60,6 +60,7 @@ def _():
         t = got[lv]; a, b = box(t.leaves)
         expect(np.abs((b - a) / span - 1).max() < .18 and np.abs((a + b) / 2 - (lo + hi) / 2).max() < .08 * span.max(), f'{lv}: the crown is {b - a} at {(a + b) / 2}, the picture tree is {span} at {(lo + hi) / 2}')
         near(foot(t.wood) / foot(got['picture'].wood), 1, .25, f'{lv}: width of the trunk foot')
+        between(tris(t.wood), 20, 1.1 * drawn.WOOD[lv][1], f'{lv}: triangles of the wood, reduced')
         expect(masses(t.leaves) <= masses(got['picture'].leaves) and len(masses(t.leaves)) > .8 * len(masses(got['picture'].leaves)), f'{lv}: other masses than the picture tree')
         m = t.leaves.data.materials[0]; expect(m.get('card') and m.get('made') == got['picture'].leaves.data.materials[0].get('made'), f'{lv}: the cards need the same paint in its card kind, not {m.name}')
         metric(f'triangles of a {lv} tree', count[lv], better='lower')

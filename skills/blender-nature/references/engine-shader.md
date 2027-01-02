@@ -5,8 +5,11 @@ or shadow, baked; the numbers of the light, beside it; and this recipe, which th
 and may move.
 
     import game
-    r = game.export('//meadow.glb')          # the scene is left as it was; r['notes'] are findings, r['seconds'] the time
-    game.check(bpy.path.abspath('//meadow.glb'))
+    r = game.export('//meadow.glb')          # beside the .blend, which must be saved; r['notes'] are findings, r['seconds'] the time
+    game.check('//meadow.glb')
+
+The scene is left as it was. Written: what `land.py`, `flora.cover` and the plants of the skill made and the render shows, with each
+mesh as its modifiers leave it; a wood brings its crown. Other visible meshes are named in a note. Copies of a tree share one mesh.
 
 ## What is written
 
@@ -14,13 +17,14 @@ and may move.
 |---|---|
 | `meadow.glb` | ground, stones, wood, crowns, moss and pebbles: paint and masks, normals as drawn |
 | `meadow.grass.glb` | one mesh for each kind of tuft (`tuft_00`, ...) |
-| `meadow.grass.bin` | 14 float32 to a tuft: a 3 x 4 placement row by row (metres, y up), tuft number, 1 if dry. Rows are shuffled |
+| `meadow.places.json` | `float32`: base64 of 14 float32 to a tuft: a 3 x 4 placement row by row (metres, y up), tuft number, 1 if dry. Rows are shuffled. A `.json`, so that an engine packs it |
 | `meadow.meadow.json` | sun direction, the two tints, the step, the masks, the level distances, grass count, per square metre and distance |
 
 Turf and rock carry their paint in a picture (`TEXCOORD_0`); bark, grass and moss in the vertex colour (`COLOR_0`). The picture was
 the smaller way to hold ground and stone, the vertex colour to hold bark. Leaf cards carry both: the colour of the cluster in `COLOR_0`,
 times a grey picture of the leaves in `TEXCOORD_0` whose alpha cuts them out (`extras.meadow.card`, glTF `alphaMode: MASK`). Every material has `extras.meadow`: `kind` (`turf`, `rock`,
-`bark`, `leaf`, `grass`, `moss`), `sun`, `shade`, `step`, and `highlight` (leaves) or `dry` (grass).
+`bark`, `leaf`, `grass`, `moss`), `sun`, `shade`, `step`, and `highlight` (leaves) or `dry` (grass). The json has the scene's pair of tints when
+all paint has one pair.
 
 ## Masks
 
@@ -28,7 +32,7 @@ The same on every surface, so one shader reads them all.
 
 | Channel | turf | rock | bark | leaf | grass | moss |
 |---|---|---|---|---|---|---|
-| `COLOR_0.a` | 1 | 1 | 1 | 0.5 + open / 2 | 1 | 1 |
+| `COLOR_0.a` | grass cover, 0 bare to 1 thick (with grass) | 1 | 1 | 0.5 + open / 2 | 1 | 1 |
 | `TEXCOORD_1.x`, wind | 0 | 0 | height squared | height squared | along squared | 0 |
 | `TEXCOORD_1.y` | soil, 1 on the path | moss | 0 | mass: (ball + 0.5) / 64 | along, 0 foot, 1 tip | along |
 
@@ -38,6 +42,9 @@ The same on every surface, so one shader reads them all.
 
 Colours are linear. `N` is the normal in the file (for leaves the normal of the mass, not of the leaf), `L` points to the sun, `A` is 1 in
 the sun and 0 in a cast shadow, `base` is the baked paint. Nothing else lights the surface: no ambient, no specular.
+
+One sun paints the picture. Its colour and energy multiply the result (white at 1 gives the picture as painted). Without a directional
+light everything is black; lamps and torches do nothing; of several directional lights the strongest wins, channel by channel.
 
 Turf, bark, moss:
 
@@ -67,11 +74,15 @@ Grass: first `base = mix(base, dry, isDry * smoothstep(0.05, 0.85, along))`, the
 the shade between them is painted into the export, the foot of a tuft at 0.55 of its colour rising to 1 at 0.8 of its height, and the
 ground's picture down to 0.7 where 40 tufts or more stand on a square metre (`game.GRASS_SHADE`).
 
+Under a low sun blades shade each other, which no painted shade can know. So for grass `lit *= mix(0.25, 1, smoothstep(0.1, 0.5, up))`,
+`up` the height of the unit vector to the sun (`grass_low` in the json).
+
 ## Grass
 
 Draw the tufts as instances (a MultiMesh, an instanced static mesh). `per_m2` in the json is the count. Thin them evenly with distance:
-rank = row number / count, and a tuft is gone when `rank < smoothstep(30, 40, distance)`. The ground has the same greens and carries the
-far field. A field of real meshes is reported by `game.check`.
+rank = row number / count, and a tuft is gone when `rank < smoothstep(30, 40, distance)`, measured from the tuft's place in the world.
+The ground carries the far field, darker as the tufts go: `base *= mix(1, far_ground, smoothstep(30, 40, distance) * COLOR_0.a)`,
+`far_ground` (0.72, 0.77, 0.87), for turf only. A field of real meshes is reported by `game.check`.
 
 ## Levels of a tree
 
@@ -81,7 +92,7 @@ far field. A field of real meshes is reported by `game.check`.
 |---|---|---|---|
 | `picture` (default) | pictures in Blender | 940,000, no budget | every leaf real |
 | `near` | a game, to 40 m | 25,000, at most 60,000 | 4,500 bent leaf cards |
-| `middle` | a game, 40 to 120 m | 5,800, at most 10,000 | 2,500 larger cards |
+| `middle` | a game, 40 to 120 m | 8,500, at most 10,000 | 3,900 larger cards |
 | `far` | a game, past 120 m | 1,300, at most 1,500 | 540 large cards |
 
 Each card shows one of four clumps of small leaves of our own (`land.card_picture`), has the normal of its mass, and a low dark ball
@@ -89,11 +100,21 @@ fills the inside of the mass. The distances (1080 lines, 40 degree view) are in 
 `drawn.trunk` models bark on the picture tree only. Cards cost overdraw: a crown close to the camera is drawn many layers deep, so keep
 alpha cut-out (no blending) and turn off depth sorting for it.
 
+No script switches the levels: put the three exports of a tree into your scene and set each one's `visibility_range_begin` and
+`visibility_range_end` (Godot's names) to 0 to 40, 40 to 120 and 120 and on.
+
 ## Godot 4
 
-`scripts/meadow.gd` and `scripts/meadow.gdshader`, in one folder of the project with the four files:
+Put `scripts/meadow.gd`, `scripts/meadow.gdshader` and the four files of the export in the project's folder. The scene: a `Node3D` with
+this script, and under it a `DirectionalLight3D` of that name, a `Camera3D` and a `WorldEnvironment`.
 
-    var meadow = preload("meadow.gd").build("res://meadow.glb", $DirectionalLight3D)
+```gdscript
+extends Node3D
+
+func _ready() -> void:
+	var meadow = preload("meadow.gd").build("res://meadow.glb", $DirectionalLight3D)
+	add_child(meadow)
+```
 
 Use the Forward+ renderer. The Compatibility renderer shows pale colours and dark grass. Shadow bias 0.05 and normal bias 1.2: under
 these a stone shows stripes of its own shadow. The grass fields cast no shadow.

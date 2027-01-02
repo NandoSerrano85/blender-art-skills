@@ -16,8 +16,12 @@ static func build(path: String, sun: DirectionalLight3D = null) -> Node3D:
 	var g = data.get("grass")
 	if g != null:
 		var tufts: Node = (load(path.get_base_dir().path_join(g["glb"])) as PackedScene).instantiate()
-		var rows := FileAccess.get_file_as_bytes(path.get_base_dir().path_join(g["bin"])).to_float32_array()
+		var file := path.get_base_dir().path_join(g["places"])
+		var said = JSON.parse_string(FileAccess.get_file_as_string(file)) if FileAccess.file_exists(file) else null
+		var rows := PackedFloat32Array()
+		if said != null: rows = Marshalls.base64_to_raw(said["float32"]).to_float32_array()
 		var count := rows.size() / 14
+		if count != int(g["count"]): push_error("%s: %d places where %d belong, so grass is missing. Put the file beside %s, and in an exported game see that the preset packs it." % [file, count, int(g["count"]), path])
 		for k in g["meshes"].size():
 			var source: MeshInstance3D = tufts.find_child(g["meshes"][k], true, false)
 			_paint(source.mesh, shader, data, true)
@@ -43,7 +47,8 @@ static func build(path: String, sun: DirectionalLight3D = null) -> Node3D:
 			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # the shade between blades is in the paint, and a field costs no shadow pass
 			root.add_child(field)
 		tufts.free()
-	if sun != null:
+	if sun == null: push_warning("Meadow.build got no sun: without a DirectionalLight3D the meadow is black, and it is not aimed as it was painted")
+	else:
 		var way := Vector3(data["sun_direction"][0], data["sun_direction"][1], data["sun_direction"][2])
 		sun.look_at_from_position(way * 10.0, Vector3.ZERO)
 		sun.shadow_enabled = true
@@ -70,5 +75,9 @@ static func _paint(mesh: Mesh, shader: Shader, data: Dictionary, grass: bool) ->
 		m.set_shader_parameter("sun_tint", Color.html(data["sun"]))
 		m.set_shader_parameter("shade_tint", Color.html(data["shade"]))
 		m.set_shader_parameter("highlight", Color.html(said.get("highlight", said.get("dry", "#ffffff"))))
+		if data.get("grass") != null:
+			var low: Array = data["grass_low"]
+			m.set_shader_parameter("grass_low", Vector3(low[0], low[1], low[2]))
+			if kind == "turf": m.set_shader_parameter("far_ground", Vector3(data["far_ground"][0], data["far_ground"][1], data["far_ground"][2]))
 		m.set_shader_parameter("grass_far", Vector2(data["grass"]["far"][0], data["grass"]["far"][1]) if data.get("grass") != null else Vector2(30, 40))
 		mesh.surface_set_material(s, m)
