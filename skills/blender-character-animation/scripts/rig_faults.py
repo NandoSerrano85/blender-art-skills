@@ -43,7 +43,7 @@ def _chains(rig):
         if a.angle(d, 0) < math.radians(40) and (b.head_local - p.tail_local).length < .25 * p.length: yield p, b, a, d
 
 
-def roll(rig):
+def _roll(rig):
     """Bones of one chain whose side axes do not go on from each other."""
     off = []
     for p, b, a, d in _chains(rig):
@@ -74,7 +74,7 @@ def _hinges(p, hand):
 
 
 # ------------------------------------------------------------------ the bend at rest
-def rest_bend(p):
+def _rest_bend(p):
     """A knee or an elbow drawn straight, bent backward, or bent out to the side."""
     notes = []; ik = _under_ik(p.rig)
     for joint in ('knee', 'elbow'):
@@ -155,7 +155,7 @@ def _carried(rig, meshes):
     return held, {n for n, c in soft.items() if c >= 3}
 
 
-def inside(rig, meshes, p=None):
+def _inside(rig, meshes, p=None):
     """Bones that lie outside the skin they move, and joints that hug the front or the back of their limb."""
     meshes = _meshes(rig, meshes); tree, size, _ = _skin(rig, meshes)
     if tree is None: return []
@@ -190,7 +190,7 @@ def inside(rig, meshes, p=None):
 
 
 # ------------------------------------------------------------------ weights and names
-def held(rig, meshes):
+def _held(rig, meshes):
     """Weight on bones that move nothing, and a hard part that bends or follows the neck."""
     B = rig.data.bones; notes = []
     for o in _meshes(rig, meshes):
@@ -222,7 +222,7 @@ def held(rig, meshes):
     return notes
 
 
-def sides(p):
+def _sides(p):
     """A bone named for one side that sits on the other. The left is the character's own."""
     wrong = []; tall = max((b.head_local.length for b in p.rig.data.bones), default=1)
     for b in p.rig.data.bones:
@@ -232,7 +232,7 @@ def sides(p):
                    'Swap the .L and .R (or Left and Right) of these names')] if wrong else []
 
 
-def keyed(rig):
+def _keyed(rig):
     """Knees and elbows that the current clip bends off their hinge: what joints.check says about those two alone."""
     ad = rig.animation_data
     if not ad or not (ad.action or ad.nla_tracks): return []
@@ -241,6 +241,6 @@ def keyed(rig):
 
 def notes(rig, meshes=None, hand=False):
     """Everything above, for rig_check.check. The shape of a person (bend, depth, hinge, sides) is asked only of a rig that joints.person reads as one."""
-    p = joints.person(rig); out = roll(rig) + held(rig, meshes) + inside(rig, meshes, p)
-    if p: out += _hinges(p, hand) + rest_bend(p) + sides(p) + keyed(rig)
-    return out
+    p = joints.person(rig); out = _roll(rig) + _held(rig, meshes) + _inside(rig, meshes, p)
+    if p: out += _hinges(p, hand) + _rest_bend(p) + _sides(p) + _keyed(rig)
+    return finding.about(out, rig.name, 'rig_check.check')
