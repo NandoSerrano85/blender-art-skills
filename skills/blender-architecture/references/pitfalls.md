@@ -15,7 +15,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | A level that looks right cannot be played: a step, a door or a ramp stops the walker | Sizes judged by eye | Rise under the walker's step, door as wide as the body in motion, ramp under the slope | `walk.check` |
-| "width" at a door leaf | The door is shut: nothing opens it by itself | `leaf.rotation_euler.z = leaf['house opens'] * 1.6` before the check | `walk.check` |
+| "shut door (...)" | Nothing opens a door by itself | `leaf.rotation_euler.z = leaf['house opens'] * 1.6` before the check, or `doors='open'` | `walk.check` |
 | "the start is in the air" | No ground under the start: a house alone has no land round it | Put the ground in, or start on a floor | `walk.check` |
 | "headroom" in a meadow | A tree's low crown | A higher crown, or take the path round it | `walk.check` |
 | A wall walked through by a check of your own | A ray down inside a wall misses its underside | Refuse a floor that is inside a closed solid; `walk.py` does | eye |

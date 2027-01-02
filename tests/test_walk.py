@@ -90,6 +90,40 @@ def _():
     door(high=1.6); stopped(one(), 'headroom', 'lintel')
 
 
+@case('the place marked is where the way is blocked, not the nearest place to the goal')
+def _():
+    def room():                                                          # the goal is just behind a side wall; the way in is round the front
+        floor(-5, 5, -5, 5)
+        box('back', -2, 2, 2, 2.2, 0, 2.4); box('west', -2.2, -2, -2, 2.2, 0, 2.4); box('east', 2, 2.2, -2, 2.2, 0, 2.4)
+        box('front a', -2.2, -.25, -2.2, -2, 0, 2.4); box('front b', .25, 2.2, -2.2, -2, 0, 2.4)
+    room(); g = one({'in': (-1.5, 0, 0)}, start=(-4, 0, 0)); stopped(g, 'width', 'front')
+    expect(g.near[0] < -2.2, f'the nearest place reached is outside the side wall: {g.near}')
+    expect(abs(g.blocked[0]) < .3 and abs(g.blocked[1] + 2.1) < .35, f'the way is blocked in the doorway, not {g.blocked}')
+    bpy.ops.wm.read_factory_settings(use_empty=True); g = one(stairs(.45)); expect(g.blocked and g.blocked[2] > .4, f'the step: {g.blocked}')
+
+
+def wide_level():
+    floor(-40, 40, -40, 40)
+
+
+@case('a level over 2500 m2 is judged again only round the blocked place, and answers the same')
+def _():
+    wide_level()
+    for name, a in (('w', (-3, -2.8, -3, 3)), ('e', (2.8, 3, -3, 3)), ('n', (-3, 3, 2.8, 3)), ('s1', (-3, -.25, -3, -2.8)), ('s2', (.25, 3, -3, -2.8))): box(name, *a, 0, 2.4)
+    r = go({'cage': (0, 0, 0)}, start=(-30, -30, 0)); g = r.goals['cage']; stopped(g, 'width', 's')
+    w = g.window; expect(w and (w[1] - w[0]) * (w[3] - w[2]) * .15 ** 2 < 500, f'a window round the cage, not {w}')
+    expect(abs(g.blocked[0]) < .3 and abs(g.blocked[1] + 2.9) < .4, f'{g.blocked}')
+    r = go({'out': (-30, -30, 0)}, start=(0, 0, 0)); stopped(r.goals['out'], 'width', 's')               # shut in, looking out
+    walk.picture(r, out('wide.png'))
+    bpy.ops.wm.read_factory_settings(use_empty=True); wide_level()                                        # cut in two halves
+    box('wall a', -40, 9.75, 0, .3, 0, 2.4); box('wall b', 10.25, 40, 0, .3, 0, 2.4)
+    r = go({'north': (0, 30, 0)}, start=(0, -30, 0)); g = r.goals['north']; stopped(g, 'width', 'wall')
+    w = g.window; expect(w and (w[1] - w[0]) * (w[3] - w[2]) * .15 ** 2 < 2600 and abs(g.blocked[0] - 10) < .3, f'the window holds the gap in the wall: {w}, {g.blocked}')
+    try: walk.check(None, (0, -30, 0), {'x': (0, 30, 0)}, cell=.05, quiet=True)
+    except ValueError as e: expect('limit' in str(e), f'{e}')
+    else: raise AssertionError('a level over the limit is refused before the work')
+
+
 @case('a door 70 cm wide and one 1.85 m high let an adult of 60 cm by 1.8 m through')
 def _():
     door(.70); g = one(); expect(g.reached, f'0.70 m: {g}')
@@ -169,11 +203,21 @@ def swing(made, angle=1.6):
 def _():
     made, goals, start = cottage()
     r = go(goals, start=start)
-    for g in r.goals.values(): stopped(g, 'width', 'door 1 leaf')
+    for g in r.goals.values(): stopped(g, 'door', 'door 1 leaf')
+    expect(all('shut door (house door 1 leaf)' in f and "doors='open'" in f.fix for f in r.findings), f'{r.findings}')
+    g = r.goals['hall']; expect(g.blocked and abs(g.blocked[0] - 2) < .6 and abs(g.blocked[1]) < .5, f'the place is the front door, not {g.blocked}')
+    r = go(goals, start=start, doors='open'); expect(all(r.reached.values()) and not r.findings, f'doors left out: {r.goals}')
+    for o in made['leaf']: o['kit turn'] = 90; o.rotation_euler.z = math.pi / 2          # as the kit places a turned door: shut
+    leaves = {}; walk.triangles(None, leaves=leaves)
+    expect(len(leaves) >= 2 and all(closed for _, closed in leaves.values()), f'turned with its piece and shut: {leaves}')
+    for o in made['leaf']: del o['kit turn']; o.rotation_euler.z = 0
+    for o in made['leaf']: o['house'] = 'slab'                                             # not marked: a thing like any other
+    for g in go(goals, start=start).goals.values(): stopped(g, 'width', 'door 1 leaf')       # and still named, not the wall round it
+    for o in made['leaf']: o['house'] = 'leaf'
     swing(made); r = go(goals, start=start); expect(all(r.reached.values()) and not r.findings, f'{r.goals}')
     metric('walk: area of the cottage and its ground', r.area, unit='m2')
     made['leaf'][1].rotation_euler.z = 0; r = go(goals, start=start)
-    expect(r.goals['hall'].reached, f'{r.goals}'); stopped(r.goals['room'], 'width', 'door 3 leaf')    # the kit numbers a door by its opening
+    expect(r.goals['hall'].reached, f'{r.goals}'); stopped(r.goals['room'], 'door', 'door 3 leaf')     # the kit numbers a door by its opening
 
 
 @case('the same house turned by 30 degrees')
@@ -305,7 +349,11 @@ def _():
     bpy.ops.wm.read_factory_settings(use_empty=True); door(); box('leaf', -.45, .45, .1, .15, 0, 2.1)
     path = walk.picture(go({'behind': (0, 2, 0)}), out('shut door.png'))
     img = bpy.data.images.load(path); w, h = img.size; a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(h, w, 4)[:, :, :3]
-    expect(has('width') > 2000, f'the room behind a shut door is coloured for it: {has("width")} pixels')
+    expect(has('width') > 2000, f'the room behind a slab in the doorway is coloured for it: {has("width")} pixels')
+    bpy.data.objects['leaf']['house'] = 'leaf'; r = go({'behind': (0, 2, 0)}); stopped(r.goals['behind'], 'door', 'leaf')
+    path = walk.picture(r, out('marked door.png'))
+    img = bpy.data.images.load(path); w, h = img.size; a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(h, w, 4)[:, :, :3]
+    expect(has('door') > 2000, f'and in the colour of a shut door when the slab is one: {has("door")} pixels')
 
 
 @case('the check changes nothing in the scene')

@@ -37,8 +37,9 @@ A goal that would be reached with 4 cm less width, 3 cm less height, 1 cm more s
 
 ## What it does not do
 
-- A walker goes both ways: no jumping down, climbing, swimming, ladders or lifts. Nothing opens a door: turn the leaf first
-  (`leaf.rotation_euler.z = leaf['house opens'] * 1.6`).
+- A walker goes both ways: no jumping down, climbing, swimming, ladders or lifts. Nothing opens a door by itself: a shut leaf is named
+  (`shut door (house door 4 leaf)`); turn it, or pass `doors='open'` to leave every leaf out, as a game that opens its doors. A leaf is an
+  object marked as one by `house.py` or by a kit piece on the `doors` layer; a slab of your own is a thing like any other.
 - A floor narrower than 30 cm is a ledge: the top of a wall or a thin beam is not walked. Beyond that the floor is asked for under the
   middle of the walker only, so a plank of 30 cm is walked, and so is the very edge of a wide floor beside a drop.
 - A crack of up to about 5 cm is strided over, a wider gap is not.
@@ -47,13 +48,24 @@ A goal that would be reached with 4 cm less width, 3 cm less height, 1 cm more s
   walked through with `obj['walk through'] = True`, or name it in `through=`. People of the kit and scale figures are walked through.
 - It is a check and a sketch, not an engine's navigation mesh. A `-navmesh` mesh for Godot is not written.
 
-## Cost (Blender 5.3.1, one processor core)
+## Streets from the modular kit
+
+Streets placed with `kit.place` (pull request 194) can be checked as they stand: its door pieces are leaves, `doors='open'` included.
+Their pieces are open-sided and full of small faces, so they cost far more than a house of `house.py`: on the example street of ten
+houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 3
+minutes, and with the doors shut each is named in about 7. Give fewer `objs=` or goals in the district in question for a quicker answer.
+
+## Size limit and cost (Blender 5.3.1, one processor core)
+
+A level may have 2 000 000 cells, about 210 × 210 m at `cell=.15` and twice that a side at `cell=.3`; a larger one is refused before the
+work starts, and one over 2500 m² prints its size first. On such a level, why a goal is not reached is asked only round the place that
+is blocked (2500 m² at most), not over the whole level again.
 
 | Level | All goals reached | A goal not reached |
 |---|---|---|
 | A cottage on its ground | about 1.5 s | about 10 s |
-| 200 × 200 m of ground, 200 sheds | 21 s, 1.9 GB | 155 s, 4.7 GB |
-| the same with `cell=.3` | 7 s, 0.8 GB | 47 s, 1.8 GB |
+| 200 × 200 m of ground, 200 sheds | 28 s, 1.9 GB | 32 s, 1.9 GB |
+| the same cut in two halves by a wall with one narrow gap | | 60 s, 2.0 GB |
 
-A goal not reached costs more: the level is judged again with one limit lifted at a time to say what stopped the walker. For a large
-level give `objs=` the district in question, or `cell=.3` for a first look.
+The last is the hard case: both sides are large, and the search has to run the length of the wall. For a large level give `objs=` the
+district in question, or `cell=.3` for a first look.
