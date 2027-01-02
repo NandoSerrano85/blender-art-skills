@@ -8547,6 +8547,48 @@ FIXES = [
      "        if name.split('.')[0] not in parts: continue\n        h = Vector", "        h = Vector", 'test_retopo', 'Rigify limb'),
     ('angle= of flatness is taken', [T + 'uv_bake.py'],
      "(lean[on] > angle).mean()", "(lean[on] > FLAT_ANGLE).mean()", 'test_retopo', 'flatness reads'),
+    ('the wood of a tree far off is reduced', [N + 'drawn.py'],
+     "if level != 'near': _lighter(t, WOOD[level][1])", 'if False: _lighter(t, WOOD[level][1])',
+     'test_meadow_game', 'three levels'),
+    ('a far crown is as large as the near one', [N + 'drawn.py'],
+     '* r * FAR + c', '* r * FAR * .75 + c',
+     'test_meadow_game', 'where two levels swap'),
+    ('a tree over the budget of its level is reported', [N + 'nature_check.py'],
+     'if most and have > most: out.append(must(', 'if most and have > 100 * most: out.append(must(',
+     'test_meadow_game', 'wrong level is reported'),
+    ('the alpha of a crown carries open', [N + 'game.py'],
+     "return np.clip(.5 + _values(me, 'open') / 2, 0, 1), ", 'return one, ',
+     'test_meadow_game', 'the masks arrive'),
+    ('the second mask survives the exporter turning v over', [N + 'game.py'],
+     'np.column_stack([first[lv], 1 - second[lv]])', 'np.column_stack([first[lv], second[lv]])',
+     'test_meadow_game', 'the masks arrive'),
+    ('the ground picture is laid over the ground from above', [N + 'game.py'],
+     '((P[lv] - lo) / size).astype(np.float32).ravel()', '((P[lv] - lo) / size * 0).astype(np.float32).ravel()',
+     'test_meadow_game', 'holds the unlit paint'),
+    ('the paint is baked unlit', [N + 'land.py'],
+     "if unlit: sun = shade = '#ffffff'", "if unlit: sun = shade = '#808080'",
+     'test_meadow_game', 'holds the unlit paint'),
+    ('the places of the tufts are turned to y up', [N + 'game.py'],
+     'G = _yup(M); table', 'G = np.array(M); table',
+     'test_meadow_game', 'a few tufts and a list'),
+    ('a white glow in the file is reported', [N + 'game.py'],
+     'if max(glow) > .5 and max(base[:3]) < .1:', 'if False:',
+     'test_meadow_game', 'reports a white glow'),
+    ('a field of real grass in the file is reported', [N + 'game.py'],
+     'if not moss and _triangles(j, i) > 2_000:', 'if False:',
+     'test_meadow_game', 'reports a white glow'),
+    ('a scatter made real inside its nodes is refused', [N + 'game.py'],
+     ' or len(o.evaluated_get(dg).data.polygons))]', ')]',
+     'test_meadow_game', 'leaves the scene as it was'),
+    ('the export takes its copies away again', [N + 'game.py'],
+     "for me in made['meshes']: bpy.data.meshes.remove(me)", 'pass',
+     'test_meadow_game', 'leaves the scene as it was'),
+    ('the recipe reads the sun as strong as it is', [N + 'game.py'],
+     'PER_LIGHT = 31.8  ', 'PER_LIGHT = 3180. ',
+     'test_meadow_game', 'looks as the paint in blender'),
+    ('the Godot shader compiles', [N + 'meadow.gdshader'],
+     'tint = mix(shade_tint, sunny, lit);', 'tint = mix(shade_tint, sunny, lit)',
+     'test_meadow_game', 'godot builds the meadow'),
 ]
 
 
@@ -8559,7 +8601,7 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps')      # cases that only a picture can tell: their entries run with Eevee, the others go without
+DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'looks as the paint in blender')      # cases that only a picture can tell: their entries run with Eevee, the others go without
 LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
 RUNNING, STOP = set(), threading.Event()
 

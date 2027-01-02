@@ -174,6 +174,8 @@ def _():
     e, a, mat = next(v for v in got.values() if v[0]['kind'] == 'turf' and 'TEXCOORD_0' in v[1] and 'baseColorTexture' in v[2]['pbrMetallicRoughness'])
     img = picture(path, mat); h, w = img.shape[:2]; uv = a['TEXCOORD_0']; c = img[np.clip((uv[:, 1] * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
     soil = a['TEXCOORD_1'][:, 1]; on, off = c[soil > .9].mean(0), c[soil < .1].mean(0)
+    green = np.array([[int(x[i:i + 2], 16) for i in (1, 3, 5)] for x in land.PAINT['turf'][:2]])
+    expect(((off > green.min(0) - 20) & (off < green.max(0) + 20)).all(), f'the turf beside the path is {off.round()}: it must be the paint as it is, between its greens {green.tolist()}, not lit or shaded')
     expect(on[0] > on[1] + 5 and off[1] > off[0] + 15, f'the path must be earth ({on.round()}) and the ground beside it green ({off.round()})')
     e, a, mat = next(v for v in got.values() if v[0]['kind'] == 'leaf')
     col = a['COLOR_0'][:, :3]; greens = np.array([land.lin(x)[:3] for x in land.PAINT['leaf'][:2]]); lo, hi = greens.min(0) - .02, greens.max(0) + .02
@@ -188,12 +190,14 @@ def _():
         uv = a['TEXCOORD_1']
         if e['kind'] == 'leaf':
             open_ = a['COLOR_0'][:, 3]; expect(open_.min() < .35 and open_.max() > .85, f'open in the alpha: {open_.min():.2f} .. {open_.max():.2f}')
-            ball = uv[:, 1] * 64 - .5; expect(np.abs(ball - ball.round()).max() < .05 and len(set(ball.round())) > 8, 'the mass of each leaf, (number + 0.5) / 64')
+            ball = uv[:, 1] * 64 - .5; expect(np.abs(ball - ball.round()).max() < .05 and len(set(ball.round())) > 8 and ball.min() > -.1 and ball.max() < 40, 'the mass of each leaf, (number + 0.5) / 64')
         if e['kind'] in ('bark', 'leaf'):
             z = a['POSITION'][:, 1]; wind_ = uv[:, 0]; low = wind_[z < z.min() + .15]
             expect(wind_.max() > .25 and np.corrcoef(z, wind_)[0, 1] > .85, f'{e["kind"]}: wind grows with height')
             if e['kind'] == 'bark': expect(low.max() < .02, f'the foot of the trunk moves: {low.max():.2f}')
-        if e['kind'] == 'turf': expect((uv[:, 1] > .9).any() and (uv[:, 1] < .1).any(), 'soil: both path and turf')
+        if e['kind'] == 'turf' and np.ptp(a['POSITION'][:, 0]) > 5:       # the ground: on the path where it was drawn, not off it
+            at = a['POSITION'][:, [0, 2]] * (1, -1)
+            for spot, soil in (((0, 0), 1.0), ((-2.4, 2.4), 0.0), ((2.4, -2.4), 0.0)): near(float(uv[np.linalg.norm(at - spot, axis=1) < .25, 1].mean()), soil, .1, f'soil at {spot}')
     a = next(v[1] for v in got.values() if v[0]['kind'] == 'leaf'); P = a['POSITION'] @ np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]]); N = a['NORMAL'] @ np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])
     co, vn = m['crown']; key = {tuple(k): n for k, n in zip(np.round(co, 3), vn)}; pairs = [(n, key[tuple(k)]) for k, n in zip(np.round(P, 3), N) if tuple(k) in key]
     expect(len(pairs) > len(P) * .9, f'only {len(pairs)} of {len(P)} points of the crown are where Blender has them')

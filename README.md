@@ -17,7 +17,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
 | [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
-| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
+| [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass, and their way into a game engine |
 | [blender-environments](skills/blender-environments/SKILL.md) | Ground, layers, scatter by rules, checks for a whole outdoor scene |
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
@@ -79,6 +79,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
 | `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
+| `test_meadow_game.py` | A drawn meadow written for a game and read back: a tree at three levels, the unlit paint, the masks, the grass as places, the picture beside Blender's, and Godot 4 building it |
 | `test_export.py` | Props and scenes written to glTF, FBX and USD and read back: sizes, triangle counts, pictures, light strengths, a render of the file beside the scene's, and each fault the report names |
 | `test_export_scene.py` | The hard cases of export, measured on the file opened again: parent trees, normals, instances, movement, baking, what cannot be carried, cut files |
 | `test_environments.py` | The ground, its patch and layers, the scale figure, scatter and its rules, the backdrop, the whole valley of `examples/valley.py` in both looks, and each fault that `environment_check` names |
