@@ -38,7 +38,9 @@ The animal faces -Y and its left is +X. The legs decide the foot: toes (`paw`), 
 | Feet land | left hind, left front, right hind, right front, a quarter apart | diagonal pairs together |
 | Each foot stands | 60 % of the cycle | 44 %, on whole frames rounded down |
 | All feet in the air | never | at least a frame after each pair, the trunk highest |
-| Speed, as v² / (g × hip height) | .15 | .70 |
+| Speed, as v² / (g × hip height) | .15 (four hoofs .136) | .70 |
+| Stride, hip heights | from the body, .9 to 1.2 (four hoofs 1.11) | 1.7 |
+| Sway; hip drop; back bend | .018 hip heights; 3°; 2° | .006; 1°; 1° |
 
 The trunk shifts toward the standing side, the hip of the free side hangs and the back bends a little (`gait(..., sway=0, drop=0, flex=0)` turns each off). A walk on four hoofs takes a longer stride (1.11 hip heights at Froude .136).
 
@@ -55,6 +57,7 @@ The joint ranges (`joints.LIMITS_FOUR`, `SPREAD_FOUR`) are the means and standar
 ## What is weak
 
 - The sizes of sway, hip drop and back bend have no source. There is no yaw of the shoulders and hips against each other beyond the sway.
+- An animal with a short trunk on long legs (a giraffe) steps far past its front print, and the two legs of one side cross.
 - Feet are stiff: no fetlock sinking under load, no toes spreading or bending at push-off. Left and right are exact copies, and the head only nods.
 - The joint angles were not held against published curves of a walk or trot.
 - In a horse's trot a folded front foot and the hind foot of the same side can pass through each other for a frame, and the fore foot cuts the upper arm. Look at the clip.

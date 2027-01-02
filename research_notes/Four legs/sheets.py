@@ -4,10 +4,11 @@ move at the speed the clip states, so a standing toe that stays on its line does
 import math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = sys.argv[1] if len(sys.argv) > 1 else HERE
 for s in ('blender-character-animation', 'blender-modeling'): sys.path.insert(0, os.path.join(HERE, '..', '..', 'skills', s, 'scripts'))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'tests'))
 import bpy
 from mathutils import Vector
 from PIL import Image, ImageDraw
-import lowpoly as lp, motion as m, fourlegs as four, joints
+import lowpoly as lp, motion as m, fourlegs as four, joints, four_animals
 
 W, H = 400, 300
 COLOURS = {'trunk': (.55, .52, .48), 'front.L': (1.0, .55, .12), 'hind.L': (.75, .25, .03), 'front.R': (.25, .65, 1.0), 'hind.R': (.04, .25, .65)}
@@ -55,15 +56,16 @@ def paint(body, info):
 
 def scene(make):
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    body, tail, points = make(); rig = four.fit(body, points=points, quiet=True); four.bind(body, rig)
-    info = four._info(rig, 'sheets'); m.bind_chain(tail, rig, [n for n in rig.data.bones.keys() if n.startswith('tail.')]); paint(body, info)
-    tail.data.materials.clear(); tail.data.materials.append(flat('tail', COLOURS['trunk']))
+    made = make(); body, tail, points = made if len(made) == 3 else (made[0], None, made[1])          # the reviewer's animals have no tail mesh of their own
+    rig = four.fit(body, points=points, quiet=True); four.bind(body, rig); info = four._info(rig, 'sheets'); paint(body, info)
+    if tail:
+        m.bind_chain(tail, rig, [n for n in rig.data.bones.keys() if n.startswith('tail.')]); tail.data.materials.clear(); tail.data.materials.append(flat('tail', COLOURS['trunk']))
     sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = 6; sc.cycles.use_denoising = False
     sc.render.resolution_x, sc.render.resolution_y = W, H; sc.view_settings.view_transform = 'Standard'; sc.render.fps = 24
     world = bpy.data.worlds.new('w'); sc.world = world; world.use_nodes = True; bg = world.node_tree.nodes['Background']; bg.inputs[0].default_value = (.9, .9, .9, 1)
     cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); cam.data.type = 'ORTHO'; sc.camera = cam
     bpy.context.view_layer.update()
-    P = [o.matrix_world @ v.co for o in (body, tail) for v in o.data.vertices]
+    P = [o.matrix_world @ v.co for o in (body, tail) if o for v in o.data.vertices]
     y0, y1 = min(p.y for p in P), max(p.y for p in P); top = max(p.z for p in P)
     size = max((y1 - y0) * 1.16, top * 1.25 * W / H)
     return rig, info, cam, (y0 + y1) / 2, size
@@ -127,9 +129,9 @@ def chart(stand, n, width, marks):
 
 def main():
     tmp = os.path.join(OUT, '_frame.png')
-    for make in (dog, horse):
+    for make, kinds in ((dog, ('walk', 'trot')), (horse, ('walk', 'trot')), (four_animals.bear, ('walk',)), (four_animals.giraffe, ('walk',))):
         rig, info, cam, mid, size = scene(make)
-        for kind in ('walk', 'trot'):
+        for kind in kinds:
             got = four.gait(rig, kind); bad = four.notes(rig, mesh=bpy.data.objects[make.__name__], quiet=True) + joints.check(rig, quiet=True)
             n = got['frames']; film, stand = measured(rig, info, got); picks = [round(i * n / 8) for i in range(8)]; movie, cells = [], {}
             for i in range(n):
@@ -147,7 +149,20 @@ def main():
             sheet.resize((sheet.width * 3 // 4, sheet.height * 3 // 4), Image.LANCZOS).save(os.path.join(OUT, f'{make.__name__}-{kind}.jpg'), quality=86)
             movie[0].save(os.path.join(OUT, f'{make.__name__}-{kind}.webp'), save_all=True, append_images=movie[1:], duration=round(1000 / 24), loop=0, quality=75)
             print(make.__name__, kind, got, bad)
-    os.remove(tmp)
+    sideways(tmp); os.remove(tmp)
+
+
+def sideways(tmp):
+    """From the front, the horse's walk at four moments: above with sway, hip drop and back bend, below with all three at 0."""
+    sheet = Image.new('RGB', (W * 4, H * 2 + 30), 'white'); ImageDraw.Draw(sheet).text((10, 10), 'horse walk from the front. Above: sway, hip drop, back bend as shipped. Below: sway=0, drop=0, flex=0', fill='black')
+    for row, kw in enumerate(({}, {'sway': 0, 'drop': 0, 'flex': 0})):
+        rig, info, cam, mid, size = scene(horse); got = four.gait(rig, 'walk', **kw); n = got['frames']; film, stand = measured(rig, info, got)
+        for k, share in enumerate((.05, .3, .55, .8)):
+            i = round(share * n); bpy.context.scene.frame_set(got['start'] + i)
+            img = marked(shot(cam, 0, size * .8, False, tmp), rig, info, film[i][0], {p: stand[p][i] for p in four.PAIRS}, False, 0, size * .8, 0)
+            d = ImageDraw.Draw(img); d.line([(W / 2, 0), (W / 2, H)], fill=(180, 60, 60)); d.text((8, 6), f'frame {got["start"] + i}', fill='black')
+            sheet.paste(img, (k * W, 30 + row * H))
+    sheet.save(os.path.join(OUT, 'horse-walk-front.jpg'), quality=88)
 
 
 main()
