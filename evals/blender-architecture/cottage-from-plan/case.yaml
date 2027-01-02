@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: cottage-from-plan
+expected_outcome: |
+  house.glb holds a house of about 8 by 6 metres and two storeys under a pitched roof. Its walls have thickness, and an object called door of a size a person of 1.7 m walks through has its origin at the hinge.

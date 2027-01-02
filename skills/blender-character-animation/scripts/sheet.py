@@ -141,10 +141,23 @@ def _material(name, sheet, uv_name):
     return mat
 
 
+def _inked(alpha, frames):
+    """Where any frame of a strip draws: one frame's worth of pixels."""
+    wide = alpha.shape[1] // frames
+    return np.logical_or.reduce([alpha[:, k * wide:(k + 1) * wide] > .02 for k in range(frames)])
+
+
+def _covers(drawn, u0, u1, v0, v1):
+    """Is anything drawn in the cell from u0 to u1 and v0 to v1, each as a share of one frame?"""
+    h, w = drawn.shape
+    return drawn[max(int(v0 * h + 1e-6), 0):int(np.ceil(v1 * h - 1e-6)), max(int(u0 * w + 1e-6), 0):int(np.ceil(u1 * w - 1e-6))].any()
+
+
 def patch(head, sheet, name='face', box=None, lift=None, cuts=24):
     """A thin patch laid on the head from the front that shows one frame of the strip. It is flat by choice: the strip's own colours under
     any light and in any cast shadow, as drawn eyes and mouths are kept in anime.
-    box: (x0, z0, x1, z1) in the world; a strip from render() knows its own. lift: how far it stands off the skin (.006 of the head's height).
+    box: (x0, z0, x1, z1) in the world; a strip from render() knows its own. Where the box hangs past the head (beside a narrow chin) the
+    patch is left open, as long as every frame is clear there; a drawing that would be cut is refused. lift: how far it stands off the skin (.006 of the head's height).
     The head is the figure's: facing -Y. The patch may be joined into the head afterwards: the material carries everything."""
     box = box or sheet.box
     if not box: raise ValueError('patch: give box=(x0, z0, x1, z1), where on the face the frames belong; only a strip from render() knows its own')
@@ -161,12 +174,20 @@ def patch(head, sheet, name='face', box=None, lift=None, cuts=24):
             for i in range(cuts + 1):
                 p = Vector((x0 + (x1 - x0) * i / cuts, front - tall, z0 + (z1 - z0) * j / cuts))
                 ok, hit, _, _ = head.ray_cast(back @ p, (back.to_3x3() @ Vector((0, 1, 0))).normalized())
-                if not ok: raise ValueError(f'patch: the box reaches past the head at ({p.x:.3f}, {p.z:.3f}): give a smaller one, or the right head')
-                q = M @ hit; verts.append((q.x, q.y - lift, q.z)); uvs.append((i / cuts / sheet.frames, j / cuts))
+                q = M @ hit if ok else None; verts.append((q.x, q.y - lift, q.z) if ok else None); uvs.append((i / cuts / sheet.frames, j / cuts))
     finally:
         for a in posed: a.data.pose_position = 'POSE'
         bpy.context.view_layer.update()
-    n = cuts + 1; faces = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(cuts) for i in range(cuts)]
+    n = cuts + 1; faces = []; img = bpy.data.images.load(os.path.abspath(sheet.path), check_existing=False); drawn = _inked(_pixels(img)[..., 3], sheet.frames); bpy.data.images.remove(img)
+    for j in range(cuts):
+        for i in range(cuts):
+            cell = (j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i)
+            if all(verts[v] for v in cell): faces.append(cell)
+            elif _covers(drawn, i / cuts, (i + 1) / cuts, j / cuts, (j + 1) / cuts):
+                raise ValueError(f'patch: the box reaches past the head with a drawing on it, near x {x0 + (x1 - x0) * (i + .5) / cuts:.3f}, z {z0 + (z1 - z0) * (j + .5) / cuts:.3f}: give a smaller one, or the right head')
+    if not faces: raise ValueError('patch: the box reaches past the head everywhere: give another one, or the right head')
+    used = sorted({v for cell in faces for v in cell}); new = {v: k for k, v in enumerate(used)}
+    verts, uvs, faces = [verts[v] for v in used], [uvs[v] for v in used], [tuple(new[v] for v in cell) for cell in faces]
     me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces)
     uv_name = head.data.uv_layers[0].name if head.data.uv_layers else 'UVMap'       # one map after a join, and the first: an engine reads that one
     layer = me.uv_layers.new(name=uv_name)
@@ -367,8 +388,17 @@ def _off_the_skin(o, mat, info, dg, notes):
     skin = BVHTree.FromPolygons([M @ v.co for v in me.vertices], [tuple(p.vertices) for p in me.polygons if p.material_index not in sheets]); ev.to_mesh_clear()
     slot = next(i for i, s in enumerate(o.material_slots) if s.material == mat)
     ev = o.evaluated_get(dg); me = ev.to_mesh(); M = o.matrix_world
-    points = [M @ me.vertices[i].co for i in {i for p in me.polygons if p.material_index == slot for i in p.vertices}]
-    faces = [(M @ p.center, (M.to_3x3() @ p.normal).normalized()) for p in me.polygons if p.material_index == slot]; ev.to_mesh_clear()
+    mine = [p for p in me.polygons if p.material_index == slot]
+    tex = next((x.image for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeTexImage'), None)
+    layer = me.uv_layers.get(next((x.uv_map for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeUVMap'), ''))
+    if tex and tex.size[0] and layer:                       # only where a frame draws: what sags under the skin in a clear cell is not seen
+        drawn = _inked(_pixels(tex)[..., 3], info['frames'])
+        def seen(p):
+            uv = [layer.data[i].uv for i in p.loop_indices]
+            return _covers(drawn, min(u.x for u in uv) * info['frames'], max(u.x for u in uv) * info['frames'], min(u.y for u in uv), max(u.y for u in uv))
+        mine = [p for p in mine if seen(p)]
+    points = [M @ me.vertices[i].co for i in {i for p in mine for i in p.vertices}]
+    faces = [(M @ p.center, (M.to_3x3() @ p.normal).normalized()) for p in mine]; ev.to_mesh_clear()
     lift = info['lift'] or 1e-4; sunk, far = 0, 0
     for p in points + [c for c, _ in faces]:
         hit, n, _, d = skin.find_nearest(p)

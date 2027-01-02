@@ -23,12 +23,13 @@ Good Blender work is not one clever script. It is a sequence of small decisions,
 
 | Stage | Skill | Its own check |
 |---|---|---|
-| Props, furniture, buildings, food, potted plants, shrubs, rocks, scattering | `blender-modeling` | mesh_check |
+| Props, furniture, food, potted plants, shrubs, rocks, scattering. Houses, buildings, rooms: `blender-architecture` (house_check) | `blender-modeling` | mesh_check |
 | Low-poly animals, characters and props to a triangle budget | `blender-modeling` (`lowpoly`) | mesh_check with `budget=` |
 | Trees by species, flowers, grass, moss, ivy, wind in plants; a drawn meadow (painted ground, boulders, grass) | `blender-nature` | nature_check |
 | Landscapes and outdoor places: ground, layers, scatter by rules | `blender-environments` | environment_check |
 | Heads, faces, hair, bodies, clothes, sculpting, retopology | `blender-character-modeling` | figure_check |
 | Surfaces, free texture sites and their licences, unwrapping, baking | `blender-textures` | material_check |
+| Dust in a beam, snow, rain, falling leaves | `blender-particles` | particle_check |
 | Light, camera, render settings, denoising, finishing | `blender-lighting-render` | shot_check |
 | Anime and illustration look, outlines, painted skies | `blender-cel-shading` | cel_check |
 | Turntables, camera moves, shots cut into a film, titles, sound | `blender-presentation` | show_check |

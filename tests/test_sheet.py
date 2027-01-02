@@ -94,7 +94,9 @@ def _():
 def _():
     h = head(); s = sheet.strip(colours(), out('s.png'))
     refused(lambda: sheet.patch(h.mesh, s), 'box')
-    refused(lambda: sheet.patch(h.mesh, s, box=(-2, 0, 2, 1)), 'past the head')
+    refused(lambda: sheet.patch(h.mesh, s, box=(-2, 0, 2, 1)), 'past the head'); refused(lambda: sheet.patch(h.mesh, s, box=(3, 0, 4, 1)), 'past the head')
+    wide = sheet.patch(h.mesh, sheet.strip([picture(out('n.png'), (1, 0, 0), size=(160, 16))], out('n_s.png')), name='wide', box=(-.5, .3, .5, .5))
+    xs = [v.co.x for v in wide.data.vertices]; expect(.2 < max(xs) < .48 and len(xs) < 625, f'clear cells past the head are not left open: {len(xs)} points to x {max(xs):.2f}'); bpy.data.objects.remove(wide)
     p = sheet.patch(h.mesh, s, box=BOX); bpy.context.view_layer.update()
     gaps = []
     for v in p.data.vertices:
@@ -380,6 +382,16 @@ def _():
     want = {'talk': [[0, 0], [8 / fps, 2], [12 / fps, 1], [24 / fps, 0]], 'look': [[0, 2], [4 / fps, 0]]}
     got = said['clips']; expect(set(got) == set(want) and all(np.allclose(got[k], want[k], atol=1e-4) for k in want), f'clips: {got}')
     near(said['step'], step, 1e-5, 'the step'); expect(said['names'] == ['c0', 'c1', 'c2'] and said['node'] == 'face frame', f'{said}')
+
+
+@case('the sheets of the standard head are sound, and a patch is judged where it draws')
+def _():
+    t.light((-.5, -.6, .6)); h = f.Head.from_cuts(size=1.0, material=t.toon('skin', '#ffe0cc')); mats = {k: t.flat(k, c) for k, c in dict(white='#ffffff', iris='#d9822b', iris_low='#ffc65c', pupil='#5a2a2e', glint='#ffffff', lash='#3b2338', brow='#22626f', line='#8c3b46', inside='#a8404e', tongue='#f2828a').items()}
+    r = bound(h); parts = f.expressions(h, mats); eyes = [o for o in parts if not o.name.startswith(('mouth', 'tongue', 'lip', 'crease'))]
+    strip = sheet.render(eyes, [{}, {'blink.L': 1, 'blink.R': 1}], out('std.png'), size=384)
+    for o in parts: bpy.data.objects.remove(o)
+    p = sheet.patch(h.mesh, strip, name='eyes'); sheet.face_control(r, p); got = sheet.check(quiet=True); expect(not got, f'{[str(n) for n in got]}')
+    p.data.transform(__import__('mathutils').Matrix.Translation((0, .03, 0))); expect(found('in the head'), 'a sunk patch is not said')
 
 
 @case('the tongue of a head with age= is filled in columns, as its mouth is')
