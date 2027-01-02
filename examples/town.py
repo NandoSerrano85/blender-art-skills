@@ -1,6 +1,6 @@
 """A small house and a corner of a street from the modular kit of blender-architecture, with its pieces laid out, in clay and in toon.
 
-    python examples/town.py out_folder [pieces] [house] [street]      # all three without a choice; PCT=50 for half-size trials
+    python examples/town.py out_folder [pieces] [house] [eye] [street] [glb]     # pictures: all without a choice; PCT=50 for half-size trials
 
 SMALL and street() are the plans; the tests read them from here."""
 import math, os, sys
@@ -32,21 +32,41 @@ roof 1..2 0 at 1 ridge y abut north
 FIRST = ['wall', 'wall_window', 'wall_door', 'corner_out', 'corner_in', 'floor', 'roof', 'roof_end', 'step']
 
 
-def _house(name, x, y, w, storeys, front, turn=0, walls='a', tiles='a'):
-    """A row house, two cells deep: front is the letters of each storey's street side."""
-    lines = [f'house {name} at {x},{y} turn {turn} walls {walls} tiles {tiles}']
+def _house(name, x, y, w, storeys, front, turn=0, walls='a', tiles='a', deco=1, deep=2):
+    """A row house, two or four cells deep: front is the letters of each storey's street side."""
+    lines = [f'house {name} at {x},{y} turn {turn} walls {walls} tiles {tiles} deco {deco}']
     for lv in range(storeys):
-        lines += [f'level {lv}', '  ' + '#' * w, '  ' + '#' * w, f'  south {front[lv]}  north {"." * w}  west {"." * 2}  east {"." * 2}']
-    lines.append(f'roof 0..{w - 1} 0..1 at {storeys} ridge x')
+        lines += [f'level {lv}'] + ['  ' + '#' * w] * deep + [f'  south {front[lv]}  north {"." * w}  west {"W" * deep if lv else "." * deep}  east {"." * deep}']
+    lines.append(f'roof 0..{w - 1} 0..{deep - 1} at {storeys} ridge x')
     return '\n'.join(lines) + '\n'
 
 
+# the house on the corner: one roof that turns, a hip outside and a valley inside
+CORNER = '''house corner at 6,-2 deco 5
+level 0
+  ####
+  ####
+  ..##
+  ..##
+  south DSWW  north ....  west WDW.  east ....
+level 1
+  ####
+  ####
+  ..##
+  ..##
+  south WWWW  north ....  west WWW.  east ....
+roof 0..3 2..3 at 2 ridge x
+roof 2..3 0..3 at 2 ridge y
+'''
+
+
 def street():
-    """A corner of a street: a row that faces south, and one along its east end that faces west."""
-    return (_house('a', 0, 0, 3, 2, ['WDW', 'WWW']) + _house('b', 3, 0, 2, 3, ['DW', 'WW', 'WW'], walls='b', tiles='b') +
-            _house('c', 5, 0, 3, 2, ['DWW', 'W.W']) + _house('d', 8, 0, 2, 2, ['..', '..'], walls='b') +
-            _house('e', 8, 0, 3, 2, ['WDW', 'WWW'], turn=270, tiles='b') + _house('f', 8, -3, 2, 1, ['DW'], turn=270, walls='b') +
-            _house('g', 8, -5, 3, 2, ['WWD', 'WWW'], turn=270))
+    """Ten houses round the corner of a street: a row that faces south, one along its east end that faces west, and one across the way."""
+    return (_house('a', 0, 0, 3, 2, ['WDW', 'WWW'], deco=2) + _house('b', 3, 0, 3, 3, ['DSW', 'WWW', 'WWW'], walls='b', tiles='b') + CORNER +
+            _house('e', 8, -2, 2, 1, ['DW'], turn=270, walls='b') + _house('f', 8, -4, 3, 3, ['WSD', 'WWW', 'WWW'], turn=270, tiles='b', deco=3) +
+            _house('g', 8, -7, 2, 2, ['WD', 'WW'], turn=270, deco=4) +
+            _house('h', 2, -6, 2, 2, ['DW', 'WW'], turn=180, walls='b') + _house('i', 5, -6, 3, 1, ['DSW'], turn=180, deco=6) +
+            _house('j', 7, -6, 2, 2, ['WD', 'WW'], turn=180, tiles='b', deco=7) + _house('k', -4, 0, 3, 1, ['WDW'], walls='b', deep=4, deco=8))
 
 
 # ---------------------------------------------------------------- looks and pictures
@@ -68,7 +88,7 @@ def clay(made=()):
 def toon():
     """The sheet as a picture in one two-tone material, for the kit; flat tones for the rest."""
     import toon as t
-    mat = kit.toon()
+    mat = kit.toon(t)
     t.light((0.55, -0.55, 0.62), cast=True)
     grass = t.toon('toon ground', '#c2bca6', shadow='#958f9d', cast=True); skin = t.toon('toon figure', '#e9a96f', cast=True)
     for o in list(bpy.context.scene.objects):
@@ -118,19 +138,41 @@ def layout():
 
 def shot(what, look, folder):
     bpy.ops.wm.read_factory_settings(use_empty=True); kit.trim()
+    made = None
     if what == 'pieces': layout()
-    elif what == 'house': kit.place(SMALL, name='small'); figure((1.2, -1.2, 0))
+    elif what == 'house': made = kit.place(SMALL, name='small'); figure((1.2, -1.2, 0))
     else:
-        kit.place(street()); figure((5.2, -2.4, 0)); figure((13.4, -5.0, 0))
+        made = kit.place(street()); figure((5.2, -2.4, 0)); figure((2.5, -4.4, 0))
     scene()
     {'clay': clay, 'toon': toon}[look]()
+    if look == 'toon' and made:
+        import toon as t
+        kit.lines(t, made)
     if what == 'pieces': camera((3.0, -28, 20), (6.6, -3.6, 0.8), 52); size = (1800, 900)
-    elif what == 'house': camera((-7.5, -12.5, 7.0), (3.1, 2.4, 2.8), 42); size = (900, 800)
-    else: camera((-12, -31, 20), (11.5, -3.0, 1.5), 40); size = (900, 800)
+    elif what == 'house': camera((-6.5, -10.5, 4.2), (3.1, 2.0, 2.8), 45); size = (1800, 1100)
+    elif what == 'eye': camera((-4.5, -3.4, 1.6), (8.0, -2.4, 3.0), 26); size = (1800, 1100)          # a person's eyes in the street
+    else: camera((-14, -26, 30), (3.0, -2.5, 1.0), 36); size = (1800, 1100)
     render(os.path.join(folder, f'{what}_{look}.png'), *size)
+
+
+def glb(folder):
+    """The street as a game takes it: town.glb (one mesh a piece, linked copies), town.json (the cells, for a script or GridMap) and
+    shade.png (the sheet in toon shade). tests/kit_godot.gd builds it again in Godot from these three."""
+    import json
+    sys.path.append(K + 'blender-export/scripts'); import export
+    os.makedirs(folder, exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
+    made = kit.place(street())
+    # check=False: the exporter's picture comparison rolls its camera over a square floor and calls it changed (see the skill's lessons)
+    path = os.path.join(folder, 'town.glb'); export.prop(made.root, path, target='godot', check=False)
+    got = export.report(path, target='godot', scope='scene')
+    with open(os.path.join(folder, 'town.json'), 'w', encoding='utf-8') as f: json.dump(kit.listing(made), f)
+    shade = bpy.data.images['kit trim shade']; shade.filepath_raw = os.path.join(folder, 'shade.png'); shade.file_format = 'PNG'; shade.save()
+    return made, got
 
 
 if __name__ == '__main__':
     out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'town'); os.makedirs(out, exist_ok=True)
-    for what in sys.argv[2:] or ('pieces', 'house', 'street'):
+    for what in sys.argv[2:] or ('pieces', 'house', 'eye', 'street'):
+        if what == 'glb':
+            made, got = glb(out); print(f'{len(made)} pieces placed, {len(made.pieces)} meshes, {got["triangles"]} triangles, {len(got["materials"])} material, {got["megabytes"]:.1f} MB'); continue
         for look in ('clay', 'toon'): shot(what, look, out)

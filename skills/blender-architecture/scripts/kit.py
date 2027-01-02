@@ -152,11 +152,10 @@ def trim(strips=None, seed=3):
     return m
 
 
-def toon(name='kit toon', cast=True):
-    """The sheet as a toon material (blender-cel-shading): each strip turns its own shade colour, dirt stays, and with cast=True other
+def toon(t, name='kit toon', cast=True):
+    """The sheet as a toon material. t: the toon module of blender-cel-shading (import toon; kit.toon(toon)). Here each strip turns its own shade colour, dirt stays, and with cast=True other
     things throw their shadows on it (Eevee, and toon.light(direction, cast=True)). A file holds none of this: export the 'kit trim'
     material and shade in the engine (the shade picture is 'kit trim shade')."""
-    import toon as t
     sheet()
     img, dark = bpy.data.images['kit trim'], bpy.data.images['kit trim shade']
     mat = t.toon(name, '#d9c9a8', shadow='#a99fae', picture=img, soft=.02, cast=cast); nt = mat.node_tree
@@ -169,6 +168,21 @@ def toon(name='kit toon', cast=True):
     mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1.0
     nt.links.new(col, mix.inputs[6]); nt.links.new(dirt.outputs['Color'], mix.inputs[7]); nt.links.new(mix.outputs[2], emit.inputs['Color'])
     return mat
+
+
+def lines(t, made, width=.013, color='#4a3a44'):
+    """Ink along the folds inside each piece (plinth, band, openings, eaves, roof edges) and none on a seam: an edge where two pieces meet is
+    open on both, and a pen line is drawn only where two faces of one piece fold. Made once a piece and instanced. made: what place returned.
+    t: the toon module of blender-cel-shading. -> the line objects. Blender only; a file does not carry them."""
+    drawn = {}; out = []; sc = bpy.context.scene
+    for name, src in made.pieces.items():
+        sc.collection.objects.link(src); o = t.creases(src, width, 40, color, material_edges=False, only=lambda p: p.z > -BASE + .01); sc.collection.objects.unlink(src)
+        drawn[name] = o.data; bpy.data.objects.remove(o)
+    for o in made.values():
+        curve = drawn[o['kit piece']]
+        if not curve.splines: continue
+        line = bpy.data.objects.new(f'{o.name} lines', curve); (o.users_collection[0]).objects.link(line); line.parent = o; out.append(line)
+    return out
 
 
 def sheet():
@@ -842,6 +856,13 @@ def place(plan, collection=None, pieces=None, name='town'):
     bpy.context.view_layer.update()
     made.list, made.root, made.pieces = listed, root, pieces
     return made
+
+
+def listing(made):
+    """What a script or an engine needs to place the pieces again, as data for JSON: [{name, piece, cell: [x, y, level], turn, offset}].
+    offset: from the cell's floor centre to the piece's origin, in the piece's own directions (a door's hinge; nothing else has one)."""
+    return [{'name': o.name, 'piece': o['kit piece'], 'cell': list(o['kit at']), 'turn': int(o['kit turn']), 'offset': [round(float(v), 5) for v in o.get('kit offset', (0, 0, 0))]}
+            for o in made.values()]
 
 
 def triangles(objs):

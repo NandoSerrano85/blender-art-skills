@@ -26,7 +26,7 @@ Check (S) against the page before resting a decision on it.
 | Wall face | 0.06 m inside the cell line | (H) plinth, band, sills and corner stones stand proud and stay inside the cell |
 | Openings | all 1.0 m wide, middle of the wall; sill 0.9, head 2.1 | (H) and (R) one head line, so every wall is cut at the same places |
 | Origin | the middle of the cell, at its storey's floor | (H), see below |
-| Roof | 45°, slab 0.14, eave 0.4, verge 0.3, two cells deep | (H) at 45° a one-cell run rises one cell's half: 2 m |
+| Roof | 45°, slab 0.14, eave 0.4, verge 0.3, two or four cells deep | (H) at 45° a run of one cell (2 m) rises 2 m |
 
 **Origin, not as the issue said.** The issue puts it on a grid corner. At a corner, a quarter turn moves the piece into the next cell,
 and each turn needs its own offset. At the middle of the cell's floor a turn keeps the piece in its cell, the cell's corners are
@@ -40,14 +40,44 @@ verge reach out of the cell (declared, so the check allows it). Each slope piece
 both flat where they meet, so the light does not crease at the seam. Beside a lower roof an end piece becomes a plain one; against a
 taller wall it becomes an abutment.
 
+**Corners of roofs.** The hip and the valley are the plain slope, cut on the cell's diagonal and laid over it, so their sides are
+those of the slopes beside them and no seam needs a special case. The two slopes beside a valley are mitred at the eave.
+
 **One trim sheet.** 512 × 4096 pixels at 256 a metre, one cell wide, so a strip repeats from piece to piece. Wall strips are laid by
-height and length; dirt is a vertex colour by height alone, so it cannot step at a seam. The same picture goes on the toon material.
+height and length; dirt is a vertex colour by height alone, so it cannot step at a seam.
+
+## What is reused from house.py, and what is not
+| Reused | Not reused, and why |
+|---|---|
+| Frames, glass, sills, lintels, the door leaf and its handle (`house._fittings`) | The walls: `house` builds one closed wall round a whole plan, and a kit needs it cut at fixed places with open seams |
+| The mesh of shared points (`house._Mesh`), the object maker for the fittings | The roofs: `house` solves one roof over one outline; a kit needs one cell of slope that meets any other |
+| The figure of `examples/cottage.py`, for scale | Materials and UVs: `house` has one material a thing, the kit one sheet for all |
+
+## In toon and in a game
+- Each strip names its own shade colour; `kit trim shade` is the sheet as it looks in shade.
+- Cast shadows in Blender: Eevee, with `toon.light(..., cast=True)`. A file carries neither the toon material nor ink lines. In an
+  engine the shadows are its own, from its sun's shadow map, and move with the sun. `tests/kit_godot.gd` has a two-tone shader of
+  eight lines that reads both pictures. Godot 4.6, Forward+: matched Blender by eye; its OpenGL renderer came out washed out.
+- Ink is not in the Godot pictures.
+
+## Measured: a street of ten houses (`python examples/town.py out glb`)
+| What | Number |
+|---|---|
+| Pieces placed | 370 |
+| Meshes (one a piece and form) | 60 |
+| Materials, pictures | 1, 1 (512 × 4096) |
+| Triangles as drawn | 94,138 |
+| `.glb` | 2.0 MB |
+| Godot GridMap | 370 of 370 placed again, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
+
+Draw calls were not measured. Loose instances are one a piece; GridMap and MultiMesh are how an engine draws them together.
 
 ## Weak, or not there yet
-- No roof valleys: where two wings meet, one roof runs against the other. Roofs are only two cells deep.
-- The door leaf is part of the piece; it does not open.
-- Dirt is not in the toon look.
-- Not tried yet: the export to .glb with instances, Godot, ink lines on the seams. These follow the gate.
+- A roof turns an L and no T; deep roofs turn no corner; an end against a taller wall for part of its depth is not built.
+- No sag or unevenness in ridges or eaves: a piece is the same wherever it stands.
+- Windows have one size. Variety comes from add-ons and colours.
+- No collision shapes and no levels of detail in the `.glb`. The walk check of issue 61 has not been run on a kit house.
+- The exporter's own comparison says a square floor changed (its camera rolls a symmetric thing); UVs and points were compared instead.
 
 ## Sources
 - [Skyrim] Burgess and Purkeypile, GDC 2013: <https://gamedeveloper.com/design/skyrim-s-modular-approach-to-level-design>
