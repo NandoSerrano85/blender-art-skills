@@ -286,3 +286,4 @@ hero: the overlay of the {} view was laid over another drawing ({})
 hero: the {} overlay is not of the model as it is now ({} changed or was not
 particle_check: the bake of {} holds frames {} to {}, and the shot is {} to {}
 particle_check: {}: no mote is in the light where the camera looks
+cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
