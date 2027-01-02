@@ -26,9 +26,10 @@ import collections, json, math, os, re, struct
 import finding, leaving
 from finding import must, should, note
 
-FORMAT, VERSION = 'blender-art-skills/look', '1.0'
+FORMAT, VERSION, LATEST = 'blender-art-skills/look', '1.0', '1.1'     # a file says LATEST only when it holds a word of LATER
 NOT_CARRIED = ('band', 'paint', 'brush', 'hatch', 'dots', 'tapered_lines', 'uneven_scale', 'creases', 'cast_by_others', 'world_light', 'other_lamps',
-               'sky', 'light_follows', 'strength', 'animation')
+               'sky', 'light_follows', 'strength', 'animation', 'normal_map', 'aimed_rim')
+LATER = ('normal_map', 'aimed_rim')                          # words that version 1.1 added: a file that holds none of them still says 1.0
 WORKING = 'Linear Rec.709'
 VIEW = {'transform': 'Standard', 'look': 'None', 'exposure': 0, 'gamma': 1, 'display': 'sRGB', 'working_space': WORKING, 'curves': False, 'white_balance': False}      # what the colours are true under
 COLOUR = re.compile(r'#[0-9a-fA-F]{6}')
@@ -155,7 +156,7 @@ def validate(d, glb=None):
     """The findings on a look file (a dictionary from load), held against the .glb it belongs to when one is given."""
     N = []
     _fields(d, TOP, 'the file', N)
-    minor = str(d.get('version', '')).split('.')[1:2]; later = bool(minor) and minor[0].isdigit() and int(minor[0]) > int(VERSION.split('.')[1])
+    minor = str(d.get('version', '')).split('.')[1:2]; later = bool(minor) and minor[0].isdigit() and int(minor[0]) > int(LATEST.split('.')[1])
     def unknown(words, where):                               # a later 1.x may add words to the closed lists: that is no fault of the file
         new = [w for w in words if w not in NOT_CARRIED] if _words(words) else []
         if new: N.append((note if later else must)(f'unknown in the look file: {where} not_carried holds {", ".join(new[:4])}', f'The words are {", ".join(NOT_CARRIED)}'))
@@ -385,8 +386,26 @@ def _light(nt, combine):
     return lamp.pop()
 
 
+def _bent(at, i):
+    """The normal that the tones read at input i: None for the surface's own, or {'picture', 'mask'} for the kit's normal map."""
+    n, o = _from(at, i)
+    if n is not None and n.bl_idname == 'ShaderNodeNewGeometry' and o == 'Normal': return None
+    mask = None
+    if n is not None and n.bl_idname == 'ShaderNodeVectorMath':
+        add = _node(_normalised(at, i), 0, 'VectorMath', operation='ADD'); back = _node(add, 1, 'VectorMath', operation='SCALE')
+        off = _node(back, 0, 'VectorMath', operation='SUBTRACT'); _geometry(off, 0, 'Normal')
+        if not _same(_from(off, 1), _from(add, 0)): _no(off, 'the mask holds back another normal than the map gives')
+        held = _node(back, 3, 'TexImage'); mask = held.image.name if held.image else None; at, i = add, 0
+    bump = _node(at, i, 'NormalMap', space='TANGENT'); _fixed(bump, 0, 1.0)
+    if not bump.inputs[1].is_linked: _geometry(at, i, 'Normal')            # a node put in by hand, with no picture: not the kit's
+    picture = _node(bump, 1, 'TexImage')
+    if bump.uv_map or picture.image is None or picture.inputs[0].is_linked: _no(bump, 'its picture is not placed the way the kit places it')
+    return {'picture': picture.image.name, **({'mask': mask} if mask else {})}
+
+
 def _lit(step, out):
-    """Walk back from the value that a step reads to n.L, noting paint and brush, which the file leaves out. Returns the light object."""
+    """Walk back from the value that a step reads to n.L, noting paint and brush, which the file leaves out, and a normal map. Returns the
+    light object."""
     at, i = step, 0
     for _ in range(3):
         n, o = _from(at, i)
@@ -395,16 +414,17 @@ def _lit(step, out):
         kind = {'ShaderNodeAttribute': 'paint', 'ShaderNodeTexNoise': 'brush'}.get(getattr(src, 'bl_idname', ''))
         if not kind: _no(add, 'adds something to the light that the kit does not')
         _fixed(extra, 1, 2.0 if kind == 'paint' else 0.5); _fixed(sub, 1, 0.5); out.add(kind); at, i = add, 0
-    dot = _node(at, i, 'VectorMath', 'Value', operation='DOT_PRODUCT'); _geometry(dot, 0, 'Normal')
+    dot = _node(at, i, 'VectorMath', 'Value', operation='DOT_PRODUCT')
+    if _bent(dot, 0): out.add('normal_map')
     L = _normalised(dot, 1); combine = _node(L, 0, 'CombineXYZ')
     return _light(step.id_data, combine)
 
 
-def _is_cast(at, i):
+def _is_cast(at, i, bent):
     """The second step of cast=True: a white diffuse surface, as Eevee lights it, turned to grey. Returns (edge, width) of that step."""
     n, edge, soft = _step(at, i); bw = _node(n, 0, 'RGBToBW'); s2r = _node(bw, 0, 'ShaderToRGB', 'Color'); bsdf = _node(s2r, 0, 'BsdfDiffuse')
     _fixed(bsdf, 0, (1.0, 1.0, 1.0)); _fixed(bsdf, 1, 0.0)
-    if bsdf.inputs['Normal'].is_linked: _no(bsdf, 'has a normal wired in')
+    if bsdf.inputs['Normal'].is_linked and (bent is None or not _same(_from(bsdf, bsdf.inputs.find('Normal')), bent)): _no(bsdf, 'has a normal wired in')
     return edge, soft
 
 
@@ -485,18 +505,20 @@ def read_toon(mat, objects=()):
     nt = mat.node_tree; out = _output(mat)
     for s in ('Volume', 'Displacement'):
         if out.inputs[s].is_linked: _no(out, f'has something wired to {s}')
-    if mat.get('cel') is not None and 'normal_map' in mat['cel']: _no(out, 'its tones read a normal map (toon normal_map=), which the look file has no field for')
-    if mat.get('cel') is not None and 'rim_from' in mat['cel']: _no(out, 'it has an aimed rim (toon rim_from=), which the look file has no field for')
     em = _node(out, 0, 'Emission'); _fixed(em, 1, 1.0)
     e, left, layers = {}, set(), {}
-    order = ('rim', 'highlight', 'band', 'texture', 'fade', 'deep'); done = -1; at, i = em, 0
+    order = ('aimed_rim', 'rim', 'highlight', 'band', 'texture', 'fade', 'deep'); done = -1; at, i = em, 0
+    named, _ = _from(em, 0); keep = None                    # with a normal map the kit ends in a mix at factor 1 that names a picture for a .glb writer
+    if named is not None and named.bl_idname == 'ShaderNodeMix' and not named.inputs[0].is_linked and abs(named.inputs[0].default_value - 1) < 1e-6:
+        keep = _mix(em, 0); at, i = keep, 7
     while True:
         mix = _mix(at, i); factor, fo = _from(mix, 0)
         if factor is None: _no(mix, 'its factor is a plain value')
         layer = None
         if factor.bl_idname == 'ShaderNodeMath' and factor.operation == 'MULTIPLY':
             first, _ = _from(factor, 0)
-            if first is not None and first.bl_idname == 'ShaderNodeMath' and first.operation == 'MULTIPLY': layer = 'rim'
+            if first is not None and first.bl_idname == 'ShaderNodeMath' and first.operation == 'MULTIPLY':
+                layer = 'aimed_rim' if _aimed(_from(first, 1)[0]) else 'rim'
             elif first is not None and first.bl_idname == 'ShaderNodeMapRange':
                 src, _ = _from(first, 0); kind = getattr(src, 'bl_idname', '')
                 if kind == 'ShaderNodeVectorMath': layer = 'highlight'
@@ -511,13 +533,18 @@ def read_toon(mat, objects=()):
         done = order.index(layer); layers[layer] = (mix, factor)
         at, i = mix, (7 if layer == 'deep' else 6)
     base = mix
-    f, _ = _from(base, 0)
+    f, _ = _from(base, 0); casting = None
     if f.bl_idname == 'ShaderNodeMath' and f.operation == 'MINIMUM':
         if f.use_clamp: _no(f, 'clamps its result')
-        tone, at_, soft = _step(f, 0); e['cast'] = _is_cast(f, 1)
+        tone, at_, soft = _step(f, 0); casting = f
     elif f.bl_idname == 'ShaderNodeMapRange': tone, at_, soft = _step(base, 0)
     else: _no(base, 'its factor is not a tone of the kit')
     lamp = _lit(tone, left); lit = _from(tone, 0)
+    dot = lit[0]
+    while dot.bl_idname == 'ShaderNodeMath': dot = _from(dot, 0)[0]          # paint and brush are added to n.L
+    bumps = _bent(dot, 0); bent = _from(dot, 0) if bumps else None
+    if keep is not None and not bumps: _no(keep, 'a mix at factor 1 that the kit puts only where there is a normal map')
+    if casting: e['cast'] = _is_cast(casting, 1, bent)
     e.update(at=_within(tone, '"at"', at_, -1, 1), soft=soft)
     img, socket = _from(base, 7)
     if img is None: e.update(base=_colour_in(base, 7), shadow=_colour_in(base, 6), base_picture=False)
@@ -550,10 +577,30 @@ def read_toon(mat, objects=()):
         mix, factor = layers['rim']; both = _math(factor, 0, 'MULTIPLY'); n, a, s = _step(both, 0)
         inv = _math(n, 0, 'SUBTRACT'); _fixed(inv, 0, 1.0); dot = _node(inv, 1, 'VectorMath', 'Value', operation='DOT_PRODUCT'); _geometry(dot, 0, 'Normal'); _geometry(dot, 1, 'Incoming')
         gate, ga, gs = _step(both, 1); _fixed(gate, 1, -0.1); _fixed(gate, 2, 0.1)
-        if not _same(_from(gate, 0), lit): _no(gate, 'reads another light value than the shadow edge')
+        if bumps:                                           # the old rim asks the surface's own normal, with the paint that the tones take
+            n_, _ = _from(gate, 0)
+            if n_ is not None and n_.bl_idname == 'ShaderNodeMath': n_, _ = _from(n_, 0)
+            if n_ is None or n_.bl_idname != 'ShaderNodeVectorMath' or _bent(n_, 0) or _light(nt, _node(_normalised(n_, 1), 0, 'CombineXYZ')) != lamp: _no(gate, 'reads another light value than the shadow edge')
+        elif not _same(_from(gate, 0), lit): _no(gate, 'reads another light value than the shadow edge')
         e['rim'] = {'colour': _colour_in(mix, 7), 'strength': round(_within(factor, 'its strength', _value(factor, 1), 0, 1), 6), 'edge': _within(n, 'its edge', a, 0, 1), 'soft': s}
+    if bumps: e['normal_map'] = bumps
+    if 'aimed_rim' in layers:                               # no field an engine is asked to draw: it is named, with the colour and the way it came from
+        mix, factor = layers['aimed_rim']; both = _math(factor, 0, 'MULTIPLY'); _step(both, 0); gate, _, _ = _step(both, 1)
+        dot = _node(gate, 0, 'VectorMath', 'Value', operation='DOT_PRODUCT'); _geometry(dot, 0, 'Normal'); way, typed = _from(dot, 1)
+        from mathutils import Vector
+        e['aimed_rim'] = {'colour': _colour_in(mix, 7), 'towards': _round3(_yup(Vector(typed).normalized())) if way is None else None}
+        left.add('aimed_rim')
     e['not_carried'] = sorted(left)
     return e, lamp
+
+
+def _aimed(gate):
+    """Is the step that gates a rim the aimed rim's (the surface's normal against a direction), not the old rim's (against the light)?"""
+    dot = _from(gate, 0)[0] if gate is not None and gate.bl_idname == 'ShaderNodeMapRange' else None
+    if dot is None or getattr(dot, 'operation', '') != 'DOT_PRODUCT': return False
+    L = _from(dot, 1)[0]; combine = _from(L, 0)[0] if L is not None and getattr(L, 'operation', '') == 'NORMALIZE' else None
+    if combine is None or combine.bl_idname != 'ShaderNodeCombineXYZ': return True
+    return len(dot.outputs['Value'].links) == 1 and len(L.outputs[0].links) == 1      # the old rim shares n.L, or L, with the tones
 
 
 def _step_any(at, i):
@@ -1097,7 +1144,7 @@ def build(objects, glb=None, baked=(), unit=1.0):
     lamps = [e for e in casting.get('lamps', ())]
     if any(_animated(m.node_tree) for m in mats.values()) or any(_animated(l) for l in lamps) or any(_animated(x) for s in suns for x in (s, s.data)) or any(_thickness_moves(o) for o in objects): left.add('animation')
     v, r = scene.view_settings, scene.render
-    return {'format': FORMAT, 'version': VERSION, 'for': os.path.basename(glb) if glb else None,
+    return {'format': FORMAT, 'version': LATEST if any(w in LATER for w in left) else VERSION, 'for': os.path.basename(glb) if glb else None,
             'view': {'transform': v.view_transform, 'look': v.look, 'exposure': round(v.exposure, 6), 'gamma': round(v.gamma, 6), 'display': scene.display_settings.display_device, 'working_space': space,
                      'curves': v.use_curve_mapping, 'white_balance': bool(getattr(v, 'use_white_balance', False))},
             'picture': {'width': r.resolution_x * r.resolution_percentage // 100, 'height': r.resolution_y * r.resolution_percentage // 100},

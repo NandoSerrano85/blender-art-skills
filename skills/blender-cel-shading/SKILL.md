@@ -46,7 +46,7 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 | Even width on screen | `px(pixels, at)` | 2 to 4 px at 1080 lines; recompute if the camera travels |
 | Thinner toward a tip | `taper=(z0, z1)` or a vertex group | hair, fingers, cloth ends |
 | Folds, panel edges, colour borders | `creases(obj, width, angle, only=)` | real tapered strokes; use `only` to keep few |
-| Thinner only where there is no room | `ink(obj, width, clamp=0.33)` | a third of the gap in front of each point (fingers, collar), measured once as it stands; full width elsewhere |
+| Thinner only where there is no room | `ink(obj, width, clamp=0.45)` | under half of the gap in front of each point (fingers, collar), so a sliver stays between the two lines; full width elsewhere. Measured once as the model stands: do it in the tightest pose, or again for each pose |
 | Lines wherever things cross | Freestyle or the Line Art modifier | slower, less control; good for buildings |
 
 Give an object its colour before its ink. Order: Mirror, Armature, Subdivision, thickness, ink last. The outline is grown by a modifier, so apply or bake heavy modifiers first. Turn it off on very thin things: a line on both sides of a blade of grass turns it black.
@@ -55,7 +55,7 @@ Give an object its colour before its ink. Order: Mirror, Armature, Subdivision, 
 
 Draw the features as flat shapes on the face rather than modelling them, and give the nose almost nothing: a tick of shadow. Hair is a few large pointed locks, each with its own outline, and a zigzag band of light round the head at one height. `blender-character-modeling` builds both.
 
-**Detail in the shadow edge:** `toon(..., normal_map='folds.png', normal_mask='face.png')` lets a baked tangent map cut folds and muscles into the tones; white in the mask keeps the plain normal. **A rim where you want it:** `toon(..., rim_from=(x, y, z))`, a direction in the world, or the name of an empty to fix it to the camera or a figure. Neither leaves Blender in a file.
+**Detail in the shadow edge:** `toon(..., normal_map='folds.png', normal_mask='face.png')` lets a baked tangent map cut folds and muscles into the tones; white in the mask keeps the plain normal. **A rim where you want it:** `toon(..., rim_from=(x, y, z))`, a direction in the world, or the name of an empty to fix it to the camera or a figure. No file holds them as what they are.
 
 ## Backgrounds
 
@@ -79,7 +79,7 @@ Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is wha
 - Bound for a game engine or a viewer? `cel_check.leaving()` first. A .glb or .fbx holds the mesh, skin, shape keys and clips. A toon material arrives white and glowing, and an `ink()` outline is not written; a `flat()` colour arrives as it is, marked unlit (`flat(..., light=True)` is a lamp, and arrives as a glow).
 - Do not bake a toon material. Rebuild the look in the engine from the look file, or deliver rendered frames. `toon.look(meshes, 'fish.look.json')` writes the colours, the shadow edge, the light and the outline widths as data, read from the materials; `motion.export_gltf` writes it beside the .glb by itself. Fields, formula and what is not carried: `references/look-file.md`.
 - `toon.ink_mesh(obj, width)` puts the outline in the mesh, where one skin and one set of shape-key weights move both.
-- On a figure, after the lines: `cel_check.gaps()` says where a line is wider than its gap and fills it with ink. It is not part of `check()`: among trees and rocks such places are normal.
+- On a figure, after the lines: `cel_check.gaps()` says where lines fill a gap with ink, one line or the two together. It is not part of `check()`: among trees and rocks such places are normal.
 - Shrink to 160 pixels wide: subject, pose and light must still read.
 - Look at the shadow shapes alone. Would someone have drawn them?
 - Edges ragged? Render larger and shrink, or raise the samples.

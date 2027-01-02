@@ -12,8 +12,10 @@
 A toon material is not inside an exported .glb or .fbx: its tones are worked out from the light, in Blender. A flat() colour is, marked unlit.
 What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check.leaving() says it for the scene at hand.
 """
-import colorsys, math
+import colorsys, hashlib, math, numbers
 import bpy, bmesh
+import finding
+from finding import note
 if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 
@@ -108,8 +110,8 @@ def _data_picture(given, what):
         try: img = bpy.data.images.load(bpy.path.abspath(str(given)), check_existing=True)
         except RuntimeError as e: raise ValueError(f'{what}: {given} cannot be read as a picture ({str(e).strip()[:120]})')
         if img not in before: img.colorspace_settings.name = 'Non-Color'
-    if not img.colorspace_settings.is_data:
-        raise ValueError(f'{what}: {img.name} is read as colour ({img.colorspace_settings.name}), which bends every number in it. Set image.colorspace_settings.name = "Non-Color"')
+    if not img.colorspace_settings.is_data and img.colorspace_settings.name != 'Linear Rec.709':      # Blender's own linear space changes no number
+        raise ValueError(f'{what}: {img.name} is read as colour ({img.colorspace_settings.name}), which changes its numbers. Set image.colorspace_settings.name = "Non-Color"')
     if not img.size[0] or not img.size[1]: raise ValueError(f'{what}: {img.name} holds no pixels')
     return img
 
@@ -125,34 +127,54 @@ def green_of(image):
     picture cannot say. The slopes a map gives must be those of one surface: how the slope across changes going up equals how the slope
     up changes going across. With green turned over the two come out opposite. Folds or ridges that run straight across or straight up
     have neither, and nothing can be told from them; noise drowns it too."""
+    return _green(_pixels_of(image)[..., :3])[0]
+
+
+def _green(a):
+    """(which way up green is, or None; whether the map has slopes at all) from its pixels."""
     import numpy as np
-    a = _pixels_of(image)[..., :3].astype(np.float64); good = a.max(axis=2) > 2 / 255
+    good = a.max(axis=2) > 2 / 255
     k = max(1, max(a.shape[:2]) // 256); h, w = a.shape[0] // k * k, a.shape[1] // k * k
     if k > 1:
         a = a[:h, :w].reshape(h // k, k, w // k, k, 3).mean(axis=(1, 3)); good = good[:h, :w].reshape(h // k, k, w // k, k).all(axis=(1, 3))
-    if min(a.shape[:2]) < 3: return None
+    a = a.astype(np.float64)
+    if min(a.shape[:2]) < 3: return None, False
     n = a * 2 - 1; z = np.maximum(n[..., 2], 0.2); p, q = -n[..., 0] / z, -n[..., 1] / z
     inner = good[1:-1, 1:-1] & good[:-2, 1:-1] & good[2:, 1:-1] & good[1:-1, :-2] & good[1:-1, 2:]      # pixel rows run up the picture
     up = (p[2:, 1:-1] - p[:-2, 1:-1])[inner]; across = (q[1:-1, 2:] - q[1:-1, :-2])[inner]
-    if up.size < 16: return None
-    cap = np.percentile(np.maximum(np.abs(up), np.abs(across)), 99.5); keep = np.maximum(np.abs(up), np.abs(across)) <= cap      # seams give jumps that belong to no surface
+    if up.size < 16: return None, False
+    jump = np.maximum(np.abs(up), np.abs(across)); slopes = jump > 0.02          # over one step of an 8-bit map
+    if int(slopes.sum()) < 16: return None, False
+    keep = jump <= np.percentile(jump[slopes], 99.5)        # seams give jumps that belong to no surface; one small bump is not a seam
     up, across = up[keep], across[keep]; size = math.sqrt(float((up * up).sum()) * float((across * across).sum()))
-    if size <= 0 or math.sqrt(size / up.size) < 2e-3: return None
+    if size <= 0: return None, True
     c = float((up * across).sum()) / size
-    return 'up' if c > 0.4 else 'down' if c < -0.4 else None
+    return ('up' if c > 0.4 else 'down' if c < -0.4 else None), True
+
+
+_READ = {}                                                  # what was found in a normal map, by its pixels: every material on it asks
 
 
 def _normal_picture(given):
     import numpy as np
-    img = _data_picture(given, 'normal_map'); a = _pixels_of(img)[..., :3]; used = a.max(axis=2) > 2 / 255      # what a bake never wrote is black
-    if not used.any(): raise ValueError(f'normal_map: {img.name} is black all over, so it is no normal map. Bake it (uv_bake.bake_set)')
-    v = a[used] * 2 - 1; high = float((v[:, 2] > 0).mean()); unit = float((np.abs(np.linalg.norm(v, axis=1) - 1) < 0.25).mean())
+    img = _data_picture(given, 'normal_map'); a = _pixels_of(img)[..., :3]
+    thin = max(1, max(a.shape[:2]) // 1024)                  # a big map is judged by every second, fourth ... pixel
+    key = (a.shape, hashlib.blake2b(np.ascontiguousarray(a[::thin, ::thin]).tobytes(), digest_size=16).digest())
+    if key not in _READ:
+        some = a[::thin, ::thin]; used = some.max(axis=2) > 2 / 255                          # what a bake never wrote is black
+        if not used.any(): raise ValueError(f'normal_map: {img.name} is black all over, so it is no normal map. Bake it (uv_bake.bake_set)')
+        v = some[used] * 2 - 1; high = float((v[:, 2] > 0).mean()); unit = float((np.abs(np.linalg.norm(v, axis=1) - 1) < 0.25).mean())
+        _READ[key] = (high, unit, *(_green(a) if high >= 0.9 and unit >= 0.9 else (None, False)))
+    high, unit, green, slopes = _READ[key]
     if high < 0.9 or unit < 0.9:
         raise ValueError(f'normal_map: {img.name} is no tangent normal map: blue is high in {high:.0%} of it and {unit:.0%} of its points are a direction of length 1 (a flat spot is 128, 128, 255). '
                          'A colour, roughness or height picture, or an object-space map, cannot be read here')
-    if green_of(img) == 'down' and img.get('green') != 'up':
+    if green == 'down' and img.get('green') != 'up':
         raise ValueError(f'normal_map: the green channel of {img.name} is the other way up (a DirectX map): Blender reads OpenGL maps, and bumps would be lit as hollows along it. '
                          'Turn green over (1 - green). If the map is right, set image["green"] = "up"')
+    if green is None and slopes and img.get('green') != 'up':
+        finding.done([note(f'{img.name}: which way up its green channel is cannot be told from this picture, so it was not checked',
+                           'Look at one bump under a light from above: lit on top is right. Then image["green"] = "up" says so')], '', 'toon.toon')
     return img
 
 
@@ -194,14 +216,15 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     layers: [(attribute, colour) or (attribute, colour, shadow), ...], other colours painted over color where that point attribute (0 to 1) is over a half, each
     over those before it, with a torn edge about a metre wide: a drawn ground from the masks of a layered one, e.g. ('mask.path', '#e2c98c').
     normal_map: a baked tangent normal map (an image or a path; OpenGL, read as data) on the mesh's UV map. It moves the edge of the shadow
-    and of deep, so sculpted folds and muscles cut the tones with no more faces. The highlight and the rims keep the plain normal.
+    and of deep, so sculpted folds and muscles cut the tones with no more faces. The highlight and both rims keep the plain normal.
     normal_mask: a black and white picture on the same UVs; where it is white the plain surface normal stays (a face, a clean patch).
-    on: the objects that will wear the material: one without a UV map is refused here. cel_check.check asks again of whatever wears it.
+    on: the objects that will wear the material (one, a list or a collection): one without a UV map is refused here. cel_check.check asks again of whatever wears it.
     rim_from: a second rim, aimed: a direction (x, y, z) in the world, from the surface toward where the rim should come from, whatever the
     light does. It paints the edge of the form (rim_width) on that side, in rim_from_color (rim_color). (0, 0, 1) is along the top;
     (.6, .7, .4) is down one side and over the top, as a lamp behind and to the right. rim_from_angle=(full, gone): degrees between the
     surface and that direction; the rim is full up to the first and gone at the second. rim_width=1.1 drops the edge and paints all that
-    faces that way. In the world it stays put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
+    faces that way. rim_width is an angle, not a distance: on a flat part of cloth the rim widens into a patch and on a round arm it
+    is a hairline; where a flaring hem gets a blot, give that garment its own material with a smaller one. In the world it stays put when the camera moves, and when the figure turns; to fix it to the camera or to a figure, give
     the name of an empty made by light(direction, name=...) and parent that."""
     if normal_mask is not None and normal_map is None: raise ValueError('normal_mask without normal_map: there is nothing for it to hold back')
     bumps = _normal_picture(normal_map) if normal_map is not None else None
@@ -210,9 +233,14 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     full, gone = rim_from_angle
     if not 0 <= full < gone <= 180: raise ValueError(f'rim_from_angle is (full, gone) in degrees, 0 <= full < gone <= 180, not {rim_from_angle!r}')
     near, far = math.cos(math.radians(full)), math.cos(math.radians(gone))
+    if isinstance(on, bpy.types.Object): on = [on]
+    else:
+        try: on = None if isinstance(on, str) or on is None else list(on)
+        except TypeError: on = None
+    if on is None or not all(isinstance(o, bpy.types.Object) for o in on): raise ValueError('on= takes the objects that will wear the material: one object, or a list or collection of them (not names)')
     if bumps:
         worn = [o for o in bpy.data.objects if o.type == 'MESH' and any(s.material and s.material.name == name for s in o.material_slots)]
-        bare = sorted({o.name for o in [*(on if isinstance(on, (list, tuple)) else [on]), *worn] if o.type == 'MESH' and not o.data.uv_layers})
+        bare = sorted({o.name for o in [*on, *worn] if o.type == 'MESH' and not o.data.uv_layers})
         if bare: raise ValueError(f'normal_map: {", ".join(bare[:4])} has no UV map, so the picture cannot be placed and its bends point anywhere. Unwrap it (uv_bake.unwrap)')
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
     if hasattr(mat, 'use_nodes') and not mat.use_nodes: mat.use_nodes = True
@@ -244,6 +272,10 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
     if texture == 'brush':                                  # an uneven, painted edge between the tones
         co = n.add('TexCoord').outputs['Object']
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': co, 'Scale': 9 * texture_scale, 'Detail': 4.0}).outputs[0], 0.5), 0.5))
+    rim_lit = lit                                           # the old rim is a clean edge: it asks the surface's own normal, not the map's
+    if bumps and rim:
+        rim_lit = n.v('DOT_PRODUCT', normal, L)
+        if paint or texture == 'brush': rim_lit = n.m('ADD', rim_lit, n.m('SUBTRACT', lit, n.v('DOT_PRODUCT', bent, L)))
     tone = n.step(lit, at, soft)
     if cast:
         s = n.add('ShaderToRGB'); flat_ = n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)}); n.nt.links.new(flat_.outputs[0], s.inputs[0])
@@ -286,7 +318,7 @@ def toon(name, color, shadow=None, highlight=None, at=0.02, soft=0.012, deep=Non
         col = n.mix(n.m('MULTIPLY', n.step(spec, 1 - shine_size * shine_size * 0.5, 0.004 + soft * 0.1), shine), col, highlight or light_of(color, 0.8))
     if rim:
         edge = n.step(n.m('SUBTRACT', 1.0, n.v('DOT_PRODUCT', normal, view)), 1 - rim_width, 0.03)
-        col = n.mix(n.m('MULTIPLY', n.m('MULTIPLY', edge, n.step(lit, 0.0, 0.2)), rim), col, rim_color)
+        col = n.mix(n.m('MULTIPLY', n.m('MULTIPLY', edge, n.step(rim_lit, 0.0, 0.2)), rim), col, rim_color)
     if aim is not None:
         way = _driven(n, aim) if isinstance(aim, bpy.types.Object) else aim
         edge = n.step(n.m('SUBTRACT', 1.0, n.v('DOT_PRODUCT', normal, view)), 1 - rim_width, 0.03)
@@ -336,7 +368,7 @@ def _ink_material(color):
 
 
 def _clamp(value):
-    if not (isinstance(value, (int, float)) and 0 <= value <= 1): raise ValueError(f'clamp is the share of a gap that the line may take, from 0 (off) to 1 (about .33 is usual), not {value!r}')
+    if not (isinstance(value, numbers.Real) and not isinstance(value, bool) and 0 <= value <= 1): raise ValueError(f'clamp is the share of a gap that the line may take, from 0 (off) to 1 (about .45 is usual), not {value!r}')
     return float(value)
 
 
@@ -349,7 +381,8 @@ def _gapped(obj, width, clamp, group):
     old = obj.vertex_groups.get(GAP) if obj.type == 'MESH' else None
     if group == GAP: group = None
     if old: obj.vertex_groups.remove(old)
-    if not clamp or obj.type != 'MESH': return group
+    if not clamp: return group
+    if obj.type != 'MESH': raise ValueError(f'{obj.name}: clamp= thins a line point by point, which takes a mesh; a {obj.type.lower()} takes an outline without it')
     import cel_check
     left = cel_check._room(obj, width, clamp); own = obj.vertex_groups.get(group) if group else None
     if own: left = [x * next((g.weight for g in v.groups if g.group == own.index), 0.0) for x, v in zip(left, obj.data.vertices)]
@@ -362,11 +395,13 @@ def ink(obj, width, color='#3a2a35', group=None, taper=None, clamp=0.0):
     """The outline: a copy of the skin, turned inside out and grown a little, so only its rim shows. Even all round, and it moves with rigs.
     group: a vertex group that scales the width (0 no line). taper=(z0, z1) thins the line toward z1, in the object's own heights.
     For a line of the same thickness on screen at any distance, take width from px().
-    clamp: the share of a gap that the line may take, 0 off, about .33 usual. From each point the free distance along its normal, to the
+    clamp: the share of a gap that the line may take, 0 off, about .45 usual. From each point the free distance along its normal, to the
     nearest surface that faces it and is not its own neighbourhood, is measured on the meshes as drawn (all visible ones, so a collar
     knows the neck); the line there is at most clamp times that. Elsewhere it keeps the width. It is measured once, as the scene stands,
     and stored in the vertex group 'ink gap': fingers spread afterwards keep their thin line, fingers closed afterwards can fill
-    again. Call ink() again to measure a pose, and after moving or adding what the line should give room to."""
+    again. Measure it in the tightest pose, or call ink() again for each pose, and after moving or adding what the line should give room
+    to; cel_check.check says when the shape is not the one measured. The width lives on the points of the stored mesh: a coarse one
+    (a plain box) can only thin whole sides. Two lines meet in a gap: each takes its share, so keep it under .5."""
     clamp = _clamp(clamp)
     if not obj.data.materials: raise ValueError(f'{obj.name}: give it its colour before its line')
     mat = _ink_material(color)
