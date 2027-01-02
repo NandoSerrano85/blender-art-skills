@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: street-from-pieces
+expected_outcome: |
+  street.glb holds a short street of houses built from pieces that repeat: many objects share few meshes and one material, the pieces stand on a grid, and no gap shows between two houses that touch.
