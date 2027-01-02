@@ -108,6 +108,7 @@ jobs:
       # Headless it reads and compiles shaders; test_meadow_game also draws, on a screen of xvfb with Vulkan in software (see above).
       - run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb mesa-vulkan-drivers libvulkan1
+          test -d /usr/share/vulkan/icd.d || { echo "::error::/usr/share/vulkan/icd.d is not there after installing mesa-vulkan-drivers: Godot would have no driver to draw with"; exit 1; }
           sudo mv /usr/share/vulkan/icd.d /opt/godot-vulkan
           echo "GODOT_VK_DRIVERS=/opt/godot-vulkan" >> "$GITHUB_ENV"
           curl -sSfL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.6-stable/Godot_v4.6-stable_linux.x86_64.zip
