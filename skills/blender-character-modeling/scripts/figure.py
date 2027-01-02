@@ -438,6 +438,7 @@ class Head:
         """Nose, lips and chin from a side drawing: the middle line of the face goes through it, and what that adds fades out to each side.
         points: (y, z, width) from below to above, in head heights: y as in the model (negative is forward), z up from the chin, width how
         far to each side it still shows (head.mm turns millimetres into head heights). Call it before anything is drawn on the face."""
+        if getattr(self, 'socket', None): raise ValueError('profile: give the side line before eye_set.socket cuts the eyes into the head')
         self._line = _side_line(points)
         try: _on_front(self, points)
         except ValueError: self._line = None; raise
@@ -546,6 +547,9 @@ class Head:
         """Project a drawing (x right of the middle, z up from the chin, in head heights) straight back onto the face."""
         o = self.at + Vector((x, -2, z)) * self.size
         ok, p, n, _ = self.mesh.ray_cast(o, Vector((0, 1, 0)))
+        if getattr(self, 'socket', None):              # over an opening of eye_set.socket: the skin as it was before it
+            before = self.socket['surface'].tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
+            if before is not None and (not ok or p.y > self.at.y + (before.y + .004) * self.size): ok, p = True, self.at + before * self.size
         if not ok: p, n = self.at + Vector((x, self.front(max(0, min(1, z))) * .6, z)) * self.size, Vector((0, -1, 0))
         return p + Vector((0, -1, 0)) * lift * self.size
 
