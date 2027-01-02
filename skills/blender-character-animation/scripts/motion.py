@@ -700,6 +700,12 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     if not hasattr(bpy.ops.export_scene, 'fbx'): raise RuntimeError('This Blender has no FBX exporter: enable the add-on "FBX format" (io_scene_fbx).')
     if rig is None and not meshes: raise ValueError('export_fbx needs a rig, or a list of meshes to write without one')
     meshes = list(meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
+    import rig_check
+    with rig_check.out_of_edit(meshes): return _export_fbx(path, rig, meshes, check)
+
+
+def _export_fbx(path, rig, meshes, check):
+    import rig_check
     notes = _handover(rig, meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
@@ -707,12 +713,11 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     vl.objects.active = rig or meshes[0]
     mine = list(_clips(rig)) if rig else []; others = [a for a in bpy.data.actions if a not in mine and not any(a in _clips(o) and a != o.animation_data.action for o in meshes)] if rig else []
     loose = [a.name for a in others if a.users <= a.use_fake_user and 'clip' not in a and (ps := {c.data_path for c in curves(a)}) and all(q.startswith('pose.bones[') and _there(rig, q) for q in ps)]
-    import rig_check
     bars = []                                               # the exporter writes every action whose curves all fit the rig, whoever it belongs to:
     try:                                                    # one curve that fits nothing keeps those of other characters out, and is taken away again
         for a in others:
             for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
-        with rig_check.cut_for_fbx(meshes, not keyed):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
+        with rig_check.cut_for_fbx(meshes, posed=rig is None):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
             bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
                                      use_triangles=False, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
                                      path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
@@ -722,7 +727,7 @@ def export_fbx(path, rig=None, meshes=None, check=True):
         for o, was in before: o.select_set(was)
         vl.objects.active = active
     if not check: return path
-    try: notes += rig_check.normals_apart(path, meshes, not keyed)
+    try: notes += rig_check.normals_apart(path, meshes, posed=rig is None, ours=True)
     except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
     try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
@@ -815,6 +820,7 @@ def _handover(rig, meshes):
         s = o.matrix_world.to_scale()
         if any(abs(x - 1) > 1e-3 for x in s): notes.append(must(f'{o.name} has a scale of {s.x:.3g}, {s.y:.3g}, {s.z:.3g} that is not applied: it is written into the file, and an engine reads sizes, physics and bone lengths wrong', 'Apply it first (intake.clean does)'))
     for o in meshes:
+        if o.library and any(len(p.vertices) > 3 for p in o.data.polygons): notes.append(must(f'{o.name} is linked from another file, so its faces cannot be cut into triangles for an FBX', 'Make it local first (Object > Relations > Make Local), then export'))
         if not o.data.polygons: continue
         bm = bmesh.new(); bm.from_mesh(o.data)
         shell = bm.faces.layers.int.get('ink_shell')            # an outline that toon.ink_mesh put in the mesh is a copy turned inside out on purpose

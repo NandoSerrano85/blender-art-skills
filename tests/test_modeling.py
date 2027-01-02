@@ -600,7 +600,7 @@ def _():
         for roll in (0, 1):
             o = _spike(f'spike{swap}{roll}', swap, roll); r = mesh_check.self_hits(o, quiet=True); files = {k: _there_and_back(o, k) for k in ('glb', 'stl', 'fbx')}; only = files['fbx'] > 0 == r['inside']; told += only
             expect((r['inside'], r['other']) == ((6, 0) if swap == roll else (0, 6)) and files['glb'] == files['stl'] == r['inside'] and len(mesh_check.crossing(o.data)) == 5, f'top {swap}, first corner {roll}: {r["inside"]} triangles and {r["other"]} another way here, {files} in the files')
-            expect(flagged(r['notes'], 'pass through the same skin') if r['inside'] else [n.severity for n in r['notes']] == ['should fix'] and 'cut as an .fbx' in r['notes'][0] and 'first at 0.' in r['notes'][0] and r['where'], f'{r["notes"]}')
+            expect(flagged(r['notes'], 'pass through the same skin') if r['inside'] else [n.severity for n in r['notes']] == ['should fix'] and 'cut by Ctrl+T' in r['notes'][0] and 'first at 0.' in r['notes'][0] and r['where'], f'{r["notes"]}')
             if only:
                 keep = o.data.copy(); mesh_check.as_drawn(o); files = {k: _there_and_back(o, k) for k in ('glb', 'stl', 'fbx')}; r = mesh_check.self_hits(o, quiet=True); expect(not r['notes'] and not any(files.values()), f'after as_drawn: {r["notes"]}, {files}')
                 o.data = keep; bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.mesh.quads_convert_to_tris(); bpy.ops.object.mode_set(mode='OBJECT'); expect(mesh_check.self_hits(o, quiet=True)['inside'] == 6, 'Ctrl+T does no harm any more: say so in the guide')

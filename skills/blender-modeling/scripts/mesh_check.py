@@ -860,7 +860,7 @@ def _of(what, key, kind, wide=1):
 
 def _cuts(me):
     """The points of a mesh, and the ways in which its faces are cut into triangles: (V, [(T, of), ...]), the triangles and the face that each belongs to. First the cut that Blender draws and that the glTF and
-    STL exports write, corner for corner, for the crossing test hears the order of the corners. When a face is bent, two more: the cut of Blender's triangulate operator, which the FBX export and Ctrl+T make,
+    STL exports write, corner for corner, for the crossing test hears the order of the corners. When a face is bent, two more: the cut of Blender's triangulate operator, which Blender's own FBX export (File > Export) and Ctrl+T make,
     and each quad from its first corner, as many readers of a file with quads do. Each is a whole cut, to be tested by itself: a thin wall has both its sides cut by one rule in a file, never by two."""
     import numpy as np
     me.calc_loop_triangles(); V = _of(me.vertices, 'co', np.float32, 3).astype(float); T, of = _of(me.loop_triangles, 'vertices', np.int32, 3), _of(me.loop_triangles, 'polygon_index', np.int32); out = [(T, of)]
@@ -891,7 +891,7 @@ def _through(bm):
 
 def as_drawn(obj):
     """Cut the faces of a mesh into the triangles that Blender draws and that the .glb and .stl hold, so that every file has the same ones. For a mesh that self_hits finds sound as drawn and not when it is cut
-    another way: Ctrl+T, like the .fbx, may take the other diagonal. UV maps, materials, shape keys, weights and custom normals stay. Returns how many faces were cut."""
+    another way: Ctrl+T, like Blender's own FBX export (File > Export), may take the other diagonal. UV maps, materials, shape keys, weights and custom normals stay. Returns how many faces were cut."""
     me = obj.data; held = [m.name for m in obj.modifiers if m.show_viewport and m.type != 'ARMATURE']
     if held: raise ValueError(f'{obj.name} has modifiers ({", ".join(held[:3])}) that come after the cut: apply them first')
     own = me.has_custom_normals; bm = bmesh.new(); bm.from_mesh(me); bm.normal_update(); n = sum(len(f.verts) > 3 for f in bm.faces)
@@ -913,7 +913,7 @@ def as_drawn(obj):
 
 def self_hits(obj, quiet=False):
     """Where a mesh passes through itself. {'inside': triangles that cross another one of the same connected skin, 'other': when there are none, how many
-    do once the bent faces are cut as an .fbx or a program that reads quads cuts them, 'between': triangles that cross another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
+    do once the bent faces are cut by Ctrl+T, by Blender's own FBX export or by a program that reads quads, 'between': triangles that cross another shell, 'flat': faces that lie in the plane of another face and on top of it, 'double': faces that exist twice, 'inverted': shells
     that face inward and are not a hollow inside another, 'shells', 'where': the middle of the first crossing in the world, 'notes'}.
     It looks at the triangles that Blender draws and that the .glb and .stl hold. Crossings between shells are how hair, buttons and handles are built and slicers merge them; inside one skin they break bakes, cloth and prints."""
     import numpy as np
@@ -955,7 +955,7 @@ def self_hits(obj, quiet=False):
     else: away = None
     bm.free(); at = lambda p: f' (first at {", ".join(f"{x:.3g}" for x in p)})' if p else ''; spot = at(out['where'])
     if out['inside']: notes.append(must(f'{out["inside"]} triangles pass through the same skin{spot}', 'Pull the folds apart, or fuse them (build.fuse) and lay quads over the result: bakes, cloth and slicers all go wrong there'))
-    if out['other']: notes.append(should(f'{out["other"]} triangles pass through the same skin{at(away)} once the bent faces are cut as an .fbx or a program that reads quads cuts them; as Blender draws them none does', 'mesh_check.as_drawn(obj) fixes the cut that is drawn, for every file. Ctrl+T may choose the other one'))
+    if out['other']: notes.append(should(f'{out["other"]} triangles pass through the same skin{at(away)} once the bent faces are cut by Ctrl+T, by Blender\'s own FBX export (File > Export) or by a program that reads quads; as Blender draws them, and as motion.export_fbx and export.prop write them, none does', 'mesh_check.as_drawn(obj) fixes the cut that is drawn, for every file. Ctrl+T may choose the other one'))
     if out['double'] or out['flat']: notes.append(must(f'{out["double"] + out["flat"]} faces lie exactly on top of others' + ('' if out['inside'] or not out['flat'] else spot), 'Delete the copies, or move one part off by a hair: two faces in one place flicker'))
     if out['inverted']: notes.append(must(f'{out["inverted"]} closed shell{"s" * (out["inverted"] > 1)} facing inward and not inside another', 'Recalculate normals outside, shell by shell'))
     if out['between']: notes.append(note(f'{out["between"]} faces cross into another shell', 'Fine for a picture, a game and most slicers, which merge them; for resin and for glass join them with a boolean union'))
@@ -975,7 +975,7 @@ def crossing(me):
 
 
 def _agree(me):
-    """Let every quad begin at a corner from which Blender's triangulate operator cuts it, so that the drawn cut, the .fbx and a reader of quads take the same diagonal. No point moves; UV maps and the
+    """Let every quad begin at a corner from which Blender's triangulate operator cuts it, so that the drawn cut, Blender's own FBX export and a reader of quads take the same diagonal. No point moves; UV maps and the
     rest of what the corners carry turn along. The cure for a thin wall whose two sides are cut against each other."""
     import numpy as np
     V, cuts = _cuts(me)

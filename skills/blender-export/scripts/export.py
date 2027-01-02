@@ -699,12 +699,13 @@ def prop(obj, path, target=None, bake=None, size=2048, lights='keep', compress=N
     bake: a folder for pictures; materials that only Blender can read are baked into them (blender-textures). lights: 'keep' or 'drop'.
     compress: 'draco', where the target reads it. Returns report(path) with the notes of the export in front; the file is written either way."""
     objs = [obj, *obj.children_recursive]
-    return _write(path, objs, _target(path, target), 'prop', obj, bake, size, lights, compress, instancing, check, budget)
+    with rig_check.out_of_edit(objs): return _write(path, objs, _target(path, target), 'prop', obj, bake, size, lights, compress, instancing, check, budget)
 
 
 def scene(path, target=None, bake=None, size=1024, lights='keep', compress=None, instancing=False, check=True, budget=None):
     """Write everything the render of this scene would show, where it stands, with its lights and cameras. Arguments as prop()."""
-    return _write(path, list(bpy.context.scene.objects), _target(path, target), 'scene', None, bake, size, lights, compress, instancing, check, budget)
+    objs = list(bpy.context.scene.objects)
+    with rig_check.out_of_edit(objs): return _write(path, objs, _target(path, target), 'scene', None, bake, size, lights, compress, instancing, check, budget)
 
 
 def _write(path, objs, target, scope, root, bake, size, lights, compress, instancing, check, budget):
@@ -749,7 +750,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     modified = [o for o in as_is if any(m.type != 'ARMATURE' and m.show_render for m in o.modifiers)]
     keyed = [o for o in as_is if o.type == 'MESH' and o.data.shape_keys]
     apply_modifiers = not any(o in keyed for o in modified)
-    if not apply_modifiers: notes.append(should(f'{", ".join(o.name for o in modified if o in keyed)} has shape keys, so no modifier of a thing that moves is applied', 'Apply the modifiers by hand where the shape keys allow it'))
+    if not apply_modifiers: notes.append(should(f'{", ".join(o.name for o in modified if o in keyed)} has shape keys, so ' + ('its modifiers are not applied' if ending == '.fbx' else 'no modifier of a thing that moves is applied'), 'Apply the modifiers by hand where the shape keys allow it'))
     for o in as_is:
         scale = o.matrix_world.to_scale()
         if any(abs(x - 1) > 1e-3 for x in scale): notes.append(must(f'{o.name} goes out as it is ({why[o] or "parented with what moves"}), with a scale of {scale.x:.3g}, {scale.y:.3g}, {scale.z:.3g} that is not applied', 'Apply it (intake.clean does)'))
@@ -842,13 +843,13 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
             with _staged(path, [look.beside(os.path.abspath(path))] if gltf and _look_due(list(objs), copied) else [], notes) as staged:
                 if gltf: _gltf(staged, opts, apply_modifiers, compress, instancing)
                 elif ending == '.fbx':
-                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], apply_modifiers): _fbx(staged, opts, apply_modifiers, unreal, not as_is)
+                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is)
                 else: _usd(staged, opts)
         finally:
             for socket, value in faint: socket.default_value = value
         found, looked, why = {}, set(), {}
         if check and ending == '.fbx':
-            try: notes += rig_check.normals_apart(path, [o for o in out if o.type == 'MESH'], apply_modifiers)
+            try: notes += rig_check.normals_apart(path, [o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out), ours=True)
             except Exception as ex: notes.append(should(f'the normals in the file could not be compared with the scene: {type(ex).__name__}: {ex}'))
         if check:
             try:
