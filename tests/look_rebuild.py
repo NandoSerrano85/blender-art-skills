@@ -45,6 +45,8 @@ def build(mat,e,L,stored_normal=False):
         tone=S(lit,e['at'],e['soft'])
         if 'cast' in e: tone=math_('MINIMUM',tone,S(lit,e['cast']['at'],e['cast']['soft']))
         col=mix(shadow,base,tone)
+        if 'lift' in e:
+            u=e['lift']; col=mix(col,lin(u['colour']),math_('MULTIPLY',S(vec('DOT_PRODUCT',n_,v),u['edge'],u['soft']),math_('SUBTRACT',1.0,tone)))
         if 'deep' in e: col=mix(lin(e['deep']['colour']),col,S(lit,e['deep']['at'],e['deep']['soft']))
         if 'fade' in e:
             z=N('ShaderNodeSeparateXYZ'); nt.links.new(g.outputs['Position'],z.inputs[0]); f=e['fade']
