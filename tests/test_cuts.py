@@ -9,6 +9,7 @@ import bpy, bmesh
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import figure as f, figure_check as fc, mesh_check, toon
+import eye_set as es
 from make_head_main import BUILDS, measure
 from make_head_cuts import measure as chosen
 
@@ -25,6 +26,7 @@ LINE = [(y / MM, z / MM, wide / MM) for y, z, wide in SIDE]
 PLACES = {'eye_x': 40 / MM, 'eye_z': 92 / MM, 'eye_width': 42 / MM, 'eye_height': 27 / MM, 'nose_z': 61 / MM, 'mouth_z': 33 / MM, 'mouth_width': .07}
 FAR = .530      # what far_eye reads on the drawing
 COARSE = dict(segments=64, levels=48)      # for the cases that build many heads
+SEEN = .05      # mm of a 240 mm head: two flat sheets that cross by less look the same (the standard head's curved face gives up to .03)
 MATS = ('white', 'iris', 'iris_low', 'pupil', 'glint', 'lash', 'brow', 'line', 'inside', 'tongue', 'fold')
 
 
@@ -396,6 +398,18 @@ def _():
     expect(plain != co(**f.CUTS['young'])[0], 'the young head is the same')
     near(co(face={'eye_height': .16})[1]['eye_height'], .16, 1e-9, 'eye_height beside the standard'); near(co(face={'eye_height': .16})[1]['eye_z'], face['eye_z'], 1e-9, 'eye_z of the standard')
     expect(co(form=0)[0] != plain, 'form=0 beside the standard changes nothing')
+    std = f.CUTS['grown']; bare = co(plain=True)[0]
+    expect(bare != plain, 'plain=True gives the same head: the standard head has no face of its own in clay')
+    expect(bare == co(rows=[tuple(v * 1.0 for v in r) for r in std['rows']], face=std['face'], plain=True)[0], 'plain=True is not the bare cuts')
+    rows = [list(r) for r in std['rows']]; rows[5][1] += .004
+    expect(co(rows=rows, face=std['face'])[0] == co(rows=rows, face=std['face'], plain=True)[0], 'rows of a person\'s own were given the standard face')
+    reset(); h = f.Head.from_cuts(); es.jaw_line(h); expect([tuple(v.co) for v in h.mesh.data.vertices] == plain, 'jaw_line on the standard head moves it a second time')
+    try: es.jaw_line(h, .5)
+    except ValueError as e: expect('plain=True' in str(e), f'refused with: {e}')
+    else: expect(False, 'another amount on a head that has its face was not refused')
+    for given, want in (({}, plain), ({'plain': True}, bare)):
+        reset(); path = out('cuts_plain.json'); f.save_face(f.Head.from_cuts(**given), path)
+        expect(co(face=f.load_face(path))[0] == want, f'a saved standard head with {given} is not built again')
 
 
 
@@ -427,7 +441,7 @@ def _():
         hits = []
         for p in o.data.polygons:
             c = sum((pts[i] for i in p.vertices), Vector()) / len(p.vertices); ok, q, _, _ = h.mesh.ray_cast(Vector((c.x, c.y - 1, c.z)), Vector((0, 1, 0)))
-            if ok: hits.append(c.y < q.y - 1e-7)
+            if ok: hits.append(c.y < q.y - SEEN * h.size / MM)
         return sum(hits) / len(hits)
     for name, given in f.CUTS.items():
         reset(); h = build(**given); parts = f.expressions(h, mats()); bpy.context.view_layer.update()
@@ -568,7 +582,7 @@ def _():
                 for i, o in enumerate(eye[1:], 1):
                     for p in o.data.polygons:
                         c = sum((o.data.vertices[j].co for j in p.vertices), Vector()) / len(p.vertices); at = first(trees[i], c)
-                        under = [u.name for u, t in zip(eye, trees[:i]) if (q := first(t, c))[0] is not None and at[0] is not None and q[3] < at[3] - 1e-7]
+                        under = [u.name for u, t in zip(eye, trees[:i]) if (q := first(t, c))[0] is not None and at[0] is not None and q[3] < at[3] - SEEN * h.size / MM]
                         expect(not under, f'{name}, look {look}: {o.name} lies under {under}')
         for wide_open in (1, 0):                    # each drawn thing of the eye, open and shut, lies within 1.2 mm of the skin
             reset(); h = build(**given); m = mats(); parts = f.eyes(h, m, open=wide_open); bpy.context.view_layer.update()
