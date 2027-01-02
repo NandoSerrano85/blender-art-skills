@@ -935,7 +935,7 @@ FINGERS = ('index', 'middle', 'ring', 'little')
 SOFT = .008                                               # how far the flesh of the palm and of the thumb's ball gives round what is held, m
 
 
-THUMB = (50, 60, 80)                                      # the most a thumb does, degrees: its first bone away from rest, and its two joints
+THUMB = (80, 60, 80)                                      # the most a thumb does, degrees: its first bone away from rest, and its two joints
 
 
 def _mesh_of(objects, M, plain=False):
@@ -1037,10 +1037,25 @@ def grip(rig, prop, side, meshes=None, near=None, quiet=False):
     for (two, one), d in across.items():
         if d > 2 * near: notes.append(must(f'the {two} finger passes {mm(d)} through the {one} finger', 'Key the two with less lean toward each other (motion.hand_poses), or hold it again (motion.hold)', object=prop.name))
     notes += [must(f'the thumb does what no thumb does: {line}', 'Hold it again (motion.hold), or give the pose other thumb directions (motion.hand_poses)', object=prop.name) for line in _thumb_past(rig, side)]
+    if _thumb_behind(rig, side): notes.append(must(f'the thumb lies on the palm\'s side of {prop.name}: nothing closes the grip, and it can slide out past the palm', 'Hold it again (motion.hold), or turn the thumb round to the side the fingertips are on (motion.hand_poses)', object=prop.name))
     palm = min((held(p) for o in meshes for p in _palm_points(rig, side, o)), default=0.0)
     if palm > max(near, .005 * scale): notes.append(must(f'the grip of {prop.name} lies {mm(palm)} off the palm', 'Hold it again (motion.hold), which sets the grip against the palm', object=prop.name))
     finding.done(notes, prop.name, 'rig_check.grip', quiet, f'{prop.name}: held, fingertips within {mm(max(gap.values(), default=0))}')
     return {'gap': {k: v for k, v in gap.items()}, 'deep': -min(deep.values(), default=0.0), 'notes': notes}
+
+
+def _thumb_behind(rig, side):
+    """Is the thumb's tip behind what the four fingers close round, seen from where their tips come down? Then it does not oppose them."""
+    B = rig.pose.bones; names = [f'{f} {k}.{side}' for f in FINGERS for k in (1, 2, 3)]
+    if any(n not in B for n in (*names, 'thumb 3.' + side, 'hand.' + side)): return False
+    at = rig.matrix_world
+    joints = [[at @ B[f'{f} {k}.{side}'].head for k in (1, 2, 3)] + [at @ B[f'{f} 3.{side}'].tail] for f in FINGERS]
+    mean = lambda ps: sum(ps, Vector()) / len(ps)
+    knuckles = mean([j[0] for j in joints]); along = (knuckles - at @ B['hand.' + side].head).normalized()
+    front = mean([j[2] for j in joints]) - knuckles; front -= along * front.dot(along)
+    if front.length < .1 * (knuckles - at @ B['hand.' + side].head).length: return False      # the fingers are straight: they close round nothing
+    heart = mean([p for j in joints for p in j])
+    return (at @ B['thumb 3.' + side].tail - heart).dot(front.normalized()) < 0
 
 
 def _palm_points(rig, side, mesh):

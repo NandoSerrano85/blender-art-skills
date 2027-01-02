@@ -2030,6 +2030,11 @@ def _():
     expect(stray == 0, f'{stray} points follow two fingers at once, or a finger from outside the hand'); z = rc.stress(rig, L.mesh, ['thumb 1.L', 'index 1.L', 'middle 2.L', 'little 1.R'], quiet=True)
     expect(z['stretch'] < 3, f'a finger tears the skin: {z}'); metric('fingers.stretch', z['stretch'], 'lower')
     palm = rc._palm(rig, rig.data.bones['index 1.L']); expect(palm.z < .3 or abs(palm.y) > .3, f'the palm faces {tuple(palm)}')
+    B = f.body(1.6, 6.5); made, bound = (f.retopo(B, subdivide=0, fingers=True, name=n).mesh for n in ('as built', 'bound')); m.bind_auto(bound, m.rig('again', f.retopo(B, fingers=True).bones))
+    own = [i for i, x in enumerate(made.data.attributes['own weights'].data) if x.value]
+    weights = lambda o, i: {o.vertex_groups[g.group].name: g.weight for g in o.data.vertices[i].groups if g.weight > .005 and o.vertex_groups[g.group].name in rig.data.bones}
+    off = max(abs(a.get(n, 0) / sum(a.values()) - b.get(n, 0) / sum(b.values())) for a, b in ((weights(made, i), weights(bound, i)) for i in own) for n in {*a, *b})
+    expect(own and off < .05, f'a point of a hand lost the weights it was built with: one is {off:.2f} off')
 
 
 @case('twist bones keep a turned wrist round: 74% without, over 88% with two, and the elbow bends as before')

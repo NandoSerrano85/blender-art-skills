@@ -118,6 +118,21 @@ def _():
     metric('fist: thumb past the outline of the fingers, share of the hand', out, 'lower'); metric('fist: thumb tip from the middle bones, share of the hand', far, 'lower')
 
 
+@case('the thumb comes round the other side of a held grip and closes it; one left on the palm\'s side is a finding')
+def _():
+    for heads in (6, 4):
+        _, rig = built(heads); prop = sword()
+        for part in [c for c in prop.children if c.type == 'MESH']: bpy.data.objects.remove(part)      # a bare handle: a guard is in the way of a large chibi thumb
+        got = m.hold(rig, 'L', prop, frame=None); h = hands.Hand(rig, 'L'); P = rig.pose.bones
+        tip = P['thumb 3.L'].tail; front = (got['at'] - tip).dot(h.back)
+        expect(not got['notes'], f'{heads} heads: {[str(n) for n in got["notes"]]}')
+        expect(front > got['diameter'] * .25, f'{heads} heads: the tip of the thumb is {front * 1000:.0f} mm in front of the middle of the grip')
+        expect(not said(rc.grip(rig, prop, 'L', quiet=True)['notes'], "palm's side"), f'{heads} heads: a thumb in front of the grip is called behind it')
+        want = dict(got['rows']); want['thumb'] = [h.to(.75, .45, .45).normalized()] * 3; want['face'] = -h.back
+        hands._key(rig, 'L', h, want, None)
+        notes = rc.grip(rig, prop, 'L', quiet=True)['notes']; expect(said(notes, "palm's side"), f'{heads} heads, the thumb behind the grip: {[str(n) for n in notes]}')
+
+
 @case('each hand pose gives the angles of the table back, the same on both hands')
 def _():
     _, rig = built(); worst = off = 0.0

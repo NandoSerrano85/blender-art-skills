@@ -125,6 +125,7 @@ review: {} is all black: its highest value is {}
 review: {} is all white: its lowest value is {}
 rig_check: the grip of {} lies {} off the palm
 rig_check: the thumb does what no thumb does: {}
+rig_check: the thumb lies on the palm's side of {}: nothing closes the grip, and
 rig_check: the {} finger passes {} through the {} finger
 rig_check: the thumb passes {} through the fingers
 rig_check: the {} finger stands {} off {}

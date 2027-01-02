@@ -10,13 +10,13 @@ SIZES = 'hands of wrong proportions are reported'
 
 FIXES = [
     ('hands: a fist is folded shut', HA,
-     "_FIST = [(-4, 85, 102, 70, 0), (-1, 90, 108, 65, 0),", "_FIST = [(-4, 45, 60, 40, 0), (-1, 45, 60, 40, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
+     "_FIST = [(-4, 77, 116, 95, 0), (-1, 82, 128, 95, 0),", "_FIST = [(-4, 45, 60, 40, 0), (-1, 45, 60, 40, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: the fingertips of a fist reach the palm', HA,
-     "_FIST = [(-4, 85, 102, 70, 0),", "_FIST = [(-4, 85, 80, 70, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
+     "_FIST = [(-4, 77, 116, 95, 0),", "_FIST = [(-4, 77, 70, 60, 0),", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: the fingertips of a fist do not pass into the palm', HA,
-     "(-1, 90, 108, 65, 0), (2, 89,", "(-1, 90, 122, 92, 0), (2, 89,", 'test_hands', 'a fist and a pointing hand are closed'),
+     "(-1, 82, 128, 95, 0), (2, 81,", "(-1, 98, 140, 95, 0), (2, 81,", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: the thumb of a fist lies on the fingers', HA,
-     "_OVER = [(.77, .34, -.54), (.25, -.32, -.91), (.08, -.97, -.25)]", "_OVER = [(.72, .58, -.38), (.86, .30, -.41), (.90, .14, -.41)]", 'test_hands', 'a fist and a pointing hand are closed'),
+     "_OVER = [(.74, .34, -.58), (.3, -.48, -.82), (.4, -.91, -.06)]", "_OVER = [(.72, .58, -.38), (.86, .30, -.41), (.90, .14, -.41)]", 'test_hands', 'a fist and a pointing hand are closed'),
     ('hands: a finger that stands off the held thing is reported', RC,
      "if gap.get(f, 0) > near:", "if False:", 'test_hands', GRIP_CASE),
     ('hands: a part of the hand inside the held thing is reported', RC,
@@ -103,4 +103,10 @@ FIXES = [
      "notes += hands(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']", "pass", 'test_hands', 'hands of wrong proportions'),
     ('hands: fingers are not forgiven like the flesh of the palm', RC,
      "-(soft if who in ('hand', 'ball') else near):", "-(soft):", 'test_hands', 'a sword off the palm'),
+    ('hands: a thumb behind the grip is reported', RC,
+     'if _thumb_behind(rig, side): notes.append', 'if False: notes.append', 'test_hands', 'the thumb comes round the other side'),
+    ('hands: the held thumb is sent round to the fingertips\' side', HA,
+     'target = c + ax * ((spot - c).dot(ax)', 'target_ = c + ax * ((spot - c).dot(ax)', 'test_hands', 'the thumb comes round the other side'),
+    ('hands: a skin weight counts by its share in the search', HA,
+     "if at.get(g.group) in rig.data.bones]; total = sum(w for _, w in shares) or 1.0", "if at.get(g.group) in rig.data.bones]; total = 1.0", 'test_hands', 'the thumb comes round the other side'),
 ]
