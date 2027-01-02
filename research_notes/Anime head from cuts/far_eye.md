@@ -36,9 +36,6 @@ The table above keeps the kit's own eye places. The drawn test face of `tests/te
 |---|---|---|---|---|
 | far eye at 30 degrees | 0.40 | 0.70 | 0.77 | 0.81 |
 
-## Proposed, and waiting for the owner
+## What came of it
 
-- Exponent **4 to 5** at the eyes for an anime face from cuts.
-- The check (`figure_check.face(head, parts, table='anime')`) asks for a far eye of at least **0.70 at 30 degrees**. Today's head keeps 0.67 and a round drawn face 0.40; both are reported.
-
-No default is set by these yet: `from_cuts` takes the exponent from the rows, and the kit's own `Head()` is unchanged.
+The owner judged this sheet flat. The proposals that stood here (exponent 4 to 5, a limit of 0.70) are withdrawn: see [face_form.md](face_form.md). `from_cuts` takes the exponent from the rows, and the kit's own `Head()` is unchanged.

@@ -594,7 +594,7 @@ _PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', '
 
 # A drawn anime face, held only when asked for (face(table='anime')): (low, high, what is said). Heights are from the chin in shares of chin to
 # crown without hair. Andrew DiZenzo's anime-pilot gives them for two characters from two artists (references/from-drawings.md); the room on
-# each side is ours. far_eye is ours, measured on the kit's head: research_notes/Anime head from cuts.
+# each side is ours. relief and far_eye are ours, measured on the kit's heads: research_notes/Anime head from cuts.
 ANIME = {
     'eyes_up':     (.36, .40, 'the middle of the eyes is {} up the head'),
     'brows_up':    (.47, .53, 'the brows are {} up the head'),
@@ -607,7 +607,8 @@ ANIME = {
     'eye_gap':     (1.0, 1.4, 'between the eyes lie {} eye widths'),
     'ear_top':     (.45, .55, 'the ears end {} up the head: level with the brows is usual'),
     'ear_bottom':  (.21, .31, 'the ears begin {} up the head: level with the tip of the nose is usual'),
-    'far_eye':     (.70, 1.01, 'with the head turned 30 degrees the far eye keeps {} of its width: a face this round across the eyes loses it'),
+    'far_eye':     (.50, 1.01, 'with the head turned 30 degrees the far eye keeps {} of its width: a face this round across the eyes loses it'),
+    'relief':      (.005, 1.0, 'between brows and mouth the front leaves a smooth curve by only {} of the head\'s height: a flat slab with no hollows, cheeks or muzzle'),
 }
 
 
@@ -621,7 +622,19 @@ def _table_of(table):
     return {k: (*(given[k] if k in given else v[:2]), v[2]) for k, v in ANIME.items() if k not in given or given[k] is not None}
 
 
-def _proportions(head, parts, points, front, ears_):
+def _relief(points, faces, low, high):
+    """How much form the front has from `low` to `high` (head heights): up and down lines beside the nose, and how far each leaves the best
+    smooth curve (a parabola) through it, as one root mean square in head heights. A face that is one slab, however wide and flat, has hardly any."""
+    import numpy as np
+    tree = BVHTree.FromPolygons(points, faces); zs = np.linspace(low, high, 48); A = np.c_[np.ones_like(zs), zs, zs * zs]; off = []
+    for x in (s * v for s in (1, -1) for v in (.08, .11, .14, .17, .20)):
+        hits = [tree.ray_cast(Vector((x, -2, float(z))), Vector((0, 1, 0)))[0] for z in zs]
+        if any(h is None for h in hits): continue
+        y = np.array([h.y for h in hits]); off.append(y - A @ np.linalg.lstsq(A, y, rcond=None)[0])
+    return float(np.sqrt((np.array(off) ** 2).mean())) if off else None
+
+
+def _proportions(head, parts, points, faces, front, ears_):
     """What of the anime table can be measured on this head, as {name: value}."""
     got = {}
     span = lambda k, i: (min(p[i] for p in front[k]), max(p[i] for p in front[k]))
@@ -656,6 +669,7 @@ def _proportions(head, parts, points, front, ears_):
     if outer: got['ear_bottom'], got['ear_top'] = (sum(v) / len(outer) for v in zip(*outer))
     seen = far_eye(head, parts)
     if seen is not None: got['far_eye'] = seen
+    if 'eyes_up' in got and 'mouth_up' in got: got['relief'] = _relief(points, faces, got['mouth_up'], got['eyes_up'] + .11)
     return got
 
 
@@ -807,12 +821,12 @@ def face(head, parts=(), age=None, quiet=False, table=None):
         if years >= 18 and eye_z is not None:
             held.append('eyes')
             if eye_z < GROWN_EYES: notes.append(note(f'the eyes are {eye_z:.2f} of the head above the chin: measured grown people have .46 to .54 on average, and eyes this low read young', "figure.Head(age=...) raises them, or face={'eye_z': .47}"))
-    measured = _proportions(head, parts, P, front, ears_) if limits and not joined else {}
+    measured = _proportions(head, parts, P, faces, front, ears_) if limits and not joined else {}
     for k, (low, high, says) in limits.items():
         v = measured.get(k)
         if v is None or low <= v <= high: continue
-        show = (lambda x: f'{x:.2f}') if k == 'eye_gap' else (lambda x: f'{100 * x:.0f} %')
-        usual = f'at least {show(low)}' if k == 'far_eye' else f'{show(low)} to {show(high)}'
+        show = (lambda x: f'{x:.2f}') if k == 'eye_gap' else (lambda x: f'{100 * x:.1f} %') if k == 'relief' else (lambda x: f'{100 * x:.0f} %')
+        usual = f'at least {show(low)}' if k in ('far_eye', 'relief') else f'{show(low)} to {show(high)}'
         notes.append(note(f'{says.format(show(v))}: a drawn anime face has {usual}', 'A head to match a drawing is built with figure.Head.from_cuts; what is drawn on it is placed with eyes(), mouth() and nose(), mm=True' ))
     aside = f' (not judged: {", ".join(left_out[:6])}{" ..." if len(left_out) > 6 else ""})' if left_out else ''
     _say(quiet, notes, f'{mesh.name}: the face is sound' + (f' (limits by age held: {", ".join(held)})' if held else '') + aside, mesh.name, 'face')

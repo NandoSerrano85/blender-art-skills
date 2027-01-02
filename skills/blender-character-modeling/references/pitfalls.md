@@ -23,8 +23,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| The far eye shrinks to a sliver when the head turns | The head is round across the eyes: at 30 degrees `Head()` keeps 67 % of the eye, a face of exponent 2 drawn on narrower lines 40 % | `Head.from_cuts` with an exponent of 4 to 5 at the height of the eyes; then `face(head, parts, table='anime')` | `figure_check.face`, `figure_check.far_eye` |
-| The near eye is a thin line seen from the side | A face that is flat in front turns its drawn eyes with it: 42 % of the eye shows at 90 degrees on `Head()`, 14 % at exponent 4 | A lower exponent, or accept it for views near the front (`research_notes/Anime head from cuts` in the repository) | eye |
+| The far eye shrinks to a sliver when the head turns | The head is round across the eyes: at 30 degrees `Head()` keeps 67 % of the eye, a face of exponent 2 drawn on narrower lines 40 % | `Head.from_cuts` with a band of about 2.8 at the height of the eyes; then `face(head, parts, table='anime')` | `figure_check.face`, `figure_check.far_eye` |
+| The face looks flat: one slab from brows to mouth, a straight wall from the side | Rows alone, or a high exponent over much of the face: nothing is hollow or full | Keep the forms of `from_cuts` (`form=`) and the exponent's band narrow; look at it grey, without eyes | `figure_check.face` |
 
 ## People of every age
 

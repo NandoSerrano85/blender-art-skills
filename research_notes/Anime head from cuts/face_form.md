@@ -1,0 +1,38 @@
+# A face with form (issue 130, second answer to the gate)
+
+The first sheet (`far_eye.jpg`) was judged flat: from brows to mouth the face was one slab, and at 90 degrees the front was a straight wall. This is the answer. Measured on 2 January 2027 with Blender 5.3.1.
+
+## What changed
+
+- The flat part is a **band at the eyes only**: the exponent is 2.8 at the middle of the eyes and back to 2.35 at the brows and at the middle of the cheeks. At 4 the band showed as a crease across brow and cheek.
+- **Soft forms** stand on the rows, each one factor in `from_cuts(form=)`: brow, a hollow behind each eye (deeper at the outer corner), the bridge of the nose, cheeks, muzzle, lips, chin, temples and jaw turning away. All sizes are by eye.
+- **Egg normals at 0.6**, not 1: at 1 the shade lost cheek and nose.
+
+![today's head, the head of the first sheet and the new one at 0, 30, 60 and 90 degrees: grey without eyes, with eyes, two tones](face_form.jpg)
+
+One key light from the viewer's left and above (45 degrees), a weak fill from the other side, nothing from the camera; the camera and the lights are the same for all.
+
+## Numbers
+
+| Head | form between brows and mouth | far eye at 20, 30, 40 degrees |
+|---|---|---|
+| today | 0.66 % of head height | 0.81, 0.67, 0.52 |
+| first sheet (exponent 4, no form) | 0.28 % | 0.90, 0.81, 0.70 |
+| new | 1.23 % | 0.71, 0.53, 0.36 |
+| the new head's rows without the forms | 0.35 % | 0.76, 0.61, 0.45 |
+
+**Form** is what `figure_check` calls `relief`: on up and down lines beside the nose, from the mouth to a little over the eyes, how far the front leaves the best parabola through it (root mean square). Under 0.5 % is reported as a flat slab. The nose and the side line are left out, so a profile alone does not pass.
+
+## What it costs: the far eye
+
+The far eye keeps **0.53** at 30 degrees. That is less than today's head (0.67), and the 0.70 that was hoped for is not reached. Form won, as asked. Where it goes, measured on an earlier state of this head: the exponent is the main part (the same head with 4 in the band gave 0.68, with the crease), the forms take about 0.08, and eyes placed as a drawing places them (a narrow face, eyes far out) start nearer the turn than the kit's. The check's limit is therefore 0.50 for now: it still names a round face (0.40).
+
+## What is still weak
+
+- The eyes are the drawn table's: low and wide. The face reads cool and grown, not young. Taller eyes are one number.
+- The lower face is long with a pointed chin.
+- In two tones the edge of the shade is still uneven at the side of the head (hair covers it there), and there is a small break under the lower lip from the front.
+- The far eye, above. Issue 132 (the face reshaped with the view) is the way to have both.
+- The rings round eyes, nose and mouth are not in the mesh (issue 155).
+
+Nothing is a settled default before the owner has looked.

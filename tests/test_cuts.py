@@ -12,22 +12,25 @@ from make_head_main import BUILDS, measure
 
 MM = 240        # the head of the drawing, chin to crown without hair, in millimetres
 # The front and side drawing, in millimetres: height, half width, depth before and behind the middle, y of the widest place, exponent.
-FRONT = [(0, 3, 80, -70, -74, 2.3), (3, 11, 85, -62, -68, 2.3), (11, 23, 89, -40, -55, 2.4), (30, 44, 91, -5, -42, 2.7), (53, 58, 93, 30, -20, 3.5), (75, 68, 95, 58, -8, 4.5),
-         (96, 72, 96, 85, 5, 5.0), (120, 78, 98, 100, 10, 4.5), (140, 86, 100, 105, 14, 3.5), (178, 88, 96, 102, 16, 2.5), (210, 66, 70, 78, 16, 2.35), (230, 37, 40, 50, 16, 2.35), (240, 3, -6, 12, 8, 2.35)]
+FRONT = [(0, 3, 80, -70, -74, 2.3), (5, 15, 86, -59, -65, 2.3), (30, 46, 92, -5, -40, 2.35), (62, 66, 94, 47, -15, 2.35), (92, 76, 96, 80, 1, 2.8), (122, 83, 99, 99, 10, 2.35),
+         (140, 86, 101, 104, 13, 2.35), (160, 87, 99, 105, 15, 2.35), (180, 85, 93, 101, 16, 2.35), (199, 79, 83, 91, 16, 2.35), (214, 68, 69, 78, 16, 2.35), (226, 53, 51, 64, 15, 2.35),
+         (234, 37, 33, 49, 13, 2.35), (238, 23, 19, 35, 12, 2.35), (240, 3, -6, 12, 8, 2.35)]
 # The side line of nose, lips and chin: y (forward is negative), height, and how far to each side it still shows.
 SIDE = [(-82, 4, 14), (-91, 14, 18), (-92, 24, 18), (-94, 29, 14), (-94, 34, 16), (-93, 40, 12), (-96, 46, 10), (-102, 60, 8), (-106, 63, 7), (-99, 68, 7), (-97, 84, 8), (-97, 100, 8)]
 ROWS = [(z / MM, w / MM, front / MM, back / MM, widest / MM, n) for z, w, front, back, widest, n in FRONT]
 LINE = [(y / MM, z / MM, wide / MM) for y, z, wide in SIDE]
+# where the drawn face lies: the forms stand by it
+PLACES = {'eye_x': 40 / MM, 'eye_z': 92 / MM, 'eye_width': 42 / MM, 'eye_height': 27 / MM, 'nose_z': 61 / MM, 'mouth_z': 33 / MM, 'mouth_width': .07}
 MATS = ('white', 'iris', 'iris_low', 'pupil', 'glint', 'lash', 'brow', 'line', 'inside', 'tongue', 'fold')
 
 
 def mats(): return {k: bpy.data.materials.new(k) for k in MATS}
 
 
-def drawn(rows=ROWS, eyes={}, mouth={}, nose={}, ears={}):
+def drawn(rows=ROWS, eyes={}, mouth={}, nose={}, ears={}, form=None, line=LINE):
     """The head of the drawing with its face, everything placed in millimetres."""
-    reset(); h = f.Head.from_cuts(rows, profile=LINE); m = mats()
-    parts = (f.eyes(h, m, **{'x': 39, 'z': 92, 'width': 39, 'height': 25, 'brow': 34, 'mm': True, **eyes})
+    reset(); h = f.Head.from_cuts(rows, profile=line, face=PLACES, form=form); m = mats()
+    parts = (f.eyes(h, m, **{'x': 40, 'z': 92, 'width': 42, 'height': 26, 'brow': 34, 'mm': True, **eyes})
              + f.mouth(h, m, **{'z': 32, 'width': 16, 'mm': True, **mouth}) + f.nose(h, m['line'], **{'z': 61, 'mm': True, **nose})
              + f.ears(h, m['line'], **{'z': .375, 'size': .19, **ears}))
     return h, parts
@@ -60,7 +63,7 @@ def _():
 
 @case('from cuts: the built head has each row\'s half width and depths, and eases between them')
 def _():
-    reset(); h = f.Head.from_cuts(ROWS, size=MM / 1000, at=(0, 0, .5))
+    reset(); h = f.Head.from_cuts(ROWS, size=MM / 1000, at=(0, 0, .5), form=0)
     for z, w, front, back, widest, _n in ROWS[1:-1]:
         near(hit(h, 0, 0, z, (0, 1, 0)).y * MM, -front * MM, 1, f'front at {z * MM:.0f} mm')
         near(hit(h, 0, 0, z, (0, -1, 0)).y * MM, back * MM, 1, f'back at {z * MM:.0f} mm')
@@ -70,13 +73,13 @@ def _():
     z = (ROWS[4][0] + ROWS[5][0]) / 2; x = hit(h, 0, ROWS[4][4], z, (-1, 0, 0)).x * MM
     expect(ROWS[4][1] * MM < x < ROWS[5][1] * MM, f'half way between two rows the half width is {x:.1f} mm')
     expect(not mesh_check.self_hits(h.mesh, quiet=True)['inside'], 'the skin passes through itself')
-    flat, round_ = (h.local(math.radians(35), z_).x / h.w(z_) for z_ in (96 / MM, 3 / MM))
-    expect(flat > round_ + .06, f'at 35 degrees the cut at the eyes reaches {flat:.2f} of its width and the one at the chin {round_:.2f}: the exponent is lost')
+    flat, round_ = (h.local(math.radians(45), z_).x / h.w(z_) for z_ in (92 / MM, 5 / MM))
+    expect(flat > round_ + .025, f'at 45 degrees the cut at the eyes reaches {flat:.2f} of its width and the one at the chin {round_:.2f}: the exponent is lost')
 
 
 @case('from cuts: the kit\'s own skull written as rows lies within 1 mm of Head(), and a cuts head gives its rows back')
 def _():
-    reset(); old = f.Head(); new = f.Head.from_cuts(old.cuts(), name='again')
+    reset(); old = f.Head(); new = f.Head.from_cuts(old.cuts(), name='again', form=0)
     worst = 0
     for i in range(121):
         for j in range(72):
@@ -84,6 +87,38 @@ def _():
             worst = max(worst, (new.mesh.closest_point_on_mesh(p)[1] - p).length)
     expect(worst < .001, f'the skull from rows is {worst * 1000:.2f} mm off')
     expect(new.cuts() == old.cuts(), 'the rows that built a head are not the rows it gives')
+
+
+@case('the soft forms: each moves the skin where it says, by its factor, and 0 leaves the bare rows')
+def _():
+    def front(x, z, **kw):
+        reset(); h = f.Head.from_cuts(ROWS, face=PLACES, **kw); return hit(h, x, 0, z, (0, 1, 0)).y * MM
+    ex, ez, mz = PLACES['eye_x'], PLACES['eye_z'], PLACES['mouth_z']
+    where = {'brow': (ex, ez + .11, -1), 'hollow': (ex, ez, 1), 'bridge': (0, PLACES['nose_z'] + .01, -1), 'cheek': (ex + .03, ez - .13, -1), 'muzzle': (0, mz + .035, -1),
+             'lips': (0, mz + .015, -1), 'chin': (0, .045, -1), 'temple': (.30, ez + .08, 1), 'jaw': (.13, .11, 1)}
+    expect(set(where) == set(f.FORM), f'a form without a place here: {set(f.FORM) ^ set(where)}')
+    for name, (x, z, way) in where.items():
+        none, one, two = (front(x, z, form={**dict.fromkeys(f.FORM, 0), name: k}) for k in (0, 1, 2))
+        expect((one - none) * way > .6, f'{name} moved the skin by {one - none:.2f} mm at its place')
+        near(two - none, 2 * (one - none), .15, f'{name} at 2')
+    bare = front(ex, ez, form=0); near(bare, front(ex, ez, form=dict.fromkeys(f.FORM, 0)), 1e-6, 'form=0')
+    expect(abs(front(ex, ez) - bare) > 2, 'no form is the default')
+    expect(front(ex + .075, ez, form={'hollow': 2}) - front(ex + .075, ez, form={'hollow': 0}) > front(ex - .075, ez, form={'hollow': 2}) - front(ex - .075, ez, form={'hollow': 0}) + .5, 'the outer corner of the hollow is no deeper than the inner one')
+    refused(('no form called', 'nostril'), lambda: f.Head.from_cuts(ROWS, form={'nostril': 1}))
+    refused(('factor',), lambda: f.Head.from_cuts(ROWS, form={'cheek': 5}))
+    refused(('factor',), lambda: f.Head.from_cuts(ROWS, form=-1))
+
+
+@case('a face that is one slab between brows and mouth is named, and one with form is not')
+def _():
+    h, parts = drawn(); r = fc.face(h, parts, table='anime', quiet=True)
+    expect(not flagged(r['notes'], 'smooth curve') and r['table']['relief'] > .008, f'the drawing: {r["table"]["relief"]}')
+    for what, kw in (('the bare rows', dict(form=0)), ('the bare rows with a side line', dict(form=0, line=LINE))):
+        h, parts = drawn(**kw); got = fc.face(h, parts, table='anime', quiet=True)
+        expect(flagged(got['notes'], 'smooth curve', 'flat slab'), f'{what}: {got["table"]["relief"]}')
+    reset(); old = f.Head(); rows = [r_[:5] + (2.35 + 1.65 * math.exp(-((r_[0] - .42) / .22) ** 2),) for r_ in old.cuts()]
+    reset(); h = f.Head.from_cuts(rows, form=0); m = mats(); slab = fc.face(h, f.eyes(h, m) + f.mouth(h, m), table='anime', quiet=True)
+    expect(flagged(slab['notes'], 'smooth curve'), f'the head of the first sheet: {slab["table"]["relief"]}')
 
 
 @case('the side line: the middle of the face goes through it, it fades out sideways, and profile() does the same later')
@@ -182,7 +217,7 @@ def _():
     r = fc.face(h, parts, table='anime', quiet=True); expect(not flagged(r['notes'], 'far eye'), f'the flat face: {flat}')
     h, parts = drawn(rows=[r_[:5] + (2.0,) for r_ in ROWS]); round_ = fc.far_eye(h, parts)
     expect(flagged(fc.face(h, parts, table='anime', quiet=True)['notes'], 'far eye'), f'a round face keeps {round_} and passes')
-    expect(round_ < flat - .2, f'round {round_}, flat {flat}')
+    expect(round_ < flat - .1, f'round {round_}, flat {flat}')
     near(fc.far_eye(h, parts, 0), 1, 1e-9, 'from the front'); expect(fc.far_eye(h, parts, 40) < round_ < fc.far_eye(h, parts, 20), 'a larger turn keeps more')
     expect(fc.far_eye(h, parts, 90) < .1, 'an eye behind the head is still seen')
     expect(fc.far_eye(h, []) is None, 'a width of no eye')
@@ -204,7 +239,7 @@ def sun(round_, up):
 
 @case('egg normals: one shade edge across each cheek where the skin\'s own give more, and the back, the chin\'s underside and the .glb are kept')
 def _():
-    reset(); h = f.Head.from_cuts(ROWS, profile=LINE); me = h.mesh.data
+    reset(); h = f.Head.from_cuts(ROWS, profile=LINE, face=PLACES); me = h.mesh.data
     own = [tuple(n.vector) for n in me.corner_normals]
     lights, heights = [sun(75, 10), sun(-75, 10), sun(45, 0), sun(45, 30)], (60 / MM, 63 / MM, 80 / MM, 96 / MM)
     before = max(cheek_edges(h, z, l) for z in heights for l in lights); expect(before > 1, f'the skin\'s own normals already give {before} edge')
@@ -225,7 +260,7 @@ def _():
     path = out('egg.glb'); bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True)
     reset(); bpy.ops.import_scene.gltf(filepath=path); o = next(o for o in bpy.context.scene.objects if o.type == 'MESH'); o.data.update()
     got = {tuple(round(c, 4) for c in o.data.vertices[l.vertex_index].co): Vector(n.vector) for l, n in zip(o.data.loops, o.data.corner_normals)}
-    reset(); h = f.Head.from_cuts(ROWS, profile=LINE); toon.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask); me = h.mesh.data
+    reset(); h = f.Head.from_cuts(ROWS, profile=LINE, face=PLACES); toon.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask); me = h.mesh.data
     off = [(Vector(n.vector) - got[k]).length for l, n in zip(me.loops, me.corner_normals) if (k := tuple(round(c, 4) for c in me.vertices[l.vertex_index].co)) in got]
     expect(len(off) > .9 * len(me.loops) and sorted(off)[int(.99 * len(off))] < .03, f'the normals did not leave in the file: {len(off)} found, worst 1 % over {sorted(off)[int(.99 * len(off))]:.3f}')
 

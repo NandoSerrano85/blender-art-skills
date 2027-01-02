@@ -218,6 +218,23 @@ def _side_line(points):
     return z[0], z[-1], _curve(list(zip(z, y))), _curve(list(zip(z, wide)))
 
 
+# The soft forms of a head from cuts, each a factor: 1 is the shape of a good anime figure, 0 leaves it out, 2 is the most.
+FORM = {'brow': 'the brow stands a little forward', 'hollow': 'a hollow behind each drawn eye, deeper at the outer corner', 'bridge': 'a bridge from between the eyes to the tip of the nose',
+        'cheek': 'full cheeks under the eyes, fullest below the outer corner', 'muzzle': 'the slight muzzle that carries the mouth', 'lips': 'a step at the lips',
+        'chin': 'a hollow under the lip and a round chin', 'temple': 'temples that turn away', 'jaw': 'the side of the jaw turns away'}
+
+
+def _form(form):
+    """Every factor of FORM: one number for all, or a dictionary for some of them (the others stay at 1)."""
+    if form is None: form = {}
+    given = form if isinstance(form, dict) else {k: form for k in FORM}
+    odd = sorted(set(map(str, given)) - set(FORM))
+    if odd: raise ValueError(f'from_cuts: no form called {", ".join(odd)}. There are: {", ".join(FORM)}')
+    for k, v in given.items():
+        if not isinstance(v, numbers.Real) or not 0 <= v <= 2: raise ValueError(f'from_cuts: form {k}={v!r} is not a factor from 0 to 2')
+    return {k: float(given.get(k, 1)) for k in FORM}
+
+
 class Head:
     """An illustrated head: big cranium, small chin, flat face planes, and the shallow eye sockets that make drawn eyes sit in the face.
     jaw 0 is a sharp chin, 1 a square one. cheeks widens the lower face (young, cute). nose is the size of the tip. Realistic heads need
@@ -269,7 +286,7 @@ class Head:
         self.shape = [(p - self.at) / self.size for p in v]        # the points as built, in head units and in the mesh's order: figure_check.face finds the head by them
 
     @classmethod
-    def from_cuts(cls, rows, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None):
+    def from_cuts(cls, rows, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None):
         """A head from level cuts measured off drawings, chin to crown. The method (a table of cuts with an exponent each, a traced side line,
         coordinates in millimetres) is Andrew DiZenzo's anime-pilot (MIT, references/anime-pilot-licence.txt); the code is ours.
 
@@ -278,7 +295,10 @@ class Head:
         outline of the front half, 2 an ellipse, more a flatter face that turns harder at the temples. The back half stays that of Head().
         Heights between two rows are eased. head.cuts() gives the rows of any head, so one of the kit's can be the start.
         profile: the side line of nose, lips and chin, as head.profile takes it. ears: {'z':, 'size':, 'out':} as in CONTROLS; f.ears builds them.
-        face: CONTROLS that place what is drawn on the head (eye_z, mouth_z ...). The controls that shape the skin do nothing here: rows do."""
+        face: CONTROLS that place what is drawn on the head (eye_x, eye_z, eye_width, eye_height, nose_z, mouth_z ...), and the forms with it.
+        The controls that shape the skin do nothing here: rows and form do.
+        form: the soft forms on the cuts (FORM): one factor for all, or {'cheek': 1.4, 'jaw': 0}; 0 is the bare rows. With a side line the
+        middle of the face is that line, and the forms stand beside it."""
         T = _rows(rows)
         self = cls.__new__(cls); self.size, self.at, self.age, self._cut = size, Vector(at), getattr(face, 'age', None), T
         odd = sorted(set(ears or ()) - {'z', 'size', 'out'})
@@ -286,7 +306,7 @@ class Head:
         placed = {'ear_' + k: v for k, v in (ears or {}).items()}
         if placed and isinstance(face or {}, dict): face = {**(face or {}), **placed}
         self.face, self.face_given = _face(None, face, {}), True
-        self.nose, self._side = self.face['nose'], lambda z: Head._SIDE
+        self.nose, self._side, self.form = self.face['nose'], lambda z: Head._SIDE, _form(form)
         z = [r[0] for r in T]
         self.w, front, self.back, self._mid, self._n = (_curve(list(zip(z, [r[i] for r in T]))) for i in range(1, 6))
         self.front = lambda h: -front(h)
@@ -337,6 +357,30 @@ class Head:
             p = self.shape[loop.vertex_index]; layer.data[loop.index].uv = (p.x * self.size * 1000, p.z * self.size * 1000)
         return layer
 
+    def _formed(self, x, z, w):
+        """How far forward the soft forms move the skin at x, z, where the cut is w to each side. Placed by the drawn face (.face)."""
+        F, K = self.face, self.form
+        ex, ez, ew, eh, nz, mz = (F[k] for k in ('eye_x', 'eye_z', 'eye_width', 'eye_height', 'nose_z', 'mouth_z'))
+        ax = abs(x); bell = lambda *t: math.exp(-sum(v * v for v in t)); soft = lambda *t: math.exp(-sum(v * v for v in t) ** 2)
+        ease = lambda t: (t := max(0.0, min(1.0, t))) * t * (3 - 2 * t)
+        top = ez + eh / 2 + .060                                                 # where a drawn brow lies
+        y = .012 * K['brow'] * bell((z - top - .004) / .058) * ease((ex + ew * .6 - ax) / .14 + .5)
+        u = max(-1.0, min(1.0, (ax - ex) / (ew / 2)))                            # -1 the inner corner, 1 the outer
+        y -= K['hollow'] * (.031 + .012 * u) * bell((ax - ex) / (ew * .66), (z - ez + .004) / (eh * .5 + .030))
+        y -= .008 * K['bridge'] * bell(x / .05, (z - ez - .020) / .040)          # in at the top of the nose
+        # the bridge: from nothing above the eyes, out and down to the tip, and back under it
+        t = (ez + .06 - z) / max(ez + .06 - nz, .02)
+        if t > 0:
+            high = .034 * min(t, 1) ** 1.8 if t <= 1 else .034 * math.exp(-((t - 1) * (ez + .06 - nz) / .016) ** 2)
+            y += K['bridge'] * high * bell(x / (.016 + .016 * min(t, 1)))
+        y += .034 * K['cheek'] * bell((ax - ex - ew * .2) / .095, (z - ez + .130) / .075)
+        y += .020 * K['muzzle'] * bell(x / .095, (z - mz - .008) / .058)
+        y += K['lips'] * (.004 * bell(x / .045, (z - mz - .015) / .012) + .002 * bell(x / .038, (z - mz + .017) / .012) - .003 * bell(x / .055, (z - mz) / .008))
+        y += K['chin'] * (.016 * bell(x / .065, (z - .045) / .032) - .004 * bell(x / .075, (z - mz + .048) / .024))
+        y -= .030 * K['temple'] * ease((ax / w - .5) / .5) * bell((z - ez - .08) / .17)
+        y -= .032 * K['jaw'] * ease((ax / w - .45) / .55) * bell((z - .11) / .11)
+        return y
+
     def _traced(self, x, z):
         """How far forward or back (y) the side line moves the skin at x, z."""
         z0, z1, ys, wide = self._line
@@ -353,7 +397,9 @@ class Head:
         if hasattr(self, '_cut'):
             mid, s, c = self._mid(zz), math.sin(a), math.cos(a); n = self._n(zz) if c > 0 else 2.35
             r = (abs(s) ** n + abs(c) ** n) ** (-1 / n); x, y = w * s * r, mid + ((mid - fr) if c > 0 else (bk - mid)) * -c * r
-            if features and c > 0 and self._line: y += self._traced(x, z) * min(1.0, c / .3)
+            if features and c > 0:
+                y -= self._formed(x, z, w) * min(1.0, c / .3)
+                if self._line: y += self._traced(x, z) * min(1.0, c / .3)
             return Vector((x, y, z))
         mid = fr + min(w * 1.05, (bk - fr) * .5) if bk - fr > 1e-6 else fr
         s, c = math.sin(a), math.cos(a); p = 2 / 2.35

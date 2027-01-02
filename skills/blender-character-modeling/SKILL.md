@@ -66,7 +66,7 @@ Given drawings of one character to match, or a face that stays close but off, wo
 
 The kit gives a sound stylised start, not a finished design. Change something in every part: the brow angle, the lock that falls across the eye, the collar. For cel shading use the materials from `blender-cel-shading`; for realism sculpt over it, as described in `references/heads.md`.
 
-**A head to match a drawing:** `f.Head.from_cuts(rows, profile=side_line)`, then `eyes`, `mouth`, `nose` with `mm=True`, `fc.face(h, parts, table='anime')`, and for a cel look `t.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask)`. Rows and numbers: `references/from-drawings.md`.
+**A head to match a drawing:** `f.Head.from_cuts(rows, profile=side_line)`, then `eyes`, `mouth`, `nose` with `mm=True`, `fc.face(h, parts, table='anime')`, and for a cel look `t.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask, amount=.6)`. Look at it grey and without eyes first: it must read as a face. Rows and numbers: `references/from-drawings.md`.
 
 ## What makes a face appealing
 
