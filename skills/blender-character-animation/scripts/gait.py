@@ -10,6 +10,7 @@ Every joint is keyed on every frame, without IK, so the clip exports as it stand
 small one steps faster, as a short pendulum swings faster. Where the numbers come from is in references/joints.md.
 """
 import json, math, zlib
+import contextlib, io, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'gait.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion
@@ -45,6 +46,7 @@ def _ease(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
 
 class _Figure:
     """A person's skeleton with what walk and jump both need: feet that turn about heel or ball, arms that hang clear of the hips, and the keys."""
+    ASK = 'gait'                                            # the module that a message tells the caller to call again
     def __init__(self, rig, names, what):
         self.rig = rig; self.what = what; self.p = p = joints._need(rig, names, 'hips', 'spine', 'chest', 'foot.L', 'foot.R', 'arm.L', 'arm.R', 'low.L', 'low.R'); self.b = b = joints.Body(p); self.g = p.bone
         motion._posed(rig); lost = [j for j, s in (('hip', '.L'), ('hip', '.R'), ('trunk', ''), ('ankle', '.L'), ('ankle', '.R')) if p.path(j, s) is None and p.bone['spine'] != p.bone['hips']]
@@ -109,10 +111,13 @@ class _Figure:
     def begin(self, name):
         """The clip to key into: new, or one of this name that was keyed here before. A clip of that name that someone made by hand is not written over."""
         act = next((a for a in motion._clips(self.rig) if a.name == name), None)
-        if act and 'gait' not in act and any(c.data_path.startswith('pose.bones') for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves): raise ValueError(f'{self.what}: {self.rig.name} already has a clip called {name} that was not made here, and its keys would be mixed up with these. Give this one a name: gait.{self.what}({self.rig.name}, name="...")')
-        if act and act.get('keyed') and self.print(act) != act['keyed']: raise ValueError(f'{self.what}: the clip {name} of {self.rig.name} was changed by hand after it was made here, and making it again would write over that. Nothing was keyed. Give the new one a name: gait.{self.what}({self.rig.name}, name="..."), or remove the old one first: bpy.data.actions.remove(bpy.data.actions["{act.name}"])')
+        mine = 'paces' if self.ASK == 'motion' else 'gait'
+        if act and 'gait' in act and act.get('maker', 'gait') != mine: raise ValueError(f'{self.what}: the clip {name} of {self.rig.name} was made by {"motion.gait" if mine == "gait" else "the gait module"}, which works another way. Give this one its own name: {self.ASK}.{self.what}({self.rig.name}, name="..."), or remove the other first: bpy.data.actions.remove(bpy.data.actions["{act.name}"])')
+        if act and 'gait' not in act and any(c.data_path.startswith('pose.bones') for layer in act.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves): raise ValueError(f'{self.what}: {self.rig.name} already has a clip called {name} that was not made here, and its keys would be mixed up with these. Give this one a name: {self.ASK}.{self.what}({self.rig.name}, name="...")')
+        if act and act.get('keyed') and self.print(act) != act['keyed']: raise ValueError(f'{self.what}: the clip {name} of {self.rig.name} was changed by hand after it was made here, and making it again would write over that. Nothing was keyed. Give the new one a name: {self.ASK}.{self.what}({self.rig.name}, name="..."), or remove the old one first: bpy.data.actions.remove(bpy.data.actions["{act.name}"])')
         if not joints._clip(self.rig): joints.sound(self.p, self.what)      # with a clip before this one, the rig goes back to rest between the two
-        return motion.clip(self.rig, name)
+        with contextlib.redirect_stdout(io.StringIO() if act and 'gait' in act else sys.stdout):      # its own clip made again: the old keys are cleared (key), so nothing is to be said
+            return motion.clip(self.rig, name)
 
     def print(self, act):
         """A number for the keys of the bones this skill keys in a clip, to see whether anyone changed them since."""
@@ -124,9 +129,11 @@ class _Figure:
         g = self.g; top = self.rig.data.bones[g['hips']].parent; act = joints._clip(self.rig); bones = next(iter(rows.values()))[0]; own = tuple(f'pose.bones["{n}"]' for n in bones)
         if 'gait' in act:                                   # a clip of this name that was keyed here before: what it had beyond these frames, and its way through the room, would stay in it
             for c in list(motion.of(self.rig)):
-                old = [x for x in c.keyframe_points if round(x.co[0]) not in rows] if c.data_path.startswith(own) else []
+                old = [x for x in c.keyframe_points if round(x.co[0] * 2) / 2 not in rows] if c.data_path.startswith(own) else []
                 for x in reversed(old): c.keyframe_points.remove(x, fast=True)
                 if old: c.update()
+                if c.data_path.startswith(own):
+                    for m_ in [m_ for m_ in c.modifiers if m_.type == 'STEPPED']: c.modifiers.remove(m_)      # made again, it is on ones again
             if top and act.get('travel'):
                 for bag in [bag for layer in act.layers for strip in layer.strips for bag in strip.channelbags if bag.slot == self.rig.animation_data.action_slot]:
                     for c in [c for c in bag.fcurves if c.data_path == f'pose.bones["{top.name}"].location']: bag.fcurves.remove(c)

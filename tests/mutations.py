@@ -436,7 +436,7 @@ FIXES = [
     ('the walking clip is not marked as meant', [A + 'gait.py'],
      "if 'meant' in act: del act['meant']", "act['meant'] = {}", 'test_animation', 'keeps its feet where they stand'),
     ('a shorter walk leaves no keys of a longer one behind', [A + 'gait.py'],
-     "if round(x.co[0]) not in rows]", "if False]", 'test_animation', 'keeps its feet where they stand'),
+     "if round(x.co[0] * 2) / 2 not in rows]", "if False]", 'test_animation', 'keeps its feet where they stand'),
     ('a sliding foot is named', [A + 'gait.py'],
      "if out['slide'] > .02:", "if False:", 'test_animation', 'each fault of a walk'),
     ('arms that swing with their own leg are named', [A + 'gait.py'],
