@@ -29,7 +29,7 @@ hc.check(); print(house.triangles(made), 'triangles')
 
 ## The plan
 
-- `Plan(points)`: the outer face of the walls, in metres, clockwise or not. Wall 0 runs from point 0 to point 1. `wall=.3`, `storey=2.7` (floor to floor, .3 of it floor), `plinth=.3`, `walls=` and `upper=` `'brick'` or `'render'`.
+- `Plan(points)`: the outer face of the walls, in metres, clockwise or not. Wall 0 runs from point 0 to point 1; a point in the middle of a straight wall is dropped, and the numbers after it move down one. `wall=.3`, `storey=2.7` (floor to floor, .3 of it floor), `plinth=.3`, `walls=` and `upper=` `'brick'` or `'render'`.
 - `door(wall, at, width=.96, height=2.1)`, `window(wall, at, width=1.1, height=1.2, sill=.9, storey=0)`: width and height are the hole. Keep one head line (sill + height = 2.1) and stand windows of two storeys over each other.
 - One and a half storeys: `Plan(..., knee=1.35)` runs the walls over the top floor into the roof; `window(..., storey=storeys)` is a low window there. Keep the overhang small, or the eaves hide it.
 - `partition(a, b, storey=0)`: straight, from outline to outline; doors go in it as `'p0'`. Partitions that meet each other are not built, so rooms are strips from wall to wall.

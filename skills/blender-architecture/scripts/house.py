@@ -655,8 +655,8 @@ def _downpipes(plan, runs, out, zs, eave, part):
         w, x = min(((w, min(max((end - w.a).dot(w.d), .12), w.L - .12)) for w in plan.walls), key=lambda c: ((end - c[0].at(c[1])).length + (0 if abs(c[0].d.dot((out[run[1]] - end).normalized())) > .9 else 10)))
         foot = w.at(x, -.075); head = w.at(x, -(end - w.at(x)).dot(w.n) - .056)
         if (end - w.at(x)).dot(w.n) < .1: continue
-        z = eave - .115
-        pts = [(head.x, head.y, z - .05), (foot.x, foot.y, z - .05 - (head - foot).length * 1.3), (foot.x, foot.y, .02)]
+        z = eave - .205                                             # straight out of the gutter until it is under the fascia, then back to the wall
+        pts = [(head.x, head.y, eave - .121), (head.x, head.y, z), (foot.x, foot.y, z - (head - foot).length * 1.3), (foot.x, foot.y, .02)]
         pipe = _Mesh(); ring = [(.034 * math.cos(a * math.pi / 4), .034 * math.sin(a * math.pi / 4)) for a in range(8)]
         _tube(pipe, pts, ring, 'metal'); part(f'downpipe {i + 1}', 'downpipe', pipe)
 
