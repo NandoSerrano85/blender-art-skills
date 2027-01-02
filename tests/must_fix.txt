@@ -38,6 +38,7 @@ game: {} holds {} places, the list says {}
 game: {}.meadow.json is not a meadow file of this skill
 game: {}: every vertex colour is white: the paint did not arrive
 game: {}: material {} is a white glow: the paint did not arrive
+game: {}: material {} has lost the picture that cuts its leaf cards out
 game: {}: the leaves have no "open" in the alpha of their colours, so no mas
 game: {}: {} is a field of real grass, {} triangles
 game: {}: {} is missing, which the shader of {} reads

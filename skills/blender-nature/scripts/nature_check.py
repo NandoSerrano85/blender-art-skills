@@ -221,7 +221,7 @@ def budget(objects=None, faces=None, quiet=False):
 
 def level(tree, wanted=None, quiet=False):
     """A drawn tree (drawn.foliage) at the level it is meant for: within the triangle budget of drawn.LEVELS, wood and crown together.
-    wanted: 'near', 'middle' or 'far'; None takes the level the tree says it is."""
+    wanted: 'picture', 'near', 'middle' or 'far'; None takes the level the tree says it is."""
     o = _wood(tree); lv = _leaves(tree); out = []; says = o.get('level')
     if says is None or lv is None: raise ValueError(f'{o.name} is no tree from drawn.foliage')
     wanted = wanted or says

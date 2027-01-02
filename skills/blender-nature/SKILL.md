@@ -89,7 +89,7 @@ t = tree.grow('oak', detail=.15, at=(7, 10, 0));  drawn.foliage(t, land.painted(
 
 Why each part is built as it is, with the numbers: `references/drawn-meadow.md`.
 
-**The meadow in a game** (a free camera, a sun that moves): `import game; game.export('//meadow.glb')` bakes the paint without sun or shadow, writes the masks, the tints and the grass as places, and leaves the scene as it was; `game.check(path)` reads the files. Trees far off: `drawn.foliage(t, material, level='middle')` or `'far'`, checked by `nature_check.level(t)`. The engine's shader, with a Godot one: `references/engine-shader.md`.
+**The meadow in a game** (a free camera, a sun that moves): `import game; game.export('//meadow.glb')` bakes the paint without sun or shadow, writes the masks, the tints and the grass as places, and leaves the scene as it was; `game.check(path)` reads the files. A game's trees are leaf cards: `drawn.foliage(t, material, level='near')`, `'middle'` or `'far'` (the default `'picture'`, every leaf real, is for renders), checked by `nature_check.level(t)`. The engine's shader, with a Godot one: `references/engine-shader.md`.
 
 ## Check
 

@@ -40,14 +40,15 @@ static func build(path: String, sun: DirectionalLight3D = null) -> Node3D:
 			var field := MultiMeshInstance3D.new()
 			field.name = "grass_%d" % k
 			field.multimesh = many
+			field.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF      # the shade between blades is in the paint, and a field costs no shadow pass
 			root.add_child(field)
 		tufts.free()
 	if sun != null:
 		var way := Vector3(data["sun_direction"][0], data["sun_direction"][1], data["sun_direction"][2])
 		sun.look_at_from_position(way * 10.0, Vector3.ZERO)
 		sun.shadow_enabled = true
-		sun.shadow_bias = 0.02                          # the defaults (0.1 and 2.0) lift the light past a blade of grass, and the grass then looks flat
-		sun.shadow_normal_bias = 0.2
+		sun.shadow_bias = 0.05                          # under these a stone shows stripes of its own shadow; the defaults (0.1 and 2.0) lift a trunk off its shadow
+		sun.shadow_normal_bias = 1.2
 	return root
 
 
@@ -63,7 +64,8 @@ static func _paint(mesh: Mesh, shader: Shader, data: Dictionary, grass: bool) ->
 		m.set_shader_parameter("kind", {"rock": 1, "leaf": 2, "grass": 3}.get(kind, 0))
 		m.set_shader_parameter("grass", grass)
 		if was is BaseMaterial3D and was.albedo_texture != null:
-			m.set_shader_parameter("textured", true)
+			m.set_shader_parameter("textured", not said.has("card"))
+			m.set_shader_parameter("card", said.has("card"))
 			m.set_shader_parameter("paint", was.albedo_texture)
 		m.set_shader_parameter("sun_tint", Color.html(data["sun"]))
 		m.set_shader_parameter("shade_tint", Color.html(data["shade"]))

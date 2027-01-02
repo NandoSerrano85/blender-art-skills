@@ -17,8 +17,9 @@ and may move.
 | `meadow.grass.bin` | 14 float32 to a tuft: a 3 x 4 placement row by row (metres, y up), tuft number, 1 if dry. Rows are shuffled |
 | `meadow.meadow.json` | sun direction, the two tints, the step, the masks, the level distances, grass count, per square metre and distance |
 
-Turf and rock carry their paint in a picture (`TEXCOORD_0`); bark, leaves, grass, moss in the vertex colour (`COLOR_0`). The picture was
-the smaller way to hold ground and stone, the vertex colour to hold bark. Every material has `extras.meadow`: `kind` (`turf`, `rock`,
+Turf and rock carry their paint in a picture (`TEXCOORD_0`); bark, grass and moss in the vertex colour (`COLOR_0`). The picture was
+the smaller way to hold ground and stone, the vertex colour to hold bark. Leaf cards carry both: the colour of the cluster in `COLOR_0`,
+times a grey picture of the leaves in `TEXCOORD_0` whose alpha cuts them out (`extras.meadow.card`, glTF `alphaMode: MASK`). Every material has `extras.meadow`: `kind` (`turf`, `rock`,
 `bark`, `leaf`, `grass`, `moss`), `sun`, `shade`, `step`, and `highlight` (leaves) or `dry` (grass).
 
 ## Masks
@@ -49,6 +50,10 @@ Rock: the lit tone grows from half to full, `full = smoothstep(0.075, 1.41, s)`,
 
 Leaves take no cast shadow: the mass turns by its normals.
 
+Leaf cards: `base = COLOR_0.rgb * picture.rgb`; discard where `picture.a < 0.5` (cut out, never blend: the leaves then write depth and
+throw cut shadows). Both sides of a card are lit with the normal in the file, so flip back what the engine flips on a back face. Small
+mipmaps lose alpha and a far crown goes thin, so the shader multiplies alpha by `1 + 0.25 * mip level`.
+
     open = COLOR_0.a * 2 - 1
     l    = dot(N, L) + (open - 0.5) * 1.1
     half = smoothstep(-0.32, 0.16, l)
@@ -57,9 +62,10 @@ Leaves take no cast shadow: the mass turns by its normals.
     tint = mix(0.8 * shade, mix(0.42 * shade + 0.58 * sun, sun, full), half)
     out  = base * tint
 
-Grass: first `base = mix(base, dry, isDry * smoothstep(0.05, 0.85, along))`, then as turf. A blade is lit by the normal it was given,
-from either side. An engine's shadow map is too coarse for blades on blades, so darken the foot:
-`lit *= mix(0.35, 1.0, smoothstep(0.0, 0.6, along))`.
+Grass: first `base = mix(base, dry, isDry * smoothstep(0.05, 0.85, along))`, then as turf. A blade seen from behind is lit from behind
+(leave the engine's flipped normal), as Blender does. Blades throw no shadow (an engine's shadow map is too coarse for blades on blades):
+the shade between them is painted into the export, the foot of a tuft at 0.55 of its colour rising to 1 at 0.8 of its height, and the
+ground's picture down to 0.7 where 40 tufts or more stand on a square metre (`game.GRASS_SHADE`).
 
 ## Grass
 
@@ -69,9 +75,19 @@ far field. A field of real meshes is reported by `game.check`.
 
 ## Levels of a tree
 
-`drawn.foliage(level=...)` on a tree grown again with the same seed: `near` is the picture's tree, `middle` under 8,000 triangles, `far`
-under 2,000. Swap at 40 m and 120 m (1080 lines, 40 degree view); the distances are in the json. `nature_check.level(tree)` checks the
-budget. `drawn.trunk` models bark on the near tree only.
+`drawn.foliage(level=...)` on a tree grown again with the same seed.
+
+| Level | For | Triangles (an oak) | Crown |
+|---|---|---|---|
+| `picture` (default) | pictures in Blender | 940,000, no budget | every leaf real |
+| `near` | a game, to 40 m | 25,000, at most 60,000 | 4,500 bent leaf cards |
+| `middle` | a game, 40 to 120 m | 5,500, at most 10,000 | 1,700 larger cards |
+| `far` | a game, past 120 m | 1,450, at most 1,500 | 540 large cards |
+
+Each card shows one of four pictures of 15 of our own leaves (`land.card_picture`), has the normal of its mass, and a low dark ball
+fills the inside of the mass. The distances (1080 lines, 40 degree view) are in the json. `nature_check.level(tree)` checks the budget.
+`drawn.trunk` models bark on the picture tree only. Cards cost overdraw: a crown close to the camera is drawn many layers deep, so keep
+alpha cut-out (no blending) and turn off depth sorting for it.
 
 ## Godot 4
 
@@ -79,8 +95,8 @@ budget. `drawn.trunk` models bark on the near tree only.
 
     var meadow = preload("meadow.gd").build("res://meadow.glb", $DirectionalLight3D)
 
-Use the Forward+ renderer. The Compatibility renderer shows pale colours and dark grass. A small shadow bias (0.02) and normal bias (0.2),
-or the light slips past the blades.
+Use the Forward+ renderer. The Compatibility renderer shows pale colours and dark grass. Shadow bias 0.05 and normal bias 1.2: under
+these a stone shows stripes of its own shadow. The grass fields cast no shadow.
 
 ## In Blender, to compare
 
@@ -88,7 +104,7 @@ or the light slips past the blades.
 
 ## What does not come through
 
-- Blades of grass no longer shade each other; the foot is darkened by a fixed rule.
+- Blades of grass do not shade each other: their shade is painted, and does not move with the sun.
 - Cast shadows are the engine's shadow maps.
 - The torn edge of a rock's shade is gone, and its pale worn line no longer dims in shade.
 - Fine grit of the turf is limited by the pixels of the picture.

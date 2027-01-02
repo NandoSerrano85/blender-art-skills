@@ -79,7 +79,8 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
 | `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
-| `test_meadow_game.py` | A drawn meadow written for a game and read back: a tree at three levels, the unlit paint, the masks, the grass as places, the picture beside Blender's, and Godot 4 building it |
+| `test_meadow_game.py` | A drawn meadow written for a game and read back: the unlit paint, the masks, the leaf cards, the grass as places, the picture beside Blender's, and Godot 4 building it |
+| `test_meadow_levels.py` | A tree as leaf cards at three levels: the budgets, and the outline and colour where they swap |
 | `test_export.py` | Props and scenes written to glTF, FBX and USD and read back: sizes, triangle counts, pictures, light strengths, a render of the file beside the scene's, and each fault the report names |
 | `test_export_scene.py` | The hard cases of export, measured on the file opened again: parent trees, normals, instances, movement, baking, what cannot be carried, cut files |
 | `test_environments.py` | The ground, its patch and layers, the scale figure, scatter and its rules, the backdrop, the whole valley of `examples/valley.py` in both looks, and each fault that `environment_check` names |

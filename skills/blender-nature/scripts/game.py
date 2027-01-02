@@ -25,6 +25,8 @@ DRY = .87                                  # the share of tufts above which a tu
 GRASS_FAR = (30.0, 40.0)                   # metres from the camera: tufts thin out from the first and are gone at the second; the ground colour carries the grass
 TEXELS = {'turf': (64, 1024), 'rock': (96, 512)}      # pixels to a metre and the largest picture; everything else is painted on the points
 TEXTURED = ('turf', 'rock')
+GRASS_SHADE = dict(foot=.55, tip=1.0, ground=.3, full=40.0)       # blades do not shade each other in the recipe, so it is painted: a tuft's colour from foot to tip, and the
+                                                              # ground under it darker by up to `ground`, fully so from `full` tufts to a square metre
 MASKS = {                                  # COLOR_0.a, TEXCOORD_1.x and TEXCOORD_1.y, by kind of paint
     'turf': ('1', '0 (the ground does not move)', 'soil: 1 on the path'), 'rock': ('1', '0', 'moss'), 'bark': ('1', 'wind', '0'),
     'leaf': ("open: 0.5 + open / 2; open is 0 under a ball, 1 on top, lower inside", 'wind', 'mass: the ball, (number + 0.5) / 64'),
@@ -103,10 +105,34 @@ def _bake(o, painted, picture=None):
     return made
 
 
-def _plain(name, colour_attribute=None, picture=None, extras=None):
+def _thickness(places, cell=.25):
+    """How many tufts stand on a square metre, as a grid over where they are: -> (grid, its lowest corner, cell), each cell the mean of the nine round it."""
+    lo = places.min(0) - cell; n = np.ceil((places.max(0) - lo) / cell).astype(int) + 2; G = np.zeros((n[1], n[0])); at = ((places - lo) / cell).astype(int); np.add.at(G, (at[:, 1], at[:, 0]), 1.0 / cell ** 2)
+    P = np.pad(G, 1); return sum(P[i:i + n[1], j:j + n[0]] for i in range(3) for j in range(3)) / 9, lo, cell
+
+
+def _under(o, picture, thick, how):
+    """Paints the shade the grass throws on its ground into the ground's picture: darker where the tufts stand thick. The picture is laid from above."""
+    G, lo, cell = thick; px = picture.size[0]; me = o.data; P = np.empty(len(me.vertices) * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3)[:, :2]; a = P.min(0); size = np.maximum(np.ptp(P, axis=0), 1e-6); M = np.array(o.matrix_world)
+    U, V = np.meshgrid((np.arange(px) + .5) / px, (np.arange(px) + .5) / px); local = np.stack([a[0] + U * size[0], a[1] + V * size[1]], -1); world = local @ M[:2, :2].T + M[:2, 3]
+    f = np.clip((world - lo) / cell - .5, 0, None); i = np.clip(f.astype(int), 0, np.array((G.shape[1] - 2, G.shape[0] - 2))); t = np.clip(f - i, 0, 1); x, y = i[..., 0], i[..., 1]
+    d = (G[y, x] * (1 - t[..., 0]) + G[y, x + 1] * t[..., 0]) * (1 - t[..., 1]) + (G[y + 1, x] * (1 - t[..., 0]) + G[y + 1, x + 1] * t[..., 0]) * t[..., 1]
+    k = 1 - how['ground'] * np.clip(d / how['full'], 0, 1); c = np.empty(px * px * 4, np.float32); picture.pixels.foreach_get(c); c = c.reshape(px, px, 4); c[..., :3] *= (k ** (1 / 2.2))[..., None]; picture.pixels.foreach_set(c.ravel()); picture.update()
+
+
+def _foot(x, how):
+    """Paints a tuft darker at the foot than at the tip, by 'along'."""
+    me = x.data; along = _values(me, 'along'); a = me.color_attributes['paint']; c = np.empty(len(a.data) * 4, np.float32); a.data.foreach_get('color', c); c = c.reshape(-1, 4)
+    c[:, :3] *= (how['foot'] + (how['tip'] - how['foot']) * np.clip(along / .8, 0, 1))[:, None]; a.data.foreach_set('color', c.ravel())
+
+
+def _plain(name, colour_attribute=None, picture=None, extras=None, card=None):
     """The material that goes into the file: the baked paint as the base colour, dull, so that a plain viewer shows the paint lit its own way."""
     m = bpy.data.materials.new(name); nt = m.node_tree; b = next(x for x in nt.nodes if x.type == 'BSDF_PRINCIPLED'); b.inputs['Roughness'].default_value = 1.0; b.inputs['Metallic'].default_value = 0.0; b.inputs['Specular IOR Level'].default_value = 0.0
-    if picture: t = nt.nodes.new('ShaderNodeTexImage'); t.image = picture; nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
+    if card:                                                      # leaf cards: the cluster's colour times the grey picture of the leaves, which also cuts them out
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = card; c = nt.nodes.new('ShaderNodeVertexColor'); c.layer_name = colour_attribute; x = nt.nodes.new('ShaderNodeMix'); x.data_type, x.blend_type = 'RGBA', 'MULTIPLY'; x.inputs[0].default_value = 1.0
+        nt.links.new(c.outputs['Color'], x.inputs[6]); nt.links.new(t.outputs['Color'], x.inputs[7]); nt.links.new(x.outputs[2], b.inputs['Base Color']); nt.links.new(t.outputs['Alpha'], b.inputs['Alpha'])
+    elif picture: t = nt.nodes.new('ShaderNodeTexImage'); t.image = picture; nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
     else: t = nt.nodes.new('ShaderNodeVertexColor'); t.layer_name = colour_attribute; nt.links.new(t.outputs['Color'], b.inputs['Base Color'])
     m['meadow'] = extras or {}; return m
 
@@ -118,7 +144,7 @@ def _entry(kind, colours):
     return e
 
 
-def _copy(o, made, plant=None, painted=None):
+def _copy(o, made, plant=None, painted=None, thick=None, blade=False):
     """A stand-in for o that carries the baked paint and the masks. Everything made is put into `made`, to be taken away again."""
     me = o.data.copy(); made['meshes'].append(me); x = bpy.data.objects.new(f'{o.name}_game', me); made['objects'].append(x); bpy.context.scene.collection.objects.link(x)
     x.matrix_world = o.matrix_world.copy()
@@ -140,21 +166,26 @@ def _copy(o, made, plant=None, painted=None):
         for i, mk in zip(slots, masks):
             of = lv[at == i]
             for dst, src in zip((alpha, first, second), mk): dst[of] = src[of]
-    picture = None
+    picture = None; card = land.card_picture() if kind == 'leaf' and 'picture' in me.uv_layers and any(m and m.get('card') for m in o.data.materials) else None
     if kind in TEXTURED and len(slots) == 1:
         _unwrap(x, kind); px = made['pixels'].get(kind) or _picture_size(o, kind); picture = bpy.data.images.new(f'{o.name} paint', px, px, alpha=False); made['images'].append(picture)
     else:
-        me.uv_layers.new(name='picture')                           # empty, so that the masks arrive as the second set
+        if not card: me.uv_layers.new(name='picture')              # empty, so that the masks arrive as the second set
         c = me.color_attributes.new('paint', 'BYTE_COLOR', 'CORNER' if kind == 'rock' else 'POINT'); me.color_attributes.active_color = c
     made['materials'] += [m.name for m in _bake(x, slots, picture)]
-    if picture: picture.pack()
-    else:
+    if picture:
+        if thick and kind == 'turf': _under(o, picture, thick, GRASS_SHADE)
+        picture.pack()
+    elif not card:
         lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv)
         me.uv_layers['picture'].data.foreach_set('uv', np.column_stack([alpha[lv], np.ones(len(lv))]).astype(np.float32).ravel())      # out of Blender as u; _pack moves it into the colour's fourth number
+    if blade and kind == 'grass': _foot(x, GRASS_SHADE)
     uv = me.uv_layers.new(name='masks'); lv = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', lv)
     uv.data.foreach_set('uv', np.column_stack([first[lv], 1 - second[lv]]).astype(np.float32).ravel())       # the exporter turns v over
+    if card:                                                       # a third set that only carries 'open' out of Blender: _pack moves it into the colour's fourth number
+        uv = me.uv_layers.new(name='open'); uv.data.foreach_set('uv', np.column_stack([alpha[lv], np.ones(len(lv))]).astype(np.float32).ravel())
     for i, (k, colours, _) in slots.items():
-        m = _plain(f'{o.name} {k}', None if picture else 'paint', picture, _entry(k, colours)); made['materials'].append(m.name); me.materials[i] = m
+        m = _plain(f'{o.name} {k}', None if picture else 'paint', picture, {**_entry(k, colours), **({'card': 1} if card else {})}, card); made['materials'].append(m.name); me.materials[i] = m
     return x
 
 
@@ -174,8 +205,12 @@ def _pack(path):
     for mesh in j.get('meshes', []):
         for p in mesh['primitives']:
             a = p['attributes']; textured = 'baseColorTexture' in j['materials'][p['material']].get('pbrMetallicRoughness', {}) if 'material' in p else True
+            mat = j['materials'][p['material']] if 'material' in p else {}; card = mat.get('extras', {}).get('meadow', {}).get('card')
+            if card: mat['alphaMode'], mat['alphaCutoff'], mat['doubleSided'] = 'MASK', .5, True
             if 'COLOR_0' in a:
-                c = get(a['COLOR_0']); alpha = get(a['TEXCOORD_0'])[:, :1] if not textured else np.ones((len(c), 1))
+                c = get(a['COLOR_0'])
+                if card: alpha = get(a['TEXCOORD_2'])[:, :1]; new[a.pop('TEXCOORD_2')] = ('VEC2', 5121, np.zeros((1, 2), 'u1'))
+                else: alpha = get(a['TEXCOORD_0'])[:, :1] if not textured else np.ones((len(c), 1))
                 new[a['COLOR_0']] = ('VEC4', 5123, np.round(np.clip(np.column_stack([c[:, :3], alpha]), 0, 1) * 65535).astype('<u2'))
             for name in ('TEXCOORD_0', 'TEXCOORD_1'):
                 if name not in a: continue
@@ -187,7 +222,7 @@ def _pack(path):
         if i in new:
             kind, comp, values = new[i]; wide = values.shape[1] * values.dtype.itemsize; step = wide + -wide % 4
             out = np.zeros((len(values), step), 'u1'); out[:, :wide] = values.view('u1').reshape(len(values), wide)
-            a.update(type=kind, componentType=comp, normalized=True, bufferView=view(out.tobytes(), 34962, step)); a.pop('byteOffset', None); a.pop('min', None); a.pop('max', None)
+            a.update(type=kind, componentType=comp, normalized=True, count=len(values), bufferView=view(out.tobytes(), 34962, step)); a.pop('byteOffset', None); a.pop('min', None); a.pop('max', None)
         else:
             old = j['bufferViews'][a['bufferView']]; wide = np.dtype(_TYPES[a['componentType']]).itemsize * _SIZES[a['type']]; at = old.get('byteOffset', 0) + a.get('byteOffset', 0); step = old.get('byteStride') or wide
             block = np.frombuffer(data, 'u1', step * (a['count'] - 1) + wide, at)[np.arange(a['count'])[:, None] * step + np.arange(wide)]
@@ -253,13 +288,14 @@ def export(path, objects=None, pixels=None, far=GRASS_FAR):
             if o.get('nature') in ('wood', 'crown'):
                 w = o if o.get('nature') == 'wood' else o.parent; base = w.matrix_world.translation.z
                 plants[o.name] = (base, base + float(w.get('height', max(w.dimensions.z, 1.0))) * w.matrix_world.to_scale().z)
-        copies = [_copy(o, made, plants.get(o.name)) for o in solid]; seconds['bake'] = time.time() - t0
+        rows = _covers(covers) if covers else []; thick = _thickness(np.array([M[:2, 3] for _, _, M in rows])) if rows else None
+        copies = [_copy(o, made, plants.get(o.name), thick=thick) for o in solid]; seconds['bake'] = time.time() - t0
         t0 = time.time()
         if copies: _gltf(path, copies)
         if covers:
-            rows = _covers(covers); sources = list(dict.fromkeys(r[1] for r in rows)); tufts = []
+            sources = list(dict.fromkeys(r[1] for r in rows)); tufts = []
             for name in sources:
-                o = bpy.data.objects[name]; x = _copy(o, made); x.matrix_world.identity(); x.name = f'tuft_{len(tufts):02d}'; tufts.append(x)
+                o = bpy.data.objects[name]; x = _copy(o, made, blade=True); x.matrix_world.identity(); x.name = f'tuft_{len(tufts):02d}'; tufts.append(x)
             _gltf(stem + '.grass.glb', tufts); files.append(stem + '.grass.glb')
             rng = np.random.default_rng(1); table = np.empty((len(rows), 14), np.float32); cells = set()
             for k, (_, name, M) in enumerate(rows):
@@ -321,11 +357,12 @@ def _file(path, out, tufts=None):
         for p in mesh['primitives']:
             mat = j['materials'][p['material']] if 'material' in p else {}; e = mat.get('extras', {}).get('meadow'); pbr = mat.get('pbrMetallicRoughness', {}); who = f'{name}: {mesh["name"]}'
             if not e or not e.get('kind'): out.append(should(f'{who}: material {mat.get("name", "none")} says nothing for the shader (no extras.meadow)', 'paint it with land.painted and write it with game.export')); continue
-            textured = 'baseColorTexture' in pbr; need = ['NORMAL', 'TEXCOORD_1'] + (['TEXCOORD_0'] if textured else ['COLOR_0']); lost = [a for a in need if a not in p['attributes']]
+            textured = 'baseColorTexture' in pbr; card = bool(e.get('card')); need = ['NORMAL', 'TEXCOORD_1'] + (['TEXCOORD_0'] if textured else []) + (['COLOR_0'] if card or not textured else []); lost = [a for a in need if a not in p['attributes']]
             if lost: out.append(must(f'{who}: {", ".join(lost)} is missing, which the shader of {e["kind"]} reads', 'write the file with game.export, and let nothing repack it that drops attributes')); continue
             glow = mat.get('emissiveFactor', [0, 0, 0]); base = pbr.get('baseColorFactor', [1, 1, 1, 1])
             if max(glow) > .5 and max(base[:3]) < .1: out.append(must(f'{who}: material {mat["name"]} is a white glow: the paint did not arrive', 'write the file with game.export'))
-            if not textured:
+            if card and not textured: out.append(must(f'{who}: material {mat["name"]} has lost the picture that cuts its leaf cards out', 'write the file with game.export'))
+            if card or not textured:
                 c = get(p['attributes']['COLOR_0'])
                 if c[:, :3].min() > .98: out.append(must(f'{who}: every vertex colour is white: the paint did not arrive', 'bake again with game.export'))
                 if e['kind'] == 'leaf' and (c.shape[1] < 4 or np.ptp(c[:, 3]) < .05): out.append(must(f'{who}: the leaves have no "open" in the alpha of their colours, so no mass turns from light to dark', 'write the file with game.export'))
@@ -363,13 +400,17 @@ def _look(mat, sun):
     tex = next((n.image for n in old.nodes if n.type == 'TEX_IMAGE' and n.image), None)
     n = Nodes(f'engine {mat.name}'); m = n.mat; nt = n.nt
     mix, ramp, math_ = n.mix, n.ramp, n.math
-    if tex: t = n.add('TexImage'); t.image = tex; paint, alpha = t.outputs['Color'], 1.0
+    card = bool(e.get('card'))
+    if card:
+        t = n.add('TexImage'); t.image = tex; c = n.add('VertexColor', layer_name=e['colours']); paint, alpha = mix(1.0, c.outputs['Color'], t.outputs['Color'], 'MULTIPLY'), c.outputs['Alpha']
+    elif tex: t = n.add('TexImage'); t.image = tex; paint, alpha = t.outputs['Color'], 1.0
     else: c = n.add('VertexColor', layer_name=e['colours']); paint, alpha = c.outputs['Color'], c.outputs['Alpha']
     masks = n.add('SeparateXYZ', {'Vector': n.add('UVMap', uv_map=e['uv']).outputs['UV']})
     rgb = lambda h: _lin3(h)
     if kind == 'leaf':
         way = n.add('CombineXYZ', {k: float(v) for k, v in zip('XYZ', sun)}).outputs[0]
-        facing = n.add('VectorMath', {0: n.add('NewGeometry').outputs['Normal'], 1: way}, operation='DOT_PRODUCT').outputs['Value']
+        geo = n.add('NewGeometry'); facing = n.add('VectorMath', {0: geo.outputs['Normal'], 1: way}, operation='DOT_PRODUCT').outputs['Value']
+        if card: facing = math_('MULTIPLY', facing, math_('SUBTRACT', 1.0, math_('MULTIPLY', geo.outputs['Backfacing'], 2.0)))
         opened = math_('SUBTRACT', math_('MULTIPLY', alpha, 2.0), 1.0); l = math_('ADD', facing, math_('MULTIPLY', math_('SUBTRACT', opened, .5), LEAF['open_gain']))
         half, full = ramp(l, *LEAF['half']), ramp(l, *LEAF['full']); a = LEAF['between']
         between = _hex([a * x + (1 - a) * y for x, y in zip(rgb(e['shade']), rgb(e['sun']))]); deep = _hex([LEAF['deep'] * x for x in rgb(e['shade'])])
@@ -377,12 +418,15 @@ def _look(mat, sun):
     else:
         if kind == 'grass':                                       # a few tufts are dry: the engine's list says which, here each object does
             dry = n.add('SeparateXYZ', {'Vector': n.add('ObjectInfo').outputs['Color']}).outputs['X']      # load() sets it from the list
-            paint = mix(math_('MULTIPLY', dry, ramp(masks.outputs['Y'], .05, .85)), paint, e['dry'])
+            along = math_('SUBTRACT', 1.0, masks.outputs['Y'])          # the importer turns v back over
+            paint = mix(math_('MULTIPLY', dry, ramp(along, .05, .85)), paint, e['dry'])
         seen = n.add('ShaderToRGB', {'Shader': n.add('BsdfDiffuse', {'Color': (1, 1, 1, 1)})}); light = n.add('RGBToBW', {'Color': seen.outputs[0]}).outputs[0]
         s = math_('DIVIDE', light, PER_LIGHT); lit = ramp(s, *e['step']); tint = mix(lit, e['shade'], e['sun'])
         if kind == 'rock':
             full = ramp(s, *ROCK_FULL); half = _hex([.5 * x + .5 * y for x, y in zip(rgb(e['shade']), rgb(e['sun']))]); tint = mix(lit, e['shade'], mix(full, half, e['sun']))
-    out = n.add('Emission', {'Color': mix(1.0, paint, tint, 'MULTIPLY')}); nt.links.new(out.outputs[0], n.out.inputs['Surface']); return m
+    out = n.add('Emission', {'Color': mix(1.0, paint, tint, 'MULTIPLY')}).outputs[0]
+    if card: out = n.add('MixShader', {0: math_('GREATER_THAN', t.outputs['Alpha'], .5), 1: n.add('BsdfTransparent').outputs[0], 2: out}).outputs[0]; m.surface_render_method = 'DITHERED'
+    nt.links.new(out, n.out.inputs['Surface']); return m
 
 
 def _lin3(h): return lin(h)[:3]
@@ -423,7 +467,7 @@ def load(path, sun=(-.6, -.4, .7)):
         tufts = [parts_[n] for n in g['meshes']]; rows = np.fromfile(os.path.join(folder, g['bin']), np.float32).reshape(-1, 14)
         engine_look(tufts, sun)
         for row in rows:
-            G = np.eye(4); G[:3] = row[:12].reshape(3, 4); o = tufts[int(row[12])].copy(); sc.collection.objects.link(o); o.matrix_world = Matrix((C.T @ G @ C).tolist()); o.color = (float(row[13]), 0, 0, 1); got.append(o)
+            G = np.eye(4); G[:3] = row[:12].reshape(3, 4); o = tufts[int(row[12])].copy(); sc.collection.objects.link(o); o.matrix_world = Matrix((C.T @ G @ C).tolist()); o.color = (float(row[13]), 0, 0, 1); o.visible_shadow = False; got.append(o)      # grass throws no shadow in the recipe: its shade is in the paint
         for o in tufts: bpy.data.objects.remove(o)
     engine_look(got, sun)
     return got

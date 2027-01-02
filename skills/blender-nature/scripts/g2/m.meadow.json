@@ -1,0 +1,92 @@
+{
+ "format": "blender-art-skills/meadow",
+ "version": "1.0",
+ "glb": "m.glb",
+ "sun_direction": [
+  0.3679,
+  0.6307,
+  -0.6833
+ ],
+ "sun": "#fff3dc",
+ "shade": "#8a98bb",
+ "step": [
+  0.05,
+  0.075
+ ],
+ "rock_full": [
+  0.075,
+  1.41
+ ],
+ "leaf": {
+  "open_gain": 1.1,
+  "half": [
+   -0.32,
+   0.16
+  ],
+  "full": [
+   0.22,
+   0.78
+  ],
+  "between": 0.42,
+  "deep": 0.8,
+  "highlight": 0.8
+ },
+ "masks": {
+  "turf": {
+   "COLOR_0.a": "1",
+   "TEXCOORD_1.x": "0 (the ground does not move)",
+   "TEXCOORD_1.y": "soil: 1 on the path"
+  },
+  "rock": {
+   "COLOR_0.a": "1",
+   "TEXCOORD_1.x": "0",
+   "TEXCOORD_1.y": "moss"
+  },
+  "bark": {
+   "COLOR_0.a": "1",
+   "TEXCOORD_1.x": "wind",
+   "TEXCOORD_1.y": "0"
+  },
+  "leaf": {
+   "COLOR_0.a": "open: 0.5 + open / 2; open is 0 under a ball, 1 on top, lower inside",
+   "TEXCOORD_1.x": "wind",
+   "TEXCOORD_1.y": "mass: the ball, (number + 0.5) / 64"
+  },
+  "grass": {
+   "COLOR_0.a": "1",
+   "TEXCOORD_1.x": "wind",
+   "TEXCOORD_1.y": "along: 0 at the foot, 1 at the tip"
+  },
+  "moss": {
+   "COLOR_0.a": "1",
+   "TEXCOORD_1.x": "0",
+   "TEXCOORD_1.y": "along"
+  }
+ },
+ "levels": {
+  "near>middle": 40.0,
+  "middle>far": 120.0
+ },
+ "grass": {
+  "meshes": [
+   "tuft_00",
+   "tuft_01",
+   "tuft_02",
+   "tuft_03",
+   "tuft_04",
+   "tuft_05",
+   "tuft_06",
+   "tuft_07"
+  ],
+  "glb": "m.grass.glb",
+  "bin": "m.grass.bin",
+  "count": 10065,
+  "row": "3 x 4 placement, row by row (metres, y up); tuft number; 1 if dry: 14 float32",
+  "per_m2": 53.8,
+  "far": [
+   30.0,
+   40.0
+  ],
+  "triangles": 63
+ }
+}

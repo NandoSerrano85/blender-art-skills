@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 if bpy.app.version < (5, 0): raise RuntimeError(f'drawn.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, noise
-import parts, tree
+import land, parts, tree
 from parts import frame, unit
 
 
@@ -79,12 +79,15 @@ def crown(t, material, masses=None, leaf=None, edge=1.0, seed=1, name=None):
     bpy.data.meshes.remove(o.data); return _finish(t, kit, normals, name, material, len(pick))
 
 
-LEVELS = {'near': None, 'middle': 8_000, 'far': 2_000}      # triangles a whole tree (wood and crown) may have at each level; near is a picture's tree and has none
+LEVELS = {'picture': None, 'near': 60_000, 'middle': 10_000, 'far': 1_500}      # triangles a whole tree (wood and crown) may have. 'picture' is for a render in Blender, every leaf real; the others are for a game
 SWAP = {('near', 'middle'): 40.0, ('middle', 'far'): 120.0}  # metres from the camera at which an engine should change the level, for 1080 lines and a 40 degree view
-WOOD = {'middle': (.13, 1_500), 'far': (.30, 160)}           # what is kept of the wood: what is thicker than this share of the trunk, brought down to this many triangles
+WOOD = {'near': (.09, 6_000), 'middle': (.13, 1_500), 'far': (.30, 160)}      # what is kept of the wood: what is thicker than this share of the trunk, brought down to this many triangles
+# leaf cards of the game levels: how many, a card's side as a share of a cluster of the picture tree, bent down its middle or flat, and the dark
+# core inside each mass as a share of it ('big' = only inside the large masses)
+CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.72, big=False, out=(.9, 1.06)), 'middle': dict(count=1700, side=1.25, bent=False, core=.7, big=False, out=(.88, 1.03)), 'far': dict(count=540, side=1.8, bent=False, core=.68, big=True, out=(.8, .95))}
 
 
-def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, name=None, twigs=True, full=True, level='near'):
+def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, name=None, twigs=True, full=True, level='picture'):
     """Replaces the leaves of a Tree by clusters of drawn leaves over a few big balls, the way a painted tree in a game is made: every
     leaf is shaded as its place on the ball it sits on, so each mass turns softly from a lit top to a dark underside, with leaves along
     every border. The masses carry smaller ones and the clusters stand in and out of them, so the outline is lumpy, not round. masses:
@@ -92,12 +95,13 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
     a ball's radius). twigs: every cluster is a sprig, a twig with folded, stalked leaves along it; False is flat leaves in a rosette,
     a third of the faces, for the distance. full: two more layers of leaves inside the outer one, so that a gap shows darker crown
     and no leaf hangs before nothing. The attributes 'open' (0 under a ball, 1 on top) and 'tint' (one value to a cluster) are for the
-    material: land.painted('leaf'). level: 'near' is all of that; 'middle' is the same masses with a few large leaf cards and the
-    wood reduced (LEVELS: under 8,000 triangles for the whole tree); 'far' is the masses alone as lumpy balls (under 2,000). The same
-    seed gives the same masses at every level, so the crown's outline, colours and trunk agree; grow the tree again for each level.
-    cards, leaves, size, twigs and full are of the near tree. -> object"""
+    material: land.painted('leaf'). level: 'picture' is all of that, for renders in Blender. 'near', 'middle' and 'far' are for a game:
+    the same masses, each covered evenly by leaf cards that show a picture of a dozen leaves cut out (land.card_picture), with the normals
+    of the mass, a dark core inside and the wood reduced (LEVELS: at most 60,000, 10,000 and 1,500 triangles for the whole tree). A leaf
+    paint of land.painted is changed for its card kind here. The same seed gives the same masses at every level, so the crown's outline,
+    colours and trunk agree; grow the tree again for each level. cards, leaves, size, twigs and full are of the picture tree. -> object"""
     if level not in LEVELS: raise ValueError(f'level={level!r}: one of {", ".join(LEVELS)}')
-    if level != 'near' and (cards, leaves, size, twigs, full) != (3000, 12, None, True, True): raise ValueError(f"cards, leaves, size, twigs and full are of level='near'; level={level!r} has its own")
+    if level != 'picture' and (cards, leaves, size, twigs, full) != (3000, 12, None, True, True): raise ValueError(f"cards, leaves, size, twigs and full are of level='picture'; level={level!r} has its own")
     if not t.leaves or t.leaves.get('nature') == 'twigs': raise ValueError('this tree has no leaves: grow it in summer or autumn')
     if t.species in ('palm', 'willow', 'birch', 'spruce', 'poplar'): raise ValueError(f'the crown of a {t.species} is not a heap of round masses: use drawn.crown, or give its own leaves a flat material')
     def real(x): return isinstance(x, (int, float, np.integer, np.floating))
@@ -112,13 +116,13 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
     rng = np.random.default_rng((seed * 37 + 1) % 2**63); me = t.leaves.data; P = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', P); P = P.reshape(-1, 3); P = P[rng.permutation(len(P))[:4000]]; span = max(np.ptp(P[:, 0]), np.ptp(P[:, 2])); mid = P.mean(0)
     w, C = _groups(P, int(masses or 11), rng); keep = [i for i in range(len(C)) if (w == i).sum() >= 4]
     if not keep: raise ValueError(f'masses={masses} is more balls than the leaves can fill: about 11 makes a crown')
-    _bare(t, t.spec['trunk'] * (.09 if level == 'near' else WOOD[level][0])); leaves = int(leaves)
-    if level != 'near': _lighter(t, WOOD[level][1])
+    _bare(t, t.spec['trunk'] * (.09 if level == 'picture' else WOOD[level][0])); leaves = int(leaves)
+    if level != 'picture': _lighter(t, WOOD[level][1])
     R = np.array([np.maximum(np.std(P[w == i], axis=0) * 2.0 * rng.uniform(.85, 1.2), span * .09) * (1, 1, .8) for i in keep]); C = C[keep]; lumps = []
     for c, r in zip(C, R):                                                                                       # no mass is a ball: each carries two smaller ones, up and outward
         for _ in range(2): d = unit(rng.normal(size=3) + unit(c - mid) * 1.2 + (0, 0, .5)); lumps.append((c + r * d * .75, r * rng.uniform(.45, .65)))
     big = len(C); C = np.vstack([C, [c for c, _ in lumps]]); R = np.vstack([R, [r for _, r in lumps]]); S = size or .8 * float(np.median(R[:, 0]))
-    if level != 'near': return _coarse(t, material, level, C, R, big, mid, S, seed, name or f'{t.wood.name} foliage')
+    if level != 'picture': return _carded(t, material, level, C, R, big, mid, S, seed, name or f'{t.wood.name} foliage')
     kit = parts.Kit(); normals, opens, tints, of = [], [], [], []; V0, F0 = parts.ball(2)
     for i, (c, r) in enumerate(zip(C, R)): v = V0 * r * (.56 if full else .74) + c; kit.add(v, F0); normals.append(unit(unit(v - c) * .6 + unit(v - mid) * .4)); opens.append(np.full(len(v), -.5)); tints.append(np.zeros(len(v))); of.append(np.full(len(v), i))      # a dark inside, so that no sky shows through a gap
     share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0
@@ -146,7 +150,7 @@ def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, 
                 l = S * rng.uniform(.26, .38); here = unit((at2[x] - C[i]) / R[i] ** 2); v, f = parts.blade(l, l * .66, 'ovate', stations=3, fold=.15, droop=.2); kit.add(v, f, at=frame(at2[x], unit(o2[x] + here * rng.uniform(0, .3)), here))
                 normals.append(np.repeat(s2[x][None], len(v), 0)); opens.append(np.full(len(v), op2[x] - .18 - .5 * (1 - deep[0]))); tints.append(np.full(len(v), tint))
         of.append(np.full(kit.n - before, i))
-    return _marked(_finish(t, kit, normals, name or f'{t.wood.name} foliage', material, made * leaves), opens, tints, of, 'near')
+    return _marked(_finish(t, kit, normals, name or f'{t.wood.name} foliage', material, made * leaves), opens, tints, of, 'picture')
 
 
 def _shader(C, R, mid):
@@ -177,33 +181,31 @@ def _lighter(t, most):
     if not old.users: bpy.data.meshes.remove(old); new.name = name
 
 
-def _coarse(t, material, level, C, R, big, mid, S, seed, name):
-    """The middle and far crown on the masses of the near one, shaded by the same rule. Middle: a low ball inside each mass and large
-    leaf cards over it, a card a rosette of five pointed leaves. Far: each mass one lumpy ball, which is all that a far tree shows."""
-    rng = np.random.default_rng((seed * 1009 + 17) % 2**63); kit = parts.Kit(); normals, opens, tints, of = [], [], [], []; shade = _shader(C, R, mid)
-    def add(v, f, i, n, op, tint): kit.add(v, f); normals.append(n); opens.append(op); tints.append(np.full(len(v), tint)); of.append(np.full(len(v), i))
+def _carded(t, material, level, C, R, big, mid, S, seed, name):
+    """The crown of a game level on the masses of the picture tree, shaded by the same rule: leaf cards spread evenly over what can be seen of
+    each mass and a little past it, each with a random lean so that the outline stays leafy, and a low ball inside so that none shows through."""
+    how = CARDS[level]; rng = np.random.default_rng((seed * 1009 + 17 + len(level)) % 2**63); kit = parts.Kit(); normals, opens, tints, of, uvs = [], [], [], [], []; shade = _shader(C, R, mid)
+    if material is not None and material.get('land') == 'leaf' and not material.get('card'): material = land.card_of(material)
+    def add(v, f, i, n, op, tint, uv): kit.add(v, f); normals.append(n); opens.append(op); tints.append(np.full(len(v), tint)); of.append(np.full(len(v), i)); uvs.append(uv)
     for i, (c, r) in enumerate(zip(C, R)):
-        if level == 'far':
-            V0, F0 = parts.ball(2 if i < big else 1); v = V0 * (1 + rng.uniform(-.10, .15, (len(V0), 1))) * r * FAR + c
-        else: V0, F0 = parts.ball(2 if i < big else 1); v = V0 * (1 + rng.uniform(-.12, .12, (len(V0), 1))) * r * CORE + c
-        n, op = shade(v, i); add(v, F0, i, n, op - (.18 if level == 'middle' else 0), rng.random())      # the ball inside a middle crown is a shade darker than its leaves
-    if level == 'middle':
-        share = R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]; share = share / share.sum(); made = 0; tried = 0
-        while made < CARDS and tried < CARDS * 8:
-            tried += 1; i = rng.choice(len(C), p=share); d = unit(rng.normal(size=3)); p = C[i] + R[i] * d; buried = (((p - C) / R) ** 2).sum(1) < .9; buried[i] = False
-            if buried.any(): continue
-            nrm = unit(d / R[i]); a = unit(np.cross(nrm, rng.normal(size=3))); b = np.cross(nrm, a); made += 1; tint = rng.random(); far = rng.uniform(*OUT); q = 2 * math.pi * np.arange(5) / 5 + rng.uniform(0, .5, 5)
-            V, F = [], []
-            for x in range(5):
-                out = a * math.cos(q[x]) + b * math.sin(q[x]); side = np.cross(nrm, out); L = S * rng.uniform(*CARD); root = p + out * L * .08; tip = p + out * L
-                for u in (root, root + (tip - root) * .45 - side * L * .3, tip, root + (tip - root) * .45 + side * L * .3): V.append(C[i] + R[i] * unit((u - C[i]) / R[i]) * (far + rng.uniform(-.02, .05)))      # wound so that the face looks out
-                F.append(tuple(range(4 * x, 4 * x + 4)))
-            v = np.array(V); n, op = shade(v, i); lean = np.repeat(rng.normal(0, .42, (5, 3)), 4, 0); add(v, F, i, unit(n + lean), op + np.repeat(rng.normal(0, .12, 5), 4), tint)      # no two leaves catch the light alike: the grain of a crown
+        if how['big'] and i >= big: continue
+        V0, F0 = parts.ball(1); v = V0 * r * how['core'] + c; n, op = shade(v, i); add(v, F0, i, n, op - .2, .35, np.tile(land.CARD_SOLID, (len(v), 1)))      # the inside of a crown is a shade darker than its leaves
+    def around(n): z = 1 - (2 * np.arange(n) + 1) / n; a = 2.39996 * np.arange(n); w = np.sqrt(1 - z * z); return np.column_stack([w * np.cos(a), w * np.sin(a), z])
+    def open_to_see(i, d): p = C[i] + R[i] * d; q = (((p[:, None] - C[None]) / R[None]) ** 2).sum(2); q[:, i] = 9.0; return (q >= .8).all(1)
+    seen = np.array([open_to_see(i, around(200)).mean() for i in range(len(C))]); weight = (R[:, 0] * R[:, 1] + R[:, 0] * R[:, 2] + R[:, 1] * R[:, 2]) * seen; share = weight / weight.sum()
+    for i in range(len(C)):
+        want = int(round(how['count'] * share[i]))
+        if not want: continue
+        m = max(want, int(math.ceil(want / max(seen[i], .05)))); turn = np.linalg.qr(rng.normal(size=(3, 3)))[0]; d = around(m) @ turn.T + rng.normal(0, .6 / math.sqrt(m), (m, 3)); d /= np.linalg.norm(d, axis=1)[:, None]; d = d[open_to_see(i, d)]; d = d[rng.permutation(len(d))[:want]]
+        for x in d:
+            p = C[i] + R[i] * x * rng.uniform(*how['out']); nc = unit(unit(x / R[i]) + rng.normal(0, .42, 3)); a = unit(np.cross(nc, rng.normal(size=3))); b = np.cross(nc, a); s = S * how['side'] * rng.uniform(.82, 1.18); k = int(rng.integers(4))
+            if how['bent']: grid = np.array([(-.5, -.5), (0, -.5), (.5, -.5), (-.5, .5), (0, .5), (.5, .5)]); F = [(0, 1, 4, 3), (1, 2, 5, 4)]; lift = (.25 - np.abs(grid[:, 0])) * .3
+            else: grid = np.array([(-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)]); F = [(0, 1, 3, 2)]; lift = np.zeros(4)
+            v = p + s * (grid[:, :1] * a + grid[:, 1:] * b + lift[:, None] * nc); n, op = shade(v, i)
+            add(v, F, i, unit(n + rng.normal(0, .22, 3)), op + rng.normal(0, .1), rng.random(), (grid + .5) * .5 + (k % 2 * .5, k // 2 * .5))
     o = _finish(t, kit, normals, name, material, len(kit.f))
+    uv = np.concatenate(uvs).astype(np.float32); lv = np.empty(len(o.data.loops), np.int32); o.data.loops.foreach_get('vertex_index', lv); o.data.uv_layers.new(name='picture').data.foreach_set('uv', uv[lv].ravel())
     return _marked(o, opens, tints, of, level)
-
-
-CARDS, CARD, OUT, CORE, FAR = 500, (.55, .82), (.95, 1.08), .9, .96   # middle: how many cards, a leaf's length as a share of a near cluster, how far out on the mass, the ball inside; far: the ball itself
 
 
 def trunk(t, depth=.6, plates=None, roots=5, flare=.45, seed=1):
@@ -213,7 +215,7 @@ def trunk(t, depth=.6, plates=None, roots=5, flare=.45, seed=1):
     11 cm). roots: how many ridges run out at the foot, 0 none; flare: how far they spread. The attribute 'furrow' (0 on the crown of
     a plate, 1 in a furrow) and 'barked' are for land.painted('bark'), which then paints exactly what is modelled. -> the wood"""
     import bmesh
-    if t.wood.get('level', 'near') != 'near': raise ValueError(f"this tree is at level {t.wood['level']!r}: bark is modelled on the near tree only, which is seen from near by")
+    if t.wood.get('level', 'picture') != 'picture': raise ValueError(f"this tree is at level {t.wood['level']!r}: bark is modelled on the picture tree only, whose faces a game does not pay for")
     def real(x): return isinstance(x, (int, float, np.integer, np.floating)) and math.isfinite(x)
     if not (all(real(x) for x in (depth, flare, roots, seed)) and 0 <= depth <= 3 and 0 <= flare <= 3 and roots == int(roots) >= 0 and seed == int(seed) and (plates is None or (real(plates) and plates == int(plates) and 3 <= plates <= 400))):
         raise ValueError(f'depth={depth} and flare={flare} 0 or more and at most 3, roots={roots} a whole number from 0, plates={plates} None, or three or more (at most 400), seed={seed} a whole number')

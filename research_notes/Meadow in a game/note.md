@@ -32,16 +32,19 @@ The look file (`asis.look.json`) says `kind: unread` for all 8 paints: it was ma
 
 ## After: `game.export`
 
-Scene of the pictures: 14 m ground, two oaks (6 and 5 m, `cards=1500`), a boulder, a rock, 40 pebbles, verge and cover.
+Scene of the pictures: 14 m ground, two oaks (6 and 5 m, level `near`), a boulder, a rock, 40 pebbles, verge and cover.
+
+### The whole cost for an engine
 
 | What | Measured |
 |---|---|
-| Export | 44 s (bake 26, write 18), peak memory about 2.0 GB |
-| `meadow.glb`, `meadow.grass.glb`, `.grass.bin`, `.json` | 46.3 MB, 38 KB, 563 KB (10,065 tufts), 1.5 KB |
-| Read back with the recipe, against Blender's own picture | mean difference 1.0 of 255 (three suns), 0.4 to 0.6 % of pixels over 24 |
-| Godot 4.6 (Forward+, software Vulkan) against Blender | crown and path means within 2 of 255; grass paler and brighter |
+| Export | 8 s (bake 6, write 2), peak memory 0.6 GB |
+| Files | `meadow.glb` 4.5 MB, grass 38 KB, places 564 KB, json 1.6 KB |
+| Triangles in `meadow.glb` | 70,900 (the two oaks about 49,000) |
+| Grass | 10,065 tufts of 63 triangles, 634,000 if all are drawn; 8 MultiMeshes; no shadow pass |
+| Godot 4.6, 960 x 600, three suns | 43 to 54 draw calls, 199,000 to 257,000 primitives a frame as it reports them, 111 MB video memory |
 
-Without the repacking in `game._pack` the same file was 117 MB (colours as three floats, and no alpha).
+With the picture trees (every leaf) the same export took 44 s, 2.0 GB, and wrote 46 MB.
 
 ### Vertex colour or picture
 
@@ -53,24 +56,38 @@ Mean difference of 255 from the paint rendered in Blender / share of pixels over
 | Boulder | 7.12 / 11 % / 53 | 1.90 / 2.0 % / 119 | 0.92 / 0.5 % / 261 | 0.41 / 0 % / 633 |
 | Bark | 4.20 / 6.2 % / 2045 | 15.1 / 38 % / 2351 | 8.40 / 20 % / 2579 | |
 
-So ground and stone take a picture (64 and 96 px to a metre), bark, leaves and grass the vertex colour.
+So ground and stone take a picture (64 and 96 px to a metre), bark and grass the vertex colour, leaf cards the colour and a shared picture.
 
 ### Levels of a tree (oak, `detail=.15`)
 
-| Level | Triangles | Outline that differs from the level before, worst of four sides, 12 degrees above |
-|---|---|---|
-| near | 937,936 | |
-| middle | 7,820 (budget 8,000) | 7 % at 40 m, area 0.95 of near |
-| far | 1,480 (budget 2,000) | 8 % at 120 m, area 0.95 of middle |
+Eevee at true size, 1080 lines, 40 degree view, worst outline of four sides, mean colour of the crown of 255.
 
-The near tree is point for point what it was (`co`, corner normals, `open`, `tint` of crown and trunk compared with main).
+| Pair | Triangles | Outline that differs | Area | Colour |
+|---|---|---|---|---|
+| `near` against `picture`, 20 m | 24,600 against 938,000 | 6 % | 1.04 | 3 |
+| `middle` against `near`, 40 m | 5,500 | 5 % | 1.00 | 4 |
+| `far` against `middle`, 120 m | 1,450 | 9 % | 0.95 | 1 |
+
+The test allows 12 %, an area of 0.9 to 1.1 and a colour of 8. The picture tree is point for point what it was on main.
+The first levels (balls with a few large cards) looked bald and coarse; cards with cut-out leaves spread over the whole mass replaced them.
+
+### Grass, mean colour of the grass area (Blender as it is / read back / Godot)
+
+| Sun | Blender | Read back | Godot |
+|---|---|---|---|
+| left | 107 139 58 | 108 136 55 | 107 135 54 |
+| right | 104 136 57 | 107 135 55 | 105 134 54 |
+| back | 86 119 55 | 87 116 52 | 86 115 51 |
+
+Godot was 131 158 58 (left) while its blades were lit from the front on both sides and their shade was not painted. Its grass still
+varies more than Blender's (standard deviation of green 28 against 25, and 26 against 18 with the sun behind).
 
 ## What is lost, and what is left out
 
-- Blades no longer shade each other (the recipe darkens the foot), so grass in Godot is paler than in Blender.
+- The game trees are smoother than the picture tree: fewer dark crevices between single leaves.
+- Blades do not shade each other: the painted shade stays where it is when the sun moves.
 - Cast shadows are the engine's shadow maps. The torn edge of a rock's shade is gone; its pale worn line no longer dims in shade.
 - Fine grit of the turf is limited by the picture's pixels. Which tufts are dry is drawn again.
-- The middle tree at 40 m reads smoother and coarser than near: few large leaf cards on round masses. The far tree is plainly a few lumps from near by.
-- One oak crown is still 836,720 triangles at `near`, and most of the file.
-- Left out: pictures of far trees (#58), wind in the engine (#59; only the mask is written), colliders. Unity and Unreal were not run.
-  The Godot Compatibility renderer is not supported.
+- Leaf cards cost overdraw; it was not measured on a graphics card (this machine has none).
+- Left out: single pictures of far trees (#58), wind in the engine (#59; only the mask is written), colliders. Unity and Unreal were
+  not run. The Godot Compatibility renderer is not supported.
