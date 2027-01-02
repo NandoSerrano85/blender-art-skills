@@ -315,7 +315,8 @@ def girth(rig, mesh, least=GIRTH, quiet=False):
         for c in held_still: c.mute = True
         rest(); P0, F = shape()
         for joint in want:
-            try: upper, lower, _, way, _ = hinges.joint_of(rig, joint)
+            half = next((h for h, x in H.items() if x == joint), None)
+            try: upper, lower, _, way, _ = hinges.joint_of(rig, joint, rig.data.bones[half].get('half_fold') if half else None)
             except ValueError as e: out['notes'].append(note(f'{joint} was not measured: {e}')); continue
             u, l = rig.data.bones[upper], rig.data.bones[lower]; a, b = (u.tail_local - u.head_local).normalized(), (l.tail_local - l.head_local).normalized()
             axis = (a + b).normalized(); reach = .09 * min(u.length, l.length)
