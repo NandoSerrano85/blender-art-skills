@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `leaving`, `look`, `rig_check`, `compare`, `export` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `gamedata`, `leaving`, `look`, `rig_check`, `compare`, `export` in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -57,6 +57,10 @@ What travels: plain values; a picture on the UV map (moved by a Mapping node or 
 **The export looks at what it wrote** (`check=True`, the default): the file is opened again and the faces of each material are rendered small beside the same faces of the scene, filling the picture, from the side they look to and from behind. A rigged mesh is compared as it is bound. A material that looks different is a must fix, whatever the cause. One that looks the same is not, even if it has a node no file holds; that is then a plain note. This does not hold for a material that reads the object, the place, an instance or an attribute (Object Info, Geometry, Generated): what one mesh shows says nothing of the next, so the node list keeps its must fix.
 
 What it could not see or compare it names, and there the notes go by the node list, which is less sure: faces that never come into view, more than 3,000 things, over a minute of rendering, or `check=False`. It also does not see what does not show in that light (a sheen at a grazing angle, light through skin), a difference smaller than a few hundredths, or a second mesh of the same materials and modifiers with other UVs. A picture the other way round in a leaf card (Principled first, Transparent second) is not carried.
+
+## Sockets, events and properties
+
+An empty goes out as a node where it stands, under its parent: a socket on a prop. Every custom property of what is written goes with its node. Pose markers of a thing that moves (`motion.event` of blender-character-animation, or by hand) are written beside the file as `<name>.events.json` in seconds from the clip's start, and beside an FBX as `<name>.fbx.events.json`, where they count from the first frame of the scene's one take; where the clips of a .glb start at different frames, they count from frame 0, as the keys in the file do. The report lists `sockets`, `properties` and `events` and names what was in the scene and is not in the file. A .usda holds no events. A character's sockets belong to `motion.export_gltf`.
 
 ## Sizes and budgets
 

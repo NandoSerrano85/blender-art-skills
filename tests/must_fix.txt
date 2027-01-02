@@ -292,3 +292,17 @@ hero: the {} overlay is not of the model as it is now ({} changed or was not
 particle_check: the bake of {} holds frames {} to {}, and the shot is {} to {}
 particle_check: {}: no mote is in the light where the camera looks
 cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
+gamedata: an event lies outside its clip and is not written: {} in {}, which is
+gamedata: the clip {} has events and is not in the file
+gamedata: the events are not written: {} is there and is not an events file
+gamedata: the events of {} in {} cannot be read
+gamedata: the property {} of {} is in the scene and not in the file
+gamedata: the property {} of {} is not a number, a text or a list of them, so it
+gamedata: the property {} was asked for, and neither the rig, a mesh nor a socke
+gamedata: the socket {} is in the scene and not in the file
+gamedata: the socket {} is not in the file: it is in no collection of the view l
+gamedata: the socket {} is on {}, a helper bone that is not exported, so the soc
+gamedata: the socket {} sits on {} in Blender and under {} in the file
+gamedata: {} has events for the clip {}, which is not in the file
+gamedata: {} lies outside the clip {}, which is {} s long: an engine never reach
+motion: the events of {} are not written: FBX has takes for the rig only, and
