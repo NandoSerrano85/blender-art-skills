@@ -152,7 +152,7 @@ def carried(objects):
     names = sorted(o.name for o in objects if o.type == 'MESH' and o.data.get('cel_carried') in o.data.color_attributes.keys())
     if not names: return []
     where = next(o.data['cel_carried'] for o in objects if o.name == names[0])
-    return finding.about([finding.should(f'{", ".join(names[:4])}: its shade is in the colour attribute {where!r}, and an engine reads the first colour of the file, COLOR_0. A default .glb holds a white one there, which reads as shade all over',
+    return finding.about([finding.should(f'{", ".join(names[:4])}{f" and {len(names) - 4} more" if len(names) > 4 else ""}: its shade is in the colour attribute {where!r}, and an engine reads the first colour of the file, COLOR_0. A default .glb holds a white one there, which reads as shade all over',
                            "Export a .glb with Blender's own call: export_vertex_color='NAME', export_vertex_color_name as above, export_all_vertex_colors=False. For an .fbx give colors_type='LINEAR'")], '', 'leaving.carried')
 
 

@@ -4,7 +4,7 @@ shapes are plain ones with known answers, so no picture is needed; one case dres
 SECONDS = 60
 import contextlib, io, json, math, struct, time
 from harness import case, expect, metric, main, use, out, reset, pixels
-use('blender-cel-shading', 'blender-modeling', 'blender-character-modeling', 'blender-character-animation')
+use('blender-cel-shading', 'blender-modeling', 'blender-character-modeling', 'blender-character-animation', 'blender-export')
 import bpy
 import numpy as np
 from mathutils import Matrix, Vector
@@ -346,29 +346,34 @@ def edges(obj, window=.045):
     return np.array(off)
 
 
-def kit(height=1.6):
+def kit(height=1.6, heads=7.0):
     import figure as f, garment as g, motion as m
-    fine = f.body(height, 7.0, name='b'); light = f.retopo(fine); bpy.data.objects.remove(fine.mesh)
+    fine = f.body(height, heads, name='b'); light = f.retopo(fine); bpy.data.objects.remove(fine.mesh)
     m.bind_auto(light.mesh, m.rig('rig', light.bones))
     return light, g
+
+
+def girdle(shirt, middle, wide=.04):
+    """A belt that stands 12 mm off a shirt of the kit, its lower edge at height `middle`."""
+    from mathutils.bvhtree import BVHTree
+    ring = [v.co for v in shirt.data.vertices if abs(v.co.z - middle) < wide]
+    axis = Vector((0, (min(c.y for c in ring) + max(c.y for c in ring)) / 2, 0))
+    cloth = BVHTree.FromPolygons([v.co for v in shirt.data.vertices], [tuple(p.vertices) for p in shirt.data.polygons])
+    out = []                                                 # how far the cloth is from the axis, all round
+    for i in range(96):
+        d = Vector((math.cos(2 * math.pi * i / 96), math.sin(2 * math.pi * i / 96), 0)); far_, from_ = 0.0, axis + Vector((0, 0, middle + wide / 2))
+        while (hit := cloth.ray_cast(from_ + d * (far_ + 1e-4), d, 1.0))[0] is not None: far_ = (hit[0] - from_).dot(d)
+        out.append(far_)
+    for _ in range(8): out = [(out[i - 1] + 2 * out[i] + out[(i + 1) % 96]) / 4 for i in range(96)]
+    V = [(axis.x + (out[i] + .012) * math.cos(2 * math.pi * i / 96), axis.y + (out[i] + .012) * math.sin(2 * math.pi * i / 96), middle + h) for h in (0, wide) for i in range(96)]
+    return mesh('belt', V, [(i, (i + 1) % 96, 96 + (i + 1) % 96, 96 + i) for i in range(96)], paint=False)
 
 
 @case('the edge of the shade on a garment of the kit is a calm line')
 def _():
     reset(); light, g = kit(); mat = t.toon('shirt', '#e9e4d8', paint='shade')
     shirt = g.tshirt(light, material=mat); z = [v.co.z for v in shirt.data.vertices]
-    middle = min(z) + .3 * (max(z) - min(z)); ring = [v.co for v in shirt.data.vertices if abs(v.co.z - middle) < .03]
-    axis = Vector((0, (min(c.y for c in ring) + max(c.y for c in ring)) / 2, 0))
-    from mathutils.bvhtree import BVHTree
-    cloth = BVHTree.FromPolygons([v.co for v in shirt.data.vertices], [tuple(p.vertices) for p in shirt.data.polygons])
-    out = []                                                 # how far the cloth is from the axis, round the waist, so the belt sits 12 mm off it
-    for i in range(96):
-        d = Vector((math.cos(2 * math.pi * i / 96), math.sin(2 * math.pi * i / 96), 0)); far_, from_ = 0.0, axis + Vector((0, 0, middle + .02))
-        while (hit := cloth.ray_cast(from_ + d * (far_ + 1e-4), d, 1.0))[0] is not None: far_ = (hit[0] - from_).dot(d)
-        out.append(far_)
-    for _ in range(8): out = [(out[i - 1] + 2 * out[i] + out[(i + 1) % 96]) / 4 for i in range(96)]
-    V = [(axis.x + (out[i] + .012) * math.cos(2 * math.pi * i / 96), axis.y + (out[i] + .012) * math.sin(2 * math.pi * i / 96), middle + h) for h in (0, .04) for i in range(96)]
-    belt = mesh('belt', V, [(i, (i + 1) % 96, 96 + (i + 1) % 96, 96 + i) for i in range(96)], paint=False)
+    belt = girdle(shirt, min(z) + .3 * (max(z) - min(z)))
     t.contact([shirt], [belt]); off = edges(shirt)
     expect(off.size > 40, f'only {off.size} points of an edge were found')
     usual, worst = (float(x) * 1000 for x in np.percentile(off, [50, 95]))
@@ -606,18 +611,95 @@ def _():
     expect('COLOR_0' not in said(cel_check.leaving, [belt]), 'warned for a mesh with nothing carried')
 
 
-@case('a patch that evening shrinks to a point is not drawn as a stray triangle')
+@case('on a figure of 3 heads a coarse mesh is said, and with cut=.03 the band under the belt is whole')
 def _():
-    reset(); n, step = 14, .05
-    floor = mesh('floor', [((i - n / 2) * step, (j - n / 2) * step, 0) for j in range(n + 1) for i in range(n + 1)],
-                 [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(n) for i in range(n)])
-    covered = {(4, 4), (4, 9), (5, 5), (6, 5), (6, 6), (6, 10), (7, 5), (7, 10), (8, 6), (9, 6), (10, 10)} | {(i, j) for i in (1, 2, 3) for j in (11, 12, 13)}       # ragged points, and a solid block that stays
-    share = lambda p, normal: .8 if (round(p.x / step + n / 2), round(p.y / step + n / 2)) in covered else 0.0
-    me = floor.data
-    field = t._drawn(me, [v.co.copy() for v in me.vertices], [v.normal.copy() for v in me.vertices], share, .025, 15e-4)
-    dark = {i for i, v in enumerate(field) if v > 0}
-    alone = [i for i in dark if not any(i in e.vertices and set(e.vertices) - {i} <= dark for e in me.edges)]
-    expect(dark and not alone, f'{len(alone)} of {len(dark)} points in shade stand alone')
+    def lit_in_the_shade(cut):
+        reset(); light, g = kit(1.0, 3.0); mat = t.toon('cloth', '#e9e4d8', paint='shade')
+        shirt = g.tshirt(light, material=mat); z = [v.co.z for v in shirt.data.vertices]
+        low = min(z) + .35 * (max(z) - min(z)); belt = girdle(shirt, low, .025); under = .05 / 1.7
+        real, found = t._drawn, []
+        def watch(me, at, normals, share, *a):
+            field = real(me, at, normals, share, *a)
+            for f in me.polygons:                            # places all over the faces under the belt that are covered: what is drawn there?
+                c = list(f.vertices)
+                for i in range(1, len(c) - 1):
+                    for u, v in ((1 / 3, 1 / 3), (.6, .2), (.2, .6), (.2, .2), (.45, .45), (.45, .1), (.1, .45)):
+                        w = (1 - u - v, u, v); tri = (c[0], c[i], c[i + 1])
+                        p = sum((at[j] * k for j, k in zip(tri, w)), Vector()); n = sum((normals[j] * k for j, k in zip(tri, w)), Vector()).normalized()
+                        if low - under < p.z < low and share(p, n) > .6: found.append(sum(field[j] * k for j, k in zip(tri, w)) <= 0)
+            return field
+        t._drawn = watch
+        try: text = said(t.contact, [shirt], [shirt, belt], cut=cut)
+        finally: t._drawn = real
+        expect(len(found) > 100, f'only {len(found)} covered places under the belt were found')
+        return float(np.mean(found)), text
+    coarse, told = lit_in_the_shade(None); fine, quiet = lit_in_the_shade(.03)
+    expect(coarse > .15 and 'cut=.03' in told, f'without cut {coarse:.0%} of the shade is drawn lit, and it is said: {"cut=.03" in told}')
+    expect(fine < .05 and 'cut=.03' not in quiet, f'with cut=.03 {fine:.0%} of the shade is drawn lit: {quiet!r}')
+
+
+def drawn_wall(kind, field, **more):
+    """A wall seen head on under a sun in front, whose shade edge is `field` at its corners: the picture, 64 pixels wide."""
+    reset(); sun = t.light((0, -1, .3))
+    wall = mesh('wall', [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)], [(0, 1, 2, 3)], paint=False)
+    wall.data.materials.append(t.toon('wall', '#c08060', shadow='#203040', paint='shade', **more)); t.paint(wall, lambda p, n: .5)
+    wall.data.attributes.new('shade edge', 'FLOAT', 'POINT').data.foreach_set('value', field)
+    t.setup((64, 64)); cam = bpy.data.cameras.new('c'); cam.type, cam.ortho_scale = 'ORTHO', 1.8
+    c = bpy.data.objects.new('c', cam); bpy.context.scene.collection.objects.link(c); c.location, c.rotation_euler = (0, -3, 0), (math.pi / 2, 0, 0); bpy.context.scene.camera = c
+    bpy.context.scene.render.filepath = out('wall.png'); bpy.ops.render.render(write_still=True)
+    return pixels(out('wall.png'))[..., :3]
+
+
+@case('the material draws the shade where the distance says so in the shadow colour, also without deep and under a brush', needs='eevee')
+def _():
+    dark = np.array((32, 48, 64)) / 255
+    for more in (dict(), dict(texture='brush')):
+        a = drawn_wall('plain', [.04] * 4, **more)[8:56, 8:56]           # just inside the edge, all over
+        off = float((np.abs(a - dark).max(axis=2) > .03).mean())
+        expect(off < .01, f'{more}: {off:.0%} of a shaded wall is not in the shadow colour')
+
+
+@case('reach and smooth are taken as given')
+def _():
+    def under(**kw):
+        body, belt = belted(); t.contact([body], [belt], **kw); return band(body)[0]
+    short, long_ = under(reach=.04), under(reach=.09)
+    expect(long_ > short * 1.6, f'a reach of 9 cm gives {long_ * 1000:.0f} mm of shade, one of 4 cm {short * 1000:.0f} mm')
+    fields = []
+    for smooth in (0, 8):
+        reset(); body = tube('body', .15, 0, 1.7, 170, around=96); lump = box('lump', (.156, -.03, .84), (.18, .03, .9))
+        t.contact([body], [lump], smooth=smooth); fields.append(raw(body, 'shade edge'))
+    expect(float(np.abs(fields[0] - fields[1]).max()) > .1, 'smooth= changes nothing')
+
+
+@case('a skipped face that casts nothing is left to the light, and a face whose material cannot draw the fringe is said')
+def _():
+    body, belt = belted(); face = tube('face', .15, .6, .82, 40)
+    t.contact([body, face], [belt], skip=[face])
+    expect(np.allclose(raw(face, 'shade'), .5), 'a skipped face that reads the map goes dark all over')
+    face, lock = face_and_lock(); face.data.materials.clear(); face.data.materials.append(t.flat('f', '#ffffff'))
+    expect('no material that reads' in said(t.fringe_shade, face, [lock]), 'a fringe that nothing draws is not said')
+
+
+@case('cut splits until nothing more comes in reach, so that a second call finds nothing to split')
+def _():
+    reset(); light, g = kit(1.0, 3.0); mat = t.toon('cloth', '#e9e4d8', paint='shade')
+    wear = [g.tshirt(light, material=mat), g.trousers(light, material=mat)]
+    t.contact(wear, [*wear, light.mesh], cut=.02); first = [len(o.data.polygons) for o in wear]
+    t.contact(wear, [*wear, light.mesh], cut=.02); again = [len(o.data.polygons) for o in wear]
+    expect(first == again, f'a second call split more: {first} faces, then {again}')
+
+
+@case('the exports of the kit say that a carried shade would be misread, and count what they do not name')
+def _():
+    import export, motion as m, leaving
+    body, belt = belted(rows=20); t.contact([body], [belt]); t.carry_shade([body])
+    expect('COLOR_0' in said(export.scene, out('carried_scene.glb')), 'export.scene says nothing of the carried shade')
+    body, belt = belted(rows=20); t.contact([body], [belt]); t.carry_shade([body]); rig = armature([('b', (0, 0, 0), (0, 0, 1.7), True)])
+    body.vertex_groups.new(name='b').add(range(len(body.data.vertices)), 1, 'REPLACE'); body.modifiers.new('a', 'ARMATURE').object = rig
+    expect('COLOR_0' in said(m.export_gltf, out('carried_rig.glb'), rig, [body]), 'motion.export_gltf says nothing of the carried shade')
+    many = [tube(f'tube{i}', .1, 0, 1, 2) for i in range(6)]; t.carry_shade(many)
+    expect('and 2 more' in str(leaving.carried(many)[0]), 'the others are not counted')
 
 
 # ------------------------------------------------------------------ a whole figure

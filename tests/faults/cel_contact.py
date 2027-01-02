@@ -1,6 +1,8 @@
 """Faults of toon.contact, fringe_shade and carry_shade (tests/test_contact.py)."""
 T = [K + 'toon.py']
 
+A = [K.replace('cel-shading', 'character-animation')][0]
+X = K.replace('blender-cel-shading', 'blender-export')
 FIXES = [
     ('contact shade: rays from above weigh more', T, 'return ((1 + d.z) / 2) ** 2 + .05', 'return 1.0', 'test_contact', 'darkens more under it'),
     ('contact shade: a skipped object is left as it was', T, 'receivers = [o for o in objects if o not in skip]', 'receivers = list(objects)', 'test_contact', 'given as skip'),
@@ -49,7 +51,18 @@ FIXES = [
     ('contact shade: the height is the rig\'s', T, 'if not z: z = [p.z', 'z = [p.z', 'test_contact', "the rig's"),
     ('contact shade: a control bone is no part of the figure', T, 'for b in r.data.bones if b.use_deform for', 'for b in r.data.bones for', 'test_contact', "the rig's"),
     ('contact shade: an object with no map is carried as light', T, "name + ' edge', -1.0)\n        if o.data.color", "name + ' edge', 1.0)\n        if o.data.color", 'test_contact', 'carried is named'),
-    ('contact shade: a default export that reads as shade is warned of', [K + 'leaving.py', K.replace('cel-shading', 'character-animation') + 'leaving.py'], "if not names: return []", "return []", 'test_contact', 'carried is named'),
+    ('contact shade: a default export that reads as shade is warned of', [K + 'leaving.py', A + 'leaving.py', X + 'leaving.py'], "if not names: return []", "return []", 'test_contact', 'carried is named'),
     ('pale pink and mint keep their own shade', T, '* (1 - pink) * (1 - mint)', '* 1.0', 'test_kinds', 'shades cool'),
-    ('contact shade: a remnant of a point is not drawn', T, 'for i in stray: out[i] = min(-out[i], -.05)', 'pass', 'test_contact', 'stray triangle'),
+    ('contact shade: a coarse mesh is said', T, "if wide: finding.done", "if False: finding.done", 'test_contact', 'figure of 3 heads'),
+    ('contact shade: cut= keeps a narrow band whole', T, 'for _ in range(4 if cut else 0):', 'for _ in range(0):', 'test_contact', 'figure of 3 heads'),
+    ('contact shade: cut splits until done', T, 'for _ in range(4 if cut else 0):', 'for _ in range(1 if cut else 0):', 'test_contact', 'splits until nothing'),
+    ('contact shade: laid after the brush', T, "    if paint:                                               # after the brush", "    if paint and texture != 'brush':                        # after the brush", 'test_contact', 'shadow colour, also without deep'),
+    ('contact shade: the shadow colour without deep', T, "dark = at - soft - .03 if deep is None", "dark = at if deep is None", 'test_contact', 'shadow colour, also without deep'),
+    ('contact shade: reach is taken as given', T, 'k = tall / TALL; far = reach * k', 'k = tall / TALL; far = .06 * k', 'test_contact', 'taken as given'),
+    ('contact shade: smooth is taken as given', T, 'smooth * .01 * k, _LEAST', '2.5 * .01 * k, _LEAST', 'test_contact', 'taken as given'),
+    ('contact shade: a skipped face is left to the light', T, "for o in {*skip, *blockers}:                             # a material", "for o in set(blockers):                                  # a material", 'test_contact', 'skipped face that casts nothing'),
+    ('fringe shade: a material that cannot draw it is said', T, "_unread([face], name, 'toon.fringe_shade')", "pass", 'test_contact', 'skipped face that casts nothing'),
+    ('contact shade: export.scene names a carried shade', [X + 'export.py'], "        notes += leaving.carried(objs)\n", "", 'test_contact', 'exports of the kit'),
+    ('contact shade: motion.export_gltf names a carried shade', [A + 'motion.py'], "held.check(r, clips) + leaving.carried(meshes)", "held.check(r, clips)", 'test_contact', 'exports of the kit'),
+    ('contact shade: the objects not named are counted', [K + 'leaving.py', K.replace('cel-shading', 'character-animation') + 'leaving.py', K.replace('cel-shading', 'export') + 'leaving.py'], 'if len(names) > 4 else ""', 'if len(names) > 99 else ""', 'test_contact', 'exports of the kit'),
 ]

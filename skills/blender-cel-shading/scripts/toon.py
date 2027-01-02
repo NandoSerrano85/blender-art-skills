@@ -400,13 +400,14 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
     if paint:
         a = n.add('Attribute', attribute_name=paint)
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', a.outputs['Fac'], 0.5), 2.0))
+    if texture == 'brush':                                  # an uneven, painted edge between the tones
+        co = n.add('TexCoord').outputs['Object']
+        lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': co, 'Scale': 9 * texture_scale, 'Detail': 4.0}).outputs[0], 0.5), 0.5))
+    if paint:                                               # after the brush, or its noise tears holes in a shade that lies just under the step
         # contact() and fringe_shade(): in shade where '<paint> edge' is over 0, whatever the sun. The attribute reads 0 where there is none
         under = n.step(n.add('Attribute', attribute_name=paint + ' edge').outputs['Fac'], 0.015, 0.03)
         dark = at - soft - .03 if deep is None else max(at - soft - .03, deep_at + soft)
         lit = n.m('ADD', lit, n.m('MULTIPLY', under, n.m('SUBTRACT', n.m('MINIMUM', lit, dark), lit)))
-    if texture == 'brush':                                  # an uneven, painted edge between the tones
-        co = n.add('TexCoord').outputs['Object']
-        lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', n.add('TexNoise', {'Vector': co, 'Scale': 9 * texture_scale, 'Detail': 4.0}).outputs[0], 0.5), 0.5))
     rim_lit = lit                                           # the old rim is a clean edge: it asks the surface's own normal, not the map's
     if bumps and rim:
         rim_lit = n.v('DOT_PRODUCT', normal, L)
@@ -1153,10 +1154,6 @@ def _drawn(mesh, at, normals, share, length, least):
         out.append(max(-1.0, min(1.0, sign * d / fade)))
     for _ in range(2 if length else 0):                      # even the distances too, near the line; far from it they stay at 1 and -1
         out = [(v + sum(out[j] for j in near[i]) / len(near[i])) / 2 if near[i] and abs(v) < 1 else v for i, v in enumerate(out)]
-    # evening can shrink a patch to one or two points, which show as a stray triangle: such a remnant goes
-    stray = [i for i, v in enumerate(out) if v > 0 and all(out[k] <= 0 for j in near[i] if out[j] > 0 for k in near[j] if k != i)
-             and sum(out[j] > 0 for j in near[i]) < 2]
-    for i in stray: out[i] = min(-out[i], -.05)
     return out
 
 
@@ -1197,8 +1194,9 @@ def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name=
     nothing. Materials of kind 'hair' have .6 unless named, because what swings leaves its shade behind. skip: faces and trim: their own map is
     left as it is and they cast nothing (name one in power to let it cast). smooth: the length in cm over which the edge of the shade is
     evened into a calm line.
-    What is kept at each point is its distance to that line, so the edge is drawn through the faces, not along them. cut: rarely needed, for
-    a shade narrower than a face: the longest edge wanted where something casts (metres on a figure of 1.7 m, such as .015). It splits those
+    What is kept at each point is its distance to that line, so the edge is drawn through the faces, not along them. cut: for a mesh whose edges
+    are nearly as long as the reach, as on a figure of 3 heads or fewer: the longest edge wanted where something casts (metres on a figure of
+    1.7 m, such as .03). contact says when it is needed. It splits those
     faces of the objects, for good, before it measures: shape keys and weights follow. Call it before ink_mesh. Returns the objects painted."""
     from mathutils.bvhtree import BVHTree
     objects, skip = _many(objects, 'contact'), _many(skip, 'contact: skip')
@@ -1274,6 +1272,7 @@ def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name=
         for o in receivers: _lay(o, name, 'contact', fields[o.data])
         _shared(receivers, 'toon.contact')
         _empty(receivers, meshes, depsgraph, name, reach, k, tall, 'toon.contact')
+        _coarse(receivers, far, 'toon.contact')
     _unread(receivers, name, 'toon.contact')
     for o in {*skip, *blockers}:                             # a material that reads a map its object lacks draws it all in shade
         if o not in receivers and _reads(o, name) and name not in o.data.attributes: _keep(o, name, [.5] * len(o.data.vertices))
@@ -1289,6 +1288,17 @@ def _shared(receivers, who):
     if twice: finding.done([note(f'{", ".join(twice[:4])} share one mesh, which holds one map: each is drawn with the shade of all of them', 'For its own shade give each its own mesh (obj.data = obj.data.copy())')], '', who)
 
 
+def _coarse(receivers, far, who):
+    """Say when a mesh has edges nearly as long as the reach: a shade then comes out in pieces."""
+    wide = []
+    for o in receivers:
+        M = o.matrix_world; at = [M @ v.co for v in o.data.vertices]
+        long = sorted((at[a] - at[b]).length for a, b in (e.vertices for e in o.data.edges))
+        if long and long[len(long) // 2] > .75 * far: wide.append(o.name)
+    if wide: finding.done([should(f'{", ".join(wide[:4])}{f" and {len(wide) - 4} more" if len(wide) > 4 else ""}: edges nearly as long as the shade reaches ({far * 1000:.0f} mm), so a shade comes out in pieces or is missing',
+                                  'Give cut=.03, which splits the faces near what casts')], '', who)
+
+
 def _empty(receivers, meshes, depsgraph, name, reach, k, tall, who):
     """Say when something stands over a receiver within reach and the receiver got no shade."""
     from mathutils.bvhtree import BVHTree
@@ -1302,7 +1312,7 @@ def _empty(receivers, meshes, depsgraph, name, reach, k, tall, who):
             hits = ((p, skin.find_nearest(p, reach * max(k, 1.0))) for p in spots)
             if any(q is not None and (p - q).dot(n) >= _THIN * min(k, 1.0) for p, (q, n, _, _) in hits): bare.append(o.name); break
     if bare: finding.done([note(f'{", ".join(sorted(bare)[:4])}{f" and {len(bare) - 4} more" if len(bare) > 4 else ""}: no shade, though something that casts stands over it. The height was taken as {tall:.2f} m, so a thing darkens {reach * k * 1000:.0f} mm',
-                                'For a part of a figure give height= (1.7 for the full reach); for a mesh with large faces give cut=.015')], '', who)
+                                'For a part of a figure give height= (1.7 for the full reach); for a mesh with large faces give cut=.03')], '', who)
 
 
 def _unread(objects, name, who):
@@ -1319,7 +1329,7 @@ def carry_shade(objects, name='shade'):
     Godot 4 reads no other, and in a default export COLOR_0 is a white filler, which an engine would read as shade all over. The engine's own
     step then takes lit = n.L + 2 * (COLOR.r - 0.5), and is in shade where COLOR.g > 0.5. export.scene cannot name the attribute: export
     the .glb with Blender's own call. For an .fbx give colors_type='LINEAR': the default turns the neutral .5 into .74. An object without the map is given the neutral .5.
-    Call it after contact() and fringe_shade(), and again after painting."""
+    Call it after contact() and fringe_shade(), and again after painting or after taking the shade off."""
     objects = _many(objects, 'carry_shade')
     for o in objects:
         values, edge = _values(o, name, .5), _values(o, name + ' edge', -1.0)

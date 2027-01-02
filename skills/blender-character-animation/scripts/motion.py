@@ -12,7 +12,7 @@ import contextlib, math, os, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
-import finding, gamedata, joining
+import finding, gamedata, joining, leaving
 from finding import must, note, should
 from gamedata import socket, event      # what a game needs beside the clips: m.socket(rig, 'hand.R', 'socket_hand.R'), m.event(clip, 'step', 7)
 
