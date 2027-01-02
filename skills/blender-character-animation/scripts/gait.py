@@ -132,6 +132,8 @@ class _Figure:
                 old = [x for x in c.keyframe_points if round(x.co[0] * 2) / 2 not in rows] if c.data_path.startswith(own) else []
                 for x in reversed(old): c.keyframe_points.remove(x, fast=True)
                 if old: c.update()
+                if c.data_path.startswith(own):
+                    for m_ in [m_ for m_ in c.modifiers if m_.type == 'STEPPED']: c.modifiers.remove(m_)      # made again, it is on ones again
             if top and act.get('travel'):
                 for bag in [bag for layer in act.layers for strip in layer.strips for bag in strip.channelbags if bag.slot == self.rig.animation_data.action_slot]:
                     for c in [c for c in bag.fcurves if c.data_path == f'pose.bones["{top.name}"].location']: bag.fcurves.remove(c)

@@ -121,7 +121,7 @@ def gait(rig, table='walk', speed=None, name=None, start=1, travel=False, names=
     the last key. The standing foot goes back at exactly the ground's speed. speed: metres a second (left out: the pace's own for legs of this length); a speed
     the pace or the figure cannot do is refused, with the speed that it can. travel=True moves the figure, on the bone above the hips; else it stays on the spot and the
     ground runs. change: any entry of the table, such as lean=(12, 6). Returns {'action', 'start', 'end', 'frames', 'speed', 'stride' (metres a cycle), 'stance',
-    'seconds', 'travel' ({frame: metres covered}), 'holds' (the table's speeds on legs this long; a figure may refuse the ends)}. See paces.py."""
+    'seconds', 'travel' ({frame: metres covered}), 'holds' (the table's speeds on legs this long; where a figure takes less, the refusal names what it takes)}. See paces.py."""
     import paces
     return paces.gait_(rig, table, speed, name, start, travel, names, **change)
 
