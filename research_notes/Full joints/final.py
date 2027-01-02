@@ -1,5 +1,5 @@
-"""The picture of issue 138 as built: knees and elbows at 90 and 130 degrees, and the whole figure in a sprint and a deep crouch, in toon,
-as motion.bind_auto leaves them and with motion.hinge.
+"""The picture of issue 138 as built, in toon: a knee at 60 to 145 degrees from the side and the front, an elbow at 130, and the whole figure
+in a sprint and a deep crouch, as motion.bind_auto leaves them and with motion.hinge.
 
     python final.py [cells folder]        # writes final.jpg beside this file; needs pillow
 """
@@ -74,10 +74,10 @@ def joint(rig, which, degrees):
     bpy.context.view_layer.update()
 
 
-def near(cam, rig, which):
+def near(cam, rig, which, view=90):
     upper, lower = ('thigh.L', 'shin.L') if which == 'knee' else ('upper arm.L', 'forearm.L'); J = rig.pose.bones[lower].head
     mid = (J * 2 + rig.pose.bones[upper].head.lerp(J, .5) + J.lerp(rig.pose.bones[lower].tail, .5)) / 4
-    look(cam, mid, 90, .46 if which == 'knee' else .34, (CELL, CELL))
+    look(cam, mid, view, .46 if which == 'knee' else .34, (CELL, CELL))
 
 
 def sprint(rig):
@@ -98,33 +98,42 @@ def crouch(rig, meshes):
     rig.location.z = -min(v.co.z for v in meshes[0].evaluated_get(dg).data.vertices); bpy.context.view_layer.update()
 
 
+ANGLES = (60, 90, 110, 130, 145)
+NAMES = ('bind_auto alone', 'with motion.hinge')
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(); os.makedirs(out, exist_ok=True); cells = {}
-    rows = [(w, a) for w in ('knee', 'elbow') for a in (90, 130)]
     for k, hinged in enumerate((False, True)):
         rig, meshes = dressed(hinged); cam = camera()
         def keep(name): cells[k, name] = os.path.join(out, f'{k}_{name}.png'); shot(cells[k, name])
-        for which, angle in rows: joint(rig, which, angle); near(cam, rig, which); keep(f'{which}{angle}')
+        for angle in ANGLES:
+            joint(rig, 'knee', angle)
+            for view in (90, 0): near(cam, rig, 'knee', view); keep(f'knee{angle}_{view}')
+        joint(rig, 'elbow', 130); near(cam, rig, 'elbow'); keep('elbow')
         sprint(rig); look(cam, (0, .02, .80), 62, 1.72, (TALL, TALL)); keep('sprint')
         crouch(rig, meshes); look(cam, (0, -.02, .56), 55, 1.3, (TALL, TALL)); keep('crouch')
-    assemble(cells, rows, os.path.join(HERE, 'final.jpg'))
+    assemble(cells, os.path.join(HERE, 'final.jpg'))
 
 
-def assemble(cells, rows, dst):
+def assemble(cells, dst):
     from PIL import Image, ImageDraw, ImageFont
-    left, top, gap = 110, 40, 24; x1 = left + 2 * CELL + gap
-    page = Image.new('RGB', (x1 + 2 * TALL, top + 4 * CELL), '#ffffff'); d = ImageDraw.Draw(page)
-    try: font = ImageFont.truetype('DejaVuSans.ttf', 20)
-    except OSError: font = ImageFont.load_default(20)
-    for k, label in enumerate(('bind_auto alone', 'with motion.hinge')):
-        d.text((left + k * CELL + 12, 10), label, fill='#000', font=font); d.text((x1 + k * TALL + 12, 10), label, fill='#000', font=font)
-        for r, (which, angle) in enumerate(rows): page.paste(Image.open(cells[k, f'{which}{angle}']).convert('RGB'), (left + k * CELL, top + r * CELL))
-        for r, name in enumerate(('sprint', 'crouch')): page.paste(Image.open(cells[k, name]).convert('RGB'), (x1 + k * TALL, top + r * TALL))
-    for r, (which, angle) in enumerate(rows):
-        d.text((10, top + r * CELL + CELL // 2 - 12), f'{which} {angle}°', fill='#000', font=font)
-        d.line([(0, top + r * CELL), (x1 - gap, top + r * CELL)], fill='#999')
-    d.line([(x1, top + TALL), (x1 + 2 * TALL, top + TALL)], fill='#999')
-    page = page.resize((page.width * 3 // 4, page.height * 3 // 4), Image.LANCZOS); q = 90
+    left, top = 270, 40; wide = left + max(5 * CELL, 2 * (CELL + TALL))
+    page = Image.new('RGB', (wide, top + 4 * CELL + 2 * (TALL + top)), '#ffffff'); d = ImageDraw.Draw(page)
+    try: font = ImageFont.truetype('DejaVuSans.ttf', 22)
+    except OSError: font = ImageFont.load_default(22)
+    def put(k, name, at): page.paste(Image.open(cells[k, name]).convert('RGB'), at)
+    for i, angle in enumerate(ANGLES): d.text((left + i * CELL + 12, 8), f'knee {angle}°', fill='#000', font=font)
+    for r, (view, word) in enumerate(((90, 'side'), (0, 'front'))):
+        for k in (0, 1):
+            y = top + (2 * r + k) * CELL; d.text((8, y + CELL // 2), f'{word}\n{NAMES[k]}', fill='#000', font=font); d.line([(0, y), (wide, y)], fill='#999')
+            for i, angle in enumerate(ANGLES): put(k, f'knee{angle}_{view}', (left + i * CELL, y))
+    y = top + 4 * CELL
+    for k in (0, 1):                              # elbow and sprint, before and after; then the crouch
+        x = left + k * (CELL + TALL)
+        d.text((x + 12, y + 8), f'elbow 130° and sprint: {NAMES[k]}', fill='#000', font=font); put(k, 'elbow', (x, y + top)); put(k, 'sprint', (x + CELL, y + top))
+        d.text((x + 12, y + TALL + top + 8), f'deep crouch: {NAMES[k]}', fill='#000', font=font); put(k, 'crouch', (x + CELL // 2, y + TALL + 2 * top))
+    page = page.resize((page.width * 3 // 5, page.height * 3 // 5), Image.LANCZOS); q = 90
     while True:
         page.save(dst, quality=q, optimize=True)
         if os.path.getsize(dst) < 400_000 or q <= 50: break

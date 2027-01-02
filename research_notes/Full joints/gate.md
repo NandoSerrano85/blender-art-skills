@@ -58,7 +58,7 @@ The picture of the gate (`picture.py`) is in commit ace8962.
 
 ## As built (`motion.hinge`, `final.py`)
 
-![before and after: knee and elbow, a sprint frame, a deep crouch](final.jpg)
+![before and after: a knee at 60 to 145 degrees from the side and the front, an elbow at 130, a sprint frame, a deep crouch](final.jpg)
 
 - **A knee gets nothing behind.** With .6 there (the first build, commit 28d2223) a see-through hole of 10 cm2 stood open
   behind the knee at 130 and dimples showed in the crouch. Moving the bone does not shut it (a quarter of the knee's width
@@ -90,5 +90,6 @@ The picture of the gate (`picture.py`) is in commit ace8962.
 ## Left for later
 
 - A drawn kneecap and a pointed elbow (mesh or corrective shape).
-- A second bone in the hollow.
+- A second bone in the hollow. The round 1 review tried one on the first build (full weight all round, 20 mm along the half
+  angle): the opening at 145 degrees went from 9.0 cm2 to 0.
 - The issue's retopology question (whether a retopology keeps the loops these joints need): not answered here.

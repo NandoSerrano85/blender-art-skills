@@ -96,7 +96,7 @@ def _push(rig, name, way, far):
             var = f.driver.variables.new(); var.name, var.type = v, 'TRANSFORMS'; t = var.targets[0]
             t.id, t.bone_target, t.transform_type, t.transform_space, t.rotation_mode = rig, lower, axis, 'LOCAL_SPACE', 'SWING_TWIST_Y'
         var = f.driver.variables.new(); var.name, var.type = 'n', 'SINGLE_PROP'; t = var.targets[0]
-        t.id_type = 'ARMATURE'; t.id = rig.data; t.data_path = f'bones["{bpy.utils.escape_identifier(name)}"].length'
+        t.id = rig; t.data_path = f'pose.bones["{bpy.utils.escape_identifier(name)}"].bone.length'      # through the object: 5.0 leaves a path into the armature data as it was when a bone is renamed
         f.driver.expression = f'n*{ramp}*({c[i] * far / h.length:.4f}*cos({bend}/2)+{s[i] * far / h.length:.4f}*sin({bend}/2))'
 
 
