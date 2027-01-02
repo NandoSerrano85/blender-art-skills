@@ -92,9 +92,14 @@ def _pictures(sc, mesh, matrix, index, itself, hole, looking, folder):
             right, up = turn @ Vector((1, 0, 0)), turn @ Vector((0, 1, 0))
             u, v = points @ np.array(right), points @ np.array(up)
             # the camera is rolled to the long way of what it sees, so that a strip that lies slanted can be stretched to fill too
-            flat_ = np.stack((u - u.mean(), v - v.mean())); spread, ways = np.linalg.eigh(flat_ @ flat_.T)
+            # each place once: a file splits the points of a seam, and counting them twice turns the long way of a square
+            once = np.unique(np.round(points, 4), axis=0, return_index=True)[1]
+            flat_ = np.stack((u[once] - u[once].mean(), v[once] - v[once].mean())); spread, ways = np.linalg.eigh(flat_ @ flat_.T)
             if spread[1] > 4 * spread[0]:
-                long_ = right * float(ways[0, 1]) + up * float(ways[1, 1]); right, up = long_.normalized(), away.cross(long_).normalized()
+                long_ = right * float(ways[0, 1]) + up * float(ways[1, 1])
+                # which end of the long way is which is not in the spread of the points: settle it, or two like sets of them come out turned
+                if (long_.dot(right) if abs(long_.dot(right)) > 1e-3 else long_.dot(up)) < 0: long_ = -long_
+                right, up = long_.normalized(), away.cross(long_).normalized()
                 cam.rotation_euler = Matrix((right, up, away)).transposed().to_euler()
                 u, v = points @ np.array(right), points @ np.array(up)
             wide, high = max(float(u.max() - u.min()), across * 1e-3) * 1.05, max(float(v.max() - v.min()), across * 1e-3) * 1.05

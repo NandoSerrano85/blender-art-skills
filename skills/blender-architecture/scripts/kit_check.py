@@ -3,7 +3,7 @@
     import kit_check as kc
     made = kit.place(plan); kc.check(made)             # every check below; findings with a severity (finding.py)
     kc.fit(a, b)                                       # two pieces side by side or one on the other: gap, overlap, T join, normals, dirt
-    kc.grid(objs); kc.open_seams(objs); kc.texture(objs); kc.instances(objs)
+    kc.grid(objs); kc.duties(objs); kc.open_seams(objs); kc.inside_out(objs); kc.texture(objs); kc.instances(objs)
 
 A piece is a mesh with obj['kit seams'], the sides of its cell that have open edges (kit.piece writes it, for a model of your own too).
 A seam is the open edges that lie on one of those sides. Lengths are world metres. No check changes the scene. Run as a program:
@@ -14,6 +14,7 @@ import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'kit_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
 from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 import finding
 from finding import must, should, note
 import kit
@@ -140,11 +141,17 @@ def fit(a, b, quiet=True, cache=None, angle=1.0):
     return out
 
 
+def _from_root(o):
+    """Where a piece stands in its town: the town's root may be moved or turned as a whole."""
+    p = o.parent
+    return p.matrix_world.inverted_safe() @ o.matrix_world if p and p.get('kit root') else o.matrix_world.copy()
+
+
 def grid(objs=None, cell=kit.CELL, storey=kit.STOREY, base=kit.BASE):
     """Every piece on its grid point, turned by whole quarters, upright and at scale one: what GridMap or a script can place again."""
     out = []
     for o in _pieces(objs):
-        loc, rot, scale = o.matrix_world.decompose(); e = rot.to_euler()
+        loc, rot, scale = _from_root(o).decompose(); e = rot.to_euler()
         if 'kit offset' in o:                       # a door turns on its hinge, which is not in the middle of the cell: stand it back
             loc = loc - Matrix.Rotation(math.radians(o.get('kit turn', round(math.degrees(e.z) / 90) * 90)), 3, 'Z') @ Vector(o['kit offset'])
         off = [loc.x - (round((loc.x - cell / 2) / cell) * cell + cell / 2), loc.y - (round((loc.y - cell / 2) / cell) * cell + cell / 2), loc.z - (round((loc.z - base) / storey) * storey + base)]
@@ -160,7 +167,8 @@ def grid(objs=None, cell=kit.CELL, storey=kit.STOREY, base=kit.BASE):
 
 def _cover(o):
     """The cells a roof covers, and what kind of thing stands where: (x, y, level)."""
-    loc = o.matrix_world.translation
+    m = _from_root(o); loc = m.translation.copy()
+    if 'kit offset' in o: loc -= Matrix.Rotation(math.radians(o.get('kit turn', 0)), 3, 'Z') @ Vector(o['kit offset'])
     return (round((loc.x - kit.HALF) / kit.CELL), round((loc.y - kit.HALF) / kit.CELL), round((loc.z - kit.BASE) / kit.STOREY))
 
 
@@ -232,6 +240,129 @@ def _same_plan(a, b):
     return family(a) == family(b) and abs(math.remainder(a.matrix_world.to_euler().z - b.matrix_world.to_euler().z, math.tau)) < 1e-3
 
 
+def _turn_of(o):
+    if 'kit offset' in o and 'kit turn' in o: return int(o['kit turn']) % 360           # a door may stand open
+    return int(round(math.degrees(_from_root(o).to_euler().z) / 90) * 90) % 360
+
+
+def _way(x, y, turn):
+    c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
+    return c * x - s * y, s * x + c * y
+
+
+def _gable(o, end, high):
+    """The area of the outer face of the gable wall on the side `end` of a roof end, against what closes the triangle over the wall."""
+    at = end * (kit.HALF - kit.PROUD)
+    area = sum(f.area for f in o.data.polygons if f.normal.x * end > .99 and abs(f.center.x - at) < 1e-3)
+    return area / (5.85 if high else 1.85)
+
+
+def duties(objs=None):
+    """What a house owes itself: a floor under every wall and every roof, a door and a step to every doorway, something to hang each add-on
+    on, a taller wall where a roof runs into one, and a wall in every gable. Pieces of your own are not asked."""
+    parts = [(o, _cover(o), _turn_of(o), kit.NAME.match(o.get('kit piece', ''))) for o in _pieces(objs)]
+    parts = [(o, c, t, m) for o, c, t, m in parts if m]
+    floors = {c for o, c, t, m in parts if m.group(1) == 'floor'}
+    walls = {}; doors = set(); steps = set(); signs = set(); roofs = {}; shops = set()
+    for o, c, t, m in parts:
+        kind = m.group(1)
+        if kind.startswith('wall'): walls[(c, t)] = {'wall': '', 'wall_window': 'w', 'wall_arch': 'w', 'wall_door': 'd'}[kind]
+        elif kind == 'corner_out':
+            for code, off in zip(m.group(2) or 'nn', (0, 270)): walls[(c, (t + off) % 360)] = {'n': '', 'w': 'w', 'a': 'w', 'd': 'd'}[code]
+        elif kind == 'door': doors.add((c, t))
+        elif kind == 'step': steps.add((c, t))
+        elif kind == 'shopfront': shops.add((c, t))
+        elif kind.startswith('roof'): roofs.setdefault((c, t), []).append(kind)
+    out = []
+    def say(o, text, fix): out.append(must(f'{o.name} {text}', fix, object=o.name, check='kit_check.duties'))
+    for o, c, t, m in parts:
+        if not o.get('kit party'): continue
+        front, side = (t, (t + 270) % 360) if o['kit party'] == 'w' else ((t + 270) % 360, t)
+        dx, dy = _way(0, -1, side)
+        if (((c[0] + dx, c[1] + dy, c[2]), front) not in walls): say(o, 'is closed toward a neighbour that is not there: a stump of wall and half a column of stones', 'use the plain corner, or stand the next house against it')
+    for o, c, t, m in parts:
+        kind = m.group(1); x, y, lv = c; here = (c, t)
+        if kind == 'floor': continue
+        if kind.startswith('roof'):
+            if (x, y, lv - 1) not in floors: say(o, 'is a roof with no house under it', 'end the roof where its walls end, or build the storey below')
+            end = re.match(r'roof(_low|_high)?_end(_m)?', kind)
+            if end:
+                share = _gable(o, -1 if end.group(2) else 1, end.group(1) == '_high')
+                if share < .95: say(o, f'has {share:.0%} of its gable wall, facing out: one can see into the roof', 'make the piece again with kit.make')
+            if o.get('kit abut'):
+                dx, dy = _way(o['kit abut'], 0, t)
+                if (x + dx, y + dy, lv) not in floors: say(o, 'runs into a wall that is not there', 'take the abut away, or stand the taller house beside it')
+            continue
+        if c not in floors and kind not in ('chimney', 'chimney_high', 'vent', 'vent_high'): say(o, 'stands in a cell with no floor', 'place the floor of that cell')      # those stand on the roof
+        doorway = walls.get(here) == 'd'
+        if kind == 'door' and not doorway: say(o, 'has no doorway to fill', 'turn it to its wall_door, or take it away')
+        elif kind == 'step' and not doorway: say(o, 'leads to no door', 'turn it to its wall_door, or take it away')
+        elif kind == 'lamp' and not doorway: say(o, 'hangs over no door', 'turn it to its door, or take it away')
+        elif kind in ('shutters', 'windowbox') and walls.get(here) != 'w': say(o, 'hangs on no window', 'turn it to its window, or take it away')
+        elif kind in ('pipe', 'shopfront') and walls.get(here) is None: say(o, 'hangs on no wall', 'turn it to its wall, or take it away')
+        elif kind == 'sign' and here not in shops: say(o, 'hangs by no shop front', 'take it away')
+        elif kind in ('chimney', 'chimney_high') and not roofs.get(here): say(o, 'stands on no roof', 'stand it in the cell of a roof, turned as the roof is')
+        elif kind in ('vent', 'vent_high') and not any('_end' in r for r in roofs.get(here, [])): say(o, 'is in no gable', 'stand it in the cell of a roof end')
+    for (c, t), letter in walls.items():
+        if letter != 'd': continue
+        name = next(o for o, cell, turn, m in parts if cell == c and m.group(1) in ('wall_door', 'corner_out'))
+        if (c, t) not in doors: say(name, 'has a doorway with no door', 'place the door piece of that cell')
+        if not c[2] and (c, t) not in steps: say(name, 'has a door with no step: it hangs over the street', 'place the step of that cell')
+    return out
+
+
+def inside_out(objs=None):
+    """A face that is the outermost of its piece in some direction must look that way."""
+    out = []; done = set()
+    for o in _pieces(objs):
+        me = o.data
+        if me.name in done or not me.polygons: continue
+        done.add(me.name)
+        co = np.empty(len(me.vertices) * 3); me.vertices.foreach_get('co', co); co = co.reshape(-1, 3)
+        n = np.empty(len(me.polygons) * 3); me.polygons.foreach_get('normal', n); n = n.reshape(-1, 3)
+        c = np.empty(len(me.polygons) * 3); me.polygons.foreach_get('center', c); c = c.reshape(-1, 3)
+        wrong = 0
+        for axis in range(3):
+            for way, at in ((1, co[:, axis].max()), (-1, co[:, axis].min())):
+                flat = (np.abs(c[:, axis] - at) < 1e-4) & (np.abs(n[:, axis]) > .9)
+                wrong += int((n[flat, axis] * way < 0).sum())
+        if wrong: out.append(must(f'{o.name}: {wrong} faces on the outside of it look inward: it is inside out, and a game does not draw it', 'recalculate the normals outward', object=o.name, check='kit_check.inside_out'))
+    return out
+
+
+def party_joints(objs=None):
+    """Where two walls side by side face one way, no ray may pass between them from the street: 6 cm of daylight between two houses is a
+    slit one sees through, and sun comes through it."""
+    fronts = {}
+    for o in _pieces(objs):
+        m = kit.NAME.match(o.get('kit piece', ''))
+        if not m or not m.group(1).startswith(('wall', 'corner_out')): continue
+        t = _turn_of(o)
+        for turn in ((t,) if m.group(1).startswith('wall') else (t, (t + 270) % 360)): fronts[(_cover(o), turn)] = o
+    out = []; trees = {}
+    def tree(o):
+        if o not in trees:
+            M = _from_root(o); trees[o] = BVHTree.FromPolygons([M @ v.co for v in o.data.vertices], [list(f.vertices) for f in o.data.polygons])
+        return trees[o]
+    for (c, turn), a in fronts.items():
+        ax, ay = _way(1, 0, turn); b = fronts.get(((c[0] + int(round(ax)), c[1] + int(round(ay)), c[2]), turn))
+        if not b: continue
+        along, facing = Vector((*_way(1, 0, turn), 0)), Vector((*_way(0, -1, turn), 0))
+        middle = Vector((c[0] * kit.CELL + kit.HALF, c[1] * kit.CELL + kit.HALF, kit.BASE + c[2] * kit.STOREY)) + along * kit.HALF + facing * (kit.HALF + .5)
+        through = 0
+        for off in (-.055, -.03, -.002, .002, .03, .055):
+            for k in range(30):
+                start = middle + along * off + Vector((0, 0, .05 + k * .1))
+                if not any(tree(o).ray_cast(start, -facing, .5 + kit.IN + .05)[0] for o in (a, b)): through += 1
+        if through: out.append(must(f'{a.name} and {b.name}: {through} of 180 rays from the street pass through the joint: a slit one sees through', 'where two houses touch, use the party wall corners (kit.place does)', object=a.name, check='kit_check.party_joints'))
+    return out
+
+
+def units():
+    size = bpy.context.scene.unit_settings.scale_length
+    return [] if abs(size - 1) < 1e-6 else [must(f'a unit of this scene is {size} m and the kit counts in metres: the town comes out {size:g} times its size', "set the scene's unit scale to 1", check='kit_check.units')]
+
+
 def joints(objs=None):
     """Every pair of pieces that meet, side by side or one on the other."""
     parts = _pieces(objs); cache = {}; out = []
@@ -254,7 +385,7 @@ def joints(objs=None):
 def check(objs=None, quiet=False):
     """Every check above. -> the findings, the worst first."""
     if not _pieces(objs): raise ValueError('no piece of a kit here: make them with kit.py, or mark a mesh with kit.piece')
-    found = [f for fn in (grid, joints, open_seams, texture, instances) for f in fn(objs)]
+    found = units() + [f for fn in (grid, duties, joints, party_joints, open_seams, inside_out, texture, instances) for f in fn(objs)]
     found = finding.first(found) if found else []
     if not quiet:
         print('kit_check:', 'nothing found' if not found else f'{len(found)} findings')

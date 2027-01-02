@@ -3,7 +3,7 @@ extends SceneTree
 # kit.listing gives, and say whether every piece came to stand where Blender put it. With a screen it also saves pictures of the GridMap
 # town under one sun with shadows, in two tones from the sheet and its shade picture.
 #
-#   python examples/town.py kit glb && printf 'config_version=5\n' > kit/project.godot && cp tests/kit_godot.gd kit/
+#   python examples/town.py kit glb && printf 'config_version=5\n' > kit/project.godot && cp skills/blender-architecture/scripts/kit_godot.gd kit/
 #   godot --headless --import --path kit
 #   godot --headless --path kit --script kit_godot.gd -- town.glb town.json                       facts only
 #   godot --path kit --script kit_godot.gd -- town.glb town.json shade.png      pictures: kit_eye.png, kit_above.png
@@ -50,7 +50,10 @@ func _build() -> Dictionary:
 		if not items.has(piece):
 			var id := items.size(); items[piece] = id; meshes[piece] = node.mesh
 			library.create_item(id); library.set_item_name(id, piece); library.set_item_mesh(id, node.mesh)
-			library.set_item_mesh_transform(id, Transform3D(Basis(), Vector3(e.offset[0], e.offset[2], -e.offset[1])))
+			var shift := Transform3D(Basis(), Vector3(e.offset[0], e.offset[2], -e.offset[1]))
+			library.set_item_mesh_transform(id, shift)
+			# a file has no collision: without a shape a player falls through. The mesh's own triangles; a door gets none, a game moves it
+			if not piece.begins_with("door"): library.set_item_shapes(id, [node.mesh.create_trimesh_shape(), shift])
 		elif meshes[piece] != node.mesh: copied.append(e.name)
 		var cell := Vector3i(int(e.cell[0]), int(e.cell[2]), -int(e.cell[1]) - 1)
 		var k := 0
@@ -68,7 +71,9 @@ func _build() -> Dictionary:
 		var off: float = placed.origin.distance_to(there.origin)
 		for i in 3: off = max(off, (placed.basis[i] - there.basis[i]).length())
 		worst = max(worst, off)
-	var facts := {"listed": listed.size(), "placed": wanted.size(), "missing": missing.size(), "copied_meshes": copied.size(), "items": items.size(), "gridmaps": maps.size(), "worst_off": snappedf(worst, 0.0001)}
+	var shaped := 0
+	for id in library.get_item_list(): shaped += 1 if library.get_item_shapes(id).size() > 0 else 0
+	var facts := {"shaped": shaped, "doors": items.keys().filter(func(n): return n.begins_with("door")).size(), "listed": listed.size(), "placed": wanted.size(), "missing": missing.size(), "copied_meshes": copied.size(), "items": items.size(), "gridmaps": maps.size(), "worst_off": snappedf(worst, 0.0001)}
 	scene.visible = false
 	return facts
 
@@ -91,12 +96,12 @@ func _dress() -> void:
 	var ground := MeshInstance3D.new(); var plane := PlaneMesh.new(); plane.size = Vector2(400, 400); ground.mesh = plane
 	var earth := StandardMaterial3D.new(); earth.albedo_color = Color("#c2bca6"); earth.roughness = 1.0; ground.material_override = earth; root.add_child(ground)
 	var sun := DirectionalLight3D.new(); sun.shadow_enabled = true; sun.directional_shadow_max_distance = 90.0; root.add_child(sun)
-	sun.look_at_from_position(Vector3(0.55, 0.62, 0.55) * 40.0, Vector3.ZERO)
+	sun.look_at_from_position(Vector3(0.42, 0.6, 0.68) * 40.0, Vector3.ZERO)
 	var env := WorldEnvironment.new(); var e := Environment.new(); e.background_mode = Environment.BG_COLOR; e.background_color = Color("#abbdd6")
 	# The buildings take their shade from the sheet. Whatever the engine lights itself (this ground, a figure, a prop) takes it from these
 	# two: ambient alone is the colour in shadow, ambient and sun together give the surface's own colour, as Blender's toon shows it.
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR; e.ambient_light_color = Color("#c5c3f2"); e.ambient_light_energy = 1.0; env.environment = e; root.add_child(env)
-	sun.light_color = Color("#dbde77"); sun.light_energy = 1.0
+	sun.light_color = Color("#dfe179"); sun.light_energy = 1.0
 	camera = Camera3D.new(); root.add_child(camera); camera.current = true
 
 

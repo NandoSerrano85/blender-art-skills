@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `house`, `house_check` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `house`, `house_check`, and for the modular kit `kit`, `kit_check`, in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -47,28 +47,33 @@ Big shapes: an L with a second gable, not one rectangle. Middle: porch, chimneys
 
 ## A modular kit: pieces on a grid
 
-For a town of many houses or a game level: `kit` builds pieces of 2 by 2 m cells and 3 m storeys (walls, corners, floor, roof, step) with one trim sheet, and places instances from a small text plan (`kit.read` has the form; `examples/town.py` one of each).
+For a town or a game level: `kit` builds pieces of 2 by 2 m cells and 3 m storeys with one trim sheet and places instances from a text plan (`kit.read` has the form). Cell, storey and base are fixed.
 
 ```python
 import kit, kit_check as kc
 plan = """
-house a at 0,0
+house a at 0,0 deco 3
 level 0
   ###
   ###
-  south .D.  north W.W  west W.  east .W
+  south WDA
   roof 0..2 0..1 at 1 ridge x
 """
-made = kit.place(plan); kc.check(made)          # gaps, overlaps, T joins, normals and dirt across seams, off the grid, holes, texel size
+made = kit.place(plan); kc.check(made)   # fit, party joints, duties (floor, door, step, add-ons, gables), holes, inside out, sheet, units
 ```
 
-`kit.trim(strips)` changes the sheet and its toon shade colours (before any piece is made), `kit.make(name)` builds one piece, `kit.piece(obj, cell)` makes one of your own mesh. A piece's origin is the middle of its cell's floor, so a quarter turn keeps it in its cell.
-
-- **Roofs** are two or four cells deep. Two of two cells that share a square turn a corner (hip outside, valley inside); no T, and no corner on a deep roof. An end that meets a taller wall for only part of its depth is not built: `check` names it.
-- **Doors** are pieces of their own with the origin at the hinge: turn the instance by `angle * obj['kit opens']`.
-- **Variation:** `deco 3` on a house line adds shutters, window boxes, lamps, a chimney and small gable windows by that seed, never the same look twice side by side. `S` on a ground floor wall is a shop front.
-- **Toon, in Blender:** `mat = kit.toon(toon)` with blender-cel-shading's module, `toon.light(direction, cast=True)` for cast shadows (Eevee), `kit.lines(toon, made)` for ink on folds and none on seams.
-- **Game:** `export.prop(made.root, 'town.glb', check=False)` of blender-export keeps one mesh a piece and one material (`check=False`: see `references/lessons.md`, its picture comparison calls a square floor changed). `kit.listing(made)` is the list of cells; the repository's `tests/kit_godot.gd` places them with Godot's GridMap. Shadows are the engine's own, from its sun; export `kit trim shade` for a two-tone shader.
+- **Plan:** `W` window, `A` arched, `D` door, `S` shop front. A door onto a building is refused; a window facing a building or a roof turns plain, and `made.notes` says which. Where houses touch, their corners make a party wall.
+- **Roofs** are two or four cells deep. Two of two cells sharing a square turn a corner; no T, no corner on a deep roof, and no end against a taller wall for only part of its depth.
+- **Variation:** `deco 3` adds shutters, window boxes, lamps, chimneys, gable windows, and windows or rain pipes on blank backs, by that number and the house's name. A sign hangs only under an upper storey.
+- **A piece of your own** (cut it as the kit's walls are cut, or `check` names the T joins):
+  ```python
+  kit.piece(obj, name='stall', layer='walls', base=kit.BASE)    # taken out of the scene
+  made = kit.place([('wall', 0, 0, 0, 0), ('stall', 1, 0, 0, 0)], pieces={'stall': obj})
+  ```
+- **Again:** a second `kit.place` shares the meshes; `kit.read(bpy.context.scene)` reads a saved town back. `kit.trim(strips)` before the first piece changes the sheet.
+- **Doors** turn on their own origin by `angle * obj['kit opens']`.
+- **Game:** `export.prop(made.root, 'town.glb', target='godot')` of blender-export: one mesh a piece, one material. Export before `kit.toon` and `kit.lines`: no file holds either. The file has **no collision**: `scripts/kit_godot.gd` places `kit.listing(made)` with GridMap and gives the pieces shapes. On a phone, join blocks beyond about 50 houses.
+- **Toon, in Blender:** `mat = kit.toon(toon)`, `toon.light(direction, cast=True)` (Eevee), `kit.lines(toon, made)`. In an engine the shadows are its sun's.
 
 ## What you get
 

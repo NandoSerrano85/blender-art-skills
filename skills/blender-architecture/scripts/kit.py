@@ -41,12 +41,13 @@ TURNS = (0, 90, 180, 270)
 
 # ---------------------------------------------------------------- the trim sheet
 PIXELS, SHEET = 256, (512, 4096)           # pixels a metre; the sheet is one cell wide, so every strip repeats from piece to piece
-GUTTER = 8
+GUTTER = 6
 STRIPS = [  # name, height in metres, colour, pattern, and the colour it turns in toon shade: change them here, or hand kit.trim() a list of your own
     ('plaster', 1.5, '#efe2c4', 'plaster', '#bdb4c0'), ('plaster_b', 1.5, '#d9a48a', 'plaster', '#a98488'), ('tile', 1.75, '#b4533f', 'tiles', '#87454a'),
     ('tile_b', 1.75, '#55708a', 'tiles', '#43516c'), ('timber', 1.75, '#7a5236', 'boards', '#58414a'), ('stone', 0.5, '#a59c8c', 'blocks', '#7d7884'),
     ('trim', 0.25, '#cbbfa6', 'plain', '#9f97a2'), ('paint', 1.0, '#3f7270', 'boards', '#31535d'), ('paint_b', 1.0, '#9a4f47', 'boards', '#713c46'),
-    ('glass', 1.0, '#7fa8c4', 'glass', '#566a7f'), ('metal', 0.25, '#4a505a', 'plain', '#373b48')]
+    ('glass', 1.0, '#7fa8c4', 'glass', '#566a7f'), ('metal', 0.25, '#4a505a', 'plain', '#373b48'),
+    ('plaster_2', 1.5, '#efe2c4', 'plaster', '#bdb4c0'), ('plaster_b_2', 1.5, '#d9a48a', 'plaster', '#a98488')]
 SHADE = (.76, .73, .80)                    # the shade of a strip that names none: this share of its red, green and blue
 FITTINGS = {'wood': 'timber', 'stone': 'trim', 'door': 'paint', 'glass': 'glass', 'metal': 'metal', 'cloth': 'trim'}     # house.py's names on our sheet
 
@@ -70,6 +71,7 @@ def _paint(pattern, colour, metres, rng):
     z = (np.arange(h) / PIXELS)[:, None] * np.ones((1, w)); x = np.ones((h, 1)) * (np.arange(w) / PIXELS)[None, :]
     if pattern == 'plaster':
         soft = _noise(h, w, 5, max(2, round(metres * 2.5)), rng) - .5
+        soft *= np.clip((np.minimum(x, CELL - x) - .08) / .12, 0, 1)       # flat at the sides, so that any plaster strip meets any other
         px *= 1 + np.where(soft > .26, .025, 0)[..., None] - np.where(soft < -.28, .03, 0)[..., None]
     elif pattern == 'tiles':
         course, wide = .25, .2; row = (z / course).astype(int); u = x / wide + (row % 2) * .5; col = u.astype(int) % 10; up = z / course % 1
@@ -122,7 +124,9 @@ def _baked(material, metres):
 
 def _picture(name, rgb):
     img = bpy.data.images.get(name) or bpy.data.images.new(name, SHEET[0], SHEET[1], alpha=True)
+    if tuple(img.size) != SHEET: raise ValueError(f'there is a picture named {name!r} of {img.size[0]} by {img.size[1]} that is not the kit\'s: rename it')
     img.pixels.foreach_set(np.dstack([rgb, np.ones(rgb.shape[:2])]).astype(np.float32).ravel()); img.pack()
+    img.use_fake_user = True                       # no material uses the shade picture: without this a save drops it
     return img
 
 
@@ -131,13 +135,18 @@ def trim(strips=None, seed=3):
     its toon shade after those; or (name, metres, material) to bake one of blender-textures' procedural materials into the strip. The material
     holds where each strip lies (mat['strips']). A second picture, 'kit trim shade', holds the sheet as it looks in toon shade."""
     strips = STRIPS if strips is None else strips; rng = np.random.default_rng(seed)
+    old = bpy.data.materials.get('kit trim')
+    if old and 'strips' not in old: raise ValueError("there is a material named 'kit trim' that the kit did not make: rename it")
+    if old and any(old.name in [m.name for m in me.materials if m] and me.users for me in bpy.data.meshes):
+        raise ValueError('pieces are laid on the sheet already, and a new one would show them other strips: call kit.trim before the first piece')
     sheet = np.ones((SHEET[1], SHEET[0], 3)) * .5; shade = sheet.copy(); table = {}; y = GUTTER
     for s in strips:
         name, metres = s[0], s[1]; h = round(metres * PIXELS)
         if y + h + GUTTER > SHEET[1]: raise ValueError(f'the strips are taller than the sheet of {SHEET[1]} pixels at {name!r}: take one out or make it lower')
         px = _baked(s[2], metres) if isinstance(s[2], bpy.types.Material) else _paint(s[3], s[2], metres, rng)
         turn = _rgb(s[4]) / np.maximum(_rgb(s[2]), 1e-3) if len(s) > 4 else np.array(SHADE)
-        for picture, rows in ((sheet, px[:h]), (shade, np.clip(px[:h] * turn, 0, 1))):
+        flat = np.median(px[:h].reshape(-1, 3), axis=0); calm = .4 if len(s) > 3 and s[3] == 'plaster' else 1.0      # blotches read as wallpaper in shade
+        for picture, rows in ((sheet, px[:h]), (shade, np.clip((flat + (px[:h] - flat) * calm) * turn, 0, 1))):
             picture[y:y + h] = rows; picture[y - GUTTER:y] = rows[0]; picture[y + h:y + h + GUTTER] = rows[h - 1]      # the edge rows again, so that no neighbour bleeds in
         table[name] = (y / SHEET[1], metres); y += h + 2 * GUTTER
     img = _picture('kit trim', sheet); _picture('kit trim shade', shade)
@@ -149,6 +158,7 @@ def trim(strips=None, seed=3):
     nt.links.new(tex.outputs['Color'], mix.inputs[6]); nt.links.new(dirt.outputs['Color'], mix.inputs[7])
     nt.links.new(mix.outputs[2], bsdf.inputs['Base Color']); nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
     m['strips'] = {k: list(v) for k, v in table.items()}; m.diffuse_color = (.6, .5, .4, 1)
+    m.use_backface_culling = True                  # the pieces are closed: a phone need not draw their insides
     return m
 
 
@@ -159,6 +169,7 @@ def toon(t, name='kit toon', cast=True):
     sheet()
     img, dark = bpy.data.images['kit trim'], bpy.data.images['kit trim shade']
     mat = t.toon(name, '#d9c9a8', shadow='#a99fae', picture=img, soft=.02, cast=cast); nt = mat.node_tree
+    mat['strips'] = sheet()['strips'].to_dict()                       # so that the checker still knows what the faces lie on
     paint = next(n for n in nt.nodes if n.type == 'TEX_IMAGE' and n.image == img)
     turned = next(n for n in nt.nodes if n.type == 'MIX' and n.blend_type == 'MULTIPLY' and n.inputs[6].is_linked and n.inputs[6].links[0].from_node == paint)
     shade = nt.nodes.new('ShaderNodeTexImage'); shade.image = dark
@@ -175,12 +186,13 @@ def lines(t, made, width=.013, color='#4a3a44'):
     open on both, and a pen line is drawn only where two faces of one piece fold. Made once a piece and instanced. made: what place returned.
     t: the toon module of blender-cel-shading. -> the line objects. Blender only; a file does not carry them."""
     drawn = {}; out = []; sc = bpy.context.scene
-    for name, src in made.pieces.items():
+    for name, source in made.pieces.items():
         # not the upright fold of an inner corner's post: below it the walls meet on a seam, where no pen goes, and a line that stops short shows
         fold = name.startswith('corner_in')
-        keep = lambda p: p.z > -BASE + .01 and not (fold and abs(p.x + HALF - PROUD) < 1e-3 and abs(p.y + HALF - PROUD) < 1e-3)
-        sc.collection.objects.link(src); o = t.creases(src, width, 40, color, material_edges=False, only=keep); sc.collection.objects.unlink(src)
-        drawn[name] = o.data; bpy.data.objects.remove(o)
+        wall_of = {'w': 0, 's': 1}.get(source.get('kit party'))                  # a party joint is a seam too: no line down it
+        keep = lambda p: p.z > -BASE + .01 and not (fold and abs(p.x + HALF - PROUD) < 1e-3 and abs(p.y + HALF - PROUD) < 1e-3) and not (wall_of is not None and p[wall_of] < -HALF + 2e-3)
+        src = bpy.data.objects.new('kit ink of', source.data); sc.collection.objects.link(src)      # a bare copy, wherever the source itself is
+        o = t.creases(src, width, 40, color, material_edges=False, only=keep); drawn[name] = o.data; bpy.data.objects.remove(o); bpy.data.objects.remove(src)
     for o in made.values():
         curve = drawn[o['kit piece']]
         if not curve.splines: continue
@@ -205,7 +217,7 @@ def on_trim(obj, faces=None, strip='plaster', base=None):
     if m.name not in [s.name for s in me.materials if s]: me.materials.append(m)
     slot = next(i for i, s in enumerate(me.materials) if s == m)
     layer = me.uv_layers.get('UVMap') or me.uv_layers.new(name='UVMap'); up = Vector((0, 0, 1))
-    polys = me.polygons if faces is None else [me.polygons[f] if isinstance(f, int) else f for f in faces]
+    polys = me.polygons if faces is None else [me.polygons[f] if isinstance(f, (int, np.integer)) else f for f in faces]
     for f in polys:
         n = f.normal; t = up.cross(n); t = Vector((1, 0, 0)) if t.length < 1e-3 else t.normalized(); b = n.cross(t)
         co = [me.vertices[i].co for i in f.vertices]
@@ -298,11 +310,25 @@ def _bar(m, x0, x1, y0, y1, z0, z1, strip, c=.012):
     ring = lambda y, g: [(x0 + g, y, z0 + g), (x1 - g, y, z0 + g), (x1 - g, y, z1 - g), (x0 + g, y, z1 - g)]
     rings = [ring(y1, 0), ring(y0 + c, 0), ring(y0, c)]
     for a, b in zip(rings, rings[1:]):
-        for i in range(4): m.face([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]][::-1], strip, False)
+        for i in range(4): m.face([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]], strip, False)
     m.face(rings[-1], strip, False); m.face(rings[0][::-1], strip, False)
 
 
-def _addon(kind, second):
+def _arch(m, turn):
+    """Plaster in the two upper corners of an opening, round underneath: an arched window in the same cut of wall."""
+    c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
+    def at(x, d, z): px, py = x, -HALF + d; return (c * px - s * py, s * px + c * py, z)
+    r = OPEN / 2; n = 6
+    for side in (-1, 1):
+        arc = [(side * r * math.cos(math.pi / 2 * i / n), HEAD - r + r * math.sin(math.pi / 2 * i / n)) for i in range(n + 1)]
+        for a, b in zip(arc, arc[1:]):
+            (x0, z0), (x1, z1) = sorted((a, b))
+            front = [at(x0, PROUD, z0), at(x1, PROUD, z1)] + ([at(x1, PROUD, HEAD)] if HEAD - z1 > 1e-6 else []) + ([at(x0, PROUD, HEAD)] if HEAD - z0 > 1e-6 else [])
+            m.face(front, 'plaster', False)
+            m.face([at(x0, PROUD, z0), at(x0, PROUD + .09, z0), at(x1, PROUD + .09, z1), at(x1, PROUD, z1)], 'plaster', False)
+
+
+def _addon(kind, second, up=False):
     """A small piece that hangs on a wall on the cell's south side, or, the chimney, stands on the south slope of a roof."""
     m = house._Mesh(); face = -HALF + PROUD; paint = 'paint_b' if second else 'paint'
     if kind == 'shutters':                                     # a pair, thrown open beside the window
@@ -314,7 +340,7 @@ def _addon(kind, second):
         for x in (-.34, .3): _bar(m, x - .03, x + .03, face - .07, face, SILL - .16, SILL - .08, 'metal', .006)
         for i, x in enumerate((-.36, -.18, 0.0, .18, .36)):
             h = (.13, .1, .15, .11, .12)[i]
-            _bar(m, x - .095, x + .095, face - .2, face - .08, SILL - .03, SILL - .03 + h * .6, 'paint', .03)
+            _bar(m, x - .085, x + .085, face - .2, face - .08, SILL - .03, SILL - .03 + h * .6, 'paint', .03)
             _bar(m, x - .045, x + .045, face - .22, face - .15, SILL - .01 + h * .3, SILL - .01 + h * .3 + .08, 'tile' if i % 2 == 0 else 'plaster_b', .025)
     elif kind == 'lamp':                                       # over a door
         _bar(m, -.05, .05, face - .02, face, HEAD + .27, HEAD + .45, 'metal', .006)
@@ -342,8 +368,12 @@ def _addon(kind, second):
         for a, b, c, d in ((-.28, -.2, z, z + .6), (.2, .28, z, z + .6), (-.2, .2, z, z + .06), (-.2, .2, z + .52, z + .6), (-.025, .025, z + .06, z + .52)):
             _box(m, x, x + .055, y + a, y + b, c, d, 'timber')
         _box(m, x, x + .06, y - .34, y + .34, z - .07, z, 'trim')
-    elif kind == 'chimney':
-        x, y = .45, HALF - .42; z = _under(y - .22) + .02; top = _under(HALF) + SLAB + .55
+    elif kind == 'pipe':                                       # a rain pipe down a blank wall, storey on storey
+        _bar(m, .74, .82, face - .13, face - .065, 0.0 if up else -BASE + .02, STOREY, 'metal', .012)
+        for z in (1.1, 2.4): _bar(m, .73, .83, face - .065, face, z, z + .05, 'metal', .006)
+    elif kind in ('chimney', 'chimney_high'):
+        lift = CELL * math.tan(math.radians(PITCH)) if kind == 'chimney_high' else 0.0
+        x, y = .45, HALF - .42; z = _under(y - .22) + .02 + lift; top = _under(HALF) + SLAB + .55 + lift
         _bar(m, x - .22, x + .22, y - .2, y + .2, z, top, 'stone', .02)
         _bar(m, x - .25, x + .25, y - .23, y + .23, top, top + .09, 'stone', .02)
         for dx in (-.1, .1): _bar(m, x + dx - .065, x + dx + .065, y - .065, y + .065, top + .09, top + .3, 'tile', .025)
@@ -366,15 +396,38 @@ def _quoins(m, levels):
         m.face(rings[-1], 'stone', False); m.face(rings[0][::-1], 'stone', False)
 
 
-def _wall_piece(kind, legs, levels, plaster, coll):
+def _party(m, levels):
+    """What turns a corner's west side into a party wall: the south wall carried on to the cell's line, and half a column of corner stones
+    up against it, the other half being the neighbour's. Laid over the diagonal (_clipped, mirror=True) it serves the south side."""
+    for (z0, d0, strip), (z1, d1, _) in zip(levels, levels[1:]):
+        if max(d0, d1) < 1e-9: continue                          # the plinth and the bands reach the line already
+        z0, z1 = max(z0, levels[0][0] + .001), min(z1, STOREY - .001)      # a millimetre short, so that its ends are no seam of their own
+        low = [(-HALF, -HALF + d0, z0), (-HALF + d0, -HALF + d0, z0), (-HALF + d0, -HALF + IN, z0), (-HALF, -HALF + IN, z0)]
+        high = [(-HALF, -HALF + d1, z1), (-HALF + d1, -HALF + d1, z1), (-HALF + d1, -HALF + IN, z1), (-HALF, -HALF + IN, z1)]
+        _solid(m, low, high, strip)
+    foot = next(z for z, d, _ in levels if abs(d - PROUD) < 1e-9); top = 2.82; n = round((top - foot) / .33); step = (top - foot) / n
+    for k in range(n):
+        z0, z1, o, c, w = foot + k * step + .012, foot + (k + 1) * step - .012, -HALF + .028, .012, (.18 if k % 2 == 0 else .12)
+        ring = lambda y, g, z0=z0, z1=z1, w=w: [(-HALF, y, z0 + g), (-HALF + w - g, y, z0 + g), (-HALF + w - g, y, z1 - g), (-HALF, y, z1 - g)]
+        rings = [ring(-HALF + PROUD + .004, 0), ring(o + c, 0), ring(o, c)]
+        for a, b in zip(rings, rings[1:]):
+            for i in range(4): m.face([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]], 'stone', False)
+        m.face(rings[-1], 'stone', False)
+
+
+def _wall_piece(kind, legs, levels, plaster, coll, party=None):
     m = house._Mesh()
     if kind == 'wall': _leg(m, levels, legs, plaster=plaster)
     else:
         _leg(m, levels, legs[0], mitre_start=True, plaster=plaster)
         _leg(m, levels, legs[1], turn=270, mitre_end=True, plaster=plaster)
-        _quoins(m, levels)
+        if not party: _quoins(m, levels)
+        elif party == 'w': _party(m, levels)
+        else:
+            side = house._Mesh(); _party(side, levels); _clipped(side, lambda p: 1.0, into=m, mirror=True)
     for opening, turn in zip((legs,) if kind == 'wall' else legs, (0, 270)):
         if opening: _fittings(m, opening, turn, coll)                          # the door's leaf is a piece of its own
+        if opening == 'a': _arch(m, turn)
     return m
 
 
@@ -545,13 +598,17 @@ def _seam_planes(cell, base=0.0):
     return {'-x': (0, -x / 2), '+x': (0, x / 2), '-y': (1, -y / 2), '+y': (1, y / 2), '-z': (2, -base), '+z': (2, z)}
 
 
-def piece(obj, cell=(CELL, CELL, STOREY), over=None, base=0.0, meets=('-x', '+x', '-y', '+y', '-z', '+z')):
+def piece(obj, cell=(CELL, CELL, STOREY), over=None, base=0.0, meets=('-x', '+x', '-y', '+y', '-z', '+z'), name=None, layer='walls'):
     """Make a mesh a piece of the kit. Its own coordinates are read with the cell's floor centre at (0, 0, 0): the cell is cell[0] by cell[1]
     metres and cell[2] high, from `base` below the floor (the plinth of a ground piece). Refused: a size that is no whole number of cells, and
     geometry that leaves the cell on a side not named in over= ({'-y': .5}: how far it may oversail there). meets: the sides a neighbour
     stands against; faces that lie on one of them are removed (a wall's plinth on the street side is a face on a side too, and stays), and
-    the sides among them that have open edges are written on the object as obj['kit seams']."""
+    the sides among them that have open edges are written on the object as obj['kit seams'].
+
+    For a piece of your own give name=: it is taken out of the scene and goes to kit.place([(name, x, y, level, turn)], pieces={name: obj}).
+    layer: 'walls', 'roofs' or 'floors' are held against their neighbours by kit_check; any other word is not."""
     over = over or {}
+    if name and NAME.match(name): raise ValueError(f'{name!r} is the name of a piece of the kit itself: give yours another')
     for k, (given, unit) in enumerate(zip(cell, (CELL, CELL, STOREY))):
         if abs(given / unit - round(given / unit)) > 1e-6 or round(given / unit) < 1: raise ValueError(f'a cell of {given} m along {"xyz"[k]}: a whole number of {unit} m')
     obj.data.update(); me = obj.data
@@ -570,44 +627,50 @@ def piece(obj, cell=(CELL, CELL, STOREY), over=None, base=0.0, meets=('-x', '+x'
     seams = [side for side, (axis, at) in planes.items() if side in meets and any(e.is_boundary and all(abs(v.co[axis] - at) < 1e-4 for v in e.verts) for e in bm.edges)]
     bm.to_mesh(me); bm.free(); me.update()
     obj['kit seams'] = seams; obj['kit cell'] = list(cell); obj['kit base'] = float(base); obj['kit over'] = {k: float(v) for k, v in over.items()}
+    if name:
+        obj['kit piece'] = name; obj['kit layer'] = layer
+        for coll in list(obj.users_collection): coll.objects.unlink(obj)
     return obj
 
 
-NAME = re.compile(r'^(wall|wall_window|wall_door|corner_out|corner_in|floor|roof_hip|roof_valley|roof(?:_low|_high)?(?:_end_m|_end|_abut_m|_abut)?|step|door|shutters|windowbox|lamp|sign|shopfront|chimney|vent_high|vent)(?:-([nwd]{2}))?(_abut)?(_cut_m|_cut)?(_up)?(_b)?$')
-ADDONS = ('shutters', 'windowbox', 'lamp', 'sign', 'shopfront', 'chimney', 'vent', 'vent_high')
+NAME = re.compile(r'^(wall|wall_window|wall_arch|wall_door|corner_out|corner_in|floor|roof_hip|roof_valley|roof(?:_low|_high)?(?:_end_m|_end|_abut_m|_abut)?|step|door|shutters|windowbox|lamp|sign|shopfront|chimney_high|chimney|pipe|vent_high|vent)(?:-([nwda]{2}))?(_pw|_ps)?(_abut)?(_cut_m|_cut)?(_up)?(_b)?$')
+ADDONS = ('shutters', 'windowbox', 'lamp', 'sign', 'shopfront', 'chimney', 'chimney_high', 'pipe', 'vent', 'vent_high')
 ROOF = re.compile(r'^roof(_low|_high)?(_end|_abut)?(_m)?$')
 
 
 def make(name, collection=None):
-    """The mesh object of the piece of that name, at the origin. Names: wall, wall_window, wall_door, corner_out, corner_in, floor, roof,
-    floor, roof, step. floor_up lies inside the wall below it. Roofs: roof is the slope of a house two cells deep; roof_low and roof_high
+    """The mesh object of the piece of that name, at the origin. Names: wall, wall_window, wall_arch, wall_door, corner_out, corner_in,
+    floor, roof, step, door and the add-ons (ADDONS). corner_out-wn_pw: its west side is a party wall (_ps: its south side). floor_up lies inside the wall below it. Roofs: roof is the slope of a house two cells deep; roof_low and roof_high
     are the two rows of one four cells deep; _end has a gable to the east, _end_m to the west; _abut and _abut_m run on into a wall that
     rises to the east or west; _cut and _cut_m are mitred on that side beside a valley. roof_hip and roof_valley turn a corner. corner_out-wn: openings on its two walls (n none, w window,
-    d door; the south wall first, then the west). _up: a storey that stands on another, without plinth. _b: the second strip (other plaster,
+    a arched window, d door; the south wall first, then the west). _up: a storey that stands on another, without plinth. _b: the second strip (other plaster,
     other tiles). roof_end_abut: runs on into a wall on the side away from its gable."""
     got = NAME.match(name)
     if not got: raise ValueError(f'there is no piece {name!r}: see kit.make')
-    kind, legs, abut, cut, up, second = got.groups()
-    if legs and kind != 'corner_out': raise ValueError(f'{name!r}: only corner_out takes letters for its two walls')
+    kind, legs, party, abut, cut, up, second = got.groups()
+    if (legs or party) and kind != 'corner_out': raise ValueError(f'{name!r}: only corner_out takes letters for its two walls')
+    if (CELL, STOREY, BASE) != (2.0, 3.0, 0.3): raise ValueError("the kit's cell of 2 m, storey of 3 m and base of 0.3 m are fixed: its pieces are worked out from them")
     roof = ROOF.match(kind); row, side, mirrored = roof.groups() if roof else (None, None, None)
     if cut and not roof: raise ValueError(f'{name!r}: only a slope is cut beside a valley')
     if abut and side != '_end': raise ValueError(f'{name!r}: only a roof_end takes _abut; a plain slope that abuts is roof_abut or roof_abut_m')
-    if up and kind not in ('wall', 'wall_window', 'corner_out', 'corner_in', 'floor'): raise ValueError(f'{name!r}: {kind} has no upper form' + (' (an outer door upstairs would open on nothing)' if kind == 'wall_door' else ''))
+    if up and kind not in ('wall', 'wall_window', 'wall_arch', 'corner_out', 'corner_in', 'floor', 'pipe'): raise ValueError(f'{name!r}: {kind} has no upper form' + (' (an outer door upstairs would open on nothing)' if kind == 'wall_door' else ''))
     legs = (legs or 'nn') if kind == 'corner_out' else None
     if up and legs and 'd' in legs: raise ValueError(f'{name!r}: an outer door upstairs would open on nothing')
     sheet(); coll = collection or bpy.context.collection
     plaster, tile = ('plaster_b', 'tile_b') if second else ('plaster', 'tile')
+    if (kind in ('wall_window', 'wall_arch', 'corner_out')) != bool(up) and kind.startswith(('wall', 'corner')) and plaster + '_2' in sheet()['strips']:
+        plaster += '_2'                                                # neighbours and storeys do not wear the same blotches
     levels = UPPER if up else GROUND; walls = kind.startswith(('wall', 'corner'))
     base = 0.0 if up else BASE; over = {}; cell = (CELL, CELL, STOREY); hinge = None
-    if kind.startswith('wall'): m = _wall_piece('wall', {'wall': '', 'wall_window': 'w', 'wall_door': 'd'}[kind], levels, plaster, coll)
-    elif kind == 'corner_out': m = _wall_piece('corner', tuple('' if c == 'n' else c for c in legs), levels, plaster, coll)
+    if kind.startswith('wall'): m = _wall_piece('wall', {'wall': '', 'wall_window': 'w', 'wall_arch': 'a', 'wall_door': 'd'}[kind], levels, plaster, coll)
+    elif kind == 'corner_out': m = _wall_piece('corner', tuple('' if c == 'n' else c for c in legs), levels, plaster, coll, party and party[2])
     elif kind == 'corner_in': m = _post(levels, plaster)
     elif kind == 'floor': m, base = _floor(bool(up)), .13
     elif kind == 'step': m, over = _step(), {'-y': .6}
     elif kind == 'door': m, hinge = _door(coll, 'paint_b' if second else 'paint')
     elif kind in ADDONS:
-        m = _addon(kind, second); base = 0.0 if kind != 'shopfront' else BASE
-        over = {'windowbox': {'-y': .2}, 'lamp': {'-y': .3}, 'sign': {'-y': .6}, 'shopfront': {'-y': .6}, 'chimney': {'+z': .4}, 'vent': {'+y': .34}, 'vent_high': {'+y': .34}}.get(kind, {})
+        m = _addon(kind, second, bool(up)); base = BASE if kind == 'shopfront' or (kind == 'pipe' and not up) else 0.0
+        over = {'pipe': {'-y': .1}, 'chimney_high': {'+z': 2.4}, 'windowbox': {'-y': .2}, 'lamp': {'-y': .3}, 'sign': {'-y': .6}, 'shopfront': {'-y': .6}, 'chimney': {'+z': .4}, 'vent': {'+y': .34}, 'vent_high': {'+y': .34}}.get(kind, {})
     elif kind in ('roof_hip', 'roof_valley'):
         m = _corner_roof(kind == 'roof_valley', tile, plaster); base = 0.0
         over = {'-z': .5} if kind == 'roof_valley' else {'-z': .5, '-x': EAVE + .12 - PROUD, '-y': EAVE + .12 - PROUD}
@@ -631,6 +694,8 @@ def make(name, collection=None):
     meets = {'wall': '-x +x -z +z', 'corner_out': '+x +y -z +z', 'corner_in': '-x -y -z +z', 'floor': '-x +x -y +y', 'step': '', 'roof_hip': '+x +y', 'roof_valley': '-x +x -y +y', **{k: '' for k in ADDONS}}.get(
         'wall' if kind.startswith('wall') else kind, '-x +x -y +y' if row == '_high' else '-x +x +y')
     piece(o, cell, over, base=base, meets=meets.split())
+    if roof and on: o['kit abut'] = on
+    if party: o['kit party'] = party[2]                              # closed toward that side: the neighbour's closed side stands against it
     o['kit piece'] = name; o['kit layer'] = 'walls' if kind.startswith(('wall', 'corner_out')) else 'posts' if kind == 'corner_in' else 'roofs' if kind.startswith('roof') else kind if kind in ADDONS else kind + 's'
     return o
 
@@ -639,7 +704,7 @@ def make(name, collection=None):
 
 class Placed(dict):
     """{object name: object} of everything place made, with .list [(piece, x, y, level, turn)], .root and .pieces {name: mesh object}."""
-    list, root, pieces = (), None, None
+    list, root, pieces, notes = (), None, None, ()
 
 
 def position(x, y, level):
@@ -664,7 +729,7 @@ def _house(spec):
             given = letters.get(side, '.' * len(mine))
             if len(given) != len(mine): raise ValueError(f'house {spec["name"]}, level {lv}: {side}={given} names {len(given)} walls and {len(mine)} face {side}')
             for c, ch in zip(mine, given):
-                if ch not in '.WDS': raise ValueError(f'house {spec["name"]}: {ch!r} is no wall: . plain, W window, D door, S shop front')
+                if ch not in '.WADS': raise ValueError(f'house {spec["name"]}: {ch!r} is no wall: . plain, W window, A arched window, D door, S shop front')
                 if ch == 'D' and lv: raise ValueError(f'house {spec["name"]}, level {lv}: an outer door upstairs would open on nothing')
                 edges[(c, side)] = ch
         for c in sorted(cells):
@@ -672,11 +737,11 @@ def _house(spec):
             out.append(('floor' + up, x, y, lv, 0))
             if len(mine) == 1:
                 ch = edges[(c, mine[0])]; turn = SIDES[mine[0]][2]
-                out.append(({'.': 'wall', 'S': 'wall', 'W': 'wall_window', 'D': 'wall_door'}[ch] + up + second, x, y, lv, turn))
+                out.append(({'.': 'wall', 'S': 'wall', 'W': 'wall_window', 'A': 'wall_arch', 'D': 'wall_door'}[ch] + up + second, x, y, lv, turn))
             elif len(mine) == 2:
                 for a, b, turn in (('south', 'west', 0), ('east', 'south', 90), ('north', 'east', 180), ('west', 'north', 270)):
                     if set(mine) == {a, b}:
-                        code = ''.join({'.': 'n', 'S': 'n', 'W': 'w', 'D': 'd'}[edges[(c, s)]] for s in (a, b))
+                        code = ''.join({'.': 'n', 'S': 'n', 'W': 'w', 'A': 'a', 'D': 'd'}[edges[(c, s)]] for s in (a, b))
                         out.append(('corner_out' + ('' if code == 'nn' else '-' + code) + up + second, x, y, lv, turn)); break
                 else: raise ValueError(f'house {spec["name"]}: the cell {c} is one cell wide; the kit builds walls from two cells of width up')
             elif mine: raise ValueError(f'house {spec["name"]}: the cell {c} sticks out alone; the kit builds from two cells of width up')
@@ -742,14 +807,28 @@ def _roofs(spec, tiles):
     return out
 
 
+def _standing(scene):
+    """What kit.place put into a scene, read back from its objects (after a file is opened again, say): Placed."""
+    made = Placed(); pieces = {}; listed = []; root = None
+    for o in scene.objects:
+        if o.type != 'MESH' or 'kit at' not in o: continue
+        n = o['kit piece']; made[o.name] = o; root = root or o.parent
+        if n not in pieces: pieces[n] = _source(n, o)
+        listed.append((n, *o['kit at'], int(o['kit turn'])))
+    if not made: raise ValueError('no piece placed by kit.place stands in this scene')
+    made.list, made.root, made.pieces = listed, root, pieces
+    return made
+
+
 def read(plan):
-    """A plan of text as [house]. Lines:
+    """kit.read(scene) gives back what stands there, as place does. A plan of text as [house]. Lines:
         house NAME at X,Y [turn 90] [walls b] [tiles b] [deco 3]    the south-west cell of its box; turned about that cell's corner;
                                                              deco: add-ons (shutters, window boxes, lamps, a chimney) by that seed
         level N                                              then rows of # and . (the north row first) and letters for the walls:
-        south .D.  north ...  west W.  east .W               . plain, W window, D door; S shop front; south and north from west to east, east and west from south to north
+        south .D.  north ...  west W.  east .W               . plain, W window, D door; S shop front; A arched window; south and north from west to east, east and west from south to north
         roof 0..2 0..1 at 2 ridge x [abut north]             cells across and up, the level it stands on, and an end that runs into a taller wall
     """
+    if isinstance(plan, bpy.types.Scene): return _standing(plan)
     houses = []; h = None; level = None
     for number, line in enumerate(plan.splitlines(), 1):
         words = line.split('#!')[0].split()
@@ -758,20 +837,25 @@ def read(plan):
         if words[0] == 'house':
             if len(words) < 4 or words[2] != 'at' or len(words) % 2: raise bad('write: house NAME at X,Y [turn 90] [walls b] [tiles b] [deco 3]')
             opts = dict(zip(words[4::2], words[5::2]))
+            for key in ('walls', 'tiles'):
+                if opts.get(key, 'a') not in ('a', 'b'): raise bad(f'{key} is a or b')
+            if not re.match(r'-?\d+$', opts.get('deco', '0')): raise bad('deco is a whole number')
             if set(opts) - {'turn', 'walls', 'tiles', 'deco'}: raise bad(f'unknown word {", ".join(set(opts) - {"turn", "walls", "tiles", "deco"})}')
             turn = int(opts.get('turn', 0))
             if turn not in TURNS: raise bad('turn is 0, 90, 180 or 270')
-            h = dict(name=words[1], at=tuple(int(v) for v in words[3].split(',')), turn=turn, walls=opts.get('walls', 'a'), deco=int(opts['deco']) if 'deco' in opts else None, tiles=opts.get('tiles', 'a'), levels={}, roofs=[]); houses.append(h); level = None
+            h = dict(name=words[1], at=tuple(int(v) for v in words[3].split(',')), turn=turn, walls=opts.get('walls', 'a'), deco=int(opts['deco']) if 'deco' in opts else None, tiles=opts.get('tiles', 'a'), levels={}, roofs=[], lines={}); houses.append(h); level = None
         elif h is None: raise bad('a plan starts with a house')
         elif words[0] == 'level': level = int(words[1]); h['levels'][level] = ([], {})
         elif words[0] == 'roof':
             span = lambda s: list(range(int(s.split('..')[0]), int(s.split('..')[-1]) + 1))
             if len(words) not in (7, 9) or words[3] != 'at' or words[5] != 'ridge' or words[6] not in ('x', 'y'): raise bad('write: roof 0..2 0..1 at 1 ridge x [abut north]')
+            if len(words) == 9 and (words[7] != 'abut' or words[8] not in SIDES): raise bad('write abut and then south, east, north or west')
             h['roofs'].append((span(words[1]), span(words[2]), int(words[4]), words[6], words[8] if len(words) == 9 else None))
         elif level is None: raise bad('cells and walls come after a level')
         elif words[0] in SIDES:
             if len(words) % 2: raise bad('each side is followed by its letters')
             h['levels'][level][1].update(zip(words[::2], words[1::2]))
+            for side in words[::2]: h['lines'][(level, side)] = number
         elif len(words) == 1 and set(words[0]) <= {'#', '.'}: h['levels'][level][0].append(words[0])
         else: raise bad('neither a row of cells nor a side')
     return houses
@@ -790,28 +874,92 @@ def _join_roofs(out):
             way = -1 if mirrored else 1
             c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
             there = (x + way * c, y + way * s, lv)
-            if there in roofs and roofs[there][1] == turn: name = 'roof' + row + ('_abut' + ('' if mirrored else '_m') if abut else '') + tail
+            if there in roofs and roofs[there][1] == turn and re.match(r'roof(_low|_high)?', roofs[there][0]).group(1) == (row or None): name = 'roof' + row + ('_abut' + ('' if mirrored else '_m') if abut else '') + tail
             elif there in walls and not abut: name = 'roof' + row + '_abut' + ('_m' if mirrored else '') + tail
         done.append((name, x, y, lv, turn))
     return done
 
 
 LOOKS = ((), (), (), ('shutters',), ('shutters_b',), ('windowbox',), ('shutters', 'windowbox'), ('shutters_b',))
+WINDOWS = ('wall_window', 'wall_arch')
 
 
-def _decorate(out, seeds):
-    """The add-ons of the houses that ask for them (seeds: {index into out: seed}). Windows side by side or over one another never get the
-    same look, nor two doors in a row the same lamp; a house gets one chimney."""
-    extra = []; looks = {}; lamps = {}; chimneys = {}; walls = []
-    for i, seed in seeds.items():
-        name, x, y, lv, turn = out[i]; got = re.match(r'corner_out-(.)(.)', name)
+def _dir(turn): return tuple(int(round(v)) for v in _turned(0, -1, turn))        # the way a wall's south face looks once turned
+
+
+def _before(out, owner, houses, notes):
+    """Look at the cell before each opening, once every house is laid out. A door or a shop front onto a building is refused with its line; a
+    window onto a building or into a roof becomes plain wall, with a note."""
+    floors = {(x, y, lv) for name, x, y, lv, _ in out if name.startswith('floor')}
+    roofs = {(x, y, lv) for name, x, y, lv, _ in out if name.startswith('roof')}
+    high = {(x, y, lv) for name, x, y, lv, _ in out if name.startswith('roof_high')}
+    done = []
+    for i, (name, x, y, lv, turn) in enumerate(out):
+        h = houses[owner[i]]; got = re.match(r'(corner_out-)(.)(.)(.*)$', name)
+        legs = [(got.group(2), 0), (got.group(3), 270)] if got else [({'wall_window': 'w', 'wall_arch': 'a', 'wall_door': 'd'}.get(re.sub(r'(_up)?(_b)?$', '', name), 'n'), 0)]
+        if name.startswith('shopfront'): legs = [('s', 0)]
+        letters = []
+        for code, off in legs:
+            if code != 'n':
+                way = (turn + off) % 360; dx, dy = _dir(way); front = (x + dx, y + dy, lv)
+                what = 'a building' if front in floors else 'a roof' if front in roofs or (front[0], front[1], lv - 1) in high else None
+                if what:
+                    local = (way - h['turn']) % 360; side = next(k for k, v in SIDES.items() if v[2] == local)
+                    where = f'line {h["lines"].get((lv, side), "?")} of the plan, house {h["name"]}, level {lv}, {side}'
+                    if code in 'ds': raise ValueError(f'{where}: the {"door" if code == "d" else "shop front"} opens onto {what}; move it or the house')
+                    notes.append(f'{where}: a window faced {what}; it is plain wall now'); code = 'n'
+            letters.append(code)
+        if got: name = got.group(1)[:-1] + ('' if letters == ['n', 'n'] else '-' + ''.join(letters)) + got.group(4)
+        elif letters == ['n'] and re.match(r'wall_(window|arch)', name): name = re.sub(r'^wall_(window|arch)', 'wall', name)
+        done.append((name, x, y, lv, turn))
+    return done
+
+
+def _joins(out):
+    """Where a corner's front runs on into the next house, its side toward that house becomes a party wall."""
+    faces = {}
+    for name, x, y, lv, turn in out:
+        if name.startswith('wall'): faces.setdefault((x, y, lv), set()).add(_dir(turn))
+        elif name.startswith('corner_out'): faces.setdefault((x, y, lv), set()).update((_dir(turn), _dir(turn + 270)))
+    done = []
+    for name, x, y, lv, turn in out:
+        if name.startswith('corner_out'):
+            south, west = _dir(turn), _dir(turn + 270)
+            for side, front, mark in ((west, south, '_pw'), (south, west, '_ps')):
+                if front in faces.get((x + side[0], y + side[1], lv), ()):
+                    head = re.match(r'corner_out(-..)?', name).group(0); name = head + mark + name[len(head):]; break
+        done.append((name, x, y, lv, turn))
+    return done
+
+
+def _decorate(out, owner, houses):
+    """The add-ons of the houses that ask for them (deco). Windows side by side or over one another never get the same look, nor two doors in
+    a row the same lamp; a house gets one chimney; blank backs and ends get a window or a rain pipe here and there."""
+    extra = []; looks = {}; lamps = {}; chimneys = {}; walls = []; columns = set()
+    floors = {(x, y, lv) for name, x, y, lv, _ in out if name.startswith('floor')}
+    roofs = {(x, y, lv) for name, x, y, lv, _ in out if name.startswith('roof')}
+    for i, (name, x, y, lv, turn) in enumerate(out):
+        h = houses[owner[i]]
+        if h['deco'] is None: continue
+        seed = f'{h["deco"]} {h["name"]}'                               # the name, so that a house keeps its look when another is put before it
+        if re.match(r'wall(_up)?(_b)?$', name):                          # blank: is it a back or an end?
+            local = (turn - h['turn']) % 360; side = next(k for k, v in SIDES.items() if v[2] == local)
+            front = any(set('DS') & set(letters.get(side, '')) for _, letters in h['levels'].values())
+            dx, dy = _dir(turn)
+            if not front and (x + dx, y + dy, lv) not in floors | roofs:
+                column = random.Random(f'{seed} pipe {x} {y} {turn}').random() < .12
+                if column: extra.append(('pipe' + ('_up' if lv else ''), x, y, lv, turn))
+                elif random.Random(f'{seed} back {x} {y} {lv} {turn}').random() < .35: name = name.replace('wall', 'wall_window', 1); out[i] = (name, x, y, lv, turn)
+        got = re.match(r'corner_out-(.)(.)', name); plain = re.sub(r'(_up)?(_b)?$', '', name)
         if got:                                             # a window by a corner takes a box; shutters would cross the corner stones
-            walls += [(lv, (turn + off) % 360, x, y, 'window', ((), (), ('windowbox',)), seed) for code, off in zip(got.groups(), (0, 270)) if code == 'w']
-        elif name.startswith('wall_window'): walls.append((lv, turn, x, y, 'window', LOOKS, seed))
-        elif name.startswith('wall_door'): walls.append((lv, turn, x, y, 'door', None, seed))
-        elif name in ('roof', 'roof_b'): chimneys.setdefault(seed, []).append((x, y, lv, turn))
-        elif re.match(r'roof(_high)?_end(_b)?$', name) and random.Random(f'{seed} vent {x} {y} {turn}').random() < .7:
-            extra.append(('vent_high' if '_high' in name else 'vent', x, y, lv, turn))                     # one to a gable: the half that is not mirrored
+            walls += [(lv, (turn + off) % 360, x, y, 'window', ((), (), ('windowbox',)), seed) for code, off in zip(got.groups(), (0, 270)) if code in 'wa']
+        elif plain in WINDOWS: walls.append((lv, turn, x, y, 'window', LOOKS, seed))
+        elif plain == 'wall_door': walls.append((lv, turn, x, y, 'door', None, seed))
+        elif name.startswith('roof') and not re.match(r'roof_(hip|valley)', name) and '_cut' not in name:
+            slope = re.match(r'roof(_low|_high)?(_end(_m)?|_abut(_m)?)?', name)
+            chimneys.setdefault(seed, []).append((bool(slope.group(2)), x, y, lv, turn, '_high' if slope.group(1) == '_high' else ''))
+            if re.match(r'roof(_high)?_end(_b)?$', name) and random.Random(f'{seed} vent {x} {y} {turn}').random() < .7:
+                extra.append(('vent_high' if '_high' in name else 'vent', x, y, lv, turn))                     # one to a gable: the half that is not mirrored
     for lv, turn, x, y, kind, options, seed in sorted(walls, key=lambda w: w[:5]):
         rng = random.Random(f'{seed} {x} {y} {lv} {turn}')
         dx, dy = (int(v) for v in map(round, _turned(1, 0, turn)))
@@ -825,39 +973,53 @@ def _decorate(out, seeds):
             lamps[(x, y, lv, turn)] = lit = not lamps.get(beside[0], lamps.get(beside[1], rng.random() < .5))
             if lit: extra.append(('lamp', x, y, lv, turn))
     for seed, here in chimneys.items():
-        x, y, lv, turn = random.Random(f'{seed} chimney').choice(sorted(here)); extra.append(('chimney', x, y, lv, turn))
-    extra += [('sign', x, y, lv, turn) for name, x, y, lv, turn in out if name.startswith('shopfront')]
+        middle = [c for c in here if not c[0]] or here                  # a short house has only its two ends
+        _, x, y, lv, turn, high = random.Random(f'{seed} chimney').choice(sorted(middle)); extra.append(('chimney' + high, x, y, lv, turn))
+    extra += [('sign', x, y, lv, turn) for name, x, y, lv, turn in out if name.startswith('shopfront') and (x, y, lv + 1) in floors]    # under an eave there is no room
     return out + extra
 
 
-def cells(plan):
-    """[(piece, x, y, level, turn)] of a plan in the town's cells: what a script, or Godot's GridMap, needs to place the pieces again."""
-    out = []; seeds = {}
-    for number, h in enumerate(read(plan)):
+def cells(plan, notes=None):
+    """[(piece, x, y, level, turn)] of a plan in the town's cells: what a script, or Godot's GridMap, needs to place the pieces again.
+    notes: a list to which what was changed is added."""
+    out = []; owner = []; houses = read(plan); notes = [] if notes is None else notes
+    for number, h in enumerate(houses):
         c, s = round(math.cos(math.radians(h['turn']))), round(math.sin(math.radians(h['turn']))); X, Y = h['at']
         for name, x, y, lv, turn in _house(h):
             cx, cy = x + .5, y + .5                                      # the cell's centre, turned about the house's origin corner
-            if h['deco'] is not None: seeds[len(out)] = h['deco'] * 1000 + number
-            out.append((name, X + math.floor(c * cx - s * cy), Y + math.floor(s * cx + c * cy), lv, (turn + h['turn']) % 360))
-    out = _decorate(_join_roofs(out), seeds)
+            owner.append(number); out.append((name, X + math.floor(c * cx - s * cy), Y + math.floor(s * cx + c * cy), lv, (turn + h['turn']) % 360))
+    out = _decorate(_joins(_before(_join_roofs(out), owner, houses, notes)), owner, houses)
     taken = {}
     for name, x, y, lv, turn in out:
         layer = 'walls' if name.startswith(('wall', 'corner_out')) else name.split('-')[0].split('_')[0]
-        key = (layer, x, y, lv, turn if layer == 'corner' or layer in ADDONS else 0)
+        key = (layer, x, y, lv, turn if layer == 'corner' or name.split('-')[0].split('_')[0] in ADDONS else 0)
         if key in taken: raise ValueError(f'two {layer} pieces in the cell ({x}, {y}) on level {lv}: {taken[key]} and {name}; two houses overlap there')
         taken[key] = name
     return out
 
 
+def _source(name, old):
+    """A mesh object out of the scene that stands for the piece `name`, sharing old's mesh."""
+    src = bpy.data.objects.new(name, old.data)
+    for k, v in old.items():
+        if k not in ('kit at', 'kit turn'): src[k] = v
+    return src
+
+
 def place(plan, collection=None, pieces=None, name='town'):
     """Build a plan of text (see kit.read), or a list of (piece, x, y, level, turn). Every piece is made once and its instances share the
-    mesh. -> Placed: {name: object}, with .list, .root and .pieces (the mesh objects, kept out of the scene)."""
-    listed = cells(plan) if isinstance(plan, str) else list(plan)
+    mesh, also with what an earlier call placed in this file. -> Placed: {name: object}, with .list, .root, .pieces (the mesh objects, kept
+    out of the scene) and .notes (what was changed in the plan)."""
+    notes = []; listed = cells(plan, notes) if isinstance(plan, str) else list(plan)
+    for line in notes: print('kit:', line)
     coll = collection or bpy.context.collection; made = Placed(); pieces = {} if pieces is None else pieces
     for n, *_ in listed:
-        if n not in pieces:
+        if n in pieces: continue
+        old = next((o for o in bpy.data.objects if o.type == 'MESH' and o.get('kit piece') == n), None)
+        if old: pieces[n] = _source(n, old)
+        else:
             o = make(n, coll); coll.objects.unlink(o); pieces[n] = o
-    root = bpy.data.objects.new(name, None); coll.objects.link(root)
+    root = bpy.data.objects.new(name, None); coll.objects.link(root); root['kit root'] = True
     for i, (n, x, y, lv, turn) in enumerate(listed):
         src = pieces[n]; o = bpy.data.objects.new(f'{n}.{x}.{y}.{lv}', src.data)
         for k, v in src.items(): o[k] = v
@@ -865,7 +1027,7 @@ def place(plan, collection=None, pieces=None, name='town'):
         o.location = position(x, y, lv) + Matrix.Rotation(math.radians(turn), 3, 'Z') @ Vector(src.get('kit offset', (0, 0, 0))); o.rotation_euler.z = math.radians(turn)
         made[o.name] = o
     bpy.context.view_layer.update()
-    made.list, made.root, made.pieces = listed, root, pieces
+    made.list, made.root, made.pieces, made.notes = listed, root, pieces, notes
     return made
 
 

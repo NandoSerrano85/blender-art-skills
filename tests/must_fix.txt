@@ -310,3 +310,6 @@ kit_check: {} reaches {} mm into the other's cell: they overlap
 kit_check: {} {}
 kit_check: {}: the sheet lies at {} pixels a metre on {} edges, {} on the set
 kit_check: {}: {} edges of its side {} meet nothing: a hole that shows
+kit_check: a unit of this scene is {} m and the kit counts in metres: the town co
+kit_check: {} and {}: {} of 180 rays from the street pass through the joint: a sl
+kit_check: {}: {} faces on the outside of it look inward: it is inside out, and a

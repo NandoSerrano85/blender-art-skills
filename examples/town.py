@@ -24,7 +24,7 @@ level 1
   ###
   ###
   ...
-  south WW.  north .W.  west WW  east WW
+  south W..  north .W.  west WW  east WW
 roof 0..2 1..2 at 2 ridge x
 roof 1..2 0 at 1 ridge y abut north
 '''
@@ -34,9 +34,9 @@ FIRST = ['wall', 'wall_window', 'wall_door', 'corner_out', 'corner_in', 'floor',
 
 def _house(name, x, y, w, storeys, front, turn=0, walls='a', tiles='a', deco=1, deep=2):
     """A row house, two or four cells deep: front is the letters of each storey's street side."""
-    lines = [f'house {name} at {x},{y} turn {turn} walls {walls} tiles {tiles} deco {deco}']
+    lines = [f'house {name} at {x},{y} turn {turn} walls {walls} tiles {tiles}' + ('' if deco is None else f' deco {deco}')]
     for lv in range(storeys):
-        lines += [f'level {lv}'] + ['  ' + '#' * w] * deep + [f'  south {front[lv]}  north {"." * w}  west {"W" * deep if lv else "." * deep}  east {"." * deep}']
+        lines += [f'level {lv}'] + ['  ' + '#' * w] * deep + [f'  south {front[lv]}  north {"." * w}  west {"." * deep}  east {"." * deep}']
     lines.append(f'roof 0..{w - 1} 0..{deep - 1} at {storeys} ridge x')
     return '\n'.join(lines) + '\n'
 
@@ -48,13 +48,13 @@ level 0
   ####
   ..##
   ..##
-  south DSWW  north ....  west WDW.  east ....
+  south DS..  north ....  west WD..  east ....
 level 1
   ####
   ####
   ..##
   ..##
-  south WWWW  north ....  west WWW.  east ....
+  south WW..  north ....  west WW..  east ....
 roof 0..3 2..3 at 2 ridge x
 roof 2..3 0..3 at 2 ridge y
 '''
@@ -62,8 +62,8 @@ roof 2..3 0..3 at 2 ridge y
 
 def street():
     """Ten houses round the corner of a street: a row that faces south, one along its east end that faces west, and one across the way."""
-    return (_house('a', 0, 0, 3, 2, ['WDW', 'WWW'], deco=2) + _house('b', 3, 0, 3, 3, ['DSW', 'WWW', 'WWW'], walls='b', tiles='b') + CORNER +
-            _house('e', 8, -2, 2, 1, ['DW'], turn=270, walls='b') + _house('f', 8, -4, 3, 3, ['WSD', 'WWW', 'WWW'], turn=270, tiles='b', deco=3) +
+    return (_house('a', 0, 0, 3, 2, ['ADA', 'WWW'], deco=2) + _house('b', 3, 0, 3, 3, ['DSW', 'WWW', 'WWW'], walls='b', tiles='b') + CORNER +
+            _house('e', 8, -2, 2, 1, ['DA'], turn=270, walls='b') + _house('f', 8, -4, 3, 3, ['WSD', 'WWW', 'WWW'], turn=270, tiles='b', deco=3) +
             _house('g', 8, -7, 2, 2, ['WD', 'WW'], turn=270, deco=4) +
             _house('h', 2, -6, 2, 2, ['DW', 'WW'], turn=180, walls='b') + _house('i', 5, -6, 3, 1, ['DSW'], turn=180, deco=6) +
             _house('j', 7, -6, 2, 2, ['WD', 'WW'], turn=180, tiles='b', deco=7) + _house('k', -4, 0, 3, 1, ['WDW'], walls='b', deep=4, deco=8))
@@ -89,7 +89,7 @@ def toon():
     """The sheet as a picture in one two-tone material, for the kit; flat tones for the rest."""
     import toon as t
     mat = kit.toon(t)
-    t.light((0.55, -0.55, 0.62), cast=True)
+    t.light((0.42, -0.68, 0.6), cast=True)
     grass = t.toon('toon ground', '#c2bca6', shadow='#958f9d', cast=True); skin = t.toon('toon figure', '#e9a96f', cast=True)
     for o in list(bpy.context.scene.objects):
         if o.type == 'LIGHT' and o.name == 'sun': bpy.data.objects.remove(o)          # the toon light brings its own
@@ -157,14 +157,14 @@ def shot(what, look, folder):
 
 def glb(folder):
     """The street as a game takes it: town.glb (one mesh a piece, linked copies), town.json (the cells, for a script or GridMap) and
-    shade.png (the sheet in toon shade). tests/kit_godot.gd builds it again in Godot from these three."""
+    shade.png (the sheet in toon shade). kit_godot.gd (beside kit.py) builds it again in Godot from these three."""
     import json
     sys.path.append(K + 'blender-export/scripts'); import export
     os.makedirs(folder, exist_ok=True); bpy.ops.wm.read_factory_settings(use_empty=True)
     made = kit.place(street())
-    # check=False: the exporter's picture comparison rolls its camera over a square floor and calls it changed (see the skill's lessons)
-    path = os.path.join(folder, 'town.glb'); export.prop(made.root, path, target='godot', check=False)
-    got = export.report(path, target='godot', scope='scene')
+    # no kit.toon and no kit.lines before this: a file holds neither, and the ink would travel as a second mesh beside every piece
+    path = os.path.join(folder, 'town.glb'); sent = export.prop(made.root, path, target='godot')
+    got = export.report(path, target='godot', scope='scene'); got['notes'] = [str(n) for n in sent['notes']]
     with open(os.path.join(folder, 'town.json'), 'w', encoding='utf-8') as f: json.dump(kit.listing(made), f)
     shade = bpy.data.images['kit trim shade']; shade.filepath_raw = os.path.join(folder, 'shade.png'); shade.file_format = 'PNG'; shade.save()
     return made, got

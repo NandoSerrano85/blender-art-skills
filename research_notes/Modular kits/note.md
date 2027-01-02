@@ -46,6 +46,11 @@ those of the slopes beside them and no seam needs a special case. The two slopes
 **One trim sheet.** 512 × 4096 pixels at 256 a metre, one cell wide, so a strip repeats from piece to piece. Wall strips are laid by
 height and length; dirt is a vertex colour by height alone, so it cannot step at a seam.
 
+## Where houses touch
+A wall stands 6 cm inside its cell, for the plinth and the sill. Between two houses that left 12 cm of daylight. The corner piece at
+such a joint now carries its front wall to the cell's line and half a column of stones; the neighbour's brings the other half.
+`kit_check.party_joints` shoots 180 rays through each joint.
+
 ## What is reused from house.py, and what is not
 | Reused | Not reused, and why |
 |---|---|
@@ -56,31 +61,46 @@ height and length; dirt is a vertex colour by height alone, so it cannot step at
 ## In toon and in a game
 - Each strip names its own shade colour; `kit trim shade` is the sheet as it looks in shade.
 - Cast shadows in Blender: Eevee, with `toon.light(..., cast=True)`. A file carries neither the toon material nor ink lines. In an
-  engine the shadows are its own, from its sun's shadow map, and move with the sun. `tests/kit_godot.gd` has a two-tone shader of
+  engine the shadows are its own, from its sun's shadow map, and move with the sun. `scripts/kit_godot.gd` of the skill has a two-tone shader of
   eight lines that reads both pictures. Godot 4.6, Forward+: matched Blender by eye; its OpenGL renderer came out washed out.
 - What the engine lights itself (the ground, a figure) matches Blender's toon with ambient light `#c5c3f2` at energy 1.0 and a sun of
-  `#dbde77` at energy 1.0, set for a sun about 43° high: the ground in shadow then measures `#958f9d` in both. With the dim ambient
+  `#dfe179` at energy 1.0, set for a sun about 37° high: the ground in shadow then measures `#958f9d` in both. With the dim ambient
   first tried it was nearly black. Another sun height needs another sun colour (ambient + sun × cosine = white).
 - Ink is not in the Godot pictures.
 
 ## Measured: a street of ten houses (`python examples/town.py out glb`)
 | What | Number |
 |---|---|
-| Pieces placed | 379 |
-| Meshes (one a piece and form) | 62 |
+| Pieces placed | 380 |
+| Meshes (one a piece and form) | 79 |
 | Materials, pictures | 1, 1 (512 × 4096) |
-| Triangles as drawn | 94,894 |
-| `.glb` | 2.0 MB |
-| Godot GridMap | 379 of 379 placed again, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
+| Triangles as drawn | 80,844 |
+| `.glb` | 2.5 MB |
+| Godot GridMap | 380 of 380 placed again, 77 of 79 items with a collision shape, 5 GridMaps (one piece a cell each), worst distance from Blender's place under 0.1 mm |
 
-Draw calls were not measured. Loose instances are one a piece; GridMap and MultiMesh are how an engine draws them together.
+Draw calls, measured by the reviewer of the pull request in Godot 4.6 at eye height, on a software driver, on the first form of the
+street (no party walls, fewer add-ons):
+
+| Houses | Placed as | Shadow | Forward+ | Mobile | Triangles |
+|---|---|---|---|---|---|
+| 10 | loose | no | 55 | 306 | 77,025 |
+| 10 | GridMap | no | 134 | 134 | 48,736 |
+| 10 | loose | yes | 527 | 600 | 357,751 |
+| 10 | GridMap | yes | 633 | 263 | 231,334 |
+| 50 | GridMap | yes | 1,987 | 1,422 | 611,415 |
+| 200 | loose | yes | 1,048 | 7,797 | 1,654,912 |
+| 200 | GridMap | yes | 3,876 | 3,263 | 1,101,675 |
+
+So GridMap helps on the Mobile renderer and costs more on Forward+. Ten houses are fine for a phone; two hundred want blocks joined
+into one mesh and levels of detail, which the kit does not make. Frame times were not taken, and no real phone was used.
 
 ## Weak, or not there yet
-- A roof turns an L and no T; deep roofs turn no corner; an end against a taller wall for part of its depth is not built.
-- No sag or unevenness in ridges or eaves: a piece is the same wherever it stands.
-- Windows have one size. Variety comes from add-ons and colours.
+- A roof turns an L and no T; deep roofs turn no corner; an end against a taller wall for part of its depth is not built. A house
+  two cells deep beside one four deep keeps its gable, and their verges cross.
+- 2 m, 3 m and the 0.3 m base are fixed.
+- No sag or unevenness in ridges or eaves: a piece is the same wherever it stands. Chimneys and ridges are of one kind, and there is no lean-to.
+- Windows have one size, square or arched. Runs of the same piece repeat the same plaster.
 - No collision shapes and no levels of detail in the `.glb`. The walk check of issue 61 has not been run on a kit house.
-- The exporter's own comparison says a square floor changed (its camera rolls a symmetric thing); UVs and points were compared instead.
 
 ## Sources
 - [Skyrim] Burgess and Purkeypile, GDC 2013: <https://gamedeveloper.com/design/skyrim-s-modular-approach-to-level-design>

@@ -1,11 +1,11 @@
 """blender-architecture, the modular kit, the town: roofs that turn a corner and reach four cells deep, add-ons that are never twice the
 same side by side, a door on its hinge, ink that stays off the seams, shade colours, a .glb with one mesh a piece and Godot's GridMap.
 """
-SECONDS = 40
+SECONDS = 60
 import json, math, os, shutil, struct, subprocess, sys
 from harness import case, expect, main, use, out, godot, Skip
 use('blender-architecture', 'blender-textures', 'blender-cel-shading')
-import bpy
+import bpy, bmesh
 from mathutils import Vector
 import kit, kit_check as kc, house_check as hc, toon as cel
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'examples'))
@@ -135,8 +135,10 @@ def _():
 @case('a shop front and its sign stand before a plain wall, and are refused on a corner or upstairs')
 def _():
     plan = 'house a at 0,0\nlevel 0\n  ###\n  ###\n  south .S.\n  roof 0..2 0..1 at 1 ridge x\n'
-    names = [c[0] for c in kit.cells(plan)]; expect(names.count('shopfront') == 1 and names.count('sign') == 1, names)
-    fresh(); found = kc.check(kit.place(plan), quiet=True); expect(not found, text(found))
+    two = plan.replace('  roof', 'level 1\n  ###\n  ###\n  south WWW\n  roof').replace('at 1 ridge', 'at 2 ridge')
+    for text_, signs in ((plan, 0), (two, 1)):                          # under the eave of one storey there is no room for a sign
+        names = [c[0] for c in kit.cells(text_)]; expect(names.count('shopfront') == 1 and names.count('sign') == signs, names)
+        fresh(); found = kc.check(kit.place(text_), quiet=True); expect(not found, text(found))
     refused(plan.replace('.S.', 'S..'), 'a shop front (S)')
 
 
@@ -180,6 +182,190 @@ def _gltf(path):
     raw = open(path, 'rb').read(); n = struct.unpack('<I', raw[12:16])[0]; return json.loads(raw[20:20 + n])
 
 
+@case('where two houses touch there is one column of corner stones and no slit, and the checker shoots rays to see it')
+def _():
+    row = town._house('a', 0, 0, 3, 2, ['WDW', 'WWW'], deco=None) + town._house('b', 3, 0, 3, 2, ['WDW', 'WWW'], deco=None)
+    fresh(); made = kit.place(row); names = [c[0] for c in made.list]
+    expect(sum('_pw' in n for n in names) == 2 * 2 and sum('_ps' in n for n in names) == 2 * 2, [n for n in names if n.startswith('corner')])      # front and back, both storeys
+    found = kc.check(made, quiet=True); expect(not found, text(found))
+    # a wall of b put back to a plain corner: the neighbour's face is there, but the slit between them is open again
+    o = next(o for o in made.values() if o['kit piece'].startswith('corner_out') and '_p' in o['kit piece'] and o['kit at'][0] == 3 and o['kit at'][2] == 0 and o['kit at'][1] == 0)
+    plain = o['kit piece'].replace('_pw', '').replace('_ps', ''); src = kit.make(plain); bpy.context.collection.objects.unlink(src)
+    o.data = src.data; del o['kit party']; o['kit seams'] = src['kit seams']; o['kit piece'] = plain; bpy.context.view_layer.update()
+    found = kc.party_joints(made); expect(len(found) == 1 and 'slit' in str(found[0]), text(found))
+    # the house beside taken away: its other half is a stump
+    fresh(); made = kit.place(row)
+    for n, o in list(made.items()):
+        if o['kit at'][0] >= 3: bpy.data.objects.remove(o); del made[n]
+    expect(any('neighbour that is not there' in str(f) for f in kc.duties(made)), 'a party corner with nobody beside it is not said')
+
+
+@case('nothing opens onto a neighbour or into a roof: a window turns plain with a note, a door is refused with its line')
+def _():
+    notes = []; listed = kit.cells(town.SMALL.replace('south W..', 'south WW.'), notes)
+    expect(len(notes) == 1 and 'faced a roof' in notes[0] and 'line' in notes[0] and 'south' in notes[0], notes)
+    expect(listed == kit.cells(town.SMALL), 'the covered window is plain wall')
+    two = 'house a at 0,0\nlevel 0\n  ##\n  ##\n  south D.  east {}\nhouse b at 2,0\nlevel 0\n  ##\n  ##\n  south .D\n'
+    refused(two.format('D.'), 'line 5 of the plan, house a, level 0, east: the door opens onto a building')
+    notes = []; listed = kit.cells(two.format('W.'), notes)
+    expect(len(notes) == 1 and 'faced a building' in notes[0] and not any(c[0] == 'wall_window' for c in listed), (notes, listed))
+    notes = []; kit.cells(town.street(), notes); expect(not notes and not kit.cells(town.SMALL, notes) == [] and not notes, f'the examples ask for what cannot be: {notes[:3]}')
+
+
+@case('the town is asked its duties: floor, door, step, add-ons on something, a roof on a house, an abut on a wall, whole gables')
+def _():
+    plan = 'house a at 0,0 deco 3\nlevel 0\n  ###\n  ###\n  south WDW\n  roof 0..2 0..1 at 1 ridge x\n'
+    def broken(do, words):
+        fresh(); made = kit.place(plan); do(made); bpy.context.view_layer.update(); found = kc.duties(made)
+        expect(any(words in str(f) for f in found), f'{words!r} not said: {text(found)}')
+    def one(made, start): return next(o for o in made.values() if o['kit piece'].startswith(start))
+    def drop(made, start): o = one(made, start); del made[o.name]; bpy.data.objects.remove(o)
+    def spin(o, by): o.rotation_euler.z += math.radians(by); o['kit turn'] = (o['kit turn'] + by) % 360
+    fresh(); expect(not kc.check(kit.place(plan), quiet=True), 'the house is sound to begin with')
+    broken(lambda m: drop(m, 'floor'), 'no floor')
+    broken(lambda m: drop(m, 'step'), 'no step')
+    broken(lambda m: drop(m, 'door'), 'no door')
+    broken(lambda m: spin(one(m, 'step'), 180), 'leads to no door')
+    broken(lambda m: spin(next(o for o in m.values() if o['kit piece'].startswith(('shutters', 'windowbox'))), 90), 'hangs on no window')
+    broken(lambda m: setattr(one(m, 'roof').location, 'x', 40.0), 'no house under it')
+    def abut(made): one(made, 'roof')['kit abut'] = 1; o = one(made, 'roof_end'); o['kit abut'] = 1
+    broken(abut, 'a wall that is not there')
+    def open_gable(made):
+        o = one(made, 'roof_end'); me = o.data = o.data.copy(); bm = bmesh.new(); bm.from_mesh(me)
+        end = -1 if '_end_m' in o['kit piece'] else 1
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.x * end > .99 and abs(f.calc_center_median().x - end * (1 - kit.PROUD)) < 1e-3], context='FACES'); bm.to_mesh(me); bm.free()
+    broken(open_gable, 'of its gable wall')
+
+
+@case('a piece turned inside out, a roof, floor or storey that does not meet, an open wall top or foot, and a scene in centimetres are said')
+def _():
+    plan = 'house a at 0,0\nlevel 0\n  ###\n  ###\n  south .D.\nlevel 1\n  ###\n  ###\n  roof 0..2 0..1 at 2 ridge x\n'
+    def broken(do, words, fn=kc.check):
+        fresh(); made = kit.place(plan); do(made); bpy.context.view_layer.update()
+        found = kc.check(made, quiet=True); expect(any(words in str(f) for f in found), f'{words!r} not said: {text(found)}')
+    def at(made, start, x=1, level=None):
+        return next(o for o in made.values() if o['kit piece'].startswith(start) and o['kit at'][0] == x and (level is None or o['kit at'][2] == level))
+    def move(o, pick, by):
+        me = o.data = o.data.copy()
+        for v in me.vertices:
+            if pick(v.co): v.co += Vector(by)
+        me.update()
+    def flipped(made):
+        o = at(made, 'wall', level=0); me = o.data = o.data.copy(); me.flip_normals()
+    broken(flipped, 'inside out')
+    def unfit(do, start, level=None):                                   # said by the fit of that piece with its neighbour, not by another check
+        fresh(); made = kit.place(plan); o = at(made, start, level=level); do(o); bpy.context.view_layer.update()
+        found = kc.joints(made); expect(any(f.check == 'kit_check.fit' and o.name in str(f) and 'meet nothing' in str(f) for f in found), f'{start} out of line is not said: {text(found)}')
+    unfit(lambda o: move(o, lambda co: co.x > .99 and co.z > .5, (0, 0, .02)), 'roof')
+    unfit(lambda o: move(o, lambda co: co.x > .99, (0, 0, .02)), 'floor', 1)
+    def storeys(made): move(at(made, 'wall', level=1), lambda co: co.z < 1e-3, (0, .02, 0))
+    fresh(); made = kit.place(plan); storeys(made); bpy.context.view_layer.update(); found = kc.joints(made); low = at(made, 'wall', level=0).name
+    expect(any(low in str(f) and at(made, 'wall', level=1).name in str(f) and 'gap or a step' in str(f) for f in found), f'a storey out of line is not said: {text(found)}')
+    def no_roof(made):
+        o = next(o for o in made.values() if o['kit piece'] == 'roof'); del made[o.name]; bpy.data.objects.remove(o)
+    broken(no_roof, 'side +z meet nothing')
+    def no_ground(made):
+        for o in [o for o in made.values() if list(o['kit at']) == [1, 0, 0]]: del made[o.name]; bpy.data.objects.remove(o)
+    broken(no_ground, 'side -z meet nothing')
+    fresh(); made = kit.place(plan); bpy.context.scene.unit_settings.scale_length = .01
+    expect(any('metres' in str(f) for f in kc.check(made, quiet=True)), 'a scene in centimetres passes')
+    bpy.context.scene.unit_settings.scale_length = 1.0
+    made.root.location = (.5, .25, 0); made.root.rotation_euler.z = .4; bpy.context.view_layer.update()
+    found = kc.check(made, quiet=True); expect(not found, 'a town moved as a whole is as sound as before: ' + text(found))
+
+
+@case('the pieces have the sizes of a house: openings, ridge, gutter, chimney, door step, tiles, dirt, valley, glass and shade')
+def _():
+    fresh(); made = kit.place('house a at 0,0 tiles b deco 3\nlevel 0\n  ####\n  ####\n  south WWDW\n  roof 0..3 0..1 at 1 ridge x\n')
+    def mesh(start): return next(o for o in made.values() if o['kit piece'].startswith(start)).data
+    def strips(me):
+        names = list(next(o for o in made.values() if o.data == me)['kit strips']); got = {}
+        for f, a in zip(me.polygons, me.attributes['strip'].data): got.setdefault(names[a.value], []).extend(tuple(me.vertices[i].co) for i in f.vertices)
+        return got
+    wall = mesh('wall_window'); jamb = [v.co for v in wall.vertices if abs(abs(v.co.x) - kit.OPEN / 2) < 1e-4 and v.co.y > -1 + kit.PROUD - 1e-4]
+    zs = sorted({round(c.z, 3) for c in jamb}); expect(.9 in zs and 2.1 in zs and kit.SILL == .9 and kit.HEAD == 2.1, zs)
+    door = mesh('door'); expect(2.0 < max(v.co.z for v in door.vertices) < 2.11, 'a figure of 1.7 m walks through')
+    glass = strips(wall).get('glass'); expect(glass and max(p[2] for p in glass) - min(p[2] for p in glass) > .9, 'a window has glass')
+    roof = strips(mesh('roof')); expect('metal' in roof and 'tile_b' in roof and 'tile' not in roof, sorted(roof))
+    ridge = max(v.co.z for v in mesh('roof').vertices); expect(abs(ridge - (1.94 + kit.SLAB + .07)) < .02, f'the ridge cap lies on the ridge: {ridge:.2f}')
+    chimney = mesh('chimney'); low = min(v.co.z for v in chimney.vertices); expect(low < kit._under(min(v.co.y for v in chimney.vertices)) + kit.SLAB + .3, f'the chimney stands on the slope, not over it: its foot at {low:.2f}')
+    step = mesh('step'); expect(-1.01 < max(v.co.y for v in step.vertices) < -.99, 'the step reaches the wall')
+    foot = wall.color_attributes['dirt']; values = {round(min(v.co.z for v in wall.vertices if v.index == l.vertex_index), 2): foot.data[i].color[0] for i, l in enumerate(wall.loops)}
+    expect(values[min(values)] < values[max(values)] - .2, 'dirt darkens the foot')
+    v = kit.make('roof_valley'); made[v.name] = v; expect('metal' in strips(v.data), 'no lead in the valley')
+    three = kit.cells(''.join(f'house {n} at {4 * i},0 deco 3\nlevel 0\n  ##\n  ##\n  roof 0..1 0..1 at 1 ridge x\n' for i, n in enumerate('abc')))
+    expect(sum(c[0] == 'chimney' for c in three) == 3, 'one chimney a house, also on one two cells long')
+    import numpy as np
+    plain = [s[:4] for s in kit.STRIPS]; fresh(); kit.trim(plain)
+    def middle(name, strip):
+        img = bpy.data.images[name]; px = np.empty(len(img.pixels), np.float32); img.pixels.foreach_get(px); px = px.reshape(img.size[1], img.size[0], 4)[..., :3]
+        v0, metres = kit.sheet()['strips'][strip]; a = round(v0 * img.size[1]); return np.median(px[a:a + round(metres * kit.PIXELS)].reshape(-1, 3), axis=0)
+    share = middle('kit trim shade', 'trim') / middle('kit trim', 'trim'); expect(np.abs(share - np.array(kit.SHADE)).max() < .02, f'a strip that names no shade: {share}')
+
+
+@case('a piece of your own goes the whole way: piece, place, check, listing, lines')
+def _():
+    fresh(); a = kit.make('wall'); b = a.copy(); b.data = a.data.copy(); bpy.context.collection.objects.unlink(a)
+    for k in ('kit piece', 'kit layer'): del b[k]
+    bpy.context.collection.objects.link(b); kit.piece(b, name='my_wall', layer='walls', base=kit.BASE, meets=('-x', '+x', '-z', '+z'))
+    expect(not b.users_collection and b['kit piece'] == 'my_wall', 'the source is kept out of the scene')
+    made = kit.place([('wall', 0, 0, 0, 0), ('my_wall', 1, 0, 0, 0)], pieces={'my_wall': b})
+    found = kc.joints(made); expect(not found, text(found))
+    expect([e['piece'] for e in kit.listing(made)] == ['wall', 'my_wall'], kit.listing(made))
+    expect(len(kit.lines(cel, made)) == 2, 'ink on both')
+    try: kit.piece(b, name='wall')
+    except ValueError as e: expect('of the kit itself' in str(e), e)
+    else: raise AssertionError('a piece may take a name of the kit')
+
+
+@case('a second place shares the meshes of the first, and the town can be read back from a saved file, in toon too')
+def _():
+    plan = 'house a at 0,0\nlevel 0\n  ###\n  ###\n  south WDW\n  roof 0..2 0..1 at 1 ridge x\n'
+    fresh(); first = kit.place(plan); n = len(bpy.data.meshes); second = kit.place(plan.replace('at 0,0', 'at 6,0'))
+    expect(len(bpy.data.meshes) == n, f'{len(bpy.data.meshes) - n} meshes copied')
+    try: kit.trim()
+    except ValueError as e: expect('laid on the sheet already' in str(e), e)
+    else: raise AssertionError('the sheet was painted over under a town')
+    path = out('kit_saved.blend'); bpy.ops.wm.save_as_mainfile(filepath=path); bpy.ops.wm.open_mainfile(filepath=path)
+    mat = kit.toon(cel); expect(bpy.data.images['kit trim shade'].size[1] == kit.SHEET[1] and 'strips' in mat, 'the shade picture is lost in a save')
+    made = kit.read(bpy.context.scene); expect(len(made) == len(first) + len(second) and len(made.list) == len(made), (len(made), len(first)))
+    expect(sorted(map(tuple, made.list)) == sorted(map(tuple, first.list + second.list)), 'what stands is not what was placed')
+    for o in made.values():
+        for slot in o.material_slots: slot.material = mat
+    found = kc.texture(made); expect(not found, text(found[:3]))
+
+
+@case('what a script or Godot is told places every piece where it stands, door and turned houses included')
+def _():
+    from mathutils import Matrix
+    fresh(); made = kit.place(town.street())
+    for e in kit.listing(made):
+        o = made[e['name']]; x, y, lv = e['cell']; turn = math.radians(e['turn'])
+        where = kit.position(x, y, lv) + Matrix.Rotation(turn, 3, 'Z') @ Vector(e['offset'])
+        expect((where - o.matrix_world.translation).length < 1e-4 and abs(math.remainder(o.matrix_world.to_euler().z - turn, math.tau)) < 1e-4, e)
+
+
+@case('two and four cells deep side by side keep their gables; words that mean nothing are refused')
+def _():
+    plan = 'house a at 0,0\nlevel 0\n  ##\n  ##\n  ##\n  ##\n  roof 0..1 0..3 at 1 ridge x\nhouse b at 2,0\nlevel 0\n  ##\n  ##\n  roof 0..1 0..1 at 1 ridge x\n'
+    names = [(c[0], c[1]) for c in kit.cells(plan) if c[0].startswith('roof')]
+    expect(all('_end' in n for n, x in names), f'every piece of these two short roofs is an end: {names}')
+    for word, said in (('walls c', 'walls is a or b'), ('tiles z', 'tiles is a or b'), ('deco red', 'deco is a whole number')): refused(f'house a at 0,0 {word}\n', said)
+    refused('house a at 0,0\nlevel 0\n  ##\n  ##\n  roof 0..1 0..1 at 1 ridge x abut up\n', 'south, east, north or west')
+    was = kit.STOREY; kit.STOREY = 2.6
+    try: kit.make('wall')
+    except ValueError as e: expect('fixed' in str(e), e)
+    else: raise AssertionError('another storey height is taken without a word')
+    finally: kit.STOREY = was
+
+
+@case("the export's own comparison passes a floor: a square seen askew is not turned between scene and file")
+def _():
+    sys.path.append(os.path.join(HERE, '..', 'skills', 'blender-export', 'scripts')); import export
+    fresh(); made = kit.place('house a at 0,0\nlevel 0\n  ###\n  ###\n  south .D.\n  roof 0..2 0..1 at 1 ridge x\n')
+    got = export.prop(made.root, out('kit_floor.glb'), target='godot'); expect(not got['notes'], ' | '.join(str(n) for n in got['notes']))
+
+
 @case('the street of ten houses goes into a .glb as one mesh a piece and one material, and comes back where it was', slow=True)
 def _():
     folder = out('town'); shutil.rmtree(folder, ignore_errors=True)
@@ -187,6 +373,7 @@ def _():
     expect(len(doc['meshes']) == len(made.pieces) and len(doc['nodes']) == len(made) + 1, (len(doc['meshes']), len(made.pieces), len(doc['nodes']), len(made)))
     expect([m['name'] for m in doc['materials']] == ['kit trim'] and len(doc['images']) == 1, (doc['materials'], doc['images']))
     expect(got['triangles'] < 150_000 and got['megabytes'] < 4, (got['triangles'], got['megabytes']))
+    expect(not got['notes'], 'the exporter finds: ' + ' | '.join(got['notes']))
     listed = json.load(open(os.path.join(folder, 'town.json'))); expect(len(listed) == len(made) > 300, len(listed))
     want = {o.name: o.matrix_world.translation.copy() for o in made.values()}
     fresh(); bpy.ops.import_scene.gltf(filepath=os.path.join(folder, 'town.glb'))
@@ -199,11 +386,12 @@ def _():
 def _():
     folder = out('town_godot'); shutil.rmtree(folder, ignore_errors=True); town.glb(folder)
     with open(os.path.join(folder, 'project.godot'), 'w') as f: f.write('config_version=5\n')
-    shutil.copy(os.path.join(HERE, 'kit_godot.gd'), folder); exe = godot()
+    shutil.copy(os.path.join(HERE, '..', 'skills', 'blender-architecture', 'scripts', 'kit_godot.gd'), folder); exe = godot()
     subprocess.run([exe, '--headless', '--import', '--path', folder], capture_output=True, text=True, timeout=600)
     r = subprocess.run([exe, '--headless', '--path', folder, '--script', 'kit_godot.gd', '--', 'town.glb', 'town.json'], capture_output=True, text=True, timeout=300)
     line = next((l for l in r.stdout.splitlines() if l.startswith('RESULT ')), None); expect(line, r.stdout[-300:] + r.stderr[-600:])
     got = json.loads(line[7:])
+    expect(got['shaped'] == got['items'] - got['doors'] > 0, got)
     expect(got['placed'] == got['listed'] > 300 and got['missing'] == 0 and got['copied_meshes'] == 0 and got['worst_off'] < 1e-3, got)
 
 
