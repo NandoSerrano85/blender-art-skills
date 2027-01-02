@@ -34,7 +34,7 @@ FIXES = [
      "- (.004 if hasattr(head, '_cut') else 0)", '',
      'test_cuts', 'lie over each other'),
     ('cuts: hair leaves low tall eyes clear', [C + 'figure.py'],
-     "head.face['eye_height'] / 2 + .12)", "head.face['eye_height'] / 2 + .03)",
+     "fringe_z = .52 + (F['eye_z'] - .40)\n", "fringe_z = .36 + (F['eye_z'] - .40)\n",
      'test_cuts', 'lie over each other'),
     ('cuts: a head from cuts says it is a figure', [C + 'figure.py'],
      "self.mesh['kit figure'] = 'head'      #", 'pass      #',

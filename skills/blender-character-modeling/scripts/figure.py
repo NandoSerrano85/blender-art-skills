@@ -11,7 +11,7 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
     c = f.body(age='child')                                           # or an age: 'infant' to 'elder', or years; heads= still wins
     f.garment(b.mesh, lambda p: .5 < p.z < .85, .012, name='shirt')
 """
-import json, math, numbers, os, random
+import importlib.util, json, math, numbers, os, random, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'figure.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
@@ -754,16 +754,17 @@ def ears(head, material, inner=None, size=None, z=None):
 
 
 # ------------------------------------------------------------------ hair
-def lock(name, points, width, thick=.35, out=None, tip=.02, root=.55, full=.38, steps=7, material=None):
+def lock(name, points, width, thick=.35, out=None, tip=.02, root=.55, full=.38, steps=7, material=None, hug=None):
     """One lock: a blade with a ridge along its back, so light breaks along its length, ending in a point. out: a function(point) giving the
-    direction away from the head. width at its widest; full: where along the length that is."""
+    direction away from the head. width at its widest; full: where along the length that is. hug: a function(middle, point) that moves each
+    point of a cross section, to bend a broad lock round the head: a flat one stands off it at both edges."""
     L = build.spline([Vector(p) for p in points], steps); n = len(L) - 1
     sec = [(-1, 0), (-.72, .42), (-.30, .82), (0, 1), (.30, .82), (.72, .42), (1, 0), (.5, -.45), (0, -.55), (-.5, -.45)]; k = len(sec); v = []
     for i, p in enumerate(L):
         u = i / n; d = (L[min(i + 1, n)] - L[max(i - 1, 0)]).normalized()
         w = width / 2 * (root + (1 - root) * math.sin(math.pi / 2 * min(1, u / full)) if u < full else tip + (1 - tip) * math.cos(math.pi / 2 * (u - full) / (1 - full)) ** .72)
         o = (out(p) if out else Vector((0, -1, 0))); o = (o - d * o.dot(d)); o = o.normalized() if o.length > 1e-6 else Vector((0, 0, 1)); s = d.cross(o)
-        v += [p + s * a * w + o * b * w * thick for a, b in sec]
+        v += [hug(p, q) if hug else q for q in (p + s * a * w + o * b * w * thick for a, b in sec)]
     f = [(i * k + j, i * k + (j + 1) % k, (i + 1) * k + (j + 1) % k, (i + 1) * k + j) for i in range(n) for j in range(k)] + [tuple(range(k))[::-1], tuple(range(n * k, (n + 1) * k))]
     o = build.add(name, v, f, material=material); build._outward(o)
     return o
@@ -801,40 +802,216 @@ def _past_ears(head, path):
     need = [(q.z, max(0.0, reach(q.z) + .022 - abs(q.x))) for q in Q if low < q.z < high and -.12 < q.y < .22]
     out = []
     for p, q in zip(fine, Q):                # eased in and out above and below, so that the lock swells round the ear and does not kink
-        push = max((d * max(0.0, 1 - ((q.z - z) / .16) ** 2) for z, d in need), default=0) if -.12 < q.y < .22 else 0
+        side = min(1.0, max(0.0, min(q.y + .17, .30 - q.y) / .10))             # eased front to back too: a sharp edge here jags every lock that crosses it
+        push = max((d * max(0.0, 1 - ((q.z - z) / .16) ** 2) for z, d in need), default=0) * side * side * (3 - 2 * side)
         out.append(p + Vector((math.copysign(push, q.x) * head.size, 0, 0)))
     return out
 
 
-def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5):
-    """A whole head of hair in the order it is drawn: a cap, the back, the sides that frame the face, then the fringe on top. part: where the
-    parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. Change fringe and sides by hand with lock(on_head(...)):
-    three sizes of lock, few big ones, some middle, a few thin strays, read as designed. Equal ones read as a comb."""
-    if fringe_z is None:
-        fringe_z = .52 + (head.face['eye_z'] - .40)      # clear of eyes that sit higher
-        if hasattr(head, '_cut'): fringe_z = max(fringe_z, head.face['eye_z'] + head.face['eye_height'] / 2 + .12)      # and of eyes that are low but tall
+class _Dome:
+    """The surface the hair lies on: a rounded volume about a point level with the ears, widest there and closing over the skull in one curve
+    from every side. Where the skull itself stands out further (with `gap` on it), the hair goes over the skull. Directions are from the
+    middle; distances in head units."""
+    N = 2.1                                                     # 2 is an ellipse; a little more fills the shoulders of it
+
+    def __init__(self, head, lift, rise):
+        from mathutils.bvhtree import BVHTree
+        F = head.face; self.head = head; self.gap = lift * .6
+        self.c = Vector((0, .02 * F['depth'], .50))
+        self.a = head.w(.58) + lift * 1.35                      # half the width, at the ears
+        self.b = head.back(.60) - self.c.y + lift * 1.25        # behind
+        self.f = self.c.y - head.front(.80) + lift * .65        # in front: over the forehead, not a peak
+        self.top = 1.0 + rise - self.c.z
+        self.skull = BVHTree.FromPolygons(head.shape, [tuple(p.vertices) for p in head.mesh.data.polygons])
+
+    def reach(self, u):
+        n = self.N; d = self.b if u.y > 0 else self.f
+        return (abs(u.x / self.a) ** n + abs(u.y / d) ** n + abs(u.z / self.top) ** n) ** (-1 / n)
+
+    def skin(self, u):
+        hit = self.skull.ray_cast(self.c, u)[0]
+        return (hit - self.c).length if hit else 0.0
+
+    def point(self, u, out=0.0):
+        """The head-unit point in direction u, `out` outside the surface."""
+        u = u.normalized(); return self.c + u * (max(self.reach(u), self.skin(u) + self.gap) + out)
+
+    def world(self, p): return self.head.at + p * self.head.size
+
+
+def _way(azimuth, up):
+    """A direction: azimuth 0 is the face, 90 degrees the character's left; up in degrees from level."""
+    a, e = math.radians(azimuth), math.radians(up)
+    return Vector((math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)))
+
+
+_WHORL = (180, 66)                                              # a little behind the top: every lock starts here, and the parting begins here
+
+
+def _fall(D, via, tip, z_end, off, flick=0.0, stand=0.0, sway=0.0, curl=0.0, wave=0.0, points=12):
+    """A lock's path (world): from the whorl over the dome by way of `via` to `tip` (both (azimuth, up)); if z_end is lower than that, on
+    down to it, drawn in toward the neck, swung sideways by sway, its end turned out by flick (in, if under zero). off: (root, middle, end),
+    how far off the dome, sunk into the cap at the root; stand: how much more the very end leaves it; curl: degrees the point turns
+    sideways; wave: degrees of an S on the way."""
+    a, b, c = _way(*_WHORL), _way(*via), _way(*tip); P = []; root, mid, end = off
+    for i in range(points):
+        t = i / (points - 1); u = a.slerp(b, t).slerp(b.slerp(c, t), t)
+        turn = math.radians(curl * t * t * (3 - 2 * t) + wave * math.sin(math.tau * t) * math.sin(math.pi * t))      # flat at both ends: a kink there creases the lock
+        x, y = u.x, u.y
+        u = Vector((x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn), u.z))
+        e = min(1.0, t / .6); e = e * e * (3 - 2 * e)
+        P.append(D.point(u, root + (mid - root) * e + (end - mid) * t ** 3 + stand * t ** 3))
+    q = P[-1]
+    if z_end < q.z - .02:
+        o = Vector((q.x, q.y - D.c.y, 0)).normalized(); r = math.hypot(q.x, q.y - D.c.y); drop = q.z - z_end
+        for i in range(1, 7):
+            t = i / 6; z = q.z - drop * t                                        # drawn in by height, so that a short lock stays outside a long one
+            far = r * (1 - .20 * min(1.0, (q.z - max(z, -.10)) / .55) ** 2) + .16 * max(0.0, -.10 - z) * r + flick * t ** 3      # in to the neck, and below it a little wider
+            swing = sway * math.sin(math.pi * t) ** 2 + math.radians(curl) * r * .5 * t ** 2 * min(1.0, drop / .55)
+            P.append(Vector((o.x * far - o.y * swing, D.c.y + o.y * far + o.x * swing, q.z - drop * t)))
+    return [D.world(p) for p in P]
+
+
+def _even(path, n):
+    """The same smooth path as n + 1 points equally far apart along it."""
+    L = build.spline(path, 8); far = [0.0]
+    for a, b in zip(L, L[1:]): far.append(far[-1] + (b - a).length)
+    out, j = [], 0
+    for i in range(n + 1):
+        d = far[-1] * i / n
+        while j < len(L) - 2 and far[j + 1] < d: j += 1
+        out.append(L[j].lerp(L[j + 1], min(1.0, (d - far[j]) / max(far[j + 1] - far[j], 1e-9))))
+    return out
+
+
+def _round(D):
+    """For lock(hug=): bends each cross section round the dome, and round the neck where the lock hangs below it."""
+    S = D.head.size
+    far = D.reach                                               # the dome alone: the skull's own bumps would tear the edges of a lock
+    def move(middle, q):
+        P = (middle - D.head.at) / S; Q = (q - D.head.at) / S; u = (P - D.c).normalized(); v = (Q - D.c).normalized()
+        over = (P - D.c).length - far(u); lift = (Q - P).dot(u); dome = D.c + v * (far(v) + over + lift)
+        flat = Vector((P.x, P.y - D.c.y, 0)); w = Vector((Q.x, Q.y - D.c.y, 0))
+        hang = Vector((0, D.c.y, Q.z)) + w.normalized() * (flat.length + (Q - P).dot(flat.normalized())) if flat.length > 1e-6 and w.length > 1e-6 else Q
+        k = min(1.0, max(0.0, (P.z - D.c.z + .02) / .14))
+        return D.world(hang.lerp(dome, k))
+    return move
+
+
+def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5, calm=.4):
+    """A whole head of hair: a dome over the skull, widest at the ears, with every lock starting at one whorl a little behind the top,
+    lying on the dome and leaving it only toward its point. A cap under them; the back in two layers, long locks under shorter ones; one
+    clear lock before each ear; the fringe in two or three groups, its points at the brow, the outer ones longer. part: where the
+    parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. wild: 0 smooth to 1 ruffled (a higher crown, ends
+    further off). fringe: how many points, 0 for none; back: how many locks behind, 0 for none (an undercut). length under 0 is a crop: blunt
+    ends on one line. A long fall hangs straight and does not know the body: lead it over the shoulders by hand. Change fringe and sides by
+    hand with lock(on_head(...)): on top of this hair it needs lift .12 to .14, or it lies inside the locks. Few big locks and some middle
+    ones read as designed, equal ones as a comb. No stray hairs are made: under a two-tone shade a hair-thin lock reads as a crack.
+    For a script written before the dome: the same call gives shorter hair (its lowest point at length=.12 is about .1 under the chin, .19
+    before) and a higher crown, so a hat, band or goggles fitted to the old hair sinks in: move it out. back= sets the count as before only
+    from 11 up. calm=.4 is on by default, and a Subdivision Surface modifier added afterwards drops its custom normals.
+    Every object says what it is, as properties a .glb keeps when extras are exported (the kit's export does): o['hair group'] is 'front'
+    (the fringe), 'main' (cap and side hair), 'ears' (the lock before each ear) or 'back'; o['hair swings'] is True only for an 'ears' or
+    'back' lock long enough to swing. Nothing here moves them: it tells springs and checks which to take.
+    calm: how much of each lock's light comes from one smooth shell round all the hair (0 to 1), so that a two-tone shade falls in one or two
+    shapes that follow the head instead of splinters. These are custom normals and leave in a .glb. 0 for the bare surface (hair that is lit
+    softly, sculpted or baked); they are set by toon.round_normals, so without the cel skill the surface stays bare."""
+    if isinstance(calm, bool) or not isinstance(calm, (int, float)) or not 0 <= calm <= 1: raise ValueError(f'hair: calm={calm!r} is a number from 0 to 1')
+    if fringe_z is None:                                    # the points at the brows: they move with the eye line, and come down over eyes drawn narrow
+        F = head.face; fringe_z = .52 + (F['eye_z'] - .40)
+        if not getattr(head, '_cut', None): fringe_z = min(fringe_z, F['eye_z'] + F['eye_height'] / 2 + F['brow_height'] * .42 - .035)
     r = random.Random(seed); S = head.size; made = []
-    out = lambda p: Vector((p.x - head.at.x, p.y - head.at.y, max(0, p.z - head.at.z - .55 * S) * 1.1))
-    N, M = 64, 26; v = []; hl = lambda a: .74 if abs(a) < .62 else .74 - .26 * min(1, (abs(a) - .62) / .75)      # the cap stops at the hairline
-    for i in range(M + 1):
-        for j in range(N):
-            a = 6.283185 * j / N; a = a - 6.283185 if a > math.pi else a; lo = hl(a) - (.30 * min(1, max(0, abs(a) - 1.75)))
-            v.append(head.point(a, lo + (1.0 - lo) * (i / M) ** .85, lift * .62 * min(1, .25 + i / 5)))
-    cap = build.add('hair cap', v, [(i * N + j, i * N + (j + 1) % N, (i + 1) * N + (j + 1) % N, (i + 1) * N + j) for i in range(M) for j in range(N)] + [tuple(range(M * N, (M + 1) * N))], material=material); made.append(cap)
-    crown = 172                                             # everything grows from a whorl at the back of the crown
-    for i in range(back):
-        t = i / (back - 1) * 2 - 1; a = 180 + t * 92; big = 1.25 if i % 2 == 0 else .9
-        made.append(lock(f'hair back.{i}', _past_ears(head, on_head(head, 180 + t * 60, a, .975, .50, lift * (.95 + .25 * (i % 2)), .50 + length + r.uniform(-.06, .06) * wild + .06 * (1 - abs(t)), -flick * r.uniform(.6, 2.2))), width * big * S * 1.55, .24, out, material=material))
+    D = _Dome(head, lift, max(lift, .055) * (1.19 + 1.17 * wild * wild))      # the crown: .08 of the head smooth, .15 ruffled
+    middle = D.world(D.c); out = lambda p: p - middle; hug = _round(D)
+
+    def tiled(by):                                          # a lock laid like a roof tile, one edge over its neighbour: two at one depth cross in zigzags
+        return lambda p: (p - middle).normalized() + Vector((0, 0, 1)).cross(p - middle).normalized() * by
+
+    # the cap: fills between the locks, from the hairline to the top, just under them
+    N, M = 64, 26; v = []; hl = lambda a: .80 if abs(a) < .62 else .80 - .32 * min(1, (abs(a) - .62) / .75)      # the cap stops at the hairline
+    for j in range(N):
+        a = 6.283185 * j / N; a = a - 6.283185 if a > math.pi else a; lo = hl(a) - (.14 * min(1, max(0, abs(a) - 2.25) / .6))
+        u0 = (head.local(a, lo) - D.c).normalized()
+        for i in range(M + 1):
+            t = i / M; u = u0.slerp(Vector((0, 0, 1)), t); full = min(1.0, t * 3.2); skin = D.skin(u) + lift * .4
+            v.append(D.world(D.c + u * (skin + (max(skin, D.reach(u) + (-.008 if fringe else .018)) - skin) * full)))
+    f = [(j * (M + 1) + i, ((j + 1) % N) * (M + 1) + i, ((j + 1) % N) * (M + 1) + i + 1, j * (M + 1) + i + 1) for j in range(N) for i in range(M)]
+    cap = build.add('hair cap', v, f, material=material); build._outward(cap); made.append(cap)
+
+    def add(name, via, tip, z_end, wide, off=(-.014, .004, .004), ridge=.030, bend=True, tile=0.0, **kw):
+        path = {k: kw.pop(k) for k in ('flick', 'stand', 'sway', 'curl', 'wave') if k in kw}
+        if 'end' in kw: kw['tip'] = kw.pop('end')
+        path = _fall(D, via, tip, z_end, off, **path)
+        path = _even(path, 44)                                  # lock() tapers by point (crowded ones make a blunt knob), and these are too close for _past_ears to split
+        if head.face_given and name.startswith('hair'): path = _past_ears(head, path)
+        made.append(lock(name, path, wide * S, min(.5, ridge * 2 / max(wide, 1e-6)), tiled(tile) if tile else out, material=material, hug=hug if bend else None, steps=1, **kw))
+
+    def level(a, z):                                        # how far up from level, at azimuth a, the dome is at height z
+        low, high = -37.0, 70.0
+        for _ in range(24):
+            mid = (low + high) / 2; low, high = (mid, high) if D.point(_way(a, mid)).z < z else (low, mid)
+        return low
+    jit = lambda by: r.uniform(-by, by)
+    # the back: long locks under, shorter ones of unlike width over them, both in an S
+    under = 0 if back <= 0 else max(3, round(back * .55)) | 1; over = 0 if back <= 0 else max(2, back - under)      # back=0: none behind, an undercut
+    broad = min(2.0, max(1.0, 11 / max(back, 1)) ** .6)                  # fewer locks are broader, so that they still close
+    crop = min(1.0, max(0.0, -length / .2))                              # hair that ends above the jaw is cropped: blunt ends on one line, no tail
+    cut = dict(end=.02 + .10 * crop) if crop else {}      # how blunt a lock ends
+    for i in range(under):
+        t = i / (under - 1) * 2 - 1; a = 180 + t * 78 + jit(4); big = (1.18, .82, 1.24, .84, 1.06)[i % 5]
+        end = -length + .03 + .05 * abs(t) * (1 - crop) + jit(.035) * (.5 + wild) * (1 - .7 * crop) + (0, .06, -.04, .03, -.06, .05, -.02)[i % 7] * (1 - crop)      # no row of teeth at the nape
+        add(f'hair back.{i}', (180 + t * 58, 26), (a, level(a, max(end, .44))), end, width * 1.85 * big * broad, (-.020, -.010, -.012), .026,
+            tile=.12 if t > 0 else -.12, flick=flick * r.uniform(-.8, 0), sway=.028, curl=(t * 12 + jit(3)) * (1 - .6 * crop), wave=4 * (1 - crop), root=.24, full=.58 + .14 * crop, **cut)
+    for i in range(over):
+        t = (i + .5) / over * 2 - 1; a = 180 + t * 84 + jit(7); big = (1.34, .84, 1.12, .78, 1.22, .92)[i % 6]
+        end = .22 + .10 * (i % 2) * (1 - .6 * crop) + jit(.05) * (.5 + wild) * (1 - .7 * crop) - max(length, -.1) * .3
+        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big * broad, (-.045, .022, .028), .036,
+            tile=.12 if t > 0 else -.12, sway=.020, curl=(t * 14 + 6 + jit(4)) * (1 - .6 * crop), wave=5 * (1 - crop), root=.22, full=.42 + .2 * crop, **cut)
+    for i, a in enumerate((158, 184, 207) if under else ()):    # short ones under them at the nape, so that no notch opens between two points
+        end = max(-.01 - length * .5, .22 - .02 * (i == 1)) if crop else -.01 - length * .5
+        add(f'hair under.{i}', (a, 10), (a, level(a, .50)), end + jit(.02) * (1 - .7 * crop), width * 1.5 * (1.0, 1.18, .9)[i] * (1 + .2 * crop), (-.046, -.040, -.036), .020,
+            root=.40, full=.68 + .1 * crop, **cut)
     if sides:
         for s in (1, -1):
-            for k, (a, z1, d, w) in enumerate(((98, .50, .50 + length + .03, 1.45), (78, .50, .50 + length - .03, 1.15), (62, .54, .40 + length * .8, .62))):
-                made.append(lock(f'hair side.{k}{"L" if s > 0 else "R"}', _past_ears(head, on_head(head, s * (crown - 70 - 8 * k), s * a, .965, z1, lift * (1.25 + .16 * k), max(d, .02), -flick * (1.6 - .5 * k))), width * w * S, .26, out, material=material))
+            n = 'L' if s > 0 else 'R'
+            add(f'hair side.0{n}', (s * 132, 24), (s * 108, level(s * 108, .46)), -length + .02 + jit(.03), width * 1.35 * (1 + .25 * crop), (-.014, .004, .008), flick=-.02, curl=-s * 8 * (1 - crop), root=.22, full=.50 + .18 * crop, **cut)
+            add(f'hair side.1{n}', (s * 100, 40), (s * 88, level(s * 88, .50)), .14 - length + jit(.03), width * 1.35 * (1 + .25 * crop), (-.018, -.006, -.006), flick=-.02, curl=-s * 4, root=.24, full=.55 + .15 * crop, **cut)    # over the ear, filling behind the front lock
+            # the one lock before the ear, temple to jaw
+            add(f'hair side.2{n}', (s * 62, 36), (s * 60, level(s * 60, .52)), .22 - length * .6 + jit(.015), width * 1.35 * r.uniform(.96, 1.04), (-.045, .022, .026), .036,
+                flick=-.02, curl=-s * 3, root=.30, full=.55 + .1 * crop, **cut)
+    # the fringe: groups that overlap at the root and part at the points, each point turned to one side
     p0 = part * 34
-    for i in range(fringe):
-        t = (i + .5) / fringe * 2 - 1; a = t * 52; side = 1 if a > p0 else -1; reach = abs(a - p0) / 60
-        big = (1.30, .80, 1.08)[i % 3]; z1 = fringe_z - .13 * reach + r.uniform(-.02, .02) * wild - (.035 if i % 3 == 0 else 0)
-        made.append(lock(f'fringe.{i}', on_head(head, p0 + side * 14 + (a - p0) * .35, a + side * 9 * (.4 + reach), .968, z1, lift * (1.55 + .22 * (i % 2)), 0, -.035), width * big * S * 1.16, .30, out, root=.60, full=.40, material=material))
+    plan = ((-1.0, -.085, .95, -1), (-.68, -.030, .70, -1), (-.38, .000, 1.34, -1), (-.10, -.022, .80, -1), (.17, -.004, 1.20, 1), (.52, .006, .68, 1), (.98, -.085, 1.12, 1))
+    for i in range(fringe):                                 # the plan read as a curve across the forehead, for any number of points
+        k = i * 6 / (fringe - 1) if fringe > 1 else 3.0; j = min(int(k), 5); f_ = k - j
+        at, up, big = (plan[j][c] + (plan[j + 1][c] - plan[j][c]) * f_ for c in range(3)); turn = plan[round(k)][3]
+        if fringe != 7: big = plan[i % 7][2] if fringe > 7 else (.92, 1.08, 1.0)[i % 3]
+        big *= min(2.2, max(.6, (7 / fringe) ** .85))                    # fewer points are broader, more are finer
+        a = at * 50 + jit(2.5); z1 = fringe_z + up + jit(.012) * wild; side = turn if abs(at) > .2 else (1 if a > p0 else -1)
+        via = (p0 + (a - p0) * .55 - side * 6, 48 + 140 * (fringe_z - .52))      # eyes that sit higher or lower lift or drop the whole lock
+        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.030, (.052 + .008 * (i % 2)) if abs(at) < .8 else .046, .052), .030,
+            curl=side * (15 + jit(4)), root=.24, full=.56)
+    for o in made:
+        kind = o.name.split('.')[0]; n = o.name[len('hair '):]
+        group = 'front' if kind == 'fringe' else 'ears' if n.startswith('side.2') else 'back' if n.startswith(('back', 'under')) else 'main'
+        o['hair group'] = group                              # by what moved on the game's figures: fringe, cap and side hair never did
+        o['hair swings'] = group in ('ears', 'back') and min(v.co.z for v in o.data.vertices) < head.at.z + (.25 if group == 'ears' else .05) * S      # a short one does not: to the jaw, below the chin
+    toon = _toon() if calm else None
+    if toon:
+        for o in made: toon.round_normals(o, middle, calm, (D.a, D.b, D.top * 1.5))      # the egg of a face, round the dome and drawn down over the fall
     return made
+
+
+def _toon():
+    """The cel skill's toon.py, or None when that skill is not installed. Loaded by its path under a name of its own: a project's own toon.py,
+    on the path before it, is not taken for it."""
+    name = '_kit_cel_toon'
+    if name not in sys.modules:
+        path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'blender-cel-shading', 'scripts', 'toon.py'))
+        if not os.path.isfile(path): return None
+        spec = importlib.util.spec_from_file_location(name, path); module = importlib.util.module_from_spec(spec)
+        sys.path.append(os.path.dirname(path)); spec.loader.exec_module(module); sys.modules[name] = module
+    return sys.modules[name] if hasattr(sys.modules[name], 'round_normals') else None
 
 
 # ------------------------------------------------------------------ body and clothes
@@ -844,8 +1021,8 @@ class Body:
 
 # The trunk, crotch to chin: (level, half its width, half its depth, how far its middle lies back), each a share of the height.
 # The adult is laid out from the mean of 6,068 measured adults (ANSUR II), about a tenth slimmer; the chibi is a drawn convention.
-_ADULT = [(0, .070, .050, .006), (.072, .090, .064, .014), (.176, .088, .060, .010), (.331, .079, .060, -.004), (.46, .080, .058, -.002), (.667, .090, .066, -.004), (.796, .086, .056, .008), (.90, .050, .038, .014), (1, .034, .033, .012)]
-_CHIBI = [(0, .147, .132, .004), (.10, .160, .148, .004), (.24, .144, .132, .004), (.38, .123, .118, .004), (.55, .141, .134, .004), (.72, .160, .144, .004), (.84, .157, .128, .004), (.93, .115, .100, .004), (1, .083, .080, .004)]
+_ADULT = [(0, .070, .050, .012), (.072, .090, .064, .002), (.176, .088, .060, -.010), (.331, .079, .060, -.018), (.46, .080, .058, -.017), (.667, .090, .066, -.019), (.796, .086, .056, -.007), (.90, .050, .038, -.001), (1, .034, .033, -.006)]
+_CHIBI = [(0, .147, .132, .0077), (.10, .160, .148, .007), (.24, .144, .132, .004), (.38, .123, .118, .001), (.55, .141, .134, -.0013), (.72, .160, .144, -.0013), (.84, .157, .128, -.0005), (.93, .115, .100, .001), (1, .083, .080, .0025)]
 
 
 _CROTCH = [(2.5, .30), (3, .33), (4, .375), (5, .43), (6, .468), (7, .482), (8, .482)]      # where body() puts the crotch, by head count
@@ -938,8 +1115,8 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
     crotch = _curve(_CROTCH)(heads); usual = crotch       # where the kit puts it for this head count: the arms are sized by it
     if A: crotch = _curve(_CROTCH)(min(heads, A['heads'])) + A['crotch'] - _curve(_KIT_CROTCH)(A['heads'])      # a smaller head than the age's leaves its legs; a larger one draws them toward the chibi's
     leg = (crotch - .30) / .182; span = top - crotch
-    J['neck'] = V(0, mix(.008, .012), top - mix(.008, .036)); J['hips'] = V(0, mix(0, .010), .317 + .198 * leg)            # the pelvis turns between the hip joints, not above them
-    J['waist'] = V(0, mix(0, .012), crotch + span * .33); J['chest'] = V(0, mix(.004, .018), crotch + span * mix(.62, .563))
+    J['neck'] = V(0, mix(.0035, .000), top - mix(.008, .036)); J['hips'] = V(0, mix(.0045, .005), .317 + .198 * leg)            # the pelvis turns between the hip joints, not above them
+    J['waist'] = V(0, mix(-.0015, .000), crotch + span * .33); J['chest'] = V(0, mix(-.002, .000), crotch + span * mix(.62, .563))
     shz = top - mix(.04, .069) * neck; shx = _curve([(2.5, .178), (4, .125), (6, .098), (7.5, .103), (8, .103)])(heads) * shoulders
     reach = mix(1.261, 1.346) * (top - mix(.04, .069) - usual) * H; upper, hand = mix(.42, .397), mix(.196, .252)         # fingertips at mid thigh when the arm hangs
     if A:                                                   # a smaller head than the age's leaves its arms, as it leaves its legs; toward the chibi the age's own length fades out
@@ -950,12 +1127,12 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
     reach *= long / old
     aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa))); hx = mix(.088, .050) * hips * pelvis
     for s, n in ((1, 'L'), (-1, 'R')):
-        D = Vector((d.x * s, 0, d.z)); S = V(s * shx, mix(.008, .012), shz); J['shoulder.' + n] = S; J['clavicle.' + n] = V(s * mix(.020, .012), -mix(.020, .030), shz + mix(.005, .015))
+        D = Vector((d.x * s, 0, d.z)); S = V(s * shx, mix(.002, -.003), shz); J['shoulder.' + n] = S; J['clavicle.' + n] = V(s * mix(.020, .012), -mix(.026, .045), shz + mix(.005, .015))
         J['elbow.' + n] = S + D * reach * upper + V(0, mix(.005, .008), 0); J['wrist.' + n] = J['elbow.' + n] + D * reach * (1 - upper - hand) - V(0, mix(.003, .012), 0)
         J['hand.' + n] = J['wrist.' + n] + D * reach * hand
-        J['hip.' + n] = V(s * hx, -mix(0, .010), .312 + .198 * leg); J['knee.' + n] = V(s * hx * mix(1.02, .92), -.008, .185 + .100 * leg)      # the knee in the middle of the leg on every build
-        J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.008, .012), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
-        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), -mix(.0952, .082) / old, mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
+        J['hip.' + n] = V(s * hx, mix(.0045, .005), .312 + .198 * leg); J['knee.' + n] = V(s * hx * mix(1.02, .92), mix(-.0035, .007), .185 + .100 * leg)      # the knee in the middle of the leg on every build
+        J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.0125, .027), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
+        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), mix(.0045, .015) - mix(.0952, .082) / old, mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
         J['ball.' + n] = J['ankle.' + n].lerp(J['toe.' + n], mix(.62, .80)); J['ball.' + n].z = J['toe.' + n].z + mix(.004, .002) * H         # where the toes bend: three quarters of the way from heel to tip
     thigh0, shin0 = R(.1366, .054), R(.1007, .029)          # how thick the leg starts at the hip and at the knee: used for the flesh and for placing the joints in it
     gap = hd * .055                                         # each leg stays this far from the middle, so the two never melt into one skin
@@ -973,7 +1150,7 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
             if shift: p = p + shift * swell
             if leg: p.x, rx = part(p.x, rx)
             balls.append((p, (rx, r * flat[1], r * flat[2])))
-    limb(V(0, J['neck'].y / H - mix(0, .008), top) + Vector((0, 0, mix(.16 * hd, .020 * H))), V(0, J['neck'].y / H + mix(0, .002), top) - Vector((0, 0, mix(.12 * hd, .039 * H))), R(.0776, .031), R(.0784, .034), k=6)
+    limb(V(0, J['neck'].y / H - mix(0, .002), top) + Vector((0, 0, mix(.16 * hd, .020 * H))), V(0, J['neck'].y / H + mix(0, .002), top) - Vector((0, 0, mix(.12 * hd, .039 * H))), R(.0776, .031), R(.0784, .034), k=6)
     cw, cd, cb = (_curve([(k[0], k[i]) for k in _CHIBI]) for i in (1, 2, 3)); aw, ad, ab = (_curve([(k[0], k[i]) for k in _ADULT]) for i in (1, 2, 3))
     z0, rz = crotch + mix(.016, .020), mix(.064, .022)
     for i in range(31):                                     # layers close enough together to melt into one form
@@ -981,14 +1158,16 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         mid = math.exp(-((t - .33) / .22) ** 2); full = 1 + (waist - 1) * mid; X, Y = X * full, Y * full
         out = belly * mid; Y, back = Y + out, back - out        # a belly, of a baby or of later life: the front alone, the back stays
         Y *= 1 + (chest - 1) * math.exp(-((t - .72) / .2) ** 2)                     # under 1: a shallower chest
-        for u in (-1, -.5, 0, .5, 1): balls.append((V(u * X * .48, back, z), (X * .52 * H, Y * (.92 if u else 1) * (.80 if abs(u) == 1 else 1) * H, rz * H)))
+        for u, deep in ((-1, .736), (-.75, .83), (-.5, .92), (-.25, .96), (0, 1), (.25, .96), (.5, .92), (.75, .83), (1, .736)):      # close enough across that no upright bands show
+            new = abs(u) not in (0, .5, 1); d = .005 if new else 0.0                  # the ones between fill the front alone: the outline of the back is measured on the five
+            if not new or t > .08: balls.append((V(u * X * .48, back - d, z), (X * .52 * H, (Y * deep - d) * H, rz * H)))      # not on the lowest rows: they would fill the crotch
     arm = []                                                # which balls are an arm's: a stoop carries those along without turning them
     for s, n in ((1, 'L'), (-1, 'R')):
         S, E, Wr, Hn = (J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand'))
         limb(S + V(-s * mix(.064, .030), 0, mix(.008, .012)), S + V(s * mix(0, .004), 0, 0), R(.0717, .028) * cap, R(.089, .033) * cap, k=4)                  # the cap of the shoulder, outside the ribs
         if W > .3:
-            limb(V(s * .035, .024, top - .031), S + V(-s * .022, .012, .022), .026 * W * H, .028 * W * H, k=5, flat=(1, 1, .8))                 # the slope from neck to shoulder
-            limb(V(s * .020, -.022, shz + .015), S + V(s * .012, -.006, .012), .014 * W * H, .016 * W * H, k=6)                                   # the collar bone
+            limb(V(s * .035, mix(.016, .012), top - .031), S + V(-s * .022, .012, .022), .026 * W * H, .028 * W * H, k=5, flat=(1, 1, .8))                 # the slope from neck to shoulder
+            limb(V(s * .020, mix(-.030, -.037), shz + .015), S + V(s * .012, -.006, .012), .014 * W * H, .016 * W * H, k=6)                                   # the collar bone
         first = len(balls)
         limb(S, E, R(.0974, .029) * (1 + cap) / 2, R(.0728, .022), mix(.05, .10), at=.45, flat=(mix(1, .92), mix(1, 1.08), 1))                                    # deeper than wide
         limb(E, Wr, R(.0767, .024), R(.0507, .0135), mix(.08, .14), at=.22, flat=(mix(1, 1.1), mix(1, .88), 1))                                   # widest just below the elbow, flat at the wrist
@@ -997,9 +1176,10 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         arm.append((range(first, len(balls)), n))
         Hp, K, An, Bl, T = (J[k + '.' + n] for k in ('hip', 'knee', 'ankle', 'ball', 'toe'))
         if W > .3:                                           # the buttock, behind the hip joint, and the slope from it up to the small of the back
-            balls.append((V(s * hx * 1.04, .036 * W, Hp.z / H + .018), (.050 * W * hips * pelvis * H, .043 * W * H, .054 * W * H)))
-            balls.append((V(s * hx * .82, .032 * W, Hp.z / H + .060), (.048 * W * hips * pelvis * H, .038 * W * H, .050 * W * H)))
-            balls.append((V(s * hx * .60, .026 * W, Hp.z / H + .098), (.044 * W * hips * pelvis * H, .036 * W * H, .046 * W * H)))
+            balls.append((V(s * hx * 1.04, .030 * W, Hp.z / H + .018), (.050 * W * hips * pelvis * H, .043 * W * H, .054 * W * H)))
+            balls.append((V(s * hx * .82, .020 * W, Hp.z / H + .060), (.048 * W * hips * pelvis * H, .038 * W * H, .050 * W * H)))
+            balls.append((V(s * hx * .60, .008 * W, Hp.z / H + .098), (.044 * W * hips * pelvis * H, .036 * W * H, .046 * W * H)))
+        if W > .3: balls.append((V(s * .060 * hips * pelvis, .008 * W, Hp.z / H + .022), (.040 * W * hips * pelvis * H, .040 * W * H, .056 * W * H)))      # the flank: waist to thigh in one curve
         limb(Hp + V(s * mix(0, .003), 0, -mix(0, .020)), K, thigh0, R(.0974, .031), mix(.04, .06), 16, at=.30, shift=V(0, -mix(0, .006), 0), leg=True)
         limb(K, An, shin0, R(.0617, .0205), mix(.16, .30), 16, flat=(1, mix(1, 1.05), 1), at=.26, shift=V(0, mix(0, .012), 0), leg=True)   # the calf swells behind the shin
         if W > .3: balls.append((K + V(0, -.012 * W, .004), (.024 * W * limbs * H, .020 * W * limbs * H, .028 * W * limbs * H)))                # the knee cap
@@ -1020,6 +1200,8 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         crown, pivot, chin = crown - pivot + bend(pivot), bend(pivot), bend(chin)     # the head stays upright
         neck_top = chin.z; lost = H - crown.z               # the height the stoop took: a measure against the standing person adds it back
     b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck_top
+    for even in (24, 0, 0):                        # evening out the crotch pulls the line in: two more passes put it back and close the notch at the hip
+        _one_line(b.mesh, J, H, min(1.0, max(0.0, (W - .3) / .35)), None if belly > .008 else .037, even)      # a baby's belly is meant
     b.mesh['kit figure'] = 'body'
     if stoop > 30: b.stooped = lost
     if A: b.age = A['years']                                  # figure_check.anatomy compares a child with the preset of its age
@@ -1030,6 +1212,47 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
     b.bones = B
     b.placed = (b.mesh.matrix_world.copy(), Vector(J['hips']))      # where it was built: figure_check.anatomy finds a skin moved since without its joints
     return b
+
+
+def _one_line(mesh, J, H, amount, most=.037, even=24):
+    """Seen from the side, the front comes forward steadily from mid thigh to the navel. The trunk's balls and the thigh's end at the groin
+    and would leave a shelf there: the front of the skin in that stretch is moved onto a gentle curve between its two ends, half a straight
+    line and half its own outline smoothed over a wide reach, so that thigh and belly keep their swell. Only y, only the front."""
+    if not amount: return
+    me = mesh.data; V = [v.co for v in me.vertices]; E = [(V[a], V[c]) for a, c in (e.vertices for e in me.edges)]
+    low, high, n = J['hip.L'].z - .14 * H, J['hip.L'].z + .10 * H, 48
+    front, back = [], []
+    for i in range(n + 1):
+        z = low + (high - low) * i / n; ys = [a.y + (c.y - a.y) * ((z - a.z) / (c.z - a.z) if c.z != a.z else 0) for a, c in E if (a.z - z) * (c.z - z) <= 0]
+        xs = [a.x + (c.x - a.x) * ((z - a.z) / (c.z - a.z) if c.z != a.z else 0) for a, c in E if (a.z - z) * (c.z - z) <= 0]
+        ys = [y for x, y in zip(xs, ys) if abs(x) < .075 * H]; front.append(min(ys)); back.append(max(ys))
+    wide = [sum(front[min(n, max(0, i + j))] * math.exp(-(j / 4.5) ** 2) for j in range(-9, 10)) / sum(math.exp(-(j / 4.5) ** 2) for j in range(-9, 10)) for i in range(n + 1)]
+    over = max(0.0, front[0] - front[-1] - most * H) if most else 0.0      # a belly further ahead of the thigh than this is drawn back
+    move = []
+    for i, y in enumerate(front):
+        ease = min(1.0, i / 5); ease = ease * ease * (3 - 2 * ease)      # no crease on the thigh where the stretch begins
+        line = front[0] + (front[-1] + over - front[0]) * i / n
+        move.append(line + .6 * (wide[i] + over * i / n - line) * math.sin(math.pi * i / n) - y)
+        move[-1] *= ease
+    for _ in range(3): move = [move[0]] + [(move[i - 1] + 2 * move[i] + move[i + 1]) / 4 for i in range(1, n)] + [move[-1]]
+    soft = {}                                               # how much of its front each point shows: 0 a side or the back, 1 the front
+    for v in me.vertices:
+        if not (low < v.co.z < high + (.09 * H if over else 0) and abs(v.co.x) < .12 * H): continue
+        k = min(n, (v.co.z - low) / (high - low) * n); i = min(int(k), n - 1); t = k - i; at = lambda c: c[i] + (c[i + 1] - c[i]) * t
+        fade = min(1.0, max(0.0, (high + .09 * H - v.co.z) / (.09 * H))); fade = fade * fade * (3 - 2 * fade)      # above the navel the drawing back runs out under the chest
+        mid, f = (at(front) + at(back)) / 2, at(front)
+        deep = min(1.0, max(0.0, (mid - v.co.y) / max(mid - f, 1e-9) * 1.25)); side = min(1.0, max(0.0, (.12 * H - abs(v.co.x)) / (.05 * H)))
+        w = deep * deep * (3 - 2 * deep) * side * side * (3 - 2 * side); v.co.y += amount * at(move) * fade * w
+        under = min(1.0, (J['hip.L'].z + .05 * H - v.co.z) / (.05 * H), (v.co.z - J['hip.L'].z + .075 * H) / (.035 * H))
+        if under > 0 and w > 0: soft[v.index] = w * under
+    near = {i: [] for i in soft}
+    for a, c in (e.vertices for e in me.edges):
+        if a in near: near[a].append(c)
+        if c in near: near[c].append(a)
+    for _ in range(even):                                   # midline and thighs were moved alike from unlike depths: even out the ledge at the crotch, in depth alone
+        new = {i: sum(me.vertices[j].co.y for j in near[i]) / len(near[i]) for i in soft if near[i]}
+        for i, y in new.items(): me.vertices[i].co.y += .6 * soft[i] * (y - me.vertices[i].co.y)
+    me.update()
 
 
 def _bent(waist, upto, angle):
