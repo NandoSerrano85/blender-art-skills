@@ -67,6 +67,12 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `house_check.stairs`: rise, going, 2 rises and a going, pitch | must fix over 25 cm rise or under 18 cm going; should fix over 22.2, under 21.8, outside 55 to 70 cm, over 42 degrees | England's private stair, read in search summaries only (`research_notes/Architecture/note.md`); the must fix lines are house values |
 | `house_check.texture`: brick, tile and board size | more than 25 % off | House |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
+| `loose.strapped`: a strap off or under its layers (`OFF`) | over 2 mm, in proportion above a figure of 1.7 m | House: the kit's belt and sash stay within it on nine bodies |
+| `loose.clearance`: room at rest (`CLEAR`); what stands out (floor) | closer than .0015 of the height; over 3 cm² on a figure of 1.7 m, less in proportion | House, measured on the kit's skirts: 0 on nine bodies in the four poses |
+| `loose.clearance`: how far through a limb is looked (`THROUGH`) | .1 of the height | House: as thick as a thigh; further is the trunk |
+| `loose.clearance`: a sheet drawn out (`DRAWN`) | 1 edge in 250 over 2.5 times its length | House: skirts with bones stay under, a skirt of 6 heads without them is over |
+| `loose.clearance`: a cloak crossed by an arm (`ARM_EDGE`) | up to 15 cm² a should fix | House: the page's cloak shows 2 to 9 on nine bodies |
+| `loose.unequal`: folds of one size (`EQUAL`); folds on a sheet (`MOST_FOLDS`) | widths and depths within 1.15 times; over 12 refused | House, by eye: the drawn style has a handful, placed |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `sheet.check`: a point of the patch in the head or on it; floating | under 5 % of the patch's lift off the skin; over 4 times the lift | House: the patch is laid at one lift (.006 of the head's height), and the kit's heads stay between |
 | `sheet.check`: a strip wider than a device takes (a note; a should fix) | 4096 pixels; 8192 | Common texture limits of phones |

@@ -80,9 +80,10 @@ def _():
     body, rig = figure(); H = g._height(body); shirt, shorts = worn(body); waist = l.level(body, 'waist'); seen = []
     for hem in (l.level(body, 'knee', .05), l.level(body, 'knee', -.02)):
         cloth = l.sheet(body, top=waist, hem=hem, over=[shorts, shirt], name='skirt')
+        low = min(p.z for p in outer(cloth)); near(low, hem * H, .004, 'the lowest point of the hem')
         trim = l.strap([body.mesh, shorts, shirt, cloth], path=[(a, hem + .02) for a in range(-60, 61, 30)], width=.01, name='trim')
-        low = min(p.z for p in outer(cloth)); mid = sum(v.co.z for v in trim.data.vertices) / len(trim.data.vertices)
-        near(low, hem * H, .004, 'the lowest point of the hem'); near(mid - low, .02 * H, .006, 'the trim over the hem'); seen.append(low)
+        mid = sum(v.co.z for v in trim.data.vertices) / len(trim.data.vertices)
+        near(mid - low, .02 * H, .006, 'the trim over the hem'); seen.append(low)
         bpy.data.objects.remove(cloth); bpy.data.objects.remove(trim)
     expect(seen[0] - seen[1] > .1, f'the hem did not move: {seen}')
 
@@ -170,6 +171,8 @@ def _():
     def tails(swing, name): return l.sheet(body, top=waist - .012, hem=knee - .05, over=[shorts, shirt, skirt], panels=[(102, 180), (180, 258)], flare=.25, gap=.012, gap_top=.004, swing=swing, overlap=.035, part_from=.45, name=name)
     good = tails(skirt, 'tails'); r = l.clearance(body, [skirt, good], over=[shorts, shirt], quiet=True)
     expect(r['clean'], f'tails on the skirt\'s bones: {said(r)}')
+    thigh = [x.index for x in good.vertex_groups if x.name.startswith('thigh')]
+    expect(not any(w.group in thigh and w.weight > .01 for v in good.data.vertices for w in v.groups), 'the tails go with the thigh, which takes them in under the skirt')
     bpy.data.objects.remove(good); bad = tails(False, 'loose tails'); r = l.clearance(body, [skirt, bad], over=[shorts, shirt], quiet=True)
     expect(not r['clean'] and any('loose tails' in n and 'stride' in n for n in said(r)), f'the skirt through tails that do not follow it went unreported: {said(r)}')
 
@@ -187,14 +190,14 @@ def _():
     body, rig = figure(); H = g._height(body); sh, neck, knee = l.level(body, 'shoulder'), l.level(body, 'neck'), l.level(body, 'knee')
     wide = g.tshirt(body, sleeve=.8, offset=.03 * H, name='shirt')
     def cloak(over, name): return l.sheet(body, top=neck - .01, hem=knee, over=over, panels=[(70, 290)], flare=.22, gap=.012, gap_top=.005, name=name)
-    r = l.clearance(body, [cloak([], 'cloak')], over=[wide], poses_={}, quiet=True)
+    r = l.clearance(body, [cloak([], 'cloak')], over=[wide], poses={}, quiet=True)
     expect(not r['clean'] and any('cloak' in n for n in said(r)), f'a shirt through the cloak went unreported: {said(r)}')
 
 
 @case('fault: a sheet tighter than what it hangs over')
 def _():
     body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts], gap=.002, gap_top=.0, flare=0.0, folds=[])
-    r = l.clearance(body, [cloth], over=[shorts, shirt], poses_={}, quiet=True)
+    r = l.clearance(body, [cloth], over=[shorts, shirt], poses={}, quiet=True)
     expect(not r['clean'], f'a skirt inside the shirt went unreported: {said(r)}')
 
 
@@ -208,7 +211,8 @@ def _():
     expect(not r['clean'] and any('stands off' in n for n in said(r)) and r['under'] == 0, f'a strap held 6 mm off went unreported: {said(r)}')
     good = l.strap([body.mesh, vest], plane=l.sash(body, 'L', waist + .04), name='good'); r = l.strapped(good, [body.mesh, vest], quiet=True)
     expect(r['clean'], f'a sound strap: {said(r)}')
-    expect(good['closed'] and len(good.data.vertices) > 2000, 'the sash is not one closed band')
+    tris = sum(len(p.vertices) - 2 for p in good.data.polygons)
+    expect(good['closed'] and tris < 3000, f'the sash is not one closed band of few faces: {tris} triangles')
 
 
 @case('fault: folds of one size read as a pattern; too many are refused')
@@ -267,9 +271,9 @@ def _():
     back = l.sheet(body, top=waist - .018, hem=knee - .19, over=[shorts, shirt, skirt], panels=[(152, 208)], flare=.03, gap=.012, gap_top=.005, swing=skirt, name='back panel')
     stride = {'stride': l.poses(body)['stride']}; turn = l.swung(rig, stride['stride'])
     expect(turn['back panel'][0] > turn['skirt back L'][0] + 8, f'the long panel turns {turn["back panel"][0]:.0f}°, the short one {turn["skirt back L"][0]:.0f}°')
-    r = l.clearance(body, [skirt, back], over=[shorts, shirt], poses_=stride, quiet=True); good = r['poses']['stride']['back panel']['area'] * 1e4
+    r = l.clearance(body, [skirt, back], over=[shorts, shirt], poses=stride, quiet=True); good = r['poses']['stride']['back panel']['area'] * 1e4
     expect(good < 5, f'stride: {good:.0f} cm² stands out through a panel that follows the shin')
-    del rig.data.bones['back panel']['reach']; r = l.clearance(body, [skirt, back], over=[shorts, shirt], poses_=stride, quiet=True)
+    del rig.data.bones['back panel']['reach']; r = l.clearance(body, [skirt, back], over=[shorts, shirt], poses=stride, quiet=True)
     bad = r['poses']['stride']['back panel']['area'] * 1e4
     expect(bad > 20 and any('back panel' in n and 'stride' in n for n in said(r)), f'a shin through the panel went unreported: {bad:.0f} cm², {said(r)}')
 
@@ -318,6 +322,91 @@ def _():
         bpy.context.scene.frame_set(fr); got[f'walk {fr}'] = worst()
     expect(max(got.values()) < 12, f'degrees one row turns against the next: {({k: round(v) for k, v in got.items()})}')
     metric('loose: sharpest bend a stride or walk puts into a cloak (degrees a row)', max(got.values()), better='lower', unit='°')
+
+
+def turned_right(o):
+    """Do the faces of a closed mesh all look out? -> (edges two faces run along the same way, its volume)"""
+    seen, twice, volume = set(), 0, 0.0; P = [v.co for v in o.data.vertices]
+    for f in o.data.polygons:
+        v = list(f.vertices)
+        for e in zip(v, v[1:] + v[:1]):
+            twice += e in seen; seen.add(e)
+        for i in range(1, len(v) - 1): volume += P[v[0]].dot(P[v[i]].cross(P[v[i + 1]])) / 6
+    return twice, volume
+
+
+@case('every face of a sheet and of a strap looks out, on a figure that was moved and turned too')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt]); waist = l.level(body, 'waist')
+    belt = l.strap([body.mesh, shorts, shirt, cloth], plane=((0, 0, waist - .006), (0, 0, 1)), name='belt')
+    for o in (cloth, belt):
+        twice, volume = turned_right(o); expect(twice == 0 and volume > 0, f'{o.name}: {twice} edges between faces that look opposite ways, volume {volume * 1e6:.0f} cm³')
+    here = [v.co.copy() for v in cloth.data.vertices]
+    body, rig = figure(); rig.location = (2, 1, .5); rig.rotation_euler = (0, 0, 1.2); bpy.context.view_layer.update(); body.mesh.parent = rig
+    shirt, shorts = worn(body); moved = skirt_on(body, [shorts, shirt])
+    off = max((v.co - p).length for v, p in zip(moved.data.vertices, here))
+    expect(off < .002 and (moved.matrix_world.translation - rig.matrix_world.translation).length < 1e-5, f'on a moved figure the sheet differs by {off * 1000:.1f} mm, or stands where the figure is not')
+
+
+@case('the panels turn the way the legs go, baked too, and a strap bends with the chest and the hips')
+def _():
+    body, rig = figure(); H = g._height(body); shirt, shorts = worn(body); cloth = skirt_on(body, [shorts, shirt]); waist = l.level(body, 'waist')
+    turn = l.swung(rig, {'thigh.L': (-40, 0, 0), 'thigh.R': (25, 0, 0)})
+    got = {n[6:]: turn[n][0] for n in turn if n.startswith('skirt ')}
+    expect(got['front L'] < -15 and abs(got['front R']) < 10 and got['back L'] > 10 and got['back R'] > 10, f'left thigh forward, right back: the panels turn {({k: round(v) for k, v in got.items()})}')
+    walk = gait.walk(rig); frames = list(range(walk['start'], walk['end'] + 1)); bpy.context.scene.frame_set(frames[3]); l.bake_swing(rig, frames)
+    expect(bpy.context.scene.frame_current == frames[3], f'bake_swing left the scene on frame {bpy.context.scene.frame_current}')
+    wrong = 0
+    for fr in frames:
+        bpy.context.scene.frame_set(fr)
+        t = rig.pose.bones['thigh.L']; leg = (t.tail - t.head).y; b = rig.pose.bones['skirt front L']; panel = (b.tail - b.head).y
+        if leg < -.08 * (t.tail - t.head).length * 3: wrong += not panel < -.005
+    expect(wrong == 0, f'on {wrong} frames the left thigh is far forward and the front panel is not')
+    sash = l.strap([body.mesh, shirt], plane=l.sash(body, 'L', waist + .04), name='sash')
+    names = {x.index: x.name for x in sash.vertex_groups}; most = {}
+    for v in sash.data.vertices:
+        b = max(v.groups, key=lambda x: x.weight); most[names[b.group]] = most.get(names[b.group], 0) + 1
+    expect(len(most) > 2 and max(most.values()) < .8 * len(sash.data.vertices), f'the sash hangs on {most}')
+
+
+@case('long cloth round a ring is torn by the legs and said; a flipped panel is said; frames of a clip are tried')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    ring = l.sheet(body, top=waist, hem=knee - .05, over=[shorts, shirt], swing=True, flare=.15, name='ring')
+    r = l.clearance(body, [ring], over=[shorts, shirt], quiet=True)
+    expect(any('reaches round the side' in n for n in said(r)), f'a ring on one bone torn by the legs: {said(r)}')
+    bpy.data.objects.remove(ring); flat = skirt_on(body, [shorts, shirt], swing=False); r = l.clearance(body, [flat], over=[shorts, shirt], quiet=True)
+    expect(any('drawn out' in n for n in said(r)), f'a panel that flips with the knee up went unsaid: {said(r)}')
+    bpy.data.objects.remove(flat); good = skirt_on(body, [shorts, shirt]); walk = gait.walk(rig); l.bake_swing(rig, range(walk['start'], walk['end'] + 1))
+    r = l.clearance(body, [good], over=[shorts, shirt], poses=[walk['start'], walk['start'] + 6], quiet=True)
+    expect(r['clean'] and list(r['poses']) == ['rest', f'frame {walk["start"]}', f'frame {walk["start"] + 6}'], f'the frames of a walk: {list(r["poses"])} {said(r)}')
+
+
+@case('a cloak with a collar swings of itself, and an arm at its edge is a should fix')
+def _():
+    body, rig = figure(); H = g._height(body); shirt = g.tshirt(body, offset=.01 * H, name='shirt'); shorts = g.trousers(body, length=.5, name='shorts')
+    neck, sh, knee = l.level(body, 'neck'), l.level(body, 'shoulder'), l.level(body, 'knee')
+    cloak = l.sheet(body, top=sh - .035, collar=([(40, neck + .022), (180, neck + .05), (320, neck + .022)], (40, 320)), hem=knee - .05, over=[shirt, shorts],
+                    panels=[(112, 248)], flare=.035, gap=.028, gap_top=.026, name='cloak')
+    expect('cloak' in rig.data.bones, 'a cloak got no bone')
+    r = l.clearance(body, [cloak], over=[shirt, shorts], quiet=True)
+    expect(not [n for n in said(r) if 'MUST' in n] and any('crosses the arm' in n for n in said(r)), f'{said(r)}')
+    bpy.data.objects.remove(cloak)
+    l.sheet(body, top=sh - .1, hem=knee, over=[shirt], panels=[(120, 240)], swing=True, name='other')
+    expect('cloak' not in rig.data.bones and 'other' in rig.data.bones, f'the bones of a sheet that is gone stayed: {[b.name for b in rig.data.bones if "swing" in b]}')
+
+
+@case('wrong words and wrong things are refused before anything is made')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); waist, knee = l.level(body, 'waist'), l.level(body, 'knee'); had = len(bpy.data.objects)
+    for word, call in (('swing=', lambda: skirt_on(body, [shorts], swing='yes')), ('swings=', lambda: skirt_on(body, [shorts], swings='maybe')),
+                       ('shares of the figure', lambda: skirt_on(body, [shorts], hem=-.1)), ('shares of the figure', lambda: skirt_on(body, [shorts], top=1.3)),
+                       ('four things', lambda: skirt_on(body, [shorts], folds=[(0, 0, .05)])), ('figure.retopo', lambda: l.sheet(body.mesh, top=.6, hem=.3)),
+                       ('as meshes', lambda: l.strap([body, shorts], plane=((0, 0, waist), (0, 0, 1)))), ("'L' or 'R'", lambda: l.sash(body, 'left'))):
+        try: call()
+        except ValueError as e: expect(word in str(e), f'{word}: said {e}')
+        else: expect(False, f'nothing said of {word}')
+    expect(len(bpy.data.objects) == had, 'a refused call left something behind')
 
 
 @case('a flat part laid on the vest lies on it and moves with it')

@@ -202,6 +202,7 @@ def _shape(body, over, cuts, z_top, z_low, H, gap, gap_top, flare, angles, arms=
 def _folds(folds, most):
     out = []
     for f in folds:
+        if not isinstance(f, (tuple, list)) or len(f) != 4: raise ValueError(f'sheet: the fold {f} is (point of hold, where, wide, out): four things')
         hold, where, wide, depth = f
         hold = hold if isinstance(hold, (tuple, list)) else (hold, 0.0)
         if not 0 <= hold[1] < 1 or wide <= 0: raise ValueError(f'sheet: the fold {f} is (point of hold, where, wide, out): the hold is (angle, how far down the sheet, 0 to under 1), wide is over 0')
@@ -211,7 +212,7 @@ def _folds(folds, most):
 
 
 def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flare=.18, gap=.012, gap_top=.004, thick=THICK, material=None,
-          inside=None, name='sheet', most_folds=MOST_FOLDS, grid=.012, bind=True, overlap=.022, part_from=.34, split=.008, swing=False, collar=None, bones=None, swings='yes'):
+          inside=None, name='sheet', most_folds=MOST_FOLDS, grid=.012, bind=True, overlap=.022, part_from=.34, split=.008, swing=None, collar=None, bones=None, swings='yes'):
     """Cloth that hangs free, as one or more panels round the body: see the top of this file. top and hem: a share of the height, a function
     of the angle, or [(angle, share)]. panels: [(from, to)] in degrees, in the order round the body; (0, 360) is a closed ring. Panels
     that meet lie `overlap` over each other down to `part_from` of their length, then draw apart to `split` at the hem. Each row has its
@@ -221,16 +222,21 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
     at the hem at angle `where`, `wide` across there; out over 0 stands off the sheet with its hollow beside it, under 0 is a hollow. Each
     grows from nothing at its hold, shapes the hem, and has a line in its hollow (see lines()). thick: 3 mm on a figure of 1.7 m.
     material: the outer face; inside: the inner face's own (left out: a material named '<name> inside').
-    swing: True gives each panel a bone of its own from the hip, named '<name>.<number>', which swing() turns with the leg of that side;
+    swing (left out: True with a collar=, else False): True gives each panel a bone of its own from the hip, named '<name>.<number>', which swing() turns with the leg of that side;
     another sheet: move as that sheet does (coat tails over a skirt), on bones of its own that turn the same way. False: weights from the
     skin under it. bones: the names of the panels' bones; swings: 'yes', 'no' or 'last', marked on them for a spring to read.
     collar=(height, (from, to)): the cloth starts higher, on a collar ring between those angles at that height, lies on the back and over
     both shoulders down to `top`, and hangs free from there (a cloak).
     -> the object, closed, with an Armature (bind=False: none)."""
-    mesh = g._mesh(body); rig = g._rig(mesh); H = _height(body); over = g._list(over) if over else []
+    mesh = g._skin_of(body, 'sheet'); rig = g._rig(mesh); H = _height(body); over = g._list(over) if over else []
+    if swing is None: swing = collar is not None                                   # without bones a cloak takes the thighs' weights and folds between the legs
+    if not isinstance(swing, (bool, bpy.types.Object)): raise ValueError(f'{name}: swing={swing!r}: give True, False, or the sheet it hangs over')
+    if not isinstance(swing, bool) and 'swing' not in swing: raise ValueError(f'{name}: swing={swing.name} has no bones of its own: build it with swing=True')
+    if swings not in ('yes', 'no', 'last'): raise ValueError(f"{name}: swings={swings!r}: give 'yes', 'no' or 'last'")
     ftop, fhem = _around(top, 'top'), _around(hem, 'hem'); F = _folds(folds, most_folds)
     tops = [ftop(a) for a in range(0, 360, 5)]; hems = [fhem(a) for a in range(0, 360, 5)]
     if any(h >= t - .01 for t, h in zip(tops, hems)): raise ValueError(f'{name}: the hem has to lie under the top edge all round (heights are shares of the figure, from the floor)')
+    if min(hems) < 0 or max(tops) > 1: raise ValueError(f'{name}: heights are shares of the figure, from the floor (0) to the top of the head (1): top {max(tops):.2f}, hem {min(hems):.2f}')
     angles = [i * 3.0 for i in range(120)]
     Z, R, under = _shape(body, over, cuts, max(tops) * H, min(hems) * H - .03 * H, H, gap, gap_top, flare, angles, .85 if collar else False)      # a cloak falls from the caps of the shoulders
     n = len(Z) - 1
@@ -314,6 +320,7 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
             neck = [on_neck(a) for a in ring_]
             ring = [at(a, 0.0) for a in joins]
             high = max(6, round(.16 * H / (grid * H)))
+            def room(i): return (.012 + max(0.0, gap_top - .012) * _smooth(i / high)) * H      # up to what the hanging part has, or a ledge runs across the back
             for i in range(high):
                 t = i / high
                 for j in range(w):
@@ -324,7 +331,7 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
                     d = _dir(a) * math.cos(el) + Vector((0, 0, math.sin(el)))
                     far = neck[j].length * (1 - t) + (ring[j] - centre).length * t + (.03 + .06 * t) * H      # from close by: the head is above all this
                     q = worn.tree.ray_cast(centre + d * far, -d, far)[0]
-                    p = q + d * .012 * H if q is not None else centre + d * (far - (.03 + .06 * t) * H)
+                    p = q + d * room(i) if q is not None else centre + d * (far - (.03 + .06 * t) * H)
                     p = p.lerp(ring[j], _smooth((t - .75) / .25))
                     P.append(p); where_of.append((number, a, -1.0 + t))
         for i in range(rows + 1):
@@ -353,7 +360,7 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
                     for j in range(w):
                         x = new[i][j]; d = x - centre; r = d.length; d.normalize(); far = r + (.02 + .06 * min(1.0, i / high)) * H
                         q = worn.tree.ray_cast(centre + d * far, -d, far)[0]
-                        if q is not None and r < (q - centre).length + .011 * H: x = q + d * .011 * H
+                        if q is not None and r < (q - centre).length + room(i) - .001 * H: x = q + d * (room(i) - .001 * H)
                         P[base + i * w + j] = x
             for i in range(min(high + rows, high + 8)):            # and never against it: where the surface slants, out along the ray is not far from it
                 for j in range(w):
@@ -370,13 +377,13 @@ def sheet(body, top, hem, over=(), panels=((0, 360),), cuts=None, folds=(), flar
             if rows - start > 2: lines.append([idx(i, j) for i in range(start, rows + 1)])
     o = _shell(body, P, faces, lines, thick * H, material, inside, name, rig)
     o['folds'] = [list(f) for f in F]
+    if collar: o['collar'] = True
     if bind:
         skin = _weights(body, P, faces, rig)
         if swing is True: W = _swung(body, o, rig, spans, ftop, fhem, where_of, _names(spans, name, bones), swings, skin, _around(flare, 'flare'))
         elif swing:
-            if 'swing' not in swing: raise ValueError(f'{name}: swing={swing.name} has no bones of its own: build it with swing=True')
             W = _borrow(body, P, skin, swing, rig)
-            W = _own(body, o, rig, spans, fhem, where_of, _names(spans, name, bones), swings, W, [x['bone'] for x in swing['swing']], _around(flare, 'flare'))
+            W = _own(body, o, rig, spans, fhem, where_of, _names(spans, name, bones), swings, W, [x['bone'] for x in swing['swing'] if math.cos(math.radians(x['mid'])) < 0], _around(flare, 'flare'))
         else: W = skin
         if collar:
             if swing: W = _hang(body, o, P, where_of, skin)
@@ -445,9 +452,10 @@ def _bones(body, o, rig, spans, fhem, names, swings, flare):
     used = {x['bone'] for ob in bpy.data.objects if ob != o and 'swing' in ob.keys() for x in ob['swing']}
     taken = [n for n in names if n in rig.data.bones and (n in used or 'swing' not in rig.data.bones[n])]      # those of a sheet that is gone are made anew
     if taken: raise ValueError(f'{o.name}: the rig already has a bone named {", ".join(taken)}: give the sheet another name=, or bones=')
+    gone = [x.name for x in rig.data.bones if 'swing' in x and x.name not in used]
     vl = bpy.context.view_layer; was = vl.objects.active; vl.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
     try:
-        for n in names:
+        for n in [*names, *gone]:                               # and those of sheets that are no longer in the file
             if n in rig.data.edit_bones: rig.data.edit_bones.remove(rig.data.edit_bones[n])
         for (a0, a1), called in zip(spans, names):
             mid = (a0 + a1) / 2; side = 1 if math.sin(math.radians(mid)) >= 0 else -1; hip = J['hip.L' if side > 0 else 'hip.R']
@@ -461,7 +469,7 @@ def _bones(body, o, rig, spans, fhem, names, swings, flare):
         b['spare'] = min(34.0, max(18.0, 18 + (flare(mid) - .16) * 266))            # a panel that opens more already stands further off the thigh
         thigh, shin = J['hip.L'].z - J['knee.L'].z, J['knee.L'].z - fhem(mid) * H
         if back and shin > -.05 * H: b['reach'] = [thigh, max(shin, 0.0)]            # it hangs to about the knee or below: the shin moves what is behind
-    o['swing'] = [{'bone': n, 'mid': mid} for n, side, back, mid in made]
+    o['swing'] = [{'bone': n, 'mid': mid, 'span': list(span)} for (n, side, back, mid), span in zip(made, spans)]
     return made
 
 
@@ -471,7 +479,8 @@ def _swung(body, o, rig, spans, ftop, fhem, where_of, names, swings, skin, flare
 
 
 def _own(body, o, rig, spans, fhem, where_of, names, swings, W, theirs, flare):
-    """Give a sheet that hangs over another bones of its own for what it took from the other's: one to a panel, turned by the same rule."""
+    """Give a sheet that hangs over another bones of its own for what it took from the other's panels behind: one to a panel, turned by the
+    same rule. What it took from a panel in front stays on that bone, or the front comes out past its edge when the knee goes up."""
     made = _bones(body, o, rig, spans, fhem, names, swings, flare); out = []
     for (number, a, v), w in zip(where_of, W):
         took = sum(x for b, x in w.items() if b in theirs); w = {b: x for b, x in w.items() if b not in theirs}
@@ -534,6 +543,8 @@ def _borrow(body, P, under, other, rig):
             d = p - _middle(body, p.z); d.z = 0; d.normalize()      # the panel that lies on top there, not merely the nearest: panels overlap
             top_ = L.tree.ray_cast(p + d * .2 * H, -d, .3 * H)[0]
             for k, x in L.weights(top_ if top_ is not None and (top_ - p).length < .06 * H else p).items(): w[k] = w.get(k, 0) + s * x
+        for k in [k for k in w if k.split('.')[0] == 'thigh']:      # what hangs over a skirt does not go forward with a thigh: that takes it in under the skirt
+            w['hips'] = w.get('hips', 0) + w.pop(k)
         W.append(w)
     return W
 
@@ -660,6 +671,7 @@ class _Worn:
 def sash(body, shoulder='L', low=None):
     """The plane of a strap over one shoulder and round to the other side: (a point, the plane's normal), in shares of the height. low: the
     height where it passes the other side (left out: a little over the waist)."""
+    if shoulder not in ('L', 'R'): raise ValueError(f"sash: shoulder={shoulder!r}: give 'L' or 'R', the figure's own")
     H = _height(body); J = body.joints; s = 1 if shoulder == 'L' else -1
     top = Vector((s * abs(J['shoulder.L'].x) * .55, J['shoulder.L'].y, J['shoulder.L'].z + .02 * H))
     other = Vector((-s * abs(J['shoulder.L'].x) * .95, J['waist'].y, (level(body, 'waist', .025) if low is None else low) * H))
@@ -691,13 +703,26 @@ def _resample(P, step, closed):
     return out
 
 
-def strap(layers, path=None, plane=None, width=.022, thick=.004, lift=.00004, material=None, name='strap', step=.0012, across=19, arms=False):
+GRAINS = ((.008, 5), (.006, 7), (.004, 7), (.0025, 11), (.0012, 19))      # (step, across) of a strap, coarse first
+
+
+def strap(layers, path=None, plane=None, width=.022, thick=.004, lift=.00004, material=None, name='strap', step=None, across=None, arms=False):
     """A strap that lies on the outermost of `layers` (skin first, then what is worn over it). plane=(point, normal), in shares of the
     height: one closed band all round, as sash() gives for a shoulder belt, or ((0, 0, waist), (0, 0, 1)) for a belt. Or path: [(angle,
     height)] points it goes through. width, thick, lift (how far its under side stands off): shares of the height; the width is even. It
     takes the weights of the layer under each point, so it bends with the body. arms=True: it may lie on the arms too.
+    step, across: a point every `step` of the height along it and `across` points over its width. Left out: as coarse as strapped() passes
+    (some 1,500 triangles for a belt on a plain skirt, more over deep folds).
     -> the object, closed, with the under side's points first."""
-    layers = g._list(layers); body = _Worn(layers[0]); rig = g._rig(layers[0])
+    if step is None and across is None:
+        for k, (fine, wide) in enumerate(GRAINS):
+            o = strap(layers, path, plane, width, thick, lift, material, name, fine, wide, arms)
+            if k == len(GRAINS) - 1 or strapped(o, layers, quiet=True)['clean']: return o
+            me = o.data; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
+    step = step or .0012; across = across or 19
+    layers = g._list(layers)
+    if not all(isinstance(o, bpy.types.Object) and o.type == 'MESH' for o in layers): raise ValueError('strap: give the layers as meshes (body.mesh, then what is worn over it), not the body')
+    body = _Worn(layers[0]); rig = g._rig(layers[0])
     H = max(v[0].z for v in body.bones.values()); H = g._height(body); L = None if arms is False else _Layers(layers, rig, arms=arms)
     closed = plane is not None
     if arms is False: L = _Layers(layers, rig, arms=.85)       # the caps of the shoulders are the trunk's to a strap
@@ -739,7 +764,7 @@ def strap(layers, path=None, plane=None, width=.022, thick=.004, lift=.00004, ma
     mid_face = faces[0]; n0 = (low[mid_face[1]] - low[mid_face[0]]).cross(low[mid_face[3]] - low[mid_face[0]])
     if n0.dot(normal[0]) < 0: faces = [f[::-1] for f in faces]      # faces looks outward
     F = [f[::-1] for f in faces] + [tuple(i + count for i in f) for f in faces]
-    for a, b in g._rim(faces): F.append((b, a, a + count, b + count))
+    for a, b in g._rim(faces): F.append((a, b, b + count, a + count))        # the under side is the turned one here, not as in _shell
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(p) for p in low + high], [], F); me.update()
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o); o.matrix_world = rig.matrix_world.copy()
     if material: me.materials.append(material)
@@ -809,7 +834,7 @@ def poses(body):
 def trials(body, rig):
     """The three poses in which loose cloth comes nearest the body (issue 65): a fall (body level, the back panels streaming up), a
     landing crouch (knees up into the skirt) and a full spin (every panel out nearly level). Cloth does not swing yet, so the panels'
-    bones are posed by hand. -> {name: pose}, for clearance(poses_=)."""
+    bones are posed by hand. -> {name: pose}, for clearance(poses=)."""
     sit = g.poses_of(body)['deep sit']; bones = [(b.name, b['swing'][1], b.tail_local - b.head_local, b.name) for b in rig.data.bones if 'swing' in b]
     mids = {x['bone']: x['mid'] for o in bpy.data.objects if 'swing' in o for x in o['swing']}
     fall = {'hips': (80, 0, 0), **{n: (110, 0, 0) for n, back, _, _ in bones if back}}
@@ -817,68 +842,119 @@ def trials(body, rig):
     return {'fall': fall, 'landing': dict(sit), 'spin': spin}
 
 
-SIDES = tuple(Vector(d) for d in ((0, 1, 0), (0, -1, 0), (1, 0, 0), (-1, 0, 0)))      # level ways out, for the lower legs
+_default_poses = poses
+THROUGH = .1                 # of the height: as thick as a limb; further through is the trunk, or a thigh folded into it
+DRAWN = 2.5                  # an edge of a sheet this many times its length at rest: the cloth has flipped or is torn
+ARM_EDGE = 15e-4             # m² on a figure of 1.7 m: up to here a cloak crossed by an arm alone is a should fix
 
 
-def clearance(body, sheets, over=(), poses_=None, quiet=False, floor=None):
-    """Does anything stand out through loose cloth? The rig goes through the poses (left out: poses(body): knee up, squat, arm raised,
-    stride, after the rest pose), the panels' bones turned with the legs. Skin and `over` that lie under a sheet at rest must not stand
-    out of its outer face in a pose (what comes through an opening between panels is not counted), and at rest the sheet keeps CLEAR of
-    the height off them. Sheets are given innermost first, and each is also held against those before it. -> {'poses': {name: {sheet: {'area' (m²), 'depth' (m), 'at'}}}, 'touches': {sheet: m²}, 'clean', 'notes'}."""
-    mesh = g._mesh(body); rig = g._rig(mesh); H = _height(body); sheets = g._list(sheets); over = g._list(over) if over else []
-    P = poses_ if poses_ is not None else poses(body); P = {'rest': {}, **P}
+def _arm_shares(o, count):
+    """How much of each point of o hangs on an arm's bones; 0 where a modifier made other points."""
+    if len(o.data.vertices) != count: return [0.0] * count
+    names = {x.index: x.name for x in o.vertex_groups}
+    return [sum(x.weight for x in v.groups if _is_arm(names.get(x.group, ''))) for v in o.data.vertices]
+
+
+def _limb(flesh, p, n, reach):
+    """How far it is from this piece of skin, or of inner cloth, through its limb to the far side of it: along -n to the first skin that
+    faces away."""
+    start = p - n * 5e-4
+    for _ in range(4):
+        hit, normal, _, _ = flesh.ray_cast(start, -n, reach)
+        if hit is None: return 0.0
+        if normal.dot(n) < 0: return (p - hit).length
+        start = hit - n * 2e-5
+    return 0.0
+
+
+def _outer_edges(s):
+    half = len(s.data.vertices) // 2
+    return [tuple(e.vertices) for e in s.data.edges if all(i < half for i in e.vertices)]
+
+
+def _hint(s):
+    for x in s['swing'] if 'swing' in s else ():
+        a0, a1 = x.get('span', (0.0, 0.0))
+        if any(a0 < side - 25 and side + 25 < a1 for side in (90, 270, 450)):
+            return f'its panel {x["bone"]} reaches round the side, which the leg tears: split it there (l.PANELS) or leave it without swing='
+    return 'Give more gap= or flare=, give its panels bones (swing=True), or name in over= all that it hangs over'
+
+
+def clearance(body, sheets, over=(), poses=None, quiet=False, floor=None):
+    """Does anything stand out through loose cloth? The rig goes through the poses (left out: knee up, squat, arm raised, stride; or
+    {name: {bone: degrees}}, or frame numbers of the current clip, after bake_swing), after the rest pose, the panels' bones turned with
+    the legs. Counted: skin and `over` that lie under a sheet at rest and stand out of its outer face in a pose, and skin and `over` that
+    have the cloth inside their limb, between them and its far side (a shin right through a long panel), what is so at rest taken off.
+    What comes through an opening between panels is not counted. At rest the sheet keeps CLEAR of the height off them. Sheets are given
+    innermost first, and each is also held against those before it. A sheet with 1 edge in 250 drawn out over DRAWN times is said (it has flipped).
+    -> {'poses': {name: {sheet: {'area' (m²), 'arm' (m² of it on an arm or from the chest up), 'depth' (m), 'at', 'drawn' (times)}}}, 'touches': {sheet: m²}, 'clean', 'notes'}."""
+    mesh = g._skin_of(body, 'clearance'); rig = g._rig(mesh); H = _height(body); sheets = g._list(sheets); over = g._list(over) if over else []
+    if poses is None: P = _default_poses(body)
+    else: P = {'rest': {}, **(poses if isinstance(poses, dict) else g._poses(body, poses))}
     floor = floor if floor is not None else 3e-4 * (H / 1.7) ** 2
-    out, notes, touches, covered, cuts = {}, [], {}, {}, []
-    knee = level(body, 'knee') * H; legs = {}; skin = 0
+    out, notes, touches, covered, cuts, through, rest_len, arms = {}, [], {}, {}, [], {}, {}, []
+    hands = []                                                  # a hand that swings into a skirt is the clip's fault, not the cloth's
     with g._Posed(rig) as posed:
         for name, pose in P.items():
-            posed.set(swung(rig, pose)); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
+            posed.set(swung(rig, pose) if isinstance(pose, dict) else pose); dg = bpy.context.evaluated_depsgraph_get(); dg.update()
             trees = {s.name: g._Cloth([s], dg, rig) for s in sheets}; under = []
             for k, o in enumerate([mesh, *over]):
                 pts, faces, _ = g._evaluated(o, dg, rig)
                 if name == 'rest': cuts.append(g._triangles(pts, faces, .02 * H))
                 if k == 0: flesh = g._flesh(pts, cuts[0])
-                under += g._samples(pts, cuts[k])
-                if k == 0: skin = len(under)
+                got = g._samples(pts, cuts[k]); under += got
+                if name == 'rest': share = _arm_shares(o, len(pts)); got_ = [sum(share[i] for i in x[4]) > .75 for x in got]; hands += got_; arms += [a or x[0].z > body.joints['chest'].z for a, x in zip(got_, got)]      # the arm; and with it the armpit, over them
             worn = []                                           # the outer face of each sheet, a layer for the sheets after it
+            drawn = {}
             for s in sheets:
                 pts, faces, _ = g._evaluated(s, dg, rig); faces = [f for f, q in zip(faces, s.data.polygons) if q.material_index == 0 and len(f) == 4][:sum(1 for q in s.data.polygons if q.material_index == 1)]
-                if name == 'rest': cuts.append(g._triangles(pts, faces, .02 * H))
+                if name == 'rest': cuts.append(g._triangles(pts, faces, .02 * H)); rest_len[s.name] = [(i, j, (pts[i] - pts[j]).length) for i, j in _outer_edges(s)]
                 worn.append(g._samples(pts, cuts[1 + len(over) + len(worn)]))
+                ratios = sorted(((pts[i] - pts[j]).length / x for i, j, x in rest_len[s.name] if x > .004 * H), reverse=True)
+                drawn[s.name] = ratios[len(ratios) // 250]             # one edge or two at a corner say nothing: 1 in 250 is this long or longer
             out[name] = {}
             for number, s in enumerate(sheets):
                 all_ = under + [x for w in worn[:number] for x in w]
                 tree = trees[s.name]
                 if name == 'rest':
-                    covered[s.name] = [i for i, (p, n, *_) in enumerate(all_) if tree.over(p, n, .08 * H) is not None]
+                    covered[s.name] = {i for i, (p, n, *_) in enumerate(all_) if tree.over(p, n, .08 * H) is not None}
                     touches[s.name] = sum(all_[i][2] for i in covered[s.name] if tree.tree.find_nearest(all_[i][0])[3] < min(CLEAR * H, .6 * s['thickness']))
-                area, deep, at = 0.0, 0.0, None
-                for i in covered[s.name]:
-                    p, n, a = all_[i][0], all_[i][1], all_[i][2]
+                counted, limb = {}, set()
+                for i, (p, n, a, *_) in enumerate(all_):
+                    mine = i in covered[s.name]
+                    if not mine and i >= len(under): continue
                     if tree.over(p, n, .08 * H) is not None: continue
-                    got = tree.under(p, n, .05 * H)
+                    got = tree.under(p, n, .3 * H)
                     if not got or got[0] < .0004 * H / 1.7: continue
+                    old = mine and got[0] <= .05 * H
+                    new = i < len(under) and not hands[i] and got[0] < _limb(flesh, p, n, THROUGH * H)
+                    if not old and not new: continue
                     if g._buried(flesh, p, n, .012 * H): continue      # skin pressed against skin (the crease of a raised thigh): no cloth lies there
+                    if new: limb.add(i)
+                    counted[i] = (a, got[0], old)
+                if name == 'rest': through[s.name] = limb
+                area = arm = deep = 0.0; at = None
+                for i, (a, far, old) in counted.items():
+                    if not old and i in through[s.name]: continue
                     area += a
-                    if got[0] > deep: deep, at = got[0], tuple(round(x, 3) for x in p)
-                # the lower legs: long cloth hangs too far behind a calf to "lie over" it, and a shin can go right through
-                if name == 'rest': legs[s.name] = [(i, d) for i in range(skin) if all_[i][0].z < knee for d in SIDES if tree.tree.ray_cast(all_[i][0], d, .3 * H)[3] is not None]
-                through = {}
-                for i, d in legs[s.name]:
-                    p = all_[i][0]
-                    if i in covered[s.name] or tree.tree.ray_cast(p, d, .3 * H)[3] is not None: continue
-                    far = tree.tree.ray_cast(p, -d, .3 * H)[3]
-                    if far is not None and far > .004 * H: through[i] = max(far, through.get(i, 0))
-                for i, far in through.items():
-                    area += all_[i][2]
+                    if i < len(under) and arms[i]: arm += a
                     if far > deep: deep, at = far, tuple(round(x, 3) for x in all_[i][0])
-                out[name][s.name] = {'area': area, 'depth': deep, 'at': at}
+                out[name][s.name] = {'area': area, 'arm': arm, 'depth': deep, 'at': at, 'drawn': drawn[s.name]}
     for s in sheets:
         if touches[s.name] > floor: notes.append(must(f'{s.name} touches what it hangs over: {touches[s.name] * 1e4:.0f} cm² lies closer than {CLEAR * H * 1000:.0f} mm at rest', 'Give a larger gap=, or name in over= all that it hangs over', object=s.name, check='loose.clearance'))
         bad = {n: v[s.name] for n, v in out.items() if v[s.name]['area'] > floor}
+        edge = {n: v for n, v in bad.items() if 'collar' in s and v['arm'] >= .5 * v['area'] and v['area'] <= ARM_EDGE * max(1.0, (H / 1.7) ** 2)}
+        if edge:
+            worst = max(edge, key=lambda n: edge[n]['area'])
+            notes.append(should(f'the side edge of {s.name} crosses the arm in {", ".join(repr(n) for n in edge)}: {edge[worst]["area"] * 1e4:.0f} cm² in {worst!r}', 'Look at it there; a narrower panel (a larger from=, a smaller to=) leaves the arm more room', object=s.name, check='loose.clearance'))
+        bad = {n: v for n, v in bad.items() if n not in edge}
         if bad:
             worst = max(bad, key=lambda n: bad[n]['area'])
-            notes.append(must(f'what is under {s.name} stands out through it in {", ".join(repr(n) for n in bad)}: {bad[worst]["area"] * 1e4:.0f} cm² in {worst!r}, up to {bad[worst]["depth"] * 1000:.0f} mm, as at {bad[worst]["at"]}', 'Give more gap= or flare=, give its panels bones (swing=True), or name in over= all that it hangs over', object=s.name, check='loose.clearance'))
+            notes.append(must(f'what is under {s.name} stands out through it in {", ".join(repr(n) for n in bad)}: {bad[worst]["area"] * 1e4:.0f} cm² in {worst!r}, up to {bad[worst]["depth"] * 1000:.0f} mm, as at {bad[worst]["at"]}', _hint(s), object=s.name, check='loose.clearance'))
+        long = {n: v[s.name]['drawn'] for n, v in out.items() if v[s.name]['drawn'] > DRAWN}
+        if long:
+            worst = max(long, key=long.get)
+            notes.append(should(f'{s.name} is drawn out to {long[worst]:.1f} times its length in {", ".join(repr(n) for n in long)}: there it has flipped over or is torn', _hint(s), object=s.name, check='loose.clearance'))
     if not quiet: finding.show(notes, '  ') if notes else print(f'{", ".join(s.name for s in sheets)}: clear in {len(P)} poses')
     return {'poses': out, 'touches': touches, 'clean': not notes, 'notes': notes}
 
