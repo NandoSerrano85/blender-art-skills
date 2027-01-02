@@ -8,38 +8,123 @@ cel_check: no part has an outline
 cel_check: the background is transparent but the file keeps no alpha
 cel_check: the view transform is {}: it greys and shifts every flat colour, so #e
 cel_check: {} has lost its light: the empty it reads was deleted or renamed, so t
+cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
 cel_check: {} receive cast shadows, which only Eevee can do: in Cycles they rende
 cel_check: {} wait for a cast shadow but there is no sun: they come out all in sh
 cel_check: {} {} shaded softly by the renderer
+drawing: marks={} are not two rows of the picture or its box, the upper one fir
+drawing: much of the outline fades into the paper without a step (a glow, a sha
+drawing: nearly everything differs from the edge of the picture: the background
+drawing: no figure: nothing but a frame differs from the paper
+drawing: no figure: nothing differs from the paper
+drawing: nothing is drawn at the marked row(s) {}
+drawing: nothing is left to compare
+drawing: only lines are drawn and they close nothing in: neither the inside nor
+drawing: something narrower than a neck stands highest (a line, a spike, a rais
+drawing: the box {} holds nothing of this {} x {} picture
+drawing: the drawing is measured between marks, and nothing says which rows of
+drawing: the edge of the picture is not paper (a frame, a border, a patterned g
+drawing: the figure is cut off at the {}: its height cannot be found
+drawing: the figure is only {} pixels high
+drawing: the figure reaches the {} side of the picture: it is cut off, or the b
+drawing: the ground of the drawing is nearly black: dark lines and clothes cann
+drawing: the left and right edges of the picture are not the same paper: the fi
+drawing: the model is {} mm {} than the drawn figure
+drawing: the render shows the {} view and is laid over the drawing as the {} vi
+drawing: two tall things are joined by something thin: two figures whose hands
+drawing: {} figures stand in the picture, and it does not say which one is mean
+drawing: {}: the drawing is {} mm wide and the model is not there
+drawing: {}: {}{} mm too {} ({})
+environment_check: it stands up to {} m off, beyond the clip end of {} ({} m): it is cut
+environment_check: the camera is {} m under the ground
+environment_check: the picture cannot be shown: {}
+environment_check: {} faces drawn, over the limit of {}
+environment_check: {} instances, over the limit of {}
+environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
+environment_check: {} reaches into it: it cuts into the land
+export: Draco compression was asked for and is not in the file: this Blender c
 export: the background scene {} shows in the render and is not in the file
+export: the clip {} is not in the file (it holds {})
+export: the file measures {} m and should measure {} m
+export: the file requires {}, which {} does not read: it refuses the file
+export: the lamp {} works its colour or strength out with nodes, which no file
+export: the particles (hair) of {} are not in the file
+export: the picture {} is named and is not beside the file
+export: the shift of the camera {} is in no .glb or .fbx: its picture is frame
+export: the unit scale of the scene is {}, and things that move cannot be conv
 export: the view layer renders everything with {} (Material Override): the fil
+export: this USD export holds no movement: {} is written as at frame {}
+export: {} changes over the frames (a driver, a constraint, a modifier, physic
 export: {} does not arrive as it looks{}
+export: {} goes out as it is ({}), with a scale of {}, {}, {} that is not appl
+export: {} has a scale of {} on its node: an unapplied scale, which an engine
+export: {} has no colour and no picture in the file
+export: {} is a {} object, which is not carried: it is not in the file
+export: {} is built from procedural nodes ({}), which no file holds: it arrive
+export: {} is not baked, a set of pictures cannot hold what it has ({})
+export: {} is simulated (physics): no file holds the simulation, and what is w
+export: {} lights were to be written and {} are in the file: the others were d
+export: {} moves (or hangs on what moves) and instances other things, or scatt
 export: {} shape keys were to be written and {} are in the file: the others we
 export: {} was baked and still does not look as it does in the scene{}
+export: {}: the picture {} is missing from disk
+export: {}: {}
 export: {}: {} on the way to the surface is in no file: it arrives without it{
 figure_check: bones with no length: {}. Blender deletes them, and everything parente
 figure_check: joints outside the skin of {}: {}
 figure_check: joints that a pose is measured by are missing: {}
+figure_check: keys are missing: {}
+figure_check: looking to a corner, the iris of eye .{} comes through the skin
 figure_check: no bones
 figure_check: no part of its own for {}: a hero character is built of parts, not gro
 figure_check: nothing to measure
+figure_check: part of the iris of eye .{} is covered by what should not be in front
+figure_check: parts of the eyes are missing: {}
+figure_check: parts of the mouth are missing: the inside or the tongue
 figure_check: skin covers the opening of eye .{}
+figure_check: something stands in front of the iris of eye .{}: {}
 figure_check: the arms are raised {} degrees over level: the shoulder is skinned in
 figure_check: the arms hang {} degrees under level, almost against the body: armpit
+figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
+figure_check: the brow .{} lies on the eye
+figure_check: the inside of the mouth stands before the face
+figure_check: the iris of eye .{} is not in its opening
+figure_check: the iris of eye .{} is smaller than its cut
+figure_check: the key {} does not do what its name says
+figure_check: the lash of eye .{} floats off the skin
+figure_check: the lash of eye .{} is sunk into the head
+figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
 figure_check: the lids of eye .{} do not meet when shut
 figure_check: the opening of eye .{} is not ringed by closed rings of quads
+figure_check: the points of the lash of eye .{} stand away from it
+figure_check: the pupil of eye .{} is hidden
+figure_check: the pupil of eye .{} is not in the middle of its iris
 figure_check: the skin of {} is torn: {} edges are not shared by two faces
+figure_check: the skin of {} is turned inside out
+figure_check: the two eyes look different ways
 figure_check: the {} of {} stands in front of the skin under {} ({} points)
-figure_check: {} faces of {} pass through the skin: it is folded on itself
-figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
+figure_check: there is no white close behind the opening of eye .{}: one looks into
 figure_check: {} bones have no parent ({})
 figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled away f
+figure_check: {} faces of {} pass through the skin: it is folded on itself
+figure_check: {} is turned inside out
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
-figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
 garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
 garment: the cloth is not whole: {}
 garment: too tight to be let out: the clothes are as they were grown; the last
+hero: made from drawings, and an overlay of the drawn {} view has no score
+hero: made from drawings, and no overlay of the drawn {} view has a score
+hero: the overlay of the {} view was laid over another drawing ({})
+hero: the {} overlay is not of the model as it is now ({} changed or was not
+house_check: a going of {} cm does not hold a foot
+house_check: a step of {} cm is more than a person climbs on a stair
+house_check: a wall is {} cm thick in places
+house_check: the door is {} by {} m and a person of 1.7 m does not get through
+house_check: two faces of {} and {} lie in one place and will flicker
+house_check: {} edges of the walls have a face on one side only: a sheet with no th
+house_check: {} is turned inside out: its faces look into the stone
+house_check: {} m between floor and ceiling above {}: a person cannot stand well
 intake: has the action "{}" and no slot of it: nothing will play
 intake: material "{}" has a picture node with no picture in it, wired to {}: t
 intake: material "{}" uses a picture and the mesh has no UV map: the picture c
@@ -54,7 +139,28 @@ joints: {} bends {} degrees sideways{}: a knee is a hinge and only folds back
 joints: {}; {} {}
 leaving: {} arrives plain white with no pictures. That is all a file holds of a
 leaving: {} has a picture and its mesh has no UV map for it: the file is not va
+look: missing in the look file: {} has no "{}"
+look: missing in the look file: {} is lit by "{}", which is not in lights
+look: no entry for the material {} of the .glb, or more than one
+look: no ink part in the .glb for the outline of {}, said to be in the mesh
+look: no picture in the .glb for {}, whose lit colour is a picture
+look: the .glb cannot be held against the look file: {}: {}
+look: the look file cannot be read: {}
+look: the node {} that a light follows is not in the .glb once
+look: the outline node {} is {}
+look: unknown in the look file: {} is of kind "{}"
+look: unknown in the look file: {} not_carried holds {}
+look: wrong in the look file: an entry of materials is not an object
+look: wrong in the look file: light {} "towards" is not of length 1
+look: wrong in the look file: two entries are named {}
+look: wrong in the look file: two outlines for the node {}
+look: wrong in the look file: {} "by_material" is {}, not material names wit
+look: wrong in the look file: {} "by_material" names {}, which is not among
+look: wrong in the look file: {} "{}" is {}, not {}
+look: wrong in the look file: {} fade runs "from" {} "to" the same height
+look: wrong in the look file: {} is not an object
 material_check: built from procedural nodes ({}): a game engine, glTF or FBX cannot re
+material_check: faces without a material on {}
 material_check: no UVs on {}
 material_check: nothing is connected to the material output: it renders black
 material_check: picture node "{}" has no picture: it renders pink
@@ -75,7 +181,6 @@ material_check: {}: a picture goes straight into Normal
 material_check: {}: a {} read as {}
 material_check: {}: the file is missing, it renders pink
 material_check: {}: the roughness hardly varies ({} between its low and high tenth)
-material_check: faces without a material on {}
 material_check: {}: {} cannot be read: the file is missing or broken
 mesh_check: all parts share the one material {}: nothing says which face is what
 mesh_check: every face points inward, the mesh is inside out
@@ -86,36 +191,56 @@ mesh_check: once those points are merged, {} edges lie between faces that point 
 mesh_check: only {} of the faces are quads (most of the rest in {})
 mesh_check: the boolean fails at the {}: nothing is left of the object
 mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
-mesh_check: the middle line of {} is open: {} edges with no face on one side, up t
-mesh_check: {} triangles, over the budget of {}. The most: {}
 mesh_check: the mesh is inside out
+mesh_check: the middle line of {} is open: {} edges with no face on one side, up t
+mesh_check: the thickness modifier throws {} points up to {} times its thickness a
+mesh_check: {} and {} face opposite ways: the faces of one of them point inward, s
 mesh_check: {} closed shell{} facing inward and not inside another
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
 mesh_check: {} edges are shared by more than two faces after the modifiers
 mesh_check: {} edges between faces that point opposite ways
 mesh_check: {} edges shared by more than two faces
 mesh_check: {} faces lie exactly on top of others
-mesh_check: {} triangles pass through the same skin{}
 mesh_check: {} faces, over the hero budget of {}
+mesh_check: {} loose pieces are joined in {} object{}: none can be chosen, moved o
+mesh_check: {} mm² of its skin sit on a wall thinner than {} mm, in {} place{}: do
 mesh_check: {} of {} pieces face inward, among them the largest
 mesh_check: {} open edges are left after the modifiers: a cut did not go through
 mesh_check: {} open edges are left on the mirror plane after the modifiers: the mi
 mesh_check: {} open edges in a thing that is meant to be closed
 mesh_check: {} open edges: the modifiers pull the {} apart
+mesh_check: {} triangles pass through the same skin{}
+mesh_check: {} triangles, over the budget of {}. The most: {}
+mesh_check: {}: no faces, so no layer to hold anything against
+mesh_check: {}: the faces point inward, so nothing can be said of what pokes throu
 motion: names that differ only in capitals ({}): one overwrites the other wher
-motion: the picture "{}" of {} exists only in memory: it cannot be put in the
-motion: the picture "{}" of {} is not there ({}): the file will name a picture
-motion: the clip {} is not in the file: the exporter leaves out a clip without
 motion: the clip {} is not in the file, though it holds keys
+motion: the clip {} is not in the file: it has keys for {}, which {} does not
 motion: the clip {} is not in the file: its strip on a track of {} has no slot
+motion: the clip {} is not in the file: the exporter leaves out a clip without
 motion: the clip {} moves nothing: all its keys are for {}, which {} does not
 motion: the clip {} of the shape keys of {} is not in the file: FBX has takes
-motion: the clip {} is not in the file: it has keys for {}, which {} does not
+motion: the picture "{}" of {} exists only in memory: it cannot be put in the
+motion: the picture "{}" of {} is not there ({}): the file will name a picture
 motion: {} bones were to be written, {} are in the file
 motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
+nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
+nature_check: the leaves object places nothing
+nature_check: the leaves read a sun that is not in this scene: their light and shade
+nature_check: the painted meadow is rendered with {}: every surface comes out in the
+nature_check: the sky lights the painted meadow with {}: its shadows fade, and soon 
+nature_check: the sun of the painted meadow stands below the horizon: everything is 
+nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
+nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood
+nature_check: {} branches are thicker than the branch they grow from, the worst {} t
+nature_check: {} branches start outside the branch they belong to, the farthest by {
+nature_check: {} edges of this rock are open: its skin has a hole
+nature_check: {} faces with every leaf real, over the limit of {}
+particle_check: the bake of {} holds frames {} to {}, and the shot is {} to {}
+particle_check: {}: no mote is in the light where the camera looks
 quads: half or more of a width of {} is gone in {}: {}
 quads: {} comes in {} more pieces than {}: something thin is cut through
 quads: {} edges of {} are open
@@ -137,9 +262,10 @@ rig_check: the armature is scaled {}, {}, {}
 rig_check: the skeleton has {} separate roots in the file
 rig_check: the take {} has no length: an engine lists the clip and nothing plays
 rig_check: {} deforming bones have no deforming parent ({})
-rig_check: {} has the action {} but no slot in it, so nothing moves
 rig_check: {} has no length: an engine lists the clip and nothing plays
+rig_check: {} has the action {} but no slot in it, so nothing moves
 rig_check: {} is scaled in the file
+rig_check: {}: its normals are fixed in the object, which no bone turns: the shad
 rig_check: {}: mirrored, but there is no vertex group for the other side of {}: t
 rig_check: {}: no Armature modifier, so it does not deform
 rig_check: {}: parented to a bone and deformed by the same armature: it moves twi
@@ -195,125 +321,9 @@ show_check: {} draws nothing
 show_check: {} on frames {}
 uv_bake: no UV layer: nothing can be baked or painted
 uv_bake: {} faces have no area in the unwrap: they get one smeared pixel
+uv_bake: {} is made with {}, which cannot be read into pictures: that part of i
 uv_bake: {} of the faces leave the 0 to 1 square: they wrap round to the other
 uv_bake: {} of the pictures is claimed by more than one face: the bake wrote th
 uv_bake: {} of the surface found nothing of {} within reach: flat normals and b
 uv_bake: {} of the unwrap is claimed by more than one face: a bake or a painted
-uv_bake: {} is made with {}, which cannot be read into pictures: that part of i
-mesh_check: {} mm² of its skin sit on a wall thinner than {} mm, in {} place{}: do
-mesh_check: {} loose pieces are joined in {} object{}: none can be chosen, moved o
 uv_bake: {} of {} found nothing of the detailed model: those pixels hold a flat
-mesh_check: the thickness modifier throws {} points up to {} times its thickness a
-mesh_check: {} and {} face opposite ways: the faces of one of them point inward, s
-mesh_check: {}: no faces, so no layer to hold anything against
-mesh_check: {}: the faces point inward, so nothing can be said of what pokes throu
-nature_check: the leaves object places nothing
-nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
-nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood
-nature_check: {} branches are thicker than the branch they grow from, the worst {} t
-nature_check: {} branches start outside the branch they belong to, the farthest by {
-nature_check: {} faces with every leaf real, over the limit of {}
-nature_check: the painted meadow is rendered with {}: every surface comes out in the
-nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
-nature_check: the sky lights the painted meadow with {}: its shadows fade, and soon 
-nature_check: the sun of the painted meadow stands below the horizon: everything is 
-nature_check: the leaves read a sun that is not in this scene: their light and shade
-nature_check: {} edges of this rock are open: its skin has a hole
-environment_check: the camera is {} m under the ground
-environment_check: {} faces drawn, over the limit of {}
-environment_check: {} instances, over the limit of {}
-environment_check: {} of {} copies will not be rendered: their source ({}) is hidden from
-environment_check: it stands up to {} m off, beyond the clip end of {} ({} m): it is cut
-environment_check: the picture cannot be shown: {}
-environment_check: {} reaches into it: it cuts into the land
-export: Draco compression was asked for and is not in the file: this Blender c
-export: the clip {} is not in the file (it holds {})
-export: the file measures {} m and should measure {} m
-export: the file requires {}, which {} does not read: it refuses the file
-export: the lamp {} works its colour or strength out with nodes, which no file
-export: the particles (hair) of {} are not in the file
-export: the picture {} is named and is not beside the file
-export: the shift of the camera {} is in no .glb or .fbx: its picture is frame
-export: the unit scale of the scene is {}, and things that move cannot be conv
-export: this USD export holds no movement: {} is written as at frame {}
-export: {} changes over the frames (a driver, a constraint, a modifier, physic
-export: {} goes out as it is ({}), with a scale of {}, {}, {} that is not appl
-export: {} has a scale of {} on its node: an unapplied scale, which an engine
-export: {} has no colour and no picture in the file
-export: {} is a {} object, which is not carried: it is not in the file
-export: {} is built from procedural nodes ({}), which no file holds: it arrive
-export: {} is not baked, a set of pictures cannot hold what it has ({})
-export: {} is simulated (physics): no file holds the simulation, and what is w
-export: {} lights were to be written and {} are in the file: the others were d
-export: {} moves (or hangs on what moves) and instances other things, or scatt
-export: {}: the picture {} is missing from disk
-export: {}: {}
-look: missing in the look file: {} has no "{}"
-look: missing in the look file: {} is lit by "{}", which is not in lights
-look: no entry for the material {} of the .glb, or more than one
-look: no ink part in the .glb for the outline of {}, said to be in the mesh
-look: no picture in the .glb for {}, whose lit colour is a picture
-look: the .glb cannot be held against the look file: {}: {}
-look: the look file cannot be read: {}
-look: the node {} that a light follows is not in the .glb once
-look: the outline node {} is {}
-look: unknown in the look file: {} is of kind "{}"
-look: unknown in the look file: {} not_carried holds {}
-look: wrong in the look file: an entry of materials is not an object
-look: wrong in the look file: light {} "towards" is not of length 1
-look: wrong in the look file: two entries are named {}
-look: wrong in the look file: two outlines for the node {}
-look: wrong in the look file: {} "by_material" is {}, not material names wit
-look: wrong in the look file: {} "by_material" names {}, which is not among
-look: wrong in the look file: {} "{}" is {}, not {}
-look: wrong in the look file: {} fade runs "from" {} "to" the same height
-look: wrong in the look file: {} is not an object
-drawing: marks={} are not two rows of the picture or its box, the upper one fir
-drawing: much of the outline fades into the paper without a step (a glow, a sha
-drawing: nearly everything differs from the edge of the picture: the background
-drawing: no figure: nothing but a frame differs from the paper
-drawing: no figure: nothing differs from the paper
-drawing: nothing is drawn at the marked row(s) {}
-drawing: nothing is left to compare
-drawing: only lines are drawn and they close nothing in: neither the inside nor
-drawing: something narrower than a neck stands highest (a line, a spike, a rais
-drawing: the box {} holds nothing of this {} x {} picture
-drawing: the drawing is measured between marks, and nothing says which rows of
-drawing: the edge of the picture is not paper (a frame, a border, a patterned g
-drawing: the figure is cut off at the {}: its height cannot be found
-drawing: the figure is only {} pixels high
-drawing: the figure reaches the {} side of the picture: it is cut off, or the b
-drawing: the ground of the drawing is nearly black: dark lines and clothes cann
-drawing: the left and right edges of the picture are not the same paper: the fi
-drawing: the model is {} mm {} than the drawn figure
-drawing: the render shows the {} view and is laid over the drawing as the {} vi
-drawing: two tall things are joined by something thin: two figures whose hands
-drawing: {} figures stand in the picture, and it does not say which one is mean
-drawing: {}: the drawing is {} mm wide and the model is not there
-drawing: {}: {}{} mm too {} ({})
-hero: made from drawings, and an overlay of the drawn {} view has no score
-hero: made from drawings, and no overlay of the drawn {} view has a score
-hero: the overlay of the {} view was laid over another drawing ({})
-hero: the {} overlay is not of the model as it is now ({} changed or was not
-particle_check: the bake of {} holds frames {} to {}, and the shot is {} to {}
-particle_check: {}: no mote is in the light where the camera looks
-cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
-figure_check: keys are missing: {}
-figure_check: parts of the eyes are missing: {}
-figure_check: something stands in front of the iris of eye .{}: {}
-figure_check: the brow .{} lies on the eye
-figure_check: the iris of eye .{} is not in its opening
-figure_check: the iris of eye .{} is smaller than its cut
-figure_check: the key {} does not do what its name says
-figure_check: the lash of eye .{} floats off the skin
-figure_check: the lash of eye .{} is sunk into the head
-figure_check: the two eyes look different ways
-figure_check: there is no white close behind the opening of eye .{}: one looks into
-house_check: a going of {} cm does not hold a foot
-house_check: a step of {} cm is more than a person climbs on a stair
-house_check: a wall is {} cm thick in places
-house_check: the door is {} by {} m and a person of 1.7 m does not get through
-house_check: two faces of {} and {} lie in one place and will flicker
-house_check: {} edges of the walls have a face on one side only: a sheet with no th
-house_check: {} is turned inside out: its faces look into the stone
-house_check: {} m between floor and ceiling above {}: a person cannot stand well

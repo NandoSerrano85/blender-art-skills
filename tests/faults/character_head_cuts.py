@@ -148,7 +148,7 @@ FIXES = [
      "profile = kept['profile'] if profile is None else profile; form", "profile = kept['profile']; form",
      'test_cuts', 'comes back whole'),
     ('cuts: the age of a saved head is read', [C + 'figure.py'],
-     "age, drawn_at, jaw = getattr(face, 'age', None), None, None", 'age, drawn_at, jaw = None, None, None',
+     "age, drawn_at, jaw, eye_cut = getattr(face, 'age', None), None, None, None", 'age, drawn_at, jaw, eye_cut = None, None, None, None',
      'test_cuts', 'comes back whole'),
     ('cuts: the face of a head saves the whole head', [C + 'figure.py'],
      'head_cuts = property(lambda self: self.of._saved() if self.of is not None else self.kept)', 'head_cuts = property(lambda self: self.kept)',

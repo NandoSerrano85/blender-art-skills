@@ -161,6 +161,9 @@ def skin_notes(mesh, rig, game=False, skip=()):
     if len(mods) > 1: notes.append(must(f'{name}: {len(mods)} Armature modifiers, so it moves twice as far as the bones', 'Keep one'))
     if mesh.parent == rig and mesh.parent_type == 'BONE': notes.append(must(f'{name}: parented to a bone and deformed by the same armature: it moves twice', 'Parent it to the armature object'))
     kinds = [m.type for m in mesh.modifiers]; a = kinds.index('ARMATURE')
+    held = mesh.data.attributes.get('custom_normal')
+    if held is not None and held.data_type == 'FLOAT_VECTOR':
+        notes.append(must(f'{name}: its normals are fixed in the object, which no bone turns: the shading stays behind when it moves (a head with sockets after toon.round_normals)', 'Take the Armature modifier off and parent it and its parts to the bone as objects'))
     if 'MIRROR' in kinds[a:]: notes.append(must(f'{name}: the Armature modifier comes before Mirror, so the mirrored half copies the pose of the first half', 'Put Mirror above Armature'))
     if 'MIRROR' in kinds[:a]:
         have = {g.name for g in mesh.vertex_groups}; alone = sorted(n for n in have if n in rig.data.bones and other_side(n) and other_side(n) in rig.data.bones and other_side(n) not in have)

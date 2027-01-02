@@ -663,9 +663,12 @@ def export_gltf(path, rig, meshes=None, check=True):
             if n.type == 'BSDF_PRINCIPLED' and not n.inputs['Sheen Weight'].is_linked and not n.inputs['Sheen Tint'].is_linked and 0 < (w := n.inputs['Sheen Weight'].default_value) < 1:
                 t = n.inputs['Sheen Tint']; faint.append((t, was := tuple(t.default_value))); t.default_value = [c * w for c in was[:3]] + [1]
             elif n.type == 'BSDF_PRINCIPLED' and (n.inputs['Sheen Weight'].is_linked or 0 < n.inputs['Sheen Weight'].default_value < 1) or n.type == 'GROUP' and n.node_tree and any(x.type == 'BSDF_PRINCIPLED' and 0 < x.inputs['Sheen Weight'].default_value < 1 for x in n.node_tree.nodes): veiled.add(m.name)
+    # normals held in the object (a head with eyes set in, after toon.round_normals) stay as they are: worked out from the folded lids, the
+    # normals of the morph targets would turn the shading of a blink into patches
+    held = {'export_morph_normal': False} if any(o.data.shape_keys and (n := o.data.attributes.get('custom_normal')) and n.data_type == 'FLOAT_VECTOR' for o in meshes) else {}
     try:
         bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
-                                  export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True)
+                                  export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True, **held)
     except RuntimeError as e:                               # Blender 5.0 stops at a strip that has lost its slot, 5.3 leaves the clip out
         bare = [a.name for o in [rig, *_faces(meshes)] for a, slot in _clips(o).items() if slot is None and curves(a)]
         if bare: raise RuntimeError(f'the glTF exporter stopped, and the clip {", ".join(bare[:3])} has no slot on its strip. Give the strip its slot: strip.action_slot = strip.action_suitable_slots[0]') from e
