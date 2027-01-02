@@ -113,7 +113,7 @@ def _():
     refused(('shapes for',), lambda: fm.build(h, shapes=S[1:], size=64))
     refused(('rise from 0',), lambda: fm.build(h, angles=(10, *fm.ANGLES[1:]), size=64))
     refused(('not the same on both sides',), lambda: fm.build(h, shapes=[dict(shade=[[(-1.2, 1.5), (-.3, 2.5), (-1.2, 2.8)]]), *S[1:]], size=64))
-    refused(('edge, light and shade',), lambda: fm.build(h, shapes=[dict(shadow=[]), *S[1:]], size=64))
+    refused(('edge, light, shade',), lambda: fm.build(h, shapes=[dict(shadow=[]), *S[1:]], size=64))
     for v in h.mesh.data.vertices:
         if v.co.x > .02 * h.size and v.co.y < 0: v.co.x *= 1.15
     refused(('not the same on both sides', 'mirror'), lambda: fm.build(h, size=64))
@@ -217,6 +217,23 @@ def _():
     dot = plain & ~m.masks[1] & (m.values[:, 2 * m.size:] > .5)                     # the texels the drawn dot took
     expect(dot.any() and (m.values[:, :m.size][dot] > 5 / 180).all(), f'{dot.sum()} texels of a drawn dot, and they are still shade')
     expect(not flagged(fm.check(m, quiet=True), 'crumb'), f'the drawn dot is still there: {list(fm.check(m, quiet=True))}')
+
+
+@case('fault: face map check() names a nose shade that is too large or a mere dot, and build() keeps the kit\'s small one')
+def _():
+    h, m, _ = face(size=256, material=False)
+    x, up = fm._where(m); front = (m.values[:, :m.size] <= 2 / 180) & fm._nose_box(x, up)
+    expect(front.sum() > 5, f'the nose\'s shade under a sun in front is gone: {front.sum()} texels')
+    for wide, high, word in ((.075, .03, 'too large'), (.008, .004, 'so small')):
+        mark = [(-wide / 2, -.004), (wide / 2, -.004), (wide / 2, -.004 - high), (-wide / 2, -.004 - high)]
+        shapes = [dict(shape, nose=[mark]) if shape.get('nose') else shape for shape in fm.SHAPES]
+        _, m, _ = face(size=256, material=False, shapes=shapes, noon=dict(fm.NOON_SHAPE, nose=[mark]))
+        if word == 'so small':                                       # build() takes a dot that small out: paint one into the picture
+            P = m.values.copy(); x, up = fm._where(m); S = m.size
+            P[:, :S][(np.abs(x) < .007) & (up > -.012) & (up < -.008)] = 0
+            good = m.image; a = np.ones((S, 3 * S, 4), np.float32); a[..., :3] = P[..., None]
+            m.image = bpy.data.images.new('dotted nose', 3 * S, S, float_buffer=True, is_data=True); m.image.pixels.foreach_set(a.ravel())
+        has(fm.check(m, quiet=True), ('nose', word), f'a nose shade {wide} wide and {high} high')
 
 
 @case('fault: face map check() names swapped shapes, a spot with two answers, and shapes drawn for the other side')

@@ -32,7 +32,8 @@ GAIN = 4.0                          # and how steep it is read, so that it meets
 # ------------------------------------------------------------------ the shapes
 # Where they are written. Across (s): 0 the middle line, 1 the middle of the eye, 2 the outline of the face; + is the character's left, where
 # the light is. Up (v): 0 chin, 1 mouth, 2 nose, 3 eye, 4 brow, 5 crown. So a shape drawn once sits right on any head with those landmarks.
-# A shape: 'edge', a line (v, s) from chin to crown with shade on its far (-s) side; 'light' and 'shade', closed outlines (s, v) put on top.
+# A shape: 'edge', a line (v, s) from chin to crown with shade on its far (-s) side; 'light' and 'shade', closed outlines (s, v) put on top;
+# 'nose', closed outlines of shade in head heights (across, up from the nose's tip).
 ANGLES = (0, 20, 35, 50, 55, 60, 70, 90, 115, 140, 165, 180)
 
 
@@ -43,29 +44,31 @@ def _round(*points):
     return [(float(x), float(y)) for x, y in p]
 
 
-_BESIDE = _round((.03, 2.40), (-.34, 2.10), (-.50, 1.66), (-.30, 1.50), (.03, 1.76))     # from the tip, beside and just under it, on the far side only
-_NOSE = _round((.03, 2.42), (-.50, 2.18), (-.84, 1.70), (-.64, 1.44), (-.24, 1.42), (.03, 1.72))   # and it grows until it joins the far shade
-_UNDER = _round((-.34, 1.90), (0, 2.20), (.34, 1.90), (.20, 1.56), (-.20, 1.56))          # under the tip, for the noon shape alone
+# the nose's shade, in head heights: (across, up from the tip). It is small on purpose, and build() and check() hold it to its own sizes
+_SLIVER = _round((-.018, -.005), (-.008, -.001), (.008, -.001), (.018, -.005), (.009, -.018), (-.009, -.018))       # sun in front: under the tip
+_WEDGE = _round((.019, -.005), (.008, -.001), (-.010, -.001), (-.026, -.010), (-.037, -.027), (-.025, -.036), (-.008, -.020), (.010, -.019))   # from the tip down, to the far side; it holds the sliver
+_BRIDGE = _round((.002, -.002), (-.04, -.002), (-.125, -.004), (-.125, -.034), (-.04, -.034), (-.004, -.024))          # and on into the far shade
+_NOON = _round((-.022, -.004), (-.010, .000), (.010, .000), (.022, -.004), (.012, -.022), (-.012, -.022))
+NOSE_MOST, NOSE_LEAST = (.055, .044), (.012, .005)          # (wide, high) of the nose's shade while it stands alone
 _LIGHT = _round((-1.58, 2.60), (-1.06, 2.66), (-.56, 2.60), (-.78, 1.94), (-1.06, 1.22), (-1.32, 1.94))  # the one triangle of light, on the far cheek, point down
 _LESS = _round((-1.44, 2.56), (-1.08, 2.60), (-.72, 2.56), (-.88, 2.10), (-1.07, 1.66), (-1.26, 2.10))
 # the edges, chin to crown; at 4.5, the forehead, each bows round the head. Under a side sun: a drawn profile with three swells, brow (4),
 # nose (2.35) and lips with chin (.7), past the eye's inner corner (3.1) between them
 SHAPES = [
-    dict(),
-    dict(edge=[(0, -2.6), (2, -1.80), (3, -1.80), (4.5, -1.92), (5, -1.66)], shade=[_BESIDE]),
-    dict(edge=[(0, -2.5), (1, -1.50), (2, -1.64), (3, -1.72), (4.5, -1.76), (5, -1.40)], shade=[_BESIDE]),
-    dict(edge=[(0, -2.4), (.6, -1.30), (1.4, -1.16), (2.6, -1.62), (3.4, -1.62), (4.5, -1.50), (5, -.94)], shade=[_BESIDE, _NOSE]),
-    dict(edge=[(0, -2.4), (.6, -1.10), (1.5, -.86), (3, -.94), (4.5, -1.10), (5, -.72)], shade=[_BESIDE, _NOSE], light=[_LIGHT]),
-    dict(edge=[(0, -2.3), (.6, -.72), (1.4, -.46), (2.35, -.58), (3.1, -.34), (4.1, -.60), (4.5, -.68), (5, -.40)], shade=[_BESIDE, _NOSE], light=[_LIGHT]),
-    dict(edge=[(0, -2.1), (.6, -.46), (1.4, -.24), (2.35, -.48), (3.1, -.14), (4.1, -.42), (4.5, -.50), (5, -.22)], shade=[_BESIDE, _NOSE], light=[_LESS]),
-    dict(edge=[(0, .00), (.7, -.12), (1.5, .05), (1.95, .05), (2.35, -.30), (3.1, .14), (4.1, -.22), (4.5, -.28), (5, -.02)], shade=[_BESIDE, _NOSE]),
+    dict(nose=[_SLIVER]),
+    dict(edge=[(0, -2.6), (2, -1.80), (3, -1.80), (4.5, -1.92), (5, -1.66)], nose=[_SLIVER, _WEDGE]),
+    dict(edge=[(0, -2.5), (1, -1.50), (2, -1.64), (3, -1.72), (4.5, -1.76), (5, -1.40)], nose=[_SLIVER, _WEDGE]),
+    dict(edge=[(0, -2.4), (.6, -1.30), (1.4, -1.16), (2.6, -1.62), (3.4, -1.62), (4.5, -1.50), (5, -.94)], nose=[_SLIVER, _WEDGE]),
+    dict(edge=[(0, -2.4), (.6, -1.10), (1.5, -.86), (3, -.94), (4.5, -1.10), (5, -.72)], nose=[_SLIVER, _WEDGE], light=[_LIGHT]),
+    dict(edge=[(0, -2.3), (.6, -.72), (1.4, -.46), (2.15, -.56), (3.1, -.34), (4.1, -.60), (4.5, -.68), (5, -.40)], nose=[_SLIVER, _WEDGE, _BRIDGE], light=[_LIGHT]),
+    dict(edge=[(0, -2.1), (.6, -.46), (1.4, -.24), (2.15, -.46), (3.1, -.14), (4.1, -.42), (4.5, -.50), (5, -.22)], nose=[_SLIVER, _WEDGE, _BRIDGE], light=[_LESS]),
+    dict(edge=[(0, .00), (.7, -.12), (1.6, .03), (2.15, -.18), (3.1, .14), (4.1, -.22), (4.5, -.28), (5, -.02)], nose=[_SLIVER, _WEDGE, _BRIDGE]),
     dict(edge=[(-1.5, 7), (0, 4.5), (.5, 2.2), (1, 1.25), (1.6, .90), (3, .86), (4.3, 1.04), (5, 1.02)]),
     dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (4.3, 1.66), (5, 1.62)]),
     dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (4.3, 2.08), (5, 2.04)]),
     dict(edge=[(0, 9), (5, 9)]),
 ]
-NOON_SHAPE = dict(shade=[                                                                # calm: under the nose and under the chin, nothing else
-    _UNDER,
+NOON_SHAPE = dict(nose=[_NOON], shade=[                                                                # calm: under the nose and under the chin, nothing else
     *[[(k * 2.9, 2.5), (k * 1.75, 1.7), (k * .85, .55), (0, .12), (0, -2), (k * 2.9, -2)] for k in (-1, 1)],
 ])
 
@@ -191,13 +194,14 @@ def _smooth_line(points, v):
     return ((2 * t**3 - 3 * t**2 + 1) * ps[k] + (t**3 - 2 * t**2 + t) * h * m[k] + (-2 * t**3 + 3 * t**2) * ps[k + 1] + (t**3 - t**2) * h * m[k + 1])
 
 
-def _lit(shape, s, v):
-    unknown = set(shape) - {'edge', 'light', 'shade'}
-    if unknown: raise ValueError(f'face_map: a shape takes edge, light and shade, not {", ".join(sorted(unknown))}')
+def _lit(shape, s, v, x, up):
+    unknown = set(shape) - {'edge', 'light', 'shade', 'nose'}
+    if unknown: raise ValueError(f'face_map: a shape takes edge, light, shade and nose, not {", ".join(sorted(unknown))}')
     lit = np.ones(s.shape, bool)
     if 'edge' in shape: lit &= s >= _smooth_line(shape['edge'], v)
     for poly in shape.get('shade', ()): lit &= ~_inside(list(poly), s, v)
     for poly in shape.get('light', ()): lit |= _inside(list(poly), s, v)
+    for poly in shape.get('nose', ()): lit &= ~_inside(list(poly), x, up)
     return lit
 
 
@@ -239,7 +243,12 @@ def _islands(mask):
     return list(out.values())
 
 
-def _no_islands(T, least):
+def _nose_box(x, up):
+    """Where the nose's own shade lies: a patch that reaches in here may be smaller than anywhere else."""
+    return (np.abs(x) < .08) & (up > -.055) & (up < .012)
+
+
+def _no_islands(T, least, nose=None):
     """T with no patch of light or of shade under `least` texels at any angle of the sun: such a patch would be a crumb. A patch of light
     goes out all at once when it gets that small, a patch of shade comes in all at once when it has grown that large."""
     T = T.copy(); levels = (np.arange(180) + .5) / 180
@@ -247,7 +256,9 @@ def _no_islands(T, least):
         for t in order:
             mask = T > t if sign > 0 else T <= t
             for patch in _islands(mask):
-                if sum(b - a for _, a, b in patch) < least:
+                size = sum(b - a for _, a, b in patch)
+                small = least / 16 if nose is not None and any(nose[r, a:b].any() for r, a, b in patch) else least
+                if size < small:
                     for r, a, b in patch: T[r, a:b] = t - sign * .51 / 180
     return np.clip(T, 0, 1)
 
@@ -319,7 +330,7 @@ def build(head, shapes=None, angles=ANGLES, size=512, noon=None, path=None, name
     s, v = _coords(head, x, z)
 
     def mask(given):
-        if isinstance(given, dict): return _lit(given, s, v)
+        if isinstance(given, dict): return _lit(given, s, v, x, z - head.face['nose_z'])
         if isinstance(given, np.ndarray): a = given
         else:
             img = _toon._data_picture(given, 'face_map'); a = _toon._pixels_of(img)[..., 0]
@@ -331,7 +342,7 @@ def build(head, shapes=None, angles=ANGLES, size=512, noon=None, path=None, name
     for m, which in ((masks[0], 'first (sun in front)'), (masks[-1], 'last (sun behind)'), (high, 'noon')):
         odd = (m ^ m[:, ::-1]) & (w > .5)
         if odd.mean() > 2e-3: raise ValueError(f'face_map: the {which} shape is not the same on both sides ({odd.sum()} texels): the picture is mirrored when the sun crosses over, and the face would jump')
-    T = _no_islands(threshold(masks, angles), _least(size))
+    T = _no_islands(threshold(masks, angles), _least(size), _nose_box(x, z - head.face['nose_z']))
     N = np.clip(.5 + _signed(high) / (2 * RANGE * size), 0, 1)
     values = np.hstack([T, N, np.clip(w, 0, 1)])
     name = name or head.mesh.name + ' face map'
@@ -514,16 +525,46 @@ def _of_the_picture(face, N):
         if ((m ^ m[:, ::-1]) & W).sum() > 2e-3 * W.sum(): N.append(must(f'the shape for the {which} is not the same on both sides: the face jumps as the sun crosses over', 'Draw that one mirrored'))
 
 
+def _where(face):
+    """(across, up from the nose's tip) of every texel, in head heights, mirrored exactly."""
+    P = _local(face.head); at = _raster(face.head, np.c_[P[:, 0], P[:, 2]], face.size)
+    return (at[..., 0] - at[:, ::-1, 0]) / 2, (at[..., 1] + at[:, ::-1, 1]) / 2 - face.head.face['nose_z']
+
+
+def _of_the_nose(face, N):
+    """The nose's shade is a mark, not a shape: while it stands alone, with the sun in front or a little to the side and under the noon shape,
+    it is no larger than NOSE_MOST and no smaller than NOSE_LEAST. The eye goes to anything larger first."""
+    S = face.size; p = _pixels(face); T = p[:, :S]; x, up = _where(face); box = _nose_box(x, up)
+    step = np.abs(np.diff(x, axis=1))[box[:, 1:]].mean(), np.abs(np.diff(up, axis=0))[box[1:]].mean()          # a texel, across and up
+    big, little = [], []
+    for which, shade in [(f'at {a} degrees', T <= a / 180) for a in (2, 15, 30, 45)] + [('under the noon shape', p[:, S:2 * S] <= .5)]:
+        texels = [np.concatenate([np.stack([np.full(b - a, r), np.arange(a, b)]) for r, a, b in patch], axis=1)
+                  for patch in _islands(shade) if any(box[r, a:b].any() for r, a, b in patch)]
+        alone = [(r, c) for r, c in texels if np.abs(x[r, c]).max() < .08]            # not joined to the shade of the far side
+        if not alone: continue
+        r, c = np.concatenate(alone, axis=1)
+        size = float(np.ptp(x[r, c]) + step[0]), float(np.ptp(up[r, c]) + step[1])
+        if size[0] > NOSE_MOST[0] + step[0] or size[1] > NOSE_MOST[1] + step[1]: big.append((which, size))
+        elif size[0] < NOSE_LEAST[0] or size[1] < NOSE_LEAST[1]: little.append((which, size))
+    for found, word, fix in ((big, 'too large: the eye goes to it before the eyes', f'at most {NOSE_MOST[0]} wide and {NOSE_MOST[1]} high'),
+                             (little, 'so small that it reads as dirt', f'at least {NOSE_LEAST[0]} wide and {NOSE_LEAST[1]} high')):
+        if found:
+            which, (w, h) = found[0]
+            N.append(must(f'{which} the nose\'s shade is {word} ({w:.3f} wide and {h:.3f} high, in head heights)', f'Draw it {fix}, as face_map.SHAPES does (nose=)'))
+
+
 def _crumbs(face, N):
     """Every 5 degrees of the sun, and under the noon shape: no patch of light or of shade stands alone that is smaller than half of what
     build() leaves. A patch that reaches the border of the map goes on in the normals' shade and is none."""
     S = face.size; p = _pixels(face); T, W = p[:, :S], p[:, 2 * S:] > .5; least = _least(S) / 2
+    x, up = _where(face); nose = _nose_box(x, up)
     found = []
     for which, mask in [(f'at {a} degrees', T > a / 180) for a in range(5, 180, 5)] + [('under the noon shape', p[:, S:2 * S] > .5)]:
         for kind, m in (('light', mask & W), ('shade', ~mask & W)):
             for patch in _islands(m):
                 size = sum(b - a for _, a, b in patch)
                 if size >= least: continue
+                if size >= least / 8 and any(nose[r, a:b].any() for r, a, b in patch): continue
                 if all(W[max(r - 1, 0):r + 2, max(a - 1, 0):b + 1].all() for r, a, b in patch): found.append((which, kind, size))
     if found:
         which, kind, size = min(found, key=lambda f: f[2])
@@ -601,7 +642,7 @@ def check(face, mat=None, quiet=False):
     head, its wiring and the axes it reads. Findings in the kit's form (finding.done)."""
     N = []
     _of_the_picture(face, N); _of_the_uvs(face, N)
-    if not any(n.severity == 'must fix' for n in N): _crumbs(face, N)
+    if not any(n.severity == 'must fix' for n in N): _crumbs(face, N); _of_the_nose(face, N)
     if not any(n.severity == 'must fix' for n in N): _of_the_border(face, N)
     if mat: _of_the_axes(face, mat, N)
     return finding.done(N, '', 'face_map.check', quiet=quiet)
