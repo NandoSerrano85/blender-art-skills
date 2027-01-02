@@ -7013,7 +7013,7 @@ FIXES = [
      '    if sc.background_set: notes.append', '    if False: notes.append',
      'test_export_keeps', 'background scene, a material override'),
     ('export: shape keys survive the cut into triangles', RIG,
-     'if apply_modifiers and not me.shape_keys else []', 'if apply_modifiers else []',
+     'off = _applied(o) if apply_modifiers and not me.shape_keys else []\n            if off:', 'off = _applied(o)\n            if True:',
      'test_export_keeps', 'shape keys arrive'),
     ('export: custom normals survive the cut into triangles', RIG,
      'out.normals_split_custom_set([tuple(shown[k]) for k in keys])', 'pass',
