@@ -1405,7 +1405,7 @@ FIXES = [
     *[(f'an FBX keeps the normals: {what}', RIG, 'out.normals_split_custom_set(shown.tolist())', 'pass', 'test_fbx_normals', case) for what, case in (
         ('set by hand, on a prop', 'a prop, by hand'), ('sharp edges', 'a prop, sharp edges'), ('a mirrored mesh', 'a prop, mirrored'), ('negative scale', 'a prop, negative scale'),
         ('set by hand, skinned', 'skinned body with shape keys, by hand'), ('sharp edges, skinned', 'skinned body with shape keys, sharp edges'), ('negative scale, skinned', 'skinned body with shape keys, negative scale'))],
-    ('an FBX keeps weighted normals: they are worked out before the cut', RIG, 'off = _applied(o) + (rigs if posed else [])', 'off = []', 'test_fbx_normals', 'a prop, weighted'),
+    ('an FBX keeps weighted normals: they are worked out before the cut', RIG, 'off = [m.name for m in _applied(o)] + (rigs if posed else [])', 'off = []', 'test_fbx_normals', 'a prop, weighted'),
     ('an FBX keeps weighted normals put into a skinned mesh', RIG, 'out.normals_split_custom_set(shown.tolist())', 'pass', 'test_fbx_normals', 'skinned body with shape keys, weighted'),
     ('a bent quad that shades another way once cut has its normals set, custom or not', RIG, 'if me.has_custom_normals or (np.einsum(', 'if me.has_custom_normals and (np.einsum(', 'test_fbx_normals', 'bent quads alone'),
     ('a gentle bend changes the normals too', RIG, '< .99995).any():', '< .9).any():', 'test_fbx_normals', 'gently bent'),
@@ -1415,7 +1415,7 @@ FIXES = [
     ('the takes are baked from the rigs as they move', RIG, "    was = [] if posed else [(a, a.pose_position) for a in bpy.data.armatures if not a.library]\n", "    was = []\n    for a in bpy.data.armatures: a.pose_position = 'REST'\n", 'test_fbx_normals', 'same points, weights, keys and takes'),
     ('an edited mesh is cut too', RIG, "if o.mode != 'OBJECT': vl.objects.active = o; bpy.ops.object.mode_set(mode='OBJECT')", 'pass', 'test_fbx_normals', 'edited, or linked'),
     ('a linked object is not written as quads in silence', [A + 'motion.py'], 'if o.library and any(', 'if False and any(', 'test_fbx_normals', 'edited, or linked'),
-    ('a driver does not show a modifier again during the write', RIG, 'for c in muted: c.mute = True', 'pass', 'test_fbx_normals', 'shown by a driver'),
+    ('a driver does not show a modifier again during the write', RIG, '        mute(True)\n', '        pass\n', 'test_fbx_normals', 'shown by a driver'),
     ('each object has its own modifiers applied', [A + 'motion.py'], 'rig_check.cut_for_fbx(meshes, posed=rig is None)', 'rig_check.cut_for_fbx(meshes, not keyed, posed=rig is None)', 'test_fbx_normals', 'decided for each object'),
     ('without its rig a prop holds the pose', [A + 'motion.py'], 'normals_apart(path, [o for o in meshes if not o.library], posed=rig is None,', 'normals_apart(path, [o for o in meshes if not o.library], posed=False,', 'test_fbx_normals', 'written without its rig'),
     ('objects hidden from the render are cut too', RIG, 'if o.library: continue\n                    me', 'if o.library or o.hide_render: continue\n                    me', 'test_fbx_normals', 'hidden from the render'),

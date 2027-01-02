@@ -473,34 +473,44 @@ def _resting(objects, posed):
         bpy.context.view_layer.update()
 
 
+def _showing(o):
+    """(action or None for a driver, curve) of every driver and key that shows or hides a modifier of this object."""
+    ad = o.animation_data
+    if not ad: return
+    actions = {ad.action, *(s.action for t in ad.nla_tracks for s in t.strips)} - {None}
+    for a, c in [*((None, c) for c in ad.drivers), *((a, c) for a in actions for l in a.layers for s in l.strips for b in s.channelbags for c in b.fcurves)]:
+        if c.data_path.startswith('modifiers[') and c.data_path.endswith('show_viewport'): yield a, c
+
+
 @contextlib.contextmanager
 def _stilled(objects):
-    """Drivers and keys that show or hide a modifier do nothing while this is open: one would switch a modifier on again that the cut holds."""
-    muted = []
-    for o in objects:
-        ad = o.animation_data
-        if not ad: continue
-        actions = {ad.action, *(s.action for t in ad.nla_tracks for s in t.strips)} - {None}
-        curves = [*ad.drivers, *(c for a in actions for l in a.layers for s in l.strips for b in s.channelbags for c in b.fcurves)]
-        muted += [c for c in curves if c.data_path.startswith('modifiers[') and c.data_path.endswith('show_viewport') and not c.mute]
+    """Drivers and keys that show or hide a modifier do nothing while this is open: one would switch a modifier on again that the cut holds.
+    A curve is kept by its object, action and path and looked up again: what Blender holds may move while a file is written."""
+    muted = {(o, a, c.data_path, c.array_index) for o in objects for a, c in _showing(o) if not c.mute}
+    def mute(on):
+        for o in objects:
+            for a, c in _showing(o):
+                if (o, a, c.data_path, c.array_index) in muted: c.mute = on
     try:
-        for c in muted: c.mute = True
+        mute(True)
         yield
-    finally:
-        for c in muted: c.mute = False
+    finally: mute(False)
 
 
 def _evaluated(o, made):
     dg = bpy.context.evaluated_depsgraph_get(); dg.update(); return made(o.evaluated_get(dg), dg)
 
 
+def _show_modifiers(o, names, on):
+    for name in names: o.modifiers[name].show_viewport = on
+
+
 @contextlib.contextmanager
-def _without(modifiers):
+def _without(o, names):
     try:
-        for m in modifiers: m.show_viewport = False
+        _show_modifiers(o, names, False)
         yield
-    finally:
-        for m in modifiers: m.show_viewport = True
+    finally: _show_modifiers(o, names, True)
 
 
 @contextlib.contextmanager
@@ -517,11 +527,11 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
                     if o.library: continue
                     me = o.data; off = []
                     if apply_modifiers and not me.shape_keys:
-                        rigs = [m for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport]
-                        off = _applied(o) + (rigs if posed else [])
+                        rigs = [m.name for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport]
+                        off = [m.name for m in _applied(o)] + (rigs if posed else [])
                         if posed and o.parent_type == 'ARMATURE' and not off: off = None       # deformed by its parent alone
                     if off or off is None:
-                        with _without([] if posed else rigs):
+                        with _without(o, [] if posed else rigs):
                             plain = _evaluated(o, lambda ev, dg: bpy.data.meshes.new_from_object(ev, preserve_all_data_layers=True, depsgraph=dg))
                         made.append(plain); new = triangles_kept(plain); made.append(new); off = off or []
                     elif me in cut: new = cut[me]
@@ -530,7 +540,7 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
                     back.append((o, me, off, o.active_material_index, [(s.link, s.material) for s in o.material_slots], o.parent_type))
                     o.data = new
                     if o.data != new: raise RuntimeError(f'{o.name} did not take the mesh that is cut into triangles: is it being edited?')
-                    for m in off: m.show_viewport = False
+                    _show_modifiers(o, off, False)
                     if posed and off and o.parent_type == 'ARMATURE':            # the pose is in the points already
                         world = o.matrix_world.copy(); o.parent_type = 'OBJECT'; o.matrix_world = world
                     if not me.library and not any(me == x for x, _ in named):         # the file names the geometry after the mesh
@@ -546,7 +556,7 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
                         s.link = link
                         if link == 'OBJECT': s.material = mat
                     o.active_material_index = material
-                    for m in off: m.show_viewport = True
+                    _show_modifiers(o, off, True)
                     if o.parent_type != parent: o.parent_type = parent
                 except Exception as e: failed = failed or e          # the others are still put back
             for new in made: bpy.data.meshes.remove(new)             # its shape keys go with it
@@ -580,15 +590,15 @@ def _shown(o, apply_modifiers, posed):
         me = ev.to_mesh(preserve_all_data_layers=True, depsgraph=dg)
         try: return read(me)
         finally: ev.to_mesh_clear()
-    keys = o.data.shape_keys; rigs = [m for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport]
+    keys = o.data.shape_keys; rigs = [m.name for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport]
     with _resting([o], posed and not keys):
         if not keys:
             if not apply_modifiers and _applied(o): return read(o.data)
-            with _without([] if posed else rigs): return _evaluated(o, evaluated)
+            with _without(o, [] if posed else rigs): return _evaluated(o, evaluated)
         was = (o.show_only_shape_key, o.active_shape_key_index)
         try:
             o.show_only_shape_key = True; o.active_shape_key_index = 0          # the file holds the basis
-            with _without(rigs): got = _evaluated(o, evaluated)
+            with _without(o, rigs): got = _evaluated(o, evaluated)
             return got if len(got[0]) == len(o.data.vertices) else read(o.data)      # modifiers that change the points are not written with shape keys
         finally: o.show_only_shape_key, o.active_shape_key_index = was
 
