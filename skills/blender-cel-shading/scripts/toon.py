@@ -14,9 +14,9 @@ What a file can carry is in references/pitfalls.md, "Leaving Blender"; cel_check
 """
 import colorsys, hashlib, math, numbers
 import bpy, bmesh
+if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import finding
 from finding import note
-if bpy.app.version < (5, 0): raise RuntimeError(f'toon.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 
 LIGHT = 'toon light'
