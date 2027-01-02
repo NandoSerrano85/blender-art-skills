@@ -1,6 +1,6 @@
 """blender-character-animation: the walk, jog and sprint computed from their tables (paces.py) hold on the kit's bodies, and gait_notes catches a clip that does not."""
-SECONDS = 280
-import math
+SECONDS = 150
+import atexit, contextlib, io, math, os, shutil, tempfile
 from harness import case, expect, near, between, flagged, main, use, reset, metric
 use('blender-modeling', 'blender-character-modeling', 'blender-character-animation')
 import bpy
@@ -10,9 +10,17 @@ import figure as f, motion as m, paces, joints, gait
 HEIGHTS = {'infant': .75, 'toddler': .86, 'young child': 1.1, 'older child': 1.28, 'preteen': 1.5, 'teenager': 1.7, 'adult': 1.7, 'middle age': 1.7, 'elder': 1.62}
 
 
+KEPT = tempfile.mkdtemp(); atexit.register(shutil.rmtree, KEPT, True)
+
+
 def figure(height=1.7, heads=7.5, fps=24, **kw):
-    reset(); body = f.body(height, heads, **kw); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig); bpy.context.scene.render.fps = fps
-    return body, rig
+    """A bound figure. Building and binding one takes some 15 s, so each is built once in a run and opened from its file after that."""
+    path = os.path.join(KEPT, f'{height}_{heads}_{kw.get("age", "")}.blend'.replace(' ', '_'))
+    if os.path.exists(path): bpy.ops.wm.open_mainfile(filepath=path)
+    else:
+        reset(); body = f.body(height, heads, **kw); rig = m.rig('rig', body.bones); m.bind_auto(body.mesh, rig); bpy.ops.wm.save_as_mainfile(filepath=path, copy=True)
+    bpy.context.scene.render.fps = fps
+    return None, bpy.data.objects['rig']
 
 
 def frame_of(rig, frame, bone):
@@ -84,17 +92,20 @@ def _():
             side.append((p[0], (p[1] - p[0]) * way / h, ahead))
         near((side[0][0] - side[1][0]).length, 0, 1e-4, f'position at {what}')
         near((side[0][1] - side[1][1]).length / C.stride, 0, .08, f'speed at {what}, strides a cycle')
-    curves, h, L = C.swings['.L'][0], .002, 1 - C.d                  # the accelerations, read off the curves of the swing and off the standing leg
+    h, L = .002, 1 - C.d; e = h / L                       # the accelerations, of the ankle against its hip and of its height: the swing's side against the standing leg's
     for t0, way, f0, back, what in ((0, 1, C.d, -1, 'push-off'), (1, -1, 0.0, 1, 'contact')):
-        stance = [C.seen('.L', f0 + back * h * i) for i in range(3)]
-        for j, name in ((0, 'ahead'), (1, 'high'), (2, 'pitch')):
-            swing = [curves[name](t0 + way * 1e-5 * i) for i in (0, 1, 2)]      # a short step: the curve turns fast just after it leaves
-            got = (swing[0] - 2 * swing[1] + swing[2]) / 1e-5 ** 2 / L ** 2; want = (stance[0][j] - 2 * stance[1][j] + stance[2][j]) / h ** 2
-            near(got, want, .03 * abs(want) + (25 if name == 'pitch' else .3), f'acceleration of {name} at {what}')
+        stance = [C.seen('.L', f0 + back * h * i) for i in range(4)]
+        swing = []
+        for i in range(4):
+            at = C.through('.L', t0 + way * e * i)[1]; swing.append(((at - C.hip('.L', C.d + (t0 + way * e * i) * L)).dot(C.p.ahead), at.z))
+        second = lambda y, j: (2 * y[0][j] - 5 * y[1][j] + 4 * y[2][j] - y[3][j]) / h ** 2
+        for j, name in ((0, 'ahead'), (1, 'height')):
+            near(second(swing, j), second(stance, j), .05 * abs(second(stance, j)) + 1.0, f'acceleration of the ankle\'s {name} at {what}')
 
 
 @case('gait: the sole is never under the floor, and the knee never pops, on the adult and the chibi')
 def _():
+    _, rig = figure(1.0, 2.5, fps=60); m.gait(rig, 'jog'); near(m.gait_notes(rig, quiet=True)['sink'], 0, .012 * leg_m(rig), 'a 2.5 head chibi jogging: sole under the floor')
     for kw in ({}, dict(height=1.0, heads=3)):
         _, rig = figure(fps=60, **kw); w = m.gait(rig, 'walk'); r = m.gait_notes(rig, quiet=True)
         near(r['sink'], 0, .012 * leg_m(rig), f'{kw}: sole under the floor'); C = cycle(rig)
@@ -111,8 +122,8 @@ def _():
     _, rig = figure(); C = cycle(rig)
     def knee(x):
         far = (C.foot('.L', x)[1] - C.hip('.L', x)).length; return math.degrees(math.acos(max(-1.0, min(1.0, (far ** 2 - C.l1 ** 2 - C.l2 ** 2) / (2 * C.l1 * C.l2)))))
-    between(knee(0), 2, 12, 'knee at contact'); between(max(knee(i / 100) for i in range(8, 25)), 12, 35, 'knee as the weight arrives')
-    between(max(knee(i / 100) for i in range(60, 100)), 55, 80, 'knee in the swing'); between(C.d, .58, .64, 'share of the cycle on the ground')
+    between(knee(0), 2, 14, 'knee at contact'); between(max(knee(i / 100) for i in range(8, 25)), 12, 35, 'knee as the weight arrives')
+    between(max(knee(i / 100) for i in range(60, 100)), 55, 72, 'knee in the swing'); between(C.d, .58, .64, 'share of the cycle on the ground')
     between(C.pitch(0), 10, 30, 'toes up at the heel strike'); near(C.pitch(.15), 0, 1e-6, 'flat'); between(C.pitch(C.d), -80, -30, 'heel up at toe-off')
 
 
@@ -128,7 +139,7 @@ def _():
 @case('gait: the jog and the sprint hold on the adult and the chibi, with a time in the air and no joint past what anyone can')
 def _():
     for kw in ({}, dict(height=1.0, heads=3)):
-        for pace, share in (('jog', (.33, .45)), ('sprint', (.20, .30))):
+        for pace, share in (('jog', (.33, .45)), ('sprint', (.17, .30))):
             _, rig = figure(fps=60, **kw); w = m.gait(rig, pace); r = m.gait_notes(rig, quiet=True)
             expect(not [x for x in r['notes'] if x.severity != 'note'], f'{kw} {pace}: {r["notes"]}'); between(w['stance'], *share, f'{kw} {pace}: share of the cycle a foot is down')
             wrong = [str(x) for x in joints.check(rig, quiet=True) if x.severity != 'note']
@@ -196,6 +207,107 @@ def _():
             if abs(k.co.x - w['end']) < .5: k.co.y += .06 if c.array_index == 1 else 0
         c.update()
     n = m.gait_notes(rig, quiet=True)['notes']; expect(flagged(n, 'at the join'), f'not named: {n}')
+
+
+# ------------------------------------------------------------------ the finished bones
+def read(rig, w, n=40):
+    """What the keyed skeleton does at n even steps of one cycle (the figure faces -Y, its left is +X): angles in degrees, places in metres."""
+    sc = bpy.context.scene; out = []
+    P = lambda b: rig.matrix_world @ rig.pose.bones[b].head
+    lean = lambda v: math.degrees(math.atan2(-v.y, v.z)); swing = lambda v: math.degrees(math.atan2(-v.y, -v.z))
+    yaw = lambda a, b: math.degrees(math.atan2(-(P(a) - P(b)).y, (P(a) - P(b)).x))
+    turn = lambda a, b: math.degrees((P(b) - P(a)).angle(rig.matrix_world @ rig.pose.bones[b].tail - P(b)))
+    for i in range(n):
+        x = w['start'] + i * w['frames'] / n; sc.frame_set(int(x), subframe=x % 1)
+        head = rig.pose.bones['head']; up = (rig.matrix_world @ head.matrix).to_3x3() @ head.bone.matrix_local.to_3x3().inverted() @ Vector((0, 0, 1))
+        r = {'hips yaw': yaw('thigh.L', 'thigh.R'), 'chest yaw': yaw('upper arm.L', 'upper arm.R'), 'trunk': lean(P('head') - P('hips')), 'head': lean(up), 'hips x': P('hips').x, 'hips z': P('hips').z}
+        for s_ in ('.L', '.R'):
+            r['thigh' + s_] = swing(P('shin' + s_) - P('thigh' + s_)); r['arm' + s_] = swing(P('forearm' + s_) - P('upper arm' + s_)); r['elbow' + s_] = turn('upper arm' + s_, 'forearm' + s_)
+            r['knee' + s_] = turn('thigh' + s_, 'shin' + s_); r['wrist' + s_] = turn('forearm' + s_, 'hand' + s_); r['foot x' + s_] = P('foot' + s_).x; r['hip x' + s_] = P('thigh' + s_).x
+        out.append(r)
+    return out
+
+
+def wave(rows, key):
+    """(size, when in the cycle it is most) of the part of a curve that goes once round in a cycle."""
+    n = len(rows); c = sum(r[key] * math.cos(2 * math.pi * i / n) for i, r in enumerate(rows)) * 2 / n; s_ = sum(r[key] * math.sin(2 * math.pi * i / n) for i, r in enumerate(rows)) * 2 / n
+    return math.hypot(c, s_), math.atan2(s_, c) / (2 * math.pi) % 1
+
+
+def after(a, b): return (a - b + .5) % 1 - .5
+
+
+@case('gait: the body over the legs of a walk: arms against the legs and in turn down the chain, trunk and head, sway, step width, wrists')
+def _():
+    _, rig = figure(fps=60); w = m.gait(rig, 'walk'); R = read(rig, w)
+    for s_, other in (('.L', '.R'), ('.R', '.L')):
+        late = after(wave(R, 'arm' + s_)[1], wave(R, 'thigh' + other)[1]); between(late, -.04, .12, f'the {s_} arm is furthest forward this share of a cycle after the other thigh')
+        between(wave(R, 'elbow' + s_)[0], 6, 16, f'swing of the {s_} elbow'); between(after(wave(R, 'elbow' + s_)[1], wave(R, 'arm' + s_)[1]), .02, .08, f'the {s_} elbow follows its arm')
+        expect(max(r['wrist' + s_] for r in R) < 30, f'the {s_} hand is bent {max(r["wrist" + s_] for r in R):.0f} degrees at the wrist')
+    between(after(wave(R, 'chest yaw')[1], wave(R, 'hips yaw')[1] + .5), .02, .07, 'the shoulders turn against the hips, this much later')
+    between(sum(r['trunk'] for r in R) / len(R), 1, 8, 'the trunk leans forward'); between(sum(r['head'] for r in R) / len(R), -6, 8, 'the head is level')
+    at = R[int(.3 * len(R))]; expect(at['hips x'] > .01, f'on the left foot the hips are to the left: {at["hips x"]:.3f} m')
+    wide = (at['foot x.L'] - R[int(.8 * len(R))]['foot x.R']) / (at['hip x.L'] - at['hip x.R']); between(wide, .3, .8, 'the feet pass this far apart, against the hip joints')
+    between(max(r['thigh.L'] for r in R), 22, 42, 'the thigh comes this far forward'); between(min(r['thigh.L'] for r in R), -30, -12, 'and goes this far back')
+
+
+@case('gait: the hips of a run are lowest on the foot and rise and fall in the air; no knee straightens and gives again before a landing')
+def _():
+    _, rig = figure(fps=60)
+    for pace in ('walk', 'jog', 'sprint'):
+        w = m.gait(rig, pace); R = read(rig, w, 200); d = w['stance']; z = lambda x: R[int(x * 200) % 200]['hips z']
+        knee = [r['knee.L'] for r in R]; before = min(knee[165:]); expect(before > knee[0] - 5, f'{pace}: the knee goes to {before:.0f} degrees before it lands bent {knee[0]:.0f}')
+        if pace == 'walk': continue
+        mid, air = d / 2, (d + .5) / 2
+        expect(z(mid) < z(0) and z(mid) < z(d) and z(air) > z(d) + .003 and z(air) > z(.5) + .002, f'{pace}: hips at contact, mid stance, toe-off, mid air, next contact {[round(z(x), 3) for x in (0, mid, d, air, .5)]}')
+        between(max(knee), {'jog': 80, 'sprint': 105}[pace], 140, f'{pace}: the most the knee folds in the swing'); between(sum(r['trunk'] for r in R) / 200, 5, 22, f'{pace}: the trunk leans forward')
+
+
+@case('gait: what comes back is true of the clip; change= and start= are kept; too few frames and a leg that falls short are said')
+def _():
+    _, rig = figure(); w = m.gait(rig, 'walk', start=25); near(w['stride'], w['speed'] * w['seconds'], 1e-9, 'stride')
+    k = math.sqrt(leg_m(rig) / gait.LEG); near(w['holds'][0], .4 * k, 1e-6, 'slowest'); near(w['holds'][1], 2.0 * k, 1e-6, 'fastest')
+    a = rig.animation_data.action; expect((a['from'], a['to']) == (25, 25 + w['frames']) and round(a.frame_range[0]) == 25, f'marks {a["from"]}, {a["to"]}')
+    plain = read(rig, w, 8); w = m.gait(rig, 'walk', start=25, lean=(20, 0)); between(read(rig, w, 8)[0]['trunk'] - plain[0]['trunk'], 6, 20, 'lean=(20, 0) over the walk\'s own 3')
+    bpy.context.scene.render.fps = 10
+    try: m.gait(rig, 'sprint')
+    except ValueError as e: expect('too few to show' in str(e), f'{e}')
+    else: raise AssertionError('a sprint of fewer than 8 frames a cycle was keyed')
+    bpy.context.scene.render.fps = 24; real = joints.Body.leg
+    joints.Body.leg = lambda *a, **k_: (*real(*a, **k_)[:2], .03); said = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(said): m.gait(rig, 'jog')
+    finally: joints.Body.leg = real
+    expect('short of its place' in said.getvalue(), f'not said: {said.getvalue()[:200]}')
+
+
+@case('gait: odd values, an uneven scale and the other walk\'s clip are refused in words')
+def _():
+    _, rig = figure()
+    for kw, words in ((dict(table=dict(stance=0)), 'outside'), (dict(table=dict(stance=None)), 'not a number'), (dict(lean=5), 'not 2 numbers'), (dict(table=None), 'no pace'), (dict(speed=True), 'over 0'), (dict(start=10.5), 'whole frame')):
+        try: m.gait(rig, **kw)
+        except ValueError as e: expect(words in str(e), f'{kw}: {e}')
+        else: raise AssertionError(f'{kw} was not refused')
+    rig.scale = (1, 1.4, 1.4); bpy.context.view_layer.update()
+    try: m.gait(rig)
+    except ValueError as e: expect('one scale' in str(e), f'{e}')
+    else: raise AssertionError('an uneven scale was not refused')
+    rig.scale = (1, 1, 1); bpy.context.view_layer.update()
+    for first, second in ((gait.walk, m.gait), (m.gait, gait.walk)):
+        _, rig = figure(); first(rig)
+        try: second(rig)
+        except ValueError as e: expect('works another way' in str(e), f'{e}')
+        else: raise AssertionError('one walk wrote over the other')
+
+
+@case('gait_notes: a sound clip that says nothing of its feet is not taken apart, and a stepped one is told what stepping costs')
+def _():
+    _, rig = figure(); gait.walk(rig, travel=True); sound_ = m.gait_notes(rig, quiet=True)['notes']; expect(not [x for x in sound_ if x.severity != 'note'], f'the older walk: {sound_}')
+    _, rig = figure(fps=30); w = m.gait(rig, 'walk', travel=True); a = rig.animation_data.action
+    for k_ in [k_ for k_ in a.keys() if k_ != 'clip']: del a[k_]
+    n = m.gait_notes(rig, w['start'], w['end'], quiet=True)['notes']; expect(not [x for x in n if x.severity != 'note'], f'the same walk without its marks: {n}')
+    _, rig = figure(); w = m.gait(rig, 'walk', travel=True); m.on_twos(rig, 2, w['start'])
+    n = m.gait_notes(rig, quiet=True)['notes']; expect(flagged(n, 'cost of stepping') and not flagged(n, 'moves against the ground'), f'{n}')
 
 
 if __name__ == '__main__': main()

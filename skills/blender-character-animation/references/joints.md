@@ -83,26 +83,27 @@ One cycle is two steps. 0 is the heel of one foot landing.
 
 ## Computed gaits
 
-`motion.gait` (scripts/paces.py) makes one cycle from a small table. A standing foot is placed first, going back at the ground's speed, and the leg is solved to it. In the air the ankle runs on one curve that leaves with the speed and acceleration it had on the ground and lands with those it will have. The idea of one table a pace is Andrew DiZenzo's (anime-pilot, MIT); code and numbers are ours. Lengths below are for a hip 0.87 m up; other legs get speed and time by the square root of their length.
+`motion.gait` (scripts/paces.py) makes one cycle from a small table. A standing foot is placed first, going back at the ground's speed, and the leg is solved to it. In the air the thigh and the knee each run on a curve of their own; near the ground the ankle passes over to the standing leg's position, speed and acceleration. The idea of one table a pace is Andrew DiZenzo's (anime-pilot, MIT); code and numbers are ours. Lengths below are for a hip 0.87 m up; other legs get speed and time by the square root of their length.
 
 | What | Walk | Jog | Sprint | Source |
 |---|---|---|---|---|
-| Speed held, m/s | 1.40 (0.4 to 2.0) | 3.0 (2 to 5) | 7.0 (5 to 9) | walk: K; the ranges are house |
-| Cycle, s | 1.05 | 0.72 | 0.53 | walk: K; jog: W; sprint: house |
-| A foot is down | .60 | .39 | .22 | walk: K; jog: W, .40 at 3 m/s and .38 at 4 and 5; sprint: X's trend |
-| Knee at contact / most standing / at toe-off | 10 / 22 / 40 | 17 / 47 / 20 | 29 / 55 / 25 | walk: K. Published jog: 7 / 36 / 12 (Y), 14 / 34 / 13 (Z). Published sprint: 15 / 32 / 20 at 7 m/s (Y), 28 and 25 at 9.9 m/s (AA) |
-| Knee in the swing | 68 | 87 | 132 | walk: K, 64. jog: Z, 94. sprint: AA, 148 at 9.9 m/s |
-| Hips | 4 cm rise and fall, 3 cm each way to the side, 5 degrees of drop | higher in the air | higher in the air | walk: K, L, M; runs: house |
+| Speed held, m/s | 1.40 (0.4 to 2.0) | 3.0 (2 to 5) | 7.0 (5 to 9) | walk: K; the ranges are house; a figure may refuse the ends of one |
+| Cycle, s | 1.05 | 0.72 | 0.62 | walk: K; jog: W; sprint: X |
+| A foot is down | .60 | .39 | .21 | walk: K; jog: W, .40 at 3 m/s and .38 at 4 and 5; sprint: X gives .235 |
+| Knee at contact / most standing / at toe-off | 11 / 28 / 39 | 20 / 48 / 19 | 30 / 56 / 33 | walk: K, 6 / 20 / 40. jog: 7 / 36 / 12 (Y), 14 / 34 / 13 (Z). sprint: 15 / 32 / 20 at 7 m/s (Y) |
+| Knee in the swing | 66 | 95 | 122 | walk: K, 64. jog: Z, 94. sprint: AA, 148 at 9.9 m/s |
+| Thigh against the vertical | -19 to 38 | -27 to 43 | -37 to 64 | `gait.walk`: -21 to 28. sprint: AA, -29 to 70. jog: house |
+| Hips | 4 cm up and down, 3 cm each way to the side, 5 degrees of drop | lowest over the foot, highest in the air | the same | walk: K, L, M; runs: house |
 | Shoulders against hips, each way | 9 degrees | 13 | 18 | house |
 | Arms at the shoulder | 10 ahead, 24 back | elbow near 90 | elbow near 95 | walk: O, P; runs: house |
 
-Two numbers differ from the issue that asked for this. It gave a jog .23 of the cycle on the ground and a sprint .165: one author's choice for a drawn run with a long time in the air. Measured runners stand longer (W, X). `stance=.23` asks for the other.
-
-The jog's knee stands some 10 degrees deeper than measured and lands some way ahead of the hip; both read as weight on a mannequin.
+For a walk at its own pace `gait.walk` is the closer one to measurement. Two numbers differ from the issue that asked for these paces. It gave a jog .23 of the cycle on the ground and a sprint .165: one author's choice for a drawn run with a long time in the air. Measured runners stand longer (W, X). `stance=.23` asks for the other. The jog and sprint knees stand some 10 to 25 degrees deeper than measured.
 
 **Short legs.** Feet that are long for the leg (infant, toddler, chibi) take quicker and shorter steps, land and leave flatter, rise and fall less, sway more, draw the swinging hip up and bend the swinging foot up further than people do, so that the knee stays low and the long foot clears (house). A chibi's sprint has 8 frames a cycle at 24 a second; use 60 where it is seen up close.
 
-**What `gait_notes` measures** on sound clips of all ages and the chibi at 24, 30 and 60 frames a second: slide under .01 of the leg (line .012 in a frame, .02 in a contact), sole at most .012 under the floor (line), none over it (.02), and a change of the ankle's speed over the ground of .05 to .8 of the speed of travel across a landing (line .8; under 14 frames a cycle it is only noted). That last line is wide: a landing that stops dead is about 1, so a small snap passes.
+**A run in a game** wants 60 frames a second: between two frames a sprinting foot sags into the floor by about 6 mm at 24, though `gait` adds keys on half frames there (19 mm without them). `on_twos` on a figure that travels slides the standing foot by what it covers in the held frames.
+
+**What `gait_notes` measures** on the foot's bones and the kit's sole, not the skin (a skinned heel rolls 4 to 8 mm more as it lands): slide (line .012 of the leg in a frame, .02 in a contact), sole under the floor (.012) and over it (.02), and the change of the ankle's speed across a landing (.8 of the speed of travel; under 14 frames a cycle only noted). That last line is wide: a landing that stops dead is about 1, so a small snap passes. It does not look at arms, head or trunk.
 
 ## Jump and landing
 

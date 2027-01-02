@@ -106,7 +106,8 @@ def cycle(target):
 def on_twos(target, step=2, start=1):
     """Hold each drawing for `step` frames, like hand-drawn animation: 2 is standard anime, 3 is a limited, posed look. Keep the camera and
     effects on ones. Leave smooth 3D-looking work alone. The travel of a computed gait (gait(..., travel=True)) stays on ones: a figure that steps over the ground
-    in jerks makes the world stutter."""
+    in jerks makes the world stutter. The cost: a standing foot is then held while the figure goes on, and slides by what it covers in the held frames.
+    On a rig with no bone above the hips, the travel and the bounce of the hips are on one bone and all of it stays on ones."""
     ad = target.animation_data; top = [f'pose.bones["{b.name}"].location' for b in target.data.bones if not b.parent] if ad and ad.action and 'covered' in ad.action else []
     for c in of(target):
         if c.data_path in top: continue
@@ -120,7 +121,7 @@ def gait(rig, table='walk', speed=None, name=None, start=1, travel=False, names=
     the last key. The standing foot goes back at exactly the ground's speed. speed: metres a second (left out: the pace's own for legs of this length); a speed
     the pace or the figure cannot do is refused, with the speed that it can. travel=True moves the figure, on the bone above the hips; else it stays on the spot and the
     ground runs. change: any entry of the table, such as lean=(12, 6). Returns {'action', 'start', 'end', 'frames', 'speed', 'stride' (metres a cycle), 'stance',
-    'seconds', 'travel' ({frame: metres covered}), 'holds' (the speeds this pace holds on this figure)}. See paces.py."""
+    'seconds', 'travel' ({frame: metres covered}), 'holds' (the table's speeds on legs this long; a figure may refuse the ends)}. See paces.py."""
     import paces
     return paces.gait_(rig, table, speed, name, start, travel, names, **change)
 
