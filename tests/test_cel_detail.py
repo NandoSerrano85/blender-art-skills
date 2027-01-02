@@ -462,7 +462,28 @@ def _():
     for camera in (False, True):
         low, places, notes = boxed(1.0, camera); expect(low < .004 * .5 and places, f'in a room of 1 m, camera {camera}: the line keeps {low * 1000:.2g} mm, {len(places)} places')
     low, places, notes = boxed(.12)
-    expect(abs(low - .004) < 2e-4 and not places and any('left out' in n for n in notes), f'shut in a small box: {low}, {places[:2]}, {notes}')
+    expect(abs(low - .004) < 2e-4 and not places and any('left out' in n and 'closed room' in n for n in notes), f'shut in a small box: {low}, {places[:2]}, {notes}')
+
+
+@case('the clamp thins inside a room of walls, closed or not, and leaves what a coat covers')
+def _():
+    def walled(walls, camera=None):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        a = ball('one', t.toon('a', BASE), radius=.05); o = ball('two', t.toon('b', BASE), radius=.05, at=(.102, 0, 0))
+        stone = t.toon('wall', BASE)
+        for name, size, at in list((('left', (.02, 2, 2), (-1, 0, 0)), ('right', (.02, 2, 2), (1, 0, 0)), ('front', (2, .02, 2), (0, -1, 0)),
+                                    ('back', (2, .02, 2), (0, 1, 0)), ('floor', (2, 2, .02), (0, 0, -1)), ('lid', (2, 2, .02), (0, 0, 1))))[:walls]:
+            b.box(name, size, at=at, material=stone)
+        if camera:
+            cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); bpy.context.scene.collection.objects.link(cam); cam.location = camera; bpy.context.scene.camera = cam
+        bpy.context.view_layer.update(); t.ink([a, o], .004, clamp=.45); return float(shares(a).min())
+    free = walled(0); expect(free < .3, f'2 mm between two balls, 4 mm line: {free:.2f}')
+    for walls, camera in ((6, None), (5, None), (4, (0, 0, 3)), (6, (.5, .5, .5))):
+        got = walled(walls, camera); expect(abs(got - free) < .02, f'{walls} walls, camera {camera}: the line keeps {got:.2f} of its width in place of {free:.2f}')
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    a = ball('one', t.toon('a', BASE), radius=.05); o = ball('two', t.toon('b', BASE), radius=.05, at=(.102, 0, 0))
+    coat = ball('coat', t.toon('coat', BASE), radius=.11, at=(.051, 0, 0)); bpy.context.view_layer.update(); t.ink([a, o], .004, clamp=.45)
+    expect(shares(a).min() > .99, f'covered by a coat, the line keeps {shares(a).min():.2f}')
 
 
 @case('one touch of two materials silences only the wedge beside it, and one material is named')

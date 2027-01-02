@@ -61,18 +61,25 @@ def _look(o, depsgraph):
     finally: ev.to_mesh_clear()
 
 
-def _open(tree, p, n, reach):
-    """Can this point be seen? Rays fan out over the side the surface faces; FREE of them must meet nothing within `reach`, not counting
-    those that go steeply down (so a floor under a figure changes nothing, and nothing is seen up a sleeve or a hem). A point under
-    clothes, or a sole on a floor, has none: a line there shows to nobody."""
+FREE = 3                                                    # rays that must get out before a point counts as one that can be seen
+LOW = -0.02                                                 # and none of them downward: up the inside of a hem is not where anything is looked at from, and a floor then changes nothing
+
+
+def _open(tree, p, n, reach, need=FREE, low=LOW, box=None):
+    """Can this point be seen? Rays fan out over the side the surface faces; `need` of them must meet nothing within `reach`, not
+    counting those that go below `low` (so a floor under a figure changes nothing, and nothing is seen up a sleeve or a hem). A point
+    under clothes, or a sole on a floor, has none: a line there shows to nobody. box: (low, high) corners; a ray is out once it leaves it."""
     a = n.orthogonal().normalized(); b = n.cross(a); free = 0
     for up in (8, 35, 65):
         c, s = math.cos(math.radians(up)), math.sin(math.radians(up))
         for k in range(12):
             d = (a * math.cos(k * math.pi / 6) + b * math.sin(k * math.pi / 6)) * c + n * s
-            if d.z >= LOW and tree.ray_cast(p, d, reach)[0] is None:
+            if d.z < low: continue
+            far = reach
+            if box: far = max(0.0, min(((box[d[i] > 0][i] - p[i]) / d[i] for i in range(3) if abs(d[i]) > 1e-9), default=reach))
+            if tree.ray_cast(p, d, far)[0] is None:
                 free += 1
-                if free >= FREE: return True
+                if free >= need: return True
     return False
 
 
@@ -90,8 +97,6 @@ def _pieces(faces):
 MEASURED = ('MESH', 'CURVE', 'SURFACE', 'FONT')             # what evaluates to faces; a metaball or an instance is named as not measured
 JOIN = 3                                                    # line widths round the faces where two pieces cross that count as their join
 POSE = '.ink pose '                                         # a text in the .blend for each clamped object: points of the shape that was measured. No exporter reads a text
-FREE = 3                                                    # rays that must get out before a point counts as one that can be seen
-LOW = -0.02                                                 # and none of them downward: up the inside of a hem is not where anything is looked at from, and a floor then changes nothing
 
 
 def _seen():
@@ -122,6 +127,7 @@ class _Drawn:
         self.everything = BVHTree.FromPolygons(co, tris) if tris else None
         box = {o: tuple(Vector(map(f, zip(*look[0]))) for f in (min, max)) for o, look in self.looks.items() if look[0]}
         span = lambda boxes: (Vector(map(min, zip(*(b[0] for b in boxes)))), Vector(map(max, zip(*(b[1] for b in boxes)))))
+        self.box = box
         low, high = span(list(box.values())) if box else (Vector(), Vector())
         self.size = (high - low).length or 1.0
         around = set()                                      # a sky ball or a room holds everything else: it stands in nothing's way of being seen
@@ -180,6 +186,14 @@ class _Drawn:
 
     def visible(self, p, n): return _open(self.solid, p, n, self.size)
 
+    def uncovered(self, p, n, a, b):
+        """For the clamp: is this point between the objects a and b open to anything but what lies close round the two? A coat over them
+        hides it; the walls of a room do not, however closed. A line thinned where nobody looks costs nothing and a missed one shows, so
+        one ray that gets away is enough, in any direction."""
+        low = Vector(map(min, self.box[a][0], self.box[b][0])); high = Vector(map(max, self.box[a][1], self.box[b][1]))
+        near = max(min(high - low), 0.15 * (high - low).length); pad = Vector((near,) * 3)
+        return _open(self.everything, p, n, self.size, 1, -1.0, (low - pad, high + pad))
+
 
 def _skin_points(o, depsgraph):
     """The points of the skin as drawn, in the object's own axes at its size in the world: moving or turning the object changes nothing."""
@@ -230,8 +244,8 @@ def _room(obj, width, share, d=None):
     """For toon.ink(clamp=): at every point of the stored mesh, the share of `width` that the line may keep so as to take no more than
     `share` of the gap in front of it. The gap is measured from the points as drawn, along their normals and eight ways 30 degrees off
     them, to the nearest surface of anything visible that faces back, past the point's own neighbourhood (its faces and those that share a
-    point with them), past the wedge beside a join and past joined pieces of one material, as gaps() does. Points that nothing can see
-    are left alone. A point of the stored mesh takes the least of the points drawn from it (both sides of a Mirror, both faces of a
+    point with them), past the wedge beside a join and past joined pieces of one material, as gaps() does. Points that something close
+    round them covers are left alone (d.uncovered: a room or a sky does not). A point of the stored mesh takes the least of the points drawn from it (both sides of a Mirror, both faces of a
     thickness), and all points at one place take the same (a mesh out of a file is split at its seams). d: _scene_for, when measuring
     several. Returns (the shares, {names of joined pieces that stand close enough to have mattered})."""
     from mathutils.kdtree import KDTree
@@ -285,7 +299,7 @@ def _room(obj, width, share, d=None):
                 held = max(LEAST, share * gap / line)
                 if d.facing[k].dot(way) <= -0.3:
                     j = stored.find(from_[i])[1]
-                    if held < left[j] and d.visible(p + n * min(eps, gap / 2), n): left[j] = held
+                    if held < left[j] and d.uncovered(p + n * min(eps, gap / 2), n, obj, d.owner[k]): left[j] = held
                 break
     place = [min(j for _, j, _ in stored.find_range(v.co, 1e-7 / size)) for v in me.vertices]    # points at one place are one: a mesh out of a file is split there
     low, near = {}, {}
@@ -389,7 +403,7 @@ def gaps(objs=None, quiet=False):
                     f'{o.name}: its line and the one across close the gap to {to}, {w["both"] * 1000:.3g} mm of line in {w["gap"] * 1000:.2g} mm, {where}: the gap is solid ink')
             notes.append(should(said, 'toon.ink(obj, width, clamp=0.45) on both sides, a vertex group that thins the line there, or a wider gap', object=o.name))
         for x in places: x['at'] = tuple(x['at']); del x['both']
-        if unseen: notes.append(note(f'left out: {unseen} points where a line meets a surface that nothing outside can see, as under clothes or inside a closed thing', 'Nothing to do unless the clothes come off'))
+        if unseen: notes.append(note(f'left out: {unseen} points where a line meets a surface that nothing outside can see, as under clothes, inside a closed thing or in a closed room', 'Under clothes there is nothing to do. In a closed room, hide its walls and ask again'))
         if not looked: notes.append(note('nothing was measured: no point of the lines asked about was found', 'Check that the outlined objects are visible and have faces'))
         if spared:
             names = sorted({x for pair in spared for x in pair}); joined = sorted(spared)
