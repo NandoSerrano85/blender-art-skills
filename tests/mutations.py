@@ -3665,7 +3665,7 @@ FIXES = [
      'want[beside] = 1 - far * far * (3 - 2 * far)', 'want[beside] = 0 * far',
      'test_nature', 'the verge leaves no bare band'),
     ('a painted leaf takes a strong sun of the user', [N + 'land.py'],
-     'or next((x for x in suns if x.data.energy >= 50), None) or sun()', 'or sun()',
+     'or next((x for x in suns if x.data.energy >= 50), None)', 'or None',
      'test_nature', 'adds no second sun'),
     ('a painted leaf takes a land.sun of any name', [N + 'land.py'],
      "or next((x for x in suns if x.get('land sun')), None) or", 'or',
@@ -4016,13 +4016,13 @@ FIXES = [
      'if any(a is None or a.name not in sc.objects for a in lamps):', 'if False:',
      'test_nature', 'each sun has a leaf'),
     ('each sun has a leaf paint of its own', [N + 'land.py'],
-     '*((lamp.name,) if lamp else ())', '',
+     '*((lamp.name,) if lamp else ()), ', '',
      'test_nature', 'each sun has a leaf'),
     ('a leaf paint made before is given the sun that is there now', [N + 'land.py'],
      'for d in m.node_tree.animation_data.drivers: d.driver.variables[0].targets[0].id = lamp', 'pass',
      'test_nature', 'each sun has a leaf'),
     ('stone and turf paint add no lamp', [N + 'land.py'],
-     "if kind == 'leaf' else None           #", 'if True else None           #',
+     "if kind == 'leaf' and not unlit else None           #", 'if not unlit else None           #',
      'test_nature', 'each sun has a leaf'),
     ('damp earth is darker', [N + 'land.py'],
      "n.ramp(n.math('ADD', attr('damp'), off(n.noise(1.3, 3), .6)), .42, .72), .6)", "n.ramp(n.math('ADD', attr('damp'), off(n.noise(1.3, 3), .6)), .42, .72), 0.0)",
@@ -9366,7 +9366,7 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'lighter by the lift', 'an object of two paints', 'look file: kinds and a tinted line', 'draws the shade where')      # cases that only a picture can tell: their entries run with Eevee, the others go without
+DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'lighter by the lift', 'an object of two paints', 'look file: kinds and a tinted line', 'looks as the paint in blender', 'where two levels swap', 'draws the shade where')      # cases that only a picture can tell: their entries run with Eevee, the others go without
 LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
 RUNNING, STOP = set(), threading.Event()
 

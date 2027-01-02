@@ -12,8 +12,9 @@ import contextlib, math, os, re
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'motion.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Matrix, Quaternion, Euler
-import finding, joining
+import finding, gamedata, joining
 from finding import must, note, should
+from gamedata import socket, event      # what a game needs beside the clips: m.socket(rig, 'hand.R', 'socket_hand.R'), m.event(clip, 'step', 7)
 
 
 # ------------------------------------------------------------------ curves
@@ -643,11 +644,14 @@ def check_loop(target, length, start=1, tolerance=0.02, posed=False):
     return not bad
 
 
-def export_gltf(path, rig, meshes=None, check=True):
+def export_gltf(path, rig, meshes=None, check=True, props=()):
     """Write the rig, its skinned meshes and every clip to a .glb (or .gltf) that a game engine or web viewer reads the same way Blender shows
     it: only this character, clips starting at time 0 under their own names, the rest pose as the bind pose, helper bones left out.
     A looping game clip keeps the repeated pose as its last key (render frames stop one short, a game clip does not). Returns
     rig_check.gltf_report(path): what the file really contains, with notes on anything lost.
+    Sockets (socket(), or any empty parented to a bone) are written as nodes under their joints. Events (event(), or pose markers) are written
+    beside the file (fish.events.json) as seconds from the start of their clip. props: names of custom properties of the rig, the meshes and
+    the sockets to write as the extras of their nodes; no others are written.
     The file holds the mesh, the skin, the shape keys and the clips. It does not hold a look that Blender works out: a cel material arrives white,
     a procedural one blank, and an outline made by a modifier (toon.ink) is not written. The notes say so for each; toon.ink_mesh puts the
     outline in the mesh, where it is exported as a second part of the same mesh.
@@ -655,8 +659,8 @@ def export_gltf(path, rig, meshes=None, check=True):
     the shadow edge, the light and the outline widths, for the engine to rebuild. The report's 'look' is its path, or None."""
     if not hasattr(bpy.ops.export_scene, 'gltf'): raise RuntimeError('This Blender has no glTF exporter: enable the add-on "glTF 2.0 format" (io_scene_gltf2).')
     meshes = meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
+    held = gamedata.Carried(rig, meshes, props); held.unchosen(); clips = _events([rig, *meshes, *_faces(meshes)])
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
-    for o in vl.objects: o.select_set(o == rig or o in meshes)
     vl.objects.active = rig; faint, veiled = [], set()                      # the exporter writes the tint of a sheen and forgets its weight: for as long as it runs, the tint is as faint as the sheen
     for m in {s.material for o in meshes for s in o.material_slots if s.material and s.material.node_tree}:
         for n in m.node_tree.nodes:
@@ -664,8 +668,10 @@ def export_gltf(path, rig, meshes=None, check=True):
                 t = n.inputs['Sheen Tint']; faint.append((t, was := tuple(t.default_value))); t.default_value = [c * w for c in was[:3]] + [1]
             elif n.type == 'BSDF_PRINCIPLED' and (n.inputs['Sheen Weight'].is_linked or 0 < n.inputs['Sheen Weight'].default_value < 1) or n.type == 'GROUP' and n.node_tree and any(x.type == 'BSDF_PRINCIPLED' and 0 < x.inputs['Sheen Weight'].default_value < 1 for x in n.node_tree.nodes): veiled.add(m.name)
     try:
-        bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
-                                  export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True)
+        with held.ready():
+            for o in vl.objects: o.select_set(o == rig or o in meshes or o in held.sockets)
+            bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
+                                      export_anim_slide_to_zero=True, export_anim_single_armature=False, export_def_bones=any(not b.use_deform for b in rig.data.bones), export_rest_position_armature=True)
     except RuntimeError as e:                               # Blender 5.0 stops at a strip that has lost its slot, 5.3 leaves the clip out
         bare = [a.name for o in [rig, *_faces(meshes)] for a, slot in _clips(o).items() if slot is None and curves(a)]
         if bare: raise RuntimeError(f'the glTF exporter stopped, and the clip {", ".join(bare[:3])} has no slot on its strip. Give the strip its slot: strip.action_slot = strip.action_suitable_slots[0]') from e
@@ -674,6 +680,7 @@ def export_gltf(path, rig, meshes=None, check=True):
         for t, was in faint: t.default_value = was
         for o, was in before: o.select_set(was)
         vl.objects.active = active
+    gamedata.patch_gltf(path, held.values(), {held.name(o) for o in held.sockets}); timed, late = gamedata.write_events(path, clips, gamedata.spans_gltf(path), bpy.context.scene.render.fps_base); held.notes += late
     import look                                             # a toon material and a modifier's outline are not in the file: they go in a file beside it
     said, written = [], None
     if look.drawn(meshes):
@@ -683,7 +690,7 @@ def export_gltf(path, rig, meshes=None, check=True):
             said = [should(f'the look file was not written, so an engine has nothing to rebuild the cel look from: {e}{old}', 'Put that right and call toon.look(meshes, path)')]
     elif os.path.isfile(look.beside(path)): said = [should(f'{os.path.basename(look.beside(path))} lies beside the file and nothing here is drawn as cel: it is from an earlier export', 'Delete it, or an engine will apply it')]
     if not check:
-        finding.show(finding.about(said, os.path.basename(path), 'motion.export'), '  '); return path
+        finding.show(finding.about(held.notes + said, os.path.basename(path), 'motion.export'), '  '); return path
     import rig_check
     r = rig_check.gltf_report(path, held=[a.name for a in _held([rig, *_faces(meshes)])])
     keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
@@ -693,12 +700,12 @@ def export_gltf(path, rig, meshes=None, check=True):
     if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
     if veiled: r['notes'].append(should(f'the sheen of {", ".join(sorted(veiled)[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material (hero.build), or give the sheen one plain strength'))
     if keys > r['shape_keys']: r['notes'].append(must(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written', 'Apply or remove it first'))
-    r['look'] = written; r['notes'] += said + leaving.carried(meshes)
-    print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
+    r['look'] = written; r['notes'] += said + held.notes + held.check(r, clips) + leaving.carried(meshes); r['events_file'] = timed
+    print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}{_carried(r)}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
 
-def export_fbx(path, rig=None, meshes=None, check=True):
+def export_fbx(path, rig=None, meshes=None, check=True, props=()):
     """Write a character (rig, skinned meshes, each clip of the rig as a take) or, with rig=None, plain meshes to a binary .fbx set up for
     a game engine, and return rig_check.fbx_report(path) with notes on what was lost or will arrive wrong.
 
@@ -711,6 +718,8 @@ def export_fbx(path, rig=None, meshes=None, check=True):
       bones        deform bones only when the rig has helpers, and no leaf bones at the tips
       smoothing    by face, which engines ask for
     Shape keys: an object that has them is written with its modifiers left out (Blender cannot apply both); the notes say which.
+    Sockets, events and props= as for export_gltf: sockets are null nodes under their bones, events lie beside the file with the takes' names.
+    With sockets every key is written (Blender thins them by default, which moved a socket 1.1 mm in Godot), so the file is larger.
     Takes are named "<rig>|<action>" by the exporter. A look that Blender works out (cel, procedural) is not in any file: the notes
     name each such material, as export_gltf does.
 
@@ -722,16 +731,21 @@ def export_fbx(path, rig=None, meshes=None, check=True):
     if rig is None and not meshes: raise ValueError('export_fbx needs a rig, or a list of meshes to write without one')
     meshes = list(meshes or [o for o in bpy.data.objects if o.type == 'MESH' and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)])
     import rig_check
-    with rig_check.out_of_edit(meshes): return _export_fbx(path, rig, meshes, check)
+    with rig_check.out_of_edit(meshes): return _export_fbx(path, rig, meshes, check, props)
 
 
-def _export_fbx(path, rig, meshes, check):
+def _export_fbx(path, rig, meshes, check, props):
     import rig_check
     notes = _handover(rig, meshes) + leaving.carried(meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
     for o in keyed if rig is None else ():
         bent = [m.object for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport and m.object]
         if any(b.matrix_basis != Matrix() for a in bent for b in a.pose.bones): notes.append(note(f'{o.name} has shape keys, so it is written at rest, not in the pose it is in'))
+    held = gamedata.Carried(rig, meshes, props, fbx=True); held.unchosen(); clips = _events([rig], lambda a: _take(rig, a)) if rig else {}
+    for a in (a for o in _faces(meshes) for a in _clips(o) if a.pose_markers and not (rig and a in _clips(rig))):
+        held.notes.append(must(f'the events of {a.name} are not written: FBX has takes for the rig only, and this is a clip of shape keys', 'Put the markers on a clip of the rig, or write a glTF'))
+    for a in sorted({a for o in meshes for a in _clips(o) if a.pose_markers and not (rig and a in _clips(rig))}, key=lambda a: a.name):
+        held.notes.append(should(f'the events of {a.name} are not written: ' + ('FBX has takes for the rig only, and this is a clip of a mesh' if rig else 'without a rig this export writes no clips'), 'Put the markers on a clip of the rig, or write a .glb (export.prop for a prop)'))
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     for o in vl.objects: o.select_set(o == rig or o in meshes)
     vl.objects.active = rig or meshes[0]
@@ -741,25 +755,34 @@ def _export_fbx(path, rig, meshes, check):
     try:                                                    # one curve that fits nothing keeps those of other characters out, and is taken away again
         for a in others:
             for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
-        with rig_check.cut_for_fbx(meshes, posed=rig is None):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
-            bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH'} if rig else {'MESH'}, apply_scale_options='FBX_SCALE_UNITS',
-                                     use_triangles=False, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
-                                     path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
-                                     bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False)
+        # a socket's keys can share an action with the rig, in a slot of their own: the exporter would write them as a take of the socket
+        theirs = {(a, slot.handle) for o in held.sockets for a, slot in _clips(o).items() if slot} - {(a, slot.handle) for a, slot in (_clips(rig).items() if rig else ()) if slot}
+        for a, handle in theirs:
+            if a in others: continue
+            for bag in [bag for layer in a.layers for strip in layer.strips for bag in strip.channelbags if bag.slot_handle == handle]: bars.append((bag, bag.fcurves.new('no such path, for the time of an export')))
+        with held.ready(), gamedata.only_properties(held.props) if held.props else contextlib.nullcontext():
+            for o in held.sockets: o.select_set(True)
+            with rig_check.cut_for_fbx(meshes, posed=rig is None):      # triangles as Blender draws them: the exporter's own cut loses normals and turns diagonals
+                bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types=({'ARMATURE', 'MESH'} if rig else {'MESH'}) | ({'EMPTY'} if held.sockets else set()), apply_scale_options='FBX_SCALE_UNITS', use_custom_props=bool(held.props),
+                                         use_triangles=False, mesh_smooth_type='FACE', use_tspace=all(o.data.uv_layers for o in meshes), use_mesh_modifiers=not keyed,
+                                         path_mode='COPY', embed_textures=True, add_leaf_bones=False, use_armature_deform_only=bool(rig) and any(not b.use_deform for b in rig.data.bones),
+                                         bake_anim=bool(rig), bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False,
+                                         bake_anim_simplify_factor=0.0 if held.sockets else 1.0)       # Blender thins the keys: a socket at arm's length then stands a millimetre off
     finally:
         for bag, c in bars: bag.fcurves.remove(c)
         for o, was in before: o.select_set(was)
         vl.objects.active = active
+    timed, late = gamedata.write_events(path, clips); notes += held.notes + late
     if not check:
-        return path
+        finding.show(finding.about(notes, os.path.basename(path), 'motion.export'), '  '); return path
     try: notes += rig_check.normals_apart(path, meshes, posed=rig is None, ours=True)
     except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
     try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'lengths': {}, 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
-             'notes': notes + [should(f'the file was written but could not be read back to check it: {e}')]}
+             'sockets': {}, 'properties': {}, 'events': {}, 'events_file': timed, 'notes': notes + [should(f'the file was written but could not be read back to check it: {e}')]}
         print(f'{path}: written, not checked'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  '); return r
-    r['notes'] = notes + r['notes']
+    r['notes'] = notes + r['notes'] + held.check(r, clips, gltf=False, closed={_take(rig, a): _closes(a, slot) for a, slot in _clips(rig).items()} if rig else None); r['events_file'] = timed
     left = sorted({m.name for o in keyed for m in o.modifiers if m.type != 'ARMATURE' and m.show_viewport})
     if left: r['notes'].append(should(f'{", ".join(o.name for o in keyed[:4])} has shape keys, so its modifiers ({", ".join(left[:4])}) were not written: Blender cannot apply modifiers and keep shape keys', 'Apply them by hand where the shape keys allow it'))
     if rig:
@@ -770,10 +793,29 @@ def _export_fbx(path, rig, meshes, check):
                 if a == o.data.shape_keys.animation_data.action: r['notes'].append(note(f'the clip {a.name} of the shape keys of {o.name} is not a take of its own: FBX has takes for the rig only, and this clip plays inside each of them'))
                 else: r['notes'].append(must(f'the clip {a.name} of the shape keys of {o.name} is not in the file: FBX has takes for the rig only, with the current clip of the shape keys inside each', 'Export a second file with that clip current, or write a glTF, which holds each clip'))
         if loose: r['notes'].append(should(f'{", ".join(loose[:4])} fits {rig.name} but belongs to nothing, so it is not in the file', 'Put it on a track of the rig'))
-        deform = [b.name for b in rig.data.bones if b.use_deform] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]
+        deform = [b.name for b in rig.data.bones if b.use_deform or any(c.use_deform for c in b.children_recursive)] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]          # a helper that deforming bones hang from is written too
         if r['joints'] != len(deform): r['notes'].append(must(f'{len(deform)} bones were to be written, {r["joints"]} are in the file', 'Look for bones that are hidden or on a disabled collection, and export again'))
-    print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
+    print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside{_carried(r)}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
+
+
+def _events(owners, named=lambda a: a.name):
+    """{name of the clip in the file: (its length in seconds, [(event, seconds from its start, frame)])}. The exporters start a clip at the
+    start of the action's frame range, its first key or the manual range, wherever a strip plays it."""
+    rate = gamedata.fps()
+    return {named(a): ((a.frame_range[1] - a.frame_range[0]) / rate, gamedata.of_clip(a, a.frame_range[0], rate)) for o in owners for a in _clips(o)}
+
+
+def _closes(act, slot):
+    """Does a clip end on the pose it starts with?"""
+    first, last = act.frame_range
+    return all(abs(c.evaluate(first) - c.evaluate(last)) < 1e-4 for c in _keyed(act, slot))
+
+
+def _carried(r):
+    """What the file holds for a game, for the one line an export prints."""
+    events = sum(len(v) for v in r['events'].values())
+    return ''.join(f', {n} {what}' for n, what in ((len(r['sockets']), 'sockets'), (events, 'events'), (len(r['properties']), 'nodes with properties')) if n)
 
 
 def _clips(owner):

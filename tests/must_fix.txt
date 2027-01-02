@@ -33,6 +33,22 @@ figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled aw
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
 figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
+game: the grass list names {} which {} does not have
+game: {} holds {} places, the list says {}
+game: {}.meadow.json is not a meadow file of this skill
+game: {}: every vertex colour is white: the paint did not arrive
+game: {}: material {} is a white glow: the paint did not arrive
+game: {}: material {} has lost the picture that cuts its leaf cards out
+game: {}: the leaves have no "open" in the alpha of their colours, so no mas
+game: {}: {} is a field of real grass, {} triangles
+game: {}: {} is missing, which the shader of {} reads
+game: {}: {} is no tuft, it has {} triangles (a tuft under {})
+game: the grass needs {}, which is missing
+game: {} is a {} tree whose leaf cards have lost their paint or their UV map
+game: {} is missing
+game: {} cannot be read
+game: {} holds tufts of no size
+game: {}.meadow.json is missing or cannot be read
 garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
 garment: the cloth is not whole: {}
 garment: too tight to be let out: the clothes are as they were grown; the last
@@ -208,6 +224,7 @@ nature_check: the wind jumps at the loop: frame {} is {} cm away from frame {}
 nature_check: {} % of the leafy twigs stand in the air, up to {} cm from any wood
 nature_check: {} branches are thicker than the branch they grow from, the worst {} t
 nature_check: {} branches start outside the branch they belong to, the farthest by {
+nature_check: {} triangles in a {} tree, over its budget of {}
 nature_check: {} faces with every leaf real, over the limit of {}
 nature_check: the painted meadow is rendered with {}: every surface comes out in the
 nature_check: no strong sun lights the painted meadow: it comes out in the shade tin
@@ -296,6 +313,21 @@ hero: the {} overlay is not of the model as it is now ({} changed or was not
 particle_check: the bake of {} holds frames {} to {}, and the shot is {} to {}
 particle_check: {}: no mote is in the light where the camera looks
 cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
+gamedata: an event lies outside its clip and is not written: {} in {}, which is
+gamedata: the clip {} has events and is not in the file
+gamedata: the events are not written: {} is there and is not an events file
+gamedata: the events of {} in {} cannot be read
+gamedata: the property {} of {} is in the scene and not in the file
+gamedata: the property {} of {} is not a number, a text or a list of them, so it
+gamedata: the property {} was asked for, and neither the rig, a mesh nor a socke
+gamedata: the property {} of {} is {} in the file and {} in Blender
+gamedata: the socket {} is in the scene and not in the file: it is in a hidden c
+gamedata: the socket {} is not in the file: it is in no collection of the view l
+gamedata: the socket {} is on {}, a helper bone that is not exported, so the soc
+gamedata: the socket {} sits on {} in Blender and under {} in the file
+gamedata: {} has events for the clip {}, which is not in the file
+gamedata: {} lies outside the clip {}, which is {} s long: an engine never reach
+motion: the events of {} are not written: FBX has takes for the rig only, and
 house_check: a going of {} cm does not hold a foot
 house_check: a step of {} cm is more than a person climbs on a stair
 house_check: a wall is {} cm thick in places
