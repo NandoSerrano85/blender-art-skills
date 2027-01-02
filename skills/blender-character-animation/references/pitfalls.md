@@ -8,32 +8,32 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 |---|---|---|---|
 | The check says "no armature in the scene" | No rig was passed, and the active scene holds none | Pass the rig: `rig_check.check(rig)` | `rig_check.check` |
 | A second character in the file does not move and the check said all was sound | Only the first armature was looked at | Run `rig_check.every_rig()`, which the command does: every armature that moves a mesh, and a note on one that moves none | `rig_check.every_rig` |
-| Constraints, physics or the exported size misbehave | The armature object is scaled and the scale is not applied | Apply the scale (Ctrl+A, Scale) before binding | `rig_check.check` |
+| Constraints, physics or the exported size misbehave, or automatic weights fail | The armature or the mesh is scaled and the scale is not applied | Apply the scale (Ctrl+A, Scale) before binding | `rig_check.check` |
 | A bone is gone after leaving edit mode | It has no length, so it has no direction and Blender deletes it | Give its head and tail different points in `motion.rig` | `rig_check.check` |
-| Mirroring a pose or weights skips one side | A side bone has no partner: `hand.L` without `hand.R` | Add the partner bone, with the same name and the other ending | `rig_check.check` |
-| Mirror tools ignore two bones that match in place | They are not named as a pair: Blender reads `arm.L`, `arm_l` and `LeftArm`, but not `armL` | End the names in `.L` and `.R`; the character's own left is +X | `rig_check.check` |
+| Mirroring a pose or weights skips one side, or moves the wrong one | A side bone has no partner (`hand.L` without `hand.R`), or a left name sits on the right | Add the partner bone, or swap the names | `rig_check.check` |
+| Mirror tools ignore two bones that match in place | They are not named as a pair: Blender reads `arm.L`, `arm_l`, `LeftArm` and `L_arm`, but not `armL` | End the names in `.L` and `.R`; the character's own left is +X | `rig_check.check` |
 | An engine imports several skeletons, or handles arrive as joints | Bones without a deforming parent: a forgotten parent, or a handle still marked as deforming | Give the skeleton one root, and name handles in `motion.rig(helpers=...)` so the export leaves them out | `rig_check.check` (game=True), `rig_check.gltf_report` |
-| The same rotation bends the left and right limb differently | Bone roll (the turn of a bone about its own length) differs between the sides | Recalculate Roll, then Symmetrize | `rig_check.check` (hand=True) |
+| The same rotation bends two bones differently (left and right, or one and the next), a chain twists as it curls, or a knee turned by hand bends askew | Bone roll (the turn of a bone about its own length) differs, or leaves the side axes far from the line a joint folds about (the elbow and the two sides: `hand=True`) | Recalculate Roll, then Symmetrize; at a knee or elbow the X axis points across the joint | `rig_check.check` |
 | Moving a hand or foot handle drags the whole body | IK (a limb that reaches for a handle) has chain length 0, which reaches to the root | Set it to the number of bones in the limb; `motion.ik` does | `rig_check.check` |
 | An IK limb does not bend and misses its handle | The limb is drawn perfectly straight, so IK cannot tell which way to fold | Move the joint a few millimetres toward the bend in the rest pose | `rig_check.check`, `motion.ik` |
+| A knee or elbow folds like a bird's or sideways, or a limb swings round a point beside itself and tears | At rest it is bent the wrong way or not at all, a bone lies outside the skin, a joint hugs the front or back of its limb; in a clip, the upper bone was not turned first | Move the joint into the limb, bent a little the way it folds, and bind again; `joints.raise_arm`, `bend_knee` for clips | `rig_check.check`, `joints.check` |
 | A knee or elbow turns as it likes | The IK has no pole target (a point that the joint aims at) | Set a pole target on the IK constraint, in front of the knee or behind the elbow | `rig_check.check` (hand=True) |
 
 ## Binding and weights
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Bones move, the character does not | No mesh has an Armature modifier that points at this rig | Bind with `motion.bind`, `motion.bind_chain` or `motion.bind_auto` | `rig_check.check` |
-| One part (hair, a shoe) stays in place | That mesh has no Armature modifier | Bind it too; `motion.copy_weights` gives clothes the weights of the skin beneath | `rig_check.skin_notes` |
+| Bones move, and the character or one part of it (hair, a shoe) does not | That mesh has no Armature modifier that points at this rig | Bind it with `motion.bind`, `motion.bind_chain` or `motion.bind_auto`; `motion.copy_weights` gives clothes the weights of the skin beneath | `rig_check.check`, `rig_check.skin_notes` |
 | A mesh moves twice as far as the bones | Two Armature modifiers, or parented to a bone and also deformed by the same rig | Keep one modifier and parent the mesh to the armature object | `rig_check.check` |
 | Raising one arm raises both | The Armature modifier sits above Mirror, so the copied half repeats the pose of the first half | Put Mirror above Armature; the bind helpers place it so | `rig_check.check` |
 | The mirrored half still follows the first side's bone | Mirror hands the copy to `arm.R` only when a vertex group of that name exists | Add the partner groups (empty is enough); the bind helpers add them | `rig_check.check` |
 | A second bind changes nothing | The weights went into `arm.001`, a group that no bone reads | Remove those groups and bind once; the bind helpers reuse the old groups | `rig_check.check` |
 | Armature modifier listed below Subdivision, Multires, Bevel or Solidify | Bones then move the heavy smoothed mesh, and smoothing cannot follow the bend | Put Armature first; the bind helpers place it before smoothing | `rig_check.check` |
-| Automatic weights fail, or the export is the wrong size | The mesh is scaled and the scale is not applied | Apply the scale before binding | `rig_check.check` |
 | Points stay behind when the character moves | No weight on any deforming bone; Blender's own automatic weights can fail with only a warning | Weight them, or bind again with `motion.bind_auto` | `rig_check.check` |
-| An engine moves some points differently from Blender | Their weights do not add up to 1; Blender hides it, and its automatic weights leave it so | Normalize All (from a script pass `lock_active=False`) | `rig_check.check` |
+| An engine moves some points differently from Blender | Their weights do not add up to 1, which Blender hides, or sit on a control bone, which Blender skips | Normalize All (from a script pass `lock_active=False`); remove the control bone's group | `rig_check.check` |
 | Skin moves differently in the engine | A point follows more than four bones, and most engines keep four | Limit Total to 4, then Normalize All; `motion.bind_auto` keeps four | `rig_check.check` (game=True), `rig_check.gltf_report` |
 | One leg pulls the other thigh, or a finger pulls its neighbour | Weights have leaked across the middle of the body | Repaint, or bind with the legs apart; `motion.bind_auto` cuts weight from the other side and leaves the hands of `figure.retopo(fingers=True)` with the weights they were built with | `rig_check.check` |
+| A headband or teeth bend like rubber or stay behind a nod, or the jaw stays behind when the head turns | A hard part shared between two bones or weighted to the neck; a jaw bone that hangs from the neck | Bind the whole part to one bone with `motion.bind`; set the jaw's parent to the head | `rig_check.check` |
 | A mesh lands at twice the offset after a bind in a script | `matrix_world` is out of date until Blender updates the scene | Call `bpy.context.view_layer.update()` after moving things; the bind helpers do | eye |
 
 ## Deformation
