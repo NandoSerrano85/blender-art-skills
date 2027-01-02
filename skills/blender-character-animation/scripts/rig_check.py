@@ -33,6 +33,40 @@ def other_side(name):
     return None
 
 
+IK_STRAIGHT = .3     # degrees of bend under which IK cannot tell which way to fold
+STRAIGHT = 1        # degrees under which a joint has no bend at rest (house; the kit's have 3 to 12), for knees and elbows in rig_faults
+_SWAP = {'Left': 'Right', 'left': 'right', 'LEFT': 'RIGHT', 'L': 'R', 'l': 'r'}; _SWAP.update({b: a for a, b in list(_SWAP.items())})
+_SIDE = (r'^(Left|Right|LEFT|RIGHT)(?=[A-Z0-9_. -])', r'^(left|right)(?=[A-Z0-9_. -])', r'(?<=[._ -])([LRlr])(?=(?:\.\d+)?$)', r'(Left|Right|LEFT|RIGHT)(?=(?:\.\d+)?$)',
+         r'(?<=[._ -])(left|right)(?=(?:\.\d+)?$)', r'(?<=[._])([LRlr])(?=\.)', r'^([LRlr])(?=[_. -])', r'(?<=[ _])([LR])(?=[ _])')      # the end before a lone first letter: r_hoof.L is a rear hoof. Last, J_Bip_L_UpperArm
+
+
+def _side_at(name):
+    """(match, before, own) for the side in a name, wherever Blender, Mixamo, VRM or 3ds Max write it; None when it names none."""
+    before, own = re.match(r'^((?:[^:]*:)?(?:(?:DEF|ORG|MCH)-)?)(.*)$', name).groups()
+    for pattern in _SIDE:
+        m = re.search(pattern, own)
+        if m: return m, before, own
+    return None
+
+
+def _side(name):
+    """'.L', '.R' or ''."""
+    at = _side_at(name); return '' if not at else '.L' if at[0].group(1)[0] in 'Ll' else '.R'
+
+
+def _mirror_of(name):
+    """The name of the other side's bone, or None."""
+    at = _side_at(name)
+    if not at: return None
+    m, before, own = at; return before + own[:m.start(1)] + _SWAP[m.group(1)] + own[m.end(1):]
+
+
+def _middle(rig):
+    """The X of the figure's middle, in the armature's axes: halfway between the bones of a pair, since a rig need not stand on its origin. 0 without pairs."""
+    B = rig.data.bones; xs = sorted((b.head_local.x + B[o].head_local.x) / 2 for b in B if (o := _mirror_of(b.name)) and o in B and _side(b.name) == '.L')
+    return xs[len(xs) // 2] if xs else 0.0
+
+
 def _automatic(name):
     """Is this a name Blender gives a clip by itself: foxAction, foxAction.001, fox.001Action?"""
     return re.sub(r'\.\d+$', '', name).endswith('Action')
@@ -66,12 +100,12 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     if max(abs(x - 1) for x in s) > 1e-3: notes.append(must(f'the armature is scaled {s.x:.3g}, {s.y:.3g}, {s.z:.3g}', 'apply the scale before binding, or constraints, physics and exports misbehave'))
     short = [b.name for b in B if b.length < 1e-4 * size]
     if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them on leaving edit mode, and they have no direction', 'Move the tail of each away from its head'))
-    names = set(B.keys()); lone = sorted(n for n in names if B[n].use_deform and other_side(n) and other_side(n) not in names)
+    names = set(B.keys()); lone = sorted(n for n in names if B[n].use_deform and _mirror_of(n) and _mirror_of(n) not in names)
     if lone: notes.append(should(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R'))
-    unnamed = []
+    unnamed = []; mid = _middle(rig)
     for b in B:                                             # a mirrored pair that is not named as one
-        if other_side(b.name) or abs(b.head_local.x) < 0.02 * size: continue
-        m = Vector((-b.head_local.x, b.head_local.y, b.head_local.z)); t = Vector((-b.tail_local.x, b.tail_local.y, b.tail_local.z))
+        if _mirror_of(b.name) or abs(b.head_local.x - mid) < 0.02 * size: continue
+        m = Vector((2 * mid - b.head_local.x, b.head_local.y, b.head_local.z)); t = Vector((2 * mid - b.tail_local.x, b.tail_local.y, b.tail_local.z))
         if any(c is not b and (c.head_local - m).length < 0.01 * size and (c.tail_local - t).length < 0.01 * size for c in B): unnamed.append(b.name)
     if unnamed: notes.append(should(f'mirrored bones not named as a pair: {", ".join(sorted(unnamed)[:8])}', 'End the names in .L and .R (the character\'s own left is +X)'))
     def above(b):                                           # the nearest deforming bone up the chain: what an export of deform bones keeps as parent
@@ -80,11 +114,17 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
         return b
     roots = [b.name for b in B if b.use_deform and above(b) is None]
     if game and len(roots) > 1: notes.append(must(f'{len(roots)} deforming bones have no deforming parent ({", ".join(roots[:6])})', 'give the skeleton one root, which engines expect and which moves the whole character'))
+    try: faults = importlib.import_module('rig_faults')
+    except ModuleNotFoundError as e:                        # blender-export carries this file without rig_faults.py; anything else that fails to import is a broken install
+        if e.name != 'rig_faults': raise
+        faults = None
+    editing = rig.mode == 'EDIT'
+    rolled = faults.rolled(rig) if faults and not editing else set()
     if hand:
         twisted = []
         for b in B:
-            o = other_side(b.name)
-            if o in names and b.head_local.x > 0:
+            o = _mirror_of(b.name)
+            if o in names and b.head_local.x > mid and not {b.name, o} & rolled:      # a roll already named is not named again
                 x = b.matrix_local.to_3x3().col[2]; y = B[o].matrix_local.to_3x3().col[2]
                 if Vector((-x.x, x.y, x.z)).angle(y, 0) > math.radians(8): twisted.append(b.name)
         if twisted: notes.append(should(f'bone roll differs between the sides: {", ".join(twisted[:8])}', 'Recalculate the roll and symmetrize, or the same rotation bends the two sides differently'))
@@ -94,18 +134,28 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
             if c.chain_count == 0: notes.append(should(f'{pb.name}: IK with chain length 0 reaches to the root, so the whole body follows the hand', 'Set it to the number of bones in the limb'))
             chain = [pb] + [p for p in pb.parent_recursive][:max(c.chain_count - 1, 0)]
             way = lambda p: p.bone.tail_local - p.bone.head_local       # both in the armature's own space: Bone.vector is not
-            if len(chain) >= 2 and way(chain[0]).angle(way(chain[1]), 0) < math.radians(0.3):
+            if len(chain) >= 2 and way(chain[0]).angle(way(chain[1]), 0) < math.radians(IK_STRAIGHT):
                 notes.append(should(f'{pb.name}: the limb is perfectly straight, so IK cannot tell which way it bends', 'Move the joint a little toward the bend in the rest pose'))
             elif hand and c.chain_count >= 2 and c.pole_target is None and c.target is not None: notes.append(note(f'{pb.name}: IK without a pole target, so the knee or elbow turns as it likes'))
+    swapped = set()
+    if faults and not editing:                              # names first: a bone named for the wrong side explains what follows
+        named, swapped = faults.names(rig); notes += named
     for me in (meshes if meshes is not None else skins(rig)) or []:
-        notes += skin_notes(me, rig, game)
+        notes += skin_notes(me, rig, game, skip=swapped)
     if meshes is None and not skins(rig): notes.append(must('no mesh is bound to this armature with an Armature modifier', 'Bind one with motion.bind or motion.bind_auto'))
-    finding.done(notes, rig.name, 'rig_check.check', quiet, f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)')
+    if editing: notes.append(note(f'{rig.name} is in Edit Mode: its bones are read as they were before you entered it, and their shape was not checked', 'Leave Edit Mode (Tab) and run the check again'))
+    elif not faults: notes.append(note('the shape of the rig (roll, bend at rest, bones in the skin, sides) was not checked here', 'rig_check.check of the blender-character-animation skill does that'))
+    else: notes += faults.notes(rig, meshes, hand, swapped)
+    sound = f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)'
+    if not (skins(rig) if meshes is None else meshes): sound = f'{rig.name}: the rig is sound ({len(B)} bones). No mesh, so no skin was looked at'
+    finding.done(notes, rig.name, 'rig_check.check', quiet, sound)
+    if not quiet and faults and not editing and not faults.joints.person(rig):   # apart from the findings: one of those must not hide this
+        print(f'{rig.name}: not looked at: bend at knee and elbow, depth of joints, sides and clip. They are asked of a rig that reads as a person\'s')
     if json: finding.write(json, notes)
     return notes
 
 
-def skin_notes(mesh, rig, game=False):
+def skin_notes(mesh, rig, game=False, skip=()):
     notes = []; name = mesh.name
     mods = [m for m in mesh.modifiers if m.type == 'ARMATURE']
     if not mods: return [must(f'{name}: no Armature modifier, so it does not deform', 'Bind it with motion.bind or motion.bind_auto', object=name, check='rig_check.skin_notes')]
@@ -133,10 +183,11 @@ def skin_notes(mesh, rig, game=False):
         if many: notes.append(should(f'{name}: {many} points follow more than four bones. Most engines keep four', 'Limit total to 4 and normalize'))
     names = {g.index: g.name for g in mesh.vertex_groups if g.name in deform}; half = max(mesh.dimensions.x, 1e-6) / 2; wrong = 0
     M = rig.matrix_world.inverted() @ mesh.matrix_world       # sides are the rig's sides, wherever the mesh's own origin and axes are
+    mid = _middle(rig)
     for v in mesh.data.vertices:                            # weight that has leaked to the other side of the body
-        x = (M @ v.co).x
+        x = (M @ v.co).x - mid
         if abs(x) < 0.12 * half: continue
-        side = '.L' if x > 0 else '.R'; far = sum(g.weight for g in v.groups if g.group in names and other_side(names[g.group]) and not _is(names[g.group], side))
+        side = '.L' if x > 0 else '.R'; far = sum(g.weight for g in v.groups if g.group in names and names[g.group] not in skip and other_side(names[g.group]) and not _is(names[g.group], side))
         if far > 0.35: wrong += 1
     if wrong: notes.append(must(f'{name}: {wrong} points are weighted to bones of the opposite side. Weights have leaked across the middle (thighs, fingers)', 'Repaint, or bind with the legs apart'))
     return finding.about(notes, name, 'rig_check.skin_notes')
