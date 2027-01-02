@@ -65,8 +65,9 @@ One empty of the house's name; under it a mesh per thing: `walls` (one closed me
 
 `walk.check(objs, start=(x, y, z), goals={'bedroom': (x, y, z)}, person='adult')` walks any meshes (a house, a level, a meadow path)
 and says for each goal whether it is reached, and if not the nearest place reached and what stopped it: `step`, `slope`, `headroom`,
-`width` or `gap`, and the object. `walk.picture(result, 'walk.png')` is a view from above, a panel for each floor: **look at it**.
-z is the height of the floor. `person=` is `adult`, `child`, `chibi` or `wheelchair`. Open the doors first. The measures and what the
+`width`, `door` or `gap`, and the object. `walk.picture(result, 'walk.png')` is a view from above, a panel for each floor: **look at it**.
+z is the height of the floor. Put ground in: a house alone has no floor outside. `person=` is `adult`, `child`, `chibi` or `wheelchair`.
+Open the doors first, or pass `doors='open'`. The measures and what the
 check does not do: `references/walking.md`.
 
 ## Learn and improve

@@ -9,6 +9,20 @@ a closed solid. A place refused by less than 4 cm is moved straight away from th
 walker is found wherever it falls. Neighbouring places join when the rise is no more than a step, or the slope no more than the limit.
 A thing beside the walker counts only when it is higher than a step plus its distance, so that the treads of a stair going up do not.
 
+A goal is reached from a place within `radius` (0.4 m) of it with no wall between, and where a floor lies at the goal's own height, only
+from within a step of that floor. A goal held up to 1.5 m over its floor is meant for the floor below it. The ground is not part of a
+house: `house.build` alone has nothing to stand on outside it.
+
+## What stopped the walker
+
+One limit is lifted at a time: headroom, width, step, slope; a door is tried by leaving the leaves out. When no one of these opens the
+way, more than one thing is in it: the first on the way is named, and the message says so. Where that cannot be found either, the reason
+given is the thing standing most in the way, or "not certain". A low thing in a narrow place can be read either way: look at the picture.
+
+Things that render but are hidden in the viewport, and modifiers on in one and off in the other, are a `must fix` by name: the check sees
+the viewport, and its answer may be wrong. A closed shell round the level (a sky, a fog or water volume) makes all of it solid: it is
+named, pass it in `through=`.
+
 ## The walkers
 
 | `person=` | width | height | step | slope |
@@ -42,18 +56,35 @@ A goal that would be reached with 4 cm less width, 3 cm less height, 1 cm more s
   object marked as one by `house.py` or by a kit piece on the `doors` layer; a slab of your own is a thing like any other.
 - A floor narrower than 30 cm is a ledge: the top of a wall or a thin beam is not walked. Beyond that the floor is asked for under the
   middle of the walker only, so a plank of 30 cm is walked, and so is the very edge of a wide floor beside a drop.
-- A crack of up to about 5 cm is strided over, a wider gap is not.
+- A crack is strided over: see the cell sizes below.
+- A single sheet or a wall of 5 cm with a goal right against it is judged by the faces between; a goal inside an open-sided box counts as
+  in it. Give such a goal a clear spot.
 - A surface with no closed shape (a sheet, a leaf) is in the way but has no inside. A solid with a hole in its mesh is treated so too.
 - Grass and flowers of blender-nature are walked through; a tree is not, and its branches are never floors. Mark anything else that is
   walked through with `obj['walk through'] = True`, or name it in `through=`. People of the kit and scale figures are walked through.
 - It is a check and a sketch, not an engine's navigation mesh. A `-navmesh` mesh for Godot is not written.
 
+## Cell sizes
+
+Measured for the adult (0.6 m), each at several places on the grid.
+
+| `cell=` | gap strided over | door of 0.60 m and up | door of 0.57 m |
+|---|---|---|---|
+| 0.05 | up to 2 cm, at times 4 | reached | close to the limit |
+| 0.10 | up to 3 cm, at times 8 | reached | close to the limit |
+| 0.15 (usual) | up to 5 cm, at times 12 | reached | close to the limit |
+| 0.30 | up to 10 cm, at times 25 | 0.60 and 0.61 at times "close" | at times a fault |
+
+At 0.30 the answer is wrong in both directions (it also steps past a thin fence higher than the step): use it to find gross faults only,
+and trust neither its yes nor its no.
+
 ## Streets from the modular kit
 
 Streets placed with `kit.place` (pull request 194) can be checked as they stand: its door pieces are leaves, `doors='open'` included.
 Their pieces are open-sided and full of small faces, so they cost far more than a house of `house.py`: on the example street of ten
-houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 2.5
-minutes, and with the doors shut each is named in a little over 3. Give fewer `objs=` or goals in the district in question for a quicker answer.
+houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 70 s,
+and with the doors shut each is named in about 2 minutes. Give fewer `objs=` or goals in the district in question for a quicker answer. One
+dense object is enough to be slow (a ball of 82 000 triangles: about 40 s and 1 GB): give `objs=` with a simple stand-in for it.
 
 ## Size limit and cost (Blender 5.3.1, one processor core)
 
@@ -64,8 +95,8 @@ is blocked (2500 m² at most), not over the whole level again.
 | Level | All goals reached | A goal not reached |
 |---|---|---|
 | A cottage on its ground | about 1.5 s | about 10 s |
-| 200 × 200 m of ground, 200 sheds | 28 s, 1.9 GB | 32 s, 1.9 GB |
-| the same cut in two halves by a wall with one narrow gap | | 60 s, 2.0 GB |
+| 200 × 200 m of ground, 200 sheds | 24 s, 1.9 GB | 33 s, 1.9 GB |
+| the same cut in two halves by a wall with one narrow gap | | 53 s, 2.0 GB |
 
 The last is the hard case: both sides are large, and the search has to run the length of the wall. For a large level give `objs=` the
-district in question, or `cell=.3` for a first look.
+district in question, or `cell=.3` to find gross faults.

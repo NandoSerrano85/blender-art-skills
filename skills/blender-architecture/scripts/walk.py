@@ -16,7 +16,7 @@ children, instances and modifiers count. Nothing in the scene is changed. Length
 doors='open' leaves the door leaves out, as a game that opens its doors. A level may have LIMIT cells (about 210 by 210 m at the usual
 cell); on one larger than AREA m2, why a goal is not reached is looked for only round the place that is blocked."""
 import copy, heapq, math, os
-import bpy
+import bpy, mathutils
 if bpy.app.version < (5, 0): raise RuntimeError(f'walk.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
 import finding
@@ -32,7 +32,7 @@ NARROWEST = .22                  # no walker is narrower: two places on opposite
 # What "close to the limit" means: a goal that is reached with this much less body, or this much more step and slope, is no fault.
 CLOSE = dict(height=-.03, width=-.04, step=.01, slope=.03)      # slope: this share of the limit; the others: metres
 # One limit lifted at a time says what stopped a walker.
-LIFT = dict(step=dict(step=1.2), slope=dict(slope=75.0), headroom=dict(overhead=False), width=dict(width=NARROWEST))
+LIFT = dict(headroom=dict(overhead=False), width=dict(width=NARROWEST), step=dict(step=1.2), slope=dict(slope=75.0))   # in this order: a step lifted also takes every low thing away
 CELL, SUB = .15, 3               # the first look, and how many places a side of one of its cells has in the second
 CONE = 1.0                       # a thing beside the walker is in the way when it is higher than step + its distance x this: treads going up are not
 STEEPEST = 80.0                  # a face steeper than this is never a floor
@@ -45,13 +45,15 @@ FOLIAGE = ('leaves', 'twigs', 'crown', 'wood')  # of a tree: in the way, never a
 NOT_FLOOR = math.cos(math.radians(STEEPEST))
 PAIRS = 1_500_000                # of a face and a place, in one go: this bounds the memory
 LIMIT = 2_000_000                # cells of a level, about 210 by 210 m at 0.15 m: above it the memory passes 2 GB
+TOGETHER = .5                    # m: the step taken when all limits are lifted at once; a window sill is higher, so no way leads through one
+HANGS = 1.5                      # m: how far under a start or a goal its floor may be
 AREA, AROUND = 2500.0, 6.0       # m2 a level may have and still be judged again whole; else this many metres round the blocked place
 
 
 def person(kind='adult', **changes):
     """The measures of a walker: a preset of PEOPLE, changed by name. person('adult', width=.7)"""
     if isinstance(kind, dict): out = {**PEOPLE['adult'], **kind, **changes}
-    elif kind in PEOPLE: out = {**PEOPLE[kind], **changes}
+    elif isinstance(kind, str) and kind in PEOPLE: out = {**PEOPLE[kind], **changes}
     else: raise ValueError(f'person={kind!r} is not a preset. There are: {", ".join(PEOPLE)}; or give a dictionary of height, width, step, slope')
     bad = set(out) - set(PEOPLE['adult'])
     if bad: raise ValueError(f'a walker has height, width, step and slope, not {", ".join(sorted(bad))}')
@@ -67,9 +69,14 @@ def _chosen(objs):
     if objs is None: return set(finding._rendered(bpy.context.scene)), False
     if isinstance(objs, bpy.types.Collection): objs = list(objs.all_objects)
     elif isinstance(objs, dict): objs = [o for v in objs.values() for o in v]
-    elif isinstance(objs, bpy.types.Object): objs = [objs]
+    elif isinstance(objs, (bpy.types.Object, str)): objs = [objs]
     out = set()
-    for o in objs: out.add(o); out.update(o.children_recursive)
+    for o in objs:
+        if isinstance(o, str):
+            if o not in bpy.data.objects: raise ValueError(f'objs names {o!r}, and there is no such object')
+            o = bpy.data.objects[o]
+        if not isinstance(o, bpy.types.Object): raise ValueError(f'objs is a list of objects or their names, a collection, or what house.build returned; not {o!r}')
+        out.add(o); out.update(o.children_recursive)
     return out, True
 
 
@@ -98,7 +105,9 @@ def _shells(co, tri):
     _, which, count = np.unique(keys, return_inverse=True, return_counts=True)
     bare = np.zeros(int(f.max()) + 1, bool); bare[edges[(count[which.ravel()] % 2 == 1), 0]] = True
     torn = np.zeros(len(bare), bool); np.logical_or.at(torn, label, bare)
-    return np.where(torn[label[f[:, 0]]], -1, label[f[:, 0]])
+    p = co[tri] - co.mean(0); volume = np.zeros(len(bare))
+    np.add.at(volume, label[f[:, 0]], np.einsum('ij,ij->i', p[:, 0], np.cross(p[:, 1], p[:, 2])))
+    return np.where(torn[label[f[:, 0]]] | (volume[label[f[:, 0]]] < 0), -1, label[f[:, 0]])      # a room of inward faces is no solid
 
 
 def _leaf(o):
@@ -109,15 +118,49 @@ def _leaf(o):
     return None
 
 
-def triangles(objs=None, through=(), doors='as they stand', leaves=None):
+SHAPES = ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META')
+
+
+def _world(o):
+    """Where an object stands, also one the viewport does not evaluate."""
+    return (_world(o.parent) @ o.matrix_parent_inverse if o.parent else mathutils.Matrix()) @ o.matrix_basis
+
+
+def _box(o):
+    """(low, high) of what an object puts in the scene, roughly: its own box, or those of the collection it is an instance of."""
+    if o.instance_type == 'COLLECTION' and o.instance_collection:
+        M = _world(o); pts = [M @ _world(x) @ mathutils.Vector(c) for x in o.instance_collection.all_objects if x.type in SHAPES for c in x.bound_box]
+    else: pts = [_world(o) @ mathutils.Vector(c) for c in o.bound_box] if o.type in SHAPES else []
+    return (np.min(pts, 0), np.max(pts, 0)) if pts else None
+
+
+def _unlooked(want, met, through, lo, hi):
+    """[(names, what)] of the things within the level that the answer may be wrong about: they render and the viewport hides them, or a
+    modifier is on for one and off for the other."""
+    hidden, differing = [], []
+    for o in sorted(want, key=lambda o: o.name):
+        if o.hide_render or _through(o, through) or not (o.type in SHAPES or o.instance_type == 'COLLECTION'): continue
+        gone = o not in met and not (o.instance_type in ('VERTS', 'FACES') and not o.show_instancer_for_render)
+        differs = any(m.show_viewport != m.show_render for m in o.modifiers)
+        if not (gone or differs): continue
+        box = _box(o)
+        if box is None or not (np.all(box[1] >= lo - 1) and np.all(box[0] <= hi + 1)): continue
+        (hidden if gone else differing).append(o.name)
+    return [(names, what) for names, what in ((hidden, 'render but are hidden in the viewport, and were not looked at'),
+                                             (differing, 'have a modifier on in the viewport and off in the render, or the other way round; the viewport was looked at')) if names]
+
+
+def triangles(objs=None, through=(), doors='as they stand', leaves=None, unlooked=None):
     """The level as the walker meets it. -> (T (n, 3, 3) in world metres, owner (n,) an index into names, shell (n,), floor (n,): may it be
-    stood on, names). leaves: a dictionary to fill, {index into names: (the leaf's name, is it shut)}."""
+    stood on, names). leaves: a dictionary to fill, {index into names: (the leaf's name, is it shut)}. unlooked: a list to fill with what
+    the render shows and this did not see (_unlooked)."""
     bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); want, given = _chosen(objs)
-    T, owner, shell, floor, names, meshes, shells = [], [], [], [], [], {}, 0
+    T, owner, shell, floor, names, meshes, shells, met = [], [], [], [], [], {}, 0, set()
     for inst in dg.object_instances:
         ob = inst.object
         if ob.type not in ('MESH', 'CURVE', 'SURFACE', 'FONT', 'META'): continue
         real = ob.original
+        met.add(inst.parent.original if inst.is_instance else real)
         if inst.is_instance:
             holder = inst.parent.original
             if holder not in want or holder.hide_render or _through(holder, through) or _through(real, through): continue
@@ -141,6 +184,7 @@ def triangles(objs=None, through=(), doors='as they stand', leaves=None):
     T = np.concatenate(T); owner = np.concatenate(owner); shell = np.concatenate(shell); floor = np.concatenate(floor)
     size = np.linalg.norm(np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]), axis=1)
     keep = (size > 1e-10) & np.isfinite(T).all((1, 2))
+    if unlooked is not None: unlooked += _unlooked(want, met, through, T[keep].min((0, 1)), T[keep].max((0, 1)))
     return T[keep], owner[keep], shell[keep], floor[keep], names
 
 
@@ -158,7 +202,7 @@ class _Grid:
         self.at = lo - cell
         self.nx, self.ny = (int(math.ceil((hi[i] - lo[i]) / cell)) + 2 for i in (0, 1))
         self.size = (float(hi[0] - lo[0]), float(hi[1] - lo[1]))
-        if self.nx * self.ny > LIMIT: raise ValueError(f'the level is {self.size[0]:.0f} by {self.size[1]:.0f} m: too large at cells of {cell} m, the limit is {LIMIT} cells. Give cell= larger (up to 0.3), or fewer objects')
+        if self.nx * self.ny > LIMIT: raise ValueError(f'the level is {self.size[0]:.0f} by {self.size[1]:.0f} m: too large at cells of {cell} m, the limit is {LIMIT} cells. ' + ('Give cell= larger (up to 0.3), or fewer objects' if self.size[0] * self.size[1] < LIMIT * .09 else 'Is the scene in centimetres? Lengths are metres.'))
 
     def xy(self, ix, iy, sub):
         """The places: the middles of the cells, or of their parts (sub = SUB). A hair off, so that no ray runs along an edge."""
@@ -299,9 +343,13 @@ def _clearance(grid, level, who, mask, sub, place, x, y, z, open_):
             if not len(f): continue
             P, top = T[f], h + who['height'] - TOL
             d = _reach(px, py, P, h + who['step'] + TOL, top)
+            k = np.flatnonzero(d < radius - 1e-3)
             for _ in range(4):                     # the part in the way begins higher the farther off it is (CONE): look again from there
-                k = np.flatnonzero(d < radius - 1e-3)
+                k = k[zlo[f[k]] < h[k] + who['step'] + d[k] * CONE + TOL]          # a face wholly above that is as near as it was
+                if not len(k): break
+                was = d[k]
                 d[k] = _reach(px[k], py[k], P[k], h[k] + who['step'] + d[k] * CONE + TOL, top[k])
+                k = k[(d[k] != was) & (d[k] < radius - 1e-3)]
             hit = d < radius - 1e-3
             i_node, f, d = i_node[hit], f[hit], d[hit]
             over = (zlo[f] > h[hit] + who['height'] * OVERHEAD).astype(int)
@@ -339,7 +387,7 @@ def _stand(grid, level, who, mask, sub, samples=None):
                     is_ = np.zeros(len(z), bool); is_[k] = True
                     two.append(_clearance(grid, level, who, mask, sub, place[is_], x[is_] + sign * dx, y[is_] + sign * dy, z[is_], open_[is_])[0])
                 away[:, axis] = two[0] - two[1]
-            size = np.hypot(*away.T); move = away / np.maximum(size, 1e-9)[:, None] * (radius - gap[k] + .001)[:, None]
+            size = np.hypot(*away.T); move = away / np.maximum(size, 1e-9)[:, None] * (radius - gap[k])[:, None]
             nx, ny = x[k] + move[:, 0], y[k] + move[:, 1]
             there = _clearance(grid, level, who, mask, sub, place[k], nx, ny, z[k], open_[k])
             good = (size > 1e-9) & (there[1] < 0)
@@ -450,10 +498,69 @@ def _joins(grid, nodes, who, allow=None):
     return (np.concatenate(A), np.concatenate(B)) if A else (np.empty(0, int), np.empty(0, int))
 
 
+def _seen(level, x, y, z, goal, step):
+    """For places: may the goal be reached for from there, no wall between? The level line from the place to the goal, just over a step, is
+    cut with the faces near it. Two faces crossed are a wall; one is the goal standing in the thing itself, unless that thing is a flat sheet."""
+    T, owner = level[0], level[1]; out = np.ones(len(x), bool)
+    if not len(x): return out
+    h = np.maximum(z, z if goal[2] is None else goal[2]) + step + .05
+    far = float(np.hypot(x - goal[0], y - goal[1]).max()) + .02
+    near = np.flatnonzero((T[:, :, 0].min(1) <= goal[0] + far) & (T[:, :, 0].max(1) >= goal[0] - far) & (T[:, :, 1].min(1) <= goal[1] + far)
+                          & (T[:, :, 1].max(1) >= goal[1] - far) & (T[:, :, 2].min(1) <= h.max()) & (T[:, :, 2].max(1) >= h.min()))
+    if not len(near): return out
+    flat = {}
+    for o in np.unique(owner[near]):
+        p = T[owner == o].reshape(-1, 3); flat[o] = len(p) < 3000 and np.linalg.svd(p - p.mean(0), compute_uv=False)[-1] / math.sqrt(len(p)) < .004
+    sheet = np.array([flat[o] for o in owner[near]])
+    A = T[near, 0]; e1, e2 = T[near, 1] - A, T[near, 2] - A
+    for k in range(len(x)):
+        o = np.array((x[k], y[k], h[k])); d = np.array((goal[0] - x[k], goal[1] - y[k], 0.0)); length = math.hypot(d[0], d[1])
+        if length < 1e-6: continue
+        d *= (length + .01) / length                                         # a hair past the goal: one that sits on the far face of a wall is behind it
+        p = np.cross(d, e2); det = np.einsum('ij,ij->i', e1, p); ok = np.abs(det) > 1e-12; det = np.where(ok, det, 1.0)
+        t_ = o - A; u = np.einsum('ij,ij->i', t_, p) / det; q = np.cross(t_, e1); v = (q @ d) / det; t = np.einsum('ij,ij->i', e2, q) / det
+        hit = ok & (u >= -1e-7) & (v >= -1e-7) & (u + v <= 1 + 1e-7) & (t >= 0) & (t <= 1)
+        if hit.any(): out[k] = not (len(np.unique(np.round(t[hit] * (length + .01), 3))) >= 2 or (sheet[hit] & ((1 - t[hit]) * (length + .01) > .011)).any())
+    return out
+
+
+def _floor_at(level, goal, radius):
+    """Is there a floor at the goal's own height, within radius of it?"""
+    T, normal = level[0], level[3]; x, y, z = goal
+    i = np.flatnonzero((np.abs(normal[:, 2]) > NOT_FLOOR) & level[4] & (T[:, :, 2].min(1) <= z + .1) & (T[:, :, 2].max(1) >= z - .1))
+    if not len(i): return False
+    px, py = np.clip(x, T[i, :, 0].min(1), T[i, :, 0].max(1)), np.clip(y, T[i, :, 1].min(1), T[i, :, 1].max(1))
+    at = T[i, 0, 2] - (normal[i, 0] * (px - T[i, 0, 0]) + normal[i, 1] * (py - T[i, 0, 1])) / normal[i, 2]
+    return bool(((np.hypot(px - x, py - y) <= radius) & (np.abs(at - z) <= .1)).any())
+
+
+def _floor_of(level, names, x, y, z):
+    """The object whose floor is at this spot, or ''."""
+    T, owner, normal = level[0], level[1], level[3]
+    i = np.flatnonzero((np.abs(normal[:, 2]) > NOT_FLOOR) & (T[:, :, 0].min(1) <= x + .01) & (T[:, :, 0].max(1) >= x - .01) & (T[:, :, 1].min(1) <= y + .01) & (T[:, :, 1].max(1) >= y - .01))
+    if not len(i): return ''
+    at = T[i, 0, 2] - (normal[i, 0] * (x - T[i, 0, 0]) + normal[i, 1] * (y - T[i, 0, 1])) / normal[i, 2]
+    at = np.clip(at, T[i, :, 2].min(1), T[i, :, 2].max(1)); off = np.abs(at - z); k = int(np.argmin(off))
+    return names[owner[i[k]]] if off[k] < .06 else ''
+
+
+def _enclosing(level, names, x, y, z):
+    """The closed thing this spot is inside of, or ''."""
+    T, owner, shell = level[0], level[1], level[2]
+    i = np.flatnonzero((shell >= 0) & (T[:, :, 0].min(1) <= x) & (T[:, :, 0].max(1) >= x) & (T[:, :, 1].min(1) <= y) & (T[:, :, 1].max(1) >= y) & (T[:, :, 2].max(1) > z))
+    if not len(i): return ''
+    a, b, c = T[i, 0], T[i, 1], T[i, 2]
+    d = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1]); ok = np.abs(d) > 1e-12; d = np.where(ok, d, 1.0)
+    u = ((x - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (y - a[:, 1])) / d; v = ((b[:, 0] - a[:, 0]) * (y - a[:, 1]) - (x - a[:, 0]) * (b[:, 1] - a[:, 1])) / d
+    i = i[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (a[:, 2] + u * (b[:, 2] - a[:, 2]) + v * (c[:, 2] - a[:, 2]) > z + 1e-4)]
+    ids, count = np.unique(shell[i], return_counts=True); odd = ids[count % 2 == 1]
+    return names[owner[i[shell[i] == odd[0]][0]]] if len(odd) else ''
+
+
 class _Look:
     """The level judged for one walker: its places, and which of them hang together."""
     def __init__(self, grid, level, who, first, cells=None):
-        self.grid, self.who = grid, who
+        self.grid, self.who, self.level = grid, who, level
         coarse = _stand(grid, level, who, cells, 1, first)
         mask = _refine(grid, coarse, who)
         if mask.any():
@@ -473,12 +580,24 @@ class _Look:
         stay = ~cells[cy, cx]
         if inside is not None: stay &= inside[cy, cx]; cells = cells & inside
         fresh = _stand(grid, level, self.who, cells, SUB)
-        out = copy.copy(self)
+        out = copy.copy(self); out.level = level
         out.nodes = _Nodes(**{k: np.concatenate([getattr(n, k)[stay], getattr(fresh, k)]) for k in _Nodes.FIELDS})
         out.nodes.state[_ledges(grid, out.nodes, self.who)] = _Nodes.LEDGE
         out.x, out.y = out.nodes.x, out.nodes.y
         out.piece = _components(len(out.nodes), *_joins(grid, out.nodes, self.who))
         return out
+
+    def about(self, goal, radius, any_state=False, step=None):
+        """The places that count as being at the goal: within radius, on its floor, and with no wall between. Where a floor lies at the
+        goal's own height only places within a step of it count: the foot of a stage is not the stage."""
+        n = self.nodes; z = goal[2]
+        i = np.flatnonzero((np.hypot(self.x - goal[0], self.y - goal[1]) <= radius) & ((n.state != _Nodes.SOLID) if not any_state else True))
+        if z is not None:
+            down, up = .5, self.who['step'] + .3
+            i = i[(n.z[i] >= z - down) & (n.z[i] <= z + up)]
+            if _floor_at(self.level, goal, radius): i = i[np.abs(n.z[i] - z) <= (self.who['step'] if step is None else step) + TOL]     # asked of the faces: a lifted look forgets places
+        if not any_state: i = i[n.state[i] == _Nodes.FREE]
+        return i[_seen(self.level, self.x[i], self.y[i], n.z[i], goal, self.who['step'])] if len(i) else i
 
     def keep(self, mask):
         """Forget every place outside the mask."""
@@ -501,7 +620,7 @@ class _Look:
 class Goal:
     """One goal: .name, .point, .reached, .close (only just not), .why, .by (the object in the way), .blocked (the place on the
     way where it stops the walker, or None), .near (the nearest place reached), .away (m from it to the goal)."""
-    def __init__(self, name, point): self.name, self.point, self.reached, self.close, self.why, self.by, self.near, self.away = name, point, False, False, '', '', None, None; self.blocked = self.window = None
+    def __init__(self, name, point): self.name, self.point, self.reached, self.close, self.why, self.by, self.near, self.away = name, point, False, False, '', '', None, None; self.blocked = self.window = self.aim = self.hangs = None; self.ajar = self.several = False
 
     def __repr__(self): return f'Goal({self.name!r}, reached={self.reached}' + (f', close={self.close}, why={self.why!r}, by={self.by!r}, away={self.away}' if not self.reached else '') + ')'
 
@@ -525,14 +644,16 @@ class Result:
         if (limit, window) not in self._lifted:
             if limit == 'doors': who = self.who
             else:
-                changes = {k: self.who[k] * (1 + v) if k == 'slope' else self.who[k] + v for k, v in CLOSE.items()} if limit == 'close' else LIFT[limit]
+                if limit == 'close': changes = {k: self.who[k] * (1 + v) if k == 'slope' else self.who[k] + v for k, v in CLOSE.items()}
+                elif limit == 'all': changes = {**{k: v for d in LIFT.values() for k, v in d.items()}, 'step': TOGETHER}
+                else: changes = LIFT[limit]
                 who = {**self.who, **{k: (max(v, self.who[k]) if k in ('step', 'slope') else min(v, self.who.get(k, v))) for k, v in changes.items()}}
-                level = self._level
+                level = self._without_doors() if limit == 'all' and self._leaves else self._level
             cells = None
             if window is not None:
                 cells = np.zeros((self._grid.ny, self._grid.nx), bool); cells[window[2]:window[3], window[0]:window[1]] = True
             if limit == 'doors': look = self._look.patched(self._without_doors(), self._by_leaves(), cells)      # only what is by a leaf can differ
-            else: look = _Look(self._grid, level, who, self._first if window is None else None, cells)
+            else: look = _Look(self._grid, level, who, self._first if window is None and level is self._level else None, cells)
             got = None
             if self._got is not None:                              # from wherever the walker can already be, not only from the start
                 touched = _at(self._look, self._got, look)
@@ -615,11 +736,16 @@ def _route(grid, n, who, allow, sources, ends, cost):
 def _spot(n, i): return (round(float(n.x[i]), 3), round(float(n.y[i]), 3), round(float(n.z[i]), 3))
 
 
-def _blocked(strict, strict_got, open_, open_got, ends):
+def _toward(n, goal):
+    """A small price on every place for its distance to the goal: of ways that cost the same, the one a person would take."""
+    return .02 * np.hypot(n.x - goal[0], n.y - goal[1])
+
+
+def _blocked(strict, strict_got, open_, open_got, ends, goal):
     """The way that opens with the limit lifted, and where on it the walker is stopped as things are: -> (the places of the way, the
     stretch of it the walker cannot stand on, as places of `open_`)."""
     n = open_.nodes; standing, got = _stands(strict, strict_got, open_)
-    way = _route(open_.grid, n, open_.who, n.state == _Nodes.FREE, got & open_got, ends, np.where(standing, 1.0, 3.0))
+    way = _route(open_.grid, n, open_.who, n.state == _Nodes.FREE, got & open_got, ends, np.where(standing, 1.0, 3.0) + _toward(n, goal))
     shut = [k for k, j in enumerate(way) if not got[j]]
     if not shut: return way, way[-1:]
     stop = shut[0]
@@ -669,14 +795,13 @@ def _point(p, what):
 
 
 def _there(look, got, goal, radius):
-    i = look.near(goal, radius, .5, look.who['step'] + .3)
-    return got is not None and bool(got[i].any())
+    return got is not None and bool(got[look.about(goal, radius)].any())
 
 
 def _ends(look, strict, pieces, goal, radius):
     """The places of `look` that count as the goal: beside it, or joined to it as things are."""
     out = _at(strict, pieces, look)
-    out[look.near(goal, radius, .5, look.who['step'] + .3)] = True
+    out[look.about(goal, radius, step=strict.who['step'])] = True
     return out
 
 
@@ -687,20 +812,60 @@ def _nearest(look, got, p):
     return (round(float(look.x[j]), 3), round(float(look.y[j]), 3), round(float(look.nodes.z[j]), 3)), round(float(d[k]), 2)
 
 
-def _blocking(look, got, ends, names):
+def _states(strict, other):
+    """For the places of `other`: the place of `strict` on the same spot, or -1."""
+    n, m = strict.nodes, other.nodes; wide = strict.grid.nx * SUB
+    keys = n.iy.astype(np.int64) * wide + n.ix; order = np.argsort(keys, kind='stable'); keys = keys[order]
+    out = np.full(len(m), -1)
+    for ix, iy, plain in ((m.ix // SUB * SUB + 1, m.iy // SUB * SUB + 1, True), (m.ix, m.iy, False)):
+        want = iy.astype(np.int64) * wide + ix
+        first = np.searchsorted(keys, want, 'left'); count = np.searchsorted(keys, want, 'right') - first
+        j, k = _spread(count); there = order[first[j] + k]
+        ok = np.abs(n.z[there] - m.z[j]) < .1
+        if plain: ok &= n.coarse[there]
+        out[j[ok]] = there[ok]
+    return out
+
+
+def _first_fault(level, names, shut, strict, strict_got, open_, way):
+    """(why, object, place, leaf) of the first thing on a way that more than one limit closes: -> None when the way is open. The place is
+    the last one the walker gets to before it."""
+    n = open_.nodes; who = strict.who; got = _stands(strict, strict_got, open_)[1]; same = _states(strict, open_)
+    start = next((k for k, j in enumerate(way) if not got[j]), None)
+    if not start: return None
+    before = _spot(n, way[start - 1]); narrow, gone = '', 0.0
+    tan = math.tan(math.radians(who['slope']))
+    for i, j in zip(way[start - 1:], way[start:]):
+        flat = math.hypot(n.x[j] - n.x[i], n.y[j] - n.y[i]); gone += flat
+        if narrow and gone > who['width']: break
+        if abs(n.z[j] - n.z[i]) > max(who['step'], flat * tan) + TOL: return 'step', _floor_of(open_.level, names, n.x[j], n.y[j], n.z[j]), before, None
+        door = _door(level, shut, n, [j])
+        if door is not None: return 'door', '', before, door[0]
+        k = same[j]
+        if k < 0: continue
+        state, by = int(strict.nodes.state[k]), int(strict.nodes.by[k])
+        if state == _Nodes.STEEP: return 'slope', _floor_of(open_.level, names, n.x[j], n.y[j], n.z[j]), before, None
+        if state == _Nodes.LOW: return 'headroom', names[by] if by >= 0 else '', before, None
+        if state == _Nodes.NARROW and not narrow: narrow, gone = names[by] if by >= 0 else ' ', 0.0     # the margin before a step is narrow too
+    return ('width', narrow.strip(), before, None) if narrow else None
+
+
+def _blocking(look, got, ends, names, goal):
     """(why, object, place) when no one limit opens the way: the way to the goal that brushes least against things, and the thing that
     stands in the most of it. Round the walls if a way leads through what is merely near, else through them. ('gap', '', None) when there is
     no way."""
     n = look.nodes; half = look.who['width'] / 2
     refused = n.state != _Nodes.FREE
-    cost = 1 + np.where(refused, 20 + 80 * ((half - n.gap) / half) ** 2, 0)          # the middle of a way costs less than its sides
+    cost = 1 + np.where(refused, 20 + 80 * ((half - n.gap) / half) ** 2, 0) + _toward(n, goal)      # the middle of a way costs less than its sides
     for allow in (n.state != _Nodes.SOLID, np.ones(len(n), bool)):
         way = _route(look.grid, n, look.who, allow, got, ends & allow, cost)
         if not way: continue
         shut = [j for j in way if refused[j] and n.by[j] >= 0]
         if not shut:
             solid = [j for j in way if n.state[j] == _Nodes.SOLID]
-            if solid: return 'width', '', _spot(n, solid[len(solid) // 2])
+            if solid:
+                j = solid[len(solid) // 2]
+                return 'width', _enclosing(look.level, names, n.x[j], n.y[j], n.z[j]), _spot(n, j)
             continue
         most = int(np.bincount(n.by[shut], weights=(half - n.gap[shut]) ** 2 + 1e-6).argmax())     # the thing that stands deepest in the way, not a jamb brushed
         j = min((j for j in shut if n.by[j] == most), key=lambda j: n.gap[j])
@@ -730,6 +895,8 @@ def check(objs=None, start=(0, 0, 0), goals=(), person='adult', cell=CELL, throu
     (tall grass). radius: how near a goal a walker must stand. doors: 'as they stand', or 'open' to leave the door leaves out.
     -> Result, with .findings (finding.py)."""
     who = _measures(person)
+    if isinstance(through, (str, bpy.types.Object)): through = (through,)
+    if goals is None: raise ValueError('no goal: where should the walker get to?')
     if doors not in ('as they stand', 'open'): raise ValueError(f"doors={doors!r}: 'as they stand' or 'open'")
     if not isinstance(goals, dict):
         goals = list(goals)
@@ -738,8 +905,8 @@ def check(objs=None, start=(0, 0, 0), goals=(), person='adult', cell=CELL, throu
     if not goals: raise ValueError('no goal: where should the walker get to?')
     if not .03 <= cell <= .3: raise ValueError(f'cell={cell}: between 0.03 and 0.3 m; a walker strides over 0.1 m')
     start = _point(start, 'start'); goals = {name: Goal(name, _point(p, f'goal {name!r}')) for name, p in goals.items()}
-    leaves = {}
-    T, owner, shell, floor, names = triangles(objs, through, doors, leaves)
+    leaves, unlooked = {}, []
+    T, owner, shell, floor, names = triangles(objs, through, doors, leaves, unlooked)
     normal = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); normal /= np.linalg.norm(normal, axis=1)[:, None]
     grid = _Grid(T, cell)
     if grid.size[0] * grid.size[1] > AREA and not quiet:
@@ -747,56 +914,82 @@ def check(objs=None, start=(0, 0, 0), goals=(), person='adult', cell=CELL, throu
     level = (T, owner, shell, normal, floor); first = _columns(grid, T, normal, floor, None, 1)
     look = _Look(grid, level, who, first); got = look.reached(start)
     result = Result(goals=goals, who=who, start=start, names=names, findings=[], _look=look, _got=got, _grid=grid, _level=level, _first=first, _lifted={}, _leaves=leaves)
+    for which, what in unlooked:
+        some = ', '.join(which[:6]) + (f' and {len(which) - 6} more' if len(which) > 6 else '')
+        result.findings.append(must(f'{len(which)} things within the level {what}: {some}. The answer may be wrong', 'Set viewport and render alike, then check again', object=which[0], check='walk.check'))
     if got is None:
         n = look.nodes; i = np.flatnonzero(np.hypot(look.x - start[0], look.y - start[1]) <= .2)
-        if start[2] is not None: i = i[(n.z[i] <= start[2] + who['step'] + .05) & (n.z[i] >= start[2] - 1.5)]
+        if start[2] is not None: i = i[(n.z[i] <= start[2] + who['step'] + .05) & (n.z[i] >= start[2] - HANGS)]
         if not len(i): said = f'the start {_said(start)} is in the air or off the level: no floor within 1.5 m under it'
         else:
             j = i[int(np.lexsort((np.hypot(look.x[i] - start[0], look.y[i] - start[1]), -np.round(n.z[i], 2)))[0])]
             what = {_Nodes.SOLID: 'inside something solid', _Nodes.STEEP: 'on a slope too steep to stand on', _Nodes.LOW: 'under something too low'}.get(int(n.state[j]), 'too close to something')
-            said = f'the start {_said(start)} is {what}' + (f' ({names[n.by[j]]})' if n.by[j] >= 0 else '')
+            round_ = _enclosing(level, names, n.x[j], n.y[j], n.z[j]) if n.state[j] == _Nodes.SOLID else ''
+            said = f'the start {_said(start)} is {what}' + (f' ({round_ or names[n.by[j]]})' if round_ or n.by[j] >= 0 else '')
+            if round_: said += f'. If {round_} is a sky, fog or water volume, pass through=[{round_!r}]'
         result.findings.append(must(said, 'Start on open floor', check='walk.check'))
         for g in goals.values(): g.why = 'start'
     wanted = []
     for g in goals.values():
         if got is None: break
-        if _there(look, got, g.point, radius): g.reached = True; continue
+        n = look.nodes; aim = g.point
+        if aim[2] is not None:                                   # a goal held over its floor is meant for that floor, as a start is
+            i = np.flatnonzero((np.hypot(look.x - aim[0], look.y - aim[1]) <= radius) & (n.state != _Nodes.SOLID) & (n.z <= aim[2] + who['step'] + .3))
+            if len(i) and n.z[i].max() < aim[2] - .5:
+                under = float(n.z[i].max())
+                if under >= aim[2] - HANGS: aim = (aim[0], aim[1], under)
+                else:
+                    g.why = 'air'; g.hangs = round(aim[2] - under, 2); g.near, g.away = _nearest(look, got, aim); _say(result, g); continue
+        g.aim = aim
+        if _there(look, got, aim, radius): g.reached = True; continue
         g.near, g.away = _nearest(look, got, g.point)
-        n = look.nodes; beside = np.hypot(look.x - g.point[0], look.y - g.point[1]) <= radius
-        if g.point[2] is not None: beside &= (n.z >= g.point[2] - .5) & (n.z <= g.point[2] + who['step'] + .3)
+        beside = np.zeros(len(n), bool); beside[look.about(aim, radius, any_state=True)] = True
         if not beside.any():                                     # no floor there at all: lifting a limit cannot make one
             g.why = 'gap'; _say(result, g); continue
         pieces = np.isin(look.piece, np.unique(look.piece[beside & (n.state == _Nodes.FREE)])) & (n.state == _Nodes.FREE) & ~got
         if not pieces.any(): pieces = beside
-        g.window = _window(look, got, g.point, beside, pieces)
+        g.window = _window(look, got, aim, beside, pieces)
         wanted.append((g, beside, pieces))
     _share(grid, [g for g, _, _ in wanted])
-    shut = {i for i, (_, closed) in leaves.items() if closed}
     for g, beside, pieces in wanted:
-        n = look.nodes
-        for limit in (['doors'] if shut else []) + list(LIFT):
+        n = look.nodes; aim = g.aim
+        for limit in (['doors'] if leaves else []) + list(LIFT):
             open_, open_got = result.lifted(limit, g.window)
             if open_got is None: continue
-            ends = _ends(open_, look, pieces, g.point, radius) & open_got
+            ends = _ends(open_, look, pieces, aim, radius) & open_got
             if not ends.any(): continue
-            way, stretch = _blocked(look, got, open_, open_got, ends)
-            rise = [i for i, k in zip(way, way[1:]) if abs(open_.nodes.z[k] - open_.nodes.z[i]) > who['step'] + TOL] if limit == 'step' else []
-            if rise or stretch: g.blocked = _spot(open_.nodes, rise[0] if rise else stretch[len(stretch) // 2])
-            if limit != 'doors': g.why = limit; g.by = _stopper(look, open_, stretch, names, limit); break
-            door = _door(level, shut, open_.nodes, way)
-            if door is not None: g.why, g.by, g.blocked = 'door', leaves[door[0]][0], door[1]; break
+            way, stretch = _blocked(look, got, open_, open_got, ends, aim)
+            m = open_.nodes
+            rise = [(i, k) for i, k in zip(way, way[1:]) if abs(m.z[k] - m.z[i]) > who['step'] + TOL] if limit == 'step' else []
+            if rise or stretch: g.blocked = _spot(m, rise[0][0] if rise else stretch[len(stretch) // 2])
+            if limit != 'doors':
+                g.why = limit
+                if limit == 'step' and rise: g.by = _floor_of(level, names, m.x[rise[0][1]], m.y[rise[0][1]], m.z[rise[0][1]])
+                elif limit == 'slope' and stretch: j = stretch[len(stretch) // 2]; g.by = _floor_of(level, names, m.x[j], m.y[j], m.z[j])
+                else: g.by = _stopper(look, open_, stretch, names, limit)
+                break
+            door = _door(level, set(leaves), m, way)
+            if door is not None: g.why, (g.by, closed), g.blocked = 'door', leaves[door[0]], door[1]; g.ajar = not closed; break
         else:
-            part, part_got = look, got
-            if g.window is not None:
-                x0, x1, y0, y1 = g.window
-                inside = (n.ix // SUB >= x0) & (n.ix // SUB < x1) & (n.iy // SUB >= y0) & (n.iy // SUB < y1)
-                part = copy.copy(look); part.keep(inside); part_got = got[inside]
-            g.why, g.by, g.blocked = _blocking(part, part_got, _ends(part, look, pieces, g.point, radius), names)
-            if g.by in {leaves[i][0] for i in shut} | {names[i] for i in shut}:
-                g.why, g.by = 'door', next(leaves[i][0] for i in leaves if g.by in (leaves[i][0], names[i]))
-        if g.why != 'door':                                                                # a shut door is never only just shut
+            open_, open_got = result.lifted('all', g.window)         # more than one limit closes the way: walk it, and name the first thing on it
+            ends = None if open_got is None else _ends(open_, look, pieces, aim, radius) & open_got
+            fault = None
+            if ends is not None and ends.any(): fault = _first_fault(level, names, set(leaves), look, got, open_, _blocked(look, got, open_, open_got, ends, aim)[0])
+            if fault is not None:
+                g.why, g.by, g.blocked, leaf = fault; g.several = True
+                if leaf is not None: g.by, closed = leaves[leaf]; g.ajar = not closed
+            else:
+                part, part_got = look, got
+                if g.window is not None:
+                    x0, x1, y0, y1 = g.window
+                    inside = (n.ix // SUB >= x0) & (n.ix // SUB < x1) & (n.iy // SUB >= y0) & (n.iy // SUB < y1)
+                    part = copy.copy(look); part.keep(inside); part_got = got[inside]
+                g.why, g.by, g.blocked = _blocking(part, part_got, _ends(part, look, pieces, aim, radius), names, aim)
+                for i, (leaf, closed) in leaves.items():
+                    if g.by in (leaf, names[i]): g.why, g.by, g.ajar = 'door', leaf, not closed; break
+        if g.why != 'door' and not g.several:                                        # a shut door is never only just shut
             eased, eased_got = result.lifted('close', g.window)
-            g.close = eased_got is not None and bool(eased_got[_ends(eased, look, pieces, g.point, radius)].any())
+            g.close = eased_got is not None and bool(eased_got[_ends(eased, look, pieces, aim, radius)].any())
         _say(result, g)
     if not quiet:
         print('walk:', ', '.join(f'{g.name} reached' if g.reached else f'{g.name} NOT reached ({g.why})' for g in goals.values()))
@@ -833,11 +1026,14 @@ def _share(grid, goals):
 def _say(result, g):
     who = result.who
     words = {'step': f'a step higher than {who["step"] * 100:g} cm', 'slope': f'a slope steeper than {who["slope"]:g} degrees', 'headroom': f'less than {who["height"]:g} m of headroom',
-             'width': f'no room for a body {who["width"]:g} m wide', 'gap': 'no floor to go on', 'door': f'shut door ({g.by})'}[g.why]
+             'width': f'no room for a body {who["width"]:g} m wide', 'gap': 'no way found, and the reason is not certain', 'door': f'door half open ({g.by})' if g.ajar else f'shut door ({g.by})',
+             'air': f'it hangs {g.hangs} m over the floor'}[g.why]
+    if g.several: words = f'more than one thing is in the way; the first is {words}'
     said = (f'{g.name} {_said(g.point)} is not reached: {words}' + (f' at {g.by}' if g.by and g.why != 'door' else '') + (f'; the way is blocked at {_said(g.blocked)}' if g.blocked else '')
             + f'; the nearest place reached is {_said(g.near)}, {g.away:g} m short')
     if g.close: result.findings.append(note(f'{said}. It is close to the limit', 'Widen or ease it if it should be sure', object=g.by, check='walk.check'))
-    else: result.findings.append(must(said, {'step': 'Lower the step or add one between', 'slope': 'Make the ramp longer', 'headroom': 'Raise it', 'width': 'Widen the way', 'gap': 'Join the floors', 'door': "Open it, or pass doors='open'"}[g.why], object=g.by, check='walk.check'))
+    else: result.findings.append(must(said, {'step': 'Lower the step or add one between', 'slope': 'Make the ramp longer', 'headroom': 'Raise it', 'width': 'Widen the way', 'gap': 'Look at the picture: join the floors if they are apart', 'air': 'Put the goal on the floor',
+                                   'door': "Open it further, or pass doors='open'" if g.ajar else "Open it, or pass doors='open'"}[g.why], object=g.by, check='walk.check'))
 
 
 def _said(p): return '(' + ', '.join('any' if v is None else f'{v:.2f}' for v in p) + ')'
@@ -892,7 +1088,7 @@ def picture(result, path, width=1600, title=None, lines=()):
     colour[(n.state == _Nodes.NARROW) | (n.state == _Nodes.LEDGE)] = 'margin'; colour[n.state == _Nodes.LOW] = 'headroom'; colour[n.state == _Nodes.SOLID] = 'solid'
     colour[n.state == _Nodes.STEEP] = 'slope'; colour[got] = 'reached'
     wanting = ~got & (n.state == _Nodes.FREE)
-    limits = (['doors'] if any(closed for _, closed in result._leaves.values()) else []) + list(LIFT)
+    limits = (['doors'] if result._leaves else []) + list(LIFT)
     if grid.size[0] * grid.size[1] <= AREA: asked = [(limit, None) for limit in limits]
     else: asked = [key for key in list(result._lifted) if key[0] in limits]          # a large level: what check() judged, and no more
     if wanting.any() and got.any():                              # ground that would be reached, were one limit out of the way
@@ -981,7 +1177,7 @@ def picture(result, path, width=1600, title=None, lines=()):
     for num, g in enumerate(result.goals.values(), 1):
         if g.reached: text = f'{num}  {g.name}: reached'
         elif g.why == 'start': text = f'{num}  {g.name}: NOT reached, there is nowhere to stand at the start'
-        else: text = f'{num}  {g.name}: NOT reached: {"shut door" if g.why == "door" else g.why}' + (f' ({g.by})' if g.by else '') + (', close to the limit' if g.close else '') + f', {g.away:g} m short'
+        else: text = f'{num}  {g.name}: NOT reached: ' + ('first of several: ' if g.several else '') + (('door half open' if g.ajar else 'shut door') if g.why == 'door' else 'goal in the air' if g.why == 'air' else g.why) + (f' ({g.by})' if g.by else '') + (', close to the limit' if g.close else '') + f', {g.away:g} m short'
         text_.append(finding.caption([text], sheet_w, 16))
     text_.append(body)
     key = np.full((30 * math.ceil(len(KEY) / 4), sheet_w, 3), .12)
@@ -991,7 +1187,8 @@ def picture(result, path, width=1600, title=None, lines=()):
         word = finding.caption([text], sheet_w // 4 - 30, 14); key[y + 4:y + 4 + min(word.shape[0], 26), x + 28:x + 28 + word.shape[1]] = word[:26]
     text_.append(key)
     sheet = np.vstack(text_)
-    path = os.path.abspath(path); os.makedirs(os.path.dirname(path), exist_ok=True)
+    if not str(path).lower().endswith('.png'): raise ValueError(f'the picture is a PNG: give a path that ends in .png, not {path}')
+    path = os.path.abspath(bpy.path.abspath(str(path))); os.makedirs(os.path.dirname(path), exist_ok=True)
     h, w = sheet.shape[:2]
     im = bpy.data.images.new('walk', w, h, alpha=True)
     rgba = np.ones((h, w, 4), np.float32); rgba[:, :, :3] = sheet[::-1]
