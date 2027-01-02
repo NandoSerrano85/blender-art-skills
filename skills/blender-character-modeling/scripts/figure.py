@@ -430,6 +430,7 @@ class Head:
     def point(self, a, z, out=0.0, features=False):
         """The same in world space, pushed out by `out` head heights."""
         p = self.local(a, z, features)
+        if hasattr(self, '_cut') and abs(p.x) < 1e-9: p.x = 0.0        # the middle line: both sides mirror each other exactly
         if out:
             n = Vector((p.x * 1.05, p.y - .0, (z - .52) * (1.0 if z > .52 else .15)))
             p = p + n.normalized() * out

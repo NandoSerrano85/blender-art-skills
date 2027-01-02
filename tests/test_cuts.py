@@ -324,4 +324,13 @@ def _():
     near(own['eye white.L'][1], .004, .0005, 'the kit head\'s eye white')
 
 
+
+@case('a head from cuts with forms and a side line is the same on both sides, to the last digit')
+def _():
+    reset(); h = f.Head.from_cuts(ROWS, face=PLACES, profile=LINE, form={'fill': 1})
+    co = {tuple(v.co) for v in h.mesh.data.vertices}
+    odd = [c for c in co if (-c[0], c[1], c[2]) not in co]
+    expect(not odd, f'{len(odd)} points have no mirrored point, such as {odd[:1]}')
+
+
 main()
