@@ -3,7 +3,7 @@ through, and clip_test catches the ones that do. Child bodies are only ever dres
 """
 SECONDS = 410
 from harness import case, expect, near, between, metric, out, reset, main, use
-use('blender-character-modeling', 'blender-character-animation')
+use('blender-character-modeling', 'blender-character-animation', 'blender-cel-shading')
 import copy, math
 import bpy
 from mathutils import Matrix, Vector
@@ -500,8 +500,12 @@ def _():
         bare = [p for p in throat if cloth.over(p, Vector((0, -1, 0)), .04 * H) is None]
         expect(throat and len(bare) == len(throat), f'{which}: cloth over the throat at {len(throat) - len(bare)} of {len(throat)} places')
     body, rig = figure('adult'); made = {'g': g, 'body': body}
-    for block in page_code(): exec(block, made)                 # the page runs from top to bottom
+    for block in (c for c in page_code() if 'l.sheet(' not in c): exec(block, made)      # the page runs from top to bottom
     expect(len(body.mesh.data.polygons) < 2000 and made['top'].name.startswith('tank'), 'the page did not run to its last step')
+    files = [c for c in page_code() if 'l.sheet(' in c]                                  # and the two examples of loose cloth are files of their own
+    for block in files:
+        alone = {}; exec(block, alone)
+    expect(len(files) == 2 and alone['cloak'].name == 'cloak', f'{len(files)} examples of loose cloth on the page')
 
 
 @case('one reading of poses, a linked copy keeps its skin, Rest Position and IK do not hide a pose')
