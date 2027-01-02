@@ -52,8 +52,8 @@ A goal that would be reached with 4 cm less width, 3 cm less height, 1 cm more s
 
 Streets placed with `kit.place` (pull request 194) can be checked as they stand: its door pieces are leaves, `doors='open'` included.
 Their pieces are open-sided and full of small faces, so they cost far more than a house of `house.py`: on the example street of ten
-houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 3
-minutes, and with the doors shut each is named in about 7. Give fewer `objs=` or goals in the district in question for a quicker answer.
+houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 2.5
+minutes, and with the doors shut each is named in a little over 3. Give fewer `objs=` or goals in the district in question for a quicker answer.
 
 ## Size limit and cost (Blender 5.3.1, one processor core)
 

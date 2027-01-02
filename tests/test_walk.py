@@ -99,7 +99,7 @@ def _():
     room(); g = one({'in': (-1.5, 0, 0)}, start=(-4, 0, 0)); stopped(g, 'width', 'front')
     expect(g.near[0] < -2.2, f'the nearest place reached is outside the side wall: {g.near}')
     expect(abs(g.blocked[0]) < .3 and abs(g.blocked[1] + 2.1) < .35, f'the way is blocked in the doorway, not {g.blocked}')
-    bpy.ops.wm.read_factory_settings(use_empty=True); g = one(stairs(.45)); expect(g.blocked and g.blocked[2] > .4, f'the step: {g.blocked}')
+    bpy.ops.wm.read_factory_settings(use_empty=True); g = one(stairs(.45)); expect(g.blocked and g.blocked[2] < .1 and abs(g.blocked[1]) < .7, f'where the walker stands before the step: {g.blocked}')
 
 
 def wide_level():
@@ -206,6 +206,8 @@ def _():
     for g in r.goals.values(): stopped(g, 'door', 'door 1 leaf')
     expect(all('shut door (house door 1 leaf)' in f and "doors='open'" in f.fix for f in r.findings), f'{r.findings}')
     g = r.goals['hall']; expect(g.blocked and abs(g.blocked[0] - 2) < .6 and abs(g.blocked[1]) < .5, f'the place is the front door, not {g.blocked}')
+    opened, got = go(goals, start=start).lifted('doors')                                  # judged again by the leaves only
+    expect(all(walk._there(opened, got, p, .4) for p in goals.values()), 'the level with its leaves gone reaches both rooms')
     r = go(goals, start=start, doors='open'); expect(all(r.reached.values()) and not r.findings, f'doors left out: {r.goals}')
     for o in made['leaf']: o['kit turn'] = 90; o.rotation_euler.z = math.pi / 2          # as the kit places a turned door: shut
     leaves = {}; walk.triangles(None, leaves=leaves)
@@ -354,6 +356,14 @@ def _():
     path = walk.picture(r, out('marked door.png'))
     img = bpy.data.images.load(path); w, h = img.size; a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(h, w, 4)[:, :, :3]
     expect(has('door') > 2000, f'and in the colour of a shut door when the slab is one: {has("door")} pixels')
+
+
+@case('a way blocked a floor below its goal has its cross on the floor where the walker stands')
+def _():
+    r = go(stairs(.6)); g = r.goals['top']; stopped(g, 'step'); expect(g.blocked[2] < .9 < g.point[2], f'{g.blocked} under {g.point}')
+    img = bpy.data.images.load(walk.picture(r, out('two floors.png'))); w, h = img.size; a = np.empty(w * h * 4, np.float32); img.pixels.foreach_get(a); a = a.reshape(h, w, 4)[:, :, :3]
+    red = np.abs(a - np.array((.85, 0, 0))).max(2) < .01
+    expect(red[:, :w // 2].sum() > 60 and not red[:, w // 2:].any(), f'on the left panel, the ground: {red[:, :w // 2].sum()} and {red[:, w // 2:].sum()}')
 
 
 @case('the check changes nothing in the scene')

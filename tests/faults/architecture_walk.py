@@ -80,4 +80,10 @@ FIXES = [
     ('a level over the limit is refused before the work', W,
      "if self.nx * self.ny > LIMIT:", "if False:",
      'test_walk', 'a level over 2500 m2'),
+    ('the cross is drawn on the floor where the walker stands', W,
+     "stopped = g.blocked is not None and not g.reached and here(g.blocked[2])", "stopped = g.blocked is not None and not g.reached and mine",
+     'test_walk', 'a way blocked a floor below'),
+    ('a door is opened by judging again the places by its leaf', W,
+     "cells[y0:y1, x0:x1] = True", "pass",
+     'test_walk', 'a house with its porch'),
 ]

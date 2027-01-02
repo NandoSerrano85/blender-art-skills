@@ -466,6 +466,20 @@ class _Look:
         self.x, self.y = n.x, n.y
         self.piece = _components(len(n), *_joins(grid, n, who))
 
+    def patched(self, level, cells, inside=None):
+        """This look with the places of `cells` judged again against `level`, all of them finely; the rest stands as it was. inside: a
+        mask of cells, outside which every place is forgotten."""
+        grid, n = self.grid, self.nodes; cx, cy = n.ix // SUB, n.iy // SUB
+        stay = ~cells[cy, cx]
+        if inside is not None: stay &= inside[cy, cx]; cells = cells & inside
+        fresh = _stand(grid, level, self.who, cells, SUB)
+        out = copy.copy(self)
+        out.nodes = _Nodes(**{k: np.concatenate([getattr(n, k)[stay], getattr(fresh, k)]) for k in _Nodes.FIELDS})
+        out.nodes.state[_ledges(grid, out.nodes, self.who)] = _Nodes.LEDGE
+        out.x, out.y = out.nodes.x, out.nodes.y
+        out.piece = _components(len(out.nodes), *_joins(grid, out.nodes, self.who))
+        return out
+
     def keep(self, mask):
         """Forget every place outside the mask."""
         self.nodes = _Nodes(**{k: getattr(self.nodes, k)[mask] for k in _Nodes.FIELDS}); self.x, self.y = self.nodes.x, self.nodes.y; self.piece = self.piece[mask]
@@ -509,7 +523,7 @@ class Result:
         """The level judged with one limit out of the way ('step', 'slope', 'headroom', 'width'), nearly met ('close') or with its door
         leaves gone ('doors'), in the window (x0, x1, y0, y1 in cells; None: all of it) -> (look, the mask of what is reached)."""
         if (limit, window) not in self._lifted:
-            if limit == 'doors': who, level = self.who, self._without_doors()
+            if limit == 'doors': who = self.who
             else:
                 changes = {k: self.who[k] * (1 + v) if k == 'slope' else self.who[k] + v for k, v in CLOSE.items()} if limit == 'close' else LIFT[limit]
                 who = {**self.who, **{k: (max(v, self.who[k]) if k in ('step', 'slope') else min(v, self.who.get(k, v))) for k, v in changes.items()}}
@@ -517,7 +531,8 @@ class Result:
             cells = None
             if window is not None:
                 cells = np.zeros((self._grid.ny, self._grid.nx), bool); cells[window[2]:window[3], window[0]:window[1]] = True
-            look = _Look(self._grid, level, who, self._first if window is None and limit != 'doors' else None, cells)
+            if limit == 'doors': look = self._look.patched(self._without_doors(), self._by_leaves(), cells)      # only what is by a leaf can differ
+            else: look = _Look(self._grid, level, who, self._first if window is None else None, cells)
             got = None
             if self._got is not None:                              # from wherever the walker can already be, not only from the start
                 touched = _at(self._look, self._got, look)
@@ -526,6 +541,18 @@ class Result:
                     look.keep(got); got = np.ones(len(look.nodes), bool)      # a large level judged five ways would not fit in memory
             self._lifted[limit, window] = look, got
         return self._lifted[limit, window]
+
+    def _by_leaves(self):
+        """The cells where a door leaf can matter to a walker."""
+        grid, (T, owner) = self._grid, self._level[:2]
+        cells = np.zeros((grid.ny, grid.nx), bool); grow = self.who['width'] / 2 + NUDGE + grid.cell
+        for i in self._leaves:
+            part = T[owner == i, :, :2]
+            if not len(part): continue
+            x0, y0 = np.maximum(((part.min((0, 1)) - grow - grid.at) // grid.cell).astype(int), 0)
+            x1, y1 = ((part.max((0, 1)) + grow - grid.at) // grid.cell).astype(int) + 1
+            cells[y0:y1, x0:x1] = True
+        return cells
 
     def _without_doors(self):
         T, owner, shell, normal, floor = self._level
@@ -753,7 +780,7 @@ def check(objs=None, start=(0, 0, 0), goals=(), person='adult', cell=CELL, throu
             ends = _ends(open_, look, pieces, g.point, radius) & open_got
             if not ends.any(): continue
             way, stretch = _blocked(look, got, open_, open_got, ends)
-            rise = [k for i, k in zip(way, way[1:]) if abs(open_.nodes.z[k] - open_.nodes.z[i]) > who['step'] + TOL] if limit == 'step' else []
+            rise = [i for i, k in zip(way, way[1:]) if abs(open_.nodes.z[k] - open_.nodes.z[i]) > who['step'] + TOL] if limit == 'step' else []
             if rise or stretch: g.blocked = _spot(open_.nodes, rise[0] if rise else stretch[len(stretch) // 2])
             if limit != 'doors': g.why = limit; g.by = _stopper(look, open_, stretch, names, limit); break
             door = _door(level, shut, open_.nodes, way)
@@ -923,8 +950,9 @@ def picture(result, path, width=1600, title=None, lines=()):
         def at(p): return int((p[0] - lo[0]) * scale), int((hi[1] - p[1]) * scale)
         def here(z): return z is None or low <= z < high
         for num, g in enumerate(result.goals.values(), 1):
-            if not here(g.point[2]): continue
-            if not g.reached and g.near is not None:
+            mine = here(g.point[2])
+            stopped = g.blocked is not None and not g.reached and here(g.blocked[2])     # the cross is on the floor where the walker stands
+            if not g.reached and g.near is not None and (stopped or (mine and g.blocked is None)):
                 a, b = at(g.point), at(g.blocked or g.near)                      # a line to where the way is blocked, and a cross there
                 for t in np.linspace(0, 1, max(int(math.hypot(b[0] - a[0], b[1] - a[1]) / 9), 2)):
                     _disc(img, int(a[0] + (b[0] - a[0]) * t), int(a[1] + (b[1] - a[1]) * t), 2, (.75, .05, .05))
@@ -933,8 +961,9 @@ def picture(result, path, width=1600, title=None, lines=()):
                         for side in (1, -1): _disc(img, b[0] + d, b[1] + d * side, 4, (1, 1, 1))
                     for d in range(-10, 11):
                         for side in (1, -1): _disc(img, b[0] + d, b[1] + d * side, 2, (.85, 0, 0))
-                _disc(img, *b, 6, (.75, .05, .05))
-            _mark(img, *at(g.point), str(num), (.65, .95, .65) if g.reached else (1.0, .45, .40))
+                else: _disc(img, *b, 6, (.75, .05, .05))
+                if not mine: _mark(img, b[0] + 22, b[1] - 18, str(num), (1.0, .45, .40))         # its number goes with it to another floor
+            if mine: _mark(img, *at(g.point), str(num), (.65, .95, .65) if g.reached else (1.0, .45, .40))
         if here(result.start[2]): _mark(img, *at(result.start), 'S', (1, 1, 1))
         bar = int(scale)
         if bar < pw - 20: img[ph - 14:ph - 10, 10:10 + bar] = (0, 0, 0)
