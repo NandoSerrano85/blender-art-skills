@@ -8565,7 +8565,7 @@ FIXES = [
      "for i, j in border.items(): slab.face(", "for i, j in (): slab.face(",
      'test_architecture', 'each roof is a closed slab'),
     ('the origin of a door leaf is its hinge', [H + 'house.py'],
-     "origin=(hinge.x, hinge.y, c), bevel=.004)", "origin=None, bevel=.004)",
+     "origin=(hinge.x, hinge.y, c))", "origin=None)",
      'test_architecture', 'turns on its hinge'),
     ('every part has UVs in metres', [H + 'house.py'],
      "uv_true(o, (ex.x, ex.y, 0)); made.setdefault", "made.setdefault",
