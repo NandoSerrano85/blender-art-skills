@@ -33,7 +33,20 @@ def _world(o):
     return co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
 
 
-def _faces(o): return [list(f.vertices) for f in o.data.polygons]
+def _solid(o):
+    """(points, faces) with points in one place made one: an imported file splits them at every seam, and the house is no less solid for that."""
+    co = _world(o); seen = {}; back = []; pts = []
+    for p in co:
+        key = tuple(np.round(p, 4))
+        if key not in seen: seen[key] = len(pts); pts.append(p)
+        back.append(seen[key])
+    return np.array(pts), [[back[i] for i in f.vertices] for f in o.data.polygons]
+
+
+def _bvh(o, at):
+    """A tree for rays, of Blender's own triangles: BVHTree cuts a face that turns in on itself (the end of a gutter) wrongly."""
+    co = _world(o) - at; o.data.calc_loop_triangles()
+    return BVHTree.FromPolygons([Vector(p) for p in co], [list(t.vertices) for t in o.data.loop_triangles], all_triangles=True)
 
 
 def _along(co):
@@ -66,23 +79,25 @@ def walls(objs=None, least=.08):
     """Walls without thickness: open sheets, and stone thinner than `least` metres."""
     out = []
     for o in _parts(objs, 'walls'):
-        co = _world(o); F = _faces(o); edges = {}
+        co, F = _solid(o); edges = {}
         for f in F:
             for i, j in zip(f, f[1:] + f[:1]): edges[frozenset((i, j))] = edges.get(frozenset((i, j)), 0) + 1
         bare = sum(1 for n in edges.values() if n == 1)
         if bare: out.append(must(f'{bare} edges of the walls have a face on one side only: a sheet with no thickness', 'build walls as closed solids', object=o.name, check='house_check.walls'))
-        tree = BVHTree.FromPolygons([Vector(p) for p in co], F); thin = []
+        middle = co.mean(0); co = co - middle; tree = _bvh(o, middle); thin = []     # near zero: far from it the rays lose their millimetres
         for f in F:
             p = co[f]; c = Vector(p.mean(0)); n = Vector(np.cross(p, np.roll(p, -1, 0)).sum(0))
             if n.length < 1e-9: continue
-            n.normalize(); hit = tree.ray_cast(c - n * 1e-5, -n)
-            if hit[0] is not None and hit[3] + 1e-5 < least: thin.append(hit[3] + 1e-5)
+            n.normalize()
+            if abs(n.z) > .2: continue                               # a slope under a roof or a sill measures the slant, not the wall
+            hit = tree.ray_cast(c - n * 1e-5, -n)
+            if hit[0] is not None and hit[3] + 1e-5 < least - 1e-3 and abs(hit[1].dot(n)) > .9: thin.append(hit[3] + 1e-5)     # out through the back of the wall, not past a sloping head
         if thin: out.append(must(f'a wall is {min(thin) * 100:.1f} cm thick in places', f'no wall of a house is under {least * 100:.0f} cm', object=o.name, check='house_check.walls'))
     return out
 
 
-def _tree(o):
-    co = _world(o); F = _faces(o); return co, F, BVHTree.FromPolygons([Vector(p) for p in co], F)
+def _tree(o, at):
+    co, F = _solid(o); return co - at, F, _bvh(o, at)
 
 
 def _in(tree, p, deep):
@@ -101,7 +116,9 @@ def _in(tree, p, deep):
 
 def inside(objs=None, deep=.005):
     """Faces inside each other: a part that runs more than `deep` into another, and two faces in one place that will flicker."""
-    parts = _parts(objs); data = {o: _tree(o) for o in parts}; out = []; seen = {}
+    parts = _parts(objs); out = []; seen = {}
+    if not parts: return out
+    at = np.mean([_world(o).mean(0) for o in parts], axis=0); data = {o: _tree(o, at) for o in parts}      # near zero, where rays keep their millimetres
     box = {o: (d[0].min(0), d[0].max(0)) for o, d in data.items()}
     for o, (co, F, _) in data.items():                                # two faces in one place, looking the same way
         for f in F:
@@ -111,8 +128,8 @@ def inside(objs=None, deep=.005):
             if key in seen: out.append(must(f'two faces of {seen[key]} and {o.name} lie in one place and will flicker', 'delete one', object=o.name, check='house_check.inside'))
             seen[key] = o.name
     for a in parts:
-        co, F, _ = data[a]; a.data.calc_loop_triangles()
-        T = co[np.array([t.vertices[:] for t in a.data.loop_triangles])]; c = T.mean(1, keepdims=True)
+        a.data.calc_loop_triangles()
+        T = _world(a)[np.array([t.vertices[:] for t in a.data.loop_triangles])] - at; c = T.mean(1, keepdims=True)
         pts = np.vstack([c[:, 0], (T * .97 + c * .03).reshape(-1, 3), ((T + np.roll(T, -1, 1)) / 2 * .97 + c * .03).reshape(-1, 3)])
         for b in parts:
             if a is b or (a['house'] == b['house'] == 'ridge'): continue
@@ -206,8 +223,8 @@ def joins(objs=None):
     if not parts: return []
     P, E = [], set()
     for o in parts:
-        base = len(P); P += list(_world(o))
-        for f in _faces(o):
+        co, F = _solid(o); base = len(P); P += list(co)
+        for f in F:
             for i, j in zip(f, f[1:] + f[:1]): E.add(frozenset((base + i, base + j)))
     P = np.array(P); found = 0
     for e in E:

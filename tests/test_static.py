@@ -11,12 +11,12 @@ from harness import Skip, case, expect, main, metric, use
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.path.join(ROOT, 'skills')
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 NAMES = sorted(d for d in os.listdir(SKILLS) if os.path.isfile(os.path.join(SKILLS, d, 'SKILL.md')))
-CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
+CHECK = {'blender-architecture': 'house_check', 'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
          'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review', 'blender-nature': 'nature_check', 'blender-environments': 'environment_check', 'blender-presentation': 'show_check', 'blender-export': 'export'}
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-modeling': ('face_islands', 'triangles', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-architecture': ('check',), 'blender-modeling': ('face_islands', 'triangles', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown'), 'blender-presentation': ('contrast',)}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 

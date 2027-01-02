@@ -1,6 +1,6 @@
 # Blender Art Skills
 
-Ten skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
+Eleven skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
 
 ![A realistic still life, a cel-shaded windmill on a floating island and a cel-shaded character portrait](examples/images/made-with-the-skills.jpg)
 
@@ -18,6 +18,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
 | [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
+| [blender-architecture](skills/blender-architecture/SKILL.md) | Houses from a plan: walls, openings, floors, roofs, bricks at true size, checks against a person |
 | [blender-environments](skills/blender-environments/SKILL.md) | Ground, layers, scatter by rules, checks for a whole outdoor scene |
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |

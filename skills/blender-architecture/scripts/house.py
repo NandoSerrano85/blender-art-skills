@@ -543,11 +543,10 @@ def _roof(plan, wings, part):
             runs.append([i % m for i in run])
     if all(level): runs = [list(range(m)) + [0]]
     profile = [(0, 0), (.015, -.045), (.056, -.062), (.097, -.045), (.112, 0), (.097, 0), (.085, -.035), (.056, -.048), (.027, -.035), (.015, 0)]
-    middle = sum(ring, Vector((0, 0))) / m
     for i, run in enumerate(runs):
         way = [Vector((*out[k], zs[k] - .06)) for k in run]
         d = way[1] - way[0]
-        if Vector((d.y, -d.x)).dot(Vector((way[0].x, way[0].y)) - middle) < 0: way.reverse()      # the profile's `out` points away from the house
+        if Vector((d.y, -d.x)).dot(out[run[0]] - ring[run[0]]) < 0: way.reverse()      # the profile's `out` points away from the house
         g = _Mesh(); _sweep(g, way, profile, 'metal', closed=all(level)); part(f'gutter {i + 1}', 'gutter', g)
     _downpipes(plan, runs, out, zs, eave, part)
     return pieces, thick
