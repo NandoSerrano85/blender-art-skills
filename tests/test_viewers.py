@@ -190,6 +190,32 @@ def _():
     expect(not passed, f'the comparison does not notice: {passed}')
 
 
+@case('three.js draws a tinted line in the colour of each paint, from the look file', needs=('three.js', 'eevee'), slow=True)
+def _():
+    sc = bpy.context.scene; t.setup((300, 300)); t.light((0, -1, 0)); sc.render.dither_intensity = 0; sc.world = None; sc.render.film_transparent = True; sc.render.image_settings.color_mode = 'RGBA'
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24); o = bpy.context.object; bpy.ops.object.shade_smooth(); o.data.materials.clear()
+    o.data.materials.append(t.toon('skin', '#ffdcc6', kind='skin')); o.data.materials.append(t.toon('coat', '#3060c0', kind='cloth'))
+    for p in o.data.polygons: p.material_index = int(p.center.x > 0)
+    t.ink(o, .12, tint=True)
+    cam = bpy.data.cameras.new('cam'); cam.lens = 60; c = bpy.data.objects.new('cam', cam); sc.collection.objects.link(c); c.location = (0, -8, 0); c.rotation_euler = (math.pi / 2, 0, 0); sc.camera = c
+    glb = write(out('tinted.glb')); file = out('tinted.look.json'); t.look([o], file, glb=glb)
+    camera = json.dumps({'position': [0, 0, 8], 'fov': math.degrees(2 * math.atan(18 / 60))})
+    lines = [t.line_of('#ffdcc6', 'skin'), t.line_of('#3060c0', 'cloth')]
+    def seen(name):
+        png = out(name + '.png')
+        r = subprocess.run(['node', os.path.join(HERE, 'look_three.js'), glb, out(name + '.json'), png, camera], capture_output=True, text=True, timeout=600)
+        expect(os.path.isfile(png), f'three.js drew nothing: {r.stdout[-600:]} {r.stderr[-600:]}')
+        a = pixels(png)
+        return [int(((np.abs(a[..., :3] - [int(h[k:k + 2], 16) / 255 for k in (1, 3, 5)]).max(-1) < 6 / 255) & (a[..., 3] > .5)).sum()) for h in lines]
+    with open(file, encoding='utf-8') as f: d = json.load(f)
+    with open(out('tinted_by.json'), 'w', encoding='utf-8') as f: json.dump(d, f)
+    both = seen('tinted_by'); d['outlines'][0].pop('by_material')
+    with open(out('tinted_one.json'), 'w', encoding='utf-8') as f: json.dump(d, f)
+    one = seen('tinted_one')
+    expect(min(both) > 100, f'three.js drew {both} pixels of the lines {lines}')
+    expect(min(one) < 20, f'without by_material both colours are still there: {one}')
+
+
 FIXED = {(s, k): os.path.join(HERE, 'fixtures', f'blender531_{s}_{k}.glb') for s in ('ball', 'arm') for k in ('draco', 'meshopt')}
 # Written once by the full Blender 5.3.1 build from ball_scene and arm_scene above: the bpy module for 5.3 has no compression library.
 

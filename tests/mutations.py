@@ -1128,7 +1128,7 @@ FIXES = [
      "            if got is not None and kept and not 0.8 <= got * scale / kept <= 1.25:", "            if False:",
      'test_cel', 'a later modifier thins'),
     ('an outline can be sized for the modifiers that follow it', [K + 'toon.py'],
-     "            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group); bpy.context.view_layer.update()", "            break",
+     "            scale *= base / got; _drop_shell(obj); added = _shell(obj, width * scale, color, group, tint); bpy.context.view_layer.update()", "            break",
      'test_cel', 'a later modifier thins'),
     ('a file is told when its outline was sized for modifiers it will not hold', [K + 'cel_check.py'],
      "        if abs(scale - 1) >= 0.02: notes.append(note(f'{o.name}: its outline was sized", "        if False: notes.append(note(f'{o.name}: its outline was sized",
@@ -9249,7 +9249,7 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps')      # cases that only a picture can tell: their entries run with Eevee, the others go without
+DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'lighter by the lift', 'an object of two paints', 'look file: kinds and a tinted line')      # cases that only a picture can tell: their entries run with Eevee, the others go without
 LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
 RUNNING, STOP = set(), threading.Event()
 
