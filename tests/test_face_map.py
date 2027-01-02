@@ -137,6 +137,9 @@ def _():
                 if change > worst[0]: worst = (change, (a, e))
     expect(worst[0] < .15, f'{worst[0]:.0%} of the face flips within 2 degrees of sun at (round, up) = {worst[1]}')
     expect(float(np.mean(mean)) < .03, f'on average {np.mean(mean):.1%} of the face flips in 2 degrees')
+    for a in (0, 180):                                     # crossing to the other side mirrors the picture: nothing may move with it
+        swap, e = max((float((shade(sun(a - .5, e)) != shade(sun(a + .5, e))).mean()), e) for e in range(-87, 88, 3))
+        expect(swap < .02, f'{swap:.0%} of the face jumps as the sun crosses {a} degrees round, {e} up')
     above, below = shade(Vector((0, 0, 1))), shade(Vector((1e-4, -1e-4, 1)).normalized())
     expect((above != below).mean() < .001 and above.mean() > .7, f'straight overhead is one noon shape: {above.mean():.0%} lit, {(above != below).mean():.1%} moved by a hair of tilt')
 
@@ -207,10 +210,10 @@ def _():
     a[r:r + 2, c:c + 2] = 0
     dotted = bpy.data.images.new('dotted', 3 * S, S, float_buffer=True, is_data=True); dotted.pixels.foreach_set(a.ravel()); m.image = dotted
     has(fm.check(m, quiet=True), ('patch of shade', 'crumb'), 'a dot of shade on a lit forehead')
-    shapes = list(fm.SHAPES); shapes[0] = dict(shape for shape in shapes[0].items()); shapes[0]['shade'] = list(shapes[0]['shade']) + [[(-.07, 4.3), (.07, 4.3), (.07, 4.55), (-.07, 4.55)]]
+    shapes = list(fm.SHAPES); shapes[0] = dict(shape for shape in shapes[0].items()); shapes[0]['shade'] = list(shapes[0].get('shade', [])) + [[(-.046, 4.36), (.046, 4.36), (.046, 4.515), (-.046, 4.515)]]
     for k in range(1, len(shapes)): shapes[k] = dict(shapes[k], shade=list(shapes[k].get('shade', [])) + shapes[0]['shade'][-1:])
-    plain = face(material=False)[1].masks[1]
-    h, m, _ = face(material=False, shapes=shapes)
+    plain = face(size=256, material=False)[1].masks[1]
+    h, m, _ = face(size=256, material=False, shapes=shapes)
     dot = plain & ~m.masks[1] & (m.values[:, 2 * m.size:] > .5)                     # the texels the drawn dot took
     expect(dot.any() and (m.values[:, :m.size][dot] > 5 / 180).all(), f'{dot.sum()} texels of a drawn dot, and they are still shade')
     expect(not flagged(fm.check(m, quiet=True), 'crumb'), f'the drawn dot is still there: {list(fm.check(m, quiet=True))}')
@@ -258,7 +261,7 @@ def _():
 def _():
     rim = [(1.05, -.5), (2.6, -.5), (2.6, 5.5), (1.05, 5.5)]            # the side toward the sun, in shade from the first step on
     shapes = [fm.SHAPES[0]] + [dict(x, shade=[*x.get('shade', []), rim]) for x in fm.SHAPES[1:]]
-    h, m, _ = face(material=False, shapes=shapes)
+    h, m, _ = face(size=256, material=False, shapes=shapes)
     has(fm.check(m, quiet=True), ('disagree', 'border'), 'shade drawn along the lit side')
 
 

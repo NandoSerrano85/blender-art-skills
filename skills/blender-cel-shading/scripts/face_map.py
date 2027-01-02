@@ -43,25 +43,25 @@ def _round(*points):
     return [(float(x), float(y)) for x, y in p]
 
 
-_UNDER = _round((-.34, 1.90), (0, 2.20), (.34, 1.90), (.20, 1.56), (-.20, 1.56))     # under the tip, sun in front: small, it stays as long as its side is lit
-_BESIDE = _round((.36, 1.94), (0, 2.26), (-.34, 2.08), (-.72, 1.70), (-.30, 1.50), (.28, 1.54))     # it holds the one above and grows to the far side
-_NOSE = _round((.34, 1.94), (0, 2.36), (-.40, 2.12), (-.86, 1.68), (-.40, 1.48), (.28, 1.54))         # and joins the far shade; it stays well under the eye
+_BESIDE = _round((.03, 2.40), (-.34, 2.10), (-.50, 1.66), (-.30, 1.50), (.03, 1.76))     # from the tip, beside and just under it, on the far side only
+_NOSE = _round((.03, 2.42), (-.50, 2.18), (-.84, 1.70), (-.64, 1.44), (-.24, 1.42), (.03, 1.72))   # and it grows until it joins the far shade
+_UNDER = _round((-.34, 1.90), (0, 2.20), (.34, 1.90), (.20, 1.56), (-.20, 1.56))          # under the tip, for the noon shape alone
 _LIGHT = _round((-1.58, 2.60), (-1.06, 2.66), (-.56, 2.60), (-.78, 1.94), (-1.06, 1.22), (-1.32, 1.94))  # the one triangle of light, on the far cheek, point down
 _LESS = _round((-1.44, 2.56), (-1.08, 2.60), (-.72, 2.56), (-.88, 2.10), (-1.07, 1.66), (-1.26, 2.10))
-# the edges, chin to crown. Under a side sun: a drawn profile, round the brow (4), past the eye's inner corner (3), out along the nose to its
-# tip (2.15) and back under it, out a little at the lips (1), back at the chin
+# the edges, chin to crown; at 4.5, the forehead, each bows round the head. Under a side sun: a drawn profile with three swells, brow (4),
+# nose (2.35) and lips with chin (.7), past the eye's inner corner (3.1) between them
 SHAPES = [
-    dict(shade=[_UNDER]),
-    dict(edge=[(0, -1.50), (2, -1.76), (5, -1.66)], shade=[_UNDER, _BESIDE]),
-    dict(edge=[(0, -1.34), (2, -1.62), (3, -1.70), (5, -1.40)], shade=[_UNDER, _BESIDE]),
-    dict(edge=[(0, -1.02), (1.4, -1.16), (2.6, -1.60), (3.4, -1.60), (5, -.94)], shade=[_UNDER, _BESIDE, _NOSE]),
-    dict(edge=[(0, -.80), (1.5, -.86), (3, -.94), (5, -.78)], shade=[_UNDER, _BESIDE, _NOSE], light=[_LIGHT]),
-    dict(edge=[(0, -.72), (1, -.52), (1.6, -.46), (2.15, -.56), (3, -.34), (4, -.50), (5, -.36)], shade=[_UNDER, _BESIDE, _NOSE], light=[_LIGHT]),
-    dict(edge=[(0, -.52), (.55, -.32), (1, -.36), (1.5, -.30), (2.15, -.46), (3, -.14), (4, -.36), (5, -.22)], shade=[_UNDER, _BESIDE, _NOSE], light=[_LESS]),
-    dict(edge=[(0, -.14), (.55, .06), (1, -.08), (1.55, .08), (2.15, -.30), (3, .14), (4, -.14), (5, .02)], shade=[_UNDER, _BESIDE, _NOSE]),
-    dict(edge=[(-1.5, 7), (0, 4.5), (.5, 2.2), (1, 1.25), (1.6, .90), (3, .86), (5, .88)]),
-    dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (5, 1.46)]),
-    dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (5, 1.90)]),
+    dict(),
+    dict(edge=[(0, -2.6), (2, -1.80), (3, -1.80), (4.5, -1.92), (5, -1.66)], shade=[_BESIDE]),
+    dict(edge=[(0, -2.5), (1, -1.50), (2, -1.64), (3, -1.72), (4.5, -1.76), (5, -1.40)], shade=[_BESIDE]),
+    dict(edge=[(0, -2.4), (.6, -1.30), (1.4, -1.16), (2.6, -1.62), (3.4, -1.62), (4.5, -1.50), (5, -.94)], shade=[_BESIDE, _NOSE]),
+    dict(edge=[(0, -2.4), (.6, -1.10), (1.5, -.86), (3, -.94), (4.5, -1.10), (5, -.72)], shade=[_BESIDE, _NOSE], light=[_LIGHT]),
+    dict(edge=[(0, -2.3), (.6, -.72), (1.4, -.46), (2.35, -.58), (3.1, -.34), (4.1, -.60), (4.5, -.68), (5, -.40)], shade=[_BESIDE, _NOSE], light=[_LIGHT]),
+    dict(edge=[(0, -2.1), (.6, -.46), (1.4, -.24), (2.35, -.48), (3.1, -.14), (4.1, -.42), (4.5, -.50), (5, -.22)], shade=[_BESIDE, _NOSE], light=[_LESS]),
+    dict(edge=[(0, .00), (.7, -.12), (1.5, .05), (1.95, .05), (2.35, -.30), (3.1, .14), (4.1, -.22), (4.5, -.28), (5, -.02)], shade=[_BESIDE, _NOSE]),
+    dict(edge=[(-1.5, 7), (0, 4.5), (.5, 2.2), (1, 1.25), (1.6, .90), (3, .86), (4.3, 1.04), (5, 1.02)]),
+    dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (4.3, 1.66), (5, 1.62)]),
+    dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (4.3, 2.08), (5, 2.04)]),
     dict(edge=[(0, 9), (5, 9)]),
 ]
 NOON_SHAPE = dict(shade=[                                                                # calm: under the nose and under the chin, nothing else
@@ -109,8 +109,9 @@ def _weights(head, P):
     me = head.mesh.data
     nz = np.array([v.normal.z for v in me.vertices])
     zs = np.linspace(0, 1, 201); mid = np.interp(P[:, 2], zs, [_middle(head, float(t)) for t in zs])
-    under = np.maximum(_ease((nz + .80) / .30), _ease((P[:, 2] - .07) / .08))      # under the chin only: the nose's underside is the map's
-    return _ease((mid - P[:, 1]) / .10) * under
+    jaw = _ease((.20 - P[:, 2]) / .06) * _ease((.02 - P[:, 1]) / .06)      # the front under the chin is the map's too: light and shade run out on the jaw line
+    under = np.maximum(_ease((nz + .80) / .30), _ease((P[:, 2] - .07) / .08))
+    return _ease((mid - P[:, 1]) / .10 + 2 * jaw * _ease((mid - P[:, 1]) / .004 + 1)) * np.maximum(under, jaw)      # (1 at the widest place itself: twins on it agree)
 
 
 def _symmetric(P, W, size):
@@ -251,7 +252,7 @@ def _no_islands(T, least):
     return np.clip(T, 0, 1)
 
 
-def _least(size): return (size / 24) ** 2          # texels: about a twentieth of the face's width each way
+def _least(size): return (size / 32) ** 2          # texels: about a twenty-fifth of the face's width each way
 
 
 def threshold(masks, angles):
