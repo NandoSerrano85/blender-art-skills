@@ -573,12 +573,14 @@ def said(fn):
     return out.getvalue()
 
 
-@case('a tail that hangs down by the hips stays as given, one given from its tip is turned and printed; a renamed tail bone is no change by hand')
+@case('a tail whose ends are both about as near the hips stays as given and the doubt is printed, one given from a clear tip is turned; a renamed tail bone is no change by hand')
 def _():
-    body, points = A.cow(); short = [(0, 1.00, 1.36), (0, 1.08, 1.2), (0, 1.02, 1.1)]
-    for given, turned in ((short, False), (short[::-1], True)):
-        out = said(lambda: four.fit(body, points={'tail': given}, name=f'cow{int(turned)}')); rig = bpy.data.objects[f'cow{int(turned)}']
-        expect((rig.data.bones['tail.1'].head_local - Vector(short[0])).length < 1e-4, f'tail.1 starts at {rig.data.bones["tail.1"].head_local}'); expect(('other way round' in out) == turned, out)
+    body, points = A.cow(); hanging = [(0, 1.00, 1.36), (0, 1.08, 1.2), (0, 1.02, 1.1)]; under = [(0, .98, 1.30), (0, .98, 1.2), (0, .93, 1.05)]
+    for i, given in enumerate((hanging, under, hanging[::-1])):
+        out = said(lambda: four.fit(body, points={'tail': given}, name=f'cow{i}')); rig = bpy.data.objects[f'cow{i}']
+        expect((rig.data.bones['tail.1'].head_local - Vector(given[0])).length < 1e-4, f'tail.1 starts at {rig.data.bones["tail.1"].head_local}'); expect('swings from its tip' in out, out)
+    body, points = dog(); out = said(lambda: four.fit(body, points={'tail': points['tail']}, name='turned')); rig = bpy.data.objects['turned']
+    expect((rig.data.bones['tail.1'].head_local - Vector(points['tail'][-1])).length < 1e-4 and 'other way round' in out, f'{rig.data.bones["tail.1"].head_local}: {out}')
     body, rig = made(); four.gait(rig, 'walk'); rig.data.bones['tail.1'].name = 'dock'; four.gait(rig, 'walk')
     reset_scene(); body, points = dog(); four.fit(body, points={'tail': points['tail'], 'spine': body['joints']['spine'], 'neck': body['joints']['neck']}, quiet=True)      # lowpoly's rows as the mesh keeps them
 
@@ -688,6 +690,15 @@ def _():
 
 @case('skin taken off the other side goes to the same bone on its own; a leg left out, a giant in millimetres and the legs that cannot reach are said')
 def _():
+    real = four._trunk_keeps_its_skin
+    def planted(mesh, rig, info, P):
+        real(mesh, rig, info, P)
+        mesh.vertex_groups['upper_arm.R'].add([i for i, p in enumerate(P) if p.x > .05 and p.y < 0], 1.0, 'REPLACE')
+    four._trunk_keeps_its_skin = planted
+    try: reset_scene(); body, rig = made()
+    finally: four._trunk_keeps_its_skin = real
+    wrong = [v.index for v in body.data.vertices if v.co.x > .05 and any(body.vertex_groups[g.group].name == 'upper_arm.R' and g.weight > .001 for g in v.groups)]
+    expect(not wrong, f'{len(wrong)} points of the left side follow the right arm')
     body, rig = made(horse); g = body.vertex_groups['front_hoof.R']; v = next(v for v in body.data.vertices if v.co.x > .1 and v.co.z < .05)
     for x in list(v.groups): body.vertex_groups[x.group].remove([v.index])
     g.add([v.index], 1, 'REPLACE'); four._own_side(body, rig, four._info(rig, 't'), [v.co.copy() for v in body.data.vertices])
@@ -700,6 +711,27 @@ def _():
     reset_scene(); body, rig = made()
     try: four.gait(rig, 'walk', stride=1.0); raise AssertionError('keyed legs that cannot reach')
     except ValueError as e: expect('front legs cannot reach' in str(e), f'{e}')
+
+
+@case('below the elbow and stifle the middle of each bone has its skin to itself, on a dense body and a coarse one, and the bent joints keep their volume')
+def _():
+    import bmesh
+    for build in (lambda: A.greyhound(5), dog):
+        reset_scene(); body, rig = made(build, fps=24); info = four._info(rig, 't'); names = {g.index: g.name for g in body.vertex_groups}
+        for pair, c in info['legs'].items():
+            chain = [rig.data.bones[n] for n in c['bones'][1:]]
+            def at(p, b):
+                d = b.tail_local - b.head_local; u = (p - b.head_local).dot(d) / d.length_squared; return u, (p - b.head_local - d * max(0, min(1, u))).length
+            for b in chain[:2]:
+                own = [next((g.weight for g in v.groups if names[g.group] == b.name), 0) for v in body.data.vertices
+                       if v.co.x * b.head_local.x > 0 and .3 < at(v.co, b)[0] < .7 and at(v.co, b)[1] < .1 * info['tall'] and min(chain, key=lambda o: at(v.co, o)[1]) == b]
+                if own: expect(min(own) >= .95, f'{pair} {b.name}: a point of the middle follows its own bone {min(own):.2f}')
+        def volume():
+            dg = bpy.context.evaluated_depsgraph_get(); dg.update(); ev = body.evaluated_get(dg); me = ev.to_mesh(); bm = bmesh.new(); bm.from_mesh(me); v = abs(bm.calc_volume()); bm.free(); ev.to_mesh_clear(); return v
+        bpy.context.scene.frame_set(1); rest = None; got = four.gait(rig, 'walk'); seen = []
+        for f in range(1, got['frames'] + 1, 2): bpy.context.scene.frame_set(f); seen.append(volume())
+        bm = bmesh.new(); bm.from_mesh(body.data); rest = abs(bm.calc_volume()); bm.free()
+        expect(min(seen) > .96 * rest and max(seen) < 1.03 * rest, f'the volume goes from {min(seen) / rest:.3f} to {max(seen) / rest:.3f} of the rest shape')
 
 
 if __name__ == '__main__': main()

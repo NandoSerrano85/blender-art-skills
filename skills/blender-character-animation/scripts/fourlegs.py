@@ -220,10 +220,10 @@ def fit(mesh=None, points=None, name=None, quiet=False):
     J = _point(data['head'], 'head') if 'head' in data else _along(head_way, .55); J.x = 0
     bones['neck'] = (S, J, 'chest'); bones['head'] = (J, head_way[-1], 'neck')
     tail = centre['tail']                                        # either way round: it starts at the end nearest the hips
-    turned = False
-    if len(tail) > 1:        # the end clearly nearer the hips is the root; a tail that hangs ends about as near, and there the root is the end further forward
+    turned = doubt = False
+    if len(tail) > 1:        # the order given stays, unless the other end is clearly nearer the hips. A tail that hangs ends about as near: only the user knows
         a, b = (tail[0] - H).length, (tail[-1] - H).length
-        turned = b < .6 * a or (a >= .6 * b and tail[-1].y < tail[0].y - .005 * tall)
+        turned = b < .6 * a; doubt = not turned and a >= .6 * b
     if turned: tail = tail[::-1]
     if len(tail) == 1: tail = [H] + tail
     if len(tail) > 1 and sum((b - a).length for a, b in zip(tail, tail[1:])) > .1 * tall:
@@ -249,6 +249,7 @@ def fit(mesh=None, points=None, name=None, quiet=False):
     rig = motion.rig(name or (f'{mesh.name}_rig' if mesh is not None else 'quadruped'), {k: (Vector(h), Vector(t), p) for k, (h, t, p) in bones.items()}, helpers=('root',))
     if mesh is not None: rig.matrix_world = mesh.matrix_world.copy(); bpy.context.view_layer.update()
     rig['fourlegs'] = json.dumps({'legs': chains, 'tall': tall, 'floor': floor})
+    if not quiet and doubt: print('fourlegs.fit: both ends of the tail are about as near the hips: the first point is taken as its root. If the tail swings from its tip, list it the other way round')
     if not quiet and turned: print('fourlegs.fit: the tail points ran from the tip to the hips and are taken the other way round')
     if not quiet and data.get('mirrored'): print(f'fourlegs.fit: no points for {", ".join(data["mirrored"])}: taken as the other leg mirrored. Every rig has four legs')
     if not quiet and tall * _real(rig) > 6: print(f'fourlegs.fit: the hips stand {tall * _real(rig):.0f} m high. Points are metres (times the scale of the mesh): millimetres make a giant that walks at {math.sqrt(.15 * G * tall * _real(rig)):.0f} m/s')
@@ -277,6 +278,7 @@ def bind(mesh, rig, **auto):
     _down_the_leg(mesh, rig, info, P)
     _trunk_keeps_its_skin(mesh, rig, info, P)
     _own_side(mesh, rig, info, P)
+    _stiff_below(mesh, rig, info, P, near, soles)
     _four_at_most(mesh, rig)
     return mesh
 
@@ -358,6 +360,43 @@ def _down_the_leg(mesh, rig, info, P):
                 share = _ease((P[v.index].z - low - .25 * (high - low)) / (.45 * (high - low)))
                 if w <= 0 or share <= 0: continue
                 to.add([v.index], w * share, 'ADD'); g.add([v.index], w * (1 - share), 'REPLACE')
+
+
+def _stiff_below(mesh, rig, info, P, near, soles):
+    """Below the elbow and the stifle a leg is bone with skin on it: each point follows the bone it lies along, and shares with the next one only
+    within about the thickness of the leg at their joint (never over a quarter of the shorter bone, so the middle half of a bone is its own)."""
+    names = {g.index: g.name for g in mesh.vertex_groups if g.name in rig.data.bones}; t, floor = info['tall'], info['floor']
+    group = lambda n: mesh.vertex_groups.get(n) or mesh.vertex_groups.new(name=n)
+    for pair, c in info['legs'].items():
+        bones = [rig.data.bones[n] for n in c['bones']]; J = [b.head_local.copy() for b in bones] + [bones[-1].tail_local.copy()]
+        L = [(b - a).length for a, b in zip(J, J[1:])]; D = [(b - a).normalized() for a, b in zip(J, J[1:])]; elbow = J[1].z
+        skin = _footskin(P, near, pair, J[-1], floor, elbow + .4 * L[0], t, soles)      # what is joined to the foot below the elbow or stifle
+        half, normal = {}, {}
+        for k in range(1, len(bones)):
+            normal[k] = (D[k - 1] + D[k]).normalized()
+            ring = sorted((P[i] - J[k] - normal[k] * (P[i] - J[k]).dot(normal[k])).length for i in skin if _whose(P[i], soles) == pair and abs((P[i] - J[k]).dot(normal[k])) < .15 * min(L[k - 1], L[k]))
+            most = .25 * min(L[k - 1], L[k]); half[k] = max(1e-6, min(most, ring[len(ring) // 2]) if ring else most)
+        for i in skin:
+            p = P[i]
+            if _whose(p, soles) != pair: continue                                   # the fill can cross the belly to the other leg
+            def far(k): u = max(0.0, min(1.0, (p - J[k]).dot(D[k]) / L[k])); return (p - J[k] - D[k] * L[k] * u).length
+            k = min(range(len(bones)), key=far)
+            if k >= len(bones) - 1 and p.z - floor <= J[-2].z - floor: continue          # the foot is rigid already
+            if k and (p - J[k]).dot(normal[k]) < half[k]: a, b = k - 1, k
+            elif k + 1 < len(bones) and (p - J[k + 1]).dot(normal[k + 1]) > -half[k + 1]: a, b = k, k + 1
+            elif k: a = b = k
+            else: continue                                                                 # the upper arm and the thigh stay as they were
+            u = 1.0 if a == b else _ease(((p - J[b]).dot(normal[b]) + half[b]) / (2 * half[b]))
+            old = {names[g.group]: g.weight for g in mesh.data.vertices[i].groups if g.group in names and g.weight > 0}
+            if a:                                                                          # below the elbow: nothing but the two bones of the joint
+                new = {c['bones'][b]: u}
+                if a != b: new[c['bones'][a]] = 1 - u
+            else:                                                                          # the elbow itself: from what the point had to the bone below
+                new = {n: w * (1 - u) for n, w in old.items()}; new[c['bones'][b]] = new.get(c['bones'][b], 0) + u
+            for n in old:
+                if new.get(n, 0) <= .0005: mesh.vertex_groups[n].remove([i])
+            for n, w in new.items():
+                if w > .0005: group(n).add([i], w, 'REPLACE')
 
 
 def _trunk_keeps_its_skin(mesh, rig, info, P):

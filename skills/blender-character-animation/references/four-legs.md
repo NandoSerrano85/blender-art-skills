@@ -60,9 +60,9 @@ The joint ranges (`joints.LIMITS_FOUR`, `SPREAD_FOUR`) are the means and standar
 - Feet are stiff: no fetlock sinking under load, no toes spreading or bending at push-off. Left and right are exact copies, and the head only nods.
 - The joint angles were not held against published curves of a walk or trot.
 - `notes` compares the leg bones from the elbow and knee down: thick feet can still touch, and a folded fore foot can cut its own upper arm. Look at the clip.
-- On a dense mesh a few edges of the many thousands stretch 5 to 6 times.
 - An animal given tail points but no tail mesh has tail bones outside its skin, and `bind` gives them a little of the rump. A rig check that asks for bones inside the skin names them, and may name a long head.
 - At few frames a cycle wrist and hock turn 40 degrees in a frame, and the trot's feet stand a smaller share than the table's.
+- `four.bind` gives each lower bone its own skin and blends only about a leg's thickness at a joint: a soft, boneless lower leg (a plush toy) needs its weights painted.
 - `four.bind` takes leg weights off the belly, the flank and the neck along lines drawn from the rig (house). A very deep or very fat body may need them painted.
 - Three legs, six legs and birds are not built: a leg left out is the other one mirrored.
 
