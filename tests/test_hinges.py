@@ -147,7 +147,7 @@ def _():
            f'the half bone moves by { {d: round(seen[True, d][1], 4) for d in (30, 60, 90, 130)} } m')
     expect(all(d.driver.is_simple_expression for d in rig.animation_data.drivers) and len(rig.animation_data.drivers) == 6, 'the drivers need Python, or are not six')
     m.hinge(rig)
-    expect(len(rig.animation_data.drivers) == 6, 'called twice it stacked drivers')
+    expect(len(rig.animation_data.drivers) == 6 and all(len(d.driver.variables) == 2 for d in rig.animation_data.drivers), 'called twice it stacked drivers or their variables')
     metric('see-through area behind a knee bent 130 degrees, with motion.hinge, cm2', seen[True, 130][0], better='lower')
 
 
