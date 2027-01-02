@@ -620,6 +620,79 @@ _DRAWN = ('eye white', 'iris', 'iris light', 'iris top', 'pupil', 'glint', 'glin
 _PAIRED = ('eye white', 'lash', 'lower lash', 'fold', 'brow', 'crease', 'ear', 'ear in')      # the same on both sides; the irises and glints move with the look
 
 
+# the parts eye_set sets into a head with sockets: they lie behind the skin on purpose, and _sockets judges them
+_IN_SOCKET = ('eye white', 'eye shade', 'iris', 'iris ring', 'iris low', 'iris glow', 'iris shade', 'pupil', 'glint', 'glint low', 'glint dot',
+              'lash', 'lash tint', 'lash tufts', 'lid line', 'eye wall high', 'eye wall low', 'lower lash', 'fold')
+
+
+def _sockets(head, frame, parts):
+    """The eyes of a head with sockets (eye_set): each opening a hole with closed rings of quads round it, the white and the iris behind the
+    skin at rest and for every look, the lids meeting over the eye when shut, and the two sides alike."""
+    S = head.socket; mesh = head.mesh; surface = S['surface']; notes = []
+    faces = [tuple(p.vertices) for p in mesh.data.polygons]
+    keys = mesh.data.shape_keys.key_blocks if mesh.data.shape_keys else {}
+    P = _own(frame, mesh)
+    edges = {tuple(sorted(e)) for e in mesh.data.edge_keys}; meets = {}
+    for f in faces:
+        for v in f: meets.setdefault(v, []).append(len(f))
+    for side, rings in S['rings'].items():
+        closed = all(tuple(sorted((r[i - 1], r[i]))) in edges for r in rings[1:] for i in range(len(r)))
+        if not closed or any(meets.get(v) != [4, 4, 4, 4] for r in rings[1:-1] for v in r):
+            notes.append(must(f'the opening of eye .{side} is not ringed by closed rings of quads', 'Cut it again with eye_set.socket on a head that has not been edited'))
+        rim = [P[v] for v in rings[S['rim']]]; middle = sum(rim, Vector()) / len(rim)
+        hit = BVHTree.FromPolygons(P, faces).ray_cast(Vector((middle.x, -3, middle.z)), Vector((0, 1, 0)))[0]
+        if hit is not None and hit.y < middle.y + .08: notes.append(must(f'skin covers the opening of eye .{side}', 'Cut it again with eye_set.socket'))
+    mine = {o.name.split('.')[0] + '.' + side: o for o in parts for side in ('L', 'R') if o.type == 'MESH' and '.' + side in o.name}
+
+    def states(o, words):
+        """The points of a part at rest and under each of its keys that starts with one of the words."""
+        yield '', _own(frame, o)
+        for k in o.data.shape_keys.key_blocks if o.data.shape_keys else ():
+            if k.name.startswith(words): yield k.name, [frame(o.matrix_world @ d.co) for d in k.data]
+
+    for name, o in mine.items():
+        kind = name.split('.')[0]
+        if kind.startswith('eye white') or kind.startswith('eye shade'): what, why = 'white', ('blink', 'happy', 'surprise', 'angry')
+        elif kind.split()[0] in ('iris', 'pupil', 'glint'): what, why = 'iris', ('look', 'surprise', 'angry')
+        else: continue
+        for key, V in states(o, why):
+            out = sum(v.y < surface.y(v.x, v.z) - .0005 for v in V)
+            if out:
+                notes.append(must(f'the {what} of {o.name} stands in front of the skin' + (f' under {key!r}' if key else '') + f' ({out} points)',
+                                  'It lies in the socket: build it with eye_set and do not move it forward'))
+                break
+    for side, sign in (('L', 1), ('R', -1)):
+        if 'blink.' + side not in keys: continue
+        shut = [frame(mesh.matrix_world @ d.co) for d in keys['blink.' + side].data]
+        rim = [shut[v] for v in S['rings'][side][S['rim']]]
+        lid = {True: [], False: []}
+        for t, p in zip(S['ts'], rim):
+            for upper in ({True} if 0 < t < .5 else {False} if t > .5 else {True, False}): lid[upper].append((p.x * sign, p.z))
+        lower = sorted(lid[False])
+
+        def at(x):
+            for (a, z), (b, w) in zip(lower, lower[1:]):
+                if x <= b: return z + (w - z) * max(0.0, min(1.0, (x - a) / (b - a or 1)))
+            return lower[-1][1]
+        gap = max((abs(z - at(x)) for x, z in lid[True]), default=0)
+        tree = BVHTree.FromPolygons(shut, faces)
+        seen = 0
+        for name, o in mine.items():
+            if not name.endswith('.' + side) or name.split()[0].split('.')[0] not in ('eye', 'iris', 'pupil') or 'wall' in name: continue
+            for key, V in states(o, ('blink.' + side,)):
+                if key: seen += sum(tree.ray_cast(v, Vector((0, -1, 0)))[0] is None for v in V)
+        if gap > .006 or seen: notes.append(must(f'the lids of eye .{side} do not meet when shut', 'Make the keys with eye_set.expressions and do not edit one lid alone'))
+    left, right = ([P[v] for r in S['rings'][side][1:] for v in r] for side in 'LR')
+    uneven = max((Vector((-a.x, a.y, a.z)) - b).length for a, b in zip(left, right))
+    for kind in ('eye white', 'lash'):
+        a, b = mine.get(kind + '.L'), mine.get(kind + '.R')
+        if a and b:
+            A, B = _own(frame, a), _own(frame, b)
+            uneven = max(uneven, max((Vector((-u.x, u.y, u.z)) - v).length for u, v in zip(A, B)) if len(A) == len(B) else 1)
+    if uneven > .002: notes.append(should('the two eyes do not mirror each other', 'Build both sides with eye_set and move neither alone'))
+    return notes
+
+
 # A drawn anime face, held only when asked for (face(table='anime')): (low, high, what is said). Heights are from the chin in shares of chin to
 # crown without hair. Andrew DiZenzo's anime-pilot gives them for two characters from two artists (references/from-drawings.md); the room on
 # each side is ours. relief and far_eye are ours, measured on the kit's heads: research_notes/Anime head from cuts.
@@ -752,7 +825,12 @@ def face(head, parts=(), age=None, quiet=False, table=None):
     uses = {}
     for p in mesh.data.polygons:
         for e in p.edge_keys: uses[e] = uses.get(e, 0) + 1
-    torn = sum(n != 2 for n in uses.values())
+    sockets = getattr(head, 'socket', None)
+    sealed = set()                     # behind the rim of an eye the skin ends in a ring of its own, which the white closes
+    if sockets:
+        for rings in sockets['rings'].values():
+            r = rings[-1]; sealed |= {tuple(sorted((r[i - 1], r[i]))) for i in range(len(r))}
+    torn = sum(n != 2 and not (n == 1 and e in sealed) for e, n in uses.items())
     if torn: notes.append(must(f'the skin of {mesh.name} is torn: {torn} edges are not shared by two faces', 'Build the head again with figure.Head; do not delete faces from it'))
     through_itself = mesh_check.self_hits(mesh, quiet=True)['inside']
     smoothed = [m.name for m in mesh.modifiers if m.type in ('SUBSURF', 'MULTIRES')] if hasattr(head, '_cut') else []
@@ -771,10 +849,12 @@ def face(head, parts=(), age=None, quiet=False, table=None):
     for o in parts:
         if o == mesh: continue
         bits = o.name.split('.'); kind, side = bits[0], next(('.' + b for b in bits[1:] if b in ('L', 'R')), '')
-        if o.type != 'MESH' or kind not in _DRAWN + ('ear', 'ear in'): left_out.append(o.name); continue
+        if o.type != 'MESH' or kind not in _DRAWN + ('ear', 'ear in') + (_IN_SOCKET + ('mouth inside', 'mouth tongue') if sockets else ()):  # those two wait behind the skin
+            left_out.append(o.name); continue
         V = _own(frame, o)
         xs_, zs_ = [v.x for v in V], [v.z for v in V]
         if (side and min(xs_) < -.03 and max(xs_) > .03) or (kind not in ('ear', 'ear in') and max(zs_) - min(zs_) > .25): joined.append(o.name); continue     # both sides, or a quarter of a head tall: several drawings in one
+        if sockets and kind in _IN_SOCKET + ('mouth inside', 'mouth tongue'): front.setdefault(kind + side, []).extend((v.x, v.z) for v in V); continue
         if kind in ('ear', 'ear in'): ears_.append((o, V))
         else: drawn.append((o, V))
         front.setdefault(kind + side, []).extend((v.x, v.z) for v in V)
@@ -782,6 +862,7 @@ def face(head, parts=(), age=None, quiet=False, table=None):
     else:
         for what, kinds_ in (('eyes', ('eye white', 'lash')), ('mouth', ('mouth',)), ('ears', ('ear',))):
             if not any(k.split('.')[0] in kinds_ for k in front): notes.append(note(f'no {what} given: nothing is said about them', f'Pass what figure.{what}() returned in parts'))
+    if sockets: notes += _sockets(head, frame, [o for o in parts if o != mesh])
     sunk, off = [], []
     for o, V in drawn:
         under = far = 0

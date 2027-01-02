@@ -23,9 +23,13 @@ figure_check: joints that a pose is measured by are missing: {}
 figure_check: no bones
 figure_check: no part of its own for {}: a hero character is built of parts, not gro
 figure_check: nothing to measure
+figure_check: skin covers the opening of eye .{}
 figure_check: the arms are raised {} degrees over level: the shoulder is skinned in
 figure_check: the arms hang {} degrees under level, almost against the body: armpit
+figure_check: the lids of eye .{} do not meet when shut
+figure_check: the opening of eye .{} is not ringed by closed rings of quads
 figure_check: the skin of {} is torn: {} edges are not shared by two faces
+figure_check: the {} of {} stands in front of the skin under {} ({} points)
 figure_check: {} faces of {} pass through the skin: it is folded on itself
 figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
 figure_check: {} bones have no parent ({})

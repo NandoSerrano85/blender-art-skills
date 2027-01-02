@@ -1,0 +1,231 @@
+"""blender-character-modeling: eyes set into a head (eye_set): the sockets and their rings, the white, the iris plate, lids, looking, the
+expressions as shape keys and in a .glb, the jaw and neck in clay, and what figure_check.face says of such a head.
+"""
+SECONDS = 130
+import contextlib, io, math, os
+from harness import case, expect, near, flagged, reset, out, gltf_json, main, use
+use('blender-character-modeling', 'blender-cel-shading')
+import bpy, bmesh
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+import figure as f, figure_check as fc, eye_set as es, mesh_check
+
+
+def build(cut=None, **head):
+    """A head with its sockets' parts and keys, without from_cuts' search for folds (half a second a head)."""
+    reset(); keep = mesh_check.self_hits; mesh_check.self_hits = lambda *a, **k: {'inside': 0}
+    try: h = f.Head.from_cuts(**head)
+    finally: mesh_check.self_hits = keep
+    return h, es.expressions(h, eye={'cut': cut} if cut else {})
+
+
+def faces_of(me): return [tuple(p.vertices) for p in me.polygons]
+
+
+def points(h, o, key=None):
+    """The points of an object in head units, at rest or under a key."""
+    data = o.data.shape_keys.key_blocks[key].data if key else o.data.vertices
+    return [(o.matrix_world @ v.co - h.at) / h.size for v in data]
+
+
+def open_edges(me):
+    uses = {}
+    for p in me.polygons:
+        for e in p.edge_keys: uses[e] = uses.get(e, 0) + 1
+    return {e for e, n in uses.items() if n != 2}
+
+
+def hidden(tree, p, turn):
+    """Does the skin stand between p and an eye turned this many degrees round the head?"""
+    a = math.radians(turn)
+    return tree.ray_cast(p, Vector((math.sin(a), -math.cos(a), 0)))[0] is not None
+
+
+def check(h, parts):
+    return fc.face(h, parts, quiet=True)['notes']
+
+
+def musts(notes): return [str(n) for n in notes if n.severity == 'must fix']
+
+
+@case('eyes: each opening is a real hole with closed rings of quads, and no triangle or pole on the rim')
+def _():
+    h, parts = build(); me = h.mesh.data; S = h.socket; P = points(h, h.mesh); tree = BVHTree.FromPolygons(P, faces_of(me))
+    sealed = {tuple(sorted((r[-1][i - 1], r[-1][i]))) for r in S['rings'].values() for i in range(len(r[-1]))}
+    expect(open_edges(me) == sealed, f'{len(open_edges(me) ^ sealed)} edges are open besides the two rings behind the rims')
+    edges = {tuple(sorted(e)) for e in me.edge_keys}
+    for side, rings in S['rings'].items():
+        n = len(rings[0]); expect(n >= 60, f'only {n} points round the rim')
+        for k, r in enumerate(rings[1:], 1): expect(all(tuple(sorted((r[i - 1], r[i]))) in edges for i in range(n)), f'ring {k} of eye {side} is not closed')
+        for r in rings[1:-1]:
+            for v in r:
+                own = [len(p.vertices) for p in me.polygons if v in p.vertices]
+                expect(own == [4, 4, 4, 4], f'a point of a ring of eye {side} has faces of {own} sides')
+        rim = [P[v] for v in rings[S['rim']]]; middle = sum(rim, Vector()) / len(rim)
+        hit = tree.ray_cast(Vector((middle.x, -3, middle.z)), Vector((0, 1, 0)))[0]
+        expect(hit is None or hit.y > 0, f'skin covers the opening of eye {side}: a ray through it stops at y {hit.y if hit else 0:.3f}')
+    expect(not musts(check(h, parts)), f'the face check refuses a sound head: {musts(check(h, parts))}')
+    rings = S['rings']['L']; bm = bmesh.new(); bm.from_mesh(me); bm.verts.ensure_lookup_table()
+    bmesh.ops.dissolve_edges(bm, edges=[bm.edges.get((bm.verts[rings[3][5]], bm.verts[rings[4][5]]))], use_verts=False)
+    bm.verts.ensure_lookup_table(); bm.faces.new([bm.verts[v] for v in S['rings']['R'][S['rim']]]); bm.to_mesh(me); bm.free(); me.update()
+    found = musts(check(h, parts))
+    for words in ('eye .L is not ringed by closed rings', 'skin covers the opening of eye .R'):
+        expect(any(words in n for n in found), f'the face check passes a damaged socket: {words!r} is not among {found}')
+
+
+@case('eyes: outside the block round each eye no point of the skin moves, and both sides mirror')
+def _():
+    reset(); h = f.Head.from_cuts(); was = [p.copy() for p in h.shape]; es.eye_set(h)
+    now = {tuple(round(c, 6) for c in p) for p in h.shape}; S = h.socket['shape']
+    gone = [p for p in was if tuple(round(c, 6) for c in p) not in now]
+    expect(gone and all(abs(abs(p.x) - S.cx) < S.a + .06 * S.k and abs(p.z - S.cz) < S.b + .07 * S.k and p.y < 0 for p in gone), 'points away from the eyes moved')
+    expect(all((round(-x, 6), y, z) in now or (x == 0) for x, y, z in now), 'the two halves of the skin differ')
+    h, parts = build(); by = {o.name: o for o in parts}
+    for name, o in by.items():
+        if not name.endswith('.L') or name.startswith('brow'): continue
+        other = by[name[:-1] + 'R']; L, R = points(h, o), points(h, other)
+        expect(len(L) == len(R) and max((Vector((-a.x, a.y, a.z)) - b).length for a, b in zip(L, R)) < 1e-5, f'{name} and {other.name} do not mirror')
+    for v in by['eye white.R'].data.vertices: v.co.z += .02 * h.size
+    expect(any('do not mirror' in n for n in check(h, parts)), 'the face check passes eyes of which one was moved')
+
+
+@case('eyes: the white and what lies on it stay behind the skin, at rest and in every key')
+def _():
+    h, parts = build(); surface = h.socket['surface']
+    for o in parts:
+        if not o.name.startswith(('eye white', 'eye shade', 'iris', 'pupil')): continue
+        for key in [None] + [k.name for k in o.data.shape_keys.key_blocks][1:]:
+            front = [surface.y(p.x, p.z) - p.y for p in points(h, o, key)]
+            expect(max(front) < .0005, f'{o.name} stands {max(front):.4f} in front of the skin' + (f' under {key}' if key else ''))
+    o = next(o for o in parts if o.name == 'eye white.L')
+    for v in o.data.vertices: v.co.y -= .06 * h.size
+    expect(any('stands in front of the skin' in n for n in musts(check(h, parts))), 'the face check passes a white moved out through the skin')
+
+
+@case('eyes: the iris stays inside the opening seen from 0, 40 and 80 degrees, for every look, and shows')
+def _():
+    h, parts = build(); S = h.socket; tree = BVHTree.FromPolygons(points(h, h.mesh), faces_of(h.mesh.data))
+    iris = [o for o in parts if o.name.startswith('iris ring')]
+    for key in (None, 'look left', 'look right', 'look up', 'look down', 'surprise'):
+        rim = [points(h, h.mesh, key if key == 'surprise' else None)[v] for v in S['rings']['L'][S['rim']]]      # only the lids' keys are on the head's mesh
+        for o in iris:
+            sign = 1 if o.name.endswith('.L') else -1; V = points(h, o, key)
+            opening = [(sign * p.x, p.z) for p in rim]                     # seen from the front: the piece of the old skin that was taken away
+            for turn in (0, 40, 80):
+                a = math.radians(turn); way = Vector((math.sin(a), -math.cos(a), 0))
+                seen = [p for p in V if not hidden(tree, p, turn)]
+                stray = 0
+                for p in seen:                                             # where the line to the viewer leaves the head as it was
+                    q = S['surface'].tree.ray_cast(p, way)[0]
+                    stray += q is None or not (_inside(opening, (q.x, q.z)) or _inside([(-x, z) for x, z in opening], (q.x, q.z)))     # the other eye's opening: its white stands in the way
+                expect(stray <= .01 * len(V), f'{stray} points of {o.name} show outside the opening from {turn} degrees' + (f' under {key}' if key else ''))
+                if turn == 0: expect(len(seen) > .5 * len(V), f'only {len(seen)} of {len(V)} points of {o.name} show' + (f' under {key}' if key else ''))
+    rest = points(h, iris[0]); left = points(h, iris[0], 'look left'); up = points(h, iris[0], 'look up')
+    middle = lambda V: sum(V, Vector()) / len(V)
+    expect(middle(left).x - middle(rest).x > .008 and middle(up).z - middle(rest).z > .004, 'the iris does not move when the eyes look')
+
+
+def _inside(poly, q):
+    x, z = q; odd = False
+    for (a, b), (c, d) in zip(poly, poly[1:] + poly[:1]):
+        if (b > z) != (d > z) and x < a + (c - a) * (z - b) / (d - b): odd = not odd
+    return odd or min(_to(q, a, b) for a, b in zip(poly, poly[1:] + poly[:1])) < .006       # or on the margin of the lid
+
+
+def _to(p, a, b):
+    dx, dz = b[0] - a[0], b[1] - a[1]; t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz or 1)))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz)
+
+
+@case('eyes: shut, the lids meet and nothing of the eye pokes through')
+def _():
+    h, parts = build()
+    for key in ('blink', 'happy'):
+        for side, sign in (('L', 1), ('R', -1)):
+            name = f'{key}.{side}'; P = points(h, h.mesh, name); tree = BVHTree.FromPolygons(P, faces_of(h.mesh.data))
+            S = h.socket; rim = [P[v] for v in S['rings'][side][S['rim']]]
+            upper = [(p.x * sign, p.z) for t, p in zip(S['ts'], rim) if 0 <= t <= .5]; lower = [(p.x * sign, p.z) for t, p in zip(S['ts'], rim) if t >= .5 or t == 0]
+            gap = max(min(_to(p, a, b) for a, b in zip(sorted(lower), sorted(lower)[1:])) for p in upper)
+            expect(gap < .004, f'the lids of {name} stand {gap:.4f} apart')
+            for o in parts:
+                if not (o.name.startswith(('eye white', 'eye shade', 'iris', 'pupil')) and o.name.endswith('.' + side)): continue
+                showing = sum(not hidden(tree, p, turn) for p in points(h, o, name) for turn in (0, 40))
+                expect(showing == 0, f'{showing} points of {o.name} show through the shut lids of {name}')
+    mesh = h.mesh; block = mesh.data.shape_keys.key_blocks['blink.L']; S = h.socket
+    for t, v in zip(S['ts'], S['rings']['L'][S['rim']]):
+        if 0 < t < .5: block.data[v].co.z += .03 * h.size
+    expect(any('do not meet when shut' in n for n in musts(check(h, parts))), 'the face check passes lids that stay apart')
+
+
+@case('eyes: the lids\' shadow lies over both the white and the iris')
+def _():
+    h, parts = build(); by = {o.name: o for o in parts}
+    expect(len(by['eye shade.L'].data.polygons) > 100, 'there is no shadow on the white')
+    shade = points(h, by['iris shade.L']); plate = h.socket['surface']
+    top = max(p.z for p in points(h, by['iris ring.L']))
+    expect(shade and max(p.z for p in shade) > top - .01, 'the shadow does not reach the top of the iris')
+    for name in ('iris ring.L', 'iris.L', 'pupil.L'):
+        tree = BVHTree.FromPolygons(points(h, by[name]), faces_of(by[name].data))
+        under = [(p, tree.ray_cast(Vector((p.x, -3, p.z)), Vector((0, 1, 0)))[0]) for p in shade]
+        under = [(p, q) for p, q in under if q is not None]
+        expect(all(p.y < q.y for p, q in under), f'{name} is drawn over the lid\'s shadow')
+
+
+@case('eyes: the expressions are shape keys that leave in a .glb as morph targets')
+def _():
+    h, parts = build()
+    names = lambda o: [k.name for k in o.data.shape_keys.key_blocks][1:] if o.data.shape_keys else []
+    have = {k for o in parts for k in names(o)}
+    want = set(es.EYE_KEYS) | {'brows up', 'brows angry', 'brows sad', 'smile', 'sad', 'open', 'wide', 'round'}
+    expect(want == have, f'keys missing or too many: {want ^ have}')
+    expect({'blink.L', 'happy.R', 'surprise', 'angry'} <= set(names(h.mesh)), 'the lids on the head\'s own mesh have no keys')
+    path = out('eyes.glb'); f.express(parts, {})
+    with contextlib.redirect_stdout(io.StringIO()): bpy.ops.export_scene.gltf(filepath=path, export_morph=True)
+    doc = gltf_json(path)
+    got = {n for m in doc['meshes'] for n in (m.get('extras') or {}).get('targetNames', [])}
+    expect(want <= got, f'not in the .glb: {want - got}')
+
+
+@case('eyes: every age of Head() and the light mesh take them or refuse with a sentence, and an eye that does not fit is refused')
+def _():
+    for given in ({}, {'age': 'toddler'}, {'age': 'child'}, {'age': 'teenager'}, {'age': 'adult'}, {'age': 'elder'}, {'segments': 48, 'levels': 40}):
+        reset(); h = f.Head.from_cuts(**given) if 'segments' in given else f.Head(**given)
+        try: es.eye_set(h)
+        except ValueError as e: expect(str(e).startswith('socket: '), f'{given}: {e}'); continue
+        sealed = {tuple(sorted((r[-1][i - 1], r[-1][i]))) for r in h.socket['rings'].values() for i in range(len(r[-1]))}
+        expect(open_edges(h.mesh.data) == sealed, f'{given}: the head is torn')
+    for change in ({'eye_x': .04}, {'eye_width': .6}):
+        reset(); h = f.Head(); h.face.update(change)
+        try: es.eye_set(h)
+        except ValueError as e: expect('does not fit' in str(e), f'{change}: {e}'); continue
+        raise AssertionError(f'{change}: an eye that does not fit was cut')
+    reset(); h = f.Head.from_cuts(); es.socket(h)
+    for what, call in (('a second time', lambda: es.socket(h)), ('a side line after', lambda: h.profile([(0, 0, 0)])), ('a jaw after', lambda: es.jaw_line(h))):
+        try: call()
+        except ValueError: continue
+        raise AssertionError(f'not refused: {what}')
+
+
+@case('eyes: the jaw in clay leaves the front outline alone, folds nothing, and the neck is a closed tube')
+def _():
+    def outline(h):
+        tree = BVHTree.FromPolygons(h.shape, faces_of(h.mesh.data)); wide = []
+        for i in range(1, 100, 2):
+            lo, hi = 0.0, .6
+            for _ in range(22):
+                m = (lo + hi) / 2
+                if tree.ray_cast(Vector((m, -3, i / 100)), Vector((0, 1, 0)))[0] is not None: lo = m
+                else: hi = m
+            wide.append(lo)
+        return wide
+    reset(); h = f.Head.from_cuts(); before = outline(h); was = [p.copy() for p in h.shape]
+    es.jaw_line(h, 1.5); after = outline(h)
+    worst = max(abs(a - b) for a, b in zip(before, after)) * 240
+    expect(worst < .5, f'the outline seen from the front moved by {worst:.2f} mm of a 240 mm head')
+    expect(max((a - b).length for a, b in zip(was, h.shape)) > .02, 'the jaw was not made')
+    expect(not mesh_check.self_hits(h.mesh, quiet=True)['inside'], 'the jaw folds the skin into itself')
+    neck = es.neck(h)
+    expect(not [e for e in open_edges(neck.data) if neck.data.vertices[e[0]].co.z < neck.data.vertices[e[1]].co.z - 1e-6], 'the neck has a slit down its side')
+
+
+main()
