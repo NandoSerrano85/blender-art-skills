@@ -3,13 +3,16 @@ behind it, an upright iris plate, lids' shadow, highlights, lashes of mesh that 
 
     h = figure.Head.from_cuts(material=skin)
     parts = eye_set.eye_set(h, m)                 # cuts the sockets, then builds what stands in them
+    parts = eye_set.expressions(h, m)             # or, in its place: the same with the mouth, and shape keys (blink, look, happy ...)
 
 Build the sockets before anything is drawn on the face, and before shape keys. figure.eyes stays the cheap way for small figures.
 
 Everything is placed in head units: x from the middle line, z from the chin (0) to the crown (1), y as on the model (the face looks to -y,
 so a larger y lies deeper). How such an eye is built was learned from three free VRoid models (CC0); no point of theirs is here."""
+import copy
 import math
 import bpy
+if bpy.app.version < (5, 0): raise RuntimeError(f'eye_set.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
@@ -46,19 +49,29 @@ class Shape:
         self.a, self.b = cut['wide'] * k / 2, cut['high'] * k / 2
         self.lift = cut['lift'] * k + math.sin(math.radians(F.get('eye_tilt', 0))) * self.a       # how much higher the outer corner lies than the inner
 
+    # what an expression does to the outline: arch, how the shut eye runs (1 sagging, as in a blink; under 0 arched, as in a glad one);
+    # wide, how much further open than open; angry, how far the inner half of the upper lid comes down; small, how much smaller the iris is
+    arch, wide, angry, small = 1.0, 0.0, 0.0, 0.0
+
+    def mood(self, **given):
+        other = copy.copy(self)
+        for k, v in given.items(): setattr(other, k, v)
+        return other
+
+    def _shut(self, u): return self._corners(u) - self.b * .58 * self.arch * (1 - u * u)
+
     def _corners(self, u): return -.14 * self.b + self.lift * (u + 1) / 2 - self.lift * .35
 
     def upper(self, u, open=1.0):
         u = max(-1.0, min(1.0, u)); c = self._corners(u); v = u - .06 * (1 - u * u)                   # the top of the arch a little outward
-        full = c + (self.b - c) * max(0.0, 1 - abs(v) ** 2.5) ** .62
-        shut = c - self.b * .58 * (1 - u * u)
-        return self.cz + _mix(shut, full, open)
+        full = c + (self.b * (1 + .16 * self.wide) - c) * max(0.0, 1 - abs(v) ** 2.5) ** .62
+        full -= self.angry * self.b * .62 * max(0.0, .75 - u) / 1.75 * (1 - u * u) ** .3
+        return self.cz + _mix(self._shut(u), full, open)
 
     def lower(self, u, open=1.0):
         u = max(-1.0, min(1.0, u)); c = self._corners(u); v = u + .10 * (1 - u * u)
-        full = c - (self.b + c) * max(0.0, 1 - abs(v) ** 2.3) ** .82
-        shut = c - self.b * .58 * (1 - u * u)
-        return self.cz + _mix(shut, full, open)
+        full = c - (self.b * (1 + .08 * self.wide) + c) * max(0.0, 1 - abs(v) ** 2.3) ** .82
+        return self.cz + _mix(self._shut(u), full, open)
 
     def x(self, u): return self.cx + u * self.a
     def u(self, x): return (x - self.cx) / self.a
@@ -219,8 +232,17 @@ def socket(head, cut='grown'):
     new.from_pydata(world, [], F)
     new.polygons.foreach_set('use_smooth', [True] * len(new.polygons))
     for mat in me.materials: new.materials.append(mat)
+    # the lids move over the eye with the shape keys: toon.round_normals shades them as the skin that was there, not as the turned-in margin
+    normals = [(0, 0, 0)] * len(world)
+    for side, s in (('L', 1), ('R', -1)):
+        for ring in made[side][1:]:
+            for i in ring:
+                x, y, z = points[i]; e = .004
+                dx = (surface.y(s * x + e, z) - surface.y(s * x - e, z)) / (2 * e); dz = (surface.y(s * x, z + e) - surface.y(s * x, z - e)) / (2 * e)
+                normals[i] = Vector((s * dx, -1, dz)).normalized()
     uv = [layer.name for layer in me.uv_layers]
     name = me.name; head.mesh.data = new; bpy.data.meshes.remove(me); new.name = name
+    new.attributes.new('skin normal', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for n in normals for c in n])
     new.update(); bpy.context.view_layer.update()
     head.shape = points
     head.socket = dict(cut=cut, shape=S, surface=surface, ts=ts, border=border, rings=made, rim=len(_OUT) + 1, block=(i0, i1, j0, j1))
@@ -310,10 +332,10 @@ class Eye:
         cols = _columns(28, *span, lambda x: max(up(x, -.027) + .006 * k * S.u(x) ** 2, lo(x, .004)), lambda x: up(x, .006))
         P['eye shade'] = ('shade_white', *_sheet(cols, lambda x, z: self.white(x, z) - .0012, 5))
         # the iris and what is drawn on it, each a thin layer in front of the one before
-        iw, ih = (v * k / 2 for v in self.S.cut['iris'])
+        iw, ih = (v * k / 2 * (1 - .14 * S.small) for v in self.S.cut['iris'])
         ix = S.cx - .004 * k + look[0] * .024 * k
-        iz = S.cz + S.b + .018 * k - ih + look[1] * .016 * k            # the upper lid cuts it
-        iz = max(iz, S.cz - S.b - .006 * k + ih)
+        whole = ih / (1 - .14 * S.small)                                # where the iris of the resting eye has its middle
+        iz = max(S.cz + S.b + .018 * k - whole, S.cz - S.b - .006 * k + whole) + look[1] * .016 * k      # the upper lid cuts it
         def oval(name, mat, ox, oz, a, b, level, cut_low=None, cut_up=None, rows=8, cols=24):
             X, Z = ix + ox * iw, iz + oz * ih
             half = lambda x: b * ih * math.sqrt(max(0.0, 1 - ((x - X) / (a * iw)) ** 2))
@@ -467,10 +489,72 @@ def eye_set(head, m=None, cut=None, look=(0, 0), brow=True, brow_tilt=6):
     for s, side in ((1, 'L'), (-1, 'R')):
         for name, (mat, V, F) in eye.parts(look=(look[0] * s, look[1])).items():
             made.append(_object(head, name, V, F, m[mat], side))
-    if brow:
-        S, F = eye.S, head.face; k = S.k
-        bz = S.cz + S.b + .040 * k + F['brow_height'] * .22; bt = math.tan(math.radians(brow_tilt))
-        for s, side in ((1, 'L'), (-1, 'R')):
-            made.append(head.stroke('brow.' + side, [(s * (S.cx + (u - .02) * S.a * 1.12), bz - u * u * .016 * k - u * .5 * bt * S.a * 2) for u in (-1, -.4, .3, 1)],
-                                    [w * F['brow_weight'] for w in (.010, .0125, .010, .0015)], m['brow'], .004))
+    if brow: made += _brows(head, m['brow'], brow_tilt)
     return made
+
+
+# ------------------------------------------------------------------ expressions
+# the eye keys: name -> (which eyes, open, look, mood). look is toward +x (the character's left) and up
+EYE_KEYS = {'blink.L': ('L', 0.0, (0, 0), {}), 'blink.R': ('R', 0.0, (0, 0), {}),
+            'happy.L': ('L', 0.0, (0, 0), {'arch': -.75}), 'happy.R': ('R', 0.0, (0, 0), {'arch': -.75}),
+            'surprise': ('LR', 1.0, (0, 0), {'wide': 1.0, 'small': 1.0}), 'angry': ('LR', 1.0, (0, 0), {'angry': 1.0}),
+            'look left': ('LR', 1.0, (1, 0), {}), 'look right': ('LR', 1.0, (-1, 0), {}), 'look up': ('LR', 1.0, (0, 1), {}), 'look down': ('LR', 1.0, (0, -1), {})}
+
+
+def _key(o, name, points):
+    if not o.data.shape_keys: o.shape_key_add(name='Basis', from_mix=False)
+    k = o.shape_key_add(name=name, from_mix=False); k.value = 0
+    for i, p in enumerate(points): k.data[i].co = p
+    o.data.update()
+
+
+def add_keys(head, objects, look=(0, 0)):
+    """Shape keys on the parts from eye_set and on the head's lids: EYE_KEYS. The head's own mesh carries the lids, so it must be
+    among what figure.express is given."""
+    d = head.socket
+    eye = Eye(d['shape'], d['surface'], d['ts'])
+    by = {o.name.split('.')[0] + '.' + ('L' if '.L' in o.name else 'R'): o for o in objects if not o.name.startswith('brow')}
+    for name, (sides, open, gaze, mood) in EYE_KEYS.items():
+        other = copy.copy(eye); other.S = eye.S.mood(**mood)
+        gazing = name.startswith('look')
+        for side in sides:
+            s = 1 if side == 'L' else -1
+            for part, (_, V, _) in other.parts(open, ((gaze[0] or look[0]) * s, gaze[1] or look[1])).items():
+                o = by[part + '.' + side]
+                if gazing and not part.startswith(('iris', 'pupil', 'glint')): continue
+                _key(o, name, [head.at + Vector((s * p.x, p.y, p.z)) * head.size for p in V])
+        if gazing: continue
+        points = [v.co.copy() for v in head.mesh.data.vertices]
+        loops = _loops(other, d['ts'], d['border'], open)
+        for side in sides:
+            s = 1 if side == 'L' else -1
+            for ring, loop in zip(d['rings'][side][1:], loops):
+                for i, p in zip(ring, loop): points[i] = head.at + Vector((s * p.x, p.y, p.z)) * head.size
+        _key(head.mesh, name, points)
+
+
+def expressions(head, m=None, eye={}, lips={}):
+    """The face of a head with sockets, with shape keys, in place of eye_set() and figure.mouth(): EYE_KEYS, 'brows up', 'brows angry',
+    'brows sad' and the mouth's keys of figure.expressions. eye: settings for eye_set; lips: for figure.mouth. Returns the parts, the head's
+    mesh first (its lids move): figure.express(parts, {'blink.L': 1, 'smile': .5}) sets a face. The keys leave in a .glb as morph targets."""
+    import figure
+    m = dict(m or {}); eye, lips = dict(eye), dict(lips)
+    made = eye_set(head, m, **eye)
+    add_keys(head, made, eye.get('look', (0, 0)))
+    brows = [o for o in made if o.name.startswith('brow')]
+    tilt = eye.get('brow_tilt', 6)
+    for name, turn, rise in (('brows up', 0, .045), ('brows angry', -24, -.010), ('brows sad', 22, .012)):
+        for other in _brows(head, materials(m)['brow'], tilt + turn, rise):
+            o = next(o for o in brows if o.name[:6] == other.name[:6])
+            _key(o, name, [v.co for v in other.data.vertices])
+            old = other.data; bpy.data.objects.remove(other); bpy.data.meshes.remove(old)
+    if all(k in m for k in ('line', 'inside', 'tongue')):
+        made += figure._mouth_keys(head, m, lips, lambda parts, name, other: figure._swap_key(head, parts, name, other, _key))
+    return [head.mesh] + made
+
+
+def _brows(head, material, tilt, rise=0.0):
+    S, F = Shape(head, head.socket['cut']), head.face; k = S.k
+    bz = S.cz + S.b + .040 * k + F['brow_height'] * .22 + rise * k; bt = math.tan(math.radians(tilt))
+    return [head.stroke('brow.' + side, [(s * (S.cx + (u - .02) * S.a * 1.12), bz - u * u * .016 * k - u * .5 * bt * S.a * 2) for u in (-1, -.4, .3, 1)],
+                        [w * F['brow_weight'] for w in (.010, .0125, .010, .0015)], material, .004) for s, side in ((1, 'L'), (-1, 'R'))]

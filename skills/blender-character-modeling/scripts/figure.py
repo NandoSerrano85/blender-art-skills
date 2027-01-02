@@ -1334,6 +1334,9 @@ def expressions(head, m, eye={}, lips={}):
     """The drawn face again, with shape keys: blink.L, blink.R, brows up, brows angry, brows sad, smile, sad, open, wide and round (an o).
     Call it instead of eyes() and mouth(), with the same dict of materials; eye and lips are the settings for those two. Every part that a key moves carries that key,
     so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts."""
+    if getattr(head, 'socket', None):                      # eyes set into the head bring their own keys
+        import eye_set
+        return eye_set.expressions(head, m, eye, lips)
     F = head.face; eye, lips = dict(eye), dict(lips); made = eyes(head, m, **eye); width, high, z = eye.get('width', F['eye_width']), eye.get('height', F['eye_height']), eye.get('z', F['eye_z']); x0, tilt = eye.get('x', F['eye_x']), math.radians(eye.get('tilt', F['eye_tilt']))
     if eye.get('open', 1) < .3: raise ValueError('expressions: build the eyes open (open=.3 or more); blink closes them')
     bpy.context.view_layer.update()
@@ -1354,16 +1357,24 @@ def expressions(head, m, eye={}, lips={}):
             elif kind == 'fold': to.append(head.on_face(x, line + high * .30 + (y - z - high / 2) * .3, lifts['fold']))
             else: to.append(head.on_face(x, line, -.004))    # and the rest goes just under the skin
         key(o, 'blink.' + side, to)
-    def swap(parts, name, other):
-        by = {o.name.split('.')[0] + ('.L' if '.L' in o.name else '.R' if '.R' in o.name else ''): o for o in parts}
-        for t in other:
-            o = by.get(t.name.split('.')[0] + ('.L' if '.L' in t.name else '.R' if '.R' in t.name else ''))
-            still = o and t.name.startswith('crease') and all((v.co - w.co).length < 1e-7 * head.size for v, w in zip(o.data.vertices, t.data.vertices))
-            if o and not still and len(o.data.vertices) == len(t.data.vertices): key(o, name, [v.co for v in t.data.vertices])
-            old = t.data; bpy.data.objects.remove(t); bpy.data.meshes.remove(old)
+    def swap(parts, name, other): _swap_key(head, parts, name, other, key)
     brows = [o for o in made if o.name.startswith('brow')]; bt, up = eye.get('brow_tilt', 6), eye.get('brow', F['brow_height'])
     for name, change in (('brows up', {'brow': up + .12}), ('brows angry', {'brow_tilt': bt - 28, 'brow': up - .06}), ('brows sad', {'brow_tilt': bt + 24, 'brow': up + .03})): swap(brows, name, eyes(head, m, **{**eye, **change}))
-    smile, w = lips.pop('smile', F['mouth_curve']), lips.pop('width', F['mouth_width']); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made += mm
+    return made + _mouth_keys(head, m, lips, swap)
+
+
+def _swap_key(head, parts, name, other, key):
+    by = {o.name.split('.')[0] + ('.L' if '.L' in o.name else '.R' if '.R' in o.name else ''): o for o in parts}
+    for t in other:
+        o = by.get(t.name.split('.')[0] + ('.L' if '.L' in t.name else '.R' if '.R' in t.name else ''))
+        still = o and t.name.startswith('crease') and all((v.co - w.co).length < 1e-7 * head.size for v, w in zip(o.data.vertices, t.data.vertices))
+        if o and not still and len(o.data.vertices) == len(t.data.vertices): key(o, name, [v.co for v in t.data.vertices])
+        old = t.data; bpy.data.objects.remove(t); bpy.data.meshes.remove(old)
+
+
+def _mouth_keys(head, m, lips, swap):
+    F = head.face
+    smile, w = lips.pop('smile', F['mouth_curve']), lips.pop('width', F['mouth_width']); lips.pop('open', None); shut = dict(smile=smile, width=w, open=.03); mm = mouth(head, m, **{**lips, **shut}); made = list(mm)
     for name, change in (('smile', dict(smile=1.3, width=w * 1.15)), ('sad', dict(smile=-1.1, width=w * .9)), ('open', dict(open=1.4)), ('wide', dict(width=w * 1.6, open=.16)), ('round', dict(width=w * .6, open=1.6, smile=0))): swap(mm, name, mouth(head, m, **{**lips, **shut, **change}))
     return made
 

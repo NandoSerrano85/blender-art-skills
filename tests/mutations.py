@@ -8524,7 +8524,7 @@ FIXES = [
      '* ease((normal.z + .85) / .35)', '',
      'test_cuts', 'egg normals'),
     ('cuts: the mask is used', ['skills/blender-cel-shading/scripts/toon.py'],
-     'share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, v.normal)))', 'share = amount',
+     'share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, normal)))', 'share = amount',
      'test_cuts', 'egg normals'),
     ('cuts: box takes the bounds', ['skills/blender-cel-shading/scripts/toon.py'],
      'if box:\n        c = (low + high) / 2', 'if False:\n        c = (low + high) / 2',
