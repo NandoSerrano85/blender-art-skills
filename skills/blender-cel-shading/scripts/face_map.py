@@ -25,7 +25,7 @@ from finding import must, should
 UV = 'face_map'                     # the UV map the picture is placed by
 ROUND = math.radians(110)           # half the width of the picture, as an angle round the head
 LOW, HIGH = -0.05, 1.05             # its bottom and top, in head heights above the chin
-NOON = (0.10, 0.75)                 # level length of the sun's direction: all noon shape under the first (84 degrees up), none of it over the second (41)
+NOON = (0.05, 0.75)                  # level length of the sun's direction: all noon shape at the first (87 degrees up), none of it over the second (41)
 RANGE = 0.5                         # the noon shape's signed distance saturates this far from its border, in picture widths
 GAIN = 4.0                          # and how steep it is read, so that it meets the other shapes' values on even terms
 
@@ -33,38 +33,37 @@ GAIN = 4.0                          # and how steep it is read, so that it meets
 # Where they are written. Across (s): 0 the middle line, 1 the middle of the eye, 2 the outline of the face; + is the character's left, where
 # the light is. Up (v): 0 chin, 1 mouth, 2 nose, 3 eye, 4 brow, 5 crown. So a shape drawn once sits right on any head with those landmarks.
 # A shape: 'edge', a line (v, s) from chin to crown with shade on its far (-s) side; 'light' and 'shade', closed outlines (s, v) put on top.
-ANGLES = (0, 20, 35, 50, 60, 70, 90, 115, 140, 165, 180)
+ANGLES = (0, 20, 35, 50, 55, 60, 70, 90, 115, 140, 165, 180)
 
 
 def _e(*sv): return [(v, s) for v, s in zip((0, .5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5), sv)]
 
 
 _UNDER = [(-.24, 1.84), (0, 2.04), (.24, 1.84), (0, 1.70)]                       # under the tip, sun in front: small, it stays as long as its side is lit
-_TICK = [(0, 2.35), (-.52, 1.78), (0, 1.70)]                                     # it leans to the far side
-_WEDGE = [(0, 2.85), (-.58, 1.80), (-.28, 1.68), (0, 1.70)]                      # and climbs the bridge
-_LIGHT = [(-.52, 2.56), (-1.52, 2.60), (-.98, 1.74)]                             # the light under the far eye
-_LESS = [(-.66, 2.54), (-1.34, 2.56), (-.99, 2.02)]
+_TICK = [(-.24, 2.12), (-.56, 1.76), (0, 1.74)]                                  # it leans to the far side
+_WEDGE = [(0, 2.42), (-.60, 1.76), (-.28, 1.66), (0, 1.70)]                  # and climbs the bridge a little
+_LIGHT = [(-.70, 2.52), (-1.32, 2.54), (-1.00, 1.96)]                            # the one triangle of light, on the far cheek
+_SIDE = [(0, .02), (.35, -.14), (.75, .12), (1.05, -.10), (1.5, .14), (2.2, -.26), (2.55, -.02), (3.0, .22), (3.7, -.16), (4.4, .04), (5, .04)]   # chin, lips, nose, socket, brow
 SHAPES = [
     dict(shade=[_UNDER]),
     dict(edge=_e(-1.25, -1.50, -1.66, -1.72, -1.74, -1.74, -1.68, -1.70, -1.70, -1.60), shade=[_UNDER, _TICK]),
-    dict(edge=_e(-.95, -1.10, -1.25, -1.38, -1.50, -1.66, -1.66, -1.55, -1.45, -1.35), shade=[_UNDER, _TICK]),
-    dict(edge=_e(-.40, -.52, -.62, -.78, -1.22, -1.56, -1.54, -1.20, -.95, -.85), shade=[_UNDER, _TICK, _WEDGE]),
-    dict(edge=_e(-.25, -.34, -.42, -.46, -.46, -.46, -.52, -.68, -.68, -.62), shade=[_UNDER, _TICK, _WEDGE],
-         light=[[(-.36, 2.66), (-1.62, 2.66), (-.98, 1.70)]]),
-    dict(edge=_e(-.14, -.22, -.28, -.30, -.30, -.32, -.40, -.46, -.46, -.42), shade=[_UNDER, _TICK, _WEDGE], light=[_LIGHT]),
-    dict(edge=_e(0, 0, 0, 0, -.12, 0, 0, 0, 0, 0), shade=[_UNDER, _TICK, _WEDGE]),
+    dict(edge=_e(-1.24, -1.36, -1.44, -1.50, -1.58, -1.66, -1.66, -1.55, -1.45, -1.35), shade=[_UNDER, _TICK]),
+    dict(edge=_e(-.95, -1.04, -1.08, -1.12, -1.28, -1.52, -1.54, -1.20, -.95, -.85), shade=[_UNDER, _TICK, _WEDGE]),
+    dict(edge=_e(-.90, -.90, -.84, -.84, -.88, -.92, -.92, -.86, -.80, -.74), shade=[_UNDER, _TICK, _WEDGE],
+         light=[[(-.60, 2.64), (-1.46, 2.62), (-1.02, 1.72)]]),
+    dict(edge=_e(-.72, -.64, -.54, -.54, -.54, -.52, -.52, -.62, -.62, -.58), shade=[_UNDER, _TICK, _WEDGE],
+         light=[[(-.60, 2.64), (-1.46, 2.62), (-1.02, 1.72)]]),
+    dict(edge=_e(-.58, -.50, -.42, -.44, -.44, -.42, -.42, -.46, -.46, -.42), shade=[_UNDER, _TICK, _WEDGE], light=[_LIGHT]),
+    dict(edge=_SIDE, shade=[_UNDER, _TICK, _WEDGE]),
     dict(edge=_e(.55, .82, .95, 1.00, .98, .90, .80, .90, .95, .85)),
     dict(edge=_e(1.10, 1.38, 1.50, 1.56, 1.55, 1.50, 1.42, 1.50, 1.52, 1.45)),
     dict(edge=_e(1.70, 1.84, 1.90, 1.92, 1.92, 1.90, 1.86, 1.90, 1.92, 1.88)),
     dict(edge=_e(9, 9, 9, 9, 9, 9, 9, 9, 9, 9)),
 ]
-NOON_SHAPE = dict(shade=[
-    [(-.36, 1.94), (0, 2.04), (.36, 1.94), (0, 1.52)],                                   # under the nose
-    [(-.42, .82), (0, .90), (.42, .82), (0, .52)],                                       # under the lower lip
-    *[[(k * 2.9, 2.5), (k * 1.75, 1.7), (k * .85, .55), (0, .12), (0, -2), (k * 2.9, -2)] for k in (-1, 1)],             # the jaw line
-    *[[(k * .30, 3.50), (k * 1.00, 3.70), (k * 1.75, 3.45), (k * 1.65, 3.85), (k * 1.00, 4.05), (k * .35, 3.85)] for k in (-1, 1)],   # under the brows
+NOON_SHAPE = dict(shade=[                                                                # calm: under the nose and under the chin, nothing else
+    [(-.30, 1.90), (0, 2.04), (.30, 1.90), (0, 1.58)],
+    *[[(k * 2.9, 2.5), (k * 1.75, 1.7), (k * .85, .55), (0, .12), (0, -2), (k * 2.9, -2)] for k in (-1, 1)],
 ])
-
 
 # ------------------------------------------------------------------ the head
 def _marks(head):
@@ -359,6 +358,7 @@ def _node_value(face, ax):
         here = read(0, mirrored)
         when = n.m('ADD', here, n.m('MULTIPLY', n.m('SUBTRACT', read(0, n.m('SUBTRACT', 1.0, mirrored)), here), both))
         round_ = n.m('MULTIPLY', n.m('SUBTRACT', when, turn), math.pi)
+        round_ = n.m('MINIMUM', n.m('MAXIMUM', round_, -1.0), 1.0)     # (unclamped it outweighs the noon shape, and a high sun behind swells the nose shade)
         over = n.m('MULTIPLY', n.m('SUBTRACT', read(1, u), .5), 2 * GAIN)
         mine = n.m('ADD', round_, n.m('MULTIPLY', n.m('SUBTRACT', over, round_), low))
         mine = n.m('MINIMUM', n.m('MAXIMUM', mine, -1.0), 1.0)
@@ -439,6 +439,7 @@ def value(face, sun, paint=0.0):
     across = float(_ease((abs(left) / max(level, 1e-6)) / .30))
     when = T + (T[:, ::-1] - T) * min(1.0, 5 * low) * (1 - across) * .5
     round_ = (when - turn) * math.pi
+    round_ = np.clip(round_, -1, 1)
     return np.clip(round_ + ((N - .5) * 2 * GAIN - round_) * low, -1, 1) + paint, W
 
 

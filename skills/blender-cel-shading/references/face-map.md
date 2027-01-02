@@ -43,7 +43,7 @@ uniform float at = 0.02;
 uniform float soft = 0.012;
 uniform sampler2D face_picture : filter_linear, repeat_disable;
 uniform float size = 512.0;
-uniform vec2 noon = vec2(0.1, 0.75);
+uniform vec2 noon = vec2(0.05, 0.75);
 uniform vec3 sun;
 uniform vec3 head_left;
 uniform vec3 head_forward;
@@ -78,7 +78,7 @@ void fragment() {
 	float both = min(low * 5.0, 1.0) * (1.0 - across) * 0.5;
 	float when = mix(read(0.0, mirrored, v), read(0.0, 1.0 - mirrored, v), both);
 	float over = (read(1.0, u, v) - 0.5) * 8.0;
-	float mine = clamp(mix((when - turn) * PI, over, low), -1.0, 1.0);
+	float mine = clamp(mix(clamp((when - turn) * PI, -1.0, 1.0), over, low), -1.0, 1.0);
 	float lit = mix(dot(normalize(world_normal), l), mine, read(2.0, u, v));
 	ALBEDO = mix(shadow, base, smoothstep(at - soft * 0.5, at + soft * 0.5, lit));
 }
