@@ -194,7 +194,7 @@ def _thumb_frames(h, dirs, face=None):
     return out
 
 
-def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0, aim=3.0, beside=.95):
+def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0, aim=3.0, beside=.95, plump=False):
     """Three directions that lay the thumb's tip on a finger (or the grip it wraps) from outside, through nothing. on: (finger, bone 1 to 3, how far
     along it). fingers: the joint points of the four fingers as posed. prop: (centre, axis, radius) that the thumb goes round too."""
     finger, k, t = on; P = fingers[finger]; spot = P[k - 1].lerp(P[k], t); thick = {f: r * fat for f, r in RADIUS.items()}
@@ -228,6 +228,8 @@ def _thumb_on(h, on, fingers, prop=None, skin=None, fat=1.0, aim=3.0, beside=.95
         F = fingers['index']                                  # and it lies against the hand, not in a loop beside it
         c += .6 * max(0, min(_near(pts[2], pts[2], F[j], F[j + 1]) for j in range(3)) - (rt + thick['index'] * h.long)) / h.long
         for i in (0, 1): c += .30 * max(0, 1 - dirs[i].dot(dirs[i + 1]) - .25)       # no joint of the thumb folds past about 40 degrees for free: folded hard, its skin crumples
+        if plump:                                              # thick short thumbs: folded past this, the last joint bulges and shows a slit
+            for i in (0, 1): c += 2.0 * max(0, dirs[i].angle(dirs[i + 1]) - math.radians(30))
         c += .25 * (1 - dirs[2].dot(-h.side_)) if not prop else .1 * (1 - dirs[2].dot(h.along))      # the tip points across, or up the grip's front
         c += .35 * max(0, 1 - dirs[2].dot(dirs[1]) - .4) + .12 * (1 - dirs[0].dot(h.to(.75, .25, -.62).normalized()))     # opposed: swung out of the palm's plane first
         c += 500 * max(0, dirs[0].angle(easy) - math.radians(SWING))         # hard limits: past them it is not a thumb any more
@@ -407,7 +409,7 @@ def hold(rig, side, prop, grip=None, frame=1, meshes=None, attach=True):
     for inside, loose, aim, beside in ((60, 60, 3, .95), (150, 90, 3, .5), (400, 120, .5, .95), (150, 300, .3, .5), (150, 300, 3, .2), (150, 150, 1, -.4), (400, 200, 1, -.4)):      # further tries only where the first leaves the tip in the air or in something: thin grips, small figures
         def real(dirs, joints):
             deep, off = measured(dirs, joints); return (inside * deep + loose * off) / h.long
-        dirs = _thumb_on(h, P['thumb on'], laid, (centre, axis, r), real, aim=aim, beside=beside)
+        dirs = _thumb_on(h, P['thumb on'], laid, (centre, axis, r), real, aim=aim, beside=beside, plump=_fat(rig, side, h) > 1.2)
         joints = [h.bones['thumb'][0][0]]
         for d, (head, tail) in zip(dirs, h.bones['thumb']): joints.append(joints[-1] + d * (tail - head).length)
         tip = measured(dirs, joints)[1]; bad = 3 * max(0.0, max(worst, default=0.0) - .002 / size) + max(0.0, tip - .0025 / size) + 5 * max(0.0, r * .5 - (centre - joints[3]).dot(h.back))      # never behind the grip
