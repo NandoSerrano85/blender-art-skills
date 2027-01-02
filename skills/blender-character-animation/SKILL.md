@@ -39,7 +39,7 @@ import joints, gait;  joints.raise_arm(r, 'L', {1: 0, 12: 90}, elbow=90, turn=90
 joints.check(r);  joints.balance(r)                              # the whole clip against what joints do; would this held pose fall over? Bones under other names: names={'leg.L': 'L_UpLeg', ...}
 w = gait.walk(r);  gait.walk_notes(r)                            # one cycle on the spot: move the figure at w['speed']; travel=True walks off. The notes judge any walk. Likewise gait.jump(r, height=.3) and jump_notes(r). Both leave the scene's frame range: set frame_end to w['end'] - 1 before a render
 ```
-
+**Walk, jog and sprint from a table** (a game's clips, any speed, any age, chibi): `w = m.gait(r, 'jog', speed=2.5)`, then `m.gait_notes(r)`. The standing foot goes back at exactly `w['speed']`, and `w['travel']` is the metres covered at each frame; `travel=True` moves the figure. Use held keys instead for a move with a story in it (an entrance, a limp, a sneak): a table gives the same step every cycle. `on_twos(r)` works on both. Numbers and sources: `references/joints.md`, "Computed gaits".
 ## Order of work
 
 1. **Say it as beats.** "It notices the light, leans in, jumps back." Each beat needs one clear pose.

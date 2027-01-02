@@ -81,6 +81,28 @@ One cycle is two steps. 0 is the heel of one foot landing.
 
 `walk` takes the knee curve and the feet, and works the height of the hips out of them. What that leaves, on an adult of 24 frames: in the swing the knee stays within 5 degrees of its curve (6 to 8 at 30 and 60 frames a second, 11 to 15 at 4.5 heads, up to 26 at 12 a second), in the first tenth of the cycle it is up to 10 over it, and the ankle folds 16 degrees where T measured 9.5. The hips stay near their highest for about 5 of the 12 frames of a step; a rounder arc, as animators draw it, was tried and took knee and ankle further from what was measured. Lengths follow the leg, times its square root, as a pendulum (derived). Under 98 steps a minute, where V does not hold, the same share goes on down to half the usual stride, and shorter steps keep that pace (house). A chibi must lift its large feet higher: its knee bends 88 degrees in the swing at 3.5 heads, 113 at 2.5, and its ankle folds up to 25.
 
+## Computed gaits
+
+`motion.gait` (scripts/paces.py) makes one cycle from a small table. A standing foot is placed first, going back at the ground's speed, and the leg is solved to it. In the air the ankle runs on one curve that leaves with the speed and acceleration it had on the ground and lands with those it will have. The idea of one table a pace is Andrew DiZenzo's (anime-pilot, MIT); code and numbers are ours. Lengths below are for a hip 0.87 m up; other legs get speed and time by the square root of their length.
+
+| What | Walk | Jog | Sprint | Source |
+|---|---|---|---|---|
+| Speed held, m/s | 1.40 (0.4 to 2.0) | 3.0 (2 to 5) | 7.0 (5 to 9) | walk: K; the ranges are house |
+| Cycle, s | 1.05 | 0.72 | 0.62 | walk: K; jog: W; sprint: from X |
+| A foot is down | .60 | .39 | .24 | walk: K; jog: W, .40 at 3 m/s and .38 at 4 and 5; sprint: from X |
+| Knee standing | 5, 20, 10 | about 50 at most | about 60 at most | walk: K's curve, met within 10 at eight poses; runs: house |
+| Knee in the swing | 65 to 75 | about 90 | about 120 | walk: K (64); runs: house |
+| Hips | 4 cm rise and fall, 3 cm each way to the side, 5 degrees of drop | higher in the air | higher in the air | walk: K, L, M; runs: house |
+| Arms at the shoulder | 10 ahead, 24 back | elbow near 90 | elbow near 95 | walk: O, P; runs: house |
+
+Two numbers differ from the issue that asked for this. It gave a jog .23 of the cycle on the ground and a sprint .165: one author's choice for a drawn run with a long time in the air. Measured runners stand longer (W, X). `stance=.23` asks for the other.
+
+What the runs rest on is thin: the times are measured, the angles are a reading of the usual shapes and have not been fitted to a measured table.
+
+**Short legs.** Feet that are long for the leg (infant, toddler, chibi) take quicker and shorter steps, land and leave flatter, rise and fall less and sway more (house). A chibi's sprint has 8 frames a cycle at 24 a second; use 60 where it is seen up close.
+
+**What `gait_notes` measures** on sound clips of all ages and the chibi at 24, 30 and 60 frames a second: slide under .01 of the leg (line .012 in a frame, .02 in a contact), sole at most .012 under the floor (line), none over it (.02), and a change of the ankle's speed over the ground of .05 to .8 of the speed of travel across a landing (line .8; under 14 frames a cycle it is only noted). That last line is wide: a landing that stops dead is about 1, so a small snap passes.
+
 ## Jump and landing
 
 | What | Number | Source |
@@ -107,3 +129,4 @@ The feet leave and land on whole frames, and the height is set to fit: `jump` re
 - **L** Rise and fall of the body: PMC11757870 | **M** Pelvis and trunk, 355 people: PMC6660692 | **N** Hip and lean, 334 older adults: PMC10730124
 - **O** Arm swing: PMC12023011 | **P** Elbow in the swing: PMC10277704 | **Q** Jump: PMC11208864 | **R** Landing: PMC4167636 | **S** Weight of the body's parts (de Leva 1996, table 1 of PMC5298648)
 - **T** Ankle in the walk, 70 people: PMC11296718 | **U** Where walking ends: PMC1617162 | **V** Stride against steps a minute: PMC5430280
+- **W** Running at 2 to 5 m/s, times of stride, stance and flight (Hamner and Delp 2013, table 1): PMC3979434 | **X** Contact and flight times of fast runners (Burns and others 2021, table 2): PMC8131362; the sprint's .24 and 0.62 s are its trend carried from 14 km/h to 7 m/s
