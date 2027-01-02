@@ -23,7 +23,7 @@ RESULTS = os.path.join(ROOT, 'tests', 'out', 'results')     # one file per test 
 MAX_LESSONS, MAX_LINES, MAX_FIELD = 25, 190, 400
 FIELDS = ('Saw', 'Cause', 'Do', 'Proof'); OPTIONAL = ('Close when',)
 TESTS = {'blender-modeling': ['test_modeling'], 'blender-character-modeling': ['test_character'], 'blender-textures': ['test_textures', 'test_fetch'],
-         'blender-lighting-render': ['test_lighting'], 'blender-cel-shading': ['test_cel'], 'blender-character-animation': ['test_animation'], 'blender-art-director': ['test_director'], 'blender-nature': ['test_nature'], 'blender-environments': ['test_environments'], 'blender-presentation': ['test_presentation'], 'blender-particles': ['test_particles']}
+         'blender-lighting-render': ['test_lighting'], 'blender-cel-shading': ['test_cel'], 'blender-character-animation': ['test_animation'], 'blender-art-director': ['test_director'], 'blender-nature': ['test_nature'], 'blender-environments': ['test_environments'], 'blender-presentation': ['test_presentation'], 'blender-export': ['test_export', 'test_export_keeps', 'test_export_scene', 'test_export_sees'], 'blender-particles': ['test_particles']}
 HEAD = """# Lessons: {skill}
 
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
