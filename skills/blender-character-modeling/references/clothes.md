@@ -48,6 +48,7 @@ import bpy
 import figure as f, garment as g, loose as l, motion, gait, toon
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
+toon.setup()
 paint = lambda name, colour: toon.toon(name, colour, kind='cloth')
 fine = f.body(height=1.6, heads=6.5, material=toon.toon('skin', '#f6d3bd', kind='skin'))
 body = f.retopo(fine, material=fine.mesh.data.materials[0]); bpy.data.objects.remove(fine.mesh)
