@@ -59,6 +59,31 @@ class Wall:
         return s.a + s.d * x - s.n * depth
 
 
+def _square(pts, slack=.005):
+    """A plan whose walls are square to each other within `slack` metres over each wall (a turned plan typed in whole millimetres) is made exactly
+    square, so that walls and roof are built from the same straight lines. Any other plan comes back as it is."""
+    if len(pts) < 4: return pts
+    edges = [(q.x - p.x, q.y - p.y) for p, q in zip(pts, pts[1:] + pts[:1])]
+    turn = [(math.hypot(x, y), 4 * math.atan2(y, x)) for x, y in edges]
+    angle = math.atan2(sum(n * math.sin(a) for n, a in turn), sum(n * math.cos(a) for n, a in turn)) / 4
+    c, sn = math.cos(angle), math.sin(angle); uv = [(p.x * c + p.y * sn, p.y * c - p.x * sn) for p in pts]
+    n = len(pts); axis = []; off = 0.0
+    for i in range(n):
+        du, dv = uv[(i + 1) % n][0] - uv[i][0], uv[(i + 1) % n][1] - uv[i][1]
+        if min(abs(du), abs(dv)) > slack: return pts
+        axis.append(0 if abs(du) >= abs(dv) else 1); off = max(off, min(abs(du), abs(dv)))
+    if off < 1e-5: return pts                                           # square already
+    keep = [i for i in range(n) if axis[i] != axis[i - 1]]             # a point in the middle of a wall is no corner
+    if len(keep) < 4: return pts
+    line = []                                                          # for each wall the one coordinate it keeps
+    for k, i in enumerate(keep):
+        j = keep[(k + 1) % len(keep)]; other = 1 - axis[i]; line.append((other, (uv[i][other] + uv[j][other]) / 2))
+    out = []
+    for k in range(len(keep)):
+        at = dict((line[k - 1], line[k])); out.append(Vector((at[0] * c - at[1] * sn, at[0] * sn + at[1] * c)))
+    return out
+
+
 class Plan:
     """The plan of a house. Nothing is built until house.build; every method refuses in words what cannot be built."""
 
@@ -70,6 +95,7 @@ class Plan:
         if knee and not .4 <= knee <= 1.8: raise ValueError(f'a knee wall of {knee} m: 0.4 to 1.8 m, or none')
         pts = [_v2(p) for p in points]
         pts = [p for i, p in enumerate(pts) if (p - pts[i - 1]).length >= 1e-3] if len(pts) > 1 else pts
+        pts = _square(pts)
         straight = lambda a, b, c: abs(_cross((b - a).normalized(), (c - b).normalized())) < 1e-6 and (b - a).dot(c - b) > 0
         pts = [p for i, p in enumerate(pts) if not straight(pts[i - 1], p, pts[(i + 1) % len(pts)])]      # a point in the middle of a wall is no corner
         if len(pts) < 3: raise ValueError('a plan needs three points or more')
@@ -126,7 +152,7 @@ class Plan:
         if (b - a).length < .5: raise ValueError(f'{name} is shorter than half a metre')
         d = (b - a).normalized(); side = Vector((-d.y, d.x)) * self.pt / 2; ends = []
         for p, way in ((a, d), (b, -d)):
-            hit = [w for w in self.walls if abs(_cross(p - w.a, w.d)) < 1e-4 and -EPS < (p - w.a).dot(w.d) < w.L + EPS]
+            hit = [w for w in self.walls if abs(_cross(p - w.a, w.d)) < .006 and -EPS < (p - w.a).dot(w.d) < w.L + EPS]
             if not hit: raise ValueError(f'{name}: the end ({p.x:g}, {p.y:g}) is not on the outline; a partition runs from one outer wall to another')
             w = hit[0]
             if len(hit) > 1 or abs(_cross(way, w.d)) < .5: raise ValueError(f'{name}: it meets wall {w.name} at a corner or too flat; move the end')
@@ -240,7 +266,8 @@ def _wings(plan):
     if r is None or r['kind'] == 'flat': return []
     loc, _ = _local(plan); P = [loc(p) for p in plan.points]; H = plan.height(); t = math.tan(math.radians(r['pitch'])); e, v = r['over'], r['verge']
     square = all(min(abs((P[(i + 1) % len(P)] - P[i]).x), abs((P[(i + 1) % len(P)] - P[i]).y)) < 1e-4 for i in range(len(P)))
-    xs = sorted({round(p.x, 4) for p in P}); ys = sorted({round(p.y, 4) for p in P})
+    one = lambda vs: [v for i, v in enumerate(sorted(vs)) if not i or v - sorted(vs)[i - 1] > 1e-3]
+    xs = one([p.x for p in P]); ys = one([p.y for p in P])
     rect = square and len(P) == 4 and len(xs) == 2 and len(ys) == 2
     ell = square and len(P) == 6 and len(xs) == 3 and len(ys) == 3
     if not (rect or (ell and r['kind'] == 'gable')):

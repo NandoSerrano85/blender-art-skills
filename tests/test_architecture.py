@@ -636,4 +636,20 @@ def _():
             top = max(h[0].z for h in (t.ray_cast(from_, down) for t in caps) if h[0]); tiles = roof.ray_cast(from_, down)[0].z
             expect(top > tiles - .001, f'the tiles show through {o.name} by {tiles - top:.3f} m')
 
+@case('a turned plan typed in whole millimetres is square, with its roof and partitions; two degrees off is not')
+def _():
+    c, n = math.cos(math.radians(-145)), math.sin(math.radians(-145))
+    local = ((0, 0), (11.46, 0), (11.46, 6.55), (6.66, 6.55), (6.66, 10.61), (0, 10.61))
+    pts = [(round(20 + c * x - n * y, 3), round(n * x + c * y, 3)) for x, y in local]
+    p = house.Plan(pts, storeys=2)
+    for i, w in enumerate(p.walls): expect(abs(w.d.dot(p.walls[i - 1].d)) < 1e-5, f'wall {i} is not square to the one before')
+    for q, typed in zip(p.points, pts): between((q - Vector(typed)).length, 0, .005, 'a corner moved, metres')
+    def turned(x, y): return (round(20 + c * x - n * y, 3), round(n * x + c * y, 3))
+    p.door(0, at=3); p.partition(turned(5, 0), turned(5, 10.61)); p.roof('gable', pitch=40); made = built(p)
+    got = hc.check(quiet=True); expect(not got, f'{got}')
+    mid = turned(6, 0); expect(len(house.Plan(pts[:1] + [mid] + pts[1:]).points) == 6, 'a point typed in the middle of a wall stayed a corner')
+    off = [list(q) for q in local]; off[1][1] -= 11.46 * math.tan(math.radians(2))
+    bpy.ops.wm.read_factory_settings(use_empty=True); q = house.Plan(off)
+    near(float(q.points[1].y), -.4002, .001, 'a wall two degrees off was straightened'); raises(lambda: q.roof('gable'), 'square corners')
+
 main()

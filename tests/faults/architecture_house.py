@@ -227,4 +227,10 @@ FIXES = [
      "if {a['house'], b['house']} == {'ridge', 'roof'} and 'ridge joint' in a.name + b.name: continue", "pass", 'test_architecture', T),
     ('a ridge joint stands on the higher of the two roofs that meet under it', [H + 'house.py'],
      "max(pl[0] * p.x + pl[1] * p.y + pl[2], _under(wings, p)) + thick", "pl[0] * p.x + pl[1] * p.y + pl[2] - .15 + thick", 'test_architecture', T),
+    ('a plan typed in rounded millimetres is square', [H + 'house.py'],
+     "pts = _square(pts)", "pass", 'test_architecture', 'typed in whole millimetres'),
+    ('a partition of a rounded plan finds the outline', [H + 'house.py'],
+     "w.d)) < .006 and -EPS", "w.d)) < 1e-7 and -EPS", 'test_architecture', 'typed in whole millimetres'),
+    ('a wall two degrees off is left as typed', [H + 'house.py'],
+     "def _square(pts, slack=.005):", "def _square(pts, slack=.6):", 'test_architecture', 'typed in whole millimetres'),
 ]
