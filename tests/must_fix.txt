@@ -19,6 +19,8 @@ figure_check: no part of its own for {}: a hero character is built of parts, not
 figure_check: nothing to measure
 figure_check: the arms are raised {} degrees over level: the shoulder is skinned in
 figure_check: the arms hang {} degrees under level, almost against the body: armpit
+figure_check: the skin of {} is torn: {} edges are not shared by two faces
+figure_check: {} faces of {} pass through the skin: it is folded on itself
 figure_check: the legs of {} are one skin for {} hip widths below the hip joints (a
 figure_check: {} bones have no parent ({})
 figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled away f
@@ -70,6 +72,7 @@ mesh_check: once those points are merged, {} edges lie between faces that point 
 mesh_check: only {} of the faces are quads (most of the rest in {})
 mesh_check: the boolean fails at the {}: nothing is left of the object
 mesh_check: the hero asset is one single skin: nothing in it can be chosen, moved,
+mesh_check: {} triangles, over the budget of {}. The most: {}
 mesh_check: the mesh is inside out
 mesh_check: {} closed shell{} facing inward and not inside another
 mesh_check: {} edges are open or shared by more than two faces: a print needs one
