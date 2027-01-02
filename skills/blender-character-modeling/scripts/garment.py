@@ -311,6 +311,12 @@ def _roomy(body):
 def neck_opening(S, J, H):
     """(the middle of the neck, the radius of the opening round it, the height below which a garment closes), read off the skin; S: what where() is given. The column of
     the neck ends where the skin grows wider than one and a half times its width near the top: a chibi's neck joint lies far below that."""
+    kept = getattr(S, 'necks', None) or {}; S.necks = kept           # a where() asks at every point of the skin: read it once
+    if H not in kept: kept[H] = _read_neck(S, J, H)
+    return kept[H]
+
+
+def _read_neck(S, J, H):
     top = max(p.z for p in S.co); across = abs(J['shoulder.L'].x)
 
     def ring(z): return [p for p in S.co if abs(p.z - z) < .012 * H and abs(p.x) < across]

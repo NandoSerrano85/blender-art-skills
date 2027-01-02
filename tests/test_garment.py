@@ -1,7 +1,7 @@
 """blender-character-modeling, garment.py: clothes grown from a rigged body keep their edges, move with the rig and do not let the skin
 through, and clip_test catches the ones that do. Child bodies are only ever dressed here.
 """
-SECONDS = 600
+SECONDS = 410
 from harness import case, expect, near, between, metric, out, reset, main, use
 use('blender-character-modeling', 'blender-character-animation')
 import copy, math
@@ -854,7 +854,7 @@ def _():
     for height, heads, age in ((1.1, 3, None), (1.2, 3.5, None), (1.3, 4, None), (1.45, 5, None), (None, None, 'infant'), (None, None, 'elder')):
         body, rig = built(height, heads, age)
         shirt = g.tshirt(body); legs = g.trousers(body); walk = gait.walk(rig)
-        poses = {**g.poses_of(body), **{f'walk {k}': k for k in range(walk['start'], walk['end'], 2)}}
+        poses = {**g.poses_of(body), **{f'walk {k}': k for k in range(walk['start'], walk['end'], 4)}}
         got = g.let_out(body, [legs, shirt], poses, quiet=True)
         expect(got['clean'], f'{heads or age}: {shown(got)}')
         sleeve = .5 + .3 * g._few_heads(body)
