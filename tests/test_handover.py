@@ -292,6 +292,14 @@ def _():
     expect(r['sockets'] == {} and r['events'] == {}, 'the report of a .usda has the same keys')
 
 
+@case('a prop with three whole numbers or a dict as a property goes to .fbx, each with its value')
+def _():
+    c, e = crate(); c['colour'] = [255, 0, 0]; c['stats'] = {'hp': 3}; d = folder('numbers')
+    r = export.prop(c, os.path.join(d, 'crate.fbx'))
+    got = r['properties']['crate']; expect(got['colour'] == [255.0, 0.0, 0.0] and json.loads(got['stats']) == {'hp': 3} and got['material_kind'] == 'wood', f'{got}')
+    expect(list(c['colour']) == [255, 0, 0], 'the scene keeps its property')
+
+
 @case('a scene\'s events: by clip in a .glb, by the take of the scene\'s frames in an .fbx, and a second export writes over them')
 def _():
     c, e = crate(); a = opens(c); m.event(a, 'never', 60); d = folder('scene'); glb, fbx = os.path.join(d, 's.glb'), os.path.join(d, 's.fbx')
@@ -393,7 +401,7 @@ def _():
     bpy.ops.mesh.primitive_cube_add(size=.3); box = bpy.context.object; m.bind(box, rig, 'arm'); m.socket(rig, 'root', 'ground')
     g, f = both(rig)
     expect(says(g, 'ground', 'helper bone') and 'ground' not in g['sockets'], f'{g["sockets"]}: {g["notes"]}')
-    expect(f['sockets'] == {'ground': 'root'} and not says(f, 'ground'), f'{f["sockets"]}: {f["notes"]}')
+    expect(f['sockets'] == {'ground': 'root'} and not findings(f), f'and the root is not counted as a bone too many: {f["sockets"]}: {f["notes"]}')
 
 
 @case('a socket in a hidden collection: written where the format can, and else the hidden collection is the reason given')

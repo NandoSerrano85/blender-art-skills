@@ -160,4 +160,8 @@ FIXES = [
      'bake_anim_simplify_factor=0.0 if held.sockets else 1.0', 'bake_anim_simplify_factor=0.0', T, 'keys thinned, as before'),
     ('handover: a wrong at= leaves nothing behind and says so', D,
      'if len(point) != 3: raise ValueError(', 'if len(point) != 3: point = point.to_3d()\n    if 0: raise ValueError(', T, 'whatever pose, place and scale'),
+    ('export: a prop with three whole numbers goes to .fbx', E,
+     "with gamedata.only_properties(None):", "with contextlib.nullcontext():", T, 'whole numbers or a dict'),
+    ('handover: a helper root is not counted as a bone too many', M,
+     "if b.use_deform or any(c.use_deform for c in b.children_recursive)] if any(", "if b.use_deform] if any(", T, 'helper root'),
 ]

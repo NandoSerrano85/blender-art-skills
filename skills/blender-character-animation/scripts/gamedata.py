@@ -188,14 +188,17 @@ def _for_fbx(v):
 
 
 class _Only:
-    """A thing as the FBX exporter sees it, with no more than the asked custom properties, each as a plain value."""
+    """A thing as the FBX exporter sees it: the asked custom properties (names None: all of them), each as a plain value where it has one."""
     def __init__(self, thing, names): self.thing, self.names, self.bl_rna = thing, names, thing.bl_rna
-    def items(self): return [(k, _for_fbx(p)) for k, v in self.thing.items() if k in self.names and (p := plain(v)) is not None]
+    def items(self):
+        if self.names is None: return [(k, v if (p := plain(v)) is None else _for_fbx(p)) for k, v in self.thing.items()]
+        return [(k, _for_fbx(p)) for k, v in self.thing.items() if k in self.names and (p := plain(v)) is not None]
 
 
 @contextlib.contextmanager
 def only_properties(names):
-    """For as long as it runs, Blender's FBX exporter writes the named custom properties and no others. The scene is not touched."""
+    """For as long as it runs, Blender's FBX exporter writes the named custom properties and no others (None: every one), each in a form it
+    can write. The scene is not touched."""
     from io_scene_fbx import export_fbx_bin as exporter
     real = getattr(exporter, 'fbx_data_element_custom_properties', None)
     if not callable(real): raise RuntimeError(f'the FBX add-on of Blender {bpy.app.version_string} has changed, and the chosen properties cannot be written: export without props=')
@@ -323,7 +326,7 @@ class Carried:
             name = self.name(o)
             if name not in r['sockets']:
                 out.append(must(f'the socket {name} is in the scene and not in the file' + (': it is in a hidden collection' if o in self.hidden else ''), 'Show the collection and export again' if o in self.hidden else 'Look for something else of that name, and export again'))
-            elif r['sockets'][name] != o.parent_bone: out.append(must(f'the socket {name} sits on {o.parent_bone} in Blender and under {r["sockets"][name] or "nothing"} in the file', 'Export again with the bone visible and deforming'))
+            elif r['sockets'].get(name, o.parent_bone) != o.parent_bone: out.append(must(f'the socket {name} sits on {o.parent_bone} in Blender and under {r["sockets"][name] or "nothing"} in the file', 'Export again with the bone visible and deforming'))
         for name, held in self.values().items():
             for k, v in held.items():
                 found = r['properties'].get(name, {})

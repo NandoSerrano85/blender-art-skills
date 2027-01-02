@@ -788,7 +788,7 @@ def _export_fbx(path, rig, meshes, check, props):
                 if a == o.data.shape_keys.animation_data.action: r['notes'].append(note(f'the clip {a.name} of the shape keys of {o.name} is not a take of its own: FBX has takes for the rig only, and this clip plays inside each of them'))
                 else: r['notes'].append(must(f'the clip {a.name} of the shape keys of {o.name} is not in the file: FBX has takes for the rig only, with the current clip of the shape keys inside each', 'Export a second file with that clip current, or write a glTF, which holds each clip'))
         if loose: r['notes'].append(should(f'{", ".join(loose[:4])} fits {rig.name} but belongs to nothing, so it is not in the file', 'Put it on a track of the rig'))
-        deform = [b.name for b in rig.data.bones if b.use_deform] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]
+        deform = [b.name for b in rig.data.bones if b.use_deform or any(c.use_deform for c in b.children_recursive)] if any(not b.use_deform for b in rig.data.bones) else [b.name for b in rig.data.bones]          # a helper that deforming bones hang from is written too
         if r['joints'] != len(deform): r['notes'].append(must(f'{len(deform)} bones were to be written, {r["joints"]} are in the file', 'Look for bones that are hidden or on a disabled collection, and export again'))
     print(f'{path}: {len(r["meshes"])} meshes, {r["joints"]} bones, takes {r["animations"] or "none"}, {sum(1 for v in r["pictures"].values() if v)} pictures inside{_carried(r)}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
