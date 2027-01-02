@@ -13,7 +13,7 @@ if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'kit_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import finding
 from finding import must, should, note
 import kit
@@ -145,12 +145,15 @@ def grid(objs=None, cell=kit.CELL, storey=kit.STOREY, base=kit.BASE):
     out = []
     for o in _pieces(objs):
         loc, rot, scale = o.matrix_world.decompose(); e = rot.to_euler()
+        if 'kit offset' in o:                       # a door turns on its hinge, which is not in the middle of the cell: stand it back
+            loc = loc - Matrix.Rotation(math.radians(o.get('kit turn', round(math.degrees(e.z) / 90) * 90)), 3, 'Z') @ Vector(o['kit offset'])
         off = [loc.x - (round((loc.x - cell / 2) / cell) * cell + cell / 2), loc.y - (round((loc.y - cell / 2) / cell) * cell + cell / 2), loc.z - (round((loc.z - base) / storey) * storey + base)]
         far = max(abs(v) for v in off)
         say = lambda text, fix: out.append(must(f'{o.name} {text}', fix, object=o.name, check='kit_check.grid'))
         if far > SAME: say(f'is off the grid by {far * 1000:.1f} mm', 'place it with kit.position, or snap it to its cell')
         quarter = math.degrees(e.z) / 90
-        if abs(e.x) > 1e-3 or abs(e.y) > 1e-3 or abs(quarter - round(quarter)) > 1e-3: say('is not turned by a whole quarter about the upright', 'turn it by 0, 90, 180 or 270 degrees')
+        if abs(e.x) > 1e-3 or abs(e.y) > 1e-3 or (abs(quarter - round(quarter)) > 1e-3 and 'kit offset' not in o):   # a door may stand open
+            say('is not turned by a whole quarter about the upright', 'turn it by 0, 90, 180 or 270 degrees')
         if max(abs(s - 1) for s in scale) > 1e-4: say(f'is scaled by {tuple(round(s, 3) for s in scale)}', 'a piece is placed at scale one; mirror the mesh, not the object')
     return out
 

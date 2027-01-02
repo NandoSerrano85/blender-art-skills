@@ -68,9 +68,12 @@ def clay(made=()):
 def toon():
     """The sheet as a picture in one two-tone material, for the kit; flat tones for the rest."""
     import toon as t
-    img = bpy.data.images['kit trim']
-    mat = t.toon('kit toon', '#d9c9a8', shadow='#8d84a6', picture=img, soft=.02)
-    grass = t.toon('toon ground', '#b9b29c'); skin = t.toon('toon figure', '#e9a96f')
+    mat = kit.toon()
+    t.light((0.55, -0.55, 0.62), cast=True)
+    grass = t.toon('toon ground', '#c2bca6', shadow='#958f9d', cast=True); skin = t.toon('toon figure', '#e9a96f', cast=True)
+    for o in list(bpy.context.scene.objects):
+        if o.type == 'LIGHT' and o.name == 'sun': bpy.data.objects.remove(o)          # the toon light brings its own
+    sc = bpy.context.scene; sc.render.engine = 'BLENDER_EEVEE'; sc.eevee.taa_render_samples = int(os.environ.get('SPP', 32))
     for o in bpy.context.scene.objects:
         if o.type != 'MESH': continue
         use = grass if o.name == 'ground' or o.name.startswith('cell') else mat if 'kit piece' in o else skin

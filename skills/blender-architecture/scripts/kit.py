@@ -17,7 +17,7 @@ keeps it in its cell; the cell's corners are on the grid. Level 0's floor is BAS
 same heights and at the same places along it, whether it has an opening there or not: that is why any two can meet without a T join. Faces
 that touch a neighbour are left out, and the sides with open edges are written on the piece (obj['kit seams']). Numbers, and why:
 research_notes/Modular kits in the repository."""
-import math, re, types
+import math, random, re, types
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'kit.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import bmesh
@@ -42,10 +42,12 @@ TURNS = (0, 90, 180, 270)
 # ---------------------------------------------------------------- the trim sheet
 PIXELS, SHEET = 256, (512, 4096)           # pixels a metre; the sheet is one cell wide, so every strip repeats from piece to piece
 GUTTER = 8
-STRIPS = [  # name, height in metres, colour, pattern: change a colour or a pattern here, or hand kit.trim() a list of your own
-    ('plaster', 1.5, '#efe2c4', 'plaster'), ('plaster_b', 1.5, '#d9a48a', 'plaster'), ('tile', 1.75, '#b4533f', 'tiles'), ('tile_b', 1.75, '#55708a', 'tiles'),
-    ('timber', 1.75, '#7a5236', 'boards'), ('stone', 0.5, '#a59c8c', 'blocks'), ('trim', 0.25, '#cbbfa6', 'plain'),
-    ('paint', 1.0, '#3f7270', 'boards'), ('glass', 1.0, '#7fa8c4', 'glass'), ('metal', 0.125, '#4a505a', 'plain')]
+STRIPS = [  # name, height in metres, colour, pattern, and the colour it turns in toon shade: change them here, or hand kit.trim() a list of your own
+    ('plaster', 1.5, '#efe2c4', 'plaster', '#bdb4c0'), ('plaster_b', 1.5, '#d9a48a', 'plaster', '#a98488'), ('tile', 1.75, '#b4533f', 'tiles', '#87454a'),
+    ('tile_b', 1.75, '#55708a', 'tiles', '#43516c'), ('timber', 1.75, '#7a5236', 'boards', '#58414a'), ('stone', 0.5, '#a59c8c', 'blocks', '#7d7884'),
+    ('trim', 0.25, '#cbbfa6', 'plain', '#9f97a2'), ('paint', 1.0, '#3f7270', 'boards', '#31535d'), ('paint_b', 1.0, '#9a4f47', 'boards', '#713c46'),
+    ('glass', 1.0, '#7fa8c4', 'glass', '#566a7f'), ('metal', 0.25, '#4a505a', 'plain', '#373b48')]
+SHADE = (.76, .73, .80)                    # the shade of a strip that names none: this share of its red, green and blue
 FITTINGS = {'wood': 'timber', 'stone': 'trim', 'door': 'paint', 'glass': 'glass', 'metal': 'metal', 'cloth': 'trim'}     # house.py's names on our sheet
 
 
@@ -118,19 +120,27 @@ def _baked(material, metres):
     return px.reshape(h, w, 4)[..., :3]
 
 
+def _picture(name, rgb):
+    img = bpy.data.images.get(name) or bpy.data.images.new(name, SHEET[0], SHEET[1], alpha=True)
+    img.pixels.foreach_set(np.dstack([rgb, np.ones(rgb.shape[:2])]).astype(np.float32).ravel()); img.pack()
+    return img
+
+
 def trim(strips=None, seed=3):
-    """The one sheet of the whole set, and its material 'kit trim'. strips: [(name, metres, colour, pattern)], or (name, metres, material) to
-    bake one of blender-textures' procedural materials into the strip. The material holds where each strip lies (mat['strips'])."""
+    """The one sheet of the whole set, and its material 'kit trim'. strips: [(name, metres, colour, pattern)] and, if wanted, the colour of
+    its toon shade after those; or (name, metres, material) to bake one of blender-textures' procedural materials into the strip. The material
+    holds where each strip lies (mat['strips']). A second picture, 'kit trim shade', holds the sheet as it looks in toon shade."""
     strips = STRIPS if strips is None else strips; rng = np.random.default_rng(seed)
-    sheet = np.ones((SHEET[1], SHEET[0], 3)) * .5; table = {}; y = GUTTER
+    sheet = np.ones((SHEET[1], SHEET[0], 3)) * .5; shade = sheet.copy(); table = {}; y = GUTTER
     for s in strips:
         name, metres = s[0], s[1]; h = round(metres * PIXELS)
         if y + h + GUTTER > SHEET[1]: raise ValueError(f'the strips are taller than the sheet of {SHEET[1]} pixels at {name!r}: take one out or make it lower')
         px = _baked(s[2], metres) if isinstance(s[2], bpy.types.Material) else _paint(s[3], s[2], metres, rng)
-        sheet[y:y + h] = px[:h]; sheet[y - GUTTER:y] = px[0]; sheet[y + h:y + h + GUTTER] = px[h - 1]      # the edge rows again, so that no neighbour bleeds in
+        turn = _rgb(s[4]) / np.maximum(_rgb(s[2]), 1e-3) if len(s) > 4 else np.array(SHADE)
+        for picture, rows in ((sheet, px[:h]), (shade, np.clip(px[:h] * turn, 0, 1))):
+            picture[y:y + h] = rows; picture[y - GUTTER:y] = rows[0]; picture[y + h:y + h + GUTTER] = rows[h - 1]      # the edge rows again, so that no neighbour bleeds in
         table[name] = (y / SHEET[1], metres); y += h + 2 * GUTTER
-    img = bpy.data.images.get('kit trim') or bpy.data.images.new('kit trim', SHEET[0], SHEET[1], alpha=True)
-    img.pixels.foreach_set(np.dstack([sheet, np.ones(sheet.shape[:2])]).astype(np.float32).ravel()); img.pack()
+    img = _picture('kit trim', sheet); _picture('kit trim shade', shade)
     m = bpy.data.materials.get('kit trim') or bpy.data.materials.new('kit trim'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputMaterial'); bsdf = nt.nodes.new('ShaderNodeBsdfPrincipled'); bsdf.inputs['Roughness'].default_value = .9
     tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = img
@@ -140,6 +150,25 @@ def trim(strips=None, seed=3):
     nt.links.new(mix.outputs[2], bsdf.inputs['Base Color']); nt.links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
     m['strips'] = {k: list(v) for k, v in table.items()}; m.diffuse_color = (.6, .5, .4, 1)
     return m
+
+
+def toon(name='kit toon', cast=True):
+    """The sheet as a toon material (blender-cel-shading): each strip turns its own shade colour, dirt stays, and with cast=True other
+    things throw their shadows on it (Eevee, and toon.light(direction, cast=True)). A file holds none of this: export the 'kit trim'
+    material and shade in the engine (the shade picture is 'kit trim shade')."""
+    import toon as t
+    sheet()
+    img, dark = bpy.data.images['kit trim'], bpy.data.images['kit trim shade']
+    mat = t.toon(name, '#d9c9a8', shadow='#a99fae', picture=img, soft=.02, cast=cast); nt = mat.node_tree
+    paint = next(n for n in nt.nodes if n.type == 'TEX_IMAGE' and n.image == img)
+    turned = next(n for n in nt.nodes if n.type == 'MIX' and n.blend_type == 'MULTIPLY' and n.inputs[6].is_linked and n.inputs[6].links[0].from_node == paint)
+    shade = nt.nodes.new('ShaderNodeTexImage'); shade.image = dark
+    for link in list(turned.outputs[2].links): nt.links.new(shade.outputs['Color'], link.to_socket)
+    emit = next(n for n in nt.nodes if n.type == 'EMISSION'); col = emit.inputs['Color'].links[0].from_socket
+    dirt = nt.nodes.new('ShaderNodeVertexColor'); dirt.layer_name = 'dirt'
+    mix = nt.nodes.new('ShaderNodeMix'); mix.data_type = 'RGBA'; mix.blend_type = 'MULTIPLY'; mix.inputs[0].default_value = 1.0
+    nt.links.new(col, mix.inputs[6]); nt.links.new(dirt.outputs['Color'], mix.inputs[7]); nt.links.new(mix.outputs[2], emit.inputs['Color'])
+    return mat
 
 
 def sheet():
@@ -212,8 +241,9 @@ def _leg(m, levels, opening, turn=0, mitre_start=False, mitre_end=False, plaster
             _solid(m, low, high, (strip, inner, inner, inner), top=inner, bottom=inner)
 
 
-def _fittings(m, opening, turn, coll):
-    """Frame, glass, door leaf, sill and lintel, made by house.py for a wall on the cell's south side and brought onto the sheet's strips."""
+def _fittings(m, opening, turn, coll, kinds=('frame', 'glass', 'sill', 'lintel'), origin=(0.0, 0.0, 0.0)):
+    """Frame, glass, sill and lintel, made by house.py for a wall on the cell's south side and brought onto the sheet's strips. kinds: which of
+    house.py's parts to take ('leaf' and 'handle' make the door piece). origin is taken from every point. -> the leaf's hinge, or None."""
     door = opening == 'd'; z0, z1 = (0.0 if door else SILL), HEAD
     wall = house.Wall(0, Vector((-HALF, -HALF + PROUD)), Vector((HALF, -HALF + PROUD)), THICK, Vector((0, -1)))
     plan = types.SimpleNamespace(openings=[dict(kind='door' if door else 'window', wall=0, x0=HALF - OPEN / 2, x1=HALF + OPEN / 2, z0=z0, z1=z1, storey=0)],
@@ -226,13 +256,75 @@ def _fittings(m, opening, turn, coll):
         made.append(o); return o
     house._fittings(plan, part)
     bpy.context.view_layer.update()
-    turned = Matrix.Rotation(math.radians(turn), 4, 'Z')
+    turned = Matrix.Rotation(math.radians(turn), 4, 'Z'); hinge = None; origin = Vector(origin)
     for o in made:
         me = o.data; world = turned @ o.matrix_world
-        for f in me.polygons: m.face([tuple(world @ me.vertices[i].co) for i in f.vertices], FITTINGS[names[me.materials[f.material_index].name]], False)
+        if o['house'] == 'leaf': hinge = world.translation.copy()
+        if o['house'] not in kinds: continue
+        for f in me.polygons: m.face([tuple(world @ me.vertices[i].co - origin) for i in f.vertices], FITTINGS[names[me.materials[f.material_index].name]], False)
     for o in made:
         me = o.data; bpy.data.objects.remove(o); bpy.data.meshes.remove(me)
     for v in mats.values(): bpy.data.materials.remove(v)
+    return hinge
+
+
+def _door(coll, paint):
+    """The door leaf with its handle, its own piece: -> (mesh, the hinge's place in the cell). Its origin is the hinge, so that a game turns it."""
+    hinge = _fittings(house._Mesh(), 'd', 0, coll, kinds=())
+    m = house._Mesh(); _fittings(m, 'd', 0, coll, kinds=('leaf', 'handle'), origin=hinge)
+    if paint != 'paint': m.faces = {k: (ids, paint if mat == 'paint' else mat) for k, (ids, mat) in m.faces.items()}
+    return m, hinge
+
+
+def _bar(m, x0, x1, y0, y1, z0, z1, strip, c=.012):
+    """A box with its front edges chamfered, so that they catch a line of light. The front is toward -y."""
+    ring = lambda y, g: [(x0 + g, y, z0 + g), (x1 - g, y, z0 + g), (x1 - g, y, z1 - g), (x0 + g, y, z1 - g)]
+    rings = [ring(y1, 0), ring(y0 + c, 0), ring(y0, c)]
+    for a, b in zip(rings, rings[1:]):
+        for i in range(4): m.face([a[i], a[(i + 1) % 4], b[(i + 1) % 4], b[i]][::-1], strip, False)
+    m.face(rings[-1], strip, False); m.face(rings[0][::-1], strip, False)
+
+
+def _addon(kind, second):
+    """A small piece that hangs on a wall on the cell's south side, or, the chimney, stands on the south slope of a roof."""
+    m = house._Mesh(); face = -HALF + PROUD; paint = 'paint_b' if second else 'paint'
+    if kind == 'shutters':                                     # a pair, thrown open beside the window
+        for a, b in ((-.92, -.53), (.53, .92)):
+            _bar(m, a, b, face - .035, face, SILL + .03, HEAD - .02, paint)
+            for z in (SILL + .17, HEAD - .2): _bar(m, a + .03, b - .03, face - .05, face - .035, z, z + .07, 'timber', .006)
+    elif kind == 'windowbox':
+        _bar(m, -.48, .48, face - .21, face - .07, SILL - .22, SILL - .03, 'timber')
+        for x in (-.34, .3): _bar(m, x - .03, x + .03, face - .07, face, SILL - .16, SILL - .08, 'metal', .006)
+        for i, x in enumerate((-.36, -.18, 0.0, .18, .36)):
+            h = (.13, .1, .15, .11, .12)[i]
+            _bar(m, x - .095, x + .095, face - .2, face - .08, SILL - .03, SILL - .03 + h * .6, 'paint', .03)
+            _bar(m, x - .045, x + .045, face - .22, face - .15, SILL - .01 + h * .3, SILL - .01 + h * .3 + .08, 'tile' if i % 2 == 0 else 'plaster_b', .025)
+    elif kind == 'lamp':                                       # over a door
+        _bar(m, -.05, .05, face - .02, face, HEAD + .27, HEAD + .45, 'metal', .006)
+        _bar(m, -.02, .02, face - .22, face - .02, HEAD + .4, HEAD + .43, 'metal', .006)
+        _bar(m, -.08, .08, face - .29, face - .13, HEAD + .19, HEAD + .36, 'glass', .03)
+        _bar(m, -.1, .1, face - .31, face - .11, HEAD + .36, HEAD + .4, 'metal', .015)
+    elif kind == 'sign':                                       # a board on an arm, hanging out over the street
+        _bar(m, .88, .92, face - .66, face, 2.9, 2.94, 'metal', .006)                       # above an awning
+        for y in (face - .6, face - .22): _bar(m, .89, .91, y - .01, y + .01, 2.8, 2.9, 'metal', .004)
+        _bar(m, .875, .925, face - .66, face - .16, 2.42, 2.8, 'timber', .012)
+        _bar(m, .86, .94, face - .52, face - .30, 2.5, 2.72, 'trim', .012)
+    elif kind == 'shopfront':                                  # a wide window standing out from a plain wall, with an awning
+        y = -HALF - .12
+        _bar(m, -.86, .86, y, face, -BASE, .5, paint)
+        for x in (-.86, -.3, .24, .78): _bar(m, x, x + .08, y, face, .5, 2.0, paint, .008)
+        _bar(m, -.86, .86, y - .02, face, .5, .56, 'trim'); _bar(m, -.86, .86, y, face, 2.0, 2.2, paint)
+        for z0, z1 in ((.56, 1.5), (1.5, 2.0)): _bar(m, -.78, .78, face - .05, face, z0, z1, 'glass', .002)
+        for k in range(6):                                     # the awning, striped
+            a, b = -.9 + .3 * k, -.9 + .3 * (k + 1); strip = 'plaster' if k % 2 else ('tile_b' if second else 'tile')
+            low = [(a, y - .42, 2.06), (b, y - .42, 2.06), (b, face, 2.42), (a, face, 2.42)]
+            _solid(m, low, [(px, py, pz + .04) for px, py, pz in low], strip)
+    elif kind == 'chimney':
+        x, y = .45, HALF - .42; z = _under(y - .22) + .02; top = _under(HALF) + SLAB + .55
+        _bar(m, x - .22, x + .22, y - .2, y + .2, z, top, 'stone', .02)
+        _bar(m, x - .25, x + .25, y - .23, y + .23, top, top + .09, 'stone', .02)
+        for dx in (-.1, .1): _bar(m, x + dx - .065, x + dx + .065, y - .065, y + .065, top + .09, top + .3, 'tile', .025)
+    return m
 
 
 def _quoins(m, levels):
@@ -259,7 +351,7 @@ def _wall_piece(kind, legs, levels, plaster, coll):
         _leg(m, levels, legs[1], turn=270, mitre_end=True, plaster=plaster)
         _quoins(m, levels)
     for opening, turn in zip((legs,) if kind == 'wall' else legs, (0, 270)):
-        if opening: _fittings(m, opening, turn, coll)
+        if opening: _fittings(m, opening, turn, coll)                          # the door's leaf is a piece of its own
     return m
 
 
@@ -309,43 +401,96 @@ def _extrude(m, profile, strips, x0, x1, caps=(True, True), parts=None):
         if caps[1]: m.face([b[i] for i in ids], 'timber', False)
 
 
-def _roof(end, tile, plaster, abut=0):
-    """One cell of a gable roof two cells deep, the slope that falls to the south: eave, gutter, rafter ends, half the ridge cap and half the
-    ridge beam. end: -1, 0 or 1, a gable wall and a verge on that side. abut: -1 or 1, it runs 10 cm on that way, into a wall that rises
-    beside it."""
-    m = house._Mesh(); t = math.tan(math.radians(PITCH)); y0 = -HALF + PROUD - EAVE; mid = (y0 + HALF) / 2; cap = HALF - .08
-    top = lambda y: _under(y) + SLAB; beam = _under(HALF) - .14; ridge = top(HALF) + .07
-    xa = -HALF - (VERGE if end < 0 else 0) - (.1 if abut < 0 else 0); xb = HALF + (VERGE if end > 0 else 0) + (.1 if abut > 0 else 0)
-    # the slab, as cells so that each face fits its strip: eave to the middle, the middle to the ridge
-    quads = [  # (points of the profile, strip) going round
-        ((y0, _under(y0) - .03), (mid, _under(mid)), 'timber'), ((mid, _under(mid)), (cap, _under(cap)), 'timber'),
-        ((cap, _under(cap)), (cap, beam), 'timber'), ((cap, beam), (HALF, beam), 'timber'), ((HALF, beam), (HALF, ridge), None),
-        ((HALF, ridge), (cap, ridge), tile), ((cap, ridge), (cap, top(cap)), tile), ((cap, top(cap)), (mid, top(mid)), tile), ((mid, top(mid)), (y0, top(y0)), tile), ((y0, top(y0)), (y0, _under(y0) - .03), 'timber')]
-    profile = [q[0] for q in quads]; strips = [q[2] or 'timber' for q in quads]
-    _extrude(m, profile, strips, xa, xb, caps=(end < 0, end > 0), parts=[(0, 1, 8, 9), (1, 2, 3, 4, 5, 6, 7, 8)])
-    gutter = [(y0 - .11, _under(y0) + .05), (y0 - .10, _under(y0) - .03), (y0 - .06, _under(y0) - .07), (y0 - .02, _under(y0) - .03), (y0 - .004, _under(y0) + .05),
-              (y0 - .025, _under(y0) + .05), (y0 - .04, _under(y0) - .015), (y0 - .06, _under(y0) - .035), (y0 - .08, _under(y0) - .015), (y0 - .09, _under(y0) + .05)]
-    _extrude(m, gutter, 'metal', xa, xb, caps=(end != 0 and end < 0, end > 0))
-    for x in (-.75, -.25, .25, .75):                                     # rafter ends under the eave, half a metre apart across every seam
-        a, b = y0 + .05, -HALF + PROUD - .01
-        low = [(x - .04, a, _under(a) - .10), (x + .04, a, _under(a) - .10), (x + .04, b, _under(b) - .10), (x - .04, b, _under(b) - .10)]
-        _solid(m, low, [(px, py, pz + .105) for px, py, pz in low], 'timber')
+def _roof(row, ridge, end, tile, plaster, abut=0, span=None):
+    """One cell of the slope of a gable roof that falls to the south. row 0 sits on the wall, with eave, gutter and rafter ends; row 1 is the
+    slope above it, one cell further in, for a house four cells deep. ridge: this is the last row, with half the ridge cap and half the ridge
+    beam. end: -1, 0 or 1, a gable wall and a verge on that side. abut: -1 or 1, it runs 10 cm on that way, into a wall that rises beside it."""
+    m = house._Mesh(); t = math.tan(math.radians(PITCH)); eave = row == 0; lift = row * CELL * t
+    y0 = -HALF + PROUD - EAVE if eave else -HALF; mid = (y0 + HALF) / 2 if eave else 0.0; cap = HALF - .08
+    under = lambda y: _under(y) + lift; top = lambda y: under(y) + SLAB; drop = .03 if eave else 0.0
+    beam = under(HALF) - .14; peak = top(HALF) + .07
+    xa, xb = span or (-HALF - (VERGE if end < 0 else 0) - (.1 if abut < 0 else 0), HALF + (VERGE if end > 0 else 0) + (.1 if abut > 0 else 0))
+    # the slab as a profile going round, each side with its strip; cut at the middle so that each face fits the height of its strip
+    if ridge:
+        profile = [(y0, under(y0) - drop), (mid, under(mid)), (cap, under(cap)), (cap, beam), (HALF, beam), (HALF, peak), (cap, peak), (cap, top(cap)), (mid, top(mid)), (y0, top(y0))]
+        strips = ['timber', 'timber', 'timber', 'timber', 'timber', tile, tile, tile, tile, 'timber']
+        parts = [(0, 1, 8, 9), (1, 2, 3, 4, 5, 6, 7, 8)]
+    else:
+        profile = [(y0, under(y0) - drop), (mid, under(mid)), (HALF, under(HALF)), (HALF, top(HALF)), (mid, top(mid)), (y0, top(y0))]
+        strips = ['timber', 'timber', 'timber', tile, tile, 'timber']
+        parts = [(0, 1, 4, 5), (1, 2, 3, 4)]
+    _extrude(m, profile, strips, xa, xb, caps=(end < 0, end > 0), parts=parts)
+    if eave:
+        gutter = [(y0 - .11, under(y0) + .05), (y0 - .10, under(y0) - .03), (y0 - .06, under(y0) - .07), (y0 - .02, under(y0) - .03), (y0 - .004, under(y0) + .05),
+                  (y0 - .025, under(y0) + .05), (y0 - .04, under(y0) - .015), (y0 - .06, under(y0) - .035), (y0 - .08, under(y0) - .015), (y0 - .09, under(y0) + .05)]
+        _extrude(m, gutter, 'metal', xa, xb, caps=(end < 0, end > 0))
+        for x in (-1.25, -.75, -.25, .25, .75):                         # rafter ends under the eave, half a metre apart across every seam
+            if not xa + .05 < x < xb - .05: continue
+            a, b = y0 + .05, -HALF + PROUD - .01
+            low = [(x - .04, a, under(a) - .10), (x + .04, a, under(a) - .10), (x + .04, b, under(b) - .10), (x - .04, b, under(b) - .10)]
+            _solid(m, low, [(px, py, pz + .105) for px, py, pz in low], 'timber')
     if end:
         side = lambda d: end * (HALF - d)
-        ys = [-HALF + PROUD, -HALF + IN, -OPEN / 2, OPEN / 2, 1.5 / t - HALF + PROUD, HALF]
-        for d, ya in ((PROUD, ys[0]), (IN, ys[1])):                       # the outer and the inner face of the gable
-            for a, b in zip(ys, ys[1:]):
-                if b <= ya + 1e-6: continue
-                for lo, hi in ((0.0, 1.5), (1.5, 9.0)):
-                    pts = [(side(d), a, min(max(lo, 0), _under(a))), (side(d), b, min(lo, _under(b))), (side(d), b, min(hi, _under(b))), (side(d), a, min(hi, _under(a)))]
+        ys = [-HALF + PROUD, -HALF + IN] if eave else [-HALF]
+        ys += [-OPEN / 2, OPEN / 2, HALF] + [(z - lift) / t - HALF + PROUD for z in (1.5, 3.0)]        # where the slope crosses a strip's height
+        ys = sorted({round(y, 6) for y in ys if -HALF <= y <= HALF})
+        for d, ya in ((PROUD, -HALF + PROUD), (IN, -HALF + IN)):        # the outer and the inner face of the gable
+            mine = [y for y in ys if not eave or y >= ya - 1e-6]
+            for a, b in zip(mine, mine[1:]):
+                for lo, hi in ((0.0, 1.5), (1.5, 3.0), (3.0, 9.0)):
+                    pts = [(side(d), a, min(lo, under(a))), (side(d), b, min(lo, under(b))), (side(d), b, min(hi, under(b))), (side(d), a, min(hi, under(a)))]
                     if pts[2][2] - pts[1][2] < 1e-6 and pts[3][2] - pts[0][2] < 1e-6: continue
-                    face = pts if (end > 0) == (d == PROUD) else pts[::-1]
-                    m.face(face, plaster, False)
+                    m.face(pts if (end > 0) == (d == PROUD) else pts[::-1], plaster, False)
         # a barge board along the verge
         x = HALF + VERGE if end > 0 else -HALF - VERGE; bx = (x - .005, x + .035) if end > 0 else (x - .035, x + .005)
-        for a, b in ((y0 - .02, mid), (mid, HALF - .015)):                     # short of the ridge: the cap covers the apex
-            low = [(bx[0], a, _under(a) - .08), (bx[1], a, _under(a) - .08), (bx[1], b, _under(b) - .08), (bx[0], b, _under(b) - .08)]
+        last = HALF - .015 if ridge else HALF                                # short of the ridge: the cap covers the apex
+        for a, b in ((y0 - .02 if eave else y0, mid), (mid, last)):
+            low = [(bx[0], a, under(a) - .08), (bx[1], a, under(a) - .08), (bx[1], b, under(b) - .08), (bx[0], b, under(b) - .08)]
             _solid(m, low, [(px, py, pz + SLAB + .11) for px, py, pz in low], 'timber')
+    return m
+
+
+def _clipped(m, keep, into=None, mirror=False):
+    """The faces of a mesh on the side of a plane where keep(point) is not negative. mirror: laid over the cell's diagonal (x and y swapped)."""
+    out = into or house._Mesh()
+    for ids, mat in m.faces.values():
+        pts = [m.co[i] for i in ids]; new = []
+        for p, q in zip(pts, pts[1:] + pts[:1]):
+            a, b = keep(p), keep(q)
+            if a >= -1e-7: new.append(p)
+            if a * b < 0 and min(abs(a), abs(b)) > 1e-7: new.append(tuple(u + (v - u) * a / (a - b) for u, v in zip(p, q)))
+        if len(new) < 3: continue
+        out.face([(y, x, z) for x, y, z in new][::-1] if mirror else new, mat, False)
+    return out
+
+
+def _diagonal(m, d0, d1, height, wide, below, above, strip, sides):
+    """A bar along the cell's diagonal from (d0, d0) to (d1, d1), lying on a surface whose height there is height(d). In short lengths, so
+    that the upright sides fit their strip."""
+    k = wide / math.sqrt(2); n = math.ceil((d1 - d0) / .5)
+    for i in range(n):
+        a, b = d0 + (d1 - d0) * i / n, d0 + (d1 - d0) * (i + 1) / n
+        low = [(a + k, a - k, height(a) - below), (b + k, b - k, height(b) - below), (b - k, b + k, height(b) - below), (a - k, a + k, height(a) - below)]
+        _solid(m, low, [(x, y, z + below + above) for x, y, z in low], sides, top=strip, bottom=sides)
+
+
+def _corner_roof(valley, tile, plaster):
+    """Where two roofs two cells deep meet at a right angle. The hip (the outer corner) falls to the south and the west; the valley (the inner
+    corner) falls to the north and the east. Each is one slope, cut on the cell's diagonal and laid over it, so its sides are those of the
+    plain slopes beside it. The valley has no eave of its own: the two slopes beside it are mitred there ('_cut')."""
+    y0 = -HALF + PROUD - EAVE
+    if not valley:
+        slope = _roof(0, True, 0, tile, plaster, span=(y0 - .6, HALF))
+        keep = lambda p: p[0] - p[1]                                     # the south slope's own side of the diagonal
+        m = _clipped(slope, keep); _clipped(slope, keep, into=m, mirror=True)
+        _diagonal(m, y0 + .03, HALF - .08, lambda d: _under(d) + SLAB, .08, .06, .07, tile, tile)
+        return m
+    slope = _roof(0, True, 0, tile, plaster, span=(-HALF, HALF))
+    turned = house._Mesh()                                               # the north slope: the south one turned half round
+    for ids, mat in slope.faces.values(): turned.face([(-slope.co[i][0], -slope.co[i][1], slope.co[i][2]) for i in ids], mat, False)
+    keep = lambda p: p[0] - p[1]
+    m = _clipped(turned, keep); _clipped(turned, keep, into=m, mirror=True)
+    _diagonal(m, -HALF + .08, HALF - .04, lambda d: _under(-d) + SLAB, .05, .02, .015, 'metal', 'timber')
     return m
 
 
@@ -405,45 +550,65 @@ def piece(obj, cell=(CELL, CELL, STOREY), over=None, base=0.0, meets=('-x', '+x'
     return obj
 
 
-NAME = re.compile(r'^(wall|wall_window|wall_door|corner_out|corner_in|floor|roof_end_m|roof_end|roof_abut_m|roof_abut|roof|step)(?:-([nwd]{2}))?(_abut)?(_up)?(_b)?$')
+NAME = re.compile(r'^(wall|wall_window|wall_door|corner_out|corner_in|floor|roof_hip|roof_valley|roof(?:_low|_high)?(?:_end_m|_end|_abut_m|_abut)?|step|door|shutters|windowbox|lamp|sign|shopfront|chimney)(?:-([nwd]{2}))?(_abut)?(_cut_m|_cut)?(_up)?(_b)?$')
+ADDONS = ('shutters', 'windowbox', 'lamp', 'sign', 'shopfront', 'chimney')
+ROOF = re.compile(r'^roof(_low|_high)?(_end|_abut)?(_m)?$')
 
 
 def make(name, collection=None):
     """The mesh object of the piece of that name, at the origin. Names: wall, wall_window, wall_door, corner_out, corner_in, floor, roof,
-    floor_up lies inside the wall below it. roof_end (gable to the east), roof_end_m (mirrored, gable to the west), roof_abut and roof_abut_m (run on into a wall that rises to the
-    east or west), step. corner_out-wn: openings on its two walls (n none, w window,
+    floor, roof, step. floor_up lies inside the wall below it. Roofs: roof is the slope of a house two cells deep; roof_low and roof_high
+    are the two rows of one four cells deep; _end has a gable to the east, _end_m to the west; _abut and _abut_m run on into a wall that
+    rises to the east or west; _cut and _cut_m are mitred on that side beside a valley. roof_hip and roof_valley turn a corner. corner_out-wn: openings on its two walls (n none, w window,
     d door; the south wall first, then the west). _up: a storey that stands on another, without plinth. _b: the second strip (other plaster,
     other tiles). roof_end_abut: runs on into a wall on the side away from its gable."""
     got = NAME.match(name)
     if not got: raise ValueError(f'there is no piece {name!r}: see kit.make')
-    kind, legs, abut, up, second = got.groups()
+    kind, legs, abut, cut, up, second = got.groups()
     if legs and kind != 'corner_out': raise ValueError(f'{name!r}: only corner_out takes letters for its two walls')
-    if abut and kind not in ('roof_end', 'roof_end_m'): raise ValueError(f'{name!r}: only a roof_end takes _abut; a plain slope that abuts is roof_abut or roof_abut_m')
+    roof = ROOF.match(kind); row, side, mirrored = roof.groups() if roof else (None, None, None)
+    if cut and not roof: raise ValueError(f'{name!r}: only a slope is cut beside a valley')
+    if abut and side != '_end': raise ValueError(f'{name!r}: only a roof_end takes _abut; a plain slope that abuts is roof_abut or roof_abut_m')
     if up and kind not in ('wall', 'wall_window', 'corner_out', 'corner_in', 'floor'): raise ValueError(f'{name!r}: {kind} has no upper form' + (' (an outer door upstairs would open on nothing)' if kind == 'wall_door' else ''))
     legs = (legs or 'nn') if kind == 'corner_out' else None
     if up and legs and 'd' in legs: raise ValueError(f'{name!r}: an outer door upstairs would open on nothing')
     sheet(); coll = collection or bpy.context.collection
     plaster, tile = ('plaster_b', 'tile_b') if second else ('plaster', 'tile')
     levels = UPPER if up else GROUND; walls = kind.startswith(('wall', 'corner'))
-    base = 0.0 if up else BASE; over = {}; cell = (CELL, CELL, STOREY)
+    base = 0.0 if up else BASE; over = {}; cell = (CELL, CELL, STOREY); hinge = None
     if kind.startswith('wall'): m = _wall_piece('wall', {'wall': '', 'wall_window': 'w', 'wall_door': 'd'}[kind], levels, plaster, coll)
     elif kind == 'corner_out': m = _wall_piece('corner', tuple('' if c == 'n' else c for c in legs), levels, plaster, coll)
     elif kind == 'corner_in': m = _post(levels, plaster)
     elif kind == 'floor': m, base = _floor(bool(up)), .13
     elif kind == 'step': m, over = _step(), {'-y': .6}
+    elif kind == 'door': m, hinge = _door(coll, 'paint_b' if second else 'paint')
+    elif kind in ADDONS:
+        m = _addon(kind, second); base = 0.0 if kind != 'shopfront' else BASE
+        over = {'windowbox': {'-y': .2}, 'lamp': {'-y': .3}, 'sign': {'-y': .6}, 'shopfront': {'-y': .6}, 'chimney': {'+z': .4}}.get(kind, {})
+    elif kind in ('roof_hip', 'roof_valley'):
+        m = _corner_roof(kind == 'roof_valley', tile, plaster); base = 0.0
+        over = {'-z': .5} if kind == 'roof_valley' else {'-z': .5, '-x': EAVE + .12 - PROUD, '-y': EAVE + .12 - PROUD}
     else:
-        end = {'roof': 0, 'roof_end': 1, 'roof_end_m': -1, 'roof_abut': 0, 'roof_abut_m': 0}[kind]
-        on = {'roof_abut': 1, 'roof_abut_m': -1}.get(kind, -end if abut else 0)       # the side on which it runs into a wall
-        m = _roof(end, tile, plaster, on); base = 0.0
-        over = {'-y': EAVE + .12 - PROUD, '-z': .5}
-        for side, way in (('+x', 1), ('-x', -1)):
-            if end == way: over[side] = VERGE + .04
-            if on == way: over[side] = .1
+        way = -1 if mirrored else 1
+        end = way if side == '_end' else 0
+        on = way if side == '_abut' else -end if abut else 0           # the side on which it runs into a wall
+        m = _roof(1 if row == '_high' else 0, row != '_low', end, tile, plaster, on); base = 0.0
+        if cut:
+            k = -1 if cut == '_cut_m' else 1
+            m = _clipped(m, lambda p: p[1] - k * p[0] + CELL)           # the corner of the eave that the slope round the valley has
+        over = {'-y': EAVE + .12 - PROUD, '-z': .5, '+z': 1.2} if row != '_high' else {'+z': 1.2}
+        for at, w in (('+x', 1), ('-x', -1)):
+            if end == w: over[at] = VERGE + .04
+            if on == w: over[at] = .1
     o = _to_object(name, m, coll, dirty=(walls and not up) or kind == 'step')
-    meets = {'wall': '-x +x -z +z', 'corner_out': '+x +y -z +z', 'corner_in': '-x -y -z +z', 'floor': '-x +x -y +y', 'step': ''}.get(
-        'wall' if kind.startswith('wall') else kind, '-x +x +y')
+    if kind == 'door':                                              # measured from its hinge: it has no cell of its own and no seams
+        o['kit offset'] = list(hinge); o['kit opens'] = 1; o['kit seams'] = []; o['kit cell'] = [CELL, CELL, STOREY]; o['kit base'] = 0.0; o['kit over'] = {}
+        o['kit piece'] = name; o['kit layer'] = 'doors'
+        return o
+    meets = {'wall': '-x +x -z +z', 'corner_out': '+x +y -z +z', 'corner_in': '-x -y -z +z', 'floor': '-x +x -y +y', 'step': '', 'roof_hip': '+x +y', 'roof_valley': '-x +x -y +y', **{k: '' for k in ADDONS}}.get(
+        'wall' if kind.startswith('wall') else kind, '-x +x -y +y' if row == '_high' else '-x +x +y')
     piece(o, cell, over, base=base, meets=meets.split())
-    o['kit piece'] = name; o['kit layer'] = 'walls' if kind.startswith(('wall', 'corner_out')) else 'posts' if kind == 'corner_in' else 'roofs' if kind.startswith('roof') else kind + 's'
+    o['kit piece'] = name; o['kit layer'] = 'walls' if kind.startswith(('wall', 'corner_out')) else 'posts' if kind == 'corner_in' else 'roofs' if kind.startswith('roof') else kind if kind in ADDONS else kind + 's'
     return o
 
 
@@ -476,7 +641,7 @@ def _house(spec):
             given = letters.get(side, '.' * len(mine))
             if len(given) != len(mine): raise ValueError(f'house {spec["name"]}, level {lv}: {side}={given} names {len(given)} walls and {len(mine)} face {side}')
             for c, ch in zip(mine, given):
-                if ch not in '.WD': raise ValueError(f'house {spec["name"]}: {ch!r} is no wall: . plain, W window, D door')
+                if ch not in '.WDS': raise ValueError(f'house {spec["name"]}: {ch!r} is no wall: . plain, W window, D door, S shop front')
                 if ch == 'D' and lv: raise ValueError(f'house {spec["name"]}, level {lv}: an outer door upstairs would open on nothing')
                 edges[(c, side)] = ch
         for c in sorted(cells):
@@ -484,11 +649,11 @@ def _house(spec):
             out.append(('floor' + up, x, y, lv, 0))
             if len(mine) == 1:
                 ch = edges[(c, mine[0])]; turn = SIDES[mine[0]][2]
-                out.append(({'.': 'wall', 'W': 'wall_window', 'D': 'wall_door'}[ch] + up + second, x, y, lv, turn))
+                out.append(({'.': 'wall', 'S': 'wall', 'W': 'wall_window', 'D': 'wall_door'}[ch] + up + second, x, y, lv, turn))
             elif len(mine) == 2:
                 for a, b, turn in (('south', 'west', 0), ('east', 'south', 90), ('north', 'east', 180), ('west', 'north', 270)):
                     if set(mine) == {a, b}:
-                        code = ''.join({'.': 'n', 'W': 'w', 'D': 'd'}[edges[(c, s)]] for s in (a, b))
+                        code = ''.join({'.': 'n', 'S': 'n', 'W': 'w', 'D': 'd'}[edges[(c, s)]] for s in (a, b))
                         out.append(('corner_out' + ('' if code == 'nn' else '-' + code) + up + second, x, y, lv, turn)); break
                 else: raise ValueError(f'house {spec["name"]}: the cell {c} is one cell wide; the kit builds walls from two cells of width up')
             elif mine: raise ValueError(f'house {spec["name"]}: the cell {c} sticks out alone; the kit builds from two cells of width up')
@@ -496,31 +661,70 @@ def _house(spec):
                 if (x + dx, y) in cells and (x, y + dy) in cells and (x + dx, y + dy) not in cells: out.append(('corner_in' + up + second, x, y, lv, turn))
             if lv == 0:
                 for s in mine:
-                    if edges[(c, s)] == 'D': out.append(('step', x, y, lv, SIDES[s][2]))
-    for xs, ys, lv, ridge, abut in spec['roofs']:
-        across = ys if ridge == 'x' else xs; along = xs if ridge == 'x' else ys
-        if len(across) != 2: raise ValueError(f'house {spec["name"]}: a gable here is two cells deep across its ridge, not {len(across)}; split it, or turn the ridge')
+                    if edges[(c, s)] == 'D': out += [('step', x, y, lv, SIDES[s][2]), ('door' + second, x, y, lv, SIDES[s][2])]
+            for s in mine:
+                if edges[(c, s)] == 'S':
+                    if lv or len(mine) != 1: raise ValueError(f'house {spec["name"]}: a shop front (S) goes on a ground floor wall that is no corner')
+                    out.append(('shopfront' + second, x, y, lv, SIDES[s][2]))
+    out += _roofs(spec, tiles)
+    return out
+
+
+def _turned(dx, dy, turn):
+    c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
+    return c * dx - s * dy, s * dx + c * dy
+
+
+def _roofs(spec, tiles):
+    """The roof pieces of one house. A roof of the plan is two or four cells deep across its ridge. Two of two cells, ridges at a right angle,
+    that share a square of four cells turn a corner: a hip on the outside, a valley on the inside."""
+    name = spec['name']; roofs = spec['roofs']; out = []; taken = set(); joined = [set() for _ in roofs]; cut = {}
+    for xs, ys, lv, ridge, abut in roofs:
+        if len(ys if ridge == 'x' else xs) not in (2, 4): raise ValueError(f'house {name}: a gable here is two or four cells deep across its ridge, not {len(ys if ridge == "x" else xs)}; split it, or turn the ridge')
+    for i, (xs, ys, lv, ridge, _) in enumerate(roofs):
+        for j, (us, vs, other, crossed, _) in enumerate(roofs):
+            if ridge != 'x' or crossed != 'y' or lv != other: continue
+            bx, by = sorted(set(xs) & set(us)), sorted(set(ys) & set(vs))
+            if not bx or not by: continue
+            if len(ys) != 2 or len(us) != 2 or len(bx) != 2 or len(by) != 2: raise ValueError(f'house {name}: roofs turn a corner where both are two cells deep and share a square of four cells')
+            # which way each wing leaves the square
+            east = bx[0] == xs[0] and xs[-1] > bx[-1]; west = bx[-1] == xs[-1] and xs[0] < bx[0]
+            north = by[0] == vs[0] and vs[-1] > by[-1]; south = by[-1] == vs[-1] and vs[0] < by[0]
+            if east + west != 1 or north + south != 1: raise ValueError(f'house {name}: a roof corner is an L, each wing leaving the shared square one way; a T or a cross is not built')
+            turn = {(True, True): 0, (False, True): 90, (False, False): 180, (True, False): 270}[(east, north)]
+            cx, cy = bx[0] + 1, by[0] + 1                             # the middle of the square
+            at = lambda dx, dy: (math.floor(cx + _turned(dx, dy, turn)[0]), math.floor(cy + _turned(dx, dy, turn)[1]))
+            for piece_, (dx, dy), t in (('roof_hip', (-.5, -.5), 0), ('roof', (.5, -.5), 0), ('roof', (-.5, .5), 270), ('roof_valley', (.5, .5), 0)):
+                x, y = at(dx, dy); out.append((piece_ + tiles, x, y, lv, (turn + t) % 360))
+            taken |= {(x, y, lv) for x in bx for y in by}; joined[i] |= set(bx); joined[j] |= set(by)
+            cut[(*at(1.5, .5), lv)] = '_cut'; cut[(*at(.5, 1.5), lv)] = '_cut_m'
+    for xs, ys, lv, ridge, abut in roofs:
+        across = ys if ridge == 'x' else xs; along = xs if ridge == 'x' else ys; deep = len(across)
         for i, a in enumerate(along):
             for k, b in enumerate(across):
                 x, y = (a, b) if ridge == 'x' else (b, a)
-                turn = (0, 180)[k] if ridge == 'x' else (270, 90)[k]
+                if (x, y, lv) in taken: continue
+                far = k >= deep // 2                                  # the other side of the ridge
+                turn = ((180 if far else 0) if ridge == 'x' else (90 if far else 270))
+                row = '' if deep == 2 else ('_low' if k in (0, 3) else '_high')
                 # the ends of the house that lie at the start and the finish of the ridge, as the piece sees them: +x of a turned piece points elsewhere
                 first, last = ('west', 'east') if ridge == 'x' else ('south', 'north')
                 plus = {0: 'east', 180: 'west', 90: 'north', 270: 'south'}[turn]
                 here = ([first] if i == 0 else []) + ([last] if i == len(along) - 1 else [])
                 free = [e for e in here if e != abut]; wall = abut in here
-                if len(free) > 1: raise ValueError(f'house {spec["name"]}: a roof with two free ends is two cells long at the least')
-                if free: name = ('roof_end' if free[0] == plus else 'roof_end_m') + ('_abut' if wall else '')
-                else: name = ('roof_abut' if abut == plus else 'roof_abut_m') if wall else 'roof'
-                out.append((name + tiles, x, y, lv, turn))
+                if len(free) > 1: raise ValueError(f'house {name}: a roof with two free ends is two cells long at the least')
+                if free: kind = 'roof' + row + ('_end' if free[0] == plus else '_end_m') + ('_abut' if wall else '')
+                else: kind = 'roof' + row + (('_abut' if abut == plus else '_abut_m') if wall else '')
+                out.append((kind + cut.get((x, y, lv), '') + tiles, x, y, lv, turn))
     return out
 
 
 def read(plan):
     """A plan of text as [house]. Lines:
-        house NAME at X,Y [turn 90] [walls b] [tiles b]      the south-west cell of its box; turned about that cell's corner
+        house NAME at X,Y [turn 90] [walls b] [tiles b] [deco 3]    the south-west cell of its box; turned about that cell's corner;
+                                                             deco: add-ons (shutters, window boxes, lamps, a chimney) by that seed
         level N                                              then rows of # and . (the north row first) and letters for the walls:
-        south .D.  north ...  west W.  east .W               . plain, W window, D door; south and north from west to east, east and west from south to north
+        south .D.  north ...  west W.  east .W               . plain, W window, D door; S shop front; south and north from west to east, east and west from south to north
         roof 0..2 0..1 at 2 ridge x [abut north]             cells across and up, the level it stands on, and an end that runs into a taller wall
     """
     houses = []; h = None; level = None
@@ -529,12 +733,12 @@ def read(plan):
         if not words: continue
         bad = lambda why: ValueError(f'line {number} of the plan ({line.strip()!r}): {why}')
         if words[0] == 'house':
-            if len(words) < 4 or words[2] != 'at' or len(words) % 2: raise bad('write: house NAME at X,Y [turn 90] [walls b] [tiles b]')
+            if len(words) < 4 or words[2] != 'at' or len(words) % 2: raise bad('write: house NAME at X,Y [turn 90] [walls b] [tiles b] [deco 3]')
             opts = dict(zip(words[4::2], words[5::2]))
-            if set(opts) - {'turn', 'walls', 'tiles'}: raise bad(f'unknown word {", ".join(set(opts) - {"turn", "walls", "tiles"})}')
+            if set(opts) - {'turn', 'walls', 'tiles', 'deco'}: raise bad(f'unknown word {", ".join(set(opts) - {"turn", "walls", "tiles", "deco"})}')
             turn = int(opts.get('turn', 0))
             if turn not in TURNS: raise bad('turn is 0, 90, 180 or 270')
-            h = dict(name=words[1], at=tuple(int(v) for v in words[3].split(',')), turn=turn, walls=opts.get('walls', 'a'), tiles=opts.get('tiles', 'a'), levels={}, roofs=[]); houses.append(h); level = None
+            h = dict(name=words[1], at=tuple(int(v) for v in words[3].split(',')), turn=turn, walls=opts.get('walls', 'a'), deco=int(opts['deco']) if 'deco' in opts else None, tiles=opts.get('tiles', 'a'), levels={}, roofs=[]); houses.append(h); level = None
         elif h is None: raise bad('a plan starts with a house')
         elif words[0] == 'level': level = int(words[1]); h['levels'][level] = ([], {})
         elif words[0] == 'roof':
@@ -557,31 +761,64 @@ def _join_roofs(out):
     walls = {(x, y, lv) for name, x, y, lv, _ in out if name.startswith(('wall', 'corner_out'))}
     done = []
     for name, x, y, lv, turn in out:
-        got = re.match(r'roof_end(_m)?(_abut)?(_b)?$', name)
+        got = re.match(r'roof(_low|_high)?_end(_m)?(_abut)?(_cut_m|_cut)?(_b)?$', name)
         if got:
-            mirrored, abut, second = got.groups()
+            row, mirrored, abut, cut, second = got.groups(); row, tail = row or '', (cut or '') + (second or '')
             way = -1 if mirrored else 1
             c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
             there = (x + way * c, y + way * s, lv)
-            if there in roofs and roofs[there][1] == turn: name = ('roof_abut' + ('' if mirrored else '_m') if abut else 'roof') + (second or '')
-            elif there in walls and not abut: name = 'roof_abut' + ('_m' if mirrored else '') + (second or '')
+            if there in roofs and roofs[there][1] == turn: name = 'roof' + row + ('_abut' + ('' if mirrored else '_m') if abut else '') + tail
+            elif there in walls and not abut: name = 'roof' + row + '_abut' + ('_m' if mirrored else '') + tail
         done.append((name, x, y, lv, turn))
     return done
 
 
+LOOKS = ((), (), (), ('shutters',), ('shutters_b',), ('windowbox',), ('shutters', 'windowbox'), ('shutters_b',))
+
+
+def _decorate(out, seeds):
+    """The add-ons of the houses that ask for them (seeds: {index into out: seed}). Windows side by side or over one another never get the
+    same look, nor two doors in a row the same lamp; a house gets one chimney."""
+    extra = []; looks = {}; lamps = {}; chimneys = {}; walls = []
+    for i, seed in seeds.items():
+        name, x, y, lv, turn = out[i]; got = re.match(r'corner_out-(.)(.)', name)
+        if got:                                             # a window by a corner takes a box; shutters would cross the corner stones
+            walls += [(lv, (turn + off) % 360, x, y, 'window', ((), (), ('windowbox',)), seed) for code, off in zip(got.groups(), (0, 270)) if code == 'w']
+        elif name.startswith('wall_window'): walls.append((lv, turn, x, y, 'window', LOOKS, seed))
+        elif name.startswith('wall_door'): walls.append((lv, turn, x, y, 'door', None, seed))
+        elif name in ('roof', 'roof_b'): chimneys.setdefault(seed, []).append((x, y, lv, turn))
+    for lv, turn, x, y, kind, options, seed in sorted(walls, key=lambda w: w[:5]):
+        rng = random.Random(f'{seed} {x} {y} {lv} {turn}')
+        dx, dy = (int(v) for v in map(round, _turned(1, 0, turn)))
+        beside = [(x - dx, y - dy, lv, turn), (x + dx, y + dy, lv, turn), (x, y, lv - 1, turn), (x, y, lv + 1, turn)]
+        if kind == 'window':
+            taken = {looks[k] for k in beside if k in looks}
+            left = [v for v in options if v not in taken] or list(options)
+            looks[(x, y, lv, turn)] = look = rng.choice(left)
+            extra += [(piece_, x, y, lv, turn) for piece_ in look]
+        else:
+            lamps[(x, y, lv, turn)] = lit = not lamps.get(beside[0], lamps.get(beside[1], rng.random() < .5))
+            if lit: extra.append(('lamp', x, y, lv, turn))
+    for seed, here in chimneys.items():
+        x, y, lv, turn = random.Random(f'{seed} chimney').choice(sorted(here)); extra.append(('chimney', x, y, lv, turn))
+    extra += [('sign', x, y, lv, turn) for name, x, y, lv, turn in out if name.startswith('shopfront')]
+    return out + extra
+
+
 def cells(plan):
     """[(piece, x, y, level, turn)] of a plan in the town's cells: what a script, or Godot's GridMap, needs to place the pieces again."""
-    out = []
-    for h in read(plan):
+    out = []; seeds = {}
+    for number, h in enumerate(read(plan)):
         c, s = round(math.cos(math.radians(h['turn']))), round(math.sin(math.radians(h['turn']))); X, Y = h['at']
         for name, x, y, lv, turn in _house(h):
             cx, cy = x + .5, y + .5                                      # the cell's centre, turned about the house's origin corner
+            if h['deco'] is not None: seeds[len(out)] = h['deco'] * 1000 + number
             out.append((name, X + math.floor(c * cx - s * cy), Y + math.floor(s * cx + c * cy), lv, (turn + h['turn']) % 360))
-    out = _join_roofs(out)
+    out = _decorate(_join_roofs(out), seeds)
     taken = {}
     for name, x, y, lv, turn in out:
         layer = 'walls' if name.startswith(('wall', 'corner_out')) else name.split('-')[0].split('_')[0]
-        key = (layer, x, y, lv, turn if layer == 'corner' else 0)
+        key = (layer, x, y, lv, turn if layer == 'corner' or layer in ADDONS else 0)
         if key in taken: raise ValueError(f'two {layer} pieces in the cell ({x}, {y}) on level {lv}: {taken[key]} and {name}; two houses overlap there')
         taken[key] = name
     return out
@@ -599,8 +836,8 @@ def place(plan, collection=None, pieces=None, name='town'):
     for i, (n, x, y, lv, turn) in enumerate(listed):
         src = pieces[n]; o = bpy.data.objects.new(f'{n}.{x}.{y}.{lv}', src.data)
         for k, v in src.items(): o[k] = v
-        o['kit at'] = [x, y, lv]; coll.objects.link(o); o.parent = root
-        o.location = position(x, y, lv); o.rotation_euler.z = math.radians(turn)
+        o['kit at'] = [x, y, lv]; o['kit turn'] = turn; coll.objects.link(o); o.parent = root
+        o.location = position(x, y, lv) + Matrix.Rotation(math.radians(turn), 3, 'Z') @ Vector(src.get('kit offset', (0, 0, 0))); o.rotation_euler.z = math.radians(turn)
         made[o.name] = o
     bpy.context.view_layer.update()
     made.list, made.root, made.pieces = listed, root, pieces
