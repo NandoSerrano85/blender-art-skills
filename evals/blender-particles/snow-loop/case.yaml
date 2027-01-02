@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: snow-loop
+expected_outcome: |
+  snow.blend holds a camera and snow that already fills the picture on the first frame, falls, comes round after the scene's frame range, and shows the same flakes on a frame whether that frame is jumped to or played to.
