@@ -38,7 +38,6 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | A shade narrower than a face of the mesh is missing or lumpy | The edge is found between points; a shade that falls wholly between them is not seen | `toon.contact(..., cut=.015)` splits the faces near what casts. Call it before `toon.ink_mesh`, and give shared mesh data its own copy first | eye |
-| The face or another part is drawn all in shade after `contact` | It reads `paint='shade'` but carries no map: skipped objects and blockers get none | `toon.paint(obj, .5)` on it, or make its material without `paint=`. `contact` says which objects | `toon.contact` |
 | `contact` runs and the render does not change | The material does not read the map | `toon.toon(..., paint='shade')` | `toon.contact` |
 | Thin trim (a stripe, a seam) casts no shade | What stands less than 4 mm over a surface is left out, so that cloth does not shade the body poking into it | That is meant. Where a line is wanted, paint it | eye |
 | A collar or hem shades itself in blotches | Custom normals (`toon.round_normals`) make `vertex.normal` point where the shading wants, not where the surface faces | Read face normals when casting rays (`contact` does) | eye |
