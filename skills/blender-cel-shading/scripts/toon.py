@@ -667,7 +667,12 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
     for _ in range(smooth):
         out = [(n + sum((out[j] for j in near[i]), Vector()) / len(near[i])).normalized() if near[i] else n for i, n in enumerate(out)]
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
-    me.normals_split_custom_set_from_vertices(out)
+    if kept:                                          # held as they are: normals stored against the faces would turn over with the folding lids
+        old = me.attributes.get('custom_normal')
+        if old: me.attributes.remove(old)
+        me.attributes.new('custom_normal', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for n in out for c in n])
+        me.update()
+    else: me.normals_split_custom_set_from_vertices(out)
     return obj
 
 

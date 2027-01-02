@@ -828,6 +828,38 @@ def _diffuse(head, points, turn, times=500):
     for p, t in zip(points, turn): p.x *= 1 - float(t)
 
 
+def _even(head, points, faces, amount, sigma=.022):
+    """Takes the dents under a few millimetres out of the lower face, which show under a light from one side: the depth as seen from the front
+    is blurred over about 5 mm and the skin moved by the difference, forward or back only, least on the middle line, whose profile stays."""
+    import numpy as np
+    surface = Surface(points, faces); step = .004
+    xs, zs = np.arange(-.22, .2201, step), np.arange(-.01, .2901, step)
+    D = np.zeros((len(zs), len(xs))); V = np.zeros_like(D)
+    for i, z in enumerate(zs):
+        for j, x in enumerate(xs):
+            hit = surface.tree.ray_cast(Vector((float(x) + 1e-5, -3, float(z) + 1e-5)), Vector((0, 1, 0)))[0]
+            if hit is not None and hit.y < head._mid(max(0.0, min(1.0, float(z)))) - .03: D[i, j], V[i, j] = hit.y, 1
+    r = int(3 * sigma / step); k = np.exp(-.5 * (np.arange(-r, r + 1) * step / sigma) ** 2)
+    def blur(a):
+        for axis in (0, 1): a = np.apply_along_axis(lambda v: np.convolve(np.pad(v, r), k, 'valid'), axis, a)
+        return a
+    def smooth(a): return blur(a * V) / np.maximum(blur(V), 1e-9)
+    G = smooth(D); C = (G + smooth(D - G) - D) * V                # blurred twice over, so that a curved face keeps its curve
+    C = (C + C[:, ::-1]) / 2                                          # the two sides alike, to the last digit
+    out = []
+    for p in points:
+        x, y, z = p; mid = head._mid(max(0.0, min(1.0, z)))
+        w = _ease((.17 - abs(x)) / .05) * _ease((z - .004) / .03) * _ease((.235 - z) / .04) * (.3 + .7 * _ease((abs(x) - .005) / .03))
+        if w and y < mid:
+            fx, fz = (x - xs[0]) / step, (z - zs[0]) / step; j, i = int(fx), int(fz)
+            if 0 <= i < len(zs) - 1 and 0 <= j < len(xs) - 1:
+                a, b = fx - j, fz - i
+                d = (C[i, j] * (1 - a) + C[i, j + 1] * a) * (1 - b) + (C[i + 1, j] * (1 - a) + C[i + 1, j + 1] * a) * b
+                y += float(d) * w * min(1.0, amount) * _ease((mid - y - .03) / .08)
+        out.append(Vector((x, y, z)))
+    return out
+
+
 def _moved(head, by):
     """What the clay added at any angle round the head and height, from what it added at the points of the head's grid: head.point() adds it,
     so that hair and what else stands on the skin stands on this one."""
@@ -878,7 +910,8 @@ def jaw_line(head, amount=1.0):
         if z < floor / .7: z = floor + .3 * z
         points.append(Vector((x, y, z)))
     _diffuse(head, points, turned)
-    points = _mound(head, points, [tuple(p.vertices) for p in head.mesh.data.polygons], amount)
+    faces = [tuple(p.vertices) for p in head.mesh.data.polygons]
+    points = _even(head, _mound(head, points, faces, amount), faces, amount)
     head._clay = _moved(head, [q - p for p, q in zip(head.shape, points)])
     for v, p in zip(head.mesh.data.vertices, points): v.co = head.at + p * head.size
     head.mesh.data.update(); bpy.context.view_layer.update()

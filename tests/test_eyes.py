@@ -292,6 +292,18 @@ def _():
     expect(not musts(check(h, parts)), f'eyes built looking aside are refused: {musts(check(h, parts))[:3]}')
 
 
+@case('eyes: after round_normals the shading does not turn over with the lids, and past the eye it is that of the head without sockets')
+def _():
+    import toon
+    h, parts = build(); toon.round_normals(h.mesh, box=True, mask=h.face_mask, amount=.6, smooth=40)
+    def normals():
+        seen = h.mesh.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        return [Vector(n.vector) for n in seen.corner_normals]
+    rest = normals(); f.express(parts, {'happy.L': 1, 'happy.R': 1, 'angry': 1}); bpy.context.view_layer.update(); moved = normals()
+    turned = max(math.degrees(a.angle(b, 0)) for a, b in zip(rest, moved))
+    expect(turned < 2, f'the shading of the lids turns by {turned:.0f} degrees when they shut')
+
+
 @case('eyes: the lids\' shadow lies over both the white and the iris')
 def _():
     h, parts = build(); by = {o.name: o for o in parts}
