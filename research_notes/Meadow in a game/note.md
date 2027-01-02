@@ -60,8 +60,8 @@ So ground and stone take a picture (64 and 96 px to a metre), bark, leaves and g
 | Level | Triangles | Outline that differs from the level before, worst of four sides, 12 degrees above |
 |---|---|---|
 | near | 937,936 | |
-| middle | 7,820 (budget 8,000) | 7 to 8 % at 40 m (two oaks), area 0.96 to 0.97 of near |
-| far | 1,480 (budget 2,000) | 10 % at 120 m, area 0.93 of middle |
+| middle | 7,820 (budget 8,000) | 7 % at 40 m, area 0.95 of near |
+| far | 1,480 (budget 2,000) | 8 % at 120 m, area 0.95 of middle |
 
 The near tree is point for point what it was (`co`, corner normals, `open`, `tint` of crown and trunk compared with main).
 
@@ -70,7 +70,7 @@ The near tree is point for point what it was (`co`, corner normals, `open`, `tin
 - Blades no longer shade each other (the recipe darkens the foot), so grass in Godot is paler than in Blender.
 - Cast shadows are the engine's shadow maps. The torn edge of a rock's shade is gone; its pale worn line no longer dims in shade.
 - Fine grit of the turf is limited by the picture's pixels. Which tufts are dry is drawn again.
-- The middle tree at 40 m reads coarser than near: large leaf cards. The far tree is plainly a few lumps from near by.
+- The middle tree at 40 m reads smoother and coarser than near: few large leaf cards on round masses. The far tree is plainly a few lumps from near by.
 - One oak crown is still 836,720 triangles at `near`, and most of the file.
 - Left out: pictures of far trees (#58), wind in the engine (#59; only the mask is written), colliders. Unity and Unreal were not run.
   The Godot Compatibility renderer is not supported.

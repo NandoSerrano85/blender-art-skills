@@ -203,7 +203,7 @@ def _coarse(t, material, level, C, R, big, mid, S, seed, name):
     return _marked(o, opens, tints, of, level)
 
 
-CARDS, CARD, OUT, CORE, FAR = 500, (.66, .96), (1.0, 1.1), .74, .96   # middle: how many cards, a leaf's length as a share of a near cluster, how far out on the mass, the ball inside; far: the ball itself
+CARDS, CARD, OUT, CORE, FAR = 500, (.55, .82), (.95, 1.08), .9, .96   # middle: how many cards, a leaf's length as a share of a near cluster, how far out on the mass, the ball inside; far: the ball itself
 
 
 def trunk(t, depth=.6, plates=None, roots=5, flare=.45, seed=1):
