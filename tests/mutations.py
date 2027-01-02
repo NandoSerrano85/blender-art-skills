@@ -22,6 +22,7 @@ P = 'skills/blender-presentation/scripts/'
 LEAVING = [K + 'leaving.py', T + 'leaving.py', A + 'leaving.py']         # one detector in three skills: undo a line in all three
 
 # (what the fix was, [files that carry the line], the line as fixed, the line broken, test file, a piece of the test case's name)
+Y = 'skills/blender-particles/scripts/'
 FIXES = [
     ('a texture set named after a map type (Metal032) keeps its colour map', [T + 'pbr.py'],
      "for i in range(len(words) - 1, -1 if len(words) == 1 else 0, -1):", "for i in range(len(words)):",          # read from the front, as the first version did
@@ -6856,6 +6857,39 @@ FIXES = [
     ('mutations: a case that loses its import only through the fault has caught it', ['tests/mutations.py'],
      'code, said = run_test(command, env, limit); ' 'gone = lost(said)', 'gone = lost(said)',
      'test_lowpoly', 'called hollow'),
+    ('a shut room lights no mote', [Y + 'particle_check.py'],
+     "if kind == 'dust' and o.get('lit', 1) == 0 and max(alive) <= 3:",
+     'if False:', 'test_particles', 'seen only where the lamp'),
+    ('an emitter that shows is found', [Y + 'particle_check.py'],
+     'and max(o.dimensions) > 0 and not len(o.data.materials):',
+     'and max(o.dimensions) < 0:', 'test_particles', 'an emitter that shows'),
+    ('particles that a render does not draw are found', [Y + 'particle_check.py'],
+     "if st.render_type == 'HALO' or",
+     "if st.render_type == 'NONE' and", 'test_particles', 'an emitter that shows'),
+    ('particles that are not baked are found', [Y + 'particle_check.py'],
+     'if not c.is_baked:',
+     'if False:', 'test_particles', 'not baked'),
+    ('a bake that ends before the shot is found', [Y + 'particle_check.py'],
+     'if c.frame_end < sc.frame_end or c.frame_start > sc.frame_start:',
+     'if False:', 'test_particles', 'not baked'),
+    ('too few pieces are said', [Y + 'particle_check.py'],
+     'if mean < few:',
+     'if False:', 'test_particles', 'too few and too many'),
+    ('pieces over the whole picture are said', [Y + 'particle_check.py'],
+     'if cover > COVER:',
+     'if False:', 'test_particles', 'too few and too many'),
+    ('an effect that the camera leaves is said', [Y + 'particle_check.py'],
+     'if min(now) < .3 * max(now) and max(now) >= few:',
+     'if False:', 'test_particles', 'does not cover the shot'),
+    ('a loop that does not fit the shot is said', [Y + 'particle_check.py'],
+     "if o.get('loop') and (sc.frame_end - sc.frame_start + 1) % o['loop']:",
+     'if False:', 'test_particles', 'does not cover the shot'),
+    ('motes as large as balls are said', [Y + 'particle_check.py'],
+     'if big > .03:',
+     'if False:', 'test_particles', 'motes too large'),
+    ('pieces lost before a bright ground are found', [Y + 'particle_check.py'],
+     'if asked >= 10 and told < .5 * asked:',
+     'if False:', 'test_particles', 'bright ground'),
 ]
 
 

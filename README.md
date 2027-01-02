@@ -1,6 +1,6 @@
 # Blender Art Skills
 
-Ten skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
+Eleven skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
 
 ![A realistic still life, a cel-shaded windmill on a floating island and a cel-shaded character portrait](examples/images/made-with-the-skills.jpg)
 
@@ -24,6 +24,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
 | [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export, sword runs, combat and flight references |
 | [blender-presentation](skills/blender-presentation/SKILL.md) | Turntables, camera moves, shots cut together, titles and sound |
+| [blender-particles](skills/blender-particles/SKILL.md) | Dust in a beam of light, snow, rain, falling leaves, realistic or drawn |
 
 Each folder stands alone, so you can take one or all.
 
@@ -80,6 +81,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
 | `test_environments.py` | The ground, its patch and layers, the scale figure, scatter and its rules, the backdrop, the whole valley of `examples/valley.py` in both looks, and each fault that `environment_check` names |
 | `test_presentation.py` | Turntables that close and leave the scene as it was, camera moves at rest at both ends and through nothing, the edit list and its cross-fades, titles inside the safe area and readable, sound to the sample, the same film as sequencer strips, and each fault that `show_check` names |
+| `test_particles.py` | Dust in a beam, snow, rain and leaves: the same frame alone and in order, loops, the shot filled, and each fault that `particle_check` names |
 | `test_viewers.py` | Exported files opened in three.js (headless browser) and imported by Godot 4: outline, shape keys, skin, flat colours, the scale an FBX leaves on its rig |
 | `test_findings.py` | The one form of every check's report: severity, fix, object and check beside the text; the JSON file and its stamp; exit code 1 while a must fix stands, with each script started as `blender -P` starts it; the stamp on every sheet; the five named views, their direction, and what must not get in their way; sound scenes that must not stop a build |
 | `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail. Graders that need no model are held against the known good result |

@@ -63,3 +63,7 @@ The fade costs one Compare node and is built in. Eevee draws streaks about twice
 - Motion blur of the zone, and any GPU.
 - Whether Unity, Unreal or Godot read the Alembic or USD files.
 - The numbers of the tutorials (5,000 motes, 0.02 to 0.03 units, turbulence 2) are for the particle system. The builders take sizes from real sizes and the lens instead, and are judged by their pictures.
+
+## Pictures
+
+`sheet.jpg`: the four effects, realistic and drawn, rendered by the skill's builders with Cycles at 48 samples, 640 by 400, one frame each.
