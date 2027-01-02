@@ -1,0 +1,17 @@
+"""Faults of the figure's stance and hair (issue 181)."""
+F_FIG = ['skills/blender-character-modeling/scripts/figure.py']
+F_CHECK = ['skills/blender-character-modeling/scripts/figure_check.py']
+
+FIXES = [
+    ('the chest stands before the thigh', F_CHECK, "if not low_ <= lead <= high_:", "if False:", 'test_character', 'legs in front of the trunk'),
+    ('hair that ends in a flat lid is said', F_CHECK, "if rise < HAIR_RISE:", "if rise < 0:", 'test_character', 'flat box'),
+    ('hair with corners is said', F_CHECK, "if out['narrows'] > HAIR_NARROWS:", "if out['narrows'] > 9:", 'test_character', 'flat box'),
+    ('check() looks at the outline of the hair', F_CHECK, "if len(heads) == 1 and locks: notes +=", "if False: notes +=", 'test_character', 'flat box'),
+    ('the crown of the hair rises', F_FIG, "D = _Dome(head, lift, lift * (.80 + .80 * wild))", "D = _Dome(head, lift, 0.0)", 'test_character', 'flat box'),
+    ('the default fringe ends at the brows', F_FIG,
+     "a = at * 50 + jit(2.5); z1 = fringe_z + up", "a = at * 50 + jit(2.5); z1 = fringe_z + .08 + up", 'test_character', 'points of the fringe'),
+    ('the fringe comes down over eyes drawn narrow', F_FIG,
+     "if not getattr(head, '_cut', None): fringe_z = min(", "if False: fringe_z = min(", 'test_character', 'points of the fringe'),
+    ('the upper layer of the back lies clear of the lower', F_FIG,
+     "width * 1.62 * big, (-.006, .040, .038), .036,", "width * 1.62 * big, (-.020, -.010, -.012), .036,", 'test_character', 'clear of the lower'),
+]

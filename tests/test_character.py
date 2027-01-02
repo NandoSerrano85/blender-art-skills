@@ -392,6 +392,41 @@ def _():
     expect(flagged(fc.check(B, parts=[H.mesh, *locks], quiet=True), 'flat lid'), 'check() did not look at the outline of the hair')
 
 
+@case('hair: the points of the fringe come down to the brows, longer at the sides, and leave the eyes free')
+def _():
+    for age in (None, 'infant', 'young child', 'adult', 'elder'):
+        reset(); h = f.Head(1.0, age=age) if age else f.Head(1.0); f.eyes(h, {k: None for k in 'white iris iris_low pupil glint lash brow'.split()}); hair = f.hair(h, None)
+        def points(word): return [v.co for o in bpy.context.scene.objects if o.name.startswith(word) for v in o.data.vertices]
+        brow, lid = min(p.z for p in points('brow')), max(p.z for p in points('lash')); wide = max(abs(p.x) for p in points('lash'))
+        tips = [min((v.co for v in o.data.vertices), key=lambda p: p.z) for o in hair if o.name.startswith('fringe')]
+        middle = [p for p in tips if abs(p.x) < .31]; over = [p.z - brow for p in middle]
+        expect(len(over) >= 3 and max(over) < .03 and min(p.z for p in middle) > lid - .02, f'{age}: the points over the eyes against the brow {[round(float(d), 3) for d in over]}, the lid {lid - brow:.3f}')
+        ends = [tips[0], tips[-1]]
+        expect(all(p.z < brow - .05 and abs(p.x) > wide for p in ends), f'{age}: the outer points {[(round(p.x, 2), round(p.z, 2)) for p in ends]} should hang beside the eyes, under the brow')
+        lashed = [p for p in points('hair') + points('fringe') if p.y < h.front(p.z) + .05 and abs(p.x) < wide and p.z < lid - .02]
+        expect(not lashed, f'{age}: {len(lashed)} points of hair lie over the eyes')
+
+
+@case('hair: the upper layer behind lies clear of the lower, so that no edge is torn')
+def _():
+    from mathutils.bvhtree import BVHTree
+    for kw in ({}, {'wild': 0.0}, {'wild': 1.0}):
+        reset(); h = f.Head(1.0); back = {int(o.name.split('.')[1]): o for o in f.hair(h, None, **kw) if o.name.startswith('hair back.')}
+        V, F = [], []
+        for o in (back[i] for i in range(7)):
+            k = len(V); V += [v.co.copy() for v in o.data.vertices]; F += [[k + i for i in p.vertices] for p in o.data.polygons]
+        under = BVHTree.FromPolygons(V, F); middle = Vector((0, .02 * h.face['depth'], .5))
+        for i in range(7, len(back)):
+            ring = len(back[i].data.vertices) // 10; gaps, through, seen = [], 0, 0
+            for n in range(int(ring * .3), int(ring * .92)):
+                for j in (1, 2, 3, 4, 5):                       # the outer face of the blade
+                    p = back[i].data.vertices[n * 10 + j].co; out_ = (p - Vector((0, middle.y, min(p.z, middle.z)))).normalized()
+                    seen += 1; through += under.ray_cast(p + out_ * .0005, out_, .15)[0] is not None
+                    near = under.find_nearest(p, .05); gaps.append(near[3] if near[0] is not None else .05)
+            gaps.sort(); low = gaps[len(gaps) // 20]
+            expect(not through and low > .007, f'{kw}: hair back.{i}: the under layer comes through at {through} of {seen} points, and lies {low:.4f} of the head beneath')
+
+
 @case('hair covers the head and every lock touches it')
 def _():
     h = f.Head(.24, (0, 0, 1.4)); locks = f.hair(h, bpy.data.materials.new('hair'))

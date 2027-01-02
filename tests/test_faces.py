@@ -299,10 +299,14 @@ def _():
 
 @case('the fringe of a head of an age stays clear of eyes that sit higher')
 def _():
-    for age in ('infant', 'adult'):
-        reset(); h = f.Head(1.0, age=age); m = bpy.data.materials.new('hair')
-        low = lambda **kw: sum(v.co.z for o in f.hair(h, m, **kw) if o.name.startswith('fringe') for v in o.data.vertices) / sum(len(o.data.vertices) for o in f.hair(h, m, **kw) if o.name.startswith('fringe'))
-        up = h.face['eye_z'] - .40; got = low() - low(fringe_z=.52); expect(got * up > 0 and abs(got) > .5 * abs(up), f'{age}: the fringe moved {got:.3f} for eyes {up:.3f} higher')
+    for age in ('infant', 'adult', 'elder'):
+        reset(); h = f.Head(1.0, age=age); m = bpy.data.materials.new('hair'); F = h.face
+        def low(**kw):                                         # the lowest point of each lock of the fringe that hangs over an eye
+            tips = [min((v.co for v in o.data.vertices), key=lambda p: p.z) for o in f.hair(h, m, **kw) if o.name.startswith('fringe')]
+            return [p.z for p in tips if abs(p.x) < F['eye_x'] + F['eye_width'] / 2]
+        got = low(); top = F['eye_z'] + F['eye_height'] / 2
+        expect(got and min(got) > top - .015, f'{age}: the fringe comes down to {min(got):.3f}, the eyes reach {top:.3f}')
+        up = F['eye_z'] - .40; moved = sum(got) / len(got) - sum(low(fringe_z=.52)) / len(got); expect(moved * up > 0, f'{age}: the fringe moved {moved:.3f} for eyes {up:.3f} higher')
 
 
 @case('teenager, adult, middle age and elder differ in the face, each step the same way')

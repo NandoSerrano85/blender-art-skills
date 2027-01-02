@@ -577,7 +577,9 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. wild: 0 smooth to 1 ruffled (a higher crown, ends
     further off). Change fringe and sides by hand with lock(on_head(...)): few big locks, some middle, a thin stray or two, read as
     designed. Equal ones read as a comb."""
-    fringe_z = .52 + (head.face['eye_z'] - .40) if fringe_z is None else fringe_z      # clear of eyes that sit higher
+    if fringe_z is None:                                    # the points at the brows: they move with the eye line, and come down over eyes drawn narrow
+        F = head.face; fringe_z = .52 + (F['eye_z'] - .40)
+        if not getattr(head, '_cut', None): fringe_z = min(fringe_z, F['eye_z'] + F['eye_height'] / 2 + F['brow_height'] * .42 - .035)
     r = random.Random(seed); S = head.size; made = []
     D = _Dome(head, lift, lift * (.80 + .80 * wild))
     middle = D.world(D.c); out = lambda p: p - middle; hug = _round(D)
