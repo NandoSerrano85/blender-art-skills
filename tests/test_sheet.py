@@ -110,10 +110,10 @@ def _():
     expect(r.data.bones['face frame'].parent.name == 'head' and 'face frame' in r.data.collections['face'].bones, 'not under the head, or not in its collection')
     for x, want in ((0, 0), (.4, 0), (.6, 1), (1, 1), (2, 2), (7, 2), (-3, 0)):
         b.location.x = x * step; near(offset(p), want / 3, 1e-5, f'the picture at {x} steps')
-    limit = b.constraints[0]; limit.mute = True
+    limit = b.constraints[0]; was = limit.mute; limit.mute = True
     for x, want in ((7, 2), (-3, 0)):
         b.location.x = x * step; near(offset(p), want / 3, 1e-5, f'the picture at {x} steps with the limit off')
-    limit.mute = False
+    limit.mute = was
     b.location = (step, .3, .2); bpy.context.view_layer.update(); here = b.matrix.translation - (r.pose.bones['head'].matrix @ r.data.bones['head'].matrix_local.inverted() @ r.data.bones['face frame'].head_local)
     near(here.length, step, 1e-5, 'how far the bone may go off its one axis')
     b.location = (step, 0, 0)
@@ -183,6 +183,24 @@ def track(g, data, node, path):
             if ch['target'].get('node') == at and ch['target']['path'] == path:
                 s = an['samplers'][ch['sampler']]; return [x[0] for x in read(s['input'])], read(s['output'])
     return [], []
+
+
+@case('frames have words, a key takes them, and a glance is a frame of other drawn parts')
+def _():
+    reset(); h = head(); mats = {k: t.flat(k, c) for k, c in dict(white='#ffffff', iris='#d9822b', iris_low='#ffc65c', pupil='#5a2a2e', glint='#ffffff', lash='#3b2338', brow='#22626f', line='#8c3b46').items()}
+    ahead = f.eyes(h, mats); aside = f.eyes(h, mats, look=(1, 0))
+    for o in aside: o.hide_render = True                    # render shows each frame's own parts, whatever was set
+    s = sheet.render(ahead, [{}, (aside, {})], out('glance.png'), size=192)
+    a = sheet._pixels(bpy.data.images.load(s.path, check_existing=False)); w = a.shape[1] // 2
+    moved = int((np.abs(a[:, :w] - a[:, w:]).max(axis=2) > .3).sum())
+    expect(moved > 40, f'the glance is the same picture as the look ahead ({moved} pixels differ)')
+    expect(all(not o.hide_render for o in ahead) and all(o.hide_render for o in aside), 'the parts are not left as they were')
+    expect(s.names == ['rest', 'look 1'], f'the words are {s.names}')
+    reset(); h, r, p = built(); words = p.active_material[sheet.SHEET]['names']
+    words = list(words); expect(len(words) == 3 and len(set(words)) == 3, f'the words are {words}')
+    m.clip(r, 'talk'); sheet.key(r, 'face', {1: words[0], 9: words[2]}, loop=24); b = r.pose.bones['face frame']; step = p.active_material[sheet.SHEET]['step']
+    bpy.context.scene.frame_set(9); near(b.location.x, 2 * step, 1e-6, 'the bone at frame 9, keyed by its word')
+    refused(lambda: sheet.key(r, 'face', {1: 'wink'}), 'wink', words[0])
 
 
 @case('a .glb holds the strips with their alpha and the bones\' keys, and the file beside it says how to read them')

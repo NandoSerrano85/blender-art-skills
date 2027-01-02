@@ -23,8 +23,9 @@ SUFFIX = ' frame'                       # the control bone of a sheet called 'ey
 
 
 class Strip:
-    """A strip of frames side by side. path: the .png; frames: how many; box: (x0, z0, x1, z1) in the world when render() made it."""
-    def __init__(self, path, frames, box=None): self.path, self.frames, self.box = path, frames, box
+    """A strip of frames side by side. path: the .png; frames: how many; box: (x0, z0, x1, z1) in the world when render() made it;
+    names: a word for each frame, from the shape keys that render() set ('rest', 'blink.L+blink.R') or the names of the pictures."""
+    def __init__(self, path, frames, box=None, names=None): self.path, self.frames, self.box, self.names = path, frames, box, names or [str(i) for i in range(frames)]
 
 
 def _pixels(image):
@@ -56,15 +57,18 @@ def strip(frames, path, pad=2):
     sizes = sorted({c.shape[:2] for c in cells})
     if len(sizes) > 1: raise ValueError(f'strip: the frames are not one size ({", ".join(f"{w}x{h}" for h, w in sizes)}): draw them on one canvas, or the face jumps')
     _save(np.concatenate([np.pad(c, ((pad, pad), (pad, pad), (0, 0))) for c in cells], axis=1), path)
-    return Strip(path, len(cells))
+    return Strip(path, len(cells), names=[os.path.splitext(os.path.basename(f.name if isinstance(f, bpy.types.Image) else f))[0] for f in frames])
 
 
 def render(parts, faces, path, size=256, margin=.08):
     """A strip drawn by the kit: `parts` (drawn meshes with shape keys, as figure.expressions() returns them) seen from the front, once for
-    each setting of `faces` ({key: value}, as for figure.express). Every frame has the same window, which is kept in .box. The parts and
-    the scene are left as they were."""
-    parts = [o for o in parts if o.type == 'MESH']
-    if not parts or not faces: raise ValueError('render: parts (drawn meshes) and faces (a list of {key: value}) are both needed')
+    each setting of `faces` ({key: value}, as for figure.express). A setting may also be (other_parts, {key: value}): other drawn
+    parts for that one frame, as eyes built with look=(1, 0) for a glance aside. Every frame has the same window, which is kept in .box.
+    The parts and the scene are left as they were."""
+    asked = [(f[0], f[1]) if isinstance(f, tuple) else (parts, f) for f in faces]
+    asked = [([o for o in p if o.type == 'MESH'], f) for p, f in asked]
+    if not asked or not all(p for p, _ in asked): raise ValueError('render: parts (drawn meshes) and faces (a list of {key: value}) are both needed')
+    parts = list(dict.fromkeys(o for p, _ in asked for o in p)); faces = [f for _, f in asked]
     keys = [k for o in parts if o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]]
     odd = {n for f in faces for n in f} - {k.name for k in keys}
     if odd: raise ValueError(f'render: no shape key called {", ".join(sorted(odd))} on these parts. There are: {", ".join(sorted({k.name for k in keys})) or "none"}')
@@ -72,10 +76,10 @@ def render(parts, faces, path, size=256, margin=.08):
     try:
         low, high = Vector((1e9,) * 3), Vector((-1e9,) * 3)
         for o in parts: sc.collection.objects.link(o)
-        for f in faces:                                     # one window for all of them
+        for shown, f in asked:                              # one window for all of them
             for k in keys: k.value = f.get(k.name, 0)
             with bpy.context.temp_override(scene=sc, view_layer=sc.view_layers[0]): dg = bpy.context.evaluated_depsgraph_get()
-            for o in parts:
+            for o in shown:
                 ev = o.evaluated_get(dg)
                 for v in ev.data.vertices:
                     p = o.matrix_world @ v.co; low = Vector(map(min, low, p)); high = Vector(map(max, high, p))
@@ -85,10 +89,13 @@ def render(parts, faces, path, size=256, margin=.08):
         r = sc.render; r.engine = 'CYCLES'; sc.cycles.samples = 16; sc.cycles.use_denoising = False; r.film_transparent = True; sc.view_settings.view_transform = 'Standard'
         r.resolution_x, r.resolution_y = (size, max(1, round(size * h / w))) if w >= h else (max(1, round(size * w / h)), size); r.resolution_percentage = 100
         r.image_settings.file_format = 'PNG'; r.image_settings.color_mode = 'RGBA'
-        for i, f in enumerate(faces):
+        hidden = [o.hide_render for o in parts]
+        for i, (shown, f) in enumerate(asked):
             for k in keys: k.value = f.get(k.name, 0)
+            for o in parts: o.hide_render = o not in shown
             r.filepath = f'{os.path.splitext(os.path.abspath(path))[0]}.{i:02d}.png'; bpy.ops.render.render(write_still=True, scene=sc.name); made.append(r.filepath)
-        out = strip(made, path)
+        for o, was_hidden in zip(parts, hidden): o.hide_render = was_hidden
+        out = strip(made, path); out.names = ['+'.join(k for k, v in f.items() if v) or ('rest' if p == asked[0][0] else f'look {i}') for i, (p, f) in enumerate(asked)]
         px = w / r.resolution_x * 2, h / r.resolution_y * 2    # the margin that strip() adds, in the world
         out.box = (cx - w / 2 - px[0], cz - h / 2 - px[1], cx + w / 2 + px[0], cz + h / 2 + px[1])
         return out
@@ -114,7 +121,8 @@ def _material(name, sheet):
 
 
 def patch(head, sheet, name='face', box=None, lift=None, cuts=24):
-    """A thin patch laid on the head from the front that shows one frame of the strip, in the strip's own colours under any light.
+    """A thin patch laid on the head from the front that shows one frame of the strip. It is flat by choice: the strip's own colours under
+    any light and in any cast shadow, as drawn eyes and mouths are kept in anime.
     box: (x0, z0, x1, z1) in the world; a strip from render() knows its own. lift: how far it stands off the skin (.006 of the head's height).
     The head is the figure's: facing -Y. The patch may be joined into the head afterwards: the material carries everything."""
     box = box or sheet.box
@@ -136,7 +144,7 @@ def patch(head, sheet, name='face', box=None, lift=None, cuts=24):
     for loop in me.loops: layer.data[loop.index].uv = uvs[loop.vertex_index]
     for f in me.polygons: f.use_smooth = True
     mat = _material(name, sheet); me.materials.append(mat)
-    mat[SHEET] = {'frames': sheet.frames, 'head': head.name, 'lift': lift, 'name': name}
+    mat[SHEET] = {'frames': sheet.frames, 'head': head.name, 'lift': lift, 'name': name, 'names': list(sheet.names)}
     o = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(o)
     return o
 
@@ -189,10 +197,13 @@ def _control(rig, name):
 
 
 def key(rig, name, frames, loop=None, twos=True, start=1):
-    """frames: {frame of the clip: frame of the strip}. Each drawing is held until the next key. twos: keys fall on every second frame from
+    """frames: {frame of the clip: frame of the strip, by number or by its word in the strip's names}. Each drawing is held until the next key. twos: keys fall on every second frame from
     `start`, as the body's drawings do. loop: the length of a loop; the first drawing is keyed again at start+loop, so the clip closes."""
     info = _control(rig, name); n = info['frames']
-    frames = dict(sorted(frames.items()))
+    names = list(info['names'])
+    odd = [v for v in frames.values() if isinstance(v, str) and v not in names]
+    if odd: raise ValueError(f'key: {name} has no frame called {odd[0]!r}. There are: {", ".join(names)}')
+    frames = {f: names.index(v) if isinstance(v, str) else v for f, v in sorted(frames.items())}
     bad = [v for v in frames.values() if not (v == int(v) and 0 <= v < n)]
     if bad: raise ValueError(f'key: {name} has frames 0 to {n - 1}, not {bad[0]}')
     if twos and any((f - start) % 2 for f in frames): raise ValueError(f'key: frames {[f for f in frames if (f - start) % 2]} are not on twos from {start}: move them by one, or pass twos=False')
@@ -278,7 +289,7 @@ def write(glb):
         info = mat[SHEET]; rig = bpy.data.objects.get(info.get('rig', ''))
         if rig is None: raise ValueError(f'write: {info["name"]} has no control: call sheet.face_control first')
         b = rig.data.bones[info['bone']]; local = b.parent.matrix_local.inverted() @ b.matrix_local
-        out.append({'material': mat.name, 'frames': info['frames'], 'node': b.name, 'rest': [round(x, 6) for x in local.to_translation()],
+        out.append({'material': mat.name, 'frames': info['frames'], 'names': list(info['names']), 'node': b.name, 'rest': [round(x, 6) for x in local.to_translation()],
                     'axis': [round(x, 6) for x in local.to_3x3().col[0].normalized()], 'step': round(info['step'], 6)})
     if not out: raise ValueError('write: no face sheet in this scene')
     path = os.path.splitext(os.path.abspath(glb))[0] + '.faces.json'

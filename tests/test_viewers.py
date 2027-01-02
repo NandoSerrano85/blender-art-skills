@@ -284,4 +284,33 @@ def _():
         for k, want in enumerate((1, .5, 2)): near(crate['size'][k], want, .002, f'{name}: size {k} of the crate in Godot (Y is up there)')
 
 
+@case('Godot: a face sheet blinks and talks in the engine, by face_sheets.gd and the side file', needs='godot', slow=True)
+def _():
+    use('blender-character-animation', 'blender-character-modeling', 'blender-cel-shading', 'blender-modeling')
+    import contextlib, io
+    import numpy as np, figure as f, motion as m, sheet, toon as t
+    from harness import reset, SKILLS
+    reset(); h = f.Head(1.0, (0, 0, 0), material=t.flat('skin', '#ffe0cc'))
+    r = m.rig('rig', {'root': ((0, 0, -.3), (0, 0, 0), None), 'head': ((0, 0, 0), (0, 0, 1), 'root')})
+    h.mesh.vertex_groups.new(name='head').add(range(len(h.mesh.data.vertices)), 1.0, 'REPLACE'); h.mesh.modifiers.new('rig', 'ARMATURE').object = r
+    def block(name, colour):
+        a = np.zeros((32, 64, 4), np.float32); a[4:28, 8:56] = (*colour, 1); img = bpy.data.images.new(name, 64, 32, alpha=True); img.pixels.foreach_set(a.ravel()); return img
+    for name, box, cols in (('eyes', (-.2, .4, .2, .55), ((1, 0, 0), (0, 1, 0))), ('mouth', (-.1, .12, .1, .24), ((0, 0, 1), (1, 1, 0), (1, 0, 1)))):
+        s = sheet.strip([block(f'{name}{i}', c) for i, c in enumerate(cols)], out(f'face_{name}.png'))
+        sheet.face_control(r, sheet.patch(h.mesh, s, name=name, box=box))
+    m.clip(r, 'talk'); sheet.key(r, 'eyes', {1: 0, 9: 1, 11: 0}, loop=24); sheet.key(r, 'mouth', {1: 0, 5: 1, 13: 2, 19: 0}, loop=24)
+    proj = out('face_project'); shutil.rmtree(proj, ignore_errors=True); os.makedirs(proj)
+    with open(os.path.join(proj, 'project.godot'), 'w') as fh: fh.write('config_version=5\n')
+    with contextlib.redirect_stdout(io.StringIO()): m.export_gltf(os.path.join(proj, 'face.glb'), r)
+    sheet.write(os.path.join(proj, 'face.glb'))
+    shutil.copy(os.path.join(HERE, 'face_godot.gd'), proj); shutil.copy(os.path.join(SKILLS, 'blender-character-animation', 'scripts', 'face_sheets.gd'), proj)
+    exe = godot(); subprocess.run([exe, '--headless', '--import', '--path', proj], capture_output=True, text=True, timeout=600)
+    done = subprocess.run([exe, '--headless', '--path', proj, '--script', 'face_godot.gd', '--', 'face.glb', '1,5,9,11,13,24'], capture_output=True, text=True, timeout=300)
+    line = next((l for l in done.stdout.splitlines() if l.startswith('RESULT ')), None)
+    expect(line, f'Godot gave no answer: {done.stdout[-400:]} {done.stderr[-600:]}'); got = json.loads(line[7:])
+    want = [(0, 0), (0, 1), (1, 1), (0, 1), (0, 2), (0, 0)]         # (eyes, mouth) frame at clip frames 1, 5, 9, 11, 13, 24
+    seen = [tuple(round(o * n) for o, n in zip(row, (2, 3))) for row in got['offsets']]
+    expect(got['sheets'] == 2 and seen == want, f'{got["sheets"]} sheets found; (eyes, mouth) shown: {seen}, keyed: {want}')
+
+
 if __name__ == '__main__': main()
