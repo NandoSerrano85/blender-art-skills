@@ -456,15 +456,16 @@ class Eye:
                 t = (i - 25) / 7; proud = 1 - .5 * t
                 x = S.x(1) + reach * t
                 w = .76 * heavy * (1 - t) ** 1.15
-                z = end + slope * (x - S.x(1)) * (1 - .55 * t) - .008 * open * k * t * t      # out, then down
+                z = end + slope * (x - S.x(1)) * (1 - .55 * t * open) - .008 * open * k * t * t + .010 * shut * k * t      # open: out, then down; shut: straight on and up
             lowz = z - .0065 * k * min(1.0, w / (.3 * heavy + 1e-9))
             out = lambda a, b: a + (b - a) * proud * cut.get('stand', 1.0)
-            rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0165)), on(x, z + w * .62, out(.0050, .0145)), on(x, z + w, out(.0025, .0045))])
+            rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0125)), on(x, z + w * .62, out(.0050, .0115)), on(x, z + w, out(.0025, .0045))])
         self._ribbon('lash', 'lash', rows, P)
         # two small points above its end, and a thin short one at the corner by the nose
         V, F = [], []
         def point(a, b, tip, bend):
             nonlocal V, F
+            tip = ((a + b) / 2).lerp(tip, _ease(open * 1.4))      # a shutting eye draws them in: its lash ends in one clean point
             half = ((a + b) / 2).lerp(tip, .55) + bend
             n = len(V)
             V += [a, b, half + (b - a) * .22, half + (a - b) * .22, tip]
