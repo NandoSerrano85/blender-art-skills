@@ -35,6 +35,9 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
+| Shade shapes on a face snap on and off as the sun goes round | Custom normals in flat groups: each group turns from lit to shade at once. Right for one fixed light, wrong for a free camera | For a game round them (`toon.round_normals`); keep drawn groups for `target='drawn'` (the targets page of `blender-art-director`) | `figure_check.face_shade` |
+| Ears dark with the sun in front and lit with it behind | The head was rounded into a ball together with parts that stick out | Round the head without them, or make them parts of their own | `figure_check.face_shade` |
+| Light breaks into a star round the mouth | Many triangles meet at one point and the normals are the mesh's own | Rings of quads round the mouth, or edited normals | `figure_check.mouth_fan` |
 | A lumpy sculpt that has lost the likeness | Detail was added before the large shapes were right | Finish each stage over the whole head at the lowest resolution that holds it (`heads.md`) | eye |
 | A realistic face looks uncanny, with dead eyes | The iris size is off, or the eyes are not separate balls under lids that have thickness | Make the eyes as separate balls and wrap the lids round them | eye |
 | A face that is correct but lifeless | Perfect left and right symmetry | Finish it symmetric, then break it a little: a brow, a tilt of the head | eye |
@@ -89,7 +92,11 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or hide the covered skin with a Mask modifier | `figure_check.through` |
+| Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or take the covered skin away (`garment.hide_under`) | `figure_check.through` |
+| Skin shows through the clothes only when the figure moves | The fit was judged standing, and a fold at hip or shoulder carries skin and cloth differently | `garment.let_out(body, [legs, shirt])`, then look at the poses; a chibi needs more room than an adult (shirt 1.6, trousers 3 times), and its deep sit is shallower (`garment.poses_of(body)`) | `garment.clip_test` |
+| A hem goes thin or round once the cloth is subdivided | The rim rings are not creased: a square hem keeps 63 % of its thickness, a round one 83 %, creased ones 95 % | `garment.from_body(hem='soft' or 'hard')` creases them | eye |
+| Hidden skin comes back in the game engine | It was hidden by a Mask modifier, which the glTF export leaves out | `garment.hide_under` deletes the faces | eye |
+| Trousers show through the shirt worn over them | Both stand about as far off the skin, so each hem crosses the other layer | Give the outer one more offset (`tshirt` has twice the trousers'), and list garments innermost first so that `let_out` keeps the order | eye |
 | Wide clothes look like a painted-on shell | A garment grown from the skin is as smooth as the skin | Grow it 3 cm out and let it fall: `figure.drape(cloth, body)`. It clings where the body is wider than the cloth, so cut skirts and coats wider first | eye |
 | A garment dips under the skin it was grown from | Smoothing draws a coarse skin (a chibi, a light skin) inward by more than the gap | `figure.garment` lifts back whatever sank, each point straight out from where it grew, and none ends under the skin. If it still shows: the garment was edited afterwards, or it was grown from another skin than the one it lies on | `figure_check.through` |
 | `figure.garment` stops with "nothing of the body is inside that range" | `where(point)` is true for no whole face; points are in world metres | Read the heights from `body.joints` | eye |

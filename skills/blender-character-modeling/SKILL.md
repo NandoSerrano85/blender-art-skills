@@ -56,6 +56,7 @@ shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, n
 f.drape(f.garment(b.mesh, where, .03, name='coat'), b)     # wide clothes: let them fall on the body, and keep the folds as shape
 # a hero with fingers: the detailed body is retopo(b, subdivide=2, fingers=True), the light one retopo(b, fingers=True); b itself has mittens and its bake would miss the fingers
 parts = f.expressions(h, mats);  f.express(parts, {'smile': 1, 'blink.L': 1})       # instead of eyes() and mouth(): a face that moves, by shape keys
+# say what it is built for, before the face and the light: hero.mark(parts, 'stylized_toon', target='game'), or 'drawn' or 'film' (blender-art-director)
 ```
 
 The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. It is still a base: no muscles and no face, and mittens until `retopo(fingers=True)`. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
@@ -80,6 +81,8 @@ The kit gives a sound stylised start, not a finished design. Change something in
 Volume first: hair stands off the skull by a twentieth to a tenth of the head. Then its big shapes: fringe, sides, back, one main swoop. Then locks inside them, in three sizes, all flowing from the whorl at the crown. Last, a few thin strays. Each lock is widest in the middle and ends in a point, hugs the skull and then hangs. Place your own with `lock(name, on_head(h, angle0, angle1, z0, z1, lift, drop, flick), width)`.
 
 ## Clothes
+
+For a figure that moves, use `garment.py` (cloth from the rigged skin, hems, a clip test in poses): read `references/clothes.md`. For stills:
 
 - Close-fitting: `garment()` copies the skin, lifts and thickens it. Wide or hanging: `drape()` simulates the fall and keeps it as shape (`loose=` for deeper folds, `stiff=` 1 for denim, `hold=` for a belt; shape keys hang along). About a second a frame for 10,000 points.
 - Cloth has thickness at every hem, cuff and collar. A shirt without it looks painted on.
