@@ -18,18 +18,21 @@ from mathutils.bvhtree import BVHTree
 
 import build
 
-# The cuts of eye, on a head whose drawn eye is as wide as the standard's (42 of 240 mm). wide, high: the opening. iris: the height and width
-# of the iris, which the upper lid always cuts. lash: how far the upper lash reaches past the outer corner, and its greatest height.
+# The cuts of eye, on a head whose drawn eye is as wide as the standard's (42 of 240 mm).
+# wide, high: the opening. iris: the iris's width (its share of the opening's is 0.72, 0.78, 0.65) and height. cut: the share of that height
+# which the upper lid hides; the bottom touches the lower lid. lift: how much higher the outer corner lies than the inner. peak: where the
+# upper lid is highest, u from -1 (nose) to 1. arch, flat: how round the upper lid falls outward (1 round, 2 nearly straight) and how flat
+# the lower one runs. lash, heavy: how far the upper lash's point reaches past the corner, and the band's greatest height.
 CUTS = {
-    'soft':   dict(wide=.184, high=.146, iris=(.128, .170), lash=.030, heavy=.028, lift=.002),
-    'grown':  dict(wide=.190, high=.116, iris=(.108, .145), lash=.036, heavy=.030, lift=.010),
-    'narrow': dict(wide=.186, high=.082, iris=(.084, .110), lash=.032, heavy=.024, lift=.020),
+    'soft':   dict(wide=.184, high=.156, iris=(.144, .170), cut=.10, lift=-.006, peak=-.15, arch=.85, flat=2.3, lash=.030, heavy=.027),
+    'grown':  dict(wide=.190, high=.122, iris=(.137, .145), cut=1 / 6, lift=.008, peak=-.30, arch=1.0, flat=2.9, lash=.034, heavy=.029),
+    'narrow': dict(wide=.188, high=.084, iris=(.122, .110), cut=.25, lift=.028, peak=-.25, arch=1.7, flat=4.0, lash=.036, heavy=.023),
 }
 _STANDARD_WIDTH = 42 / 240
 
 # Colours for materials that m does not give: flat, as drawn.
-COLOURS = {'white': '#f7f6f8', 'shade_white': '#b9b7cc', 'iris_ring': '#14233f', 'iris': '#2b5c99', 'iris_low': '#4f9bd0', 'iris_glow': '#9fe0ee', 'shade_iris': '#0f1a33',
-           'pupil': '#0b1226', 'glint': '#ffffff', 'lash': '#33201f', 'brow': '#5a3a30', 'fold': '#b07a6c'}
+COLOURS = {'white': '#f7f6f8', 'shade_white': '#c6c8da', 'iris_ring': '#14233f', 'iris': '#2b5c99', 'iris_low': '#4f9bd0', 'iris_glow': '#9fe0ee', 'shade_iris': '#0f1a33',
+           'pupil': '#0b1226', 'glint': '#ffffff', 'lash': '#33201f', 'lash_tint': '#4a3a63', 'brow': '#5a3a30', 'fold': '#b07a6c'}
 
 
 def _mix(a, b, t): return a + (b - a) * t
@@ -63,14 +66,17 @@ class Shape:
     def _corners(self, u): return -.14 * self.b + self.lift * (u + 1) / 2 - self.lift * .35
 
     def upper(self, u, open=1.0):
-        u = max(-1.0, min(1.0, u)); c = self._corners(u); v = u - .06 * (1 - u * u)                   # the top of the arch a little outward
-        full = c + (self.b * (1 + .16 * self.wide) - c) * max(0.0, 1 - abs(v) ** 2.5) ** .62
+        u = max(-1.0, min(1.0, u)); c = self._corners(u); cut = self.cut; peak = cut['peak']
+        top = self.b * (1 + .16 * self.wide)
+        if u < peak: rise = max(0.0, 1 - ((peak - u) / (1 + peak)) ** 2.1) ** .58                    # steep and short at the nose
+        else: rise = max(0.0, 1 - ((u - peak) / (1 - peak)) ** (1.9 * cut['arch'] ** .5)) ** (.80 / cut['arch'])   # a long fall to the outer corner
+        full = c + (top - c) * rise
         full -= self.angry * self.b * .62 * max(0.0, .75 - u) / 1.75 * (1 - u * u) ** .3
         return self.cz + _mix(self._shut(u), full, open)
 
     def lower(self, u, open=1.0):
-        u = max(-1.0, min(1.0, u)); c = self._corners(u); v = u + .10 * (1 - u * u)
-        full = c - (self.b * (1 + .08 * self.wide) + c) * max(0.0, 1 - abs(v) ** 2.3) ** .82
+        u = max(-1.0, min(1.0, u)); c = self._corners(u); v = u + .06 * (1 - u * u)
+        full = c - (self.b * (1 + .08 * self.wide) + c) * max(0.0, 1 - abs(v) ** self.cut['flat']) ** .90
         return self.cz + _mix(self._shut(u), full, open)
 
     def x(self, u): return self.cx + u * self.a
@@ -178,7 +184,7 @@ def _inner(eye, t, open):
     x, z, _ = _rim(S, t, open); n = _outward(S, x, z)
     X, Z = eye.white_edge(t, open)
     return (Vector((x - n.x * .0030 * k * open, eye.surface.y(x, z) + .011 * k, z - n.y * .0030 * k * open)),
-            Vector((X, eye.white(X, Z) + .0004, Z)))
+            Vector((X, eye.white(X, Z) + .0040 * k * open + .0008, Z)))
 
 
 def _outward(S, x, z):
@@ -280,9 +286,10 @@ class Eye:
     def __init__(self, S, surface, ts):
         self.S, self.surface, self.ts = S, surface, ts
         S, k = self.S, self.S.k
-        # the iris plate: upright, turned outward about as the face is there, behind the skin of the whole opening
+        self.resting = S
+        # the iris plate: upright, turned outward about as the face is there, behind the skin of the opening's middle part
         x0, x1 = S.x(-.65), S.x(.65)
-        self.slope = max(0.0, min(.58, (self.surface.y(x1, S.cz) - self.surface.y(x0, S.cz)) / (x1 - x0) * .90))
+        self.slope = max(0.0, min(.43, (self.surface.y(x1, S.cz) - self.surface.y(x0, S.cz)) / (x1 - x0) * .90))
         inside = []
         for i in range(25):
             u = -.74 + 1.48 * i / 24
@@ -297,59 +304,64 @@ class Eye:
     def white_edge(self, t, open):
         x, z, _ = _rim(self.S, t, open)
         n = _outward(self.S, x, z)
-        g = .009 * self.S.k * (.3 + .7 * open)
+        g = .012 * self.S.k * (.3 + .7 * open)
         return x + n.x * g, z + n.y * g
 
     def white(self, x, z):
-        """The white's depth: a bowl, deepest in the middle and toward the nose, always behind the iris plate."""
+        """The white's depth: a hollow bowl behind the iris plate, 2 mm behind it at the nose and 10 mm at the outer side, whose edge turns
+        forward to the rim behind the skin."""
         S, k = self.S, self.S.k
-        u = (x - (S.cx - .15 * S.a)) / (S.a * 1.25); v = (z - S.cz) / (S.b * 1.35)
-        bowl = max(0.0, 1 - u * u - v * v)
-        rim = self.surface.y(x, z) + .016 * k
-        return max(rim + .018 * bowl * k, self.plate(x, z) + (.004 + .008 * bowl) * k)
+        u = S.u(x); v = (z - S.cz) / (S.b * 1.12)
+        r = min(1.0, math.hypot(u / 1.06, v))
+        deep = self.plate(x, z) + _mix(.008, .040, _ease((u + .7) / 1.5)) * k
+        rim = self.surface.y(x, z) + .014 * k
+        return max(_mix(deep, rim, r ** 4), rim - .002 * k, self.plate(x, z) + .004 * k)
 
     def parts(self, open=1.0, look=(0, 0)):
         S, k, P = self.S, self.S.k, {}
         up = lambda x, by=0.0: S.upper(S.u(x), open) + by * k
         lo = lambda x, by=0.0: S.lower(S.u(x), open) - by * k
-        # the white: rings from its middle out to just behind the rim
-        ts = self.ts
-        n, rings = len(ts), 7
-        edge = [self.white_edge(t, open) for t in ts]
-        cx, cz = sum(p[0] for p in edge) / n, sum(p[1] for p in edge) / n
-        V = [Vector((cx, self.white(cx, cz), cz))]
-        for r in range(1, rings + 1):
-            for x, z in edge:
-                X, Z = _mix(cx, x, r / rings), _mix(cz, z, r / rings)
-                y = self.white(X, Z)
-                V.append(Vector((X, y, Z)))
-        F = [(0, 1 + (i + 1) % n, 1 + i) for i in range(n)]
-        F += [(1 + (r - 1) * n + i, 1 + (r - 1) * n + (i + 1) % n, 1 + r * n + (i + 1) % n, 1 + r * n + i) for r in range(1, rings) for i in range(n)]
-        F = [f[::-1] for f in F]
-        P['eye white'] = ('white', V, F)
-        # the lid's shadow on the white: hard edged, heaviest under the lash
-        span = (S.x(-.985), S.x(.985))
-        cols = _columns(28, *span, lambda x: max(up(x, -.027) + .006 * k * S.u(x) ** 2, lo(x, .004)), lambda x: up(x, .006))
-        P['eye shade'] = ('shade_white', *_sheet(cols, lambda x, z: self.white(x, z) - .0012, 5))
-        # the iris and what is drawn on it, each a thin layer in front of the one before
-        iw, ih = (v * k / 2 * (1 - .14 * S.small) for v in self.S.cut['iris'])
-        ix = S.cx - .004 * k + look[0] * .024 * k
-        whole = ih / (1 - .14 * S.small)                                # where the iris of the resting eye has its middle
-        iz = max(S.cz + S.b + .018 * k - whole, S.cz - S.b - .006 * k + whole) + look[1] * .016 * k      # the upper lid cuts it
+        # the white, and on it the lid's shadow: one sheet in two colours that meet on a soft arc following the lid, over its top third.
+        # It runs a little past the opening on every side, behind the lids
+        def arc(x):
+            u = max(-1.0, min(1.0, S.u(x))); return up(x) - (.020 + .020 * (1 - u * u) ** .7) * k * max(open, .05)
+        # its boundary is the very curve on which the lid's wall ends, so that there is nothing to look past between the two
+        edge = [(t, *self.white_edge(t, open)) for t in self.ts]
+        def side(chosen):
+            line = sorted((x, z) for t, x, z in edge if chosen(t))
+            def at(x):
+                for (x0, z0), (x1, z1) in zip(line, line[1:]):
+                    if x <= x1: return _mix(z0, z1, max(0.0, (x - x0) / (x1 - x0))) if x1 > x0 else z1
+                return line[-1][1]
+            return at
+        left, right = min(edge, key=lambda p: p[1]), max(edge, key=lambda p: p[1])
+        high, low = side(lambda t: t <= .5001 or t == left[0] or t == right[0]), side(lambda t: t >= .4999 or t == left[0] or t == right[0])
+        span = (left[1], right[1])
+        split = lambda x: min(max(arc(x), low(x)), high(x))
+        P['eye white'] = ('white', *_sheet(_columns(56, *span, low, split), self.white, 10))
+        P['eye shade'] = ('shade_white', *_sheet(_columns(56, *span, split, high), self.white, 8))
+        # the iris and what is drawn on it, each a thin layer in front of the one before. To look, it slides and turns as if on a ball
+        # whose middle lies behind the plate
+        shrink = 1 - .14 * S.small
+        iw, ih = (v * k / 2 * shrink for v in S.cut['iris'])
+        ix = S.cx - .003 * k + look[0] * .019 * k
+        whole, rest = ih / shrink, self.resting
+        iz = rest.upper(rest.u(S.cx - .003 * k)) + S.cut['cut'] * 2 * whole - whole + look[1] * .014 * k       # the upper lid cuts it
+        turn = .25
+        def depth(x, z): return self.plate(x, z) + turn * (look[0] * (x - ix) + look[1] * (z - iz))
         def oval(name, mat, ox, oz, a, b, level, cut_low=None, cut_up=None, rows=8, cols=24):
             X, Z = ix + ox * iw, iz + oz * ih
             half = lambda x: b * ih * math.sqrt(max(0.0, 1 - ((x - X) / (a * iw)) ** 2))
             low = lambda x: max(Z - half(x), lo(x, .004), cut_low(x) if cut_low else -9)
             high = lambda x: min(Z + half(x), up(x, .004), cut_up(x) if cut_up else 9)
             columns = _columns(cols, max(X - a * iw, S.x(-.99)), min(X + a * iw, S.x(.99)), low, high)
-            P[name] = (mat, *_sheet(columns, lambda x, z: self.plate(x, z) - level * .0007, rows))
+            P[name] = (mat, *_sheet(columns, lambda x, z: depth(x, z) - level * .0007, rows))
         oval('iris ring', 'iris_ring', 0, 0, 1, 1, 0)
-        oval('iris', 'iris', 0, -.015, .87, .89, 1)
+        oval('iris', 'iris', 0, -.015, .88, .89, 1)
         oval('iris low', 'iris_low', 0, -.40, .74, .52, 2)
-        oval('iris glow', 'iris_glow', 0, -.63, .52, .22, 3, rows=4)
-        oval('iris dark', 'shade_iris', 0, .02, .87, .89, 4, cut_low=lambda x: iz + ih * (.30 + .18 * ((x - ix) / iw) ** 2))
-        oval('pupil', 'pupil', 0, .06, .40, .42, 5)
-        oval('iris shade', 'shade_iris', 0, 0, 1, 1, 6, cut_low=lambda x: up(x, -.026), rows=4)
+        oval('iris glow', 'iris_glow', 0, -.64, .52, .21, 3, rows=4)
+        oval('pupil', 'pupil', 0, .02, .38, .40, 5)
+        oval('iris shade', 'shade_iris', 0, 0, 1, 1, 6, cut_low=lambda x: arc(x) + .002 * k, rows=5)
 
         def dot(name, ox, oz, a, b, turn=0.0, n=20):
             X, Z = ix + ox * iw, iz + oz * ih; c, s = math.cos(turn), math.sin(turn)
@@ -358,12 +370,12 @@ class Eye:
                 t = 6.283185 * i / n; p, q = a * iw * math.cos(t), b * ih * math.sin(t)
                 x, z = X + p * c - q * s, Z + p * s + q * c
                 z = max(min(z, up(x, -.002)), lo(x, -.002)) if up(x) - lo(x) > .01 * k else up(x)
-                ring.append(Vector((x, self.plate(x, z) - .0062 if up(x) - lo(x) > .01 * k else self.plate(x, z), z)))
+                ring.append(Vector((x, depth(x, z) - .0062 if up(x) - lo(x) > .01 * k else depth(x, z), z)))
             mid = sum(ring, Vector()) / n
             P[name] = ('glint', [mid] + ring, [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)])
-        dot('glint', -.44, .30, .25, .19, .5)
-        dot('glint low', .42, -.46, .11, .09)
-        dot('glint dot', .22, -.62, .055, .045)
+        dot('glint', -.40, .22, .23, .19, .5)
+        dot('glint low', .42, -.46, .10, .09)
+        dot('glint dot', .22, -.62, .050, .045)
         P.update(self.lids(open))
         return P
 
@@ -380,41 +392,48 @@ class Eye:
         heavy, reach = cut['heavy'] * k, cut['lash'] * k
         on = lambda x, z, out: Vector((x, self.surface.y(x, z) - out * k, z))
         shut = 1 - open
-        # the upper lash: lies along the rim, fattest over the outer third, and runs on past the corner into a point
-        knots = [(-.93, .03), (-.75, .24), (-.35, .46), (.10, .64), (.45, .92), (.72, 1.0), (.95, .86), (1.0, .76)]
+        # the upper lash: a thick band along the rim, thickest over the outer third, ending in one tapered point that turns down and out
+        knots = [(-.96, .05), (-.70, .26), (-.30, .50), (.10, .70), (.40, .95), (.65, 1.0), (.88, .94), (1.0, .82)]
         def weight(u):
             for (a, x), (b, y) in zip(knots, knots[1:]):
                 if u <= b: return _mix(x, y, (u - a) / (b - a)) if u >= a else x
             return knots[-1][1]
         end = S.upper(1.0, open)
-        rows = []
-        tip_z = end + (.014 - .026 * shut) * k
+        rows, tint = [], []
         for i in range(33):
             if i <= 25:
-                u = -.93 + 1.93 * i / 25
+                u = -.96 + 1.96 * i / 25
                 x, z, w = S.x(u), S.upper(u, open), weight(u) * heavy
                 proud = _ease((u + .9) / 1.2)                     # close to the skin at the nose, standing off it outward
+                mid = z
             else:
-                t = (i - 25) / 7; proud = 1 - .6 * t
+                t = (i - 25) / 7; proud = 1 - .5 * t
                 x = S.x(1) + reach * t
-                z = _mix(end, tip_z, t) + .005 * k * math.sin(math.pi * t) * open
-                w = .76 * heavy * (1 - t) ** 1.15
+                w = .82 * heavy * (1 - t) ** 1.25
+                z = end + .012 * k * t * open - .020 * k * t * t * open - .016 * k * t * shut      # out, then down
             lowz = z - .0065 * k * min(1.0, w / (.3 * heavy + 1e-9))
             out = lambda a, b: a + (b - a) * proud
-            rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0160)), on(x, z + w * .62, out(.0050, .0140)), on(x, z + w, out(.0025, .0045))])
+            rows.append([on(x, lowz, out(.0025, .0050)), on(x, lowz + w * .16, out(.0050, .0165)), on(x, z + w * .62, out(.0050, .0145)), on(x, z + w, out(.0025, .0045))])
+            if 3 <= i <= 22:                                       # a touch of colour along its lower edge over the iris
+                thin = math.sin(math.pi * (i - 3) / 19) ** .6
+                tint.append([on(x, lowz + .0004 * k, out(.0025, .0050) + .0014), on(x, lowz + .0004 * k + w * .24 * thin, out(.0050, .0165) + .0008)])
         self._ribbon('lash', 'lash', rows, P)
-        # thin points that leave the band toward the outer corner, each curling up and out to a tip
+        self._ribbon('lash tint', 'lash_tint', tint, P)
+        # two small points above its end, and a thin short one at the corner by the nose
         V, F = [], []
-        for u, dx, dz, wide in ((.55, .020, .027, .15), (.76, .034, .025, .16), (.93, .046, .019, .15)):
-            w = weight(u) * heavy
-            a = on(S.x(u - wide / 2), S.upper(u - wide / 2, open) + w * .75, .0140)
-            b = on(S.x(u + wide / 2), S.upper(min(1, u + wide / 2), open) + w * .70, .0140)
-            base = (a + b) / 2
-            tip = on(S.x(u) + dx * k, S.upper(min(1, u), open) + w * .75 + dz * k * (open - .8 * shut), .0200)
-            half = base.lerp(tip, .55) + Vector((.002 * k, -.002 * k, -.005 * k * (open - shut)))
+        def point(a, b, tip, bend):
+            nonlocal V, F
+            half = ((a + b) / 2).lerp(tip, .55) + bend
             n = len(V)
-            V += [a, b, half + (b - base) * .45, half + (a - base) * .45, tip]
+            V += [a, b, half + (b - a) * .22, half + (a - b) * .22, tip]
             F += [(n, n + 1, n + 2, n + 3), (n + 3, n + 2, n + 4)]
+        for u, dx, dz in ((.68, .016, .019), (.90, .020, .014)):
+            w = weight(u) * heavy
+            a, b = (on(S.x(u + d), S.upper(min(1, u + d), open) + w * .80, .0135) for d in (-.07, .07))
+            tip = on(S.x(u) + dx * k, S.upper(u, open) + w * .90 + dz * k * (open - .7 * shut), .0175)
+            point(a, b, tip, Vector((.001 * k, 0, -.002 * k * (open - shut))))
+        a, b = (on(S.x(-.96 + d), S.upper(-.96 + d, open) + .001 * k, .0055) for d in (.0, .10))
+        point(a, b, on(S.x(-.96) - .009 * k, S.upper(-.96, open) - .006 * k, .0045), Vector((0, 0, .001 * k)))
         P['lash tufts'] = ('lash', V, F)
         # The lid's inner wall, seen from the side: its thickness under the upper lid is dark as the lash, and from there back to the white
         # it takes the white's own shaded colour, so that no skin shows inside the eye. Both lie on the very points of the wall
@@ -423,7 +442,9 @@ class Eye:
             x, z, _ = _rim(S, t, open); n = _outward(S, x, z); turned, edge = _inner(self, t, open)
             nudge = Vector((-n.x * .0011 * k, -.0011 * k, -n.y * .0011 * k))
             rim = Vector((x, self.surface.y(x, z) - .0047 * k, z))
-            if t <= .5001: under.append((t, [rim + nudge, turned + nudge]))
+            if t <= .5001:                                  # its dark part dies away toward the nose: a block there reads as a hole
+                deep = _ease((S.u(x) + .75) / .7)
+                under.append((t, [rim + nudge, rim.lerp(turned, .08 + .92 * deep) + nudge]))
             wall.append((t, turned + nudge, edge + nudge))
         self._ribbon('lid line', 'lash', [r for _, r in sorted(under, key=lambda q: q[0])], P)
         V = [p for _, a, b in wall for p in (a, b)]; n = len(wall)
