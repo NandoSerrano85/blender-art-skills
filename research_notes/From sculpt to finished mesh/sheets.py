@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 RED = .03
 ASK = {'ball': (2000, True), 'head': (2000, True), 'rock': (2000, False), 'creature': (6000, True), 'shells': (6000, False)}
-VIEW = {'dumbbell': (20, 20), 'chair': (35, 20), 'sleeve': (25, 35), 'horned': (20, 10), 'ball': (25, 10), 'head': (30, 5), 'rock': (20, 30), 'creature': (55, 10), 'shells': (40, 15)}      # turned, looking down
+VIEW = {'sword': (25, 10), 'dumbbell': (20, 20), 'chair': (35, 20), 'sleeve': (25, 35), 'horned': (20, 10), 'ball': (25, 10), 'head': (30, 5), 'rock': (20, 30), 'creature': (55, 10), 'shells': (40, 15)}      # turned, looking down
 
 
 def material(name, colour=None, attribute=None):
@@ -70,21 +70,24 @@ def sheet(name):
 def review():
     """The shapes the first review round broke the skin with: each sculpt beside its skin, on one sheet."""
     rows = []
-    for name, faces, sym in (('dumbbell', 1500, True), ('chair', 5000, True), ('sleeve', 1500, False), ('horned', 5000, True), ('creature', 6000, True)):
+    for name, faces, sym in (('dumbbell', 1500, True), ('chair', 5000, True), ('sword', 1500, False)):
         reset(); o = MESHES[name](); o.name = name; r = quads.skin(o, faces, symmetric=sym, quiet=True); low = r['low']; bpy.context.view_layer.update()
         wear(o, material('clay', (.55, .42, .34))); wear(low, material('skin', (.35, .5, .62)))
         wire = low.copy(); wire.data = low.data.copy(); bpy.context.scene.collection.objects.link(wire); wear(wire, material('ink', (.01, .01, .015)))
         m = wire.modifiers.new('w', 'WIREFRAME'); m.thickness = max(o.dimensions) * .0018; m.use_even_offset = False; m.offset = 0
+        if name == 'sword':                                  # laid on its side, so that all of it is in the picture
+            for x in (o, low, wire): x.rotation_euler.y = math.pi / 2
+            bpy.context.view_layer.update()
         stage(o); tmp = os.path.join(HERE, '_shot.png')
         got = [shot(tmp, (o,), (low, wire)), shot(tmp, (low, wire), (o,))]; os.remove(tmp)
         said = f'{r["faces"]:,} quads of {faces:,}' + (' symmetric' if r['symmetric'] else ' (could not be sewn: not symmetric)' if sym else '')
-        rows.append((got, f'{name}: {said}; missed {r["missed"]["max_mm"]:.1f} mm, p99 {r["missed"]["p99_mm"]:.2f}; {len(r["lost"])} lost, {r["crossing"]} crossing, {r["tries"]} tries'))
+        rows.append((got, f'{name}: {said}; missed {r["missed"]["max_mm"]:.1f} mm, p99 {r["missed"]["p99_mm"]:.2f}; {len(r["lost"])} lost, {r["crossing"]} crossing, {r["tries"]} tries' + (f'; a part is {max(r["narrow"], key=lambda w: w["was_mm"] - w["is_mm"])["is_mm"]:.0f} of {max(r["narrow"], key=lambda w: w["was_mm"] - w["is_mm"])["was_mm"]:.0f} mm wide' if r['narrow'] else '')))
         print(rows[-1][1], flush=True)
     out = Image.new('RGB', (1120, 590 * len(rows)), (255, 255, 255)); d = ImageDraw.Draw(out)
     for i, (got, t) in enumerate(rows):
         for k, im in enumerate(got): out.paste(im, (k * 560, i * 590 + 30))
         d.text((10, i * 590 + 8), t, fill=(0, 0, 0), font_size=18)
-    out.save(os.path.join(HERE, 'review.jpg'), quality=72)
+    out.save(os.path.join(HERE, 'review.jpg'), quality=68)
 
 
 for n in sys.argv[1:] or [*ASK, 'review']: review() if n == 'review' else sheet(n)

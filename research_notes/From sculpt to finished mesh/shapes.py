@@ -113,4 +113,23 @@ def sleeve():
     bm=bmesh.new(); bmesh.ops.create_cone(bm,cap_ends=False,segments=96,radius1=.06,radius2=.04,depth=.3)
     bmesh.ops.subdivide_edges(bm,edges=[e for e in bm.edges if abs(e.verts[0].co.z-e.verts[1].co.z)>.1],cuts=40,use_grid_fill=True)
     o=obj('sleeve',bm); o.modifiers.new('s','SOLIDIFY').thickness=.008; return o
-MESHES={'ball':ball,'rock':rock,'creature':creature,'shells':shells,'head':head,'chair':chair,'horned':horned,'hand':hand,'dumbbell':dumbbell,'sleeve':sleeve}
+def sword():
+    """a blade of 800 x 50 x 6 mm with a thin edge, a guard, a grip and a pommel"""
+    bm=bmesh.new()
+    # blade: a flat diamond section, 800 x 50 x 6 mm, with a point
+    secs=[(0,.025),(.2,.025),(.4,.025),(.6,.025),(.74,.022),(.8,.001)]
+    rings=[]
+    for i in range(81):
+        z=i*.01
+        for (z0,w0),(z1,w1) in zip(secs,secs[1:]):
+            if z0<=z<=z1: w=w0+(w1-w0)*(z-z0)/(z1-z0)
+        t=.003 if z<.78 else .003*(.8-z)/.02+.0004
+        rings.append([bm.verts.new((x,y,z)) for x,y in ((w,0),(w*.5,t),(0,t*1.05),(-w*.5,t),(-w,0),(-w*.5,-t),(0,-t*1.05),(w*.5,-t))])
+    for a,b in zip(rings,rings[1:]):
+        for k in range(8): bm.faces.new((a[k],a[(k+1)%8],b[(k+1)%8],b[k]))
+    bm.faces.new(rings[0][::-1]); bm.faces.new(rings[-1])
+    for size,at in (((.18,.03,.025),(0,0,-.0125)),((.03,.022,.17),(0,0,-.11)),((.045,.035,.035),(0,0,-.2))):
+        made=bmesh.ops.create_cube(bm,size=1)['verts']
+        for v in made: v.co=Vector((v.co.x*size[0],v.co.y*size[1],v.co.z*size[2]))+Vector(at)
+    recalc(bm); return fuse(obj('sword',bm),.0015)
+MESHES={'ball':ball,'rock':rock,'creature':creature,'shells':shells,'head':head,'chair':chair,'horned':horned,'hand':hand,'dumbbell':dumbbell,'sleeve':sleeve,'sword':sword}

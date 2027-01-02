@@ -39,11 +39,11 @@ Where shells overlap, part of the sculpt lies inside another shell and no skin s
 
 ## Decisions
 1. Extend `quads`: `quads.skin` is openings capped, voxel skin, QuadriFlow, laid back on the sculpt; `quads.compare` is the two-way report in mm and % with the lost parts. `quads.remesh` is unchanged for its callers.
-2. Up to five tries, each on another input: 8, 8 thickened, 24, 40 thickened and 16 thickened faces of rough skin to a quad. A try is the last when nothing is lost, nothing stands more than 2 % off, nothing crosses, it is in one piece and closed.
-3. The choice between tries: one that holds together before one that does not; then the share of the sculpt lost plus what stands off over 2 %; then crossing faces; then p99.
+2. Up to five tries, each on another input: 8, 8 thickened, 24, 40 thickened and 16 thickened faces of rough skin to a quad. A try is the last when nothing is lost or narrowed, nothing stands more than 2 % off, nothing crosses, the pieces are as the sculpt has them and it is closed.
+3. The choice between tries: one that holds together before one that does not; then the one with no pieces melted together; then the share of the sculpt lost plus what stands off over 2 %; then crossing faces; then how much a thin part narrowed; then p99.
 4. A part counts as lost where the sculpt is farther from the result than 1.5 % of its size or one whole quad, whichever is more.
-5. Symmetry only when asked. QuadriFlow leaves the two halves unsewn: each border point is paired with its mirror image on the other half, and pairs are welded or, across a gap, bridged. Nothing is filled. A try that cannot be sewn into one piece is thrown away; where none can, the skin is laid without symmetry and that is said.
-6. Openings up to three quads across are capped in a copy and named; a wider one is refused unless `close_openings=True`. Distances are measured against the sculpt as it is.
+5. Symmetry only when asked. QuadriFlow leaves the two halves unsewn, each often closed by a lid of its own in the mirror plane: the lids are deleted, each border point is paired with its mirror image on the other half, and pairs are welded or, across a gap of at most a quad, bridged. Nothing is filled. A try that cannot be sewn into one piece, or comes out inside out, is thrown away; where none can, the skin is laid without symmetry and that is said.
+6. Openings up to three quads across, and under 15 % of the size, are capped in a copy and named; a wider one is refused unless `close_openings=True`. Distances are measured against the sculpt as it is.
 7. A skin that leaves any point more than 1 % of the size away is reported as the best try, with the place.
 8. No smoothing of the input (`calm=False`): on a voxel skin it took small detail off.
 9. Shrinkwrap `NEAREST_SURFACEPOINT` in the hand retopology set-up.
@@ -66,23 +66,26 @@ Made by `sheets.py` on 5.3.1. `ball.jpg` to `shells.jpg`: sculpt, wire, result, 
 
 | Mesh | Faces asked / got | Missed, max / p99 (mm) | Lost parts |
 |---|---|---|---|
-| Ball | 2,000 / 1,624 | 5.2 / 1.4 | 0 |
-| Head | 2,000 / 1,744 | 3.3 / 0.8 | 0 |
+| Ball | 2,000 / 1,827 | 2.4 / 0.9 | 0 |
+| Head | 2,000 / 1,954 | 5.1 / 0.7 | 0 |
 | Rock | 2,000 / 1,939 | 36 / 18 | 0 |
 | Creature | 6,000 / 5,850 | 5.2 / 2.0 | 0 |
 | Five shells | 6,000 / 5,627 | 9.2 / 1.9 | 0 |
-| Dumbbell | 1,500 / 1,494 | 2.8 / 1.2 | 0 |
-| Chair | 5,000 / 4,869 | 8.9 / 4.9 | 0 |
-| Sleeve, 8 mm wall | 1,500 / 1,400 | 7.5 / 5.6 | 0 |
-| Horned head | 5,000 / 4,824 | 11.1 / 3.5 | 2 |
+| Dumbbell | 1,500 / 1,440 | 2.3 / 1.2 | 0 |
+| Chair | 5,000 / 4,958 | 5.4 / 2.8 | 0 |
+| Sleeve, 8 mm wall | 1,500 / 1,482 | 1.5 / 0.4 | 0 |
+| Horned head | 5,000 / 4,824 | 11.0 / 3.5 | 2 |
+| Sword, 1 m, blade 50 x 6 mm | 1,500 / 1,418 | 8.8 / 6.7 | 0 |
 
 What is weak:
-- The dumbbell's bar comes out wobbly, and it and the chair's slats cannot be sewn: asked for symmetric, they come out without it, and say so.
-- The horned head loses two small parts and has 6 crossing faces.
+- The sword's blade comes out wavy and in places 35 of 50 mm wide; at 5,000 faces it was worse (24 of 50 mm, 5 parts lost). The skin says so with both widths. The voxel step wears thin edges off, and laying the points back does not bring them out.
+- The chair's slats and the dumbbell's bar are wavy.
+- The horned head loses two small parts and has 6 crossing faces; the five shells have 16.
 - The sleeve's rim is uneven; the chair's sharp edges are rounded.
 - The rock's sharp cuts come out chamfered and its fine roughness smoothed. A normal map has to carry them.
 - The ball's fine bumps and the head's nostril are smoothed away.
 - The edge flow ignores the features: no rings round eyes or mouth. Draw those by hand.
+- The figures in the two tables above (thin parts, budgets) and the times were measured before the second review round; the picture differs by a few millimetres since.
 
 ## Same result, and cost
 The same input gave the same mesh twice in one run and in two processes (ball, creature, five shells, measured before the thickened tries). It is not promised: where faces of a try cross, Blender's voxel remesh and QuadriFlow can differ from run to run. `quads.remesh` gives the same mesh as before this work on 20 models (blobs, the five meshes, the kit's body, head, garment and parts).

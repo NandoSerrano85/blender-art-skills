@@ -5,13 +5,13 @@ of a light mesh (mesh_check.topology, corners, middle; figure_check.loops on any
 """
 import contextlib, io, math, os
 
-SECONDS = 60
+SECONDS = 140
 
 from harness import OUT, case, expect, flagged, main, metric, use
 
 use('blender-textures', 'blender-modeling', 'blender-character-animation', 'blender-character-modeling')
 import bpy, bmesh
-from mathutils import Vector
+from mathutils import Matrix, Vector
 import figure as f, figure_check as fc, mesh_check, motion, quads, retopo, uv_bake as u
 
 
@@ -215,7 +215,7 @@ def _():
     o = star(5, 'five'); expect(not mesh_check.topology(o, quiet=True)['notes'], 'a five-way point on a flat disc was reported')
     o.data.vertices[0].co.z = .15; o.data.update(); t = mesh_check.topology(o, quiet=True); expect(t['on crease'] == 1 and flagged(t['notes'], 'on a crease'), str(t))
     o = star(5, 'elbow'); bones = {'upper arm.L': ((-.3, 0, -.03), (0, 0, -.03), None), 'forearm.L': ((0, 0, -.03), (.3, 0, -.03), 'upper arm.L')}      # the joint under the skin
-    t = mesh_check.topology(o, motion.rig('r', bones), quiet=True); expect(t['on joint'] == 1 and flagged(t['notes'], 'elbow'), str(t))
+    t = mesh_check.topology(o, motion.rig('r', bones), quiet=True); expect(t['on joint'] == 1 and flagged(t['notes'], 'sit on an elbow'), str(t))
     bm = bmesh.new(); bmesh.ops.create_cube(bm, size=.1); cube = obj('cube', bm, smooth=False)
     expect(not mesh_check.topology(cube, quiet=True)['notes'], 'the corners of a cube are three-way points and belong there')
 
@@ -393,6 +393,10 @@ def _():
     expect(pieces(r['low']) == 1 and r['pieces'] == 0 and quads._open_edges(r['low'].data) == 0, f'{pieces(r["low"])} pieces: {r["notes"]}')
     expect(r['symmetric'] or flagged(r['notes'], 'not symmetric'), str(r['notes']))
     expect(not [p for p in r['low'].data.polygons if all(abs(r['low'].data.vertices[i].co.x) < 1e-6 for i in p.vertices)], 'faces lie in the mirror plane')
+    real = quads._sew; quads._sew = lambda me: False                # as when no try can be sewn
+    try: r = quads.skin(quad_ball('unsewn'), 300, symmetric=True, quiet=True, tries=1)
+    finally: quads._sew = real
+    expect(not r['symmetric'] and flagged(r['notes'], 'not symmetric'), f'{r["symmetric"]} {r["notes"]}')
 
 
 def halves(name, gap):
@@ -422,6 +426,8 @@ def _():
     for gap in (0, .006):
         o = halves(f'h{gap}', gap); n = len(o.data.polygons); ok = quads._sew(o.data)
         expect((len(o.data.polygons) > n) == (gap > 0), f'gap {gap}: {n} faces, then {len(o.data.polygons)}; a gap is bridged, not dragged shut')
+        bm = bmesh.new(); bm.from_mesh(o.data); wrong = sum(len(e.link_faces) == 2 and not e.is_contiguous for e in bm.edges); bm.free()
+        expect(not wrong, f'gap {gap}: {wrong} edges between faces turned opposite ways')
         expect(ok and pieces(o) == 1 and quads._open_edges(o.data) == 0 and all(len(p.vertices) == 4 for p in o.data.polygons), f'gap {gap}: {ok}, {pieces(o)} pieces')
     o = halves('odd', 0); bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.delete(bm, geom=[x for x in bm.faces if x.calc_center_median().x > 0 and x.calc_center_median().z > .05], context='FACES'); bm.to_mesh(o.data); bm.free()
     expect(not quads._sew(o.data), 'a half that is cut short was called sewn')
@@ -668,10 +674,264 @@ def _():
     img.filepath_raw = path; img.file_format = 'PNG'; img.save()
     img.pixels.foreach_set([.9, .5, .7, 1] * (64 * 64)); img.update()
     expect(u.flatness(img, quiet=True)['share'] > .9, 'the old file was read')
+    share = [u.flatness(painted('angle', 1.0), angle=a, quiet=True)['share'] for a in (20, 80)]; expect(share[0] > .9 and share[1] < .1, f'{share}')
     r = u.flatness(painted('third', .35), quiet=True); expect(flagged(r['notes'], 'leans'), str(r))
     low = grid('half', 1, 1); uv = low.data.uv_layers.active or low.data.uv_layers.new()
     for d, p in zip(uv.uv, ((0, .5), (1, .5), (1, 1), (0, 1))): d.vector = p
     r = u.flatness(painted('under', .5), low, quiet=True); expect(r['share'] < .05, f'pixels outside the UVs were counted: {r}')
+
+
+
+# ------------------------------------------------------------------ the second review round
+def sphere_(name, sub=5, r=.1):
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r); return obj(name, bm)
+
+
+def signed(me):
+    bm = bmesh.new(); bm.from_mesh(me); v = bm.calc_volume(signed=True); bm.free(); return v
+
+
+def texts(notes, *words): return [n for n in notes if all(w in str(n) for w in words)]
+
+
+@case('a sculpt with a beak comes out symmetric and the right way out')
+def _():
+    o = sphere_('beak')
+    for v in o.data.vertices: v.co.y -= .05 * max(0, 1 - (v.co - Vector((0, -.1, 0))).length / .04)
+    r = quads.skin(o, 1200, symmetric=True, quiet=True)
+    expect(r['symmetric'] and signed(r['low'].data) > 0, f'symmetric {r["symmetric"]}, volume {signed(r["low"].data)}')
+
+
+@case('a bar across the middle is sewn: the lids over the halves are taken out')
+def _():
+    bm = bmesh.new()
+    for x in (-.12, .12):
+        for v in bmesh.ops.create_icosphere(bm, subdivisions=5, radius=.06)['verts']: v.co.x += x
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=32, radius1=.008, radius2=.008, depth=.2, matrix=Matrix.Rotation(math.pi / 2, 4, 'Y'))
+    o = obj('dumbbell', bm); m = o.modifiers.new('r', 'REMESH'); m.mode, m.voxel_size = 'VOXEL', .002
+    r = quads.skin(o, 1500, symmetric=True, quiet=True)
+    expect(r['symmetric'] and not r['pieces'] and signed(r['low'].data) > 0, f'{r["symmetric"]} {r["pieces"]}')
+
+
+@case('a hole far from the middle is not bridged into a tube')
+def _():
+    o = halves('far', 0.0); bm = bmesh.new(); bm.from_mesh(o.data)
+    one = max(bm.faces, key=lambda f: f.calc_center_median().x); c = one.calc_center_median()
+    two = min(bm.faces, key=lambda f: (f.calc_center_median() - Vector((-c.x, c.y, c.z))).length)        # its mirror image: a hole in each half, alike
+    bmesh.ops.delete(bm, geom=[one, two], context='FACES_ONLY'); bm.to_mesh(o.data); bm.free()
+    n = len(o.data.polygons); ok = quads._sew(o.data)
+    expect(not ok and len(o.data.polygons) <= n, f'sewn {ok}, {n} faces then {len(o.data.polygons)}')
+
+
+@case('a turned skin is thrown away')
+def _():
+    o = sphere_('turned'); real = quads._volume
+    quads._volume = lambda me: -1.0
+    try: said = ''; quads.skin(o, 500, quiet=True, tries=1)
+    except RuntimeError as e: said = str(e)
+    finally: quads._volume = real
+    expect('inside out' in said, f'{said!r}')
+
+
+@case('beads that stand apart are counted as the sculpt has them, and melting them is said')
+def _():
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=4, radius=.1)
+    for v in bmesh.ops.create_icosphere(bm, subdivisions=3, radius=.012)['verts']: v.co.x += .1135
+    o = obj('bead', bm); me = quads._evaluated(o); expect(quads._wanted(me, .2) == 2, f'{quads._wanted(me, .2)}')
+    bm = bmesh.new(); bm.from_mesh(me)
+    for v in bmesh.ops.create_icosphere(bm, subdivisions=3, radius=.03)['verts']: v.co.x -= .1
+    bm.to_mesh(me); bm.free(); expect(quads._wanted(me, .2) == 2, 'a piece that runs into the ball is part of it')
+    bpy.data.meshes.remove(me)
+    r = quads.skin(o, 150, quiet=True, tries=1)
+    expect(r['melted'] == 1 and texts(r['notes'], 'melted together'), f'{r["melted"]} {r["notes"]}')
+    expect(quads._score((0, 0), 0, 0, 0, 0, 0, melted=0) < quads._score((0, 0), 0, 0, 0, 0, 0, melted=1), 'the right number of pieces wins')
+    expect(not quads._enough([], 0, 0, 0, 0, melted=1), 'melted is not enough')
+    expect(quads._score((0, 0), 0, 0, 0, 0, 0) < quads._score((0, 0), 0, .1, 0, -2, 0), 'fewer pieces than the rough skin is no merit')
+    expect(quads._score((0, 0), 0, 0, 0, 0, 0, narrow=.9) < quads._score((0, 0), 0, .01, 0, 0, 0), 'a lost part is worse than a narrow one')
+
+
+@case('compare says an opening that the light mesh closes, and a spike over it')
+def _():
+    def tube(name, caps):
+        bm = bmesh.new(); bmesh.ops.create_cone(bm, cap_ends=caps, segments=64, radius1=.06, radius2=.06, depth=.3)
+        bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) > .1], cuts=20, use_grid_fill=True); return obj(name, bm)
+    high = tube('high', False)
+    said = quads.compare(tube('same', False), high, quiet=True)['notes']; expect(not said, f'{said}')
+    said = quads.compare(tube('plugged', True), high, quiet=True)['notes']; expect(texts(said, 'closes 2 openings'), f'{said}')
+    o = tube('spiked', True); bm = bmesh.new(); bm.from_mesh(o.data)
+    top = max((f for f in bm.faces if len(f.verts) > 4), key=lambda f: f.calc_center_median().z)
+    tip = bmesh.ops.poke(bm, faces=[top])['verts'][0]; tip.co.z += .1; bm.to_mesh(o.data); bm.free()
+    r = quads.compare(o, high, quiet=True); expect(r['stray']['max_mm'] > 50, f'{r["stray"]}')
+
+
+@case('a blade that came back narrow is named with its widths')
+def _():
+    def blade(name, w):
+        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1); bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=40, use_grid_fill=True)
+        for v in bm.verts: v.co.x *= w; v.co.y *= .006; v.co.z *= .8
+        return obj(name, bm)
+    high = blade('sharp', .05)
+    r = quads.compare(blade('fine', .049), high, quiet=True); expect(not r['narrow'], f'{r["narrow"]}')
+    r = quads.compare(blade('tip', .002), blade('fine tip', .008), quiet=True); expect(not r['narrow'], f'6 mm of 800 is no narrowed part: {r["narrow"]}')
+    r = quads.compare(blade('worn', .03), high, quiet=True); w = r['narrow'][0] if r['narrow'] else None
+    expect(w and abs(w['was_mm'] - 50) < 5 and abs(w['is_mm'] - 30) < 5 and texts(r['notes'], 'mm wide')[0].severity == 'should fix', f'{r["narrow"]} {r["notes"]}')
+    r = quads.compare(blade('thin', .018), high, quiet=True); expect(texts(r['notes'], 'mm wide') and texts(r['notes'], 'mm wide')[0].severity == 'must fix', f'{r["notes"]}')
+
+
+@case('a small opening is closed only while it is small beside the thing')
+def _():
+    o = quad_ball('lid', move=lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.calc_center_median().z > .08], context='FACES'))
+    me = quads._evaluated(o)
+    try: quads._solid(me, 'lid', False, Matrix(), 1000, 12); said = ''
+    except ValueError as e: said = str(e)
+    bpy.data.meshes.remove(me); expect('wide opening' in said, f'{said!r}')
+
+
+@case('a thing of two millimetres gets its skin')
+def _():
+    bpy.ops.mesh.primitive_torus_add(major_radius=.001, minor_radius=.00025, major_segments=64, minor_segments=24); o = bpy.context.object
+    r = quads.skin(o, 6000, quiet=True, tries=1)
+    expect(r['faces'] > 200 and r['missed']['max_percent'] < 3, f'{r["faces"]} {r["missed"]}')
+
+
+@case('never more faces than asked, and the mode is put back')
+def _():
+    o = sphere_('over', 5); 
+    for n in (400, 500, 1200):
+        low = quads.remesh(o, n, method='quadriflow', quiet=True); expect(len(low.data.polygons) <= n, f'{len(low.data.polygons)} of {n}')
+    o = sphere_('budget'); bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.object.mode_set(mode='EDIT')
+    r = quads.skin(o, 700, quiet=True, tries=1); mode = bpy.context.object.mode; bpy.ops.object.mode_set(mode='OBJECT')
+    expect(r['faces'] <= 700 and len(r['low'].data.polygons) <= 700 and mode == 'EDIT', f'{r["faces"]} {mode}')
+
+
+@case('a try with thin parts thickened is among them')
+def _(): expect(any(thick for _, thick in quads.TRIES) and any(not thick for _, thick in quads.TRIES), f'{quads.TRIES}')
+
+
+@case('stopped by hand, skin leaves no working meshes behind')
+def _():
+    o = sphere_('stop'); before = (set(bpy.data.objects), set(bpy.data.meshes)); real = quads._halves
+    def stop(*a): raise KeyboardInterrupt
+    quads._halves = stop
+    try: quads.skin(o, 300, quiet=True, tries=1)
+    except KeyboardInterrupt: pass
+    finally: quads._halves = real
+    expect((set(bpy.data.objects), set(bpy.data.meshes)) == before, f'{set(bpy.data.objects) - before[0]} {set(bpy.data.meshes) - before[1]}')
+
+
+@case('a slit down the middle is said however wide, and a front opening is not')
+def _():
+    for gap in (.0015, .005):
+        r = retopo.finish(drawn(bumped(), gap=gap), quiet=True)
+        expect(texts(r['notes'], 'middle line') and texts(r['notes'], 'middle line')[0].severity == 'must fix' and texts(r['notes'], 'open'), f'gap {gap}: {r["notes"]}')
+    o = halves('apart', .004)
+    got = mesh_check.retopology(o, quiet=True, mirrored=True); expect(texts(got, 'middle line') and texts(got, 'middle line')[0].severity == 'must fix', f'{got}')
+    expect(texts(mesh_check.middle(o, quiet=True), 'middle line')[0].severity == 'note', 'unasked it is a note')
+    cuffs = quad_ball('cuffs', move=lambda bm: bmesh.ops.delete(bm, geom=[f for f in bm.faces if abs(f.calc_center_median().x) > .085], context='FACES'))
+    expect(not mesh_check.middle(cuffs, mirrored=True, quiet=True), f'{mesh_check.middle(cuffs, mirrored=True, quiet=True)}')
+
+
+@case('retopology says a turned face, a hole, a doubled face and an inward skin')
+def _():
+    def broken(name, what):
+        o = quad_ball(name); bm = bmesh.new(); bm.from_mesh(o.data); bm.faces.ensure_lookup_table()
+        if what == 'turned': bm.faces[0].normal_flip()
+        if what == 'hole': bmesh.ops.delete(bm, geom=[bm.faces[0]], context='FACES_ONLY')
+        if what == 'doubled': bmesh.ops.duplicate(bm, geom=[bm.faces[0]])
+        if what == 'inward': bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
+        bm.to_mesh(o.data); bm.free(); return o
+    expect(not mesh_check.retopology(broken('clean', ''), quiet=True), f'{mesh_check.retopology(broken("clean2", ""), quiet=True)}')
+    for what, word in (('turned', 'opposite'), ('hole', 'open edges'), ('doubled', 'another face'), ('inward', 'inward')):
+        got = mesh_check.retopology(broken(what, what), quiet=True); expect(got, f'{what}: sound')
+
+
+@case('a thin board has its corners said as a note, a crate as a should fix')
+def _():
+    def box(name, x, y, z):
+        bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
+        for v in bm.verts: v.co.x *= x; v.co.y *= y; v.co.z *= z
+        return obj(name, bm)
+    got = mesh_check.corners(box('top', 1.2, .7, .03), quiet=True); expect(got and any(n.severity == 'note' for n in got), f'{got}')
+    got = mesh_check.corners(box('crate', 1, 1, 1), quiet=True); expect([n.severity for n in got] == ['should fix'], f'{got}')
+    slab = box('slab', 1, 1, .1); bm = bmesh.new(); bm.from_mesh(slab.data); bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > .5], cuts=60, use_grid_fill=True); bm.to_mesh(slab.data); bm.free()
+    got = mesh_check.corners(slab, quiet=True); expect([n.severity for n in got] == ['should fix'], f'a slab a tenth thick is no rim: {got}')
+
+
+@case('the second half of a Rigify limb is no joint, and limbs not found are named')
+def _():
+    def rig(name, bones):
+        a = bpy.data.armatures.new(name); o = bpy.data.objects.new(name, a); bpy.context.scene.collection.objects.link(o); bpy.context.view_layer.objects.active = o
+        bpy.ops.object.mode_set(mode='EDIT'); made = {}
+        for n, parent, h, t in bones:
+            b = a.edit_bones.new(n); b.head, b.tail = h, t; b.parent = made.get(parent); made[n] = b
+        bpy.ops.object.mode_set(mode='OBJECT'); return o
+    o = rig('rigify', [('DEF-upper_arm.L', None, (0, 0, 1), (.1, 0, 1)), ('DEF-forearm.L', 'DEF-upper_arm.L', (.1, 0, 1), (.2, 0, 1)), ('DEF-forearm.L.001', 'DEF-forearm.L', (.2, 0, 1), (.3, 0, 1))])
+    joints = mesh_check._joint_points(o); expect(len(joints) == 1, f'{joints}')
+    missing = mesh_check._unfound(joints); expect(missing == ['one elbow', 'knees', 'wrists', 'ankles'], f'{missing}')
+    limbs = fc._limbs(o, ('forearm',)); arm = [v for k, v in limbs.items() if k.startswith('forearm')]
+    expect(len(arm) == 1 and abs(arm[0][1].x - .3) < 1e-5, f'{arm}')
+    got = mesh_check.topology(quad_ball('any'), o, quiet=True)['notes']; expect(texts(got, 'not known by name', 'knees'), f'{got}')
+    got = fc.loops(sphere_('hidden', 3, 2.0), o, parts=('upper arm',), quiet=True); expect(got['rings'] and all(k.startswith('upper arm') for k in got['rings']), f'{got}')
+    cyl = sphere_('arm', 3, .5); got = fc.loops(cyl, o, quiet=True)['notes']; expect(texts(got, 'not known by name') or texts(got, 'does not lie inside'), f'{got}')
+
+
+@case('snap settings of before the first set-up come back after the last finish')
+def _():
+    ts = bpy.context.scene.tool_settings; ts.use_snap = False; ts.snap_elements_individual = {'FACE_NEAREST'}
+    if 'retopo tools' in bpy.context.scene: del bpy.context.scene['retopo tools']
+    o = bumped(); first = drawn(o); second = retopo.setup(o, quiet=True)
+    retopo.finish(first, quiet=True); expect(ts.use_snap, 'another is still being drawn')
+    bpy.data.objects.remove(second); retopo.finish(drawn(o), quiet=True)
+    expect(not ts.use_snap and set(ts.snap_elements_individual) == {'FACE_NEAREST'}, f'{ts.use_snap} {set(ts.snap_elements_individual)}')
+
+
+@case('setup refuses what cannot be drawn on, and finds a collection that is on')
+def _():
+    def said(f):
+        try: f(); return ''
+        except ValueError as e: return str(e)
+    e = bpy.data.objects.new('nothing', None); bpy.context.scene.collection.objects.link(e); expect('no surface' in said(lambda: retopo.setup(e)), 'an empty')
+    o = bumped(); o.hide_set(True); expect('hidden' in said(lambda: retopo.setup(o)), 'hidden'); o.hide_set(False)
+    off, on = bpy.data.collections.new('off'), bpy.data.collections.new('on')
+    for c in (off, on): bpy.context.scene.collection.children.link(c)
+    for c in list(o.users_collection): c.objects.unlink(o)
+    off.objects.link(o); on.objects.link(o); bpy.context.view_layer.layer_collection.children['off'].exclude = True
+    low = retopo.setup(o, quiet=True); expect(low.users_collection[0] == on, f'{low.users_collection[0].name}')
+    low.shape_key_add(name='Basis'); n = [tuple(v.co) for v in low.data.vertices]
+    expect('shape keys' in said(lambda: retopo.finish(low)) and n == [tuple(v.co) for v in low.data.vertices], 'shape keys, before anything moved')
+
+
+@case('the distance is said as a share of the size first')
+def _():
+    said = quads._say_compare({k: {'max_mm': 67448.9, 'p99_mm': 1, 'max_percent': 1.3, 'p99_percent': .1} for k in ('missed', 'added')}, 'a', 'b')
+    expect(said.index('1.30 %') < said.index('mm'), said)
+
+@case('finish says what is off the sculpt and what is not sound')
+def _():
+    o = bumped(); low = drawn(o); bm = bmesh.new(); bm.from_mesh(low.data); bm.verts.ensure_lookup_table()
+    far = [f for f in bm.faces if f.calc_center_median().z > .04]; bmesh.ops.delete(bm, geom=far, context='FACES')
+    bmesh.ops.poke(bm, faces=[max(bm.faces, key=lambda f: f.calc_center_median().x)]); bm.to_mesh(low.data); bm.free()
+    got = retopo.finish(low, quiet=True)['notes']
+    expect(texts(got, 'not followed') and texts(got, 'not all quads'), f'{got}')
+
+
+@case('a skin takes its name, and says where it is farthest off')
+def _():
+    o = bumped(stalk=True); r = quads.skin(o, 300, name='mine', quiet=True, tries=1)
+    expect(r['low'].name == 'mine', r['low'].name)
+    low = quad_ball('short'); c = quads.compare(low, o, quiet=True); expect(Vector(c['worst']).z > .11, f'{c["worst"]}')
+
+
+@case('setup takes preview and offset, and finish takes the wire off')
+def _():
+    o = bumped(); low = retopo.setup(o, preview=2, offset=.01, quiet=True)
+    m = low.modifiers; expect(m['Preview'].levels == 2 and abs(m['Shrinkwrap'].offset - .01) < 1e-6, f'{m["Preview"].levels} {m["Shrinkwrap"].offset}')
+    expect(m['Mirror'].merge_threshold < .001, f'{m["Mirror"].merge_threshold}')
+    low = drawn(o); retopo.finish(low, quiet=True); expect(not low.show_wire and not low.show_in_front, 'wire left on')
+
+
+@case('wrists and ankles are among the joints')
+def _(): expect({'hand', 'foot', 'forearm', 'shin'} <= set(mesh_check.JOINTS), f'{mesh_check.JOINTS}')
 
 
 main()

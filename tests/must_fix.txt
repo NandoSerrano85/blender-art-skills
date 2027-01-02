@@ -100,6 +100,7 @@ motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
+quads: half or more of a width of {} is gone in {}: {}
 quads: {} comes in {} more pieces than {}: something thin is cut through
 quads: {} edges of {} are open
 quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r

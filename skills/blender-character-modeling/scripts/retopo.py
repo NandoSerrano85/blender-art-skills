@@ -35,6 +35,17 @@ def _put_back(was):
     if was['individual']: ts.snap_elements_individual = set(was['individual'])
 
 
+def _home(sculpt):
+    """A collection of the sculpt that is switched on in the view layer, to put the new object in."""
+    on = set()
+    def walk(layer):
+        if layer.exclude or layer.hide_viewport or layer.collection.hide_viewport: return
+        on.add(layer.collection)
+        for child in layer.children: walk(child)
+    walk(bpy.context.view_layer.layer_collection)
+    return next((c for c in sculpt.users_collection if c in on), bpy.context.scene.collection)
+
+
 def setup(sculpt, offset=None, preview=1, name=None, middle=0.0, quiet=False):
     """A new object to draw the retopology on: one quad on the front (the sculpt's own -Y) just right of its middle, with Mirror (clipping and
     merging), a Subdivision to preview (`preview` levels) and a Shrinkwrap that keeps it `offset` above the surface (0.4 % of the size
@@ -44,7 +55,11 @@ def setup(sculpt, offset=None, preview=1, name=None, middle=0.0, quiet=False):
     changed. Returns the object."""
     bpy.context.view_layer.update()
     if sculpt.name not in bpy.context.view_layer.objects: raise ValueError(f'{sculpt.name} is in a collection that is left out of the view layer: switch it on, then set up')
-    me = quads._evaluated(sculpt); size = quads._size(me); lo = Vector(map(min, zip(*(v.co for v in me.vertices)))); hi = Vector(map(max, zip(*(v.co for v in me.vertices))))
+    if sculpt.type not in ('MESH', 'CURVE', 'SURFACE', 'META', 'FONT'): raise ValueError(f'{sculpt.name} is a {sculpt.type.lower()}, with no surface to draw on')
+    if not sculpt.visible_get(): raise ValueError(f'{sculpt.name} is hidden, and nothing can be drawn on what is not seen: show it, then set up')
+    me = quads._evaluated(sculpt)
+    if not me.polygons: bpy.data.meshes.remove(me); raise ValueError(f'{sculpt.name} has no faces to draw on')
+    size = quads._size(me); lo = Vector(map(min, zip(*(v.co for v in me.vertices)))); hi = Vector(map(max, zip(*(v.co for v in me.vertices))))
     tree = BVHTree.FromPolygons([v.co.copy() for v in me.vertices], [tuple(p.vertices) for p in me.polygons])
     step = max(1, len(me.vertices) // 4000); off = sorted(tree.find_nearest(Vector((2 * middle - v.co.x, v.co.y, v.co.z)))[3] for v in (me.vertices[i] for i in range(0, len(me.vertices), step))); bpy.data.meshes.remove(me)
     z, w = (lo.z + hi.z) / 2, .06 * size; offset = OFFSET * size if offset is None else offset
@@ -55,13 +70,15 @@ def setup(sculpt, offset=None, preview=1, name=None, middle=0.0, quiet=False):
     pts = [on(middle, z), on(middle + w, z), on(middle + w, z + w), on(middle, z + w)]
     data = bpy.data.meshes.new(name or sculpt.name + ' retopo')
     data.from_pydata([(0 if i in (0, 3) else p.x - middle, p.y - offset, p.z) for i, p in enumerate(pts)], [], [(0, 1, 2, 3)])
-    o = bpy.data.objects.new(data.name, data); sculpt.users_collection[0].objects.link(o)
+    o = bpy.data.objects.new(data.name, data); _home(sculpt).objects.link(o)
     W = sculpt.matrix_world; o.matrix_world = Matrix.Translation(W.translation) @ W.to_quaternion().to_matrix().to_4x4() @ Matrix.Translation((middle, 0, 0))
     m = o.modifiers.new('Mirror', 'MIRROR'); m.use_clip = True; m.use_mirror_merge = True; m.merge_threshold = size * .001
     s = o.modifiers.new('Preview', 'SUBSURF'); s.levels = preview; s.render_levels = preview
     w_ = o.modifiers.new('Shrinkwrap', 'SHRINKWRAP'); w_.target = sculpt; w_.wrap_method = 'NEAREST_SURFACEPOINT'; w_.wrap_mode = 'ABOVE_SURFACE'; w_.offset = offset
     w_.show_in_editmode = True; w_.show_on_cage = True
-    o['retopo'] = json.dumps(_tools())
+    sc = bpy.context.scene
+    if 'retopo tools' not in sc: sc['retopo tools'] = json.dumps(_tools())      # what they were before the first set-up, kept until the last is finished
+    o['retopo'] = 'drawing'
     o.color = (.1, .55, 1, 1); o.show_wire = True; o.show_in_front = True
     ts = bpy.context.scene.tool_settings; ts.use_snap = True; ts.snap_elements_individual = {'FACE_PROJECT'}; ts.use_snap_translate = True
     quads._only(o); o.data.polygons.foreach_set('use_smooth', [True]); bpy.context.view_layer.update()
@@ -84,6 +101,8 @@ def finish(low, subdivide=0, offset=0.0, quiet=False):
     mirror, sub, wrap = mods['MIRROR'], mods['SUBSURF'], mods['SHRINKWRAP']
     if low.get('retopo') == 'finished' and not wrap: raise ValueError(f'{low.name} is finished already: there is nothing left to apply')
     if not wrap or not wrap.target: raise ValueError(f'{low.name} has no Shrinkwrap to a sculpt: start with retopo.setup(sculpt)')
+    if low.data.shape_keys: raise ValueError(f'{low.name} has shape keys, and a modifier cannot be applied under them: finish it first, add the shapes after')
+    if not low.data.polygons: raise ValueError(f'{low.name} has no faces: draw the mesh, then finish')
     sculpt = wrap.target; size = max(sculpt.dimensions) or 1; notes = []; welded = 0
     if low.data.users > 1: low.data = low.data.copy()
     if mirror:
@@ -106,11 +125,14 @@ def finish(low, subdivide=0, offset=0.0, quiet=False):
             for _ in range(8):
                 hit, n = tree.find_nearest(p)[:2]; p = hit + n * offset; p.x = 0
             low.data.vertices[i].co = p
-    bm = bmesh.new(); bm.from_mesh(low.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(low.data); bm.free()
+    bm = bmesh.new(); bm.from_mesh(low.data); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); still = sum(e.is_boundary for e in bm.edges)
+    if not still and bm.calc_volume(signed=True) < 0: bmesh.ops.reverse_faces(bm, faces=bm.faces[:])          # the guess which way is out can be wrong
+    bm.to_mesh(low.data); bm.free()
     low.show_in_front = False; low.show_wire = False; low.color = (1, 1, 1, 1); low.data.update()
-    if low.get('retopo', 'finished') != 'finished': _put_back(json.loads(low['retopo']))
-    low['retopo'] = 'finished'
-    notes += mesh_check.middle(low, mirrored=True if mirror else None, quiet=True) + mesh_check.topology(low, quiet=True)['notes']
+    low['retopo'] = 'finished'; sc = bpy.context.scene
+    if 'retopo tools' in sc and not any(o.get('retopo') == 'drawing' for o in sc.objects): _put_back(json.loads(sc['retopo tools'])); del sc['retopo tools']
+    notes += mesh_check._plain(low) + mesh_check.middle(low, mirrored=True if mirror else None, quiet=True) + mesh_check.topology(low, quiet=True)['notes']
+    if still and not any('open edges' in n for n in notes): notes.append(note(f'{still} edges of {low.name} are open', 'Right at an opening that is meant; else draw the missing faces'))
     r = quads.compare(low, sculpt, quiet=True); notes += r['notes']
-    finding.done(notes, low.name, 'retopo.finish', quiet, f'{low.name}: {len(low.data.polygons):,} faces on {sculpt.name}, missed {r["missed"]["max_mm"]:.2f} mm at most')
+    finding.done(notes, low.name, 'retopo.finish', quiet, f'{low.name}: {len(low.data.polygons):,} faces on {sculpt.name}, {still} open edges, missed {r["missed"]["max_percent"]:.2f} % of the size ({r["missed"]["max_mm"]:.3g} mm) at most')
     return {'low': low, 'faces': len(low.data.polygons), 'welded': welded, **{k: r[k] for k in ('missed', 'added', 'lost')}, 'notes': notes}

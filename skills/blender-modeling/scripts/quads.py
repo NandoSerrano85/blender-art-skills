@@ -376,6 +376,8 @@ TRIES = ((8, 0), (8, .3), (24, 0), (40, .3), (16, .3))
 # What each try gives QuadriFlow: (faces of the rough skin for each quad asked for, how far what is thinner than three quads is thickened, in
 # quads). It spreads its faces evenly and loses thin parts, on one input and not on another; thickened, they get their share, and the points are
 # laid back on the sculpt after. Neither is better everywhere (the research note for issue 23), so the choice between tries decides.
+OPEN_MOST = .15          # nor is one wider than this share of the size ever closed unasked, however few the faces
+NARROWED = .008          # a thin part has to be narrower by this share of the size too, or a fine tip a few millimetres thick counts
 ADDED = .02              # the skin may stand this share of the sculpt's size off where nothing of it is: beyond it there is a spike or a web
 TOLERANCE = .015         # a point of the sculpt further from the skin than this share of its size, or than a whole quad, belongs to a part that was lost
 NEAR = .01               # a skin that leaves any point of the sculpt further away than this share of its size is the best try, not a good one
@@ -404,8 +406,10 @@ def _shells(me):
 
 def _buried(p, own, shells, eps):
     """Is p inside another closed piece? No skin can reach what lies there."""
-    for k, (tree, lo, hi, closed) in enumerate(shells):
-        if k == own or not closed or any(p[i] < lo[i] or p[i] > hi[i] for i in range(3)): continue
+    for k, shell in enumerate(shells):
+        if k == own: continue
+        tree, lo, hi, closed = shell
+        if not closed or any(p[i] < lo[i] or p[i] > hi[i] for i in range(3)): continue
         if tree.find_nearest(p)[3] <= eps: continue
         votes = 0
         for d in (Vector((.577, .577, .577)), Vector((-.301, .904, .301)), Vector((.123, -.492, .862))):
@@ -469,19 +473,65 @@ def _parts(points, far, reach):
     return sorted(out, key=lambda x: -x['far'])
 
 
+def _narrow(low_tree, high_tree, points, missed, size, mm):
+    """Parts of the sculpt that came back thinner: a blade worn at both edges, a strap, a rod. Along the line from the skin to a missed point,
+    the width is taken back across the sculpt from that point and back across the skin under it. -> [{'centre', 'was_mm', 'is_mm', 'lost': share, 'points'}] worst first."""
+    def ends(tree, m, u):                                           # how far to the surface both ways from a point inside
+        a, b = tree.ray_cast(m, u), tree.ray_cast(m, -u)
+        return (a[3], b[3]) if a[0] is not None and b[0] is not None else None
+    import numpy as np
+    from mathutils.kdtree import KDTree
+    near = KDTree(len(points))
+    for i, p in enumerate(points): near.insert(p, i)
+    near.balance(); eps = size * 2e-4; found = {}
+    for i, p in enumerate(points):
+        d = missed[i]
+        if d < .003 * size: continue
+        q, n = low_tree.find_nearest(p)[:2]; u = (p - q).normalized()
+        if u.dot(n) < .9: continue                                  # the skin stands outside the sculpt here, or the way back is not straight across it
+        start = p - u * eps
+        around = [j for _, j, _ in near.find_range(p, .03 * size)]
+        if len(around) >= 8:
+            X = np.array([points[j] for j in around]); ev, E = np.linalg.eigh(np.cov(X.T))
+            if ev[0] < .15 * ev[1]:                                 # a plate: its width is taken in its own plane, half way through it
+                t = Vector(E[:, 0]); flat = u - t * u.dot(t); m = p - high_tree.find_nearest(p)[1] * eps; e = ends(high_tree, m, t)
+                if flat.length > .5 and e and max(e) < .05 * size: u = flat.normalized(); start = m + t * (e[0] - e[1]) / 2 - u * eps
+        e = ends(high_tree, start, u)
+        if e is None: continue
+        was = e[0] + e[1]
+        if was > .25 * size or d < .12 * was: continue              # only what is thin, and only where it went back far enough to tell
+        into = low_tree.ray_cast(start, -u, was + eps)              # into the skin, and out at its other side
+        if into[0] is None: continue
+        out = low_tree.ray_cast(into[0] - u * eps, -u)
+        if out[0] is None: continue
+        left = out[3] + eps
+        if left >= .75 * was or was - left < NARROWED * size: continue
+        found[i] = (1 - left / was, was, left)
+    if not found: return []
+    at = list(found); out = []
+    for g in _parts([points[i] for i in at], [found[i][0] for i in at], .03 * size):
+        if g['points'] < 8: continue
+        near = sorted((found[i] for i in at if (points[i] - g['centre']).length <= g['size'] * .87 + .001 * size), reverse=True)
+        if not near: continue
+        share, was, left = near[len(near) // 10]                    # not the single worst point
+        out.append({'centre': tuple(g['centre']), 'was_mm': was * mm, 'is_mm': left * mm, 'lost': share, 'points': g['points']})
+    return sorted(out, key=lambda x: -x['lost'])
+
+
 def _compare(low, high_tree, caps, high_points, size, mm):
     """low, the trees and the points are all in one space. Everything is measured against the sculpt as it is. caps: the lids laid over its
     openings, if any: 'stray' is 'added' without the skin that lies over them, to tell a spike from a closed opening."""
     a = _tree(low); missed = [a.find_nearest(p)[3] for p in high_points]
     mine = [v.co.copy() for v in low.vertices][::max(1, len(low.vertices) // 12000)] + _samples(low, low.polygons, 8000)
     added = [high_tree.find_nearest(p)[3] for p in mine]
-    stray = [d for d, p in zip(added, mine) if not caps.find_nearest(p)[3] < d] if caps else added
     edge = math.sqrt(sum(p.area for p in low.polygons) / max(1, len(low.polygons))); tol = max(TOLERANCE * size, edge)
+    stray = [d for d, p in zip(added, mine) if caps.find_nearest(p)[3] > tol] if caps else added      # only what lies on a lid is left out
     away = [i for i, d in enumerate(missed) if d > tol]; pts = [high_points[i] for i in away]
     lost = _parts(pts, [missed[i] for i in away], max(1.5 * edge, tol)) if pts else []
     def two(d): s = sorted(d) or [0]; return {'max_mm': s[-1] * mm, 'p99_mm': s[int(.99 * (len(s) - 1))] * mm, 'max_percent': s[-1] / size * 100, 'p99_percent': s[int(.99 * (len(s) - 1))] / size * 100}
     worst = tuple(high_points[max(range(len(missed)), key=missed.__getitem__)]) if missed else (0, 0, 0)
     return {'missed': two(missed), 'added': two(added), 'stray': two(stray), 'worst': worst, 'share': len(away) / max(1, len(high_points)),
+            'narrow': _narrow(a, high_tree, high_points, missed, size, mm),
             'lost': [{'centre': tuple(x['centre']), 'size_mm': x['size'] * mm, 'far_mm': x['far'] * mm, 'far_percent': x['far'] / size * 100, 'points': x['points']} for x in lost]}
 
 
@@ -493,22 +543,36 @@ def _told(r, name, of):
         cure = 'Try another face count (more is not always better), or make that part an object of its own with its own faces'; n, s = len(big), 's' * (len(big) > 1)
         if worst['far_percent'] > 3: notes.append(must(f'{n} part{s} of {of} not followed by {name}: {where}', cure))
         else: notes.append(should(f'{n} part{s} of {of} not followed by {name}: {where}', cure))
-    if r['stray']['max_percent'] > ADDED * 100: notes.append(should(f'{name} stands up to {r["stray"]["max_mm"]:.1f} mm off {of} where nothing of it is', 'Lay it again with another face count, or look for a spike or a web between two parts'))
+    if r.get('narrow'):
+        w = max(r['narrow'], key=lambda w: (w['lost'] >= .5, w['was_mm'] - w['is_mm'])); where = f'the part of {of} at ({", ".join(f"{c:.2f}" for c in w["centre"])}) is {w["is_mm"]:.3g} of {w["was_mm"]:.3g} mm wide in {name}' + (f', and {len(r["narrow"]) - 1} more places' if len(r['narrow']) > 1 else '')
+        cure = 'Give it more faces, or make it an object of its own with its own faces'
+        if w['lost'] >= .5: notes.append(must(f'half or more of a width of {of} is gone in {name}: {where}', cure))
+        else: notes.append(should(f'a thin part of {of} came back narrower in {name}: {where}', cure))
+    if r['stray']['max_percent'] > ADDED * 100: notes.append(should(f'{name} stands up to {r["stray"]["max_percent"]:.1f} % of its size ({r["stray"]["max_mm"]:.3g} mm) off {of} where nothing of it is', 'Lay it again with another face count, or look for a spike or a web between two parts'))
     return notes
 
 
 def _say_compare(r, name, of):
-    return f'{name} against {of}: missed {r["missed"]["max_mm"]:.2f} mm at most, {r["missed"]["p99_mm"]:.2f} for 99 in 100 ({r["missed"]["max_percent"]:.2f} and {r["missed"]["p99_percent"]:.2f} % of the size); added {r["added"]["max_mm"]:.2f} and {r["added"]["p99_mm"]:.2f} mm'
+    return f'{name} against {of}: missed {r["missed"]["max_percent"]:.2f} % of the size at most, {r["missed"]["p99_percent"]:.2f} % for 99 in 100 ({r["missed"]["max_mm"]:.3g} and {r["missed"]["p99_mm"]:.3g} mm); added {r["added"]["max_percent"]:.2f} and {r["added"]["p99_percent"]:.2f} % ({r["added"]["max_mm"]:.3g} and {r["added"]["p99_mm"]:.3g} mm)'
 
 
 def compare(low, high, quiet=False):
     """How far apart are a light mesh and the sculpt, both ways, and which parts of the sculpt did it lose? {'missed': from the sculpt to the
     light mesh, 'added': from the light mesh to the sculpt (each 'max_mm', 'p99_mm', 'max_percent', 'p99_percent' of the sculpt's largest
-    dimension), 'worst': where the farthest point of the sculpt is, 'lost': [{'centre', 'size_mm', 'far_mm', 'far_percent', 'points'}] worst first, 'stray', 'worst', 'share', 'notes'}. What lies inside another piece of the sculpt is
-    left out. Changes neither."""
+    dimension), 'worst': where the farthest point of the sculpt is, 'share': of the sculpt's samples that lie in parts not followed,
+    'lost': [{'centre', 'size_mm', 'far_mm', 'far_percent', 'points'}] worst first, 'narrow': [{'centre', 'was_mm', 'is_mm', 'lost', 'points'}]
+    thin parts that came back a quarter narrower or more, 'stray': 'added' without the skin on a lid over an opening, 'notes'}. An opening of
+    the sculpt that the light mesh closes is said. What lies inside another piece of the sculpt is left out. Changes neither."""
     a, b = _world(low), _world(high); mm = 1000 * bpy.context.scene.unit_settings.scale_length; size = _size(b)
-    _fill(b); _, own, caps, points = _outside(b); r = _compare(a, own, caps, points, size, mm)
-    r['notes'] = _told(r, low.name, high.name); finding.done(r['notes'], low.name, 'quads.compare', quiet, _say_compare(r, low.name, high.name))
+    openings = _fill(b); _, own, caps, points = _outside(b); r = _compare(a, own, caps, points, size, mm)
+    r['notes'] = _told(r, low.name, high.name)
+    if caps:
+        skin_, tol = _tree(a), TOLERANCE * size
+        shut = [(at, wide) for at, wide in openings if wide > 2 * tol and skin_.find_nearest(caps.find_nearest(at)[0])[3] < tol]
+        if shut:
+            W = high.matrix_world; W = Matrix.Translation(W.translation) @ W.to_quaternion().to_matrix().to_4x4()
+            r['notes'].append(should(f'{low.name} closes {"an opening" if len(shut) == 1 else f"{len(shut)} openings"} of {high.name}: {_opening_list(shut, W, mm)}', 'Take out the faces over it, unless it is meant to be closed'))
+    finding.done(r['notes'], low.name, 'quads.compare', quiet, _say_compare(r, low.name, high.name))
     bpy.data.meshes.remove(a); bpy.data.meshes.remove(b); return r
 
 
@@ -552,7 +616,7 @@ def _solid(me, name, close, to_world, mm, faces):
     area = sum(f.calc_area() for f in bm.faces); flat = abs(bm.calc_volume(signed=True)) < area * size * 1e-3
     left = sum(e.is_boundary for e in bm.edges); bm.free()
     if flat: raise ValueError(f'{name} is a sheet with no inside, and a skin cannot be laid over it. Give it a thickness (a Solidify modifier) first')
-    wide = [o for o in openings if o[1] > OPENING * math.sqrt(area / faces)]
+    wide = [o for o in openings if o[1] > min(OPENING * math.sqrt(area / faces), OPEN_MOST * size)]
     if wide and not close:
         raise ValueError(f'{name} has {len(wide)} wide opening{"s" * (len(wide) > 1)} that a skin would close: {_opening_list(wide, to_world, mm)}. If it is meant (a hood, a sleeve, the rim of a cup, a sheet), give {name} a thickness first (a Solidify modifier). If it is damage or a bottom that may be closed, say so: close_openings=True')
     if left: raise ValueError(f'{name} has holes that could not be closed ({left} open edges). Close it (intake.clean does the safe repairs) and run again')
@@ -563,6 +627,11 @@ def _voxel(me, voxel):
     tmp = bpy.data.objects.new('quads voxel', me); bpy.context.scene.collection.objects.link(tmp)
     m = tmp.modifiers.new('v', 'REMESH'); m.mode, m.voxel_size = 'VOXEL', voxel; bpy.context.view_layer.update()
     new = bpy.data.meshes.new_from_object(tmp.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(tmp); bpy.data.meshes.remove(me); return new
+
+
+def _rough(me, voxel):
+    """The voxel skin of `me` (which it uses up). A thing of a few centimetres or less is worked at ten units across, or the remesh gives nothing."""
+    k = 10 / _size(me) if _size(me) < .05 else 1; me.transform(Matrix.Scale(k, 4)); new = _voxel(me, voxel * k); new.transform(Matrix.Scale(1 / k, 4)); return new
 
 
 def _thicken(me, amount, edge, step):
@@ -577,11 +646,14 @@ def _thicken(me, amount, edge, step):
 
 
 def _sew(me):
-    """QuadriFlow lays one half and mirrors it, and leaves the two unsewn. Every point of a rim is paired with its mirror image on the other
-    rim: pairs are made one point on the plane; a rim that is apart all the way round is joined to its twin by a strip of quads. Nothing is filled. Returns True when every rim
-    was paired and no face lies in the mirror plane; whether the result holds together is for the caller to count."""
+    """QuadriFlow lays one half and mirrors it, and leaves the two unsewn, each often closed by a lid of its own in the mirror plane. The lids
+    are taken out, then every point of a rim is paired with its mirror image on the other rim: pairs are made one point on the plane; a rim that
+    is apart all the way round, by a quad at most, is joined to its twin by a strip of quads, turned as the faces beside it. Nothing is filled.
+    Returns True when every rim was paired and no face lies in the mirror plane; whether the result holds together is for the caller to count."""
     from mathutils.kdtree import KDTree
     bm = bmesh.new(); bm.from_mesh(me); edge = math.sqrt(sum(f.calc_area() for f in bm.faces) / max(1, len(bm.faces)))
+    lids = [f for f in bm.faces if all(abs(v.co.x) < .02 * edge for v in f.verts)]
+    if lids: bmesh.ops.delete(bm, geom=lids, context='FACES')               # with the edges and points that only they used
     rim = [v for v in bm.verts if v.is_boundary]; sound = True
     if rim:
         half = {v: sum(f.calc_center_median().x for f in v.link_faces) > 0 for v in rim}      # which half a point belongs to, also on the plane
@@ -601,6 +673,7 @@ def _sew(me):
             for loop in _rims(bm):
                 V = {v for e in loop for v in e.verts}
                 if min(abs(v.co.x) for v in V) >= .3 * edge:               # apart all the way round: a strip of quads across, taken once, from the +X side
+                    if max(abs(v.co.x) for v in V) > edge: sound = False     # a hole far from the middle is no seam: no tube through the body
                     if half[next(iter(V))]: join += loop
                     done |= V | {twin[v] for v in V}
             weld = {}
@@ -609,29 +682,53 @@ def _sew(me):
                 w = twin[v]; v.co = (v.co + w.co) / 2; v.co.x = 0
                 if w is not v: weld[w] = v
             if weld: bmesh.ops.weld_verts(bm, targetmap=weld)
-            for e in join:
-                a, b = e.verts
-                try: bm.faces.new((a, b, twin[b], twin[a]))
+            for e in join if sound else []:
+                loop = e.link_loops[0]; a, b = loop.vert, loop.link_loop_next.vert
+                try: bm.faces.new((b, a, twin[a], twin[b]))          # the other way along the shared edge than the face beside it
                 except ValueError: sound = False
     sound = sound and not any(all(abs(v.co.x) < 1e-6 for v in f.verts) for f in bm.faces)
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(me); bm.free(); me.update(); return sound
+    bm.to_mesh(me); bm.free(); me.update(); return sound
 
 
 def _open_edges(me): return sum(n == 1 for n in _edge_faces(me).values())
 
 
-def _score(missed, added, lost, crossing, loose, open_):
+def _volume(me):
+    """The volume inside `me`: below zero when it is turned inside out."""
+    bm = bmesh.new(); bm.from_mesh(me); v = bm.calc_volume(signed=True); bm.free(); return v
+
+
+def _wanted(me, size):
+    """How many pieces a skin of `me` should have: its shells that do not overlap or lie inside one another."""
+    shells, of = _shells(me); n = len(shells)
+    if n < 2 or n > 300: return n
+    up = list(range(n))
+    def top(i):
+        while up[i] != i: up[i] = up[up[i]]; i = up[i]
+        return i
+    first = {}
+    for p in me.polygons: first.setdefault(of[p.index], p.center)
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = shells[i], shells[j]
+            if any(a[1][k] > b[2][k] or b[1][k] > a[2][k] for k in range(3)): continue
+            if a[0].overlap(b[0]) or _buried(first[i], 0, [None, b], size * 1e-4) or _buried(first[j], 0, [None, a], size * 1e-4): up[top(j)] = top(i)
+    return len({top(i) for i in range(n)})
+
+
+def _score(missed, added, lost, crossing, loose, open_, melted=0, narrow=0.0):
     """How bad one try is, from plain numbers; lower is better. missed: (99th percentile, farthest) and added: farthest, in % of the sculpt's
     size; lost: the share of the sculpt's samples that lie in parts not followed; crossing: faces that pass through others; loose: pieces over
-    what the sculpt has; open_: open edges left. A mesh that does not hold together loses to any that does; then what is lost and what stands
-    off over the line count together, a point of the share like a point of the size."""
+    what the try's rough skin has; open_: open edges left; melted: pieces of the sculpt that stand apart and are joined; narrow: the worst
+    share of its width a thin part lost (from a quarter). A mesh that does not hold together loses to any that does; then the one with the
+    right number of pieces; then what is lost and stands off over the line count together; then crossing faces, then how narrow."""
     p99, far = missed
-    return (loose > 0 or open_ > 0, loose + open_, round(100 * lost + max(0, added - ADDED * 100), 2), crossing, round(p99, 3), round(far, 3))
+    return (loose > 0 or open_ > 0, max(0, loose) + open_, melted, round(100 * lost + max(0, added - ADDED * 100), 2), crossing, round(narrow, 1), round(p99, 3), round(far, 3))
 
 
-def _enough(lost_parts, added, crossing, loose, open_):
+def _enough(lost_parts, added, crossing, loose, open_, melted=0, narrow=()):
     """Is there nothing left for another try to mend?"""
-    return not lost_parts and added <= ADDED * 100 and not crossing and loose <= 0 and not open_
+    return not lost_parts and not narrow and added <= ADDED * 100 and not crossing and loose <= 0 and melted <= 0 and not open_
 
 
 def _drop(o):
@@ -646,10 +743,11 @@ def _halves(me, tree, size, mirror):
         k = KDTree(len(P))
         for i, p in enumerate(P): k.insert(p, i)
         k.balance(); twin = [k.find(Vector((-p.x, p.y, p.z))) for p in P]
+        near = .25 * math.sqrt(sum(p.area for p in me.polygons) / max(1, len(me.polygons)))      # untangling can have nudged one side
     to = [(_surface(tree, p, n, size) or p) for p, n in zip(P, N)]
     for i, v in enumerate(me.vertices):
         q = to[i]
-        if mirror and twin[i][2] < size * 1e-3:
+        if mirror and twin[i][2] < near and twin[twin[i][1]][1] == i:
             j = twin[i][1]; other = to[j]; q = Vector(((q.x - other.x) / 2, (q.y + other.y) / 2, (q.z + other.z) / 2))
             if j == i: q.x = 0
         v.co = q
@@ -673,7 +771,8 @@ def skin(high, faces=6000, symmetric=False, name=None, quiet=False, close_openin
     if faces < 6 or tries < 1: raise ValueError(f'faces={faces}, tries={tries}: a skin needs at least 6 faces and one try')
     was = (bpy.context.view_layer.objects.active, list(bpy.context.selected_objects), bpy.context.object.mode if bpy.context.object else 'OBJECT')
     if was[2] != 'OBJECT': bpy.ops.object.mode_set(mode='OBJECT')
-    src = _evaluated(high); made = []; kept = []
+    objects, meshes = set(bpy.data.objects), set(bpy.data.meshes); result = None
+    src = _evaluated(high)
     try:
         mm = 1000 * bpy.context.scene.unit_settings.scale_length; W = high.matrix_world; W = Matrix.Translation(W.translation) @ W.to_quaternion().to_matrix().to_4x4()
         openings = _solid(src, high.name, close_openings, W, mm, faces); holes = len(openings); size = _size(src); area = sum(p.area for p in src.polygons); tree, own, caps, points = _outside(src)
@@ -682,53 +781,58 @@ def skin(high, faces=6000, symmetric=False, name=None, quiet=False, close_openin
             off = [tree.find_nearest(Vector((-p.x, p.y, p.z)))[3] for p in points]
             if sorted(off)[int(.99 * (len(off) - 1))] > TOLERANCE * size:
                 notes.append(should(f'{high.name} is not the same on both sides of its own X, and a symmetric skin cannot follow it', 'Sculpt it symmetric, or put its origin on its middle, or ask for symmetric=False'))
-        best, count, why, whole = None, 0, '', None
+        best, count, why, wanted, turned = None, 0, '', _wanted(src, size), 0
         for mirror in ([True, False] if symmetric else [False]):
             for density, thick in TRIES[:tries]:
-                start = time.time(); step = max(math.sqrt(area / (faces * density)), size / 600); rough = _voxel(src.copy(), step)
-                if whole is None: whole = len(_loose(rough))                # the pieces the sculpt's skin has
+                start = time.time(); step = max(math.sqrt(area / (faces * density)), size / 600); rough = _rough(src.copy(), step)
+                whole = len(_loose(rough))                                  # the pieces this try's rough skin has
                 if thick: _thicken(rough, thick, math.sqrt(area / faces), step)
-                tmp = _placed('quads rough', rough, high); made.append(tmp); count += 1; before = set(bpy.data.meshes)
+                tmp = _placed('quads rough', rough, high); count += 1; before = set(bpy.data.meshes)
                 try: low = _remesh(tmp, faces, 'quadriflow', False, name or high.name + ' skin', True, mirror=mirror, calm=False)
                 except (RuntimeError, ValueError) as e:                     # what it was working on is left behind: take it out
                     why = str(e)
                     for m in [m for m in bpy.data.meshes if m not in before and not m.users]: bpy.data.meshes.remove(m)
                     continue
-                finally: made.remove(tmp); bpy.data.objects.remove(tmp); bpy.data.meshes.remove(rough)
-                kept.append(low); sewn = _sew(low.data) if mirror else True
+                finally: bpy.data.objects.remove(tmp); bpy.data.meshes.remove(rough)
+                sewn = _sew(low.data) if mirror else True
                 loose, open_ = len(_loose(low.data)) - whole, _open_edges(low.data)
                 if mirror and (not sewn or loose > 0 or open_):
                     if not quiet: print(f'  try {count}: {density} to 1{", thickened" * bool(thick)}, cannot be sewn down the middle ({time.time() - start:.0f} s)')
-                    kept.remove(low); _drop(low); continue
+                    _drop(low); continue
+                if _volume(low.data) <= 0:
+                    turned += 1
+                    if not quiet: print(f'  try {count}: {density} to 1{", thickened" * bool(thick)}, comes out inside out ({time.time() - start:.0f} s)')
+                    _drop(low); continue
                 _halves(low.data, tree, size, mirror); low.data.update()
-                r = _compare(low.data, own, caps, points, size, mm); r['symmetric'] = mirror; r['crossing'] = len(mesh_check.crossing(low.data)); r['pieces'] = max(0, loose); r['open'] = open_
-                score = _score((r['missed']['p99_percent'], r['missed']['max_percent']), r['stray']['max_percent'], r['share'], r['crossing'], loose, open_)
+                r = _compare(low.data, own, caps, points, size, mm); r['symmetric'] = mirror; r['crossing'] = len(mesh_check.crossing(low.data)); r['pieces'] = max(0, loose); r['open'] = open_; r['melted'] = max(0, wanted - len(_loose(low.data)))
+                score = _score((r['missed']['p99_percent'], r['missed']['max_percent']), r['stray']['max_percent'], r['share'], r['crossing'], loose, open_, r['melted'], r['narrow'][0]['lost'] if r['narrow'] else 0)
                 if not quiet: print(f'  try {count}: {density} to 1{", thickened" * bool(thick)}, missed {r["missed"]["max_mm"]:.1f} mm, stands off {r["stray"]["max_mm"]:.1f} mm, {len(r["lost"])} lost, {r["crossing"]} crossing ({time.time() - start:.0f} s)')
                 if best is None or score < best[0]:
-                    if best: kept.remove(best[1]); _drop(best[1])
+                    if best: _drop(best[1])
                     best = (score, low, r)
-                else: kept.remove(low); _drop(low)
-                if _enough(best[2]['lost'], best[2]['stray']['max_percent'], best[2]['crossing'], best[2]['pieces'], best[2]['open']): break
+                else: _drop(low)
+                b = best[2]
+                if _enough(b['lost'], b['stray']['max_percent'], b['crossing'], b['pieces'], b['open'], b['melted'], b['narrow']): break
             if best: break                              # without symmetry only when no symmetric try could be sewn
-        if best is None: raise RuntimeError(f'{high.name}: no quad skin could be laid: {why or "no try could be sewn down the middle"}')
-        _, low, r = best; kept.remove(low); low.name = name or high.name + ' skin'; low.data.name = low.name; low['quads'] = 'a voxel skin and QuadriFlow'
+        if best is None: raise RuntimeError(f'{high.name}: no quad skin could be laid: {why or ("every try came out inside out" if turned else "no try could be sewn down the middle")}')
+        _, low, r = best; low.name = name or high.name + ' skin'; low.data.name = low.name; low['quads'] = 'a voxel skin and QuadriFlow'
         r['worst'] = tuple(W @ Vector(r['worst'])); r['openings'] = [{'centre': tuple(W @ at), 'across_mm': across * mm} for at, across in openings]
-        for x in r['lost']: x['centre'] = tuple(W @ Vector(x['centre']))
+        for x in r['lost'] + r['narrow']: x['centre'] = tuple(W @ Vector(x['centre']))
         notes += _told(r, low.name, high.name); open_ = r.pop('open'); r.pop('share')
-        if symmetric and not r['symmetric']: notes.append(should(f'{low.name} is not symmetric: no try could be sewn down the middle without cutting {high.name} apart', 'Try another face count; a thin part across the middle needs more faces, or an object of its own'))
+        if r['melted']: notes.append(should(f'{r["melted"]} piece{"s" * (r["melted"] > 1)} of {high.name} that stand apart are melted together in {low.name}', 'Give it more faces, or skin each piece as an object of its own'))
+        if symmetric and not r['symmetric']: notes.append(should(f'{low.name} is not symmetric: no try could be sewn down the middle without cutting {high.name} apart', 'Its two halves differ there, as round a ring that lies across the middle: try another face count, or use it without symmetry'))
         if r['pieces']: notes.append(must(f'{low.name} comes in {r["pieces"]} more pieces than {high.name}: something thin is cut through', 'Try another face count, or make the thin part an object of its own'))
         if r['crossing']: notes.append(should(f'{r["crossing"]} faces of {low.name} pass through others', 'Try another face count; mesh_check.self_hits says where'))
         if r['missed']['max_percent'] > NEAR * 100:
-            notes.append(should(f'{low.name} is the best of {count} tr{"ies" if count > 1 else "y"} and still leaves {high.name} {r["missed"]["max_mm"]:.1f} mm off ({r["missed"]["max_percent"]:.1f} % of its size) at ({", ".join(f"{c:.2f}" for c in r["worst"])})', 'Try another face count (more is not always better); a thin part that stays lost needs an object of its own with its own faces'))
+            notes.append(should(f'{low.name} is the best of {count} tr{"ies" if count > 1 else "y"} and still leaves {high.name} {r["missed"]["max_percent"]:.1f} % of its size ({r["missed"]["max_mm"]:.3g} mm) off at ({", ".join(f"{c:.2f}" for c in r["worst"])})', 'Try another face count (more is not always better); a thin part that stays lost needs an object of its own with its own faces'))
         if open_: notes.append(must(f'{open_} edges of {low.name} are open', 'Try another face count, or close them by hand'))
         odd = sum(p.loop_total != 4 for p in low.data.polygons)
         if odd: notes.append(should(f'{odd} faces of {low.name} are not quads', 'Redraw them, or try another face count'))
-        finding.done(notes, low.name, 'quads.skin', quiet, _say_compare(r, low.name, high.name) + f' ({len(low.data.polygons):,} quads)')
+        finding.done(notes, low.name, 'quads.skin', quiet, _say_compare(r, low.name, high.name) + f' ({len(low.data.polygons):,} quads)'); result = low
         return {'low': low, 'faces': len(low.data.polygons), 'holes': holes, 'tries': count, **r, 'notes': notes}
     finally:
-        for o in made: bpy.data.objects.remove(o)
-        for o in kept: _drop(o)
-        bpy.data.meshes.remove(src)
+        for o in [o for o in bpy.data.objects if o not in objects and o != result]: bpy.data.objects.remove(o)      # also when it is stopped by hand
+        for m in [m for m in bpy.data.meshes if m not in meshes and not m.users]: bpy.data.meshes.remove(m)
         for o in bpy.context.selected_objects: o.select_set(False)
         for o in was[1]: o.select_set(True)
         bpy.context.view_layer.objects.active = was[0]

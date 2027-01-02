@@ -185,11 +185,14 @@ LIMBS = {'upperarm': 'upper arm', 'arm': 'upper arm', 'forearm': 'forearm', 'low
 
 def _limbs(rig, parts):
     """The bones of an armature as {name: (head, tail, parent)} in world space, its limb bones under the kit's names. Other bones keep theirs."""
-    M = rig.matrix_world; out = {}
+    M = rig.matrix_world; out = {}; first = {}
     for b in rig.data.bones:
         word = mesh_check._bone_word(b.name)
         name = LIMBS[word] + '.' + b.name if word in LIMBS else b.name
         if b.name in out or b.name.split('.')[0] in parts: name = b.name
+        if word in LIMBS and mesh_check._second_half(b) and b.parent.name in first:      # Rigify's second half of a limb: the first reaches to its end
+            n = first[b.parent.name]; out[n] = (out[n][0], M @ b.tail_local, out[n][2]); name = b.name
+        first[b.name] = name
         out[name] = (M @ b.head_local, M @ b.tail_local, b.parent.name if b.parent else None)
     return out
 
@@ -207,6 +210,8 @@ def loops(mesh, bones, parts=('upper arm', 'forearm', 'thigh', 'shin'), quiet=Fa
         if not any(n.split('.')[0] in parts for n in bones):
             notes.append(note(f'no bone of the rig of {mesh.name} is named as a limb, so no joint was checked', 'Pass parts= with the first words of the bones to look at'))
             _say(quiet, notes, '', mesh.name, 'loops'); return {'rings': {}, 'notes': notes}
+        few = [f'{"one " * (n == 1)}{p}' for p in parts for n in [sum(b.split('.')[0] == p for b in bones)] if n < 2]
+        if few: notes.append(note(f'limbs of the rig of {mesh.name} not known by name, so their joints were not checked: {", ".join(few)}', 'Name the limb bones as a common rig does, or pass parts='))
     out = sorted(name for name, (head, tail, parent) in bones.items() if name.split('.')[0] in parts and not _within(tree, Vector(head).lerp(Vector(tail), .3)))
     if out:                                                 # one bone outside means the count for the others would be of the wrong place too
         notes.append(must(f'{", ".join(out[:8])} does not lie inside {mesh.name}: the mesh was moved, turned or scaled away from its bones, and rings cannot be counted', 'Apply the transform and move the bones with it'))
