@@ -2,7 +2,7 @@
 FIXES = [
     ('the rings round an eye are closed', [C + 'eye_set.py'], "            for i in range(n):\n                q = (a[i], a[(i + 1) % n],", "            for i in range(n - 1):\n                q = (a[i], a[(i + 1) % n],", 'test_eyes', 'real hole'),
     ('the right eye is the mirror of the left', [C + 'eye_set.py'], "    s = 1 if side == 'L' else -1\n    W = ", "    s = 1\n    W = ", 'test_eyes', 'both sides mirror'),
-    ('the white turns forward to the rim behind the skin', [C + 'eye_set.py'], "rim = skin + .014 * k", "rim = skin - .014 * k", 'test_eyes', 'the white and what lies'),
+    ('the white turns forward to the rim behind the skin', [C + 'eye_set.py'], "return max(_mix(deep, rim, r ** 4),", "return -.02 + max(_mix(deep, rim, r ** 4),", 'test_eyes', 'the white and what lies'),
     ('the iris plate lies behind the skin', [C + 'eye_set.py'], "return max(self.plate(x, z) + turn", "return -.5 + max(self.plate(x, z) + turn", 'test_eyes', 'the iris stays inside'),
     ('the lower lid goes where the upper one goes when shut', [C + 'eye_set.py'], "z = S.upper(u, open) if lid > 0 else S.lower(u, open)\n", "z = S.upper(u, open) if lid > 0 else S.lower(u, max(open, .3))\n", 'test_eyes', 'the lids meet'),
     ('the lid\'s shadow is drawn over the iris', [C + 'eye_set.py'], "'shade_iris', 0, 0, 1, 1, 6,", "'shade_iris', 0, 0, 1, 1, 0,", 'test_eyes', 'shadow lies over'),
@@ -22,4 +22,7 @@ FIXES = [
     ('a white in front of the skin is a must fix', [C + 'figure_check.py'], "out = sum(v.y < surface.y(v.x, v.z) - .0005 for v in V)", "out = 0", 'test_eyes', 'the white and what lies'),
     ('lids that do not meet are a must fix', [C + 'figure_check.py'], "if gap > .006 or seen: notes.append", "if False: notes.append", 'test_eyes', 'the lids meet'),
     ('eyes that do not mirror are reported', [C + 'figure_check.py'], "if uneven > .002: notes.append", "if False: notes.append", 'test_eyes', 'both sides mirror'),
+    ('the skin beside the mouth is filled out', [C + 'eye_set.py'], "y -= amount * lift(p.x, p.z)", "y -= 0 * lift(p.x, p.z)", 'test_eyes', 'one soft mound'),
+    ('the lower face is smoothed into one mound', [C + 'eye_set.py'], "points = _mound(head, points,", "points = points or _mound(head, points,", 'test_eyes', 'one soft mound'),
+    ('no flat ledge is left under the chin', [C + 'eye_set.py'], "floor = .28 * min(amount, 1.0)", "floor = 0 * min(amount, 1.0)", 'test_eyes', 'one soft mound'),
 ]

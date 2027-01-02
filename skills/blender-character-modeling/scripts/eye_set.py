@@ -666,6 +666,20 @@ DEPTH = (
     (.355, ((.0, None), (.4, None), (.76, None))),
 )
 
+# What evens out the lower face: how far the skin comes forward (+) or goes back (-) after DEPTH, in % of the head's height, at x from the
+# middle and z up from the chin. It fills the skin beside mouth and nose, so that chin to nose is one soft mound with no pouch and no shelf,
+# brings the lips forward and turns the face back beside the outer corner of the eye
+LIFT = (
+    (.00, ((.0, 0), (.04, 0), (.08, .2), (.11, .85), (.14, 1.3), (.165, 1.8), (.185, 1.8), (.205, 1.4), (.23, .3), (.26, 0), (.31, -.4), (.36, 0), (.44, 0))),
+    (.055, ((.0, 0), (.04, 0), (.08, .2), (.11, 1.1), (.14, 1.8), (.165, 2.3), (.185, 2.3), (.205, 2.0), (.23, 1.4), (.26, .5), (.31, 0), (.36, 0), (.44, 0))),
+    (.09, ((.0, 0), (.04, .8), (.08, 1.6), (.11, 2.1), (.14, 2.4), (.17, 2.2), (.20, 1.9), (.23, 1.6), (.26, .9), (.31, 0), (.36, -.4), (.44, 0))),
+    (.125, ((.06, 1.5), (.10, 2.6), (.13, 2.6), (.17, 2.0), (.20, 1.6), (.23, 1.1), (.26, .4), (.31, 0), (.36, -.6), (.44, 0))),
+    (.16, ((.08, 1.0), (.14, 2.5), (.18, 2.0), (.22, .8), (.26, .1), (.31, -.8), (.36, -1.25), (.44, 0))),
+    (.20, ((.12, 0), (.18, 1.4), (.22, .8), (.26, 0), (.31, -2.0), (.36, -2.1), (.44, 0))),
+    (.25, ((.15, 0), (.22, 0), (.27, -.6), (.31, -2.0), (.35, -2.8), (.46, 0))),
+    (.32, ((.0, 0), (.15, 0), (.25, 0), (.34, 0), (.46, 0))),
+)
+
 
 def _curve(points, t):
     """The y of a curve through points (x, y), rising in x, that does not swing past them."""
@@ -725,6 +739,26 @@ def _reshape(head):
     return (lambda x, z: move(x, z) * _ease((.40 - abs(x)) / .06) * _ease((.80 - z) / .14)), target
 
 
+def _mound(head, points, faces, amount):
+    """Takes the small lumps out of the lower face: the skin between chin and nose goes most of the way to one smooth sheet through it, off
+    the middle line, whose profile stays."""
+    surface = Surface(points, faces)
+    places, ys = [], []
+    for x in (0, .045, .09, .135, .18):
+        for z in (.012, .065, .12, .175, .245):
+            p = surface.tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
+            if p is not None:
+                for s in ((x,) if x == 0 else (x, -x)): places.append((s, z)); ys.append(p.y)
+    sheet = _plate(places, ys)
+    out = []
+    for p in points:
+        x, y, z = p; mid = head._mid(max(0.0, min(1.0, z)))
+        w = _ease((.17 - abs(x)) / .06) * _ease((z - .008) / .025) * _ease((.235 - z) / .04) * (.5 + .5 * _ease((abs(x) - .005) / .025))
+        if w and y < mid: y += (sheet(x, z) - y) * w * min(1.0, amount) * _ease((mid - y) / .10)
+        out.append(Vector((x, y, z)))
+    return out
+
+
 def jaw_line(head, amount=1.0):
     """The face of a head from cuts in clay: a jaw line from under the ear to the chin, under which the skin turns in toward the neck, and
     the front of the face given the depths of DEPTH (a small wedge of a nose, cheeks that fall away outward and no hollow beside the nose,
@@ -739,6 +773,8 @@ def jaw_line(head, amount=1.0):
         if amount == 1: return head
         raise ValueError('jaw_line: this head has its face already: build it with from_cuts(plain=True) for another amount')
     move, target = _reshape(head)
+    nodes = [(s, z, v / 100) for x, rows in LIFT for z, v in rows for s in ((x,) if x == 0 else (x, -x))]
+    lift = _plate([(x, z) for x, z, _ in nodes], [v for _, _, v in nodes])
     points = []
     for p in head.shape:
         x, y, z = p; zz = max(0.0, min(1.0, z)); mid = head._mid(zz)
@@ -749,9 +785,11 @@ def jaw_line(head, amount=1.0):
         if y < mid:                                                        # the front half: only forward and back
             y += amount * _ease((mid - y) / .10) * move(p.x, p.z)
             if p.z < .45 and abs(p.x) < .16: y += (target(p.x, p.z, y) - y) * min(1.0, amount) * _ease((mid - y) / .10)
+            if p.z < .46 and abs(p.x) < .32: y -= amount * lift(p.x, p.z) * _ease((mid - y) / .10)
         floor = .28 * min(amount, 1.0) * max(0.0, y + .322) * _ease((-.20 - y) / .04)      # under the chin a straight line, not a flat ledge
         if z < floor / .7: z = floor + .3 * z
         points.append(Vector((x, y, z)))
+    points = _mound(head, points, [tuple(p.vertices) for p in head.mesh.data.polygons], amount)
     for v, p in zip(head.mesh.data.vertices, points): v.co = head.at + p * head.size
     head.mesh.data.update(); bpy.context.view_layer.update()
     head.shape, head._shaped = points, True

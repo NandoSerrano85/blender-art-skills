@@ -245,4 +245,20 @@ def _():
     expect(not [e for e in open_edges(neck.data) if neck.data.vertices[e[0]].co.z < neck.data.vertices[e[1]].co.z - 1e-6], 'the neck has a slit down its side')
 
 
+@case('eyes: the lower face of the standard head is one soft mound, and the skin runs under the chin without a ledge or a corner')
+def _():
+    for light in ({}, dict(segments=64, levels=48)):
+        reset(); h = f.Head.from_cuts(**light)
+        tree = BVHTree.FromPolygons(h.shape, faces_of(h.mesh.data))
+        for x, low in ((.06, 4), (.10, 6)):                  # from the chin up to the mouth the skin comes forward at every step: no shelf
+            depth = [100 * tree.ray_cast(Vector((x, -3, z / 100)), Vector((0, 1, 0)))[0].y for z in range(low, 19, 2)]
+            rise = min(a - b for a, b in zip(depth, depth[1:]))
+            expect(rise > .36, f'a shelf beside the mouth at x {x}: the skin comes forward only {rise:.2f} % of the head over one step of .02')
+        under = [min(p.z for i in range(-20, 21) if (p := tree.ray_cast(Vector((i / 100, y / 100, -1)), Vector((0, 0, 1)))[0]) is not None) for y in range(-32, -5, 2)]
+        angles = [math.degrees(math.atan2(b - a, .02)) for a, b in zip(under, under[1:])]
+        expect(min(angles) > 6, f'a flat ledge under the chin: the side line rises at only {min(angles):.0f} degrees')
+        turn = max(abs(b - a) for a, b in zip(angles, angles[1:]))
+        expect(turn < 30, f'a corner of {turn:.0f} degrees in the side line under the chin')
+
+
 main()
