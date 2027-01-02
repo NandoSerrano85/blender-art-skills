@@ -63,19 +63,32 @@ The picture of the gate (`picture.py`) is in commit ace8962.
 - **A knee gets nothing behind.** With .6 there (the first build, commit 28d2223) a see-through hole of 10 cm2 stood open
   behind the knee at 130 and dimples showed in the crouch. Moving the bone does not shut it (a quarter of the knee's width
   into the crook left 7 cm2); the share behind does: .6, .35, .15, 0 leave 9.8, 5.0, 1.8, 0.4 cm2, and plain skin 0.4.
-- **So the bone moves out over the kneecap** to give the girth back: nothing up to 60 degrees, from 90 on .22 of the
-  knee's width, along the line that halves the bend, by drivers with simple expressions. Exports bake it. An elbow keeps
-  .6 behind and does not move.
+- **So the bone moves out over the kneecap** to give the girth back: nothing up to 40 degrees, from there evenly to .13 of
+  the knee's width at 110, along the line that halves the bend, by drivers with simple expressions, written as a share of
+  the half bone's own length (Apply Scale keeps them; a Transformation constraint was tried instead and keeps its
+  metres under Apply Scale). Exports bake it. An elbow keeps .6 behind and does not move.
 - **A limb as short and wide as a chibi's gets it all round and does not move** (shorter than twice its half-width).
-- **Girth of the 6-head shin**, plain and with the bone:
+- **The 6-head figure, girth / thickness**, plain and with the bone:
 
 | bent | 30 | 60 | 75 | 90 | 110 | 130 | 145 |
 |---|---|---|---|---|---|---|---|
-| `bind_auto` | .98 | .93 | .89 | .85 | .79 | .72 | .68 |
-| `hinge` | .99 | .95 | .97 | .99 | .95 | .91 | .89 |
+| knee, `bind_auto` | .98 / .98 | .93 / .88 | .89 / .81 | .85 / .72 | .79 / .60 | .72 / .45 | .68 / .32 |
+| knee, `hinge` | .99 / .99 | .97 / .97 | .96 / .95 | .94 / .93 | .92 / .87 | .88 / .81 | .85 / .75 |
+| elbow, `bind_auto` | .98 / .97 | .93 / .87 | .90 / .79 | .87 / .71 | .81 / .58 | .76 / .42 | .72 / .30 |
+| elbow, `hinge` | 1.00 / .99 | .98 / .96 | .97 / .94 | .96 / .92 | .94 / .87 | .92 / .83 | .90 / .80 |
 
-  At each of these the see-through area and the faces passing through another by the joint are the same as on plain
-  skin: calf meets thigh as it does there. 4.5, 7.5 and 8 heads read the same within .02.
+  Girth steps by at most .01 in 5 degrees from 30 to 145 (3, 4.5, 6 and 7.5 heads). The see-through area and the faces
+  passing through another by the joint are as on plain skin: calf meets thigh as it does there.
+- **The elbow's shade in the fold at 130** is the half bone's skin creasing where the two arms meet. Tried: the share
+  behind at .6, .35, .15, 0 and 1 (the shade does not change), and the weights round the elbow smoothed 4, 16 and 64
+  times (64 makes it smaller and does not remove it). Left as it is.
 - **Not solved.** The front of the knee is fuller and blunter, not a drawn kneecap. The shoulder's forward .87 is left over.
+- A half bone follows turning only: with the shin stretched it does not move with the stretch.
 - On `claude/issue-181-stance-hair` the girth numbers are the same to .002.
 - Cost on a 1.6 m, 6-head figure with a sword bone and four clips: 24 to 28 bones, glb +19 KB (1.4 %), fbx +141 KB (7 %).
+
+## Left for later
+
+- A drawn kneecap and a pointed elbow (mesh or corrective shape).
+- A second bone in the hollow.
+- The issue's retopology question (whether a retopology keeps the loops these joints need): not answered here.

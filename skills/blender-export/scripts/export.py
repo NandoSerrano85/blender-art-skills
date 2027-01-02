@@ -869,7 +869,8 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     if not check:
         for f in notes: f.check = f.check or 'export.' + scope
         return dict(path=path, notes=finding.about(notes, os.path.basename(path), 'export.' + scope))
-    r = report(path, target, scope=scope, clips=expect['clips'], lights=expect['lights'], size=expect['size'], budget=budget, white=white | grey if ending == '.fbx' else white, shapes=expect['shapes'], held=held)
+    r = report(path, target, scope=scope, clips=expect['clips'], lights=expect['lights'], size=expect['size'], budget=budget, white=white | grey if ending == '.fbx' else white, shapes=expect['shapes'], held=held,
+               halves={h: l for o in objs if o.type == 'ARMATURE' for h, l in rig_check.halves(o).items()})
     if compress and 'KHR_draco_mesh_compression' not in r['required']:
         r['notes'].append(must('Draco compression was asked for and is not in the file: this Blender cannot compress (the exporter only logs it and writes the file plain)', 'Use a full Blender, or compress with a tool of the target', check='export.' + scope))
     for f in notes: f.check = f.check or 'export.' + scope
@@ -1421,13 +1422,13 @@ def _points(doc, blob, path, i):
     return raw[(np.arange(a['count'])[:, None] * step + np.arange(12))].copy().view('<f4').reshape(-1, 3).astype(np.float64)
 
 
-def _read_gltf(path, white=(), held=()):
+def _read_gltf(path, white=(), held=(), halves=None):
     with open(path, 'rb') as f: data = f.read()
     blob = b''
     if data[:4] == b'glTF':
         n = struct.unpack('<I', data[12:16])[0]; doc = json.loads(data[20:20 + n]); blob = data[28 + n:]
     else: doc = json.loads(data)
-    r = rig_check.gltf_report(path, held, rigged=bool(doc.get('skins')), white=white)          # the same read-back that motion.export_gltf uses
+    r = rig_check.gltf_report(path, held, rigged=bool(doc.get('skins')), white=white, halves=halves)          # the same read-back that motion.export_gltf uses
     nodes, meshes, acc, views = doc.get('nodes', []), doc.get('meshes', []), doc.get('accessors', []), doc.get('bufferViews', [])
     users, found = {}, {}
     for n in nodes:
@@ -1495,8 +1496,8 @@ def _instances(doc, blob, attributes, count):
     return [Matrix.LocRotScale(Vector(t), Quaternion((q[3], q[0], q[1], q[2])), Vector(s)) for t, q, s in zip(T, R, S)]
 
 
-def _read_fbx(path, white=(), held=()):
-    r = rig_check.fbx_report(path, held)
+def _read_fbx(path, white=(), held=(), halves=None):
+    r = rig_check.fbx_report(path, held, halves)
     from io_scene_fbx import parse_fbx
     root, _ = parse_fbx.parse(path)
     def kids(e, name): return [c for c in e.elems if c.id == name]
@@ -1639,7 +1640,7 @@ def _unread(path, target, broken, quiet):
                 look=None, megabytes=os.path.getsize(path) / 1e6, notes=notes)
 
 
-def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budget=None, quiet=True, white=(), shapes=0, held=()):
+def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budget=None, quiet=True, white=(), shapes=0, held=(), halves=None):
     """Read a written file and say what is really in it: {'triangles', 'size' [x, y, z] in metres with Blender's axes (Z up), 'materials'
     {name: how it arrives}, 'pictures' {name: (width, height)}, 'scaled' {node: scale left on it}, 'clips', 'light_count', 'required',
     'megabytes', 'notes'}. target and scope ('prop' or 'scene') choose the budget. What you expect may be given, and is checked: clips (names
@@ -1649,7 +1650,7 @@ def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budge
     if scope not in ('prop', 'scene'): raise ValueError(f'scope is "prop" or "scene", not {scope!r}')
     broken = _broken(path)
     if broken: return _unread(path, target, broken, quiet)
-    try: r = _read_gltf(path, white, held) if ending in ('.glb', '.gltf') else _read_fbx(path, white, held) if ending == '.fbx' else _read_usda(path)
+    try: r = _read_gltf(path, white, held, halves) if ending in ('.glb', '.gltf') else _read_fbx(path, white, held, halves) if ending == '.fbx' else _read_usda(path)
     except (ValueError, KeyError, IndexError, TypeError, struct.error, zlib.error, UnicodeError, EOFError, AssertionError, SyntaxError) as e:
         broken = [f'the file cannot be read: it is damaged ({type(e).__name__})']
         return _unread(path, target, broken, quiet)

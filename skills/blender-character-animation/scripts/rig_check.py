@@ -218,7 +218,7 @@ def bends(rig, bones=None, degrees=60, natural=True):
     out = []; roles = natural if isinstance(natural, dict) else None
     for role in (roles or {}).values():
         if role is not None and not any(role in words for words, _, _ in NATURAL): raise ValueError(f'bends: "{role}" is not a joint this test knows. Use one of: {", ".join(sorted({w for words, _, _ in NATURAL for w in words}))}, or None')
-    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent and 'twist' not in b and 'hinge' not in b]:      # a twist bone (motion.twist) and a half-turn bone (motion.hinge) are never posed by hand
+    for name in bones or [b.name for b in rig.data.bones if b.use_deform and b.parent and 'twist' not in b and 'half_turn' not in b]:      # a twist bone (motion.twist) and a half-turn bone (motion.hinge) are never posed by hand
         b = rig.data.bones[name]; d = (b.tail_local - b.head_local).normalized(); rest = b.matrix_local.to_3x3(); found = False
         for words, toward, angle in NATURAL:
             if (roles.get(name) in words) if roles is not None else (natural and any(w in name.lower() for w in words)):
@@ -229,7 +229,17 @@ def bends(rig, bones=None, degrees=60, natural=True):
     return out
 
 
-GIRTH = .93         # bent 90 degrees, a knee or an elbow keeps at least this share of its girth. With the weights of bind_auto alone .85 to .87, with motion.hinge .94 to .99 (6 and 7.5 heads)
+GIRTH = .93         # bent 90 degrees, a knee or an elbow keeps at least this share of its girth. With the weights of bind_auto alone .85 to .87, with motion.hinge .94 to .98
+SWOLLEN = 1.1       # and no more than this: a joint that grows when it bends
+DEEP = .8           # bent 130 degrees, at least this share of its girth; bind_auto alone keeps .72
+
+
+def halves(rig):
+    """The half-turn bones of a rig (motion.hinge): {name: the bone it follows, or None when its constraint is gone}. The one place that
+    says which bones they are: the data bone carries its kind under 'half_turn', and the Copy Rotation constraint names what it follows,
+    which Blender keeps right through a rename."""
+    return {b.name: next((c.subtarget for c in rig.pose.bones[b.name].constraints if c.type == 'COPY_ROTATION' and c.subtarget in rig.data.bones), None)
+            for b in rig.data.bones if 'half_turn' in b}
 
 
 def _ring(points, faces, origin, axis):
@@ -257,7 +267,7 @@ def _ring(points, faces, origin, axis):
 
 
 def _round(points):
-    """The outline of a ring: the perimeter of its convex hull, seen along the direction it is flattest in."""
+    """The outline of a ring, seen along the direction it is flattest in: (the perimeter of its convex hull, the hull's narrowest width)."""
     import numpy as np
     Q = np.array(points); Q -= Q.mean(0); _, _, V = np.linalg.svd(Q, full_matrices=False); Q = sorted(map(tuple, Q @ V[:2].T))
     def half(rows):
@@ -266,25 +276,35 @@ def _round(points):
             while len(out) > 1 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0: out.pop()
             out.append(p)
         return out[:-1]
-    H = half(Q) + half(Q[::-1]); return sum(math.dist(a, b) for a, b in zip(H, H[1:] + H[:1]))
+    H = half(Q) + half(Q[::-1]); edges = [(a, b) for a, b in zip(H, H[1:] + H[:1]) if math.dist(a, b) > 1e-9]
+    narrow = min(max(abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) for p in H) / math.dist(a, b) for a, b in edges)
+    return float(sum(math.dist(a, b) for a, b in edges)), float(narrow)
 
 
 def girth(rig, mesh, least=GIRTH, quiet=False):
-    """Bend each knee and elbow 90 degrees and measure the girth of the skin round it against rest: the limb's own rings near the joint, the
-    one that loses most. Returns {'girth': {the bone below the joint: share}, 'notes'}. stress() does not see this: a joint that thins folds
-    no face and tears no edge. Joints are those of a person (joints.person) and any with a half-turn bone; a mesh with no closed ring there
-    (a shirt at the knee) is not asked. The rig is put back as it was."""
+    """Bend each knee and elbow 90 and 130 degrees and measure the skin round it against rest, on the limb's own rings near the joint, the
+    one that loses most. Returns {'girth', 'thickness' (at 90), 'girth130', 'thickness130': {the bone below the joint: share}, 'notes'}.
+    Girth is the outline of a ring, thickness its narrow way, which is what a side view shows: a flat ring has much girth and little
+    thickness. stress() does not see this: a joint that thins folds no face and tears no edge. Joints are those of a person (joints.person)
+    and any with a half-turn bone; a mesh with no closed ring there (a shirt at the knee) is not asked. Every constraint but those of half
+    and twist bones is muted, and the rig is put back as it was."""
     motion = importlib.import_module('motion'); hinges = importlib.import_module('hinges'); joints = importlib.import_module('joints')
-    motion._posed(rig); dg = bpy.context.evaluated_depsgraph_get(); M = rig.matrix_world.inverted(); out = {'girth': {}, 'notes': []}
-    p = joints.person(rig); want = [(j.split('.')[0], j) for j in hinges.JOINTS] if p else []
-    done = {p.bone[{'knee': 'shin', 'elbow': 'low'}[k] + j[-2:]] for k, j in want} if p else set()
-    want += [(b['hinge'], b['hinge']) for b in (rig.data.bones[n] for n in hinges.halves(rig)) if b['hinge'] not in done]
+    motion._posed(rig); dg = bpy.context.evaluated_depsgraph_get(); M = rig.matrix_world.inverted()
+    out = {'girth': {}, 'thickness': {}, 'girth130': {}, 'thickness130': {}, 'notes': []}
+    H = halves(rig); p = joints.person(rig); want = list(hinges.JOINTS) if p else []
+    done = {p.bone[{'knee': 'shin', 'elbow': 'low'}[j[:-2]] + j[-2:]] for j in want} if p else set()
+    want += [l for l in H.values() if l and l not in done]
+    for h in H:
+        b = rig.data.bones[h]
+        if H[h] is None: out['notes'].append(should(f'the half-turn bone {h} follows no bone: its constraint is gone', 'Call motion.hinge on that joint again'))
+        elif b.get('half_push') and not (rig.animation_data and rig.animation_data.drivers.find(f'pose.bones["{bpy.utils.escape_identifier(h)}"].location', index=0)):
+            out['notes'].append(should(f'the half-turn bone {h} has lost the drivers that move it (clearing the animation takes them too)', 'Call motion.hinge again'))
 
     def shape():
         dg.update(); ev = mesh.evaluated_get(dg); me = ev.to_mesh(); T = M @ ev.matrix_world
         P = [T @ v.co for v in me.vertices]; F = [tuple(f.vertices) for f in me.polygons]; ev.to_mesh_clear(); return P, F
     saved = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy(), pb.rotation_euler.copy(), pb.location.copy(), pb.scale.copy()) for pb in rig.pose.bones}
-    ik = [c for pb in rig.pose.bones for c in pb.constraints if c.type in ('IK', 'SPLINE_IK') and not c.mute]
+    held_still = [c for pb in rig.pose.bones if not ('half_turn' in pb.bone or 'twist' in pb.bone) for c in pb.constraints if not c.mute]
     ad = rig.animation_data; held = (ad.action, ad.action_slot, ad.use_nla) if ad else None
 
     def rest():
@@ -292,32 +312,36 @@ def girth(rig, mesh, least=GIRTH, quiet=False):
         bpy.context.view_layer.update()
     try:
         if ad: ad.action = None; ad.use_nla = False
-        for c in ik: c.mute = True
+        for c in held_still: c.mute = True
         rest(); P0, F = shape()
-        for label, joint in want:
-            try: upper, lower, _, way = hinges.joint_of(rig, joint)
+        for joint in want:
+            try: upper, lower, _, way, _ = hinges.joint_of(rig, joint)
             except ValueError as e: out['notes'].append(note(f'{joint} was not measured: {e}')); continue
             u, l = rig.data.bones[upper], rig.data.bones[lower]; a, b = (u.tail_local - u.head_local).normalized(), (l.tail_local - l.head_local).normalized()
             axis = (a + b).normalized(); reach = .09 * min(u.length, l.length)
             cuts = [c for k in range(-3, 4) if (c := _ring(P0, F, l.head_local + axis * (reach * k / 3), axis))]
             if not cuts: continue
-            q = l.matrix_local.to_quaternion(); pb = rig.pose.bones[lower]
-            pb.rotation_quaternion = q.inverted() @ Quaternion(b.cross(way).normalized(), math.radians(90)) @ q; bpy.context.view_layer.update(); P, _ = shape()
-            keep = min(_round([P[i].lerp(P[j], t) for i, j, t in c]) / _round([P0[i].lerp(P0[j], t) for i, j, t in c]) for c in cuts)
-            pb.rotation_quaternion = Quaternion(); bpy.context.view_layer.update(); out['girth'][lower] = keep
-            if keep < least:
-                has = any(x.get('hinge') == lower for x in rig.data.bones)
-                out['notes'].append(should(f'bent 90 degrees the joint at {lower} keeps {keep:.0%} of its girth: it goes thin like a bent straw',
-                                           'Look at the weights round the joint: the half-turn bone should hold what its two neighbours share (call motion.hinge again)' if has else f'motion.hinge(rig, "{lower}") puts a half-turn bone on the joint'))
+            at0 = [_round([P0[i].lerp(P0[j], t) for i, j, t in c]) for c in cuts]; q = l.matrix_local.to_quaternion(); pb = rig.pose.bones[lower]
+            for degrees, tail in ((90, ''), (130, '130')):
+                pb.rotation_quaternion = q.inverted() @ Quaternion(b.cross(way).normalized(), math.radians(degrees)) @ q; bpy.context.view_layer.update(); P, _ = shape()
+                now = [_round([P[i].lerp(P[j], t) for i, j, t in c]) for c in cuts]
+                out['girth' + tail][lower], out['thickness' + tail][lower] = (min(x[k] / y[k] for x, y in zip(now, at0)) for k in (0, 1))
+            pb.rotation_quaternion = Quaternion(); bpy.context.view_layer.update()
+            keep, deep = out['girth'][lower], out['girth130'][lower]; half = next((h for h, x in H.items() if x == lower), None)
+            cure = (f'The half-turn bone can only hold what the two bones of the joint share: widen the blend there first (motion.bind_auto(..., blend=1.8)), then call motion.hinge' if half
+                    else f'motion.hinge(rig, "{lower}") puts a half-turn bone on the joint')
+            if keep < least: out['notes'].append(should(f'bent 90 degrees the joint at {lower} keeps {keep:.0%} of its girth: it goes thin like a bent straw', cure))
+            elif keep > SWOLLEN: out['notes'].append(should(f'bent 90 degrees the joint at {lower} swells to {keep:.0%} of its girth', 'Was the mesh scaled or re-shaped since motion.hinge? Call it again'))
+            elif deep < DEEP: out['notes'].append(should(f'bent 130 degrees the joint at {lower} keeps {deep:.0%} of its girth', cure))
     finally:
-        for c in ik: c.mute = False
+        for c in held_still: c.mute = False
         for name, (mode, q, e, loc, s) in saved.items(): pb = rig.pose.bones[name]; pb.rotation_quaternion, pb.rotation_euler, pb.rotation_mode, pb.location, pb.scale = q, e, mode, loc, s
         if held:
             ad.action = held[0]; ad.use_nla = held[2]
             if held[0]: ad.action_slot = held[1]
         bpy.context.view_layer.update()
     if not out['girth']: out['notes'].append(note('no knee or elbow was measured: no joint reads as one, or the mesh has no closed ring round any'))
-    finding.done(out['notes'], mesh.name, 'rig_check.girth', quiet, f'{mesh.name}: bent 90 degrees every knee and elbow keeps at least {min(out["girth"].values(), default=1):.0%} of its girth')
+    finding.done(out['notes'], mesh.name, 'rig_check.girth', quiet, f'{mesh.name}: bent 90 degrees every knee and elbow keeps at least {min(out["girth"].values(), default=1):.0%} of its girth and {min(out["thickness"].values(), default=1):.0%} of its thickness')
     return out
 
 
@@ -898,12 +922,18 @@ def _turned(acc, views, blob, doc, nodes):
     return out
 
 
+CURE = "The half bone's constraint is muted or deleted, or the keys were made without it: unmute it or call motion.hinge again, then export, or bake the clips (Bake Action with Visual Keying) first"
+
+
 def _unkeyed(halves, takes, how):
     """The note for clips in which a joint bends and its half-turn bone does not follow. takes: {clip: {bone: how far it turns, in degrees}}."""
-    lost = sorted({f'{clip} ({half})' for clip, turned in takes.items() for half, lower in halves.items()
-                   if (turned.get(lower) or 0) > 10 and turned.get(half, 0) is not None and turned.get(half, 0) < .3 * turned[lower]})
+    lost = {}
+    for clip, turned in takes.items():
+        for half, lower in halves.items():
+            if (turned.get(lower) or 0) > 10 and turned.get(half, 0) is not None and turned.get(half, 0) < .3 * turned[lower]: lost.setdefault(clip, []).append(half)
     if not lost: return []
-    return [must(f'the half-turn bone does not follow its joint in {", ".join(lost[:4])}{f" and {len(lost) - 4} more" if len(lost) > 4 else ""}: an engine has no constraints, so the joint thins there', how)]
+    said = '; '.join(f'{clip} ({", ".join(sorted(h))})' for clip, h in sorted(lost.items())[:4]) + (f' and {len(lost) - 4} more clips' if len(lost) > 4 else '')
+    return [must(f'the half-turn bone does not follow its joint in {said}: an engine has no constraints, so the joint thins there', how)]
 
 
 def gltf_report(path, held=(), rigged=True, white=(), halves=None):
@@ -953,10 +983,12 @@ def gltf_report(path, held=(), rigged=True, white=(), halves=None):
     N = out['notes']; N += leaving.file_notes(out['materials'], out['required'], out['lights'], unmapped)
     if halves:
         there = {nodes[j].get('name') for sk in doc.get('skins', []) for j in sk.get('joints', [])}
-        gone = sorted(h for h in halves if h not in there)
+        loose = sorted(h for h, l in halves.items() if l is None)
+        if loose: N.append(must(f'the half-turn bone {", ".join(loose[:4])} follows no bone: its constraint is gone, and the joint thins', 'Call motion.hinge again before the export'))
+        gone = sorted({x for h, l in halves.items() for x in (h, l) if x and x not in there})
         if gone: N.append(must(f'the half-turn bone {", ".join(gone[:4])} is not among the joints of the file: the skin it holds has nothing to follow', 'Export the whole rig, with motion.export_gltf'))
         takes = _turned(acc, views, blob, doc, nodes)
-        N += _unkeyed({h: l for h, l in halves.items() if h in there}, takes, 'Export with motion.export_gltf, which samples every bone, or bake the clips (Bake Action with Visual Keying) first')
+        N += _unkeyed({h: l for h, l in halves.items() if h in there and l}, takes, CURE)
         if any(v is None for t in takes.values() for v in t.values()): N.append(note('the keys are compressed in this file, so whether the half-turn bones follow was not read', 'Check on an uncompressed export'))
     if rigged and not out['skins']: N.append(must('no skin in the file: the mesh will not follow the bones', 'Export the armature together with the mesh, with the Armature modifier still on it'))
     if out['skins'] and not out['animations']: N.append(note('no animation in the file', 'push the action to an NLA track or turn on animation export'))
@@ -996,14 +1028,14 @@ def fbx_report(path, held=(), halves=None):
     except Exception as e: raise ValueError(f'{path} could not be read as a binary FBX ({type(e).__name__}: {e}). A text FBX must be saved as binary first')
     try:
         out = _fbx_facts(root, held)
-        if halves: out['notes'] += _unkeyed(halves, _fbx_turned(root), 'Export with motion.export_fbx, which bakes every bone')
+        if halves: out['notes'] += _unkeyed({h: l for h, l in halves.items() if l}, _fbx_turned(root), CURE)
     except (AttributeError, IndexError, KeyError, TypeError) as e: raise RuntimeError(f'{changed} ({type(e).__name__}: {e}). The export itself does not depend on this; check the file in the program it is for')
     finding.about(out['notes'], os.path.basename(path), 'rig_check.fbx_report'); return out
 
 
 def _fbx_turned(root):
-    """{take: {bone: how far it turns, in degrees}}, from the rotation curves in the file, each measured from the bone's first key in
-    the first take: one place for all takes, so that a take that only holds a bend is read too."""
+    """{take: {bone: how far it turns, in degrees}}, from the rotation curves in the file, each measured from the bone's rest in the
+    file's bind pose, so that a take that only holds a bend is read too (without a bind pose: from its first key in the first take)."""
     import numpy as np
     def kids(e, name): return [c for c in e.elems if c.id == name]
     objs = {e.props[0]: e for o in kids(root, b'Objects') for e in o.elems}
@@ -1011,6 +1043,12 @@ def _fbx_turned(root):
     name = lambda i: objs[i].props[1].split(b'\x00')[0].decode('utf-8', 'replace')
     parent = {l[1]: l[2] for l in links if l[0] == b'OO' and l[1] in objs and objs[l[1]].id in (b'AnimationCurveNode', b'AnimationLayer')}
     bone_of = {l[1]: l[2] for l in links if l[0] == b'OP' and len(l) > 3 and l[3] == b'Lcl Rotation'}
+    bind = {}
+    for o in kids(root, b'Objects'):
+        for pose in (e for e in o.elems if e.id == b'Pose'):
+            for n in kids(pose, b'PoseNode'): M = kids(n, b'Matrix')[0].props[0]; bind[kids(n, b'Node')[0].props[0]] = Matrix([[M[4 * c + r] for c in range(4)] for r in range(4)])
+    up = {l[1]: l[2] for l in links if l[0] == b'OO' and l[1] in bind and l[2] in bind}
+    rest = {i: (bind[up[i]].inverted_safe() @ M).to_quaternion() for i, M in bind.items() if i in up}
     axes = {}
     for l in links:
         if l[0] == b'OP' and l[2] in bone_of and l[1] in objs and objs[l[1]].id == b'AnimationCurve':
@@ -1021,7 +1059,7 @@ def _fbx_turned(root):
         stack = parent.get(parent.get(node))
         if stack not in objs or bone_of[node] not in objs or len(got) < 3: continue
         bone = name(bone_of[node]); at = np.unique(np.concatenate([t for t, _ in got.values()])); E = np.array([np.interp(at, *got[k]) for k in (b'd|X', b'd|Y', b'd|Z')]).T
-        Q = [Euler([math.radians(a) for a in e], 'XYZ').to_quaternion() for e in E]; ref = first.setdefault(bone, Q[0])
+        Q = [Euler([math.radians(a) for a in e], 'XYZ').to_quaternion() for e in E]; ref = rest.get(bone_of[node]) or first.setdefault(bone, Q[0])
         out.setdefault(name(stack), {})[bone] = max(math.degrees(2 * math.acos(min(1.0, abs(ref.dot(q))))) for q in Q)
     return out
 

@@ -10,6 +10,7 @@
 
 The patch comes from figure.garment (the kit's one way of growing cloth); this file adds the clean cut, the hem, the weights and the tests.
 """
+import importlib
 import math
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'garment.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -51,7 +52,7 @@ class _Skin:
         o = _mesh(body); self.rig = _rig(o); me = o.data; M = _space(self.rig, o); self.co = [M @ v.co for v in me.vertices]
         self.faces = [tuple(p.vertices) for p in me.polygons]; self.tree = BVHTree.FromPolygons(self.co, self.faces)
         names = {g.index: g.name for g in o.vertex_groups if g.name in self.rig.data.bones}
-        self.of = {b.name: b['hinge'] for b in self.rig.data.bones if b.get('hinge')}      # a half-turn bone (motion.hinge) counts as the part it bends
+        self.of = importlib.import_module('rig_check').halves(self.rig) if any('half_turn' in b for b in self.rig.data.bones) else {}      # a half-turn bone (motion.hinge) counts as the part it bends
         self.w = [{names[g.group]: g.weight for g in v.groups if g.group in names} for v in me.vertices]
         self.near = KDTree(len(self.co)); [self.near.insert(p, i) for i, p in enumerate(self.co)]; self.near.balance()
     stand = {}
@@ -64,7 +65,7 @@ class _Skin:
         """How much of the skin at p (the nearest place) belongs to these bones, even from point to point."""
         from mathutils.interpolate import poly_3d_calc
         at, _, face, _ = self.tree.find_nearest(self.at(p)); c = self.faces[face]
-        return sum(k * sum(w for n, w in self.w[i].items() if self.of.get(n, n).split('.')[0].rstrip('0123456789 ') in parts) for k, i in zip(poly_3d_calc([self.co[i] for i in c], at), c))
+        return sum(k * sum(w for n, w in self.w[i].items() if (self.of.get(n) or n).split('.')[0].rstrip('0123456789 ') in parts) for k, i in zip(poly_3d_calc([self.co[i] for i in c], at), c))
 
     def foot(self, p, n, off):
         """The skin a cloth point grew from: back along its own normal, or the nearest place."""
@@ -427,7 +428,7 @@ class _Posed:
         sc = bpy.context.scene; ad = self.rig.animation_data
         self.frame = (sc.frame_current, sc.frame_subframe); self.was = {b.name: (b.rotation_mode, b.rotation_quaternion.copy(), b.rotation_euler.copy(), b.location.copy(), b.scale.copy()) for b in self.rig.pose.bones}
         self.anim = (ad.action, ad.action_slot, ad.use_nla) if ad else None
-        self.still = self.rig.data.pose_position; self.held = [c for b in self.rig.pose.bones if 'hinge' not in b.bone for c in b.constraints if not c.mute]      # a half-turn bone follows in every pose
+        self.still = self.rig.data.pose_position; self.held = [c for b in self.rig.pose.bones if 'half_turn' not in b.bone for c in b.constraints if not c.mute]      # a half-turn bone follows in every pose
         return self
 
     def set(self, pose):

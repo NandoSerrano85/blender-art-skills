@@ -220,7 +220,7 @@ def twist(rig, bone, meshes=None, count=2, of=None):
     if count < 1: raise ValueError(f'twist: count={count} must be at least 1')
     _known(rig, [bone] + ([of] if of else [])); b = rig.data.bones[bone]
     if of is None:
-        kids = [c for c in b.children if c.use_deform and 'twist' not in c and (c.head_local - b.tail_local).length < .1 * b.length]
+        kids = [c for c in b.children if c.use_deform and 'twist' not in c and 'half_turn' not in c and (c.head_local - b.tail_local).length < .1 * b.length]
         if len(kids) != 1: raise ValueError(f'twist: {bone} has {len(kids)} bones at its tip, so say whose turn to share with of=')
         of = kids[0].name
     if any(c.get('twist') == of for c in b.children): raise ValueError(f'twist: {bone} has twist bones already')
@@ -268,12 +268,13 @@ def _share_turn(o, rig, bone):
 
 def _halves(mesh, rig, bound):
     """Share anew with the half-turn bones (hinge) of the joints whose two bones were just bound: what they had is out of date."""
-    for b in rig.data.bones:
-        if b.get('hinge') in bound and b.parent.name in bound:
+    from rig_check import halves
+    for name, lower in halves(rig).items():
+        if lower in bound and rig.data.bones[lower].parent.name in bound:
             import hinges
-            if g := mesh.vertex_groups.get(b.name): g.remove(range(len(mesh.data.vertices)))
-            if not b.get('wide'): hinges.fit(rig, b.name, [mesh])      # added before there was a skin to measure
-            hinges.share(mesh, rig, b.name)
+            if g := mesh.vertex_groups.get(name): g.remove(range(len(mesh.data.vertices)))
+            if not rig.data.bones[name].get('half_wide'): hinges.fit(rig, name, [mesh])      # added before there was a skin to measure
+            hinges.share(mesh, rig, name)
 
 
 def _at_most(mesh, rig, many):
@@ -289,15 +290,23 @@ def _at_most(mesh, rig, many):
 
 def hinge(rig, joint=None, meshes=None, back=None, fold=None):
     """Keep a knee or an elbow full when it bends: add one bone on the joint that turns half as far as the bone below, and give it what the
-    two bones of the joint share. Call it after binding: hinge(rig) does both knees and both elbows, hinge(rig, 'knee.L') one joint, and a
-    bone's name the joint at its root (a tail, a rig that is no person; fold=(x, y, z) says which way its end goes where the limb is
-    drawn straight). meshes: what to re-weight (default: all that this rig bends, clothes too). back: the share of the inside of the bend
-    against the outside, 1 being the same all round (left out: 0 behind a knee, .6 in an elbow, and 1 for a limb as short and wide as a chibi's).
-    A knee's half bone also moves out over the kneecap from 60 degrees on, by drivers that need no Python and are baked at export. It may be called again, and bind_auto on the rig shares the new weights by itself.
-    Without it knees and elbows bend as before. The bone follows by itself (a constraint, which exports bake); poses and clips are not
-    changed. rig_check.girth measures what it is for. Returns the names of the half-turn bones."""
+    two bones of the joint share. Call it after binding: hinge(rig) does both knees and both elbows (a joint that cannot be done is named
+    and left), hinge(rig, 'knee.L') one joint, and a bone's name the joint at its root (a tail, a rig that is no person; fold=(x, y, z)
+    says which way its end goes where the limb is drawn straight). All meshes this rig bends are re-weighted, and any in meshes. back: the
+    share of the inside of the bend against the outside, 1 being the same all round (left out: 0 behind a person's knee, .6 elsewhere, and
+    1 for a limb as short and wide as a chibi's). A person's knee bone also moves out over the kneecap as it bends, by drivers that need no
+    Python and are baked at export. It may be called again; bind_auto on the rig shares the new weights by itself; unhinge takes it off.
+    Without it knees and elbows bend as before; poses and clips are not changed. rig_check.girth measures what it is for.
+    Returns the names of the half-turn bones."""
     import hinges
     return hinges.hinge(rig, joint, meshes, back, fold)
+
+
+def unhinge(rig, joint=None):
+    """Take half-turn bones (hinge) off again: the weights go back to the two bones of the joint, and the bones, their groups and drivers
+    go. joint: as for hinge, or the half bone's name; left out, all of them. Returns the names removed."""
+    import hinges
+    return hinges.unhinge(rig, joint)
 
 
 PASSES = 300      # the most smoothing passes bind_auto makes by itself
@@ -392,7 +401,7 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     import numpy as np
     bpy.context.view_layer.update(); ask, blend = (blend, 1.3) if isinstance(blend, dict) else ({}, blend); _known(rig, [*(bones or []), *ask])
     ask = {b: w / blend for b, w in ask.items()}
-    B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root']) if not rig.data.bones[b].get('twist') and not rig.data.bones[b].get('hinge')]      # a twist bone lies on another one and a half-turn bone on a joint: both get their share at the end
+    B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root']) if not rig.data.bones[b].get('twist') and 'half_turn' not in rig.data.bones[b]]      # a twist bone lies on another one and a half-turn bone on a joint: both get their share at the end
     me = mesh.data; n = len(me.vertices); M = np.array(rig.matrix_world.inverted() @ mesh.matrix_world)
     P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
     D = np.empty((n, len(B))); Q = []
@@ -710,7 +719,7 @@ def export_gltf(path, rig, meshes=None, check=True):
     if not check:
         finding.show(finding.about(said, os.path.basename(path), 'motion.export'), '  '); return path
     import rig_check
-    r = rig_check.gltf_report(path, held=[a.name for a in _held([rig, *_faces(meshes)])], halves={b.name: b['hinge'] for b in rig.data.bones if b.get('hinge')})
+    r = rig_check.gltf_report(path, held=[a.name for a in _held([rig, *_faces(meshes)])], halves=rig_check.halves(rig))
     keys = max((len(o.data.shape_keys.key_blocks) - 1 for o in meshes if o.data.shape_keys), default=0)
     if r['joints']:
         for owner, who in [(rig, rig.name), *((o.data.shape_keys, o.name) for o in meshes if o.data.shape_keys)]: r['notes'] += _compare(owner, who, {a: a.name in r['animations'] for a in _clips(owner)})
@@ -779,7 +788,7 @@ def _export_fbx(path, rig, meshes, check):
         return path
     try: notes += rig_check.normals_apart(path, meshes, posed=rig is None, ours=True)
     except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
-    try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else (), halves={b.name: b['hinge'] for b in rig.data.bones if b.get('hinge')} if rig else {})
+    try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else (), halves=rig_check.halves(rig) if rig else {})
     except RuntimeError as e:                               # the file is written; only the reading back failed
         r = {'meshes': [], 'bones': [], 'joints': 0, 'skins': 0, 'influences': 0, 'animations': [], 'lengths': {}, 'materials': [], 'pictures': {}, 'corners': [], 'shape_keys': 0, 'unit': None, 'scaled': {},
              'notes': notes + [should(f'the file was written but could not be read back to check it: {e}')]}
