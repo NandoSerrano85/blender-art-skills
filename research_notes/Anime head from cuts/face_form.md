@@ -80,16 +80,26 @@ Rows A (first new head), the variant, and B. Every row is drawn with today's cod
 
 B has the variant's rows (eye height, chin, filled cheek, forehead) and the forms of A at 1, with `hollow` 1.3, `cheek` 1.45, `fill` 1. Its side line gives the nose a point, the lips two small curves and the chin its own. `round_normals(smooth=40)`.
 
-| Head | relief | far eye at 30 | sharpest fold at the nose | mirrored | faces through the skin |
-|---|---|---|---|---|---|
-| A | 1.3 % | 0.53 | 55 degrees | exactly | 0 |
-| variant | 0.8 % | 0.51 | 69 degrees | exactly | 0 |
-| B | 1.2 % | 0.51 | 52 degrees | exactly | 0 |
+| Head | relief | far eye at 30 | mirrored | faces through the skin |
+|---|---|---|---|---|
+| A | 1.2 % | 0.53 | exactly | 0 |
+| variant | 0.8 % | 0.51 | exactly | 0 |
+| B | 1.1 % | 0.51 | exactly | 0 |
+
+The sharpest fold at the nose is under 60 degrees in A and B (52 in B before the change to the brow).
 
 The crooked look of the variant's nose was not the mesh: both sides were the same to 2e-17, now to 0. It was the narrow points of its side line and the side light.
 
 Eyes: 95 % as high as wide, against the table's 55 % to 68 %. That table is for grown characters. There is no source here for a young row, so this height is chosen by eye and the table is not changed; `table={'eye_shape': (.55, 1.0)}` holds your own.
 
-Still weak in B: a small jag of shade under the lower lip from the front; the shade's edge at the top and side of the head; the eye hollows are soft under the brow line. B's rows and side line are in the scratch script only, not in the kit.
+A and B are in the kit as `figure.CUTS['grown']` and `['young']`, set by eye, neither a default. The brow now passes into the hollow over a wider band, softest over the nose. `smooth=` runs over the whole head, which cleans the shade's edge at the crown and sides; the jag under the lower lip is gone.
+
+Still weak in B: the eye hollows are soft under the brow line; the edge at the side of the head is not perfectly even.
+
+## B with the light from the side (`side_light.jpg`)
+
+![B with a low sun from the side, front, 3/4 and profile: the mesh's own normals above, egg normals below](side_light.jpg)
+
+Above, the skin's own normals: islands of light and shade round nose, mouth and jaw. Below, egg normals: one edge. The nose and lips then show by their outline and the drawn lines only.
 
 Nothing is a settled default before the owner has looked.
