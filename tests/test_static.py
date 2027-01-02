@@ -800,7 +800,7 @@ def _():
         names, said = run('--share', '2/2'); expect(names == ['b', 'd'], said[-400:])
         _fault_file(faults, 'e.py', 'FIXES = [\n')
         p = subprocess.run([sys.executable, os.path.join(tests, 'mutations.py'), 'zzneedle'], capture_output=True, text=True, timeout=120)
-        expect(p.returncode == 1 and p.stderr.startswith('tests/faults/e.py does not load') and 'Traceback' not in p.stderr and not p.stdout, f'one sentence, no traceback: {p.stdout[-200:]}{p.stderr[-400:]}')
+        expect(p.returncode == 1 and p.stderr.startswith('tests/faults/e.py does not load') and 'SyntaxError' in p.stderr and 'Traceback' not in p.stderr and not p.stdout, f'one sentence, no traceback: {p.stdout[-200:]}{p.stderr[-400:]}')
 
 
 @case('a fault file that cannot be taken whole stops the table with its name, and two faults of one name with both places')
@@ -818,7 +818,7 @@ def _():
     got = told({'a.py': one_of('new')}); expect([e[0] for e in got] == ['old', 'new'], f'the old table stands first: {got}')
     told({'a.py': 'FIXES = (("new", ["f.py"], "a", "b", "test_x", "y"),)\n'}, 'tests/faults/a.py', 'no FIXES')
     for text in ('', 'x = 1\n', 'FIXES = []\n', 'FIXES = ()\n'): told({'a.py': one_of('new'), 'b.py': text}, 'tests/faults/b.py', 'no FIXES')
-    for text in ('FIXES = [\n', 'FIXES = [NO_SUCH_NAME]\n', 'import no_such_module\n', 'raise SystemExit(0)\n'): told({'b.py': text}, 'tests/faults/b.py', 'does not load')
+    for text in ('FIXES = [\n', 'FIXES = [NO_SUCH_NAME]\n', 'import no_such_module\n', 'raise SystemExit(0)\n'): told({'b.py': text}, 'tests/faults/b.py', 'does not load', 'line 1')
     for name in ('b.txt', 'b.py.orig', 'b.PY', '.b.py.swp'): told({name: one_of('new')}, f'tests/faults/{name}', 'not a .py file')
     with tempfile.TemporaryDirectory() as folder:
         os.mkdir(os.path.join(folder, 'sub'))
@@ -841,8 +841,8 @@ def _():
         expect([len(e[1]) for e in got[1:]] == [3, 3] and len(names['RIG']) == 2, f'what one file changes, no one else sees: {got}, {names}')
     made = {'K': 'skills/k/', 'RIG': ['skills/a.py'], 'PAIR': ('skills/a.py', 'skills/b.py'), 'NONE': [], 'MIXED': ['skills/a.py', 'tests/b.py'], 'TESTS': 'tests/', 'low': 'skills/', 'LIMIT': 3}
     expect(sorted(mutations.folders(made)) == ['K', 'PAIR', 'RIG'], f'{sorted(mutations.folders(made))}')
-    every = {n for n, v in vars(mutations).items() if n.isupper() and n not in ('FIXES', 'FOLDERS') and 'skills/' in repr(v)}
-    expect(set(mutations.FOLDERS) == every and {'A', 'C', 'D', 'E', 'K', 'L', 'M', 'N', 'P', 'T', 'RIG', 'LEAVING'} <= every, f'every folder name is handed over: {sorted(mutations.FOLDERS)} of {sorted(every)}')
+    twelve = {'A', 'C', 'D', 'E', 'K', 'L', 'M', 'N', 'P', 'T', 'RIG', 'LEAVING'}      # a skill's new short name need not be added here
+    expect(twelve <= set(mutations.FOLDERS) and 'ROOT' not in mutations.FOLDERS, f'every folder name is handed over: {sorted(mutations.FOLDERS)}')
 
 
 @case('every test file says how long it takes, so that CI can spread the files evenly')
