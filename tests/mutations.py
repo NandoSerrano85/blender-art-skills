@@ -8097,6 +8097,28 @@ FIXES = [
     ('mutations: a case that loses its import only through the fault has caught it', ['tests/mutations.py'],
      'code, said = run_test(command, env, limit); ' 'gone = lost(said)', 'gone = lost(said)',
      'test_lowpoly', 'called hollow'),
+    # ---- four legs (issue 8)
+    ('four legs: a straight leg is drawn bent the right way', [A + 'fourlegs.py'], '        if now >= least: continue\n', '        continue\n', 'test_fourlegs', 'knee forward'),
+    ('four legs: a joint folded the wrong way is refused', [A + 'fourlegs.py'], '        if now < -15: raise', '        if now < -1500: raise', 'test_fourlegs', 'refuses in words'),
+    ('four legs: an unevenly scaled mesh is not fitted', [A + 'fourlegs.py'], 'if min(s) <= 0 or max(s) - min(s) > 1e-4 * max(s):', 'if False:', 'test_fourlegs', 'refuses in words'),
+    ('four legs: the rig stands where the mesh stands', [A + 'fourlegs.py'], 'rig.matrix_world = mesh.matrix_world.copy(); bpy', 'bpy', 'test_fourlegs', 'moved, turned and scaled'),
+    ('four legs: a foot is rigid on its last bone', [A + 'fourlegs.py'], '            share = 1 - _ease((p.z - floor - top) / (.6 * top))', '            share = 0', 'test_fourlegs', 'land in order'),
+    ('four legs: the standing foot goes back at the speed of the ground', [A + 'fourlegs.py'], 'return (rest[0] + D * (u / duty - .5), rest[1]),', 'return (rest[0] + D * (_ease(u / duty) - .5), rest[1]),', 'test_fourlegs', 'land in order'),
+    ('four legs: the walk lands one foot after the other', [A + 'fourlegs.py'], "'walk': {'phase': {'hind.L': 0, 'front.L': .25,", "'walk': {'phase': {'hind.L': 0, 'front.L': .75,", 'test_fourlegs', 'land in order'),
+    ('four legs: the swing leaves no joint behind the ground', [A + 'fourlegs.py'], '_bump(w ** .85)), up', '-_bump(w ** .85)), up', 'test_fourlegs', 'land in order'),
+    ('four legs: travel moves the root a stride a cycle', [A + 'fourlegs.py'], 'Vector((0, -long * i / frames, 0))', 'Vector((0, 0, 0))', 'test_fourlegs', 'travel=True'),
+    ('four legs: a smaller animal steps faster', [A + 'fourlegs.py'], "fast = _number(speed, 'speed') if speed is not None else math.sqrt(spec['froude'] * G * tall * real)", "fast = _number(speed, 'speed') if speed is not None else 1.0", 'test_fourlegs', 'moved, turned and scaled'),
+    ('four legs: the tail swings', [A + 'fourlegs.py'], "turns[n] = Quaternion((0, 0, 1), math.radians(spec['tail']", "turns[n] = Quaternion((0, 0, 1), 0 * math.radians(spec['tail']", 'test_fourlegs', 'back, neck, head and tail'),
+    ('four legs: the neck nods', [A + 'fourlegs.py'], "nod = math.radians(spec['nod'])", "nod = 0 * math.radians(spec['nod'])", 'test_fourlegs', 'back, neck, head and tail'),
+    ('four legs: the back rocks as shoulders and hips rise apart', [A + 'fourlegs.py'], 'pitch = -math.asin(', 'pitch = -0 * math.asin(', 'test_fourlegs', 'back, neck, head and tail'),
+    ('four legs: a clip changed by hand is not overwritten', [A + 'fourlegs.py'], "if keys and old.get('keyed') != _print(rig, old): raise", 'if False: raise', 'test_fourlegs', 'changed by hand'),
+    ('four legs: a clip of another maker is not overwritten', [A + 'fourlegs.py'], "if keys and 'fourlegs' not in old: raise", 'if False: raise', 'test_fourlegs', 'changed by hand'),
+    ('four legs: a constraint that would override the keys is refused', [A + 'fourlegs.py'], "if held or rig.data.pose_position != 'POSE':", 'if False:', 'test_fourlegs', 'cannot key'),
+    ('four legs: a joint bent the wrong way is a must fix', [A + 'fourlegs.py'], '        if worst[0] > most:\n', '        if worst[0] > 999:\n', 'test_fourlegs', 'bent the wrong way'),
+    ('four legs: feet in the wrong order are named', [A + 'fourlegs.py'], 'if max(map(abs, off.values())) > max(.09, 1.6 / n):', 'if False:', 'test_fourlegs', 'sliding foot'),
+    ('four legs: an elbow high in the chest is named', [A + 'fourlegs.py'], 'if gap > .10: notes', 'if False: notes', 'test_fourlegs', 'sliding foot'),
+    ('four legs: a contact is judged without its landing and leaving', [A + 'fourlegs.py'], 'a, b = (i + k, j - k) if j - i >= 2 * k + 1 else (i, j)', 'a, b = i, j', 'test_fourlegs', 'moved, turned and scaled'),
+    ('four legs: an animal is not measured by a person', [A + 'joints.py'], "    if 'fourlegs' in rig: return _check_four(rig, start, end, step, meant, quiet)\n", '', 'test_fourlegs', 'used for a four-legged rig only'),
 ]
 
 
