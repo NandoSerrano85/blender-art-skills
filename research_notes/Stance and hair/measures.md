@@ -42,4 +42,5 @@ same code measures .80 on this head and .86 to .89 on a head from cuts. So a fla
 least .062 across the middle half of the head (the median of ten slices, not the single highest point). After review the kit measures
 .065 to .077 smooth, about .087 by default and .134 ruffled; the old boxes measure .025 to .055.
 
-The pictures are `gate.jpg` (stance and the first dome) and `hair.jpg` (the hair as it is now).
+The pictures after review are `turns.jpg` (twelve views and the side shape at 4, 5.5 and 7.5 heads, child and elder) and `hair_settings.jpg`
+(length, fringe and wild). `gate.jpg`, `hair.jpg`, `figure.jpg`, `walk.jpg` and `run.jpg` show the state before review.
