@@ -606,6 +606,20 @@ def _():
     expect('COLOR_0' not in said(cel_check.leaving, [belt]), 'warned for a mesh with nothing carried')
 
 
+@case('a patch that evening shrinks to a point is not drawn as a stray triangle')
+def _():
+    reset(); n, step = 14, .05
+    floor = mesh('floor', [((i - n / 2) * step, (j - n / 2) * step, 0) for j in range(n + 1) for i in range(n + 1)],
+                 [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i) for j in range(n) for i in range(n)])
+    covered = {(4, 4), (4, 9), (5, 5), (6, 5), (6, 6), (6, 10), (7, 5), (7, 10), (8, 6), (9, 6), (10, 10)} | {(i, j) for i in (1, 2, 3) for j in (11, 12, 13)}       # ragged points, and a solid block that stays
+    share = lambda p, normal: .8 if (round(p.x / step + n / 2), round(p.y / step + n / 2)) in covered else 0.0
+    me = floor.data
+    field = t._drawn(me, [v.co.copy() for v in me.vertices], [v.normal.copy() for v in me.vertices], share, .025, 15e-4)
+    dark = {i for i, v in enumerate(field) if v > 0}
+    alone = [i for i in dark if not any(i in e.vertices and set(e.vertices) - {i} <= dark for e in me.edges)]
+    expect(dark and not alone, f'{len(alone)} of {len(dark)} points in shade stand alone')
+
+
 # ------------------------------------------------------------------ a whole figure
 @case('a dressed figure of the kit is done in seconds, and again gives the same')
 def _():

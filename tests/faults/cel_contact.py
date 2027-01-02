@@ -51,4 +51,5 @@ FIXES = [
     ('contact shade: an object with no map is carried as light', T, "name + ' edge', -1.0)\n        if o.data.color", "name + ' edge', 1.0)\n        if o.data.color", 'test_contact', 'carried is named'),
     ('contact shade: a default export that reads as shade is warned of', [K + 'leaving.py', K.replace('cel-shading', 'character-animation') + 'leaving.py'], "if not names: return []", "return []", 'test_contact', 'carried is named'),
     ('pale pink and mint keep their own shade', T, '* (1 - pink) * (1 - mint)', '* 1.0', 'test_kinds', 'shades cool'),
+    ('contact shade: a remnant of a point is not drawn', T, 'for i in stray: out[i] = min(-out[i], -.05)', 'pass', 'test_contact', 'stray triangle'),
 ]

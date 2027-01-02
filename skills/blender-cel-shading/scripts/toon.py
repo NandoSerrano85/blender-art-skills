@@ -1153,6 +1153,10 @@ def _drawn(mesh, at, normals, share, length, least):
         out.append(max(-1.0, min(1.0, sign * d / fade)))
     for _ in range(2 if length else 0):                      # even the distances too, near the line; far from it they stay at 1 and -1
         out = [(v + sum(out[j] for j in near[i]) / len(near[i])) / 2 if near[i] and abs(v) < 1 else v for i, v in enumerate(out)]
+    # evening can shrink a patch to one or two points, which show as a stray triangle: such a remnant goes
+    stray = [i for i, v in enumerate(out) if v > 0 and all(out[k] <= 0 for j in near[i] if out[j] > 0 for k in near[j] if k != i)
+             and sum(out[j] > 0 for j in near[i]) < 2]
+    for i in stray: out[i] = min(-out[i], -.05)
     return out
 
 
