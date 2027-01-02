@@ -196,11 +196,26 @@ def _():
     expect(moved > 40, f'the glance is the same picture as the look ahead ({moved} pixels differ)')
     expect(all(not o.hide_render for o in ahead) and all(o.hide_render for o in aside), 'the parts are not left as they were')
     expect(s.names == ['rest', 'look 1'], f'the words are {s.names}')
-    reset(); h, r, p = built(); words = p.active_material[sheet.SHEET]['names']
-    words = list(words); expect(len(words) == 3 and len(set(words)) == 3, f'the words are {words}')
+    ahead_ = f.expressions(head(), mats | {k: t.flat(k, c) for k, c in dict(inside='#a8404e', tongue='#f2828a').items()}); ahead_ = [o for o in ahead_ if not o.name.startswith(('mouth', 'tongue', 'lip', 'crease'))]
+    words = ['rest', 'blink.L', 'blink.R']; expect(len(words) == 3 and len(set(words)) == 3, f'the words are {words}')
+    wink = sheet.render(ahead_, [{}, {'blink.L': 1}], out('wink.png'), size=192); a = sheet._pixels(bpy.data.images.load(wink.path, check_existing=False)); w = a.shape[1] // 2
+    halves = [int((np.abs(a[:, i * w // 2:(i + 1) * w // 2] - a[:, w + i * w // 2:w + (i + 1) * w // 2]).max(axis=2) > .3).sum()) for i in (0, 1)]
+    expect(wink.names == ['rest', 'blink.L'] and max(halves) > 40 and min(halves) == 0, f'a wink shuts one eye: {halves} pixels change left and right, words {wink.names}')
+    reset(); h, r, p = built(); words = list(p.active_material[sheet.SHEET]['names'])
     m.clip(r, 'talk'); sheet.key(r, 'face', {1: words[0], 9: words[2]}, loop=24); b = r.pose.bones['face frame']; step = p.active_material[sheet.SHEET]['step']
     bpy.context.scene.frame_set(9); near(b.location.x, 2 * step, 1e-6, 'the bone at frame 9, keyed by its word')
     refused(lambda: sheet.key(r, 'face', {1: 'wink'}), 'wink', words[0])
+
+
+@case('a smile barely open is filled under its lip line, with no corner, and so is the tongue, when band=True asks for it')
+def _():
+    reset(); h = head(); mats = {k: t.flat(k, c) for k, c in dict(line='#8c3b46', inside='#a8404e', tongue='#f2828a').items()}
+    z, width, smile = h.face['mouth_z'], h.face['mouth_width'] * 1.15, 1.3
+    made = f.mouth(h, mats, smile=smile, width=width, open=.03, band=True)
+    for o in made:
+        if o.name.startswith(('mouth', 'tongue')):
+            over = max(v.co.z - (z + smile * .030 * ((2 * v.co.x / width) ** 2 - .45)) for v in o.data.vertices)
+            expect(over < .001, f'{o.name} rises {over:.4f} over the lip line')
 
 
 @case('a .glb holds the strips with their alpha and the bones\' keys, and the file beside it says how to read them')

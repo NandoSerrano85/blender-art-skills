@@ -16,6 +16,8 @@ Eyes and mouth are two sheets with two bones. Frames have words, the same as the
 
 **A wink and a look aside.** One strip for both eyes: a wink is a frame of its own (`{'blink.L': 1}`), and so is each direction of a glance (`sheet.render(eyes, [{}, (eyes_built_with_look, {})], ...)`). Two strips (`eye.L`, `eye.R`, each with its own bone) let each eye wink and glance by itself, at twice the keys.
 
+**A smile in a strip.** `expressions()` shows a corner in the middle of a mouth barely open with a wide smile. For a strip, build that frame with `figure.mouth(head, mats, smile=1.3, width=..., open=.03, band=True)` and hand it to `render` as a frame of its own: `(those_parts, {})`.
+
 The patch is flat by choice: its drawing takes no light and no cast shadow, as drawn eyes are kept in anime. It follows the curve of the head from the front, so it holds up from the side. The head faces -Y. The patch can be joined into the head (`bpy.ops.object.join`) after `face_control`: one mesh, and everything still works.
 
 ## In a game engine

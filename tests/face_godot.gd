@@ -66,5 +66,8 @@ func _run() -> void:
 					await process_frame
 				await RenderingServer.frame_post_draw
 				root.get_texture().get_image().save_png("%s_%s_%s.png" % [args[2], frame, angle])
-	print("RESULT " + JSON.stringify({"sheets": found, "offsets": offsets}))
+	var mip := []
+	for m in materials:
+		mip.append(m.albedo_texture.get_image().has_mipmaps())
+	print("RESULT " + JSON.stringify({"sheets": found, "offsets": offsets, "mipmaps": mip}))
 	quit()
