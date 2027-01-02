@@ -18,7 +18,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 | `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10, node with the Khronos glTF validator | The run fails |
 | anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
-CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over five jobs for each version (`--share 1/5`, whole files), because it takes 75 to 130 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
+CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over seven jobs for each version (`--share 1/7`, whole files) and the planted faults over eight, because it takes 90 to 190 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
 
 ## Which numbers depend on the machine
 
@@ -57,6 +57,11 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 
 | Check | Line | Source |
 |---|---|---|
+| `house_check.scale`: a door leaf | under 1.8 m or 0.6 m wide is a must fix; under 1.95 or 0.7, or over 2.5 or 1.25, a should fix | House, round a person of 1.7 m |
+| `house_check.scale`: floor to ceiling | under 2.1 m must fix, over 4.5 m should fix | House |
+| `house_check.walls`: thickness | under 8 cm | House |
+| `house_check.stairs`: rise, going, 2 rises and a going, pitch | must fix over 25 cm rise or under 18 cm going; should fix over 22.2, under 21.8, outside 55 to 70 cm, over 42 degrees | England's private stair, read in search summaries only (`research_notes/Architecture/note.md`); the must fix lines are house values |
+| `house_check.texture`: brick, tile and board size | more than 25 % off | House |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `rig_check.check`, rig faults: two bones of a chain rolled against each other; from where it is a bend the other way | over 30 degrees; over 150 | House: the kit's and Rigify's human chains stay under it |

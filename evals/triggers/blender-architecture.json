@@ -1,0 +1,16 @@
+[
+ {"query": "build a two storey cottage in blender from this floor plan", "should_trigger": true},
+ {"query": "my blender house looks like a box with holes in it", "should_trigger": true},
+ {"query": "add windows and a door to a wall in blender with python", "should_trigger": true},
+ {"query": "i need a gable roof with gutters on my blender building", "should_trigger": true},
+ {"query": "make a room with real walls in blender so light comes through the window", "should_trigger": true},
+ {"query": "the bricks on my blender house are the size of the door", "should_trigger": true},
+ {"query": "model some houses for the town in my game", "should_trigger": true},
+ {"query": "my character does not fit through the doorway of the building i made in blender", "should_trigger": true},
+ {"query": "model a wooden chair and table in blender", "should_trigger": false},
+ {"query": "make rolling hills with grass and trees in blender", "should_trigger": false},
+ {"query": "rig my anime character and give it a walk cycle", "should_trigger": false},
+ {"query": "export my blender scene to glb for a three.js website", "should_trigger": false},
+ {"query": "design the software architecture for my web service", "should_trigger": false},
+ {"query": "how do i calculate the load on a real roof beam for my extension", "should_trigger": false}
+]

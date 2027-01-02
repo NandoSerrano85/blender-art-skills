@@ -1,6 +1,6 @@
 # Blender Art Skills
 
-Twelve skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
+Thirteen skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
 
 ![A realistic still life, a cel-shaded windmill on a floating island and a cel-shaded character portrait](examples/images/made-with-the-skills.jpg)
 
@@ -15,9 +15,10 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | Skill | What it does |
 |---|---|
 | [blender-art-director](skills/blender-art-director/SKILL.md) | Start here: plan, choose the right skill, review each render |
-| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, buildings, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
+| [blender-modeling](skills/blender-modeling/SKILL.md) | Props, food, potted plants, shrubs, rocks, sets, low-poly animals to a triangle budget |
 | [blender-character-modeling](skills/blender-character-modeling/SKILL.md) | Heads, drawn faces, hair, bodies, clothes |
 | [blender-nature](skills/blender-nature/SKILL.md) | Trees by species, flowers, grass, moss, ivy, wind; drawn meadows for anime: painted ground, boulders, grass |
+| [blender-architecture](skills/blender-architecture/SKILL.md) | Houses from a plan: walls, openings, floors, roofs, bricks at true size, checks against a person |
 | [blender-environments](skills/blender-environments/SKILL.md) | Ground, layers, scatter by rules, checks for a whole outdoor scene |
 | [blender-textures](skills/blender-textures/SKILL.md) | 20 materials, texture sites and their licences, unwrapping, baking |
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
@@ -90,6 +91,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_particles.py` | Dust in a beam, snow, rain and leaves: the same frame alone and in order, loops, the shot filled, and each fault that `particle_check` names |
 | `test_viewers.py` | Exported files opened in three.js (headless browser) and imported by Godot 4: outline, shape keys, skin, flat colours, the scale an FBX leaves on its rig |
 | `test_findings.py` | The one form of every check's report: severity, fix, object and check beside the text; the JSON file and its stamp; exit code 1 while a must fix stands, with each script started as `blender -P` starts it; the stamp on every sheet; the five named views, their direction, and what must not get in their way; sound scenes that must not stop a build |
+| `test_architecture.py` | Houses from a plan: walls closed and as thick as asked, openings, roofs on walls, true-size brick and tile, each fault `house_check` names, ten sound houses with nothing found, the .glb read back, a closed room black inside |
 | `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail. Graders that need no model are held against the known good result |
 | `version_probe.py` | Not a test: prints what the Blender in use has, to compare releases (`--json`, `--compare`), and holds the list of names no Blender 5 has |
 
@@ -121,7 +123,7 @@ A lesson without a proof that exists (a test case, a number on the scorecard, or
 
 ## Agent evals
 
-`evals/<skill>/<case>/` holds eighteen tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
+`evals/<skill>/<case>/` holds nineteen tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
 
 ```bash
 claude plugin eval . --allow-tools Write Edit Bash --scaffold --keep-temp --no-publish
@@ -141,6 +143,7 @@ These are billed model runs and have not been run yet. What has been run is each
 - `bind_auto` holds at every joint on the default bodies from 3.5 to 8 heads in the full bend test (elbows and knees to 100 degrees, thigh forward 80, a shrug of 25, toes up 45): collarbone, shoulders, hips, trunk, ankles and toes included. Ten builds across that range are bent in the tests, not every one between them. Other builds hold less well, and `rig_check.stress` says where: under 3.5 heads the knee folds and the collarbone stretches an edge (a chibi's limbs are nearly as thick as they are long and can only swing a little); arms built 70 degrees down stretch an edge 3.2 times at the shoulder; on the light skin subdivided once a shrug stretches one edge under the arm (2.5 times at six heads, 2.9 at 7.5, against a line of 2.5) when it is bound directly: bind the lightest skin and `motion.carry_weights` onto the subdivided one, and every joint holds from five heads up (the collarbone at 1.5). On a rig of five bones or more a point follows at most four: a bone that would carry under 3 % of a point is left out, and what a bone loses goes to its parent bone along its own chain. A rig of up to four bones is not touched. `rig_check.stress` bends a bone the way a person's joint goes when its name says so, lists the bones it did that to, and takes `natural=False` or a list of joints for a rig that is not a person. The scorecard tracks each of these.
 - Joints, walk and jump follow measured people: `motion.pose` refuses an angle that no measured person reaches (on rigs whose bones have this kit's, Rigify's or Mixamo's names, whichever axis of the armature is up; of any other rig with arms and legs it says once that it does not judge it, and why; Mixamo's layout is emulated in the tests, no real file was at hand), `gait.walk` and `gait.jump` key a cycle and a jump on a person's skeleton from 2.5 to 8 heads and stop, before the first key, at bones in Euler mode, at IK and at control rigs, and `gait.walk_notes` and `gait.jump_notes` judge any clip against the same numbers. Each number names its source in [joints.md](skills/blender-character-animation/references/joints.md), which also lists what has none: the arm to the back and about its length, the thigh to the side, wrist, fingers and toes. Of the walk, the feet and the pelvis keep the measured curves, and on an adult of 24 frames the knee in the swing does, within 5 degrees (6 to 8 at 30 and 60 frames a second, up to 15 at 4.5 heads, up to 26 at 12 a second); the ankle folds 16 degrees late in the stance where 9.5 was measured, and a chibi lifts its knees more than a person. The walk is an ordinary one on level ground; there is no run, no stairs, no turn.
 - `fetch_textures.py` downloads from Poly Haven and ambientCG. A search and one download from each live site were run on 25 December 2026; day to day it is tested against a stand-in server that packs what the live sites sent. `fetch_textures.py check` asks the live sites whether they still answer in the same shapes.
+- Houses (blender-architecture) are a first step: one outline, straight partitions that do not meet, no stair inside, no collision shapes or levels of detail, no styles and no modular kit. Its sizes were read in search summaries of building rules, none in a rule's own text (`research_notes/Architecture`).
 - Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
 - Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 
