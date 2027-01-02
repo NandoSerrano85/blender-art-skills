@@ -1,6 +1,6 @@
 ---
 name: blender-architecture
-description: Build houses and other small buildings in Blender from a plan of a few points in metres - walls with real thickness, door and window openings with frames, sills, lintels and glass, floors and ceilings, gable, hip, shed and flat roofs with gutters, fascia, chimneys, porch and steps, bricks and tiles at their true size, and checks for scale and construction. Use for a house, cottage, building, room, wall with windows, roof or town model for a game or a picture, and when a building looks like a box with holes, its door is the wrong size for a person, its bricks are as big as doors or its roof floats. Not for furniture or props (blender-modeling), nor for the ground and planting round it (blender-environments).
+description: Build houses and small buildings in Blender from a plan in metres - walls with thickness, doors and windows, floors, gable, hip, shed and flat roofs, gutters, chimneys, porch, steps, true-size bricks and tiles, and scale and construction checks. Use for a house, cottage, room, wall with windows, roof or town model for a game or a picture, and when a building looks like a box with holes, a door is the wrong size for a person, bricks are huge or a roof floats. Not for furniture or props (blender-modeling), nor ground and planting (blender-environments).
 ---
 
 # Blender architecture
