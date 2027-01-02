@@ -19,12 +19,15 @@ import numpy as np
 from mathutils import Vector
 if bpy.app.version < (5, 0): raise RuntimeError(f'face_map.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 import toon as _toon
+import finding
+from finding import must, should
 
 UV = 'face_map'                     # the UV map the picture is placed by
 ROUND = math.radians(110)           # half the width of the picture, as an angle round the head
 LOW, HIGH = -0.05, 1.05             # its bottom and top, in head heights above the chin
-NOON = (0.25, 0.60)                 # level length of the sun's direction: all noon shape under the first (75 degrees up), none of it over the second (53)
-RANGE = 0.06                        # the noon shape's signed distance saturates this far from its border, in picture widths
+NOON = (0.10, 0.75)                 # level length of the sun's direction: all noon shape under the first (84 degrees up), none of it over the second (41)
+RANGE = 0.5                         # the noon shape's signed distance saturates this far from its border, in picture widths
+GAIN = 4.0                          # and how steep it is read, so that it meets the other shapes' values on even terms
 
 # ------------------------------------------------------------------ the shapes
 # Where they are written. Across (s): 0 the middle line, 1 the middle of the eye, 2 the outline of the face; + is the character's left, where
@@ -58,6 +61,7 @@ SHAPES = [
 NOON_SHAPE = dict(shade=[
     [(-.36, 1.94), (0, 2.04), (.36, 1.94), (0, 1.52)],                                   # under the nose
     [(-.42, .82), (0, .90), (.42, .82), (0, .52)],                                       # under the lower lip
+    *[[(k * 2.9, 2.5), (k * 1.75, 1.7), (k * .85, .55), (0, .12), (0, -2), (k * 2.9, -2)] for k in (-1, 1)],             # the jaw line
     *[[(k * .30, 3.50), (k * 1.00, 3.70), (k * 1.75, 3.45), (k * 1.65, 3.85), (k * 1.00, 4.05), (k * .35, 3.85)] for k in (-1, 1)],   # under the brows
 ])
 
@@ -131,7 +135,8 @@ def unwrap(head, layer=UV):
         vs = list(poly.vertices); loops = list(poly.loop_indices)
         if not (W[vs] > 0).any(): co[loops] = (1.0, 1.0); continue           # a corner of the picture that is never the map's
         side = 1.0 if P[vs, 0].mean() >= 0 else -1.0                           # no face may run round the back from one edge to the other
-        co[loops, 0] = .5 + side * np.minimum(np.abs(theta[vs]), ROUND) / (2 * ROUND)
+        turn = np.abs(theta[vs]); over = theta[vs] if (turn < 2.0).all() else side * turn     # in front a face may cross the middle (the cap under the chin)
+        co[loops, 0] = .5 + np.clip(over, -ROUND, ROUND) / (2 * ROUND)
         co[loops, 1] = (P[vs, 2] - LOW) / (HIGH - LOW)
     lay.data.foreach_set('uv', co.ravel()); me.update()
     return W
@@ -229,15 +234,27 @@ def threshold(masks, angles):
     return out
 
 
-def _png16(path, a):
-    """A 16-bit grey PNG, row 0 of `a` at the bottom."""
-    h, w = a.shape; raw = np.round(np.clip(a[::-1], 0, 1) * 65535).astype('>u2')
+def _png(a):
+    """The bytes of a PNG, row 0 of `a` at the bottom: 16-bit grey for (h, w) of 16-bit numbers, 8-bit RGB for (h, w, 3) of bytes."""
+    h, w = a.shape[:2]; grey = a.ndim == 2; raw = a[::-1].astype('>u2' if grey else 'u1')
     body = b''.join(b'\0' + raw[i].tobytes() for i in range(h))
     chunk = lambda k, d: struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d))
-    with open(path, 'wb') as f: f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 16, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(body, 9)) + chunk(b'IEND', b''))
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 16 if grey else 8, 0 if grey else 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(body, 9)) + chunk(b'IEND', b'')
+
+
+def engine_png(image):
+    """The picture for an engine that reads 8 bits a channel (Godot 4 does, of any PNG): the 16 bits of each value split, the high byte in
+    red and the low byte in green. A shader puts them together again, value = (r * 65280 + g * 255) / 65535, which linear filtering keeps
+    exact. look.write puts this beside the look file."""
+    a = np.empty(image.size[0] * image.size[1] * image.channels, np.float32); image.pixels.foreach_get(a)
+    v = np.round(np.clip(a.reshape(image.size[1], image.size[0], image.channels)[..., 0], 0, 1) * 65535).astype(np.uint16)
+    return _png(np.dstack([v >> 8, v & 255, np.zeros_like(v)]))
 
 
 # ------------------------------------------------------------------ build
+PROPERTY = 'face_map'               # the custom property of the material and of the head's mesh
+
+
 class FaceMap:
     """What build() made: .head, .image (three squares side by side: when a spot turns to shade, the noon shape, how much of it is face),
     .angles, .masks (lit, one for each angle), .values (the picture's numbers, (size, 3 size)), .path."""
@@ -279,7 +296,7 @@ def build(head, shapes=None, angles=ANGLES, size=512, noon=None, path=None, name
     name = name or head.mesh.name + ' face map'
     path = path or os.path.join(bpy.app.tempdir, name + '.png')
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    _png16(path, values)
+    with open(path, 'wb') as f: f.write(_png(np.round(np.clip(values, 0, 1) * 65535)))
     old = bpy.data.images.get(name)
     if old: bpy.data.images.remove(old)
     img = bpy.data.images.load(os.path.abspath(path)); img.name = name; img.colorspace_settings.name = 'Non-Color'; img.pack()
@@ -335,10 +352,16 @@ def _node_value(face, ax):
             t = n.add('TexImage', {'Vector': co.outputs[0]}, extension='EXTEND'); t.image = face.image
             return n.add('SeparateColor', {'Color': t.outputs['Color']}).outputs[0]
 
-        round_ = n.m('MINIMUM', n.m('MAXIMUM', n.m('MULTIPLY', n.m('SUBTRACT', read(0, mirrored), turn), math.pi), -1.0), 1.0)
-        over = n.m('MULTIPLY', n.m('SUBTRACT', read(1, u), .5), 2.0)
         low = n.m('SUBTRACT', 1.0, n.step(level, sum(NOON) / 2, NOON[1] - NOON[0]))
+        # while noon is mixed in, a sun near straight ahead or behind reads both sides: nothing jumps as it crosses over
+        across = n.step(n.m('DIVIDE', n.m('ABSOLUTE', ls), n.m('MAXIMUM', level, 1e-6)), .15, .30)
+        both = n.m('MULTIPLY', n.m('MINIMUM', n.m('MULTIPLY', low, 5.0), 1.0), n.m('MULTIPLY', n.m('SUBTRACT', 1.0, across), .5))
+        here = read(0, mirrored)
+        when = n.m('ADD', here, n.m('MULTIPLY', n.m('SUBTRACT', read(0, n.m('SUBTRACT', 1.0, mirrored)), here), both))
+        round_ = n.m('MULTIPLY', n.m('SUBTRACT', when, turn), math.pi)
+        over = n.m('MULTIPLY', n.m('SUBTRACT', read(1, u), .5), 2 * GAIN)
         mine = n.m('ADD', round_, n.m('MULTIPLY', n.m('SUBTRACT', over, round_), low))
+        mine = n.m('MINIMUM', n.m('MAXIMUM', mine, -1.0), 1.0)
         share = read(2, u)
         return n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', mine, lit), share))
     return value
@@ -352,8 +375,57 @@ def toon(name, color, face, shadow=None, bone=None, axes_of=None, **given):
         if given.get(k): raise ValueError(f'face_map.toon: {k}= does not go with a face map, which draws the shade itself')
     ax = axes_of or axes(face.head, bone)
     mat = _toon.toon(name, color, shadow, lit_from=_node_value(face, ax), **given)
-    mat['face_map'] = json.dumps({'picture': face.image.name, 'axes': ax.name, 'uv': UV, 'angles': face.angles, 'noon': NOON, 'size': face.size})
+    mat[PROPERTY] = json.dumps({'picture': face.image.name, 'axes': ax.name, 'uv': UV, 'size': face.size})
+    me = face.head.mesh
+    # for a .glb with custom properties: the axes in the node's own glTF coordinates (+Y up, the face toward +Z)
+    me[PROPERTY] = json.dumps({'picture': face.image.name, 'texcoord': me.data.uv_layers.find(UV), 'left': [1, 0, 0], 'forward': [0, 0, 1],
+                               'noon': list(NOON), 'size': face.size, **({'bone': bone[1]} if bone else {})})
     return mat
+
+
+def _wiring(socket, drivers, given):
+    """What feeds a socket, as a value that two trees can be compared by: node kinds, settings, typed-in numbers, pictures and drivers.
+    given: {(node name, socket name): a word} for what is the caller's own."""
+    node = socket.node
+    if (node.name, socket.name) in given: return given[node.name, socket.name]
+    out = [node.bl_idname, socket.name]
+    for k in ('operation', 'data_type', 'interpolation_type', 'uv_map', 'attribute_name', 'use_clamp', 'clamp', 'extension', 'interpolation', 'projection'):
+        if hasattr(node, k): out.append((k, getattr(node, k)))
+    if getattr(node, 'image', None): out.append(('image', node.image.name))
+    for i, s in enumerate(node.inputs):
+        if s.is_linked: out.append((i, _wiring(s.links[0].from_socket, drivers, given)))
+        elif (d := drivers.get(f'nodes["{node.name}"].inputs[{i}].default_value')) is not None:
+            out.append((i, d.driver.type, d.driver.expression, d.mute, tuple((v.name, v.type, v.targets[0].id.name if v.targets[0].id else None, v.targets[0].data_path) for v in d.driver.variables)))
+        elif s.enabled and hasattr(s, 'default_value'):
+            v = s.default_value
+            out.append((i, tuple(round(x, 5) for x in v) if hasattr(v, '__len__') and not isinstance(v, str) else round(v, 5) if isinstance(v, float) else v))
+    return tuple(out)
+
+
+def _drivers(tree):
+    return {d.data_path: d for d in tree.animation_data.drivers} if tree.animation_data else {}
+
+
+def read(mat, socket):
+    """Is `socket`, the value the tones of `mat` read (paint aside), wired as toon() wires it? Returns {'image', 'axes', 'size', 'uv'} or
+    None when it is not. look.py asks this, so that a look file never says of a changed material what the kit would have made."""
+    try: info = json.loads(mat[PROPERTY]); image = bpy.data.images[info['picture']]; ax = bpy.data.objects[info['axes']]
+    except (KeyError, ValueError, TypeError): return None
+    ref = bpy.data.materials.new('face map reference')
+    try:
+        if hasattr(ref, 'use_nodes') and not ref.use_nodes: ref.use_nodes = True
+        n = _toon._N(ref)
+        if not socket.node.inputs[0].is_linked: return None
+        dot = socket.node.inputs[0].links[0].from_socket                 # normal . light and the light, which look.py reads itself
+        if dot.node.bl_idname != 'ShaderNodeVectorMath' or dot.node.operation != 'DOT_PRODUCT' or not dot.node.inputs[1].is_linked: return None
+        light = dot.node.inputs[1].links[0].from_socket
+        here = {(dot.node.name, dot.name): 'normal . light', (light.node.name, light.name): 'light'}
+        probe = n.add('VectorMath', operation='DOT_PRODUCT').outputs['Value']
+        lamp = n.add('VectorMath', operation='NORMALIZE').outputs['Vector']
+        made = _node_value(FaceMap(image=image, size=info['size']), ax)(n, probe, lamp)
+        same = _wiring(socket, _drivers(mat.node_tree), here) == _wiring(made, _drivers(ref.node_tree), {(probe.node.name, probe.name): 'normal . light', (lamp.node.name, lamp.name): 'light'})
+    finally: bpy.data.materials.remove(ref)
+    return info | {'image': image, 'axes': ax} if same else None
 
 
 def value(face, sun, paint=0.0):
@@ -363,6 +435,112 @@ def value(face, sun, paint=0.0):
     left, ahead, up = np.array(sun, float) / np.linalg.norm(sun)
     level = math.hypot(left, ahead); turn = math.atan2(abs(left), ahead) / math.pi
     if left < 0: T = T[:, ::-1]
-    round_ = np.clip((T - turn) * math.pi, -1, 1)
-    low = 1 - _ease((level - NOON[0]) / (NOON[1] - NOON[0]))
-    return round_ + ((N - .5) * 2 - round_) * low + paint, W
+    low = float(1 - _ease((level - NOON[0]) / (NOON[1] - NOON[0])))
+    across = float(_ease((abs(left) / max(level, 1e-6)) / .30))
+    when = T + (T[:, ::-1] - T) * min(1.0, 5 * low) * (1 - across) * .5
+    round_ = (when - turn) * math.pi
+    return np.clip(round_ + ((N - .5) * 2 * GAIN - round_) * low, -1, 1) + paint, W
+
+
+# ------------------------------------------------------------------ checks
+def _pixels(face):
+    img = face.image; a = np.empty(img.size[0] * img.size[1] * img.channels, np.float32); img.pixels.foreach_get(a)
+    return a.reshape(img.size[1], img.size[0], img.channels)[..., 0]
+
+
+def _of_the_picture(face, N):
+    img = face.image
+    if not img.colorspace_settings.is_data and img.colorspace_settings.name != 'Linear Rec.709':
+        N.append(must(f'{img.name} is read as colour ({img.colorspace_settings.name}), which bends every angle in it', 'image.colorspace_settings.name = "Non-Color"'))
+    if not img.is_float:
+        N.append(must(f'{img.name} holds 8 bits: the shade moves in visible steps as the sun turns', 'Keep the 16-bit PNG that build() saves; do not save it again from a paint program in 8 bits'))
+    S = face.size; p = _pixels(face)
+    if p.shape != (S, 3 * S): N.append(must(f'{img.name} is {p.shape[1]} by {p.shape[0]}, not {3 * S} by {S}: it is not the picture of this face map', 'Build it again (face_map.build)')); return
+    T, W = p[:, :S], p[:, 2 * S:] > .5; masks = face.masks; right = np.arange(S) >= S // 2
+    for a, b, m, n in zip(face.angles, face.angles[1:], masks, masks[1:]):
+        two = (n & ~m & W).sum() / max(1, W.sum())
+        if two > 2e-3: N.append(must(f'spots lit at {b} degrees are in shade at {a} ({two:.1%} of the face): they have two answers, and the picture holds one',
+                                     'The lit part only shrinks: redraw one of the two shapes, or put them in the right order'))
+    for a, m in zip(face.angles[1:-1], masks[1:-1]):
+        off = (((T > a / 180) != m) & W).sum() / max(1, W.sum())
+        if off > .02: N.append(must(f'at {a} degrees the picture differs from the drawn shape on {off:.0%} of the face: shapes swapped, or a picture of other shapes', 'Build it again from the shapes in order'))
+    side = [(m[:, right] & W[:, right]).sum() - (m[:, ~right] & W[:, ~right]).sum() for a, m in zip(face.angles, masks) if 30 <= a <= 150]
+    if side and sum(side) / (len(side) * max(1, W.sum())) < -.02:
+        N.append(must('the shapes are lit on the character\'s right, and they are drawn for a sun on the left: the face is mirrored the wrong way round', 'Flip your drawn masks left to right'))
+    for m, which in ((masks[0], 'sun in front'), (masks[-1], 'sun behind'), (face.noon, 'noon')):
+        if ((m ^ m[:, ::-1]) & W).sum() > 2e-3 * W.sum(): N.append(must(f'the shape for the {which} is not the same on both sides: the face jumps as the sun crosses over', 'Draw that one mirrored'))
+
+
+def _of_the_uvs(face, N):
+    head = face.head; me = head.mesh.data
+    if UV not in me.uv_layers: N.append(must(f'{head.mesh.name} has no UV map {UV!r}: the picture cannot be placed', 'face_map.build(head) makes it')); return
+    P = _local(head); W = _weights(head, P)
+    uv = np.empty(len(me.loops) * 2, np.float32); me.uv_layers[UV].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2)
+    at = np.zeros((len(P), 2)); n = np.zeros(len(P))
+    for loop, q in zip(me.loops, uv): at[loop.vertex_index] += q; n[loop.vertex_index] += 1
+    at /= np.maximum(n, 1)[:, None]
+    from mathutils import kdtree
+    tree = kdtree.KDTree(len(P))
+    for i, p in enumerate(P): tree.insert(p, i)
+    tree.balance()
+    face_, off = np.flatnonzero((W > .5) & (np.abs(P[:, 0]) > .01)), 0
+    for i in face_:
+        _, j, d = tree.find((-P[i][0], P[i][1], P[i][2]))
+        off += d < .004 and (abs(at[i][0] + at[j][0] - 1) > .005 or abs(at[i][1] - at[j][1]) > .005)
+    if off > .01 * max(1, len(face_)): N.append(must(f'the UVs of {head.mesh.name} are not symmetric ({off / len(face_):.0%} of the face): with the sun on the other side the shapes land elsewhere', 'face_map.build(head) lays them out again'))
+
+
+def _of_the_axes(face, mat, N):
+    info = None
+    for node in (mat.node_tree.nodes if mat.node_tree else ()):
+        if node.bl_idname == 'ShaderNodeMath' and node.operation == 'ADD' and (info := read(mat, node.outputs[0])): break
+    if not info: N.append(must(f'{mat.name} does not draw a face map as face_map.toon wires it', 'Make the material again (face_map.toon)')); return
+    if info['image'] != face.image: N.append(must(f'{mat.name} reads {info["image"].name}, not the picture of this face map', 'Make the material again (face_map.toon)'))
+    ax, mesh = info['axes'], face.head.mesh
+    bpy.context.view_layer.update()
+    now = ax.matrix_world
+    if ax.parent_type == 'BONE' and ax.parent:             # as it stands in the rest pose
+        rig = ax.parent; pb = rig.pose.bones[ax.parent_bone]
+        now = rig.matrix_world @ pb.bone.matrix_local @ pb.matrix.inverted() @ rig.matrix_world.inverted() @ now
+    have, want = now.to_3x3().normalized(), mesh.matrix_world.to_3x3().normalized()
+    worst = max(math.degrees(have.col[i].angle(want.col[i])) for i in range(3))
+    if worst > 3: N.append(must(f'the axes {ax.name} stand {worst:.0f} degrees off the head\'s own: the shapes turn the wrong way', 'Make them with face_map.axes(head), X the character\'s left and -Y forward'))
+    rigs = [m.object for m in mesh.modifiers if m.type == 'ARMATURE' and m.object]
+    if not rigs: return
+    if not (ax.parent in rigs and ax.parent_type == 'BONE'):
+        N.append(must(f'{mesh.name} is moved by a rig and the axes {ax.name} are on no bone of it: a head that turns keeps its old shade', 'face_map.toon(..., bone=(rig, the head bone))')); return
+    weight = {}; P = _local(face.head); W = _weights(face.head, P)
+    for v, w in zip(mesh.data.vertices, W):
+        if w > .5:
+            for g in v.groups: weight[mesh.vertex_groups[g.group].name] = weight.get(mesh.vertex_groups[g.group].name, 0) + g.weight
+    if weight and weight.get(ax.parent_bone, 0) < .5 * sum(weight.values()):
+        N.append(must(f'the axes follow the bone {ax.parent_bone}, and the face follows {max(weight, key=weight.get)}', 'face_map.toon(..., bone=(rig, the bone that carries the face))'))
+
+
+def _of_the_border(face, N):
+    """Where the map hands over to the normals (along the side of the face), under a level sun from the side the two must mostly agree."""
+    head = face.head; S = face.size
+    normals = np.array([v.normal for v in head.mesh.data.vertices])
+    at = _raster(head, normals, S); at /= np.maximum(np.linalg.norm(at, axis=2, keepdims=True), 1e-9)
+    W = np.split(face.values, 3, axis=1)[2]; band = (W > .25) & (W < .75)
+    p = _pixels(face).astype(np.float64); held = face.values; face.values = p
+    try:
+        off = {}
+        for a in (45, 90, 135):
+            left, ahead = math.sin(math.radians(a)), math.cos(math.radians(a))
+            mine, _ = value(face, (left, ahead, 0))
+            off[a] = float(((mine > .02) != (at @ np.array([left, -ahead, 0]) > .02))[band].mean())
+    finally: face.values = held
+    a = max(off, key=off.get)
+    if off[a] > .25: N.append(should(f'at the side of the face the map and the normals disagree on {off[a]:.0%} of the border with the sun {a} degrees round: the handover shows as an edge of its own',
+                                     'Draw the outline side of the shapes as the skin there turns: lit on the sun\'s side, shade on the other'))
+
+
+def check(face, mat=None, quiet=False):
+    """What is wrong with a face map: the picture, the shapes behind it, the UVs, the border along the jaw and, with mat= the material on the
+    head, its wiring and the axes it reads. Findings in the kit's form (finding.done)."""
+    N = []
+    _of_the_picture(face, N); _of_the_uvs(face, N)
+    if not any(n.severity == 'must fix' for n in N): _of_the_border(face, N)
+    if mat: _of_the_axes(face, mat, N)
+    return finding.done(N, '', 'face_map.check', quiet=quiet)

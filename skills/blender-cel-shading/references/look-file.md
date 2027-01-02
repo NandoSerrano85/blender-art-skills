@@ -34,6 +34,8 @@ The writer follows the wiring from the active output, as `leaving.py` does. Node
 
 **A material made with `normal_map=` or `rim_from=` is `toon` with its known fields, and names what is left out** in its `not_carried`: `normal_map` (with `normal_map`: `{"picture", "mask"}`, the names of the pictures) and `aimed_rim` (with `aimed_rim`: `{"colour", "towards"}`, the direction in glTF axes, or `null` when an empty gives it). An engine that draws only the fields shows it without the folds and without that rim.
 
+**A material of `face_map.toon`** is `toon` with its known fields and `face_map`: `{"picture", "texcoord", "size", "noon", "node", "left", "forward"}`. The picture is a PNG written beside the look file, each 16-bit value split into red and green; `left` and `forward` are the head's axes in the coordinates of `node` (world axes when `node` is null). A reader that does not draw it shades the face by its normals. The shader is in `face-map.md`.
+
 **Every constant that reaches the output is either a field or must equal the kit's fixed value. Otherwise the entry is `unread`, and `why` names the node and the value.** The same goes for wiring the kit does not make: a muted node or link, a wired volume or displacement, a Material Output for Eevee that is not the active one, a picture read through another socket than its colour; a tiled (UDIM) picture or a film; `Clip` with UVs outside the square; and a picture that is less than opaque where a face uses it (Blender darkens the colour there, unless its alpha is `Channel Packed` or `None`).
 
 ## What the writer does not understand

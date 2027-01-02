@@ -57,6 +57,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 
 | Check | Line | Source |
 |---|---|---|
+| `face_map.check`: a drawn shape against the picture; spots with two answers; the side of the face against the normals under a level sun | over 2 % of the face; over 0.2 %; over 25 % of the band where the map hands over | House: sound kit heads reach under 1 %, 0, and 3 % at most |
+| `face_map`: share of the face that 2 degrees of sun flip anywhere on the sphere (a test, not a check) | under 15 % | House: measured 11 to 13 % at worst, a sun behind and high, as the noon shape comes in; 1 % on average |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |

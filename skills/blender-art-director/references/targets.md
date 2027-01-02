@@ -19,7 +19,7 @@ Source: the scale and most of the table follow the overview "How to (Actually) M
 | | `drawn`: reads as 2D, as in Arc System Works' fighting games | `game`: anime that is plainly 3D, as in open-world games | `film`: a film cartoon |
 |---|---|---|---|
 | Camera | Chosen angles only, held by `drawing.overlay` | Any angle: `review.views` | Any angle: `review.views` |
-| Face shade | Hand-edited normals, which `hero.build` keeps; making them: #148, #155 | `toon.round_normals`, done by `hero.build` in toon; a face map: #148 | The mesh's own normals, which `hero.build` bakes and keeps |
+| Face shade | Hand-edited normals, which `hero.build` keeps; making them: #148, #155 | `toon.round_normals`, done by `hero.build` in toon; for drawn shapes under a sun that moves, a face map (`face_map` of blender-cel-shading) | The mesh's own normals, which `hero.build` bakes and keeps |
 | Face mesh | A fan of triangles at the mouth: #155 | Quads, as `figure.Head`; rings: #130 | As for `game` |
 | Texture | Lines along a squared unwrap: #157 | Painted, read by `toon.toon(picture=)`; painted faces: #156; colour by material: #135 | `uv_bake.bake_hero_asset` with `pbr_ultra` |
 | Light | One fixed light: `toon.light(name=)` | The world's sun, with `toon.light` turned to match | `studio.three_point` or `studio.golden_hour` |

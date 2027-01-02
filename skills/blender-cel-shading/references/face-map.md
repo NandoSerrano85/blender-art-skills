@@ -1,0 +1,93 @@
+# The face shadow map
+
+Genshin-style face shading is known practice: one grey picture in the face's UVs says at which angle of the sun each spot turns from lit to shade. [PrimoToon](https://github.com/festivities/PrimoToon) (GPL-3) was read for the method; no code of it is here. `scripts/face_map.py` is ours.
+
+## When to use which
+
+| Way | Use it when | What it costs |
+|---|---|---|
+| Egg normals (`toon.round_normals`) | Any light, no drawn shapes wanted | A crescent wherever the light is; under a high sun the lower face goes dark |
+| Normals in a few flat directions, edges cut along each shape (by hand; not built) | A fixed light, a few shapes that may snap | The mesh has to carry the shapes; shape keys disturb them |
+| Face map (`face_map`) | A free camera and a sun that moves | One picture and symmetric UVs for each head; the shade follows drawn shapes, not the surface |
+
+## First use
+
+```python
+import toon as t, face_map, figure as f
+t.setup(); t.light((.5, -.6, .6))
+h = f.Head()                                          # any kit head; toward -Y
+m = face_map.build(h, path='out/mio_face.png')        # masks for each angle, UVs, one 16-bit picture
+skin = face_map.toon('skin', '#f8d9c6', m, shadow='#d99c98')
+h.mesh.data.materials.clear(); h.mesh.data.materials.append(skin)
+f.ears(h, t.toon('ears', '#f8d9c6', '#d99c98'))       # ears and neck: toon.toon with the same colours, at and soft
+face_map.check(m, skin)
+```
+
+Turn `toon.light` and the face follows; turn or nod the head and the shapes go with it. To choose, render the face with the sun every 15 degrees round it, at heights 15, 45 and 80. `shapes=` takes your own, one for each angle in `angles=`: either shapes written like `face_map.SHAPES`, or black and white pictures in the face's UVs (white is lit). The lit part must only shrink from one to the next. `noon=` is the shape under a sun overhead or underneath. For a rigged head give `bone=(armature, 'head')`.
+
+## In an engine
+
+Export the head with custom properties, then `toon.look`. The look file's material entry gets `face_map`: the picture (a PNG beside it), `texcoord`, `size`, `noon`, and the axes `left` and `forward` in the coordinates of `node` (or of the world when `node` is null). The head's custom properties (its node's `extras` in the `.glb`) hold the same numbers. The PNG splits each 16-bit value into red (high byte) and green (low byte), because Godot 4 reads 8 bits a channel of any PNG. Load it as numbers: no sRGB, no mipmaps, no VRAM compression.
+
+### Godot 4.6
+
+The shader draws the look file's `toon` fields `base`, `shadow`, `at` and `soft` with the face map. Set `sun`, `head_left` and `head_forward` in world coordinates every frame: `sun` is the direction to the sun, the axes are `node.global_basis * left` and `node.global_basis * forward` (for a bone: the skeleton's global basis times the bone's global pose basis).
+
+```gdshader
+shader_type spatial;
+render_mode unshaded;
+
+uniform vec3 base : source_color;
+uniform vec3 shadow : source_color;
+uniform float at = 0.02;
+uniform float soft = 0.012;
+uniform sampler2D face_picture : filter_linear, repeat_disable;
+uniform float size = 512.0;
+uniform vec2 noon = vec2(0.1, 0.75);
+uniform vec3 sun;
+uniform vec3 head_left;
+uniform vec3 head_forward;
+
+varying vec3 world_normal;
+
+void vertex() {
+	world_normal = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+}
+
+float read(float square, float u, float v) {
+	vec2 c = texture(face_picture, vec2((square + u) / 3.0, v)).rg;
+	return (c.r * 65280.0 + c.g * 255.0) / 65535.0;
+}
+
+void fragment() {
+	vec3 l = normalize(sun);
+	vec3 left = normalize(head_left);
+	vec3 forward = normalize(head_forward);
+	float lf = dot(l, forward);
+	float ls = dot(l, left);
+	float level = length(vec2(lf, ls));
+	float turn = atan(abs(ls), lf) / PI;
+	// glTF puts v = 0 at the top of the picture, and so does Godot: UV is read as it arrives
+	float half_texel = 0.5 / size;
+	float u = clamp(UV.x, half_texel, 1.0 - half_texel);
+	float v = UV.y;
+	float mirrored = ls < 0.0 ? 1.0 - u : u;
+	float low = 1.0 - smoothstep(noon.x, noon.y, level);
+	// while noon is mixed in, a sun near straight ahead or behind reads both sides: nothing jumps as it crosses over
+	float across = smoothstep(0.0, 0.3, abs(ls) / max(level, 0.000001));
+	float both = min(low * 5.0, 1.0) * (1.0 - across) * 0.5;
+	float when = mix(read(0.0, mirrored, v), read(0.0, 1.0 - mirrored, v), both);
+	float over = (read(1.0, u, v) - 0.5) * 8.0;
+	float mine = clamp(mix((when - turn) * PI, over, low), -1.0, 1.0);
+	float lit = mix(dot(normalize(world_normal), l), mine, read(2.0, u, v));
+	ALBEDO = mix(shadow, base, smoothstep(at - soft * 0.5, at + soft * 0.5, lit));
+}
+```
+
+Colours come out as in Blender with a linear tonemapper and no glow.
+
+## What it does not do
+
+- The ears, the neck and everything else stay on normals. Where the map hands over to them (a band along the side of the face) the two can disagree: `check` measures it.
+- Near overhead every direction of the sun shows the same noon shape, and from straight underneath too.
+- A fringe casts no shadow on the face; contact shade is painted (`paint=`).

@@ -53,6 +53,10 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
 | The shadow on a face, hair or a tree crown breaks into crumbs | Every small bump catches the light by itself | `toon.round_normals(obj, amount=.6)` shades it as one ball; use no normal maps | eye |
+| The drawn shade on a face moves in small steps as the sun turns | The face map picture was saved in 8 bits; Godot 4 reads any PNG in 8 | Keep the 16-bit picture of `face_map.build`; in an engine use the split one that `toon.look` writes | `face_map.check` |
+| The face map's shapes are squeezed toward front or back | The picture is read as colour (sRGB) | `image.colorspace_settings.name = 'Non-Color'`; in an engine, no sRGB | `face_map.check` |
+| The face jumps or shows the wrong shapes as the sun crosses the front | UVs that do not mirror, or shapes drawn for a sun on the right | `face_map.build` lays the UVs; draw the shapes lit on the character's left | `face_map.check` |
+| A head turns and its drawn shade stays where it was | The face map's axes are on the world or on the wrong bone | `face_map.toon(..., bone=(rig, 'head'))` | `face_map.check` |
 | A face looks like a lit 3D mask | A modelled nose and lips throw their own shadows | Draw the features as flat shapes on the face; give the nose only a tick of shadow | eye |
 | The neck, the hollow of an ear or the underside of a fringe is lit | The lamp alone decides light and shade | `toon.paint(obj, value)` with `paint='shade'` in `toon.toon` keeps them dark | eye |
 | A face is right from the camera and wrong from the side | Normals, light and paint were set for one view, as studios do | Adjust for each shot: move only what looks wrong from that camera | eye |
