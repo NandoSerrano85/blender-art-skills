@@ -25,7 +25,7 @@ m.clip(r, 'idle')                                      # before the first pose, 
 m.pose(r, 'head', {1: (0,0,0), 9: (12,0,0), 14: (-6,0,0), 25: (0,0,0)})     # frame: degrees about the world's x, y, z
 m.follow(r, ['tail.1', 'tail.2', 'tail.3'], loop=24);  m.check_loop(r, 24, posed=True)      # posed: the skeleton as it stands, not only the curves; loop_notes: the same as findings
 m.ik(r, 'shin.L')                                      # a foot that stays put: move its handle 'shin.L.ik' with pose(move=...)
-m.socket(r, 'hand.R', 'socket_hand.R', at=(x, y, z)); m.event(clip, 'step', 7)      # where a sword hangs; the frame a foot lands
+m.socket(r, 'hand.R', 'socket_hand.R');  m.event('idle', 'blink', 9)       # where a sword hangs (at=, turn=); the frame something happens
 m.export_gltf('/tmp/fox.glb', r)                       # for games and the web: this character only, clips from time 0, and a report of what the file holds
 m.export_fbx('/tmp/fox.fbx', r)                        # for Unreal, Unity, Maya: metres, triangles, pictures inside the file, and the same kind of report
 m.moments(r, 'idle', '/tmp/moments.png')               # the frames that matter on one sheet: first, extremes, take-off and landing, fastest, and the seam of the loop
