@@ -435,6 +435,7 @@ def _():
     _, rig = figure(); rig.scale = (2, 2, 2); bpy.context.view_layer.update(); w, _ = quiet(m.gait, rig, 'walk', travel=True)
     a = frame_of(rig, w['start'], 'hips'); b = frame_of(rig, w['end'], 'hips'); near(-(b - a).y, w['travel'][w['end']], .01, 'metres a figure scaled by 2 covers')
     near(w['travel'][w['end']], w['speed'] * w['seconds'], 1e-6, 'and the metres it says')
+    near(rig.animation_data.action['covered'][-1], w['travel'][w['end']], 1e-6, 'and the metres the clip notes, which on_twos reads')
     bpy.context.scene.frame_set(5, subframe=.25); m.gait_notes(rig, quiet=True); expect((bpy.context.scene.frame_current, round(bpy.context.scene.frame_subframe, 2)) == (5, .25), f'the scene is left on frame {bpy.context.scene.frame_current}')
     act = rig.animation_data.action
     for k_ in [k_ for k_ in act.keys() if k_ != 'clip']: del act[k_]
