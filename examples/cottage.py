@@ -1,0 +1,146 @@
+"""A cottage of two storeys from a plan (blender-architecture), pictured drawn and in daylight, with a 1.7 m figure beside the door.
+
+    python examples/cottage.py out_folder [drawn] [day] [room]      # all three without a choice; PCT=50 for half-size trials
+
+`cottage()` is the plan itself; the tests read it from here."""
+import math, os, sys
+import bpy
+from mathutils import Vector
+K = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'skills') + os.sep
+for d in ('blender-architecture', 'blender-cel-shading', 'blender-lighting-render', 'blender-art-director'): sys.path.append(K + d + '/scripts')
+import house
+
+# (where the camera stands, what it looks at, lens, level camera with shift)
+VIEWS = {'eye': ((-4.5, -11, 1.6), (4.2, 2, 3.0), 32, True), 'above': ((-8.5, -11, 11.5), (4.2, 3, 2.4), 40, False),
+         'close': ((-1.6, -3.4, 1.6), (2.4, 1.6, 4.5), 42, True)}
+FIGURE = (2.6, .35, 0)
+
+
+def cottage():
+    """An L: the main house behind, a gable that comes forward on the right, the door in the corner it makes."""
+    p = house.Plan([(0, 1.6), (5, 1.6), (5, 0), (8.8, 0), (8.8, 6.6), (0, 6.6)], storeys=2, storey=2.6, upper='render')
+    p.door(0, at=3.7); p.window(0, at=1.6, width=1.35)
+    for x in (1.6, 3.7): p.window(0, at=x, height=1.0, width=1.0, storey=1)
+    p.window(2, at=1.9, width=1.7, height=1.25, sill=.75); p.window(2, at=1.9, width=1.25, height=1.0, storey=1)
+    p.window(3, at=2.0); p.window(3, at=4.9, width=.9); p.window(3, at=2.0, storey=1, height=1.0)
+    p.window(5, at=3.0, width=1.5, height=1.3, sill=.8); p.window(4, at=2.2); p.window(4, at=6.4); p.window(4, at=4.3, storey=1, height=1.0)
+    p.partition((5.5, 0), (5.5, 6.6)); p.door('p0', at=2.2, width=.96)
+    p.roof('gable', pitch=45, overhang=.34, verge=.2)
+    p.chimney(); p.chimney(at=(6.9, .8)); p.steps(); p.porch()
+    return p
+
+
+def figure(at, height=1.7, name='figure'):
+    """A plain mannequin of that height, for the scale."""
+    m = bpy.data.materials.new(name); m.use_nodes = True; m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.7, .68, .64, 1)
+    made = []; at = Vector(at); k = height / 1.7
+    def take(o):
+        o.data.materials.append(m); o.name = name; made.append(o)
+    def limb(a, b, r):
+        a, b = Vector(a) * k, Vector(b) * k; d = b - a
+        bpy.ops.mesh.primitive_cylinder_add(radius=r * k, depth=d.length, location=at + (a + b) / 2, vertices=12)
+        bpy.context.object.rotation_euler = d.to_track_quat('Z', 'Y').to_euler(); take(bpy.context.object)
+    for s in (-1, 1): limb((s * .1, 0, 0), (s * .1, 0, .86), .065); limb((s * .21, 0, 1.38), (s * .27, 0, .76), .045)
+    limb((0, 0, .82), (0, 0, 1.44), .15)
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=.125 * k, location=at + Vector((0, 0, 1.575 * k))); take(bpy.context.object)
+    return made
+
+
+def ground(colour):
+    bpy.ops.mesh.primitive_plane_add(size=600, location=(0, 0, -.002)); o = bpy.context.object; o.name = 'ground'
+    m = bpy.data.materials.new('grass'); m.use_nodes = True; b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (*colour, 1); b.inputs['Roughness'].default_value = .95; o.data.materials.append(m); return o
+
+
+def camera(at, to, lens, shift):
+    sc = bpy.context.scene; d = bpy.data.cameras.new('cam'); d.lens = lens; c = bpy.data.objects.new('cam', d); sc.collection.objects.link(c)
+    c.location = at; way = Vector(to) - Vector(at)
+    if shift:                                                       # level, so that walls stay upright
+        flat = Vector((way.x, way.y, 0)); c.rotation_euler = flat.to_track_quat('-Z', 'Y').to_euler(); d.shift_y = way.z / flat.length * lens / 36
+    else: c.rotation_euler = way.to_track_quat('-Z', 'Y').to_euler()
+    sc.camera = c; bpy.context.view_layer.update(); return c
+
+
+def size(w, h):
+    r = bpy.context.scene.render; r.resolution_x, r.resolution_y = w, h; r.resolution_percentage = int(os.environ.get('PCT', 100))
+
+
+def render(path):
+    bpy.context.scene.render.filepath = path; bpy.ops.render.render(write_still=True); print('saved', path)
+
+
+def build():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    made = house.build(cottage(), 'cottage'); figure(FIGURE)
+    return made
+
+
+def day(folder):
+    import studio
+    made = build(); ground((.09, .15, .035))
+    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=34, azimuth=-28, expose=.75)
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SPP', 48)); sc.cycles.use_denoising = True
+    size(1200, 900)
+    for name, view in VIEWS.items(): camera(*view); render(os.path.join(folder, f'day_{name}.png'))
+
+
+def drawn(folder):
+    import toon as t
+    made = build(); grass = ground((.2, .3, .08)); size(1200, 900)
+    t.setup((1200, 900)); bpy.context.scene.render.resolution_percentage = int(os.environ.get('PCT', 100))
+    t.light((-.55, -.65, .55), cast=True)
+    shades = {'brick': ('#c8694a', '#8d4453'), 'render': ('#f2e6c4', '#b7a6b4'), 'tile': ('#8a4a4c', '#5b3047'), 'stone': ('#d6ccb2', '#958aa0'),
+              'wood': ('#f4efe2', '#a9a7c0'), 'door': ('#2f8a80', '#215572'), 'glass': ('#86b6cf', '#43608a'), 'metal': ('#4a5364', '#2e3148'),
+              'pot': ('#c9684a', '#853f52'), 'boards': ('#b98a5c', '#7b5260'), 'plaster': ('#efe8da', '#b0a6b8')}
+    new = {}
+    for key, (light, shade) in shades.items():
+        old = bpy.data.materials[f'house {key}']; picture = None
+        if key in ('brick', 'tile', 'boards'):                      # the courses stay, drawn: the builder's picture is what a two-tone material reads
+            img = next(n.image for n in old.node_tree.nodes if n.type == 'TEX_IMAGE'); picture = os.path.join(folder, f'{key}.png')
+            img.filepath_raw, img.file_format = picture, 'PNG'; img.save()
+        new[old.name] = t.toon(f'drawn {key}', light, shadow=shade, cast=True, picture=picture, shine=1.0 if key == 'glass' else 0.0)
+    plain = {'figure': ('#f1d9c4', '#b98d9b'), 'ground': ('#8fb55a', '#55793f')}
+    for o in list(bpy.context.scene.objects):
+        if o.type != 'MESH': continue
+        for slot in o.material_slots:
+            if slot.material.name in new: slot.material = new[slot.material.name]
+        key = o.name.split('.')[0]
+        if key in plain: o.data.materials.clear(); o.data.materials.append(t.toon(f'drawn {key}', plain[key][0], shadow=plain[key][1], cast=True))
+    t.sky('#6fb4e8', '#fdf0da')
+    for name, view in VIEWS.items():
+        cam = camera(*view)
+        for o in list(bpy.context.scene.objects):
+            if o.type == 'MESH' and o is not grass and o.get('house') not in ('glass',):
+                centre = sum((o.matrix_world @ Vector(c) for c in o.bound_box), Vector()) / 8
+                t.ink(o, t.px(2.2, centre, cam), color='#3a2838')
+        render(os.path.join(folder, f'drawn_{name}.png'))
+
+
+def room(folder):
+    """The ground floor room left of the partition, by the light of its window."""
+    import studio
+    made = build()
+    for o in list(bpy.context.scene.objects):
+        if o.name.startswith('figure'): o.location += Vector((1.3, 5.1, .3)) - Vector(FIGURE)
+    ground((.09, .15, .035))
+    studio.daylight([o for v in made.values() for o in v if o.type == 'MESH'], elevation=24, azimuth=-80, expose=2.5)
+    for o in made.get('glass', []): o.visible_shadow = False            # or the sun reaches the floor only as noise: glass is no shade
+    wood = house.material('boards'); linen = house.material('stone')
+    def box(x0, y0, z0, x1, y1, z1, mat):
+        m = house._Mesh(); m.cell([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], z0, z1, ('m',) * 6)
+        o = house._object('furniture', m, bpy.context.scene.collection, None, 'furniture', {'m': mat}, bevel=.01); house.uv_true(o)
+    z = .3
+    box(2.0, 3.3, z + .72, 3.4, 4.2, z + .77, wood)
+    for x in (2.05, 3.29):
+        for y in (3.35, 4.09): box(x, y, z, x + .06, y + .06, z + .72, wood)
+    box(3.7, 3.5, z + .43, 4.15, 3.95, z + .48, wood); box(4.1, 3.5, z + .48, 4.15, 3.95, z + .95, wood)
+    for x in (3.72, 4.08):
+        for y in (3.52, 3.88): box(x, y, z, x + .05, y + .05, z + .43, wood)
+    box(.3, 6.28, z, 5.45, 6.3, z + .145, linen); box(.3, 1.9, z, 3.2, 1.92, z + .145, linen); box(.3, 1.92, z, .32, 6.28, z + .145, linen)     # skirting
+    sc = bpy.context.scene; sc.render.engine = 'CYCLES'; sc.cycles.samples = int(os.environ.get('SPP', 96)); sc.cycles.use_denoising = True; sc.cycles.max_bounces = 10
+    size(1200, 900); camera((5.1, 2.15, 1.75), (1.0, 4.7, 1.45), 20, True); render(os.path.join(folder, 'room.png'))
+
+
+if __name__ == '__main__':
+    out = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else 'cottage'); os.makedirs(out, exist_ok=True)
+    for what in sys.argv[2:] or ('drawn', 'day', 'room'): {'drawn': drawn, 'day': day, 'room': room}[what](out)

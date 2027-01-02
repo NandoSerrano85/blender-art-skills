@@ -438,7 +438,7 @@ def _walls(plan, wings, mats):
         for k in range(len(cols) - 1):
             foot = [cols[k][0], cols[k + 1][0], cols[k + 1][1], cols[k][1]]; x = (mids[k] + mids[k + 1]) / 2
             jamb = 'plaster'
-            mats_ = lambda z: (finish(z), jamb, 'plaster', jamb, finish(z), 'plaster')
+            mats_ = lambda z: (finish(z), jamb, 'plaster', jamb, 'plaster', 'plaster')       # a top or a foot that shows is a reveal
             for a, b in zip(Z, Z[1:]):
                 if not hole(w, x, (a + b) / 2): m.cell(foot, a, b, mats_((a + b) / 2))
             if wings: m.cell(foot, Z[-1], [under(p) for p in foot], mats_(Z[-1]))
