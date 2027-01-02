@@ -10,7 +10,7 @@ Faces look toward -Y, up is +Z, the character's left is +X. Head units: the head
     c = f.body(age='child')                                           # or an age: 'infant' to 'elder', or years; heads= still wins
     f.garment(b.mesh, lambda p: .5 < p.z < .85, .012, name='shirt')
 """
-import json, math, numbers, os, random
+import importlib, json, math, numbers, os, random, sys
 import bpy
 if bpy.app.version < (5, 0): raise RuntimeError(f'figure.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector
@@ -570,13 +570,17 @@ def _round(D):
     return move
 
 
-def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5):
+def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5, calm=.4):
     """A whole head of hair: a dome over the skull, widest at the ears, with every lock starting at one whorl a little behind the top,
     lying on the dome and leaving it only toward its point. A cap under them; the back in two layers, long locks under shorter ones; one
     clear lock before each ear; the fringe in two or three groups, its points at the brow, the outer ones longer. part: where the
     parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. wild: 0 smooth to 1 ruffled (a higher crown, ends
     further off). Change fringe and sides by hand with lock(on_head(...)): few big locks, some middle, a thin stray or two, read as
-    designed. Equal ones read as a comb."""
+    designed. Equal ones read as a comb.
+    calm: how much of each lock's light comes from one smooth shell round all the hair (0 to 1), so that a two-tone shade falls in one or two
+    shapes that follow the head instead of splinters. These are custom normals and leave in a .glb. 0 for the bare surface (hair that is lit
+    softly, sculpted or baked); they are set by toon.round_normals, so without the cel skill the surface stays bare."""
+    if isinstance(calm, bool) or not isinstance(calm, (int, float)) or not 0 <= calm <= 1: raise ValueError(f'hair: calm={calm!r} is a number from 0 to 1')
     if fringe_z is None:                                    # the points at the brows: they move with the eye line, and come down over eyes drawn narrow
         F = head.face; fringe_z = .52 + (F['eye_z'] - .40)
         if not getattr(head, '_cut', None): fringe_z = min(fringe_z, F['eye_z'] + F['eye_height'] / 2 + F['brow_height'] * .42 - .035)
@@ -621,7 +625,7 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     for i in range(over):
         t = (i + .5) / over * 2 - 1; a = 180 + t * 84 + jit(7); big = (1.34, .84, 1.12, .78, 1.22, .92)[i % 6]
         end = .22 + .10 * (i % 2) + jit(.05) * (.5 + wild) - length * .3
-        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big, (-.006, .040, .038), .036,
+        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big, (-.045, .034, .036), .036,
             tile=.12 if t > 0 else -.12, sway=.020, curl=t * 14 + 6 + jit(4), wave=5, root=.22, full=.42)
     for i, a in enumerate((158, 184, 207)):                     # short ones under them at the nape, so that no notch opens between two points
         add(f'hair under.{i}', (a, 10), (a, level(a, .50)), -.01 - length * .5 + jit(.02), width * 1.5 * (1.0, 1.18, .9)[i], (-.046, -.040, -.036), .020, root=.40, full=.68)
@@ -631,7 +635,7 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
             add(f'hair side.0{n}', (s * 132, 24), (s * 108, level(s * 108, .46)), -length + .02 + jit(.03), width * 1.35, (-.014, .004, .008), flick=-.02, curl=-s * 8, root=.22, full=.50)
             add(f'hair side.1{n}', (s * 100, 40), (s * 88, level(s * 88, .50)), .14 - length + jit(.03), width * 1.35, (-.018, -.006, -.006), flick=-.02, curl=-s * 4, root=.24, full=.55)    # over the ear, filling behind the front lock
             # the one lock before the ear, temple to jaw
-            add(f'hair side.2{n}', (s * 62, 36), (s * 60, level(s * 60, .52)), .22 - length * .6 + jit(.015), width * 1.35 * r.uniform(.96, 1.04), (-.012, .022, .026), .036,
+            add(f'hair side.2{n}', (s * 62, 36), (s * 60, level(s * 60, .52)), .22 - length * .6 + jit(.015), width * 1.35 * r.uniform(.96, 1.04), (-.045, .022, .026), .036,
                 flick=-.02, curl=-s * 3, root=.30, full=.55)
     # the fringe: groups that overlap at the root and part at the points, each point turned to one side
     p0 = part * 34
@@ -640,9 +644,22 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
         at, up, big, turn = plan[round(i * (len(plan) - 1) / max(fringe - 1, 1))]
         a = at * 50 + jit(2.5); z1 = fringe_z + up + jit(.012) * wild; side = turn if abs(at) > .2 else (1 if a > p0 else -1)
         via = (p0 + (a - p0) * .55 - side * 6, 48 + 140 * (fringe_z - .52))      # eyes that sit higher or lower lift or drop the whole lock
-        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.010, .056 + .010 * (i % 2), .052), .030,
+        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.030, .056 + .010 * (i % 2), .052), .030,
             curl=side * (15 + jit(4)), root=.24, full=.56)
+    toon = _toon() if calm else None
+    if toon:
+        for o in made: toon.round_normals(o, middle, calm, (D.a, D.b, D.top * 1.5))      # the egg of a face, round the dome and drawn down over the fall
     return made
+
+
+def _toon():
+    """The cel skill's toon.py, or None when that skill is not installed."""
+    try: return importlib.import_module('toon')
+    except ModuleNotFoundError as e:
+        if e.name != 'toon': raise
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'blender-cel-shading', 'scripts')
+    if not os.path.isfile(os.path.join(folder, 'toon.py')): return None
+    sys.path.append(os.path.abspath(folder)); return importlib.import_module('toon')
 
 
 # ------------------------------------------------------------------ body and clothes

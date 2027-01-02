@@ -13,5 +13,8 @@ FIXES = [
     ('the fringe comes down over eyes drawn narrow', F_FIG,
      "if not getattr(head, '_cut', None): fringe_z = min(", "if False: fringe_z = min(", 'test_character', 'points of the fringe'),
     ('the upper layer of the back lies clear of the lower', F_FIG,
-     "width * 1.62 * big, (-.006, .040, .038), .036,", "width * 1.62 * big, (-.020, -.010, -.012), .036,", 'test_character', 'clear of the lower'),
+     "width * 1.62 * big, (-.045, .034, .036), .036,", "width * 1.62 * big, (-.045, -.010, -.012), .036,", 'test_character', 'clear of the lower'),
+    ('the roots of the upper locks lie in the cap', F_FIG,
+     "width * 1.62 * big, (-.045, .034, .036), .036,", "width * 1.62 * big, (.012, .034, .036), .036,", 'test_character', 'turns no corner'),
+    ('the hair is lit from a shell round it', F_FIG, "seed=2, wild=.5, calm=.4):", "seed=2, wild=.5, calm=0):", 'test_character', 'shell round the whole'),
 ]

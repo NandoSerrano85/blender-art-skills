@@ -60,6 +60,9 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `figure_check.anatomy`: the chest before the middle of the thigh, seen from the side | under 0.008 or over 0.040 of the height, from five heads up | House, round two free anime models (0.014, 0.020) and the kit (0.015 to 0.020); no published number for the outline was found |
 | `figure_check.hair_outline`: half width at .9 of the head over that at .7; rise of the hair over the crown | over 0.90; under 0.065 of the head | House, round the same two models (0.80 and 0.87; 0.08 and 0.17) |
+| kit hair: largest turn of the outline's upper half over 12 degrees of arc, seen from 0 to 180 degrees round | under 21 degrees | House: 25 with the locks' roots standing on the cap, 18 sunk into it |
+| kit hair: angle of the outer normals from the shell round the hair, against the bare surface | under 0.8 of the bare | House; `calm=.4` |
+| kit hair: gap under the upper layer behind, 5th percentile of its outer face | over .007 of the head, nothing through | House: nearer than that, two tones tear into splinters |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
 | `material_check`: base colour of a metal | brightest channel under about 168 of 255 | Published guidance says 180 to 255 (Unity 186); set a little lower to spare dark iron |

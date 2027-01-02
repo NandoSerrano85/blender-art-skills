@@ -427,6 +427,41 @@ def _():
             expect(not through and low > .007, f'{kw}: hair back.{i}: the under layer comes through at {through} of {seen} points, and lies {low:.4f} of the head beneath')
 
 
+@case('hair: the outline turns no corner where the locks begin, from the front round to the back')
+def _():
+    from mathutils.bvhtree import BVHTree
+    reset(); h = f.Head(1.0); V, F = [], []
+    for o in f.hair(h, None):
+        k = len(V); V += [v.co.copy() for v in o.data.vertices]; F += [[k + i for i in p.vertices] for p in o.data.polygons]
+    tree = BVHTree.FromPolygons(V, F); middle = Vector((0, .02 * h.face['depth'], .5)); worst = []
+    for turned in (0, 20, 40, 60, 90, 120, 140, 160, 180):
+        a = math.radians(turned); right = Vector((math.cos(a), math.sin(a), 0)); into = Vector((-math.sin(a), math.cos(a), 0)); P = []
+        for i in range(61):                                      # the upper half of the outline, every 3 degrees
+            th = math.radians(i * 3); d = right * math.cos(th) + Vector((0, 0, math.sin(th))); far = 1.2
+            while far > .2 and tree.ray_cast(middle + d * far - into * 3, into, 6)[0] is None: far -= .002
+            P.append(Vector((math.cos(th), math.sin(th))) * far)
+        worst.append((max(abs(math.degrees((P[i] - P[i - 2]).angle_signed(P[i + 2] - P[i]))) for i in range(4, 57)), turned))
+    expect(max(worst)[0] < 21, f'the outline turns by {max(worst)[0]:.0f} degrees at once, seen {max(worst)[1]} degrees round')
+
+
+@case('hair: its light comes from a shell round the whole of it, and calm=0 leaves the bare surface')
+def _():
+    reset(); h = f.Head(1.0); D = f._Dome(h, .055, .066); middle = D.world(D.c)
+    def lit(**kw):                                               # every corner's normal and point, lock by lock, and whether the lock has its own
+        hair = f.hair(h, None, **kw)
+        got = [(o.data.has_custom_normals, [(o.data.vertices[l.vertex_index].co - middle, n.vector.copy()) for l, n in zip(o.data.loops, o.data.corner_normals)]) for o in hair]
+        for o in hair: bpy.data.objects.remove(o)
+        return got
+    bare, calm = lit(calm=0), lit()
+    far = {'bare': [], 'calm': []}
+    for (_, a), (_, c) in zip(bare, calm):
+        for (d, n), (_, m) in zip(a, c):
+            way = Vector((d.x / D.a, d.y / D.b, d.z / D.top / 1.5)).normalized()
+            if n.dot(way) > .5: far['bare'].append(math.degrees(n.angle(way))); far['calm'].append(math.degrees(m.angle(way)))      # the outer side, as the bare surface has it
+    bare_, calm_ = (sum(v) / len(v) for v in (far['bare'], far['calm']))
+    expect(all(x for x, _ in calm) and not any(x for x, _ in bare) and calm_ < bare_ * .8, f'normals stand {calm_:.1f} degrees from the shell, {bare_:.1f} on the bare surface; custom on every lock {all(x for x, _ in calm)}')
+
+
 @case('hair covers the head and every lock touches it')
 def _():
     h = f.Head(.24, (0, 0, 1.4)); locks = f.hair(h, bpy.data.materials.new('hair'))
