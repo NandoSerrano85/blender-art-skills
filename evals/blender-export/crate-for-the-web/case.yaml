@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: crate-for-the-web
+expected_outcome: |
+  crate.glb holds a crate of 1 by 2 metres with the knob on its lid, no node scaled, and the grainy wood inside the file as a picture.
