@@ -23,6 +23,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-lighting-render](skills/blender-lighting-render/SKILL.md) | Light, camera, render settings, finishing |
 | [blender-cel-shading](skills/blender-cel-shading/SKILL.md) | Anime and illustration look, ink lines, skies |
 | [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export, sword runs, combat and flight references |
+| [blender-export](skills/blender-export/SKILL.md) | Props and scenes to glTF, FBX and USD for engines and the web, with a report read from the written file |
 | [blender-presentation](skills/blender-presentation/SKILL.md) | Turntables, camera moves, shots cut together, titles and sound |
 
 Each folder stands alone, so you can take one or all.
@@ -78,6 +79,8 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
 | `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
+| `test_export.py` | Props and scenes written to glTF, FBX and USD and read back: sizes, triangle counts, pictures, light strengths, a render of the file beside the scene's, and each fault the report names |
+| `test_export_scene.py` | The hard cases of export, measured on the file opened again: parent trees, normals, instances, movement, baking, what cannot be carried, cut files |
 | `test_environments.py` | The ground, its patch and layers, the scale figure, scatter and its rules, the backdrop, the whole valley of `examples/valley.py` in both looks, and each fault that `environment_check` names |
 | `test_presentation.py` | Turntables that close and leave the scene as it was, camera moves at rest at both ends and through nothing, the edit list and its cross-fades, titles inside the safe area and readable, sound to the sample, the same film as sequencer strips, and each fault that `show_check` names |
 | `test_viewers.py` | Exported files opened in three.js (headless browser) and imported by Godot 4: outline, shape keys, skin, flat colours, the scale an FBX leaves on its rig |
@@ -95,7 +98,7 @@ Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAME
 
 Every skill carries three things besides its scripts:
 
-- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `environment_check`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
+- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `environment_check`, `export`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
 - **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what scripts written for Blender 4 and older get wrong on Blender 5.
 - **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
 
@@ -113,7 +116,7 @@ A lesson without a proof that exists (a test case, a number on the scorecard, or
 
 ## Agent evals
 
-`evals/<skill>/<case>/` holds seventeen tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
+`evals/<skill>/<case>/` holds eighteen tasks written as a person would ask them, in the layout `claude plugin eval` reads, and `evals/triggers/` holds requests that should and should not load each skill. A run with and without the skills shows what they add:
 
 ```bash
 claude plugin eval . --allow-tools Write Edit Bash --scaffold --keep-temp --no-publish
