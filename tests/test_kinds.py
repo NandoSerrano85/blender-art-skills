@@ -67,10 +67,22 @@ def _():
         sh = t.kind_shade(skin, 'skin'); expect(sat(sh) >= sat(skin) - .01 and rgb(sh).max() < rgb(skin).max(), f'{skin} in shade is {sh}')
 
 
+@case('fault: a yellow paint goes warm in shade, not olive')
+def _():
+    stage()
+    for kind, paint, want in (('hair', '#e8c476', (185, 130, 75)), ('gear', '#e0ac45', (165, 100, 40))):
+        got = rgb(t.kind_shade(paint, kind)) * 255; expect(np.abs(got - want).max() <= 14, f'{kind} {paint} in shade is {got}, wanted about {want}')
+    sat = lambda c: float((rgb(c).max() - rgb(c).min()) / rgb(c).max())
+    for kind in ('hair', 'gear', 'cloth'):
+        for paint in ('#e8c476', '#e0ac45', '#ffd700', '#f0e040', '#b09030', '#d8a860'):
+            sh = t.kind_shade(paint, kind); r, g, bl = rgb(sh)
+            expect(g <= .755 * r and sat(sh) >= sat(paint) - .01, f'{kind} {paint}: shade {sh}, green {g / r:.2f} of red, saturation {sat(sh):.2f} for {sat(paint):.2f}')
+
+
 @case('each kind makes its shade from its paint, and takes the step of its kind')
 def _():
     stage()
-    for kind, paint in (('skin', '#ffdcc6'), ('cloth', '#d8d0c8'), ('cloth', '#2b2a36'), ('gear', '#8a6a40'), ('hair', '#b4532f')):
+    for kind, paint in (('skin', '#ffdcc6'), ('cloth', '#d8d0c8'), ('cloth', '#2b2a36'), ('gear', '#506a8a'), ('hair', '#b4532f')):
         got = t.toon(f'{kind} {paint}', paint, kind=kind, lift=0)['cel']
         expect(got['base'] == paint and got['shadow'] == stated(paint, kind), f'{kind} {paint}: lit {got["base"]}, shade {got["shadow"]}, stated {stated(paint, kind)}')
         want = {'skin': (.04, .014), 'hair': (.04, .012), 'cloth': (.02, .012), 'gear': (.02, .012)}[kind]
@@ -95,7 +107,7 @@ def _():
 
 @case('the rendered shade is the stated multiple of the lit paint, within a step of 8-bit colour', needs='eevee', slow=True)
 def _():
-    for kind, paint in (('skin', '#ffdcc6'), ('cloth', '#d8d0c8'), ('gear', '#8a6a40'), ('hair', '#b4532f')):
+    for kind, paint in (('skin', '#ffdcc6'), ('cloth', '#d8d0c8'), ('gear', '#506a8a'), ('hair', '#b4532f')):
         stage(light=(-1, -.1, 0)); ball(material=t.toon(kind, paint, kind=kind, lift=0)); a = render('kind ' + kind)
         lit, dark = share(a, paint), share(a, stated(paint, kind))
         expect(lit > .25 and dark > .25, f'{kind}: {lit:.0%} of the ball is the paint and {dark:.0%} the stated shade {stated(paint, kind)}')

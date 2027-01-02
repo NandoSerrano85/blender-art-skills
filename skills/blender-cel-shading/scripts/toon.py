@@ -80,7 +80,19 @@ def kind_shade(color, kind):
     p = _rgb(color); m = SHADE_OF[_kind(kind)]
     if kind in BETWEEN:
         low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (.2126 * p[0] + .7152 * p[1] + .0722 * p[2] - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
-    return _times(color, m)
+    shade = tuple(a * b for a, b in zip(p, m))
+    return _hex_of(_warm(p, shade)) if kind != 'skin' else _hex_of(shade)
+
+
+def _warm(paint, shade):
+    """A yellow paint (hue about 35 to 60 degrees: blond, brass, yellow cloth) times a cool factor goes olive. Its shade is turned toward
+    orange in its place, at least as saturated: blond to a honey brown, brass to a burnt amber. Toward the ends of the range it blends in."""
+    h, s, v = colorsys.rgb_to_hsv(*paint); h *= 360
+    share = min(1.0, max(0.0, (h - 28) / 7)) * min(1.0, max(0.0, (68 - h) / 6)) * min(1.0, max(0.0, (s - .2) / .15))
+    if not share: return shade
+    s1 = min(1.0, max(.5, s + (1 - s) * .22)); h1 = min(h - 12, 60 * (1 - .27 / s1))      # the second bound keeps green under .75 of red
+    warm = colorsys.hsv_to_rgb(h1 / 360, s1, v * min(.82, max(.65, .95 - .3 * s)))
+    return tuple(a + (b - a) * share for a, b in zip(shade, warm))
 
 
 def line_of(color, kind=None):
