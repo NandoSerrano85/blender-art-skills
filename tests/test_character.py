@@ -365,6 +365,44 @@ def _():
     expect(flagged(r['notes'], 'behind the middle of the thigh', 'legs stand in front'), f'{r["measures"]["chest before the thigh"]:.3f}: {r["notes"]}')
 
 
+@case('stance: seen from the side the front comes forward in one line from mid thigh to the navel, with no shelf and no ledge')
+def _():
+    shaded = []
+    for kw in ({'heads': 7.5}, {'heads': 6}, {'heads': 4}, {'age': 'young child'}, {'age': 'elder'}):
+        reset(); B = f.body(1.6, **kw); H = 1.6; me = B.mesh.data; hip = B.joints['hip.L'].z
+        E = [(me.vertices[a].co, me.vertices[c].co) for a, c in (e.vertices for e in me.edges)]
+        def ahead(z):
+            y = [a.y + (c.y - a.y) * (z - a.z) / (c.z - a.z) for a, c in E if (a.z - z) * (c.z - z) < 0 and abs(a.x) < .075 * H]
+            return -min(y) / H
+        line = [ahead(hip + (i - 12) / 100 * H) for i in range(27)]
+        back = max(max(line[:i + 1]) - v for i, v in enumerate(line)); step = max(abs(line[i + 5] - v) for i, v in enumerate(line[:-5]))
+        expect(back < .0015, f'{kw}: the front falls back {back * 100:.2f} % of the height on the way up')
+        expect(step < .0135, f'{kw}: a step of {step * 100:.2f} % of the height within a twentieth of it')
+        if kw == {'heads': 7.5}: metric('body 7.5 heads: largest step of the front, thigh to navel', step, unit='of the height')
+        if kw.get('heads') in (4, 6):       # the ledge at the crotch: how much of the groin turns away from a light above and in front
+            light = Vector((-.55, -.70, .62)).normalized()
+            n = [v.normal.dot(light) < .4 for v in me.vertices if v.normal.y < -.2 and abs(v.co.x) < .05 * H and hip - .02 * H < v.co.z < hip + .02 * H]
+            shaded.append(sum(n) / len(n))
+    expect(sum(shaded) / len(shaded) < .56, f'a ledge at the crotch: {shaded} of the groin lies in shade')
+
+
+@case('stance: the weight stands between the heels and the balls of the feet, the knee before the line from hip to ankle, the head over the trunk')
+def _():
+    for kw in (*({'heads': h} for h in (2.5, 4, 7.5)), *({'age': a} for a in ('infant', 'young child', 'elder'))):
+        reset(); B = f.body(1.6, **kw); H = 1.6; J = B.joints; me = B.mesh.data; me.calc_loop_triangles()
+        mass, moment = 4.19 * (B.head_size * .42) ** 3, Vector()          # the head as a ball, then the body's own volume
+        head = B.head_at + Vector((0, 0, B.head_size * .5)); moment += head * mass
+        for t in me.loop_triangles:
+            a, c, d = (me.vertices[i].co for i in t.vertices); vol = a.dot(c.cross(d)) / 6; mass += vol; moment += (a + c + d) / 4 * vol
+        weight = (moment / mass).y; heel = max(v.co.y for v in me.vertices if v.co.z < .025 * H); ball = J['ball.L'].y
+        expect(ball + .02 * H < weight < heel - .03 * H, f'{kw}: the weight at {weight / H * 100:.1f}, the ball of the foot at {ball / H * 100:.1f}, the heel at {heel / H * 100:.1f}')
+        hip, knee, ankle = J['hip.L'], J['knee.L'], J['ankle.L']; line = hip.y + (ankle.y - hip.y) * (hip.z - knee.z) / (hip.z - ankle.z)
+        expect(line - knee.y > .004 * H, f'{kw}: the knee {(line - knee.y) / H * 100:.2f} % of the height before the line from hip to ankle')
+        z = hip.z + .65 * (J['shoulder.L'].z - hip.z); ys = [v.co.y for v in me.vertices if abs(v.co.z - z) < .012 * H and abs(v.co.x) < .075 * H]
+        behind = (head.y - (min(ys) + max(ys)) / 2) / H
+        expect(abs(behind) < .025, f'{kw}: the head {behind * 100:.1f} % of the height behind the middle of the chest')
+
+
 @case('fault: hair that ends in a flat box is said, and the kit hair is a round dome')
 def _():
     def made(**kw):

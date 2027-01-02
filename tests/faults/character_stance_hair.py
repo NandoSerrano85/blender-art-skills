@@ -20,4 +20,9 @@ FIXES = [
     ('the cap does not hang down past the ears', F_FIG, "(.14 * min(1, max(0, abs(a) - 2.25) / .6))", "(.30 * min(1, max(0, abs(a) - 1.75)))", 'test_character', 'cap ends behind'),
     ('the fringe says it is the front and does not swing', F_FIG, "group = 'front' if kind == 'fringe' else", "group =", 'test_character', 'says its group'),
     ('short hair does not swing', F_FIG, "< head.at.z + (.25 if group == 'ears' else .05) * S", "< head.at.z + 9 * S", 'test_character', 'says its group'),
+    ('no shelf where the trunk meets the thighs', F_FIG, "        _one_line(b.mesh, J, H,", "        0 and _one_line(b.mesh, J, H,", 'test_character', 'front comes forward in one line'),
+    ('the ledge at the crotch is evened out', F_FIG, "24 if even else 0", "0", 'test_character', 'front comes forward in one line'),
+    ('the knee stands before the line from hip to ankle', F_FIG, "mix(-.0035, .007)", "mix(.012, .007)", 'test_character', 'weight stands between'),
+    ('the weight stands over the feet', F_FIG, "mix(.0125, .027)", "mix(-.030, .027)", 'test_character', 'weight stands between'),
+    ('the head stands over the trunk', F_FIG, "b.head_at = chin\n", "b.head_at = chin + Vector((0, .05, 0))\n", 'test_character', 'weight stands between'),
 ]
