@@ -97,7 +97,7 @@ Then look. Render the tree black on white at 100 pixels high: can you name it? `
 
 ## Not here yet
 
-Realistic rocks, cliffs, terrain (a whole landscape's ground is blender-environments), snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. `nature_check` judges a drawn meadow's surroundings, not its looks: look at it.
+Leaves that fall from a tree are blender-particles. Realistic rocks, cliffs, terrain (a whole landscape's ground is blender-environments), snow, water plants, ferns, shrubs. Simple stones: `blob` and `scatter` of blender-modeling. `nature_check` judges a drawn meadow's surroundings, not its looks: look at it.
 
 ## Learn and improve
 
