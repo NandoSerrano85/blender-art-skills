@@ -579,3 +579,58 @@ def _brows(head, material, tilt, rise=0.0):
     bz = S.cz + S.b + .040 * k + F['brow_height'] * .22 + rise * k; bt = math.tan(math.radians(tilt))
     return [head.stroke('brow.' + side, [(s * (S.cx + (u - .02) * S.a * 1.12), bz - u * u * .016 * k - u * .5 * bt * S.a * 2) for u in (-1, -.4, .3, 1)],
                         [w * F['brow_weight'] for w in (.010, .0125, .010, .0015)], material, .004) for s, side in ((1, 'L'), (-1, 'R'))]
+
+
+# ------------------------------------------------------------------ the face in clay: jaw, cheek, nose, neck
+# the jaw line seen from the side: (y, z) from the chin back to its corner under the ear and up to the lobe, on the standard head
+JAW = ((-.335, .012), (-.25, .062), (-.12, .130), (-.020, .185), (.030, .250), (.055, .340))
+
+
+def _jaw_z(y):
+    if y <= JAW[0][0]: return JAW[0][1]
+    for (a, z), (b, w) in zip(JAW, JAW[1:]):
+        if y <= b: return _mix(z, w, (y - a) / (b - a))
+    return JAW[-1][1]
+
+
+def jaw_line(head, amount=1.0):
+    """The face of a head from cuts in clay: a jaw line from under the ear to the chin, under which the skin turns in toward the neck, the
+    cheek fullest under the eye, and a small pointed nose. The outline seen from the front does not change: a point moves either front or
+    back, or stands behind the widest place of its height. amount: 0 to 1.5. Call it before socket() and before anything is drawn."""
+    if not hasattr(head, '_cut'): raise ValueError('jaw_line: only a head from cuts (figure.Head.from_cuts) has the places it is made by')
+    if getattr(head, 'socket', None): raise ValueError('jaw_line: give the head its jaw before socket() cuts the eyes into it')
+    if head.mesh.data.shape_keys: raise ValueError('jaw_line: before any shape key is made')
+    if not 0 <= amount <= 1.5: raise ValueError(f'jaw_line: amount={amount!r} is from 0 to 1.5')
+    F = head.face; ex, ez, ew, nz = F['eye_x'], F['eye_z'], F['eye_width'], F['nose_z']
+    bell = lambda *t: math.exp(-sum(v * v for v in t))
+    points = []
+    for p in head.shape:
+        x, y, z = p; zz = max(0.0, min(1.0, z)); mid = head._mid(zz)
+        below = _ease((_jaw_z(y) - z) / .018)                              # 0 on the jaw line and over it, 1 a little under it
+        behind = _ease((y - mid) / .035)                                   # 0 at the widest place: the front outline is that
+        turn = below * behind * _ease((.20 - y) / .10)
+        x *= 1 - .48 * min(amount, 1.2) * turn
+        z += .030 * amount * behind * bell((y + .14) / .11) * _ease((.15 - z) / .06) * _ease((y + .27) / .08) * _ease((z - .008) / .02)       # the floor of the mouth, flatter
+        if y < mid:                                                        # the front half: only forward and back
+            front = _ease((mid - y) / .12)
+            y -= .028 * amount * front * bell((abs(x) - ex - ew * .10) / .085, (z - ez + .125) / .062)          # the cheek under the eye
+            y -= .020 * amount * bell(x / .017, (z - nz) / (.020 if z > nz else .008))                          # the tip of the nose
+            y += .006 * amount * bell((abs(x) - .11) / .06, (z - .10) / .040)                                    # a plane from cheek to chin
+        points.append(Vector((x, y, z)))
+    for v, p in zip(head.mesh.data.vertices, points): v.co = head.at + p * head.size
+    head.mesh.data.update(); bpy.context.view_layer.update()
+    head.shape = points
+    return head
+
+
+def neck(head, material=None, width=.25, front=-.085, length=.26):
+    """A neck for a head that has no body yet: it starts behind the jaw, leans a little back and widens at its foot. width, front (the y of its
+    throat) and length below the chin in head heights."""
+    n = 48; r = width / 2
+    rows = [(.36, front + r + .030, .62), (.28, front + r + .036, .88), (.20, front + r + .028, .93), (.12, front + r + .010, .94), (.04, front + r, .96), (-.06, front + r + .004, 1.0),
+            (-length * .6, front + r + .016, 1.06), (-length, front + r + .030, 1.26)]
+    V = [head.at + Vector((r * k * math.sin(6.283185 * i / n), c - r * k * math.cos(6.283185 * i / n), z)) * head.size for z, c, k in rows for i in range(n)]
+    F = [(a * n + i, (a + 1) * n + i, (a + 1) * n + (i + 1) % n, a * n + (i + 1) % n) for a in range(len(rows) - 1) for i in range(n)]
+    o = build.add('neck', V, F, material=material or (head.mesh.data.materials[0] if head.mesh.data.materials else None))
+    if sum(p.normal.dot(p.center - head.at - Vector((0, front + r, 0)) * head.size) for p in o.data.polygons) < 0: o.data.flip_normals()
+    return o
