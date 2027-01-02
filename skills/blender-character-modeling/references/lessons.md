@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-02 Check each sheet of cloth against the sheet under it
+- Saw: a skirt stood out through the coat tails in a stride while the clearance check was clean.
+- Cause: the check held each sheet against the skin and the grown clothes only, never against another sheet.
+- Do: list sheets innermost first in one `loose.clearance` call, and hang the outer one on the inner one's bones (`swing=`).
+- Proof: tests/test_loose.py "coat tails and a cape hang on the bones of the skirt and stay behind it; without them they are reported"
+
 ## 2027-01-01 A clip test that says "clean" must also say how much it looked at
 - Saw: a chibi proof was "clean" while the test looked at 2 % of the skin under its shirt, and a shirt with a 319 cm² hole was "clean" too.
 - Cause: a fixed reach (3 % of the height) for cloth that stood 4 % off, and a pose test cannot miss skin that never had cloth over it.

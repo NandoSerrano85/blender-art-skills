@@ -92,8 +92,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | What you see | Why | Put it right | Caught by |
 |---|---|---|---|
-| Skin shows through the clothes | Part of the garment lies under the skin | Grow it with a larger gap, or take the covered skin away (`garment.hide_under`) | `figure_check.through` |
-| Skin shows through the clothes only when the figure moves | The fit was judged standing, and a fold at hip or shoulder carries skin and cloth differently | `garment.let_out(body, [legs, shirt])`, then look at the poses; a chibi needs more room than an adult (shirt 1.6, trousers 3 times), and its deep sit is shallower (`garment.poses_of(body)`) | `garment.clip_test` |
+| Skin shows through the clothes, standing or only when the figure moves | Part of the garment lies under the skin, or a fold at hip or shoulder carries skin and cloth differently | Standing: a larger gap, or `garment.hide_under`. Moving: `garment.let_out(body, [legs, shirt])`, then look at the poses; a chibi needs more room than an adult (shirt 1.6, trousers 3 times), and its deep sit is shallower (`garment.poses_of(body)`) | `figure_check.through`, `garment.clip_test` |
+| A skirt, cape or strap that cuts through, hangs like card or ends in the air | It was grown from the skin or hung without what it crosses | `loose.py`: see "Loose cloth: what goes wrong" in `clothes.md` | `loose.clearance`, `loose.strapped` |
 | A hem goes thin or round once the cloth is subdivided | The rim rings are not creased: a square hem keeps 63 % of its thickness, a round one 83 %, creased ones 95 % | `garment.from_body(hem='soft' or 'hard')` creases them | eye |
 | Hidden skin comes back in the game engine | It was hidden by a Mask modifier, which the glTF export leaves out | `garment.hide_under` deletes the faces | eye |
 | Trousers show through the shirt worn over them | Both stand about as far off the skin, so each hem crosses the other layer | Give the outer one more offset (`tshirt` has twice the trousers'), and list garments innermost first so that `let_out` keeps the order | eye |

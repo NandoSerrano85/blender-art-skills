@@ -163,7 +163,7 @@ def _():
     metric('loose: most that stands out through a skirt (cm²)', worst_through * 1e4, better='lower', unit='cm²')
 
 
-@case('coat tails and a cape hang on the skirt\'s bones and stay behind it; without them they are reported')
+@case('coat tails and a cape hang on the bones of the skirt and stay behind it; without them they are reported')
 def _():
     body, rig = figure(); shirt, shorts = worn(body); skirt = skirt_on(body, [shorts, shirt])
     waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
