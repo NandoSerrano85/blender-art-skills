@@ -33,6 +33,9 @@ LIMITS = {
     'trunk': {'turn': (30, 50)},                            # the rib cage part, by MRI; the small of the back adds a little. The most: derived
 }
 DERIVED = ('neck', 'trunk')
+# Four legs, for the skeletons of fourlegs.fit and no other: (most folded, most open) as the angle between the two bones, 180 straight. Goniometry of 20
+# French Bulldogs lying down (references/four-legs.md). No usable table was found for the horse or any other animal, so this one serves all (house).
+LIMITS_FOUR = {'shoulder': (51, 160), 'elbow': (50, 174), 'wrist': (32, 204), 'hip': (58, 180), 'knee': (58, 173), 'hock': (40, 188)}
 HINGE = 15                                                  # degrees a knee or an elbow may stand sideways: a hinge has one axis. A house value, for how a rig is drawn, not a measurement
 BASE = {'elbow': ('arm', 'low'), 'forearm': ('arm', 'hand'), 'knee': ('leg', 'shin'), 'hip': ('hips', 'leg'), 'ankle': ('shin', 'foot'), 'shoulder': ('chest', 'arm'), 'neck': ('chest', 'head'), 'trunk': ('hips', 'chest')}
 SIDED = ('elbow', 'forearm', 'knee', 'hip', 'ankle', 'shoulder')
@@ -194,6 +197,7 @@ class Person:
 
 def _who(rig, names=None):
     """(Person or None, why not)."""
+    if 'fourlegs' in rig: return None, 'is a four-legged skeleton (fourlegs.fit): people\'s joints are not its measure'      # said by the rig itself, never guessed from its names
     p = Person(rig, names); gone = [k + s for k in ('arm', 'low', 'leg', 'shin') for s in ('.L', '.R') if k + s not in p.bone]
     if gone: return None, f'has no bone that reads as {", ".join(gone[:4])}: a person\'s rig needs upper arm, forearm, thigh and shin on both sides. Name them: names={{"{gone[0]}": "..."}}'
     top = p.bone.get('head') or p.bone.get('chest'); low = p.bone.get('hips')
@@ -452,6 +456,7 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
     its tracks, or the pose that stands now when there is neither). Past the mean is a note, past the most or a knee sideways a must fix, an elbow sideways a should fix. What was
     keyed with pose(meant=True), or is named in meant=('shin.L', ...), is a note, as far as it was meant. It looks at the whole joint, so it also finds what no single
     key shows: neck and head that each turn a little too far, a collarbone and an arm, a foot that IK has bent. Movements without a number (UNJUDGED) it cannot judge, and says so."""
+    if 'fourlegs' in rig: return _check_four(rig, start, end, step, meant, quiet)
     (p, why), notes = _who(rig, names), []
     if not p: return finding.done([note(f'no joint of {rig.name} was measured: it {why}', 'Right for an animal or a prop. A person is drawn standing, with the trunk along an axis of the armature' if 'Name them' not in why else '')], rig.name, 'joints.check', quiet)
     a, b, known = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
@@ -471,6 +476,31 @@ def check(rig, start=None, end=None, step=1, names=None, meant=(), quiet=False):
 
 
 # ------------------------------------------------------------------ movements that several joints share
+def _check_four(rig, start, end, step, meant, quiet):
+    """check() for a skeleton of fourlegs.fit: LIMITS_FOUR on the angles as they stand, and every leg bone in its side plane."""
+    import fourlegs
+    a, b, _ = _played(rig); start, end = (a, b) if start is None else (start, start if end is None else end)
+    info = fourlegs._info(rig, 'joints.check'); sc = bpy.context.scene; now = sc.frame_current, sc.frame_subframe; worst, aside, seen = {}, {}, set()
+    try:
+        for f in [None] if start is None else range(start, end + 1, step):
+            if f is None: bpy.context.view_layer.update()
+            else: sc.frame_set(f)
+            for (joint, s), x in fourlegs.angles(rig).items():
+                seen.add((joint, s)); lo, hi = LIMITS_FOUR[joint]; past = max(lo - x, x - hi)
+                if past > .5 and past > worst.get((joint, s), (0,))[0]: worst[joint, s] = (past, x, f)
+            for n, x in fourlegs.off_plane(rig).items():
+                if x > max(HINGE, aside.get(n, (0,))[0]): aside[n] = (x, f)
+    finally:
+        if start is not None: sc.frame_set(now[0], subframe=now[1])
+    notes = []; at = lambda f: '' if f is None else f' at frame {f:g}'
+    for (joint, s), (_, x, f) in sorted(worst.items()):
+        names = [n for pair, c in info['legs'].items() if pair.endswith(s) for n in [*c['bones'], c['blade']] if n]; lo, hi = LIMITS_FOUR[joint]
+        seen_ = f'the {joint} on the {"left" if s == ".L" else "right"} stands at {x:.0f} degrees{at(f)}; a dog\'s goes from {lo} folded to {hi} open'
+        notes.append(note(seen_, 'It is named in meant=') if any(n in meant for n in names) else must(seen_, 'Shorten the step or lower the fold there. If it is meant, name a bone of that leg in meant=', object=s))
+    notes += [should(f'{n} leaves the side plane of its leg by {x:.0f} degrees{at(f)}: these joints are hinges', 'Turn the whole leg at the shoulder or hip, and fold the lower joints in one plane') for n, (x, f) in sorted(aside.items())]
+    return finding.done(notes, rig.name, 'joints.check', quiet, f'{rig.name}: {len(seen)} joints stay inside what a dog\'s do. Not judged, for want of a number: paw, fetlock and toes, neck, back and tail')
+
+
 def _steps(table, most=45):
     """{frame: value or tuple}: the frames that need a key so that no step is over `most`."""
     F = sorted(table); one = lambda v: v if isinstance(v, (tuple, list)) else (v,); out = set(F)
