@@ -65,6 +65,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `house_check.texture`: brick, tile and board size | more than 25 % off | House |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
+| `sheet.check`: a point of the patch in the head or on it; floating | under 5 % of the patch's lift off the skin; over 4 times the lift | House: the patch is laid at one lift (.006 of the head's height), and the kit's heads stay between |
+| `sheet.check`: a strip wider than a device takes (a note; a should fix) | 4096 pixels; 8192 | Common texture limits of phones |
 | `rig_check.check`, rig faults: two bones of a chain rolled against each other; from where it is a bend the other way | over 30 degrees; over 150 | House: the kit's and Rigify's human chains stay under it |
 | `rig_check.check`, rig faults: the hinge of a knee off both side axes; of an elbow, with `hand=True` | over 30 degrees; over 35 | House: the kit's knees stay under 9; its elbows stand 38 off, which is said as a note |
 | `rig_check.check`, rig faults: a knee or elbow with no bend at rest (a note); the same under IK (a fault) | under 1 degree; under 0.3 | House; Blender's IK solved every tried limb bent by 0.2 degrees and more, and none by 0.05 |

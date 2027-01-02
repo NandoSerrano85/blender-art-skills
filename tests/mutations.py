@@ -5838,7 +5838,7 @@ FIXES = [
      "if nm == 'iris top' and head.face_given:", 'if False:',
      'test_faces', 'angle in its jaw'),
     ('face: the open mouth does not fold over', ['skills/blender-character-modeling/scripts/figure.py'],
-     "if head.face_given else head.decal('mouth'", "if False else head.decal('mouth'",
+     "if band else head.decal('mouth'", "if False else head.decal('mouth'",
      'test_faces', 'angle in its jaw'),
     ('face check: a head set to another origin is measured', ['skills/blender-character-modeling/scripts/figure_check.py'],
      'frame = _frame(head)\n', 'frame = (lambda world: (head.mesh.matrix_world.inverted() @ world - head.at) / head.size) if len(mesh.data.vertices) == len(head.shape) else None\n',

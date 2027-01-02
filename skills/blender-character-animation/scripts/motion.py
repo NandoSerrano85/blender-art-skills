@@ -411,7 +411,7 @@ def bind_auto(mesh, rig, bones=None, reach=2.0, smooth=None, blend=1.3):
     import numpy as np
     bpy.context.view_layer.update(); ask, blend = (blend, 1.3) if isinstance(blend, dict) else ({}, blend); _known(rig, [*(bones or []), *ask])
     ask = {b: w / blend for b, w in ask.items()}
-    B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root']) if not rig.data.bones[b].get('twist')]      # a twist bone lies on another one, and gets its share at the end
+    B = [rig.data.bones[b] for b in (bones or [b.name for b in rig.data.bones if b.use_deform and b.name != 'root']) if not rig.data.bones[b].get('twist') and not rig.data.bones[b].get('face sheet')]      # a twist bone lies on another one, and gets its share at the end; the control bone of a face sheet (sheet.py) moves no skin
     me = mesh.data; n = len(me.vertices); M = np.array(rig.matrix_world.inverted() @ mesh.matrix_world)
     P = np.empty(n * 3, np.float32); me.vertices.foreach_get('co', P); P = P.reshape(n, 3) @ M[:3, :3].T + M[:3, 3]
     D = np.empty((n, len(B))); Q = []
