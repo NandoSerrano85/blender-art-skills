@@ -84,6 +84,7 @@ Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 | `soft` | width of that edge in n·L | over 0, to 2 |
 | `light` | key in `lights` | must exist |
 | `cast` (if used) | `at`, `soft` of a second edge that cast shadows add | -1 to 1; over 0, to 2 |
+| `lift` (if used) | `colour`, `edge` (value of n·v), `soft`: lighter shade where it faces the viewer (`toon(lift=)`, only when asked). Added after 1.1; a reader that skips it draws that shade one tone flat | colour; -1 to 1; over 0, to 2 |
 | `deep` (if used) | `colour`, `at`, `soft` of the third tone | colour; -1 to 1; over 0, to 2 |
 | `fade` (if used) | `colour`, `from`, `to`: a wash by world height | colour; metres; `from` is not `to` |
 | `highlight` (if used) | `colour`, `strength`, `edge` (value of n·h), `soft` | strength 0 to 1; edge -1 to 1; soft over 0, to 2 |
@@ -115,6 +116,7 @@ An outline that is there and cannot be described (an ink material that is not th
 | `width_blender_m` | only with `in_mesh: true`, where Blender's render differs from the shell in the file | over 0 |
 | `width_px` | the same width in pixels of the rendered picture, at the object's origin: a hint for that one picture. `null` without a camera or behind it | over 0, or `null` |
 | `not_carried` | `tapered_lines`, `uneven_scale` (then `width_m` is the mean) | list |
+| `by_material` | only for an `in_mesh: false` line whose colour differs between the node's materials (`ink(tint=True)`): material name to line colour. `colour` is then the first of them | colours |
 
 For `in_mesh: false`, draw the line by pushing each point along a smooth normal and showing back faces only. A `.glb` has one point for each side of a hard edge, so join the normals of the points at one place first, or the line tears on a cube. `width_m` is in the world as the scene stood: an engine that scales the character scales the line with it.
 
@@ -124,10 +126,11 @@ All in linear light. n is the interpolated normal from the `.glb`, normalised, a
 
 1. lit = n·L
 2. tone = S(lit; at, soft). With `cast`: tone = min(tone, S(lit; cast.at, cast.soft)). colour = mix(shadow, base, tone)
-3. deep: colour = mix(deep.colour, colour, S(lit; deep.at, deep.soft))
-4. fade: u = clamp((y - from) / (to - from), 0, 1), where y is world height; colour = mix(colour, fade.colour, u² (3 - 2u))
-5. highlight: colour = mix(colour, highlight.colour, strength × S(n·h; edge, soft))
-6. rim: colour = mix(colour, rim.colour, strength × S(1 - n·v; edge, soft) × S(lit; 0, 0.2))
+3. lift: colour = mix(colour, lift.colour, S(n·v; lift.edge, lift.soft) × (1 - tone)), n being the normal the tones read
+4. deep: colour = mix(deep.colour, colour, S(lit; deep.at, deep.soft))
+5. fade: u = clamp((y - from) / (to - from), 0, 1), where y is world height; colour = mix(colour, fade.colour, u² (3 - 2u))
+6. highlight: colour = mix(colour, highlight.colour, strength × S(n·h; edge, soft))
+7. rim: colour = mix(colour, rim.colour, strength × S(1 - n·v; edge, soft) × S(lit; 0, 0.2))
 
 With a picture: base is the picture, shadow is picture × `shade_multiply`. Read it with the UV set and wrap mode that the `.glb` gives its `emissiveTexture` (`texCoord`, sampler). With an orthographic camera, v is the view direction, the same everywhere.
 

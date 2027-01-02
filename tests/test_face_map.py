@@ -160,6 +160,14 @@ def _():
     t.light(sun(0)); expect(min(shade_share(render('painted'))) > .93, 'paint= at 0 does not put the face in shade, as it does with toon.toon')
 
 
+@case('face map: kind= goes with a face map, and gives the face the kind\'s shade')
+def _():
+    h, m, _ = face(material=False); mat = fm.toon('skin', SKIN, m, kind='skin'); h.mesh.data.materials.clear(); h.mesh.data.materials.append(mat)
+    found = fm.check(m, mat, quiet=True); expect(not found, f'{found}')
+    e = look.build([h.mesh])['materials'][0]
+    expect(e['kind'] == 'toon' and 'face_map' in e and e['shadow'].lower() == t.kind_shade(SKIN, 'skin').lower(), f'{e["kind"]} {e.get("shadow")}')
+
+
 @case('face map: a head that turns, nods and tilts takes its shapes along')
 def _():
     h, m, _ = face(); camera(h); t.light(sun(55, 20)); a = render('upright')
