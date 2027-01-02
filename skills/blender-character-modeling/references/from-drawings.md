@@ -10,7 +10,7 @@ There is **no tool yet** that reads a drawing, renders at its scale or scores th
 
 - `review.views` of blender-art-director uses a perspective lens and frames by the subject. For a comparison set up your own orthographic camera.
 - `tools/compare.py` compares finished models with each other, not a render with a drawing.
-- `figure.Head` is shaped by fixed curves and its few settings. It does not take a traced profile.
+- `figure.Head` is shaped by fixed curves and its few settings. To match a drawing use `figure.Head.from_cuts` (below).
 - Do the overlay by hand: put the drawing and the render as two layers in any image program, or tint one and blend them with a short script.
 
 ## Face targets (P)
@@ -63,7 +63,15 @@ Two characters traced from two artists give these numbers, so they are a start a
 
 ## Notes by part
 
-**Head.** Keep the face almost flat from eye to eye and let it turn sharply at the temples, or the far eye becomes a thin slit in a turned view. Light it as an egg (`round_normals` of blender-cel-shading) so that no hollow breaks the shadow, and paint the shadows under chin and fringe with a hard border.
+**Head.** Keep the face almost flat from eye to eye and let it turn sharply at the temples, or the far eye becomes a thin slit in a turned view. `figure.Head.from_cuts(rows, profile=)` builds that from numbers:
+
+- **Rows** are level cuts, chin to crown, closer where the outline turns; 12 are enough. Each is a height, the half width (front drawing), how far the cut reaches before and behind the head's middle line and where it is widest (side drawing), all as shares of the head's height, and an exponent. Nothing on a drawing gives the exponent: 2.3 at chin and crown, 4 to 5 at the height of the eyes. `f.Head().cuts()` gives the kit's own head as rows to start from.
+- **The side line** (`profile=` or `head.profile`) is nose, lips and chin as (y, height, width): the middle of the face goes through it and what it adds fades out within the width.
+- **Draw in millimetres.** `eyes`, `mouth`, `nose`, `decal` and `stroke` take `mm=True`; `head.mm(v)` turns one number. `head.uv_mm()` writes a UV map `face mm` whose numbers are millimetres from the middle line and the chin, to paint on with the drawing as the picture.
+- **Check** with `figure_check.face(head, parts, table='anime')`: the table above and the far eye at 30 degrees. It is a fault finder for one style: pass your drawing's own numbers where it differs.
+- **Light it as an egg:** `toon.round_normals(h.mesh, box=True, squash=(1, 1, 1.7), mask=h.face_mask)`. The face takes the normals of a tall egg; the back, the ears' side and the underside of the chin keep their own. They are custom normals and leave in a .glb. This suits a round anime face in a cel look; deep sockets or a long nose show a notch, and a film look keeps the mesh's own normals. Do it after `profile()`. `hero.build` in `stylized_toon` rounds a face again with a plain ball: run this after it. `chin=` turns chin and jaw further down and `widths=` moves the shade at chosen heights; at `chin=.2` a high sun left a lit sliver under the mouth.
+
+Paint the shadows under chin and fringe with a hard border. The loops a face needs to deform (eye, bridge of the nose, mouth) are not in this grid.
 
 **Front against side.** A drawn character's profile is not a rotation of its front. Between the two, move the near cheek in to the side drawing's line, narrow the iris to about 60 % (P), and bring in the lines of nose, lips and chin only near profile. A shape key driven by the angle to the camera does this; let it act gradually across the 90 degrees and inspect a picture every 5 (P).
 

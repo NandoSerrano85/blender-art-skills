@@ -28,9 +28,17 @@ A flat plane would give the cosine of the turn: 0.94, 0.87, 0.77.
 - Above 4 little more is gained (0.70 to 0.75 at 40 degrees).
 - **It has a price.** A flat face turns the drawn eyes with it, so from the side the near eye becomes a sliver: 42 % of its front width today, 14 % at exponent 4, 8 % at 6. With a free camera that is seen. Issue 132 (the face right from front and side) is the cure for it; until then a lower exponent keeps more of the eye.
 
+## A face laid out as a drawing lays it out
+
+The table above keeps the kit's own eye places. The drawn test face of `tests/test_cuts.py` has a narrower face (0.60 of the head height at the eyes, not 0.75) and its eyes further toward the sides, as the anime proportions ask. The far eye starts nearer the turn there, so the same exponent keeps less of it:
+
+| Exponent at the eyes | 2 | 4 | 5 | 6 |
+|---|---|---|---|---|
+| far eye at 30 degrees | 0.40 | 0.70 | 0.77 | 0.81 |
+
 ## Proposed, and waiting for the owner
 
-- Exponent about **4** at the eyes for an anime face from cuts.
-- The check asks for a far eye of at least **0.75 at 30 degrees** (today 0.67, exponent 3 reaches 0.75, exponent 4 reaches 0.81).
+- Exponent **4 to 5** at the eyes for an anime face from cuts.
+- The check (`figure_check.face(head, parts, table='anime')`) asks for a far eye of at least **0.70 at 30 degrees**. Today's head keeps 0.67 and a round drawn face 0.40; both are reported.
 
 No default is set by these yet: `from_cuts` takes the exponent from the rows, and the kit's own `Head()` is unchanged.

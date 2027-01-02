@@ -283,7 +283,9 @@ class Head:
         self = cls.__new__(cls); self.size, self.at, self.age, self._cut = size, Vector(at), getattr(face, 'age', None), T
         odd = sorted(set(ears or ()) - {'z', 'size', 'out'})
         if odd: raise ValueError(f'from_cuts: ears= takes z, size and out, not {", ".join(map(str, odd))}')
-        self.face, self.face_given = _face(None, face, {'ear_' + k: (ears or {}).get(k) for k in ('z', 'size', 'out')}), True
+        placed = {'ear_' + k: v for k, v in (ears or {}).items()}
+        if placed and isinstance(face or {}, dict): face = {**(face or {}), **placed}
+        self.face, self.face_given = _face(None, face, {}), True
         self.nose, self._side = self.face['nose'], lambda z: Head._SIDE
         z = [r[0] for r in T]
         self.w, front, self.back, self._mid, self._n = (_curve(list(zip(z, [r[i] for r in T]))) for i in range(1, 6))
@@ -296,6 +298,14 @@ class Head:
         angles = [(t := 6.283185307179586 * j / segments) - .2 * math.sin(2 * t) for j in range(segments)]       # closer in front and behind
         self._build(name, [(a, h) for h in zs for a in angles], segments, material)
         return self
+
+    def face_mask(self, point, normal):
+        """Where a face is lit as on an egg, for toon.round_normals(mask=): 1 on the front of the face, eased to 0 behind the widest place (the
+        jaw's hinge, the ears, the back of the head) and under the chin, which keep the skin's own normals."""
+        x, y, z = (point - self.at) / self.size; zz = max(0, min(1, z))
+        ease = lambda t: (t := max(0.0, min(1.0, t))) * t * (3 - 2 * t)
+        mid = self._mid(zz) if hasattr(self, '_cut') else self.front(zz) + min(self.w(zz) * 1.05, (self.back(zz) - self.front(zz)) * .5)
+        return ease((mid - y) / .12) * ease((normal.z + .85) / .35)
 
     def cuts(self, heights=None):
         """The skull of this head as rows for from_cuts: without eye sockets, nose or lips. For a head from cuts, its own rows."""
@@ -343,7 +353,7 @@ class Head:
         if hasattr(self, '_cut'):
             mid, s, c = self._mid(zz), math.sin(a), math.cos(a); n = self._n(zz) if c > 0 else 2.35
             r = (abs(s) ** n + abs(c) ** n) ** (-1 / n); x, y = w * s * r, mid + ((mid - fr) if c > 0 else (bk - mid)) * -c * r
-            if features and c > 0 and self._line: y += self._traced(x, z)
+            if features and c > 0 and self._line: y += self._traced(x, z) * min(1.0, c / .3)
             return Vector((x, y, z))
         mid = fr + min(w * 1.05, (bk - fr) * .5) if bk - fr > 1e-6 else fr
         s, c = math.sin(a), math.cos(a); p = 2 / 2.35
@@ -366,7 +376,7 @@ class Head:
                 t = max(0, min(1, (q - a0).dot(d) / d.length_squared)); off = q - a0 - d * t; side = (off.x * -d.y + off.y * d.x) / d.length
                 y += F['fold'] * math.sin(math.pi * (.08 + .84 * t)) * (.010 * math.exp(-(off.length / .018) ** 2) - .005 * math.exp(-((side - .028) / .022) ** 2 - (off.length - abs(side)) ** 2 / .0004))
             if self.face_given: y = smooth + (y - smooth) * min(1.0, c / .3)     # the features run out toward the side, alike on both
-        if features and c > 0 and self._line: y += self._traced(x, z)
+        if features and c > 0 and self._line: y += self._traced(x, z) * min(1.0, c / .3)
         return Vector((x, y, z))
 
     def point(self, a, z, out=0.0, features=False):

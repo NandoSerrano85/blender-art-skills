@@ -384,14 +384,31 @@ def creases(obj, width, angle=40, color='#3a2a35', material_edges=True, lift=0.3
 
 
 # ------------------------------------------------------------------ the shape of the shadows
-def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1)):
+def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mask=None, chin=0.0, widths=()):
     """Shade the object as if it were a simple ball or egg, whatever its real bumps. Faces, hair and foliage need this: their own normals break
-    the light into crumbs, and a clean single shadow edge is what reads as drawn."""
-    me = obj.data; c = Vector(centre) if centre is not None else sum((v.co for v in me.vertices), Vector()) / len(me.vertices)
-    out = []
+    the light into crumbs, and a clean single shadow edge is what reads as drawn. The normals are custom normals: they leave in a .glb.
+
+    For a face, as on an egg (after the shading of aVersionOfReality's box and of anime-pilot; object space, the face looking to -Y):
+    box=True takes the egg from the object's bounds, whatever the mesh. mask(point, normal) -> 0 keeps the mesh's own normal, 1 takes the egg's
+    (figure: head.face_mask keeps back, ears and the underside of the chin). chin turns the lowest third downward, so that chin and jaw turn
+    from a high light (0.4 is a start). widths: (height, factor) pairs, heights from 0 at the bottom of the object to 1 at its top: over 1 the
+    shade at that height comes sooner from the sides, under 1 later."""
+    me = obj.data; co = [v.co for v in me.vertices]
+    low, high = (Vector(g(p[i] for p in co) for i in range(3)) for g in (min, max))
+    if box:
+        c = (low + high) / 2 if centre is None else Vector(centre); squash = tuple(max((high[i] - low[i]) / 2, 1e-9) * squash[i] for i in range(3))
+    else: c = Vector(centre) if centre is not None else sum(co, Vector()) / len(co)
+    steps = sorted(widths); out = []
     for v in me.vertices:
-        d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2])).normalized()
-        out.append(v.normal.lerp(d, amount).normalized())
+        d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2]))
+        h = (v.co.z - low.z) / max(high.z - low.z, 1e-9)
+        if steps:
+            k = next((k for k, (at, _) in enumerate(steps) if h <= at), len(steps)); (a, f), (b, g) = steps[max(k - 1, 0)], steps[min(k, len(steps) - 1)]
+            d.x *= f + (g - f) * max(0.0, min(1.0, (h - a) / (b - a))) if b > a else f
+        d.normalize()
+        if chin and h < 1 / 3: t = 1 - 3 * h; d.z -= chin * t * t * (3 - 2 * t); d.normalize()
+        share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, v.normal)))
+        out.append(v.normal.lerp(d, share).normalized())
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.normals_split_custom_set_from_vertices(out)
     return obj

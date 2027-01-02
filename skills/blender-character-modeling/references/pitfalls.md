@@ -19,6 +19,13 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Hips that swing like a gate | The hip joints are as far apart as the hips are wide | The joints lie a tenth of the height apart; the width of the hips is flesh and the top of the thigh bones | `figure_check.anatomy` |
 | A stick figure with good joints | Waist, chest, thigh or calf more than a fifth under a measured adult | Thicken it; a slim adult's waist is 0.15 of the height wide, the thigh 0.10 thick | `figure_check.anatomy` |
 
+## A head to match a drawing
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The far eye shrinks to a sliver when the head turns | The head is round across the eyes: at 30 degrees `Head()` keeps 67 % of the eye, a face of exponent 2 drawn on narrower lines 40 % | `Head.from_cuts` with an exponent of 4 to 5 at the height of the eyes; then `face(head, parts, table='anime')` | `figure_check.face`, `figure_check.far_eye` |
+| The near eye is a thin line seen from the side | A face that is flat in front turns its drawn eyes with it: 42 % of the eye shows at 90 degrees on `Head()`, 14 % at exponent 4 | A lower exponent, or accept it for views near the front (`research_notes/Anime head from cuts` in the repository) | eye |
+
 ## People of every age
 
 | What you see | Why | Put it right | Caught by |
