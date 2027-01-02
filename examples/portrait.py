@@ -42,9 +42,9 @@ for o,z,y in zip(btn,(-.88,-1.18),(-.300,-.312)): o.location=(.10,y,z); o.rotati
 gog=[]
 rimm=t.toon('goggle rim','#6b4a3a',shadow='#43304a',shine=.5); lens=t.toon('lens','#ffb84d',shadow='#e5743a',shine=1,shine_size=.35,fade=('#ffe7a0',.80,.92))
 for s in (1,-1):
-    p=h.point(math.radians(23*s),.805,.155); n=(p-Vector((0,.05,.45))).normalized()
+    p=h.point(math.radians(23*s),.805,.17); n=(p-Vector((0,.05,.45))).normalized()
     for o in (b.lathe('gog',[(.088,0),(.118,0),(.124,.02),(.120,.055),(.104,.066),(.092,.058)],material=rimm),b.lathe('lens',[(0,.052),(.06,.050),(.096,.040)],material=lens)): o.location=p; o.rotation_euler=n.to_track_quat('Z','Y').to_euler(); gog.append(o)
-band=b.tube('band',[h.point(math.radians(a),.80-.16*abs(math.sin(math.radians(a/2)))**1.3,.092) for a in range(40,325,19)],.032,12,flat=.5,steps=5,material=dark)
+band=b.tube('band',[h.point(math.radians(a),.80-.16*abs(math.sin(math.radians(a/2)))**1.3,.125) for a in range(26,341,19)],.032,12,flat=.5,steps=5,material=dark)
 cam=bpy.data.objects.new('cam',bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera=cam; cam.data.lens=85
 a=math.radians(view); D=6.2; aim=Vector((0,.02,.13)); cam.location=aim+Vector((math.sin(a)*D,-math.cos(a)*D,.35)); cam.rotation_euler=(aim-cam.location).to_track_quat('-Z','Y').to_euler(); bpy.context.view_layer.update()
 W=lambda p:t.px(p,Vector((0,0,.3)))
