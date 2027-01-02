@@ -224,6 +224,42 @@ def _():
         else: expect(False, f'{list(bad)} was taken')
 
 
+@case('a cloak lies on the shoulders from a collar ring, falls nearly straight and follows a raised arm')
+def _():
+    body, rig = figure(); H = g._height(body); tunic = g.tshirt(body, sleeve=1.0, offset=.008 * H, name='tunic'); J = body.joints
+    neck, sh, knee = l.level(body, 'neck'), l.level(body, 'shoulder'), l.level(body, 'knee')
+    cloak = l.sheet(body, top=sh - .035, collar=([(40, neck + .022), (180, neck + .05), (320, neck + .022)], (40, 320)), hem=knee - .05, over=[tunic],
+                    panels=[(104, 256)], flare=.035, gap=.022, gap_top=.018, name='cloak')
+    P = outer(cloak); S = J['shoulder.L']
+    expect(max(p.z for p in P) > J['neck'].z + .02 * H, f'the collar is not at the neck: it ends at {max(p.z for p in P):.3f}')
+    for side in (1, -1):
+        over_ = [p for p in P if abs(p.x - side * .8 * S.x) < .03 * H and p.z > S.z and abs(p.y - S.y) < .05 * H]
+        expect(len(over_) > 3, f'the top of the shoulder at x {side * .8 * S.x:+.2f} is bare: {len(over_)} points over it')
+    low = [p.y for p in P if p.z < (knee + .01) * H and abs(p.x) < .02 * H]; mid = [p.y for p in P if abs(p.z - J['hips'].z) < .02 * H and abs(p.x) < .02 * H]
+    expect(max(low) - max(mid) < .03 * H, f'the back stands out like a wedge: {max(low) - max(mid):.3f} m further back at the hem than over the seat')
+    names = {x.index: x.name for x in cloak.vertex_groups}
+    arm = sum(x.weight for v in cloak.data.vertices for x in v.groups if names[x.group].startswith('upper arm'))
+    expect(arm > 5, f'the part on the shoulders takes nothing from the arms ({arm:.1f}): it will not follow a raised one')
+    r = l.clearance(body, [cloak], over=[tunic], quiet=True)
+    for pose, limit in (('rest', 0), ('knee up', 0), ('squat', 0), ('arm raised', 30)):
+        got = r['poses'][pose]['cloak']['area'] * 1e4; expect(got <= max(limit, 3), f'{pose}: {got:.0f} cm² stands out through the cloak')
+
+
+@case('each panel has a bone named by its piece and marked to swing; three poses of a spring are run')
+def _():
+    body, rig = figure(); shirt, shorts = worn(body); skirt = skirt_on(body, [shorts, shirt]); waist, knee = l.level(body, 'waist'), l.level(body, 'knee')
+    l.sheet(body, top=waist - .012, hem=knee - .05, over=[shorts, shirt, skirt], panels=[(102, 180), (180, 258)], bones=['tail L', 'tail R'], flare=.05, swing=skirt, name='tails')
+    got = {b.name: b.get('swings') for b in rig.data.bones if 'swing' in b}
+    expect(sorted(got) == ['skirt back L', 'skirt back R', 'skirt front L', 'skirt front R', 'tail L', 'tail R'] and set(got.values()) == {'yes'}, f'the chains: {got}')
+    P = l.trials(body, rig)
+    expect(sorted(P) == ['fall', 'landing', 'spin'] and P['fall']['tail L'][0] > 60 and abs(P['spin']['skirt front L'][0]) > 30, f'trials() gives {P}')
+    for b in rig.data.bones:
+        if 'swing' in b: expect(l.swung(rig, P['spin'])[b.name] == P['spin'][b.name], f'swung() wrote over the hand pose of {b.name}')
+    try: l.sheet(body, top=waist, hem=knee, over=[shorts, shirt], panels=l.PANELS, swing=True, name='skirt')
+    except ValueError as e: expect('already has a bone' in str(e), f'said {e}')
+    else: expect(False, 'a second skirt of the same name took the bones of the first')
+
+
 @case('a flat part laid on the vest lies on it and moves with it')
 def _():
     body, rig = figure(); H = g._height(body); vest = g.tshirt(body, offset=.012 * H, name='vest')

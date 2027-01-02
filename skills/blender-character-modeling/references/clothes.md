@@ -61,10 +61,10 @@ waist, knee = l.level(body, 'waist'), l.level(body, 'knee')             # height
 FOLDS = [((30, 0), 24, .075, .012), ((55, .1), 66, .055, -.013), ((140, 0), 148, .09, .016),
          ((215, 0), 208, .07, .013), ((305, .1), 296, .065, -.015)]     # (held at (angle, how far down), ends at, wide, out)
 skirt = l.sheet(body, top=waist + .012, hem=knee + .055, over=[shorts, shirt], panels=l.PANELS, swing=True,
-                flare=.27, gap=.021, gap_top=.0055, folds=FOLDS, name='skirt',
+                flare=[(0, .22), (90, .2), (180, .06), (270, .2)], gap=.021, gap_top=.0055, folds=FOLDS, name='skirt',
                 material=paint('skirt', '#c2455c'), inside=paint('skirt inside', '#f2d9b8'))
 tails = l.sheet(body, top=waist - .012, hem=[(100, knee + .025), (150, knee - .075), (180, knee - .025), (210, knee - .075), (260, knee + .025)],
-                over=[shorts, shirt, skirt], panels=[(102, 180), (180, 258)], flare=.25, gap=.012, gap_top=.004, swing=skirt,
+                over=[shorts, shirt, skirt], panels=[(102, 180), (180, 258)], bones=['tail L', 'tail R'], flare=.03, gap=.012, gap_top=.004, swing=skirt,
                 overlap=.035, part_from=.45, name='tails', material=paint('tails', '#2f6f73'), inside=paint('tails inside', '#e7b25c'))
 
 leather = paint('leather', '#6a4630')
@@ -80,15 +80,35 @@ for o in (body.mesh, shirt, shorts, skirt, tails, belt, sash): toon.ink(o, .0022
 walk = gait.walk(rig); l.bake_swing(rig, range(walk['start'], walk['end'] + 1))
 ```
 
-- **`sheet(body, top, hem, ...)`**: `top` and `hem` are a share of the height, a function of the angle, or `[(angle, share)]`; 0° is the front and 90° the figure's left. `over=` names all that the sheet hangs over. `panels=` are angle ranges; `((0, 360),)` is a closed ring, `l.PANELS` four that overlap above and part below. `cuts=[(height, [(x, y)])]` gives level cuts by hand, and `l.cut(body, height)` reads them off a figure. A small child folds at the belly when it squats: give that skirt `gap=.026, gap_top=.009`.
+- **`sheet(body, top, hem, ...)`**: `top` and `hem` are a share of the height, a function of the angle, or `[(angle, share)]`; 0° is the front and 90° the figure's left. `flare=` takes `[(angle, value)]` too: little behind (.03 to .06) lets the back fall straight past the seat, more gives a straight wedge. `over=` names all that the sheet hangs over. `panels=` are angle ranges; `((0, 360),)` is a closed ring, `l.PANELS` four that overlap above and part below. `cuts=[(height, [(x, y)])]` gives level cuts by hand, and `l.cut(body, height)` reads them off a figure. A small child folds at the belly when it squats: give that skirt `gap=.026, gap_top=.009`.
 - **Folds**: two or three to a panel at most, no two alike. `out` over 0 stands off with a hollow beside it, under 0 is a hollow. A fold grows from nothing at its hold and shapes the hem.
-- **Coat**: the body of it is grown (`g.from_body` with a `where` that leaves the front open), `l.narrow(coat, body)` draws its sleeves in toward the wrist, its tails are a sheet with `swing=skirt`. A lapel is a `strap(path=[(angle, height)])` along the opening.
+- **Coat**: the body of it is grown (`g.from_body` with a `where` that leaves the front open), `l.narrow(coat, body)` draws its sleeves in toward the wrist, its tails are a sheet with `swing=skirt`. Lapels are left off: two plain stripes looked worse than none, and a folded lapel with a notch is not built.
+- **Cloak**: `collar=(height, (from, to))` starts the sheet on a ring round the neck; it lies on the back and the tops of both shoulders down to `top` and falls free from there. Close it with a short cord, a `strap(path=)` across the collarbones:
+
+```python
+sh, neck = l.level(body, 'shoulder'), l.level(body, 'neck')
+cloak = l.sheet(body, top=sh - .035, collar=([(40, neck + .022), (180, neck + .05), (320, neck + .022)], (40, 320)),
+                hem=knee - .05, over=[shirt], panels=[(104, 256)], flare=.035, gap=.028, gap_top=.026, name='cloak')
+```
+
 - **`strap(layers, plane= or path=)`**: lies on the outermost of `layers`, skin first. `sash()` gives the plane over one shoulder and under the other arm. **`laid_on(part, layers, (angle, height))`** wraps a flat part (a badge) onto them.
 - **Order**: grown clothes, `let_out`, then sheets from the inside out, then straps. Give `hide_under` the grown garments and no sheet: legs show between panels.
 
-**What moves.** With `swing=True` each panel has a bone of its own from the hip, named `skirt.0` and so on, turned about half way with its thigh; `bake_swing` keys them after the clip is made (for a still, `rig` takes `l.swung(rig, pose)`). Coat tails and a cape over such a skirt move with it. These are not springs: nothing trails, flaps or settles. A cape or tails with no skirt under them, long sleeves, hanging ends of a sash and a long coat in a run need bones and springs of their own (issue 65); leave them until then.
+**What moves.** With `swing=True` each panel has a bone of its own from the hip, turned with its thigh; `bake_swing` keys them after the clip is made (for a still, `rig` takes `l.swung(rig, pose)`). A sheet with `swing=skirt` moves as the skirt does, on bones of its own. The bones are named by their piece and marked `swings` on the rig (`bones=` and `swings=` change both), so that a spring (issue 65, not here yet) can take them over under the same names:
 
-**What the checks see.** `clearance` poses knee up, squat, arm raised and stride, and reports what stands out through a sheet that lay under it at rest. What shows through an opening between panels is not counted, and poses of your own go in `poses_=`. `strapped` is a measure at rest: 2 mm, in proportion above 1.7 m. In a deep squat the front panels rise as stiff flaps and want a look.
+| Piece | Bones | `swings` |
+|---|---|---|
+| Skirt in `l.PANELS` | `skirt front L`, `skirt front R`, `skirt back L`, `skirt back R` | yes |
+| Long back panel (one panel) | its `name`, e.g. `back panel` | yes |
+| Coat tails | `bones=['tail L', 'tail R']` | yes |
+| Cape, or cape strips | `cape`, or `cape 1`, `cape 2`, ... | yes |
+| Wide sleeve ends | none yet | a little |
+| Tassels, a bell on a cord, strap ends | none yet | last |
+| Collars, shoulder pieces, belts | none | no |
+
+These are not springs: nothing trails, flaps or settles, and long sleeves, hanging ends and hair are left as they are.
+
+**What the checks see.** `clearance` poses knee up, squat, arm raised and stride, and reports what stands out through a sheet that lay under it at rest. What shows through an opening between panels is not counted, and poses of your own go in `poses_=`. `l.trials(body, rig)` gives three poses for cloth that will swing, its panel bones turned by hand: a fall, a landing crouch and a full spin. The landing is clear; in the fall and the spin a thigh, the seat or the tunic comes through (up to 8 cm at a point, hundreds of cm² on a cape), which is the springs' and colliders' work. A cloak's side edge is also crossed by an arm that swings back or is raised (about 10 to 30 cm²). `strapped` is a measure at rest: 2 mm, in proportion above 1.7 m.
 
 ### Loose cloth: what goes wrong
 

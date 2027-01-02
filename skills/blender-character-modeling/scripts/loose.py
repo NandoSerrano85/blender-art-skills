@@ -437,10 +437,13 @@ def _bones(body, o, rig, spans, fhem, names, swings):
     """A bone for each panel, from the hip of its side toward the hem. The bones and the rule that turns them are data on the rig
     (bone['swing'], bone['swings']) and on the sheet (o['swing']): a spring of its own (issue 65) can take them over under the same names."""
     H = _height(body); J = body.joints; made = []
-    taken = [n for n in names if n in rig.data.bones]
+    used = {x['bone'] for ob in bpy.data.objects if ob != o and 'swing' in ob.keys() for x in ob['swing']}
+    taken = [n for n in names if n in rig.data.bones and (n in used or 'swing' not in rig.data.bones[n])]      # those of a sheet that is gone are made anew
     if taken: raise ValueError(f'{o.name}: the rig already has a bone named {", ".join(taken)}: give the sheet another name=, or bones=')
     vl = bpy.context.view_layer; was = vl.objects.active; vl.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
     try:
+        for n in names:
+            if n in rig.data.edit_bones: rig.data.edit_bones.remove(rig.data.edit_bones[n])
         for (a0, a1), called in zip(spans, names):
             mid = (a0 + a1) / 2; side = 1 if math.sin(math.radians(mid)) >= 0 else -1; hip = J['hip.L' if side > 0 else 'hip.R']
             low = _middle(body, fhem(mid) * H); b = rig.data.edit_bones.new(called)
@@ -479,7 +482,7 @@ def _yoke(body, P, where_of, over, rig, W):
     return out
 
 
-SPARE = 18           # degrees: what a panel already stands out from a thigh, and need not turn
+SPARE = 34           # degrees: what a panel already stands out from a thigh, and need not turn
 RISE = 1.6           # the skin's weights give way to a front panel's bone over this many of its lengths (sooner, and a raised thigh comes through under the waist)
 
 
