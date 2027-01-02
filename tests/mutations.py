@@ -8407,7 +8407,7 @@ FIXES = [
      'or b.name not in body | soft: continue', 'or False: continue',
      'test_rig_faults', 'a door and an animal'),
     ('a rig that is not read as a person is told so', [A + 'rig_faults.py'],
-     '    elif any(rig_check._side(b.name) for b in rig.data.bones):', '    elif False:',
+     '    elif sum(b.use_deform for b in rig.data.bones) >= LIMBS', '    elif False and LIMBS',
      'test_rig_faults', 'where it did not look'),
     ('Edit Mode is said and not checked past', [A + 'rig_check.py'],
      '    if editing: notes.append(', '    if False: notes.append(',

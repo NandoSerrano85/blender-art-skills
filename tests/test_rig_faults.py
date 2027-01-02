@@ -278,7 +278,7 @@ def _():
 @case('a side is read wherever a name writes it, and not out of a word')
 def _():
     for name, side in (('arm.L', '.L'), ('arm_r', '.R'), ('L_arm', '.L'), ('Left arm', '.L'), ('arm Right', '.R'), ('arm-L', '.L'), ('J_Bip_L_UpperArm', '.L'), ('Bip01 R Thigh', '.R'),
-                       ('mixamorig:LeftArm', '.L'), ('DEF-thigh.R.001', '.R'), ('leftover strap', ''), ('Lamp', ''), ('spine', ''), ('r_hoof.L', '.L'), ('f_toe.R', '.R')):
+                       ('mixamorig:LeftArm', '.L'), ('DEF-thigh.R.001', '.R'), ('leftover strap', ''), ('Lamp', ''), ('spine', ''), ('shin.L.ik', '.L'), ('r_hoof.L', '.L'), ('f_toe.R', '.R')):
         expect(rc._side(name) == side, f'{name!r} reads as {rc._side(name)!r}, not {side!r}')
 
 
@@ -363,7 +363,7 @@ def _():
     m.bind_chain(sheet, rig, ['cape.1', 'cape.2']); silent(rig, 'a body with a cape')
 
 
-@case('a door and an animal on four legs get no fault: a hard part may turn about a point beside it, and an animal has no knee of a person')
+@case('a door and an small animal on four legs get no fault, and what was not looked at is printed: a hard part may turn about a point beside it, and an animal has no knee of a person')
 def _():
     reset(); rig = m.rig('door', {'frame': ((-.6, 0, 0), (-.6, 0, .3), None), 'leaf': ((-.6, 0, 0), (-.6, 0, 1), 'frame')})
     for name, size, at, bone in (('post', (.08, .1, 2.1), (-.72, 0, 1.05), 'frame'), ('leaf', (.9, .05, 2), (-.08, 0, 1), 'leaf')):
@@ -374,7 +374,9 @@ def _():
         bones[f'forearm.{s}'] = ((x, -.3, .65), (x, -.35, .35), 'spine'); bones[f'shin.{s}'] = ((x, .3, .65), (x, .36, .35), 'hips')
     rig = m.rig('dog', bones); trunk = b.tube('trunk', [(0, .45, .7), (0, -.45, .72)], [.2, .2], 16); m.bind_chain(trunk, rig, ['hips', 'spine'])
     for n in [n for n in bones if '.' in n]: o = b.tube(n, [bones[n][0], bones[n][1]], [.06, .04], 12); m.bind(o, rig, n)
-    got = notes(rig); expect(len(got) == 1 and 'not looked at' in got[0] and got[0].severity == 'note', f'four legs: {got}')
+    import contextlib, io; out = io.StringIO()
+    with contextlib.redirect_stdout(out): got = rc.check(rig)
+    expect(not got and 'not looked at' in out.getvalue(), f'four legs: {got} {out.getvalue()}')
 
 
 @case('Rigify\'s human metarig, where Blender has the add-on, is silent')

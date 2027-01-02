@@ -35,7 +35,7 @@ def other_side(name):
 STRAIGHT = 1        # degrees under which a joint has no bend at rest (house; the kit's have 3 to 12), for IK here and for knees and elbows in rig_faults
 _SWAP = {'Left': 'Right', 'left': 'right', 'LEFT': 'RIGHT', 'L': 'R', 'l': 'r'}; _SWAP.update({b: a for a, b in list(_SWAP.items())})
 _SIDE = (r'^(Left|Right|LEFT|RIGHT)(?=[A-Z0-9_. -])', r'^(left|right)(?=[A-Z0-9_. -])', r'(?<=[._ -])([LRlr])(?=(?:\.\d+)?$)', r'(Left|Right|LEFT|RIGHT)(?=(?:\.\d+)?$)',
-         r'(?<=[._ -])(left|right)(?=(?:\.\d+)?$)', r'^([LRlr])(?=[_. -])', r'(?<=[ _])([LR])(?=[ _])')      # the end before a lone first letter: r_hoof.L is a rear hoof. Last, J_Bip_L_UpperArm
+         r'(?<=[._ -])(left|right)(?=(?:\.\d+)?$)', r'(?<=[._])([LRlr])(?=\.)', r'^([LRlr])(?=[_. -])', r'(?<=[ _])([LR])(?=[ _])')      # the end before a lone first letter: r_hoof.L is a rear hoof. Last, J_Bip_L_UpperArm
 
 
 def _side_at(name):
@@ -144,7 +144,9 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     if editing: notes.append(note(f'{rig.name} is in Edit Mode: its bones are read as they were before you entered it, and their shape was not checked', 'Leave Edit Mode (Tab) and run the check again'))
     elif not faults: notes.append(note('the shape of the rig (roll, bend at rest, bones in the skin, sides) was not checked here', 'rig_check.check of the blender-character-animation skill does that'))
     else: notes += faults.notes(rig, meshes, hand, swapped)
-    finding.done(notes, rig.name, 'rig_check.check', quiet, f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)')
+    sound = f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)'
+    if faults and not editing and not faults.joints.person(rig): sound += '. Not a person\'s rig: bend at knee and elbow, depth of joints, sides and clip not looked at'
+    finding.done(notes, rig.name, 'rig_check.check', quiet, sound)
     if json: finding.write(json, notes)
     return notes
 

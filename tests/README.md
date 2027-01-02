@@ -67,6 +67,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `rig_check.check`, rig faults: bone inside the skin; on the skin; inside a closed part | under 60 % of the length; 0.6 % of the size; 11 of 14 rays meet skin | House |
 | `rig_check.check`, rig faults: bone far from a flat sheet | a quarter of the bone's length | House |
 | `rig_check.check`, rig faults: a bone has a part of its own in a mesh | holds half or more of 15 % of the points it moves | House: a horse's tail bones hold a few points of the rump |
+| `rig_check.check`, rig faults: a sided rig that is not read as a person gets a note | from 9 deforming bones; smaller ones only in the printed line | House |
 | `rig_check.check`, rig faults: named for one side and sitting on the other; a part hard by its name | 3 % of the height over the middle; smaller than 35 % of the height | House |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
 | `material_check`: base colour of a metal | brightest channel under about 168 of 255 | Published guidance says 180 to 255 (Unity 186); set a little lower to spare dark iron |

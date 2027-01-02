@@ -29,6 +29,7 @@ SHEET = .25         # of a bone's length: how far it may lie from the flat sheet
 ASIDE = .03         # of the figure's height: a bone named for one side may sit this far over the middle (house)
 SMALL = .35         # of the figure's height: a part larger than this is not taken for hard by its name (house)
 PART = .15            # a bone has a part of its own in the meshes when it holds half or more of at least this share of the points it moves
+LIMBS = 9           # deforming bones from which a sided rig may be a person's under other names, and is told what was not looked at (house)
 HARD = ('teeth', 'tooth', 'eye', 'eyeball', 'headband', 'helmet', 'glasses', 'crown', 'earring', 'horn', 'ornament')     # what a name says is hard
 SOFT = ('lid', 'lash', 'brow', 'socket', 'shadow', 'patch', 'bag', 'hair', 'strap')                                     # ... unless it also says this
 FACE = ('brow', 'lid', 'lip', 'nose', 'nostril', 'cheek', 'chin', 'jaw', 'forehead', 'temple', 'eye')      # a face's little bones are rolled every way, Rigify's too
@@ -342,6 +343,6 @@ def notes(rig, meshes=None, hand=False, swapped=()):
     p, why = joints._who(rig); skip = _limbs(p, swapped) if p else set()
     out = _roll(rig, p) + _held(rig, meshes) + _inside(rig, meshes, p, skip)
     if p: out += _hinges(p, hand, skip) + _rest_bend(p, skip) + _keyed(rig, p, skip)
-    elif any(rig_check._side(b.name) for b in rig.data.bones):
+    elif sum(b.use_deform for b in rig.data.bones) >= LIMBS and any(rig_check._side(b.name) for b in rig.data.bones):
         out.append(note(f'not looked at: the bend at knee and elbow, the depth of the joints, left and right, and the clip. {rig.name} {why.split(":")[0]}', 'Right for an animal or a prop'))
     return finding.about(out, rig.name, 'rig_check.check')
