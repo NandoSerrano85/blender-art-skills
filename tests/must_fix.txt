@@ -263,6 +263,8 @@ look: wrong in the look file: an entry of materials is not an object
 look: wrong in the look file: light {} "towards" is not of length 1
 look: wrong in the look file: two entries are named {}
 look: wrong in the look file: two outlines for the node {}
+look: wrong in the look file: {} "by_material" is {}, not material names wit
+look: wrong in the look file: {} "by_material" names {}, which is not among
 look: wrong in the look file: {} "{}" is {}, not {}
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
