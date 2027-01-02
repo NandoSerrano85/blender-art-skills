@@ -296,3 +296,11 @@ hero: the {} overlay is not of the model as it is now ({} changed or was not
 particle_check: the bake of {} holds frames {} to {}, and the shot is {} to {}
 particle_check: {}: no mote is in the light where the camera looks
 cel_check: {} has no UV map and {} reads a normal map: the picture cannot be plac
+house_check: a going of {} cm does not hold a foot
+house_check: a step of {} cm is more than a person climbs on a stair
+house_check: a wall is {} cm thick in places
+house_check: the door is {} by {} m and a person of 1.7 m does not get through
+house_check: two faces of {} and {} lie in one place and will flicker
+house_check: {} edges of the walls have a face on one side only: a sheet with no th
+house_check: {} m between floor and ceiling above {}: a person cannot stand well
+house_check: {} is turned inside out: its faces look into the stone
