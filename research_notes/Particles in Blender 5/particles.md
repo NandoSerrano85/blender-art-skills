@@ -70,4 +70,4 @@ The fade costs one Compare node and is built in. Eevee draws streaks about twice
 
 `loop.webp`: a loop of 48 frames of snow and of falling leaves, every second frame.
 
-Measured after the builders were written (5.3.1): the ray down that ends each piece at a roof or floor adds 4 to 12 ms a frame at 100,000 pieces and 9 to 14 ms at 200,000, over a still ground of 100 faces or of a million. A still mesh is joined once. A moving mesh of a million faces is joined on every frame and costs about 700 ms.
+Measured after the builders were written (5.3.1): the ray down that ends each piece at a roof or floor adds 4 to 12 ms a frame at 100,000 pieces and 8 to 14 ms at 200,000, over a still ground of 100 faces or of a million. A still mesh is joined once. A moving mesh of a million faces is joined on every frame and costs about 700 ms.
