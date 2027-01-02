@@ -78,7 +78,7 @@ Four poses: wind-up, swing, hit, settle. The strike is 1 to 4 frames for every w
 ## Rig notes
 
 - Few bones, well placed: hips, spine, chest, neck, head, a collarbone and three bones to an arm, three and a toe to a leg. Joints sit where the body's are, not in the middle of the flesh: the hip joint in the front half of the pelvis, the pelvis bone starting between the hip joints, the ankle over the back third of the foot. `figure.body` gives these; `joints.raise_arm` lifts the collarbone with the arm, as a person does.
-- Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`.
+- Name sides from the character's own left (+X when it faces -Y), with `.L` and `.R`. Four-legged animals: read `references/four-legs.md`, then `fourlegs.fit(body)`, `fourlegs.bind(body, rig)`, `fourlegs.gait(rig, 'walk')` or `'trot'`, `fourlegs.notes(rig, mesh=body)`; `joints.check` knows an animal's rig from a person's.
 - Feet that must stay put need `ik`, or keys on the hips that keep the ankles still. `rig_check.slide(r, ['foot.L'], 1, 24)` measures the skating, and `motion.foot_strip` shows it and adds up a slow creep that stays under the line on each frame. A limb must be drawn slightly bent, or IK cannot tell which way it folds.
 - Bones that only steer (handles, a root nothing is bound to) go in `rig(..., helpers=[...])`, so an export leaves them out.
 - Blender's own Rigify is right for a human that a person will animate by hand. This script's rigs are for motion written by code.
@@ -95,8 +95,7 @@ Where FBX is asked for, `export_fbx(path, r)` (or `export_fbx(path, None, meshes
 
 ```python
 import rig_check
-rig_check.check(r, game=True)        # skeleton, weights, modifier order; game=True adds what engines require. Before there is a mesh: check(r, meshes=[])
-# roll, bend, bones in the skin: leave Edit Mode first. Bend, depth and sides are asked of a person's names (arm, forearm, thigh, shin, with .L .R)
+rig_check.check(r, game=True)        # out of Edit Mode; game=True for engines; meshes=[] before a mesh. Bend, depth, sides: a person's names only
 rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears; it says which bones it bent as a person's joints
 rig_check.poses(r, body)             # eighteen whole poses, and fists if there are fingers: arms overhead, sitting, deep squat, wrists turned ... two joints together fail where one alone holds
 # not a person (a horse, a robot arm)? natural=False bends every bone both ways; natural={'L_UpArm': 'upper arm'} names the joints instead of reading names

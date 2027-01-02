@@ -77,6 +77,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_textures.py`, `test_fetch.py` | Materials, map recognition, unwrapping, baking, the full hero bake and light left in a colour picture; the downloader against a stand-in server |
 | `test_rig_faults.py` | The faults a first rig has (roll, bend at rest, bones outside the skin, weights, sides), each found on a rig that has it, and silence on rigs that are right |
 | `test_rig_faults_more.py` | The same check on what its second review found: trunk bones, names, parents, skirts, IK, cures done as worded |
+| `test_fourlegs.py` | The four-legged skeleton, walk and trot, read from the finished bones and skin: footfalls, standing feet, loop, scale and frame rate, refusals, and each fault that `fourlegs.notes` names |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
 | `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
 | `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
