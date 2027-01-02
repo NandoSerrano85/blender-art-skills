@@ -300,7 +300,7 @@ def _driven(n, obj):
 
 def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None, deep_at=-0.55, shine=0.0, shine_size=0.12, rim=0.0, rim_color='#fff4dc', rim_width=0.30,
          fade=None, cast=False, texture=None, texture_scale=1.0, band=None, light=LIGHT, paint=None, picture=None, layers=(),
-         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=(), kind=None, ceiling=None, lift=None):
+         normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=(), *, kind=None, ceiling=None, lift=None, lit_from=None):
     """One flat material.
     Colours are '#rrggbb' or linear numbers, as lin() takes them; numbers are kept to 8 bits unless over 1 (a glow).
     kind: what it is made of, 'skin', 'cloth', 'gear' or 'hair'. Without shadow= the kind makes the shade from the paint (kind_shade), and
@@ -388,6 +388,7 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
             back = n.add('VectorMath', operation='SCALE'); n.put(back, 0, n.v('SUBTRACT', normal, bent)); n.put(back, 'Scale', m.outputs[0])
             bent = n.v('NORMALIZE', n.v('ADD', bent, back.outputs[0]))
     lit = n.v('DOT_PRODUCT', bent, L)
+    if lit_from: lit = lit_from(n, lit, L)                  # face_map: the value the tones are read from, drawn on a face
     if paint:
         a = n.add('Attribute', attribute_name=paint)
         lit = n.m('ADD', lit, n.m('MULTIPLY', n.m('SUBTRACT', a.outputs['Fac'], 0.5), 2.0))
