@@ -284,3 +284,10 @@ hero: made from drawings, and an overlay of the drawn {} view has no score
 hero: made from drawings, and no overlay of the drawn {} view has a score
 hero: the overlay of the {} view was laid over another drawing ({})
 hero: the {} overlay is not of the model as it is now ({} changed or was not
+house_check: a going of {} cm does not hold a foot
+house_check: a step of {} cm is more than a person climbs on a stair
+house_check: a wall is {} cm thick in places
+house_check: the door is {} by {} m and a person of 1.7 m does not get through
+house_check: two faces of {} and {} lie in one place and will flicker
+house_check: {} edges of the walls have a face on one side only: a sheet with no th
+house_check: {} m between floor and ceiling above {}: a person cannot stand well
