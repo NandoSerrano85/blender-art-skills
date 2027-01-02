@@ -3,7 +3,7 @@ edges, mirrored, on a prop and on a skinned body with shape keys), the triangles
 points, weights, keys and takes, the scene is left as it was, and rig_check.normals_apart says where a file differs. Each file is read with
 Blender's own importer, not with the check that is under test.
 """
-SECONDS = 40
+SECONDS = 50
 import math, random, time
 from harness import case, expect, near, metric, flagged, main, use, out, reset
 use('blender-modeling', 'blender-character-modeling', 'blender-cel-shading', 'blender-export', 'blender-character-animation')
@@ -197,6 +197,13 @@ def dressed():
     m.pose(rig, 'upper', {1: (60, 0, 0)}); bpy.context.scene.frame_set(1); bpy.context.view_layer.update(); return rig, body, shirt
 
 
+def link_rig(rig):
+    """The bones of the rig come from another file, as with a character that is brought in from one."""
+    lib = out('rig_lib.blend'); bpy.data.libraries.write(lib, {rig.data})
+    with bpy.data.libraries.load(lib, link=True) as (_src, dst): dst.armatures = [rig.data.name]
+    rig.data = dst.armatures[0]; bpy.context.view_layer.update()
+
+
 @case('clothes that follow a posed body are written at rest, by motion.export_fbx and by the export skill')
 def _():
     for who, write in (('export_fbx', lambda rig, p: m.export_fbx(p, rig)), ('export.scene', lambda rig, p: export.scene(p, target='unity'))):
@@ -205,7 +212,116 @@ def _():
         expect(set(faces) == {3}, f'{who}: faces of {set(faces)} corners'); near(float(np.ptp(P[:, 2])), 1.2, .002, f'{who}: height of the shirt at rest'); near(float(np.ptp(P[:, 1])), 0, .002, f'{who}: the shirt is flat at rest')
 
 
-@case('an object that is edited, or linked from another file, never goes out as quads without a word')
+@case('clothes on a rig whose bones are linked from another file, and on the second of two rigs, are written at rest')
+def _():
+    for what in ('linked bones', 'second rig'):
+        reset()
+        if what == 'second rig': m.rig('first', BONES)
+        rig, body, shirt = dressed()
+        if what == 'linked bones': link_rig(rig)
+        before = state(); path = out('rigs.fbx'); silent(m.export_fbx(path, rig), what); expect(state() == before, f'{what}: {before} and {state()}')
+        _f, P = file_meshes(path)['shirt']; near(float(np.ptp(P[:, 2])), 1.2, .002, f'{what}: height of the shirt at rest')
+
+
+def followed():
+    """A smoothed body and a shirt that follows its smoothed surface, on one rig."""
+    body = bumpy('body', around=16, up=8); body.modifiers.new('smooth', 'SUBSURF').levels = 2
+    shirt = bumpy('shirt', around=20, up=6, radius=.35, seed=2); rig = m.rig('rig', BONES)
+    for o in (body, shirt):
+        o.vertex_groups.new(name='upper').add(range(len(o.data.vertices)), 1, 'REPLACE'); o.parent = rig; o.modifiers.new('rig', 'ARMATURE').object = rig
+    wrap = shirt.modifiers.new('follow', 'SHRINKWRAP'); wrap.target = body; wrap.wrap_mode = 'ABOVE_SURFACE'; wrap.offset = .08
+    hole = bumpy('hole', seed=3, radius=.3); cut = hole.modifiers.new('cut', 'BOOLEAN'); cut.object = body; bpy.context.view_layer.update(); return rig, body, shirt, hole
+
+
+@case('what follows another exported object is worked out before that one is cut: the same file in either order, and a boolean is no false alarm')
+def _():
+    sizes = []
+    for order in ((0, 1), (1, 0)):
+        reset(); rig, body, shirt, _h = followed(); dg = bpy.context.evaluated_depsgraph_get()
+        want = np.array([shirt.matrix_world @ v.co for v in shirt.evaluated_get(dg).data.vertices]); path = out('order.fbx')
+        silent(m.export_fbx(path, rig, [(body, shirt)[i] for i in order]), f'order {order}')
+        _f, P = file_meshes(path)['shirt']; sizes.append(float(np.abs(P - want).max())); expect(sizes[-1] < 1e-4, f'order {order}: the shirt is {sizes[-1]:.3f} off')
+    reset(); rig, body, shirt, hole = followed(); r = m.export_fbx(out('hole.fbx'), rig, [body, hole])
+    expect(not said(r, 'another shape') and not [n for n in r['notes'] if n.check == 'rig_check.normals_apart' and n.severity == 'must fix'], f'a boolean against the body: {r["notes"]}')
+
+
+def file_meshes_keeping(path):
+    """The corners of each face of a file, read without touching the scene."""
+    from io_scene_fbx import parse_fbx
+    root, _v = parse_fbx.parse(path); got = []
+    for e in (e for x in root.elems if x.id == b'Objects' for e in x.elems if e.id == b'Geometry'):
+        at = next((c.props[0] for c in e.elems if c.id == b'PolygonVertexIndex'), []); n = 0      # a shape key has no faces
+        for i in at:
+            n += 1
+            if i < 0: got.append(n); n = 0
+    return got
+
+
+@case('paint and pose modes, the selection and the active object are given back, and the files hold triangles')
+def _():
+    o, rig = skinned(); vl = bpy.context.view_layer; spare = bumpy('spare', seed=9); vl.update()
+    def enter(x, mode): vl.objects.active = x; bpy.ops.object.mode_set(mode=mode)
+    for mode in ('SCULPT', 'WEIGHT_PAINT', 'VERTEX_PAINT'):
+        for x in vl.objects: x.select_set(x == rig)
+        enter(rig, 'POSE'); o.select_set(True); enter(o, mode); before = state(); path = out('paint.fbx'); silent(m.export_fbx(path, rig), mode)
+        expect(state() == before and rig.mode == 'POSE' and o.mode == mode, f'{mode}: {before} and {state()}')
+        expect(set(file_meshes_keeping(path)) == {3}, f'{mode}: the file holds faces of {set(file_meshes_keeping(path))} corners')
+        enter(o, 'OBJECT'); enter(rig, 'OBJECT')
+    for x in vl.objects: x.select_set(x == o)
+    enter(o, 'EDIT'); spare.select_set(True); vl.objects.active = spare; before = state()
+    with rc.out_of_edit([o]): pass
+    expect(state() == before, f'after out_of_edit: {before} and {state()}')
+
+
+@case('export.prop writes a prop that is being edited as it stands on the screen')
+def _():
+    o = bumpy('prop'); bpy.context.view_layer.objects.active = o; o.select_set(True); bpy.ops.object.mode_set(mode='EDIT')
+    b = bmesh.from_edit_mesh(o.data); top = max(b.verts, key=lambda v: v.co.z); top.co.z += .5; z = top.co.z; bmesh.update_edit_mesh(o.data); path = out('live.fbx'); export.prop(o, path, target='unity')
+    expect(o.mode == 'EDIT', 'edit mode is not given back'); _f, P = file_meshes(path)['prop']; near(float(P[:, 2].max()), z, .002, 'the point that was moved in edit mode')
+
+
+@case('a mesh bent by its parent alone, or by a parent and a modifier, is written in the pose without its rig and keeps its own numbers; a skinned mesh with keys is written at rest and that is said')
+def _():
+    for wall in (False, True):
+        reset(); rig, body, shirt = dressed(); body.modifiers.clear(); body.parent_type = 'ARMATURE'
+        body.rotation_euler = (0, 0, 7.5); body.scale = (-1, 1, 1)
+        if wall: body.modifiers.new('wall', 'SOLIDIFY').thickness = .02
+        bpy.context.view_layer.update(); numbers = lambda: (body.parent_type, tuple(body.location), tuple(body.rotation_euler), tuple(body.scale), [tuple(r) for r in body.matrix_parent_inverse])
+        before = numbers(); dg = bpy.context.evaluated_depsgraph_get(); height = float(np.ptp([(body.matrix_world @ v.co).z for v in body.evaluated_get(dg).data.vertices])); path = out('parent.fbx')
+        m.export_fbx(path, None, [body]); expect(numbers() == before, f'wall {wall}: {before} and {numbers()}')
+        _f, P = file_meshes(path)['body']; near(float(np.ptp(P[:, 2])), height, .005, f'wall {wall}: the file holds the pose')
+    reset(); o, rig = skinned(); m.pose(rig, 'upper', {1: (40, 0, 0)}); bpy.context.scene.frame_set(1); bpy.context.view_layer.update()
+    r = m.export_fbx(out('keyed_prop.fbx'), None, [o]); expect(said(r, 'written at rest'), f'{r["notes"]}')
+
+
+@case('the user\'s own muted driver stays muted; a failed put back is not swallowed; an object that keeps its mesh is an error')
+def _():
+    import contextlib
+    o = bumpy('wall'); wall = o.modifiers.new('wall', 'SOLIDIFY'); wall.thickness = .02; curve = wall.driver_add('show_viewport'); curve.driver.expression = '1'; curve.mute = True; wall.show_viewport = False
+    bpy.context.view_layer.update(); m.export_fbx(out('muted.fbx'), None, [o]); expect(o.animation_data.drivers[0].mute, 'the mute the user set is gone')
+    real, outer = rc._show_modifiers, rc.out_of_edit
+    def broken(x, names, on):
+        if on and x.name == 'one' and len(x.data.polygons) and 'wall' in names: raise KeyError('broken')
+        real(x, names, on)
+    reset(); o = bumpy('one'); o.modifiers.new('wall', 'SOLIDIFY'); bpy.context.view_layer.update()
+    try:
+        rc._show_modifiers = broken
+        try:
+            with rc.cut_for_fbx([o], posed=True): pass
+            expect(False, 'an error while the scene is put back is swallowed')
+        except KeyError: pass
+    finally: rc._show_modifiers = real
+    reset(); o = bumpy('one'); bpy.context.view_layer.objects.active = o; bpy.ops.object.mode_set(mode='EDIT')
+    try:
+        rc.out_of_edit = lambda objects: contextlib.nullcontext()
+        try:
+            with rc.cut_for_fbx([o]): pass
+            expect(False, 'an edited object keeps its quads without an error')
+        except RuntimeError as e: expect('did not take' in str(e), str(e))
+    finally: rc.out_of_edit = outer
+
+
+@case('an object that is edited, or linked from another file, is written as triangles like any other')
 def _():
     o, rig = skinned(); other = bumpy('other', seed=3); bpy.context.view_layer.update()
     for x in bpy.context.view_layer.objects: x.select_set(False)
@@ -218,10 +334,15 @@ def _():
     bpy.context.view_layer.objects.active = a; bpy.ops.object.mode_set(mode='EDIT'); before = state(); path = out('two_edited.fbx'); m.export_fbx(path, None, [a, b_])
     expect(a.mode == b_.mode == 'EDIT' and state() == before, f'{before} and {state()}')
     expect(all(set(f) == {3} for f, _ in file_meshes(path).values()), 'an edited prop is written with quads')
+    reset(); a = bumpy('a'); b_ = bumpy('b', seed=4)
+    for x in (a, b_): x.select_set(True)
+    bpy.context.view_layer.objects.active = a; bpy.ops.object.mode_set(mode='EDIT'); m.export_fbx(out('one_of_two.fbx'), None, [a])
+    expect(a.mode == b_.mode == 'EDIT', f'the other mesh of the two that are edited is left in {b_.mode} mode')
     reset(); x = bumpy('asset'); lib = out('lib.blend'); bpy.data.libraries.write(lib, {x}); reset()
     with bpy.data.libraries.load(lib, link=True) as (_src, dst): dst.objects = ['asset']
-    linked = dst.objects[0]; bpy.context.scene.collection.objects.link(linked); r = m.export_fbx(out('linked.fbx'), None, [linked])
-    expect(said(r, 'linked', 'cut') and all(n.severity == 'must fix' for n in said(r, 'linked')), f'a linked object is not named: {r["notes"]}')
+    linked = dst.objects[0]; bpy.context.scene.collection.objects.link(linked); bpy.context.view_layer.update(); before = state(); path = out('linked.fbx'); r = m.export_fbx(path, None, [linked])
+    silent(r); expect(state() == before and linked.data.library and linked.data.name == 'asset', f'{before} and {state()}')
+    expect([set(f) for f, _ in file_meshes(path).values()] == [{3}], 'a linked object is written with quads')
 
 
 @case('a modifier shown by a driver or a key is applied once')
@@ -279,7 +400,10 @@ def _():
     notes, _p = turned(3); expect(not notes, f'3 degrees: {notes}')
     notes, p = turned(6, 40); expect(flagged(notes, 'another normal') and notes[0].severity == 'must fix', f'6 degrees: {notes}')
     expect(f'worst at {p.x:.3g}, {p.y:.3g}, {p.z:.3g}' in notes[0], f'the worst place is {tuple(p)}: {notes}')
-    notes = rc.normals_apart(path, [o], ours=True); expect([n.severity for n in notes] == ['should fix'], f'a few corners of our own export: {notes}')
+    notes = rc.normals_apart(path, [o], ours=True); expect([n.severity for n in notes] == ['should fix'], f'a few corners of our own export: {notes}'); expect(str(notes[0]).count(notes[0].fix) == 1, f'the advice is said twice: {notes}')
+    o = bumpy('folded'); o.data.vertices[30].co = o.data.vertices[31].co; bpy.context.view_layer.update(); o.data.calc_loop_triangles(); m.export_fbx(path, None, [o]); base = [n.vector.copy() for n in o.data.corner_normals]
+    v = 31; N = [Matrix.Rotation(math.radians(30), 3, n.orthogonal()) @ n if n.length and l.vertex_index == v else n for n, l in zip(base, o.data.loops)]; o.data.normals_split_custom_set(N)
+    notes = rc.normals_apart(path, [o]); expect(notes and 'Merge by Distance' in notes[0].fix, f'collapsed faces are not named: {[(str(n), n.fix) for n in notes]}')
 
 
 @case('fault: holes, faces turned over, another shape and a missing mesh are each named')
@@ -291,6 +415,29 @@ def _():
     notes = against(more); expect(said(dict(notes=notes), 'not in the file', 'holes'), f'a face the file does not have: {notes}')
     notes = against(lambda b: bmesh.ops.reverse_faces(b, faces=b.faces[:])); expect(said(dict(notes=notes), 'turned over'), f'faces turned over: {notes}')
     notes = against(lambda b: [setattr(v, 'co', v.co * 1.3 + Vector((0, 0, v.co.z ** 2))) for v in b.verts]); expect(said(dict(notes=notes), 'another shape') and notes[0].severity == 'must fix', f'other points: {notes}')
+    def mirror(b):
+        for v in b.verts: v.co.x = -v.co.x
+        bmesh.ops.reverse_faces(b, faces=b.faces[:])
+    def taller(b):
+        for v in b.verts: v.co.z *= 1.01
+    for what, change in (('mirrored', mirror), ('1 percent taller', taller)): notes = against(change); expect(said(dict(notes=notes), 'another shape'), f'{what}: {notes}')
+    o.data = keep.copy()
+    empty = bumpy('empty', seed=2); tree = bpy.data.node_groups.new('nothing', 'GeometryNodeTree'); tree.interface.new_socket('Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
+    end = tree.nodes.new('NodeGroupOutput'); empty.modifiers.new('nothing', 'NODES').node_group = tree; bpy.context.view_layer.update(); o.name = 'prop'
+    m.export_fbx(out('two.fbx'), None, [o, bumpy('empty_too', seed=2)]); bpy.data.objects['empty_too'].name = 'spent'; empty.name = 'empty_too'
+    o.data.normals_split_custom_set([(0, -1, 0)] * len(o.data.loops)); notes = rc.normals_apart(out('two.fbx'), [empty, o])
+    expect(flagged(notes, 'prop', 'another normal') and not flagged(notes, 'empty_too'), f'an object that is nothing: {notes}')
+    real = rc._shown
+    def failing(x, *a):
+        if x is empty: raise KeyError('broken')
+        return real(x, *a)
+    try:
+        rc._shown = failing; notes = rc.normals_apart(out('two.fbx'), [empty, o])
+    finally: rc._shown = real
+    expect(flagged(notes, 'empty_too', 'could not be compared') and flagged(notes, 'prop', 'another normal'), f'one that fails hides the next: {notes}')
+    notes = rc.normals_apart(out('two.fbx'), [o], ours=True); expect([n.severity for n in notes] == ['must fix'], f'many corners of our own export: {notes}')
+    o.data = keep; quads = out('quads.fbx'); plain(o, quads); o.data = keep.copy(); b = bmesh.new(); b.from_mesh(o.data); b.verts.ensure_lookup_table(); b.faces.new([b.verts[i] for i in (0, 50, 120)]); b.to_mesh(o.data); b.free()
+    notes = rc.normals_apart(quads, [o]); expect(said(dict(notes=notes), 'holes'), f'a hole in a file of quads: {notes}')
     o.data = keep; gone = bumpy('gone'); notes = rc.normals_apart(path, [gone]); expect(flagged(notes, 'gone', 'not in the file'), f'a mesh that is not there: {notes}')
     open(out('text.fbx'), 'w').write('; FBX 7.4.0 project file\n'); notes = rc.normals_apart(out('text.fbx'), [o]); expect(flagged(notes, 'binary FBX'), f'a text file: {notes}')
     weld = o.modifiers.new('weld', 'WELD'); weld.merge_threshold = .001; silent(dict(notes=rc.normals_apart(path, [o])))
@@ -298,14 +445,14 @@ def _():
 
 @case('fault: both exports run the check, and a keyed mesh is told which modifier it loses')
 def _():
-    real = rc.normals_apart; asked = []
+    real = rc.normals_apart; asked = []; how = []
     o, rig = skinned(sharp); o.modifiers.new('weighted', 'WEIGHTED_NORMAL').weight = 100; bpy.context.view_layer.update(); r = m.export_fbx(out('keyed.fbx'), rig)
     bad = said(r, 'another normal'); expect(len(bad) == 1 and bad[0].severity == 'must fix' and 'before you add the shape keys' in str(bad[0].fix), f'{r["notes"]} {[n.fix for n in bad]}')
     try:
-        rc.normals_apart = lambda *a, **k: asked.append(a[0]) or []
+        rc.normals_apart = lambda *a, **k: asked.append(a[0]) or how.append(k) or []
         o = bumpy('prop', seed=8); export.prop(o, out('asked.fbx'), target='unity'); m.export_fbx(out('asked_too.fbx'), None, [o])
     finally: rc.normals_apart = real
-    expect(len(asked) == 2, f'the check was asked {len(asked)} times')
+    expect(len(asked) == 2 and all(k.get('ours') for k in how), f'the check was asked {len(asked)} times, with {how}')
 
 
 @case('a gently bent sheet of quads shades in the file as it does in the scene')

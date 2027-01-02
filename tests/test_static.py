@@ -16,7 +16,7 @@ CHECK = {'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
-HELPERS = {'blender-modeling': ('face_islands', 'triangles', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends'),
+HELPERS = {'blender-modeling': ('face_islands', 'triangles', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends', 'triangles_kept', 'cut_for_fbx', 'out_of_edit'),
            'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown'), 'blender-presentation': ('contrast',)}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
@@ -438,7 +438,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'export')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'garment', 'export')
 
 
 def plain_notes(text):

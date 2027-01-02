@@ -33,6 +33,9 @@ figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled aw
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
 figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
+garment: in {} the skin shows through: {} cm² ({}), up to {} mm, as at {}
+garment: the cloth is not whole: {}
+garment: too tight to be let out: the clothes are as they were grown; the last
 intake: has the action "{}" and no slot of it: nothing will play
 intake: material "{}" has a picture node with no picture in it, wired to {}: t
 intake: material "{}" uses a picture and the mesh has no UV map: the picture c
@@ -106,7 +109,6 @@ motion: {} bones were to be written, {} are in the file
 motion: {} has a scale of {}, {}, {} that is not applied: it is written into t
 motion: {} has {} edges between faces that point opposite ways: an engine hide
 motion: {} is inside out: an engine hides back faces, so only its far side sho
-motion: {} is linked from another file, so its faces cannot be cut into triang
 motion: {} shape keys in Blender, {} in the file: a modifier other than Armatu
 quads: {} of the light mesh lies on the wrong side of a thin wall: the bake r
 review: a picture node in "{}" has no picture chosen
@@ -127,7 +129,6 @@ rig_check: the take {} has no length: an engine lists the clip and nothing plays
 rig_check: {} deforming bones have no deforming parent ({})
 rig_check: {} has the action {} but no slot in it, so nothing moves
 rig_check: {} has no length: an engine lists the clip and nothing plays
-rig_check: {} is linked from another file, so its faces could not be cut into tri
 rig_check: {} is scaled in the file
 rig_check: {}: mirrored, but there is no vertex group for the other side of {}: t
 rig_check: {}: no Armature modifier, so it does not deform

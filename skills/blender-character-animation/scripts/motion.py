@@ -708,6 +708,9 @@ def _export_fbx(path, rig, meshes, check):
     import rig_check
     notes = _handover(rig, meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
+    for o in keyed if rig is None else ():
+        bent = [m.object for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport and m.object]
+        if any(b.matrix_basis != Matrix() for a in bent for b in a.pose.bones): notes.append(note(f'{o.name} has shape keys, so it is written at rest, not in the pose it is in'))
     vl = bpy.context.view_layer; before = [(o, o.select_get()) for o in vl.objects]; active = vl.objects.active
     for o in vl.objects: o.select_set(o == rig or o in meshes)
     vl.objects.active = rig or meshes[0]
@@ -727,8 +730,8 @@ def _export_fbx(path, rig, meshes, check):
         for o, was in before: o.select_set(was)
         vl.objects.active = active
     if not check:
-        finding.show([n for n in notes if 'linked from another file' in n], '  '); return path        # quads never go out without a word
-    try: notes += rig_check.normals_apart(path, [o for o in meshes if not o.library], posed=rig is None, ours=True)
+        return path
+    try: notes += rig_check.normals_apart(path, meshes, posed=rig is None, ours=True)
     except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
     try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
@@ -821,7 +824,6 @@ def _handover(rig, meshes):
         s = o.matrix_world.to_scale()
         if any(abs(x - 1) > 1e-3 for x in s): notes.append(must(f'{o.name} has a scale of {s.x:.3g}, {s.y:.3g}, {s.z:.3g} that is not applied: it is written into the file, and an engine reads sizes, physics and bone lengths wrong', 'Apply it first (intake.clean does)'))
     for o in meshes:
-        if o.library and any(len(p.vertices) > 3 for p in o.data.polygons): notes.append(must(f'{o.name} is linked from another file, so its faces cannot be cut into triangles for an FBX', 'Make it local first (Object > Relations > Make Local), then export'))
         if not o.data.polygons: continue
         bm = bmesh.new(); bm.from_mesh(o.data)
         shell = bm.faces.layers.int.get('ink_shell')            # an outline that toon.ink_mesh put in the mesh is a copy turned inside out on purpose

@@ -39,7 +39,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | White in glTF, grey in FBX | Procedural nodes are in no file | `bake=folder` | `export.prop` |
 | A picture arrives without its hue shift, ramp or mix | Only a few node set-ups are in a file | `bake=folder` | `export.scene` |
 | A baked pattern is not the render's | Baked after the size went into the points | `export.scene` bakes on the thing as it stands | eye |
-| Shading wrong on a stretched or mirrored thing, or in FBX | Custom normals not turned with the points; the FBX exporter's own triangles | `export.scene` turns them, cuts as Blender draws (`rig_check.cut_for_fbx`) and compares the file's normals | `rig_check.normals_apart` |
+| Shading wrong on a stretched or mirrored thing, or in FBX | Custom normals not turned with the points; the FBX exporter's own triangles | `export.scene` turns them, cuts as Blender draws (`rig_check.cut_for_fbx`) and compares the file's normals, with the turned copies it wrote: on objects that share a mesh and are stretched unevenly, the shared normals can stay off unseen | `rig_check.normals_apart` |
 | Metal or glass is paint in an FBX | The format does not carry it reliably | Set it in the engine, or write .glb | `export.scene` |
 | No picture in the FBX | The picture lives only inside the .blend | Save it as a file, or bake | `export.report` |
 | A picture missing beside a .gltf or .usda | The file names pictures that travel separately | Send the folder, or write .glb | `export.report` |

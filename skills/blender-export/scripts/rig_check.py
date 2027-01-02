@@ -405,7 +405,7 @@ def triangles_kept(me):
     quads; the exporter's own cut also loses custom normals, and a modifier that is applied drops shape keys."""
     out = me.copy()
     try: _cut(me, out)
-    except Exception: bpy.data.meshes.remove(out); raise
+    except BaseException: bpy.data.meshes.remove(out); raise
     return out
 
 
@@ -439,8 +439,9 @@ def _applied(o):
 @contextlib.contextmanager
 def out_of_edit(objects):
     """While this is open, none of the mesh objects is in edit, sculpt or paint mode: a mesh in such a mode takes no other data and reads as it
-    was before. Then each is back in its mode."""
-    vl = bpy.context.view_layer; modes = {o: o.mode for o in objects if o.type == 'MESH' and o.mode != 'OBJECT'}
+    was before. Then each is back in its mode, and so is every other object (a rig in pose mode beside a mesh in weight paint)."""
+    vl = bpy.context.view_layer; vl.update()                  # an object just removed is listed as None until then
+    modes = {o: o.mode for o in [*vl.objects, *objects] if o.mode != 'OBJECT'}
     active = vl.objects.active
     for o in modes:
         if o.mode != 'OBJECT': vl.objects.active = o; bpy.ops.object.mode_set(mode='OBJECT')
@@ -449,7 +450,7 @@ def out_of_edit(objects):
     finally:
         if modes:
             chosen = [o for o in vl.objects if o.select_get()]; active = vl.objects.active
-            for mode in dict.fromkeys(modes.values()):
+            for mode in sorted(dict.fromkeys(modes.values()), key=lambda m: m != 'POSE'):      # the rig first: painting weights looks at it
                 group = [o for o, m in modes.items() if m == mode]
                 if mode == 'EDIT':                          # several at once, as multi-object editing holds them
                     for o in vl.objects: o.select_set(o in group)
@@ -464,7 +465,7 @@ def out_of_edit(objects):
 def _resting(objects, posed):
     """The armatures at rest, as the exporter writes a rig: every one, so that what follows another thing (Shrinkwrap, Surface Deform, a hook)
     finds that thing at rest too. posed: no rig is written and the file holds the pose."""
-    was = [] if posed else [(a, a.pose_position) for a in bpy.data.armatures if not a.library]
+    was = [] if posed else [(a, a.pose_position) for a in bpy.data.armatures]      # a linked one too: a script may set it
     try:
         for a, _ in was: a.pose_position = 'REST'
         bpy.context.view_layer.update(); yield
@@ -518,13 +519,13 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
     """While this is open, the mesh objects hold triangles (triangles_kept), for an FBX export with use_triangles=False. Then they are as they
     were, also when the export fails. apply_modifiers: modifiers are worked out before the cut; an object with shape keys keeps them and has
     none applied. posed: no rig is written with the meshes, so the file holds the pose. Objects that share a mesh go on sharing one, unless
-    their modifiers give each its own. An object that is linked from another file is left as it is (normals_apart says so)."""
+    their modifiers give each its own. An object that is linked from another file is cut too; nothing of that is saved with it."""
     cut, back, named, made = {}, [], [], []
     with out_of_edit(meshes), _stilled(meshes):
         try:
             with _resting(meshes, posed):          # only while the meshes are worked out: the takes are baked from the rigs as they move
+                ready = []                         # all of them are worked out before any is swapped: one may follow another
                 for o in meshes:
-                    if o.library: continue
                     me = o.data; off = []
                     if apply_modifiers and not me.shape_keys:
                         rigs = [m.name for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport]
@@ -537,19 +538,23 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
                     elif me in cut: new = cut[me]
                     elif any(len(p.vertices) > 3 for p in me.polygons): new = cut[me] = triangles_kept(me); made.append(new)
                     else: continue
-                    back.append((o, me, off, o.active_material_index, [(s.link, s.material) for s in o.material_slots], o.parent_type))
-                    o.data = new
-                    if o.data != new: raise RuntimeError(f'{o.name} did not take the mesh that is cut into triangles: is it being edited?')
-                    _show_modifiers(o, off, False)
-                    if posed and off and o.parent_type == 'ARMATURE':            # the pose is in the points already
-                        world = o.matrix_world.copy(); o.parent_type = 'OBJECT'; o.matrix_world = world
-                    if not me.library and not any(me == x for x, _ in named):         # the file names the geometry after the mesh
-                        name = me.name; named.append((me, name)); me.name = name[:50] + ' (kept aside)'; new.name = name
+                    ready.append((o, me, new, off))
+            for o, me, new, off in ready:
+                placed = {k: getattr(o, k).copy() for k in ('location', 'rotation_euler', 'rotation_quaternion', 'scale', 'matrix_parent_inverse')}
+                placed['rotation_axis_angle'] = tuple(o.rotation_axis_angle)
+                back.append((o, me, off, o.active_material_index, [(s.link, s.material) for s in o.material_slots], o.parent_type, placed))
+                o.data = new
+                if o.data != new: raise RuntimeError(f'{o.name} did not take the mesh that is cut into triangles: is it being edited?')
+                _show_modifiers(o, off, False)
+                if posed and off and o.parent_type == 'ARMATURE':            # the pose is in the points already
+                    world = o.matrix_world.copy(); o.parent_type = 'OBJECT'; o.matrix_world = world
+                if not me.library and not any(me == x for x, _ in named):         # the file names the geometry after the mesh
+                    name = me.name; named.append((me, name)); me.name = name[:50] + ' (kept aside)'; new.name = name
             bpy.context.view_layer.update()
             yield
         finally:
             failed = None
-            for o, me, off, material, slots, parent in back:
+            for o, me, off, material, slots, parent, placed in back:
                 try:
                     o.data = me
                     for s, (link, mat) in zip(o.material_slots, slots):
@@ -557,7 +562,9 @@ def cut_for_fbx(meshes, apply_modifiers=True, posed=False):
                         if link == 'OBJECT': s.material = mat
                     o.active_material_index = material
                     _show_modifiers(o, off, True)
-                    if o.parent_type != parent: o.parent_type = parent
+                    if o.parent_type != parent:                       # the numbers too: a matrix does not say which of them it came from
+                        o.parent_type = parent
+                        for k, v in placed.items(): setattr(o, k, v)
                 except Exception as e: failed = failed or e          # the others are still put back
             for new in made: bpy.data.meshes.remove(new)             # its shape keys go with it
             for me, name in named: me.name = name
@@ -625,7 +632,7 @@ def _angles(written, normals, P, T, N, turn):
     asked = _codes(np.sort(mine, axis=1), V); turned = int((~found & np.isin(asked, ids)).sum()); other = int((~np.isin(asked, ids)).sum())
     got, given = np.unique(asked, return_counts=True); here = np.zeros(len(ids), np.int64)
     known = np.isin(got, ids); here[np.searchsorted(ids, got[known])] = given[known]
-    missing = max(0, int(np.maximum(count - here, 0).sum()) - other) if (sizes == 3).all() else 0
+    missing = max(0, int(np.maximum(count - here, 0).sum()) - other) if (sizes == 3).all() else max(0, len(T) - int((sizes - 2).sum()))
     angle = np.full(len(at), np.nan); done = np.zeros(len(at), bool)
     if found.any():
         c = np.take_along_axis(corners[found], my_order[found], 1); best = np.full(c.shape, -2.0)
@@ -653,11 +660,64 @@ def _folded(o, P, T, N, places):
     return bool(odd[places].any())
 
 
+def _turn(there, P, turns):
+    """The turn of the axes under which the points of the scene are those of the file, or None."""
+    import numpy as np
+    if len(there) != len(P): return None
+    there_ = there - there.mean(0); size = np.abs(there_).max() or 1.0; tolerance = 1e-4 * size + 1e-6 * np.abs(there).max()
+    for R in turns:
+        here = (P - P.mean(0)) @ R.T; scale = (here * there_).sum() / max((here * here).sum(), 1e-30)
+        if scale > 0 and np.abs(there_ - scale * here).max() <= tolerance: return R
+
+
+def _apart(o, geometry, turns, out, apply_modifiers, most, posed, ours):
+    """The findings of normals_apart for one object, added to out."""
+    import numpy as np
+    def kids(e, name): return [c for c in e.elems if c.id == name]
+    def one(e, name): return kids(e, name)[0].props[0]
+    g = geometry.get(f'{o.name}_L_{o.library.name}' if o.library else o.name)      # the exporter's name for a linked object
+    if g is None or not kids(g, b'LayerElementNormal'): out.append(should(f'{o.name}: its normals are not in the file, or not under its name: they were not compared')); return
+    P, T, N = _shown(o, apply_modifiers, posed)
+    if not len(T): return                                  # its modifiers leave nothing of it
+    points = np.array(one(g, b'Vertices'), float).reshape(-1, 3)
+    turn = _turn(points, P, turns)
+    if turn is None:
+        left = _applied(o) if o.data.shape_keys else []
+        if left and _turn(points, _read(o.data.vertices, 'co', np.float32, 3).astype(float), turns) is not None:
+            out.append(should(f'{o.name}: the file holds the mesh without its modifiers ({", ".join(m.name for m in left[:3])}), so its normals were not compared', 'Apply them before you add the shape keys')); return
+        if o.parent_type == 'ARMATURE': fix = 'Give it an Armature modifier instead of the parent with armature deform, and export again'
+        elif ours: fix = 'Look at what moves its points (modifiers, shape keys), and apply that by hand before the export'
+        else: fix = 'Export it again with motion.export_fbx or export.prop'
+        out.append(must(f'{o.name}: the points in the file are not those of the scene ({len(points):,} against {len(P):,}, or in other places): the file holds another shape (size, place and direction are not checked)', fix)); return
+    raw = np.asarray(one(g, b'PolygonVertexIndex'), np.int64); end = raw < 0; at = np.where(end, -raw - 1, raw); sizes = np.diff(np.concatenate(([0], np.flatnonzero(end) + 1)))
+    layer = kids(g, b'LayerElementNormal')[0]
+    mapping = one(layer, b'MappingInformationType'); values = np.asarray(one(layer, b'Normals'), float).reshape(-1, 3)
+    k = (np.arange(len(at)) if mapping == b'ByPolygonVertex' else at if mapping in (b'ByVertice', b'ByVertex')
+         else np.repeat(np.arange(len(sizes)), sizes) if mapping == b'ByPolygon' else np.zeros(len(at), np.int64))
+    if one(layer, b'ReferenceInformationType') == b'IndexToDirect': k = np.asarray(one(layer, b'NormalsIndex'), np.int64)[k]
+    normals = values[k]; normals = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
+    angle, turned, other, missing = _angles((at, sizes), normals, P, T, N, turn)
+    bad = np.flatnonzero(np.nan_to_num(angle) > most)
+    if len(bad):
+        worst = bad[np.argmax(angle[bad])]; where = o.matrix_world @ Vector(P[at[worst]])
+        left = _applied(o) if o.data.shape_keys else []
+        if left: fix = f'A mesh with shape keys is written without modifiers: apply {", ".join(m.name for m in left[:3])} before you add the shape keys'
+        elif _folded(o, P, T, N, at[bad]): fix = 'There are collapsed or folded faces at this place: merge the points (Merge by Distance) and export again'
+        else: fix = 'Export with motion.export_fbx or export.prop, which keep them' if not ours else 'Look at the faces at this place, and recalculate or clear their custom normals'
+        said = must(f'{o.name}: {len(bad)} of {len(at)} corners have another normal in the file than in the scene, by up to {angle[worst]:.0f} degrees (worst at {where.x:.3g}, {where.y:.3g}, {where.z:.3g}): it is shaded otherwise than here', fix)
+        out.append(should(said.seen, fix) if ours and not left and len(bad) * 50 < len(at) else said)
+    again = 'Look for doubled or broken faces there' if ours else 'Export it again with motion.export_fbx or export.prop'
+    if missing: out.append(must(f'{o.name}: {missing} triangles of the scene are not in the file: there are holes there', again))
+    if turned: out.append(must(f'{o.name}: {turned} triangles are turned over in the file: an engine hides them', again))
+    if other: out.append(should(f'{o.name}: {other} faces in the file are not among the triangles that Blender draws: a baked normal map shades wrong there', again if ours else 'Cut them as drawn (motion.export_fbx does)'))
+
+
 def normals_apart(path, meshes, apply_modifiers=True, most=5.0, posed=False, ours=False):
     """Read the normals of a written .fbx and compare them, corner by corner, with those of the mesh objects in the scene (at rest unless
     posed, the basis shape). Findings: corners that differ by more than `most` degrees, with the largest angle and its place; triangles that
     are missing, turned over or cut otherwise than Blender draws them; other points. [] when the file shades as the scene does.
-    apply_modifiers and posed: as for cut_for_fbx. ours: motion.export_fbx or the export skill wrote the file, so a few corners are no must."""
+    apply_modifiers and posed: as for cut_for_fbx. ours: motion.export_fbx or the export skill wrote the file, so a few corners are no must.
+    It does not check size, place or direction: the points may be scaled evenly, moved or turned by right angles."""
     import numpy as np
     from io_scene_fbx import parse_fbx
     def done(out): return finding.about(out, os.path.basename(path), 'rig_check.normals_apart')
@@ -674,40 +734,8 @@ def normals_apart(path, meshes, apply_modifiers=True, most=5.0, posed=False, our
     out, turns = [], _turns()
     for o in meshes:
         if o.type != 'MESH' or not o.data.polygons: continue
-        if o.library and any(len(p.vertices) > 3 for p in o.data.polygons):
-            out.append(must(f'{o.name} is linked from another file, so its faces could not be cut into triangles and its normals can arrive wrong', 'Make it local first (Object > Relations > Make Local), then export')); continue
-        g = geometry.get(o.name)
-        if g is None or not kids(g, b'LayerElementNormal'): out.append(should(f'{o.name}: its normals are not in the file, or not under its name: they were not compared')); continue
-        P, T, N = _shown(o, apply_modifiers, posed)
-        points = np.array(one(g, b'Vertices'), float).reshape(-1, 3)
-        turn = None
-        if len(points) == len(P):
-            there = points - points.mean(0); size = np.abs(there).max() or 1.0; tolerance = 1e-4 * size + 1e-6 * np.abs(points).max()
-            for R in turns:
-                here = (P - P.mean(0)) @ R.T; scale = (here * there).sum() / max((here * here).sum(), 1e-30)
-                if scale > 0 and np.abs(there - scale * here).max() <= tolerance: turn = R; break
-        if turn is None:
-            out.append(must(f'{o.name}: the points in the file are not those of the scene ({len(points):,} against {len(P):,}, or in other places): the file holds another shape', 'Export it again with motion.export_fbx or export.prop')); continue
-        raw = np.asarray(one(g, b'PolygonVertexIndex'), np.int64); end = raw < 0; at = np.where(end, -raw - 1, raw); sizes = np.diff(np.concatenate(([0], np.flatnonzero(end) + 1)))
-        layer = kids(g, b'LayerElementNormal')[0]
-        mapping = one(layer, b'MappingInformationType'); values = np.asarray(one(layer, b'Normals'), float).reshape(-1, 3)
-        k = (np.arange(len(at)) if mapping == b'ByPolygonVertex' else at if mapping in (b'ByVertice', b'ByVertex')
-             else np.repeat(np.arange(len(sizes)), sizes) if mapping == b'ByPolygon' else np.zeros(len(at), np.int64))
-        if one(layer, b'ReferenceInformationType') == b'IndexToDirect': k = np.asarray(one(layer, b'NormalsIndex'), np.int64)[k]
-        normals = values[k]; normals = normals / np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-30)
-        angle, turned, other, missing = _angles((at, sizes), normals, P, T, N, turn)
-        bad = np.flatnonzero(np.nan_to_num(angle) > most)
-        if len(bad):
-            worst = bad[np.argmax(angle[bad])]; where = o.matrix_world @ Vector(P[at[worst]])
-            left = _applied(o) if o.data.shape_keys else []
-            if left: fix = f'A mesh with shape keys is written without modifiers: apply {", ".join(m.name for m in left[:3])} before you add the shape keys'
-            elif _folded(o, P, T, N, at[bad]): fix = 'There are collapsed or folded faces at this place: merge the points (Merge by Distance) and export again'
-            else: fix = 'Export with motion.export_fbx or export.prop, which keep them' if not ours else 'Look at the faces at this place, and recalculate or clear their custom normals'
-            said = must(f'{o.name}: {len(bad)} of {len(at)} corners have another normal in the file than in the scene, by up to {angle[worst]:.0f} degrees (worst at {where.x:.3g}, {where.y:.3g}, {where.z:.3g}): it is shaded otherwise than here', fix)
-            out.append(should(str(said), fix) if ours and not left and len(bad) * 50 < len(at) else said)
-        if missing: out.append(must(f'{o.name}: {missing} triangles of the scene are not in the file: there are holes there', 'Export it again with motion.export_fbx or export.prop'))
-        if turned: out.append(must(f'{o.name}: {turned} triangles are turned over in the file: an engine hides them', 'Export it again with motion.export_fbx or export.prop'))
-        if other: out.append(should(f'{o.name}: {other} faces in the file are not among the triangles that Blender draws: a baked normal map shades wrong there', 'Cut them as drawn (motion.export_fbx does)'))
+        try: _apart(o, geometry, turns, out, apply_modifiers, most, posed, ours)
+        except Exception as e: out.append(should(f'{o.name}: its normals could not be compared: {type(e).__name__}: {e}'))      # the others still are
     return done(out)
 
 
