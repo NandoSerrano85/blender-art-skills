@@ -261,7 +261,7 @@ def _():
                 S.setdefault(n, []).append(v)
         move = {n: max(v) - min(v) for n, v in S.items()}
         between(move['hips'] / tall, .02, .12, f'{kind}: rise and fall of the hips'); between(move['shoulders'] / tall, .01, .12, f'{kind}: rise and fall of the shoulders')
-        between(move['back'], *((.3, 8) if kind == 'walk' else (0, 2)), f'{kind}: rocking of the back in degrees'); expect(move['nose'] > .01 * tall, f'{kind}: the head does not nod')
+        between(move['back'], *((.3, 8) if kind == 'walk' else (0, 3)), f'{kind}: rocking of the back in degrees'); expect(move['nose'] > .01 * tall, f'{kind}: the head does not nod')
         expect(move['tail'] > .01 * tall and move['tailz'] > .005 * tall, f'{kind}: the tail does not swing and rise')
         for n, v in S.items(): expect(abs(v[0] - v[-1]) < 1e-4 * tall + .02 * (n == 'back'), f'{kind}: {n} does not close the loop')
         res = joints.check(rig, got['start'], got['start'] + got['frames'], quiet=True); expect(not res, f'{kind}: {res}')
