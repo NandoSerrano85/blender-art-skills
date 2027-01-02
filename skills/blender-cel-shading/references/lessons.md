@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-02 A shade painted on vertices needs points where its edge falls
+- Saw: The band under a belt and collar came out ragged on a mesh with faces of a few centimetres.
+- Cause: A value at each vertex can only turn at a vertex, so the edge follows the mesh and not the thing that casts.
+- Do: Give toon.contact cut= (about .012 on a figure of 1.7 m) so the faces near the casters are split first, and look at the edge from the front and at 40 degrees.
+- Proof: tests/test_contact.py "cut makes the edge of the band straighter on a coarse mesh"
+
 ## 2027-01-01 After an edit, vertex.normal is the edited normal
 - Saw: A measure of how far edited normals had been turned read zero on a head that was plainly rounded.
 - Cause: Once a mesh has custom normals, `vertex.normal` and `vertex_normals` give those back, not the surface's (Blender 5.0.1 and 5.3.1).

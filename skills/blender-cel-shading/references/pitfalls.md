@@ -31,6 +31,18 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The shadow edge turns into steps | A curved object is flat shaded, so every face takes its own tone | Shade it smooth (by angle) | `cel_check.check` |
 | A shadow edge crawls or flickers on a moving face | The light stays still while the head turns | Give the character its own light with `toon.light(..., name=)` and fix it to the head | eye |
 
+## Contact shade (`toon.contact`, `toon.fringe_shade`)
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| The dark band under a belt or hem has a ragged, saw-toothed edge | The map is a value at each vertex, and the mesh has one every 3 cm | `toon.contact(..., cut=.012)` splits the faces near what casts. Call it before `toon.ink_mesh`, and give shared mesh data its own copy first | eye |
+| The face or another part is drawn all in shade after `contact` | It reads `paint='shade'` but carries no map: skipped objects and blockers get none | `toon.paint(obj, .5)` on it, or make its material without `paint=`. `contact` says which objects | `toon.contact` |
+| `contact` runs and the render does not change | The material does not read the map | `toon.toon(..., paint='shade')` | `toon.contact` |
+| Thin trim (a stripe, a seam) casts no shade | What stands less than 4 mm over a surface is left out, so that cloth does not shade the body poking into it | That is meant. Where a line is wanted, paint it | eye |
+| A collar or hem shades itself in blotches | Custom normals (`toon.round_normals`) make `vertex.normal` point where the shading wants, not where the surface faces | Read face normals when casting rays (`contact` does) | eye |
+| The shade of a lock stays on the shoulder after the arm or head moves | The map is worked out once, at rest | Lower it for moving casters: `power={hair: .8}`, or leave them out with `skip=` | eye |
+| The shade is gone in the game engine | A plain point attribute never travels in glTF | `toon.carry_shade(objects)` before export; the engine computes `lit = n.L + 2*(COLOR_1.r - 0.5)` | eye |
+
 ## Lines
 
 | What you see | Why | Put it right | Caught by |

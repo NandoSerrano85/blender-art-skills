@@ -1,0 +1,32 @@
+"""Faults of toon.contact, fringe_shade and carry_shade (tests/test_contact.py)."""
+T = [K + 'toon.py']
+
+FIXES = [
+    ('contact shade: rays from above weigh more', T, 'return ((1 + d.z) / 2) ** 2 + .05', 'return 1.0', 'test_contact', 'darkens more under it'),
+    ('contact shade: a skipped object is left as it was', T, 'receivers = [o for o in objects if o not in skip]', 'receivers = list(objects)', 'test_contact', 'given as skip'),
+    ('contact shade: a skipped object casts nothing', T, 'for o in skip: strength.setdefault(o.name, 0.0)', 'for o in skip: strength.setdefault(o.name, 1.0)', 'test_contact', 'given as skip'),
+    ('contact shade: power scales what a blocker casts', T, '* min(1.0, c / a) if a else 0.0', '* 1.0 if a else 0.0', 'test_contact', 'power 0.3'),
+    ('contact shade: hand paint is kept', T, 'now = _values(obj, name, .5)\n', 'now = [.5] * len(obj.data.vertices)\n', 'test_contact', 'added to, not wiped'),
+    ('contact shade: a second call adds nothing twice', T, 'now = [h if abs(c - w) < 1e-6 else c for c, w, h in zip(now, written, hand)]', 'now = now', 'test_contact', 'added to, not wiped'),
+    ('contact shade: paint laid afterwards is taken', T, 'now = [h if abs(c - w) < 1e-6 else c for c, w, h in zip(now, written, hand)]', 'now = hand', 'test_contact', 'added to, not wiped'),
+    ('contact shade: a hidden blocker casts nothing', T, 'and not o.hide_render and o.visible_get()}', '}', 'test_contact', 'hidden casts nothing'),
+    ('contact shade: reach follows the size of the figure', T, 'k = tall / TALL; far = reach * k', 'k = 1.0; far = reach * k', 'test_contact', 'reach grows'),
+    ('contact shade: trim on the cloth draws no line', T, '_LIFT, _THIN, _FULL = .0013, .004, .3', '_LIFT, _THIN, _FULL = .0013, .0, .3', 'test_contact', 'thin trim'),
+    ('contact shade: normals of a scaled object are turned rightly', T, 'M = o.matrix_world; N = M.to_3x3().inverted_safe().transposed()\n            P, F', 'M = o.matrix_world; N = M.to_3x3()\n            P, F', 'test_contact', 'scaled unevenly'),
+    ('contact shade: the outer side of a Solidify cloth', T, "if kinds == {'SOLIDIFY'} and len(points) == 2 * count:", "if kinds == {'SOLIDIFY'} and len(points) == -1:", 'test_contact', 'sharp fold'),
+    ('contact shade: outlines block nothing', T, 'for m in self.lines: m.show_viewport = False', 'for m in self.lines: pass', 'test_contact', 'outlines block nothing'),
+    ('contact shade: a shell in the mesh blocks nothing', T, 'if not (shell and shell.data[p.index].value)]', ']', 'test_contact', 'outlines block nothing'),
+    ('contact shade: measured at rest, not in the pose', T, "for a in self.rigs: a.pose_position = 'REST'", "for a in self.rigs: pass", 'test_contact', 'rig in a pose'),
+    ('contact shade: custom normals do not steer the rays', T, 'for v, facing in zip(o.data.vertices, _facing(o.data)):', 'for v, facing in zip(o.data.vertices, [v.normal for v in o.data.vertices]):', 'test_contact', 'custom normals'),
+    ('contact shade: an arm that only lies beside shades little', T, 's *= max(0.0, min(1.0, ((_SELF + .5) * far - min(walked.get(own.patch[j], math.inf) for j in f)) / far))', 's *= 1.0', 'test_contact', 'arm beside the trunk'),
+    ('contact shade: cut splits nothing over what lies beneath', T, 'if any((q - m).dot(n) > over for t in trees', 'if any((q - m).dot(n) > -1e9 for t in trees', 'test_contact', 'cut splits only'),
+    ('contact shade: cut carries the shading normals', T, "if len(obj.data.polygons) > before: obj.data.normals_split", "if False: obj.data.normals_split", 'test_contact', 'cut splits only'),
+    ('contact shade: cut splits the mesh', T, 'if not pick: bm.free(); break', 'bm.free(); break', 'test_contact', 'edge of the band straighter'),
+    ('contact shade: cut is refused over an outline in the mesh', T, 'if SHELL in obj.data.attributes: raise', 'if False: raise', 'test_contact', 'is refused'),
+    ('contact shade: a map nothing reads is said', T, 'deaf = [o.name for o in objects if not _reads(o, name)]', 'deaf = []', 'test_contact', 'is refused'),
+    ('contact shade: an object drawn all in shade is said', T, "if name not in o.data.attributes and _reads(o, name))", "if False)", 'test_contact', 'is refused'),
+    ('fringe shade reaches past the hair', T, '* reach * k * r for r in (.5, 1.0)', '* 0.0 * k * r for r in (.5, 1.0)', 'test_contact', 'past itself'),
+    ('fringe shade looks from the front of the face', T, 'front, up, side = ((turn @ Vector(v)).normalized()', 'front, up, side = (Vector(v).normalized()', 'test_contact', 'past itself'),
+    ('fringe shade keeps its own layer', T, "_lay(face, name, 'fringe', amounts)", "_lay(face, name, 'contact', amounts)", 'test_contact', 'each keep their own layer'),
+    ('the map is carried into a file', T, "[c for v in values for c in (v, v, v, 1.0)]", "[c for v in values for c in (.5, .5, .5, 1.0)]", 'test_contact', 'COLOR_1'),
+]

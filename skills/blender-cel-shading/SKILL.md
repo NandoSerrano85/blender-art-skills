@@ -37,6 +37,15 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 5. **Two tones, seldom three.** A `deep` tone only in large dark places. `soft` near 0.01 is a cel; 0.1 and above turns into soft 3D.
 6. **Line weight has rank.** Outer outline of the main subject thickest, parts thinner, inner details thinnest, far things thin and paler. Coloured ink, a very dark relative of what it surrounds, is friendlier than black.
 
+**Contact shade**, the drawn darkness under belts, collars, hems and locks, is worked out once and painted into the same map:
+
+```python
+t.contact([shirt, trousers, skin], blockers=[shirt, trousers, skin, belt, collar, hair], skip=[head], cut=.012)
+t.fringe_shade(head, hair)      # the fringe line on the face
+```
+
+It is measured at rest, adds to what you painted and gives the same when called again. `power={hair: .8}` weakens one caster. `cut=` splits the faces near the casters so the edge is drawn clean (it changes the mesh, so call it before the outline). For a game file, `toon.carry_shade(objects)` puts the map in a colour attribute. With a face shadow map the face keeps its own: leave it out of `contact` and let `fringe_shade` add to it. The idea of casting rays once at rest is also in Andrew DiZenzo's anime-pilot (MIT); the code here is our own.
+
 ## Lines
 
 | Need | Tool | Good to know |
