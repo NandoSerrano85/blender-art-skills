@@ -25,10 +25,6 @@ Write down: height in heads, the largest shape in the outline (round, square, tr
 | 7 to 7.5 | real adult | eyes at half the height of the head |
 | 8 and more | heroic, fashion | small head, long legs |
 
-## Stance
-
-Look at a standing figure **from the side, with a plumb line through the ankle**. The line runs 2 to 3 % of the height behind the hip and shoulder joints: the shoulder over the hip joint or a little before it, the chest before the thigh, the seat behind the small of the back, the calf behind the shin, the leg leaning back from hip to ankle. Legs that stand in front of the trunk are a fault of the joints, not of the shading. `figure.body` builds it so and `fc.anatomy` measures chest against mid thigh.
-
 ## People of every age
 
 ```python
@@ -63,7 +59,7 @@ parts = f.expressions(h, mats);  f.express(parts, {'smile': 1, 'blink.L': 1})   
 # say what it is built for, before the face and the light: hero.mark(parts, 'stylized_toon', target='game'), or 'drawn' or 'film' (blender-art-director)
 ```
 
-The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. It is still a base: no muscles and no face, and mittens until `retopo(fingers=True)`. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
+The body is laid out on measured adults, not on tubes: from six and a half heads up its joint heights, limb lengths, shoulder and hip spacing and foot length lie in ranges taken from a survey of 6,068 people, on a slim build, and it has what round tubes lack (ribs wider than deep, a seat behind the small of the back, a calf thicker than the ankle, a heel behind the ankle). `fc.anatomy(b)` measures those few things, not the whole outline. Fewer heads draw the same body towards a chibi. `shoulders=`, `hips=` and `limbs=` take it off the measured build on purpose; `fc.anatomy(b)` then says by how much, and `fc.check(b, adult=False)` accepts it as a style. Move a body together with its joints and bones: `fc.anatomy` and `f.retopo` refuse a skin whose joints were left behind. **Stance:** look from the side with a plumb line through the ankle: shoulder over the hip joint or a little before it, chest before thigh, seat behind the small of the back, calf behind the shin, ankle 2 % behind the hip joint. It is still a base: no muscles and no face, and mittens until `retopo(fingers=True)`. The numbers and where they come from: `reports/Anatomy for modelling and rigging.md` in the repository.
 
 Face drawings use head units: x from the middle, z from the chin (0) to the crown (1). Add your own with `h.decal(name, outline, material, lift)` and `h.stroke(name, line, widths, material, lift)`: scars, blush, glasses, freckles. For a face that moves use `expressions()`: ten keys (blinks, brows, smile, open mouth ...) that glTF and FBX carry as morph targets. They live on the drawn parts, and a hero bake does not carry them over: bake the body, keep the face parts as they are.
 

@@ -604,8 +604,8 @@ class Body:
 
 # The trunk, crotch to chin: (level, half its width, half its depth, how far its middle lies back), each a share of the height.
 # The adult is laid out from the mean of 6,068 measured adults (ANSUR II), about a tenth slimmer; the chibi is a drawn convention.
-_ADULT = [(0, .070, .050, .009), (.072, .090, .064, .002), (.176, .088, .060, -.008), (.331, .079, .060, -.018), (.46, .080, .058, -.016), (.667, .090, .066, -.020), (.796, .086, .056, -.007), (.90, .050, .038, .002), (1, .034, .033, .003)]
-_CHIBI = [(0, .147, .132, .009), (.10, .160, .148, .008), (.24, .144, .132, .004), (.38, .123, .118, .000), (.55, .141, .134, -.003), (.72, .160, .144, -.003), (.84, .157, .128, -.002), (.93, .115, .100, .000), (1, .083, .080, .002)]
+_ADULT = [(0, .070, .050, .012), (.072, .090, .064, .002), (.176, .088, .060, -.010), (.331, .079, .060, -.018), (.46, .080, .058, -.017), (.667, .090, .066, -.019), (.796, .086, .056, -.007), (.90, .050, .038, -.001), (1, .034, .033, -.006)]
+_CHIBI = [(0, .147, .132, .0077), (.10, .160, .148, .007), (.24, .144, .132, .004), (.38, .123, .118, .001), (.55, .141, .134, -.0013), (.72, .160, .144, -.0013), (.84, .157, .128, -.0005), (.93, .115, .100, .001), (1, .083, .080, .0025)]
 
 
 _CROTCH = [(2.5, .30), (3, .33), (4, .375), (5, .43), (6, .468), (7, .482), (8, .482)]      # where body() puts the crotch, by head count
@@ -698,8 +698,8 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
     crotch = _curve(_CROTCH)(heads); usual = crotch       # where the kit puts it for this head count: the arms are sized by it
     if A: crotch = _curve(_CROTCH)(min(heads, A['heads'])) + A['crotch'] - _curve(_KIT_CROTCH)(A['heads'])      # a smaller head than the age's leaves its legs; a larger one draws them toward the chibi's
     leg = (crotch - .30) / .182; span = top - crotch
-    J['neck'] = V(0, mix(.002, .003), top - mix(.008, .036)); J['hips'] = V(0, mix(.006, .005), .317 + .198 * leg)            # the pelvis turns between the hip joints, not above them
-    J['waist'] = V(0, mix(-.002, .000), crotch + span * .33); J['chest'] = V(0, mix(-.004, .000), crotch + span * mix(.62, .563))
+    J['neck'] = V(0, mix(.0035, .000), top - mix(.008, .036)); J['hips'] = V(0, mix(.0045, .005), .317 + .198 * leg)            # the pelvis turns between the hip joints, not above them
+    J['waist'] = V(0, mix(-.0015, .000), crotch + span * .33); J['chest'] = V(0, mix(-.002, .000), crotch + span * mix(.62, .563))
     shz = top - mix(.04, .069) * neck; shx = _curve([(2.5, .178), (4, .125), (6, .098), (7.5, .103), (8, .103)])(heads) * shoulders
     reach = mix(1.261, 1.346) * (top - mix(.04, .069) - usual) * H; upper, hand = mix(.42, .397), mix(.196, .252)         # fingertips at mid thigh when the arm hangs
     if A:                                                   # a smaller head than the age's leaves its arms, as it leaves its legs; toward the chibi the age's own length fades out
@@ -710,12 +710,12 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
     reach *= long / old
     aa = math.radians(arms); d = Vector((math.cos(aa), 0, -math.sin(aa))); hx = mix(.088, .050) * hips * pelvis
     for s, n in ((1, 'L'), (-1, 'R')):
-        D = Vector((d.x * s, 0, d.z)); S = V(s * shx, mix(.000, -.003), shz); J['shoulder.' + n] = S; J['clavicle.' + n] = V(s * mix(.020, .012), -mix(.028, .045), shz + mix(.005, .015))
+        D = Vector((d.x * s, 0, d.z)); S = V(s * shx, mix(.002, -.003), shz); J['shoulder.' + n] = S; J['clavicle.' + n] = V(s * mix(.020, .012), -mix(.026, .045), shz + mix(.005, .015))
         J['elbow.' + n] = S + D * reach * upper + V(0, mix(.005, .008), 0); J['wrist.' + n] = J['elbow.' + n] + D * reach * (1 - upper - hand) - V(0, mix(.003, .012), 0)
         J['hand.' + n] = J['wrist.' + n] + D * reach * hand
-        J['hip.' + n] = V(s * hx, mix(.006, .005), .312 + .198 * leg); J['knee.' + n] = V(s * hx * mix(1.02, .92), mix(-.002, .007), .185 + .100 * leg)      # the knee in the middle of the leg on every build
-        J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.014, .027), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
-        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), mix(.006, .015) - mix(.0952, .082) / old, mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
+        J['hip.' + n] = V(s * hx, mix(.0045, .005), .312 + .198 * leg); J['knee.' + n] = V(s * hx * mix(1.02, .92), mix(-.0035, .007), .185 + .100 * leg)      # the knee in the middle of the leg on every build
+        J['ankle.' + n] = V(s * hx * mix(1.04, .86), mix(.0125, .027), mix(.022 + .0493 * limbs, .020 + .022 * limbs))
+        J['toe.' + n] = V(s * hx * mix(1.16, 1.0), mix(.0045, .015) - mix(.0952, .082) / old, mix(-.0036 + .040 * limbs, .0004 + .0096 * limbs))
         J['ball.' + n] = J['ankle.' + n].lerp(J['toe.' + n], mix(.62, .80)); J['ball.' + n].z = J['toe.' + n].z + mix(.004, .002) * H         # where the toes bend: three quarters of the way from heel to tip
     thigh0, shin0 = R(.1366, .054), R(.1007, .029)          # how thick the leg starts at the hip and at the knee: used for the flesh and for placing the joints in it
     gap = hd * .055                                         # each leg stays this far from the middle, so the two never melt into one skin
@@ -733,7 +733,7 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
             if shift: p = p + shift * swell
             if leg: p.x, rx = part(p.x, rx)
             balls.append((p, (rx, r * flat[1], r * flat[2])))
-    limb(V(0, J['neck'].y / H - mix(0, .008), top) + Vector((0, 0, mix(.16 * hd, .020 * H))), V(0, J['neck'].y / H + mix(0, .002), top) - Vector((0, 0, mix(.12 * hd, .039 * H))), R(.0776, .031), R(.0784, .034), k=6)
+    limb(V(0, J['neck'].y / H - mix(0, .002), top) + Vector((0, 0, mix(.16 * hd, .020 * H))), V(0, J['neck'].y / H + mix(0, .002), top) - Vector((0, 0, mix(.12 * hd, .039 * H))), R(.0776, .031), R(.0784, .034), k=6)
     cw, cd, cb = (_curve([(k[0], k[i]) for k in _CHIBI]) for i in (1, 2, 3)); aw, ad, ab = (_curve([(k[0], k[i]) for k in _ADULT]) for i in (1, 2, 3))
     z0, rz = crotch + mix(.016, .020), mix(.064, .022)
     for i in range(31):                                     # layers close enough together to melt into one form
@@ -747,7 +747,7 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         S, E, Wr, Hn = (J[k + '.' + n] for k in ('shoulder', 'elbow', 'wrist', 'hand'))
         limb(S + V(-s * mix(.064, .030), 0, mix(.008, .012)), S + V(s * mix(0, .004), 0, 0), R(.0717, .028) * cap, R(.089, .033) * cap, k=4)                  # the cap of the shoulder, outside the ribs
         if W > .3:
-            limb(V(s * .035, mix(.016, .009), top - .031), S + V(-s * .022, .012, .022), .026 * W * H, .028 * W * H, k=5, flat=(1, 1, .8))                 # the slope from neck to shoulder
+            limb(V(s * .035, mix(.016, .012), top - .031), S + V(-s * .022, .012, .022), .026 * W * H, .028 * W * H, k=5, flat=(1, 1, .8))                 # the slope from neck to shoulder
             limb(V(s * .020, mix(-.030, -.037), shz + .015), S + V(s * .012, -.006, .012), .014 * W * H, .016 * W * H, k=6)                                   # the collar bone
         first = len(balls)
         limb(S, E, R(.0974, .029) * (1 + cap) / 2, R(.0728, .022), mix(.05, .10), at=.45, flat=(mix(1, .92), mix(1, 1.08), 1))                                    # deeper than wide

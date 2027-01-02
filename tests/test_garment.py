@@ -720,9 +720,9 @@ def _():
     g.hide_under(body, [legs, shirt], how='push')
     ways = [(v.co - p).dot(n) for v, p, n in zip(skin.data.vertices, was, normals) if (v.co - p).length > 1e-6]
     expect(ways and max(ways) < 0, 'covered skin was pushed outward')
-    body, rig, shirt, legs = dressed('adult'); pull_in(shirt, .02); one = {'rest': {}}
+    body, rig, shirt, legs = dressed('adult'); pull_in(shirt, .024); one = {'rest': {}}     # far enough under that the trousers are certainly outside it
     a = [str(n) for n in g.clip_test(body, [legs, shirt], one, quiet=True)['notes']]; b = [str(n) for n in g.clip_test(body, [shirt, legs], one, quiet=True)['notes']]
-    expect(a == b and any('trousers stand through' in x or 'gone under' in x for x in a), f'named the other way round: {[x[:60] for x in b]}')
+    expect(a == b and any('trousers stand through' in x or 'trousers lies outside t-shirt' in x or 'gone under' in x for x in a), f'named the other way round: {[x[:60] for x in b]}')
 
 
 

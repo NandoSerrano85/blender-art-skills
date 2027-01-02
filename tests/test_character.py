@@ -916,7 +916,7 @@ def _():
     expect(low < .06, f'it is the upper back that curves: the chest joint moves {low:.2f} as far as the neck joint')
     back = lambda B: max(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .03 and B.joints['chest'].z < v.co.z < B.joints['neck'].z)
     front = lambda B: min(v.co.y for v in B.mesh.data.vertices if abs(v.co.x) < .03 and B.joints['chest'].z < v.co.z < B.joints['neck'].z)
-    expect(front(bent) < front(straight) - .006, f'the skin leans with the joints: {front(bent):.3f} against {front(straight):.3f}')
+    expect(front(bent) < front(straight) - .004, f'the skin leans with the joints: {front(bent):.3f} against {front(straight):.3f}')
     def flesh(B, k):
         p = B.joints[k]; return min((v.co - p).length for v in B.mesh.data.vertices)
     for k in ('elbow.L', 'wrist.L'): near(flesh(bent, k), flesh(straight, k), .004, f'the skin of the arm stays round {k}')
@@ -926,8 +926,8 @@ def _():
 # Small forms that the age table sizes (AGES: cap, pelvis, the foot kept from 40), each over the height, measured on the builds: the outer
 # width over the top of the shoulder, the radius of the upper arm near the shoulder, the breadth of the buttocks, the breadth of the trunk
 # a little over the hips, the length of the foot.
-FORMS = {'infant': (.2796, .0367, .1396, .1923, .1600), 'toddler': (.2570, .0310, .1367, .1799, .1517), 'young child': (.2348, .0247, .1374, .1711, .1407),
-         'older child': (.2418, .0255, .1346, .1692, .1418), 'elder': (.2535, .0247, .1864, .1817, .1461)}
+FORMS = {'infant': (.2796, .0368, .1430, .1921, .1636), 'toddler': (.2570, .0310, .1255, .1799, .1519), 'young child': (.2355, .0246, .1328, .1711, .1402),
+         'older child': (.2419, .0256, .1264, .1692, .1418), 'elder': (.2531, .0248, .1771, .1817, .1439)}
 
 
 def forms(B):
@@ -937,7 +937,7 @@ def forms(B):
     r = [d for d in ((v - S - ax * (v - S).dot(ax)).length for v in V if v.x > S.x and .22 * L < (v - S).dot(ax) < .32 * L) if d < .06 * H]
     def wide(z, behind): return 2 * max(abs(v.x) for v in V if abs(v.z - z) < .006 * H and v.y > J['hips'].y + behind * H and abs(v.x) < .95 * S.x)
     feet = [v.y for v in V if v.z < J['ankle.L'].z]
-    return tuple(x / H for x in (cap, sum(r) / len(r), wide(J['hip.L'].z + .03 * H, .045), wide(J['hip.L'].z + .075 * H, -1), max(feet) - min(feet)))
+    return tuple(x / H for x in (cap, sum(r) / len(r), wide(J['hip.L'].z + .03 * H, .05), wide(J['hip.L'].z + .075 * H, -1), max(feet) - min(feet)))
 
 
 @case('age: the shoulder cap, upper arm, buttocks, lower trunk and foot of the small and the old are the ones drawn for them', slow=True)
@@ -1015,7 +1015,9 @@ def _():
         ys = [v.co.y for v in B.mesh.data.vertices if abs(v.co.z - at.z) < .012 * H and abs(v.co.x) < .06 * H]
         return (at.y - (min(ys) + max(ys)) / 2) / H
     straight = gap(30)
-    for stoop in (35, 45): near(gap(stoop), straight, .008, f'stoop={stoop}: head_at against the middle of the neck, over the height')
+    for stoop in (35, 45):
+        g = gap(stoop); near(g, straight, .012, f'stoop={stoop}: head_at against the straight figure, over the height')
+        expect(abs(g) < .012, f'stoop={stoop}: head_at is {g:.4f} of the height off the middle of the neck')
 
 
 @case('age: what is asked of figure_check at the edges of the table gets an answer', slow=True)

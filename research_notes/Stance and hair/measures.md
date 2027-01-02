@@ -10,7 +10,7 @@ forward is plus. The kit at 7.5 heads.
 
 | height | kit before | kit after | Shino | Fumiriya |
 |---|---|---|---|---|
-| chest, 70 % | +0.3 | +1.7 | +2.6 | +1.6 |
+| chest, 70 % | +0.3 | +1.8 | +2.6 | +1.6 |
 | mid thigh, 40 % | +1.4 | -0.1 | 0.0 | -0.2 |
 | knee, 31 % | +0.8 | -0.7 | -0.8 | -1.2 |
 | calf, 19 % | -0.9 | -2.4 | -2.7 | -2.2 |

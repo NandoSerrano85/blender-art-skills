@@ -58,6 +58,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | Check | Line | Source |
 |---|---|---|
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
+| `figure_check.anatomy`: the chest before the middle of the thigh, seen from the side | under 0.008 or over 0.040 of the height, from five heads up | House, round two free anime models (0.014, 0.020) and the kit (0.015 to 0.020); no published number for the outline was found |
+| `figure_check.hair_outline`: half width at .9 of the head over that at .7; rise of the hair over the crown | over 0.90; under 0.065 of the head | House, round the same two models (0.80 and 0.87; 0.08 and 0.17) |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
 | `material_check`: base colour of a metal | brightest channel under about 168 of 255 | Published guidance says 180 to 255 (Unity 186); set a little lower to spare dark iron |
