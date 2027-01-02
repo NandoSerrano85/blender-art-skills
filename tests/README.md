@@ -18,7 +18,7 @@ A skipped case proved nothing. There are two kinds, and the scorecard lists each
 | `needs ...` | This machine lacks a tool: a graphics context for Eevee, Pillow, the glTF exporter, Python 3.10, node with the Khronos glTF validator | The run fails |
 | anything else | The case does not apply to this Blender version. No case has such a reason today | Never a failure |
 
-CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over five jobs for each version (`--share 1/5`, whole files), because it takes 75 to 130 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
+CI runs with `--strict` on every supported Blender, so a case cannot quietly stop running there. The suite is spread over seven jobs for each version (`--share 1/7`, whole files) and the planted faults over eight, because it takes 90 to 190 minutes in all, one machine can be twice as slow as the next, and a job may take 60. Each test file says near its top about how many seconds it takes (`SECONDS = 120`); a run prints the real times, so correct the line when they differ much. A static test holds that the shares in the workflow make up the whole.
 
 ## Which numbers depend on the machine
 
@@ -58,8 +58,23 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | Check | Line | Source |
 |---|---|---|
 | `cel_check.check`: a shade that is grey; white above the cap | saturation under 0.06, or under half the paint's where that is over 0.25; paint of saturation under 0.12 over `toon.CEILING` (0.97); grey by hand under a paint of saturation under 0.1 is a note | House, by eye on the shades and whites the kit makes |
+| `house_check.scale`: a door leaf | under 1.8 m or 0.6 m wide is a must fix; under 1.95 or 0.7, or over 2.5 or 1.25, a should fix | House, round a person of 1.7 m |
+| `house_check.scale`: floor to ceiling | under 2.1 m must fix, over 4.5 m should fix | House |
+| `house_check.walls`: thickness | under 8 cm | House |
+| `house_check.stairs`: rise, going, 2 rises and a going, pitch | must fix over 25 cm rise or under 18 cm going; should fix over 22.2, under 21.8, outside 55 to 70 cm, over 42 degrees | England's private stair, read in search summaries only (`research_notes/Architecture/note.md`); the must fix lines are house values |
+| `house_check.texture`: brick, tile and board size | more than 25 % off | House |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
+| `rig_check.check`, rig faults: two bones of a chain rolled against each other; from where it is a bend the other way | over 30 degrees; over 150 | House: the kit's and Rigify's human chains stay under it |
+| `rig_check.check`, rig faults: the hinge of a knee off both side axes; of an elbow, with `hand=True` | over 30 degrees; over 35 | House: the kit's knees stay under 9; its elbows stand 38 off, which is said as a note |
+| `rig_check.check`, rig faults: a knee or elbow with no bend at rest (a note); the same under IK (a fault) | under 1 degree; under 0.3 | House; Blender's IK solved every tried limb bent by 0.2 degrees and more, and none by 0.05 |
+| `rig_check.check`, rig faults: bent backward; bent out to the side | over 2 degrees; over 5 | House |
+| `rig_check.check`, rig faults: a joint near the front or back of its limb | under 12 % of the thickness | House: the kit's joints are near the middle |
+| `rig_check.check`, rig faults: bone inside the skin; on the skin; inside a closed part | under 60 % of the length; 0.6 % of the size; 11 of 14 rays meet skin | House |
+| `rig_check.check`, rig faults: a bone far from an open or thin mesh (a note; a person's bones on a body are not asked this way) | a quarter of the bone's length; thin is twice the volume under 0.8 % of the size times the area | House |
+| `rig_check.check`, rig faults: a bone that is not a person's has a part of its own in a mesh (a person's bones are always asked) | holds half or more of 35 % of the points it moves | House: a horse's and a greyhound's tail bones hold 6 and 23 % of the rump's points |
+| `rig_check.check`, rig faults: a sided rig that is not read as a person gets a note | from 9 deforming bones; smaller ones only in the printed line | House |
+| `rig_check.check`, rig faults: named for one side and sitting on the other; a part hard by its name | 3 % of the height over the middle; smaller than 35 % of the height | House |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
 | `material_check`: base colour of a metal | brightest channel under about 168 of 255 | Published guidance says 180 to 255 (Unity 186); set a little lower to spare dark iron |
 | `material_check`: metallic | neither 0 nor 1 outside a mask | Published guidance for metal and roughness workflows |
@@ -135,6 +150,10 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `figure_check.anatomy`: any build | forearm over 1.05 of the upper arm; thigh to shin outside 0.75 to 1.3; foot under 0.10 of the height; shoulder joints under 1.3 times the hip joints; heel under 0.012 of the height; calf under 1.1 times the ankle; ribs under 1.15 times as wide as deep | House, set between measured people and the kit's chibi. The last two are what round tubes lack: the kit's bodies measure 1.14 to 1.72 and 1.28 to 1.90, tubes 1.0 |
 | `figure_check.anatomy`: side view, from 5 heads up | seat under 0.007 of the height behind the small of the back; chest under 1.02 of the waist's depth | House: the kit's bodies measure 0.020 to 0.024, tubes 0 |
 | `figure_check.anatomy`: refusal | a body from the kit whose object was moved, turned or scaled since it was built while its joints were not (any distance over a ten-thousandth of its height); on any other figure, a hip, shoulder, elbow or knee joint outside the skin, or an elbow or knee under 0.15 as far from one side of its limb as from the other; crown under 0.15 of the height above the shoulder joint | House. On a figure that carries no record of where it was built, or when points were moved inside the mesh, a shift under about 3 % of the height is not found and reads as joints slightly off |
+| `figure_check.face(table='anime')`: heights, widths and sizes of a drawn face | the ranges in `figure_check.ANIME` | The numbers are anime-pilot's, for two characters from two artists; the room on each side is house. Only when asked for, and a note |
+| `figure_check.face(table='anime')`: far eye | under 46 % of its width at 30 degrees | House: `Head()` keeps 67 %, the drawn test head 53 %, the two named heads 53 and 50 %, a round drawn face 40 % (`research_notes/Anime head from cuts`). The limit is provisional: a face reshaped with the view (issue 132) is the cure |
+| `figure_check.face(table='anime')`: form between brows and mouth | under 0.5 % of the head's height | House: a slab of exponent 4 has 0.28 %, `Head()` 0.66 %, the drawn test head 1.23 % |
+| `toon(normal_map=)`: refusal | a UV coordinate further than 20 from 0 | House: tiled maps stay under it, a map in millimetres runs to 240 |
 | `figure_check.through`: garment under the skin | more than 2 % and deeper than 0.5 mm | House |
 | `garment.clip_test`: skin showing through | over 0.6 cm² on a figure of 1.7 m (by the square of the height), deeper than 0.4 mm, further than 1 cm from a garment's edge, not inside or pressed against other skin | House: sound clothes on the kit's adult and child read 0; a shirt pulled 30 mm in reads thousands of cm² |
 | `mesh_check.contact`: gap that counts as touching | 1 cm | House |
@@ -156,6 +175,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `drawing.overlay`: heights not judged; lean | over a fifth of the height is a should fix (`hero.check`); a lean of over 2 % of the height is a should fix, and no side is named | House, on drawn figures |
 | `drawing.trace`: a ground too dark | mean of the paper under 0.2 of full scale is a must fix | House: on 8 % grey the drawn figures agreed 90 to 94 % and one width was 48 mm out |
 | `tests/run.py`: a number has moved | more than 10 % | House |
+| `particle_check.counts`: a piece that is there; covered picture; too few in the picture | 0.35 of a pixel; over 25 %; dust 30, snow and rain 50, leaves 3 | House, set on the builders' own pictures and on broken ones |
+| `particle_check.made_out`: pieces lost against what is behind them | under half of the asked pieces change a pixel by over 8 of 255 | House |
 
 Floors held by a test under an advisory number: the subject within 8 % of the centre of the frame. Shoulders and hips used to have floors of their own (0.015 and 0.10 of a face kept); since `bind_auto` blends them wider they are held to the same line as every joint, a fifth.
 

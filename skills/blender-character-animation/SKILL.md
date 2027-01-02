@@ -39,6 +39,7 @@ import joints, gait;  joints.raise_arm(r, 'L', {1: 0, 12: 90}, elbow=90, turn=90
 joints.check(r);  joints.balance(r)                              # the whole clip against what joints do; would this held pose fall over? Bones under other names: names={'leg.L': 'L_UpLeg', ...}
 w = gait.walk(r);  gait.walk_notes(r)                            # one cycle on the spot: move the figure at w['speed']; travel=True walks off. The notes judge any walk. Likewise gait.jump(r, height=.3) and jump_notes(r). Both leave the scene's frame range: set frame_end to w['end'] - 1 before a render
 ```
+**Walk, jog and sprint from a table** (a game's clips; 0.4 to 9 m/s on an adult; any age; chibis from 3 heads, whose hands pass through their thighs): `w = m.gait(r, 'jog', speed=2.5)`, then `m.gait_notes(r)`. For a walk at its own pace take `gait.walk`, which follows a measured table joint by joint; take `m.gait` for another speed and for runs. The standing foot goes back at exactly `w['speed']`; `travel=True` moves the figure. A run for a game: 60 frames a second, or the exported feet cut into the floor between frames. Moves with a story (a limp, a sneak) are held keys. Numbers: `references/joints.md`, "Computed gaits".
 
 ## Order of work
 
@@ -47,8 +48,7 @@ w = gait.walk(r);  gait.walk_notes(r)                            # one cycle on 
 3. **Timing.** Move the poses in time before adding any. A blink takes 3 to 5 frames, a head turn 8 to 12, a step 12 to 16, a hop 16 to 24, at 24 a second. Holds are part of the action: about half of good acting is stillness.
 4. **Anticipation and settling.** A small move the opposite way first, a small overshoot after. The bigger the action, the longer the wind-up.
 5. **Offsets.** Nothing starts or stops together. Hips lead, then chest, head, arms, fingers, each two or three frames later.
-6. **Follow-through** last, with `follow()`: tails, ears, hair, straps.
-7. **Loop, check, render.**
+6. **Follow-through** last, with `follow()`: tails, ears, hair, straps. Then loop, check, render.
 
 ## What makes motion alive
 
@@ -73,7 +73,7 @@ Four poses: wind-up, swing, hit, settle. The strike is 1 to 4 frames for every w
 
 ## Anime timing
 
-`on_twos(r)` holds every drawing for two frames. Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter.
+`on_twos(r)` holds every drawing for two frames (a figure that travels then slides its standing foot a little). Leave the camera and effects on ones. Use threes for calm moments and ones for the fastest action. Do not use it for soft 3D looks: there it reads as a stutter.
 
 ## Rig notes
 
@@ -95,7 +95,7 @@ Where FBX is asked for, `export_fbx(path, r)` (or `export_fbx(path, None, meshes
 
 ```python
 import rig_check
-rig_check.check(r, game=True)        # skeleton, weights, modifier order; game=True adds what engines require
+rig_check.check(r, game=True)        # out of Edit Mode; game=True for engines; meshes=[] before a mesh. Bend, depth, sides: a person's names only
 rig_check.stress(r, body)            # bend every joint and measure where the skin folds or tears; it says which bones it bent as a person's joints
 rig_check.poses(r, body)             # eighteen whole poses, and fists if there are fingers: arms overhead, sitting, deep squat, wrists turned ... two joints together fail where one alone holds
 # not a person (a horse, a robot arm)? natural=False bends every bone both ways; natural={'L_UpArm': 'upper arm'} names the joints instead of reading names
