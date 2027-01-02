@@ -80,7 +80,7 @@ def _row(given, what):
     return [_point(p, f'{what} {i}') for i, p in enumerate(given)]
 
 
-def _legs(data, tall):
+def _legs(data):
     """{pair: (stance, [points])} for the four legs."""
     extra = [k for k in data if k.startswith(('front', 'hind')) and k not in PAIRS]
     if extra: raise ValueError(f'fourlegs.fit: {", ".join(extra)}: this fits two pairs of legs, front and hind. More pairs, and birds, are not fitted')
@@ -140,7 +140,7 @@ def fit(mesh=None, points=None, name=None, quiet=False):
     if mesh is not None:
         bpy.context.view_layer.update(); s = mesh.matrix_world.to_scale()
         if min(s) <= 0 or max(s) - min(s) > 1e-4 * max(s): raise ValueError(f'fourlegs.fit: {mesh.name} is scaled unevenly or mirrored ({s.x:.3g}, {s.y:.3g}, {s.z:.3g}). Apply the scale first (object.transform_apply), then fit')
-    legs = _legs(data, 0); floors = [p[-1].z for _, p in legs.values()]; floor = sum(floors) / 4
+    legs = _legs(data); floors = [p[-1].z for _, p in legs.values()]; floor = sum(floors) / 4
     tall = sum(legs[p][1][0].z for p in ('hind.L', 'hind.R')) / 2 - floor
     if tall <= 0: raise ValueError('fourlegs.fit: the hips are not above the soles')
     if max(floors) - min(floors) > .05 * tall: raise ValueError(f'fourlegs.fit: the soles are not level: they stand between z={min(floors):.3g} and {max(floors):.3g}. Stand the animal on all four feet')
@@ -462,7 +462,7 @@ def _mark(rig):
 
 def _wrong_way(frames, film):
     notes = []
-    for (joint, side), straight in (('elbow', 180), ('.L', 0)) and [((j, s), 0) for j in ('elbow', 'knee', 'wrist', 'hock') for s in ('.L', '.R')]:
+    for joint, side in [(j, s) for j in ('elbow', 'knee', 'wrist', 'hock') for s in ('.L', '.R')]:
         worst = max(((a[joint, side] - 180, f) for f, (_, a, _) in zip(frames, film) if (joint, side) in a), default=(0, None))
         most = {'elbow': 5, 'knee': 5, 'wrist': 28, 'hock': 10}[joint]
         if worst[0] > most:
@@ -488,7 +488,7 @@ def _elbows(rig, info, mesh):
 
 def _contacts(Y, Z, floor, tall, ground):
     """Which frames of a foot stand: low, and moving with the ground (the speed it has under the body, or none)."""
-    n = len(Y); low = [z < floor + .02 * tall for z in Z]; out = []
+    n = len(Y); low = [z < floor + .008 * tall for z in Z]; out = []
     for i in range(n):
         v = [Y[j + 1] - Y[j] for j in (i - 1, i) if 0 <= j < n - 1 and low[j] and low[j + 1]]
         out.append(low[i] and bool(v) and min(abs(x - ground) for x in v) < max(.5 * abs(ground), .02 * tall))
@@ -499,7 +499,7 @@ def _gait_notes(rig, info, film, frames, kind, travels):
     t = info['tall']; floor = info['floor']; notes = []; real = _real(rig)
     Y = {p: [f[0][p].y for f in film] for p in PAIRS}; Z = {p: [f[0][p].z for f in film] for p in PAIRS}
     n = len(film) - 1                                                # the last frame is the first again
-    steps = sorted(Y[p][i + 1] - Y[p][i] for p in PAIRS for i in range(n) if Z[p][i] < floor + .012 * t and Z[p][i + 1] < floor + .012 * t)
+    steps = sorted(Y[p][i + 1] - Y[p][i] for p in PAIRS for i in range(n) if Z[p][i] < floor + .008 * t and Z[p][i + 1] < floor + .008 * t)
     if not steps: return [must(f'no foot stays on the ground for two frames together in the {kind}', 'The feet must touch the floor: stand the soles on it', check='fourlegs.notes')]
     ground = 0.0 if travels else steps[len(steps) // 2]
     stand = {p: _contacts(Y[p], Z[p], floor, t, ground)[:n] for p in PAIRS}
@@ -516,7 +516,8 @@ def _gait_notes(rig, info, film, frames, kind, travels):
             if S[i]:
                 j = i
                 while j + 1 < n and S[j + 1]: j += 1
-                a, b = (i + 1, j - 1) if j - i >= 3 else (i, j)          # a foot that is just landing or leaving has not stood yet, or no more
+                k = max(1, (j - i + 1) // 6)                         # a foot that is just landing or leaving is low but has not stood yet, or no more;
+                a, b = (i + k, j - k) if j - i >= 2 * k + 1 else (i, j)          # the share holds at any frame rate
                 off = [Y[p][k] - ground * (k - i) for k in range(a, b + 1)]
                 worst = max(worst, max(off) - min(off)); i = j + 1
             else: i += 1
