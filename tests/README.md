@@ -159,6 +159,8 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | `drawing.overlay`: heights not judged; lean | over a fifth of the height is a should fix (`hero.check`); a lean of over 2 % of the height is a should fix, and no side is named | House, on drawn figures |
 | `drawing.trace`: a ground too dark | mean of the paper under 0.2 of full scale is a must fix | House: on 8 % grey the drawn figures agreed 90 to 94 % and one width was 48 mm out |
 | `tests/run.py`: a number has moved | more than 10 % | House |
+| `particle_check.counts`: a piece that is there; covered picture; too few in the picture | 0.35 of a pixel; over 25 %; dust 30, snow and rain 50, leaves 3 | House, set on the builders' own pictures and on broken ones |
+| `particle_check.made_out`: pieces lost against what is behind them | under half of the asked pieces change a pixel by over 8 of 255 | House |
 
 Floors held by a test under an advisory number: the subject within 8 % of the centre of the frame. Shoulders and hips used to have floors of their own (0.015 and 0.10 of a face kept); since `bind_auto` blends them wider they are held to the same line as every joint, a fifth.
 

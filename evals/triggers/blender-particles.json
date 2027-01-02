@@ -1,0 +1,16 @@
+[
+ {"query": "make it snow in my blender scene, looping, for a winter background", "should_trigger": true},
+ {"query": "add rain to my blender street render", "should_trigger": true},
+ {"query": "dust motes floating in a sun ray through the window, in blender", "should_trigger": true},
+ {"query": "autumn leaves falling from my tree in blender", "should_trigger": true},
+ {"query": "my blender particles don't show up in the render", "should_trigger": true},
+ {"query": "anime style falling petals in blender with python", "should_trigger": true},
+ {"query": "my particle simulation looks different every time I render a single frame in blender", "should_trigger": true},
+ {"query": "the particle emitter plane shows in my blender render", "should_trigger": true},
+ {"query": "simulate smoke rising from a chimney in blender", "should_trigger": false},
+ {"query": "give my character fluffy fur in blender", "should_trigger": false},
+ {"query": "scatter rocks over the ground in blender", "should_trigger": false},
+ {"query": "add morning fog and light shafts to my blender room", "should_trigger": false},
+ {"query": "snowy mountain terrain material in blender", "should_trigger": false},
+ {"query": "write a particle swarm optimiser in python", "should_trigger": false}
+]

@@ -1,6 +1,6 @@
 # Blender Art Skills
 
-Ten skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
+Twelve skills that help an AI agent make professional 3D and cel-shaded art in Blender. They work with any agent that can read files and run Python in Blender: from a terminal, through `pip install bpy`, or through a Blender MCP.
 
 ![A realistic still life, a cel-shaded windmill on a floating island and a cel-shaded character portrait](examples/images/made-with-the-skills.jpg)
 
@@ -25,6 +25,7 @@ Everything in these pictures was modelled, textured, lit and rendered by the scr
 | [blender-character-animation](skills/blender-character-animation/SKILL.md) | Rigs, weights, movement, loops, export, sword runs, combat and flight references |
 | [blender-export](skills/blender-export/SKILL.md) | Props and scenes to glTF, FBX and USD for engines and the web, with a report read from the written file |
 | [blender-presentation](skills/blender-presentation/SKILL.md) | Turntables, camera moves, shots cut together, titles and sound |
+| [blender-particles](skills/blender-particles/SKILL.md) | Dust in a beam of light, snow, rain, falling leaves, realistic or drawn |
 
 Each folder stands alone, so you can take one or all.
 
@@ -85,6 +86,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_export_scene.py` | The hard cases of export, measured on the file opened again: parent trees, normals, instances, movement, baking, what cannot be carried, cut files |
 | `test_environments.py` | The ground, its patch and layers, the scale figure, scatter and its rules, the backdrop, the whole valley of `examples/valley.py` in both looks, and each fault that `environment_check` names |
 | `test_presentation.py` | Turntables that close and leave the scene as it was, camera moves at rest at both ends and through nothing, the edit list and its cross-fades, titles inside the safe area and readable, sound to the sample, the same film as sequencer strips, and each fault that `show_check` names |
+| `test_particles.py` | Dust in a beam, snow, rain and leaves: the same frame alone and in order, loops, the shot filled, and each fault that `particle_check` names |
 | `test_viewers.py` | Exported files opened in three.js (headless browser) and imported by Godot 4: outline, shape keys, skin, flat colours, the scale an FBX leaves on its rig |
 | `test_findings.py` | The one form of every check's report: severity, fix, object and check beside the text; the JSON file and its stamp; exit code 1 while a must fix stands, with each script started as `blender -P` starts it; the stamp on every sheet; the five named views, their direction, and what must not get in their way; sound scenes that must not stop a build |
 | `test_evals.py` | Each agent eval's task done the skill's way must pass its check; done the plain way it must fail. Graders that need no model are held against the known good result |
@@ -100,7 +102,7 @@ Eevee needs a graphics context. On a machine without one, point `VK_ICD_FILENAME
 
 Every skill carries three things besides its scripts:
 
-- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `environment_check`, `export`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
+- **A check** (`mesh_check`, `intake`, `figure_check`, `material_check`, `shot_check`, `cel_check`, `rig_check`, `nature_check`, `environment_check`, `particle_check`, `export`, `review`) that reports faults a render hides. `intake` is for models made elsewhere: it measures what arrived, makes the safe repairs and lists each one.
 - **`references/pitfalls.md`**: what you see, why, how to put it right, and which check reports it, plus what scripts written for Blender 4 and older get wrong on Blender 5.
 - **`references/lessons.md`**: what real work has taught that the code does not yet handle. At most 25, newest first, each with a proof.
 
