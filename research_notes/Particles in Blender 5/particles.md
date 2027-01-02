@@ -66,4 +66,6 @@ The fade costs one Compare node and is built in. Eevee draws streaks about twice
 
 ## Pictures
 
-`sheet.jpg`: the four effects, realistic and drawn, rendered by the skill's builders with Cycles at 48 samples, 640 by 400, one frame each.
+`sheet.jpg`: the four effects, realistic and drawn, rendered by the skill's builders with Cycles at 48 samples. Below them, parts of four frames of rain and of falling leaves, side by side.
+
+Measured after the builders were written (5.3.1): the ray down that ends each piece at a roof or floor adds about 4 ms a frame at 10,000 pieces, 5 ms at 90,000 and 10 ms at 200,000.
