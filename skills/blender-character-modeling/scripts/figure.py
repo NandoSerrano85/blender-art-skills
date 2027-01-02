@@ -190,6 +190,7 @@ def load_face(path):
     if cuts is not None:
         try:
             _rows(cuts['rows']); _form(cuts['form']); cuts['profile'] is None or _side_line(cuts['profile'])
+            if not (cuts.get('jaw') is None or isinstance(cuts['jaw'], numbers.Real) and 0 <= cuts['jaw'] <= 1.5): raise ValueError('jaw is not from 0 to 1.5')
             if not (cuts.get('mm') is None or isinstance(cuts['mm'], numbers.Real) and cuts['mm'] > 0): raise ValueError('mm is not a height')
         except (ValueError, TypeError, KeyError) as e: raise ValueError(f'load_face: {path}: the head from cuts in it cannot be read ({e!r})') from e
     face = Face(d['face']); face.plain, face.age, face.kept = bool(d.get('plain')), d.get('age'), cuts
@@ -371,11 +372,13 @@ class Head:
         self.shape = [(p - self.at) / self.size for p in v]        # the points as built, in head units and in the mesh's order: figure_check.face finds the head by them
 
     @classmethod
-    def from_cuts(cls, rows=None, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None, mm=None):
+    def from_cuts(cls, rows=None, profile=None, ears=None, size=0.24, at=(0, 0, 0), material=None, name='head', segments=128, levels=96, face=None, form=None, mm=None, plain=False):
         """A head from level cuts measured off drawings, chin to crown. The method (a table of cuts with an exponent each, a traced side line,
         coordinates in millimetres) is Andrew DiZenzo's anime-pilot (MIT, references/anime-pilot-licence.txt); the code is ours.
 
         Without rows it is the standard drawn head, CUTS['grown']; face, profile, form and ears given beside it stand, the rest is its own.
+        The standard head also has the face of eye_set.jaw_line in clay: a small nose, one swell of the lips, a round chin, a jaw line from
+        under the ear. plain=True gives the bare cuts with their soft forms instead, as does a side line, a form= or rows of your own.
 
         rows: (z, half_width, front, back, widest, exponent), all in head heights. z from 0 (chin) to 1 (crown), rising; front and back: how
         far the cut reaches before and behind the head's axis; widest: the y of its widest place (negative is toward the face); exponent: the
@@ -389,11 +392,14 @@ class Head:
         mm: the height of the head on your drawing, chin to crown, in millimetres: rows (but the exponent), profile, ears' z and size and the
         lengths of face are then in millimetres of that drawing. size stays the size of the model.
         face= may be what load_face read from a saved head from cuts: rows, side line and form come with it."""
-        age, drawn_at = getattr(face, 'age', None), None
+        age, drawn_at, jaw, eye_cut = getattr(face, 'age', None), None, None, None
         if rows is None and getattr(face, 'head_cuts', None):             # a saved head from cuts: what is given beside it stands
             if mm: raise ValueError('from_cuts: a saved face is in head heights; leave mm= out')
             kept = face.head_cuts; rows = kept['rows']; profile = kept['profile'] if profile is None else profile; form = kept['form'] if form is None else form
-            drawn_at = kept.get('mm'); face = dict(face)
+            drawn_at = kept.get('mm'); face = dict(face); jaw = kept.get('jaw'); eye_cut = kept.get('eye')
+            if jaw is None and not plain and not kept.get('plain') and rows == [list(r) for r in CUTS['grown']['rows']]:
+                print('from_cuts: this head was saved without a face in clay, so it is built as it was then; eye_set.jaw_line(head) adds one')
+            plain = plain or kept.get('plain', False) or jaw is None       # no jaw: a plain head, or one saved before there was a face in clay
         elif rows is None and isinstance(face, dict) and set(CONTROLS) <= set(face):
             print('from_cuts: face= holds every control but no head: the standard head is built. To build a saved head, pass what load_face gave, unchanged, and change things beside it or after')
         _check_build(size, at, segments, levels, ears)
@@ -435,11 +441,20 @@ class Head:
         if profile is not None: _on_front(self, profile)
         self._build(name, [(a, h) for h in zs for a in angles], segments, material)
         self._unfold()
+        self._plain, self._shaped, self.eye_cut = bool(plain), False, eye_cut
+        std = CUTS['grown']
+        if not plain and profile is None and _form(form) == _form(std['form']) and drawn_at is None and T == _rows(std['rows']):
+            import eye_set                                  # eye_set builds on this module
+            try: eye_set.jaw_line(self)
+            except ValueError as e: print(f'from_cuts: the face in clay does not fit these places, so the bare cuts are built ({e})')
+        if jaw is not None and not self._shaped:            # a saved head whose jaw_line was given by hand
+            import eye_set
+            eye_set.jaw_line(self, jaw)
         return self
 
     def _saved(self):
         """What builds this head from cuts again."""
-        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm}
+        return {'rows': [list(r) for r in self._cut], 'profile': None if self._points is None else [list(q) for q in self._points], 'form': self.form, 'mm': self._mm, **({'plain': True} if self._plain else {}), **({'jaw': self._jaw} if self._shaped else {}), **({'eye': self.socket['cut']} if getattr(self, 'socket', None) else {'eye': self.eye_cut} if getattr(self, 'eye_cut', None) else {})}
 
     def _move(self):
         v = [self.point(a, z, 0, True) for a, z in self._grid]
@@ -473,10 +488,12 @@ class Head:
         """Nose, lips and chin from a side drawing: the middle line of the face goes through it, and what that adds fades out to each side.
         points: (y, z, width) from below to above, in head heights: y as in the model (negative is forward), z up from the chin, width how
         far to each side it still shows (head.mm turns millimetres into head heights). Call it before anything is drawn on the face."""
+        if getattr(self, 'socket', None): raise ValueError('profile: give the side line before eye_set.socket cuts the eyes into the head')
         old, self._line = self._line, _side_line(points)
         try: _on_front(self, points)
         except ValueError: self._line = old; raise
         if hasattr(self, '_cut'): self._points, self._clamp = [tuple(q) for q in points], False
+        self._shaped = False                           # the skin is built again, from the cuts and this line
         self._move()
         if hasattr(self, '_cut'): self._unfold()
         return self
@@ -571,6 +588,7 @@ class Head:
     def point(self, a, z, out=0.0, features=False):
         """The same in world space, pushed out by `out` head heights."""
         p = self.local(a, z, features)
+        if getattr(self, '_shaped', False): p = p + self._clay(a, z)       # the face of eye_set.jaw_line
         if hasattr(self, '_cut') and abs(p.x) < 1e-9: p.x = 0.0        # the middle line: both sides mirror each other exactly
         if out:
             n = Vector((p.x * 1.05, p.y - .0, (z - .52) * (1.0 if z > .52 else .15)))
@@ -581,6 +599,9 @@ class Head:
         """Project a drawing (x right of the middle, z up from the chin, in head heights) straight back onto the face."""
         o = self.at + Vector((x, -2, z)) * self.size
         ok, p, n, _ = self.mesh.ray_cast(o, Vector((0, 1, 0)))
+        if getattr(self, 'socket', None):              # over an opening of eye_set.socket: the skin as it was before it
+            before = self.socket['surface'].tree.ray_cast(Vector((x, -3, z)), Vector((0, 1, 0)))[0]
+            if before is not None and (not ok or p.y > self.at.y + (before.y + .004) * self.size): ok, p = True, self.at + before * self.size
         if not ok: p, n = self.at + Vector((x, self.front(max(0, min(1, z))) * .6, z)) * self.size, Vector((0, -1, 0))
         return p + Vector((0, -1, 0)) * lift * self.size
 
@@ -1368,7 +1389,13 @@ EXPRESSIONS = ('blink.L', 'blink.R', 'brows up', 'brows angry', 'brows sad', 'sm
 def expressions(head, m, eye={}, lips={}):
     """The drawn face again, with shape keys: blink.L, blink.R, brows up, brows angry, brows sad, smile, sad, open, wide and round (an o).
     Call it instead of eyes() and mouth(), with the same dict of materials; eye and lips are the settings for those two. Every part that a key moves carries that key,
-    so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts."""
+    so express(parts, {'smile': 1, 'blink.L': .5}) sets a face, and the keys export to glTF and FBX as morph targets. Returns the parts.
+
+    On a head with sockets (eye_set.socket) it hands over to eye_set.expressions: eye takes cut, look, brow and brow_tilt, lips nothing, and the
+    head's own mesh comes back first among the parts, because its lids carry keys."""
+    if getattr(head, 'socket', None):                      # eyes set into the head bring their own keys
+        import eye_set
+        return eye_set.expressions(head, m, eye, lips)
     F = head.face; eye, lips = dict(eye), dict(lips); made = eyes(head, m, **eye); width, high, z = eye.get('width', F['eye_width']), eye.get('height', F['eye_height']), eye.get('z', F['eye_z']); x0, tilt = eye.get('x', F['eye_x']), math.radians(eye.get('tilt', F['eye_tilt']))
     if eye.get('open', 1) < .3: raise ValueError('expressions: build the eyes open (open=.3 or more); blink closes them')
     bpy.context.view_layer.update()
@@ -1403,10 +1430,30 @@ def expressions(head, m, eye={}, lips={}):
     return made
 
 
+# keys of eyes set into the head that pull one lid two ways
+_CANNOT = (('blink.L', 'happy.L'), ('blink.R', 'happy.R'))
+
+
 def express(parts, face, frame=None):
-    """Set an expression on the parts from expressions(): {'smile': .8, 'open': .3}. Keys not named go to 0. frame: also key it there."""
-    keys = [k for o in parts if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]]; have = {k.name for k in keys}; odd = set(face) - have
+    """Set an expression on the parts from expressions(): {'smile': .8, 'open': .3}. Keys not named go to 0. frame: also key it there.
+    Eyes set into a head have 'angry' and 'surprise' for each eye (.L, .R); the bare name sets both, and each is turned down as its eye shuts.
+    There the bare 'angry' sets 'brows angry' with it, unless you give that yourself."""
+    keys = [k for o in parts if o.type == 'MESH' and o.data.shape_keys for k in o.data.shape_keys.key_blocks[1:]]; have = {k.name for k in keys}
+    face = dict(face)
+    if 'angry' in face and 'angry' not in have and 'brows angry' in have: face.setdefault('brows angry', face['angry'])      # a calm brow over an angry lid reads as calm
+    for name in ('angry', 'surprise'):                      # both eyes at once
+        if name in face and name not in have and name + '.L' in have:
+            v = face.pop(name)
+            for side in '.L', '.R': face.setdefault(name + side, v)
+    odd = set(face) - have
     if odd: raise ValueError(f'express: no key called {", ".join(sorted(odd))} here. There are: {", ".join(sorted(have)) or "none"}')
+    on = {k for k, v in face.items() if v}
+    for a, b in _CANNOT:
+        if a in on and b in on: raise ValueError(f'express: {a!r} and {b!r} do not go together: both move the same lids, each its own way. Set one of them')
+    for side in '.L', '.R':                                 # shutting lids leave less room for a look of the eye: both at once would cross them
+        open_ = max(0.0, 1.0 - face.get('blink' + side, 0) - face.get('happy' + side, 0))
+        for name in ('angry' + side, 'surprise' + side):
+            if name in face: face[name] = face[name] * open_
     for k in keys:
         k.value = face.get(k.name, 0)
         if frame is not None: k.keyframe_insert('value', frame=frame)

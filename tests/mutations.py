@@ -6135,7 +6135,7 @@ FIXES = [
      'return lambda world: Vector(np.array((*world, 1.0)) @ A)', 'return lambda world: (Vector(world) - head.at) / head.size',
      'test_faces', 'turned, moved, scaled'),
     ('face check: names figure did not give are left out', [C + 'figure_check.py'],
-     "o.type != 'MESH' or kind not in _DRAWN + ('ear', 'ear in'): left_out", "o.type != 'MESH': left_out",
+     "o.type != 'MESH' or kind not in _DRAWN + ('ear', 'ear in') + (_IN_SOCKET + ('mouth inside', 'mouth tongue') if sockets else ()):", "o.type != 'MESH':",
      'test_faces', 'turned, moved, scaled'),
     ('face check: the right eye is looked at too', [C + 'figure_check.py'],
      "    for side in ('.L', '.R'):\n        white = front.get", "    for side in ('.L',):\n        white = front.get",

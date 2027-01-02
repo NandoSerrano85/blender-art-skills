@@ -623,11 +623,13 @@ def _look(path, objects, copied, baked, notes, unit):
 
 
 def _gltf(path, opts, apply_modifiers, compress, instancing):
+    # normals held in the object (a head with eyes set in, after toon.round_normals) stay: the morph targets' own would shade a blink in patches
+    held = {'export_morph_normal': False} if any(o.type == 'MESH' and o.data.shape_keys and (n := o.data.attributes.get('custom_normal')) and n.data_type == 'FLOAT_VECTOR' for o in bpy.context.selected_objects) else {}
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB' if path.lower().endswith('.glb') else 'GLTF_SEPARATE', use_selection=True,
                               export_apply=apply_modifiers, export_yup=True, export_extras=True, export_lights=opts['lights'], export_cameras=opts['cameras'],
                               export_import_convert_lighting_mode='SPEC', export_animations=opts['animate'], export_anim_slide_to_zero=opts['slide'], export_anim_single_armature=False,
                               export_rest_position_armature=True, export_image_format='AUTO', export_draco_mesh_compression_enable=compress == 'draco',
-                              export_gpu_instances=instancing, export_tangents=opts['tangents'])
+                              export_gpu_instances=instancing, export_tangents=opts['tangents'], **held)
 
 
 def _fbx(path, opts, apply_modifiers, unreal, still, notes):
