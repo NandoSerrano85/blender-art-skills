@@ -438,7 +438,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'garment', 'loose', 'export', 'particle_check', 'house_check', 'game')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'garment', 'loose', 'export', 'particle_check', 'gamedata', 'house_check', 'game')
 
 
 def plain_notes(text):

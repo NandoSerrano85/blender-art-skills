@@ -213,7 +213,7 @@ The six-head default itself lost room against `main` (elbows, knees and trunk ke
 
 ## Exported files: what is checked, and by what
 
-Four things are asked of a .glb, and each has its own tool.
+Each of these is asked of a .glb, and each has its own tool.
 
 | Question | Tool | In the suite |
 |---|---|---|
@@ -221,6 +221,7 @@ Four things are asked of a .glb, and each has its own tool.
 | Is the file sound glTF 2.0? | The Khronos glTF validator, through `tests/validate_gltf.js`: `npm install --no-save --prefix tests gltf-validator@2.0.0-dev.3.10` | Yes. One case in `test_animation.py` needs it and fails under `--strict` without it; the cel cases use it when it is there |
 | How does a web viewer show it? | `node tests/view_gltf.js file.glb 1`: three.js in a headless browser, which prints what each mesh became and saves a picture. `--decoders` sets its Draco and meshopt decoders | Yes: `test_viewers.py`. Needs `three` and Playwright; CI installs both |
 | Is the look file enough to draw the look? | `tests/look_three.js`: a shader written from the file's formula draws the `.glb` in three.js, and the picture is held against Blender's render away from its edges | Yes: `test_viewers.py`. Needs `three`, Playwright and Eevee |
+| Do sockets stand where they stood, and do events and properties arrive? | `tests/test_handover.py` reads the files, and `tests/socket_godot.gd` asks Godot where each socket and the tip of a blade on it are on posed frames, with the two import settings of the page (the animation FPS and the optimizer); `tests/sword_godot.gd` runs the Godot script of the page | Yes: `test_handover.py`. The engine case needs Godot 4 |
 | How does a game engine show it? | `tests/look_godot.gd`: Godot 4 imports the file as a game would, prints what each mesh became after the clips ran, and saves a picture when it has a screen | Yes: `test_viewers.py`, facts only (no screen). Needs Godot 4, named by `GODOT` or on the path; CI downloads 4.6 |
 | Does a drawn meadow arrive with its shader? | `skills/blender-nature/scripts/meadow.gd` in a project: Godot 4 builds the meadow, compiles `meadow.gdshader` and places the grass | Yes: `test_meadow_game.py`, headless: the shader compiles; drawn with software Vulkan under xvfb. A picture needs the Forward+ renderer and a screen |
 
