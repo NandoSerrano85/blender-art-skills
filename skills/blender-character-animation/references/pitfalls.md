@@ -1,6 +1,6 @@
 # Pitfalls: rigging and animation
 
-What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will.
+What goes wrong, why, and how to put it right. "Caught by" names the check in this skill's scripts that reports it; "eye" means only looking at a render will. Four-legged animals have their own table in `references/four-legs.md`.
 
 ## Skeleton
 
