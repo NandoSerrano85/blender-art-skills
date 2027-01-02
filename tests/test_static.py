@@ -12,12 +12,12 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); SKILLS = os.
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 NAMES = sorted(d for d in os.listdir(SKILLS) if os.path.isfile(os.path.join(SKILLS, d, 'SKILL.md')))
 CHECK = {'blender-architecture': 'house_check', 'blender-modeling': 'mesh_check', 'blender-character-modeling': 'figure_check', 'blender-textures': 'material_check', 'blender-lighting-render': 'shot_check',
-         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review', 'blender-nature': 'nature_check', 'blender-environments': 'environment_check', 'blender-presentation': 'show_check', 'blender-export': 'export'}
+         'blender-cel-shading': 'cel_check', 'blender-character-animation': 'rig_check', 'blender-art-director': 'review', 'blender-nature': 'nature_check', 'blender-environments': 'environment_check', 'blender-presentation': 'show_check', 'blender-export': 'export', 'blender-particles': 'particle_check'}
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'tools'))
 import package                                              # the one table of files that two skills share, and which skill owns each
 MAX_SKILL_LINES, MAX_PITFALL_LINES = 120, 130
 HELPERS = {'blender-architecture': ('check',), 'blender-modeling': ('face_islands', 'triangles', 'as_rendered', 'as_drawn', 'crossing', 'untangle'), 'blender-character-modeling': ('other_side', 'check'), 'blender-cel-shading': ('shell_width',), 'blender-textures': ('kind_of', 'material_notes'), 'blender-character-animation': ('other_side', 'skins', 'weights', 'bends', 'triangles_kept', 'cut_for_fbx', 'out_of_edit'),
-           'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown'), 'blender-presentation': ('contrast',)}      # public functions of a check that report nothing themselves, or only call the ones that do
+           'blender-art-director': ('load', 'save', 'fit', 'grey', 'shoot'), 'blender-nature': ('outline', 'crown'), 'blender-presentation': ('contrast',), 'blender-particles': ('pieces', 'look')}      # public functions of a check that report nothing themselves, or only call the ones that do
 
 
 def read(*parts):
@@ -438,7 +438,7 @@ def _():
     metric('eval cases', n, better='higher')
 
 
-CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'garment', 'export', 'house_check')
+CHECKERS = ('mesh_check', 'material_check', 'rig_check', 'figure_check', 'cel_check', 'shot_check', 'uv_bake', 'intake', 'leaving', 'motion', 'review', 'quads', 'hero', 'nature_check', 'environment_check', 'show_check', 'look', 'joints', 'gait', 'drawing', 'garment', 'export', 'particle_check', 'house_check')
 
 
 def plain_notes(text):
@@ -773,9 +773,76 @@ def out_of_date(entries):
 @case('every entry of the planted table finds its line exactly once in each of its files, so that none goes out of date unseen')
 def _():
     import mutations
-    old = out_of_date(mutations.FIXES); expect(not old, f'point each at its line as it is now (tests/mutations.py): {old}')
+    old = out_of_date(mutations.FIXES); expect(not old, f'point each at its line as it is now (tests/mutations.py or a file in tests/faults/): {old}')
     made = [('gone', ['tests/run.py'], 'no such line ' + 'anywhere', '', 'test_static', 'x'), ('twice', ['tests/run.py'], 'import', '', 'test_static', 'x'), ('once', ['tests/run.py'], 'def shared(', '', 'test_static', 'x')]
     expect(out_of_date(made) == ['gone', 'twice'], f'a line that is gone or stands twice is not noticed: {out_of_date(made)}')
+
+
+def _fault_file(folder, name, text):
+    with open(os.path.join(folder, name), 'w', encoding='utf-8') as f: f.write(text)
+
+
+@case('the fault table takes every file in tests/faults/ in the order of their names, and a run from a copy finds them')
+def _():
+    import shutil, subprocess, tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        tests = os.path.join(tmp, 'tests'); faults = os.path.join(tests, 'faults'); kit = os.path.join(tmp, 'skills', 'blender-cel-shading', 'scripts')
+        os.makedirs(faults); os.makedirs(kit); shutil.copy(os.path.join(ROOT, 'tests', 'mutations.py'), tests)
+        _fault_file(kit, 'zzneedle.py', 'a = 1\nb = 1\nc = 1\nd = 1\n')
+        _fault_file(tests, 'test_zz.py', 'import os\nhere = os.path.dirname(os.path.abspath(__file__))\nbad = "2" in open(os.path.join(here, "..", "skills", "blender-cel-shading", "scripts", "zzneedle.py")).read()\n'
+                    'print(f"[test] test_zz: {int(not bad)} passed, {int(bad)} failed, 0 skipped on Blender 5.3.1")\nraise SystemExit(int(bad))\n')
+        for v in 'cadb':                    # written out of order, each with the short name of a folder and no import
+            _fault_file(faults, f'{v}.py', f'FIXES = [("zzneedle {v}", [K + "zzneedle.py"], "{v} = 1", "{v} = 2", "test_zz", "x")]\n')
+        def run(*args):
+            p = subprocess.run([sys.executable, os.path.join(tests, 'mutations.py'), '-j', '1', 'zzneedle', *args], capture_output=True, text=True, timeout=120)
+            expect(p.returncode == 0, p.stdout[-400:] + p.stderr[-400:]); return re.findall(r'(?m)^caught +zzneedle (\w)', p.stdout), p.stdout
+        names, said = run(); expect(names == ['a', 'b', 'c', 'd'] and '4 of 4 fixes' in said, said[-400:])
+        names, said = run('--share', '2/2'); expect(names == ['b', 'd'], said[-400:])
+        _fault_file(faults, 'e.py', 'FIXES = [\n')
+        p = subprocess.run([sys.executable, os.path.join(tests, 'mutations.py'), 'zzneedle'], capture_output=True, text=True, timeout=120)
+        expect(p.returncode == 1 and p.stderr.startswith('tests/faults/e.py does not load') and 'SyntaxError' in p.stderr and 'Traceback' not in p.stderr and not p.stdout, f'one sentence, no traceback: {p.stdout[-200:]}{p.stderr[-400:]}')
+
+
+@case('a fault file that cannot be taken whole stops the table with its name, and two faults of one name with both places')
+def _():
+    import mutations, shutil, tempfile
+    one_of = lambda what: f'FIXES = [({what!r}, ["f.py"], "a", "b", "test_x", "y")]\n'
+    old = [('old', ['f.py'], 'a', 'b', 'test_x', 'y')]
+    def told(files, *words, before=old):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items(): _fault_file(folder, name, text)
+            try: got = mutations.table(before, folder, {})
+            except ValueError as e: expect(all(w in str(e) for w in words), f'{files}: says {e}'); return
+            except SystemExit: expect(False, f'{files}: ends the run')
+            expect(not words, f'{files}: taken as {[e[0] for e in got]}'); return got
+    got = told({'a.py': one_of('new')}); expect([e[0] for e in got] == ['old', 'new'], f'the old table stands first: {got}')
+    told({'a.py': 'FIXES = (("new", ["f.py"], "a", "b", "test_x", "y"),)\n'}, 'tests/faults/a.py', 'no FIXES')
+    for text in ('', 'x = 1\n', 'FIXES = []\n', 'FIXES = ()\n'): told({'a.py': one_of('new'), 'b.py': text}, 'tests/faults/b.py', 'no FIXES')
+    for text in ('FIXES = [\n', 'FIXES = [NO_SUCH_NAME]\n', 'import no_such_module\n', 'raise SystemExit(0)\n'): told({'b.py': text}, 'tests/faults/b.py', 'does not load', 'line 1')
+    for name in ('b.txt', 'b.py.orig', 'b.PY', '.b.py.swp'): told({name: one_of('new')}, f'tests/faults/{name}', 'not a .py file')
+    with tempfile.TemporaryDirectory() as folder:
+        os.mkdir(os.path.join(folder, 'sub'))
+        try: mutations.table(old, folder, {}); expect(False, 'a folder is passed over')
+        except ValueError as e: expect('tests/faults/sub is not a .py file' in str(e), str(e))
+    for text in ('FIXES = [("short", ["f.py"])]\n', 'FIXES = [("no file", [], "a", "b", "test_x", "y")]\n', 'FIXES = [("bare", "f.py", "a", "b", "test_x", "y")]\n', 'FIXES = [("seven", ["f.py"], "a", "b", "test_x", "y", "z")]\n'):
+        told({'b.py': text}, 'tests/faults/b.py, entry 1')
+    told({'a.py': one_of('new'), 'b.py': one_of('new')}, "'new'", 'tests/faults/a.py, entry 1', 'tests/faults/b.py, entry 1')
+    told({'a.py': one_of('new'), 'b.py': one_of('old')}, "'old'", 'tests/mutations.py, entry 1', 'tests/faults/b.py, entry 1')
+    told({'a.py': 'FIXES = [("two", ["f.py"], "a", "b", "test_x", "y")] * 2\n'}, "'two'", 'tests/faults/a.py, entry 1', 'tests/faults/a.py, entry 2')
+    told({}, "'old'", 'tests/mutations.py, entry 1', 'tests/mutations.py, entry 2', before=old * 2)
+    with tempfile.TemporaryDirectory() as folder:
+        os.mkdir(os.path.join(folder, '__pycache__')); _fault_file(folder, '.DS_Store', 'x')
+        expect(mutations.table(old, folder, {}) == old, 'what Python and macOS leave behind is not a fault file')
+    names = {'RIG': ['skills/x/a.py', 'skills/y/a.py']}
+    change = 'RIG += ["skills/z/a.py"]\nFIXES = [({!r}, RIG[:], "a", "b", "test_x", "y")]\n'
+    with tempfile.TemporaryDirectory() as folder:
+        for name in ('a', 'b'): _fault_file(folder, name + '.py', change.format(name))
+        got = mutations.table(old, folder, names)
+        expect([len(e[1]) for e in got[1:]] == [3, 3] and len(names['RIG']) == 2, f'what one file changes, no one else sees: {got}, {names}')
+    made = {'K': 'skills/k/', 'RIG': ['skills/a.py'], 'PAIR': ('skills/a.py', 'skills/b.py'), 'NONE': [], 'MIXED': ['skills/a.py', 'tests/b.py'], 'TESTS': 'tests/', 'low': 'skills/', 'LIMIT': 3}
+    expect(sorted(mutations.folders(made)) == ['K', 'PAIR', 'RIG'], f'{sorted(mutations.folders(made))}')
+    twelve = {'A', 'C', 'D', 'E', 'K', 'L', 'M', 'N', 'P', 'T', 'RIG', 'LEAVING'}      # a skill's new short name need not be added here
+    expect(twelve <= set(mutations.FOLDERS) and 'ROOT' not in mutations.FOLDERS, f'every folder name is handed over: {sorted(mutations.FOLDERS)}')
 
 
 @case('every test file says how long it takes, so that CI can spread the files evenly')
