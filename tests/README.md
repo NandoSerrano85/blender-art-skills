@@ -57,6 +57,11 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 
 | Check | Line | Source |
 |---|---|---|
+| `house_check.scale`: a door leaf | under 1.8 m or 0.6 m wide is a must fix; under 1.95 or 0.7, or over 2.5 or 1.25, a should fix | House, round a person of 1.7 m |
+| `house_check.scale`: floor to ceiling | under 2.1 m must fix, over 4.5 m should fix | House |
+| `house_check.walls`: thickness | under 8 cm | House |
+| `house_check.stairs`: rise, going, 2 rises and a going, pitch | must fix over 25 cm rise or under 18 cm going; should fix over 22.2, under 21.8, outside 55 to 70 cm, over 42 degrees | England's private stair, read in search summaries only (`research_notes/Architecture/note.md`); the must fix lines are house values |
+| `house_check.texture`: brick, tile and board size | more than 25 % off | House |
 | `cel_check.check`: an outline in the mesh against the width asked, once the modifiers have run | under 80 % or over 125 % | House: a sphere of 32 segments under two levels of Subdivision keeps 99 %, a cube keeps 49 % |
 | `rig_check`: bones on one point | more than 4 | Published: the limit of glTF's first weight set and of most game engines |
 | `material_check`: base colour of a non-metal | darker than 30 or brighter than 243 of 255 | Published guidance (Adobe gives 30 to 240, Unity 50 to 243); the outer pair is used |
