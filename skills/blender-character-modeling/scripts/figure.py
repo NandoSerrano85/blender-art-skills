@@ -475,7 +475,8 @@ def _past_ears(head, path):
     need = [(q.z, max(0.0, reach(q.z) + .022 - abs(q.x))) for q in Q if low < q.z < high and -.12 < q.y < .22]
     out = []
     for p, q in zip(fine, Q):                # eased in and out above and below, so that the lock swells round the ear and does not kink
-        push = max((d * max(0.0, 1 - ((q.z - z) / .16) ** 2) for z, d in need), default=0) if -.12 < q.y < .22 else 0
+        side = min(1.0, max(0.0, min(q.y + .17, .30 - q.y) / .10))             # eased front to back too: a sharp edge here jags every lock that crosses it
+        push = max((d * max(0.0, 1 - ((q.z - z) / .16) ** 2) for z, d in need), default=0) * side * side * (3 - 2 * side)
         out.append(p + Vector((math.copysign(push, q.x) * head.size, 0, 0)))
     return out
 
@@ -528,7 +529,8 @@ def _fall(D, via, tip, z_end, off, flick=0.0, stand=0.0, sway=0.0, curl=0.0, wav
     a, b, c = _way(*_WHORL), _way(*via), _way(*tip); P = []; root, mid, end = off
     for i in range(points):
         t = i / (points - 1); u = a.slerp(b, t).slerp(b.slerp(c, t), t)
-        turn = math.radians(curl * t ** 3 + wave * math.sin(math.tau * t)); x, y = u.x, u.y - 0.0
+        turn = math.radians(curl * t * t * (3 - 2 * t) + wave * math.sin(math.tau * t) * math.sin(math.pi * t))      # flat at both ends: a kink there creases the lock
+        x, y = u.x, u.y
         u = Vector((x * math.cos(turn) - y * math.sin(turn), x * math.sin(turn) + y * math.cos(turn), u.z))
         e = min(1.0, t / .6); e = e * e * (3 - 2 * e)
         P.append(D.point(u, root + (mid - root) * e + (end - mid) * t ** 3 + stand * t ** 3))
@@ -537,15 +539,27 @@ def _fall(D, via, tip, z_end, off, flick=0.0, stand=0.0, sway=0.0, curl=0.0, wav
         o = Vector((q.x, q.y - D.c.y, 0)).normalized(); r = math.hypot(q.x, q.y - D.c.y); drop = q.z - z_end
         for i in range(1, 7):
             t = i / 6; far = r * (1 - .20 * min(1.2, drop * t / .55) ** 2) + flick * t ** 3       # drawn in by height, so that a short lock stays outside a long one
-            swing = sway * math.sin(math.tau * .8 * t) + math.radians(curl) * r * .5 * t ** 2
+            swing = sway * math.sin(math.pi * t) ** 2 + math.radians(curl) * r * .5 * t ** 2 * min(1.0, drop / .55)
             P.append(Vector((o.x * far - o.y * swing, D.c.y + o.y * far + o.x * swing, q.z - drop * t)))
     return [D.world(p) for p in P]
+
+
+def _even(path, n):
+    """The same smooth path as n + 1 points equally far apart along it."""
+    L = build.spline(path, 8); far = [0.0]
+    for a, b in zip(L, L[1:]): far.append(far[-1] + (b - a).length)
+    out, j = [], 0
+    for i in range(n + 1):
+        d = far[-1] * i / n
+        while j < len(L) - 2 and far[j + 1] < d: j += 1
+        out.append(L[j].lerp(L[j + 1], min(1.0, (d - far[j]) / max(far[j + 1] - far[j], 1e-9))))
+    return out
 
 
 def _round(D):
     """For lock(hug=): bends each cross section round the dome, and round the neck where the lock hangs below it."""
     S = D.head.size
-    def far(u): return max(D.reach(u), D.skin(u) + D.gap)
+    far = D.reach                                               # the dome alone: the skull's own bumps would tear the edges of a lock
     def move(middle, q):
         P = (middle - D.head.at) / S; Q = (q - D.head.at) / S; u = (P - D.c).normalized(); v = (Q - D.c).normalized()
         over = (P - D.c).length - far(u); lift = (Q - P).dot(u); dome = D.c + v * (far(v) + over + lift)
@@ -559,7 +573,7 @@ def _round(D):
 def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11, sides=True, width=.20, lift=.055, flick=.05, seed=2, wild=.5):
     """A whole head of hair: a dome over the skull, widest at the ears, with every lock starting at one whorl a little behind the top,
     lying on the dome and leaving it only toward its point. A cap under them; the back in two layers, long locks under shorter ones; one
-    clear lock before each ear; the fringe in two or three groups, its longest point at the brow; three thin strays. part: where the
+    clear lock before each ear; the fringe in two or three groups, its points at the brow, the outer ones longer. part: where the
     parting is, -1 to 1 across the forehead. length: how far it hangs below the jaw. wild: 0 smooth to 1 ruffled (a higher crown, ends
     further off). Change fringe and sides by hand with lock(on_head(...)): few big locks, some middle, a thin stray or two, read as
     designed. Equal ones read as a comb."""
@@ -567,6 +581,9 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     r = random.Random(seed); S = head.size; made = []
     D = _Dome(head, lift, lift * (.80 + .80 * wild))
     middle = D.world(D.c); out = lambda p: p - middle; hug = _round(D)
+
+    def tiled(by):                                          # a lock laid like a roof tile, one edge over its neighbour: two at one depth cross in zigzags
+        return lambda p: (p - middle).normalized() + Vector((0, 0, 1)).cross(p - middle).normalized() * by
 
     # the cap: fills between the locks, from the hairline to the top, just under them
     N, M = 64, 26; v = []; hl = lambda a: .80 if abs(a) < .62 else .80 - .32 * min(1, (abs(a) - .62) / .75)      # the cap stops at the hairline
@@ -579,10 +596,12 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     f = [(j * (M + 1) + i, ((j + 1) % N) * (M + 1) + i, ((j + 1) % N) * (M + 1) + i + 1, j * (M + 1) + i + 1) for j in range(N) for i in range(M)]
     cap = build.add('hair cap', v, f, material=material); build._outward(cap); made.append(cap)
 
-    def add(name, via, tip, z_end, wide, off=(-.014, .004, .004), ridge=.030, bend=True, **kw):
+    def add(name, via, tip, z_end, wide, off=(-.014, .004, .004), ridge=.030, bend=True, tile=0.0, **kw):
         path = {k: kw.pop(k) for k in ('flick', 'stand', 'sway', 'curl', 'wave') if k in kw}
         path = _fall(D, via, tip, z_end, off, **path)
-        made.append(lock(name, _past_ears(head, path) if name.startswith('hair') else path, wide * S, min(.5, ridge * 2 / wide), out, material=material, hug=hug if bend else None, **kw))
+        path = _even(path, 44)                                  # lock() tapers by point (crowded ones make a blunt knob), and these are too close for _past_ears to split
+        if head.face_given and name.startswith('hair'): path = _past_ears(head, path)
+        made.append(lock(name, path, wide * S, min(.5, ridge * 2 / wide), tiled(tile) if tile else out, material=material, hug=hug if bend else None, steps=1, **kw))
 
     def level(a, z):                                        # how far up from level, at azimuth a, the dome is at height z
         low, high = -37.0, 70.0
@@ -595,13 +614,13 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
     for i in range(under):
         t = i / (under - 1) * 2 - 1; a = 180 + t * 78 + jit(4); big = (1.08, .92, 1.15, .90, 1.05)[i % 5]
         end = -length + .03 + .05 * abs(t) + jit(.035) * (.5 + wild)
-        add(f'hair back.{i}', (180 + t * 58, 26), (a, level(a, max(end, .44))), end, width * 1.85 * big, (-.018, -.012, -.012), .028,
-            flick=flick * r.uniform(-1.2, .8), sway=.028, curl=t * 12 + jit(3), wave=4, root=.24, full=.58)
+        add(f'hair back.{i}', (180 + t * 58, 26), (a, level(a, max(end, .44))), end, width * 1.85 * big, (-.020, -.010, -.012), .026,
+            tile=.12 if t > 0 else -.12, flick=flick * r.uniform(-.8, 0), sway=.028, curl=t * 12 + jit(3), wave=4, root=.24, full=.58)
     for i in range(over):
         t = (i + .5) / over * 2 - 1; a = 180 + t * 84 + jit(7); big = (1.34, .84, 1.12, .78, 1.22, .92)[i % 6]
         end = .22 + .10 * (i % 2) + jit(.05) * (.5 + wild) - length * .3
-        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big, (-.014, .032, .048), .038,
-            sway=.020, curl=t * 14 + 6 + jit(4), wave=5, root=.22, full=.52)
+        add(f'hair back.{under + i}', (180 + t * 60, 36), (a, level(a, max(end, .46))), end, width * 1.62 * big, (-.006, .040, .038), .036,
+            tile=.12 if t > 0 else -.12, sway=.020, curl=t * 14 + 6 + jit(4), wave=5, root=.22, full=.42)
     for i, a in enumerate((158, 184, 207)):                     # short ones under them at the nape, so that no notch opens between two points
         add(f'hair under.{i}', (a, 10), (a, level(a, .50)), -.01 - length * .5 + jit(.02), width * 1.5 * (1.0, 1.18, .9)[i], (-.046, -.040, -.036), .020, root=.40, full=.68)
     if sides:
@@ -610,20 +629,17 @@ def hair(head, material, fringe=7, fringe_z=None, part=.12, length=.12, back=11,
             add(f'hair side.0{n}', (s * 132, 24), (s * 108, level(s * 108, .46)), -length + .02 + jit(.03), width * 1.35, (-.014, .004, .008), flick=-.02, curl=-s * 8, root=.22, full=.50)
             add(f'hair side.1{n}', (s * 100, 40), (s * 88, level(s * 88, .50)), .14 - length + jit(.03), width * 1.35, (-.018, -.006, -.006), flick=-.02, curl=-s * 4, root=.24, full=.55)    # over the ear, filling behind the front lock
             # the one lock before the ear, temple to jaw
-            add(f'hair side.2{n}', (s * 66, 38), (s * 67, level(s * 67, .52)), .11 - length * .6 + jit(.02), width * .95 * r.uniform(.95, 1.05), (-.012, .018, .024), .038,
-                flick=-.035, curl=-s * 5, root=.30, full=.52)
+            add(f'hair side.2{n}', (s * 62, 36), (s * 60, level(s * 60, .52)), .22 - length * .6 + jit(.015), width * 1.35 * r.uniform(.96, 1.04), (-.012, .022, .026), .036,
+                flick=-.02, curl=-s * 3, root=.30, full=.55)
     # the fringe: groups that overlap at the root and part at the points, each point turned to one side
     p0 = part * 34
-    plan = ((-.98, .075, 1.05, -1), (-.62, .095, .90, -1), (-.34, .040, 1.22, -1), (-.10, .110, .80, -1), (.14, .000, 1.15, 1), (.52, .065, 1.05, 1), (.96, .065, 1.10, 1))
+    plan = ((-1.0, -.085, .95, -1), (-.68, -.030, .70, -1), (-.38, .000, 1.34, -1), (-.10, -.012, .66, -1), (.17, -.004, 1.20, 1), (.52, .014, .68, 1), (.98, -.085, 1.12, 1))
     for i in range(fringe):
         at, up, big, turn = plan[round(i * (len(plan) - 1) / max(fringe - 1, 1))]
         a = at * 50 + jit(2.5); z1 = fringe_z + up + jit(.012) * wild; side = turn if abs(at) > .2 else (1 if a > p0 else -1)
         via = (p0 + (a - p0) * .55 - side * 6, 48 + 140 * (fringe_z - .52))      # eyes that sit higher or lower lift or drop the whole lock
-        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1 + .03)), 9, width * big * 1.12, (-.010, .056 + .010 * (i % 2), .052), .030,
+        add(f'fringe.{i}', via, (a - side * 5, level(a - side * 5, z1)), 9, width * big * 1.12, (-.010, .056 + .010 * (i % 2), .052), .030,
             curl=side * (15 + jit(4)), root=.24, full=.56)
-    # three thin ones that leave the outline: a curl at the whorl, one low on each side
-    for i, (via, tip, st) in enumerate((((205, 80), (280, 52), .11), ((112, 46), (132, 22), .08), ((-118, 40), (-100, 20), .07))):
-        add(f'hair stray.{i}', via, tip, 9, width * .30, (-.010, .010, .012), .012, bend=False, stand=st * (.6 + .8 * wild), curl=(70, -34, 38)[i], root=.35, full=.40)
     return made
 
 
