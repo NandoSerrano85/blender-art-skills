@@ -448,12 +448,13 @@ def _():
     held = {'colour': [255, 0, 0], 'stats': {'hp': 3, 'tags': ['a']}, 'rows': [{'n': 1}, {'n': 2}], 'empty': [], 'label': 'r\u00e9sum\u00e9 \u00e9\u00e9\u00e9', 'share': .25, 'on': True, 'pair': [1, 2]}
     for k, v in held.items(): box[k] = v
     for i in range(7): box[f'mine{i}'] = i
-    box['parts'] = 'mine'
+    box['parts'] = 'mine'; box['kit figure'] = 'body'
     g, f = both(rig, props=tuple(held))
     expect(g['properties'] == {'root': held} and not findings(g), f'on the mesh and not on the joint of the same name: {g["properties"]}: {findings(g)}')
     written = [n for n in gltf_json(out('both.glb'))['nodes'] if n.get('extras')]; expect(len(written) == 1 and 'mesh' in written[0], f'on one node, the mesh\'s: {written}')
     got = f['properties']['root']; expect(not findings(f) and got['colour'] == [255.0, 0.0, 0.0] and json.loads(got['stats']) == held['stats'] and json.loads(got['rows']) == held['rows'] and got['empty'] == '[]' and got['label'] == held['label'], f'{got}: {findings(f)}')
     expect(says(g, 'and 2 more', severity='note') and says(g, 'names the kit uses', 'parts', severity='note'), f'{g["notes"]}')
+    expect(not says(g, 'names the kit uses', 'kit figure', severity='note') and not says(g, 'names the kit uses', 'order', severity='note'), f'what every figure of the kit carries is not named: {g["notes"]}')
     with open(out('both.glb'), 'rb') as fh: head = fh.read(20)
     expect(int.from_bytes(head[12:16], 'little') % 4 == 0, 'the JSON of a .glb ends on a multiple of four bytes, accents and all')
     carried = gamedata.Carried(rig, [box], ('share', 'on'))

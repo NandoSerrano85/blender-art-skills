@@ -16,6 +16,8 @@ FORMAT = 'blender-art-skills events'
 # what the kit writes on objects for its own use: nobody needs to hear that these stay behind
 KIT = {'socket', 'clip', 'order', 'joints', 'kit figure', 'hand poses', 'ink', 'ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'outline', 'intake_saved_by', 'nature', 'made_as', 'shade',
        'lowpoly', 'hero', 'hero asset', 'hero files', 'hero target', 'parts', 'wrapper', 'studio', 'cycles', 'fourlegs'}
+# of those, the names nobody types by chance: a clean figure of the kit carries them, and an export of one has nothing to say about them
+MARKS = {'socket', 'clip', 'kit figure', 'ink_mesh', 'ink_mesh_scale', 'ink_mesh_taper', 'intake_saved_by', 'made_as', 'fourlegs', 'hand poses', 'hero asset', 'hero files', 'hero target'}
 TURN = Matrix.Rotation(math.pi / 2, 4, 'X')          # a node under a bone keeps Blender's axes in an FBX (Z up): turned so that it has the file's
 
 
@@ -266,7 +268,7 @@ class Carried:
         own_names = set()
         for o in self.things:
             left = [k for k in own(o) if k not in self.props]
-            own_names.update(k for k in o.keys() if k in KIT and k != 'socket' and k not in self.props)
+            own_names.update(k for k in o.keys() if k in KIT - MARKS and k not in self.props and not (k == 'order' and o == self.rig))          # order: motion.rig's own list
             if left: self.notes.append(note(f'the custom propert{"y" if len(left) == 1 else "ies"} {", ".join(left[:5])}{f" and {len(left) - 5} more" if len(left) > 5 else ""} of {self.name(o)} {"is" if len(left) == 1 else "are"} not in the file', 'Name what the game needs in props='))
         if own_names: self.notes.append(note(f'also not in the file, under names the kit uses for itself: {", ".join(sorted(own_names))}', 'If one is yours, name it in props='))
         for k in self.props:

@@ -164,4 +164,6 @@ FIXES = [
      "with gamedata.only_properties(None):", "with contextlib.nullcontext():", T, 'whole numbers or a dict'),
     ('handover: a helper root is not counted as a bone too many', M,
      "if b.use_deform or any(c.use_deform for c in b.children_recursive)] if any(", "if b.use_deform] if any(", T, 'helper root'),
+    ('handover: what every figure of the kit carries is not named', D,
+     "k in KIT - MARKS and k not in self.props", "k in KIT and k not in self.props", T, 'values in both formats'),
 ]
