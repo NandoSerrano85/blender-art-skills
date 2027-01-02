@@ -3,7 +3,7 @@ shapes are plain ones with known answers, so no picture is needed; one case dres
 """
 SECONDS = 60
 import contextlib, io, json, math, struct, time
-from harness import case, expect, metric, main, use, out, reset
+from harness import case, expect, metric, main, use, out, reset, pixels
 use('blender-cel-shading', 'blender-modeling', 'blender-character-modeling', 'blender-character-animation')
 import bpy
 import numpy as np
@@ -38,8 +38,14 @@ def belted(proud=.012, rows=340):
     return tube('body', .15, 0, 1.7, rows), tube('belt', .15 + proud, .825, .875, 1)
 
 
-def read(obj, name='shade'):
+def raw(obj, name):
     return np.array([x.value for x in obj.data.attributes[name].data])
+
+
+def read(obj, name='shade'):
+    """The map as the shader takes it: the paint, and 0 where a worked-out shade lies on it."""
+    v = raw(obj, name)
+    return np.where(raw(obj, name + ' edge') > 0, 0.0, v) if name + ' edge' in obj.data.attributes else v
 
 
 def heights(obj): return np.array([(obj.matrix_world @ v.co).z for v in obj.data.vertices])
@@ -85,12 +91,17 @@ def _():
     expect(shaded(body).any(), 'a skipped belt named in power casts nothing')
 
 
-@case('a blocker of power 0.3 lowers the map by no more than 0.3 of what power 1 does')
+@case('power sets how wide a blocker casts, and hair that swings casts narrower unasked')
 def _():
-    body, belt = belted(); t.contact([body], [belt]); full = .5 - read(body)
-    body, belt = belted(); t.contact([body], [belt], power={'belt': .3}); weak = .5 - read(body)
-    expect(full.max() > .45, f'power 1 lowers the map by only {full.max():.2f}')
-    expect(weak.max() > .1 and np.all(weak <= .3 * full + 1e-5), f'power 0.3 lowers by up to {weak.max():.3f}, where power 1 lowers by {full.max():.3f}')
+    def under(power={}, kind=None):
+        body, belt = belted()
+        if kind: belt.data.materials.clear(); belt.data.materials.append(t.toon('locks', '#5a3b52', kind=kind, paint='shade')); t.paint(belt, lambda p, n: .5)
+        t.contact([body], [belt], power=power)
+        return band(body)[0]
+    full, half, hair, named = under(), under({'belt': .5}), under(kind='hair'), under({'belt': 1}, kind='hair')
+    expect(.3 * full < half < .7 * full, f'at power .5 the shade is {half * 1000:.0f} mm, at 1 it is {full * 1000:.0f} mm')
+    expect(abs(hair - .6 * full) < .006 and hair < full - .002 and abs(named - full) < .001, f'hair casts {hair * 1000:.0f} mm, and {named * 1000:.0f} mm at power 1; the belt casts {full * 1000:.0f} mm')
+    expect(under({'belt': 0}) == 0, 'power 0 casts something')
 
 
 # ------------------------------------------------------------------ the paint that was there
@@ -102,7 +113,7 @@ def _():
     t.contact([body], [belt]); expect(np.allclose(read(body), once, atol=1e-6), f'a second call moved the map by {np.abs(read(body) - once).max():.3f}')
     t.paint(body, lambda p, n: .8); t.contact([body], [belt]); again = read(body)
     expect(np.allclose(again[z < .2], .8), 'paint laid after contact() was thrown away')
-    expect(np.allclose(again[(z > .82) & (z < .825)], .3, atol=.02), 'contact shade does not lie on the new paint')
+    expect(np.allclose(again[(z > .82) & (z < .825)], 0) and np.allclose(raw(body, 'shade'), .8), 'the shade does not lie over the new paint, or the paint was changed')
 
 
 # ------------------------------------------------------------------ what casts, and how big the figure is
@@ -137,11 +148,11 @@ def _():
     for sign in (1, -1):
         reset(); body = tube('body', .15, 0, 1.7, 340); lump = box('lump', (.156, -.02, .85), (.18, .06, .9))
         lump.scale = (1, sign, 1); bpy.context.view_layer.update(); t.contact([body], [lump], rays=400)
-        co = np.array([v.co for v in body.data.vertices]); got.append((co, read(body)))
+        co = np.array([v.co for v in body.data.vertices]); got.append((co, raw(body, 'shade edge')))
     co, v = got[0]; mirror = got[1][1]
-    expect(v.min() < .2, 'the lump casts nothing')
-    other = np.array([int(np.argmin(((co - p * (1, -1, 1)) ** 2).sum(1))) for p in co[v < .45]])
-    expect(other.size and np.abs(mirror[other] - v[v < .45]).max() < .08, 'mirrored, the shade is not the mirror image')
+    expect(v.max() > .2, 'the lump casts nothing')
+    other = np.array([int(np.argmin(((co - p * (1, -1, 1)) ** 2).sum(1))) for p in co[v > -.5]])
+    expect(other.size and np.abs(mirror[other] - v[v > -.5]).mean() < .08, 'mirrored, the shade is not the mirror image')
     body, belt = belted(proud=.003); t.contact([body], [belt])
     expect(np.allclose(read(body), .5), f'trim that stands 3 mm off the cloth draws a line round it ({read(body).min():.2f})')
 
@@ -188,7 +199,7 @@ def _():
 
 @case('outlines block nothing, as a modifier or in the mesh')
 def _():
-    body, belt = belted(); n = 341 * 48; t.contact([body], [body, belt]); plain = read(body)
+    body, belt = belted(); n = 341 * 48; t.contact([body], [body, belt]); plain = raw(body, 'shade edge')
     for how in ('ink', 'ink_mesh'):
         body, belt = belted()
         for o in (body, belt): getattr(t, how)(o, .01)
@@ -196,7 +207,8 @@ def _():
         v = read(body)[:n]; z = heights(body)[:n]
         expect(np.allclose(v[np.abs(z - .85) > .12], .5), f'{how}: the outline casts shade')
         expect(v[(z < .825) & (z > .815)].max() < .25, f'{how}: no shade under the belt')
-        expect(np.abs(v - plain).max() < .03, f'{how}: the outline moves the shade by {np.abs(v - plain).max():.2f}')
+        moved = float(np.abs(raw(body, 'shade edge')[:n] - plain).max())
+        expect(moved < .03, f'{how}: the outline moves the edge of the shade by {moved:.2f}')
         if how == 'ink': expect(body.modifiers['ink'].show_viewport, 'the outline was left switched off')
 
 
@@ -218,11 +230,12 @@ def _():
 
 @case('custom normals, as round_normals lays them, do not turn the rays into the surface')
 def _():
-    body, belt = belted(); t.contact([body], [belt]); plain = read(body)
+    body, belt = belted(); t.contact([body], [belt]); plain = raw(body, 'shade edge')
     body, belt = belted()
     body.data.normals_split_custom_set_from_vertices([(Vector((v.co.x, v.co.y, 0)).normalized() * .2 + Vector((0, 0, -1))).normalized() for v in body.data.vertices])
     t.contact([body], [belt])
-    expect(np.allclose(read(body), plain, atol=.02), f'with custom normals the shade differs by {np.abs(read(body) - plain).max():.2f}')
+    moved = float(np.abs(raw(body, 'shade edge') - plain).max())
+    expect(moved < .05, f'with custom normals the edge of the shade differs by {moved:.2f}')
 
 
 # ------------------------------------------------------------------ what must not go dark
@@ -299,24 +312,67 @@ def _():
     expect(len(body.data.polygons) == after and np.allclose(read(body), once, atol=1e-5), f'a second call differs: {len(body.data.polygons) - after} more faces')
 
 
-@case('cut makes the edge of the band straighter on a coarse mesh')
+def edges(obj, window=.045):
+    """The lines where the map passes `level`, as the toon step draws them through the faces: how far each point of them stands off the same
+    line evened over `window` to each side, metres, measured across the line within the surface (the faces' own flatness is not the line's)."""
+    me = obj.data; v = raw(obj, 'shade edge'); co = [obj.matrix_world @ x.co for x in me.vertices]; at = {}; linked = {}; up = {}
+    for f in me.polygons:
+        cross = []
+        for a, b in f.edge_keys:
+            if (v[a] < 0) != (v[b] < 0):
+                at[a, b] = co[a].lerp(co[b], v[a] / (v[a] - v[b])); up[a, b] = (me.vertices[a].normal + me.vertices[b].normal).normalized(); cross.append((a, b))
+        for a, b in zip(cross[::2], cross[1::2]): linked.setdefault(a, []).append(b); linked.setdefault(b, []).append(a)
+    off = []
+    for i in linked:
+        sides = []
+        for first in linked[i][:2]:                          # along the line one way, then the other
+            last, here, gone, path = i, first, (at[i] - at[first]).length, [first]
+            while gone < window:
+                on = [x for x in linked[here] if x != last]
+                if not on: break
+                last, here = here, on[0]; gone += (at[here] - at[last]).length; path.append(here)
+            if gone >= window: sides.append(path)
+        if len(sides) < 2: continue                          # too near an end to say
+        ends = [at[s[-1]] for s in sides]; chord = ends[1] - ends[0]
+        pts = [at[k] for k in [i, *sides[0], *sides[1]]]
+        # how far this point stands off the parabola through the ends and the middle of the stretch, which a calm curve follows
+        mean = sum(pts, Vector()) / len(pts); u = chord.normalized()
+        X = np.array([(p - mean).dot(u) for p in pts]); Y = np.array([list(p - mean) for p in pts])
+        fit = np.polynomial.polynomial.polyfit(X, Y, 2)
+        miss = Vector((Y[0] - np.polynomial.polynomial.polyval(X[0], fit)).tolist())
+        off.append((miss - up[i] * miss.dot(up[i])).length)
+    return np.array(off)
+
+
+def kit(height=1.6):
+    import figure as f, garment as g, motion as m
+    fine = f.body(height, 7.0, name='b'); light = f.retopo(fine); bpy.data.objects.remove(fine.mesh)
+    m.bind_auto(light.mesh, m.rig('rig', light.bones))
+    return light, g
+
+
+@case('the edge of the shade on a garment of the kit is a calm line')
 def _():
-    def ragged(cut):
-        reset(); body = tube('body', .15, 0, 1.7, 40); rng = np.random.default_rng(1)
-        for v in body.data.vertices: v.co.z += float(rng.uniform(-.015, .015))       # a mesh that no edge of the band runs along
-        body.data.update(); belt = tube('belt', .165, .825, .875, 1); t.contact([body], [belt], cut=cut)
-        co = [v.co for v in body.data.vertices]; v = read(body); ends = []
-        for e in body.data.edges:
-            a, b = e.vertices
-            if (v[a] - .25) * (v[b] - .25) < 0 and co[a].z < .85:
-                s = (.25 - v[a]) / (v[b] - v[a]); z = co[a].z + s * (co[b].z - co[a].z)
-                if z < .824: ends.append(z)                                           # under the belt, not hidden by it
-        expect(len(ends) > 20, f'only {len(ends)} crossings of the band found')
-        return float(np.std(ends))
-    coarse, fine = ragged(None), ragged(.012)
-    expect(fine < coarse * .6, f'the edge wanders {fine * 1000:.1f} mm with cut and {coarse * 1000:.1f} mm without')
-    metric('contact: how far the edge wanders, 4 cm faces', coarse * 1000, better='lower', unit='mm')
-    metric('contact: how far the edge wanders with cut=.012', fine * 1000, better='lower', unit='mm')
+    reset(); light, g = kit(); mat = t.toon('shirt', '#e9e4d8', paint='shade')
+    shirt = g.tshirt(light, material=mat); z = [v.co.z for v in shirt.data.vertices]
+    middle = min(z) + .3 * (max(z) - min(z)); ring = [v.co for v in shirt.data.vertices if abs(v.co.z - middle) < .03]
+    axis = Vector((0, (min(c.y for c in ring) + max(c.y for c in ring)) / 2, 0))
+    from mathutils.bvhtree import BVHTree
+    cloth = BVHTree.FromPolygons([v.co for v in shirt.data.vertices], [tuple(p.vertices) for p in shirt.data.polygons])
+    out = []                                                 # how far the cloth is from the axis, round the waist, so the belt sits 12 mm off it
+    for i in range(96):
+        d = Vector((math.cos(2 * math.pi * i / 96), math.sin(2 * math.pi * i / 96), 0)); far_, from_ = 0.0, axis + Vector((0, 0, middle + .02))
+        while (hit := cloth.ray_cast(from_ + d * (far_ + 1e-4), d, 1.0))[0] is not None: far_ = (hit[0] - from_).dot(d)
+        out.append(far_)
+    for _ in range(8): out = [(out[i - 1] + 2 * out[i] + out[(i + 1) % 96]) / 4 for i in range(96)]
+    V = [(axis.x + (out[i] + .012) * math.cos(2 * math.pi * i / 96), axis.y + (out[i] + .012) * math.sin(2 * math.pi * i / 96), middle + h) for h in (0, .04) for i in range(96)]
+    belt = mesh('belt', V, [(i, (i + 1) % 96, 96 + (i + 1) % 96, 96 + i) for i in range(96)], paint=False)
+    t.contact([shirt], [belt]); off = edges(shirt)
+    expect(off.size > 40, f'only {off.size} points of an edge were found')
+    usual, worst = (float(x) * 1000 for x in np.percentile(off, [50, 95]))
+    metric('contact: how far the edge wanders on the kit T-shirt, median', usual, better='lower', unit='mm')
+    metric('contact: how far the edge wanders on the kit T-shirt, 95th point', worst, better='lower', unit='mm')
+    expect(usual < .5 and worst < 2.5, f'the edge wanders {usual:.2f} mm from its own smoothed curve as a rule, and {worst:.2f} mm at the 95th point')
 
 
 @case('what cannot be done is refused, and what would not be seen is said')
@@ -347,18 +403,19 @@ def face_and_lock(turn=0.0):
     return face, lock
 
 
-@case('the fringe shades what lies behind it from the front, and 4 mm past itself')
+@case('the fringe casts a band under the locks, as wide as reach')
 def _():
     for turn in (0.0, 1.2):
         face, lock = face_and_lock(turn); t.paint(face, lambda p, n: .8 if p.x < 0 else .5)
         t.fringe_shade(face, [lock]); v = read(face); co = np.array([p.co for p in face.data.vertices])
-        dark = co[v < .45]
-        expect(dark.size and abs(dark[:, 0].max() - .024) < .004 and abs(1.56 - dark[:, 2].min() - .004) <= .004,
-               f'turned {turn}: the shade is {dark[:, 0].min() if dark.size else 0:.3f} to {dark[:, 0].max() if dark.size else 0:.3f} wide')
+        size = float(np.ptp(co[:, 2])); wide = .008 * size / .24
+        dark = co[v < .2]; under = 1.56 - dark[:, 2].min() if dark.size else 0.0
+        expect(abs(under - wide) < .004, f'turned {turn}: the band runs {under * 1000:.1f} mm under the lock, where {wide * 1000:.1f} mm was asked')
+        expect(dark.size and dark[:, 0].max() < .024, f'turned {turn}: the band runs out beside the lock')
         expect(np.allclose(v[co[:, 2] < 1.5], np.where(co[co[:, 2] < 1.5, 0] < 0, .8, .5)), 'the hand paint is gone')
         once = v; t.fringe_shade(face, [lock]); expect(np.allclose(read(face), once), 'a second call differs')
     face, lock = face_and_lock(); t.fringe_shade(face, [lock], reach=0)
-    expect(np.array([p.co.x for p in face.data.vertices])[read(face) < .25].max() < .021, 'with no reach the shade goes past the lock')
+    expect(np.array([p.co.z for p in face.data.vertices])[read(face) < .2].min() > 1.556, 'with no reach the shade hangs under the lock')
     face, lock = face_and_lock(); lock.hide_render = True; t.fringe_shade(face, [lock]); expect(np.allclose(read(face), .5), 'hidden hair shades the face')
 
 
@@ -381,18 +438,45 @@ def glb_colours(path):
         a = doc['accessors'][i]; view = doc['bufferViews'][a['bufferView']]
         kind = {5126: np.float32, 5123: np.uint16, 5121: np.uint8}[a['componentType']]; width = {'VEC3': 3, 'VEC4': 4}[a['type']]
         x = np.frombuffer(blob, kind, a['count'] * width, view.get('byteOffset', 0) + a.get('byteOffset', 0)).reshape(-1, width).astype(float)
-        got[key] = x[:, 0] / (np.iinfo(kind).max if kind != np.float32 else 1)
+        got[key] = x / (np.iinfo(kind).max if kind != np.float32 else 1)
     return got
 
 
-@case('carry_shade puts the map in a .glb as COLOR_1, with the same numbers')
+@case('carry_shade puts the paint and the shade in a .glb as COLOR_0: red the map, green over a half in shade')
 def _():
-    body, belt = belted(rows=100); t.contact([body], [belt]); t.carry_shade([body])
-    path = out('carried.glb'); bpy.data.objects.remove(belt); bpy.ops.export_scene.gltf(filepath=path)
+    body, belt = belted(rows=100); t.paint(body, lambda p, n: .8 if p.z > 1.5 else .5); t.contact([body], [belt]); t.carry_shade([body])
+    path = out('carried.glb'); bpy.data.objects.remove(belt)
+    bpy.ops.export_scene.gltf(filepath=path, export_vertex_color='NAME', export_vertex_color_name='shade colour', export_all_vertex_colors=False)
     got = glb_colours(path)
-    expect('COLOR_1' in got, f'the file holds {sorted(got)}')
-    want = read(body)
-    expect(abs(got['COLOR_1'].min() - want.min()) < .01 and abs(got['COLOR_1'].max() - .5) < .01 and abs((got['COLOR_1'] < .25).mean() - (want < .25).mean()) < .02, 'the numbers in the file are not those of the map')
+    expect(sorted(got) == ['COLOR_0'], f'the file holds {sorted(got)}')
+    red, green = got['COLOR_0'][:, 0], got['COLOR_0'][:, 1]; paint, edge = raw(body, 'shade'), raw(body, 'shade edge')
+    expect(abs(red.min() - paint.min()) < .01 and abs(red.max() - .8) < .01, f'red is {red.min():.2f} to {red.max():.2f}, not the painted map')
+    expect(abs((green > .5).mean() - (edge > 0).mean()) < .02 and (green > .5).any(), f'green marks {(green > .5).mean():.0%} as shade, the mesh {(edge > 0).mean():.0%}')
+
+
+# ------------------------------------------------------------------ how it is drawn
+@case('the material draws the shade where the distance is over 0, under any sun, over the paint', needs='eevee')
+def _():
+    reset(); sun = t.light((0, -1, .3))
+    wall = mesh('wall', [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)], [(0, 1, 2, 3)], paint=False)
+    wall.data.materials.append(t.toon('wall', '#c08060', shadow='#203040', paint='shade')); t.paint(wall, lambda p, n: .5)
+    wall.data.attributes.new('shade edge', 'FLOAT', 'POINT').data.foreach_set('value', [-1, 1, 1, -1])     # the edge runs up the middle
+    t.setup((64, 64)); cam = bpy.data.cameras.new('c'); cam.type, cam.ortho_scale = 'ORTHO', 1.8
+    c = bpy.data.objects.new('c', cam); bpy.context.scene.collection.objects.link(c); c.location, c.rotation_euler = (0, -3, 0), (math.pi / 2, 0, 0); bpy.context.scene.camera = c
+    for direction in ((0, -1, .3), (.5, -.3, .8)):
+        sun.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(direction).normalized()); bpy.context.view_layer.update()
+        bpy.context.scene.render.filepath = out('edge.png'); bpy.ops.render.render(write_still=True); a = pixels(out('edge.png'))[..., :3]
+        lit, dark = np.array((192, 128, 96)) / 255, np.array((32, 48, 64)) / 255
+        expect(np.abs(a[32, 10] - lit).max() < .03 and np.abs(a[32, 54] - dark).max() < .03, f'sun {direction}: {a[32, 10]} left of the edge, {a[32, 54]} right of it')
+
+
+@case('a shade too small to be drawn is left out, and a larger one is kept')
+def _():
+    got = []
+    for half in (.006, .03):
+        reset(); body = tube('body', .15, 0, 1.7, 340, around=190)
+        lump = box('lump', (.156, -half, .86 - half), (.17, half, .86 + half)); t.contact([body], [lump]); got.append(int((raw(body, 'shade edge') > 0).sum()))
+    expect(got[0] == 0 and got[1] > 20, f'a lump of 12 mm leaves {got[0]} points in shade, one of 6 cm {got[1]}')
 
 
 # ------------------------------------------------------------------ a whole figure
@@ -407,19 +491,18 @@ def _():
     head = f.Head(size=.238, at=(0, light.joints['neck'].y, 1.576), material=mats['skin']); hair = f.hair(head, mats['hair'])
     parts = [light.mesh, shirt, legs, head.mesh, *hair]
     for o in parts: t.paint(o, lambda p, n: .5)
-    wear = [light.mesh, shirt, legs]; swing = {h: .8 for h in hair}
-    began = time.time(); t.contact(wear, parts, skip=[head.mesh], power=swing, cut=.012); t.fringe_shade(head.mesh, hair); took = time.time() - began
+    wear = [light.mesh, shirt, legs]
+    began = time.time(); t.contact(wear, parts, skip=[head.mesh]); t.fringe_shade(head.mesh, hair); took = time.time() - began
     first = [read(o) for o in wear]
-    metric('contact: faces of the dressed figure after cut', sum(len(o.data.polygons) for o in wear), better='lower', unit='faces')
     expect(took < 90, f'contact shade on a dressed figure took {took:.0f} s')
     expect((read(legs) < .25).any() and (read(shirt) < .25).any() and (read(head.mesh) < .25).any(), 'a dressed figure got no shade')
     hem = min(v.co.z for v in shirt.data.vertices); z = heights(legs)       # what is seen of the legs: under the shirt they are dark and hidden
     bare = (z < hem - .08) & (z > .2)
     expect(bare.sum() > 200 and (read(legs)[bare] < .25).mean() < .12, f'the trouser legs are dirty: {(read(legs)[bare] < .25).mean():.0%} of them is dark')
     expect((read(legs)[(z < hem - .002) & (z > hem - .02)] < .45).any(), 'no shade under the hem of the shirt')
-    t.contact(wear, parts, skip=[head.mesh], power=swing, cut=.012)
+    t.contact(wear, parts, skip=[head.mesh])
     for a, o in zip(first, wear):
-        expect(len(a) == len(o.data.vertices), f'a second call split {o.name} again: {len(o.data.vertices) - len(a)} more points')
+        expect(len(a) == len(o.data.vertices), f'contact() changed the mesh of {o.name}')
         expect(np.allclose(a, read(o), atol=1e-4), f'a second call moved {int((np.abs(a - read(o)) > 1e-4).sum())} points of {o.name} by up to {np.abs(a - read(o)).max():.3f}')
     metric('contact: a dressed figure', took, better='lower', unit='s')
 

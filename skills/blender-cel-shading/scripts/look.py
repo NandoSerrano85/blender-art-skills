@@ -417,7 +417,13 @@ def _lit(step, out):
     for _ in range(3):
         n, o = _from(at, i)
         if n is not None and n.bl_idname == 'ShaderNodeVectorMath': break
-        add = _math(at, i, 'ADD'); extra = _math(add, 1, 'MULTIPLY'); sub = _math(extra, 0, 'SUBTRACT'); src, _ = _from(sub, 0)
+        add = _math(at, i, 'ADD'); extra = _math(add, 1, 'MULTIPLY')
+        if getattr(_from(extra, 0)[0], 'bl_idname', '') == 'ShaderNodeMapRange':      # contact and fringe shade, by the distance in '<paint> edge'
+            under, _, _ = _step(extra, 0); named = _node(under, 0, 'Attribute'); sub = _math(extra, 1, 'SUBTRACT'); low = _math(sub, 0, 'MINIMUM')
+            if not named.attribute_name.endswith(' edge') or not (_same(_from(sub, 1), _from(add, 0)) and _same(_from(low, 0), _from(add, 0))):
+                _no(add, 'adds something to the light that the kit does not')
+            out.add('paint'); at, i = add, 0; continue
+        sub = _math(extra, 0, 'SUBTRACT'); src, _ = _from(sub, 0)
         kind = {'ShaderNodeAttribute': 'paint', 'ShaderNodeTexNoise': 'brush'}.get(getattr(src, 'bl_idname', ''))
         if not kind: _no(add, 'adds something to the light that the kit does not')
         _fixed(extra, 1, 2.0 if kind == 'paint' else 0.5); _fixed(sub, 1, 0.5); out.add(kind); at, i = add, 0

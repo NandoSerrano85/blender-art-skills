@@ -3,11 +3,11 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
-## 2027-01-02 A shade painted on vertices needs points where its edge falls
-- Saw: The band under a belt and collar came out ragged on a mesh with faces of a few centimetres.
-- Cause: A value at each vertex can only turn at a vertex, so the edge follows the mesh and not the thing that casts.
-- Do: Give toon.contact cut= (about .012 on a figure of 1.7 m) so the faces near the casters are split first, and look at the edge from the front and at 40 degrees.
-- Proof: tests/test_contact.py "cut makes the edge of the band straighter on a coarse mesh"
+## 2027-01-02 A drawn edge is a distance cut by the shader
+- Saw: A shade stored as on or off at each vertex had a torn edge, and a soft ramp added to the light moved the sun's own shadow into blotches.
+- Cause: A value can only turn at a vertex, and anything added to the light moves with the light.
+- Do: Keep each point's signed distance to a smoothed edge line in its own attribute and cut it at zero in the material, as toon.contact does.
+- Proof: tests/test_contact.py "the edge of the shade on a garment of the kit is a calm line"
 
 ## 2027-01-01 After an edit, vertex.normal is the edited normal
 - Saw: A measure of how far edited normals had been turned read zero on a head that was plainly rounded.
