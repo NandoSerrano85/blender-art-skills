@@ -128,13 +128,3 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Export a character as Collada (`.dae`) | Removed in 5.0: `motion.export_gltf`, or FBX |
 | FBX import only through the add-on (`import_scene.fbx`) | Still there, beside the built-in `wm.fbx_import`; export is `export_scene.fbx` |
 | Clips assembled in the video editor through `sequence_editor.sequences` | `sequence_editor.strips` |
-
-## Sockets, events and properties
-
-| What you see | Why | Put it right | Caught by |
-|---|---|---|---|
-| The sword's attachment point is not in the game | The empty is not on a bone, or on a helper bone that no export writes | `motion.socket` on a deform bone | `motion.export_gltf` |
-| An attached thing is offset or swings off its place on some frames, in Godot only | The import's animation optimizer drops keys it takes to be near enough: 12 mm at a socket on one frame of a 60 degree swing (Godot 4.6) | Import settings of the file, AnimationPlayer, Optimizer off | eye |
-| A footstep sound never plays | The marker lies before the first key or after the last, so the time is outside the clip | Move it into the clip's frames | `motion.export_gltf`, `rig_check.gltf_report` |
-| A footstep sounds twice at the turn of a loop | Events on both the first and the last frame, which are one moment in a loop | Keep the one on the first frame | eye |
-| A custom property is not in the file | Only the names in `props=` are written, and only from objects, not from mesh data or bones | Put it on the object and name it | `motion.export_gltf` |
