@@ -41,7 +41,7 @@ Start with **one** light and get the shadow right: where it falls, how long, how
 | Neutral outdoors | `overcast` | for checking forms and materials |
 | A room by day | `rooms.windows(panes, objs, sun=(75, 32))` | a soft lamp in every opening, the sun through it |
 | A lamp, candle, screen or neon in the picture | `rooms.practical(bulb, 'bulb', objs)` | what glows is for the eye, a lamp in it does the lighting |
-| Fog, haze, light shafts | `air.fog(objs, visibility=300)`, `air.mist`, `air.shafts(room)` | set by how far one sees; after light and camera |
+| Fog, haze, light shafts | `air.fog(objs, visibility=300)`, `air.mist`, `air.shafts(room)` | set by how far one sees; after light and camera; motes in a shaft are blender-particles |
 | Metal, glass, cars | `hdri(path)` | they show only what they reflect, so give them a world |
 
 - **Size makes softness.** A light as wide as the subject is soft, a tenth of that is hard. Distance only matters because it changes how large the light looks.
