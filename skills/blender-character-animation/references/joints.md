@@ -88,18 +88,19 @@ One cycle is two steps. 0 is the heel of one foot landing.
 | What | Walk | Jog | Sprint | Source |
 |---|---|---|---|---|
 | Speed held, m/s | 1.40 (0.4 to 2.0) | 3.0 (2 to 5) | 7.0 (5 to 9) | walk: K; the ranges are house |
-| Cycle, s | 1.05 | 0.72 | 0.62 | walk: K; jog: W; sprint: from X |
-| A foot is down | .60 | .39 | .24 | walk: K; jog: W, .40 at 3 m/s and .38 at 4 and 5; sprint: from X |
-| Knee standing | 10 at contact, 22, 13 | about 50 at most | about 60 at most | walk: within 7 of K's curve at the five poses on the ground; runs: house |
-| Knee in the swing | 75 | about 90 | about 120 | walk: K gives 64, so this is high; runs: house |
+| Cycle, s | 1.05 | 0.72 | 0.53 | walk: K; jog: W; sprint: house |
+| A foot is down | .60 | .39 | .22 | walk: K; jog: W, .40 at 3 m/s and .38 at 4 and 5; sprint: X's trend |
+| Knee at contact / most standing / at toe-off | 10 / 22 / 40 | 17 / 47 / 20 | 29 / 55 / 25 | walk: K. Published jog: 7 / 36 / 12 (Y), 14 / 34 / 13 (Z). Published sprint: 15 / 32 / 20 at 7 m/s (Y), 28 and 25 at 9.9 m/s (AA) |
+| Knee in the swing | 68 | 87 | 132 | walk: K, 64. jog: Z, 94. sprint: AA, 148 at 9.9 m/s |
 | Hips | 4 cm rise and fall, 3 cm each way to the side, 5 degrees of drop | higher in the air | higher in the air | walk: K, L, M; runs: house |
+| Shoulders against hips, each way | 9 degrees | 13 | 18 | house |
 | Arms at the shoulder | 10 ahead, 24 back | elbow near 90 | elbow near 95 | walk: O, P; runs: house |
 
 Two numbers differ from the issue that asked for this. It gave a jog .23 of the cycle on the ground and a sprint .165: one author's choice for a drawn run with a long time in the air. Measured runners stand longer (W, X). `stance=.23` asks for the other.
 
-What the runs rest on is thin: the times are measured, the angles are a reading of the usual shapes and have not been fitted to a measured table.
+The jog's knee stands some 10 degrees deeper than measured and lands some way ahead of the hip; both read as weight on a mannequin.
 
-**Short legs.** Feet that are long for the leg (infant, toddler, chibi) take quicker and shorter steps, land and leave flatter, rise and fall less and sway more (house). A chibi's sprint has 8 frames a cycle at 24 a second; use 60 where it is seen up close.
+**Short legs.** Feet that are long for the leg (infant, toddler, chibi) take quicker and shorter steps, land and leave flatter, rise and fall less, sway more, draw the swinging hip up and bend the swinging foot up further than people do, so that the knee stays low and the long foot clears (house). A chibi's sprint has 8 frames a cycle at 24 a second; use 60 where it is seen up close.
 
 **What `gait_notes` measures** on sound clips of all ages and the chibi at 24, 30 and 60 frames a second: slide under .01 of the leg (line .012 in a frame, .02 in a contact), sole at most .012 under the floor (line), none over it (.02), and a change of the ankle's speed over the ground of .05 to .8 of the speed of travel across a landing (line .8; under 14 frames a cycle it is only noted). That last line is wide: a landing that stops dead is about 1, so a small snap passes.
 
@@ -130,3 +131,4 @@ The feet leave and land on whole frames, and the height is set to fit: `jump` re
 - **O** Arm swing: PMC12023011 | **P** Elbow in the swing: PMC10277704 | **Q** Jump: PMC11208864 | **R** Landing: PMC4167636 | **S** Weight of the body's parts (de Leva 1996, table 1 of PMC5298648)
 - **T** Ankle in the walk, 70 people: PMC11296718 | **U** Where walking ends: PMC1617162 | **V** Stride against steps a minute: PMC5430280
 - **W** Running at 2 to 5 m/s, times of stride, stance and flight (Hamner and Delp 2013, table 1): PMC3979434 | **X** Contact and flight times of fast runners (Burns and others 2021, table 2): PMC8131362; the sprint's .24 and 0.62 s are its trend carried from 14 km/h to 7 m/s
+- **Y** Knee at contact, in stance and at toe-off, 3 to 8.5 m/s, 18 men: PMC12014234 | **Z** Joint angles at about 3.6 m/s, 22 runners: PMC12488529 | **AA** Sprinting at 9.9 m/s, 79 men: PMC7739839

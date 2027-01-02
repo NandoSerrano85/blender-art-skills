@@ -6540,7 +6540,7 @@ FIXES = [
     ('a sole that hovers is named', [A + 'paces.py'],
      'if hover > HOVER * leg:', 'if False:', 'test_gaits', 'under the floor and one over'),
     ('a computed clip whose loop does not close is named', [A + 'paces.py'],
-     'said += motion.loop_notes(rig, n, start, posed=True) if', 'said += [] if', 'test_gaits', 'a loop that does not close'),
+     'for x in motion.loop_notes(rig, n, start, posed=True) if', 'for x in [] if', 'test_gaits', 'a loop that does not close'),
     ('the standing foot of a computed walk goes back at the speed of the ground', [A + 'paces.py'],
      '(self.lead - self.stride * f)', '(self.lead - self.stride * f * .97)', 'test_gaits', 'planted foot goes back'),
     ('the swing leaves and lands with the speed of the standing leg', [A + 'paces.py'],

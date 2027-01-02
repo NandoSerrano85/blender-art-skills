@@ -23,22 +23,23 @@ from finding import note, should
 # down that lies in front of the hips; knee: the least bend of the standing leg; off: the same as the toes leave; most: the most it may bend before the pace is refused; sink,
 # bounce: how far the hips stay under standing height and half of their rise and fall, as shares of the leg; high: the share of the cycle
 # (after a left footfall) when they are highest; heel: degrees the toes are up at touch-down, flat: when the foot is down; rise: when the heel
-# leaves; push: degrees the heel is up at toe-off; curl: how late in that time the heel comes up (a power); toe: most degrees the toes bend; thigh, fold, foot: (when in the swing, degrees) of the
+# leaves; push: degrees the heel is up at toe-off; curl: how late in that time the heel comes up (a power); toe: most degrees the toes bend; crook: degrees of knee past which a swinging leg lets the foot down
+# instead; hike: degrees the swinging side's hip is drawn up; out: how far the swinging ankle goes round to the side, as a share of the leg; thigh, fold, foot: (when in the swing, degrees) of the
 # thigh's furthest reach ahead, the knee's most bend and the ankle's angle; reach: (when, degrees) where the knee is straightest before the heel lands; lean: trunk and head forward; nod: of the chest; pelvis: turn, drop
 # (degrees, each way), sway (metres); chest: turn against the hips, each way; arm: middle and half of the upper arm's swing, ahead; elbow:
 # middle and half of its bend; droop: of the wrist.
 # Stance: measured runners stand about .40 of the cycle at 3 m/s and .24 at 7; the issue that asked for these paces gave .23 and .165, one author's choice
 # for a drawn run with a long time in the air. The measured ones are the ones here; stance=.23 asks for the other.
 PACES = {
-    'walk':   dict(speed=1.40, cycle=1.05, holds=(.40, 2.00), longer=.50, stance=.60, shorter=.04, ahead=.375, knee=10, off=4, most=45, sink=.007, bounce=.024, high=.25,
+    'walk':   dict(crook=66, hike=2.0, out=.012, speed=1.40, cycle=1.05, holds=(.40, 2.00), longer=.50, stance=.60, shorter=.04, ahead=.375, knee=10, off=4, most=45, sink=.007, bounce=.024, high=.25,
                    heel=25, flat=.08, rise=.34, push=67, curl=2.6, toe=40, fold=(.18, 45), reach=(.75, .03, 10), kick=(0, 0), level=.60, fold_more=0,
                    lean=(3, 0), nod=.8, pelvis=(5.0, 5.0, .030), chest=4, arm=(-7, 17), elbow=(18, 10), droop=8),
-    'jog':    dict(speed=3.00, cycle=.715, holds=(2.00, 5.00), longer=.66, stance=.39, shorter=.015, ahead=.285, knee=22, off=15, most=75, sink=.030, bounce=.025, high=.47,
+    'jog':    dict(crook=92, hike=0.0, out=0.0, speed=3.00, cycle=.715, holds=(2.00, 5.00), longer=.66, stance=.39, shorter=.015, ahead=.27, knee=17, off=15, most=75, sink=.030, bounce=.025, high=.45,
                    heel=6, flat=.07, rise=.13, push=70, curl=2.3, toe=30, fold=(.35, 80), reach=(.90, .07, 15), kick=(.11, 100), level=.70, fold_more=10,
                    lean=(8, 3), nod=1.5, pelvis=(7.0, 4.0, .018), chest=7, arm=(-8, 30), elbow=(88, 14), droop=10),
-    'sprint': dict(speed=7.00, cycle=.620, holds=(5.00, 9.00), longer=.60, stance=.24, shorter=.022, ahead=.34, knee=20, off=32, most=75, sink=.048, bounce=.033, high=.50,
-                   heel=-6, flat=.04, rise=.04, push=70, curl=1.9, toe=30, fold=(.28, 92), reach=(.83, .08, 44), kick=(.12, 90), level=.50, fold_more=4,
-                   lean=(15, 8), nod=2.0, pelvis=(8.0, 4.0, .010), chest=10, arm=(-6, 55), elbow=(96, 28), droop=5),
+    'sprint': dict(crook=135, hike=0.0, out=0.0, speed=7.00, cycle=.52, holds=(5.00, 9.00), longer=.60, stance=.22, shorter=.022, ahead=.24, knee=20, off=32, most=75, sink=.035, bounce=.05, high=.46,
+                   heel=-6, flat=.04, rise=.04, push=50, curl=1.9, toe=30, fold=(.28, 110), reach=(.83, .08, 44), kick=(.12, 90), level=.50, fold_more=4,
+                   lean=(15, 8), nod=2.0, pelvis=(8.0, 4.0, .010), chest=10, arm=(-10, 47), elbow=(96, 28), droop=5),
 }
 # the share of a cycle by which each link moves after the one it hangs from (the hips lead), and how much later and smaller the right side is
 LAG = {'hips': 0.0, 'spine': .02, 'chest': .04, 'neck': .05, 'head': .06, 'arm': .04, 'elbow': .08, 'wrist': .12}
@@ -46,12 +47,15 @@ RIGHT = (.01, .95)
 FOOT = .155           # of the leg: ankle to ball of the foot, above which a figure counts as short in the leg for its feet
 QUICKER = .9          # how much of that excess comes off the time of a cycle
 WADDLE = 2.0          # and by this many times that excess: more side to side and drop of the hips, less rise and fall and fold of the knee
-CLEAR = .018          # of the leg: how high the lowest place of a swinging sole is asked to pass
+CLEAR = .018          # of the leg: how high the lowest place of a swinging sole is asked to pass (long feet on short legs pass lower)
+HIKE = 2.0            # and how much further such a figure draws up the hip of the swinging leg, by the excess of its feet
 SLOWER = .015         # of the stance's ground, for each metre a second under the table's speed (by dynamic similarity)
-TRAIL = .5            # of the same, on short legs in a sprint: the thigh has less room to trail
+TRAIL = 1.0            # of the same, on short legs in a sprint: the thigh has less room to trail
 MOST_SWING = 140      # degrees of knee the swing may fold
+QUICKEST = 1 / 3      # seconds: the shortest cycle short legs are hurried to
 OVER = 8              # degrees the foot turns on after it leaves the ground
 UP, DOWN = (14, 30), (-48, -58)      # degrees: where the ankle of a swinging foot begins to slow as it bends up or down, and what it does not pass
+                                      # (a cartoon's long feet are let bend up further, or they would scrape)
 MOST_LIFT = .18       # of the leg: the most a swinging ankle is raised to get the sole over the floor
 
 
@@ -127,7 +131,7 @@ class _Cycle:
     def wave(self, f, link='hips', side=0): return math.cos(2 * math.pi * (f - LAG[link] - side))
 
     def pelvis(self, f):
-        turn, drop, _ = self.T['pelvis']; drop *= 1 + WADDLE * self.stubby; return Quaternion(self.p.up, math.radians(-turn * self.small * self.wave(f))) @ Quaternion(self.p.ahead, math.radians(drop * self.small * math.cos(2 * math.pi * (f - .16))))
+        turn, drop, _ = self.T['pelvis']; drop *= 1 + WADDLE * self.stubby; hike = self.T['hike'] * (1 + HIKE * self.stubby) * math.cos(2 * math.pi * (f - (self.T['stance'] + 1) / 2)); return Quaternion(self.p.up, math.radians(-turn * self.small * self.wave(f))) @ Quaternion(self.p.ahead, math.radians(drop * self.small * math.cos(2 * math.pi * (f - .16)) + hike))
 
     def sway(self, f): return self.p.left * self.T['pelvis'][2] * self.k * (1 + WADDLE * self.stubby) * math.cos(2 * math.pi * (f - self.T['stance'] / 2))
 
@@ -191,10 +195,10 @@ class _Cycle:
         far, past, still = T['reach']
         # the leg reaches a little past where the heel lands and comes back to it; the foot goes on turning a little after it leaves
         over = OVER * max(.3, 1 - WADDLE * self.stubby); on = min(.3, max(.04, 2 * over / max(abs(turned[0][1]), 1e-9)))
-        C = {'ahead': _Through(ahead[0], [(far, ahead[1][0] + past * self.b.tall * self.small)], ahead[1]), 'pitch': _Through(turned[0], [(on, turned[0][0] - over), (T['level'], turned[1][0] * .25)], turned[1]), 'aside': _Through(aside[0], [], aside[1])}
+        C = {'ahead': _Through(ahead[0], [(far, ahead[1][0] + past * self.b.tall * self.small)], ahead[1]), 'pitch': _Through(turned[0], [(on, turned[0][0] - over), (T['level'], turned[1][0] * .25)], turned[1]), 'aside': _Through(aside[0], [(.4, aside[1][0] + (1 if s == '.L' else -1) * T['out'] * self.b.tall * (1 + WADDLE * self.stubby))], aside[1])}
         # as high as it takes for the knee to fold so far early on, and where it reaches furthest, to bend so far still; between and after, one way down
         def height(t, knee):
-            back = C['ahead'](t); reach = self.span(knee); return self.hip(s, d + t * L).z - math.sqrt(max(reach ** 2 - back ** 2, (.3 * reach) ** 2))
+            back = C['ahead'](t); reach = self.span(knee); return self.hip(s, d + t * L).z - math.sqrt(max(reach ** 2 - back ** 2, (.65 * reach) ** 2))      # the leg is not asked to trail more than some 50 degrees for it
         top = max(height(when, fold), high[0][0], high[1][0])
         soon, bent = T['kick']                              # on the way up to there, where the heel has come up so far
         up = [(soon, max(high[0][0], min(top, height(soon, bent))))] if soon else []
@@ -205,11 +209,17 @@ class _Cycle:
             for i in range(2, 39):
                 t = i / 40; q, ankle, bent = self.through(s, t, (C, toes, lift))
                 low = float(self.F.sole(s, q, ankle, q @ Quaternion(self.p.left, math.radians(-bent)))[:, 2].min()) - self.b.floor
-                need = CLEAR * self.b.tall * (4 * t * (1 - t)) ** 2 - low
+                asked = CLEAR * (1 / 3 if self.name == 'walk' else 1) * max(.1, 1 - 4 * self.stubby)      # a walk's toes pass close over the ground
+                need = asked * self.b.tall * (4 * t * (1 - t)) ** 2 - low
                 if need / self.b.tall > worst: worst, at = need / self.b.tall, t
             if at is None or worst < .002 or lift[0] >= MOST_LIFT * self.b.tall: break
-            lift[0] = min(lift[0] + worst * self.b.tall / max((4 * at * (1 - at)) ** 2, .2), MOST_LIFT * self.b.tall)
+            lift[0] = min(lift[0] + worst * self.b.tall / max(self._raised(at), .2), MOST_LIFT * self.b.tall)
         return C, toes, lift
+
+    def _raised(self, t):
+        """Where in the swing a sole that would scrape is lifted: mid swing, or on long feet under short legs just after the toes leave, which is where
+        theirs scrape, so that the knee is not folded at passing for it."""
+        return _s5(t / .15) * _s5((.6 - t) / .45) if self.stubby else (4 * t * (1 - t)) ** 2
 
     def leg_angles(self, hip, ankle):
         """(thigh ahead of hanging, knee bend) in degrees in the plane of travel, for an ankle here under this hip."""
@@ -221,12 +231,15 @@ class _Cycle:
         """(how the foot is turned, where its ankle is, degrees the toes are bent up) at this share of the swing."""
         C, toes, lift = curves or self.swings[s]; p = self.p; f = self.d + t * (1 - self.d); hip = self.hip(s, f)
         at = p.ahead * (hip.dot(p.ahead) + C['ahead'](t)) + p.left * (self.lat[s] + self.line.dot(p.left) + C['aside'](t))
-        at.z = C['high'](t) + lift[0] * (4 * t * (1 - t)) ** 2
+        at.z = C['high'](t)
         v = at - hip; far = v.length
         if far > 0: at = hip + v * (_eased(far, self.span(.6 * self.T['knee']), self.span(1.0)) / far)      # a knee that comes near straight slows down instead of snapping there
         inside = _s5(t / .2) * _s5((1 - t) / .2)                                                         # nothing is eased where the swing meets the standing leg
+        v = at - hip; far = v.length; soft = self.span(self.T['crook'] - 14)
+        if 0 < far < soft: at = hip + v * (1 + (_eased(far, soft, self.span(self.T['crook'])) / far - 1) * inside)      # and one that folds past `crook` lets the foot down instead
+        at.z += lift[0] * self._raised(t)                                                               # (only a sole that would scrape is lifted past that)
         thigh, knee = self.leg_angles(hip, at)
-        shin = thigh - knee; loose = C['pitch'](t) - shin; bent = loose + (_eased(_eased(loose, *UP), *DOWN) - loose) * inside                         # and the foot goes with the shin as far as an ankle does not
+        shin = thigh - knee; loose = C['pitch'](t) - shin; bent = loose + (_eased(_eased(loose, *(u + 60 * self.stubby for u in UP)), *DOWN) - loose) * inside                         # and the foot goes with the shin as far as an ankle does not
         out = (1 if s == '.L' else -1) * (gait.TOE if self.name == 'walk' else gait.TOE * .7) - self.F.yaw[s]
         q = Quaternion(p.up, math.radians(out)) @ Quaternion(p.left, math.radians(-(bent + shin)))
         return q, at, toes * (1 - _s5(t / .35))
@@ -278,6 +291,7 @@ def _frames(T, real_speed, leg_m, fps, stubby=0.0):
     """(frames of one cycle, an even number; the length of the cycle in seconds that keeps the shape of the table at this speed)."""
     n_m = math.sqrt(leg_m / gait.LEG); like = real_speed / n_m
     seconds = T['cycle'] * n_m * (like / T['speed']) ** (T['longer'] - 1) * (1 - QUICKER * stubby)      # long feet under short legs: shorter steps, and more of them
+    seconds = max(seconds, min(QUICKEST, T['cycle'] * n_m))            # but not so many that 24 frames a second cannot show them
     return 2 * max(1, round(seconds * fps / 2)), seconds
 
 
@@ -393,7 +407,8 @@ def notes(rig, start=None, end=None, names=None, quiet=False):
     elif snap > SNAP: w, f = at('snap'); said.append(should(f'the {w} foot snaps as it lands at frame {f}: its speed over the ground changes by {snap:.0%} of the speed of travel in one frame', 'Let the swing end with the speed of the ground: motion.gait does this; a clip keyed by hand needs an ease into the contact'))
     if sink > SINK * leg: w, f = at('sink'); said.append(should(f'the {w} sole is {cm(sink)} under the floor at frame {f}', 'Lift the ankle, or lower the floor to where the feet stand'))
     if hover > HOVER * leg: w, f = at('hover'); said.append(should(f'the {w} sole hovers {cm(hover)} over the floor at frame {f}, where the foot should stand', 'Lower the hips or the ankle until the sole touches'))
-    said += motion.loop_notes(rig, n, start, posed=True) if ground or abs(gone) <= .1 * leg else []
+    for x in motion.loop_notes(rig, n, start, posed=True) if ground or abs(gone) <= .1 * leg else []:      # the join is a landing: on few frames a change of speed there is one too
+        said.append(note(f'{x.seen}; with {n} frames a cycle that may be the landing itself', x.fix) if n < FEW and 'changes speed at the join' in x.seen else x)
     out = {'slide': slide * real, 'drift': drift * real, 'snap': snap, 'sink': sink * real, 'hover': hover * real, 'speed': speed * real, 'stance': {s: sum(d) / n for s, d in down.items()}}
     out['notes'] = finding.done(said, rig.name, 'motion.gait_notes', quiet, f'{rig.name}: the standing feet keep the ground\'s speed, land without a snap and stay on the floor')
     return out
