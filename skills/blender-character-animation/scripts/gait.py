@@ -144,6 +144,7 @@ class _Figure:
         if travel and top: back = self.p.frame.transposed(); motion.pose(self.rig, top.name, move={f: tuple(back @ v) for f, v in travel.items()}, meant=None)
         for c in motion.of(self.rig):
             for x in c.keyframe_points: x.interpolation = 'LINEAR'      # every frame has its key: nothing is left to guess between two
+        motion._settle(self.rig)
         act['keyed'] = self.print(act)
 
 

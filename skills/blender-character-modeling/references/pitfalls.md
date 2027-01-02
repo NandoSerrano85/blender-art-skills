@@ -10,6 +10,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | An adult that reads as a mistake: long body, short legs | 7 or more heads tall, but the legs are under 44 % of the height | Put the hip joint near the middle (47 to 50 %) | `figure_check.proportions` |
 | A chibi that reads as a shrunken adult | 4 heads or fewer, but the legs are over 46 % of the height | Long body, short legs (30 to 40 %); `figure.body(heads=2.5)` does this by itself | `figure_check.proportions` |
 | Arms that end at the waist | Hanging, the fingertips stay above the hip joint | Lengthen them: fingertips reach mid-thigh on a person | `figure_check.proportions` |
+| Hands that read as paws, forks or mittens | Finger lengths equal, thumb short or high, hand far off the face's length; or a figure of 3.5 heads or more without fingers | `figure.retopo(body, fingers=True)` builds them; the hand is about as long as the face, the middle finger as long as the palm | `figure_check.hands` |
 | Arms that hang like an ape's | Hanging, they reach below the knee | Shorten them, unless that is the design | `figure_check.proportions` |
 | One limb longer than its partner | Left and right bones differ in length by more than 2 % | Build one side and mirror it | `figure_check.proportions` |
 | A figure that reads as a doll or a robot though every part is smooth | It is tubes joined at the ends: the same front and back, joints in the middle of each tube, shoulders hung from the ribs | Build from landmarks: hip joint at half the height, knee at 0.28, shoulder joint at 0.80 with the deltoid outside it, seat behind the small of the back, ribs wider than deep, calf thicker than the ankle, heel behind the ankle | `figure_check.anatomy` |
@@ -118,8 +119,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 
 | An older tutorial says | Now |
 |---|---|
-| `mesh.use_auto_smooth = True` | Gone since 4.1: use `build.smooth_by_angle(obj)`, which marks the sharp edges |
-| `bpy.ops.object.shade_smooth(use_auto_smooth=True)` | A TypeError now: use `bpy.ops.object.shade_smooth_by_angle(angle=...)` |
+| `mesh.use_auto_smooth = True`, or `bpy.ops.object.shade_smooth(use_auto_smooth=True)` | Gone since 4.1, and the second is a TypeError: `build.smooth_by_angle(obj)` marks the sharp edges, or `bpy.ops.object.shade_smooth_by_angle(angle=...)` |
 | `mesh.calc_normals()` | Removed in 4.0 and not needed: delete the line |
 | `edge.crease` or `bm.edges.layers.crease` | Since 4.0 a float attribute named `crease_edge`: `build.subdivide(obj, crease_angle=30)` writes it |
 | `bpy.ops.object.transform_apply({'object': o}, scale=True)` | A dict as first argument fails since 4.0: `with bpy.context.temp_override(active_object=o, selected_editable_objects=[o]):` |

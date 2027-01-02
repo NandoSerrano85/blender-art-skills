@@ -16,6 +16,7 @@ import bpy
 import bmesh
 if bpy.app.version < (5, 0): raise RuntimeError(f'rig_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
 from mathutils import Vector, Quaternion, Matrix
+from mathutils.bvhtree import BVHTree
 if __name__ == '__main__': sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))     # blender -P does not look beside the script
 import finding
 from finding import must, note, should
@@ -927,6 +928,141 @@ def _fbx_facts(root, held=()):
     if short: N.append(must(f'the take {", ".join(short[:4])} has no length: an engine lists the clip and nothing plays', 'Call motion.clip before the poses of each clip, so that its keys go into it, or clip(rig, name, new=False) after them; a pose that is only held needs keys on two frames'))
     if one: N.append(_pose_only(one))
     return out
+
+
+# ------------------------------------------------------------------ a prop in a hand
+FINGERS = ('index', 'middle', 'ring', 'little')
+SOFT = .008                                               # how far the flesh of the palm and of the thumb's ball gives round what is held, m
+
+
+THUMB = (80, 60, 80)                                      # the most a thumb does, degrees: its first bone away from rest, and its two joints
+
+
+def _mesh_of(objects, M, plain=False):
+    """Points and triangles of these meshes as they are drawn without outlines, carried by M @ matrix_world. plain: without what subdivides,
+    thickens or masks them either, so that the points are the mesh's own and each still has its weights."""
+    V, F = [], []; dg = bpy.context.evaluated_depsgraph_get()
+    for o in objects:
+        off = [m for m in o.modifiers if m.show_viewport and (m.type == 'SOLIDIFY' and m.use_flip_normals or plain and m.type in ('SUBSURF', 'MULTIRES', 'MASK', 'SOLIDIFY', 'BEVEL'))]
+        for m in off: m.show_viewport = False
+        if off: dg.update()
+        E = o.evaluated_get(dg); me = E.to_mesh(); me.calc_loop_triangles(); T = M @ o.matrix_world; n = len(V)
+        V += [T @ v.co for v in me.vertices]; F += [tuple(n + i for i in t.vertices) for t in me.loop_triangles]
+        E.to_mesh_clear()
+        for m in off: m.show_viewport = True
+    return V, F
+
+
+def _tree(V, F):
+    tree = BVHTree.FromPolygons(V, F)
+
+    def inside(p):
+        """By counting the walls a ray goes through, on three ways that follow no face of anything; two of the three decide."""
+        odd = 0
+        for way in ((.5377, .6141, .5773), (-.7071, .3162, -.6325), (.2113, -.8876, .4094)):
+            way = Vector(way).normalized(); at = p; walls = 0
+            while walls < 64:
+                hit = tree.ray_cast(at, way)[0]
+                if hit is None: break
+                walls += 1; at = hit + way * 1e-5
+            odd += walls & 1
+        return odd >= 2
+
+    def far(p):
+        """How far p lies outside the surface: negative inside it."""
+        q, n, _, d = tree.find_nearest(p); side = (p - q).dot(n)
+        if abs(side) > .5 * d: return d if side >= 0 else -d
+        return -d if d > 1e-6 and inside(p) else d        # beside an edge or a corner the nearest face cannot tell which side this is
+    return far
+
+
+def _finger_skins(rig, side):
+    """The meshes bound to this rig that carry the fingers of one side."""
+    return [o for o in bpy.data.objects if o.type == 'MESH' and f'index 3.{side}' in o.vertex_groups and any(m.type == 'ARMATURE' and m.object == rig for m in o.modifiers)]
+
+
+def _thumb_past(rig, side):
+    """What the posed thumb does that no thumb does: a line for each of THUMB it is past."""
+    names = [f'thumb {k}.{side}' for k in (1, 2, 3)]
+    if 'hand.' + side not in rig.pose.bones or any(n not in rig.pose.bones for n in names): return []
+    hand = rig.pose.bones['hand.' + side]; carried = (hand.matrix @ hand.bone.matrix_local.inverted()).to_3x3()
+    d = [(rig.pose.bones[n].tail - rig.pose.bones[n].head).normalized() for n in names]
+    rest = (carried @ (rig.data.bones[names[0]].tail_local - rig.data.bones[names[0]].head_local)).normalized()
+    turns = [d[0].angle(rest), d[0].angle(d[1]), d[1].angle(d[2])]
+    return [f'{what} {math.degrees(a):.0f} degrees (a thumb does up to {most})' for a, most, what in
+            zip(turns, THUMB, ('its first bone is swung', 'its middle joint is bent', 'its last joint is bent')) if math.degrees(a) > most + 3]
+
+
+def grip(rig, prop, side, meshes=None, near=None, quiet=False):
+    """Is a prop held? Measured on the skin as it is posed now: every fingertip on the prop within `near` (metres; left out, 3 mm, more or less
+    for a hand much larger or smaller than a person's), none of the hand through it, the palm against it, the thumb resting on the prop or over
+    the fingers, not through them and bent no further than a thumb bends, and no finger through the one beside it. For hands with fingers
+    (figure.retopo(fingers=True)), held with motion.hold. Returns {'gap': {finger: how far its tip is off, m}, 'deep': the deepest the hand
+    is inside the prop, m, 'notes'}."""
+    meshes = list(meshes or _finger_skins(rig, side)); parts = [o for o in (prop, *prop.children_recursive) if o.type == 'MESH']
+    if not meshes: raise ValueError(f'grip: no mesh bound to {rig.name} carries the fingers of side {side!r}')
+    if not parts: raise ValueError(f'grip: {prop.name} has no mesh')
+    bpy.context.view_layer.update(); held = _tree(*_mesh_of(parts, Matrix.Identity(4)))
+    long = (rig.matrix_world @ rig.pose.bones['middle 3.' + side].tail - rig.matrix_world @ rig.pose.bones['hand.' + side].head).length
+    scale = long / .1 if long < .1 else long / .22 if long > .22 else 1.0      # a person's hand, a small one too, is 10 to 22 cm long, wrist to fingertip
+    near = .003 * scale if near is None else near; soft = SOFT * scale
+    notes = []; gap = {}; deep = {}; mm = lambda d: f'{d * 1000:.0f} mm'; tips = {f'{f} 3.{side}': f for f in (*FINGERS, 'thumb')}; across = {}
+    for o in meshes:
+        V, F = _mesh_of([o], Matrix.Identity(4), plain=True)
+        if len(V) != len(o.data.vertices): raise ValueError(f'grip: a modifier of {o.name} adds or removes points, so the skin of each finger cannot be told apart: turn it off for the check')
+        at = {g.index: g.name for g in o.vertex_groups}; part = []; far_half = []
+        for v in o.data.vertices:
+            w = max(((g.weight, at.get(g.group, '')) for g in v.groups), default=(0, ''))
+            name = w[1]; finger = name.split(' ')[0] if name.endswith('.' + side) else ''
+            part.append(('hand' if name == 'hand.' + side else 'ball' if name == f'thumb 1.{side}' else finger if finger in (*FINGERS, 'thumb') else '', tips.get(name)))
+            far_half.append(finger in FINGERS and name.split(' ')[1][0] in '23')
+        fingers = _tree(V, [t for t in F if all(part[i][0] in FINGERS for i in t)])
+        for (who, tip), p in zip(part, V):
+            if not who: continue
+            d = held(p); deep[who] = min(deep.get(who, 0.0), d)
+            if tip: gap[tip] = min(gap.get(tip, 1e9), max(d, 0.0), *([abs(fingers(p))] if tip == 'thumb' else []))
+            if who == 'thumb': deep['thumb through'] = min(deep.get('thumb through', 0.0), fingers(p))
+        for one, two in zip(FINGERS, FINGERS[1:]):                    # each finger against the one beside it, their far halves: the roots share skin
+            mine = [i for i, (who, _) in enumerate(part) if who == two and far_half[i]]
+            other = _tree(V, [t for t in F if all(part[i][0] == one for i in t)])
+            across[two, one] = max(across.get((two, one), 0.0), -min((other(V[i]) for i in mine), default=0.0))
+    for f in (*FINGERS, 'thumb'):
+        if gap.get(f, 0) > near:
+            notes.append(must(f'the {f} finger stands {mm(gap[f])} off {prop.name}' if f != 'thumb' else f'the thumb stands {mm(gap[f])} off {prop.name} and off the fingers', 'Hold it again (motion.hold), or move the grip to where the hand can close round it', object=prop.name))
+    for who in ('hand', 'ball', *FINGERS, 'thumb'):
+        if deep.get(who, 0) < -(soft if who in ('hand', 'ball') else near):
+            notes.append(must(f'{dict(hand="the palm", ball="the ball of the thumb", thumb="the thumb").get(who, f"the {who} finger")} passes {mm(-deep[who])} into {prop.name}', 'Hold it again (motion.hold); a prop moved or a pose keyed since goes through the hand, and a guard or pommel in the way wants the grip point further from it', object=prop.name))
+    if deep.get('thumb through', 0) < -near:
+        notes.append(must(f'the thumb passes {mm(-deep["thumb through"])} through the fingers', 'Lay it over them: motion.hold or motion.hand(rig, side, "fist")', object=prop.name))
+    for (two, one), d in across.items():
+        if d > 2 * near: notes.append(must(f'the {two} finger passes {mm(d)} through the {one} finger', 'Key the two with less lean toward each other (motion.hand_poses), or hold it again (motion.hold)', object=prop.name))
+    notes += [must(f'the thumb does what no thumb does: {line}', 'Hold it again (motion.hold), or give the pose other thumb directions (motion.hand_poses)', object=prop.name) for line in _thumb_past(rig, side)]
+    if _thumb_behind(rig, side): notes.append(must(f'the thumb lies on the palm\'s side of {prop.name}: nothing closes the grip, and it can slide out past the palm', 'Hold it again (motion.hold), or turn the thumb round to the side the fingertips are on (motion.hand_poses)', object=prop.name))
+    palm = min((held(p) for o in meshes for p in _palm_points(rig, side, o)), default=0.0)
+    if palm > max(near, .005 * scale): notes.append(must(f'the grip of {prop.name} lies {mm(palm)} off the palm', 'Hold it again (motion.hold), which sets the grip against the palm', object=prop.name))
+    finding.done(notes, prop.name, 'rig_check.grip', quiet, f'{prop.name}: held, fingertips within {mm(max(gap.values(), default=0))}')
+    return {'gap': {k: v for k, v in gap.items()}, 'deep': -min(deep.values(), default=0.0), 'notes': notes}
+
+
+def _thumb_behind(rig, side):
+    """Is the thumb's tip behind what the four fingers close round, seen from where their tips come down? Then it does not oppose them."""
+    B = rig.pose.bones; names = [f'{f} {k}.{side}' for f in FINGERS for k in (1, 2, 3)]
+    if any(n not in B for n in (*names, 'thumb 3.' + side, 'hand.' + side)): return False
+    at = rig.matrix_world
+    joints = [[at @ B[f'{f} {k}.{side}'].head for k in (1, 2, 3)] + [at @ B[f'{f} 3.{side}'].tail] for f in FINGERS]
+    mean = lambda ps: sum(ps, Vector()) / len(ps)
+    knuckles = mean([j[0] for j in joints]); along = (knuckles - at @ B['hand.' + side].head).normalized()
+    front = mean([j[2] for j in joints]) - knuckles; front -= along * front.dot(along)
+    if front.length < .1 * (knuckles - at @ B['hand.' + side].head).length: return False      # the fingers are straight: they close round nothing
+    heart = mean([p for j in joints for p in j])
+    return (at @ B['thumb 3.' + side].tail - heart).dot(front.normalized()) < 0
+
+
+def _palm_points(rig, side, mesh):
+    """The posed points of the skin that follows the hand bone alone or nearly."""
+    V, _ = _mesh_of([mesh], Matrix.Identity(4), plain=True); at = mesh.vertex_groups.get('hand.' + side)
+    if not at: return []
+    return [p for v, p in zip(mesh.data.vertices, V) if any(g.group == at.index and g.weight > .6 for g in v.groups)]
 
 
 def every_rig(quiet=False):

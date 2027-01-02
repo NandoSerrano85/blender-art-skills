@@ -49,6 +49,7 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | A forearm thins like a sweet wrapper when it twists | Linear skinning, all a game engine has, loses volume in a twist: about 13 percent on a tube at 90 degrees | `motion.twist(rig, 'forearm.L')` after binding: a wrist turned a quarter keeps 74% of its girth without, 78% with one twist bone, 91% with two, 95% with three. Preserve Volume fixes it only inside Blender | `rig_check.poses` |
 | The child of a stretched bone goes skewed | `motion.pose` with `stretch=` passes the stretch to child bones, and a rotated child then shears | Use stretch on end bones or for a whole-body squash | eye |
 | Every joint passes alone, and the skin tears when both arms go up or the figure sits | Two joints bend together; or a limb twists, which `stress` never does | Bind the light skin with `carry_weights`; `motion.twist` in the forearm; a corrective shape for the pose | `rig_check.poses` |
+| A held sword floats, fingers stand off it or sink into it, the thumb goes through a fist | It was placed by eye, moved or posed after it was held, its bones turned by hand, or a guard too close to the grip point for the hand | `motion.hold(rig, 'R', sword)` takes it by its own grip; `motion.hand(rig, side, 'fist')` lays the thumb over | `rig_check.grip` |
 
 ## Keys and timing
 
@@ -125,6 +126,5 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | `bone.layers`, `armature.layers`, `pose.bone_groups` | Gone since 4.0: bone collections (`armature.collections`, then `collection.assign(bone)`); colours are on `Bone.color` |
 | `bpy.ops.anim.convert_legacy_action()`; `bpy.ops.poselib.new()` (the old pose library) | The first: still there on 5.0, gone from 5.1, and never needed: every action already has slots. The second: gone: poses are assets, made with `poselib.create_pose_asset` and used with `poselib.apply_pose_asset` |
 | NLA tracks with the same name export as one glTF clip | Tracks are merged by the action they use: one action per clip, named with `motion.clip` |
-| Export a character as Collada (`.dae`) | Removed in 5.0: `motion.export_gltf`, or FBX |
-| FBX import only through the add-on (`import_scene.fbx`) | Still there, beside the built-in `wm.fbx_import`; export is `export_scene.fbx` |
+| Export a character as Collada (`.dae`), or import FBX only through the add-on (`import_scene.fbx`) | Collada was removed in 5.0: `motion.export_gltf`, or FBX. The add-on is still there beside the built-in `wm.fbx_import`; export is `export_scene.fbx` |
 | Clips assembled in the video editor through `sequence_editor.sequences` | `sequence_editor.strips` |

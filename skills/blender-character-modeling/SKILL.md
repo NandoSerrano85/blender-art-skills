@@ -50,7 +50,7 @@ f.eyes(h, m, look=(.1, 0), open=1);  f.nose(h, dark);  f.mouth(h, m, open=.6);  
 f.hair(h, hair_mat, fringe=9, part=-.25, length=.1)
 b = f.body(height=1.6, heads=6, material=skin)                                      # b.mesh, b.joints, b.bones (with collarbones and toes)
 # for a rig seen close, or a game: light = f.retopo(b) lays quads with rings at every joint over it; run fc.check(light), then use light.mesh from here on and hide b.mesh
-# hands with five fingers, three bones each: retopo(b, fingers=True), in the cage and in the light one
+# hands with five fingers, three bones each: retopo(b, fingers=True), in the cage and in the light one (from 3.5 heads up; a chibi keeps mittens); fc.hands(light.bones, light.head_size) measures them
 # to bind it: cage = f.retopo(b, subdivide=0); m.bind_auto(cage.mesh, rig); m.carry_weights(cage.mesh, light.mesh, rig); then remove cage.mesh
 shirt = f.garment(b.mesh, lambda p: .74 < p.z < 1.33 and abs(p.x) < .36, .012, name='shirt', material=cloth)
 f.drape(f.garment(b.mesh, where, .03, name='coat'), b)     # wide clothes: let them fall on the body, and keep the folds as shape

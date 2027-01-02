@@ -1021,6 +1021,7 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         neck_top = chin.z; lost = H - crown.z               # the height the stoop took: a measure against the standing person adds it back
     b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck_top
     b.mesh['kit figure'] = 'body'
+    b.mesh['kit heads'] = round(H / hd, 2)
     if stoop > 30: b.stooped = lost
     if A: b.age = A['years']                                  # figure_check.anatomy compares a child with the preset of its age
     b.head_at = chin
@@ -1101,23 +1102,33 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
         u = (u - nrm * u.dot(nrm)).normalized(); w = nrm.cross(u); r = rad(c)
         return [add(cast(c, u * math.cos(2 * math.pi * k / n) + w * math.sin(2 * math.pi * k / n), 2.6 * r)) for k in range(n)], u
 
-    hands, more, ends = {}, {}, {}                                    # {point: {bone: weight}} of every point of a hand, and the bones of its fingers
+    hands, more, ends, shaped, backs = {}, {}, {}, set(), {}          # {point: {bone: weight}} of every point of a hand, the bones of its fingers, the points of the wrists, the backs of the hands
 
-    def hand(prev, n):
+    def hand(prev, n, rings):
         """A palm of quads from the last ring of the wrist, and five fingers with rings at every joint."""
         Wr, Hn = J['wrist.' + n], J['hand.' + n]; L = (Hn - Wr).length; D = (Hn - Wr) / L; m = 1 if n == 'L' else -1
         f = Vector((0, -1, 0)); f = (f - D * f.dot(D)).normalized(); up = D.cross(f) * -m      # f: toward the thumb, up: the back of the hand
         wide = lambda x, d: (cast(Wr + D * x * L, d, L) - (Wr + D * x * L)).length / L
-        hw = min(.34, max(.17, .95 * (wide(.42, up) + wide(.42, -up)) / 2)); ht = .40 * hw; ww = min(hw, 1.02 * (wide(.06, f) + wide(.06, -f)) / 2); wt = max(ht, .95 * (wide(.06, up) + wide(.06, -up)) / 2)
+        hw = min(.34, max(.17, .95 * (wide(.42, up) + wide(.42, -up)) / 2)); ht = .40 * hw
+        backs[n] = up
         me_ = 'hand.' + n; root = {me_: .65, 'thumb 1.' + n: .35}; at = lambda x, y, z: Wr + (D * x + f * y + up * z) * L
         def put(x, y, z, w): i = add(at(x, y, z)); hands[i] = w; return i
         def quad(*q): F.append(q)
-        free = {}                                           # the first ring is the forearm's as much as the hand's: distance settles it
-        w0 = [add(at(.07, y * ww, wt)) for y in (.8, .3, -.3, -.8)] + [add(at(.07, y * ww, -wt)) for y in (-.8, -.3, .3, .8)]; bridge(prev, w0); T0, B0 = w0[:4], w0[:3:-1]
+        for i in prev: V[i] -= up * (V[i] - Wr).dot(up) * .18      # the body's mitten starts thick: the wrist is the narrowest ring, and one line runs from it into the hand
+        mids = [sum((V[i] for i in R), Vector()) / len(R) for R in rings]; back = [(c - Wr).dot(D) / L for c in mids]
+        sized = [[max(abs((V[i] - c).dot(a)) for i in R) for a in (f, up)] for R, c in zip(rings, mids)]
+        far = min(range(len(rings)), key=lambda k: abs(back[k] + .9))                      # from about a hand's length up the arm the width and the thickness run evenly into the wrist: no cuff
+        for k in range(far + 1, len(rings) - 1):
+            t = (back[k] - back[far]) / (back[-1] - back[far])
+            for i in rings[k]:
+                for a, was, first, last in zip((f, up), sized[k], sized[far], sized[-1]): V[i] += a * (V[i] - mids[k]).dot(a) * ((first + (last - first) * t) / was - 1)
+        shaped.update(*rings[far + 1:])
+        wf = max(abs((V[i] - Wr).dot(f)) for i in prev) / L; wu = max(abs((V[i] - Wr).dot(up)) for i in prev) / L; ww = wf + .34 * (hw - wf); wt = wu + .25 * (ht * 1.1 - wu)
+        w0 = [add(at(.07, y * ww, wt * z)) for y, z in ((1, .6), (.36, 1), (-.36, 1), (-1, .6))] + [add(at(.07, y * ww, -wt * z)) for y, z in ((-1, .6), (-.36, 1), (.36, 1), (1, .6))]; bridge(prev, w0); shaped.update(prev, w0); T0, B0 = w0[:4], w0[:3:-1]
         T1 = [put(.27, y * hw, ht, {me_: 1}) for y in (1, .32, -.32, -.96)]; B1 = [put(.27, y * hw, -ht * 1.15, {me_: 1}) for y in (1, .32, -.32, -.96)]; hands[T1[0]] = hands[B1[0]] = root
-        digits = (('index', .46, .94, .05), ('middle', .50, 1.02, .01), ('ring', .47, .96, -.03), ('little', .40, .80, -.09)); K = [(.44, 1), (.52, .5), (.53, 0), (.505, -.5), (.43, -1)]; first = [f'{d[0]} 1.{n}' for d in digits]
+        digits = (('index', .46, .94, .05), ('middle', .50, 1.02, .01), ('ring', .47, .96, -.03), ('little', .41, .78, -.09)); K = [(.44, 1), (.52, .5), (.53, 0), (.505, -.5), (.43, -1)]; first = [f'{d[0]} 1.{n}' for d in digits]
         def split(i): beside = [first[j] for j in (i - 1, i) if 0 <= j < 4]; return {me_: .7, **{b: .3 / len(beside) for b in beside}}
-        T2 = [put(x, y * hw, ht * .92, split(i)) for i, (x, y) in enumerate(K)]; B2 = [put(x + .03, y * hw, -ht, split(i)) for i, (x, y) in enumerate(K)]
+        T2 = [put(x, y * hw, ht * (.80 if 0 < i < 4 else .92), split(i)) for i, (x, y) in enumerate(K)]; B2 = [put(x + .03, y * hw, -ht, split(i)) for i, (x, y) in enumerate(K)]
         a2t, a2b = put(.40, hw * 1.12, ht * .75, root), put(.40, hw * 1.12, -ht, root)
         for A, C, E, a2 in ((T0, T1, T2, a2t), (B0, B1, B2, a2b)):                      # three columns become four at the row before the knuckles, with quads only
             for i in range(3): quad(A[i], A[i + 1], C[i + 1], C[i])
@@ -1133,11 +1144,12 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
                 for j, a, b in ((j1, 0, 1), (j2, 1, 2)):
                     s = max(0, min(1, (t - j) / .22 + .5))
                     if s < 1 or j == j2: return {names[a]: 1 - s, names[b]: s} if 0 < s < 1 else {names[b if s else a]: 1}
-            for t in sorted({.10, j1 - .11, j1} | ({(j1 - .01) / 2} if j1 > .4 else set()) | {j1 + .10, j2 - .09, j2, j2 + .08, .95, 1.0}):
-                k = {.95: .82, 1.0: .45}.get(t, 1.06 if t in (j1, j2) else 1 - .10 * t); c = base + d * t * long * L; along, over = u, v
+            for t in sorted(({.10, j1} if root else {.10, j1 - .11, j1}) | ({(j1 - .01) / 2} if j1 > .4 else set()) | {j1 + .10, j2 - .09, j2, j2 + .08, .95, 1.0}):
+                k = {.95: .68, 1.0: .30}.get(t, min(.99, 1.09 - .30 * t)) * (1 + .8 * max(0, 1 - t / j2) if root else 1); c = base + d * t * long * L; along, over = u, v      # tapered; the thumb swells into its ball at the root
                 if root:
-                    turn = min(1, (t - .10) / j1); way = root.lerp(d, turn).normalized(); along = (D - way * D.dot(way)).normalized(); over = way.cross(along); over = over if over.dot(v) > 0 else -over
-                now = [add(c + (along * a * r[0] + over * b * r[1]) * k * L) for a, b in signs]; w = share(t)
+                    turn = min(1, (t - .10) / (1.6 * j1)); way = root.lerp(d, turn).normalized(); along = (D - way * D.dot(way)).normalized(); over = way.cross(along); over = over if over.dot(v) > 0 else -over
+                knuckle = 1.16 if t == .10 and not root else 1      # on the back of the hand each finger starts from a knuckle, with a dip between two
+                now = [add(c + (along * a * r[0] + over * b * r[1] * (knuckle if b > 0 else 1)) * k * L) for a, b in signs]; w = share(t)
                 for i in now: hands[i] = w
                 for i in range(4):
                     if web or i not in open_: quad(last[i], last[(i + 1) % 4], now[(i + 1) % 4], now[i])
@@ -1148,14 +1160,21 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
         fr = hw / 4 * .90; first_ = []
         for i, (name, x, end, fan) in enumerate(digits):
             base = (V[T2[i]] + V[T2[i + 1]] + V[B2[i]] + V[B2[i + 1]]) / 4; d = (D + f * fan).normalized(); u = (f - d * f.dot(d)).normalized()
-            first_.append(finger(name, [T2[i], T2[i + 1], B2[i + 1], B2[i]], ((1, 1), (-1, 1), (-1, -1), (1, -1)), base, d, u, (fr, min(fr * 1.05, ht)), end - x, (-.18, .48, .76), me_, [k for k in (1, 3) if (i, k) not in ((3, 1), (0, 3))]))
+            first_.append(finger(name, [T2[i], T2[i + 1], B2[i + 1], B2[i]], ((1, 1), (-1, 1), (-1, -1), (1, -1)), base, d, u, (fr, min(fr * 1.22, ht * 1.1)), end - x, (-.06, .43, .73), me_, [k for k in (1, 3) if (i, k) not in ((3, 1), (0, 3))]))
         for i in (1, 2, 3): a, b = first_[i - 1], first_[i]; quad(T2[i], a[1], b[3], b[0]); quad(a[1], a[2], B2[i], b[3])      # the web between two fingers, laid so that no point gets a sixth edge
         ends['hand.' + n] = ends['middle']; base = (V[T1[0]] + V[a2t] + V[a2b] + V[B1[0]]) / 4; d = (D * .72 + f * .62 - up * .30).normalized(); u = (D - d * D.dot(d)).normalized()
-        a = finger('thumb', [T1[0], a2t, a2b, B1[0]], ((-1, 1), (1, 1), (1, -1), (-1, -1)), base, d, u, (fr * 1.12, min(fr * 1.12, ht)), .40, (-.35, .36, .68), me_, [3], root=f); quad(T0[0], T1[0], a[0], a[3]); quad(T0[0], a[3], B1[0], B0[0])
+        a = finger('thumb', [T1[0], a2t, a2b, B1[0]], ((-1, 1), (1, 1), (1, -1), (-1, -1)), base, d, u, (fr * 1.12, min(fr * 1.12, ht)), .27, (-.35, .36, .68), me_, [3], root=f); quad(T0[0], T1[0], a[0], a[3]); quad(T0[0], a[3], B1[0], B0[0])
+        h, t, p = more['thumb 1.' + n]; more['thumb 1.' + n] = (h - (up * .12 + D * .03) * L, t, p)      # the thumb turns about its root deep in the ball, low by the wrist
+        beside = {}
+        for q in F:
+            for x, y in zip(q, q[1:] + q[:1]): beside.setdefault(x, set()).add(y); beside.setdefault(y, set()).add(x)
+        ball = {T0[0], B0[0], T1[0], B1[0], a2t, a2b, T1[1], B1[1]}
+        for _ in range(RELAX):                                     # the long quads between the wrist and the thumb fold into sharp creases until the ball is eased
+            for i, p in {i: sum((V[j] for j in beside[i]), Vector()) / len(beside[i]) for i in ball}.items(): V[i] = V[i].lerp(p, .5)
 
     def limb(first, P, start, side=None):
         """Rings along the joints P, from `start` beyond the first: three at each joint between, closer ones where the limb is long. side: 'L' or 'R' ends it in a hand with fingers."""
-        prev, u = first, Vector((0, -1, 0)); S = []
+        prev, u = first, Vector((0, -1, 0)); S = []; rings = []
         for i in range(len(P) - 1):
             a, c = P[i], P[i + 1]; d = (c - a).normalized(); L = (c - a).length; r = rad(a.lerp(c, .5)); o = min(.8 * r, .3 * L); last = i == len(P) - 2; fan = None
             if not last:
@@ -1183,8 +1202,8 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
             if fanned or not kept or clear(kept[-1]): kept.append((c, nrm, must))
         if side: kept = [k for k in kept if (k[0] - P[-2]).dot((P[-1] - P[-2]).normalized()) < 1e-6]      # up to the ring of the wrist itself
         for c, nrm, must in kept:
-            R, u = ring(c, nrm, u); prev = bridge(prev, R)
-        if side: return hand(prev, side)
+            R, u = ring(c, nrm, u); prev = bridge(prev, R); rings.append(prev)
+        if side: return hand(prev, side, rings)
         cap(prev, cast(kept[-1][0], kept[-1][1], 10))
 
     hip, sh, xs = J['hip.L'].z, J['shoulder.L'].z, abs(J['shoulder.L'].x); D = (J['elbow.L'] - J['shoulder.L']).normalized()
@@ -1227,26 +1246,53 @@ def retopo(body, subdivide=1, name=None, material=None, fingers=False):
     names = sorted({b for w in hands.values() for b in w}); bm = bmesh.new(); bm.from_mesh(mesh); W = bm.verts.layers.deform.new() if hands else None; bm.verts.ensure_lookup_table()
     for i, w in hands.items():
         for b, x in w.items(): bm.verts[i][W][names.index(b)] = x
+    S = bm.verts.layers.float.new('wrist') if shaped else None; bm.verts.ensure_lookup_table()
+    for i in shaped: bm.verts[i][S] = 1
     bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context='VERTS'); whole = lambda v: W is not None and sum(v[W].values()) > .999
     for _ in range(subdivide):
         bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, use_grid_fill=True); to = {}
         for v in bm.verts:                                  # a finger is rounded by the rule of a subdivision surface: the body it lies on has only a mitten there
-            if W is not None and sum(v[W].values()) > .3: n = len(v.link_faces); to[v] = v.co + (sum((f.calc_center_median() for f in v.link_faces), Vector()) / n - v.co) * 4 / n
+            if W is not None and (sum(v[W].values()) > .3 or v[S] > .3): n = len(v.link_faces); to[v] = v.co + (sum((f.calc_center_median() for f in v.link_faces), Vector()) / n - v.co) * 4 / n
             else: to[v] = near(v.co)
         for v, p in to.items(): v.co = p
-    ready = [whole(v) for v in bm.verts]; bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(mesh); bm.free()
+    ready = [whole(v) for v in bm.verts]; S is None or bm.verts.layers.float.remove(S); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bm.to_mesh(mesh); bm.free()
     if len(mesh_check.crossing(mesh)) < .02 * len(mesh.polygons): mesh_check.untangle(mesh)      # a few faces in the tight folds; rings that cross all along an arm are for figure_check to tell
+    if hands: _curl(mesh, names, more, ends, backs)
     if hands: mesh.attributes.new('own weights', 'BOOLEAN', 'POINT').data.foreach_set('value', ready)
     mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
     o = bpy.data.objects.new(mesh.name, mesh); bpy.context.scene.collection.objects.link(o)
     for g in names: o.vertex_groups.new(name=g)
     if material or me.materials: mesh.materials.append(material or me.materials[0])
-    o['kit figure'] = 'body'; b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
+    o['kit heads'] = body.mesh.get('kit heads', 0); o['kit figure'] = 'body'; b = Body(); b.mesh, b.joints, b.bones, b.head_size, b.neck_top, b.source = o, body.joints, body.bones, body.head_size, body.neck_top, src
     for k in ('head_at', 'age', 'stooped'):
         if hasattr(body, k): setattr(b, k, getattr(body, k))
     b.placed = (o.matrix_world.copy(), Vector(J['hips']))
     if more: b.joints = {**J, **{k: p for k, p in ends.items() if k in J}}; b.bones = {**{k: (h, h.lerp(t, .5), p) if k.startswith('hand.') else (h, t, p) for k, (h, t, p) in b.bones.items()}, **more}      # the hand's bone ends at the knuckles
     return b
+
+
+# The fingers are laid flat, with rings that do not run into each other, and bound as they hang: (bend at each joint, degrees), index to little.
+RELAX = 6                                                   # passes that ease the skin of the thumb's ball
+_CURL = {'index': (8, 12, 6), 'middle': (10, 14, 7), 'ring': (12, 15, 8), 'little': (13, 16, 8)}
+
+
+def _curl(mesh, names, bones, ends, backs):
+    """Bend the fingers of a hand that was laid flat into a relaxed curl: the points by their weights, and the bones and fingertips with them."""
+    from mathutils import Matrix
+    move = {}
+    for n, up in backs.items():
+        for finger, bends in _CURL.items():
+            first = bones[f'{finger} 1.{n}']; d = (first[1] - first[0]).normalized(); axis = d.cross(-up).normalized(); T = Matrix.Identity(4); bent = 0
+            for k, b in enumerate(bends):
+                name = f'{finger} {k + 1}.{n}'; head = bones[name][0]; T = T @ Matrix.Translation(head) @ Matrix.Rotation(math.radians(b), 4, axis) @ Matrix.Translation(-head); move[name] = T.copy()
+    for v in mesh.vertices:
+        w = [(move.get(names[g.group]), g.weight) for g in v.groups]
+        if any(T for T, _ in w):
+            p = v.co.copy(); v.co = p + sum(((T @ p - p) * x for T, x in w if T), Vector())
+    for name, T in move.items():
+        h, t, parent = bones[name]; bones[name] = (T @ h, T @ t, parent)
+    for n in backs: ends['hand.' + n] = move['middle 3.' + n] @ ends['hand.' + n]      # the joint at the middle fingertip goes with it
+    mesh.update()
 
 
 def garment(source, where, gap, name='garment', thickness=None, flare=None, smooth=6, material=None):

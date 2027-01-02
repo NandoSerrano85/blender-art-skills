@@ -503,6 +503,32 @@ def proportions(bones, head=None, quiet=False):
     return out
 
 
+def hands(bones, head=None, quiet=False):
+    """The proportions of hands with fingers (figure.retopo(fingers=True)), read from the bones. head: the head's height in metres, for the size
+    of the hand beside the face; left out, or on a figure under six heads, that is not judged. Returns {'L': {...}, 'R': {...}, 'notes'}: for
+    each side middle (the middle finger over the palm), little (the little finger over the ring finger), thumb (how far the thumb laid along
+    the hand reaches up the first bone of the first finger, 0 to 1), knuckles (how far out each lies, the middle one 1) and size (hand over head).
+    A hand without finger bones is not judged."""
+    notes = []; out = {}; fingers = ('index', 'middle', 'ring', 'little')
+    zs = [z for h, t, _ in bones.values() for z in (h[2], t[2])]; heads = (max(zs) - min(zs)) / head if head else None
+    for s in 'LR':
+        if any(f'{f} {k}.{s}' not in bones for f in (*fingers, 'thumb') for k in (1, 2, 3)) or 'hand.' + s not in bones: continue
+        at = lambda n: Vector(bones[n][0]); span = lambda n: (Vector(bones[n][1]) - at(n)).length
+        long = {f: sum(span(f'{f} {k}.{s}') for k in (1, 2, 3)) for f in (*fingers, 'thumb')}; wrist = at('hand.' + s); palm = (at(f'middle 1.{s}') - wrist).length
+        way = (at(f'middle 1.{s}') - wrist).normalized(); along = {f: (at(f'{f} 1.{s}') - wrist).dot(way) for f in (*fingers, 'thumb')}
+        v = {'middle': long['middle'] / palm, 'little': long['little'] / long['ring'], 'thumb': (along['thumb'] + long['thumb'] - along['index']) / span(f'index 1.{s}'),
+             'knuckles': {f: along[f] / along['middle'] for f in fingers}, 'size': (palm + long['middle']) / head if head else None}
+        out[s] = v; hand = 'hand.' + s
+        if not .8 <= v['middle'] <= 1.25: notes.append(should(f'{hand}: the middle finger is {v["middle"]:.2f} of the palm. It is about as long as the palm, so the fingers are half the hand', 'Lengthen or shorten the fingers, not the wrist', object=hand))
+        if not (long['middle'] > max(long['index'], long['ring']) and min(long['index'], long['ring']) > long['little']): notes.append(should(f'{hand}: the middle finger is not the longest with the little one the shortest', 'Set the four lengths on an arc', object=hand))
+        if not .6 <= v['little'] <= .85: notes.append(should(f'{hand}: the little finger is {v["little"]:.2f} of the ring finger. It reaches about the ring finger\'s last joint, two thirds of its length', object=hand))
+        if not .45 <= v['thumb'] <= .75: notes.append(should(f'{hand}: laid along the first finger the thumb ends {v["thumb"]:.2f} of the way up its first bone. It reaches about halfway', 'Move the thumb\'s root, which lies low by the wrist, or its length', object=hand))
+        if not (along['middle'] >= max(along.values()) - 1e-6 and along['little'] < min(along['index'], along['ring'])): notes.append(should(f'{hand}: the knuckles do not lie on an arc', 'The middle knuckle furthest out, the little finger\'s nearest the wrist', object=hand))
+        if heads and heads >= 6 and not .6 <= v['size'] <= 1.05: notes.append(should(f'{hand}: the hand is {v["size"]:.2f} of the head\'s height. It is about as long as the face', 'Scale the hand about the wrist', object=hand))
+    out['notes'] = _say(quiet, notes, 'the hands are in proportion' if out else '', '', 'hands')
+    return out
+
+
 # whole words of a name (finding.named), so that a clock is not a lock of hair and an eyebrow not an eye. What a name does not say, kinds= does
 KINDS = {'face': ('head', 'face', 'cabeza', 'kopf'), 'eyes': ('eye', 'eyeball', 'iris', 'irises', 'pupil', 'ojo', 'auge'), 'brows': ('brow', 'eyebrow'),
          'hair': ('hair', 'haircap', 'lock', 'fringe', 'bangs', 'strand', 'beard', 'moustache', 'mustache', 'braid', 'ponytail', 'pigtail', 'curl', 'fur', 'mane'),
@@ -1115,6 +1141,7 @@ def check(body, clothes=(), parts=(), quiet=False, adult=None, json=None, hero=F
         got = by_age(body, age, head, quiet=True); notes += got['notes']; years = got['age']
     if getattr(body, 'bones', None):
         notes += skeleton(body.bones, quiet=True); notes += proportions(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
+        notes += hands(body.bones, getattr(body, 'head_size', None), quiet=True)['notes']
     notes += stance([body.mesh, *parts], quiet=True); notes += sides(body.mesh, quiet=True)['notes']
     if getattr(body, 'joints', None): notes += inside(body.mesh, body.joints, quiet=True); notes += parted(body.mesh, body.joints, quiet=True)['notes']
     if getattr(body, 'joints', None) and 'hip.L' in body.joints and 'shoulder.L' in body.joints and not getattr(body, 'source', None): notes += anatomy(body, adult, quiet=True, age=years)['notes']
