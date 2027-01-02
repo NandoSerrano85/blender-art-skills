@@ -20,7 +20,7 @@ if bpy.app.version < (5, 0): raise RuntimeError(f'export.py needs Blender 5.0 or
 from mathutils import Matrix, Vector
 HERE = os.path.dirname(os.path.abspath(__file__))
 if __name__ == '__main__': sys.path.insert(0, HERE)        # blender -P does not look beside the script
-import compare, finding, leaving, look, rig_check
+import compare, finding, gamedata, leaving, look, rig_check
 from finding import must, note, should
 
 # ------------------------------------------------------------------ the targets
@@ -551,6 +551,48 @@ def _shaped(meshes, shaped, key, node, world, shift, factor, name):
     return shaped[want]
 
 
+# ------------------------------------------------------------------ sockets, events and properties
+def _events(objs, as_is, ending, notes):
+    """The pose markers of what moves, as motion.event keeps them: {name of the clip in the file: (length in seconds, [(event, seconds, frame)])}.
+    A .glb holds one clip for each action; an FBX holds one take of the scene's frames, so a marker is placed where its clip plays."""
+    sc = bpy.context.scene; rate = gamedata.fps(sc); out, unplayed, left = {}, set(), set()
+    owners = [(o, x) for o in objs for x in (o, o.data.shape_keys if o.type == 'MESH' else None) if x is not None and x.animation_data]
+    take, length = [], (sc.frame_end - sc.frame_start) / rate
+    for o, x in owners:
+        ad = x.animation_data; strips = [(t, s) for t in ad.nla_tracks for s in t.strips if s.action]
+        marked = {a for a in [ad.action, *(s.action for _, s in strips)] if a and a.pose_markers}
+        if not marked: continue
+        if o not in as_is or ending == '.usda': left.update(a.name for a in marked); continue
+        if ending != '.fbx':
+            for a in marked:
+                zero = a.frame_range[0]                  # counted from the clip's first frame: write_events puts them on the file's clock
+                out[a.name] = ((a.frame_range[1] - zero) / rate, gamedata.of_clip(a, zero, rate))
+            continue
+        plays = [(ad.action, 0, 1, 1, None)] if ad.action else []
+        plays += [(s.action, s.frame_start - s.action_frame_start * s.scale, s.scale, max(int(s.repeat), 1), s) for t, s in strips if ad.use_nla and not t.mute and not s.mute]
+        for a in marked - {p[0] for p in plays}: unplayed.add(a.name)
+        for a, shift, scale, times, s in plays:
+            for k in a.pose_markers:
+                for i in range(times):
+                    at = shift + k.frame * scale + (i * (s.action_frame_end - s.action_frame_start) * scale if s else 0)
+                    heard = s is None or s.action_frame_start <= k.frame <= s.action_frame_end and at <= s.frame_end + 1e-6
+                    take.append((k.name, (at - sc.frame_start) / rate if heard else -1.0, round(at, 3)))
+    if take: out[sc.name] = (length, take)
+    if unplayed: notes.append(note(f'the events of {", ".join(sorted(unplayed)[:4])} are not written: the take of the FBX holds what plays in the scene\'s frames, and that clip does not', 'Make it the current action, or write a .glb'))
+    if left: notes.append(should(f'the events of {", ".join(sorted(left)[:4])} are not written: ' + ('a .usda holds no clips' if ending == '.usda' else 'what they belong to goes out without movement'), 'Key what moves on the object, and write a .glb or .fbx'))
+    return out
+
+
+def _carried(objs, r, notes):
+    """Empties (sockets) and custom properties that were to go along and are not in the file that was read back."""
+    lost = [o.name for o in objs if o.type == 'EMPTY' and o.instance_type == 'NONE' and not o.children and o.name not in r['sockets']]
+    if lost: notes.append(should(f'the empty {", ".join(lost[:4])} is in the scene and not in the file', 'Look for something else of that name, and export again'))
+    dropped = [f'{k} of {o.name}' for o in objs for k in gamedata.own(o) if gamedata.plain(o[k]) is not None and k not in r['properties'].get(o.name, {})]
+    if dropped: notes.append(should(f'the custom property {", ".join(dropped[:4])} is in the scene and not in the file', 'Give it a plain value on an object that is written'))
+    inside = [x.name for o in objs if o.instance_type == 'COLLECTION' and o.instance_collection for x in o.instance_collection.all_objects if x.type == 'EMPTY' and x.instance_type == 'NONE']
+    if inside: notes.append(should(f'the empty {", ".join(inside[:4])} sits inside an instanced collection and is not in the file', 'Make the instance real, or put the empty on the object that holds the instance'))
+
+
 # ------------------------------------------------------------------ writing
 def _look_due(objects, copied):
     """Will a look file be written beside the .glb? Then one that is there has to be an export's own."""
@@ -588,14 +630,20 @@ def _gltf(path, opts, apply_modifiers, compress, instancing):
                               export_gpu_instances=instancing, export_tangents=opts['tangents'])
 
 
-def _fbx(path, opts, apply_modifiers, unreal, still):
+def _fbx(path, opts, apply_modifiers, unreal, still, notes):
     # unity and unreal: no node carries a scale. unity: nothing is turned either, when nothing moves. unreal: the numbers are centimetres.
     # the meshes are triangles already (rig_check.cut_for_fbx): the exporter's own cut loses custom normals.
     # one take, the scene's frames, with everything in it: a take for each action mixes them up between the objects and loses their order.
-    bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'} | ({'LIGHT'} if opts['lights'] else set()) | ({'CAMERA'} if opts['cameras'] else set()),
-                             apply_scale_options='FBX_SCALE_NONE' if unreal else 'FBX_SCALE_UNITS', bake_space_transform=still and not unreal, use_mesh_modifiers=apply_modifiers,
-                             use_triangles=False, mesh_smooth_type='FACE', use_custom_props=True, path_mode='COPY', embed_textures=True, add_leaf_bones=False,
-                             bake_anim=not still, bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False)
+    # Where the axes are not baked into the points (something moves, or Unreal), an empty keeps Blender's and what is hung on it lies down
+    empties = [] if still and not unreal else [o for o in bpy.context.selected_objects if o.type == 'EMPTY' and o.instance_type == 'NONE' and o.parent]
+    moved = [o for o in empties if gamedata.driven(o) or o.animation_data and (o.animation_data.action or o.animation_data.nla_tracks)]
+    if moved: notes.append(should(f'the empty {", ".join(o.name for o in moved[:4])} moves by itself, so it keeps Blender\'s axes in the FBX: what an engine hangs on it lies down', 'Hang it on a thing that moves and keep it still on that, or write a .glb'))
+    # every property, each in a form Blender's exporter can write: it stops at three whole numbers
+    with gamedata.turned([o for o in empties if o not in moved]), gamedata.only_properties(None):
+        bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={'ARMATURE', 'MESH', 'EMPTY', 'OTHER'} | ({'LIGHT'} if opts['lights'] else set()) | ({'CAMERA'} if opts['cameras'] else set()),
+                                 apply_scale_options='FBX_SCALE_NONE' if unreal else 'FBX_SCALE_UNITS', bake_space_transform=still and not unreal, use_mesh_modifiers=apply_modifiers,
+                                 use_triangles=False, mesh_smooth_type='FACE', use_custom_props=True, path_mode='COPY', embed_textures=True, add_leaf_bones=False,
+                                 bake_anim=not still, bake_anim_use_nla_strips=False, bake_anim_use_all_actions=False)
 
 
 def _usd(path, opts):
@@ -841,11 +889,14 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         for o in vl.objects: o.select_set(o in chosen)
         vl.objects.active = next(iter(out), None)
         carried = {o.material_slots[i].material.name.removesuffix(' (kept aside)') for o in out if o.type == 'MESH' for i in _used_slots(o.data, [x.material for x in o.material_slots])}
+        events = _events(objs, moving, ending, notes)
+        also = [look.beside(os.path.abspath(path)), *look.picture_files(list(objs), look.beside(os.path.abspath(path)))] if gltf and _look_due(list(objs), copied) else []
+        if events: also.append(gamedata.beside(os.path.abspath(path)))
         try:
-            with _staged(path, [look.beside(os.path.abspath(path)), *look.picture_files(list(objs), look.beside(os.path.abspath(path)))] if gltf and _look_due(list(objs), copied) else [], notes) as staged:
+            with _staged(path, also, notes) as staged:
                 if gltf: _gltf(staged, opts, apply_modifiers, compress, instancing)
                 elif ending == '.fbx':
-                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is)
+                    with rig_check.cut_for_fbx([o for o in out if o.type == 'MESH'], posed=not any(o.type == 'ARMATURE' for o in out)): _fbx(staged, opts, apply_modifiers, unreal, not as_is, notes)
                 else: _usd(staged, opts)
         finally:
             for socket, value in faint: socket.default_value = value
@@ -866,6 +917,9 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         else: notes.append(note('check=False: nothing of what was written was opened or compared with the scene'))
         _judge(originals, carried, found, looked, why, notes, bool(bake), baked, aliases)
     if gltf: _look(path, list(objs), copied, [o for o in still], notes, unit)
+    if ending != '.usda':
+        written, late = gamedata.write_events(path, events, gamedata.spans_gltf(path) if gltf else None); notes += late
+        if written: _claim(folder, os.path.basename(path), [os.path.basename(written)], notes)
     if not check:
         for f in notes: f.check = f.check or 'export.' + scope
         return dict(path=path, notes=finding.about(notes, os.path.basename(path), 'export.' + scope))
@@ -873,6 +927,9 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
     if compress and 'KHR_draco_mesh_compression' not in r['required']:
         r['notes'].append(must('Draco compression was asked for and is not in the file: this Blender cannot compress (the exporter only logs it and writes the file plain)', 'Use a full Blender, or compress with a tool of the target', check='export.' + scope))
     for f in notes: f.check = f.check or 'export.' + scope
+    if ending != '.usda' and not _unreadable(r):
+        _carried(objs, r, notes)
+        for f in notes: f.check = f.check or 'export.' + scope
     r['notes'] = finding.about(notes, os.path.basename(path), 'export.' + scope) + r['notes']
     print(f'{path} ({target}): {r["triangles"]:,} triangles, {" x ".join(f"{x:.3g}" for x in r["size"])} m, {r["megabytes"]:.2f} MB'); finding.show(r['notes'], '  ')
     return r
@@ -1629,7 +1686,10 @@ def _read_usda(path):
     if blank: notes.append(must(f'{", ".join(blank[:4])} has no colour and no picture in the file', 'Bake it (bake="folder")'))
     megabytes = (os.path.getsize(path) + sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(os.path.join(os.path.dirname(os.path.abspath(path)), 'textures')) for f in fs if f in pictures)) / 1e6
     return dict(materials=materials, triangles=triangles, size=size, megabytes=megabytes, pictures=pictures, scaled=scaled, clips=[], light_count=lights, shape_keys=0,
-                required=[], used=[], lights=[], notes=notes)
+                required=[], used=[], lights=[], notes=notes, sockets={}, properties={}, events={})
+
+
+def _unreadable(r): return 'sockets' not in r
 
 
 def _unread(path, target, broken, quiet):
@@ -1642,6 +1702,7 @@ def _unread(path, target, broken, quiet):
 def report(path, target=None, scope='prop', clips=(), lights=0, size=None, budget=None, quiet=True, white=(), shapes=0, held=()):
     """Read a written file and say what is really in it: {'triangles', 'size' [x, y, z] in metres with Blender's axes (Z up), 'materials'
     {name: how it arrives}, 'pictures' {name: (width, height)}, 'scaled' {node: scale left on it}, 'clips', 'light_count', 'required',
+    'sockets' {name: the node it hangs on}, 'properties' {node: values}, 'events' {clip: [(name, seconds)]} from <name>.events.json,
     'megabytes', 'notes'}. target and scope ('prop' or 'scene') choose the budget. What you expect may be given, and is checked: clips (names
     that must be in it), lights (how many), size (metres, as three numbers or the longest side). budget: (triangles, picture side, megabytes)."""
     if not os.path.isfile(path): raise FileNotFoundError(path)

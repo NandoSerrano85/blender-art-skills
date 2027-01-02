@@ -25,6 +25,8 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | No sky light, dark shadows | No file here holds the world | Set an environment in the target | `export.scene` |
 | A surface close to an area lamp is too bright | The spot that stands in is a point: on a test floor 31 % brighter at one lamp width straight below and 22 % darker aside; within 8 % at four widths | Judge near lamps in the target | eye |
 | A light is gone | glTF has sun, point and spot only; or `lights="drop"` | Area lights become spots; check the count with `lights=` | `export.report` |
+| An empty in a collection instance is gone | Only what is rendered is taken out of an instance | Put the empty on the object that holds the instance | `export.scene` |
+| An event is missing from the events file | Its marker is outside the clip or the take, or on a thing that does not move | Move it into the frames, or key the thing | `export.scene` |
 | A clip is missing | Only the current action and NLA tracks are listed | `export.report(path, clips=[...])` | `export.report` |
 | A constraint does nothing | No file holds constraints | Bake to keys first | `export.scene` |
 | A driven, waving or simulated thing stands still | No clip holds what drivers, modifiers and physics work out | Bake to keys or shape keys | `export.scene` |
