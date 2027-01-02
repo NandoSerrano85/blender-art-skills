@@ -45,8 +45,8 @@ def _round(*points):
 
 
 # the nose's shade, in head heights: (across, up from the tip). It is small on purpose, and build() and check() hold it to its own sizes
-_SLIVER = _round((-.018, -.005), (-.008, -.001), (.008, -.001), (.018, -.005), (.009, -.018), (-.009, -.018))       # sun in front: under the tip
-_WEDGE = _round((.019, -.005), (.008, -.001), (-.010, -.001), (-.026, -.010), (-.037, -.027), (-.025, -.036), (-.008, -.020), (.010, -.019))   # from the tip down, to the far side; it holds the sliver
+_SLIVER = _round((-.016, -.007), (0, -.001), (.016, -.007), (.008, -.015), (-.008, -.015))          # sun in front: under the tip
+_WEDGE = [(.002, .002), (-.022, -.012), (-.040, -.027), (-.036, -.034), (-.026, -.035), (-.006, -.019), (.012, -.012), (.014, -.008)]   # a wedge, its point at the tip, down to the far side
 _BRIDGE = _round((.002, -.002), (-.04, -.002), (-.125, -.004), (-.125, -.034), (-.04, -.034), (-.004, -.024))          # and on into the far shade
 _NOON = _round((-.022, -.004), (-.010, .000), (.010, .000), (.022, -.004), (.012, -.022), (-.012, -.022))
 NOSE_MOST, NOSE_LEAST = (.055, .044), (.012, .005)          # (wide, high) of the nose's shade while it stands alone
@@ -64,8 +64,8 @@ SHAPES = [
     dict(edge=[(0, -2.1), (.6, -.46), (1.4, -.24), (2.15, -.46), (3.1, -.14), (4.1, -.42), (4.5, -.50), (5, -.22)], nose=[_SLIVER, _WEDGE, _BRIDGE], light=[_LESS]),
     dict(edge=[(0, .00), (.7, -.12), (1.6, .03), (2.15, -.18), (3.1, .14), (4.1, -.22), (4.5, -.28), (5, -.02)], nose=[_SLIVER, _WEDGE, _BRIDGE]),
     dict(edge=[(-1.5, 7), (0, 4.5), (.5, 2.2), (1, 1.25), (1.6, .90), (3, .86), (4.3, 1.04), (5, 1.02)]),
-    dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (4.3, 1.66), (5, 1.62)]),
-    dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (4.3, 2.08), (5, 2.04)]),
+    dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (4.3, 1.36), (5, 1.28)]),
+    dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (4.3, 1.72), (5, 1.64)]),
     dict(edge=[(0, 9), (5, 9)]),
 ]
 NOON_SHAPE = dict(nose=[_NOON], shade=[                                                                # calm: under the nose and under the chin, nothing else
