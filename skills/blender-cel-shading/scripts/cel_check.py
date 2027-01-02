@@ -418,6 +418,15 @@ def _normal_mapped(mat):
     return any(n.type == 'NORMAL_MAP' for n in lv._graph(mat))
 
 
+def _of_the_field(lit, shade):
+    """Is the shade what blender-nature's land.tones makes beside this lit colour? Its two tints (land.SUN, land.SHADE) multiply the paint in
+    linear light, so their ratio is the same for every paint."""
+    import toon
+    lin = lambda h: toon.lin(h)[:3]
+    want = [a * s / u for a, u, s in zip(lin(toon._hex_of(lit)), lin('#fff3dc'), lin('#8a98bb'))]
+    return all(abs(a - b) <= 3 / 255 for a, b in zip(toon._rgb(want), shade))
+
+
 def _paints(mats, standard=True):
     """A shade that lost its colour, and white painted too bright. Read from what toon() recorded on the material, and only where there is a
     shade to see: a material that is never in shadow (at -1: the white of an eye, a glint) has neither. standard: the view is Standard, so
@@ -431,27 +440,42 @@ def _paints(mats, standard=True):
         except (KeyError, ValueError, TypeError):
             notes.append(note(f'{m.name}: its paint or its shade is not recorded as a colour, so neither was judged', 'Make the material again with toon.toon', object=m.name)); continue
         (_, s0, _), (_, s1, v1) = colorsys.rgb_to_hsv(*base), colorsys.rgb_to_hsv(*shade)
+        pictured = any(n.bl_idname == 'ShaderNodeTexImage' and n.image and n.image.colorspace_settings.name == 'sRGB' for n in m.node_tree.nodes)
         if cel['shadow'] != cel['base'] and v1 > 0.08 and (s1 < 0.06 or (s0 > 0.25 and s1 < 0.5 * s0)):
             said = f'{m.name}: its shade {cel["shadow"]} is grey, with less colour than the paint {cel["base"]} lit'
             made = toon.kind_shade(cel['base'], cel['kind']) if cel.get('kind') else toon.shadow_of(cel['base'])
-            if s0 < 0.06 and cel['shadow'] != made:          # grey under neutral paint, chosen by hand: manga, a neutral rock
+            if s0 < 0.1 and cel['shadow'] != made:           # grey under a paint of hardly any colour, chosen by hand: manga, a neutral rock
                 notes.append(note(said + ', as chosen by hand', 'Right for manga or a neutral thing; anywhere else it reads as dirt', object=m.name))
+            elif _of_the_field(base, shade):                 # land.tones(paint): the meadow's own two tints
+                notes.append(note(said + ', as the tints of a drawn field make it', 'Right for the ground and things of the field; on a figure give toon(kind=...) and leave shadow= out', object=m.name))
             else: notes.append(should(said + ': it reads as dirt', "Give toon(kind=...) and leave shadow= out, or choose a shade with colour in it", object=m.name))
-        if standard and s0 < 0.12 and max(base) > toon.CEILING + 0.006:       # one step of 8-bit colour over the ceiling is not over it
+        if standard and s0 < 0.12 and max(base) > toon.CEILING + 0.006 and not pictured and not m.get('cel_cloud'):       # one step of 8-bit colour over the ceiling is not over it
             notes.append(note(f'{m.name}: its white {cel["base"]} is above the cap for paint ({toon.CEILING} of white on the screen): it burns out, and blooms in an engine with bloom',
                               "toon(kind='cloth') caps it, or ceiling=; keep the brightest white for glints and lamps", object=m.name))
     return notes
 
 
 def _stale_line(o):
-    """A tinted line that no longer fits the paint under it: the paint was changed or added after ink()."""
+    """A tinted line that no longer fits the paint under it: the paint was changed or added after ink(), or objects were joined. Read from the
+    slot that each face really takes its line from: material_offset further on, or for a line in the mesh, the faces of the shell."""
     import toon
-    paints = [s.material for s in o.material_slots if not toon._is_ink(s.material)]
-    inks = [s.material for s in o.material_slots if toon._is_ink(s.material)]
-    for i, p in enumerate(paints):
-        paint, kind, _ = toon._paint_of(p); want = toon.line_of(paint, kind); has = inks[i].get('cel_ink') if i < len(inks) else None
-        if has != want:
-            return should(f'{o.name}: its tinted line no longer fits its paint {p.name if p else "(empty slot)"} (the line there is {has or "missing"}, the paint now takes {want}): the paint was changed or added after the line',
+    slots = [s.material for s in o.material_slots]; me = o.data
+    faces = getattr(me, 'polygons', None) or getattr(me, 'body_format', None) or getattr(me, 'splines', ())
+    if not slots or not len(faces): return None
+    shell = me.attributes.get('ink_shell') if o.type == 'MESH' else None
+    index = [min(f.material_index, len(slots) - 1) for f in faces]
+    inner = [i for k, i in enumerate(index) if not (shell and shell.data[k].value)]
+    used = sorted({i for i in inner if not toon._is_ink(slots[i])})
+    want = {i: toon.line_of(*toon._paint_of(slots[i])[:2]) for i in used}
+    has = lambda m: m.get('cel_ink') if m else None
+    mod = o.modifiers.get('ink')
+    if mod: wrong = [(i, has(slots[min(i + mod.material_offset, len(slots) - 1)])) for i in used]
+    else:
+        there = {has(slots[i]) for k, i in enumerate(index) if shell and shell.data[k].value}
+        wrong = [(i, None) for i in used if want[i] not in there] or [(used[0], x) for x in there - set(want.values()) if used]
+    for i, got in wrong:
+        if got != want[i]:
+            return should(f'{o.name}: its tinted line no longer fits its paint {slots[i].name if slots[i] else "(empty slot)"} (the line there is {got or "missing"}, the paint now takes {want[i]}): the paint was changed or added after the line',
                           'Call toon.ink or toon.ink_mesh with tint=True again', object=o.name)
 
 
@@ -488,7 +512,7 @@ def check(objs=None, quiet=False, json=None, hero=None):
             maps = [u.name for u in me.uv_layers]
             if len(maps) > 1: notes.append(should(f'{o.name} has {len(maps)} UV maps and {mapped[0]} reads its normal map on "{next((u.name for u in me.uv_layers if u.active_render), maps[0])}", the one set for the render: a map baked on another lands in the wrong place', 'Make the baked map the render map (mesh.uv_layers[name].active_render = True), or remove the others', object=o.name))
             if bare: notes.append(must(f'{o.name} has no UV map and {mapped[0]} reads a normal map: the picture cannot be placed, and its bends point anywhere', 'Unwrap the mesh (uv_bake.unwrap), or take the normal map off the material', object=o.name))
-        if any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair', object=o.name))
+        if o.type == 'MESH' and any(_toon(s.material) for s in o.material_slots) and _curved_but_flat(me): notes.append(should(f'{o.name} is flat shaded: every face takes its own tone and the shadow edge turns into steps', 'Shade it smooth (by angle), then round_normals for faces and hair', object=o.name))
         ink = o.modifiers.get('ink'); asked = abs(ink.thickness) if ink else float(o.get('ink_mesh', 0) or 0)
         if asked and o.get('ink_tint'): notes += [x for x in [_stale_line(o)] if x]
         if ink and ink.vertex_group and ink.vertex_group not in o.vertex_groups: notes.append(should(f'{o.name}: its outline names the vertex group "{ink.vertex_group}", which the mesh no longer has, so the line is at full width everywhere', 'Call toon.ink again', object=o.name))

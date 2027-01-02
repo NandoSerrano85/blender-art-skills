@@ -2,7 +2,7 @@
 them is what it was, cel_check reports grey shade and white that is too bright, and the look file holds it all.
 """
 SECONDS = 60
-import colorsys, json, math, os
+import colorsys, contextlib, io, json, math, os
 from harness import case, expect, near, flagged, main, use, out, pixels
 use('blender-modeling', 'blender-cel-shading')
 import bpy
@@ -222,7 +222,7 @@ def _():
             sh = t.kind_shade(paint, kind); r, g, bl = rgb(sh)
             expect(r > g > bl and (r - bl) / r > .15, f'{kind} {paint} in shade is {sh}')
     for kind in ('cloth', 'gear', 'hair'):                     # olive shades a darker olive, not brown
-        r, g, bl = rgb(t.kind_shade('#808000', kind)); expect(g > .93 * r and g < .4, f'{kind} olive in shade is {t.kind_shade("#808000", kind)}')
+        r, g, bl = rgb(t.kind_shade('#808000', kind)); expect(g > .93 * r and g < .4 and bl < .1, f'{kind} olive in shade is {t.kind_shade("#808000", kind)}')
     for paint in ('#fcfff0', '#f0f0e4'):                     # half way between the two tints, where a straight blend would be grey
         for kind in ('gear', 'hair'): expect(not grey(paint, t.kind_shade(paint, kind)), f'{kind} {paint} in shade is {t.kind_shade(paint, kind)}')
     steps = [*range(0, 256, 15)]; grid = [hexed(np.array((a, b_, c)) / 255) for a in steps for b_ in steps for c in steps]
@@ -366,6 +366,147 @@ def _():
     m.node_tree.links.new(next(n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeNewGeometry').outputs['Normal'], dot.inputs[0])
     b_ = ball('coat', m, (2, 0, 0)); path = out('normal.look.json'); t.look([b_], path); got = look.load(path)['materials'][0]
     expect(got['kind'] == 'unread', f'{got}')
+
+
+@case('fault: a green stays a green in shade')
+def _():
+    stage()
+    def hue(h): return colorsys.rgb_to_hsv(*rgb(h))[0] * 360
+    steps = [*range(0, 256, 20), 255]; grid = [hexed(np.array((a, b_, c)) / 255) for a in steps for b_ in steps for c in steps]
+    greens = [p for p in grid if 75 <= hue(p) <= 150 and colorsys.rgb_to_hsv(*rgb(p))[1] >= .1]
+    for kind in ('cloth', 'gear', 'hair'):
+        turned = [p for p in [*greens, '#b5c99a', '#c8d890', '#e0f0d0', '#98d8a0', '#78866b'] if hue(p) - hue(t.kind_shade(p, kind)) > 15 and max(rgb(t.kind_shade(p, kind))) > .08]
+        expect(not turned, f'{kind}: {len(turned)} greens shade toward yellow: {[(p, t.kind_shade(p, kind)) for p in turned[:4]]}')
+        worst = 0
+        for p in ('#c6f61e', '#90b840', '#b4c060'):
+            q = rgb(p).copy(); q[0] = q[0] + 6 / 255; worst = max(worst, float(np.abs(rgb(t.kind_shade(p, kind)) - rgb(t.kind_shade(hexed(q), kind))).max()) * 255)
+        expect(worst <= 30, f'{kind}: a step of 6 in a lime moves the shade by {worst:.0f}')
+
+
+def _cape():
+    m = bpy.data.materials.new('cape'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new
+    geo, a, b_, mix, out_ = N('ShaderNodeNewGeometry'), N('ShaderNodeEmission'), N('ShaderNodeEmission'), N('ShaderNodeMixShader'), N('ShaderNodeOutputMaterial')
+    for x, y in ((geo.outputs['Backfacing'], mix.inputs[0]), (a.outputs[0], mix.inputs[1]), (b_.outputs[0], mix.inputs[2]), (mix.outputs[0], out_.inputs['Surface'])): nt.links.new(x, y)
+    return m
+
+
+@case('fault: a paint with two sides stays a paint, and so does a renamed copy of an ink material')
+def _():
+    stage(); o = ball(material=_cape()); t.ink(o, .02); t.ink(o, .02); expect(_slots(o) == ['cape', 'ink #3a2a35'], f'{_slots(o)}')
+    t.ink_mesh(o, .02); t.ink_mesh(o, .02); expect(_slots(o) == ['cape', 'ink #3a2a35'], f'in the mesh: {_slots(o)}')
+    seam = bpy.data.materials['ink #3a2a35'].copy(); seam.name = 'seam'
+    o = ball('p', seam, (1, 0, 0)); o.data.materials.append(t.toon('skin', '#ffdcc6')); t.ink(o, .02); expect(_slots(o)[:2] == ['seam', 'skin'], f'{_slots(o)}')
+
+
+@case('fault: a wrong colour or taper leaves the line that was there')
+def _():
+    stage(); o = ball(material=t.toon('a', '#c02020')); t.ink(o, .02)
+    for call, word in ((lambda: t.ink(o, .02, 'red'), 'invalid literal'), (lambda: t.ink(o, .02, (1, 0, 0)), 'color='), (lambda: t.ink(o, .02, taper=3), 'taper='), (lambda: t.ink([o], .02, 'red'), 'invalid literal')):
+        refused(call, word); expect('ink' in o.modifiers, f'{word}: the line is gone')
+    refused(lambda: t.ink_mesh(o, .02, 'red'), 'invalid literal'); expect('ink' in o.modifiers, 'the line is gone')
+
+
+def _by_hand():
+    m = bpy.data.materials.new('hand'); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new
+    d, s, r, e, out_ = N('ShaderNodeBsdfDiffuse'), N('ShaderNodeShaderToRGB'), N('ShaderNodeValToRGB'), N('ShaderNodeEmission'), N('ShaderNodeOutputMaterial')
+    r.color_ramp.elements[0].color = (.2, .01, .01, 1); r.color_ramp.elements[1].color = (.8, .05, .05, 1)
+    for x, y in ((d.outputs[0], s.inputs[0]), (s.outputs[0], r.inputs[0]), (r.outputs[0], e.inputs[0]), (e.outputs[0], out_.inputs['Surface'])): nt.links.new(x, y)
+    return m
+
+
+def said_by(call):
+    text = io.StringIO()
+    with contextlib.redirect_stdout(text): call()
+    return text.getvalue()
+
+
+@case('fault: a line of a paint made by hand reads its ramp or its emission, and says when it guessed')
+def _():
+    stage()
+    def line(m, at):
+        o = ball(f'{m.name} ball', m, (at, 0, 0), .3); words = said_by(lambda: t.ink(o, .02, tint=True)); return rgb(o.material_slots[1].material['cel_ink']), words
+    c, words = line(_by_hand(), 0); expect(c[0] > 2 * c[1] and 'guessed' not in words, f'ramp: {c}, {words}')
+    m = _by_hand(); m.name = 'two'; m.node_tree.nodes.new('ShaderNodeValToRGB'); ramp = [n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeValToRGB']
+    mul = m.node_tree.nodes.new('ShaderNodeMix'); mul.data_type = 'RGBA'; em = next(n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeEmission')
+    m.node_tree.links.new(ramp[0].outputs[0], mul.inputs[6]); m.node_tree.links.new(ramp[1].outputs[0], mul.inputs[7]); m.node_tree.links.new(mul.outputs[2], em.inputs[0])
+    c, words = line(m, 1); expect('guessed' in words, f'nothing said: {words}')
+    g = bpy.data.materials.new('glow'); g.use_nodes = True; nt = g.node_tree; nt.nodes.clear(); e, out_ = nt.nodes.new('ShaderNodeEmission'), nt.nodes.new('ShaderNodeOutputMaterial')
+    e.inputs[0].default_value = (.02, .6, .02, 1); nt.links.new(e.outputs[0], out_.inputs['Surface'])
+    c, _ = line(g, 2); expect(c[1] > 2 * c[0], f'emission: {c}')
+    o = ball('empty', t.toon('x', '#c02020'), (3, 0, 0)); o.data.materials.append(None); t.ink(o, .02, tint=True); expect(_slots(o)[:2] == ['x', None], f'{_slots(o)}')
+
+
+@case('fault: slots held by the object, letters of a text and other objects on the mesh keep their paint and line')
+def _():
+    stage(); a = ball('a', t.toon('red', '#c02020')); a.data.materials.append(t.toon('green', '#20a040'))
+    a.material_slots[1].link = 'OBJECT'; a.material_slots[1].material = t.toon('blue', '#2030c0')
+    t.ink(a, .02); a.data.materials.append(t.toon('third', '#808080')); t.ink(a, .02, tint=True)
+    expect(_slots(a)[:3] == ['red', 'blue', 'third'] and a.material_slots[1].link == 'OBJECT', f'{_slots(a)}')
+    cu = bpy.data.curves.new('word', 'FONT'); cu.body = 'ab'; word = bpy.data.objects.new('word', cu); bpy.context.scene.collection.objects.link(word)
+    cu.materials.append(t.toon('one', '#c02020')); t.ink(word, .02); cu.materials.append(t.toon('two', '#2030c0')); cu.body_format[1].material_index = 2; t.ink(word, .02)
+    expect(cu.materials[cu.body_format[1].material_index].name == 'two', f'the second letter wears {cu.materials[cu.body_format[1].material_index].name}')
+    path = bpy.data.curves.new('cord', 'CURVE'); path.dimensions = '3D'; path.bevel_depth = .05
+    for k in range(2): sp = path.splines.new('POLY'); sp.points.add(1); sp.points[0].co = (k, 0, 0, 1); sp.points[1].co = (k, 0, 1, 1)
+    cord = bpy.data.objects.new('cord', path); bpy.context.scene.collection.objects.link(cord)
+    path.materials.append(t.toon('c1', '#c02020')); t.ink(cord, .02); path.materials.append(t.toon('c2', '#2030c0')); path.splines[1].material_index = 2; t.ink(cord, .02, tint=True)
+    expect(path.materials[path.splines[1].material_index].name == 'c2', f'the second spline wears {path.materials[path.splines[1].material_index].name}')
+    cc.check([cord, word], quiet=True)                       # a curve or a text is not a mesh, and the check says what it can
+    m = ball('m', t.toon('m1', '#c02020'), (2, 0, 0)); n = bpy.data.objects.new('n', m.data); bpy.context.scene.collection.objects.link(n)
+    t.ink(m, .02); t.ink(n, .02); t.ink(m, .02, tint=True)
+    expect(n.modifiers['ink'].material_offset == m.modifiers['ink'].material_offset and n.get('ink_tint'), f'{n.modifiers["ink"].material_offset}')
+    t.ink(m, .02); expect(not n.get('ink_tint'), 'the other object is still called tinted')
+    m.data.materials.append(t.toon('m2', '#2030c0')); t.ink(m, .02); expect(n.modifiers['ink'].material_offset == 2, f'the other object still draws its line with slot {n.modifiers["ink"].material_offset}')
+
+
+@case('fault: a line of joined objects that takes its neighbour\'s paint is reported, and so is a stale line in the mesh')
+def _():
+    stage(); a = ball('a', t.toon('skin', '#ffdcc6', kind='skin'), (0, 0, 0), .3); a.data.materials.append(t.toon('coat', '#2030c0'))
+    for p in a.data.polygons: p.material_index = int(p.center.x > 0)
+    g = ball('g', t.toon('gear', '#20a040'), (1, 0, 0), .3); h = ball('h', t.toon('hair', '#c02020'), (2, 0, 0), .3)
+    t.ink([a, g, h], .02, tint=True)
+    with bpy.context.temp_override(active_object=a, selected_editable_objects=[a, g, h]): bpy.ops.object.join()
+    said = cc.check([a], quiet=True); expect(flagged(said, 'no longer fits'), f'{said}')
+    t.ink(a, .02, tint=True); expect(not flagged(cc.check([a], quiet=True), 'no longer fits'), 'a fresh line is called stale')
+    o = ball('o', t.toon('s', '#ffdcc6', kind='skin'), (3, 0, 0), .3); t.ink_mesh(o, .02, tint=True)
+    expect(not flagged(cc.check([o], quiet=True), 'no longer fits'), 'a fresh shell is called stale')
+    t.toon('s', '#203040', kind='skin'); said = cc.check([o], quiet=True); expect(flagged(said, 'no longer fits'), f'{said}')
+
+
+@case('fault: the white of a cloud and of a picture is left alone, and the tints of a field are a note')
+def _():
+    stage(); c = t.cloud('c', (0, 0, 0), 1)
+    img = bpy.data.images.new('pic', 8, 8); img.pack(); o = ball('p', t.toon('pictured', '#ffffff', picture=img), (3, 0, 0))
+    said = cc.check([c, o], quiet=True); expect(not flagged(said, 'above the cap'), f'{said}')
+    o = ball('w', t.toon('offwhite', '#fffaf0'), (4, 0, 0)); said = cc.check([o], quiet=True); expect(flagged(said, 'offwhite', 'above the cap'), f'{said}')
+    bpy.context.scene.view_settings.view_transform = 'AgX'; said = cc.check([o], quiet=True); expect(not flagged(said, 'above the cap'), f'under AgX: {said}')
+    bpy.context.scene.view_settings.view_transform = 'Standard'
+    use('blender-nature'); import land
+    o = ball('f', t.toon('post', *land.tones('#c8b090')), (5, 0, 0)); said = cc.check([o], quiet=True); expect(severity(said, 'post', 'is grey') == ['note'], f'{said}')
+    o = ball('m', t.toon('manga', '#f5efe2', '#808080'), (6, 0, 0)); said = cc.check([o], quiet=True); expect(severity(said, 'manga', 'is grey') == ['note'], f'{said}')
+    o = ball('t', t.toon('tan', '#c8a878', '#807870'), (7, 0, 0)); said = cc.check([o], quiet=True); expect(severity(said, 'tan', 'is grey') == ['should fix'], f'{said}')
+
+
+@case('fault: a glow keeps its strength, and a shade given for a layer or a ceiling out of range is held to')
+def _():
+    stage(); m = t.toon('glow', (2, 1, .5, 1), shadow=(1.5, .1, .1, 1))
+    got = _colours(m); expect(any(abs(c[0] - 2) < 1e-5 for c in got) and any(abs(c[0] - 1.5) < 1e-5 for c in got), f'{got}')
+    expect(m['cel']['base'].startswith('#ff'), f'{dict(m["cel"])}')
+    m = t.toon('ground', '#808890', layers=[('mask', '#ffffff', '#123456')], kind='cloth')
+    expect(any(np.abs(np.subtract(c, t.lin('#123456')[:3])).max() < 1e-4 for c in _colours(m)), f'the shade of the layer is lost: {_colours(m)}')
+    refused(lambda: t.toon('x', '#ffffff', ceiling=1.2), 'ceiling=')
+    refused(lambda: t.toon('x', '#808080', lift=.1, layers=[('mask', '#ffffff')]), 'lift=')
+    o = ball(material=t.toon('warm', '#c8b090', kind='cloth')); expect(rgb(t.line_of('#c8b090', 'cloth')).max() <= (rgb('#c8b090') * LINES['cloth']).max() + 2 / 255, t.line_of('#c8b090', 'cloth'))
+
+
+@case('fault: the look file holds lift with deep, one line colour once, and no lift held back by another tone')
+def _():
+    stage(); m = t.toon('coat', '#8090b0', kind='cloth', lift=.1, deep=True); o = ball(material=m); t.ink(o, .02, tint=True)
+    path = out('deep.look.json'); t.look([o], path); d = look.load(path); got = d['materials']
+    coat = next(e for e in got if e['name'] == 'coat'); expect(coat['kind'] == 'toon' and 'lift' in coat and 'deep' in coat and abs(coat['lift']['edge'] - .8) < 1e-3, f'{coat}')
+    expect('by_material' not in d['outlines'][0], f'{d["outlines"][0]}')
+    rest = next(n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeMath' and n.operation == 'SUBTRACT' and not n.inputs[0].is_linked and abs(n.inputs[0].default_value - 1) < 1e-6)
+    other = m.node_tree.nodes.new('ShaderNodeValue'); m.node_tree.links.new(other.outputs[0], rest.inputs[1])
+    path = out('held.look.json'); t.look([o], path); coat = next(e for e in look.load(path)['materials'] if e['name'] == 'coat'); expect(coat['kind'] == 'unread', f'{coat}')
 
 
 main()
