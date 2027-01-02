@@ -65,8 +65,8 @@ Eevee at true size, 1080 lines, 40 degree view, worst outline of four sides, mea
 | Pair | Triangles | Outline that differs | Area | Colour |
 |---|---|---|---|---|
 | `near` against `picture`, 20 m | 24,600 against 938,000 | 6 % | 1.04 | 3 |
-| `middle` against `near`, 40 m | 5,500 | 5 % | 1.00 | 4 |
-| `far` against `middle`, 120 m | 1,450 | 9 % | 0.95 | 1 |
+| `middle` against `near`, 40 m | 5,800 | 5 % | 0.97 | 3 |
+| `far` against `middle`, 120 m | 1,300 | 10 % | 0.94 | 5 |
 
 The test allows 12 %, an area of 0.9 to 1.1 and a colour of 8. The picture tree is point for point what it was on main.
 The first levels (balls with a few large cards) looked bald and coarse; cards with cut-out leaves spread over the whole mass replaced them.

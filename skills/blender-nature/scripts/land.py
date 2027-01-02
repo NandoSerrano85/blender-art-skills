@@ -125,7 +125,7 @@ CARD_SOLID = (6 / 512, 6 / 512)                              # a place in the le
 
 
 def card_picture(size=512):
-    """The picture of the leaf cards: four clusters of fifteen leaves of our own shape, each in a quarter, the leaves in slightly different
+    """The picture of the leaf cards: four clumps of small leaves of our own shape, each in a quarter, the leaves in slightly different
     tones with the rib showing, cut out by alpha. It is grey: the colour is the paint's. Made once in a .blend. -> image"""
     had = bpy.data.images.get('leaf cards')
     if had is not None and had.get('nature') == 'leaf cards': return had
@@ -133,9 +133,9 @@ def card_picture(size=512):
     u = np.linspace(0, 1, 14); wide = np.array([parts.OUTLINE['ovate'](min(max(x, 1e-6), 1 - 1e-9)) for x in u]) * .5
     for k in range(4):
         x0, y0 = k % 2 * cell, k // 2 * cell
-        for j in range(15):
-            turn = 2.39996 * j + rng.uniform(0, .7); far = .22 * math.sqrt((j + .5) / 15); at = np.array((math.cos(turn), math.sin(turn))) * far; way = turn + rng.uniform(-.7, .7)
-            d = np.array((math.cos(way), math.sin(way))); side = np.array((-d[1], d[0])); long = rng.uniform(.25, .34); start = at - d * long * .3; tone = rng.uniform(.84, 1.06)
+        for j in range(26):                                       # many small leaves that point every way: leaves that all point outward read as one big flower
+            turn = 2.39996 * j + rng.uniform(0, .7); far = .3 * math.sqrt((j + .5) / 26) * rng.uniform(.8, 1.15); at = np.array((math.cos(turn), math.sin(turn))) * far; way = turn + rng.uniform(-1.9, 1.9)
+            d = np.array((math.cos(way), math.sin(way))); side = np.array((-d[1], d[0])); long = rng.uniform(.17, .27); start = at - d * long * .45; tone = rng.uniform(.84, 1.06)
             pts = (np.array([start + d * long * a + side * long * .62 * w for a, w in zip(u, wide)] + [start + d * long * a - side * long * .62 * w for a, w in zip(u[::-1], wide[::-1])]) + .5) * cell
             lo = np.clip(np.floor(pts.min(0)).astype(int), 0, cell - 1); hi = np.clip(np.ceil(pts.max(0)).astype(int) + 1, 1, cell)
             if (hi <= lo).any(): continue
@@ -144,6 +144,15 @@ def card_picture(size=512):
                 if ay != by: inside ^= ((ay > Y) != (by > Y)) & (X < ax + (bx - ax) * (Y - ay) / (by - ay))
             half = ((X - (start[0] + .5) * cell) * side[0] + (Y - (start[1] + .5) * cell) * side[1]) > 0
             val[y0 + lo[1]:y0 + hi[1], x0 + lo[0]:x0 + hi[0]][inside] = (tone * np.where(half, 1.0, .88))[inside]; alpha[y0 + lo[1]:y0 + hi[1], x0 + lo[0]:x0 + hi[0]][inside] = 1.0
+    for k in range(4):                                            # one clump to a quarter: a leaf that touches no other would show as a speck beside the crown
+        a = alpha[k // 2 * cell:k // 2 * cell + cell, k % 2 * cell:k % 2 * cell + cell]; keep = np.zeros(a.shape, bool); c = cell // 2; r = cell // 10; keep[c - r:c + r, c - r:c + r] = a[c - r:c + r, c - r:c + r] > .5
+        while True:
+            more = keep.copy(); more[1:] |= keep[:-1]; more[:-1] |= keep[1:]; more[:, 1:] |= keep[:, :-1]; more[:, :-1] |= keep[:, 1:]; more &= a > .5
+            if (more == keep).all(): break
+            keep = more
+        a[~keep] = 0.0
+        yy, xx = np.mgrid[:cell, :cell]; a[((yy - c) / cell) ** 2 + ((xx - c) / cell) ** 2 < .17 ** 2] = 1.0        # a full middle holds the leaves together when the picture is small on screen
+        v = val[k // 2 * cell:k // 2 * cell + cell, k % 2 * cell:k % 2 * cell + cell]; v[v == 0] = .8
     alpha[:24, :24] = 1.0; val[:24, :24] = .9
     small = lambda a: a.reshape(size, 2, size, 2).mean((1, 3))
     v, a = small(val), small(alpha); v = np.clip(v, 0, 1); srgb = np.where(v <= .0031308, v * 12.92, 1.055 * v ** (1 / 2.4) - .055)

@@ -84,7 +84,7 @@ SWAP = {('near', 'middle'): 40.0, ('middle', 'far'): 120.0}  # metres from the c
 WOOD = {'near': (.09, 6_000), 'middle': (.13, 1_500), 'far': (.30, 160)}      # what is kept of the wood: what is thicker than this share of the trunk, brought down to this many triangles
 # leaf cards of the game levels: how many, a card's side as a share of a cluster of the picture tree, bent down its middle or flat, and the dark
 # core inside each mass as a share of it ('big' = only inside the large masses)
-CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.72, big=False, out=(.9, 1.06)), 'middle': dict(count=1700, side=1.25, bent=False, core=.7, big=False, out=(.88, 1.03)), 'far': dict(count=540, side=1.8, bent=False, core=.68, big=True, out=(.8, .95))}
+CARDS = {'near': dict(count=4500, side=.85, bent=True, core=.72, big=False, out=(.9, 1.06), top=1.0), 'middle': dict(count=2500, side=1.25, bent=False, core=.7, big=False, out=(.86, .99), top=.75), 'far': dict(count=540, side=1.8, bent=False, core=.68, big=True, out=(.8, .95), top=.75)}
 
 
 def foliage(t, material, masses=None, cards=3000, leaves=12, size=None, seed=1, name=None, twigs=True, full=True, level='picture'):
@@ -181,10 +181,20 @@ def _lighter(t, most):
     if not old.users: bpy.data.meshes.remove(old); new.name = name
 
 
+def _trim(t, C, R):
+    """Cuts the ends of limbs that would stick out between the few cards of a tree seen from far: wood above the under side of the
+    crown that is not deep inside a mass. The trunk below stays."""
+    import bmesh
+    new = t.wood.data.copy(); bm = bmesh.new(); bm.from_mesh(new); P = np.array([v.co for v in bm.verts]); q = (((P[:, None] - C[None]) / R[None]) ** 2).sum(2).min(1); under = (C[:, 2] - R[:, 2]).min(); gone = (P[:, 2] > under + .5 * R[:, 2].min()) & (q > .1)
+    bm.verts.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.verts[i] for i in np.nonzero(gone)[0]], context='VERTS'); bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0); bm.to_mesh(new); bm.free()
+    old = t.wood.data; name = old.name; t.wood.data = new; t.facts['wood_faces'] = len(new.polygons)
+    if not old.users: bpy.data.meshes.remove(old); new.name = name
+
+
 def _carded(t, material, level, C, R, big, mid, S, seed, name):
     """The crown of a game level on the masses of the picture tree, shaded by the same rule: leaf cards spread evenly over what can be seen of
     each mass and a little past it, each with a random lean so that the outline stays leafy, and a low ball inside so that none shows through."""
-    how = CARDS[level]; rng = np.random.default_rng((seed * 1009 + 17 + len(level)) % 2**63); kit = parts.Kit(); normals, opens, tints, of, uvs = [], [], [], [], []; shade = _shader(C, R, mid)
+    how = CARDS[level]; level == 'near' or _trim(t, C, R); rng = np.random.default_rng((seed * 1009 + 17 + len(level)) % 2**63); kit = parts.Kit(); normals, opens, tints, of, uvs = [], [], [], [], []; shade = _shader(C, R, mid)
     if material is not None and material.get('land') == 'leaf' and not material.get('card'): material = land.card_of(material)
     def add(v, f, i, n, op, tint, uv): kit.add(v, f); normals.append(n); opens.append(op); tints.append(np.full(len(v), tint)); of.append(np.full(len(v), i)); uvs.append(uv)
     for i, (c, r) in enumerate(zip(C, R)):
@@ -198,7 +208,7 @@ def _carded(t, material, level, C, R, big, mid, S, seed, name):
         if not want: continue
         m = max(want, int(math.ceil(want / max(seen[i], .05)))); turn = np.linalg.qr(rng.normal(size=(3, 3)))[0]; d = around(m) @ turn.T + rng.normal(0, .6 / math.sqrt(m), (m, 3)); d /= np.linalg.norm(d, axis=1)[:, None]; d = d[open_to_see(i, d)]; d = d[rng.permutation(len(d))[:want]]
         for x in d:
-            p = C[i] + R[i] * x * rng.uniform(*how['out']); nc = unit(unit(x / R[i]) + rng.normal(0, .42, 3)); a = unit(np.cross(nc, rng.normal(size=3))); b = np.cross(nc, a); s = S * how['side'] * rng.uniform(.82, 1.18); k = int(rng.integers(4))
+            p = C[i] + R[i] * x * rng.uniform(*how['out']); nc = unit(unit(x / R[i]) + rng.normal(0, .42, 3)); top = how['top'] if x[2] > .45 else 1.0; a = unit(np.cross(nc, rng.normal(size=3))); b = np.cross(nc, a); s = S * how['side'] * top * rng.uniform(.82, 1.18); k = int(rng.integers(4))
             if how['bent']: grid = np.array([(-.5, -.5), (0, -.5), (.5, -.5), (-.5, .5), (0, .5), (.5, .5)]); F = [(0, 1, 4, 3), (1, 2, 5, 4)]; lift = (.25 - np.abs(grid[:, 0])) * .3
             else: grid = np.array([(-.5, -.5), (.5, -.5), (-.5, .5), (.5, .5)]); F = [(0, 1, 3, 2)]; lift = np.zeros(4)
             v = p + s * (grid[:, :1] * a + grid[:, 1:] * b + lift[:, None] * nc); n, op = shade(v, i)

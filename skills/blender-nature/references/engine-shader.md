@@ -81,10 +81,10 @@ far field. A field of real meshes is reported by `game.check`.
 |---|---|---|---|
 | `picture` (default) | pictures in Blender | 940,000, no budget | every leaf real |
 | `near` | a game, to 40 m | 25,000, at most 60,000 | 4,500 bent leaf cards |
-| `middle` | a game, 40 to 120 m | 5,500, at most 10,000 | 1,700 larger cards |
-| `far` | a game, past 120 m | 1,450, at most 1,500 | 540 large cards |
+| `middle` | a game, 40 to 120 m | 5,800, at most 10,000 | 2,500 larger cards |
+| `far` | a game, past 120 m | 1,300, at most 1,500 | 540 large cards |
 
-Each card shows one of four pictures of 15 of our own leaves (`land.card_picture`), has the normal of its mass, and a low dark ball
+Each card shows one of four clumps of small leaves of our own (`land.card_picture`), has the normal of its mass, and a low dark ball
 fills the inside of the mass. The distances (1080 lines, 40 degree view) are in the json. `nature_check.level(tree)` checks the budget.
 `drawn.trunk` models bark on the picture tree only. Cards cost overdraw: a crown close to the camera is drawn many layers deep, so keep
 alpha cut-out (no blending) and turn off depth sorting for it.
