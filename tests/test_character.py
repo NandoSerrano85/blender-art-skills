@@ -388,11 +388,16 @@ def _():
         expect(back < .0015, f'{kw}: the front falls back {back * 100:.2f} % of the height on the way up')
         expect(step < .0135, f'{kw}: a step of {step * 100:.2f} % of the height within a twentieth of it')
         if kw == {'heads': 7.5}: metric('body 7.5 heads: largest step of the front, thigh to navel', step, unit='of the height')
+        def outline(z):                     # the whole black side shape, thighs beside the middle too
+            return max(-(a.y + (c.y - a.y) * (z - a.z) / (c.z - a.z)) for a, c in E if (a.z - z) * (c.z - z) < 0 and abs(a.x) < .16 * H) / H
+        rows = [math.degrees(math.atan((outline(hip + (i + 1) / 100 * H) - outline(hip + i / 100 * H)) / .01)) for i in range(-8, 10)]
+        notch = max(abs(b - a) for a, b in zip(rows, rows[2:]))
+        expect(notch < 14, f'{kw}: a notch at the hip, where the side shape turns by {notch:.0f} degrees')
         if kw.get('heads') in (4, 6):       # the ledge at the crotch: how much of the groin turns away from a light above and in front
             light = Vector((-.55, -.70, .62)).normalized()
             n = [v.normal.dot(light) < .4 for v in me.vertices if v.normal.y < -.2 and abs(v.co.x) < .05 * H and hip - .02 * H < v.co.z < hip + .02 * H]
             shaded.append(sum(n) / len(n))
-    expect(sum(shaded) / len(shaded) < .56, f'a ledge at the crotch: {shaded} of the groin lies in shade')
+    expect(sum(shaded) / len(shaded) < .49, f'a ledge at the crotch: {shaded} of the groin lies in shade')
 
 
 @case('stance: the weight stands between the heels and the balls of the feet, the knee before the line from hip to ankle, the head over the trunk')

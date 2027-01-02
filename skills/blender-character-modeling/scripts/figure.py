@@ -1200,7 +1200,7 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
         crown, pivot, chin = crown - pivot + bend(pivot), bend(pivot), bend(chin)     # the head stays upright
         neck_top = chin.z; lost = H - crown.z               # the height the stoop took: a measure against the standing person adds it back
     b.mesh = build.blob(name, balls, voxel or hd * .035, 14, material); b.joints, b.head_size, b.neck_top = J, hd, neck_top
-    for even in (True, False):                              # twice: evening out the crotch pulls the line in a little, the second pass puts it back
+    for even in (24, 0, 0):                        # evening out the crotch pulls the line in: two more passes put it back and close the notch at the hip
         _one_line(b.mesh, J, H, min(1.0, max(0.0, (W - .3) / .35)), None if belly > .008 else .037, even)      # a baby's belly is meant
     b.mesh['kit figure'] = 'body'
     if stoop > 30: b.stooped = lost
@@ -1214,13 +1214,13 @@ def body(height=None, heads=None, shoulders=None, hips=None, limbs=None, materia
     return b
 
 
-def _one_line(mesh, J, H, amount, most=.037, even=True):
+def _one_line(mesh, J, H, amount, most=.037, even=24):
     """Seen from the side, the front comes forward steadily from mid thigh to the navel. The trunk's balls and the thigh's end at the groin
     and would leave a shelf there: the front of the skin in that stretch is moved onto a gentle curve between its two ends, half a straight
     line and half its own outline smoothed over a wide reach, so that thigh and belly keep their swell. Only y, only the front."""
     if not amount: return
     me = mesh.data; V = [v.co for v in me.vertices]; E = [(V[a], V[c]) for a, c in (e.vertices for e in me.edges)]
-    low, high, n = J['hip.L'].z - .14 * H, J['hip.L'].z + .10 * H, 24
+    low, high, n = J['hip.L'].z - .14 * H, J['hip.L'].z + .10 * H, 48
     front, back = [], []
     for i in range(n + 1):
         z = low + (high - low) * i / n; ys = [a.y + (c.y - a.y) * ((z - a.z) / (c.z - a.z) if c.z != a.z else 0) for a, c in E if (a.z - z) * (c.z - z) <= 0]
@@ -1249,7 +1249,7 @@ def _one_line(mesh, J, H, amount, most=.037, even=True):
     for a, c in (e.vertices for e in me.edges):
         if a in near: near[a].append(c)
         if c in near: near[c].append(a)
-    for _ in range(24 if even else 0):                      # midline and thighs were moved alike from unlike depths: even out the ledge at the crotch, in depth alone
+    for _ in range(even):                                   # midline and thighs were moved alike from unlike depths: even out the ledge at the crotch, in depth alone
         new = {i: sum(me.vertices[j].co.y for j in near[i]) / len(near[i]) for i in soft if near[i]}
         for i, y in new.items(): me.vertices[i].co.y += .6 * soft[i] * (y - me.vertices[i].co.y)
     me.update()
