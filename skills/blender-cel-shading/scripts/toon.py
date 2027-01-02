@@ -89,9 +89,11 @@ def kind_shade(color, kind):
     if kind in BETWEEN:
         low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (_luma(p) - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
     shade = tuple(a * b for a, b in zip(p, m))
-    if kind == 'cloth':                 # cloth that is nearly white and nearly grey shades cool: a warm tint on it reads as grime
-        _, s, v = colorsys.rgb_to_hsv(*p)
-        white = _smooth((v - .80) / .08) * (1 - _smooth((s - .07) / .032))      # a soft passage: none from .102 of colour up, as a beige has
+    if kind == 'cloth':                 # a neutral or warm off-white cloth shades cool: a warm tint on it reads as grime
+        _, s, v = colorsys.rgb_to_hsv(*p); r, g, bl = p
+        pink = _smooth(((r - g) - (g - bl) - .005) / .06)     # redder than orange: pale pink is a colour of its own, and so is
+        mint = _smooth((g - r) / .05)                         # greener than yellow. Both measured in the paint, so near paints stay near
+        white = _smooth((v - .80) / .08) * (1 - _smooth((s - .072) / .043)) * (1 - pink) * (1 - mint)      # none of it where a cream begins
         return _hex_of(a + (b - a) * white for a, b in zip(_warm(p, shade), shade))
     return _hex_of(_warm(p, shade)) if kind != 'skin' else _hex_of(shade)
 
@@ -909,17 +911,18 @@ _SELF = 3.0                                                 # a mesh shades itse
 
 
 def _many(given, what):
-    """Objects from one, a list or a collection."""
+    """Mesh objects from one, a list (lists in it too, as figure.hair returns), a kit Head or Body, or a collection (its meshes)."""
     if given is None: return []
-    if isinstance(given, bpy.types.Collection): given = given.objects
-    elif isinstance(given, (bpy.types.Object, str)): given = [given]
+    if isinstance(given, bpy.types.Collection): given = [o for o in given.all_objects if o.type == 'MESH']
+    elif not isinstance(given, (list, tuple, set, bpy.types.bpy_prop_collection)): given = [given]
     out = []
     for o in given:
-        found = bpy.data.objects.get(o) if isinstance(o, str) else o
-        if found is None or found.type != 'MESH': raise ValueError(f'{what}: takes mesh objects or their names, not {getattr(o, "name", o)!r}')
-        o = found
-        _edit_mode(o)
-        if o not in out: out.append(o)
+        if isinstance(o, (list, tuple, bpy.types.Collection)): found = _many(o, what)
+        else:
+            thing = bpy.data.objects.get(o) if isinstance(o, str) else getattr(o, 'mesh', o)
+            if getattr(thing, 'type', None) != 'MESH': raise ValueError(f'{what}: takes mesh objects or their names, not {getattr(o, "name", o)!r}')
+            _edit_mode(thing); found = [thing]
+        out += [x for x in found if x not in out]
     return out
 
 
@@ -953,7 +956,7 @@ def _figure_height(meshes, depsgraph):
     """The height of what is dressed: of its rig when it has one, so that a few garments alone are measured like the whole figure."""
     rigs = {m.object for o in meshes for m in o.modifiers if m.type == 'ARMATURE' and m.object}
     rigs |= {o.parent for o in meshes if o.parent and o.parent.type == 'ARMATURE'}
-    z = [(r.matrix_world @ p).z for r in rigs for b in r.data.bones for p in (b.head_local, b.tail_local)]
+    z = [(r.matrix_world @ p).z for r in rigs for b in r.data.bones if b.use_deform for p in (b.head_local, b.tail_local)]      # a control bone overhead is no part of the figure
     if not z: z = [p.z for o in meshes for p in _surface(o, depsgraph)[0]]
     return max(z) - min(z) if z else 0.0
 
@@ -1142,7 +1145,10 @@ def _drawn(mesh, at, normals, share, length, least):
         side = normals[i].cross(point[b] - point[a]).normalized()
         if side.dot(into[a] + into[b]) < 0: side = -side
         lean = side.dot(at[i] - q)
-        sign = (1 if lean > 0 else -1) if abs(lean) > .7 * d else (1 if inside[i] else -1)      # past the end of a line, ask the point itself
+        # the side of the line speaks only for a point that the line passes next to: one with a neighbour on the other side. Any other point, and
+        # one past the end of a line, keeps what it is itself: the nearest line can be the one on a hem's rim or lining, whose sides mean nothing here
+        beside = abs(lean) > .7 * d and any(inside[j] != inside[i] for j in near[i])
+        sign = (1 if lean > 0 else -1) if beside else (1 if inside[i] else -1)
         out.append(max(-1.0, min(1.0, sign * d / fade)))
     for _ in range(2 if length else 0):                      # even the distances too, near the line; far from it they stay at 1 and -1
         out = [(v + sum(out[j] for j in near[i]) / len(near[i])) / 2 if near[i] and abs(v) < 1 else v for i, v in enumerate(out)]
@@ -1179,7 +1185,8 @@ def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name=
     """The dark under a belt, a collar, a hem or a lock of hair, worked out once for toon(paint=name) to draw. The
     painted map is not touched, and the shade is the same under any sun. Call it after dressing, at any pose: it measures
     the rest pose. Calling it again gives the same.
-    objects: what receives it. blockers: what casts it (left out: the objects). Hidden ones cast nothing.
+    objects: what receives it. blockers: what casts it (left out: the objects). Hidden ones cast nothing. blockers=[] takes the shade off again.
+    A list in a list and a kit Head or Body are taken as they are. "Above" is the world's Z: stand the figure up first.
     reach: how far a thing darkens, in metres on a figure of 1.7 m; on another it scales with the height (of its rig, else of what is given;
     or say height=). rays: per point. power: {object or name: 0 to 1}, the share of reach that a caster has, so the width of its shade; 0 casts
     nothing. Materials of kind 'hair' have .6 unless named, because what swings leaves its shade behind. skip: faces and trim: their own map is
@@ -1193,10 +1200,13 @@ def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name=
     blockers = list(objects) if blockers is None else _many(blockers, 'contact: blockers')
     if not (isinstance(reach, numbers.Real) and 0 < reach < 10): raise ValueError(f'contact: reach={reach!r} is a length in metres on a figure of 1.7 m, such as .06')
     if not (isinstance(rays, int) and rays >= 6): raise ValueError(f'contact: rays={rays!r} is the number of rays from each point, 6 or more')
-    strength = {}
+    strength, named = {}, []
     for o, value in power.items():
         if not (isinstance(value, numbers.Real) and 0 <= value <= 1): raise ValueError(f'contact: power of {getattr(o, "name", o)} is from 0 (casts nothing) to 1, not {value!r}')
-        strength[_many(o, 'contact: power')[0].name] = float(value)
+        for x in _many(o, 'contact: power'):
+            strength[x.name] = float(value)
+            if value: named.append(x)
+    if blockers: blockers += [o for o in named if o not in blockers]      # named with a strength: it casts
     for o in skip: strength.setdefault(o.name, 0.0)
     for o in blockers:
         if _swings(o): strength.setdefault(o.name, _HANG)
@@ -1216,7 +1226,7 @@ def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name=
         for who, m in meshes.items():
             base = len(points); points += m.points; faces += [tuple(base + i for i in f) for f in m.faces]; face_of += [(who, f) for f in m.faces]
         tree = BVHTree.FromPolygons(points, faces) if faces else None
-        spread = _hemisphere(rays); Z = Vector((0, 0, 1))
+        spread = _hemisphere(rays); Z = Vector((0, 0, 1)); fields = {}
         for o in receivers:
             M = o.matrix_world; N = M.to_3x3().inverted_safe().transposed()
             P, F = _surface(o, depsgraph); own = meshes.get(o.name) or _Mesh(P, F, far / 4)
@@ -1254,9 +1264,14 @@ def contact(objects, blockers=None, reach=.06, rays=48, power={}, skip=(), name=
                 return min(1.0, hit / total / _FULL)
 
             normals = [(N @ facing).normalized() for facing in _facing(o.data)]
-            _lay(o, name, 'contact', _drawn(o.data, at, normals, share, smooth * .01 * k, _LEAST * k * k))
+            field = _drawn(o.data, at, normals, share, smooth * .01 * k, _LEAST * k * k)
+            fields[o.data] = [max(a, b) for a, b in zip(field, fields[o.data])] if o.data in fields else field      # one mesh on two objects holds one map
+        for o in receivers: _lay(o, name, 'contact', fields[o.data])
+        _shared(receivers, 'toon.contact')
+        _empty(receivers, meshes, depsgraph, name, reach, k, tall, 'toon.contact')
     _unread(receivers, name, 'toon.contact')
-    _dark([o for o in {*skip, *blockers} if o not in receivers], name, 'toon.contact')
+    for o in {*skip, *blockers}:                             # a material that reads a map its object lacks draws it all in shade
+        if o not in receivers and _reads(o, name) and name not in o.data.attributes: _keep(o, name, [.5] * len(o.data.vertices))
     return receivers
 
 
@@ -1264,14 +1279,31 @@ def _reads(obj, name):
     return any(s.material and s.material.node_tree and any(n.bl_idname == 'ShaderNodeAttribute' and n.attribute_name == name for n in s.material.node_tree.nodes) for s in obj.material_slots)
 
 
-def _dark(objects, name, who):
-    """A material that reads a map which its object does not carry reads 0: the whole object is drawn in shade."""
-    dark = sorted(o.name for o in objects if name not in o.data.attributes and _reads(o, name))
-    if dark: finding.done([should(f'{", ".join(dark[:4])} reads {name!r} and carries none, so it is drawn all in shade', f"toon.paint(obj, lambda p, n: .5, '{name}') leaves it to the light")], '', who)
+def _shared(receivers, who):
+    twice = sorted(o.name for o in receivers if sum(x.data == o.data for x in receivers) > 1)
+    if twice: finding.done([note(f'{", ".join(twice[:4])} share one mesh, which holds one map: each is drawn with the shade of all of them', 'For its own shade give each its own mesh (obj.data = obj.data.copy())')], '', who)
+
+
+def _empty(receivers, meshes, depsgraph, name, reach, k, tall, who):
+    """Say when something stands over a receiver within reach and the receiver got no shade."""
+    from mathutils.bvhtree import BVHTree
+    bare = []
+    for o in receivers:
+        if any(x > 0 for x in _values(o, name + ' contact', -1.0)): continue
+        skin = BVHTree.FromPolygons(*_surface(o, depsgraph))
+        for other, m in meshes.items():                      # its points and the middles of its faces, measured with the reach as asked
+            if other == o.name: continue
+            spots = [*m.points, *(sum((m.points[i] for i in f), Vector()) / len(f) for f in m.faces)]
+            hits = ((p, skin.find_nearest(p, reach * max(k, 1.0))) for p in spots)
+            if any(q is not None and (p - q).dot(n) >= _THIN * min(k, 1.0) for p, (q, n, _, _) in hits): bare.append(o.name); break
+    if bare: finding.done([note(f'{", ".join(sorted(bare)[:4])}{f" and {len(bare) - 4} more" if len(bare) > 4 else ""}: no shade, though something that casts stands over it. The height was taken as {tall:.2f} m, so a thing darkens {reach * k * 1000:.0f} mm',
+                                'For a part of a figure give height= (1.7 for the full reach); for a mesh with large faces give cut=.015')], '', who)
 
 
 def _unread(objects, name, who):
     deaf = [o.name for o in objects if not _reads(o, name)]
+    old = [o.name for o in objects if _reads(o, name) and not _reads(o, name + ' edge')]
+    if old: finding.done([should(f'{", ".join(old[:4])} has a material made before contact shade: it reads {name!r} and not the shade, so nothing changes in the picture', f"Make the material again with toon.toon(..., paint='{name}')")], '', who)
     if deaf: finding.done([note(f'{", ".join(deaf[:4])} has no material that reads {name!r}, so the shade written there is not drawn', f"Make its material with toon.toon(..., paint='{name}')")], '', who)
 
 
@@ -1280,13 +1312,15 @@ def carry_shade(objects, name='shade'):
     colour attributes and no plain number. Red is the painted map, green is over .5 inside contact or fringe shade.
     Export with export_vertex_color='NAME', export_vertex_color_name='<name> colour', export_all_vertex_colors=False, so that it is COLOR_0:
     Godot 4 reads no other, and in a default export COLOR_0 is a white filler, which an engine would read as shade all over. The engine's own
-    step then takes lit = n.L + 2 * (COLOR.r - 0.5), and is in shade where COLOR.g > 0.5. An object without the map is given the neutral .5.
+    step then takes lit = n.L + 2 * (COLOR.r - 0.5), and is in shade where COLOR.g > 0.5. export.scene cannot name the attribute: export
+    the .glb with Blender's own call. For an .fbx give colors_type='LINEAR': the default turns the neutral .5 into .74. An object without the map is given the neutral .5.
     Call it after contact() and fringe_shade(), and again after painting."""
     objects = _many(objects, 'carry_shade')
     for o in objects:
         values, edge = _values(o, name, .5), _values(o, name + ' edge', -1.0)
         if o.data.color_attributes.get(name + ' colour') is None: o.data.color_attributes.new(name + ' colour', 'FLOAT_COLOR', 'POINT')
         o.data.color_attributes[name + ' colour'].data.foreach_set('color', [c for v, e in zip(values, edge) for c in (v, .5 + .5 * e, v, 1.0)])
+        o.data['cel_carried'] = name + ' colour'            # leaving.carried says at export what a default export does to it
         o.data.update()
     return objects
 

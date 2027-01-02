@@ -3,6 +3,12 @@
 What real work with this skill has taught, newest first. Read it before starting. Each lesson says what was seen, why, what to do and the
 proof. A lesson is deleted when a script or a check makes it automatic. At most 25. How to add one: "Learn and improve" in SKILL.md.
 
+## 2027-01-02 The side of the nearest line says nothing about a point far from it
+- Saw: Dark ellipses above trouser hems and under a collar, on points that nothing covered, worse on finer meshes.
+- Cause: Each point took its sign from the side of the nearest edge line, and near a hem that line can be the one on the rim or the lining.
+- Do: Trust the side only where the line passes next to the point (a neighbour on the other side); otherwise keep what the point is itself.
+- Proof: tests/test_contact.py "no point of a garment that nothing covers is drawn in shade"
+
 ## 2027-01-02 A drawn edge is a distance cut by the shader
 - Saw: A shade stored as on or off at each vertex had a torn edge, and a soft ramp added to the light moved the sun's own shadow into blotches.
 - Cause: A value can only turn at a vertex, and anything added to the light moves with the light.

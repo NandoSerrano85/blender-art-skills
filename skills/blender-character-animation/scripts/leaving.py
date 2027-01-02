@@ -146,6 +146,16 @@ def note(mat):
     return None
 
 
+def carried(objects):
+    """A note for meshes that carry_shade wrote on: an exporter left to itself puts their shade where an engine does not look, and a white colour
+    where it does."""
+    names = sorted(o.name for o in objects if o.type == 'MESH' and o.data.get('cel_carried') in o.data.color_attributes.keys())
+    if not names: return []
+    where = next(o.data['cel_carried'] for o in objects if o.name == names[0])
+    return finding.about([finding.should(f'{", ".join(names[:4])}: its shade is in the colour attribute {where!r}, and an engine reads the first colour of the file, COLOR_0. A default .glb holds a white one there, which reads as shade all over',
+                           "Export a .glb with Blender's own call: export_vertex_color='NAME', export_vertex_color_name as above, export_all_vertex_colors=False. For an .fbx give colors_type='LINEAR'")], '', 'leaving.carried')
+
+
 def arrives(m):
     """How one material of a glTF file (its dictionary) will look to whatever opens the file."""
     pbr = m.get('pbrMetallicRoughness', {}); base = pbr.get('baseColorFactor', [1, 1, 1, 1])[:3]; glow = m.get('emissiveFactor', [0, 0, 0]); ext = m.get('extensions', {})

@@ -41,11 +41,11 @@ A drawing is a set of decisions. A computer shades everything the same way, even
 
 ```python
 cloth = t.toon('shirt', '#e9e4d8', kind='cloth', paint='shade')      # white, off-white and light grey shade grey violet; a cream stays warm
-t.contact([shirt, trousers, skin], blockers=[shirt, trousers, skin, belt, collar, hair], skip=[head])
+t.contact([shirt, trousers, skin], blockers=[shirt, trousers, skin, belt, collar, hair, head], skip=[head], power={head: 1})
 t.fringe_shade(head, hair)      # a band under the fringe, on the face
 ```
 
-It is measured at rest, leaves your painted map alone, looks the same under any sun and gives the same when called again. `power={belt: .8}` makes one caster's shade narrower; hair is narrower by itself (materials of `kind='hair'`). **Leave a thing out** with `skip=` or `power={it: 0}` when it swings far from where it rests (a long braid, a cape, an open coat): its shade would stay behind on the body. For a game file, `toon.carry_shade(objects)` puts map and shade in a colour attribute; export that one attribute by name, as its help says. With a face shadow map the face keeps its own: leave it out of `contact` and let `fringe_shade` add to it. The idea of casting rays once at rest is also in Andrew DiZenzo's anime-pilot (MIT); the code here is our own.
+The head is skipped, so that its face is not painted, and named in `power`, so that the jaw still shades the neck. It is measured at rest, standing, leaves your painted map alone, looks the same under any sun and gives the same when called again. `power={belt: .8}` makes one caster's shade narrower; hair is narrower by itself (materials of `kind='hair'`). **Leave a thing out** with `skip=` or `power={it: 0}` when it swings far from where it rests (a long braid, a cape, an open coat): its shade would stay behind on the body. For a game file, `toon.carry_shade(objects)` puts map and shade in a colour attribute; export that one attribute by name, as its help says. With a face shadow map the face keeps its own: leave it out of `contact` and let `fringe_shade` add to it. The idea of casting rays once at rest is also in Andrew DiZenzo's anime-pilot (MIT); the code here is our own.
 
 ## Lines
 

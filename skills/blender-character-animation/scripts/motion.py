@@ -693,7 +693,7 @@ def export_gltf(path, rig, meshes=None, check=True):
     if lines: r['notes'].append(should(f'the ink line of {", ".join(lines[:4])} is a modifier, so it is not in the file' + (' (applying modifiers would write it and throw the shape keys away)' if keys else '') + '. toon.ink_mesh(obj, width) puts the line in the mesh itself, where it is exported with the same skin and shape keys; or let the engine draw its outline'))
     if veiled: r['notes'].append(should(f'the sheen of {", ".join(sorted(veiled)[:4])} is wired to other nodes or sits in a node group: the file holds it at full strength, a white veil', 'Bake the material (hero.build), or give the sheen one plain strength'))
     if keys > r['shape_keys']: r['notes'].append(must(f'{keys} shape keys in Blender, {r["shape_keys"]} in the file: a modifier other than Armature stops them from being written', 'Apply or remove it first'))
-    r['look'] = written; r['notes'] += said
+    r['look'] = written; r['notes'] += said + leaving.carried(meshes)
     print(f'{path}: {r["joints"]} joints, clips {r["animations"] or "none"}'); finding.show(finding.about(r['notes'], os.path.basename(path), 'motion.export'), '  ')
     return r
 
@@ -727,7 +727,7 @@ def export_fbx(path, rig=None, meshes=None, check=True):
 
 def _export_fbx(path, rig, meshes, check):
     import rig_check
-    notes = _handover(rig, meshes)
+    notes = _handover(rig, meshes) + leaving.carried(meshes)
     keyed = [o for o in meshes if o.data.shape_keys]
     for o in keyed if rig is None else ():
         bent = [m.object for m in o.modifiers if m.type == 'ARMATURE' and m.show_viewport and m.object]

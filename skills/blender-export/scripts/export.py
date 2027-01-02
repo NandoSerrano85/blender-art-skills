@@ -789,6 +789,7 @@ def _write(path, objs, target, scope, root, bake, size, lights, compress, instan
         changing = _changing(objs)
         _lost_movement(objs, moving, changing, sc.frame_current, notes)
         _uncarried(objs, bpy.context.evaluated_depsgraph_get(), notes, ending)
+        notes += leaving.carried(objs)
         if gltf:                                                 # an outline modifier is drawn by the engine from the look file: in the .glb it would be drawn twice
             for o in bpy.data.objects:
                 line = look._modifier(o)

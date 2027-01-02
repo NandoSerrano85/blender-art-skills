@@ -244,6 +244,10 @@ def _():
         r, g, bl = rgb(t.kind_shade(paint, 'cloth')); expect(bl > r >= g, f'off-white {paint} in shade is {t.kind_shade(paint, "cloth")}, not a cool grey violet')
     for paint in ('#f3e6c8', '#f5f5dc', '#c9c4b8'):           # a cream, a beige, and a grey too dark to be a white
         r, g, bl = rgb(t.kind_shade(paint, 'cloth')); expect(r > bl, f'{paint} in shade is {t.kind_shade(paint, "cloth")}, no longer warm')
+    for paint, was in (('#f2e0e2', '#cca8a9'), ('#f5e6e8', '#c9aebc'), ('#e6f2ea', '#b1bbcd'), ('#f3ead7', '#d4b096')):      # pale pink, mint and cream: as before
+        expect(t.kind_shade(paint, 'cloth') == was, f'{paint} in shade is {t.kind_shade(paint, "cloth")}, it was {was}')
+    alike = np.abs(rgb(t.kind_shade('#e9e4d8', 'cloth')) - rgb(t.kind_shade('#e9e2d3', 'cloth'))).max() * 255
+    expect(alike <= 30, f'two off-whites that look alike differ by {alike:.0f} in shade')
     r, g, bl = rgb(t.kind_shade('#e9e4d8', 'gear')); expect(r > bl, 'the rule is for cloth alone')
     ramp = [rgb(t.kind_shade(hexed(np.array((240, 236, b)) / 255), 'cloth')) * 255 for b in range(236, 204, -1)]      # ever creamier, a step of 1 at a time
     worst = max(float(np.abs(a - b).max()) for a, b in zip(ramp, ramp[1:]))

@@ -86,9 +86,11 @@ def _():
     t.contact([body, face], [belt], skip=[face])
     expect(np.array_equal(read(face), before) and 'shade contact' not in face.data.attributes, 'a skipped object was painted')
     body, belt = belted(); t.contact([body, belt], skip=[belt])
-    expect('shade' not in belt.data.attributes and not shaded(body, .5).any(), 'a skipped belt still casts')
+    expect('shade contact' not in belt.data.attributes and not shaded(body, .5).any(), 'a skipped belt still casts')
     t.contact([body, belt], skip=[belt], power={belt: 1})
     expect(shaded(body).any(), 'a skipped belt named in power casts nothing')
+    body, belt = belted(); t.contact([body], [body], power={belt: 1})
+    expect(shaded(body).any(), 'a thing named in power and not among the blockers casts nothing')
 
 
 @case('power sets how wide a blocker casts, and hair that swings casts narrower unasked')
@@ -386,8 +388,6 @@ def _():
     except ValueError as e: expect('ink_mesh' in str(e), str(e))
     body, belt = belted(rows=20); body.data.materials.clear(); body.data.materials.append(t.flat('f', '#ffffff'))
     expect('no material that reads' in said(t.contact, [body], [belt]), 'a map that nothing reads is not said')
-    body, belt = belted(rows=20)
-    expect('all in shade' in said(t.contact, [body], [belt]), 'a blocker that reads a map it does not carry is not said')
 
 
 # ------------------------------------------------------------------ the fringe
@@ -459,8 +459,8 @@ def _():
 def _():
     reset(); sun = t.light((0, -1, .3))
     wall = mesh('wall', [(-1, 0, -1), (1, 0, -1), (1, 0, 1), (-1, 0, 1)], [(0, 1, 2, 3)], paint=False)
-    wall.data.materials.append(t.toon('wall', '#c08060', shadow='#203040', paint='shade')); t.paint(wall, lambda p, n: .5)
-    wall.data.attributes.new('shade edge', 'FLOAT', 'POINT').data.foreach_set('value', [-1, 1, 1, -1])     # the edge runs up the middle
+    wall.data.materials.append(t.toon('wall', '#c08060', shadow='#203040', deep='#060606', paint='shade')); t.paint(wall, lambda p, n: .5)
+    wall.data.attributes.new('shade edge', 'FLOAT', 'POINT').data.foreach_set('value', [-.1, .1, .1, -.1])     # the edge, at 0, runs up the middle; .1 is just inside
     t.setup((64, 64)); cam = bpy.data.cameras.new('c'); cam.type, cam.ortho_scale = 'ORTHO', 1.8
     c = bpy.data.objects.new('c', cam); bpy.context.scene.collection.objects.link(c); c.location, c.rotation_euler = (0, -3, 0), (math.pi / 2, 0, 0); bpy.context.scene.camera = c
     for direction in ((0, -1, .3), (.5, -.3, .8)):
@@ -477,6 +477,133 @@ def _():
         reset(); body = tube('body', .15, 0, 1.7, 340, around=190)
         lump = box('lump', (.156, -half, .86 - half), (.17, half, .86 + half)); t.contact([body], [lump]); got.append(int((raw(body, 'shade edge') > 0).sum()))
     expect(got[0] == 0 and got[1] > 20, f'a lump of 12 mm leaves {got[0]} points in shade, one of 6 cm {got[1]}')
+
+
+# ------------------------------------------------------------------ what a user does
+def armature(bones):
+    data = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', data); bpy.context.scene.collection.objects.link(rig)
+    bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
+    for name, head, tail, deform in bones:
+        b = data.edit_bones.new(name); b.head, b.tail, b.use_deform = head, tail, deform
+    bpy.ops.object.mode_set(mode='OBJECT')
+    return rig
+
+
+@case('no point of a garment that nothing covers is drawn in shade, on the mesh of the kit and on a finer one')
+def _():
+    import bmesh
+    for cuts in (0, 2):
+        reset(); light, g = kit(); mat = t.toon('cloth', '#e9e4d8', paint='shade')
+        wear = [g.tshirt(light, material=mat), g.trousers(light, material=mat)]
+        for o in wear:
+            if cuts:
+                bm = bmesh.new(); bm.from_mesh(o.data); bmesh.ops.subdivide_edges(bm, edges=bm.edges, cuts=cuts, use_grid_fill=True); bm.to_mesh(o.data); bm.free()
+        real, bare = t._drawn, {}
+        def watch(me, at, normals, share, *a):
+            field = real(me, at, normals, share, *a)
+            bare[me.name] = sum(1 for i, v in enumerate(field) if v > 0 and share(at[i], normals[i]) == 0)
+            return field
+        t._drawn = watch
+        try: t.contact(wear, [*wear, light.mesh])
+        finally: t._drawn = real
+        expect(len(bare) == 2 and not any(bare.values()), f'cut {cuts}: points in shade that nothing covers: {bare}')
+
+
+@case("the page's example runs as written, and the jaw shades the neck while the face is left alone")
+def _():
+    import os, figure as f, garment as g, motion as m
+    page = open(os.path.join(os.path.dirname(t.__file__), '..', 'SKILL.md'), encoding='utf-8').read()
+    code = page.split('**Contact shade**', 1)[1].split('```python', 1)[1].split('```', 1)[0]
+    reset(); body = f.body(1.7, 7.5, name='b'); m.bind_auto(body.mesh, m.rig('rig', body.bones))
+    skin = t.toon('skin', '#ffd9c4', kind='skin', paint='shade'); body.mesh.data.materials.clear(); body.mesh.data.materials.append(skin)
+    head = f.Head(size=body.head_size, at=body.head_at, material=skin); hair = f.hair(head, t.toon('hair', '#5a3b52', kind='hair', paint='shade'))
+    trousers = g.trousers(body, material=t.toon('legs', '#5a6fa8', paint='shade'))
+    belt = tube('belt', .02, 0, .01, 1); collar = tube('collar', .02, 0, .01, 1)
+    names = dict(t=t, shirt=g.tshirt(body, material=t.toon('c', '#e9e4d8', paint='shade')), trousers=trousers, skin=body.mesh, belt=belt, collar=collar, head=head, hair=hair)
+    exec(code.replace("cloth = t.toon('shirt'", "cloth = t.toon('again'"), names)
+    expect('shade contact' not in head.mesh.data.attributes and 'shade fringe' in head.mesh.data.attributes, 'the face took contact shade, or no fringe')
+    chin = min((head.mesh.matrix_world @ v.co).z for v in head.mesh.data.vertices)
+    e = raw(body.mesh, 'shade edge')
+    neck = [e[v.index] > 0 for v in body.mesh.data.vertices if chin - .03 < v.co.z < chin - .005 and abs(v.co.x) < .025 and v.normal.y < -.7]
+    expect(len(neck) > 3 and np.mean(neck) > .7, f'under the jaw {np.mean(neck) if neck else 0:.0%} of the neck is in shade ({len(neck)} points)')
+
+
+@case('one mesh on two objects keeps the shade of both, and that is said')
+def _():
+    body, belt = belted(); other = body.copy(); bpy.context.scene.collection.objects.link(other); other.location.x = 1; bpy.context.view_layer.update()
+    text = said(t.contact, [body, other], [belt])
+    expect(shaded(body).any(), 'the second object wiped the shade of the first')
+    expect('share one mesh' in text, 'a shared mesh is not said')
+
+
+@case('a thing that stands over a surface and leaves no shade is said, with the height and the way out')
+def _():
+    reset(); top = box('top', (-.6, -.4, -.05), (.6, .4, 0)); cup = tube('cup', .04, 0, .1, 2)
+    text = said(t.contact, [top], [cup])
+    expect(not shaded(top).any() and all(w in text for w in ('no shade', 'height=', 'cut=', 'mm')), f'nothing said: {text!r}')
+    body, belt = belted(); expect('no shade' not in said(t.contact, [body], [belt]), 'said although there is shade')
+    body, belt = belted(); belt.location.x = 3; bpy.context.view_layer.update()
+    expect('no shade' not in said(t.contact, [body], [belt]), 'said although nothing stands near')
+
+
+@case('a caster that reads the map is left to the light, blockers=[] takes the shade off, and an old material is named')
+def _():
+    body, belt = belted(); t.contact([body], [belt])
+    expect(np.allclose(raw(belt, 'shade'), .5), 'a caster that reads the map is drawn all in shade')
+    t.contact([body], blockers=[]); expect(not shaded(body).any(), 'blockers=[] leaves the shade on')
+    for node in body.data.materials[0].node_tree.nodes:
+        if node.bl_idname == 'ShaderNodeAttribute' and node.attribute_name == 'shade edge': node.attribute_name = 'gone'
+    expect('made before contact shade' in said(t.contact, [body], [belt]), 'a material that cannot draw the shade is not named')
+
+
+@case('a map of another name is worked out and drawn by that name')
+def _():
+    body, belt = belted(); body.data.materials.clear(); body.data.materials.append(t.toon('d', '#888888', paint='dirt'))
+    text = said(t.contact, [body], [belt], name='dirt')
+    expect('dirt edge' in body.data.attributes and 'shade edge' not in body.data.attributes, 'name= was not used')
+    expect('no material' not in text and any(n.bl_idname == 'ShaderNodeAttribute' and n.attribute_name == 'dirt edge' for n in body.data.materials[0].node_tree.nodes), 'the material does not draw it')
+
+
+@case('the height is the rig\'s, without the bones that move no mesh; a collection may hold the rig too')
+def _():
+    def under(bones, collection=False):
+        body, belt = belted(); rig = armature(bones)
+        for o in (body, belt): o.modifiers.new('a', 'ARMATURE').object = rig; o.vertex_groups.new(name='b').add(range(len(o.data.vertices)), 1, 'REPLACE')
+        bpy.context.view_layer.update()
+        if collection:
+            c = bpy.data.collections.new('character'); bpy.context.scene.collection.children.link(c)
+            for o in (body, belt, rig): c.objects.link(o)
+            t.contact(c)
+        else: t.contact([body], [belt])
+        return band(body)[0]
+    own = ('b', (0, 0, 0), (0, 0, 1.7), True)
+    plain, tall, control = under([own]), under([('b', (0, 0, 0), (0, 0, 3.4), True)]), under([own, ('ctrl', (0, 0, 3), (0, 0, 3.4), False)])
+    expect(tall > plain * 1.3, f'a rig of 3.4 m gives {tall * 1000:.0f} mm, one of 1.7 m {plain * 1000:.0f} mm')
+    expect(abs(control - plain) < .001, f'a control bone overhead makes the shade {control * 1000:.0f} mm, not {plain * 1000:.0f}')
+    expect(abs(under([own], collection=True) - plain) < .006, 'a collection with a rig in it is not taken')
+
+
+@case('an error half way leaves the rig in its pose')
+def _():
+    body, belt = belted(rows=20); rig = armature([('b', (0, 0, 0), (0, 0, 1.7), True)]); belt.modifiers.new('a', 'ARMATURE').object = rig
+    bpy.context.view_layer.update(); real = t._drawn
+    def broken(*a): raise RuntimeError('half way')
+    t._drawn = broken
+    try: t.contact([body], [belt]); expect(False, 'no error')
+    except RuntimeError: pass
+    finally: t._drawn = real
+    expect(rig.data.pose_position == 'POSE', 'the rig was left at rest')
+
+
+@case('what was carried is named when the scene is to be exported, and an object without a map is carried as light')
+def _():
+    import cel_check
+    body, belt = belted(rows=100); bare = tube('bare', .1, 0, 1, 2, paint=False); t.contact([body], [belt]); t.carry_shade([body, bare])
+    c = bare.data.color_attributes['shade colour'].data[0].color
+    expect(abs(c[0] - .5) < .01 and c[1] <= .5, f'an object with no map is carried as red {c[0]:.2f}, green {c[1]:.2f}: shade all over')
+    text = said(cel_check.leaving, [body])
+    expect('COLOR_0' in text and "'shade colour'" in text, 'a default export that shades all over is not warned of')
+    expect('COLOR_0' not in said(cel_check.leaving, [belt]), 'warned for a mesh with nothing carried')
 
 
 # ------------------------------------------------------------------ a whole figure
