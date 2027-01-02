@@ -193,6 +193,7 @@ def validate(d, glb=None):
         if 'face_map' in m and _fields(m['face_map'], FACE, f'{where} face_map', N):
             for k in ('left', 'forward'):
                 if abs(math.hypot(*m['face_map'][k]) - 1) > 1e-3: N.append(must(f'wrong in the look file: {where} face_map "{k}" is not of length 1', 'Normalise the direction'))
+            if m['face_map']['texcoord'] > 1: N.append(must(f'wrong in the look file: {where} face_map "texcoord" is {m["face_map"]["texcoord"]}, and the shader reads the first or the second set of UVs', 'Build the face map again with at most one other UV map on the head'))
         for layer, rules in LAYERS.items():
             if layer in m and _fields(m[layer], rules, f'{where} {layer}', N) and layer == 'fade' and m[layer]['from'] == m[layer]['to']:
                 N.append(must(f'wrong in the look file: {where} fade runs "from" {m[layer]["from"]} "to" the same height', 'Leave the fade out'))
@@ -267,6 +268,10 @@ def _against(d, mats, outlines, doc, glb, N):
             elif o['colour'].lower() not in colours: N.append(should(f'the outline of {name} is {o["colour"]} and its ink material {colours[0]}', 'The outline colour is the one to draw'))
     for l in d['lights'].values():
         if l.get('follows') is not None and times[tuple(l['follows'])] != 1: N.append(must(f'the node {"/".join(l["follows"])} that a light follows is not in the .glb once', 'Write the look file again beside this .glb'))
+    for e in mats:
+        f = e.get('face_map') if isinstance(e.get('face_map'), dict) else {}
+        if f.get('bone') and times[tuple(f['node'])] > 1: N.append(should(f'{e["name"]}: the bone {f["bone"]} and a mesh have one path in the .glb, {"/".join(f["node"])}',
+                                                                       'In the engine look the bone up through the skeleton ("skeleton", "bone"), under the name the engine gave it, or name the mesh differently'))
 
 
 def report(path, glb=None):
@@ -913,8 +918,13 @@ def _animated(idblock):
     actions = [ad.action] if ad.action else []
     actions += [s.action for t in ad.nla_tracks if not t.mute for s in t.strips if s.action and not s.mute]
     paths = [c.data_path for a in actions for layer in a.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves]
+    import bpy
+    axes = {m.get('face_map_axes') for m in bpy.data.materials if m.node_tree == idblock} if isinstance(idblock, bpy.types.NodeTree) else set()
     def kit(d):                                             # toon.light's, and the head's axes of face_map.toon
-        return d.driver.expression in ('v', '1.0 * v', '-1.0 * v') and len(d.driver.variables) == 1 and re.match(r'matrix_world\[[012]\]', d.driver.variables[0].targets[0].data_path)
+        if len(d.driver.variables) != 1: return False
+        t = d.driver.variables[0].targets[0]
+        if d.driver.expression in ('v', '1.0 * v') and t.data_path.startswith('matrix_world[2]'): return True
+        return d.driver.expression in ('1.0 * v', '-1.0 * v') and t.id in axes and re.match(r'matrix_world\[[012]\]', t.data_path)
     return paths + [d.data_path for d in ad.drivers if not d.mute and not kit(d)]
 
 
@@ -1114,7 +1124,8 @@ def _face(got, doc, paths, worn):
     ax = got['axes']; turn = ax.matrix_world.to_3x3().normalized(); left, forward = turn.col[0], -turn.col[1]
     parent = ax.parent; name = None
     if parent is not None: name = ax.parent_bone if ax.parent_type == 'BONE' else parent.name
-    node = next((q for q in paths if name and q[-1] == name), None) if doc else None
+    on_bone = parent is not None and ax.parent_type == 'BONE'
+    node = next((q for q in paths if name and q[-1] == name and (not on_bone or parent.name in q[:-1])), None) if doc else None      # (two rigs both have a head bone)
     if node is None:
         way = [_round3(_yup(v)) for v in (left, forward)]
     elif ax.parent_type == 'BONE':                          # a joint keeps the bone's own axes
@@ -1127,7 +1138,8 @@ def _face(got, doc, paths, worn):
         import bpy
         o = next((bpy.data.objects[n] for n in sorted(worn) if n in bpy.data.objects and got['uv'] in bpy.data.objects[n].data.uv_layers), None)
         if o: uv = o.data.uv_layers.find(got['uv'])
-    return {'picture': got['image'].name, 'texcoord': uv, 'size': got['size'], 'noon': list(_face_map().NOON), 'node': node, 'left': way[0], 'forward': way[1]}
+    bone = {'bone': name, 'skeleton': node[:node.index(parent.name) + 1]} if node and on_bone else {}      # node is then the bone's joint: an engine asks the skeleton for it
+    return {'picture': got['image'].name, 'texcoord': uv, 'size': got['size'], 'noon': list(_face_map().NOON), 'node': node, **bone, 'left': way[0], 'forward': way[1]}
 
 
 def build(objects, glb=None, baked=(), unit=1.0):
@@ -1220,8 +1232,9 @@ def write(objects, path, glb=None, quiet=False, baked=(), unit=1.0):
         import bpy
         img = bpy.data.images[e['face_map']['picture']]
         stem = os.path.basename(path)[:-len('.look.json')] if path.endswith('.look.json') else os.path.splitext(os.path.basename(path))[0]
-        e['face_map']['picture'] = file = f'{stem}.{re.sub(r"[^A-Za-z0-9]+", "_", img.name)}.png'
-        pictures[file] = _face_map().engine_png(img)
+        safe = re.sub(r'\W+', '_', img.name); data = _face_map().engine_png(img); file, n = f'{stem}.{safe}.png', 1
+        while pictures.get(file, data) != data: n += 1; file = f'{stem}.{safe}_{n}.png'                  # two names that differ only in signs
+        e['face_map']['picture'] = file; pictures[file] = data
     text = json.dumps(d, indent=1, ensure_ascii=False, allow_nan=False) + '\n'
     part = path + '.part'
     if os.path.isfile(path):

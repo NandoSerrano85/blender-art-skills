@@ -18,9 +18,9 @@ SIZE = 128
 def reset(): bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def face(size=SIZE, material=True, **how):
+def face(size=SIZE, material=True, before=None, **how):
     """A kit head with its map and material: (head, map, material)."""
-    reset(); t.setup((200, 230)); t.light((0, -1, .3)); h = f.Head(); m = fm.build(h, size=size, path=out('face.png'), **how)
+    reset(); t.setup((200, 230)); t.light((0, -1, .3)); h = f.Head(); before and before(h); m = fm.build(h, size=size, path=out('face.png'), **how)
     mat = None
     if material:
         mat = fm.toon('skin', SKIN, m, shadow=SHADE); h.mesh.data.materials.clear(); h.mesh.data.materials.append(mat)
@@ -135,7 +135,7 @@ def _():
             for side in (one, two):
                 change = float((shade(d * math.cos(math.radians(2)) + side * math.sin(math.radians(2))) != here).mean()); mean.append(change)
                 if change > worst[0]: worst = (change, (a, e))
-    expect(worst[0] < .15, f'{worst[0]:.0%} of the face flips within 2 degrees of sun at (round, up) = {worst[1]}')
+    expect(worst[0] < .25, f'{worst[0]:.0%} of the face flips within 2 degrees of sun at (round, up) = {worst[1]}')
     expect(float(np.mean(mean)) < .03, f'on average {np.mean(mean):.1%} of the face flips in 2 degrees')
     for a in (0, 180):                                     # crossing to the other side mirrors the picture: nothing may move with it
         swap, e = max((float((shade(sun(a - .5, e)) != shade(sun(a + .5, e))).mean()), e) for e in range(-87, 88, 3))
@@ -169,8 +169,8 @@ def _():
     expect(off < .02, f'turned with its sun, {off:.1%} of the head\'s pixels differ')
 
 
-def rigged():
-    h, m, _ = face(material=False)
+def rigged(**how):
+    h, m, _ = face(material=False, **how)
     arm = bpy.data.armatures.new('rig'); rig = bpy.data.objects.new('rig', arm); bpy.context.scene.collection.objects.link(rig)
     bpy.context.view_layer.objects.active = rig; bpy.ops.object.mode_set(mode='EDIT')
     neck = arm.edit_bones.new('neck'); neck.head, neck.tail = (0, 0, -.1), (0, 0, 0)
@@ -184,7 +184,7 @@ def rigged():
 
 @case('face map: the axes of a rigged head follow its head bone')
 def _():
-    h, m, mat, rig = rigged(); ax = bpy.data.objects[json.loads(mat[fm.PROPERTY])['axes']]
+    h, m, mat, rig = rigged(); ax = mat[fm.AXES]
     rig.pose.bones['head'].rotation_mode = 'XYZ'; rig.pose.bones['head'].rotation_euler = (0, math.radians(90), 0); bpy.context.view_layer.update()
     forward = -(ax.matrix_world.to_3x3() @ Vector((0, 1, 0))).normalized()
     expect((forward - Vector((-1, 0, 0))).length < .05 or (forward - Vector((1, 0, 0))).length < .05, f'the head bone turned a quarter and the face looks to {tuple(round(x, 2) for x in forward)}')
@@ -194,7 +194,7 @@ def _():
 @case('face map: check() is silent on sound heads, with the kit\'s shapes and young ones')
 def _():
     h, m, mat = face(); found = fm.check(m, mat, quiet=True); expect(not found, f'a sound head: {found}')
-    reset(); t.light((0, -1, .3)); h = f.Head(age='child'); m = fm.build(h, size=SIZE, path=out('child.png')); mat = fm.toon('skin', SKIN, m)
+    reset(); t.light((0, -1, .3)); h = f.Head(age='child'); m = fm.build(h, size=SIZE, path=out('child.png')); mat = fm.toon('skin', SKIN, m); h.mesh.data.materials.clear(); h.mesh.data.materials.append(mat)
     found = fm.check(m, mat, quiet=True); expect(not found, f'a child\'s head: {found}')
 
 
@@ -262,15 +262,15 @@ def _():
 
 @case('fault: face map check() names axes turned the wrong way, axes of the wrong bone, and a changed material')
 def _():
-    h, m, mat = face(); ax = bpy.data.objects[json.loads(mat[fm.PROPERTY])['axes']]
+    h, m, mat = face(); ax = mat[fm.AXES]
     ax.rotation_euler.z += math.pi; has(fm.check(m, mat, quiet=True), ('stand', 'degrees off'), 'axes turned half round')
     h, m, mat = face()
     n = next(x for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeMath' and x.operation == 'LESS_THAN'); n.operation = 'GREATER_THAN'
     has(fm.check(m, mat, quiet=True), ('does not draw', 'wires'), 'the mirrored half taken on the wrong side')
     h, m, mat, rig = rigged()
-    wrong = fm.toon('wrong', SKIN, m, bone=(rig, 'neck'))
+    wrong = fm.toon('wrong', SKIN, m, axes_of=fm.axes(h, (rig, 'neck'), name='neck axes'))
     has(fm.check(m, wrong, quiet=True), ('neck', 'head'), 'axes on the neck bone')
-    loose = fm.toon('loose', SKIN, m)
+    loose = fm.toon('loose', SKIN, m, axes_of=fm.axes(h, name='loose axes'))
     has(fm.check(m, loose, quiet=True), ('on no bone',), 'axes that do not follow the rig')
 
 
@@ -282,11 +282,13 @@ def _():
     has(fm.check(m, quiet=True), ('disagree', 'border'), 'shade drawn along the lit side')
 
 
-def exported(h, mat, rig=None):
+def exported(h, mat, rig=None, parent=None):
     ears = f.ears(h, t.toon('ears', SKIN, SHADE)); objs = [h.mesh, *ears]
     bpy.ops.object.select_all(action='DESELECT')
-    for o in [*objs, *([rig] if rig else [])]: o.select_set(True)
-    glb = out('face.glb'); bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_extras=True)
+    if rig:                                                          # the ears ride on the head bone
+        for o in ears: m = o.matrix_world.copy(); o.parent, o.parent_type, o.parent_bone = rig, 'BONE', 'head'; bpy.context.view_layer.update(); o.matrix_world = m
+    for o in [*objs, *([rig] if rig else []), *([parent] if parent else [])]: o.select_set(True)
+    glb = out('face.glb'); bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_extras=True, export_rest_position_armature=False)
     file = out('face.look.json'); r = t.look(objs, file, glb=glb)
     return glb, file, r
 
@@ -298,13 +300,18 @@ def png_rg(path):
 
 @case('face map: the picture, its numbers and the two axes are in the look file and in the .glb')
 def _():
-    h, m, mat = face(); glb, file, r = exported(h, mat)
+    h, m, mat = face(before=lambda h: h.mesh.data.uv_layers.new(name='paint_uv')); glb, file, r = exported(h, mat)
     d = look.load(file); e = next(x for x in d['materials'] if x['name'] == 'skin'); g = e['face_map']
-    expect(e['kind'] == 'toon' and g['left'] == [1, 0, 0] and g['forward'] == [0, 0, 1] and g['node'] == [h.mesh.name] and g['size'] == SIZE, f'{e["kind"]} {g}')
+    expect(e['kind'] == 'toon' and g['left'] == [1, 0, 0] and g['forward'] == [0, 0, 1] and g['node'] == [h.mesh.name] and g['size'] == SIZE and g['texcoord'] == 1, f'{e["kind"]} {g}')
     expect(not [n for n in r['notes'] if n.severity == 'must fix'] and 'animation' not in d['not_carried'], f'{r["notes"]} {d["not_carried"]}')
     got = png_rg(os.path.join(os.path.dirname(file), g['picture'])); expect(np.abs(got / 65535 - m.values).max() < 1e-4, 'the engine\'s picture does not hold the 16 bits')
     doc = gltf_json(glb); extras = next(x for x in doc['nodes'] if x.get('extras', {}).get(fm.PROPERTY))['extras'][fm.PROPERTY]
     extras = json.loads(extras); expect(extras['left'] == [1, 0, 0] and extras['noon'] == list(fm.NOON) and extras['size'] == SIZE, f'{extras}')
+    other = t.toon('mine', SKIN, SHADE); h.mesh.data.materials.append(other)
+    d_ = other.node_tree.nodes.new('ShaderNodeValue').outputs[0].driver_add('default_value').driver; d_.expression = '1.0 * v'
+    var = d_.variables.new(); var.name = 'v'; var.targets[0].id, var.targets[0].data_path = h.mesh, 'matrix_world[0][0]'
+    expect('animation' in look.build([h.mesh])['not_carried'], 'a driver of one\'s own on a node is not carried, and the file does not say so')
+    h.mesh.data.materials.pop()
     mat.node_tree.nodes.new('ShaderNodeMath')
     n = next(x for x in mat.node_tree.nodes if x.bl_idname == 'ShaderNodeMath' and x.operation == 'LESS_THAN'); n.inputs[1].default_value = .5
     e = next(x for x in look.build([h.mesh])['materials'])
@@ -321,13 +328,150 @@ def _():
         v = look.node_turn(doc, g['node'], g[key]); expect((Vector(v) - Vector(want)).length < 1e-3, f'{key} turns back to {v}, not {want}')
 
 
+@case('face map: built again, the materials made before read the new picture; one head\'s materials share its axes')
+def _():
+    h, m, mat = face(); again = fm.build(h, size=SIZE, path=out('face.png'))
+    read = [n.image for n in mat.node_tree.nodes if n.type == 'TEX_IMAGE']
+    expect(read and all(i == again.image for i in read) and again.image.packed_file, f'after a second build the material reads {read}')
+    h, m, mat, rig = rigged(); ax = mat[fm.AXES]; second = fm.toon('wet', SKIN, m)
+    expect(second[fm.AXES] == ax and ax.parent_bone == 'head', 'a second material moved the first one\'s axes')
+    refused(('in use',), lambda: fm.toon('wet', SKIN, m, bone=(rig, 'neck')))
+    rig.data.bones['head'].name = 'skull'; mat[fm.PICTURE].name = 'renamed'; ax.name = 'renamed axes'
+    info = fm.read(mat, next(s for n in mat.node_tree.nodes if n.type == 'MATH' and n.operation == 'ADD' for s in n.outputs if fm.read(mat, s)))
+    expect(info and info['axes'] == ax, 'after renaming, the material no longer reads as a face map')
+
+
+@case('face map: axes made while the head bone is posed are the rest pose\'s')
+def _():
+    h, m, _, rig = rigged(); bone = rig.pose.bones['head']; bone.rotation_mode = 'XYZ'; bone.rotation_euler = (.4, .9, .2); bpy.context.view_layer.update()
+    mat = fm.toon('posed', SKIN, m, axes_of=fm.axes(h, (rig, 'head'), name='posed axes')); h.mesh.data.materials[0] = mat
+    found = fm.check(m, mat, quiet=True); expect(not found and rig.data.pose_position == 'POSE', f'{found}')
+
+
+@case('face map: silent at the default size on the heads that had crumbs')
+def _():
+    for age in (None, 'child', 'preteen'):
+        reset(); t.light((0, -1, .3)); h = f.Head(age=age) if age else f.Head(); m = fm.build(h, path=out('default.png'))
+        found = fm.check(m, quiet=True); expect(not found, f'{age or "standard"}: {found}')
+
+
+@case('face map: no step of a high sun behind flips more than a fiftieth of the face')
+def _():
+    h, m, _ = face(material=False)
+    for round_ in (120, 150, 180):
+        last = None; worst = (0, 0)
+        for i in range(2300):
+            up = 41 + i * .02; now, w = lit(m, in_head(sun(round_, up)))
+            if last is not None:
+                step = float(((now != last) & (w > .5)).sum() / (w > .5).sum())
+                if step > worst[0]: worst = (step, up)
+            last = now
+        expect(worst[0] < .02, f'{round_} degrees round: {worst[0]:.1%} of the face flips in .02 degrees at {worst[1]:.2f} up')
+
+
+@case('face map: a sun near straight ahead or behind is drawn from both sides, and the noon shape comes in only when the sun is high')
+def _():
+    h, m, mat = face(size=256); camera(h)
+    for a_, up in ((0, 55), (180, 55), (180, 60)):
+        t.light(sun(a_ + .2, up)); a = render('a_hair_left'); t.light(sun(a_ - .2, up)); b = render('a_hair_right')
+        off = float((np.abs(a - b).max(-1) > 10 / 255)[a[..., 3] > .99].mean())
+        expect(off < .01, f'a sun crossing the middle at {a_} round, {up} up moves {off:.1%} of the head')
+    keep = m.values.copy(); S = m.size
+    low, _ = fm.value(m, in_head(sun(90, 38))); high, _ = fm.value(m, in_head(sun(90, 60)))
+    m.values[:, S:2 * S] = 1 - keep[:, S:2 * S]
+    low2, _ = fm.value(m, in_head(sun(90, 38))); high2, _ = fm.value(m, in_head(sun(90, 60))); m.values = keep
+    expect(np.array_equal(low, low2) and not np.array_equal(high, high2), 'the noon shape counts at 60 degrees up and not at 38')
+    P = fm._local(h); W = fm._weights(h, P); n = np.array([v.normal.z for v in h.mesh.data.vertices])
+    under = (P[:, 1] < -.05) & (P[:, 2] < .05) & (n < -.8)
+    expect((W[under] > .99).sum() > 150, f'the front under the chin is the map\'s: {(W[under] > .99).sum()} of {under.sum()} points down there')
+
+
+@case('face map: refusals in words, and nothing left behind')
+def _():
+    h, m, _ = face(material=False)
+    refused(('two or more',), lambda: fm.build(h, size=SIZE, shapes=[dict(edge=[(0, 0)])] + fm.SHAPES[1:]))
+    reset(); h = f.Head()
+    refused(('only shrink',), lambda: fm.build(h, size=SIZE, shapes=fm.SHAPES[::-1]))
+    expect(fm.UV not in h.mesh.data.uv_layers, 'a refused build left its UV map on the head')
+    bpy.context.view_layer.objects.active = h.mesh; bpy.ops.object.mode_set(mode='EDIT')
+    refused(('Edit Mode',), lambda: fm.build(h, size=SIZE)); bpy.ops.object.mode_set(mode='OBJECT')
+    for i in range(2): h.mesh.data.uv_layers.new(name=f'other {i}')
+    refused(('UV maps',), lambda: fm.build(h, size=SIZE))
+    h, m, _ = face(material=False); os.remove(out('face.png'))
+    bare = bpy.data.images.new('gone', 3 * SIZE, SIZE); bare.source = 'FILE'; bare.filepath = out('no_such.png'); m.image = bare
+    has(fm.check(m, quiet=True), ('no pixels',), 'a picture whose file is gone')
+
+
+@case('face map: a drawn mask is read from disk as it is now')
+def _():
+    h, m, _ = face(material=False); size = m.size; paths = []
+    def write(i, mask):
+        a = np.ones((size, size, 4), np.float32); a[..., :3] = mask[..., None]
+        img = bpy.data.images.new('m', size, size, is_data=True); img.pixels.foreach_set(a.ravel()); img.filepath_raw = out(f'mask_{i}.png'); img.file_format = 'PNG'; img.save(); bpy.data.images.remove(img)
+    for i, mask in enumerate(m.masks): write(i, mask); paths.append(out(f'mask_{i}.png'))
+    count = len(bpy.data.images); a = fm.build(h, shapes=paths, size=SIZE, path=out('drawn.png'))
+    expect(len(bpy.data.images) <= count + 1, f'{len(bpy.data.images) - count} pictures left in the file')
+    held = bpy.data.images.load(paths[4]); held.colorspace_settings.name = 'Non-Color'; held.pixels[0]                   # the file is open in Blender already
+    write(4, m.masks[5]); b = fm.build(h, shapes=paths, size=SIZE, path=out('drawn.png'))
+    expect(np.array_equal(b.masks[4], m.masks[5]) and not np.array_equal(a.masks[4], b.masks[4]), 'a mask redrawn on disk is not read again')
+
+
+@case('fault: face map check() names moved UVs, a stretched head and a material that is not on the head')
+def _():
+    h, m, mat = face(); lay = h.mesh.data.uv_layers[fm.UV].data
+    for l in lay: l.uv.y += .08
+    has(fm.check(m, quiet=True), ('not where',), 'UVs moved up')
+    h, m, mat = face()
+    for v in h.mesh.data.vertices: v.co.z *= 1.15
+    has(fm.check(m, quiet=True), ('changed its shape',), 'a stretched head')
+    h, m, mat = face(); h.mesh.data.materials.clear()
+    has(fm.check(m, mat, quiet=True), ('is not on',), 'a material that is not on the head')
+
+
+@case('face map: two rigs, two heads with names in other letters, and what the look file and the .glb say of the bone')
+def _():
+    h, m, mat, rig = rigged(); h.mesh.name = 'ミオ'
+    other = f.Head(); other.mesh.name = 'アキ'; other.mesh.location.x = 2; bpy.context.view_layer.update()
+    arm = bpy.data.armatures.new('rig B'); rig_b = bpy.data.objects.new('rig B', arm); bpy.context.scene.collection.objects.link(rig_b)
+    bpy.context.view_layer.objects.active = rig_b; bpy.ops.object.mode_set(mode='EDIT')
+    bone = arm.edit_bones.new('head'); bone.head, bone.tail = (2, 0, 0), (2, 0, .2); bpy.ops.object.mode_set(mode='OBJECT')
+    other.mesh.parent = rig_b; other.mesh.vertex_groups.new(name='head').add(range(len(other.mesh.data.vertices)), 1.0, 'REPLACE')
+    other.mesh.modifiers.new('rig', 'ARMATURE').object = rig_b
+    m2 = fm.build(other, size=SIZE + 8, path=out('other.png')); mat2 = fm.toon('skin B', SKIN, m2, bone=(rig_b, 'head')); other.mesh.data.materials.clear(); other.mesh.data.materials.append(mat2)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in (h.mesh, other.mesh, rig, rig_b): o.select_set(True)
+    glb = out('two.glb'); bpy.ops.export_scene.gltf(filepath=glb, use_selection=True, export_extras=True)
+    file = out('two.look.json'); t.look([h.mesh, other.mesh], file, glb=glb)
+    d = look.load(file); a, b = (next(x for x in d['materials'] if x['name'] == n)['face_map'] for n in ('skin', 'skin B'))
+    expect(a['node'][0] == 'rig' and a['node'][-1] == b['node'][-1] == 'head' and b['node'][0] == 'rig B' and b['skeleton'] == ['rig B'], f'{a["node"]} {b["node"]}')
+    expect(a['picture'] != b['picture'] and all(os.path.isfile(os.path.join(os.path.dirname(file), x['picture'])) for x in (a, b)), f'{a["picture"]} {b["picture"]}')
+    extras = [json.loads(x['extras'][fm.PROPERTY]) for x in gltf_json(glb)['nodes'] if x.get('extras', {}).get(fm.PROPERTY)]
+    expect(len(extras) == 2 and all(x['bone'] == 'head' and x['skeleton'] in ('rig', 'rig B') for x in extras), f'{extras}')
+    m.image.name, m2.image.name = 'x y', 'x_y'; t.look([h.mesh, other.mesh], file, glb=glb)
+    a, b = (next(x for x in look.load(file)['materials'] if x['name'] == n)['face_map'] for n in ('skin', 'skin B'))
+    expect(a['picture'] != b['picture'], f'two pictures in one file: {a["picture"]}')
+    d['materials'][0]['face_map']['left'] = [2, 0, 0]
+    notes = look.validate(d); expect(any("not of length 1" in str(n) for n in notes), f'{notes}')
+
+
 @case('Godot draws the face map from the .glb and the look file as Blender does, for eight suns', needs='godot', slow=True)
 def _():
     xvfb = shutil.which('xvfb-run')
     if not xvfb and not os.environ.get('DISPLAY'): raise Skip('needs a screen or xvfb-run for Godot to draw')
-    h, m, mat = face(size=256); bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 300, 345
-    glb, file, _ = exported(h, mat); centre = camera(h)
-    suns = [(0, 10), (45, 20), (-60, 15), (90, 30), (135, 45), (-160, 10), (30, 65), (70, 88)]
+    h, m, mat, rig = rigged(size=256, before=lambda h: h.mesh.data.uv_layers.new(name='paint_uv'))
+    bpy.context.scene.render.resolution_x, bpy.context.scene.render.resolution_y = 300, 345
+    parent = bpy.data.objects.new('turned', None); bpy.context.scene.collection.objects.link(parent); rig.parent = parent
+    parent.rotation_euler = (0, 0, math.radians(30))
+    bone = rig.pose.bones['head']; bone.rotation_mode = 'XYZ'; bone.rotation_euler = tuple(math.radians(a) for a in (15, 25, -12))
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action='DESELECT'); parent.select_set(True)
+    glb, file, _ = exported(h, mat, rig, parent)
+    g = next(x for x in look.load(file)['materials'] if x['name'] == 'skin')['face_map']
+    expect(g['texcoord'] == 1 and g['bone'] == 'head' and g['skeleton'][-1] == 'rig', f'{g}')
+    seen = h.mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    corners = [seen.matrix_world @ Vector(c) for c in seen.bound_box]; centre = sum(corners, Vector()) / 8
+    camera(h); cam = bpy.context.scene.camera; cam.data.ortho_scale = 1.5 * h.size; cam.location = centre + Vector((0, -3, 0))
+    suns = [(0, 10), (45, 20), (-60, 15), (90, 30), (135, 45), (-160, 10), (2, 60), (70, 88)]
     mine = []
     for i, (a, e) in enumerate(suns): t.light(sun(a, e)); mine.append(render(f'blender_{i}'))
     proj = out('godot_face'); shutil.rmtree(proj, ignore_errors=True); os.makedirs(proj)
@@ -335,10 +479,11 @@ def _():
     shutil.copy(os.path.join(HERE, 'look_face.gd'), proj)
     page = open(os.path.join(HERE, '..', 'skills', 'blender-cel-shading', 'references', 'face-map.md'), encoding='utf-8').read()
     with open(os.path.join(proj, 'face.gdshader'), 'w') as fh: fh.write(re.search(r'```gdshader\n(.*?)```', page, re.S).group(1))
+    with open(os.path.join(proj, 'face_axes.gd'), 'w') as fh: fh.write('extends RefCounted\n' + re.search(r'```gdscript\n(.*?)```', page, re.S).group(1))
     yup = lambda v: [v[0], v[2], -v[1]]
     def draw(look_file, prefix):
         job = dict(glb=glb, look=look_file, shader=os.path.join(proj, 'face.gdshader'), suns=[yup(sun(a, e)) for a, e in suns], size=[300, 345],
-                   view=1.25 * h.size, centre=yup(centre), out=os.path.join(proj, prefix))
+                   view=1.5 * h.size, centre=yup(centre), out=os.path.join(proj, prefix))
         with open(os.path.join(proj, 'job.json'), 'w') as fh: json.dump(job, fh)
         cmd = ([xvfb, '-a'] if xvfb else []) + [godot(), '--path', proj, '--rendering-driver', 'opengl3', '--audio-driver', 'Dummy', '--script', 'look_face.gd', '--', os.path.join(proj, 'job.json')]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)

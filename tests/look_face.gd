@@ -1,6 +1,6 @@
 extends SceneTree
 # Draw a head's face map in Godot 4 from its .glb, its look file and the shader of references/face-map.md, one picture for each sun.
-# tests/test_faces_map.py holds the pictures against Blender's.
+# tests/test_face_map.py holds the pictures against Blender's.
 #   godot --path DIR --script look_face.gd -- job.json
 # job.json: {glb, look, shader, suns: [[x, y, z] in glTF axes], size: [w, h], view: height in metres, centre: [x, y, z], out: prefix}
 var job: Dictionary; var mats := []; var axes := []; var frame := 0; var sun := 0
@@ -29,8 +29,9 @@ func setup() -> void:
 				var picture := Image.load_from_file(job.look.get_base_dir().path_join(f.picture))
 				m.set_shader_parameter("face_picture", ImageTexture.create_from_image(picture))
 				m.set_shader_parameter("size", f.size); m.set_shader_parameter("noon", Vector2(f.noon[0], f.noon[1]))
-				var node: Node3D = scene if f.node == null else scene.find_child(f.node[-1], true, false)
-				axes.append([m, node, Vector3(f.left[0], f.left[1], f.left[2]), Vector3(f.forward[0], f.forward[1], f.forward[2]), f.node == null])
+				m.set_shader_parameter("second_uv", int(f.texcoord) == 1)
+				var way: Array = load("res://face_axes.gd").face_axes(scene, f)   # the page's own function
+				axes.append([m, way[0], way[1]])
 			else:                                              # a plain toon part: the map's share is nothing
 				var black := Image.create(3, 1, false, Image.FORMAT_RGB8); black.fill(Color.BLACK)
 				m.set_shader_parameter("face_picture", ImageTexture.create_from_image(black))
@@ -45,8 +46,7 @@ func aim() -> void:
 	var l: Array = job.suns[sun]
 	for m: ShaderMaterial in mats: m.set_shader_parameter("sun", Vector3(l[0], l[1], l[2]))
 	for a in axes:
-		var turn: Basis = Basis.IDENTITY if a[4] else (a[1] as Node3D).global_basis.orthonormalized()
-		a[0].set_shader_parameter("head_left", turn * (a[2] as Vector3)); a[0].set_shader_parameter("head_forward", turn * (a[3] as Vector3))
+		a[0].set_shader_parameter("head_left", a[1]); a[0].set_shader_parameter("head_forward", a[2])
 
 func _process(_delta: float) -> bool:
 	frame += 1

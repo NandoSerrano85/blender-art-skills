@@ -260,6 +260,7 @@ look: wrong in the look file: light {} "towards" is not of length 1
 look: wrong in the look file: two entries are named {}
 look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "{}" is {}, not {}
+look: wrong in the look file: {} face_map "texcoord" is {}, and the shader r
 look: wrong in the look file: {} face_map "{}" is not of length 1
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
