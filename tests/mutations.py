@@ -6,11 +6,12 @@ that carries it, what the line looked like before (or the plainest way to break 
 happens on a copy of the repository in a temporary folder, so nothing here is changed. Exits 1 if a broken skill still passes its test,
 or if a fix's line can no longer be found (then the entry is out of date: bring it back in step with the code).
 
-`--share 2/3` runs the second third of the table, so that CI can spread it over several jobs.
+The table is the list below and, after it, the list `FIXES` of every file in tests/faults/. `--share 2/3` runs the second third of it all,
+so that CI can spread it over several jobs.
 
-Add an entry with every fix. It is the cheapest answer to "does this test test anything?".
+Add an entry with every fix, in a file of your own in tests/faults/. It is the cheapest answer to "does this test test anything?".
 """
-import concurrent.futures, os, queue, re, shutil, signal, subprocess, sys, tempfile, threading, time
+import concurrent.futures, copy, os, queue, re, runpy, shutil, signal, subprocess, sys, tempfile, threading, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 A, C, D, L, M, T = ('skills/blender-character-animation/scripts/', 'skills/blender-character-modeling/scripts/', 'skills/blender-art-director/scripts/',
@@ -19,10 +20,12 @@ K = 'skills/blender-cel-shading/scripts/'
 N = 'skills/blender-nature/scripts/'
 E = 'skills/blender-environments/scripts/'
 P = 'skills/blender-presentation/scripts/'
+H = 'skills/blender-architecture/scripts/'
 RIG = ['skills/blender-character-animation/scripts/rig_check.py', 'skills/blender-export/scripts/rig_check.py']
 LEAVING = [K + 'leaving.py', T + 'leaving.py', A + 'leaving.py']         # one detector in three skills: undo a line in all three
 
 # (what the fix was, [files that carry the line], the line as fixed, the line broken, test file, a piece of the test case's name)
+Y = 'skills/blender-particles/scripts/'
 FIXES = [
     ('face map check: a picture read as colour', [K + 'face_map.py'],
      "if not img.colorspace_settings.is_data and img.colorspace_settings.name != 'Linear Rec.709':\n        N.append", 'if False:\n        N.append',
@@ -550,7 +553,7 @@ FIXES = [
     ('the walking clip is not marked as meant', [A + 'gait.py'],
      "if 'meant' in act: del act['meant']", "act['meant'] = {}", 'test_animation', 'keeps its feet where they stand'),
     ('a shorter walk leaves no keys of a longer one behind', [A + 'gait.py'],
-     "if round(x.co[0]) not in rows]", "if False]", 'test_animation', 'keeps its feet where they stand'),
+     "if round(x.co[0] * 2) / 2 not in rows]", "if False]", 'test_animation', 'keeps its feet where they stand'),
     ('a sliding foot is named', [A + 'gait.py'],
      "if out['slide'] > .02:", "if False:", 'test_animation', 'each fault of a walk'),
     ('arms that swing with their own leg are named', [A + 'gait.py'],
@@ -5844,7 +5847,7 @@ FIXES = [
      "lips.pop('width', F['mouth_width'])", "lips.pop('width', .075)",
      'test_faces', 'expressions and blinks'),
     ('face: the fringe stays clear of higher eyes', [C + 'figure.py'],
-     "fringe_z = .52 + (head.face['eye_z'] - .40) if", 'fringe_z = .52 if',
+     "fringe_z = .52 + (head.face['eye_z'] - .40)      #", 'fringe_z = .52      #',
      'test_faces', 'the fringe of a head'),
     ('face: the jaw line of the old sags', [C + 'figure.py'],
      "+ .036 * F['jowl'] * bell(z, .13, .085)", '',
@@ -6108,7 +6111,7 @@ FIXES = [
      "h, y = z + dz * grown, y * F['depth']", 'h = z + dz * grown',
      'test_faces', 'follow eyes that sit higher'),
     ('face: the ears are set on the skin at the lobe', ['skills/blender-character-modeling/scripts/figure.py'],
-     'if hit: at = (p.x - head.at.x) / head.size + clear', 'if False: pass',
+     'if hit: at = (p.x - head.at.x) / head.size + clear - (', 'if False: at = (',
      'test_faces', 'ears touch the head'),
     ('face: hair makes room for the ears', ['skills/blender-character-modeling/scripts/figure.py'],
      'out.append(p + Vector((math.copysign(push, q.x) * head.size, 0, 0)))', 'out.append(p)',
@@ -8754,6 +8757,164 @@ FIXES = [
     ('mutations: a case that loses its import only through the fault has caught it', ['tests/mutations.py'],
      'code, said = run_test(command, env, limit); ' 'gone = lost(said)', 'gone = lost(said)',
      'test_lowpoly', 'called hollow'),
+    ('a shut room lights no mote', [Y + 'particle_check.py'],
+     "if kind == 'dust' and o.get('lit', 1) == 0 and max(alive) <= 3:",
+     'if False:', 'test_particles', 'seen only where the lamp'),
+    ('an emitter that shows is found', [Y + 'particle_check.py'],
+     'and max(o.dimensions) > 0 and not len(o.data.materials):',
+     'and max(o.dimensions) < 0:', 'test_particles', 'an emitter that shows'),
+    ('particles that a render does not draw are found', [Y + 'particle_check.py'],
+     "if st.render_type == 'HALO' or",
+     "if st.render_type == 'NONE' and", 'test_particles', 'an emitter that shows'),
+    ('particles that are not baked are found', [Y + 'particle_check.py'],
+     'if not c.is_baked:',
+     'if False:', 'test_particles', 'not baked'),
+    ('a bake that ends before the shot is found', [Y + 'particle_check.py'],
+     'if c.frame_end < last or c.frame_start > max(sc.frame_start, int(st.frame_start)):',
+     'if False:', 'test_particles', 'not baked'),
+    ('too few pieces are said', [Y + 'particle_check.py'],
+     'if mean < few:',
+     'if False:', 'test_particles', 'too few and too many'),
+    ('pieces over the whole picture are said', [Y + 'particle_check.py'],
+     'if cover > COVER:',
+     'if False:', 'test_particles', 'too few and too many'),
+    ('an effect that the camera leaves is said', [Y + 'particle_check.py'],
+     'if min(now) < .3 * max(now) and max(now) >= few:',
+     'if False:', 'test_particles', 'does not cover the shot'),
+    ('a loop that does not fit the shot is said', [Y + 'particle_check.py'],
+     "if o.get('loop') and (sc.frame_end - sc.frame_start + 1) % o['loop']:",
+     'if False:', 'test_particles', 'does not cover the shot'),
+    ('motes as large as balls are said', [Y + 'particle_check.py'],
+     'if big > .03:',
+     'if False:', 'test_particles', 'motes too large'),
+    ('pieces lost before a bright ground are found', [Y + 'particle_check.py'],
+     'if asked >= 10 and told < .5 * asked:',
+     'if False:', 'test_particles', 'bright ground'),
+    ('a roof shelters what is under it', [Y + 'particles.py'],
+     '    if shelter:\n',
+     '    if False:\n', 'test_particles', 'roof or a floor'),
+    ('the box wraps round the camera where it is', [Y + 'particles.py'],
+     "        mid = t.split(t.vec('ADD', info.outputs['Location'], t.vec('SCALE', fwd, float((near + far) / 2))))",
+     "        mid = t.split(t.vec('SCALE', fwd, float((near + far) / 2)))", 'test_particles', 'its own path through the world'),
+    ('a drawing on twos is held', [Y + 'particles.py'],
+     'if twos: n = self.math(',
+     'if False: n = self.math(', 'test_particles', 'on twos'),
+    ('line art leaves the pieces alone', [Y + 'particles.py'],
+     "o.lineart.usage = 'EXCLUDE'",
+     "o.lineart.usage = 'INHERIT'", 'test_particles', 'on twos'),
+    ('rain falls at its speed', [Y + 'particles.py'],
+     'n, amount, (7.0, 9.5), wind',
+     'n, amount, (9.3, 9.9), wind', 'test_particles', 'the fall itself'),
+    ('nothing shows against the lens', [Y + 'particles.py'],
+     "alive = M('MULTIPLY', alive, M('MINIMUM', M('MAXIMUM', M('DIVIDE', M('SUBTRACT', away, near * .6), near * .4), 0.0), 1.0))",
+     "alive = M('MULTIPLY', alive, 1.0)", 'test_particles', 'the fall itself'),
+    ('no drop is drawn jumping from the floor to the top', [Y + 'particles.py'],
+     "alive = M('MULTIPLY', M('GREATER_THAN', deep, edge), M('LESS_THAN', deep, M('SUBTRACT', long, edge)))",
+     "alive = M('GREATER_THAN', long, 0.0)", 'test_particles', 'the fall itself'),
+    ('a streak is as long as the shutter says', [Y + 'particles.py'],
+     "M('MULTIPLY', v, facts['shutter'] / fps), alive)",
+     "M('MULTIPLY', v, facts['shutter'] * 4 / fps), alive)", 'test_particles', 'the fall itself'),
+    ('leaves turn', [Y + 'particles.py'],
+     "tilt = M('ADD', M('MULTIPLY',",
+     "tilt = M('MULTIPLY', 0.0, M('MULTIPLY',", 'test_particles', 'the fall itself'),
+    ('snow sways', [Y + 'particles.py'],
+     'amp = t.random(train, K + 8, sway[0], sway[1])',
+     'amp = t.random(train, K + 8, 0.0, 0.0)', 'test_particles', 'the fall itself'),
+    ('flakes differ in size', [Y + 'particles.py'],
+     "else: grown = M('MULTIPLY', t.random(train, K + 10, size[0], size[1]), alive)",
+     "else: grown = M('MULTIPLY', size[1], alive)", 'test_particles', 'the fall itself'),
+    ('a fall is as thick as said', [Y + 'particles.py'],
+     'size, n = (.0035, .012), 3600',
+     'size, n = (.0035, .012), 1200', 'test_particles', 'the fall itself'),
+    ('flakes cast no shadow', [Y + 'particles.py'],
+     'o.visible_shadow = False; o.lineart',
+     'o.visible_shadow = True; o.lineart', 'test_particles', 'the fall itself'),
+    ('a wind along Y carries', [Y + 'particles.py'],
+     'slant = (wind[0] / ((v0 + v1) / 2), wind[1] / ((v0 + v1) / 2))',
+     'slant = (wind[0] / ((v0 + v1) / 2), 0.0)', 'test_particles', 'the fall itself'),
+    ('a colour given to leaves is used', [Y + 'particles.py'],
+     'colors = [_lin(c) for c in ([color] if isinstance(color, str) else color or',
+     'colors = [_lin(c) for c in (None or', 'test_particles', 'the fall itself'),
+    ('time runs between the frames', [Y + 'particles.py'],
+     "n = self.math('SUBTRACT', f, float(sc.frame_start))",
+     "n = self.math('SUBTRACT', self.math('FLOOR', f), float(sc.frame_start))", 'test_particles', 'the fall itself'),
+    ('a spot lights its cone alone', [Y + 'particles.py'],
+     'math.cos(lamp.data.spot_size / 2))\n    lit_ = cone',
+     '-2.0)\n    lit_ = cone', 'test_particles', 'a spot lights only its cone'),
+    ('amount changes the dust', [Y + 'particles.py'],
+     'n = (260 if drawn else 1600) * amount *',
+     'n = (260 if drawn else 1600) * 1.0 *', 'test_particles', 'a spot lights only its cone'),
+    ('a loop is as thick as no loop', [Y + 'particles.py'],
+     "column, more = spread(frames); count *= more",
+     "column, more = spread(frames)", 'test_particles', 'a loop is as thick'),
+    ('a loop starts anew out of sight', [Y + 'particles.py'],
+     'top = float(pts[:, 2].max()) + 1.0',
+     'top = float(pts[:, 2].mean())', 'test_particles', 'a loop is as thick'),
+    ('a given box leaks nowhere', [Y + 'particles.py'],
+     "            alive = M('MULTIPLY', alive, M('GREATER_THAN', z, float(lo[2])))",
+     "            alive = M('MULTIPLY', alive, 1.0)", 'test_particles', 'a loop is as thick'),
+    ('fog shelters nothing', [Y + 'particles.py'],
+     'or _hollow(o) or not (',
+     'or not (', 'test_particles', 'what shelters'),
+    ('a collection instance shelters', [Y + 'particles.py'],
+     "o.instance_type == 'COLLECTION' and o.instance_collection and not o.get('air'): out.append(o); continue",
+     "o.instance_type == 'NONE': out.append(o); continue", 'test_particles', 'what shelters'),
+    ('a hidden collection shelters nothing', [Y + 'particles.py'],
+     'if layer.exclude or layer.collection.hide_render: return',
+     'if layer.exclude: return', 'test_particles', 'what shelters'),
+    ('a user object is never taken', [Y + 'particles.py'],
+     'if not x.get(PIECE) or x.users_scene or x.users > 1: continue',
+     'if x.users_scene: continue', 'test_particles', 'a builder takes away'),
+    ('materials of the pieces go with them', [Y + 'particles.py'],
+     'if m.get(PIECE) and not m.users: bpy.data.materials.remove(m)',
+     'pass', 'test_particles', 'a builder takes away'),
+    ('two cameras on markers are refused', [Y + 'particles.py'],
+     '    if len(cams) < 2 or area: return\n',
+     '    return\n', 'test_particles', 'cameras: markers'),
+    ('an orthographic camera has depth', [Y + 'particles.py'],
+     '    if seen[0][6]:                                                              # ortho',
+     '    if False:                                                              # ortho', 'test_particles', 'cameras: markers'),
+    ('a zoom is said', [Y + 'particles.py'],
+     'if max(a) > 2.5 * min(a): print(',
+     'if max(a) > 250 * min(a): print(', 'test_particles', 'cameras: markers'),
+    ('an effect switched off is said', [Y + 'particle_check.py'],
+     '        elif off: why = ',
+     '        elif False: why = ', 'test_particles', 'an effect that no render shows'),
+    ('a wall before the camera is said', [Y + 'particle_check.py'],
+     'if inside and float(np.mean([c for c, _ in inside])) < .1 and',
+     'if False and', 'test_particles', 'an effect that no render shows'),
+    ('another frame rate is said', [Y + 'particle_check.py'],
+     "if o.get('fps') and abs(",
+     'if False and abs(', 'test_particles', 'an effect that no render shows'),
+    ('another unit is said', [Y + 'particle_check.py'],
+     'if abs(sc.unit_settings.scale_length - 1) > 1e-3 and',
+     'if False and', 'test_particles', 'an effect that no render shows'),
+    ('a realized effect raises no alarm', [Y + 'particle_check.py'],
+     '        elif not _real(o):\n',
+     '        else:\n', 'test_particles', 'an effect that no render shows'),
+    ('too many pieces are said', [Y + 'particle_check.py'],
+     "if o.get('count', max(alive)) >= particles.MOST:",
+     'if False:', 'test_particles', 'a burst that is baked'),
+    ('flakes as large as a twentieth are said', [Y + 'particle_check.py'],
+     'if big > .01: out.append(',
+     'if False: out.append(', 'test_particles', 'a burst that is baked'),
+    ('a source behind a wall is not reported', [Y + 'particle_check.py'],
+     'if hit and ob.name != s.name: continue',
+     'if False: continue', 'test_particles', 'a burst that is baked'),
+    ('particles with nothing to copy are said', [Y + 'particle_check.py'],
+     "if st.render_type == 'OBJECT' and not st.instance_object or",
+     'if', 'test_particles', 'a burst that is baked'),
+    ('made_out puts the frame back', [Y + 'particle_check.py'],
+     "before = particles._kept(); before.__enter__()",
+     "before = particles._kept(); sc.frame_set(frame); before.__enter__()", 'test_particles', 'a burst that is baked'),
+    ('an fbx is said to hold nothing', [Y + 'particle_check.py'],
+     "elif ext in ('.glb', '.gltf', '.fbx'):",
+     "elif ext in ('.glb', '.gltf'):", 'test_particles', 'a written file'),
+    ('a tree sheds from its twigs', [Y + 'particles.py'],
+     "x = M('ADD', where[0], ",
+     "x = M('ADD', M('ADD', where[0], 4.0), ", 'test_particles', 'a tree: its leaves'),
+    ('a long loop repeats a shorter one', [Y + 'particles.py'],
+     "if fits: print(", "if not fits: print(", 'test_particles', 'a loop is as thick'),
     # ---- four legs (issue 8)
     ('four legs: a straight leg is drawn bent the right way', [A + 'fourlegs.py'], '        if now >= least: continue\n', '        continue\n', 'test_fourlegs', 'knee forward'),
     ('four legs: a joint folded the wrong way is refused', [A + 'fourlegs.py'], '        if now < -15: raise', '        if now < -1500: raise', 'test_fourlegs', 'refuses in words'),
@@ -9112,6 +9273,87 @@ FIXES = [
      "        if name.split('.')[0] not in parts: continue\n        h = Vector", "        h = Vector", 'test_retopo', 'Rigify limb'),
     ('angle= of flatness is taken', [T + 'uv_bake.py'],
      "(lean[on] > angle).mean()", "(lean[on] > FLAT_ANGLE).mean()", 'test_retopo', 'flatness reads'),
+    ('a tilt or a climb moves no snow sideways in a loop', [Y + 'particles.py'],
+     "z = M('SUBTRACT', top, u); deep = u",
+     "z = wrap(M('SUBTRACT', top, u), 2, long)[1]; deep = M('SUBTRACT', M('ADD', wrap(0.0, 2, long)[0], long), z)", 'test_particles', 'in a loop the wind'),
+    ('the rays of dust pass fog as the nodes do', [Y + 'particles.py'],
+     "or o.type == 'MESH' and not _stops(o, True)}",
+     'or not o.visible_shadow}', 'test_particles', 'dust in a box of fog'),
+    ('pieces stay while a copy uses their tree', [Y + 'particles.py'],
+     'if g.users: continue',
+     "if g.users: mine |= {n.inputs['Object'].default_value for n in g.nodes if n.bl_idname == 'GeometryNodeObjectInfo' and n.inputs['Object'].default_value}; continue", 'test_particles', 'built again in a copied'),
+    ('an effect of another scene is unlinked, not removed', [Y + 'particles.py'],
+     'if any(x != sc for x in o.users_scene):',
+     'if False:', 'test_particles', 'built again in a copied'),
+    ('a sky shelters nothing', [Y + 'particles.py'],
+     'return bool(ok) and',
+     'return False and', 'test_particles', 'a sky shelters'),
+    ('a sky hidden in the viewport stops nothing', [Y + 'particles.py'],
+     'except RuntimeError:',
+     'except KeyError:', 'test_particles', 'a sky shelters'),
+    ('a sky thins no fall', [Y + 'particles.py'],
+     'box = (lo, hi); within = _scene_box(box)\n        if floor',
+     'box = (lo, hi); within = _scene_box()\n        if floor', 'test_particles', 'a sky shelters'),
+    ('a room in shade is not warned about', [Y + 'particles.py'],
+     'if lit < .02 and len(P):',
+     'if lit < .995 and len(P):', 'test_particles', 'dust in a box of fog'),
+    ('what was set and not keyed stays', [Y + 'particles.py'],
+     'for thing, head, prop, index, value in keyed:',
+     'for thing, head, prop, index, value in []:', 'test_particles', 'a builder leaves'),
+    ('the frame is put back by a builder', [Y + 'particles.py'],
+     'sc.frame_set(frame[0], subframe=frame[1])',
+     'pass', 'test_particles', 'a builder leaves'),
+    ('a house moved after the call is named', [Y + 'particle_check.py'],
+     'if any(n in v and particles._differ',
+     'if False and any(n in v and particles._differ', 'test_particles', 'what moves'),
+    ('an array by a moving thing is followed', [Y + 'particles.py'],
+     'live = [o for o in occluders if o.name in changing or _moves(o)]',
+     'live = [o for o in occluders if _moves(o)]', 'test_particles', 'what moves'),
+    ('a moving roof is followed', [Y + 'particles.py'],
+     'live = [o for o in occluders if o.name in changing or _moves(o)]',
+     'live = []', 'test_particles', 'what moves'),
+    ('a zoom is counted at its wide end', [Y + 'particles.py'],
+     'share = shares[int(np.argmax(wide))] if',
+     'share = float(np.mean(shares)) if', 'test_particles', 'a camera that tilts'),
+    ('the camera is read at every frame', [Y + 'particles.py'],
+     'cam = _camera(camera, kind); seen = views(cam, every=_moves(cam) or _moves(cam.data))',
+     'cam = _camera(camera, kind); seen = views(cam)', 'test_particles', 'a camera that tilts'),
+    ('the capped count is printed', [Y + 'particles.py'],
+     'if count > MOST: print(',
+     'if False: print(', 'test_particles', 'what the builder prints'),
+    ('what shades most is named', [Y + 'particles.py'],
+     'if len(met) > .5 * len(P[:250]):',
+     'if False:', 'test_particles', 'what the builder prints'),
+    ('the air of the lighting skill shelters nothing', [Y + 'particles.py'],
+     "if o.get(MARK) or o.get('air') or _hollow(o)",
+     'if o.get(MARK) or _hollow(o)', 'test_particles', 'what the builder prints'),
+    ('dust passes glass that casts no shadow', [Y + 'particles.py'],
+     '(o.visible_shadow if shadows else',
+     '(True if shadows else', 'test_particles', 'dust in a box of fog'),
+    ('a drawn line of rain is long', [Y + 'particles.py'],
+     'shutter * 4.5',
+     'shutter', 'test_particles', 'drawn rain is long'),
+    ('gain= of the dust is used', [Y + 'particles.py'],
+     'strength = gain * (',
+     'strength = 1.0 * (', 'test_particles', 'drawn rain is long'),
+    ('a flake at the lens is see-through', [Y + 'particles.py'],
+     'if far > near:',
+     'if False:', 'test_particles', 'drawn rain is long'),
+    ('an effect with nothing in it is said', [Y + 'particle_check.py'],
+     'if max(alive) == 0:',
+     'if False:', 'test_particles', 'drawn rain is long'),
+    ('a scene nearer than any flake is said', [Y + 'particle_check.py'],
+     "if reach < o['near']:",
+     'if False:', 'test_particles', 'drawn rain is long'),
+    ('falling leaves take the size of the crown', [Y + 'particles.py'],
+     'size = float(np.median(scales)) if scales else 1.0',
+     'size = 1.0', 'test_particles', "a tree's leaves"),
+    ('some leaves fall near the camera', [Y + 'particles.py'],
+     'front=_front(cam, area) if cam else None',
+     'front=None', 'test_particles', "a tree's leaves"),
+    ('the wind carries the leaves of a tree', [Y + 'particles.py'],
+     "M('ADD', M('MULTIPLY', u, sx), swing_x)); y = M('ADD', where[1]",
+     "swing_x); y = M('ADD', where[1]", 'test_particles', "a tree's leaves"),
 ]
 
 
@@ -9179,6 +9421,44 @@ def shared(entries, text):
     m = re.fullmatch(r'(\d+)/(\d+)', text)
     if not m or not 1 <= int(m[1]) <= int(m[2]): sys.exit(f'--share takes a number out of a number, such as 2/3, not {text!r}')
     return entries[int(m[1]) - 1::int(m[2])]
+
+
+def table(old, folder, names):
+    """The whole table: `old`, then the FIXES of every file in `folder`, in the order of the file names. A file uses the names in `names`
+    without an import: importing this module from there, while it runs as a script, would read everything a second time. Stops with the
+    file's name rather than leave anything out."""
+    parts = [('tests/mutations.py', old)]
+    for name in sorted(os.listdir(folder)):
+        if name in ('__pycache__', '.DS_Store'): continue       # what Python and macOS leave behind; git ignores both
+        where = f'tests/faults/{name}'
+        if not name.endswith('.py'): raise ValueError(f'{where} is not a .py file: its faults would not be read')
+        path = os.path.join(folder, name)
+        try: fixes = runpy.run_path(path, init_globals=copy.deepcopy(names)).get('FIXES')
+        except (Exception, SystemExit) as e: raise ValueError(f'{where} does not load{"".join([f", line {f.lineno}" for f in traceback.extract_tb(e.__traceback__) if f.filename == path][-1:])}: {type(e).__name__}: {e}') from e
+        if not isinstance(fixes, list) or not fixes: raise ValueError(f'{where} has no FIXES, a list with at least one entry')
+        parts.append((where, fixes))
+    seen = {}
+    for where, fixes in parts:
+        for k, entry in enumerate(fixes, 1):
+            place = f'{where}, entry {k}'
+            formed = isinstance(entry, tuple) and len(entry) == 6 and isinstance(entry[1], list) and entry[1] and all(isinstance(s, str) for s in (entry[0], *entry[1], *entry[2:]))
+            if not formed: raise ValueError(f'{place}: an entry is (what, [files], the line, the line broken, test file, piece of the case name)')
+            if entry[0] in seen: raise ValueError(f'two faults are named {entry[0]!r}: {seen[entry[0]]} and {place}')
+            seen[entry[0]] = place
+    return [entry for _, fixes in parts for entry in fixes]
+
+
+def folders(names):
+    """The short names of folders among `names` (K, RIG, LEAVING ...): capital, and one path in skills/ or more, nothing else."""
+    paths = lambda value: value if isinstance(value, (list, tuple)) else [value]
+    return {name: value for name, value in names.items() if name.isupper() and paths(value) and all(str(path).startswith('skills/') for path in paths(value))}
+
+
+FOLDERS = folders(dict(globals()))          # for the files in tests/faults/
+try: FIXES = table(FIXES, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faults'), FOLDERS)
+except ValueError as e:
+    if __name__ != '__main__': raise
+    sys.exit(str(e))                        # run as a script, the sentence says it all
 
 
 def main():
