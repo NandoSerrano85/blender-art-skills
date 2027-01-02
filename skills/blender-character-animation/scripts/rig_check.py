@@ -32,6 +32,18 @@ def other_side(name):
     return None
 
 
+def mirror_of(name):
+    """other_side, and the names it does not read: a side in front, as in mixamorig:LeftArm, L_UpLeg or DEF-l_arm, or at the end after a dash or a space."""
+    o = other_side(name)
+    if o: return o
+    head, own = re.match(r'^((?:[^:]*:)?(?:(?:DEF|ORG|MCH)-)?)(.*)$', name).groups()
+    swap = {'Left': 'Right', 'left': 'right', 'LEFT': 'RIGHT', 'L': 'R', 'l': 'r'}; swap.update({b: a for a, b in list(swap.items())})
+    for pattern in (r'^(Left|Right|LEFT|RIGHT)(?=[A-Z0-9_. -])', r'^(left|right)(?=[A-Z0-9_. -])', r'^([LRlr])(?=[_. -])', r'(?<=[ -])([LRlr])(?=(?:\.\d+)?$)'):
+        m = re.search(pattern, own)
+        if m: return head + own[:m.start(1)] + swap[m.group(1)] + own[m.end(1):]
+    return None
+
+
 def _automatic(name):
     """Is this a name Blender gives a clip by itself: foxAction, foxAction.001, fox.001Action?"""
     return re.sub(r'\.\d+$', '', name).endswith('Action')
@@ -65,11 +77,11 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     if max(abs(x - 1) for x in s) > 1e-3: notes.append(must(f'the armature is scaled {s.x:.3g}, {s.y:.3g}, {s.z:.3g}', 'apply the scale before binding, or constraints, physics and exports misbehave'))
     short = [b.name for b in B if b.length < 1e-4 * size]
     if short: notes.append(must(f'bones with no length: {", ".join(short[:6])}. Blender deletes them on leaving edit mode, and they have no direction', 'Move the tail of each away from its head'))
-    names = set(B.keys()); lone = sorted(n for n in names if B[n].use_deform and other_side(n) and other_side(n) not in names)
+    names = set(B.keys()); lone = sorted(n for n in names if B[n].use_deform and mirror_of(n) and mirror_of(n) not in names)
     if lone: notes.append(should(f'side bones without a partner: {", ".join(lone[:8])}. Mirroring of poses and weights needs both .L and .R'))
     unnamed = []
     for b in B:                                             # a mirrored pair that is not named as one
-        if other_side(b.name) or abs(b.head_local.x) < 0.02 * size: continue
+        if mirror_of(b.name) or abs(b.head_local.x) < 0.02 * size: continue
         m = Vector((-b.head_local.x, b.head_local.y, b.head_local.z)); t = Vector((-b.tail_local.x, b.tail_local.y, b.tail_local.z))
         if any(c is not b and (c.head_local - m).length < 0.01 * size and (c.tail_local - t).length < 0.01 * size for c in B): unnamed.append(b.name)
     if unnamed: notes.append(should(f'mirrored bones not named as a pair: {", ".join(sorted(unnamed)[:8])}', 'End the names in .L and .R (the character\'s own left is +X)'))
@@ -82,7 +94,7 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     if hand:
         twisted = []
         for b in B:
-            o = other_side(b.name)
+            o = mirror_of(b.name)
             if o in names and b.head_local.x > 0:
                 x = b.matrix_local.to_3x3().col[2]; y = B[o].matrix_local.to_3x3().col[2]
                 if Vector((-x.x, x.y, x.z)).angle(y, 0) > math.radians(8): twisted.append(b.name)
@@ -99,6 +111,9 @@ def check(rig=None, meshes=None, quiet=False, game=False, hand=False, json=None)
     for me in (meshes if meshes is not None else skins(rig)) or []:
         notes += skin_notes(me, rig, game)
     if meshes is None and not skins(rig): notes.append(must('no mesh is bound to this armature with an Armature modifier', 'Bind one with motion.bind or motion.bind_auto'))
+    try: faults = importlib.import_module('rig_faults')      # blender-export carries this file for its read-back, without rig_faults.py
+    except ImportError: faults = None
+    if faults: notes += faults.notes(rig, meshes, hand)
     finding.done(notes, rig.name, 'rig_check.check', quiet, f'{rig.name}: rig and skin are sound ({len(B)} bones, {len(skins(rig))} meshes)')
     if json: finding.write(json, notes)
     return notes
