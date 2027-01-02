@@ -20,6 +20,7 @@ K = 'skills/blender-cel-shading/scripts/'
 N = 'skills/blender-nature/scripts/'
 E = 'skills/blender-environments/scripts/'
 P = 'skills/blender-presentation/scripts/'
+H = 'skills/blender-architecture/scripts/'
 RIG = ['skills/blender-character-animation/scripts/rig_check.py', 'skills/blender-export/scripts/rig_check.py']
 LEAVING = [K + 'leaving.py', T + 'leaving.py', A + 'leaving.py']         # one detector in three skills: undo a line in all three
 
