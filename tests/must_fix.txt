@@ -268,6 +268,8 @@ look: wrong in the look file: two outlines for the node {}
 look: wrong in the look file: {} "by_material" is {}, not material names wit
 look: wrong in the look file: {} "by_material" names {}, which is not among
 look: wrong in the look file: {} "{}" is {}, not {}
+look: wrong in the look file: {} face_map "texcoord" is {}, and the shader r
+look: wrong in the look file: {} face_map "{}" is not of length 1
 look: wrong in the look file: {} fade runs "from" {} "to" the same height
 look: wrong in the look file: {} is not an object
 drawing: marks={} are not two rows of the picture or its box, the upper one fir
