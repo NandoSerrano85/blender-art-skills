@@ -62,6 +62,8 @@ Depth comes from colour: the farther, the paler, the bluer and the less contrast
 
 Hold each pose for two frames (`motion.on_twos`): perfectly smooth motion is what gives away the 3D. Keep the camera on ones. Exaggerate shape for a frame or two at the fastest moment. Do not let shadows crawl: if an edge flickers on a face, fix the light to the head.
 
+**A ground in flat colours:** `toon.toon('land', soil, layers=[('mask.grass', green), ('mask.path', sand)], cast=True)` paints each colour, with its own shadow tone, where that point attribute is over a half, with torn edges. The masks are those of blender-environments' `layered_ground`.
+
 ## Finish
 
 `finish.apply(src, dst, glow=.2, wash=('#ffd9a0', .15, 'top left'), paper=.02)`: a breath of glow and one wash of coloured light ties the parts together, as compositing does in anime.
