@@ -5992,7 +5992,7 @@ FIXES = [
      "h, y = z + dz * grown, y * F['depth']", 'h = z + dz * grown',
      'test_faces', 'follow eyes that sit higher'),
     ('face: the ears are set on the skin at the lobe', ['skills/blender-character-modeling/scripts/figure.py'],
-     'if hit: at = (p.x - head.at.x) / head.size + clear', 'if False: pass',
+     'if hit: at = (p.x - head.at.x) / head.size + clear - (', 'if False: at = (',
      'test_faces', 'ears touch the head'),
     ('face: hair makes room for the ears', ['skills/blender-character-modeling/scripts/figure.py'],
      'out.append(p + Vector((math.copysign(push, q.x) * head.size, 0, 0)))', 'out.append(p)',
