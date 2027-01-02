@@ -73,6 +73,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | File | What it covers |
 |---|---|
 | `test_static.py` | No Blender: documents name only functions that exist, shared files match, pitfalls and lessons are well formed, eval cases are complete, no script uses a name that no Blender 5 has |
+| `test_cuts.py` | A head from level cuts held to its rows, its side line, millimetres, egg normals that leave in a .glb, the proportions of a drawn face and the far eye |
 | `test_modeling.py`, `test_character.py` | Builders, the mesh and figure checks, hero parts and rest pose, quads over any shape, skins that cross themselves, printing, budgets |
 | `test_lowpoly.py` | Low-poly bodies, legs, limbs and shells: closed mirrored quads, the side outline kept, triangle budgets while building and in `mesh_check`, colours without textures, reference planes |
 | `test_intake.py` | Models made elsewhere: files written by Maya, 3ds Max, MilkShape, LightWave, MeshLab's library, Pixar's USD library and trimesh (`tests/fixtures/outside`), and deliberately broken OBJ, STL, FBX, glTF, Alembic and Blender 3.6 files written by Blender. Each fault is named, the safe ones repaired, every change listed, and what a repair must not spoil (two-sided leaves, a floor, parts that touch, a point cloud, motion read from a cache) is left as it was |
@@ -81,7 +82,7 @@ Most of the tests build one broken thing on purpose (a roughness map read as col
 | `test_rig_faults_more.py` | The same check on what its second review found: trunk bones, names, parents, skirts, IK, cures done as worded |
 | `test_fourlegs.py` | The four-legged skeleton, walk and trot, read from the finished bones and skin: footfalls, standing feet, loop, scale and frame rate, refusals, and each fault that `fourlegs.notes` names |
 | `test_animation.py` | Rigs, weights, bend tests, IK, loops, glTF export read back from the file and passed through the Khronos validator, FBX export read back from the file |
-| `test_lighting.py`, `test_cel.py`, `test_director.py` | Light setups, framing, toon shading and lines, the review sheet |
+| `test_lighting.py`, `test_cel.py`, `test_kinds.py`, `test_director.py` | Light setups, framing, toon shading and lines, shade by material and tinted ink, the review sheet |
 | `test_drawing.py` | A drawing measured, the model rendered at its scale and laid over it: widths to a pixel, refusals, and the too-wide shoulders named |
 | `test_nature.py` | Ten tree species against their real size and outline, leaves on their twigs, parts of flowers, ground cover, a wind loop that closes, drawn crowns, and each fault that `nature_check` names |
 | `test_meadow_game.py` | A drawn meadow written for a game and read back: the unlit paint, the masks, the leaf cards, the grass as places, the picture beside Blender's, and Godot 4 building it |
@@ -149,4 +150,4 @@ These are billed model runs and have not been run yet. What has been run is each
 - Thresholds in the checks (stretch, pinch, skating, texel density) are house rules where no published number exists. The pitfalls files say which.
 - Texture sites, MCP servers and courses are listed with their terms in [sources.md](skills/blender-textures/references/sources.md) and [learning.md](skills/blender-art-director/references/learning.md). None of their files or text are included here. The research behind the checks is in [reports/](reports/).
 
-MIT licence. The method and some numbers of one character-modeling reference come from Andrew DiZenzo's anime-pilot, whose MIT notice is in `skills/blender-character-modeling/references/anime-pilot-licence.txt`.
+MIT licence. Several things come from Andrew DiZenzo's [anime-pilot](https://github.com/andrewtdiz/anime-pilot) (MIT), whose notice is in `skills/blender-character-modeling/references/anime-pilot-licence.txt`: the method of the head from level cuts, the method and some numbers of one character-modeling reference, the loop of the drawing check in blender-art-director, and the shade factors by material in blender-cel-shading (the gear factor, the hair factor and the dark end of cloth began as anime-pilot's numbers; the dark end of cloth is now lighter).
