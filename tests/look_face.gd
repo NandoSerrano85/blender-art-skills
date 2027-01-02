@@ -20,7 +20,7 @@ func setup() -> void:
 	for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
 		for s in mi.mesh.get_surface_count():
 			var e: Dictionary = entries.get(mi.mesh.surface_get_material(s).resource_name, {})
-			if e.is_empty(): continue
+			if e.get("kind", "") != "toon": continue   # a flat colour stays as the .glb has it
 			var m := ShaderMaterial.new(); m.shader = shader
 			for k in ["base", "shadow"]: m.set_shader_parameter(k, Color.html(e[k]))
 			for k in ["at", "soft"]: m.set_shader_parameter(k, e[k])
