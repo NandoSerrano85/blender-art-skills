@@ -7769,6 +7769,9 @@ FIXES = [
     ('a hard part turns about any point: only soft skin and a person are asked', [A + 'rig_faults.py'],
      'or b.name not in body | soft: continue', 'or False: continue',
      'test_rig_faults', 'a door and an animal'),
+    ('the one check does not stop on a rig shown at rest', [A + 'rig_faults.py'],
+     " or rig.mode == 'EDIT' or rig.data.pose_position == 'REST': return []", ": return []",
+     'test_rig_faults', 'off its hinge'),
 ]
 
 

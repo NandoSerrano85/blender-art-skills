@@ -235,7 +235,7 @@ def _sides(p):
 def _keyed(rig):
     """Knees and elbows that the current clip bends off their hinge: what joints.check says about those two alone."""
     ad = rig.animation_data
-    if not ad or not (ad.action or ad.nla_tracks): return []
+    if not ad or not (ad.action or ad.nla_tracks) or rig.mode == 'EDIT' or rig.data.pose_position == 'REST': return []      # such a rig does not move, and joints.check refuses it
     return [x for x in joints.check(rig, quiet=True) if 'sideways' in x.seen or 'off its axis' in x.seen]
 
 

@@ -103,6 +103,7 @@ def _():
 def _():
     _, rig = built(); m.clip(rig, 'wave'); m.pose(rig, 'forearm.L', {1: (0, 0, 0), 9: (0, -50, 0)}); bpy.context.scene.frame_set(1)
     said(rig, 'elbow on the left bends', 'sideways')
+    rig.data.pose_position = 'REST'; got = notes(rig); expect(not flagged(got, 'elbow'), f'a rig shown at rest is checked for its shape, not its clip: {got}'); rig.data.pose_position = 'POSE'
     _, rig = built(); m.clip(rig, 'bend'); import joints; joints.bend_elbow(rig, 'L', {1: 10, 9: 90}); silent(rig, 'an elbow bent on its hinge')
 
 
