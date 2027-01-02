@@ -692,9 +692,11 @@ def eyes(head, m, x=None, z=None, width=None, height=None, tilt=None, look=(0, 0
     return made
 
 
-def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0, mm=False):
+def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0, mm=False, band=False):
     """m: dict(line=, inside=, tongue=). open 0 is a line, 1 a happy open mouth. z, width and smile not given are the head's own. A head with
-    a fold (.face['fold']) gets it drawn too, one line on each side in m['fold'] ('crease.L', 'crease.R'). mm: z, width and x in millimetres."""
+    a fold (.face['fold']) gets it drawn too, one line on each side in m['fold'] ('crease.L', 'crease.R'). mm: z, width and x in millimetres.
+    band: fill the open mouth in columns, as heads with age= or face= always do, tongue and all. Ask for it for a smile barely open: the
+    plain fill folds there into a V."""
     if mm: z, width, x = (None if v is None else head.mm(v) for v in (z, width, x))
     F = head.face; z = F['mouth_z'] if z is None else z; width = F['mouth_width'] if width is None else width; smile = F['mouth_curve'] if smile is None else smile
     full = .4 + .6 * F['lips']
@@ -710,8 +712,10 @@ def mouth(head, m, z=None, width=None, smile=None, open=0.0, x=0.0, mm=False):
     top, low = [(x + u * width / 2, c(u)) for u in U], [(x + u * width / 2 * .98, c(u) - h * (1 - abs(u) ** 2.4) ** .7) for u in reversed(U)]
     ring = (top + low)[::-1]; lo = lambda u: c(u) - h * (1 - abs(u) ** 2.4) ** .7 + .001
     V = [-.60 + 1.2 * i / 14 for i in range(15)]; t = [(x + u * width / 2, lo(u)) for u in V] + [(x + u * width / 2, lo(u) + h * .42 * (1 - (u / .61) ** 2)) for u in reversed(V)]
-    inside = head._band('mouth', [(x + u * width / 2, c(u) - h * (1 - abs(u) ** 2.4) ** .7, c(u)) for u in [.999 * u_ for u_ in U]], m['inside'], _lift(head, .006)) if head.face_given else head.decal('mouth', ring, m['inside'], .006)
-    return creases + [inside, head.decal('tongue', t, m['tongue'], _lift(head, .008)), head.stroke('lip', top[::4] + [top[-1]], [w * full for w in (.003, .0075, .0075, .003)], m['line'], _lift(head, .011))]
+    band = band or head.face_given
+    inside = head._band('mouth', [(x + u * width / 2, c(u) - h * (1 - abs(u) ** 2.4) ** .7, c(u)) for u in [.999 * u_ for u_ in U]], m['inside'], _lift(head, .006)) if band else head.decal('mouth', ring, m['inside'], .006)
+    tongue = head._band('tongue', [(x + u * width / 2, lo(u), lo(u) + h * .42 * (1 - (u / .61) ** 2)) for u in V], m['tongue'], _lift(head, .008)) if band else head.decal('tongue', t, m['tongue'], _lift(head, .008))
+    return creases + [inside, tongue, head.stroke('lip', top[::4] + [top[-1]], [w * full for w in (.003, .0075, .0075, .003)], m['line'], _lift(head, .011))]
 
 
 def nose(head, material, z=None, size=None, side=1, mm=False):

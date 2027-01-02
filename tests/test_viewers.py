@@ -310,4 +310,71 @@ def _():
         for k, want in enumerate((1, .5, 2)): near(crate['size'][k], want, .002, f'{name}: size {k} of the crate in Godot (Y is up there)')
 
 
+@case('Godot: a face sheet shows in the engine what is keyed, at every frame and between, by face_sheets.gd and the side file', needs='godot', slow=True)
+def _():
+    use('blender-character-animation', 'blender-character-modeling', 'blender-cel-shading', 'blender-modeling')
+    import contextlib, io
+    import numpy as np, figure as f, motion as m, sheet, toon as t
+    from harness import reset, SKILLS
+    reset(); h = f.Head(1.0, (0, 0, 0), material=t.flat('skin', '#ffe0cc'))
+    r = m.rig('rig', {'root': ((0, 0, -.3), (0, 0, 0), None), 'head': ((0, 0, 0), (0, 0, 1), 'root')})
+    h.mesh.vertex_groups.new(name='head').add(range(len(h.mesh.data.vertices)), 1.0, 'REPLACE'); h.mesh.modifiers.new('rig', 'ARMATURE').object = r
+    def block(name, colour):
+        a = np.zeros((32, 64, 4), np.float32); a[4:28, 8:56] = (*colour, 1); img = bpy.data.images.new(name, 64, 32, alpha=True); img.pixels.foreach_set(a.ravel()); return img
+    for name, box, n in (('eye:R', (-.2, .4, .2, .55), 5), ('mouth', (-.1, .12, .1, .24), 3)):            # Godot cleans ':' out of a bone's name
+        s = sheet.strip([block(f'{name}{i}', (i / n, .5, 1 - i / n)) for i in range(n)], out(f'face_{len(name)}.png'))
+        sheet.face_control(r, sheet.patch(h.mesh, s, name=name, box=box))
+    clips = {'talk': ({1: 0, 9: 4, 11: 0, 15: 3, 19: 1}, {1: 0, 5: 1, 13: 2, 19: 0}), 'look-loop': ({1: 2, 7: 1, 21: 2}, {1: 2, 13: 0})}
+    for clip, (eye, mouth) in clips.items():
+        m.clip(r, clip); sheet.key(r, 'eye:R', eye, loop=24); sheet.key(r, 'mouth', mouth, loop=24)
+    odd = {'a_loop': 'a', 'b$loop': 'b', 'C-Loop': 'C', 'd.001': 'd_001', 'e@f': 'e_f', 'g "h"': 'g _h_', 'i%j': 'i_j', 'k_cycle': 'k', 'n-cycle': 'n', 'my_cycle_3': 'my_3'}      # what Godot makes of each
+    for clip in odd: m.clip(r, clip); sheet.key(r, 'eye:R', {1: 3, 9: 4, 13: 4}); sheet.key(r, 'mouth', {1: 0, 9: 2, 13: 2})
+    m.clip(r, 'late'); sheet.key(r, 'eye:R', {9: 1, 15: 3}); sheet.key(r, 'mouth', {9: 2, 15: 1}); act = r.animation_data.action; act.use_frame_range = True; act.frame_start, act.frame_end = 7, 25
+    m.clip(r, 'walk'); m.pose(r, 'head', {1: (0, 0, 0), 25: (0, 0, 10)})
+    m.clip(r, 'new'); sheet.key(r, 'eye:R', {1: 2, 9: 0}); sheet.key(r, 'mouth', {1: 1, 9: 0})
+    proj = out('face_project'); shutil.rmtree(proj, ignore_errors=True); os.makedirs(proj)
+    with open(os.path.join(proj, 'project.godot'), 'w') as fh: fh.write('config_version=5\n')
+    with contextlib.redirect_stdout(io.StringIO()): m.export_gltf(os.path.join(proj, 'face.glb'), r)
+    side = sheet.write(os.path.join(proj, 'face.glb'), r); said = json.load(open(side))
+    for one in said['sheets']: del one['clips']['new']                      # as a clip added after the side file was written
+    json.dump(said, open(side, 'w'))
+    held = lambda keys, f_: keys[max(k for k in keys if k <= f_ + 1e-6)]
+    frames = [*range(1, 25), 1.5, 8.5, 8.98, 10.5, 14.5, 20.25]
+    steps, want = [], []
+    for clip, godot_name in (('talk', 'talk'), ('look-loop', 'look')):                              # Godot reads "-loop" as "this one loops"
+        steps.append(['play', godot_name])
+        for f_ in frames:
+            steps += [['at', (f_ - 1) / 24], ['shown']]; want.append((held(clips[clip][0], f_), held(clips[clip][1], f_)))
+    steps += [['play', 'talk'], ['at', 8 / 24], ['fade', 'look', 6 / 24], ['shown']]; want.append((1, 2))     # the clip faded to: look at its frame 7
+    steps += [['stop'], ['shown']]; want.append((2, 2))                                              # stopped: the bone, which stands at the clip's first key
+    steps += [['bone', 'eye_R frame', 2.6 * .1], ['bone', 'mouth frame', 1.4 * .1], ['shown'], ['bone', 'eye_R frame', 9 * .1], ['bone', 'mouth frame', -3 * .1], ['shown']]
+    want += [(3, 1), (4, 0)]                                                                        # posed by hand: the nearest frame, and no further than the strip
+    for godot_name in odd.values():
+        steps += [['play', godot_name], ['at', 4 / 24], ['shown'], ['at', 9 / 24], ['shown']]; want += [(3, 0), (4, 2)]
+    # the manual range starts at frame 7: before the first key its drawing shows, and the keys fall where the .glb has them
+    steps.append(['play', 'late'])
+    for f_, w in ((7, (1, 2)), (8, (1, 2)), (14, (1, 2)), (15, (3, 1)), (20, (3, 1))): steps += [['at', (f_ - 7) / 24], ['shown']]; want.append(w)
+    steps += [['play', 'talk'], ['at', 8 / 24], ['shown'], ['fade', 'walk', .3], ['shown'], ['at', .9], ['shown']]; want += [(4, 1)] * 3      # no face keys: held
+    steps += [['play', 'new'], ['at', 0], ['shown'], ['shown'], ['shown']]; want += [(2, 1)] * 3                                          # not in the side file: the bone, and one warning
+    lacking = json.loads(json.dumps(said)); del lacking['sheets'][0]['step']; gone = json.loads(json.dumps(said)); gone['sheets'][0]['node'] = 'nobody'
+    for name, what in (('lacks.json', lacking), ('gone.json', gone), ('old.json', {**said, 'version': '0.1'}), ('other.json', {'sheets': []})):
+        json.dump(what, open(os.path.join(proj, name), 'w')); steps.append(['setup', name])
+    json.dump(steps, open(os.path.join(proj, 'steps.json'), 'w'))
+    shutil.copy(os.path.join(HERE, 'face_godot.gd'), proj); shutil.copy(os.path.join(SKILLS, 'blender-character-animation', 'scripts', 'face_sheets.gd'), proj)
+    exe = godot(); subprocess.run([exe, '--headless', '--import', '--path', proj], capture_output=True, text=True, timeout=600)
+    done = subprocess.run([exe, '--headless', '--path', proj, '--script', 'face_godot.gd', '--', 'face.glb', 'steps.json'], capture_output=True, text=True, timeout=300)
+    line = next((l for l in done.stdout.splitlines() if l.startswith('RESULT ')), None)
+    expect(line, f'Godot gave no answer: {done.stdout[-400:]} {done.stderr[-1500:]}'); got = json.loads(line[7:]); err = done.stderr
+    order = got['shown'][0][0]; expect(got['sheets'] == 2 and len(order) == 2, f'{got["sheets"]} sheets, {err[-600:]}')
+    seen = [(round(a * 5), round(b * 3)) for (a, b), _ in got['shown']]
+    wrong = [(i, w, s_) for i, (w, s_) in enumerate(zip(want, seen)) if w != s_]
+    expect(len(seen) == len(want) and not wrong, f'(step, keyed, shown) of {len(wrong)} of {len(want)}: {wrong[:8]}')
+    other = {tuple(b) for _, b in got['shown']}; expect(len(other) == 1, f'the second character\'s face moves with the first\'s: {other}')
+    expect(got['setups'] == [1, 1, 0, 0], f'sheets found with a lacking, a bone-less, an old and a foreign side file: {got["setups"]}')
+    expect(err.count('no clip "new"') == 1 and err.count('the side file has no clip') == 1, f'a clip not in the side file is said {err.count("the side file has no clip")} times: {err[-900:]}')
+    for words in ('has no step', 'no bone "nobody"', 'export again with sheet.write()'): expect(words in err, f'Godot does not say {words!r}: {err[-900:]}')
+    expect('SCRIPT ERROR' not in err and 'AnimationPlayer has no current' not in err, f'{err[-900:]}')
+    expect(all(got['mipmaps']), f'mipmaps: {got["mipmaps"]}')
+
+
 if __name__ == '__main__': main()
