@@ -10,6 +10,16 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | Bricks the size of doors, or smeared along a wall | UVs from 0 to 1 per face, or not laid again after an edit | `house.uv_true(obj)`: UVs in metres over the picture's size | `house_check.texture` |
 | A stair that no one could use | Rise and going set apart from each other | Rise 150 to 220 mm, going 220 to 300, 2R + G 550 to 700 | `house_check.stairs` |
 
+## Walking
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| A level that looks right cannot be played: a step, a door or a ramp stops the walker | Sizes judged by eye | Rise under the walker's step, door as wide as the body in motion, ramp under the slope | `walk.check` |
+| "shut door (...)" | Nothing opens a door by itself | `leaf.rotation_euler.z = leaf['house opens'] * 1.6` before the check, or `doors='open'` | `walk.check` |
+| "the start is in the air" | No ground under the start: a house alone has no land round it | Put the ground in, or start on a floor | `walk.check` |
+| "headroom" in a meadow | A tree's low crown | A higher crown, or take the path round it | `walk.check` |
+| A wall walked through by a check of your own | A ray down inside a wall misses its underside | Refuse a floor that is inside a closed solid; `walk.py` does | eye |
+
 ## Building
 
 | What you see | Why | Put it right | Caught by |
@@ -23,6 +33,17 @@ What goes wrong, why, and how to put it right. "Caught by" names the check in th
 | The ridge is a bare fold, the roofs meet in a crease | Nothing lies over the joint | Ridge caps, a lead valley, lead at the chimney; `house.build` does | eye |
 | Loft windows that cannot be seen | The eaves come down over them: overhang × tan(pitch) under the wall head | A smaller overhang or a higher knee wall | eye |
 | The house reads as a box with holes | One size of shape only | A second gable, porch, chimneys, overhang, sills and lintels | eye |
+
+## Kits
+
+| What you see | Why | Put it right | Caught by |
+|---|---|---|---|
+| Light leaks or a thin line between two pieces | One side is cut at other places, or a piece is a millimetre off | Cut every piece at the same heights; `kit.position` | `kit_check.fit`, `kit_check.grid` |
+| A shading line where two flat walls meet | Each piece shades its edge by its own faces | Same plane, same shading; split a slope or a cap so both halves agree | `kit_check.fit` |
+| A turned floor or wall no longer meets its neighbour | A side has a middle point and the side it meets has none | Every side alike in all four turns | `kit_check.joints` |
+| One wall is blurred or brick changes size | A piece was scaled, or its UVs stretched | Place at scale one; lay again with `kit.on_trim` | `kit_check.texture` |
+| A wall missing seen from behind a house | A face left out for a neighbour that is not there | Stand the neighbour, or use an end piece | `kit_check.open_seams` |
+| A big file for a small town | Each placed piece has its own mesh | Linked copies: `kit.place` | `kit_check.instances` |
 
 ## Looks
 

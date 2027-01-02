@@ -866,12 +866,14 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
     if mask is not None and not callable(mask): raise ValueError(f'round_normals: mask={mask!r} is a function(point, normal), such as head.face_mask')
     if not isinstance(widths, (tuple, list)) or not all(isinstance(w, (tuple, list)) and len(w) == 2 and all(isinstance(v, (int, float)) for v in w) for w in widths): raise ValueError(f'round_normals: widths={widths!r} is a list of (height, factor) pairs')
     me = obj.data; co = [v.co for v in me.vertices]
+    kept = me.attributes.get('skin normal')           # a point that a shape key will move elsewhere (the lids of eye_set) is shaded as the skin it was cut from
+    own = lambda i, n: Vector(kept.data[i].vector) if kept and Vector(kept.data[i].vector).length > .5 else n
     low, high = (Vector(g(p[i] for p in co) for i in range(3)) for g in (min, max))
     if box:
         c = (low + high) / 2 if centre is None else Vector(centre); squash = tuple(max((high[i] - low[i]) / 2, 1e-9) * squash[i] for i in range(3))
     else: c = Vector(centre) if centre is not None else sum(co, Vector()) / len(co)
     steps = sorted(widths); out = []
-    for v in me.vertices:
+    for i, v in enumerate(me.vertices):
         d = v.co - c; d = Vector((d.x / squash[0], d.y / squash[1], d.z / squash[2]))
         h = (v.co.z - low.z) / max(high.z - low.z, 1e-9)
         if steps:
@@ -879,15 +881,21 @@ def round_normals(obj, centre=None, amount=1.0, squash=(1, 1, 1), box=False, mas
             d.x *= f + (g - f) * max(0.0, min(1.0, (h - a) / (b - a))) if b > a else f
         d.normalize()
         if chin and h < 1 / 3: t = 1 - 3 * h; d.z -= chin * t * t * (3 - 2 * t); d.normalize()
-        share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, v.normal)))
-        out.append(v.normal.lerp(d, share).normalized())
+        normal = own(i, v.normal)
+        share = amount if mask is None else amount * max(0.0, min(1.0, mask(v.co, normal)))
+        out.append(normal.lerp(d, share).normalized())
     near = [[] for _ in out]
     for a, b in (e.vertices for e in me.edges) if smooth else ():
         near[a].append(b); near[b].append(a)
     for _ in range(smooth):
         out = [(n + sum((out[j] for j in near[i]), Vector()) / len(near[i])).normalized() if near[i] else n for i, n in enumerate(out)]
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
-    me.normals_split_custom_set_from_vertices(out)
+    if kept:                                          # held as they are: normals stored against the faces would turn over with the folding lids
+        old = me.attributes.get('custom_normal')
+        if old: me.attributes.remove(old)
+        me.attributes.new('custom_normal', 'FLOAT_VECTOR', 'POINT').data.foreach_set('vector', [c for n in out for c in n])
+        me.update()
+    else: me.normals_split_custom_set_from_vertices(out)
     return obj
 
 

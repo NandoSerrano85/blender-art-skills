@@ -20,9 +20,16 @@ export: {}: {} on the way to the surface is in no file: it arrives without it{
 figure_check: bones with no length: {}. Blender deletes them, and everything parente
 figure_check: joints outside the skin of {}: {}
 figure_check: joints that a pose is measured by are missing: {}
+figure_check: keys are missing: {}
+figure_check: looking to a corner, the iris of eye .{} comes through the skin
 figure_check: no bones
 figure_check: no part of its own for {}: a hero character is built of parts, not gro
 figure_check: nothing to measure
+figure_check: part of the iris of eye .{} is covered by what should not be in front
+figure_check: parts of the eyes are missing: {}
+figure_check: parts of the mouth are missing: the inside or the tongue
+figure_check: skin covers the opening of eye .{}
+figure_check: something stands in front of the iris of eye .{}: {}
 figure_check: the arms are raised {} degrees over level: the shoulder is skinned in
 figure_check: the arms hang {} degrees under level, almost against the body: armpit
 figure_check: the skin of {} is torn: {} edges are not shared by two faces
@@ -33,6 +40,23 @@ figure_check: {} does not lie inside {}: the mesh was moved, turned or scaled aw
 figure_check: {} lie on -X. The character's own left is +X when it faces -Y (toward
 figure_check: {} names its parent {} before {} is listed
 figure_check: the arm{} crosses the body: its wrist lies on the other side of its sh
+figure_check: the brow .{} lies on the eye
+figure_check: the inside of the mouth stands before the face
+figure_check: the iris of eye .{} is not in its opening
+figure_check: the iris of eye .{} is smaller than its cut
+figure_check: the key {} does not do what its name says
+figure_check: the lash of eye .{} floats off the skin
+figure_check: the lash of eye .{} is sunk into the head
+figure_check: the lids of eye .{} do not meet when shut
+figure_check: the opening of eye .{} is not ringed by closed rings of quads
+figure_check: the points of the lash of eye .{} stand away from it
+figure_check: the pupil of eye .{} is hidden
+figure_check: the pupil of eye .{} is not in the middle of its iris
+figure_check: the skin of {} is turned inside out
+figure_check: the two eyes look different ways
+figure_check: the {} of {} stands in front of the skin under {} ({} points)
+figure_check: there is no white close behind the opening of eye .{}: one looks into
+figure_check: {} is turned inside out
 game: the grass list names {} which {} does not have
 game: {} holds {} places, the list says {}
 game: {}.meadow.json is not a meadow file of this skill
@@ -152,6 +176,7 @@ rig_check: {} deforming bones have no deforming parent ({})
 rig_check: {} has the action {} but no slot in it, so nothing moves
 rig_check: {} has no length: an engine lists the clip and nothing plays
 rig_check: {} is scaled in the file
+rig_check: {}: its normals are fixed in the object, which no bone turns: the shad
 rig_check: {}: mirrored, but there is no vertex group for the other side of {}: t
 rig_check: {}: no Armature modifier, so it does not deform
 rig_check: {}: parented to a bone and deformed by the same armature: it moves twi
@@ -336,3 +361,14 @@ house_check: two faces of {} and {} lie in one place and will flicker
 house_check: {} edges of the walls have a face on one side only: a sheet with no th
 house_check: {} m between floor and ceiling above {}: a person cannot stand well
 house_check: {} is turned inside out: its faces look into the stone
+kit_check: the normals turn by up to {} degrees across the seam: it shows as a li
+kit_check: {} edges of the one seam are not edges of the other: a slit between th
+kit_check: {} points lie on an edge of the other piece and it has no point there:
+kit_check: {} points of the seam meet nothing, up to {} mm from it: a gap or a st
+kit_check: {} reaches {} mm into the other's cell: they overlap
+kit_check: {} {}
+kit_check: {}: the sheet lies at {} pixels a metre on {} edges, {} on the set
+kit_check: {}: {} edges of its side {} meet nothing: a hole that shows
+kit_check: a unit of this scene is {} m and the kit counts in metres: the town co
+kit_check: {} and {}: {} of {} rays from the street pass through the joint: a sli
+kit_check: {}: {} faces on the outside of it look inward: it is inside out, and a

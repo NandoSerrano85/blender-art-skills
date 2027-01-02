@@ -1,6 +1,6 @@
 ---
 name: blender-architecture
-description: Build houses and small buildings in Blender from a plan in metres - walls with thickness, doors and windows, floors, gable, hip, shed and flat roofs, gutters, chimneys, porch, steps, true-size bricks and tiles, and scale and construction checks. Use for a house, cottage, room, wall with windows, roof or town model for a game or a picture, and when a building looks like a box with holes, a door is the wrong size for a person, bricks are huge or a roof floats. Not for furniture or props (blender-modeling), nor ground and planting (blender-environments).
+description: Build houses and small buildings in Blender from a plan in metres - walls with thickness, doors and windows, floors, gable, hip, shed and flat roofs, gutters, chimneys, porch, steps, true-size bricks and tiles, scale and construction checks, and whether a person can get there. Use for a house, cottage, room, wall with windows, roof or town model for a game or a picture, for a level, stair, door, ramp or path that has to be walkable, and when a building looks like a box with holes, a door is the wrong size for a person, bricks are huge or a roof floats. Not for furniture or props (blender-modeling), nor ground and planting (blender-environments).
 ---
 
 # Blender architecture
@@ -13,7 +13,7 @@ They are plain Python for Blender 5.0 and later (tested on 5.0, 5.1, 5.2 LTS and
 - **No Blender installed:** `pip install bpy` (it needs the Python version that the package names), then run the file with that Python.
 - **A Blender MCP or add-on that runs code:** if Blender is on the same computer, add the path as above. If it is on another one, send the text of the script first, for example `exec(compile(text, 'build.py', 'exec'), globals())`, then your own code. Work in a new scene or a saved copy, never over someone's open work.
 
-These scripts call each other. Where files cannot be put on the path, send `finding`, `house`, `house_check` in that order, each as a module:
+These scripts call each other. Where files cannot be put on the path, send `finding`, `house`, `house_check`, `walk`, and for the modular kit `kit`, `kit_check`, in that order, each as a module:
 `m = types.ModuleType(name); sys.modules[name] = m; m.__file__ = name + '.py'; exec(compile(text, name + '.py', 'exec'), m.__dict__)`.
 
 ```python
@@ -45,6 +45,42 @@ hc.check(); print(house.triangles(made), 'triangles')
 
 Big shapes: an L with a second gable, not one rectangle. Middle: porch, chimneys, roof overhang, another finish upstairs. Small: sills, lintels, gutter, downpipe, panelled door, bars in the windows (the kit makes these). At thumbnail size the roof and the gable must read first. Steeper roofs (40 to 50 degrees) read as older and kinder.
 
+## A modular kit: pieces on a grid
+
+For a town or a game level: `kit` builds pieces of 2 by 2 m cells and 3 m storeys with one trim sheet and places instances from a text plan (`kit.read` has the form). Cell, storey and base are fixed.
+
+```python
+import kit, kit_check as kc
+plan = """
+house a at 0,0 deco 3
+level 0
+  ###
+  ###
+  south WDA
+  roof 0..2 0..1 at 1 ridge x
+"""
+made = kit.place(plan); kc.check(made)   # fit, party joints, duties (floor, door, step, add-ons, gables), holes, inside out, sheet, units
+```
+
+- **Plan:** `W` window, `A` arched, `D` door, `S` shop front. A door onto a building is refused; a window facing a building or a roof turns plain, and `made.notes` says which. Where houses touch, their corners make a party wall.
+- **Roofs** are two or four cells deep. Two of two cells sharing a square turn a corner; no T, no corner on a deep roof, no yard one cell wide between two corners, and no end against a taller wall for only part of its depth.
+- **Variation:** `deco 3` adds shutters, window boxes, lamps, chimneys, gable windows, and windows or rain pipes on blank backs, by that number and the house's name. A sign hangs only under an upper storey.
+- **A piece of your own** (cut it as the kit's walls are cut, or `check` names the T joins):
+  ```python
+  kit.piece(obj, name='stall', layer='walls', base=kit.BASE)    # taken out of the scene
+  made = kit.place([('floor', 0, 0, 0, 0), ('floor', 1, 0, 0, 0), ('wall', 0, 0, 0, 0), ('stall', 1, 0, 0, 0)], pieces={'stall': obj})
+  # a bare row like this has open ends and wall tops, which kc.check names; a town's corners and roofs close them
+  ```
+  Apply its scale, turn and modifiers first, and give it a name no other piece has.
+- **Again:** a second `kit.place` shares the meshes; `kit.read(bpy.context.scene)` reads a saved town back (two towns in a scene: `kit.read(made.root)`).
+- **Colours:** before the first piece. The last colour of a row is its shade, so change both:
+  ```python
+  kit.trim([('plaster', 1.5, '#cfe0c0', 'plaster', '#94a6a2') if s[0] == 'plaster' else s for s in kit.STRIPS])
+  ```
+- **Doors** turn on their own origin by `angle * obj['kit opens']`.
+- **Game:** `export.prop(made.root, 'town.glb', target='godot')` of blender-export: one mesh a piece, one material. Export before `kit.toon` and `kit.lines`: no file holds either. The file has **no collision**: `scripts/kit_godot.gd` places `kit.listing(made)` with GridMap and gives the pieces shapes. On a phone, join blocks beyond about 50 houses.
+- **Toon, in Blender:** `mat = kit.toon(toon)`, then `for p in made.pieces.values(): p.data.materials[0] = mat`; `toon.light(direction, cast=True)` (Eevee), `kit.lines(toon, made)`. In an engine the shadows are its sun's.
+
 ## What you get
 
 One empty of the house's name; under it a mesh per thing: `walls` (one closed mesh, no T joins), `plinth`, `floor`, `ceiling`, `frame`, `glass`, `leaf` (its origin at the hinge; `rotation_euler.z = leaf['house opens'] * angle` opens it: an outer door inward, an inner one away from the side it sits flush with), `handle`, `curtain`, `sill`, `lintel`, `roof`, `ridge`, `valley`, `flashing`, `fascia`, `gutter`, `downpipe`, `chimney`, `stair`, `porch`, `coping`. `obj['house']` holds the kind. A second `build` of one name makes `cottage.001` and keeps the first: use `made['root'][0]`, not the name. Materials are `house brick`, `house tile` and so on (a material of that name that is there already is used as it is), with small pictures at true size; UVs are in metres of the face, so another picture of the same size drops in (`house.uv_true(obj)` after an edit).
@@ -55,11 +91,19 @@ One empty of the house's name; under it a mesh per thing: `walls` (one closed me
 - **Two tones:** first `house.drawn(share=.15)`: brick and tile as a draughtsman hints at them. Then `toon.toon` of blender-cel-shading per `house` material, those pictures as `picture=` (save them to files first), `house.fade` on the brick and tile materials, and `toon.ink` on every part but the glass. The repository's `examples/cottage.py` does both looks.
 - **Game:** export the plain materials, before any two-tone material is put on: `export.prop(made['root'][0], 'cottage.glb')` of blender-export. The drawn pictures go with them; a two-tone material would arrive black and glowing white. If it says the brick of the walls "does not arrive as it looks", see `references/lessons.md`. `build(..., bevel=False)` saves about a seventh of the triangles. Glass is transmissive; many engines want their own glass. There are no collision shapes or levels of detail.
 - Cost: the example is about 50 meshes, 14 materials and 56 draw calls, and `build` shares no mesh between houses. For a game, join what never moves, keep `leaf` apart, and place like houses as linked copies.
-- Small kits of wall pieces on a grid are not here yet.
 
 ## Check
 
 `house_check.check()`: a door or a storey wrong for a person of 1.7 m, walls with no thickness or turned inside out, a part that does not touch what carries it (plinth, walls, roof, chimney, porch, gutter, pipe, steps, door), parts inside each other, windows that do not line up over the storeys, bricks of the wrong size, stairs nobody can climb, T joins. The sizes and where they come from (none read in a rule's own text) are in `references/sizes.md`; before starting, read `references/lessons.md`; when something looks wrong, `references/pitfalls.md`.
+
+## Can a person get there
+
+`walk.check(objs, start=(x, y, z), goals={'bedroom': (x, y, z)}, person='adult')` walks any meshes (a house, a level, a meadow path)
+and says for each goal whether it is reached, and if not the nearest place reached and what stopped it: `step`, `slope`, `headroom`,
+`width`, `door` or `gap`, and the object. `walk.picture(result, 'walk.png')` is a view from above, a panel for each floor: **look at it**.
+z is the height of the floor. Put ground in: a house alone has no floor outside. `person=` is `adult`, `child`, `chibi` or `wheelchair`.
+Open the doors first, or pass `doors='open'`. The measures and what the
+check does not do: `references/walking.md`.
 
 ## Learn and improve
 
