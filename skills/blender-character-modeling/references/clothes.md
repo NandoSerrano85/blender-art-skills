@@ -133,6 +133,7 @@ These are not springs: nothing trails, flaps or settles, and long sleeves, hangi
 - Panels turn forward and back only: a leg lifted far to the side goes through.
 - A sprint and a leg thrown far back come through a long panel behind.
 - A skirt to the ankle shows the shin in the knee up and the stride (up to 75 cm²), and in a walk on a figure of 3 or 4 heads (150 to 300 cm²).
+- On a figure of 3 heads a skirt can report up to 60 cm² at the side of the hips in a walk; look at those frames.
 - One swinging panel that reaches round the side is torn by the leg: split it at 90 and 270, or leave a ring without `swing`.
 - `l.trials(body, rig)` gives a fall, a landing crouch and a full spin with the panel bones turned by hand: the landing is clear, the fall and the spin are the work of springs and colliders (issue 65).
 
