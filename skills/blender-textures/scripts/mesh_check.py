@@ -8,11 +8,12 @@
     mesh_check.printable(obj)                                          # holes, thin walls and overhangs, before 3D printing
     mesh_check.self_hits(obj)                                          # where the skin passes through itself, doubled faces, shells facing inward
     mesh_check.hero(parts)                                             # a hero asset: built of parts, each with its own material, quads, a budget
+    mesh_check.retopology(obj, rig)                                      # after retopology: all quads, where the poles sit, hard corners, open middle
 
 Every note names a fault and its cure, and says how bad it is: must fix, should fix or a note (finding.py). As a command it ends with exit
 code 1 while a must fix stands, and  -- --json out.json  writes the list to a file. What each one looks like in a render, and why it matters, is in references/pitfalls.md.
 """
-import contextlib, math, os, sys
+import contextlib, math, os, re, sys
 import bpy, bmesh
 from mathutils import geometry
 if bpy.app.version < (5, 0): raise RuntimeError(f'mesh_check.py needs Blender 5.0 or later; this is {bpy.app.version_string}. Blender 4 is not supported.')
@@ -1250,6 +1251,179 @@ def face_islands(bm, same=None):
 def _curved(v, degrees=12):
     n = [f.normal for f in v.link_faces if f.normal.length > 0]
     return any(a.angle(b) > math.radians(degrees) for i, a in enumerate(n) for b in n[i + 1:])
+
+
+# ------------------------------------------------------------------ a light mesh after retopology (asked for, not part of check())
+CORNER = 80          # degrees between two faces from which a normal map cannot carry the turn across a smooth edge
+CREASE = 50          # degrees from which an edge is a crease, for a pole that sits on it
+RIM = .04            # a strip between two sharp turns narrower than this share of the size is the edge of a thin wall (a hem, a solidified sheet)
+JOINTS = ('forearm', 'lowerarm', 'shin', 'calf', 'lowerleg', 'leg', 'hand', 'foot')      # the bones whose head is a joint that bends: elbow, knee, wrist, ankle
+
+
+def _rendered_mesh(o):
+    """The mesh of o as rendered, in its own space (modifiers applied, no scale)."""
+    o.update_tag(); o.data.update_tag(); bpy.context.view_layer.update()        # a mesh whose points a script has just moved is otherwise read as it was
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get()); return bpy.data.meshes.new_from_object(ev, depsgraph=bpy.context.evaluated_depsgraph_get())
+
+
+def _bone_word(name):
+    """A bone's name without what says which rig or which side it is from: 'J_Bip_L_UpperArm', 'mixamorig:LeftArm', 'upperarm_l' -> 'upperarm', 'arm', 'upperarm'."""
+    n = re.sub(r'^(def|mch|org)[-_]|^mixamorig\w*:|^j_bip_[lrc]_|^bip0?1[ _]([lr][ _])?|^[lr][ _.-]', '', name.lower())
+    return re.sub(r'left|right|[._-][lr](?![a-z])|[\s._-]|\d+', '', n)
+
+
+def _on_rim(e, size, side):
+    """Is a hard edge one side of a narrow strip whose other side is as hard: the rim round a thin wall (a hem, a solidified sheet, a board)?
+    Narrow: under 4 % of the size, or under four of the object's own edges (`side`, the median) and a quarter of the size."""
+    limit = min(.25 * size, max(RIM * size, 4 * side))
+    for f in e.link_faces:
+        if len(f.verts) != 4: continue
+        across = next(x for x in f.edges if not set(x.verts) & set(e.verts))
+        if len(across.link_faces) == 2 and across.calc_face_angle(0) >= math.radians(45):
+            a, b = e.verts; d = (b.co - a.co).normalized()
+            if max(((v.co - a.co) - d * (v.co - a.co).dot(d)).length for v in across.verts) < limit: return True
+    return False
+
+
+def _side(bm):
+    L = sorted(e.calc_length() for e in bm.edges); return L[len(L) // 2] if L else 0
+
+
+def corners(obj, angle=CORNER, quiet=False):
+    """Hard right angles on a low mesh that is meant for a normal map: smooth-shaded edges that turn by `angle` degrees or more with nothing
+    to split them (not marked sharp). A normal map cannot carry such a turn: it bakes as a smear. Round the rim of a thin wall (a garment, a
+    board, a solidified sheet) it may be meant, and geometry cannot tell: there it is a note. Returns the findings."""
+    me = _rendered_mesh(obj); bm = bmesh.new(); bm.from_mesh(me); bpy.data.meshes.remove(me); bm.transform(obj.matrix_world.to_3x3().to_4x4()); bm.normal_update()
+    size = max((max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)), default=0) or 1
+    turns = [e for e in bm.edges if len(e.link_faces) == 2 and e.smooth and all(f.smooth for f in e.link_faces) and e.calc_face_angle(0) >= math.radians(angle - .5)]
+    side = _side(bm); rims = [e for e in turns if _on_rim(e, size, side)]; out = set(rims); hard = [e for e in turns if e not in out]
+    long = sum(e.calc_length() for e in hard) / size; round_ = sum(e.calc_length() for e in rims) / size; bm.free(); N = []
+    if round_ > .3: N.append(note(f'{len(rims)} smooth edges round the rim of something thin on {obj.name} turn by {angle} degrees or more: a normal map smears there too', 'Leave a hem that is not looked at closely; else bevel it, or mark it sharp and cut the unwrap there'))
+    if long > .3: N.append(should(f'{len(hard)} smooth edges of {obj.name} turn by {angle} degrees or more, {long:.1f} times its size in length: a normal map smears there', 'Add a small bevel loop along them, or mark them sharp and cut the unwrap there (uv_bake.seams_by_angle)'))
+    return finding.done(N, obj.name, 'mesh_check.corners', quiet, f'{obj.name}: no hard corner across a smooth edge')
+
+
+def middle(obj, mirrored=None, quiet=False):
+    """Is the middle line of a mirrored mesh open? Open edges that run along the object's own X plane with a twin on the other side of it, as
+    left when a mirror was applied without merging, clipping was off while the centre was smoothed, or the halves were never welded. A border
+    that looks at the plane and has its twin across it belongs to the seam however far off it is; one that crosses the plane, when it is a slit.
+    mirrored: True to say it is; by default a mesh is taken as mirrored when it has a Mirror modifier on X or its two sides match. Only with
+    the modifier or mirrored=True is it a must fix: without, edges that meet there may be the front opening of a coat, and it is a note. Returns the findings."""
+    has = any(m.type == 'MIRROR' and m.use_axis[0] and m.show_viewport for m in obj.modifiers)
+    me = _rendered_mesh(obj); bm = bmesh.new(); bm.from_mesh(me); bpy.data.meshes.remove(me); N = []
+    xs = [v.co.x for v in bm.verts]; size = max((max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)), default=0) or 1; tol = .006 * size
+    sure = has or mirrored is True
+    if mirrored is None: mirrored = has or (bool(xs) and abs(min(xs) + max(xs)) < .02 * size and _two_sided(bm, size))
+    if mirrored:
+        rim = _seam(bm, tol)
+        mid = [(e.verts[0].co + e.verts[1].co) / 2 for e in rim]
+        open_ = [i for i, m in enumerate(mid) if any(j != i and (n - Vector((-m.x, m.y, m.z))).length < tol for j, n in enumerate(mid))]
+        if open_:
+            gap = 2 * max(abs(mid[i].x) for i in open_)
+            if sure: N.append(must(f'the middle line of {obj.name} is open: {len(open_)} edges with no face on one side, up to {gap * 1000:.2f} mm apart across the mirror plane', 'Turn on Clipping and Merge on the Mirror before smoothing, or weld: retopo.finish does it'))
+            else: N.append(note(f'the middle line of {obj.name} is open: {len(open_)} edges with no face on one side, up to {gap * 1000:.2f} mm apart across the mirror plane', 'A front opening is meant to be so; the seam of a mirrored mesh is not: ask with mirrored=True'))
+    bm.free()
+    return finding.done(N, obj.name, 'mesh_check.middle', quiet, f'{obj.name}: the middle line is closed')
+
+
+def _seam(bm, tol):
+    """The open edges that run along the X plane and belong to the middle: within `tol` of it; or further off, looking at it (the face beside
+    the edge lies on the far side), on a border that stays on one side of the plane or crosses it as a slit does."""
+    left = {e for e in bm.edges if e.is_boundary}; out = []
+    while left:
+        loop = [left.pop()]
+        for e in loop:
+            for v in e.verts:
+                for f in v.link_edges:
+                    if f in left: left.remove(f); loop.append(f)
+        V = [v.co for e in loop for v in e.verts]; xs = [p.x for p in V]
+        extent = max(max(p[i] for p in V) - min(p[i] for p in V) for i in (1, 2))
+        may = min(xs) > -tol or max(xs) < tol or max(map(abs, xs)) < .1 * extent
+        for e in loop:
+            a, b = (v.co for v in e.verts)
+            if abs(a.x - b.x) >= .3 * e.calc_length(): continue
+            m = (a + b) / 2; d = e.link_faces[0].calc_center_median() - m
+            if abs(a.x) < tol and abs(b.x) < tol or may and d.x * (1 if m.x > 0 else -1) > .5 * d.length: out.append(e)
+    return out
+
+
+def _two_sided(bm, size):
+    from mathutils.kdtree import KDTree
+    bm.verts.ensure_lookup_table(); k = KDTree(len(bm.verts))
+    for i, v in enumerate(bm.verts): k.insert(v.co, i)
+    k.balance(); some = [bm.verts[i] for i in range(0, len(bm.verts), max(1, len(bm.verts) // 400))]
+    return sum(k.find(Vector((-v.co.x, v.co.y, v.co.z)))[2] < .005 * size for v in some) > .95 * len(some)
+
+
+def _joint_points(rig):
+    """World points of the joints that bend, where the rig has them in its pose, read from the names of the bones (this kit's, Rigify's,
+    Mixamo's, Unreal's, VRM's)."""
+    bpy.context.view_layer.update()
+    return [(_bone_word(p.name), rig.matrix_world @ p.head) for p in rig.pose.bones if p.parent and _bone_word(p.name) in JOINTS and not _second_half(p)]
+
+
+def _second_half(bone):
+    """Rigify cuts a limb bone in two (forearm.L, forearm.L.001): the head of the second is the middle of the limb, not a joint."""
+    def side(name): return re.sub(r'\.\d+$', '', name.lower())
+    return bool(bone.parent) and side(bone.parent.name) == side(bone.name)
+
+
+def _unfound(joints):
+    """Which of the eight joints a person has were not found, said."""
+    out = []
+    for kind, words in (('elbow', ('forearm', 'lowerarm')), ('knee', ('shin', 'calf', 'lowerleg', 'leg')), ('wrist', ('hand',)), ('ankle', ('foot',))):
+        n = sum(w in words for w, _ in joints)
+        if n < 2: out.append(f'{"one " if n else ""}{kind}{"" if n else "s"}')
+    return out
+
+
+def topology(obj, rig=None, quiet=False):
+    """All quads, and where the poles sit (points inside the surface where the number of edges is not four). For a mesh after retopology.
+    rig: an armature, to name poles of five and more at an elbow, knee, wrist or ankle. Returns {'faces', 'triangles', 'ngons', 'poles':
+    {edges: count}, 'on crease', 'on joint', 'notes'}."""
+    me = _rendered_mesh(obj); bm = bmesh.new(); bm.from_mesh(me); bpy.data.meshes.remove(me); M = obj.matrix_world; N = []
+    tri = sum(len(f.verts) == 3 for f in bm.faces); many = [f for f in bm.faces if len(f.verts) > 4]; ngon = len(many); faces = len(bm.faces); bm.normal_update()
+    flat = sum(max(abs((v.co - f.calc_center_median()).dot(f.normal)) for v in f.verts) < 1e-3 * math.sqrt(f.calc_area()) for f in many)      # a flat cap is allowed, and only said
+    crease = bm.edges.layers.float.get('crease_edge')
+    def creased(v): return any(len(e.link_faces) == 2 and (e.calc_face_angle(0) > math.radians(CREASE) or (crease and e[crease] > .3)) for e in v.link_edges)
+    size = max((max(v.co[i] for v in bm.verts) - min(v.co[i] for v in bm.verts) for i in range(3)), default=0) or 1
+    side = _side(bm)
+    def rimmed(v): return any(len(e.link_faces) == 2 and e.calc_face_angle(0) >= math.radians(CORNER - .5) and _on_rim(e, size, side) for e in v.link_edges)
+    poles = [v for v in bm.verts if v.link_faces and not v.is_boundary and len(v.link_edges) != 4 and not rimmed(v)]; by = {}      # the edge round a thin wall counts like an open border
+    for v in poles: by[len(v.link_edges)] = by.get(len(v.link_edges), 0) + 1
+    big = [v for v in poles if len(v.link_edges) >= 5]; on_crease = [v for v in big if creased(v)]; on_joint = []
+    joints = _joint_points(rig) if rig else []
+    if rig and not joints: N.append(note(f'no joints known by name in the rig of {obj.name}, so no pole was held against them', 'Name the limb bones as a common rig does: forearm, shin, hand, foot with a side'))
+    elif rig and _unfound(joints): N.append(note(f'joints of the rig of {obj.name} not known by name, so no pole was held against them: {", ".join(_unfound(joints))}', 'Name the limb bones as a common rig does, or look at those by eye'))
+    if joints:
+        P = [M @ v.co for v in bm.verts]
+        for _, j in joints:
+            r = min((p - j).length for p in P) * 1.3
+            on_joint += [v for v in big if (M @ v.co - j).length < r]
+    six = sum(c for k, c in by.items() if k >= 6)
+    if tri or ngon > flat: N.append(should(f'{obj.name} is not all quads: {tri} triangles and {ngon - flat} curved faces with more than four sides of {faces}', 'Redraw them, or lay the skin again with quads.skin'))
+    if flat: N.append(note(f'{obj.name} has {flat} flat faces with more than four sides', 'Fine on a flat, rigid face; cut them into quads where the surface bends'))
+    if six: N.append(should(f'{six} points of {obj.name} have six edges or more: they pinch when it bends or is subdivided', 'Move an edge loop so that the point has five at most'))
+    if on_crease: N.append(note(f'{len(on_crease)} poles of five or more on {obj.name} sit on a crease', 'Move them to a flat place: the cheekbone, the temple, the side'))
+    if on_joint: N.append(should(f'{len(set(on_joint))} poles of five or more on {obj.name} sit on an elbow, knee, wrist or ankle: they fold badly there', 'Move them away from the joint, up or down the limb'))
+    bm.free()
+    said = f'{obj.name}: {faces:,} faces, all quads, {len(poles)} poles' if not (tri or ngon) else f'{obj.name}: {len(poles)} poles'
+    finding.done(N, obj.name, 'mesh_check.topology', quiet, said)
+    return {'faces': faces, 'triangles': tri, 'ngons': ngon, 'poles': by, 'on crease': len(on_crease), 'on joint': len(set(on_joint)), 'notes': N}
+
+
+def _plain(obj):
+    """What check() says of open edges, turned faces, doubled faces and faces that point inward: a skin can hold none of them unnoticed."""
+    rows = check([obj], quiet=True, hero=False, hidden=True)[0]
+    words = ('open edges', 'point opposite ways', 'inward', 'inside out', 'on another face', 'shared by more than two', 'points on top')
+    return [f for f in (rows[0][2] if rows else []) if any(w in f.seen for w in words)]
+
+
+def retopology(obj, rig=None, quiet=False, mirrored=None):
+    """A mesh after retopology, all at once: topology, corners, the middle line (mirrored: as for middle()), and from check() the open edges,
+    turned, doubled and inward faces. Not for a flat-shaded low-poly prop, whose triangles and poles are its style. Returns the findings."""
+    N = _plain(obj) + topology(obj, rig, quiet=True)['notes'] + corners(obj, quiet=True) + middle(obj, mirrored, quiet=True)
+    return finding.done(N, obj.name, 'mesh_check.retopology', quiet, f'{obj.name}: sound as a retopology')
 
 
 if __name__ == '__main__':
