@@ -25,8 +25,9 @@ from finding import must, should
 UV = 'face_map'                     # the UV map the picture is placed by
 ROUND = math.radians(110)           # half the width of the picture, as an angle round the head
 LOW, HIGH = -0.05, 1.05             # its bottom and top, in head heights above the chin
-NOON = (0.05, 0.66)                  # level length of the sun's direction: all noon shape at the first (87 degrees up), none of it over the second (49)
+NOON = (0.2, 0.52)                  # level length of the sun's direction: all noon shape at the first (78 degrees up), none of it over the second (59)
 GAIN = 12.0                         # the noon picture holds the values -GAIN to GAIN: its shape's signed distance to its border, read by _noon()
+SMALL = 200.0                       # and how steep round its small marks
 BOW = 0.07                          # the forehead's noon value rises to the sides by this, in picture widths: the edge up there is bowed, not cut flat
 
 # ------------------------------------------------------------------ the shapes
@@ -62,7 +63,7 @@ SHAPES = [
     dict(edge=[(0, -2.4), (.6, -1.10), (1.5, -.86), (3, -.94), (4.5, -1.10), (5, -.72)], nose=[_SLIVER, _WEDGE], light=[_LIGHT]),
     dict(edge=[(0, -2.3), (.3, -1.54), (.9, -.78), (1.4, -.46), (2.15, -.56), (3.1, -.34), (4.1, -.60), (4.5, -.68), (5, -.40)], nose=[_SLIVER, _WEDGE, _BRIDGE], light=[_LIGHT]),
     dict(edge=[(0, -2.1), (.3, -1.36), (.9, -.54), (1.4, -.24), (2.15, -.46), (3.1, -.14), (4.1, -.42), (4.5, -.50), (5, -.22)], nose=[_SLIVER, _WEDGE, _BRIDGE], light=[_LESS]),
-    dict(edge=[(0, .00), (.7, -.12), (1.6, .03), (2.15, -.18), (3.1, .14), (4.1, -.22), (4.5, -.28), (5, -.02)], nose=[_SLIVER, _WEDGE, _BRIDGE]),
+    dict(edge=[(0, -.02), (1.6, .03), (2.15, -.18), (3.1, .14), (4.1, -.22), (4.5, -.28), (5, -.02)], nose=[_SLIVER, _WEDGE, _BRIDGE]),
     dict(edge=[(-1.5, 7), (0, 4.5), (.5, 2.2), (1, 1.25), (1.6, .90), (3, .86), (4.3, 1.04), (5, 1.02)]),
     dict(edge=[(-1.5, 8), (0, 5.0), (.5, 2.8), (1, 1.80), (1.6, 1.52), (3, 1.46), (4.3, 1.36), (5, 1.28)]),
     dict(edge=[(-1.5, 9), (0, 5.5), (.5, 3.2), (1, 2.20), (1.6, 1.96), (3, 1.90), (4.3, 1.72), (5, 1.64)]),
@@ -380,9 +381,18 @@ def _picture(head, shapes, angles, size, noon, path, name, weight, told):
         if odd.mean() > 2e-3: raise ValueError(f'face_map: the {which} shape is not the same on both sides ({odd.sum()} texels): the picture is mirrored when the sun crosses over, and the face would jump')
     T = _no_islands(threshold(masks, angles), _least(size), _nose_box(x, z - head.face['nose_z']))
     bow = BOW * np.clip(s / 2, -1, 1) ** 2 * _ease((v - 3.9) / .7)
-    far = _signed(high)
-    for axis in (0, 1): far = (np.roll(far, 1, axis) + 2 * far + np.roll(far, -1, axis)) / 4    # (unsmoothed, all the texels of one distance cross the line together)
-    N = np.clip(.5 + _noon(far / size + bow) / (2 * GAIN), 0, 1)
+    small = np.zeros(high.shape, bool)                  # the nose's and the lip's marks: they keep to themselves (no halo, and late)
+    for patch in _islands(~high):
+        if sum(b - a for _, a, b in patch) < (size / 8) ** 2:
+            for r, a, b in patch: small[r, a:b] = True
+
+    def far(lit):
+        d = _signed(lit)
+        for axis in (0, 1): d = (np.roll(d, 1, axis) + 2 * d + np.roll(d, -1, axis)) / 4       # (unsmoothed, all the texels of one distance cross the line together)
+        return d / size
+    value_ = _noon(far(high | small) + bow)
+    if small.any(): value_ = np.minimum(value_, SMALL * far(~small))
+    N = np.clip(.5 + value_ / (2 * GAIN), 0, 1)
     values = np.hstack([T, N, np.clip(w, 0, 1)])
     name = name or head.mesh.name + ' face map'
     path = path or os.path.join(bpy.app.tempdir, name + '.png')

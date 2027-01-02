@@ -109,7 +109,7 @@ FIXES = [
      "n.m('MULTIPLY', low, 30.0), 1.0)", "n.m('MULTIPLY', low, 0.0), 1.0)",
      'test_face_map', 'drawn from both sides'),
     ('the face map noon shape comes in only under a high sun', [K + 'face_map.py'],
-     'NOON = (0.05, 0.66)', 'NOON = (0.05, 0.90)',
+     'NOON = (0.2, 0.52)', 'NOON = (0.2, 0.90)',
      'test_face_map', 'drawn from both sides'),
     ('the face map has the front under the chin', [K + 'face_map.py'],
      'jaw = _ease(', 'jaw = 0 * _ease(',

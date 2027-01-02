@@ -64,7 +64,7 @@ uniform float soft = 0.012;
 uniform sampler2D face_picture : filter_linear, repeat_disable;
 uniform float size = 512.0;
 uniform bool second_uv = false;   // texcoord == 1
-uniform vec2 noon = vec2(0.05, 0.66);
+uniform vec2 noon = vec2(0.2, 0.52);
 uniform vec3 sun;
 uniform vec3 head_left;
 uniform vec3 head_forward;

@@ -58,7 +58,7 @@ A check reports a fault when a measure crosses a line. Some lines are published;
 | Check | Line | Source |
 |---|---|---|
 | `face_map.check`: a drawn shape against the picture; spots with two answers; the side of the face against the normals under a level sun | over 2 % of the face; over 0.2 %; over 25 % of the band where the map hands over | House: sound kit heads reach under 1 %, 0, and 3 % at most |
-| `face_map`: share of the face that flips with the sun anywhere on the sphere (tests, not checks) | in 2 degrees under 25 %; in .02 degrees of a high sun behind under 2 % | House: measured up to 33 % in 2 degrees on a finer sweep than the test's, a sun behind about 62 up, and 0.86 % in .02 degrees |
+| `face_map`: share of the face that flips with the sun anywhere on the sphere (tests, not checks) | in 2 degrees under 50 %; in .02 degrees of a high sun behind under 2 % | House: measured up to 44 % in 2 degrees, a sun behind about 64 up as the noon shape comes in, and 1.3 % in .02 degrees: quick on purpose, so that the side shapes are clean at 60 up |
 | `house_check.scale`: a door leaf | under 1.8 m or 0.6 m wide is a must fix; under 1.95 or 0.7, or over 2.5 or 1.25, a should fix | House, round a person of 1.7 m |
 | `house_check.scale`: floor to ceiling | under 2.1 m must fix, over 4.5 m should fix | House |
 | `house_check.walls`: thickness | under 8 cm | House |
