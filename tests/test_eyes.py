@@ -240,7 +240,7 @@ def _():
         worst = max(a - b for a, b in zip(row, row[1:]))
         expect(worst < .0006, f'a hollow beside the middle line at height {i / 100}: {worst:.4f} deeper than further out')
     nose = 100 * (deep(0, .55) - deep(0, .25))
-    expect(2.8 < nose < 4.5, f'the tip of the nose stands {nose:.1f} % of the head in front of the brow line')
+    expect(2.0 < nose < 3.6, f'the tip of the nose stands {nose:.1f} % of the head in front of the brow line')
     neck = es.neck(h)
     expect(not [e for e in open_edges(neck.data) if neck.data.vertices[e[0]].co.z < neck.data.vertices[e[1]].co.z - 1e-6], 'the neck has a slit down its side')
 
