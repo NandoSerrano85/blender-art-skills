@@ -51,7 +51,7 @@ FIXES = [
     ('handover: the report of a .glb lists the sockets', R,
      "gamedata.found_gltf(out, doc, path)", "out.update(sockets={}, properties={}, events={})", T, 'arrive in a .glb'),
     ('handover: sockets make the FBX keep every key', M,
-     "bake_anim_simplify_factor=0.0 if held.sockets else 1.0", "bake_anim_simplify_factor=1.0", T, 'read back in Godot'),
+     "bake_anim_simplify_factor=0.0 if held.sockets else 1.0", "bake_anim_simplify_factor=1.0", T, 'keeps a key on every frame'),
     ('handover: a socket with something under it is a socket', D,
      "and not any(c in joints or 'skin' in nodes[c] for c in n.get('children', ()))", "and 'children' not in n", T, 'with something under it'),
     # a prop and a scene

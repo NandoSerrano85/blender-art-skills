@@ -90,6 +90,14 @@ def _():
     expect(rig_check.fbx_report(path)['properties'] == {}, 'without props= none are written, as before')
 
 
+@case('an .fbx of a rig with sockets keeps a key on every frame: thinned keys moved a socket 1.1 mm in an engine')
+def _():
+    reset(); rig, box, walk = character(); sockets(rig); path = out('keys.fbx'); m.export_fbx(path, rig)
+    reset(); bpy.ops.import_scene.fbx(filepath=path)
+    counts = [len(f.keyframe_points) for a in bpy.data.actions for layer in a.layers for strip in layer.strips for bag in strip.channelbags for f in bag.fcurves]
+    expect(counts and set(counts) == {25}, f'the walk is 25 frames, and a curve has {min(counts, default=0)} keys')
+
+
 @case('events keep their times at another frame rate, in a frame range set by hand, in a clip made into a loop and on a renamed clip')
 def _():
     reset(); rig, box, walk = character(); sc = bpy.context.scene; sc.render.fps, sc.render.fps_base = 30, 1.001
