@@ -9249,7 +9249,7 @@ def verdict(code, stdout, test):
     return code != 0 and failed > 0, lines[-1]
 
 
-DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'lighter by the lift', 'an object of two paints', 'look file: kinds and a tinted line', 'looks as the paint in blender')      # cases that only a picture can tell: their entries run with Eevee, the others go without
+DRAWN = ('the paints show', 'the brush strokes', 'the later paints', 'the later paint of rock', 'painted as they are shaped', 'moves the edge of the shadow', 'stays where it is aimed', 'fades with the angle', 'tones of deep', 'strength, and an aim', 'the worn line of a drawn stone', 'the weather of a drawn stone', 'paint of a drawn stone keeps', 'boulder in the sun keeps', 'lighter by the lift', 'an object of two paints', 'look file: kinds and a tinted line', 'looks as the paint in blender', 'where two levels swap')      # cases that only a picture can tell: their entries run with Eevee, the others go without
 LIMIT = 1200        # seconds for one entry. The slowest took four and a half minutes on CI, and one machine can be twice as slow as the next; a line undone can also make a loop that never ends
 RUNNING, STOP = set(), threading.Event()
 
