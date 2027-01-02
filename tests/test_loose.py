@@ -151,7 +151,7 @@ def _():
     worst_off = 0.0; worst_through = 0.0
     for which in BODIES:
         body, rig = figure(which); shirt, shorts = worn(body, .5 if which == 'child' else .34); waist = l.level(body, 'waist')
-        cloth = skirt_on(body, [shorts, shirt], **({'gap': .026} if which == 'child' else {}))
+        cloth = skirt_on(body, [shorts, shirt], **({'gap': .026, 'gap_top': .009} if which == 'child' else {}))
         belt = l.strap([body.mesh, shorts, shirt, cloth], plane=((0, 0, waist - .006), (0, 0, 1)), name='belt')
         sash = l.strap([body.mesh, shirt], plane=l.sash(body, 'L', waist + .04), name='sash')
         r = l.clearance(body, [cloth], over=[shorts, shirt], quiet=True)
