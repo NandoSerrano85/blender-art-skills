@@ -57,8 +57,9 @@ A goal that would be reached with 4 cm less width, 3 cm less height, 1 cm more s
 - A floor narrower than 30 cm is a ledge: the top of a wall or a thin beam is not walked. Beyond that the floor is asked for under the
   middle of the walker only, so a plank of 30 cm is walked, and so is the very edge of a wide floor beside a drop.
 - A crack is strided over: see the cell sizes below.
-- A single sheet or a wall of 5 cm with a goal right against it is judged by the faces between; a goal inside an open-sided box counts as
-  in it. Give such a goal a clear spot.
+- A wall between a place and the goal is found by the faces between. A face of an open surface (a sheet, a box with a side missing) is a
+  wall by itself, so a goal inside an open box is reached only from its open side.
+- Under a sloping roof or a wide table `width` or `step` may mean headroom.
 - A surface with no closed shape (a sheet, a leaf) is in the way but has no inside. A solid with a hole in its mesh is treated so too.
 - Grass and flowers of blender-nature are walked through; a tree is not, and its branches are never floors. Mark anything else that is
   walked through with `obj['walk through'] = True`, or name it in `through=`. People of the kit and scale figures are walked through.
@@ -82,7 +83,7 @@ and trust neither its yes nor its no.
 
 Streets placed with `kit.place` (pull request 194) can be checked as they stand: its door pieces are leaves, `doors='open'` included.
 Their pieces are open-sided and full of small faces, so they cost far more than a house of `house.py`: on the example street of ten
-houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 70 s,
+houses (60 × 60 m with its ground, 95 000 triangles) all eleven front doors are reached from the street with `doors='open'` in about 75 s,
 and with the doors shut each is named in about 2 minutes. Give fewer `objs=` or goals in the district in question for a quicker answer. One
 dense object is enough to be slow (a ball of 82 000 triangles: about 40 s and 1 GB): give `objs=` with a simple stand-in for it.
 
@@ -90,13 +91,16 @@ dense object is enough to be slow (a ball of 82 000 triangles: about 40 s and 1 
 
 A level may have 2 000 000 cells, about 210 × 210 m at `cell=.15` and twice that a side at `cell=.3`; a larger one is refused before the
 work starts, and one over 2500 m² prints its size first. On such a level, why a goal is not reached is asked only round the place that
-is blocked (2500 m² at most), not over the whole level again.
+is blocked (2500 m² at most), not over the whole level again; where the way through lies outside that window, the mark and the reason
+can be wrong, though the goal is rightly not reached.
+
+The picture of a dense level can take longer than the check, as it judges the other limits too.
 
 | Level | All goals reached | A goal not reached |
 |---|---|---|
 | A cottage on its ground | about 1.5 s | about 10 s |
-| 200 × 200 m of ground, 200 sheds | 24 s, 1.9 GB | 33 s, 1.9 GB |
-| the same cut in two halves by a wall with one narrow gap | | 53 s, 2.0 GB |
+| 200 × 200 m of ground, 200 sheds | 27 s, 1.9 GB | 30 s, 1.9 GB |
+| the same cut in two halves by a wall with one narrow gap | | 44 s, 2.0 GB |
 
 The last is the hard case: both sides are large, and the search has to run the length of the wall. For a large level give `objs=` the
 district in question, or `cell=.3` to find gross faults.

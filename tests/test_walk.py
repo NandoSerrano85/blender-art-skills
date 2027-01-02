@@ -2,7 +2,7 @@
 two floors in one place, the inside of a wall, and real things: a house with its door shut and open, its steps, a turned house, a meadow
 with a rock and a tree, objects that are scaled, mirrored, hidden, instanced or changed by modifiers, floors without thickness.
 """
-SECONDS = 150
+SECONDS = 170
 import math, os
 import numpy as np
 from harness import case, expect, near, metric, main, use, out
@@ -532,6 +532,95 @@ def _():
     goal = pixels(a, (1.0, .45, .40)); expect(goal.sum() > 150, f'the goal with its number: {goal.sum()}')
     ys, xs = np.nonzero(goal); part = a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]; expect((part.max(2) < .05).sum() > 20, 'a number in the disc')
     expect(pixels(a, walk.COLOURS['solid']).sum() > 500, 'the walls in outline')
+
+
+@case('a goal given as an object is read where it is now')
+def _():
+    floor(); box('wall', -3, 3, 0, .3, 0, 2.6); e = bpy.data.objects.new('chest', None); bpy.context.scene.collection.objects.link(e); bpy.context.view_layer.update()
+    e.location = (0, 2, 0)                                                              # and no update since
+    for goals in ({'chest': e}, 'chest'):
+        g = go(goals).goals['chest']; expect(not g.reached and g.point[1] == 2, f'{g} at {g.point}')
+
+
+@case('a goal behind a wall of thin faces is not reached: a room of one mesh, a cube turned inward, a flat wall of many faces')
+def _():
+    def room(name, faces_in):
+        o = box(name, -1, 1, -1, 1, 0, 2.4)
+        if faces_in: o.data.flip_normals()
+        return o
+    floor(-4, 4, -4, 4); room('inward', True)
+    for x in (.95, .91): g = one({'in': (x, 0, 0)}, start=(3, 0, 0)); expect(not g.reached, f'through the inward cube at {x}: {g}')
+    bpy.ops.wm.read_factory_settings(use_empty=True); floor(-4, 4, -4, 4)
+    mesh('four walls', [(x, y, z) for z in (0, 2.4) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))], [(k, (k + 1) % 4, (k + 1) % 4 + 4, k + 4) for k in range(4)])
+    g = one({'in': (.93, 0, 0)}, start=(3, 0, 0)); expect(not g.reached, f'one mesh of four walls: {g}')
+    bpy.ops.wm.read_factory_settings(use_empty=True); floor(); n = 60
+    mesh('fine wall', [(-3 + 6 * i / n, 0, 2.4 * k / n) for k in range(n + 1) for i in range(n + 1)], [(k * (n + 1) + i, k * (n + 1) + i + 1, (k + 1) * (n + 1) + i + 1, (k + 1) * (n + 1) + i) for k in range(n) for i in range(n)])
+    g = one({'behind': (0, .06, 0)}); expect(not g.reached, f'a flat wall of 3600 faces: {g}')
+
+
+@case('a sill over the limit stops a wheelchair wherever it falls, and is called a step')
+def _():
+    for high, thick in ((.035, .05), (.045, .03)):
+        for k in range(4):
+            bpy.ops.wm.read_factory_settings(use_empty=True); floor(); o = k * .0125; box('sill', -3, 3, o, o + thick, 0, high)
+            stopped(one(person='wheelchair'), 'step', 'sill')
+
+
+def platform(degrees, high):
+    floor(-4, 4, -4, 6); run = high / math.tan(math.radians(degrees))
+    mesh('ramp', [(-.7, 0, 0), (.7, 0, 0), (.7, run, 0), (-.7, run, 0), (-.7, run, high), (.7, run, high)], [(0, 3, 2, 1), (0, 1, 5, 4), (2, 3, 4, 5), (0, 4, 3), (1, 2, 5)])
+    box('stage', -1.5, 1.5, run, run + 2, 0, high)
+    return {'top': (0, run + 1, high)}
+
+
+@case('a ramp too steep beside a platform open at its sides is called a slope, not a step')
+def _():
+    for degrees, who in ((42, 'adult'), (8, 'wheelchair'), (20, 'wheelchair')):
+        bpy.ops.wm.read_factory_settings(use_empty=True); stopped(one(platform(degrees, .5), person=who), 'slope', 'ramp')
+
+
+@case('a step over half a metre and another fault: the first is named, with its mark')
+def _():
+    floor(); box('jamb a', -3, -.25, 0, .2, 0, 2.9); box('jamb b', .25, 3, 0, .2, 0, 2.9); box('stage', -3, 3, 1.2, 4, 0, .8)
+    g = one({'up': (0, 2.5, .8)}); expect(g.several and g.why == 'width' and g.blocked and abs(g.blocked[1]) < .6, f'the door comes first: {g} {g.blocked}')
+
+
+@case('a solid wall with no opening is said to have none')
+def _():
+    floor(); box('wall', -3, 3, 0, .3, 0, 2.6); r = go({'behind': (0, 2, 0)}); stopped(r.goals['behind'], 'width', 'wall'); must_say(r, 'no opening')
+    expect(next(iter(r.findings)).fix == 'Make an opening' and 'no opening' in walk._line(1, r.goals['behind']), f'{r.findings}')
+
+
+@case('the measures hold: the wheelchair ramp, a start high in the air, a goal a little over its floor, a kerb, a narrow beam, a gap, hidden instances')
+def _():
+    stopped(one(ramp(5.6, .2), person='wheelchair'), 'slope')
+    bpy.ops.wm.read_factory_settings(use_empty=True); floor()
+    expect(one(start=(0, -2, 3.0)).why == 'start', 'a start 3 m up'); expect(one({'a': (0, 2, .45)}).reached, 'a goal 45 cm over the floor')
+    box('kerb', -3, 3, 0, .1, 0, .2); bpy.context.view_layer.update()
+    T, owner, shell, floor_, names = walk.triangles(None); level = (T, owner, shell, np.zeros_like(T[:, 0]), floor_)
+    see = walk._seen(level, np.array([0.]), np.array([-.2]), np.array([0.]), (0, .3, 0), .3); expect(see[0], 'a kerb hides nothing')
+    bpy.ops.wm.read_factory_settings(use_empty=True); floor(-3, -1, -1, 1); floor(1, 3, -1, 1); box('beam', -1, 1, -.1, .1, -.1, 0)
+    expect(not one({'far': (2, 0, 0)}, start=(-2, 0, 0)).reached, 'a beam of 20 cm, running along x')
+    for k in range(3):
+        bpy.ops.wm.read_factory_settings(use_empty=True); floor(y1=k * .05); floor(y0=k * .05 + .16); expect(not one({'far': (0, 2, 0)}).reached, f'a gap of 16 cm ({k})')
+    bpy.ops.wm.read_factory_settings(use_empty=True); floor(); c = bpy.data.collections.new('parts'); c.objects.link(box('part', -3, 3, 0, .3, 0, 2.6, link=False))
+    e = bpy.data.objects.new('placed', None); e.instance_type = 'COLLECTION'; e.instance_collection = c; bpy.context.scene.collection.objects.link(e); e.hide_viewport = True
+    must_say(go({'behind': (0, 2, 0)}), 'hidden', 'placed')
+    e.hide_viewport = False; w = box('grass', -3, 3, 1, 1.3, 0, 2.6); w.hide_viewport = True; must_say(go({'behind': (0, 2, 0)}), '1 thing within', 'grass'); e.hide_render = True
+    r = go({'behind': (0, 2, 0)}, through=['grass']); expect(not r.findings, f'what is walked through is no matter when hidden: {said(r)}')
+
+
+@case('the picture says first of several and draws the lines given; a wrong start or goal is refused in words')
+def _():
+    floor(); box('stage', -3, 3, 0, 3, 0, .45); box('jamb a', -3, -.25, 1.5, 1.7, .45, 2.9); box('jamb b', .25, 3, 1.5, 1.7, .45, 2.9)
+    r = go({'in': (0, 2.5, .45)}); expect('first of several' in walk._line(1, r.goals['in']), walk._line(1, r.goals['in']))
+    white = lambda a: int(pixels(a, (1, 1, 1)).sum())
+    plain = white(seen(walk.picture(r, out('no line.png')))); lined = white(seen(walk.picture(r, out('line.png'), lines=[[(-2, -2), (2, -2)]])))
+    expect(lined > plain + 100, f'the dashes: {lined} against {plain}')
+    for bad in (dict(start=None), dict(start=5), dict(goals='nothing there')):
+        try: walk.check(**{**dict(objs=None, start=(0, -2, 0), goals={'a': (0, 2, 0)}, quiet=True), **bad})
+        except ValueError: pass
+        else: raise AssertionError(f'{bad} is refused in words')
 
 
 @case('the check changes nothing in the scene')
