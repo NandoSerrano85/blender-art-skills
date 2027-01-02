@@ -48,20 +48,20 @@ def light_of(color, amount=0.35):
 
 
 # ------------------------------------------------------------------ what a thing is made of
-# The multiples of the lit paint, on the numbers of '#rrggbb' as the screen shows them. The ceiling alone is in linear light. Shade colour by material and one step for each after
-# Andrew DiZenzo's anime-pilot (MIT, https://github.com/andrewtdiz/anime-pilot), as issue 135 records them; the line tints are ours.
-SHADE_OF = {'skin': (.93, .76, .73), 'cloth': ((.64, .62, .78), (.50, .50, .62)), 'gear': (.52, .52, .64), 'hair': (.60, .60, .74)}      # cloth: (white, black)
-STEP_OF = {'skin': (.04, .20), 'cloth': (.02, .06), 'gear': (.02, .012), 'hair': (.04, .20)}      # (at, soft)
+# The multiples of the lit paint, on the numbers of '#rrggbb' as the screen shows them. A shade colour by material after Andrew DiZenzo's
+# anime-pilot (MIT, https://github.com/andrewtdiz/anime-pilot), as issue 135 records it; the light ends of cloth and skin, the steps and the
+# line tints are ours, chosen by eye.
+SHADE_OF = {'skin': ((.927, .765, .78), (.80, .74, .78)), 'cloth': ((.83, .82, .94), (.50, .50, .62)),      # two rows: (light paint, dark paint)
+            'gear': (.52, .52, .64), 'hair': (.60, .60, .74)}
+BETWEEN = {'skin': (.40, .88), 'cloth': (.20, 1.0)}        # the brightness of the paint at which the dark and the light row hold alone
+STEP_OF = {'skin': (.04, .014), 'cloth': (.02, .012), 'gear': (.02, .012), 'hair': (.04, .012)}      # (at, soft): one hard step; softer is soft=, by hand
 LINE_OF = {'skin': (.58, .33, .29), 'cloth': (.38, .36, .48), 'gear': (.30, .29, .38), 'hair': (.40, .37, .50), None: (.38, .34, .44)}
-CEILING = .88                                              # of linear light (241 of 255): no cloth is painted brighter, so highlights and lamps have room under a bloom
+CEILING = .97                                              # of white on the screen (247 of 255): no cloth is painted brighter, so a highlight still shows
 
 
 def _rgb(color):
     if isinstance(color, str): return tuple(int(color.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4))
     return tuple(12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055 for x in tuple(color)[:3])      # given as linear light, as lin() takes it
-
-
-def _linear(color): return lin(_hex_of(_rgb(color)))[:3]
 
 
 def _times(color, factors): return _hex_of(a * b for a, b in zip(_rgb(color), factors))
@@ -76,10 +76,10 @@ def _kind(kind):
 
 
 def kind_shade(color, kind):
-    """The shade of a paint by what it is made of: skin stays warm, white cloth goes lavender, black cloth deep blue. -> '#rrggbb'"""
+    """The shade of a paint by what it is made of: skin stays rosy, white cloth goes lavender, black cloth deep blue. -> '#rrggbb'"""
     p = _rgb(color); m = SHADE_OF[_kind(kind)]
-    if kind == 'cloth':
-        light = .2126 * p[0] + .7152 * p[1] + .0722 * p[2]; m = tuple(b + (w - b) * light for w, b in zip(*m))
+    if kind in BETWEEN:
+        low, high = BETWEEN[kind]; light = min(1.0, max(0.0, (.2126 * p[0] + .7152 * p[1] + .0722 * p[2] - low) / (high - low))); m = tuple(b + (w - b) * light for w, b in zip(*m))
     return _times(color, m)
 
 
@@ -247,9 +247,10 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
          normal_map=None, normal_mask=None, rim_from=None, rim_from_color=None, rim_from_strength=1.0, rim_from_angle=(50, 75), on=(), kind=None, ceiling=None, lift=None):
     """One flat material.
     kind: what it is made of, 'skin', 'cloth', 'gear' or 'hair'. Without shadow= the kind makes the shade from the paint (kind_shade), and
-    without at= and soft= it gives the step (wider on skin and hair). ink(tint=True) reads the kind too.
-    ceiling: paint brighter than this share of white is scaled down to it ('cloth': 0.88; 1 is no ceiling). lift: shade that faces the
-    viewer is this much lighter ('cloth': 0.10; 0 is none). Both work on color, not on a picture= or on layers=.
+    without at= and soft= it gives the step, hard for all four (a wider one is soft=, by hand). ink(tint=True) reads the kind too.
+    ceiling: paint brighter than this share of white on the screen is scaled down to it ('cloth': 0.97; 1 is no ceiling; 0.945 is 0.88 of
+    linear light, for an engine with bloom). lift: shade that faces the viewer is this much lighter, as a second flat tone (none unless
+    asked; 0.1 is a start). Both work on color, not on a picture= or on layers=.
     at: where light turns to shadow (-1 all lit, 0 half, 1 all shadow). soft: 0.01 a clean edge, 0.15 an airbrushed one.
     deep: a third, darkest tone. shine: a hard highlight (1 for glass and hair, 0.4 for plastic). rim: a lit edge on the light side.
     fade: (colour, z_low, z_high), a soft wash up the object in world height, like an airbrush over the cel.
@@ -276,11 +277,11 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
     _kind(kind)
     step = STEP_OF.get(kind, (0.02, 0.012)); at = step[0] if at is None else at; soft = step[1] if soft is None else soft
     ceiling = (CEILING if kind == 'cloth' else 1.0) if ceiling is None else ceiling
-    lift = (0.10 if kind == 'cloth' and not picture and not layers else 0.0) if lift is None else lift
+    lift = 0.0 if lift is None else lift
     if not 0 < ceiling <= 1: raise ValueError(f'ceiling={ceiling}: the brightest that paint may be, over 0 to 1 (1 is no ceiling)')
     if not 0 <= lift <= 1: raise ValueError(f'lift={lift}: how much lighter the shade is where it faces the viewer, from 0 to 1')
     if lift and (picture or layers): raise ValueError('lift= lightens one shade colour: leave it out with picture= or layers=')
-    if ceiling < 1 and max(_linear(color)) > ceiling: color = _hex_of(_rgb([x * ceiling / max(_linear(color)) for x in _linear(color)]))
+    if ceiling < 1 and max(_rgb(color)) > ceiling: color = _hex_of(x * ceiling / max(_rgb(color)) for x in _rgb(color))
     bumps = _normal_picture(normal_map) if normal_map is not None else None
     hold = _data_picture(normal_mask, 'normal_mask') if normal_mask is not None else None
     aim = _direction(rim_from) if rim_from is not None else None
@@ -349,7 +350,7 @@ def toon(name, color, shadow=None, highlight=None, at=None, soft=None, deep=None
         dark_col = n.mix(here, dark_col, under); lit_col = n.mix(here, lit_col, colour)
     col = n.mix(tone, dark_col, lit_col)
     lifted = _times(dark, (1 + lift,) * 3) if lift else ''
-    if lift: col = n.mix(n.m('MULTIPLY', n.step(n.v('DOT_PRODUCT', bent, view), 0.8, 0.1), n.m('SUBTRACT', 1.0, tone)), col, lifted)
+    if lift: col = n.mix(n.m('MULTIPLY', n.step(n.v('DOT_PRODUCT', bent, view), 0.8, 0.012), n.m('SUBTRACT', 1.0, tone)), col, lifted)
     if deep: col = n.mix(n.step(lit, deep_at, soft), deep if isinstance(deep, str) else shadow_of(dark, 0.82), col)
     if fade: col = n.mix(n.m('MULTIPLY', n.add('MapRange', {'Value': n.add('SeparateXYZ', {'Vector': geo.outputs['Position']}).outputs['Z'], 'From Min': fade[1], 'From Max': fade[2]}, interpolation_type='SMOOTHSTEP').outputs[0], 1.0), col, fade[0]) if len(fade) == 3 else col
     if texture in ('hatch', 'dots'):

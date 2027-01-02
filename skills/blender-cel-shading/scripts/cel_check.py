@@ -430,9 +430,9 @@ def _paints(mats):
         if cel['shadow'] != cel['base'] and v1 > 0.08 and (s1 < 0.06 or (s0 > 0.25 and s1 < 0.5 * s0)):
             notes.append(should(f'{m.name}: its shade {cel["shadow"]} is grey, with less colour than the paint {cel["base"]} lit: it reads as dirt',
                                 "Give toon(kind=...) and leave shadow= out, or choose a shade with colour in it", object=m.name))
-        bright = max(toon._linear(cel['base']))
+        bright = max(toon._rgb(cel['base']))
         if s0 < 0.12 and bright > toon.CEILING + 0.006:       # one step of 8-bit colour over the ceiling is not over it
-            notes.append(note(f'{m.name}: its white {cel["base"]} is above the ceiling for paint ({toon.CEILING} of linear light): highlights and lamps have no room over it under a bloom',
+            notes.append(note(f'{m.name}: its white {cel["base"]} is above the ceiling for paint ({toon.CEILING} of white on the screen): a highlight on it does not show',
                               "toon(kind='cloth') caps it, or ceiling=; keep the brightest white for glints and lamps", object=m.name))
     return notes
 

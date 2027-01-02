@@ -10,9 +10,9 @@ import numpy as np
 from mathutils import Vector
 import build as b, toon as t, cel_check as cc, look
 
-# as issue 135 states them: written here again, so that a changed table in toon.py is noticed
-FACTORS = {'skin': (.93, .76, .73), 'gear': (.52, .52, .64), 'hair': (.60, .60, .74)}
-WHITE_CLOTH, BLACK_CLOTH = (.64, .62, .78), (.50, .50, .62)
+# written here again, so that a changed table in toon.py is noticed: (light paint, dark paint, brightness of each end) or one factor
+FACTORS = {'gear': (.52, .52, .64), 'hair': (.60, .60, .74)}
+ENDS = {'skin': ((.927, .765, .78), (.80, .74, .78), .40, .88), 'cloth': ((.83, .82, .94), (.50, .50, .62), .20, 1.0)}
 
 
 def rgb(h): return np.array([int(h.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)])
@@ -41,8 +41,8 @@ def share(a, colour, tol=1.6 / 255):
 
 def stated(paint, kind):
     p = rgb(paint)
-    if kind == 'cloth':
-        light = float(p @ (.2126, .7152, .0722)); f = [k + (w - k) * light for w, k in zip(WHITE_CLOTH, BLACK_CLOTH)]
+    if kind in ENDS:
+        up, down, low, high = ENDS[kind]; light = min(1.0, max(0.0, (float(p @ (.2126, .7152, .0722)) - low) / (high - low))); f = [k + (w - k) * light for w, k in zip(up, down)]
     else: f = FACTORS[kind]
     return '#%02x%02x%02x' % tuple(int(round(float(x) * 255)) for x in p * f)
 
@@ -56,13 +56,24 @@ def refused(call, word):
     else: expect(False, f'accepted: {word}')
 
 
+@case('light skin goes rosy and white cloth lavender, and no skin goes greyer in shade')
+def _():
+    stage()
+    got = rgb(t.kind_shade('#ffdec8', 'skin')) * 255; expect(np.abs(got - (236, 170, 156)).max() <= 2, f'light skin in shade is {got}')
+    white = t.toon('shirt', '#fffcf6', kind='cloth')['cel']; got = rgb(white['shadow']) * 255
+    expect((got >= (176, 172, 206)).all() and np.abs(got - (200, 196, 221)).max() <= 4 and 246 <= rgb(white['base']).max() * 255 <= 249, f'white cloth {white["base"]}, in shade {got}')
+    sat = lambda c: float((rgb(c).max() - rgb(c).min()) / rgb(c).max())
+    for skin in ('#ffdec8', '#c6865a', '#8d5536', '#4a2c20'):
+        sh = t.kind_shade(skin, 'skin'); expect(sat(sh) >= sat(skin) - .01 and rgb(sh).max() < rgb(skin).max(), f'{skin} in shade is {sh}')
+
+
 @case('each kind makes its shade from its paint, and takes the step of its kind')
 def _():
     stage()
     for kind, paint in (('skin', '#ffdcc6'), ('cloth', '#d8d0c8'), ('cloth', '#2b2a36'), ('gear', '#8a6a40'), ('hair', '#b4532f')):
         got = t.toon(f'{kind} {paint}', paint, kind=kind, lift=0)['cel']
         expect(got['base'] == paint and got['shadow'] == stated(paint, kind), f'{kind} {paint}: lit {got["base"]}, shade {got["shadow"]}, stated {stated(paint, kind)}')
-        want = {'skin': (.04, .2), 'hair': (.04, .2), 'cloth': (.02, .06), 'gear': (.02, .012)}[kind]
+        want = {'skin': (.04, .014), 'hair': (.04, .012), 'cloth': (.02, .012), 'gear': (.02, .012)}[kind]
         expect(abs(got['at'] - want[0]) < 1e-6 and abs(got['soft'] - want[1]) < 1e-6, f'{kind}: step at {got["at"]:.3f}, soft {got["soft"]:.3f}')
     own = t.toon('own', '#ffdcc6', '#aa4455', at=.1, soft=.02, kind='skin')['cel']
     expect(own['shadow'] == '#aa4455' and abs(own['at'] - .1) < 1e-6 and abs(own['soft'] - .02) < 1e-6, f'what is given by hand must win: {dict(own)}')
@@ -94,14 +105,14 @@ def _():
 def _():
     stage()
     got = t.toon('shirt', '#ffffff', kind='cloth')['cel']['base']
-    near(float(((rgb(got)[0] + .055) / 1.055) ** 2.4), .88, .006, 'linear light of the capped white')
+    near(float(rgb(got)[0]), .97, .003, 'the capped white on the screen')
     expect(t.toon('paper', '#ffffff', kind='cloth', ceiling=1)['cel']['base'] == '#ffffff' and t.toon('skin', '#ffffff', kind='skin')['cel']['base'] == '#ffffff', 'only cloth has a ceiling unless one is asked')
 
 
 @case('shade on cloth that faces the viewer is lighter by the lift, and the rim of it is not', needs='eevee', slow=True)
 def _():
     stage(light=(0, 1, .05))                                 # from behind: all the camera sees is shade
-    m = t.toon('coat', '#8090b0', kind='cloth'); ball(material=m); a = render('lift')
+    m = t.toon('coat', '#8090b0', kind='cloth', lift=.1); ball(material=m); a = render('lift')
     dark, lifted = m['cel']['shadow'], m['cel']['lift']
     near(float(rgb(lifted)[2] / rgb(dark)[2]), 1.1, .02, 'the lifted shade over the shade')
     expect(share(a, lifted) > .2 and share(a, dark) > .15, f'{share(a, lifted):.0%} of the ball is the lifted shade {lifted} and {share(a, dark):.0%} the shade {dark}')
@@ -167,13 +178,14 @@ def _():
 def _():
     import look_rebuild
     stage(light=(-1, -.2, .4)); o = _two_paints()
+    t.toon('black', '#2b2a36', kind='cloth', lift=.1)
     t.ink(o, .04, tint=True)
     path = out('kinds.look.json'); t.look([o], path); d = look.load(path); mats = {m['name']: m for m in d['materials']}
     expect(mats['black']['kind'] == 'toon' and mats['skin']['kind'] == 'toon', f'{[(m["name"], m["kind"], m.get("why")) for m in d["materials"]]}')
     cloth = bpy.data.materials['black']['cel']
     expect(mats['black']['shadow'] == cloth['shadow'] and mats['black']['lift']['colour'] == cloth['lift'] and 'lift' not in mats['skin'], f'{mats["black"]}')
     expect(d['outlines'][0].get('by_material') == {'skin': t.line_of('#ffdcc6', 'skin'), 'black': t.line_of('#2b2a36', 'cloth')}, f'{d["outlines"][0]}')
-    stage(light=(0, 1, .05)); o = ball(material=t.toon('coat', '#8090b0', kind='cloth')); path = out('coat.look.json'); t.look([o], path)
+    stage(light=(0, 1, .05)); o = ball(material=t.toon('coat', '#8090b0', kind='cloth', lift=.1)); path = out('coat.look.json'); t.look([o], path)
     a = render('coat'); look_rebuild.apply(look.load(path)); c = render('coat rebuilt')
     off = float((np.abs(a - c).max(-1)[a[..., 3] > .5] > 8.5 / 255).mean())
     expect(off < .01, f'{off:.2%} of the cloth ball differs when rebuilt from the file')

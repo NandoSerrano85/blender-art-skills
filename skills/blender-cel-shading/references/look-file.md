@@ -82,7 +82,7 @@ Fields of a `toon` material. `at`, `soft` and `edge` are plain numbers.
 | `soft` | width of that edge in n·L | over 0, to 2 |
 | `light` | key in `lights` | must exist |
 | `cast` (if used) | `at`, `soft` of a second edge that cast shadows add | -1 to 1; over 0, to 2 |
-| `lift` (if used) | `colour`, `edge` (value of n·v), `soft`: lighter shade where it faces the viewer (`toon(lift=)`, on by default for `kind='cloth'`). Added after 1.1; a reader that skips it draws that shade one tone flat | colour; -1 to 1; over 0, to 2 |
+| `lift` (if used) | `colour`, `edge` (value of n·v), `soft`: lighter shade where it faces the viewer (`toon(lift=)`, only when asked). Added after 1.1; a reader that skips it draws that shade one tone flat | colour; -1 to 1; over 0, to 2 |
 | `deep` (if used) | `colour`, `at`, `soft` of the third tone | colour; -1 to 1; over 0, to 2 |
 | `fade` (if used) | `colour`, `from`, `to`: a wash by world height | colour; metres; `from` is not `to` |
 | `highlight` (if used) | `colour`, `strength`, `edge` (value of n·h), `soft` | strength 0 to 1; edge -1 to 1; soft over 0, to 2 |
