@@ -173,6 +173,58 @@ def _():
     except ValueError as e: expect('camera' in str(e) and 'area' in str(e), str(e))
 
 
+def fly(sc):
+    """A camera that crosses the yard and turns as it goes."""
+    c = sc.camera; c.keyframe_insert('location', frame=1); c.keyframe_insert('rotation_euler', frame=1); c.location.x += 6; c.location.y += 3; c.rotation_euler.z += math.radians(50); c.keyframe_insert('location', frame=48); c.keyframe_insert('rotation_euler', frame=48); sc.frame_set(1)
+
+
+@case('a moving camera: each piece keeps its own path through the world, and none appears or goes inside the picture')
+def _():
+    sc = stage(); o = p.snow(area=None); still = {f: at(o, f) for f in (1, 20)}
+    c = sc.camera; c.location.x += 2.5; c.location.y += 1.0; bpy.context.view_layer.update()            # the same tree, the camera elsewhere
+    for f, a in still.items():
+        b = at(o, f); both = shown(a) & shown(b); same = np.linalg.norm(a[both, :3, 3] - b[both, :3, 3], axis=1) < 1e-3
+        expect(same.mean() > .6, f'frame {f}: only {same.mean():.0%} of the flakes stand where they stood for the other camera')
+        d = (b[both, :3, 3] - a[both, :3, 3])[~same]; expect(len(d) and np.abs(d).max(1).min() > 5, 'a flake moved with the camera instead of keeping its place')
+    for kind in ('snow', 'rain'):
+        sc = stage(); bpy.data.objects.remove(bpy.data.objects['wall']); fly(sc); o = getattr(p, kind)(); last = at(o, 1); worst = 0      # a flake that meets a wall goes, and should
+        for f in range(2, 49):
+            now = at(o, f); jumped = np.linalg.norm(now[:, :3, 3] - last[:, :3, 3], axis=1) > 1.0
+            came = shown(now) & ~shown(last); gone = shown(last) & ~shown(now)
+            for M, g, which in ((now, f, jumped | came), (last, f - 1, jumped | gone)):
+                sc.frame_set(g); view = p.views(sc.camera, (g, g))[0]; P = M[which & shown(M), :3, 3]
+                P = P[np.linalg.norm(P - np.array(sc.camera.matrix_world.translation), axis=1) > 2]            # against the lens they fade
+                worst = max(worst, int((p.in_view(P, view, .5, o['far']) & (P[:, 2] > .6)).sum()))                      # lower, they end on the ground
+            last = now; sc.frame_set(f)
+        metric(f'{kind}: pieces that appear or go inside the picture in one frame', worst); expect(worst == 0, f'{kind}: {worst} pieces pop in the picture')
+
+
+@case('nothing falls through a roof or a floor, and there is no rain indoors; a height given casts no ray')
+def _():
+    stage(); box('roof', (-3, 4, 3), (1, 8, 3.2))
+    for kind in ('snow', 'rain', 'leaves'):
+        o = getattr(p, kind)(amount=12 if kind == 'leaves' else 2); M = at(o, 20); P = M[shown(M), :3, 3]
+        under = (P[:, 0] > -3) & (P[:, 0] < 1) & (P[:, 1] > 4) & (P[:, 1] < 8) & (P[:, 2] < 3)
+        beside = (P[:, 0] > 1.2) & (P[:, 0] < 5) & (P[:, 1] > 4) & (P[:, 1] < 8) & (P[:, 2] < 3)
+        expect(not under.any() and beside.sum() > 3, f'{kind}: {under.sum()} pieces under the roof, {beside.sum()} beside it'); expect(P[:, 2].min() > -.05, f'{kind}: a piece under the ground')
+    o = p.snow(ground=1.0); M = at(o, 20); P = M[shown(M), :3, 3]
+    expect(P[:, 2].min() > 1 and ((P[:, 0] > -3) & (P[:, 0] < 1) & (P[:, 1] > 4) & (P[:, 1] < 8) & (P[:, 2] < 3)).any(), 'with a height given, that height alone ends the fall')
+    room(window=False); o = p.rain(); M = at(o, 20); P = M[shown(M), :3, 3]; inside = int(((np.abs(P[:, 0]) < 2) & (np.abs(P[:, 1]) < 2.5) & (P[:, 2] < 3)).sum()); expect(not inside, f'{inside} drops in a shut room')
+
+
+@case('falling leaves tilt the way they swing; drawn snow has three sizes; on twos a drawing is held')
+def _():
+    stage(); o = p.leaves(wind=0); a, b, c = at(o, 10), at(o, 11), at(o, 12); ok = shown(a) & shown(b) & shown(c)
+    way = (c[ok, :3, 3] - a[ok, :3, 3])[:, :2]; ok_ = np.linalg.norm(way, axis=1) > .004
+    normal = b[ok, :3, 2] / np.linalg.norm(b[ok, :3, 2], axis=1)[:, None]; share = float((np.sum(normal[ok_, :2] * way[ok_], 1) > 0).mean())
+    metric('leaves: share that tilt the way they move', share); expect(share > .7, f'{share:.0%} of the leaves tilt the way they move: no flutter')
+    stage(); o = p.snow(drawn=True); M = at(o, 1); M = M[shown(M)]; M = M[np.linalg.norm(M[:, :3, 3] - np.array(bpy.context.scene.camera.location), axis=1) > 3]; size = np.round(np.linalg.norm(M[:, :3, 0], axis=1), 5); expect(len(set(size)) == 3, f'{len(set(size))} sizes of drawn flake')
+    for kind in KINDS:
+        o = make(kind, twos=True, drawn=True); a, b, c = at(o, 11), at(o, 12), at(o, 13)
+        expect(np.allclose(a, b, atol=1e-6) and not (a.shape == c.shape and np.allclose(a, c, atol=1e-4)), f'{kind}: on twos, frames 11 and 12 are one drawing and 13 another')
+        expect(o.lineart.usage == 'EXCLUDE', f'{kind}: line art may outline it')
+
+
 @case('the checks raise no alarm on what the builders make')
 def _():
     for kind in KINDS:
@@ -224,7 +276,7 @@ def _():
 
 @case('check: an effect that does not cover the shot, and a loop that does not fit it')
 def _():
-    sc = stage(); p.snow(); c = sc.camera; c.keyframe_insert('location', frame=1); c.location.x = 60; c.keyframe_insert('location', frame=48)
+    sc = stage(); p.snow(area=((-5, -1, 0), (5, 11, 5))); c = sc.camera; c.keyframe_insert('location', frame=1); c.location.x = 60; c.keyframe_insert('location', frame=48)
     f = pc.check(render=False, quiet=True); expect(flagged(f, 'does not cover the shot'), f'the camera left: {f}')
     stage(); p.snow(loop=36); f = pc.check(render=False, quiet=True); expect(flagged(f, 'will not loop'), f'36 frames in a shot of 48: {f}')
     sc = stage(); p.snow(); sc.frame_end = 60; f = pc.check(render=False, quiet=True); expect(flagged(f, 'built for frames'), f'a longer shot: {f}')

@@ -8,8 +8,8 @@
     p.snow(drawn=True)                        # flat shapes for a cel picture (view transform Standard)
 
 Every piece's place is worked out from the frame number by geometry nodes. Nothing is cached or baked: any frame renders alone, frame 1 is
-already full, and a seed gives one result. The pieces fill what the camera sees over the whole frame range. For a camera that the builder
-cannot follow (a game) give area=((x, y, z), (x, y, z)), the corners of the box to fill.
+already full, and a seed gives one result. Snow, rain and leaves fill a box that goes with the camera, so it may move and turn; each piece
+keeps its own path through the world. Dust, and the leaves of a tree, stay in their place. area=((x, y, z), (x, y, z)) gives a fixed box.
 """
 import math, random, sys
 import bpy
@@ -74,13 +74,27 @@ def pixel(camera, frames=None, least=LINES):
     sc = bpy.context.scene; return 2 * views(camera, frames)[0][3] / max(sc.render.resolution_y, least)
 
 
+def _corners(view, near, far):
+    """The eight corners of what one view of views() holds."""
+    _, M, w, h, sx, sy, ortho = view; out = []
+    for d in (near, far):
+        k = 1 if ortho else d
+        out += [M[:3, :3] @ ((sx + a * w) * k, (sy + b * h) * k, -d) + M[:3, 3] for a in (-1, 1) for b in (-1, 1)]
+    return out
+
+
+def _around(seen, near, far):
+    """The box that goes with the camera. -> (its size, its middle in each view). As wide as the widest turn of the view about its middle,
+    so that a camera may turn any way round and never meet an edge; as high as the views of the shot need."""
+    mid = [v[1][:3, 3] - v[1][:3, 2] * (near + far) / 2 for v in seen]
+    rel = np.concatenate([np.array(_corners(v, near, far)) - c for v, c in zip(seen, mid)])
+    wide = 2.1 * float(np.hypot(rel[:, 0], rel[:, 1]).max())
+    return np.array([wide, wide, 2 * float(np.abs(rel[:, 2]).max()) + 2.0]), mid
+
+
 def _box(seen, near, far, within=None):
     """The box round all that the views hold between near and far; within: (lo, hi) that it must stay inside."""
-    pts = []
-    for _, M, w, h, sx, sy, ortho in seen:
-        for d in (near, far):
-            k = 1 if ortho else d
-            pts += [M[:3, :3] @ ((sx + a * w) * k, (sy + b * h) * k, -d) + M[:3, 3] for a in (-1, 1) for b in (-1, 1)]
+    pts = [p for v in seen for p in _corners(v, near, far)]
     lo, hi = np.min(pts, 0), np.max(pts, 0)
     if within:
         a, b = np.maximum(lo, within[0]), np.minimum(hi, within[1])
@@ -131,6 +145,15 @@ def _lit(name, color, through=.5, glow=0.0, alpha=1.0, gloss=0.0):
     L(top, out.inputs['Surface']); m.diffuse_color = (*color, 1); return m
 
 
+def _soft(material, near, far, least=.45):
+    """Let a material show through near the lens: at `near` metres `least` of it, from `far` on all of it."""
+    nt = material.node_tree; N, L = nt.nodes.new, nt.links.new; out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+    top = out.inputs['Surface'].links[0].from_socket; see, away, how, mix = N('ShaderNodeBsdfTransparent'), N('ShaderNodeCameraData'), N('ShaderNodeMapRange'), N('ShaderNodeMixShader')
+    for name, value in (('From Min', near), ('From Max', far), ('To Min', least), ('To Max', 1.0)): how.inputs[name].default_value = value
+    L(away.outputs['View Distance'], how.inputs['Value']); L(how.outputs[0], mix.inputs[0]); L(see.outputs[0], mix.inputs[1]); L(top, mix.inputs[2]); L(mix.outputs[0], out.inputs['Surface'])
+    return material
+
+
 def _piece(name, verts, faces, material, smooth=False):
     """An object that is in no scene: only the nodes see it."""
     me = bpy.data.meshes.new(name); me.from_pydata([tuple(v) for v in verts], [], faces); me.materials.append(material)
@@ -153,8 +176,9 @@ def _disc(name, material, corners=6, notch=1.0):
     return _piece(name, V, [list(range(n))], material)
 
 
-def _streak(name, material):
-    """A drop drawn out along Z: length 1, half width 1, pointed at both ends."""
+def _streak(name, material, taper=False):
+    """A drop drawn out along Z: length 1, half width 1, pointed at both ends; taper: a drawn line, thick near its head and thin up its tail."""
+    if taper: return _piece(name, [(0, 0, -.5), (1, 0, -.34), (0, 0, .5), (-1, 0, -.34)], [(0, 1, 2, 3)], material)
     return _piece(name, [(0, 0, -.5), (1, 0, -.18), (1, 0, .3), (0, 0, .5), (-1, 0, .3), (-1, 0, -.18)], [(0, 1, 2, 3, 4, 5)], material)
 
 
@@ -239,8 +263,7 @@ class _Tree:
 
     def vec(self, op, *a, out=0):
         n = self.node('ShaderNodeVectorMath'); n.operation = op
-        for i, x in enumerate(a): self.put(n.inputs[i], x)
-        if op == 'SCALE': self.put(n.inputs['Scale'], a[1])
+        for i, x in enumerate(a): self.put(n.inputs['Scale'] if op == 'SCALE' and i else n.inputs[i], x)
         return n.outputs[out]
 
     def xyz(self, x=0.0, y=0.0, z=0.0): return self.node('ShaderNodeCombineXYZ', X=x, Y=y, Z=z).outputs[0]
@@ -250,10 +273,23 @@ class _Tree:
         ins = [s for s in n.inputs if s.enabled and s.name in ('Min', 'Max')]; self.put(ins[0], lo); self.put(ins[1], hi); self.put(n.inputs['ID'], ID); n.inputs['Seed'].default_value = seed
         return next(s for s in n.outputs if s.enabled)
 
-    def time(self):
-        """Seconds since the first frame of the shot."""
+    def time(self, twos=False):
+        """Seconds since the first frame of the shot; on twos, every drawing is held for two frames."""
         sc = bpy.context.scene; f = self.node('GeometryNodeInputSceneTime').outputs['Frame']
-        return self.math('DIVIDE', self.math('SUBTRACT', f, float(sc.frame_start)), sc.render.fps / sc.render.fps_base)
+        n = self.math('SUBTRACT', f, float(sc.frame_start))
+        if twos: n = self.math('MULTIPLY', self.math('FLOOR', self.math('MULTIPLY', n, .5)), 2.0)
+        return self.math('DIVIDE', n, sc.render.fps / sc.render.fps_base)
+
+    def split(self, vector): return self.node('ShaderNodeSeparateXYZ', Vector=vector).outputs
+
+    def below(self, x, y, z, top, occluders):
+        """1 where something lies over the point (x, y, z): a ray down from the height `top` meets it higher up."""
+        join = self.node('GeometryNodeJoinGeometry')
+        for o in occluders:
+            n = self.node('GeometryNodeObjectInfo', _label='shelter'); n.inputs['Object'].default_value = o; n.transform_space = 'RELATIVE'; self.t.links.new(n.outputs['Geometry'], join.inputs[0])
+        solid = self.node('GeometryNodeRealizeInstances', Geometry=join.outputs[0]).outputs[0]
+        ray = self.node('GeometryNodeRaycast', Target_Geometry=solid, Source_Position=self.xyz(x, y, top), Ray_Direction=(0, 0, -1), Ray_Length=1e5)
+        return self.math('MULTIPLY', ray.outputs['Is Hit'], self.math('LESS_THAN', z, self.split(ray.outputs['Hit Position'])[2]))
 
     def camera_place(self, camera):
         n = self.node('GeometryNodeObjectInfo'); n.inputs['Object'].default_value = camera; return n.outputs['Location']
@@ -281,7 +317,7 @@ def _object(kind, name, tree, facts):
     o = bpy.data.objects.new(name, bpy.data.meshes.new(name)); bpy.context.scene.collection.objects.link(o)
     o.modifiers.new('fall', 'NODES').node_group = tree.t; o['particles'] = kind
     for k, v in facts.items(): o[k] = v
-    o.visible_shadow = False
+    o.visible_shadow = False; o.lineart.usage = 'EXCLUDE'          # no ink round a flake or a drop
     bpy.context.view_layer.update(); return o
 
 
@@ -290,6 +326,10 @@ def _loop_frames(loop):
     if not loop: return 0
     n = sc.frame_end - sc.frame_start + 1 if loop is True else int(loop)
     if n < 2: raise ValueError(f'loop: a loop of {n} frames is no loop')
+    shot = sc.frame_end - sc.frame_start + 1
+    if shot % n:
+        near = min((d for d in range(2, shot + 1) if shot % d == 0), key=lambda d: abs(d - n), default=shot)
+        print(f'loop: a shot of {shot} frames holds no whole number of loops of {n}; the nearest length that it does is {near}')
     return n
 
 
@@ -299,10 +339,13 @@ def _wind(wind):
     return w
 
 
-def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind, loop, seed, drawn, size, sway, tumble, facts, ground=None, total=None):
-    """The one node tree of all that falls. speed, size, sway: (least, most); per_view: pieces that one still shows at amount 1; total: that many in all, whatever the view."""
+def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind, loop, seed, drawn, size, sway, tumble, facts, ground=None, total=None, twos=False, skip=()):
+    """The one node tree of all that falls. speed, size, sway: (least, most); per_view: pieces that one still shows at amount 1; total: that many in all, whatever the view.
+    Without an area the box goes with the camera and wraps in world places: each piece keeps its own path through the world, and the copy of it
+    nearest the camera is the one shown. skip: objects that shelter nothing."""
     if not amount > 0: raise ValueError(f'{kind}: amount is {amount}; 1 is the usual fall, .3 a thin one, 3 a heavy one')
     wind, frames = _wind(wind), _loop_frames(loop); sc = bpy.context.scene; fps = sc.render.fps / sc.render.fps_base
+    within = _scene_box(); floor = ground
     if area:
         lo, hi = np.array(area[0], float), np.array(area[1], float)
         if not (hi > lo).all(): raise ValueError(f'{kind}: area is ((x, y, z) low corner, (x, y, z) high corner)')
@@ -310,28 +353,30 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         if drawn and not cam: raise ValueError(f'{kind}: drawn shapes are flat and turn to a camera; set one')
         share = _in_one(lo, hi, views(cam), near, far) if cam else 0
         count = total * amount if total else per_view * amount / share if share > .02 else per_view * amount * 4
+        span = hi - lo
     else:
-        cam = _camera(camera, kind); seen = views(cam); lo, hi = _box(seen, near, far)
-        if ground is None: g = _scene_box(); ground = g and float(g[0][2])
-        if ground is not None and lo[2] < ground < hi[2]: lo[2] = ground
-        hi[2] += .5; count = per_view * amount / max(_in_one(lo, hi, seen, near, far), .02)
-    H = float(hi[2] - lo[2]); v0, v1 = speed; T = frames / fps if frames else 0
+        cam = _camera(camera, kind); seen = views(cam); span, mids = _around(seen, near, far)
+        if floor is None and within: floor = float(within[0][2])
+        P = (np.random.default_rng(0).random((20000, 3)) - .5) * span
+        share = float(np.mean([(in_view(P + c, v, near, far) & (floor is None or (P + c)[:, 2] > floor)).mean() for v, c in zip(seen, mids)]))
+        count = per_view * amount / max(share, .02); lo, hi = mids[0] - span / 2, mids[0] + span / 2
+    H = float(span[2]); v0, v1 = speed; T = frames / fps if frames else 0
+    if twos and frames % 2: print(f'{kind}: a loop of {frames} frames drawn on twos holds its last drawing for one frame only; {frames + 1} closes evenly')
     column = max(1, math.ceil(H / (v0 * T))) if T else 1
     slant = (wind[0] / ((v0 + v1) / 2), wind[1] / ((v0 + v1) / 2))
-    pad = [abs(s) * H / 2 for s in slant]; wide = np.array([hi[0] - lo[0], hi[1] - lo[1]])
-    count *= float((1 + 2 * pad[0] / wide[0]) * (1 + 2 * pad[1] / wide[1]))
+    if area:
+        pad = [abs(k) * H / 2 for k in slant]; count *= float((1 + 2 * pad[0] / span[0]) * (1 + 2 * pad[1] / span[1]))
     columns = max(1, int(math.ceil(min(count, MOST) / column))); total = columns * column
     t = _Tree(f'{kind} fall'); M, K = t.math, seed * 101
     index = t.node('GeometryNodeInputIndex').outputs[0]
     train = M('FLOORED_MODULO', index, float(columns)); j = M('FLOOR', M('DIVIDE', M('ADD', index, .5), float(columns)))
-    now = t.time()
+    now = t.time(twos)
     v = t.random(train, K + 1, v0, v1)
     if T: h = M('MULTIPLY', v, T); long = M('MULTIPLY', h, float(column)); start = M('ADD', M('MULTIPLY', t.random(train, K + 2), h), M('MULTIPLY', j, h))
     else: long = H; start = M('MULTIPLY', t.random(train, K + 2), H)
-    u = M('FLOORED_MODULO', M('ADD', start, M('MULTIPLY', now, v)), long)                                  # metres fallen below the top
-    base = t.random(train, K + 3, (float(lo[0] - pad[0]), float(lo[1] - pad[1]), 0.0), (float(hi[0] + pad[0]), float(hi[1] + pad[1]), 0.0))
-    z = M('SUBTRACT', float(hi[2]), u)
-    drift = M('SUBTRACT', u, H / 2); sx = M('MULTIPLY', drift, slant[0]); sy = M('MULTIPLY', drift, slant[1])
+    fallen = M('ADD', start, M('MULTIPLY', now, v))                                # metres fallen since the beginning
+    u = M('FLOORED_MODULO', fallen, long)                                          # and since it last came in at the top
+    along = u if T else fallen                                                     # what the wind has carried it: in a loop it starts anew at the top
 
     def wave(k, f0, f1):
         """A sine with its own pace and start; in a loop it comes round a whole number of times."""
@@ -339,15 +384,53 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         if T: f = M('DIVIDE', M('MAXIMUM', M('ROUND', M('MULTIPLY', f, T)), 1.0), T)
         return M('ADD', M('MULTIPLY', M('MULTIPLY', now, f), math.tau), t.random(train, K + k + 1, 0.0, math.tau))
 
-    w1, w2 = wave(4, .15, .45), wave(6, .15, .45); amp = t.random(train, K + 8, sway[0], sway[1])
-    swing = t.xyz(M('ADD', sx, M('MULTIPLY', M('SINE', w1), amp)), M('ADD', sy, M('MULTIPLY', M('COSINE', w2), amp)), 0.0)
-    position = t.vec('ADD', t.vec('ADD', base, swing), t.xyz(0.0, 0.0, z))
+    amp = t.random(train, K + 8, sway[0], sway[1])
+    if tumble:                                                                     # a leaf flutters: to and fro one way, its tilt tied to the swing
+        w1 = wave(4, .45, 1.0); heading = t.random(train, K + 9, 0.0, math.tau); dx, dy = M('COSINE', heading), M('SINE', heading)
+        to_fro = M('MULTIPLY', M('SINE', w1), amp); swing_x, swing_y = M('MULTIPLY', to_fro, dx), M('MULTIPLY', to_fro, dy)
+    else:
+        w1, w2 = wave(4, .15, .45), wave(6, .15, .45)
+        swing_x, swing_y = M('MULTIPLY', M('SINE', w1), amp), M('MULTIPLY', M('COSINE', w2), amp)
+        if kind == 'snow':                                                         # a flake wanders
+            swing_x = M('ADD', swing_x, M('MULTIPLY', M('SINE', M('MULTIPLY', w2, 2.0)), M('MULTIPLY', amp, .4)))
+    if area:
+        x = M('ADD', t.random(train, K + 3, float(lo[0] - pad[0]), float(hi[0] + pad[0])), M('ADD', M('MULTIPLY', M('SUBTRACT', u, H / 2), slant[0]), swing_x))
+        y = M('ADD', t.random(train, K + 12, float(lo[1] - pad[1]), float(hi[1] + pad[1])), M('ADD', M('MULTIPLY', M('SUBTRACT', u, H / 2), slant[1]), swing_y))
+        z = M('SUBTRACT', float(hi[2]), u); deep = u
+    else:
+        info = t.node('GeometryNodeObjectInfo', _label='camera'); info.inputs['Object'].default_value = cam
+        fwd = t.node('FunctionNodeRotateVector', Vector=(0, 0, -1), Rotation=info.outputs['Rotation']).outputs[0]
+        mid = t.split(t.vec('ADD', info.outputs['Location'], t.vec('SCALE', fwd, float((near + far) / 2))))
+
+        def wrap(world, axis, width):
+            """The copy of a world place that lies in the box round the camera."""
+            low = M('SUBTRACT', mid[axis], M('MULTIPLY', width, .5))
+            return low, M('ADD', low, M('FLOORED_MODULO', M('SUBTRACT', world, low), width))
+
+        x = wrap(M('ADD', t.random(train, K + 3, 0.0, float(span[0])), M('ADD', M('MULTIPLY', along, slant[0]), swing_x)), 0, float(span[0]))[1]
+        y = wrap(M('ADD', t.random(train, K + 12, 0.0, float(span[1])), M('ADD', M('MULTIPLY', along, slant[1]), swing_y)), 1, float(span[1]))[1]
+        low, z = wrap(M('MULTIPLY', fallen, -1.0), 2, long)
+        deep = M('SUBTRACT', M('ADD', low, long), z)                               # how far under the top of the box
+    position = t.xyz(x, y, z)
     edge = M('MULTIPLY', v, .6 / fps)                                          # no size just where a piece leaves one end for the other: motion blur would draw the jump
-    alive = M('MULTIPLY', M('GREATER_THAN', u, edge), M('LESS_THAN', u, M('SUBTRACT', long, edge)))
+    alive = M('MULTIPLY', M('GREATER_THAN', deep, edge), M('LESS_THAN', deep, M('SUBTRACT', long, edge)))
+    if T or area: alive = M('MULTIPLY', alive, M('MULTIPLY', M('GREATER_THAN', u, edge), M('LESS_THAN', u, M('SUBTRACT', long, edge))))
     if area:                                                                   # a box that was given holds all that shows
-        sep = t.node('ShaderNodeSeparateXYZ', Vector=t.vec('ADD', base, swing))
-        for k in (0, 1): alive = M('MULTIPLY', alive, M('MULTIPLY', M('GREATER_THAN', sep.outputs[k], float(lo[k])), M('LESS_THAN', sep.outputs[k], float(hi[k]))))
-    grown = M('MULTIPLY', t.random(train, K + 10, size[0], size[1]), alive)
+        for axis, value in ((0, x), (1, y)): alive = M('MULTIPLY', alive, M('MULTIPLY', M('GREATER_THAN', value, float(lo[axis])), M('LESS_THAN', value, float(hi[axis]))))
+    else:
+        alive = M('MULTIPLY', alive, M('LESS_THAN', deep, M('SUBTRACT', long, edge)))
+        if floor is not None: alive = M('MULTIPLY', alive, M('GREATER_THAN', z, float(floor)))
+        away = t.vec('LENGTH', t.vec('SUBTRACT', position, info.outputs['Location']), out='Value')      # none against the lens
+        alive = M('MULTIPLY', alive, M('MINIMUM', M('MAXIMUM', M('DIVIDE', M('SUBTRACT', away, near * .6), near * .4), 0.0), 1.0))
+    if area and ground is not None: alive = M('MULTIPLY', alive, M('GREATER_THAN', z, float(ground)))
+    shelter = [o for o in _occluders() if o not in skip] if ground is None else []      # a height that was given is the only floor
+    if shelter:
+        top = max(float(within[1][2]) if within else 0.0, float(hi[2])) + 1.0
+        alive = M('MULTIPLY', alive, M('SUBTRACT', 1.0, t.below(x, y, z, top, shelter)))
+    if drawn and kind != 'rain':                                               # two or three sizes, as an animator draws them
+        step = M('DIVIDE', M('ADD', M('FLOOR', t.random(train, K + 10, 0.0, 2.999)), .5), 3.0)
+        grown = M('MULTIPLY', M('ADD', size[0], M('MULTIPLY', step, size[1] - size[0])), alive)
+    else: grown = M('MULTIPLY', t.random(train, K + 10, size[0], size[1]), alive)
     pick = M('FLOOR', t.random(train, K + 11, 0.0, len(sources) - .001))
     turn = None
     if kind == 'rain':
@@ -356,55 +439,58 @@ def _fall(kind, sources, camera, area, near, far, per_view, amount, speed, wind,
         grown = scale
     elif drawn and not tumble:
         turn = t.facing(t.vec('SUBTRACT', t.camera_place(cam), position))
+    elif tumble:
+        yaw_rate = t.random(train, K + 20, -tumble[1] / 3, tumble[1] / 3); flips = M('GREATER_THAN', t.random(train, K + 21), .82)      # a few go right over
+        flip_rate = t.random(train, K + 22, tumble[1] * .5, tumble[1])
+        if T: yaw_rate, flip_rate = (M('DIVIDE', M('ROUND', M('MULTIPLY', yaw_rate, T)), T), M('DIVIDE', M('MAXIMUM', M('ROUND', M('MULTIPLY', flip_rate, T)), 1.0), T))
+        yaw = M('ADD', t.random(train, K + 23, 0.0, math.tau), M('MULTIPLY', M('MULTIPLY', now, yaw_rate), math.tau))
+        lie = t.node('FunctionNodeEulerToRotation', Euler=t.xyz(t.random(train, K + 24, -tumble[0] / 3, tumble[0] / 3), t.random(train, K + 25, -tumble[0] / 3, tumble[0] / 3), yaw)).outputs[0]
+        tilt = M('ADD', M('MULTIPLY', M('MULTIPLY', M('COSINE', w1), tumble[0]), M('SUBTRACT', 1.0, flips)), M('MULTIPLY', M('MULTIPLY', M('MULTIPLY', now, flip_rate), math.tau), flips))
+        over = t.node('FunctionNodeAxisAngleToRotation', Axis=t.xyz(M('MULTIPLY', dy, -1.0), dx, 0.0), Angle=tilt).outputs[0]
+        both = t.node('FunctionNodeRotateRotation'); both.rotation_space = 'GLOBAL'; t.put(both.inputs['Rotation'], lie); t.put(both.inputs['Rotate By'], over); turn = both.outputs[0]
     else:
-        spin = []
-        for k in range(3):
-            rate = t.random(train, K + 20 + k, -tumble[1], tumble[1]) if tumble else 0.0
-            if tumble and T: rate = M('DIVIDE', M('ROUND', M('MULTIPLY', rate, T)), T)
-            start_ = t.random(train, K + 23 + k, -tumble[0] if tumble else -math.pi, tumble[0] if tumble else math.pi)
-            spin.append(M('ADD', start_, M('MULTIPLY', M('MULTIPLY', now, rate), math.tau)) if tumble else start_)
-        if tumble: spin[0] = M('ADD', spin[0], M('MULTIPLY', M('SINE', M('ADD', w1, w1)), .7)); spin[1] = M('ADD', spin[1], M('MULTIPLY', M('COSINE', w2), .7))
-        turn = t.node('FunctionNodeEulerToRotation', Euler=t.xyz(*spin)).outputs[0]
+        turn = t.node('FunctionNodeEulerToRotation', Euler=t.xyz(*[t.random(train, K + 23 + k, -math.pi, math.pi) for k in range(3)])).outputs[0]
     points = t.node('GeometryNodePoints', Count=total).outputs[0]
     t.place(sources, position, turn, grown, pick, points)
-    stored = dict(facts, count=total, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=float(near), far=float(far), lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area))
+    stored = dict(facts, count=total, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=float(near), far=float(far), lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), twos=bool(twos))
     clear(kind); return _object(kind, 'falling leaves' if kind == 'leaves' else kind, t, stored)
 
 
 # --- the effects
 
-def snow(amount=1.0, wind=.3, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None):
+def snow(amount=1.0, wind=.3, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None, twos=False):
     """Falling snow. amount: 1 an even fall, .3 a few flakes, 3 thick. wind: metres a second along +X, or (x, y). loop: True for the scene's
-    frame range, or a number of frames. drawn: flat round flakes for a cel picture. ground: the height where the fall may end (default: the
-    lowest point of the scene). It goes on through roofs and into rooms: nothing shelters from it. A second call replaces the first."""
+    frame range, or a number of frames. drawn: flat round flakes in three sizes and two tones for a cel picture; twos: drawn on twos. Nothing
+    falls through a roof or a floor: a ray down from above ends each piece at what it meets, of all that casts a shadow. ground: a height that
+    ends the fall instead, and then no ray is cast. Without area the fall goes wherever the camera goes. A second call replaces the first."""
     cam = camera or bpy.context.scene.camera
     if not cam and not area: _camera(cam, 'snow')
     a = pixel(cam) if cam else .0006
     flake = .009; far = min(flake / (a * .7), 60.0); near = max(.8, flake * 2.2 / (a * 22))             # gone into the air under .7 pixel; no flake over 22 pixels
     if drawn:
-        white = _flat('drawn snow', (1, 1, 1)); sources = [_disc('drawn flake', white, 8), _disc('drawn flake star', white, 6, .5), _disc('drawn flake round', white, 10)]
+        white = _flat('drawn snow', (1, 1, 1)); shade = _flat('drawn snow shade', _lin('#cfdcf4')); sources = [_disc('drawn flake', white, 8), _disc('drawn flake star', white, 6, .5), _disc('drawn flake round', shade, 10)]
         size, n = (.007, .022), 1100
     else:
-        white = _lit('snow flake', (.93, .95, 1), through=.5, glow=.12); sources = [_lump(f'flake {i}', white, seed * 10 + i) for i in range(4)]; size, n = (.0035, .012), 3600
-    return _fall('snow', sources, cam, area, near, far, n, amount, (.7, 1.3), wind, loop, seed, drawn, size, (.03, .18), None, dict(size=sum(size)), ground)
+        white = _soft(_lit('snow flake', (.93, .95, 1), through=.5, glow=.12), near, near * 4); sources = [_lump(f'flake {i}', white, seed * 10 + i) for i in range(4)]; size, n = (.0035, .012), 3600
+    return _fall('snow', sources, cam, area, near, far, n, amount, (.7, 1.3), wind, loop, seed, drawn, size, (.03, .18), None, dict(size=sum(size)), ground, twos=twos)
 
 
-def rain(amount=1.0, wind=.6, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None, shutter=.5):
+def rain(amount=1.0, wind=.6, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None, shutter=.5, twos=False):
     """Rain as streaks along the fall, so that it looks the same in Cycles and Eevee with motion blur off. shutter: the share of a frame's
-    fall that one streak spans. drawn: fewer, longer lines in one flat colour. The rest as for snow."""
+    fall that one streak spans. drawn: fewer, longer tapered lines in one flat colour. The rest as for snow."""
     cam = camera or bpy.context.scene.camera
     if not cam and not area: _camera(cam, 'rain')
     a = pixel(cam) if cam else .0006
     width = .0045; far = min(width / (a * .25), 35.0); near = max(1.2, width / (a * 5))
     if drawn:
-        sources = [_streak('drawn drop', _flat('drawn rain', _lin('#d6e6ff'), alpha=.75))]; n, shutter, width, size = 500, shutter * 2.4, width * 1.4, (.8, 1.2)
+        sources = [_streak('drawn drop', _flat('drawn rain', _lin('#d6e6ff'), alpha=.75), taper=True)]; n, shutter, width, size = 500, shutter * 2.4, width * 1.4, (.8, 1.2)
     else:
         sources = [_streak('drop', _lit('rain drop', (.75, .8, .88), through=.6, glow=.35, alpha=.45))]; n, size = 2600, (.7, 1.3)
-    return _fall('rain', sources, cam, area, near, far, n, amount, (7.0, 9.5), wind, loop, seed, drawn, size, (0.0, .01), None, dict(width=width, shutter=shutter, size=width), ground)
+    return _fall('rain', sources, cam, area, near, far, n, amount, (7.0, 9.5), wind, loop, seed, drawn, size, (0.0, .01), None, dict(width=width, shutter=shutter, size=width), ground, twos=twos)
 
 
-def leaves(tree=None, amount=1.0, wind=.35, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None, color=None, shapes=None):
-    """Falling leaves, turning and swinging. tree: a Tree of blender-nature or its wood: its own leaves fall from under its crown. Without one
+def leaves(tree=None, amount=1.0, wind=.35, loop=False, seed=1, drawn=False, camera=None, area=None, ground=None, color=None, shapes=None, twos=False):
+    """Falling leaves that flutter to and fro, tilting as they swing; a few go right over. tree: a Tree of blender-nature or its wood: its own leaves fall from under its crown. Without one
     they fall through what the camera sees. color: one colour or a list (default autumn), not for a tree's own leaves. shapes: objects of your
     own to fall, flat in XY. drawn: flat colour. The rest as for snow."""
     cam = camera or bpy.context.scene.camera
@@ -429,8 +515,8 @@ def leaves(tree=None, amount=1.0, wind=.35, loop=False, seed=1, drawn=False, cam
         base = float(lo[2]) if ground is None else ground; tall = float(hi[2]) - base; W = _wind(wind); drift = [x / .9 * tall * .5 for x in W]
         area = ((float(lo[0]) + min(drift[0], 0), float(lo[1]) + min(drift[1], 0), base), (float(hi[0]) + max(drift[0], 0), float(hi[1]) + max(drift[1], 0), base + tall * .7))
         volume = float(np.prod(np.array(area[1]) - np.array(area[0])))
-        return _fall('leaves', sources, cam, area, .1, 1e4, 0, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length, tree=wood.name), ground, total=max(80.0, min(volume * 2.0, 2500.0)))
-    return _fall('leaves', sources, cam, area, near, far, 70, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length), ground)
+        return _fall('leaves', sources, cam, area, .1, 1e4, 0, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length, tree=wood.name), ground, total=max(80.0, min(volume * 2.0, 2500.0)), twos=twos, skip={wood, *wood.children})
+    return _fall('leaves', sources, cam, area, near, far, 70, amount, (.55, 1.1), wind, loop, seed, drawn, size, (.12, .45), (1.1, .5), dict(size=length), ground, twos=twos)
 
 
 # --- dust
@@ -475,7 +561,7 @@ def _lit_share(P, lamp):
     return out
 
 
-def dust(amount=1.0, light=None, area=None, loop=False, seed=1, drawn=False, camera=None, color=None, gain=1.0):
+def dust(amount=1.0, light=None, area=None, loop=False, seed=1, drawn=False, camera=None, color=None, gain=1.0, twos=False):
     """Motes that drift and are seen only where the lamp reaches them: through a window, between leaves, in a spot's cone. light: a sun or a
     spot (default the sun). area: the box of air to fill (default: what the camera sees, inside the walls). amount: 1 gives some 1600 motes in
     the beam in one picture of 400 lines or more. drawn: fewer flat dots for a cel picture. gain: brighter or dimmer motes. The beam itself is air:
@@ -514,7 +600,7 @@ def dust(amount=1.0, light=None, area=None, loop=False, seed=1, drawn=False, cam
         sources = [_lump(f'mote {i}', m, seed * 10 + i) for i, m in enumerate(mats)]
         pixels = (.45, 1.7)
     size = tuple(float(k * max(pixel(cam), .8 * a) * min((near + far) / 2, 4.0)) for k in pixels)      # sized by the pixel, as on 720 lines and never under it on fewer: a real mote would be lost
-    t = _Tree('dust drift'); M, K = t.math, seed * 101; index = t.node('GeometryNodeInputIndex').outputs[0]; now = t.time(); T = frames / fps if frames else 0
+    t = _Tree('dust drift'); M, K = t.math, seed * 101; index = t.node('GeometryNodeInputIndex').outputs[0]; now = t.time(twos); T = frames / fps if frames else 0
     position = t.random(index, K + 1, tuple(float(x) for x in lo), tuple(float(x) for x in hi))
     for octave, (reach, period) in enumerate(((.07, 11.0), (.018, 3.5))):
         axes = []
@@ -549,4 +635,4 @@ def dust(amount=1.0, light=None, area=None, loop=False, seed=1, drawn=False, cam
     points = t.node('GeometryNodePoints', Count=count).outputs[0]
     t.place(sources, position, turn, grown, pick, points)
     clear('dust')
-    return _object('dust', 'dust motes', t, dict(count=count, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=near, far=far, lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), lamp=lamp.name, lit=lit, size=sum(size)))
+    return _object('dust', 'dust motes', t, dict(count=count, drawn=bool(drawn), seed=seed, loop=frames, frames=[sc.frame_start, sc.frame_end], near=near, far=far, lo=[float(x) for x in lo], hi=[float(x) for x in hi], given=bool(area), lamp=lamp.name, lit=lit, size=sum(size), twos=bool(twos)))
