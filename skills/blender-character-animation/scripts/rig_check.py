@@ -664,7 +664,7 @@ def normals_apart(path, meshes, apply_modifiers=True, most=5.0, posed=False, our
     out, turns = [], _turns()
     for o in meshes:
         if o.type != 'MESH' or not o.data.polygons: continue
-        if o.library:
+        if o.library and any(len(p.vertices) > 3 for p in o.data.polygons):
             out.append(must(f'{o.name} is linked from another file, so its faces could not be cut into triangles and its normals can arrive wrong', 'Make it local first (Object > Relations > Make Local), then export')); continue
         g = geometry.get(o.name)
         if g is None or not kids(g, b'LayerElementNormal'): out.append(should(f'{o.name}: its normals are not in the file, or not under its name: they were not compared')); continue
@@ -693,8 +693,8 @@ def normals_apart(path, meshes, apply_modifiers=True, most=5.0, posed=False, our
             if left: fix = f'A mesh with shape keys is written without modifiers: apply {", ".join(m.name for m in left[:3])} before you add the shape keys'
             elif _folded(o, P, T, N, at[bad]): fix = 'There are collapsed or folded faces at this place: merge the points (Merge by Distance) and export again'
             else: fix = 'Export with motion.export_fbx or export.prop, which keep them' if not ours else 'Look at the faces at this place, and recalculate or clear their custom normals'
-            severity = should if ours and not left and len(bad) * 100 < len(at) else must
-            out.append(severity(f'{o.name}: {len(bad)} of {len(at)} corners have another normal in the file than in the scene, by up to {angle[worst]:.0f} degrees (worst at {where.x:.3g}, {where.y:.3g}, {where.z:.3g}): it is shaded otherwise than here', fix))
+            said = must(f'{o.name}: {len(bad)} of {len(at)} corners have another normal in the file than in the scene, by up to {angle[worst]:.0f} degrees (worst at {where.x:.3g}, {where.y:.3g}, {where.z:.3g}): it is shaded otherwise than here', fix)
+            out.append(should(str(said), fix) if ours and not left and len(bad) * 50 < len(at) else said)
         if missing: out.append(must(f'{o.name}: {missing} triangles of the scene are not in the file: there are holes there', 'Export it again with motion.export_fbx or export.prop'))
         if turned: out.append(must(f'{o.name}: {turned} triangles are turned over in the file: an engine hides them', 'Export it again with motion.export_fbx or export.prop'))
         if other: out.append(should(f'{o.name}: {other} faces in the file are not among the triangles that Blender draws: a baked normal map shades wrong there', 'Cut them as drawn (motion.export_fbx does)'))

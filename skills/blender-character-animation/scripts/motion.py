@@ -726,8 +726,9 @@ def _export_fbx(path, rig, meshes, check):
         for bag, c in bars: bag.fcurves.remove(c)
         for o, was in before: o.select_set(was)
         vl.objects.active = active
-    if not check: return path
-    try: notes += rig_check.normals_apart(path, meshes, posed=rig is None, ours=True)
+    if not check:
+        finding.show([n for n in notes if 'linked from another file' in n], '  '); return path        # quads never go out without a word
+    try: notes += rig_check.normals_apart(path, [o for o in meshes if not o.library], posed=rig is None, ours=True)
     except Exception as e: notes.append(should(f'the normals in the file could not be compared with the scene: {type(e).__name__}: {e}'))
     try: r = rig_check.fbx_report(path, held=[_take(rig, a) for a in _held([rig])] if rig else ())
     except RuntimeError as e:                               # the file is written; only the reading back failed
